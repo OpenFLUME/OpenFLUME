@@ -8,6 +8,7 @@ pub mod component_registry;
 pub mod connection_geometry;
 pub mod connection_rules;
 pub mod format;
+pub mod formula_completion;
 pub mod ids;
 pub mod js_fmt;
 pub mod persistence;
