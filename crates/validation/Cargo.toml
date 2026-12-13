@@ -9,13 +9,35 @@ repository.workspace = true
 
 [features]
 default = []
+# Enables the scientific-tier test targets (vitest.fast.config.ts exclusions).
 scientific = ["openflume-core/scientific"]
 
 [dependencies]
 openflume-core = { workspace = true }
+openflume-heos = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+indexmap = { version = "2", features = ["serde"] }
+sha2 = "0.11"
 
 [lints]
 workspace = true
+
+# Scientific-tier test targets: the files excluded by vitest.fast.config.ts
+# (cavitationHord, chokedFlow, microfluidics, tankSelfPressurization).
+[[test]]
+name = "cavitation_hord"
+required-features = ["scientific"]
+
+[[test]]
+name = "choked_flow"
+required-features = ["scientific"]
+
+[[test]]
+name = "microfluidics"
+required-features = ["scientific"]
+
+[[test]]
+name = "tank_self_pressurization"
+required-features = ["scientific"]
