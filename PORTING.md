@@ -99,6 +99,21 @@ Read `AGENTS.md` first. Then:
 - Golden cross-checks against the TypeScript implementation for the leaves live in
   `crates/core/tests/golden/` (`gen_*.ts` regenerate them with `npx tsx`).
 
+- **Static views and failing getters**: `usercode::expression::ExprObject` has an additive
+  `try_get(&self, name) -> Result<Option<Value>, ExpressionError>` (default: `Ok(self.get(name))`) that the evaluator
+  uses for property reads, so a scope object can fail like a throwing JS getter (`param_bindings` static views).
+- **Reference identity → `Cow`/equality**: TypeScript returns the same config reference when nothing changed
+  (`withDerivedGeometry`, the formula-free path of `resolveNetworkParameters`). Rust returns `Cow::Borrowed`
+  (geometry) or an equal owned `ResolvedNetworkConfig` (bindings; check `resolved.is_empty()`).
+- **Dynamic field walks over typed entities** (repeat's Rule 1/2) run on the entity's persisted JSON form with the
+  `formula_fields` allowlists and decode back; no second per-component field table.
+- **JS number formatting** in messages goes through `js_number_to_string`; the one `toExponential`/`toPrecision`
+  consumer (`result_findings::fmt`) implements the JS "ties round to the larger n" rule privately.
+- **TS goldens for model-level utilities** (`gen_param_binding_cases.ts`, `gen_solid_property_cases.ts`,
+  `gen_model_advisor_cases.ts`, `gen_result_findings_cases.ts`): exact error strings, tables and findings.
+  Table values agree knot-for-knot; values to 1e-9 relative (libm `pow`/`log10` vs V8, amplified by the 8th-order
+  log-log polynomials).
+
 ## Pending tests
 
 Ported tests that are ignored until a dependency lands (remove the line when
@@ -108,7 +123,9 @@ re-enabled):
 - `tests/closure_params.rs` — `validate_network_surfaces_closure_params_errors` (pending `validate`);
   4 Swamee–Jain plumbing cases (pending `components`: `darcy_friction_factor`, `Pipe`, `Bend`);
   4 convection plumbing cases (pending `correlations`, real fluids, `HeatedPipe`);
-  4 end-to-end cases (pending `transient`, `solid_properties`, `solver::build_solver_context`).
+  4 end-to-end cases (pending `transient`, `solver::build_solver_context`; `solid_properties` is ported).
+  `structural_exclusion…` now asserts smuggled keys are rejected at decode (the persisted `schema::ClosureParams` is
+  `deny_unknown_fields`; the TypeScript resolver dropped them silently).
   The `H_RELAX == 0.5` / `FALLBACK_H_FLOOR == 5` assertions of the structural-exclusion case move to `correlations`.
 - `tests/outer_cycle.rs` — `fires_on_a_periodic_outer_orbit_and_leaves_the_result_bit_identical`: pending `transient`.
 - `tests/diagnostics.rs` — `h_floor_clamp_counter_fires_when_the_clamp_binds…` (pending `correlations`, real fluids);
@@ -116,14 +133,32 @@ re-enabled):
 - The `defineComponent compiler` block of `usercode.test.ts` is ported (rewritten for Rhai) in
   `tests/usercode_sandbox.rs`.
 
+- `tests/param_bindings.rs` — pending: `validate` (3 cases of `validate_network_with_bindings`, plus the
+  `validate_network == []` after the conduction-k case) and solver/transient (4 cases of `solver_equivalence`).
+- `tests/geometry.rs` — 2 cases pending `validate` (`validateNetwork` filters of `axialPosition` errors).
+- `tests/solid_properties.rs` — `validate_network_integration` pending `validate`.
+- `tests/solid_property_time_varying.rs` — 16 stubs: validate (transient accepts / steady rejects time tables, the
+  decoded-variants validate case), solver (`probe_thermal_subsystem`/`solve_steady` time-table defence, expression k in
+  steady solves, thermal-subsystem Jacobian vs FD) and transient (expression cp enthalpy telescoping, time-table cp/k
+  cadence, adaptive time-table landing / rejected trials).
+- `tests/split_pipe.rs` — 3 solver stubs (10-way physics equivalence, elevation split mdot, heatedPipe outlet
+  temperature). Every `validateNetwork(got) == []` assertion in `split_pipe.rs`, `repeat.rs` and the geometry/advisor
+  tests already calls `validate::validate_network`, which is the stub: those become live when `validate` lands.
+- `tests/result_findings.rs` — `shipped_examples_stay_quiet` pending the steady solver.
+- `tests/fluid_assignment.rs` — `solver_context_cases` pending `solver::build_solver_context` (the `ctx.fluidAssignment`
+  cases of `coreCleanup.test.ts` / `multiFluid.test.ts`).
+- App port: `src/ui/tests/repeatGuardParity.test.ts` has a UI half (`analyzeRepeatSelection`,
+  `analyzeSplitSelection`, `src/ui/repeatSelection.ts`): the rows are kept in `tests/repeat_guard_parity.rs` (execution
+  half, with the UI input of each row in comments); port the UI half alongside `repeatSelection` with the same rows.
+
 - `crates/core/tests/config.rs` — pending: `validate` port (`validate_network` is a
   stub returning no issues, `crates/core/src/validate/mod.rs`; replace it and
   re-enable):
   - `decode_and_validate_returns_semantic_validation_errors_for_well_formed_but_invalid_configs`
   - `rejects_prototype_keys_as_library_entries`
   - `accepts_a_library_entry_that_genuinely_owns_the_key_to_string`
-- `crates/core/tests/text_projection.rs` — pending: `validate` port (and
-  `param_bindings` for the first one):
+- `crates/core/tests/text_projection.rs` — pending: `validate` port (`param_bindings` is ported;
+  the first one only needs `validate` wired to call `resolve_network_parameters`):
   - `formula_bindings::surfaces_formula_resolution_errors_as_parse_errors_validation_phase`
   - `error_cases::full_validator_reports_a_dangling_endpoint_on_the_branch_line`
   - `error_cases::hands_out_a_work_in_progress_document_that_fails_solver_validation`
@@ -238,17 +273,17 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | `correlations`             | `correlations/*`, `correlations.ts`      | todo   |
 | `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | done (model); correlation-wrapper/solver-level tests pending |
 | `combustion`, `chemistry`, `constants` | `combustion/*`, `chemistry.ts`, `constants.ts` | done (model); junction/solver-level tests pending |
-| `solid_properties`         | `solidProperties.ts`                     | todo   |
-| `fluid_assignment`         | `fluidAssignment.ts`                     | todo   |
-| `param_bindings`, `formula_fields`, `geometry` | same names       | todo   |
-| `repeat`                   | `repeat.ts`                              | todo   |
+| `solid_properties`         | `solidProperties.ts`                     | done (solver-dependent tests pending) |
+| `fluid_assignment`         | `fluidAssignment.ts` (generic over the model type) | done   |
+| `param_bindings`, `formula_fields`, `geometry` | same names       | done (solver/validate tests pending) |
+| `repeat`                   | `repeat.ts`                              | done (solver/validate tests pending) |
 | `validate`                 | `validate.ts`, `validate/*`              | todo   |
 | `capillary`                | `capillary.ts`                           | todo   |
 | `logic_runtime`, `controller_runtime` | same names                    | todo   |
 | `solver`                   | `solver.ts`, `solver/*`                  | todo   |
 | `transient`                | `transient.ts`, `transient/*`            | todo   |
 | `continuation`             | `continuation.ts`                        | todo   |
-| `model_advisor`, `result_findings` | same names                       | todo   |
+| `model_advisor`, `result_findings` | same names                       | done (solver example tests pending) |
 
 ### Other crates
 

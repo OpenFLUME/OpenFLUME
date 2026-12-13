@@ -21,7 +21,8 @@
 //! A calibration that adjusts solver NUMERICS is scientifically indefensible:
 //! it would fit the integrator, not the physics. The following are
 //! therefore NOT reachable from this type — there is simply no field for
-//! them, and the resolver drops unknown keys, so they cannot be smuggled in:
+//! them, and the decoder rejects unknown keys (the TypeScript resolver dropped
+//! them silently), so they cannot be smuggled in:
 //!
 //!   - PTC constants, trust-region radii/growth, line-search parameters
 //!     (solver globalization);
@@ -40,8 +41,8 @@
 //!     (a singularity guard, not physics).
 //!
 //! If a reviewer asks "could the fit have touched the integrator?", the
-//! answer is structural: no field exists. (In Rust, `serde` ignores unknown
-//! keys on deserialisation, so the same holds for configs loaded from JSON.)
+//! answer is structural: no field exists, and the persisted type
+//! (`schema::ClosureParams`) is `deny_unknown_fields`.
 //!
 //! # The one non-closure member
 //!
@@ -116,67 +117,16 @@ pub struct SwameeJainClosureParams {
 
 // ---------------------------------------------------------------------------
 // The config-facing type (all groups optional; partials merge over defaults).
-// `Partial<T>` in the TS is a struct of `Option` fields here.
+//
+// The persisted form (`ClosureParams` and the `*Overrides` groups, `Partial<T>`
+// in the TS) is owned by the schema (`crate::schema`), which rejects unknown
+// keys at decode; it is re-exported here so callers of this module keep one
+// import path. This module owns defaults, resolution and validation.
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct DittusBoelterOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub leading_coefficient: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reynolds_exponent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prandtl_exponent: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct MiropolskiiOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub leading_coefficient: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reynolds_exponent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prandtl_exponent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub y_coefficient: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub y_density_exponent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub y_quality_exponent: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct SwameeJainOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub leading_coefficient: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub roughness_divisor: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reynolds_coefficient: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reynolds_exponent: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct ClosureParams {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dittus_boelter: Option<DittusBoelterOverrides>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub miropolskii: Option<MiropolskiiOverrides>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub swamee_jain: Option<SwameeJainOverrides>,
-    /// MATERIAL-PROPERTY nuisance parameter (NOT a closure): uniform
-    /// multiplier on every solid node's specific heat (constant cp values and
-    /// T-dependent cp curves alike; k is untouched). Default 1.
-    /// Represents the unrecorded copper-alloy heat capacity of the NBS line
-    /// relative to the NIST OFHC reference curve.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub solid_cp_scale: Option<f64>,
-}
+pub use crate::schema::{
+    ClosureParams, DittusBoelterOverrides, MiropolskiiOverrides, SwameeJainOverrides,
+};
 
 /// Fully-resolved form carried by the solver context (no optionals).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -228,9 +178,9 @@ pub fn resolve_closure_params(p: Option<&ClosureParams>) -> ResolvedClosureParam
         return DEFAULT_CLOSURE_PARAMS;
     };
     let d = &DEFAULT_CLOSURE_PARAMS;
-    let db = p.dittus_boelter.unwrap_or_default();
-    let mi = p.miropolskii.unwrap_or_default();
-    let sj = p.swamee_jain.unwrap_or_default();
+    let db = p.dittus_boelter.clone().unwrap_or_default();
+    let mi = p.miropolskii.clone().unwrap_or_default();
+    let sj = p.swamee_jain.clone().unwrap_or_default();
     ResolvedClosureParams {
         dittus_boelter: DittusBoelterClosureParams {
             leading_coefficient: db
@@ -318,9 +268,9 @@ fn check_all(p: &ClosureParams, errs: &mut Vec<String>) {
             }
         }
     };
-    let db = p.dittus_boelter.unwrap_or_default();
-    let mi = p.miropolskii.unwrap_or_default();
-    let sj = p.swamee_jain.unwrap_or_default();
+    let db = p.dittus_boelter.clone().unwrap_or_default();
+    let mi = p.miropolskii.clone().unwrap_or_default();
+    let sj = p.swamee_jain.clone().unwrap_or_default();
     run(
         db.leading_coefficient,
         "dittusBoelter.leadingCoefficient",
