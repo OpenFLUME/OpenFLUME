@@ -7,13 +7,26 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+# Enables the exhaustive all-fluid comparison against the CoolProp reference
+# tables (tests/reference_all.rs).
+scientific = []
+
 [dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 approx = { workspace = true }
+serde_json = { workspace = true }
+flate2 = "1"
+
+[[test]]
+name = "reference_all"
+required-features = ["scientific"]
+
+[[example]]
+name = "bench_flash"
 
 [lints]
 workspace = true

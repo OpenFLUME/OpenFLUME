@@ -245,7 +245,18 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 
 | Rust                       | Source                                   | Status |
 | -------------------------- | ---------------------------------------- | ------ |
-| `openflume-heos`           | CoolProp HEOS (C++), via coolprop-wasm   | todo   |
+| `openflume-heos`           | CoolProp HEOS (C++), via coolprop-wasm   | done   |
+
+`openflume-heos` ports CoolProp `a3c74302` (pure and pseudo-pure fluids, PT,
+HmassP, PSmass, PUmass, DmassT, DmassUmass, PQ, QT inputs, transport,
+surface tension, melting lines). Fluid data: `crates/heos/data/fluids.bin`
+(`scripts/rust-port/heos-pack-fluids.mjs`). Reference tables:
+`scripts/rust-port/heos-reference.mjs` → `crates/heos/tests/reference/`; key
+fluids in the fast tier (`tests/reference_key.rs`), all fluids under
+`--features scientific` (`tests/reference_all.rs`). Accepted deviations from
+coolprop-wasm are listed with their evidence in
+`crates/heos/tests/common/mod.rs` (`exception`, `WASM_ONLY_FAILURES`).
+Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 
 ### crates/core
 
