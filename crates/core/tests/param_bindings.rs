@@ -233,8 +233,7 @@ mod resolution {
             } => expect_close(*k, expected, 12),
             other => panic!("k must resolve to a constant, got {other:?}"),
         }
-        // validate_network({}) == [] is asserted once `validate` lands; see
-        // `validate_network_with_bindings` below.
+        assert_eq!(openflume_core::validate::validate_network(&config), Vec::<String>::new());
     }
 
     #[test]
@@ -591,28 +590,40 @@ mod immutability_and_determinism {
 }
 
 /* ------------------------------------------------------------------ */
-/* validate_network integration (pending `validate`)                   */
+/* validate_network integration                    */
 /* ------------------------------------------------------------------ */
 
 mod validate_network_with_bindings {
+    use super::*;
+    use openflume_core::validate::validate_network;
+
     #[test]
-    #[ignore = "pending: validate port"]
     fn returns_formula_errors_instead_of_semantic_errors_when_resolution_fails() {
-        // bind seg1.length to pipe('ghost').volume; validate_network returns
-        // exactly one error containing "Parameter binding".
+        let mut json = steady_base_json();
+        bind_component(&mut json, "seg1", "length", "pipe('ghost').volume");
+        let errors = validate_network(&cfg(&json));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("Parameter binding"), "{}", errors[0]);
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn runs_range_checks_against_resolved_values() {
-        // bind seg1.diameter to "-0.5": errors == ["Pipe seg1 diameter must be positive"].
+        let mut json = steady_base_json();
+        bind_component(&mut json, "seg1", "diameter", "-0.5"); // resolves fine, invalid range
+        assert_eq!(
+            validate_network(&cfg(&json)),
+            vec!["Pipe seg1 diameter must be positive".to_string()]
+        );
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn passes_when_resolved_values_are_valid_keeping_the_input_formulas_intact() {
-        // thermal_base with n1.volume = pipe('seg1').volume: validate == [].
-        // Also the conduction-k formula case above: validate_network == [].
+        let mut json = thermal_base_json();
+        bind_node(&mut json, "n1", "pipe('seg1').volume");
+        let config = cfg(&json);
+        assert_eq!(validate_network(&config), Vec::<String>::new());
+        let n1 = config.nodes.iter().find(|n| n.id == "n1").unwrap();
+        assert!(n1.volume.as_ref().unwrap().is_expr());
     }
 }
 

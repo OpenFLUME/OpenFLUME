@@ -91,10 +91,16 @@ mod with_derived_geometry_tests {
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn validate_network_resolves_geometry_first_so_a_model_only_sweep_can_run_darr_hartwig() {
-        // validateNetwork(cfg).filter(e => /axialPosition/.test(e)) == [] on the
-        // positioned line (the TS assertion of "fills convection axialPosition…").
+        // The TS assertion of "fills convection axialPosition…": a sweep that
+        // only writes correlation.model can still run Darr–Hartwig on a
+        // positioned line.
+        let cfg = line_config(false, None);
+        let axial: Vec<String> = openflume_core::validate::validate_network(&cfg)
+            .into_iter()
+            .filter(|e| e.contains("axialPosition"))
+            .collect();
+        assert_eq!(axial, Vec::<String>::new());
     }
 
     #[test]
@@ -123,9 +129,13 @@ mod with_derived_geometry_tests {
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn validate_network_reports_the_missing_axial_position_on_a_tee() {
-        // validateNetwork(cfg).some(e => /axialPosition/.test(e)) is true.
+        let cfg = line_config(true, None);
+        assert!(
+            openflume_core::validate::validate_network(&cfg)
+                .iter()
+                .any(|e| e.contains("axialPosition"))
+        );
     }
 
     #[test]

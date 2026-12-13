@@ -306,16 +306,42 @@ mod time_table_specs_validation {
         );
     }
 
-    #[test]
-    #[ignore = "pending: validate port"]
-    fn transient_mode_accepts_cp_k_time_tables() {
-        // validate_network(base transient with cp/k timeTable) == []
+    /// `base` of the TS "validate" block: transient, cp/k time tables.
+    fn time_table_network() -> Value {
+        let mut doc = base_doc();
+        doc["settings"] = json!({ "mode": "transient", "dt": 1, "endTime": 2, "tolerance": 1e-6, "maxIterations": 50 });
+        doc["solidNodes"] = json!([
+            { "id": "s1", "type": "solid", "x": 0, "y": 5, "temperature": 300, "mass": 1,
+              "cp": { "timeTable": [[0, 100], [10, 300]] } },
+            { "id": "amb", "type": "ambient", "x": 1, "y": 5, "temperature": 300 },
+        ]);
+        doc["conductors"] = json!([{ "id": "c1", "from": "s1", "to": "amb",
+            "type": { "kind": "conduction", "k": { "timeTable": [[0, 10], [10, 20]] },
+                      "area": 0.01, "length": 0.1 } }]);
+        doc
+    }
+
+    fn validate_doc(doc: &Value) -> Vec<String> {
+        openflume_core::validate::validate_network(&decode_network_config(doc).unwrap())
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
+    fn transient_mode_accepts_cp_k_time_tables() {
+        assert_eq!(validate_doc(&time_table_network()), Vec::<String>::new());
+    }
+
+    #[test]
     fn steady_mode_rejects_cp_and_k_time_tables_explicitly() {
-        // errors mention "Solid node s1" and "Conductor c1" with /timeTable.*transient mode/
+        // Never silently t = 0.
+        let mut steady = time_table_network();
+        steady["settings"] = json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 50 });
+        let errs = validate_doc(&steady);
+        let mentions = |who: &str| {
+            errs.iter()
+                .any(|e| e.contains(who) && e.contains("timeTable") && e.contains("transient mode"))
+        };
+        assert!(mentions("Solid node s1"), "{errs:?}");
+        assert!(mentions("Conductor c1"), "{errs:?}");
     }
 
     #[test]
@@ -549,8 +575,20 @@ mod decode_boundary_for_the_new_spec_shapes {
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn structurally_sound_new_variants_validate() {
-        // validate_network(decoded) == [] for the document above.
+        let decoded = decode_network_config(&with(json!({
+            "solidNodes": [
+                { "id": "w", "type": "solid", "x": 0, "y": 0, "temperature": 300, "mass": 1,
+                  "cp": { "expression": "300 + 0.5 * T", "tRange": [100, 400] } },
+                { "id": "amb", "type": "ambient", "x": 1, "y": 0, "temperature": 300 }],
+            "conductors": [{ "id": "c", "from": "w", "to": "amb",
+                "type": { "kind": "conduction", "k": { "timeTable": [[0, 10], [2, 20]] },
+                          "area": 0.01, "length": 0.1 } }],
+        })))
+        .unwrap();
+        assert_eq!(
+            openflume_core::validate::validate_network(&decoded),
+            Vec::<String>::new()
+        );
     }
 }

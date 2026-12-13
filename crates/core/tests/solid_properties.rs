@@ -834,13 +834,71 @@ mod spec_resolution_and_validation {
 }
 
 mod validate_network_integration {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+
+    fn base(solid_nodes: Value, conductors: Option<Value>) -> Value {
+        let mut c = json!({
+            "meta": { "name": "val", "version": 2 },
+            "settings": { "mode": "transient", "dt": 1, "endTime": 2, "tolerance": 1e-6, "maxIterations": 50 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+                { "id": "f2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 },
+            ],
+            "branches": [{ "id": "b", "from": "f1", "to": "f2",
+                           "component": { "type": "flowSource", "massFlow": 0 } }],
+            "solidNodes": solid_nodes,
+        });
+        if let Some(conductors) = conductors {
+            c["conductors"] = conductors;
+        }
+        c
+    }
+
+    fn solid(id: &str, x: f64, cp: Value) -> Value {
+        json!({ "id": id, "type": "solid", "x": x, "y": 5, "temperature": 300, "mass": 1, "cp": cp })
+    }
+
+    fn conductor(k: Value) -> Value {
+        json!([{ "id": "c1", "from": "s1", "to": "s2",
+                 "type": { "kind": "conduction", "k": k, "area": 0.01, "length": 0.1 } }])
+    }
+
+    fn validate(config: &Value) -> Vec<String> {
+        validate_network(&decode_network_config(config).unwrap())
+    }
+
     #[test]
-    #[ignore = "pending: validate port"]
     fn accepts_table_and_material_cp_rejects_bad_tables_legacy_messages_unchanged() {
-        // transient network with solids cp = {material: ofhc-copper} / table →
-        // validate_network == []; decreasing table → "strictly increasing";
-        // cp = -5 → "must have positive cp in transient mode"; conductor
-        // k = {material: "nope"} → an error mentioning "nope" and "c1".
+        let ok = base(
+            json!([
+                solid("s1", 0.0, json!({ "material": "ofhc-copper" })),
+                solid("s2", 1.0, json!({ "table": [[77, 190], [300, 385]] })),
+            ]),
+            Some(conductor(json!({ "material": "ofhc-copper" }))),
+        );
+        assert_eq!(validate(&ok), Vec::<String>::new());
+
+        let bad_table = base(
+            json!([solid("s1", 0.0, json!({ "table": [[300, 385], [77, 190]] }))]),
+            None,
+        );
+        assert!(validate(&bad_table).iter().any(|e| e.contains("strictly increasing")));
+
+        let legacy = base(json!([solid("s1", 0.0, json!(-5))]), None);
+        assert!(validate(&legacy)
+            .iter()
+            .any(|e| e.contains("must have positive cp in transient mode")));
+
+        let bad_k = base(
+            json!([solid("s1", 0.0, json!(385)), solid("s2", 1.0, json!(385))]),
+            Some(conductor(json!({ "material": "nope" }))),
+        );
+        assert!(validate(&bad_k)
+            .iter()
+            .any(|e| e.contains("nope") && e.contains("c1")));
     }
 }
 
