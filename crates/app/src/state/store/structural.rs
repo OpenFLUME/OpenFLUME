@@ -150,6 +150,31 @@ impl Store {
         Some(gid)
     }
 
+    // ── moving ──────────────────────────────────────────────────────────
+
+    /// Move canvas elements (nodes of either kind, subnetwork containers and
+    /// notes) to new top-left positions, as ONE undo step.  A move cannot change
+    /// a solver answer (canvas coordinates are never solver input), so it does
+    /// not stale a displayed result.
+    pub fn move_elements(&mut self, updates: &[(String, f64, f64)]) -> bool {
+        if updates.is_empty() {
+            return false;
+        }
+        self.edit_without_staling(|c| {
+            for (id, x, y) in updates {
+                if let Some(n) = c.nodes.iter_mut().find(|n| &n.id == id) {
+                    (n.x, n.y) = (*x, *y);
+                } else if let Some(n) = c.solid_nodes.iter_mut().flatten().find(|n| &n.id == id) {
+                    (n.x, n.y) = (*x, *y);
+                } else if let Some(g) = c.groups.iter_mut().flatten().find(|g| &g.id == id) {
+                    (g.x, g.y) = (*x, *y);
+                } else if let Some(n) = c.notes.iter_mut().flatten().find(|n| &n.id == id) {
+                    (n.x, n.y) = (*x, *y);
+                }
+            }
+        })
+    }
+
     // ── reordering (presentation only) ──────────────────────────────────
 
     /// Move one element within its own array (project-outline drag-reorder).

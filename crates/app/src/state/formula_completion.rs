@@ -31,12 +31,11 @@ use openflume_core::formula_fields::{
 };
 use openflume_core::schema::{BranchComponent, ConductionK, ConductorType, NetworkConfig, Param, SolidPropertySpec};
 use openflume_core::usercode::expression::expression_builtin_names;
-use openflume_core::usercode::formula_tokens::{
-    FormulaAccessor, FormulaToken, FormulaTokenKind, escape_formula_id, quote_formula_id, tokenize_formula,
+pub use openflume_core::usercode::formula_tokens::FormulaAccessor;
+use openflume_core::usercode::formula_tokens::{ FormulaToken, FormulaTokenKind, escape_formula_id, quote_formula_id, tokenize_formula,
 };
 use serde_json::Value;
 
-pub use openflume_core::usercode::formula_tokens::FormulaAccessor as Accessor;
 
 /// Every accessor, in catalog order.
 pub const ACCESSOR_ORDER: [FormulaAccessor; 8] = [

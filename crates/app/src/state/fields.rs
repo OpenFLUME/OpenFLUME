@@ -1,0 +1,276 @@
+//! Field tables for the property inspector: for every branch component type and
+//! conductor kind, which scalar fields exist, their label, quantity (for unit
+//! conversion) and whether they accept a formula.
+//!
+//! The persisted types are typed Rust enums, so the inspector edits them through
+//! their JSON form (the same approach core's `repeat` uses for the bindable-field
+//! walk): read a field with [`get_field`], write it with [`set_field`] (which
+//! round-trips through serde and therefore can never produce an invalid entity:
+//! a rejected write is an `Err`, not a corrupt model).  One table per kind keeps
+//! the inspector data-driven instead of a 3 000-line match.
+
+use openflume_core::schema::Param;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+
+use super::units::QuantityKind;
+use super::units::QuantityKind as Q;
+
+/// How a field is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// A `Param`: a number or `{ expr }` (formula-capable).
+    Param,
+    /// A plain JSON number (not formula-bindable).
+    Number,
+    /// A plain number stored in DEGREES but shown through the angle unit.
+    AngleDegrees,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FieldDef {
+    /// JSON (camelCase) key.
+    pub key: &'static str,
+    pub label: &'static str,
+    pub quantity: QuantityKind,
+    /// Unit shown for quantities outside the unit system (`N/m`, `W/K`…).
+    pub unit_note: Option<&'static str>,
+    /// Absent is meaningful (an unset optional field is shown blank).
+    pub optional: bool,
+    pub kind: FieldKind,
+    /// Drag / arrow step in display units.
+    pub step: f64,
+}
+
+impl FieldDef {
+    /// A formula-capable `Param` field.
+    pub const fn new(key: &'static str, label: &'static str, quantity: QuantityKind, step: f64) -> FieldDef {
+        f(key, label, quantity, step)
+    }
+    /// Mark the field optional (absent is meaningful).
+    pub const fn optional(self) -> FieldDef {
+        opt(self)
+    }
+    /// A unit outside the unit system, shown beside the field.
+    pub const fn with_note(self, n: &'static str) -> FieldDef {
+        note(self, n)
+    }
+}
+
+const fn f(key: &'static str, label: &'static str, quantity: QuantityKind, step: f64) -> FieldDef {
+    FieldDef { key, label, quantity, unit_note: None, optional: false, kind: FieldKind::Param, step }
+}
+const fn opt(mut d: FieldDef) -> FieldDef {
+    d.optional = true;
+    d
+}
+const fn note(mut d: FieldDef, n: &'static str) -> FieldDef {
+    d.unit_note = Some(n);
+    d
+}
+const fn num(mut d: FieldDef) -> FieldDef {
+    d.kind = FieldKind::Number;
+    d
+}
+
+const LEN: QuantityKind = Q::Length;
+const AREA: QuantityKind = Q::Area;
+const DIMLESS: QuantityKind = Q::Dimensionless;
+
+static PIPE: [FieldDef; 4] = [
+    f("length", "Length", LEN, 0.1),
+    f("diameter", "Diameter", LEN, 0.001),
+    f("roughness", "Roughness", LEN, 1e-6),
+    opt(f("elevationChange", "Elevation Change", LEN, 0.1)),
+];
+static VALVE: [FieldDef; 3] =
+    [f("area", "Area", AREA, 1e-4), f("cd", "Cd", DIMLESS, 0.01), f("position", "Position", DIMLESS, 0.01)];
+static ORIFICE: [FieldDef; 2] = [f("area", "Area", AREA, 1e-4), f("cd", "Discharge Coeff", DIMLESS, 0.01)];
+static CAV_VENTURI: [FieldDef; 3] = [
+    f("throatArea", "Throat Area", AREA, 1e-6),
+    f("cd", "Discharge Coeff", DIMLESS, 0.01),
+    opt(f("recoveryFactor", "Recovery Factor", DIMLESS, 0.01)),
+];
+static RESISTANCE: [FieldDef; 2] = [f("k", "K factor", DIMLESS, 0.1), f("area", "Area", AREA, 1e-4)];
+static CHECK_VALVE: [FieldDef; 2] = [f("area", "Area", AREA, 1e-4), f("cd", "Cd", DIMLESS, 0.01)];
+static DYNAMIC_CHECK: [FieldDef; 9] = [
+    f("area", "Area", AREA, 1e-4),
+    f("cd", "Cd", DIMLESS, 0.01),
+    opt(f("discArea", "Disc Area (defaults to Area)", AREA, 1e-4)),
+    note(f("mass", "Mass", DIMLESS, 0.001), "kg"),
+    note(f("springRate", "Spring Rate", DIMLESS, 10.0), "N/m"),
+    note(f("preload", "Preload", DIMLESS, 1.0), "N"),
+    note(f("damping", "Damping", DIMLESS, 0.1), "N·s/m"),
+    f("stroke", "Stroke", LEN, 1e-4),
+    opt(f("initialPosition", "Initial Position (0-1)", DIMLESS, 0.01)),
+];
+static RELIEF: [FieldDef; 4] = [
+    f("crackPressure", "Crack Pressure", Q::Pressure, 1e3),
+    f("fullOpenPressure", "Full Open Pressure", Q::Pressure, 1e3),
+    f("area", "Area", AREA, 1e-4),
+    f("cd", "Cd", DIMLESS, 0.01),
+];
+static PUMP: [FieldDef; 0] = [];
+static BEND: [FieldDef; 4] = [
+    f("diameter", "Diameter", LEN, 0.001),
+    num({
+        let mut d = f("angle", "Angle", Q::Angle, 1.0);
+        d.kind = FieldKind::AngleDegrees;
+        d
+    }),
+    f("rOverD", "R/D", DIMLESS, 0.1),
+    opt(f("roughness", "Roughness", LEN, 1e-6)),
+];
+static AREA_CHANGE: [FieldDef; 2] = [f("areaIn", "Area In", AREA, 1e-4), f("areaOut", "Area Out", AREA, 1e-4)];
+static FLOW_SOURCE: [FieldDef; 1] = [f("massFlow", "Mass Flow", Q::MassFlow, 0.01)];
+static REGULATOR: [FieldDef; 2] = [f("setPressure", "Set Pressure", Q::Pressure, 1e3), f("maxCdA", "Max CdA", AREA, 1e-4)];
+static HEATED_PIPE: [FieldDef; 6] = [
+    f("length", "Length", LEN, 0.1),
+    f("diameter", "Diameter", LEN, 0.001),
+    f("roughness", "Roughness", LEN, 1e-6),
+    opt(f("elevationChange", "Elevation Change", LEN, 0.1)),
+    note(f("ua", "UA", DIMLESS, 0.1), "W/K"),
+    f("wallTemperature", "Wall Temperature", Q::Temperature, 1.0),
+];
+static DP_TABLE: [FieldDef; 0] = [];
+static CUSTOM_RESISTANCE: [FieldDef; 1] = [f("area", "Area", AREA, 1e-4)];
+static RECT_CHANNEL: [FieldDef; 5] = [
+    f("width", "Width", LEN, 1e-5),
+    f("height", "Height (depth)", LEN, 1e-5),
+    f("length", "Length", LEN, 1e-3),
+    opt(f("roughness", "Roughness", LEN, 1e-7)),
+    opt(f("elevationChange", "Elevation Change", LEN, 1e-3)),
+];
+static CAPILLARY: [FieldDef; 11] = [
+    f("width", "Width", LEN, 1e-5),
+    f("height", "Height (depth)", LEN, 1e-5),
+    f("length", "Length", LEN, 1e-3),
+    opt(f("elevationChange", "Elevation Change", LEN, 1e-3)),
+    note(f("contactAngle", "Contact angle", DIMLESS, 1.0), "deg"),
+    opt(note(f("contactAngleTop", "Contact angle, top wall", DIMLESS, 1.0), "deg")),
+    opt(note(f("contactAngleBottom", "Contact angle, bottom wall", DIMLESS, 1.0), "deg")),
+    opt(note(f("contactAngleSides", "Contact angle, sidewalls", DIMLESS, 1.0), "deg")),
+    opt(note(f("surfaceTension", "Surface tension", DIMLESS, 0.001), "N/m (blank = 0.072)")),
+    opt(f("capillaryPressure", "Capillary pressure override", Q::Pressure, 10.0)),
+    opt(f("gasViscosity", "Gas viscosity", Q::Viscosity, 1e-6)),
+];
+static USER_COMPONENT: [FieldDef; 1] = [opt(f("area", "Area", AREA, 1e-4))];
+
+/// The scalar fields of a branch component type, in display order.
+pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
+    match type_name {
+        "pipe" => &PIPE,
+        "valve" => &VALVE,
+        "orifice" => &ORIFICE,
+        "cavitatingVenturi" => &CAV_VENTURI,
+        "resistance" => &RESISTANCE,
+        "checkValve" => &CHECK_VALVE,
+        "dynamicCheckValve" => &DYNAMIC_CHECK,
+        "reliefValve" => &RELIEF,
+        "pump" => &PUMP,
+        "bend" => &BEND,
+        "areaChange" => &AREA_CHANGE,
+        "flowSource" => &FLOW_SOURCE,
+        "regulator" => &REGULATOR,
+        "heatedPipe" => &HEATED_PIPE,
+        "dpTable" => &DP_TABLE,
+        "customResistance" => &CUSTOM_RESISTANCE,
+        "rectChannel" => &RECT_CHANNEL,
+        "capillaryChannel" => &CAPILLARY,
+        "userComponent" => &USER_COMPONENT,
+        _ => &[],
+    }
+}
+
+static CONDUCTION: [FieldDef; 2] = [f("area", "Area", AREA, 1e-3), f("length", "Length", LEN, 0.01)];
+static CONVECTION: [FieldDef; 1] = [f("area", "Area", AREA, 1e-3)];
+static RADIATION: [FieldDef; 3] =
+    [f("emissivity", "Emissivity", DIMLESS, 0.01), f("area", "Area", AREA, 1e-3), f("viewFactor", "View Factor", DIMLESS, 0.01)];
+
+/// The scalar fields of a conductor kind (conduction's `k` and convection's
+/// model editor are separate widgets).
+pub fn conductor_fields(kind: &str) -> &'static [FieldDef] {
+    match kind {
+        "conduction" => &CONDUCTION,
+        "convection" => &CONVECTION,
+        "radiation" => &RADIATION,
+        _ => &[],
+    }
+}
+
+/// The `Param` stored under `key`, when present and a number / `{ expr }`.
+pub fn get_param(entity: &impl Serialize, key: &str) -> Option<Param> {
+    serde_json::to_value(entity).ok()?.get(key).and_then(json_to_param)
+}
+
+/// A plain number stored under `key`.
+pub fn get_number(entity: &impl Serialize, key: &str) -> Option<f64> {
+    serde_json::to_value(entity).ok()?.get(key)?.as_f64()
+}
+
+/// The raw JSON under `key`.
+pub fn get_field(entity: &impl Serialize, key: &str) -> Option<Value> {
+    serde_json::to_value(entity).ok()?.get(key).cloned()
+}
+
+pub fn json_to_param(v: &Value) -> Option<Param> {
+    match v {
+        Value::Number(n) => n.as_f64().map(Param::Value),
+        Value::Object(o) => match (o.len(), o.get("expr")) {
+            (1, Some(Value::String(e))) => Some(Param::expr(e.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn param_to_json(p: &Param) -> Value {
+    match p {
+        Param::Value(v) => json!(v),
+        Param::Expr { expr } => json!({ "expr": expr }),
+    }
+}
+
+/// Set (`Some`) or clear (`None`, the key is removed) one field of an entity by
+/// its JSON key.  The entity is rebuilt through serde, so an invalid value is an
+/// `Err` and leaves the entity untouched.
+pub fn set_field<T: Serialize + DeserializeOwned>(entity: &mut T, key: &str, value: Option<Value>) -> Result<(), String> {
+    let Value::Object(mut map) = serde_json::to_value(&*entity).map_err(|e| e.to_string())? else {
+        return Err("entity is not an object".into());
+    };
+    patch_map(&mut map, key, value);
+    *entity = serde_json::from_value(Value::Object(map)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Set a nested field one level down (`correlation.diameter`).
+pub fn set_nested_field<T: Serialize + DeserializeOwned>(
+    entity: &mut T,
+    outer: &str,
+    key: &str,
+    value: Option<Value>,
+) -> Result<(), String> {
+    let Value::Object(mut map) = serde_json::to_value(&*entity).map_err(|e| e.to_string())? else {
+        return Err("entity is not an object".into());
+    };
+    let mut inner = match map.remove(outer) {
+        Some(Value::Object(o)) => o,
+        _ => Map::new(),
+    };
+    patch_map(&mut inner, key, value);
+    map.insert(outer.to_string(), Value::Object(inner));
+    *entity = serde_json::from_value(Value::Object(map)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn patch_map(map: &mut Map<String, Value>, key: &str, value: Option<Value>) {
+    match value {
+        Some(v) => {
+            map.insert(key.to_string(), v);
+        }
+        None => {
+            map.shift_remove(key);
+        }
+    }
+}

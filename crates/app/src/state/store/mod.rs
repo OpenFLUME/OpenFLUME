@@ -27,6 +27,7 @@
 //! displayed result stale (unless the edit provably cannot change a solver
 //! answer: notes, reordering), re-serialises the canonical text and autosaves.
 
+mod clipboard;
 mod edit;
 mod place;
 mod session;
@@ -42,6 +43,7 @@ use openflume_core::schema::{
 use openflume_core::text::{LineMap, ParseError, serialize_text_with_line_map};
 use openflume_core::variants::{apply_variant, diff_variant};
 
+pub use clipboard::{CLIP_FORMAT, ClipPayload};
 pub use place::{Placement, blank_fluid_node, blank_solid_node};
 pub use session::{ModelFileError, parse_model_file};
 pub use structural::{DuplicateCounts, Reorderable};
