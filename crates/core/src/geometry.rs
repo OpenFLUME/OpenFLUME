@@ -484,3 +484,26 @@ pub fn with_derived_geometry(config: &NetworkConfig) -> Cow<'_, NetworkConfig> {
     }
     Cow::Owned(next)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Math.hypot(a, b, c)` results of V8 (`[a, b, c, hypot]`, generated with
+    /// node on a deterministic corpus spanning six decades): bit-identical.
+    #[test]
+    fn hypot3_is_bit_identical_to_v8_math_hypot() {
+        let cases: Vec<[f64; 4]> =
+            serde_json::from_str(include_str!("../tests/golden/hypot3_cases.json")).unwrap();
+        assert_eq!(cases.len(), 40);
+        for [a, b, c, want] in cases {
+            assert_eq!(
+                js_hypot3(a, b, c).to_bits(),
+                want.to_bits(),
+                "hypot({a}, {b}, {c})"
+            );
+        }
+        assert_eq!(js_hypot3(0.0, 0.0, 0.0), 0.0);
+        assert_eq!(js_hypot3(3.0, 4.0, 0.0), 5.0);
+    }
+}
