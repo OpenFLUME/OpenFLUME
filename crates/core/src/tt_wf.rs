@@ -130,11 +130,11 @@ use crate::js_compat::{js_max, js_min, js_number_to_string};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TtWfParams {
     /// C_q — ratio of actual to energy-limited rewet-front speed,
-    /// dimensionless. Prior median 1; hard bounds [0.25, 4] (DESIGN).
+    /// dimensionless. Prior median 1; hard bounds \[0.25, 4\] (DESIGN).
     /// Identifiable from inter-station delay / warm-plateau duration.
     pub front_energy_factor: f64,
-    /// ΔT_h — rewet-to-dry hysteresis temperature separation [K]. Prior
-    /// scale ~1 K; hard bounds [0, 5] K (DESIGN); default 2 K matches the
+    /// ΔT_h — rewet-to-dry hysteresis temperature separation \[K\]. Prior
+    /// scale ~1 K; hard bounds \[0, 5\] K (DESIGN); default 2 K matches the
     /// existing D-H latch offset (`DH_HYSTERESIS`, SPEC §7.4).
     pub rewet_hysteresis_offset_k: f64,
 }
@@ -196,11 +196,11 @@ fn tt_wf_params_in_bounds(p: &TtWfParams) -> bool {
 /// it is not fitted").
 pub const TTWF_CHI_DRY: f64 = 0.02;
 
-/// ε_E: floor on E'_q [J/m] — keeps r_E finite for a pre-cooled wall;
+/// ε_E: floor on E'_q \[J/m\] — keeps r_E finite for a pre-cooled wall;
 /// 9+ orders below physical values (m'·c_p·ΔT ≳ 10³ J/m).
 pub const TTWF_FRONT_ENERGY_EPS: f64 = 1e-6;
 
-/// ε_u: smoothMin tolerance on advance RATES [1/s] (DESIGN: "a fixed
+/// ε_u: smoothMin tolerance on advance RATES \[1/s\] (DESIGN: "a fixed
 /// numerical tolerance, not a fitted parameter").
 pub const TTWF_SMOOTH_MIN_EPS: f64 = 1e-12;
 
@@ -213,7 +213,7 @@ pub const TTWF_SMOOTH_MIN_EPS: f64 = 1e-12;
 /// per accepted step by committing a proposed state from [`evaluate_tt_wf`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TtWfState {
-    /// Wetted fraction f_w ∈ [0,1]: subcell front coordinate z_q = z_left + f_w·Δz.
+    /// Wetted fraction f_w ∈ \[0,1\]: subcell front coordinate z_q = z_left + f_w·Δz.
     pub f_wet: f64,
     /// Rewet-hysteresis latch (DESIGN §"Drying and hysteresis").
     pub rewet_latched: bool,
@@ -247,7 +247,7 @@ pub fn init_tt_wf_state(tw: f64, t_wet: f64) -> TtWfState {
 // ---------------------------------------------------------------------------
 
 /// Wall energy context of the segment (DESIGN §2): wall mass per axial
-/// length m'_wall [kg/m] and the solid enthalpy integral H_s(T) [J/kg]
+/// length m'_wall \[kg/m\] and the solid enthalpy integral H_s(T) \[J/kg\]
 /// (∫cp dT — exact for tabulated cp via `PiecewiseLinearProperty::integral`;
 /// for constant cp, H_s(T) = cp·T). Only DIFFERENCES of H_s are used.
 #[derive(Clone, Copy)]
@@ -361,9 +361,9 @@ pub struct TtWfResult {
     pub q_dry: f64,
     /// W/m², q_W(T_w) — D-H DB/NB/TB map anchored at T_wet
     pub q_wet: f64,
-    /// Area-average wall→fluid flux (1−f)·q_F + f·q_W at the ACCEPTED f [W/m²].
+    /// Area-average wall→fluid flux (1−f)·q_F + f·q_W at the ACCEPTED f \[W/m²\].
     pub q_bar: f64,
-    /// Guarded secant h_eff = q_bar/(T_w − T_node) [W/m²K].
+    /// Guarded secant h_eff = q_bar/(T_w − T_node) \[W/m²K\].
     pub h_eff: f64,
     /// true if |T_w − T_node| < 0.1 K and the guarded secant was used.
     pub h_eff_guarded: bool,
@@ -376,7 +376,7 @@ pub struct TtWfResult {
     /// Un-blended regime label of the wet side at T_w (`Db`, `Nb`, `Tb` or `Fb`).
     pub wet_regime: DhRegime,
     // --- front evolution (DESIGN §2) ---
-    /// liquid availability ∈ [0,1]
+    /// liquid availability ∈ \[0,1\]
     pub chi_l: f64,
     /// m/s, liquid superficial velocity G·χ_l/ρ_l
     pub j_l: f64,
@@ -388,14 +388,14 @@ pub struct TtWfResult {
     pub r_liquid: f64,
     /// 1/s, r_q = smoothMin(r_E, r_L; ε_u)
     pub r_front: f64,
-    /// Equivalent segment-traversal speed r_q·Δz [m/s] (interpretive; the
+    /// Equivalent segment-traversal speed r_q·Δz \[m/s\] (interpretive; the
     /// f-evolution above is the conservative mesh-consistent form, H2).
     pub front_speed: f64,
     pub limiter: TtWfLimiter,
     // --- proposed next state (commit ONLY after step acceptance) ---
     pub proposed_state: TtWfState,
     pub latch_transition: TtWfLatchTransition,
-    /// true if the bounded update pulled f_trial back into [0,1].
+    /// true if the bounded update pulled f_trial back into \[0,1\].
     pub f_wet_clamped: bool,
     /// D-H validity guards that fired (pass-through; count via diagnostics).
     pub clamps: Vec<DhClampKind>,
@@ -468,13 +468,13 @@ pub fn tt_wf_liquid_availability(h_node: f64, sat: &DhSatState) -> f64 {
     js_min(1.0, js_max(0.0, chi))
 }
 
-/// Wetted perimeter of a circular tube, P_w = π·D [m].
+/// Wetted perimeter of a circular tube, P_w = π·D \[m\].
 pub fn tt_wf_wetted_perimeter(d: f64) -> f64 {
     std::f64::consts::PI * d
 }
 
 /// Wall energy per axial length the front must remove [J/m]:
-///   E'_q = m'_wall·[H_s(T_w) − H_s(T_DNB)]⁺ + ε_E
+///   E'_q = m'_wall·\[H_s(T_w) − H_s(T_DNB)\]⁺ + ε_E
 /// (DESIGN §2 with the H3 cold-wall floor, see header). E'_q only limits
 /// the GEOMETRIC front advance; it is not an energy sink.
 pub fn tt_wf_front_energy_per_length(wall: &TtWfWallContext<'_>, tw: f64, t_dnb: f64) -> f64 {

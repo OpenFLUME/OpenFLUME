@@ -137,24 +137,24 @@ use std::cell::Cell;
 use crate::js_compat::{js_max, js_min, js_pow};
 use crate::schema::DEFAULT_GRAVITY;
 
-/// Standard-gravity magnitude [m/s²] — the schema default along −z.
+/// Standard-gravity magnitude \[m/s²\] — the schema default along −z.
 const STANDARD_GRAVITY: f64 = -DEFAULT_GRAVITY.z;
 
 // ---------------------------------------------------------------------------
 // Numerics guards (solver devices, NOT physics constants — each cited)
 // ---------------------------------------------------------------------------
 
-/// T_w blend half-width at T_wet,eff / T_DNB [K] (implementer smoothing).
+/// T_w blend half-width at T_wet,eff / T_DNB \[K\] (implementer smoothing).
 pub const DH_BLEND_HALF_WIDTH: f64 = 0.5;
-/// T_w blend half-width at T_sat for the DB extension [K].
+/// T_w blend half-width at T_sat for the DB extension \[K\].
 pub const DH_DB_BLEND_HALF_WIDTH: f64 = 0.25;
-/// Rewet hysteresis offset [K] (implementer addition, ΔT_hyst ≈ 2 K).
+/// Rewet hysteresis offset \[K\] (implementer addition, ΔT_hyst ≈ 2 K).
 pub const DH_HYSTERESIS: f64 = 2.0;
-/// |T_w − T_node| guard for the h_eff secant [K] (see module header).
+/// |T_w − T_node| guard for the h_eff secant \[K\] (see module header).
 pub const DH_DT_NODE_GUARD: f64 = 0.1;
 /// Re_l floor: NB carries Re_l^(−0.332) — a negative exponent needs Re_l > 0.
 const DH_RE_L_FLOOR: f64 = 1.0;
-/// L floor [m] — guard L ≥ ~1 node length at the quench front.
+/// L floor \[m\] — guard L ≥ ~1 node length at the quench front.
 pub const DH_L_FRONT_MIN: f64 = 0.05;
 /// Re_l,in validity clamp window (fit 18,400–433,000 with generous margin).
 pub const DH_RE_LIN_MIN: f64 = 1e4;
@@ -164,7 +164,7 @@ const DH_PNORM_EPS: f64 = 1e-30;
 /// Nu_IAF smoothstep ramp edges in x_e (replaces P1's hard x_e > 1 switch).
 const DH_IAF_RAMP_XE_LO: f64 = 0.9;
 const DH_IAF_RAMP_XE_HI: f64 = 1.0;
-/// IAF buoyancy-bracket (T_w − T_sat) floor [K] — binds only in the counted
+/// IAF buoyancy-bracket (T_w − T_sat) floor \[K\] — binds only in the counted
 /// regimeCollapse state (in-envelope T_w > T_wet ⇒ T_w − T_sat ≳ 4 K).
 const DH_IAF_DT_FLOOR: f64 = 0.1;
 
@@ -225,7 +225,7 @@ pub fn darr_hartwig_k(re_lin: f64) -> f64 {
     5.26e-5 * re_lin + 0.11
 }
 
-/// Actual (non-equilibrium) quality x_a = (x_e^(−K) + 1)^(−1/K)  [P1 Eq. 7].
+/// Actual (non-equilibrium) quality x_a = (x_e^(−K) + 1)^(−1/K)  \[P1 Eq. 7\].
 /// x_a = 0 for x_e ≤ 0 (subcooled: DF term off, P1 p. 13). x_a < x_e always
 /// and → 1 only as x_e → ∞; the 0.99→1 snap of P1 p. 13 is intentionally NOT
 /// applied (continuity choice — deviation ≪ 1 %).
@@ -257,7 +257,7 @@ pub fn darr_hartwig_vapor_temperature(xe: f64, xa: f64, hfg: f64, cpv_sat: f64, 
 }
 
 /// Vapor volume (void) fraction, slip ratio = 1  [P1 Eq. 5]:
-/// α = [1 + (ρ_v/ρ_l,sat)·((1−x_a)/x_a)]⁻¹,  ρ_v at (T_v, P).
+/// α = \[1 + (ρ_v/ρ_l,sat)·((1−x_a)/x_a)\]⁻¹,  ρ_v at (T_v, P).
 fn darr_hartwig_void_fraction(xa: f64, rho_v: f64, rho_l_sat: f64) -> f64 {
     if !(xa > 0.0) {
         return 0.0;
@@ -319,7 +319,7 @@ pub fn darr_hartwig_wet_temperature(
     }
 }
 
-/// T_DNB = T_sat(P) + 2 K  [P1 Eq. 19, Table 1 — LH2-specific].
+/// T_DNB = T_sat(P) + 2 K  \[P1 Eq. 19, Table 1 — LH2-specific\].
 pub fn darr_hartwig_dnb_temperature(t_sat: f64) -> f64 {
     t_sat + 2.0
 }
@@ -345,7 +345,7 @@ pub fn darr_hartwig_blend_weight(tw: f64, tb: f64, half_width: f64) -> f64 {
     s * s * (3.0 - 2.0 * s)
 }
 
-/// Liquid Dittus–Boelter h_DB = 0.023·Re_l^0.8·Pr_l^0.4·k_l/D  [P1 Eq. 14].
+/// Liquid Dittus–Boelter h_DB = 0.023·Re_l^0.8·Pr_l^0.4·k_l/D  \[P1 Eq. 14\].
 /// Used inside NB (Eq. 13) and as the sub-T_sat implementer extension.
 pub fn darr_hartwig_liquid_db_h(g: f64, d: f64, sat: &DhSatState) -> f64 {
     let re_l = js_max((g * d) / sat.muf, DH_RE_L_FLOOR);
@@ -357,7 +357,7 @@ pub fn darr_hartwig_liquid_db_h(g: f64, d: f64, sat: &DhSatState) -> f64 {
 /// h-singularity as ΔT → 0):
 ///   q″_NB = 61.6·Re_l^(−0.332)·(c_p,l/h_fg)^(−0.254)·ΔT^0.746·h_DB
 /// Algebraically identical to h_NB·ΔT with h_NB = 61.6·Re_l^(−0.332)·
-/// Ja_l^(−0.254)·h_DB, Ja_l = c_p,l·ΔT/h_fg  [P1 Eqs. 13–16].
+/// Ja_l^(−0.254)·h_DB, Ja_l = c_p,l·ΔT/h_fg  \[P1 Eqs. 13–16\].
 /// ΔT = T_w − T_sat ≥ 0 (clamped at 0; the DB blend covers the seam).
 pub fn darr_hartwig_nucleate_boiling_flux(g: f64, d: f64, sat: &DhSatState, d_t_sat: f64) -> f64 {
     let re_l = js_max((g * d) / sat.muf, DH_RE_L_FLOOR);
@@ -374,7 +374,7 @@ pub struct DhFilmCtx<'a> {
     pub xe: f64,
     pub xa: f64,
     pub tv: f64,
-    /// vapor density at (T_v, P) [P1 Eq. 5]
+    /// vapor density at (T_v, P) \[P1 Eq. 5\]
     pub rho_v: f64,
     pub sat: &'a DhSatState,
     pub vapor_props: &'a dyn Fn(f64) -> DhVaporProps,
@@ -394,12 +394,12 @@ impl std::fmt::Debug for DhFilmCtx<'_> {
     }
 }
 
-/// Film-boiling heat flux q″_FB = Nu_FB·k_v,sat·(T_w − T_v)/D  [P1 Eq. 11]
+/// Film-boiling heat flux q″_FB = Nu_FB·k_v,sat·(T_w − T_v)/D  \[P1 Eq. 11\]
 /// with the p-norm Nu_FB = (Nu_IAF^0.75 + Nu_DF^0.75)^(4/3)  [P1 Eq. 10,
 /// Table 1 — super-additive combiner, p = 3/4 < 1 intended].
 ///
 /// Nu_DF = 0.015·Re_tp^0.8774·Pr_v,f^0.6112, Re_tp = G·x_a·D/(μ_v,f·α)
-/// [P1 Table 1]; OFF for x_e ≤ 0 (P1 p. 13). Film temperature
+/// \[P1 Table 1\]; OFF for x_e ≤ 0 (P1 p. 13). Film temperature
 /// T_f = ½(T_w + T_v) [not defined in P1 — standard Rohsenow/Groeneveld
 /// DFFB usage adopted].
 ///
@@ -409,7 +409,7 @@ impl std::fmt::Debug for DhFilmCtx<'_> {
 /// Eq. (6)], multiplied by the smoothstep ramp S(x_e).
 ///
 /// At x_a → 1 this reduces continuously to the SP-vapor limit
-/// Nu_SP = 0.015·(G·D/μ_v,f)^0.8774·Pr_v,f^0.6112  [P1 Eq. 12].
+/// Nu_SP = 0.015·(G·D/μ_v,f)^0.8774·Pr_v,f^0.6112  \[P1 Eq. 12\].
 pub fn darr_hartwig_film_boiling_flux(ctx: &DhFilmCtx<'_>, tw: f64) -> f64 {
     let sat = ctx.sat;
     let tf = 0.5 * (tw + ctx.tv);
@@ -532,7 +532,7 @@ impl<'a> DhRegimeMap<'a> {
         }
     }
 
-    /// Linear transition bridge [P1 Eq. 17] — C0 at both anchors by construction.
+    /// Linear transition bridge \[P1 Eq. 17\] — C0 at both anchors by construction.
     fn q_tb(&self, tw: f64) -> f64 {
         ((self.q_nb_at_dnb() - self.q_fb_at_wet()) * (tw - self.t_wet_anchor))
             / (self.t_dnb - self.t_wet_anchor)
@@ -669,9 +669,9 @@ pub struct DhEvaluateArgs<'a> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DhResult {
-    /// Heat flux wall → fluid [W/m²], signed (negative: fluid heats wall).
+    /// Heat flux wall → fluid \[W/m²\], signed (negative: fluid heats wall).
     pub q_flux: f64,
-    /// Secant h_eff = q″/(T_w − T_node), guarded (see module header) [W/m²K].
+    /// Secant h_eff = q″/(T_w − T_node), guarded (see module header) \[W/m²K\].
     pub h_eff: f64,
     pub regime: DhRegime,
     /// un-latched rewet temperature used this call

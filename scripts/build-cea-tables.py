@@ -38,7 +38,7 @@ Physics (see docs/combustion.md for the full derivation):
               (the runtime's stated "frozen downstream of the chamber"
               simplification — see combustion_gas.rs).
     - muPaS   equilibrium viscosity [Pa*s] (CEA reports millipoise; *1e-4)
-    - cstar   CEA's characteristic velocity c* [m/s] — shipped ONLY as a
+    - cstar   CEA's characteristic velocity c* \\[m/s\\] — shipped ONLY as a
               validation reference for the solved network's emergent
               c* = Pc*At/mdot; the runtime never reads this field.
 
@@ -247,20 +247,20 @@ def emit_file(tables: dict[str, dict[str, np.ndarray]], cea_version: str) -> str
     lines.append("/// One propellant pair's chamber-equilibrium table, `[pc_index][of_index]`.")
     lines.append("#[derive(Debug)]")
     lines.append("pub struct CeaChamberTable {")
-    lines.append("    /// Chamber stagnation pressure grid [Pa], strictly increasing.")
+    lines.append("    /// Chamber stagnation pressure grid \\[Pa\\], strictly increasing.")
     lines.append("    pub pc_grid_pa: [f64; N_PC],")
     lines.append("    /// Oxidizer/fuel mass-ratio grid, strictly increasing.")
     lines.append("    pub of_grid: [f64; N_OF],")
-    lines.append("    /// Equilibrium chamber (stagnation) temperature [K].")
+    lines.append("    /// Equilibrium chamber (stagnation) temperature \\[K\\].")
     lines.append("    pub t0: [[f64; N_OF]; N_PC],")
-    lines.append("    /// Equilibrium mixture molecular weight [kg/mol].")
+    lines.append("    /// Equilibrium mixture molecular weight \\[kg/mol\\].")
     lines.append("    pub mw: [[f64; N_OF]; N_PC],")
     lines.append("    /// CEA isentropic exponent gamma_s — the frozen-flow ideal-gas surrogate;")
     lines.append("    /// see the script header for why this is not cp_eq/cv_eq.")
     lines.append("    pub gamma_s: [[f64; N_OF]; N_PC],")
-    lines.append("    /// Equilibrium viscosity [Pa*s].")
+    lines.append("    /// Equilibrium viscosity \\[Pa*s\\].")
     lines.append("    pub mu_pa_s: [[f64; N_OF]; N_PC],")
-    lines.append("    /// CEA characteristic velocity c* [m/s] — validation reference only;")
+    lines.append("    /// CEA characteristic velocity c* \\[m/s\\] — validation reference only;")
     lines.append("    /// the runtime combustor model never reads this field.")
     lines.append("    pub cstar: [[f64; N_OF]; N_PC],")
     lines.append("}")

@@ -31,20 +31,20 @@ pub const N_OF: usize = 33;
 /// One propellant pair's chamber-equilibrium table, `[pc_index][of_index]`.
 #[derive(Debug)]
 pub struct CeaChamberTable {
-    /// Chamber stagnation pressure grid [Pa], strictly increasing.
+    /// Chamber stagnation pressure grid \[Pa\], strictly increasing.
     pub pc_grid_pa: [f64; N_PC],
     /// Oxidizer/fuel mass-ratio grid, strictly increasing.
     pub of_grid: [f64; N_OF],
-    /// Equilibrium chamber (stagnation) temperature [K].
+    /// Equilibrium chamber (stagnation) temperature \[K\].
     pub t0: [[f64; N_OF]; N_PC],
-    /// Equilibrium mixture molecular weight [kg/mol].
+    /// Equilibrium mixture molecular weight \[kg/mol\].
     pub mw: [[f64; N_OF]; N_PC],
     /// CEA isentropic exponent gamma_s — the frozen-flow ideal-gas surrogate;
     /// see the script header for why this is not cp_eq/cv_eq.
     pub gamma_s: [[f64; N_OF]; N_PC],
-    /// Equilibrium viscosity [Pa*s].
+    /// Equilibrium viscosity \[Pa*s\].
     pub mu_pa_s: [[f64; N_OF]; N_PC],
-    /// CEA characteristic velocity c* [m/s] — validation reference only;
+    /// CEA characteristic velocity c* \[m/s\] — validation reference only;
     /// the runtime combustor model never reads this field.
     pub cstar: [[f64; N_OF]; N_PC],
 }

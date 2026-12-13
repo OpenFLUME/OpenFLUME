@@ -117,7 +117,7 @@ use crate::js_compat::{js_max, js_min, js_number_to_string};
 /// Roundoff guard for the post-solve bounds check (see module header).
 pub const FLUID_FRONT_BOUNDS_TOL: f64 = 1e-12;
 
-/// The dry-side gate g(a) = a²(3 − 2a) — the C1 smoothstep on [0,1]:
+/// The dry-side gate g(a) = a²(3 − 2a) — the C1 smoothstep on \[0,1\]:
 /// g(0) = 0 (no cryogenic inventory ⇒ no dry-side wall exchange), g(1) = 1
 /// (full D-H dry-side map), zero slope at both ends (no kink into the h-map
 /// as the front opens/closes the gate). The input is clamped defensively;
@@ -136,16 +136,16 @@ pub fn fluid_front_gate(a: f64) -> f64 {
 /// immutable per solve (config geometry).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FluidFrontSharedState {
-    /// Accepted cryogenic front fraction a_i ∈ [0,1] per internal node id.
+    /// Accepted cryogenic front fraction a_i ∈ \[0,1\] per internal node id.
     pub a: IndexMap<String, f64>,
-    /// Boundary input value a_bnd ∈ [0,1] per boundary node id (from the
+    /// Boundary input value a_bnd ∈ \[0,1\] per boundary node id (from the
     /// node's `fluidFrontInlet` config field; absent ⇒ 0). Used ONLY as the
     /// upwind value of flow ENTERING the domain — an outflow through the
     /// boundary carries the internal node's a (pure upwind, reversal-safe).
     pub boundary: IndexMap<String, f64>,
     /// Ordered internal node ids (the transport unknowns).
     pub node_ids: Vec<String>,
-    /// Node fluid mass m_i = ρ_i·V_i [kg] at the PREVIOUS accepted state
+    /// Node fluid mass m_i = ρ_i·V_i \[kg\] at the PREVIOUS accepted state
     /// (the a^n storage partner of the BE update). Seeded from the IC at
     /// t = 0 and re-recorded at every accepted-step commit.
     pub prev_mass: IndexMap<String, f64>,
@@ -168,27 +168,27 @@ pub struct FluidFrontAdvectionInput<'a> {
     pub node_ids: &'a [String],
     /// Network branches (endpoint ids only).
     pub branches: &'a [FluidFrontBranch<'a>],
-    /// ACCEPTED end-of-step branch mass flow rates [kg/s] (sign: from → to).
+    /// ACCEPTED end-of-step branch mass flow rates \[kg/s\] (sign: from → to).
     pub mdots: &'a [f64],
-    /// Node fluid mass m_i^{n+1} = ρ_i·V_i [kg] at the accepted state (0 ⇒
+    /// Node fluid mass m_i^{n+1} = ρ_i·V_i \[kg\] at the accepted state (0 ⇒
     /// a zero-storage node: the BE equation degenerates to the algebraic
     /// well-mixed pass-through Σ_in mdot·a_up = Σ_out mdot·a_i).
     pub mass: &'a IndexMap<String, f64>,
-    /// Node fluid mass m_i^n [kg] at the previous accepted state.
+    /// Node fluid mass m_i^n \[kg\] at the previous accepted state.
     pub prev_mass: &'a IndexMap<String, f64>,
     /// Accepted previous fractions a_i^n.
     pub a_prev: &'a IndexMap<String, f64>,
     /// Boundary input values a_bnd (missing boundary ⇒ 0).
     pub boundary: &'a IndexMap<String, f64>,
-    /// Accepted step size dt > 0 [s].
+    /// Accepted step size dt > 0 \[s\].
     pub dt: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FluidFrontAdvectionResult {
-    /// Next accepted fractions a_i^{n+1} ∈ [0,1] per internal node id.
+    /// Next accepted fractions a_i^{n+1} ∈ \[0,1\] per internal node id.
     pub a_next: IndexMap<String, f64>,
-    /// Number of nodes whose solved value lay outside [0,1] by MORE than the
+    /// Number of nodes whose solved value lay outside \[0,1\] by MORE than the
     /// roundoff guard [`FLUID_FRONT_BOUNDS_TOL`] and was clamped — a
     /// NON-conservative correction (must be 0 in every nominal run; counted
     /// in diagnostics by the caller).

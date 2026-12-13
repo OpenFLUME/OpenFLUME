@@ -57,7 +57,7 @@ pub trait CombustionModel: Send + Sync {
         p_pa: f64,
         mdot_by_role: &IndexMap<String, f64>,
     ) -> Result<CombustionProductEvaluation, CombustionError>;
-    /// Adiabatic chamber temperature T0 [K], derivatives chained from the
+    /// Adiabatic chamber temperature T0 \[K\], derivatives chained from the
     /// seeded (pressure, mass-flow) duals. Primal value must equal
     /// `evaluate(...).gas.t0` at the same arguments.
     fn chamber_t0_dual(&self, p_pa: Dual, mdot_by_role: &IndexMap<String, Dual>) -> Dual;

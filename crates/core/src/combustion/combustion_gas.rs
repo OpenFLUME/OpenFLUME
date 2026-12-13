@@ -89,7 +89,7 @@ pub fn combustion_gas_bounds(propellants: CombustionPropellants) -> CombustionGa
 
 /// Interpolate the equilibrium chamber gas state at (`pc_pa`, `of`).
 ///
-/// `pc_pa`: chamber stagnation pressure [Pa], must be > 0.
+/// `pc_pa`: chamber stagnation pressure \[Pa\], must be > 0.
 /// `of`: oxidizer/fuel mass ratio, must be > 0.
 pub fn lookup_combustion_gas(
     propellants: CombustionPropellants,
@@ -128,7 +128,7 @@ pub fn lookup_combustion_gas(
     })
 }
 
-/// Adiabatic chamber temperature T0 [K] at (`pc_pa`, `of`) with derivative
+/// Adiabatic chamber temperature T0 \[K\] at (`pc_pa`, `of`) with derivative
 /// propagation — the dual-number mirror of
 /// `lookup_combustion_gas(...).state.t0` for the reacting-junction Newton
 /// residual (`solver::kernel`).
@@ -210,7 +210,7 @@ fn ln_pc_grid_of(propellants: CombustionPropellants) -> &'static [f64; N_PC] {
 struct Bracket {
     i0: usize,
     i1: usize,
-    /// Interpolation fraction in [0, 1] between grid[i0] and grid[i1].
+    /// Interpolation fraction in \[0, 1\] between grid\[i0\] and grid\[i1\].
     t: f64,
     clamped: bool,
 }
