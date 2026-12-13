@@ -53,9 +53,11 @@ fn catches_dangling_conductor_endpoint() {
                      "type": { "kind": "conduction", "k": 10, "area": 0.01, "length": 0.1 } }]),
         ),
     ]);
-    assert!(errors(&cfg)
-        .iter()
-        .any(|e| e.contains("missing node") && e.contains("s2")));
+    assert!(
+        errors(&cfg)
+            .iter()
+            .any(|e| e.contains("missing node") && e.contains("s2"))
+    );
 }
 
 #[test]
@@ -68,9 +70,11 @@ fn catches_convection_without_fluid_endpoint() {
                      "type": { "kind": "convection", "h": 100, "area": 0.01 } }]),
         ),
     ]);
-    assert!(errors(&cfg)
-        .iter()
-        .any(|e| e.contains("convection") && e.contains("fluid")));
+    assert!(
+        errors(&cfg)
+            .iter()
+            .any(|e| e.contains("convection") && e.contains("fluid"))
+    );
 }
 
 #[test]
@@ -87,9 +91,11 @@ fn catches_radiation_with_fluid_endpoint() {
                      "type": { "kind": "radiation", "emissivity": 0.5, "area": 0.01, "viewFactor": 1 } }]),
         ),
     ]);
-    assert!(errors(&cfg)
-        .iter()
-        .any(|e| e.contains("radiation") && e.contains("solid")));
+    assert!(
+        errors(&cfg)
+            .iter()
+            .any(|e| e.contains("radiation") && e.contains("solid"))
+    );
 }
 
 #[test]

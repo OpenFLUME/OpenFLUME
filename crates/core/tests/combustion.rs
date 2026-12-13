@@ -323,7 +323,10 @@ mod junction_validation {
     #[test]
     fn requires_kinetic_energy_the_coupled_enthalpy_system() {
         let errors = validation_errors(|cfg| {
-            cfg["settings"].as_object_mut().unwrap().remove("kineticEnergy");
+            cfg["settings"]
+                .as_object_mut()
+                .unwrap()
+                .remove("kineticEnergy");
         });
         assert!(joined(&errors).contains("require settings.kineticEnergy"));
     }
@@ -365,7 +368,8 @@ mod junction_validation {
 
     #[test]
     fn rejects_an_out_of_range_efficiency() {
-        let errors = validation_errors(|cfg| cfg["junctions"][0]["model"]["efficiency"] = json!(1.5));
+        let errors =
+            validation_errors(|cfg| cfg["junctions"][0]["model"]["efficiency"] = json!(1.5));
         assert!(joined(&errors).contains("efficiency must be a finite number"));
     }
 
@@ -383,8 +387,14 @@ mod junction_validation {
     #[test]
     fn requires_a_product_stream_branch_besides_the_inlets() {
         let errors = validation_errors(|cfg| {
-            cfg["branches"].as_array_mut().unwrap().retain(|b| b["id"] != "out");
-            cfg["nodes"].as_array_mut().unwrap().retain(|n| n["id"] != "exhaust");
+            cfg["branches"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|b| b["id"] != "out");
+            cfg["nodes"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|n| n["id"] != "exhaust");
         });
         assert!(joined(&errors).contains("no product-stream branch"));
     }
@@ -394,7 +404,10 @@ mod junction_validation {
         let errors = validation_errors(|cfg| {
             // "out" connects gas -> gas; retarget it at the RP-1 tank.
             cfg["branches"][2]["to"] = json!("fuelTank");
-            cfg["nodes"].as_array_mut().unwrap().retain(|n| n["id"] != "exhaust");
+            cfg["nodes"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|n| n["id"] != "exhaust");
         });
         assert!(!errors.is_empty());
     }

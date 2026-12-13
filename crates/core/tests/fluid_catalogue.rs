@@ -187,9 +187,10 @@ mod validate_network_with_the_full_catalogue {
     #[test]
     fn rejects_unknown_fluid_names_with_a_catalogue_aware_message() {
         let errs = validate_real_fluid("Unobtanium");
-        assert!(errs
-            .iter()
-            .any(|e| e.contains("\"Unobtanium\"") && e.contains("not a CoolProp HEOS fluid")));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("\"Unobtanium\"") && e.contains("not a CoolProp HEOS fluid"))
+        );
     }
 
     #[test]

@@ -91,7 +91,11 @@ mod multi_fluid_validation {
             .unwrap()
             .push(pipe("mix", "w_j", "o_j", 0.2, 0.01));
         let errors = validate(&config);
-        assert!(errors.iter().any(|e| e.contains("connects different fluids")));
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("connects different fluids"))
+        );
         assert!(errors.iter().any(|e| e.contains("mix")));
     }
 
@@ -117,26 +121,32 @@ mod multi_fluid_validation {
             "branches": [{ "id": "b1", "from": "A", "to": "B",
                            "component": { "type": "orifice", "area": 0.001, "cd": 0.6 } }],
         });
-        assert!(validate(&config)
-            .iter()
-            .any(|e| e.contains("not supported in multi-fluid networks")));
+        assert!(
+            validate(&config)
+                .iter()
+                .any(|e| e.contains("not supported in multi-fluid networks"))
+        );
     }
 
     #[test]
     fn rejects_a_node_that_names_a_missing_fluid() {
         let mut config = single_fluid_pipe();
         config["nodes"][0]["fluid"] = json!("ghost");
-        assert!(validate(&config)
-            .iter()
-            .any(|e| e.contains("unknown fluid \"ghost\"")));
+        assert!(
+            validate(&config)
+                .iter()
+                .any(|e| e.contains("unknown fluid \"ghost\""))
+        );
     }
 
     #[test]
     fn rejects_an_empty_named_fluid_key() {
         let mut config = single_fluid_pipe();
         config["fluids"] = json!({ "": { "model": "incompressible", "preset": "water" } });
-        assert!(validate(&config)
-            .iter()
-            .any(|e| e.contains("Named fluid keys must be non-empty")));
+        assert!(
+            validate(&config)
+                .iter()
+                .any(|e| e.contains("Named fluid keys must be non-empty"))
+        );
     }
 }

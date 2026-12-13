@@ -341,26 +341,47 @@ mod validation_and_text_format {
             &[("c", "in", "out", cap(json!({})))],
         );
         cfg["fluid"] = json!({ "model": "idealGas", "preset": "air" });
-        assert!(validate(&cfg).iter().any(|e| e.contains("requires an incompressible")));
+        assert!(
+            validate(&cfg)
+                .iter()
+                .any(|e| e.contains("requires an incompressible"))
+        );
     }
 
     #[test]
     fn forbids_ordinary_components_on_dry_nodes() {
         let cfg = net(
-            &[("in", false, Some(true)), ("J", true, Some(false)), ("out", false, None)],
+            &[
+                ("in", false, Some(true)),
+                ("J", true, Some(false)),
+                ("out", false, None),
+            ],
             &[
                 ("c", "in", "J", cap(json!({}))),
-                ("p", "J", "out",
-                 json!({ "type": "pipe", "length": 0.01, "diameter": 1e-4, "roughness": 0 })),
+                (
+                    "p",
+                    "J",
+                    "out",
+                    json!({ "type": "pipe", "length": 0.01, "diameter": 1e-4, "roughness": 0 }),
+                ),
             ],
         );
-        assert!(validate(&cfg).iter().any(|e| e.starts_with("Node J starts dry")));
+        assert!(
+            validate(&cfg)
+                .iter()
+                .any(|e| e.starts_with("Node J starts dry"))
+        );
     }
 
     #[test]
     fn rejects_initial_states_that_enclose_gas_or_start_liquid_at_a_dry_node() {
         let cfg = net(
-            &[("a", false, Some(true)), ("b", false, Some(true)), ("c", false, None), ("d", false, None)],
+            &[
+                ("a", false, Some(true)),
+                ("b", false, Some(true)),
+                ("c", false, None),
+                ("d", false, None),
+            ],
             &[
                 ("between", "a", "b", cap(json!({}))),
                 ("partial", "a", "b", cap(json!({ "initialFill": 0.5 }))),
@@ -369,10 +390,23 @@ mod validation_and_text_format {
             ],
         );
         let errs = validate(&cfg);
-        assert!(errs.iter().any(|e| e.contains("between starts empty between two wet")));
-        assert!(errs.iter().any(|e| e.contains("partial starts partly filled")));
-        assert!(errs.iter().any(|e| e.contains("fromDry starts 30% filled from node c")));
-        assert!(!errs.iter().any(|e| e.starts_with("Capillary channel primed")));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("between starts empty between two wet"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("partial starts partly filled"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("fromDry starts 30% filled from node c"))
+        );
+        assert!(
+            !errs
+                .iter()
+                .any(|e| e.starts_with("Capillary channel primed"))
+        );
     }
 
     #[test]
@@ -383,15 +417,24 @@ mod validation_and_text_format {
             &[("in", false, Some(true)), ("out", false, None)],
             &[
                 ("weak", "in", "out", cap(json!({ "stopValve": {} }))),
-                ("bad", "in", "out",
-                 cap(json!({ "contactAngle": 200, "gasViscosity": 0, "initialFill": 2,
-                             "stopValve": { "end": "middle", "burstPressure": -5 } }))),
+                (
+                    "bad",
+                    "in",
+                    "out",
+                    cap(
+                        json!({ "contactAngle": 200, "gasViscosity": 0, "initialFill": 2,
+                             "stopValve": { "end": "middle", "burstPressure": -5 } }),
+                    ),
+                ),
             ],
         );
         assert!(decode_network_config(&cfg).is_err());
         cfg["branches"][1]["component"]["stopValve"]["end"] = json!("to");
         let errs = validate(&cfg);
-        assert!(errs.iter().any(|e| e.contains("weak stopValve cannot hold")));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("weak stopValve cannot hold"))
+        );
         for frag in [
             "bad contactAngle",
             "bad gasViscosity",
@@ -406,9 +449,15 @@ mod validation_and_text_format {
     fn round_trips_through_the_fn_text_projection_stop_valve_and_wetness_included() {
         let cfg = decode_network_config(&net(
             &[("in", false, Some(true)), ("out", false, Some(false))],
-            &[("c", "in", "out",
-               cap(json!({ "contactAngle": 100, "contactAngleBottom": 60, "initialFill": 0.25,
-                           "stopValve": { "end": "to", "expansionAngle": 60 } })))],
+            &[(
+                "c",
+                "in",
+                "out",
+                cap(
+                    json!({ "contactAngle": 100, "contactAngleBottom": 60, "initialFill": 0.25,
+                           "stopValve": { "end": "to", "expansionAngle": 60 } }),
+                ),
+            )],
         ))
         .unwrap();
         let parsed = parse_text(&serialize_text(&cfg));

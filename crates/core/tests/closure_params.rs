@@ -293,7 +293,8 @@ mod closure_params_validation {
         let cfg = openflume_core::config::decode_network_config(&cfg).unwrap();
         let errs = openflume_core::validate::validate_network(&cfg);
         assert!(
-            errs.iter().any(|e| e.contains("closureParams.solidCpScale")),
+            errs.iter()
+                .any(|e| e.contains("closureParams.solidCpScale")),
             "{errs:?}"
         );
     }

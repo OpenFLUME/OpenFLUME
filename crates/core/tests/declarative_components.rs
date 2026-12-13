@@ -577,7 +577,8 @@ mod validation_of_declarative_and_user_components {
 
     #[test]
     fn rejects_unsorted_non_finite_dp_table_points() {
-        let mk = |points: Value| validate(&one_branch(json!({ "type": "dpTable", "points": points })));
+        let mk =
+            |points: Value| validate(&one_branch(json!({ "type": "dpTable", "points": points })));
         assert!(any(&mk(json!([[1, 0], [0.5, 1]])), "strictly increasing"));
         assert!(any(&mk(json!([[0, 0]])), "at least 2"));
         // NaN cannot be written in JSON: build the config and poison a point.
@@ -599,18 +600,24 @@ mod validation_of_declarative_and_user_components {
             "non-negative"
         ));
         assert!(any(
-            &mk(json!({ "type": "customResistance", "k": { "kTable": [[1, 1]] },
-                        "area": 0.01, "diameter": 0.1 })),
+            &mk(
+                json!({ "type": "customResistance", "k": { "kTable": [[1, 1]] },
+                        "area": 0.01, "diameter": 0.1 })
+            ),
             "at least 2"
         ));
         assert!(any(
-            &mk(json!({ "type": "customResistance", "k": { "kTable": [[2, 1], [1, 1]] },
-                        "area": 0.01, "diameter": 0.1 })),
+            &mk(
+                json!({ "type": "customResistance", "k": { "kTable": [[2, 1], [1, 1]] },
+                        "area": 0.01, "diameter": 0.1 })
+            ),
             "strictly increasing"
         ));
         assert!(any(
-            &mk(json!({ "type": "customResistance", "k": { "kTable": [[1, 1], [2, 1]] },
-                        "area": 0.01 })),
+            &mk(
+                json!({ "type": "customResistance", "k": { "kTable": [[1, 1], [2, 1]] },
+                        "area": 0.01 })
+            ),
             "diameter"
         ));
     }
@@ -618,13 +625,19 @@ mod validation_of_declarative_and_user_components {
     #[test]
     fn rejects_unknown_library_references_and_non_compiling_code_without_executing() {
         let cfg = one_branch(json!({ "type": "userComponent", "component": "ghost" }));
-        assert!(any(&validate(&cfg), "unknown componentLibrary entry: ghost"));
+        assert!(any(
+            &validate(&cfg),
+            "unknown componentLibrary entry: ghost"
+        ));
 
         let dummy = json!([{ "id": "d", "from": "a", "to": "b",
                              "component": { "type": "orifice", "area": 0.01, "cd": 0.6 } }]);
         let cfg2 = make_config(&[
             ("branches", dummy.clone()),
-            ("componentLibrary", json!({ "bad": { "code": "fn pressure_drop(args) {" } })),
+            (
+                "componentLibrary",
+                json!({ "bad": { "code": "fn pressure_drop(args) {" } }),
+            ),
         ]);
         assert!(any(&validate(&cfg2), "does not compile"));
 
@@ -686,15 +699,25 @@ mod validation_of_declarative_and_user_components {
         let errs = validate(&bad);
         assert!(any(&errs, "Logic rule l1 when"));
         assert!(any(&errs, "Duplicate logic rule id"));
-        assert!(any(&errs, "Controller c1 sense references missing node: ghost"));
-        assert!(any(&errs, "Controller c1 output references missing branch: ghostBranch"));
+        assert!(any(
+            &errs,
+            "Controller c1 sense references missing node: ghost"
+        ));
+        assert!(any(
+            &errs,
+            "Controller c1 output references missing branch: ghostBranch"
+        ));
         // makeConfig is steady-mode: controllers are transient-only.
-        assert!(any(&errs, "Controllers require settings.mode \"transient\""));
+        assert!(any(
+            &errs,
+            "Controllers require settings.mode \"transient\""
+        ));
         // Non-finite register / setpoint / gain values are not representable
         // in JSON: poison the decoded config.
         let mut cfg = decode_network_config(&bad).unwrap();
         cfg.registers = Some([("r".to_string(), f64::NAN)].into_iter().collect());
-        if let Some(ControllerConfig::Pid(p)) = cfg.controllers.as_mut().and_then(|c| c.first_mut()) {
+        if let Some(ControllerConfig::Pid(p)) = cfg.controllers.as_mut().and_then(|c| c.first_mut())
+        {
             p.setpoint = f64::NAN;
             p.gains.kp = f64::INFINITY;
         }

@@ -233,7 +233,10 @@ mod resolution {
             } => expect_close(*k, expected, 12),
             other => panic!("k must resolve to a constant, got {other:?}"),
         }
-        assert_eq!(openflume_core::validate::validate_network(&config), Vec::<String>::new());
+        assert_eq!(
+            openflume_core::validate::validate_network(&config),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

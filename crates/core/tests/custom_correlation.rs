@@ -297,22 +297,33 @@ mod validation {
             let errs = validate(&with_correlation(correlation.clone()));
             assert!(!errs.is_empty(), "{correlation}");
             assert!(
-                errs.join(" ").contains("Conductor conv1 custom correlation expression"),
+                errs.join(" ")
+                    .contains("Conductor conv1 custom correlation expression"),
                 "{correlation}: {errs:?}"
             );
         }
-        assert!(decode_network_config(&with_correlation(
-            json!({ "model": "custom", "expression": 42 })
-        ))
-        .is_err());
+        assert!(
+            decode_network_config(&with_correlation(
+                json!({ "model": "custom", "expression": 42 })
+            ))
+            .is_err()
+        );
     }
 
     #[test]
     fn rejects_non_positive_diameter_flow_area_when_supplied() {
-        assert!(joined(&with_correlation(json!({ "model": "custom", "expression": "100", "diameter": 0 })))
-            .contains("Conductor conv1 correlation diameter must be positive"));
-        assert!(joined(&with_correlation(json!({ "model": "custom", "expression": "100", "flowArea": -1 })))
-            .contains("Conductor conv1 correlation flowArea must be positive"));
+        assert!(
+            joined(&with_correlation(
+                json!({ "model": "custom", "expression": "100", "diameter": 0 })
+            ))
+            .contains("Conductor conv1 correlation diameter must be positive")
+        );
+        assert!(
+            joined(&with_correlation(
+                json!({ "model": "custom", "expression": "100", "flowArea": -1 })
+            ))
+            .contains("Conductor conv1 correlation flowArea must be positive")
+        );
     }
 
     #[test]
@@ -330,9 +341,11 @@ mod validation {
         {
             corr.params.as_mut().unwrap().insert("a".into(), f64::NAN);
         }
-        assert!(validate_network(&cfg)
-            .join(" ")
-            .contains("Conductor conv1 custom correlation param \"a\" must be a finite number"));
+        assert!(
+            validate_network(&cfg)
+                .join(" ")
+                .contains("Conductor conv1 custom correlation param \"a\" must be a finite number")
+        );
         // The decode boundary rejects non-object params structurally.
         let err = decode_network_config(&with_correlation(
             json!({ "model": "custom", "expression": "100", "params": [1, 2] }),
@@ -356,9 +369,13 @@ mod validation {
         db_no_d["fluid"] = json!({ "model": "realFluid", "params": { "fluidName": "Water" } });
         assert!(joined(&db_no_d).contains("Conductor conv1 correlation diameter must be positive"));
         // expression/params are rejected on named models.
-        let db_expr = with_correlation(json!({ "model": "dittusBoelter", "diameter": 0.05, "expression": "100" }));
+        let db_expr = with_correlation(
+            json!({ "model": "dittusBoelter", "diameter": 0.05, "expression": "100" }),
+        );
         assert!(joined(&db_expr).contains("expression is only supported for the custom model"));
-        let db_params = with_correlation(json!({ "model": "dittusBoelter", "diameter": 0.05, "params": { "a": 1 } }));
+        let db_params = with_correlation(
+            json!({ "model": "dittusBoelter", "diameter": 0.05, "params": { "a": 1 } }),
+        );
         assert!(joined(&db_params).contains("params are only supported for the custom model"));
     }
 
@@ -366,8 +383,10 @@ mod validation {
     fn still_requires_a_positive_literal_h_floor_when_h_is_supplied() {
         let mut cfg = with_correlation(json!({ "model": "custom", "expression": "100" }));
         cfg["conductors"][1]["type"]["h"] = json!(-3);
-        assert!(joined(&cfg)
-            .contains("Conductor conv1 h (fallback floor) must be positive if provided"));
+        assert!(
+            joined(&cfg)
+                .contains("Conductor conv1 h (fallback floor) must be positive if provided")
+        );
     }
 
     /// The `validate_network == []` assertions embedded in the solver cases.
@@ -386,7 +405,10 @@ mod validation {
             None,
         );
         assert_eq!(validate(&g_d), Vec::<String>::new());
-        let bogus = flow(json!({ "model": "custom", "expression": "bogusIdentifier * 2" }), Some(42.0));
+        let bogus = flow(
+            json!({ "model": "custom", "expression": "bogusIdentifier * 2" }),
+            Some(42.0),
+        );
         assert_eq!(validate(&bogus), Vec::<String>::new());
         let failing = series_config(json!({ "kind": "convection", "area": 0.01, "h": 25,
             "correlation": { "model": "custom", "expression": "sqrt(-1)" } }));

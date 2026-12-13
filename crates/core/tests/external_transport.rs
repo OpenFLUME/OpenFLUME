@@ -53,8 +53,10 @@ fn r21_tube(opts: Opts) -> Value {
     let mut conductors = Vec::new();
     let mut prev = "in".to_string();
     for j in 1..=n {
-        nodes.push(json!({ "id": format!("f{j}"), "type": "internal", "x": j, "y": 0,
-                           "pressure": P0, "temperature": 300, "volume": 1e-6 }));
+        nodes.push(
+            json!({ "id": format!("f{j}"), "type": "internal", "x": j, "y": 0,
+                           "pressure": P0, "temperature": 300, "volume": 1e-6 }),
+        );
         // The first branch imposes the flow.  The others are viscosity-free
         // resistances, which also fix the node pressures (a chain of
         // flowSources leaves them undetermined).
@@ -65,8 +67,10 @@ fn r21_tube(opts: Opts) -> Value {
         } else {
             json!({ "type": "resistance", "k": 0.01, "area": 1e-4 })
         };
-        branches.push(json!({ "id": format!("b{j}"), "from": prev, "to": format!("f{j}"),
-                              "component": component }));
+        branches.push(
+            json!({ "id": format!("b{j}"), "from": prev, "to": format!("f{j}"),
+                              "component": component }),
+        );
         let area = a / n as f64;
         let ty = if let Some(corr) = &opts.corr {
             json!({ "kind": "convection", "area": area, "correlation": corr })
@@ -78,7 +82,9 @@ fn r21_tube(opts: Opts) -> Value {
                 "expression": opts.expression.unwrap_or("params.h0"),
                 "params": { "h0": 500 } } })
         };
-        conductors.push(json!({ "id": format!("c{j}"), "from": format!("f{j}"), "to": "wall", "type": ty }));
+        conductors.push(
+            json!({ "id": format!("c{j}"), "from": format!("f{j}"), "to": "wall", "type": ty }),
+        );
         prev = format!("f{j}");
     }
     nodes.push(json!({ "id": "out", "type": "boundary", "x": n + 1, "y": 0,
@@ -109,10 +115,14 @@ mod external_transport_fluids_validation {
 
     #[test]
     fn still_rejects_r21_by_default_and_the_message_names_the_opt_in() {
-        let errs = validate(&r21_tube(Opts { transport: Some(None), ..Opts::default() }));
-        assert!(errs
-            .iter()
-            .any(|e| e.contains("\"R21\"") && e.contains("no viscosity")));
+        let errs = validate(&r21_tube(Opts {
+            transport: Some(None),
+            ..Opts::default()
+        }));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("\"R21\"") && e.contains("no viscosity"))
+        );
         assert!(errs.iter().any(|e| e.contains("transport = \"external\"")));
     }
 
@@ -123,14 +133,20 @@ mod external_transport_fluids_validation {
 
     #[test]
     fn accepts_a_literal_h_convection_conductor_on_an_external_fluid() {
-        let cfg = r21_tube(Opts { h: Some(500.0), ..Opts::default() });
+        let cfg = r21_tube(Opts {
+            h: Some(500.0),
+            ..Opts::default()
+        });
         assert_eq!(validate(&cfg), Vec::<String>::new());
     }
 
     #[test]
     fn allows_a_user_param_that_happens_to_be_called_mu() {
         // params.mu is not declared, but the check is about built-in scope names.
-        let cfg = r21_tube(Opts { expression: Some("params.mu * 0 + 500"), ..Opts::default() });
+        let cfg = r21_tube(Opts {
+            expression: Some("params.mu * 0 + 500"),
+            ..Opts::default()
+        });
         let errs: Vec<_> = validate(&cfg)
             .into_iter()
             .filter(|e| e.contains("custom h expression"))
@@ -140,10 +156,15 @@ mod external_transport_fluids_validation {
 
     #[test]
     fn rejects_pipe_friction_on_an_external_fluid_with_a_clear_error() {
-        let errs = validate(&r21_tube(Opts { pipe: true, ..Opts::default() }));
-        assert!(errs.iter().any(|e| e.contains("Branch b2")
-            && e.contains("\"pipe\"")
-            && e.contains("viscosity")));
+        let errs = validate(&r21_tube(Opts {
+            pipe: true,
+            ..Opts::default()
+        }));
+        assert!(
+            errs.iter().any(|e| e.contains("Branch b2")
+                && e.contains("\"pipe\"")
+                && e.contains("viscosity"))
+        );
     }
 
     #[test]
@@ -152,9 +173,11 @@ mod external_transport_fluids_validation {
             corr: Some(json!({ "model": "dittusBoelter", "diameter": 0.01 })),
             ..Opts::default()
         });
-        assert!(validate(&cfg)
-            .iter()
-            .any(|e| e.contains("dittusBoelter") && e.contains("viscosity")));
+        assert!(
+            validate(&cfg)
+                .iter()
+                .any(|e| e.contains("dittusBoelter") && e.contains("viscosity"))
+        );
     }
 
     #[test]
@@ -165,7 +188,10 @@ mod external_transport_fluids_validation {
             "Pr * 0 + 500",
             "k / D",
         ] {
-            let errs = validate(&r21_tube(Opts { expression: Some(expr), ..Opts::default() }));
+            let errs = validate(&r21_tube(Opts {
+                expression: Some(expr),
+                ..Opts::default()
+            }));
             assert!(
                 errs.iter().any(|e| e.contains("custom h expression reads")),
                 "{expr}: {errs:?}"
@@ -175,8 +201,15 @@ mod external_transport_fluids_validation {
 
     #[test]
     fn rejects_an_unknown_transport_declaration() {
-        let cfg = r21_tube(Opts { transport: Some(Some("builtin")), ..Opts::default() });
-        assert!(validate(&cfg).iter().any(|e| e.contains("params.transport must be")));
+        let cfg = r21_tube(Opts {
+            transport: Some(Some("builtin")),
+            ..Opts::default()
+        });
+        assert!(
+            validate(&cfg)
+                .iter()
+                .any(|e| e.contains("params.transport must be"))
+        );
     }
 
     #[test]
@@ -186,7 +219,10 @@ mod external_transport_fluids_validation {
             fluid_name: "Water",
             ..Opts::default()
         });
-        let errs: Vec<_> = validate(&cfg).into_iter().filter(|e| e.contains("viscosity")).collect();
+        let errs: Vec<_> = validate(&cfg)
+            .into_iter()
+            .filter(|e| e.contains("viscosity"))
+            .collect();
         assert_eq!(errs, Vec::<String>::new());
     }
 }
@@ -197,7 +233,10 @@ mod external_transport_fluids_solve {
     #[test]
     fn the_wall_heated_tubes_validate() {
         for n in [50, 100] {
-            let cfg = r21_tube(Opts { n_seg: n, ..Opts::default() });
+            let cfg = r21_tube(Opts {
+                n_seg: n,
+                ..Opts::default()
+            });
             assert_eq!(validate(&cfg), Vec::<String>::new());
         }
     }

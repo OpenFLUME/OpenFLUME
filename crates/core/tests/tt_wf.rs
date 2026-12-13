@@ -1297,7 +1297,10 @@ mod tt_wf_schema_validation {
     #[test]
     fn accepts_a_well_formed_tt_wf_conductor_params_optional() {
         assert_eq!(
-            validate(&ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1 }), true)),
+            validate(&ttwf_config(
+                json!({ "axialPosition": 0.5, "segmentLength": 1 }),
+                true
+            )),
             Vec::<String>::new()
         );
         assert_eq!(
@@ -1315,17 +1318,26 @@ mod tt_wf_schema_validation {
         assert!(joined(&non_derivable(json!({ "segmentLength": 1 }))).contains("axialPosition"));
         assert!(joined(&non_derivable(json!({ "axialPosition": 0.5 }))).contains("segmentLength"));
         assert!(
-            joined(&ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": -1 }), true))
-                .contains("segmentLength")
+            joined(&ttwf_config(
+                json!({ "axialPosition": 0.5, "segmentLength": -1 }),
+                true
+            ))
+            .contains("segmentLength")
         );
-        let steady = joined(&ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1 }), false));
+        let steady = joined(&ttwf_config(
+            json!({ "axialPosition": 0.5, "segmentLength": 1 }),
+            false,
+        ));
         assert!(steady.contains("transient"), "{steady}");
     }
 
     #[test]
     fn enforces_the_pre_registered_physical_bounds() {
         let with = |k: &str, v: f64| {
-            ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1, k: v }), true)
+            ttwf_config(
+                json!({ "axialPosition": 0.5, "segmentLength": 1, k: v }),
+                true,
+            )
         };
         assert!(joined(&with("frontEnergyFactor", 0.1)).contains("frontEnergyFactor"));
         assert!(joined(&with("frontEnergyFactor", 5.0)).contains("frontEnergyFactor"));

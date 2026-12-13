@@ -882,23 +882,35 @@ mod validate_network_integration {
         assert_eq!(validate(&ok), Vec::<String>::new());
 
         let bad_table = base(
-            json!([solid("s1", 0.0, json!({ "table": [[300, 385], [77, 190]] }))]),
+            json!([solid(
+                "s1",
+                0.0,
+                json!({ "table": [[300, 385], [77, 190]] })
+            )]),
             None,
         );
-        assert!(validate(&bad_table).iter().any(|e| e.contains("strictly increasing")));
+        assert!(
+            validate(&bad_table)
+                .iter()
+                .any(|e| e.contains("strictly increasing"))
+        );
 
         let legacy = base(json!([solid("s1", 0.0, json!(-5))]), None);
-        assert!(validate(&legacy)
-            .iter()
-            .any(|e| e.contains("must have positive cp in transient mode")));
+        assert!(
+            validate(&legacy)
+                .iter()
+                .any(|e| e.contains("must have positive cp in transient mode"))
+        );
 
         let bad_k = base(
             json!([solid("s1", 0.0, json!(385)), solid("s2", 1.0, json!(385))]),
             Some(conductor(json!({ "material": "nope" }))),
         );
-        assert!(validate(&bad_k)
-            .iter()
-            .any(|e| e.contains("nope") && e.contains("c1")));
+        assert!(
+            validate(&bad_k)
+                .iter()
+                .any(|e| e.contains("nope") && e.contains("c1"))
+        );
     }
 }
 

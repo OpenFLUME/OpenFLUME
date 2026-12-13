@@ -57,7 +57,12 @@ mod solver_test_validate_network {
         let cfg = make_config(
             steady(),
             json!([boundary("A", 0.0)]),
-            json!([branch("b1", "A", "B", json!({ "type": "orifice", "area": 0.001, "cd": 0.6 }))]),
+            json!([branch(
+                "b1",
+                "A",
+                "B",
+                json!({ "type": "orifice", "area": 0.001, "cd": 0.6 })
+            )]),
         );
         assert!(any(&validate(&cfg), "missing node"));
     }
@@ -84,7 +89,11 @@ mod solver_test_validate_network {
 
     #[test]
     fn catches_duplicate_ids() {
-        let cfg = make_config(steady(), json!([boundary("A", 0.0), boundary("A", 1.0)]), json!([]));
+        let cfg = make_config(
+            steady(),
+            json!([boundary("A", 0.0), boundary("A", 1.0)]),
+            json!([]),
+        );
         assert!(any(&validate(&cfg), "Duplicate node"));
     }
 
@@ -94,9 +103,24 @@ mod solver_test_validate_network {
             steady(),
             json!([boundary("A", 0.0), boundary("B", 1.0)]),
             json!([
-                branch("b1", "A", "B", json!({ "type": "pipe", "length": -1, "diameter": 0.01, "roughness": 0 })),
-                branch("b2", "A", "B", json!({ "type": "orifice", "area": 0, "cd": 0.6 })),
-                branch("b3", "A", "B", json!({ "type": "resistance", "k": -1, "area": 0.01 })),
+                branch(
+                    "b1",
+                    "A",
+                    "B",
+                    json!({ "type": "pipe", "length": -1, "diameter": 0.01, "roughness": 0 })
+                ),
+                branch(
+                    "b2",
+                    "A",
+                    "B",
+                    json!({ "type": "orifice", "area": 0, "cd": 0.6 })
+                ),
+                branch(
+                    "b3",
+                    "A",
+                    "B",
+                    json!({ "type": "resistance", "k": -1, "area": 0.01 })
+                ),
             ]),
         );
         let errs = validate(&cfg);
@@ -110,7 +134,12 @@ mod solver_test_validate_network {
         let cfg = make_config(
             steady(),
             json!([boundary("A", 0.0), boundary("B", 1.0)]),
-            json!([branch("b1", "A", "B", json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 0 }))]),
+            json!([branch(
+                "b1",
+                "A",
+                "B",
+                json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 0 })
+            )]),
         );
         assert_eq!(validate(&cfg), Vec::<String>::new());
     }
@@ -173,7 +202,10 @@ mod transient_test_validation {
     #[test]
     fn catches_pump_curve_with_non_ascending_flow_points() {
         let cfg = two_boundary_pump(json!({ "type": "pump", "curve": [[1, 200], [0, 100]] }));
-        assert!(any(&validate(&cfg), "flow points must be strictly increasing"));
+        assert!(any(
+            &validate(&cfg),
+            "flow points must be strictly increasing"
+        ));
     }
 
     #[test]
@@ -181,8 +213,12 @@ mod transient_test_validation {
         let cfg = make_config(
             transient(),
             json!([boundary("A", 0.0), boundary("B", 1.0)]),
-            json!([branch("v1", "A", "B",
-                          json!({ "type": "valve", "area": 0.001, "cd": 0.6, "position": 1.5 }))]),
+            json!([branch(
+                "v1",
+                "A",
+                "B",
+                json!({ "type": "valve", "area": 0.001, "cd": 0.6, "position": 1.5 })
+            )]),
         );
         assert!(any(&validate(&cfg), "position"));
     }
@@ -195,8 +231,12 @@ mod real_fluid_validation {
         let mut cfg = make_config(
             steady(),
             json!([node_a, { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": 101325, "temperature": 300 }]),
-            json!([branch("p1", "A", "B",
-                          json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 }))]),
+            json!([branch(
+                "p1",
+                "A",
+                "B",
+                json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 })
+            )]),
         );
         cfg["fluid"] = fluid;
         cfg
@@ -212,7 +252,10 @@ mod real_fluid_validation {
 
     #[test]
     fn requires_fluid_name_for_real_fluid() {
-        let cfg = real(json!({ "model": "realFluid" }), a(json!({ "temperature": 300 })));
+        let cfg = real(
+            json!({ "model": "realFluid" }),
+            a(json!({ "temperature": 300 })),
+        );
         assert!(any(&validate(&cfg), "fluid.params.fluidName"));
     }
 
@@ -222,9 +265,11 @@ mod real_fluid_validation {
             json!({ "model": "realFluid", "params": { "fluidName": "Unobtanium" } }),
             a(json!({ "temperature": 300 })),
         );
-        assert!(validate(&cfg)
-            .iter()
-            .any(|e| e.contains("Unobtanium") && e.contains("not a CoolProp HEOS fluid")));
+        assert!(
+            validate(&cfg)
+                .iter()
+                .any(|e| e.contains("Unobtanium") && e.contains("not a CoolProp HEOS fluid"))
+        );
     }
 
     #[test]
@@ -251,7 +296,10 @@ mod real_fluid_validation {
             json!({ "model": "incompressible", "preset": "water" }),
             a(json!({ "temperature": 300, "quality": 0.5 })),
         );
-        assert!(any(&validate(&cfg), "quality is only supported for realFluid"));
+        assert!(any(
+            &validate(&cfg),
+            "quality is only supported for realFluid"
+        ));
     }
 }
 
@@ -275,8 +323,18 @@ mod closure_fluid_state_settings_validation {
                 boundary("f2", 2.0),
             ]),
             json!([
-                branch("p0", "f0", "f1", json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 })),
-                branch("p1", "f1", "f2", json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 })),
+                branch(
+                    "p0",
+                    "f0",
+                    "f1",
+                    json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 })
+                ),
+                branch(
+                    "p1",
+                    "f1",
+                    "f2",
+                    json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 })
+                ),
             ]),
         )
     }
@@ -285,11 +343,15 @@ mod closure_fluid_state_settings_validation {
     fn accepts_the_documented_values() {
         assert_eq!(validate(&with_settings(json!({}))), Vec::<String>::new());
         assert_eq!(
-            validate(&with_settings(json!({ "closureFluidState": "lagged", "maxOuterIterations": 1 }))),
+            validate(&with_settings(
+                json!({ "closureFluidState": "lagged", "maxOuterIterations": 1 })
+            )),
             Vec::<String>::new()
         );
         assert_eq!(
-            validate(&with_settings(json!({ "closureFluidState": "current", "maxOuterIterations": 50 }))),
+            validate(&with_settings(
+                json!({ "closureFluidState": "current", "maxOuterIterations": 50 })
+            )),
             Vec::<String>::new()
         );
     }
@@ -307,7 +369,8 @@ mod closure_fluid_state_settings_validation {
         assert!(any(&errs, "settings.maxOuterIterations"));
         for bad in [json!(-3), json!(2.5), json!("10")] {
             assert!(
-                decode_network_config(&with_settings(json!({ "maxOuterIterations": bad }))).is_err(),
+                decode_network_config(&with_settings(json!({ "maxOuterIterations": bad })))
+                    .is_err(),
                 "{bad}"
             );
         }
@@ -315,7 +378,9 @@ mod closure_fluid_state_settings_validation {
 
     #[test]
     fn checks_the_values_in_steady_mode_too() {
-        let errs = validate(&with_settings(json!({ "mode": "steady", "maxOuterIterations": 0 })));
+        let errs = validate(&with_settings(
+            json!({ "mode": "steady", "maxOuterIterations": 0 }),
+        ));
         assert!(any(&errs, "settings.maxOuterIterations"));
     }
 }

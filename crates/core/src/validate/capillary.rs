@@ -250,3 +250,37 @@ pub fn validate_capillary_network(config: &ResolvedNetworkConfig) -> Vec<String>
     }
     errors
 }
+
+#[cfg(test)]
+mod tests {
+    use super::js_to_fixed;
+
+    #[test]
+    fn to_fixed_matches_javascript() {
+        // (value, digits, JS `value.toFixed(digits)`)
+        let cases: [(f64, usize, &str); 14] = [
+            (0.25, 1, "0.3"), // exact tie: JS picks the larger n (Rust formats "0.2")
+            (0.75, 1, "0.8"),
+            (-0.25, 1, "-0.3"),
+            (1.25, 1, "1.3"),
+            (2.5, 0, "3"),
+            (-1234.5678, 1, "-1234.6"),
+            (-0.04, 1, "-0.0"),
+            (-0.0, 1, "0.0"),
+            (0.0, 1, "0.0"),
+            (9.96, 1, "10.0"),
+            (99.95, 1, "100.0"), // 99.95 = 99.9500000000000028…: above the tie
+            (-1e-9, 1, "-0.0"),
+            (123456.0, 1, "123456.0"),
+            (0.05, 1, "0.1"), // 0.05 is above the tie in binary
+        ];
+        for (x, d, want) in cases {
+            let got = js_to_fixed(x, d);
+            assert_eq!(got, want, "({x}).toFixed({d})");
+        }
+        assert_eq!(js_to_fixed(f64::NAN, 1), "NaN");
+        assert_eq!(js_to_fixed(f64::INFINITY, 1), "Infinity");
+        assert_eq!(js_to_fixed(f64::NEG_INFINITY, 1), "-Infinity");
+        assert_eq!(js_to_fixed(1e21, 1), "1e+21");
+    }
+}

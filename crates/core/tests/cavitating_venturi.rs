@@ -263,7 +263,8 @@ mod validation {
 
     #[test]
     fn validates_with_zero_errors_for_real_fluid() {
-        let cfg = make_config(json!({ "model": "realFluid", "params": { "fluidName": "NitrousOxide" } }));
+        let cfg =
+            make_config(json!({ "model": "realFluid", "params": { "fluidName": "NitrousOxide" } }));
         assert_eq!(validate(&cfg), Vec::<String>::new());
     }
 

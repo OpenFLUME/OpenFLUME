@@ -877,14 +877,18 @@ mod fluid_front_schema_validation {
     fn fluid_front_inlet_bounds_and_boundary_only() {
         let mut cfg = build_front_line(false);
         cfg["nodes"][0]["fluidFrontInlet"] = json!(1.5);
-        assert!(validate(&cfg)
-            .iter()
-            .any(|e| e.contains("fluidFrontInlet must be in [0,1]")));
+        assert!(
+            validate(&cfg)
+                .iter()
+                .any(|e| e.contains("fluidFrontInlet must be in [0,1]"))
+        );
         let mut cfg2 = build_front_line(false);
         cfg2["nodes"][1]["fluidFrontInlet"] = json!(1); // internal node
-        assert!(validate(&cfg2)
-            .iter()
-            .any(|e| e.contains("only meaningful on boundary nodes")));
+        assert!(
+            validate(&cfg2)
+                .iter()
+                .any(|e| e.contains("only meaningful on boundary nodes"))
+        );
         // and the nominal gated config validates clean
         assert_eq!(validate(&build_front_line(false)), Vec::<String>::new());
     }

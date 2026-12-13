@@ -170,13 +170,18 @@ mod pid_controllers_validation {
     #[test]
     fn rejects_bad_references_kinds_ranges_and_steady_mode() {
         // (mutation of the controller JSON, expected message fragment)
-        let cases: Vec<(Box<dyn Fn(&mut Value)>, &str)> = vec![
+        type Mutation = Box<dyn Fn(&mut Value)>;
+        let cases: Vec<(Mutation, &str)> = vec![
             (
-                Box::new(|c| c["sense"] = json!({ "kind": "node", "id": "ghost", "quantity": "pressure" })),
+                Box::new(|c| {
+                    c["sense"] = json!({ "kind": "node", "id": "ghost", "quantity": "pressure" })
+                }),
                 "sense references missing node: ghost",
             ),
             (
-                Box::new(|c| c["sense"] = json!({ "kind": "branch", "id": "ghost", "quantity": "massFlow" })),
+                Box::new(|c| {
+                    c["sense"] = json!({ "kind": "branch", "id": "ghost", "quantity": "massFlow" })
+                }),
                 "sense references missing branch: ghost",
             ),
             (
@@ -224,13 +229,20 @@ mod pid_controllers_validation {
     fn rejects_non_finite_setpoint_and_gains() {
         // Infinity / NaN are not JSON: poison the decoded config.
         let mut cfg: NetworkConfig = decode_network_config(&base()).unwrap();
-        if let Some(ControllerConfig::Pid(p)) = cfg.controllers.as_mut().and_then(|c| c.first_mut()) {
+        if let Some(ControllerConfig::Pid(p)) = cfg.controllers.as_mut().and_then(|c| c.first_mut())
+        {
             p.setpoint = f64::INFINITY;
             p.gains.kd = f64::NAN;
         }
         let errs = validate_network(&cfg);
-        assert!(errs.iter().any(|e| e.contains("setpoint must be a finite number")));
-        assert!(errs.iter().any(|e| e.contains("gains.kd must be a finite number")));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("setpoint must be a finite number"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("gains.kd must be a finite number"))
+        );
     }
 
     #[test]
