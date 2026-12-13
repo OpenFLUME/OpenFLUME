@@ -38,8 +38,13 @@ pub enum ExampleLink {
 /// Resolve a slug (from `--example` or a URL fragment).
 pub fn resolve_example_link(slug: &str) -> ExampleLink {
     match example_by_slug(slug) {
-        Some(e) => ExampleLink::Example { slug: slug.to_string(), name: e.name },
-        None => ExampleLink::Unknown { slug: slug.to_string() },
+        Some(e) => ExampleLink::Example {
+            slug: slug.to_string(),
+            name: e.name,
+        },
+        None => ExampleLink::Unknown {
+            slug: slug.to_string(),
+        },
     }
 }
 

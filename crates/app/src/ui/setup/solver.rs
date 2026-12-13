@@ -1,13 +1,21 @@
 use egui::{Id, RichText, Ui};
 use openflume_core::model_advisor::suggest_solver_settings;
-use openflume_core::schema::{Globalization, JacobianKind, SolveMode, SteadySolverKind, TimeStepping};
+use openflume_core::schema::{
+    Globalization, JacobianKind, SolveMode, SteadySolverKind, TimeStepping,
+};
 
 use crate::state::store::Store;
 use crate::ui::inspector::widgets::{self, plain_number, section, select};
 use crate::ui::theme;
 
 /// An optional plain-number settings field.
-fn opt_number(ui: &mut Ui, id: Id, label: &str, value: Option<f64>, hint: &str) -> Option<Option<f64>> {
+fn opt_number(
+    ui: &mut Ui,
+    id: Id,
+    label: &str,
+    value: Option<f64>,
+    hint: &str,
+) -> Option<Option<f64>> {
     plain_number(ui, id, label, value, hint)
 }
 
@@ -18,76 +26,133 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     // Suggested settings: never applied silently.
     let suggestion = suggest_solver_settings(&cfg);
     if !suggestion.rationale.is_empty() {
-        egui::Frame::group(ui.style()).fill(theme::with_alpha(theme::INFO, 24)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Suggested for this model").strong());
-                if ui.button("Apply all").clicked() {
-                    let patch = suggestion.patch.clone();
-                    store.update_settings(|st| patch.apply_to(st));
+        egui::Frame::group(ui.style())
+            .fill(theme::with_alpha(theme::INFO, 24))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Suggested for this model").strong());
+                    if ui.button("Apply all").clicked() {
+                        let patch = suggestion.patch.clone();
+                        store.update_settings(|st| patch.apply_to(st));
+                    }
+                });
+                for r in &suggestion.rationale {
+                    ui.label(
+                        RichText::new(format!("{} → {}", r.field, r.suggestion))
+                            .monospace()
+                            .small(),
+                    );
+                    ui.label(RichText::new(&r.reason).small().color(theme::TEXT_3));
                 }
             });
-            for r in &suggestion.rationale {
-                ui.label(RichText::new(format!("{} → {}", r.field, r.suggestion)).monospace().small());
-                ui.label(RichText::new(&r.reason).small().color(theme::TEXT_3));
-            }
-        });
         ui.add_space(6.0);
     }
 
     section(ui, "Mode");
-    if let Some(mode) = select(ui, Id::new("settings-mode"), "Mode", &s.mode, &[(SolveMode::Steady, "Steady"), (SolveMode::Transient, "Transient")]) {
+    if let Some(mode) = select(
+        ui,
+        Id::new("settings-mode"),
+        "Mode",
+        &s.mode,
+        &[
+            (SolveMode::Steady, "Steady"),
+            (SolveMode::Transient, "Transient"),
+        ],
+    ) {
         store.update_settings(|st| st.mode = mode);
     }
 
     section(ui, "Convergence");
-    if let Some(Some(v)) = opt_number(ui, Id::new("settings-tol"), "Tolerance", Some(s.tolerance), "") {
-        if v > 0.0 {
-            store.update_settings(|st| st.tolerance = v);
-        }
+    if let Some(Some(v)) = opt_number(
+        ui,
+        Id::new("settings-tol"),
+        "Tolerance",
+        Some(s.tolerance),
+        "",
+    ) && v > 0.0
+    {
+        store.update_settings(|st| st.tolerance = v);
     }
-    if let Some(Some(v)) = opt_number(ui, Id::new("settings-maxit"), "Max Iterations", Some(f64::from(s.max_iterations)), "") {
-        if v >= 1.0 && v.fract() == 0.0 && v <= f64::from(u32::MAX) {
-            store.update_settings(|st| st.max_iterations = v as u32);
-        }
+    if let Some(Some(v)) = opt_number(
+        ui,
+        Id::new("settings-maxit"),
+        "Max Iterations",
+        Some(f64::from(s.max_iterations)),
+        "",
+    ) && v >= 1.0
+        && v.fract() == 0.0
+        && v <= f64::from(u32::MAX)
+    {
+        store.update_settings(|st| st.max_iterations = v as u32);
     }
-    if let Some(v) = opt_number(ui, Id::new("settings-relax"), "Relaxation", s.relaxation, "0.9 (default)") {
+    if let Some(v) = opt_number(
+        ui,
+        Id::new("settings-relax"),
+        "Relaxation",
+        s.relaxation,
+        "0.9 (default)",
+    ) {
         store.update_settings(|st| st.relaxation = v.filter(|r| *r > 0.0 && *r <= 1.0));
     }
 
     section(ui, "Time stepping");
     if s.mode == SolveMode::Steady {
-        ui.label(RichText::new("Time stepping applies to transient solves only.").small().color(theme::TEXT_3));
+        ui.label(
+            RichText::new("Time stepping applies to transient solves only.")
+                .small()
+                .color(theme::TEXT_3),
+        );
     } else {
         let stepping = s.time_stepping.unwrap_or(TimeStepping::Fixed);
-        if let Some(t) = select(ui, Id::new("settings-time-stepping"), "Time stepping", &stepping, &[(TimeStepping::Fixed, "Fixed dt"), (TimeStepping::Adaptive, "Adaptive")]) {
-            store.update_settings(|st| st.time_stepping = (t == TimeStepping::Adaptive).then_some(t));
+        if let Some(t) = select(
+            ui,
+            Id::new("settings-time-stepping"),
+            "Time stepping",
+            &stepping,
+            &[
+                (TimeStepping::Fixed, "Fixed dt"),
+                (TimeStepping::Adaptive, "Adaptive"),
+            ],
+        ) {
+            store.update_settings(|st| {
+                st.time_stepping = (t == TimeStepping::Adaptive).then_some(t)
+            });
         }
         if stepping == TimeStepping::Fixed {
-            if let Some(v) = opt_number(ui, Id::new("settings-dt"), "Time Step (dt) [s]", s.dt, "") {
+            if let Some(v) = opt_number(ui, Id::new("settings-dt"), "Time Step (dt) [s]", s.dt, "")
+            {
                 store.update_settings(|st| st.dt = v.filter(|x| *x > 0.0));
             }
-            if let Some(v) = opt_number(ui, Id::new("settings-end"), "End Time [s]", s.end_time, "") {
+            if let Some(v) = opt_number(ui, Id::new("settings-end"), "End Time [s]", s.end_time, "")
+            {
                 store.update_settings(|st| st.end_time = v.filter(|x| *x > 0.0));
             }
         } else {
-            if let Some(v) = opt_number(ui, Id::new("settings-end"), "End Time [s]", s.end_time, "") {
+            if let Some(v) = opt_number(ui, Id::new("settings-end"), "End Time [s]", s.end_time, "")
+            {
                 store.update_settings(|st| st.end_time = v.filter(|x| *x > 0.0));
             }
-            let a = s.adaptive.clone().unwrap_or(openflume_core::schema::AdaptiveSettings {
-                dt_initial: None,
-                dt_min: 1e-9,
-                dt_max: 1.0,
-                rel_tol: 1e-3,
-                abs_tol_p: None,
-                abs_tol_t: None,
-                abs_tol_mdot: None,
-                safety: None,
-            });
+            let a = s
+                .adaptive
+                .clone()
+                .unwrap_or(openflume_core::schema::AdaptiveSettings {
+                    dt_initial: None,
+                    dt_min: 1e-9,
+                    dt_max: 1.0,
+                    rel_tol: 1e-3,
+                    abs_tol_p: None,
+                    abs_tol_t: None,
+                    abs_tol_mdot: None,
+                    safety: None,
+                });
             macro_rules! adaptive {
                 ($label:expr, $id:expr, $get:expr, $set:expr, $req:expr) => {
                     if let Some(v) = opt_number(ui, Id::new($id), $label, $get, "") {
                         let mut next = a.clone();
-                        let apply: &dyn Fn(&mut openflume_core::schema::AdaptiveSettings, Option<f64>) = &$set;
+                        let apply: &dyn Fn(
+                            &mut openflume_core::schema::AdaptiveSettings,
+                            Option<f64>,
+                        ) = &$set;
                         apply(&mut next, v);
                         if !$req || v.is_some() {
                             store.update_settings(|st| st.adaptive = Some(next));
@@ -95,40 +160,113 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     }
                 };
             }
-            adaptive!("Min dt", "a-dtmin", Some(a.dt_min), |a, v| a.dt_min = v.unwrap_or(a.dt_min), true);
-            adaptive!("Max dt", "a-dtmax", Some(a.dt_max), |a, v| a.dt_max = v.unwrap_or(a.dt_max), true);
-            adaptive!("Initial dt", "a-dt0", a.dt_initial, |a, v| a.dt_initial = v, false);
-            adaptive!("Relative tolerance", "a-rtol", Some(a.rel_tol), |a, v| a.rel_tol = v.unwrap_or(a.rel_tol), true);
-            adaptive!("Safety factor", "a-safety", a.safety, |a, v| a.safety = v, false);
-            adaptive!("Absolute pressure tolerance", "a-atolp", a.abs_tol_p, |a, v| a.abs_tol_p = v, false);
-            adaptive!("Absolute temperature tolerance", "a-atolt", a.abs_tol_t, |a, v| a.abs_tol_t = v, false);
+            adaptive!(
+                "Min dt",
+                "a-dtmin",
+                Some(a.dt_min),
+                |a, v| a.dt_min = v.unwrap_or(a.dt_min),
+                true
+            );
+            adaptive!(
+                "Max dt",
+                "a-dtmax",
+                Some(a.dt_max),
+                |a, v| a.dt_max = v.unwrap_or(a.dt_max),
+                true
+            );
+            adaptive!(
+                "Initial dt",
+                "a-dt0",
+                a.dt_initial,
+                |a, v| a.dt_initial = v,
+                false
+            );
+            adaptive!(
+                "Relative tolerance",
+                "a-rtol",
+                Some(a.rel_tol),
+                |a, v| a.rel_tol = v.unwrap_or(a.rel_tol),
+                true
+            );
+            adaptive!(
+                "Safety factor",
+                "a-safety",
+                a.safety,
+                |a, v| a.safety = v,
+                false
+            );
+            adaptive!(
+                "Absolute pressure tolerance",
+                "a-atolp",
+                a.abs_tol_p,
+                |a, v| a.abs_tol_p = v,
+                false
+            );
+            adaptive!(
+                "Absolute temperature tolerance",
+                "a-atolt",
+                a.abs_tol_t,
+                |a, v| a.abs_tol_t = v,
+                false
+            );
         }
     }
 
     ui.add_space(6.0);
-    egui::CollapsingHeader::new("Advanced numerics — Newton strategy").id_salt("settings-numerics").show(ui, |ui| {
-        let steady = s.steady_solver.unwrap_or(SteadySolverKind::Ptc);
-        if s.mode == SolveMode::Steady
-            && let Some(k) = select(
+    egui::CollapsingHeader::new("Advanced numerics — Newton strategy")
+        .id_salt("settings-numerics")
+        .show(ui, |ui| {
+            let steady = s.steady_solver.unwrap_or(SteadySolverKind::Ptc);
+            if s.mode == SolveMode::Steady
+                && let Some(k) = select(
+                    ui,
+                    Id::new("settings-steady-solver"),
+                    "Steady solver",
+                    &steady,
+                    &[
+                        (SteadySolverKind::Ptc, "Pseudo-transient continuation (PTC)"),
+                        (SteadySolverKind::Direct, "Direct Newton"),
+                    ],
+                )
+            {
+                store.update_settings(|st| {
+                    st.steady_solver = (k != SteadySolverKind::Ptc).then_some(k)
+                });
+            }
+            let glob = s.globalization.unwrap_or(Globalization::TrustRegion);
+            if let Some(g) = select(
                 ui,
-                Id::new("settings-steady-solver"),
-                "Steady solver",
-                &steady,
-                &[(SteadySolverKind::Ptc, "Pseudo-transient continuation (PTC)"), (SteadySolverKind::Direct, "Direct Newton")],
-            )
-        {
-            store.update_settings(|st| st.steady_solver = (k != SteadySolverKind::Ptc).then_some(k));
-        }
-        let glob = s.globalization.unwrap_or(Globalization::TrustRegion);
-        if let Some(g) = select(ui, Id::new("settings-glob"), "Globalization", &glob, &[(Globalization::TrustRegion, "Trust region"), (Globalization::LineSearch, "Line search")]) {
-            store.update_settings(|st| st.globalization = (g != Globalization::TrustRegion).then_some(g));
-        }
-        let jac = s.jacobian.unwrap_or(JacobianKind::Hybrid);
-        if let Some(j) = select(ui, Id::new("settings-jac"), "Jacobian", &jac, &[(JacobianKind::Hybrid, "Hybrid analytic / FD (default)"), (JacobianKind::Fd, "Finite difference")]) {
-            store.update_settings(|st| st.jacobian = (j != JacobianKind::Hybrid).then_some(j));
-        }
-        if let Some(on) = widgets::checkbox(ui, "Re-certify after coupling (experimental)", s.certify_after_coupling == Some(true)) {
-            store.update_settings(|st| st.certify_after_coupling = on.then_some(true));
-        }
-    });
+                Id::new("settings-glob"),
+                "Globalization",
+                &glob,
+                &[
+                    (Globalization::TrustRegion, "Trust region"),
+                    (Globalization::LineSearch, "Line search"),
+                ],
+            ) {
+                store.update_settings(|st| {
+                    st.globalization = (g != Globalization::TrustRegion).then_some(g)
+                });
+            }
+            let jac = s.jacobian.unwrap_or(JacobianKind::Hybrid);
+            if let Some(j) = select(
+                ui,
+                Id::new("settings-jac"),
+                "Jacobian",
+                &jac,
+                &[
+                    (JacobianKind::Hybrid, "Hybrid analytic / FD (default)"),
+                    (JacobianKind::Fd, "Finite difference"),
+                ],
+            ) {
+                store.update_settings(|st| st.jacobian = (j != JacobianKind::Hybrid).then_some(j));
+            }
+            if let Some(on) = widgets::checkbox(
+                ui,
+                "Re-certify after coupling (experimental)",
+                s.certify_after_coupling == Some(true),
+            ) {
+                store.update_settings(|st| st.certify_after_coupling = on.then_some(true));
+            }
+        });
 }

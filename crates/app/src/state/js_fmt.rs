@@ -64,7 +64,11 @@ pub fn to_exponential(x: f64, fraction_digits: usize) -> String {
     if !x.is_finite() {
         return non_finite(x);
     }
-    let sign = if x.is_sign_negative() && x != 0.0 { "-" } else { "" };
+    let sign = if x.is_sign_negative() && x != 0.0 {
+        "-"
+    } else {
+        ""
+    };
     let (digits, exp) = exp_digits(x.abs(), fraction_digits);
     format!(
         "{sign}{}e{}{}",
@@ -80,7 +84,11 @@ pub fn to_precision(x: f64, precision: usize) -> String {
         return non_finite(x);
     }
     let p = precision.max(1);
-    let sign = if x.is_sign_negative() && x != 0.0 { "-" } else { "" };
+    let sign = if x.is_sign_negative() && x != 0.0 {
+        "-"
+    } else {
+        ""
+    };
     if x == 0.0 {
         return if p == 1 {
             "0".into()

@@ -140,7 +140,12 @@ impl Store {
     }
 
     pub fn request_canvas_focus(&mut self, kind: EntityKind, id: String) {
-        let nonce = self.view.canvas_focus_request.as_ref().map_or(0, |r| r.nonce) + 1;
+        let nonce = self
+            .view
+            .canvas_focus_request
+            .as_ref()
+            .map_or(0, |r| r.nonce)
+            + 1;
         self.view.canvas_focus_request = Some(CanvasFocusRequest { kind, id, nonce });
     }
 

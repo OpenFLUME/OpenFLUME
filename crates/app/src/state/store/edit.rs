@@ -47,7 +47,10 @@ impl Store {
         }
         // History is recorded only after the commit succeeded, so a refused
         // edit leaves the stacks untouched.
-        self.past.push(super::HistoryEntry { base: snapshot.0, active_variant: snapshot.1 });
+        self.past.push(super::HistoryEntry {
+            base: snapshot.0,
+            active_variant: snapshot.1,
+        });
         if self.past.len() > super::HISTORY_CAP {
             self.past.remove(0);
         }
@@ -66,7 +69,11 @@ impl Store {
                     .filter(|i| i.as_selection().exists_in(&self.config))
                     .cloned()
                     .collect();
-                if kept.is_empty() { Selection::None } else { Selection::Multi(kept) }
+                if kept.is_empty() {
+                    Selection::None
+                } else {
+                    Selection::Multi(kept)
+                }
             }
             other if other.exists_in(&self.config) => other.clone(),
             _ => Selection::None,
@@ -77,9 +84,16 @@ impl Store {
             .nodes
             .iter()
             .map(|n| n.id.as_str())
-            .chain(self.config.solid_nodes.iter().flatten().map(|n| n.id.as_str()))
+            .chain(
+                self.config
+                    .solid_nodes
+                    .iter()
+                    .flatten()
+                    .map(|n| n.id.as_str()),
+            )
             .collect();
-        self.canvas_selection.retain(|id| nodes.contains(id.as_str()));
+        self.canvas_selection
+            .retain(|id| nodes.contains(id.as_str()));
     }
 
     // ── undo / redo ─────────────────────────────────────────────────────
@@ -88,7 +102,10 @@ impl Store {
         let Some(prev) = self.past.pop() else { return };
         self.future.insert(
             0,
-            super::HistoryEntry { base: self.base.clone(), active_variant: self.active_variant.clone() },
+            super::HistoryEntry {
+                base: self.base.clone(),
+                active_variant: self.active_variant.clone(),
+            },
         );
         self.future.truncate(super::HISTORY_CAP);
         self.restore(prev);
@@ -99,7 +116,10 @@ impl Store {
             return;
         }
         let next = self.future.remove(0);
-        self.past.push(super::HistoryEntry { base: self.base.clone(), active_variant: self.active_variant.clone() });
+        self.past.push(super::HistoryEntry {
+            base: self.base.clone(),
+            active_variant: self.active_variant.clone(),
+        });
         if self.past.len() > super::HISTORY_CAP {
             self.past.remove(0);
         }
@@ -111,7 +131,10 @@ impl Store {
         // Base rather than panic if that ever fails to hold.
         let (active, config) = match resolve_active(&entry.base, entry.active_variant.as_deref()) {
             Ok(config) => (entry.active_variant, config),
-            Err(_) => (None, resolve_active(&entry.base, None).expect("Base always resolves")),
+            Err(_) => (
+                None,
+                resolve_active(&entry.base, None).expect("Base always resolves"),
+            ),
         };
         self.base = entry.base;
         self.active_variant = active;
@@ -157,7 +180,10 @@ impl Store {
         self.edit(|c| c.meta.name = name.to_string())
     }
 
-    pub fn update_settings(&mut self, f: impl FnOnce(&mut openflume_core::schema::Settings)) -> bool {
+    pub fn update_settings(
+        &mut self,
+        f: impl FnOnce(&mut openflume_core::schema::Settings),
+    ) -> bool {
         self.edit(|c| f(&mut c.settings))
     }
 
@@ -174,7 +200,9 @@ impl Store {
                 species.as_ref().map(|s| s.names.iter().cloned().collect());
             cfg.species = species;
             for node in &mut cfg.nodes {
-                let Some(fractions) = node.mass_fractions.as_mut() else { continue };
+                let Some(fractions) = node.mass_fractions.as_mut() else {
+                    continue;
+                };
                 match &known {
                     Some(k) => fractions.retain(|name, _| k.contains(name)),
                     None => fractions.clear(),
@@ -193,7 +221,9 @@ impl Store {
             return false;
         }
         self.edit(|cfg| {
-            cfg.fluids.get_or_insert_with(Default::default).insert(name.to_string(), fluid);
+            cfg.fluids
+                .get_or_insert_with(Default::default)
+                .insert(name.to_string(), fluid);
         })
     }
 
@@ -215,7 +245,13 @@ impl Store {
                 cfg.fluids = Some(
                     fluids
                         .into_iter()
-                        .map(|(k, v)| if k == src { (dest.to_string(), v) } else { (k, v) })
+                        .map(|(k, v)| {
+                            if k == src {
+                                (dest.to_string(), v)
+                            } else {
+                                (k, v)
+                            }
+                        })
                         .collect(),
                 );
             }
@@ -231,7 +267,12 @@ impl Store {
     /// Deleting the last entry removes the `fluids` map entirely.
     pub fn remove_named_fluid(&mut self, name: &str) -> bool {
         let key = name.trim();
-        if !self.config.fluids.as_ref().is_some_and(|f| f.contains_key(key)) {
+        if !self
+            .config
+            .fluids
+            .as_ref()
+            .is_some_and(|f| f.contains_key(key))
+        {
             return false;
         }
         self.edit(|cfg| {
@@ -300,7 +341,13 @@ impl Store {
     }
 
     pub fn remove_junction(&mut self, node_id: &str) -> bool {
-        if !self.config.junctions.iter().flatten().any(|j| j.node == node_id) {
+        if !self
+            .config
+            .junctions
+            .iter()
+            .flatten()
+            .any(|j| j.node == node_id)
+        {
             return false;
         }
         self.edit(|c| {
@@ -316,10 +363,16 @@ impl Store {
     // ── branches ────────────────────────────────────────────────────────
 
     /// Add a branch; `library_entry` embeds a user component alongside it.
-    pub fn add_branch(&mut self, branch: Branch, library_entry: Option<(String, UserComponentLibraryEntry)>) -> bool {
+    pub fn add_branch(
+        &mut self,
+        branch: Branch,
+        library_entry: Option<(String, UserComponentLibraryEntry)>,
+    ) -> bool {
         self.edit(|c| {
             if let Some((key, entry)) = library_entry {
-                c.component_library.get_or_insert_with(Default::default).insert(key, entry);
+                c.component_library
+                    .get_or_insert_with(Default::default)
+                    .insert(key, entry);
             }
             c.branches.push(branch);
         })

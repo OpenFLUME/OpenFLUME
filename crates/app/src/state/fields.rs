@@ -45,7 +45,12 @@ pub struct FieldDef {
 
 impl FieldDef {
     /// A formula-capable `Param` field.
-    pub const fn new(key: &'static str, label: &'static str, quantity: QuantityKind, step: f64) -> FieldDef {
+    pub const fn new(
+        key: &'static str,
+        label: &'static str,
+        quantity: QuantityKind,
+        step: f64,
+    ) -> FieldDef {
         f(key, label, quantity, step)
     }
     /// Mark the field optional (absent is meaningful).
@@ -59,7 +64,15 @@ impl FieldDef {
 }
 
 const fn f(key: &'static str, label: &'static str, quantity: QuantityKind, step: f64) -> FieldDef {
-    FieldDef { key, label, quantity, unit_note: None, optional: false, kind: FieldKind::Param, step }
+    FieldDef {
+        key,
+        label,
+        quantity,
+        unit_note: None,
+        optional: false,
+        kind: FieldKind::Param,
+        step,
+    }
 }
 const fn opt(mut d: FieldDef) -> FieldDef {
     d.optional = true;
@@ -84,15 +97,24 @@ static PIPE: [FieldDef; 4] = [
     f("roughness", "Roughness", LEN, 1e-6),
     opt(f("elevationChange", "Elevation Change", LEN, 0.1)),
 ];
-static VALVE: [FieldDef; 3] =
-    [f("area", "Area", AREA, 1e-4), f("cd", "Cd", DIMLESS, 0.01), f("position", "Position", DIMLESS, 0.01)];
-static ORIFICE: [FieldDef; 2] = [f("area", "Area", AREA, 1e-4), f("cd", "Discharge Coeff", DIMLESS, 0.01)];
+static VALVE: [FieldDef; 3] = [
+    f("area", "Area", AREA, 1e-4),
+    f("cd", "Cd", DIMLESS, 0.01),
+    f("position", "Position", DIMLESS, 0.01),
+];
+static ORIFICE: [FieldDef; 2] = [
+    f("area", "Area", AREA, 1e-4),
+    f("cd", "Discharge Coeff", DIMLESS, 0.01),
+];
 static CAV_VENTURI: [FieldDef; 3] = [
     f("throatArea", "Throat Area", AREA, 1e-6),
     f("cd", "Discharge Coeff", DIMLESS, 0.01),
     opt(f("recoveryFactor", "Recovery Factor", DIMLESS, 0.01)),
 ];
-static RESISTANCE: [FieldDef; 2] = [f("k", "K factor", DIMLESS, 0.1), f("area", "Area", AREA, 1e-4)];
+static RESISTANCE: [FieldDef; 2] = [
+    f("k", "K factor", DIMLESS, 0.1),
+    f("area", "Area", AREA, 1e-4),
+];
 static CHECK_VALVE: [FieldDef; 2] = [f("area", "Area", AREA, 1e-4), f("cd", "Cd", DIMLESS, 0.01)];
 static DYNAMIC_CHECK: [FieldDef; 9] = [
     f("area", "Area", AREA, 1e-4),
@@ -103,7 +125,12 @@ static DYNAMIC_CHECK: [FieldDef; 9] = [
     note(f("preload", "Preload", DIMLESS, 1.0), "N"),
     note(f("damping", "Damping", DIMLESS, 0.1), "N·s/m"),
     f("stroke", "Stroke", LEN, 1e-4),
-    opt(f("initialPosition", "Initial Position (0-1)", DIMLESS, 0.01)),
+    opt(f(
+        "initialPosition",
+        "Initial Position (0-1)",
+        DIMLESS,
+        0.01,
+    )),
 ];
 static RELIEF: [FieldDef; 4] = [
     f("crackPressure", "Crack Pressure", Q::Pressure, 1e3),
@@ -122,9 +149,15 @@ static BEND: [FieldDef; 4] = [
     f("rOverD", "R/D", DIMLESS, 0.1),
     opt(f("roughness", "Roughness", LEN, 1e-6)),
 ];
-static AREA_CHANGE: [FieldDef; 2] = [f("areaIn", "Area In", AREA, 1e-4), f("areaOut", "Area Out", AREA, 1e-4)];
+static AREA_CHANGE: [FieldDef; 2] = [
+    f("areaIn", "Area In", AREA, 1e-4),
+    f("areaOut", "Area Out", AREA, 1e-4),
+];
 static FLOW_SOURCE: [FieldDef; 1] = [f("massFlow", "Mass Flow", Q::MassFlow, 0.01)];
-static REGULATOR: [FieldDef; 2] = [f("setPressure", "Set Pressure", Q::Pressure, 1e3), f("maxCdA", "Max CdA", AREA, 1e-4)];
+static REGULATOR: [FieldDef; 2] = [
+    f("setPressure", "Set Pressure", Q::Pressure, 1e3),
+    f("maxCdA", "Max CdA", AREA, 1e-4),
+];
 static HEATED_PIPE: [FieldDef; 6] = [
     f("length", "Length", LEN, 0.1),
     f("diameter", "Diameter", LEN, 0.001),
@@ -148,11 +181,38 @@ static CAPILLARY: [FieldDef; 11] = [
     f("length", "Length", LEN, 1e-3),
     opt(f("elevationChange", "Elevation Change", LEN, 1e-3)),
     note(f("contactAngle", "Contact angle", DIMLESS, 1.0), "deg"),
-    opt(note(f("contactAngleTop", "Contact angle, top wall", DIMLESS, 1.0), "deg")),
-    opt(note(f("contactAngleBottom", "Contact angle, bottom wall", DIMLESS, 1.0), "deg")),
-    opt(note(f("contactAngleSides", "Contact angle, sidewalls", DIMLESS, 1.0), "deg")),
-    opt(note(f("surfaceTension", "Surface tension", DIMLESS, 0.001), "N/m (blank = 0.072)")),
-    opt(f("capillaryPressure", "Capillary pressure override", Q::Pressure, 10.0)),
+    opt(note(
+        f("contactAngleTop", "Contact angle, top wall", DIMLESS, 1.0),
+        "deg",
+    )),
+    opt(note(
+        f(
+            "contactAngleBottom",
+            "Contact angle, bottom wall",
+            DIMLESS,
+            1.0,
+        ),
+        "deg",
+    )),
+    opt(note(
+        f(
+            "contactAngleSides",
+            "Contact angle, sidewalls",
+            DIMLESS,
+            1.0,
+        ),
+        "deg",
+    )),
+    opt(note(
+        f("surfaceTension", "Surface tension", DIMLESS, 0.001),
+        "N/m (blank = 0.072)",
+    )),
+    opt(f(
+        "capillaryPressure",
+        "Capillary pressure override",
+        Q::Pressure,
+        10.0,
+    )),
     opt(f("gasViscosity", "Gas viscosity", Q::Viscosity, 1e-6)),
 ];
 static USER_COMPONENT: [FieldDef; 1] = [opt(f("area", "Area", AREA, 1e-4))];
@@ -183,10 +243,16 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
     }
 }
 
-static CONDUCTION: [FieldDef; 2] = [f("area", "Area", AREA, 1e-3), f("length", "Length", LEN, 0.01)];
+static CONDUCTION: [FieldDef; 2] = [
+    f("area", "Area", AREA, 1e-3),
+    f("length", "Length", LEN, 0.01),
+];
 static CONVECTION: [FieldDef; 1] = [f("area", "Area", AREA, 1e-3)];
-static RADIATION: [FieldDef; 3] =
-    [f("emissivity", "Emissivity", DIMLESS, 0.01), f("area", "Area", AREA, 1e-3), f("viewFactor", "View Factor", DIMLESS, 0.01)];
+static RADIATION: [FieldDef; 3] = [
+    f("emissivity", "Emissivity", DIMLESS, 0.01),
+    f("area", "Area", AREA, 1e-3),
+    f("viewFactor", "View Factor", DIMLESS, 0.01),
+];
 
 /// The scalar fields of a conductor kind (conduction's `k` and convection's
 /// model editor are separate widgets).
@@ -201,7 +267,10 @@ pub fn conductor_fields(kind: &str) -> &'static [FieldDef] {
 
 /// The `Param` stored under `key`, when present and a number / `{ expr }`.
 pub fn get_param(entity: &impl Serialize, key: &str) -> Option<Param> {
-    serde_json::to_value(entity).ok()?.get(key).and_then(json_to_param)
+    serde_json::to_value(entity)
+        .ok()?
+        .get(key)
+        .and_then(json_to_param)
 }
 
 /// A plain number stored under `key`.
@@ -235,7 +304,11 @@ pub fn param_to_json(p: &Param) -> Value {
 /// Set (`Some`) or clear (`None`, the key is removed) one field of an entity by
 /// its JSON key.  The entity is rebuilt through serde, so an invalid value is an
 /// `Err` and leaves the entity untouched.
-pub fn set_field<T: Serialize + DeserializeOwned>(entity: &mut T, key: &str, value: Option<Value>) -> Result<(), String> {
+pub fn set_field<T: Serialize + DeserializeOwned>(
+    entity: &mut T,
+    key: &str,
+    value: Option<Value>,
+) -> Result<(), String> {
     let Value::Object(mut map) = serde_json::to_value(&*entity).map_err(|e| e.to_string())? else {
         return Err("entity is not an object".into());
     };

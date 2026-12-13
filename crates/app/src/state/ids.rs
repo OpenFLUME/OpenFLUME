@@ -33,7 +33,11 @@ pub fn safe_filename(name: &str) -> String {
     }
     let collapsed = collapse_underscores(&out);
     let trimmed = collapsed.trim_matches('_');
-    if trimmed.is_empty() { "network".into() } else { trimmed.to_string() }
+    if trimmed.is_empty() {
+        "network".into()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 fn collapse_underscores(s: &str) -> String {
@@ -73,14 +77,25 @@ pub struct FlowRect {
 /// Pick a drop position for a new canvas element: start at `(cx, cy)` (usually
 /// the viewport centre) and spiral outward until the spot does not overlap any
 /// existing position or fall inside a blocked rect.  Snaps to the 15 px grid.
-pub fn find_free_position(taken: &[(f64, f64)], cx: f64, cy: f64, blocked: &[FlowRect]) -> (f64, f64) {
+pub fn find_free_position(
+    taken: &[(f64, f64)],
+    cx: f64,
+    cy: f64,
+    blocked: &[FlowRect],
+) -> (f64, f64) {
     use openflume_core::js_compat::js_round;
     const SPACING: f64 = 110.0;
     let snap = |v: f64| js_round(v / 15.0) * 15.0;
-    let in_blocked =
-        |x: f64, y: f64| blocked.iter().any(|r| x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+    let in_blocked = |x: f64, y: f64| {
+        blocked
+            .iter()
+            .any(|r| x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1)
+    };
     let collides = |x: f64, y: f64| {
-        in_blocked(x, y) || taken.iter().any(|p| (p.0 - x).hypot(p.1 - y) < SPACING * 0.9)
+        in_blocked(x, y)
+            || taken
+                .iter()
+                .any(|p| (p.0 - x).hypot(p.1 - y) < SPACING * 0.9)
     };
     if !collides(cx, cy) {
         return (snap(cx), snap(cy));
@@ -103,7 +118,11 @@ pub fn find_free_position(taken: &[(f64, f64)], cx: f64, cy: f64, blocked: &[Flo
 /// model is replaced wholesale and kept across edits.  `now_millis` and
 /// `entropy` are injected so the policy stays deterministic in tests.
 pub fn new_document_token(now_millis: u64, entropy: u64) -> String {
-    format!("doc-{}-{}", base36(now_millis), base36(entropy % 36u64.pow(8)))
+    format!(
+        "doc-{}-{}",
+        base36(now_millis),
+        base36(entropy % 36u64.pow(8))
+    )
 }
 
 fn base36(mut n: u64) -> String {

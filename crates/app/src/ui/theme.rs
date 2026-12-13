@@ -45,46 +45,79 @@ pub const NOTE_PAPER: Color32 = Color32::from_rgb(0x26, 0x23, 0x20);
 pub const NOTE_LINE: Color32 = Color32::from_rgb(0x3f, 0x38, 0x2e);
 pub const NOTE_EDGE: Color32 = Color32::from_rgb(0x8a, 0x75, 0x50);
 
+/// A stroke with an explicit `f32` width (avoids the float-literal fallback lint
+/// on `Stroke::new`'s `impl Into<f32>` parameter).
+pub fn stroke(width: f32, color: Color32) -> Stroke {
+    Stroke::new(width, color)
+}
+
 pub fn with_alpha(c: Color32, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }
 
-/// Install the studio dark style.
+/// Install the studio dark style and font fallbacks.
+///
+/// egui's bundled proportional fonts lack the arrows and geometric shapes the UI
+/// uses (`→ ▲ ● ▾`); the monospace "Hack" font that ships with egui has them, so
+/// it is appended as a fallback.
 pub fn apply(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
+        family.push("Hack".to_owned());
+    }
+    ctx.set_fonts(fonts);
     let mut style = (*ctx.style()).clone();
     let mut v = Visuals::dark();
     v.panel_fill = BG_1;
     v.window_fill = BG_3;
     v.extreme_bg_color = BG_INPUT;
     v.faint_bg_color = BG_2;
-    v.window_stroke = Stroke::new(1.0, LINE_2);
+    v.window_stroke = Stroke::new(1.0_f32, LINE_2);
     v.override_text_color = Some(TEXT_1);
     v.hyperlink_color = ACCENT_HOVER;
     v.selection.bg_fill = with_alpha(ACCENT, 90);
-    v.selection.stroke = Stroke::new(1.0, LINE_FOCUS);
+    v.selection.stroke = Stroke::new(1.0_f32, LINE_FOCUS);
     let r = CornerRadius::same(4);
-    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+    for w in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
         w.corner_radius = r;
     }
     v.widgets.noninteractive.bg_fill = BG_1;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE_1);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE_1);
     v.widgets.inactive.bg_fill = BG_2;
     v.widgets.inactive.weak_bg_fill = BG_2;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE_1);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE_1);
     v.widgets.hovered.bg_fill = BG_3;
     v.widgets.hovered.weak_bg_fill = BG_3;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, LINE_2);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, LINE_2);
     v.widgets.active.bg_fill = ACCENT;
     v.widgets.active.weak_bg_fill = ACCENT;
     style.visuals = v;
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(8.0, 4.0);
     style.text_styles = [
-        (TextStyle::Small, FontId::new(10.5, FontFamily::Proportional)),
+        (
+            TextStyle::Small,
+            FontId::new(10.5, FontFamily::Proportional),
+        ),
         (TextStyle::Body, FontId::new(12.5, FontFamily::Proportional)),
-        (TextStyle::Button, FontId::new(12.5, FontFamily::Proportional)),
-        (TextStyle::Heading, FontId::new(16.0, FontFamily::Proportional)),
-        (TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace)),
+        (
+            TextStyle::Button,
+            FontId::new(12.5, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Heading,
+            FontId::new(16.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(12.0, FontFamily::Monospace),
+        ),
     ]
     .into();
     ctx.set_style(style);

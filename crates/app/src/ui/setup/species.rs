@@ -40,7 +40,9 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         }
         _ => {}
     }
-    let Some(sp) = cfg.species.clone() else { return };
+    let Some(sp) = cfg.species.clone() else {
+        return;
+    };
     if ui.button("Disable species transport").clicked() {
         store.update_species(None);
         return;
@@ -51,34 +53,52 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
 
     ui.label(RichText::new("Species roster").small().color(theme::TEXT_2));
     let mut remove = None;
-    egui::Grid::new("species-table").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
-        ui.label(RichText::new("Name").small());
-        ui.label(RichText::new("M (kg/mol)").small());
-        ui.end_row();
-        for (i, name) in sp.names.iter().enumerate() {
-            if let Some(n) = text_commit(ui, Id::new(("sp-name", i)), name, 90.0, "") {
-                let mut next = sp.clone();
-                next.names[i] = n.trim().to_string();
-                if !next.names[i].is_empty() {
+    egui::Grid::new("species-table")
+        .num_columns(3)
+        .spacing([8.0, 4.0])
+        .show(ui, |ui| {
+            ui.label(RichText::new("Name").small());
+            ui.label(RichText::new("M (kg/mol)").small());
+            ui.end_row();
+            for (i, name) in sp.names.iter().enumerate() {
+                if let Some(n) = text_commit(ui, Id::new(("sp-name", i)), name, 90.0, "") {
+                    let mut next = sp.clone();
+                    next.names[i] = n.trim().to_string();
+                    if !next.names[i].is_empty() {
+                        store.update_species(Some(next));
+                    }
+                }
+                if let Some(Some(v)) = plain_number_inline(
+                    ui,
+                    Id::new(("sp-mw", i)),
+                    sp.molecular_weights.get(i).copied(),
+                ) {
+                    let mut next = sp.clone();
+                    next.molecular_weights[i] = v;
                     store.update_species(Some(next));
                 }
+                if ui
+                    .small_button("×")
+                    .on_hover_text(format!("Remove {name}"))
+                    .clicked()
+                {
+                    remove = Some(i);
+                }
+                ui.end_row();
             }
-            if let Some(Some(v)) = plain_number_inline(ui, Id::new(("sp-mw", i)), sp.molecular_weights.get(i).copied()) {
-                let mut next = sp.clone();
-                next.molecular_weights[i] = v;
-                store.update_species(Some(next));
-            }
-            if ui.small_button("✕").on_hover_text(format!("Remove {name}")).clicked() {
-                remove = Some(i);
-            }
-            ui.end_row();
-        }
-    });
+        });
     if let Some(i) = remove {
         let mut next = sp.clone();
         next.names.remove(i);
         next.molecular_weights.remove(i);
-        for col in [&mut next.cp, &mut next.formation_enthalpy, &mut next.viscosity].into_iter().flatten() {
+        for col in [
+            &mut next.cp,
+            &mut next.formation_enthalpy,
+            &mut next.viscosity,
+        ]
+        .into_iter()
+        .flatten()
+        {
             if i < col.len() {
                 col.remove(i);
             }
@@ -90,14 +110,25 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         let mut next = sp.clone();
         next.names.push(format!("S{}", next.names.len() + 1));
         next.molecular_weights.push(0.028);
-        for col in [&mut next.cp, &mut next.formation_enthalpy, &mut next.viscosity].into_iter().flatten() {
+        for col in [
+            &mut next.cp,
+            &mut next.formation_enthalpy,
+            &mut next.viscosity,
+        ]
+        .into_iter()
+        .flatten()
+        {
             col.push(0.0);
         }
         store.update_species(Some(next));
     }
 
     // Optional whole-column properties (the solver rejects ragged sets).
-    for (label, key) in [("Specific heat cp (J/kg/K)", 0), ("Formation enthalpy (J/kg)", 1), ("Viscosity (Pa·s)", 2)] {
+    for (label, key) in [
+        ("Specific heat cp (J/kg/K)", 0),
+        ("Formation enthalpy (J/kg)", 1),
+        ("Viscosity (Pa·s)", 2),
+    ] {
         let col = match key {
             0 => &sp.cp,
             1 => &sp.formation_enthalpy,
@@ -122,7 +153,9 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         if let Some(col) = col {
             ui.horizontal_wrapped(|ui| {
                 for (i, v) in col.iter().enumerate() {
-                    if let Some(Some(x)) = plain_number_inline(ui, Id::new(("sp-col", key, i)), Some(*v)) {
+                    if let Some(Some(x)) =
+                        plain_number_inline(ui, Id::new(("sp-col", key, i)), Some(*v))
+                    {
                         let mut next = sp.clone();
                         let slot = match key {
                             0 => &mut next.cp,
@@ -146,10 +179,29 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     }
     for (ri, r) in reactions.iter().enumerate() {
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            let eq = |m: &indexmap::IndexMap<String, f64>| m.iter().map(|(k, v)| if *v == 1.0 { k.clone() } else { format!("{v} {k}") }).collect::<Vec<_>>().join(" + ");
-            ui.label(RichText::new(format!("{} → {}", eq(&r.reactants), eq(&r.products))).monospace());
-            for (key, label, cur) in [("A", "Pre-exponential A", r.a), ("b", "Temperature exponent b", r.b), ("Ea", "Activation energy Ea (J/mol)", r.ea)] {
-                if let Some(Some(v)) = plain_number(ui, Id::new(("rx", ri, key)), label, Some(cur), "") {
+            let eq = |m: &indexmap::IndexMap<String, f64>| {
+                m.iter()
+                    .map(|(k, v)| {
+                        if *v == 1.0 {
+                            k.clone()
+                        } else {
+                            format!("{v} {k}")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            };
+            ui.label(
+                RichText::new(format!("{} → {}", eq(&r.reactants), eq(&r.products))).monospace(),
+            );
+            for (key, label, cur) in [
+                ("A", "Pre-exponential A", r.a),
+                ("b", "Temperature exponent b", r.b),
+                ("Ea", "Activation energy Ea (J/mol)", r.ea),
+            ] {
+                if let Some(Some(v)) =
+                    plain_number(ui, Id::new(("rx", ri, key)), label, Some(cur), "")
+                {
                     let mut next = sp.clone();
                     if let Some(rs) = next.reactions.as_mut() {
                         match key {
@@ -161,7 +213,13 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     store.update_species(Some(next));
                 }
             }
-            if let Some(v) = plain_number(ui, Id::new(("rx", ri, "h")), "Heat of reaction (J/kg)", r.heat_of_reaction, "") {
+            if let Some(v) = plain_number(
+                ui,
+                Id::new(("rx", ri, "h")),
+                "Heat of reaction (J/kg)",
+                r.heat_of_reaction,
+                "",
+            ) {
                 let mut next = sp.clone();
                 if let Some(rs) = next.reactions.as_mut() {
                     rs[ri].heat_of_reaction = v;
@@ -173,12 +231,22 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                 ui.label(RichText::new(side).small().color(theme::TEXT_3));
                 ui.horizontal_wrapped(|ui| {
                     for name in &sp.names {
-                        let map = if side == "Reactants" { &r.reactants } else { &r.products };
+                        let map = if side == "Reactants" {
+                            &r.reactants
+                        } else {
+                            &r.products
+                        };
                         let cur = map.get(name).copied();
-                        if let Some(v) = plain_number(ui, Id::new(("rx-st", ri, side, name)), name, cur, "0") {
+                        if let Some(v) =
+                            plain_number(ui, Id::new(("rx-st", ri, side, name)), name, cur, "0")
+                        {
                             let mut next = sp.clone();
                             if let Some(rs) = next.reactions.as_mut() {
-                                let m = if side == "Reactants" { &mut rs[ri].reactants } else { &mut rs[ri].products };
+                                let m = if side == "Reactants" {
+                                    &mut rs[ri].reactants
+                                } else {
+                                    &mut rs[ri].products
+                                };
                                 match v.filter(|x| *x > 0.0) {
                                     Some(x) => {
                                         m.insert(name.clone(), x);
@@ -193,7 +261,10 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     }
                 });
             }
-            if ui.small_button(format!("Remove reaction {}", ri + 1)).clicked() {
+            if ui
+                .small_button(format!("Remove reaction {}", ri + 1))
+                .clicked()
+            {
                 let mut next = sp.clone();
                 if let Some(rs) = next.reactions.as_mut() {
                     rs.remove(ri);
@@ -208,20 +279,25 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     if ui.small_button("+ add reaction").clicked() {
         let mut next = sp.clone();
         let first = sp.names.first().cloned().unwrap_or_default();
-        next.reactions.get_or_insert_with(Vec::new).push(ArrheniusReaction {
-            reactants: [(first.clone(), 1.0)].into_iter().collect(),
-            products: [(first, 1.0)].into_iter().collect(),
-            a: 1.0,
-            b: 0.0,
-            ea: 0.0,
-            heat_of_reaction: None,
-        });
+        next.reactions
+            .get_or_insert_with(Vec::new)
+            .push(ArrheniusReaction {
+                reactants: [(first.clone(), 1.0)].into_iter().collect(),
+                products: [(first, 1.0)].into_iter().collect(),
+                a: 1.0,
+                b: 0.0,
+                ea: 0.0,
+                heat_of_reaction: None,
+            });
         store.update_species(Some(next));
     }
     let _ = select::<bool>;
 }
 
 fn plain_number_inline(ui: &mut Ui, id: Id, value: Option<f64>) -> Option<Option<f64>> {
-    let model = value.map(crate::state::units::format_number).unwrap_or_default();
-    widgets::text_commit(ui, id, &model, 80.0, "").map(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
+    let model = value
+        .map(crate::state::units::format_number)
+        .unwrap_or_default();
+    widgets::text_commit(ui, id, &model, 80.0, "")
+        .map(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
 }

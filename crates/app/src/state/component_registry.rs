@@ -35,8 +35,16 @@ pub struct BranchComponentDef {
 
 use ComponentCategory::*;
 
-const fn def(id: &'static str, label: &'static str, category: ComponentCategory) -> BranchComponentDef {
-    BranchComponentDef { id, label, category }
+const fn def(
+    id: &'static str,
+    label: &'static str,
+    category: ComponentCategory,
+) -> BranchComponentDef {
+    BranchComponentDef {
+        id,
+        label,
+        category,
+    }
 }
 
 /// In chooser order (common, then advanced, then custom, within the array's own
@@ -70,9 +78,18 @@ pub struct ConductorDef {
 }
 
 pub const CONDUCTORS: [ConductorDef; 3] = [
-    ConductorDef { id: "conduction", label: "Conduction" },
-    ConductorDef { id: "convection", label: "Convection" },
-    ConductorDef { id: "radiation", label: "Radiation" },
+    ConductorDef {
+        id: "conduction",
+        label: "Conduction",
+    },
+    ConductorDef {
+        id: "convection",
+        label: "Convection",
+    },
+    ConductorDef {
+        id: "radiation",
+        label: "Radiation",
+    },
 ];
 
 pub fn component_def(type_name: &str) -> Option<&'static BranchComponentDef> {
@@ -84,7 +101,10 @@ pub fn component_label(type_name: &str) -> &str {
 }
 
 pub fn conductor_label(kind: &str) -> &str {
-    CONDUCTORS.iter().find(|d| d.id == kind).map_or(kind, |d| d.label)
+    CONDUCTORS
+        .iter()
+        .find(|d| d.id == kind)
+        .map_or(kind, |d| d.label)
 }
 
 fn p(v: f64) -> Param {
@@ -104,10 +124,23 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             friction_factor: None,
             diameter_out: None,
         },
-        "valve" => B::Valve { area: p(0.001), cd: p(0.6), position: p(1.0), position_schedule: None },
-        "orifice" => B::Orifice { area: p(0.001), cd: p(0.6) },
-        "pump" => B::Pump { curve: vec![[0.0, 0.0], [0.001, 100000.0]] },
-        "checkValve" => B::CheckValve { area: p(0.001), cd: p(0.6) },
+        "valve" => B::Valve {
+            area: p(0.001),
+            cd: p(0.6),
+            position: p(1.0),
+            position_schedule: None,
+        },
+        "orifice" => B::Orifice {
+            area: p(0.001),
+            cd: p(0.6),
+        },
+        "pump" => B::Pump {
+            curve: vec![[0.0, 0.0], [0.001, 100000.0]],
+        },
+        "checkValve" => B::CheckValve {
+            area: p(0.001),
+            cd: p(0.6),
+        },
         "reliefValve" => B::ReliefValve {
             crack_pressure: p(150000.0),
             full_open_pressure: p(200000.0),
@@ -125,14 +158,33 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             disc_area: None,
             initial_position: Some(p(0.0)),
         },
-        "flowSource" => B::FlowSource { mass_flow: p(0.1), mass_flow_schedule: None },
-        "cavitatingVenturi" => {
-            B::CavitatingVenturi { throat_area: p(5e-6), cd: p(0.84), recovery_factor: Some(p(0.5)) }
-        }
-        "resistance" => B::Resistance { k: p(1.0), area: p(0.001) },
-        "bend" => B::Bend { diameter: p(0.02), angle: 90.0, r_over_d: p(1.5), roughness: Some(p(1e-5)) },
-        "areaChange" => B::AreaChange { area_in: p(0.001), area_out: p(0.002) },
-        "regulator" => B::Regulator { set_pressure: p(150000.0), max_cd_a: p(0.001) },
+        "flowSource" => B::FlowSource {
+            mass_flow: p(0.1),
+            mass_flow_schedule: None,
+        },
+        "cavitatingVenturi" => B::CavitatingVenturi {
+            throat_area: p(5e-6),
+            cd: p(0.84),
+            recovery_factor: Some(p(0.5)),
+        },
+        "resistance" => B::Resistance {
+            k: p(1.0),
+            area: p(0.001),
+        },
+        "bend" => B::Bend {
+            diameter: p(0.02),
+            angle: 90.0,
+            r_over_d: p(1.5),
+            roughness: Some(p(1e-5)),
+        },
+        "areaChange" => B::AreaChange {
+            area_in: p(0.001),
+            area_out: p(0.002),
+        },
+        "regulator" => B::Regulator {
+            set_pressure: p(150000.0),
+            max_cd_a: p(0.001),
+        },
         "heatedPipe" => B::HeatedPipe {
             length: p(1.0),
             diameter: p(0.02),
@@ -142,7 +194,10 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             wall_temperature: p(350.0),
             boiling_model: None,
         },
-        "dpTable" => B::DpTable { points: vec![[0.0, 0.0], [1.0, 1000.0]], extrapolate: Some(Extrapolate::Clamp) },
+        "dpTable" => B::DpTable {
+            points: vec![[0.0, 0.0], [1.0, 1000.0]],
+            extrapolate: Some(Extrapolate::Clamp),
+        },
         "rectChannel" => B::RectChannel {
             width: p(100e-6),
             height: p(50e-6),
@@ -166,10 +221,16 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             initial_fill_from: None,
             stop_valve: None,
         },
-        "customResistance" => {
-            B::CustomResistance { k: openflume_core::schema::ResistanceK::Constant(1.0), area: p(0.001), diameter: None }
-        }
-        "userComponent" => B::UserComponent { component: String::new(), params: Some(Default::default()), area: Some(p(0.001)) },
+        "customResistance" => B::CustomResistance {
+            k: openflume_core::schema::ResistanceK::Constant(1.0),
+            area: p(0.001),
+            diameter: None,
+        },
+        "userComponent" => B::UserComponent {
+            component: String::new(),
+            params: Some(Default::default()),
+            area: Some(p(0.001)),
+        },
         _ => return None,
     })
 }
@@ -177,9 +238,21 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
 pub fn default_conductor(kind: &str) -> Option<ConductorType> {
     use openflume_core::schema::ConductionK;
     Some(match kind {
-        "conduction" => ConductorType::Conduction { k: ConductionK::from(1.0), area: p(0.01), length: p(0.1) },
-        "convection" => ConductorType::Convection { h: Some(p(100.0)), area: p(0.01), correlation: None },
-        "radiation" => ConductorType::Radiation { emissivity: p(0.8), area: p(0.01), view_factor: p(1.0) },
+        "conduction" => ConductorType::Conduction {
+            k: ConductionK::from(1.0),
+            area: p(0.01),
+            length: p(0.1),
+        },
+        "convection" => ConductorType::Convection {
+            h: Some(p(100.0)),
+            area: p(0.01),
+            correlation: None,
+        },
+        "radiation" => ConductorType::Radiation {
+            emissivity: p(0.8),
+            area: p(0.01),
+            view_factor: p(1.0),
+        },
         _ => return None,
     })
 }
@@ -201,8 +274,12 @@ fn json_kind(v: &Value) -> u8 {
 /// keeps area / cd.
 pub fn migrate_component(type_name: &str, current: &BranchComponent) -> Option<BranchComponent> {
     let fresh = default_component(type_name)?;
-    let Value::Object(mut next) = serde_json::to_value(&fresh).ok()? else { return Some(fresh) };
-    let Value::Object(cur) = serde_json::to_value(current).ok()? else { return Some(fresh) };
+    let Value::Object(mut next) = serde_json::to_value(&fresh).ok()? else {
+        return Some(fresh);
+    };
+    let Value::Object(cur) = serde_json::to_value(current).ok()? else {
+        return Some(fresh);
+    };
     let keys: Vec<String> = next.keys().cloned().collect();
     for key in keys {
         if key == "type" {
@@ -214,5 +291,8 @@ pub fn migrate_component(type_name: &str, current: &BranchComponent) -> Option<B
             next.insert(key, cur_val.clone());
         }
     }
-    Some(serde_json::from_value::<BranchComponent>(Value::Object(Map::from_iter(next))).unwrap_or(fresh))
+    Some(
+        serde_json::from_value::<BranchComponent>(Value::Object(Map::from_iter(next)))
+            .unwrap_or(fresh),
+    )
 }

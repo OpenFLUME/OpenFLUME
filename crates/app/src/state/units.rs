@@ -156,9 +156,21 @@ static PRESSURE: [UnitDef; 6] = [
 ];
 static TEMPERATURE: [UnitDef; 4] = [
     lin("K", 1.0),
-    UnitDef { id: "C", symbol: "°C", conversion: Conversion::Celsius },
-    UnitDef { id: "F", symbol: "°F", conversion: Conversion::Fahrenheit },
-    UnitDef { id: "R", symbol: "°R", conversion: Conversion::Rankine },
+    UnitDef {
+        id: "C",
+        symbol: "°C",
+        conversion: Conversion::Celsius,
+    },
+    UnitDef {
+        id: "F",
+        symbol: "°F",
+        conversion: Conversion::Fahrenheit,
+    },
+    UnitDef {
+        id: "R",
+        symbol: "°R",
+        conversion: Conversion::Rankine,
+    },
 ];
 static LENGTH: [UnitDef; 6] = [
     lin("m", 1.0),
@@ -249,7 +261,11 @@ static VISCOSITY: [UnitDef; 4] = [
 ];
 static TIME: [UnitDef; 3] = [lin("s", 1.0), lin("min", 60.0), lin("h", 3600.0)];
 static ANGLE: [UnitDef; 2] = [
-    UnitDef { id: "deg", symbol: "deg", conversion: Conversion::Degrees },
+    UnitDef {
+        id: "deg",
+        symbol: "deg",
+        conversion: Conversion::Degrees,
+    },
     lin("rad", 1.0),
 ];
 // The id `rad` is a plain factor; keep its symbol equal to the id.
@@ -310,7 +326,10 @@ pub struct UnitPreferences(BTreeMap<QuantityKind, String>);
 impl UnitPreferences {
     /// The preferred unit id; a missing entry falls back to the base unit.
     pub fn get(&self, kind: QuantityKind) -> &str {
-        self.0.get(&kind).map(String::as_str).unwrap_or_else(|| base_unit(kind))
+        self.0
+            .get(&kind)
+            .map(String::as_str)
+            .unwrap_or_else(|| base_unit(kind))
     }
 
     pub fn set(&mut self, kind: QuantityKind, unit_id: impl Into<String>) {
@@ -348,23 +367,79 @@ fn preset(table: [&str; 21]) -> UnitPreferences {
 
 pub fn si_preset() -> UnitPreferences {
     preset([
-        "Pa", "K", "m", "m²", "m³", "kg/s", "kg/(m²·s)", "m³/s", "kg/m³", "m/s", "W", "W/m²",
-        "W/(m·K)", "W/(m²·K)", "J/(kg·K)", "J/kg", "J/(kg·K)", "Pa·s", "s", "deg", "-",
+        "Pa",
+        "K",
+        "m",
+        "m²",
+        "m³",
+        "kg/s",
+        "kg/(m²·s)",
+        "m³/s",
+        "kg/m³",
+        "m/s",
+        "W",
+        "W/m²",
+        "W/(m·K)",
+        "W/(m²·K)",
+        "J/(kg·K)",
+        "J/kg",
+        "J/(kg·K)",
+        "Pa·s",
+        "s",
+        "deg",
+        "-",
     ])
 }
 
 pub fn metric_preset() -> UnitPreferences {
     preset([
-        "bar", "C", "mm", "cm²", "L", "kg/h", "kg/(m²·s)", "L/min", "kg/m³", "m/s", "kW", "kW/m²",
-        "W/(m·K)", "W/(m²·K)", "kJ/(kg·K)", "kJ/kg", "kJ/(kg·K)", "cP", "s", "deg", "-",
+        "bar",
+        "C",
+        "mm",
+        "cm²",
+        "L",
+        "kg/h",
+        "kg/(m²·s)",
+        "L/min",
+        "kg/m³",
+        "m/s",
+        "kW",
+        "kW/m²",
+        "W/(m·K)",
+        "W/(m²·K)",
+        "kJ/(kg·K)",
+        "kJ/kg",
+        "kJ/(kg·K)",
+        "cP",
+        "s",
+        "deg",
+        "-",
     ])
 }
 
 pub fn us_preset() -> UnitPreferences {
     preset([
-        "psi", "F", "in", "in²", "gal(US)", "lbm/s", "lbm/(ft²·s)", "gpm(US)", "lbm/ft³", "ft/s",
-        "BTU/s", "BTU/(hr·ft²)", "BTU/(hr·ft·°F)", "BTU/(hr·ft²·°F)", "BTU/(lbm·°F)", "BTU/lbm",
-        "BTU/(lbm·°R)", "lbm/(ft·s)", "s", "deg", "-",
+        "psi",
+        "F",
+        "in",
+        "in²",
+        "gal(US)",
+        "lbm/s",
+        "lbm/(ft²·s)",
+        "gpm(US)",
+        "lbm/ft³",
+        "ft/s",
+        "BTU/s",
+        "BTU/(hr·ft²)",
+        "BTU/(hr·ft·°F)",
+        "BTU/(hr·ft²·°F)",
+        "BTU/(lbm·°F)",
+        "BTU/lbm",
+        "BTU/(lbm·°R)",
+        "lbm/(ft·s)",
+        "s",
+        "deg",
+        "-",
     ])
 }
 

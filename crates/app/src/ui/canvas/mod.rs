@@ -11,12 +11,12 @@ mod view;
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Id, Key, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use openflume_core::schema::NodeKind;
 
 pub use overlays::{CanvasRequest, ChooserState};
 use paint::{Hit, PaintCtx, draw_grid, draw_handles, draw_scene, handle_points};
-use scene::{EdgeKind, NodeShape, Scene};
+use scene::{EdgeKind, Scene};
 pub use view::View;
 use view::p;
 
@@ -40,10 +40,24 @@ pub enum CanvasTool {
 #[derive(Debug, Clone)]
 enum Drag {
     /// Moving elements: key → start top-left (world); the pointer's world start.
-    Move { start_pointer: Pos2, items: Vec<(String, Pos2)>, current: HashMap<String, Pos2>, moved: bool },
-    Connect { from: String, from_center: Pos2 },
-    Marquee { start: Pos2 },
-    ResizeNote { id: String, start_size: Vec2, start_pointer: Pos2 },
+    Move {
+        start_pointer: Pos2,
+        items: Vec<(String, Pos2)>,
+        current: HashMap<String, Pos2>,
+        moved: bool,
+    },
+    Connect {
+        from: String,
+        from_center: Pos2,
+    },
+    Marquee {
+        start: Pos2,
+    },
+    ResizeNote {
+        id: String,
+        start_size: Vec2,
+        start_pointer: Pos2,
+    },
 }
 
 /// Per-canvas transient state (one instance per app; views are per tab).
@@ -90,10 +104,6 @@ impl CanvasState {
     }
 }
 
-fn node_kind_of(shape: NodeShape) -> EntityKind {
-    if shape.is_thermal() { EntityKind::SolidNode } else { EntityKind::Node }
-}
-
 fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> Option<Hit> {
     let slop = 5.0 / zoom;
     for n in &scene.nodes {
@@ -102,7 +112,10 @@ fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> O
         }
     }
     for g in &scene.ghosts {
-        if Rect::from_min_size(g.pos, vec2(g.shape.size(), g.shape.size())).expand(slop).contains(world) {
+        if Rect::from_min_size(g.pos, vec2(g.shape.size(), g.shape.size()))
+            .expand(slop)
+            .contains(world)
+        {
             return Some(Hit::Ghost(g.id.clone()));
         }
     }
@@ -135,7 +148,11 @@ fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> O
 fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
     let item = match hit {
         Hit::Node(id) => scene.nodes.iter().find(|n| &n.id == id).map(|n| {
-            if n.shape.is_thermal() { MultiItem::SolidNode(id.clone()) } else { MultiItem::Node(id.clone()) }
+            if n.shape.is_thermal() {
+                MultiItem::SolidNode(id.clone())
+            } else {
+                MultiItem::Node(id.clone())
+            }
         }),
         Hit::Branch(id) => Some(MultiItem::Branch(id.clone())),
         Hit::Conductor(id) => Some(MultiItem::Conductor(id.clone())),
@@ -175,7 +192,11 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
     }
     let sel = match hit {
         Hit::Node(id) => {
-            if scene.nodes.iter().any(|n| &n.id == id && n.shape.is_thermal()) {
+            if scene
+                .nodes
+                .iter()
+                .any(|n| &n.id == id && n.shape.is_thermal())
+            {
                 Selection::SolidNode(id.clone())
             } else {
                 Selection::Node(id.clone())
@@ -183,7 +204,13 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
         }
         Hit::Ghost(id) => {
             // A ghost port selects the real node it stands for.
-            if store.config().solid_nodes.iter().flatten().any(|n| &n.id == id) {
+            if store
+                .config()
+                .solid_nodes
+                .iter()
+                .flatten()
+                .any(|n| &n.id == id)
+            {
                 Selection::SolidNode(id.clone())
             } else {
                 Selection::Node(id.clone())
@@ -201,7 +228,9 @@ fn selected_item_keys(store: &Store, scene: &Scene) -> Vec<String> {
     let mut keys: Vec<String> = store.canvas_selection().to_vec();
     match store.selection() {
         Selection::Group(id) | Selection::Note(id) => keys.push(id.clone()),
-        Selection::Node(id) | Selection::SolidNode(id) if !keys.contains(id) => keys.push(id.clone()),
+        Selection::Node(id) | Selection::SolidNode(id) if !keys.contains(id) => {
+            keys.push(id.clone())
+        }
         Selection::Multi(items) => {
             for i in items {
                 if let MultiItem::Node(id) | MultiItem::SolidNode(id) = i
@@ -246,17 +275,31 @@ fn snapped(scene: &Scene, key: &str, pos: Pos2) -> Pos2 {
         (0.0, 0.0, true)
     };
     let origin = CanvasPoint::new(pos.x as f64, pos.y as f64);
-    let s = if corner { snap_point_to_grid(origin) } else { snap_origin_to_grid(origin, w, h) };
+    let s = if corner {
+        snap_point_to_grid(origin)
+    } else {
+        snap_origin_to_grid(origin, w, h)
+    };
     p(s.x, s.y)
 }
 
 /// Draw and drive the canvas for the main tab (`group_tab = None`) or one
 /// subnetwork tab.  Requests that need app-level UI (dialogs, model views) are
 /// appended to `requests`.
-pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Option<&str>, requests: &mut Vec<CanvasRequest>) {
+pub fn show(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut CanvasState,
+    group_tab: Option<&str>,
+    requests: &mut Vec<CanvasRequest>,
+) {
     let rect = ui.available_rect_before_wrap();
     st.rect = rect;
-    let response = ui.interact(rect, Id::new(("canvas", group_tab)), Sense::click_and_drag());
+    let response = ui.interact(
+        rect,
+        Id::new(("canvas", group_tab)),
+        Sense::click_and_drag(),
+    );
     let painter = ui.painter_at(rect);
     let key = tab_key(group_tab);
     let epoch = store.config_epoch();
@@ -273,7 +316,10 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
     // never on incremental edits.
     if st.fitted_epoch.get(&key) != Some(&epoch) {
         st.fitted_epoch.insert(key.clone(), epoch);
-        let v = scene.bounds().map(|b| View::fit(b, rect.size())).unwrap_or_default();
+        let v = scene
+            .bounds()
+            .map(|b| View::fit(b, rect.size()))
+            .unwrap_or_default();
         st.views.insert(key.clone(), v);
     }
     // Focus requests ("jump to").
@@ -282,13 +328,27 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
     {
         st.last_focus_nonce = req.nonce;
         let target = match req.kind {
-            EntityKind::Node | EntityKind::SolidNode => scene.nodes.iter().find(|n| n.id == req.id).map(|n| n.center()),
-            EntityKind::Group => scene.groups.iter().find(|g| g.id == req.id).map(|g| g.rect().center()),
-            EntityKind::Note => scene.notes.iter().find(|n| n.id == req.id).map(|n| n.rect().center()),
-            EntityKind::Branch | EntityKind::Conductor => scene.edges.iter().find(|e| e.id == req.id).map(|e| {
-                let (a, b) = e.run();
-                a + (b - a) * 0.5
-            }),
+            EntityKind::Node | EntityKind::SolidNode => scene
+                .nodes
+                .iter()
+                .find(|n| n.id == req.id)
+                .map(|n| n.center()),
+            EntityKind::Group => scene
+                .groups
+                .iter()
+                .find(|g| g.id == req.id)
+                .map(|g| g.rect().center()),
+            EntityKind::Note => scene
+                .notes
+                .iter()
+                .find(|n| n.id == req.id)
+                .map(|n| n.rect().center()),
+            EntityKind::Branch | EntityKind::Conductor => {
+                scene.edges.iter().find(|e| e.id == req.id).map(|e| {
+                    let (a, b) = e.run();
+                    a + (b - a) * 0.5
+                })
+            }
         };
         if let Some(t) = target {
             let v = st.views.entry(key.clone()).or_default();
@@ -316,7 +376,9 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
         view.pan += response.drag_delta();
     }
 
-    let pointer = response.hover_pos().or_else(|| ui.input(|i| i.pointer.interact_pos()));
+    let pointer = response
+        .hover_pos()
+        .or_else(|| ui.input(|i| i.pointer.interact_pos()));
     let world_at = |v: &View, s: Pos2| v.to_world(rect.min, s);
 
     // Hover (not while dragging).
@@ -338,10 +400,14 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
         let world = world_at(&view, origin);
         // A connect handle of a selected / hovered node wins over everything.
         let handle_hit = scene.nodes.iter().find_map(|n| {
-            let near = st.hover.as_ref().is_some_and(|h| h == &Hit::Node(n.id.clone())) || {
-                let c = view.to_screen(rect.min, n.center());
-                (c - origin).length() < n.size() * view.zoom / 2.0 + 16.0
-            };
+            let near = st
+                .hover
+                .as_ref()
+                .is_some_and(|h| h == &Hit::Node(n.id.clone()))
+                || {
+                    let c = view.to_screen(rect.min, n.center());
+                    (c - origin).length() < n.size() * view.zoom / 2.0 + 16.0
+                };
             if !near {
                 return None;
             }
@@ -359,7 +425,11 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
                     && (view.to_screen(rect.min, n.rect().max) - origin).length() < 14.0
             });
             if let Some(n) = resize {
-                st.drag = Some(Drag::ResizeNote { id: n.id.clone(), start_size: n.size, start_pointer: world });
+                st.drag = Some(Drag::ResizeNote {
+                    id: n.id.clone(),
+                    start_size: n.size,
+                    start_pointer: world,
+                });
             } else {
                 match hit_test(&scene, world, view.zoom, false) {
                     Some(hit @ (Hit::Node(_) | Hit::Group(_) | Hit::Note(_))) if !any_tool => {
@@ -372,7 +442,12 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
                             .into_iter()
                             .filter_map(|k| element_origin(&scene, &k).map(|o| (k, o)))
                             .collect();
-                        st.drag = Some(Drag::Move { start_pointer: world, items, current: HashMap::new(), moved: false });
+                        st.drag = Some(Drag::Move {
+                            start_pointer: world,
+                            items,
+                            current: HashMap::new(),
+                            moved: false,
+                        });
                     }
                     Some(_) => {}
                     None => {
@@ -396,7 +471,12 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
     {
         let world_now = world_at(&view, cur);
         match &mut st.drag {
-            Some(Drag::Move { start_pointer, items, current, moved }) => {
+            Some(Drag::Move {
+                start_pointer,
+                items,
+                current,
+                moved,
+            }) => {
                 let delta = world_now - *start_pointer;
                 if delta.length() * view.zoom > 3.0 {
                     *moved = true;
@@ -405,7 +485,11 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
                     *current = items.iter().map(|(k, o)| (k.clone(), *o + delta)).collect();
                 }
             }
-            Some(Drag::ResizeNote { id, start_size, start_pointer }) => {
+            Some(Drag::ResizeNote {
+                id,
+                start_size,
+                start_pointer,
+            }) => {
                 let delta = world_now - *start_pointer;
                 let w = (start_size.x + delta.x).max(NOTE_MIN_WIDTH as f32);
                 let h = (start_size.y + delta.y).max(NOTE_MIN_HEIGHT as f32);
@@ -448,7 +532,11 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
                     let mut items = Vec::new();
                     for n in &scene.nodes {
                         if w.intersects(n.rect()) {
-                            items.push(if n.shape.is_thermal() { MultiItem::SolidNode(n.id.clone()) } else { MultiItem::Node(n.id.clone()) });
+                            items.push(if n.shape.is_thermal() {
+                                MultiItem::SolidNode(n.id.clone())
+                            } else {
+                                MultiItem::Node(n.id.clone())
+                            });
                         }
                     }
                     let nodes: Vec<String> = items.iter().map(|i| i.id().to_string()).collect();
@@ -507,8 +595,15 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
 
     // Keyboard (never while a text field has focus).
     if !ui.ctx().wants_keyboard_input() {
-        let (delete, escape) = ui.input(|i| (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace), i.key_pressed(Key::Escape)));
-        if delete && !matches!(store.selection(), Selection::None) || delete && !store.canvas_selection().is_empty() {
+        let (delete, escape) = ui.input(|i| {
+            (
+                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+                i.key_pressed(Key::Escape),
+            )
+        });
+        if delete && !matches!(store.selection(), Selection::None)
+            || delete && !store.canvas_selection().is_empty()
+        {
             store.delete_selection();
         }
         if ui.input(|i| i.modifiers.command && i.key_pressed(Key::G)) {
@@ -518,7 +613,9 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
             // One level per press: chooser → pending source → armed tool.
             if st.chooser.is_some() {
                 st.chooser = None;
-            } else if store.view.pending_source_node_id.is_some() || store.view.pending_conductor_source_id.is_some() {
+            } else if store.view.pending_source_node_id.is_some()
+                || store.view.pending_conductor_source_id.is_some()
+            {
                 store.set_pending_source_node_id(None);
                 store.set_pending_conductor_source_id(None);
             } else if store.view.branch_tool.is_some() || store.view.conductor_tool.is_some() {
@@ -544,7 +641,11 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
             hover: hover.as_ref(),
             show_labels: store.prefs.show_labels,
             eligible: eligible.as_ref(),
-            pending_source: store.view.pending_source_node_id.as_deref().or(store.view.pending_conductor_source_id.as_deref()),
+            pending_source: store
+                .view
+                .pending_source_node_id
+                .as_deref()
+                .or(store.view.pending_conductor_source_id.as_deref()),
             editing_note: st.editing_note.as_deref(),
         };
         draw_scene(&pc, &scene);
@@ -564,7 +665,12 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
         && !matches!(st.drag, Some(Drag::Move { moved: true, .. }))
     {
         let c = view.to_screen(rect.min, n.center());
-        draw_handles(&painter, c, n.size() * view.zoom / 2.0, matches!(st.drag, Some(Drag::Connect { .. })));
+        draw_handles(
+            &painter,
+            c,
+            n.size() * view.zoom / 2.0,
+            matches!(st.drag, Some(Drag::Connect { .. })),
+        );
     }
 
     // Rubber band / marquee.
@@ -572,12 +678,16 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
         Some(Drag::Connect { from_center, .. }) => {
             if let Some(cur) = pointer {
                 let a = view.to_screen(rect.min, *from_center);
-                painter.line_segment([a, cur], Stroke::new(2.0, theme::SELECT));
+                painter.line_segment([a, cur], theme::stroke(2.0, theme::SELECT));
                 let hit = hit_test(&scene, world_at(&view, cur), view.zoom, false);
                 if let Some(Hit::Node(id) | Hit::Ghost(id)) = hit
                     && let Some(n) = scene.nodes.iter().find(|n| n.id == id)
                 {
-                    painter.circle_stroke(view.to_screen(rect.min, n.center()), n.size() * view.zoom / 2.0 + 7.0, Stroke::new(2.0, theme::SELECT));
+                    painter.circle_stroke(
+                        view.to_screen(rect.min, n.center()),
+                        n.size() * view.zoom / 2.0 + 7.0,
+                        theme::stroke(2.0, theme::SELECT),
+                    );
                 }
             }
         }
@@ -585,14 +695,23 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
             if let Some(cur) = pointer {
                 let r = Rect::from_two_pos(*start, cur);
                 painter.rect_filled(r, 0.0, theme::with_alpha(theme::ACCENT, 40));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, theme::ACCENT), egui::StrokeKind::Inside);
+                painter.rect_stroke(
+                    r,
+                    0.0,
+                    theme::stroke(1.0, theme::ACCENT),
+                    egui::StrokeKind::Inside,
+                );
             }
         }
         _ => {}
     }
 
     // Empty-canvas hint.
-    if scene.nodes.is_empty() && scene.notes.is_empty() && scene.groups.is_empty() && group_tab.is_none() {
+    if scene.nodes.is_empty()
+        && scene.notes.is_empty()
+        && scene.groups.is_empty()
+        && group_tab.is_none()
+    {
         painter.text(
             rect.center() - vec2(0.0, 12.0),
             egui::Align2::CENTER_CENTER,
@@ -642,7 +761,14 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, group_tab: Opt
     }
 
     // Placement helpers for toolbar-driven creation ("place at centre").
-    let _ = (NodeKind::Internal, ConductorKind::Conduction, can_start_fluid_branch, can_start_conductor, Placement::Free(0.0, 0.0), pos2(0.0, 0.0));
+    let _ = (
+        NodeKind::Internal,
+        ConductorKind::Conduction,
+        can_start_fluid_branch,
+        can_start_conductor,
+        Placement::Free(0.0, 0.0),
+        pos2(0.0, 0.0),
+    );
 }
 
 /// The visible world centre of the canvas for rail clicks and the palette.

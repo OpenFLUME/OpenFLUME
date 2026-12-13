@@ -54,7 +54,9 @@ impl Store {
         {
             return;
         }
-        let Ok(config) = resolve_active(&self.base, id) else { return };
+        let Ok(config) = resolve_active(&self.base, id) else {
+            return;
+        };
         self.active_variant = id.map(str::to_string);
         self.config = config;
         // The displayed result belongs to whichever variant produced it.
@@ -84,7 +86,11 @@ impl Store {
         let mut next = self.base.clone();
         next.variants
             .get_or_insert_with(Vec::new)
-            .push(VariantSpec { id: id.clone(), name: name.to_string(), patch });
+            .push(VariantSpec {
+                id: id.clone(),
+                name: name.to_string(),
+                patch,
+            });
         self.commit_file(next, Some(id.clone()));
         self.result_stale = false;
         id
@@ -93,7 +99,9 @@ impl Store {
     /// Trimmed; empty or unchanged names are ignored.
     pub fn rename_variant(&mut self, id: &str, name: &str) -> bool {
         let trimmed = name.trim();
-        let Some(existing) = self.variant(id) else { return false };
+        let Some(existing) = self.variant(id) else {
+            return false;
+        };
         if trimmed.is_empty() || trimmed == existing.name {
             return false;
         }
@@ -114,11 +122,16 @@ impl Store {
         let source = id.and_then(|id| self.variant(id)).cloned();
         let new_id = self.next_variant_id();
         let mut next = self.base.clone();
-        next.variants.get_or_insert_with(Vec::new).push(VariantSpec {
-            id: new_id.clone(),
-            name: format!("{} copy", source.as_ref().map_or("Base", |s| s.name.as_str())),
-            patch: source.and_then(|s| s.patch),
-        });
+        next.variants
+            .get_or_insert_with(Vec::new)
+            .push(VariantSpec {
+                id: new_id.clone(),
+                name: format!(
+                    "{} copy",
+                    source.as_ref().map_or("Base", |s| s.name.as_str())
+                ),
+                patch: source.and_then(|s| s.patch),
+            });
         self.commit_file(next, Some(new_id.clone()));
         self.result_stale = false;
         new_id
@@ -137,7 +150,11 @@ impl Store {
             }
         }
         let was_active = self.active_variant.as_deref() == Some(id);
-        let active = if was_active { None } else { self.active_variant.clone() };
+        let active = if was_active {
+            None
+        } else {
+            self.active_variant.clone()
+        };
         self.commit_file(next, active);
         if was_active {
             self.result_stale = false;

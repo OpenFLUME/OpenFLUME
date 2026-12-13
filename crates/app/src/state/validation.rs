@@ -29,7 +29,11 @@ pub fn is_authored(config: &NetworkConfig) -> bool {
 
 /// Validation issues of `config` (empty for an unauthored model).
 pub fn live_issues(config: &NetworkConfig) -> Vec<String> {
-    if is_authored(config) { validate_network(config) } else { Vec::new() }
+    if is_authored(config) {
+        validate_network(config)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The debounced validation state machine.  Injected clock, so the policy is
@@ -99,14 +103,36 @@ impl LiveValidation {
 /// node N1 missing pressure": a best-effort word-boundary match, earliest
 /// occurrence wins.
 pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Option<Selection> {
-    let candidates: Vec<(&str, fn(String) -> Selection)> = config
+    type Make = fn(String) -> Selection;
+    let candidates: Vec<(&str, Make)> = config
         .nodes
         .iter()
         .map(|n| (n.id.as_str(), Selection::Node as fn(String) -> Selection))
-        .chain(config.branches.iter().map(|b| (b.id.as_str(), Selection::Branch as fn(String) -> Selection)))
-        .chain(config.solid_nodes.iter().flatten().map(|n| (n.id.as_str(), Selection::SolidNode as fn(String) -> Selection)))
-        .chain(config.conductors.iter().flatten().map(|c| (c.id.as_str(), Selection::Conductor as fn(String) -> Selection)))
-        .chain(config.groups.iter().flatten().map(|g| (g.id.as_str(), Selection::Group as fn(String) -> Selection)))
+        .chain(
+            config
+                .branches
+                .iter()
+                .map(|b| (b.id.as_str(), Selection::Branch as fn(String) -> Selection)),
+        )
+        .chain(config.solid_nodes.iter().flatten().map(|n| {
+            (
+                n.id.as_str(),
+                Selection::SolidNode as fn(String) -> Selection,
+            )
+        }))
+        .chain(config.conductors.iter().flatten().map(|c| {
+            (
+                c.id.as_str(),
+                Selection::Conductor as fn(String) -> Selection,
+            )
+        }))
+        .chain(
+            config
+                .groups
+                .iter()
+                .flatten()
+                .map(|g| (g.id.as_str(), Selection::Group as fn(String) -> Selection)),
+        )
         .collect();
     let mut best: Option<(usize, Selection)> = None;
     for (id, make) in candidates {
@@ -133,7 +159,10 @@ fn find_word(haystack: &str, needle: &str) -> Option<usize> {
     while let Some(rel) = haystack[from..].find(needle) {
         let start = from + rel;
         let end = start + needle.len();
-        let prev = haystack[..start].chars().next_back().is_some_and(is_word_char);
+        let prev = haystack[..start]
+            .chars()
+            .next_back()
+            .is_some_and(is_word_char);
         let next = haystack[end..].chars().next().is_some_and(is_word_char);
         if prev != is_word_char(first) && next != is_word_char(last) {
             return Some(start);
@@ -145,7 +174,10 @@ fn find_word(haystack: &str, needle: &str) -> Option<usize> {
 
 /// Element ids flagged by a validation error (red) or a readiness target
 /// (amber).  Errors win over warnings on the same element.
-pub fn flagged_elements(config: &NetworkConfig, issues: &[String]) -> (HashSet<String>, HashSet<String>) {
+pub fn flagged_elements(
+    config: &NetworkConfig,
+    issues: &[String],
+) -> (HashSet<String>, HashSet<String>) {
     let mut errors = HashSet::new();
     for issue in issues {
         if let Some(sel) = match_selection_from_error(issue, config)
@@ -178,9 +210,16 @@ pub enum RowStatus {
     Error,
 }
 
-pub fn element_status(id: &str, errors: &HashSet<String>, warns: &HashSet<String>) -> (RowStatus, Option<&'static str>) {
+pub fn element_status(
+    id: &str,
+    errors: &HashSet<String>,
+    warns: &HashSet<String>,
+) -> (RowStatus, Option<&'static str>) {
     if errors.contains(id) {
-        (RowStatus::Error, Some("A validation error names this element"))
+        (
+            RowStatus::Error,
+            Some("A validation error names this element"),
+        )
     } else if warns.contains(id) {
         (RowStatus::Warn, Some("Flagged by a readiness check"))
     } else {
@@ -196,7 +235,12 @@ pub enum RunState {
     Running,
     Cancelled,
     /// Steady (`iterations`) or transient (`steps`) outcome.
-    Done { converged: bool, count: usize, residual: Option<f64>, transient: bool },
+    Done {
+        converged: bool,
+        count: usize,
+        residual: Option<f64>,
+        transient: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,7 +265,12 @@ pub struct HealthPill {
 /// Priority order, first match wins: issues; loading fluid properties; solving;
 /// cancelled; converged / not converged; ready to solve.
 pub fn health_pill(issues: &[String], run: RunState, stale: bool) -> HealthPill {
-    let plain = |text: &str, tone| HealthPill { text: text.into(), tone, stale: false, opens_issues: false };
+    let plain = |text: &str, tone| HealthPill {
+        text: text.into(),
+        tone,
+        stale: false,
+        opens_issues: false,
+    };
     if !issues.is_empty() {
         let n = issues.len();
         return HealthPill {
@@ -235,17 +284,32 @@ pub fn health_pill(issues: &[String], run: RunState, stale: bool) -> HealthPill 
         RunState::LoadingFluids => plain("Loading fluid properties…", PillTone::Info),
         RunState::Running => plain("Solving…", PillTone::Info),
         RunState::Cancelled => plain("Cancelled", PillTone::Warn),
-        RunState::Done { converged, count, residual, transient } => {
-            let head = if converged { "Converged" } else { "Not converged" };
+        RunState::Done {
+            converged,
+            count,
+            residual,
+            transient,
+        } => {
+            let head = if converged {
+                "Converged"
+            } else {
+                "Not converged"
+            };
             let tail = if transient {
                 format!("{count} step{}", if count == 1 { "" } else { "s" })
             } else {
-                let r = residual.map(|r| format!(" · residual {}", super::js_fmt::to_exponential(r, 2))).unwrap_or_default();
+                let r = residual
+                    .map(|r| format!(" · residual {}", super::js_fmt::to_exponential(r, 2)))
+                    .unwrap_or_default();
                 format!("{count} iter{r}")
             };
             HealthPill {
                 text: format!("{head} · {tail}"),
-                tone: if converged { PillTone::Ok } else { PillTone::Danger },
+                tone: if converged {
+                    PillTone::Ok
+                } else {
+                    PillTone::Danger
+                },
                 stale,
                 opens_issues: false,
             }

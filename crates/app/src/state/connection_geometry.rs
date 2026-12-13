@@ -69,11 +69,18 @@ pub fn connection_orientation(source: CanvasPoint, target: CanvasPoint) -> Conne
     let dx = target.x - source.x;
     let dy = target.y - source.y;
     let (source_side, target_side) = if dy.abs() > dx.abs() * VERTICAL_DOMINANCE {
-        if dy > 0.0 { (Side::Bottom, Side::Top) } else { (Side::Top, Side::Bottom) }
+        if dy > 0.0 {
+            (Side::Bottom, Side::Top)
+        } else {
+            (Side::Top, Side::Bottom)
+        }
     } else if dx >= 0.0 {
         (Side::Right, Side::Left)
     } else {
         (Side::Left, Side::Right)
     };
-    ConnectionOrientation { source_side, target_side }
+    ConnectionOrientation {
+        source_side,
+        target_side,
+    }
 }

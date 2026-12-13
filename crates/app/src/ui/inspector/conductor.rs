@@ -2,16 +2,22 @@
 //! including the convection heat-transfer model editor.
 
 use egui::{Id, RichText, Ui};
-use openflume_core::schema::{ConductionK, ConductorType, Correlation, CorrelationModel, Param, SolidPropertySpec, SolveMode};
+use openflume_core::schema::{
+    ConductionK, ConductorType, Correlation, CorrelationModel, Param, SolidPropertySpec, SolveMode,
+};
 use openflume_core::solid_properties::SolidProperty;
 use serde_json::{Value, json};
 
+use super::param_row;
 use super::solid_property::solid_property_field;
 use super::widgets::{self, labelled, section, select};
-use super::param_row;
 use crate::state::component_registry::{CONDUCTORS, default_conductor};
-use crate::state::connection_rules::{ConductorKind, compatible_conductor_kinds, compatible_conductor_node_ids};
-use crate::state::fields::{FieldDef, conductor_fields, get_param, param_to_json, set_field, set_nested_field};
+use crate::state::connection_rules::{
+    ConductorKind, compatible_conductor_kinds, compatible_conductor_node_ids,
+};
+use crate::state::fields::{
+    FieldDef, conductor_fields, get_param, param_to_json, set_field, set_nested_field,
+};
 use crate::state::store::Store;
 use crate::state::units::QuantityKind as Q;
 use crate::ui::ctx::FieldCtx;
@@ -20,31 +26,63 @@ use crate::ui::theme;
 const K_FORMULA: FieldDef = FieldDef::new("k", "k", Q::ThermalConductivity, 1.0);
 
 fn kind_of(name: &str) -> Option<ConductorKind> {
-    crate::state::connection_rules::CONDUCTOR_KINDS.iter().copied().find(|k| k.as_str() == name)
+    crate::state::connection_rules::CONDUCTOR_KINDS
+        .iter()
+        .copied()
+        .find(|k| k.as_str() == name)
 }
 
-fn endpoint(ui: &mut Ui, ctx: &FieldCtx, salt: &str, label: &str, current: &str, opposite: &str, kind: ConductorKind) -> Option<String> {
+fn endpoint(
+    ui: &mut Ui,
+    ctx: &FieldCtx,
+    salt: &str,
+    label: &str,
+    current: &str,
+    opposite: &str,
+    kind: ConductorKind,
+) -> Option<String> {
     let mut ids = compatible_conductor_node_ids(ctx.config, kind, opposite);
     if !ids.contains(&current.to_string()) {
         ids.insert(0, current.to_string());
     }
     let opts: Vec<(String, String)> = ids.into_iter().map(|i| (i.clone(), i)).collect();
     let refs: Vec<(String, &str)> = opts.iter().map(|(v, l)| (v.clone(), l.as_str())).collect();
-    select(ui, Id::new((salt, label)), label, &current.to_string(), &refs)
+    select(
+        ui,
+        Id::new((salt, label)),
+        label,
+        &current.to_string(),
+        &refs,
+    )
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
-    let Some(c) = ctx.config.conductors.iter().flatten().find(|c| c.id == id).cloned() else {
+    let Some(c) = ctx
+        .config
+        .conductors
+        .iter()
+        .flatten()
+        .find(|c| c.id == id)
+        .cloned()
+    else {
         ui.label("This conductor no longer exists.");
         return;
     };
     let salt = format!("conductor-{id}");
     let kind_name = c.spec.kind();
-    let Some(kind) = kind_of(kind_name) else { return };
+    let Some(kind) = kind_of(kind_name) else {
+        return;
+    };
 
     section(ui, "Identity");
     labelled(ui, "Label", |ui| {
-        if let Some(text) = widgets::text_commit(ui, Id::new((&salt, "label")), c.label.as_deref().unwrap_or(""), 190.0, id) {
+        if let Some(text) = widgets::text_commit(
+            ui,
+            Id::new((&salt, "label")),
+            c.label.as_deref().unwrap_or(""),
+            190.0,
+            id,
+        ) {
             let label = (!text.trim().is_empty()).then(|| text.trim().to_string());
             store.update_conductor(id, |k| k.label = label);
         }
@@ -61,8 +99,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         .filter(|d| kind_of(d.id).is_some_and(|k| allowed.contains(&k)) || d.id == kind_name)
         .map(|d| (d.id.to_string(), d.label))
         .collect();
-    if let Some(new_kind) = select(ui, Id::new((&salt, "kind")), "Kind", &kind_name.to_string(), &kinds)
-        && let Some(spec) = default_conductor(&new_kind)
+    if let Some(new_kind) = select(
+        ui,
+        Id::new((&salt, "kind")),
+        "Kind",
+        &kind_name.to_string(),
+        &kinds,
+    ) && let Some(spec) = default_conductor(&new_kind)
     {
         store.update_conductor(id, |k| k.spec = spec);
     }
@@ -71,7 +114,14 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     if let ConductorType::Conduction { k, .. } = &c.spec {
         match k {
             ConductionK::Formula { expr } => {
-                if let Some(Some(v)) = param_row(ui, &salt, ctx, &K_FORMULA, &format!("conductor '{id}'.k"), Some(&Param::expr(expr.clone()))) {
+                if let Some(Some(v)) = param_row(
+                    ui,
+                    &salt,
+                    ctx,
+                    &K_FORMULA,
+                    &format!("conductor '{id}'.k"),
+                    Some(&Param::expr(expr.clone())),
+                ) {
                     store.update_conductor(id, |c| {
                         if let ConductorType::Conduction { k, .. } = &mut c.spec {
                             *k = match v {
@@ -84,14 +134,25 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             }
             ConductionK::Property(spec) => {
                 let transient = ctx.config.settings.mode == SolveMode::Transient;
-                if let Some(new) = solid_property_field(ui, Id::new((&salt, "k")), ctx, "k", SolidProperty::K, spec, &format!("conductor '{id}'"), transient) {
+                if let Some(new) = solid_property_field(
+                    ui,
+                    Id::new((&salt, "k")),
+                    ctx,
+                    "k",
+                    SolidProperty::K,
+                    spec,
+                    &format!("conductor '{id}'"),
+                    transient,
+                ) {
                     store.update_conductor(id, |c| {
                         if let ConductorType::Conduction { k, .. } = &mut c.spec {
                             *k = ConductionK::Property(new);
                         }
                     });
                 }
-                if matches!(spec, SolidPropertySpec::Constant(_)) && ui.small_button("Bind k to a formula").clicked() {
+                if matches!(spec, SolidPropertySpec::Constant(_))
+                    && ui.small_button("Bind k to a formula").clicked()
+                {
                     store.update_conductor(id, |c| {
                         if let ConductorType::Conduction { k, .. } = &mut c.spec {
                             *k = ConductionK::Formula { expr: "1".into() };
@@ -103,7 +164,14 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     }
     for def in conductor_fields(kind_name) {
         let value = get_param(&c.spec, def.key);
-        if let Some(change) = param_row(ui, &salt, ctx, def, &format!("conductor '{id}'.{}", def.key), value.as_ref()) {
+        if let Some(change) = param_row(
+            ui,
+            &salt,
+            ctx,
+            def,
+            &format!("conductor '{id}'.{}", def.key),
+            value.as_ref(),
+        ) {
             let json = change.as_ref().map(param_to_json);
             store.update_conductor(id, |k| {
                 let _ = set_field(&mut k.spec, def.key, json);
@@ -127,12 +195,30 @@ fn model_of(corr: Option<&Correlation>) -> Model {
 
 fn describe(model: Model) -> (&'static str, &'static str) {
     match model {
-        Model::SpecifiedH => ("Specified h (constant or equation)", "A fixed coefficient, or a static formula of the model."),
-        Model::Correlation(CorrelationModel::DittusBoelter) => ("Dittus–Boelter", "Single-phase turbulent forced convection."),
-        Model::Correlation(CorrelationModel::Miropolskii) => ("Miropolskii film boiling", "Post-CHF film boiling (real fluid)."),
-        Model::Correlation(CorrelationModel::DarrHartwig) => ("Darr–Hartwig chilldown", "LH2 flow boiling regime map; outside LH2 vertical upflow it is outside the published envelope."),
-        Model::Correlation(CorrelationModel::TtWf) => ("TT-WF chilldown", "Proposed two-temperature wetted-fraction closure (transient, solid wall with thermal mass)."),
-        Model::Correlation(CorrelationModel::Custom) => ("Custom h expression", "A user h expression evaluated each step."),
+        Model::SpecifiedH => (
+            "Specified h (constant or equation)",
+            "A fixed coefficient, or a static formula of the model.",
+        ),
+        Model::Correlation(CorrelationModel::DittusBoelter) => (
+            "Dittus–Boelter",
+            "Single-phase turbulent forced convection.",
+        ),
+        Model::Correlation(CorrelationModel::Miropolskii) => (
+            "Miropolskii film boiling",
+            "Post-CHF film boiling (real fluid).",
+        ),
+        Model::Correlation(CorrelationModel::DarrHartwig) => (
+            "Darr–Hartwig chilldown",
+            "LH2 flow boiling regime map; outside LH2 vertical upflow it is outside the published envelope.",
+        ),
+        Model::Correlation(CorrelationModel::TtWf) => (
+            "TT-WF chilldown",
+            "Proposed two-temperature wetted-fraction closure (transient, solid wall with thermal mass).",
+        ),
+        Model::Correlation(CorrelationModel::Custom) => (
+            "Custom h expression",
+            "A user h expression evaluated each step.",
+        ),
     }
 }
 
@@ -140,33 +226,73 @@ const CORR_FIELDS: [(&str, &str, Q); 7] = [
     ("diameter", "Correlation diameter", Q::Length),
     ("flowArea", "Flow area (optional)", Q::Area),
     ("axialPosition", "Axial position z", Q::Length),
-    ("inletLiquidReynolds", "Inlet liquid Reynolds (optional)", Q::Dimensionless),
+    (
+        "inletLiquidReynolds",
+        "Inlet liquid Reynolds (optional)",
+        Q::Dimensionless,
+    ),
     ("segmentLength", "Segment length Δz", Q::Length),
-    ("frontEnergyFactor", "Front energy factor C_q (optional)", Q::Dimensionless),
-    ("rewetHysteresisOffsetK", "Rewet hysteresis ΔT_h (optional)", Q::Dimensionless),
+    (
+        "frontEnergyFactor",
+        "Front energy factor C_q (optional)",
+        Q::Dimensionless,
+    ),
+    (
+        "rewetHysteresisOffsetK",
+        "Rewet hysteresis ΔT_h (optional)",
+        Q::Dimensionless,
+    ),
 ];
 
-fn convection_model(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str, salt: &str, h: Option<&Param>, corr: Option<&Correlation>) {
+fn convection_model(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    id: &str,
+    salt: &str,
+    h: Option<&Param>,
+    corr: Option<&Correlation>,
+) {
     section(ui, "Heat-transfer model");
     let cur = model_of(corr);
     let models = [
         (Model::SpecifiedH, describe(Model::SpecifiedH).0),
-        (Model::Correlation(CorrelationModel::DittusBoelter), describe(Model::Correlation(CorrelationModel::DittusBoelter)).0),
-        (Model::Correlation(CorrelationModel::Miropolskii), describe(Model::Correlation(CorrelationModel::Miropolskii)).0),
-        (Model::Correlation(CorrelationModel::DarrHartwig), describe(Model::Correlation(CorrelationModel::DarrHartwig)).0),
-        (Model::Correlation(CorrelationModel::TtWf), describe(Model::Correlation(CorrelationModel::TtWf)).0),
-        (Model::Correlation(CorrelationModel::Custom), describe(Model::Correlation(CorrelationModel::Custom)).0),
+        (
+            Model::Correlation(CorrelationModel::DittusBoelter),
+            describe(Model::Correlation(CorrelationModel::DittusBoelter)).0,
+        ),
+        (
+            Model::Correlation(CorrelationModel::Miropolskii),
+            describe(Model::Correlation(CorrelationModel::Miropolskii)).0,
+        ),
+        (
+            Model::Correlation(CorrelationModel::DarrHartwig),
+            describe(Model::Correlation(CorrelationModel::DarrHartwig)).0,
+        ),
+        (
+            Model::Correlation(CorrelationModel::TtWf),
+            describe(Model::Correlation(CorrelationModel::TtWf)).0,
+        ),
+        (
+            Model::Correlation(CorrelationModel::Custom),
+            describe(Model::Correlation(CorrelationModel::Custom)).0,
+        ),
     ];
     if let Some(next) = select(ui, Id::new((salt, "model")), "Model", &cur, &models) {
         store.update_conductor(id, |c| {
-            let ConductorType::Convection { h, correlation, .. } = &mut c.spec else { return };
+            let ConductorType::Convection { h, correlation, .. } = &mut c.spec else {
+                return;
+            };
             match next {
                 Model::SpecifiedH => {
                     *correlation = None;
                     h.get_or_insert(Param::Value(100.0));
                 }
                 Model::Correlation(m) => {
-                    let diameter = correlation.as_ref().and_then(|c| c.diameter.clone()).or(Some(Param::Value(0.02)));
+                    let diameter = correlation
+                        .as_ref()
+                        .and_then(|c| c.diameter.clone())
+                        .or(Some(Param::Value(0.02)));
                     *correlation = Some(Correlation {
                         model: m,
                         diameter,
@@ -189,7 +315,8 @@ fn convection_model(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str, sa
     match corr {
         None => {
             let def = FieldDef::new("h", "h", Q::HeatTransferCoeff, 1.0);
-            if let Some(Some(v)) = param_row(ui, salt, ctx, &def, &format!("conductor '{id}'.h"), h) {
+            if let Some(Some(v)) = param_row(ui, salt, ctx, &def, &format!("conductor '{id}'.h"), h)
+            {
                 store.update_conductor(id, |c| {
                     if let ConductorType::Convection { h, .. } = &mut c.spec {
                         *h = Some(v);
@@ -201,12 +328,21 @@ fn convection_model(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str, sa
         Some(corr) => {
             if corr.model == CorrelationModel::Custom {
                 labelled(ui, "h expression (W/m²K)", |ui| {
-                    if let Some(text) = widgets::text_commit(ui, Id::new((salt, "hexpr")), corr.expression.as_deref().unwrap_or(""), 240.0, "e.g. 0.023 * (G * D / mu)^0.8 * k / D") {
+                    if let Some(text) = widgets::text_commit(
+                        ui,
+                        Id::new((salt, "hexpr")),
+                        corr.expression.as_deref().unwrap_or(""),
+                        240.0,
+                        "e.g. 0.023 * (G * D / mu)^0.8 * k / D",
+                    ) {
                         set_corr(store, id, "expression", Some(json!(text)));
                     }
                 });
             }
-            let wants_axial = matches!(corr.model, CorrelationModel::DarrHartwig | CorrelationModel::TtWf);
+            let wants_axial = matches!(
+                corr.model,
+                CorrelationModel::DarrHartwig | CorrelationModel::TtWf
+            );
             let wants_segment = corr.model == CorrelationModel::TtWf;
             let wants_front_factors = corr.model == CorrelationModel::TtWf;
             for (key, label, quantity) in CORR_FIELDS {
@@ -228,23 +364,45 @@ fn convection_model(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str, sa
                 if key == "rewetHysteresisOffsetK" {
                     def = def.with_note("K");
                 }
-                if let Some(change) = param_row(ui, salt, ctx, &def, &format!("conductor '{id}'.correlation.{key}"), value.as_ref()) {
+                if let Some(change) = param_row(
+                    ui,
+                    salt,
+                    ctx,
+                    &def,
+                    &format!("conductor '{id}'.correlation.{key}"),
+                    value.as_ref(),
+                ) {
                     set_corr(store, id, key, change.as_ref().map(param_to_json));
                 }
             }
             if corr.model == CorrelationModel::TtWf
-                && let Some(on) = widgets::checkbox(ui, "Cryogenic fluid-front transport", corr.fluid_front == Some(true))
+                && let Some(on) = widgets::checkbox(
+                    ui,
+                    "Cryogenic fluid-front transport",
+                    corr.fluid_front == Some(true),
+                )
             {
                 set_corr(store, id, "fluidFront", on.then(|| json!(true)));
             }
         }
     }
-    let _ = (RichText::new(""), theme::TEXT_1, set_nested_field::<ConductorType> as fn(&mut ConductorType, &str, &str, Option<Value>) -> Result<(), String>);
+    let _ = (
+        RichText::new(""),
+        theme::TEXT_1,
+        set_nested_field::<ConductorType>
+            as fn(&mut ConductorType, &str, &str, Option<Value>) -> Result<(), String>,
+    );
 }
 
 fn set_corr(store: &mut Store, id: &str, key: &str, value: Option<Value>) {
     store.update_conductor(id, |c| {
-        let ConductorType::Convection { correlation: Some(corr), .. } = &mut c.spec else { return };
+        let ConductorType::Convection {
+            correlation: Some(corr),
+            ..
+        } = &mut c.spec
+        else {
+            return;
+        };
         let _ = set_field(corr, key, value);
     });
 }

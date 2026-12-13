@@ -26,7 +26,9 @@ impl FileStorage {
         if let Some(dir) = std::env::var_os("OPENFLUME_CONFIG_DIR") {
             return PathBuf::from(dir);
         }
-        dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("OpenFLUME")
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("OpenFLUME")
     }
 
     pub fn dir(&self) -> &Path {
@@ -39,7 +41,13 @@ impl FileStorage {
     fn path_for(&self, key: &str) -> PathBuf {
         let safe: String = key
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         self.dir.join(format!("{safe}.json"))
     }
@@ -52,7 +60,8 @@ impl Storage for FileStorage {
 
     fn set(&self, key: &str, value: &str) -> Result<(), StorageError> {
         let fail = |what: &str, e: std::io::Error| StorageError(format!("{what}: {e}"));
-        std::fs::create_dir_all(&self.dir).map_err(|e| fail("cannot create the config directory", e))?;
+        std::fs::create_dir_all(&self.dir)
+            .map_err(|e| fail("cannot create the config directory", e))?;
         let path = self.path_for(key);
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, value).map_err(|e| fail("cannot write the autosave", e))?;
@@ -72,11 +81,18 @@ pub struct NativePlatform {
 
 impl NativePlatform {
     pub fn new(storage_dir: PathBuf, args: StartupArgs) -> Self {
-        NativePlatform { storage_dir, args, opened: RefCell::new(None) }
+        NativePlatform {
+            storage_dir,
+            args,
+            opened: RefCell::new(None),
+        }
     }
 
     pub fn from_env() -> Self {
-        NativePlatform::new(FileStorage::default_dir(), super::parse_startup_args(std::env::args().skip(1)))
+        NativePlatform::new(
+            FileStorage::default_dir(),
+            super::parse_startup_args(std::env::args().skip(1)),
+        )
     }
 }
 
@@ -85,7 +101,13 @@ impl Platform for NativePlatform {
         Box::new(FileStorage::new(self.storage_dir.clone()))
     }
 
-    fn save_text(&self, suggested_name: &str, contents: &str, filter: &str, ext: &str) -> SaveOutcome {
+    fn save_text(
+        &self,
+        suggested_name: &str,
+        contents: &str,
+        filter: &str,
+        ext: &str,
+    ) -> SaveOutcome {
         let Some(path) = rfd::FileDialog::new()
             .set_title("Save")
             .set_file_name(suggested_name)
@@ -110,7 +132,10 @@ impl Platform for NativePlatform {
         };
         let result = std::fs::read_to_string(&path)
             .map(|text| OpenedFile {
-                name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                name: path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
                 text,
             })
             .map_err(|e| format!("cannot read {}: {e}", path.display()));

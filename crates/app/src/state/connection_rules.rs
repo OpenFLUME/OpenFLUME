@@ -4,8 +4,8 @@
 //! core's.
 
 use openflume_core::schema::NetworkConfig;
-pub use openflume_core::topology::{CONDUCTOR_KINDS, ConductorKind, TopologyModel};
 use openflume_core::topology as t;
+pub use openflume_core::topology::{CONDUCTOR_KINDS, ConductorKind, TopologyModel};
 
 /// Build the topology model once for a config; reuse it on hot paths.
 pub fn topology_of(config: &NetworkConfig) -> TopologyModel {
@@ -15,7 +15,11 @@ pub fn topology_of(config: &NetworkConfig) -> TopologyModel {
     )
 }
 
-pub fn fluid_branch_endpoint_error(config: &NetworkConfig, from: &str, to: &str) -> Option<&'static str> {
+pub fn fluid_branch_endpoint_error(
+    config: &NetworkConfig,
+    from: &str,
+    to: &str,
+) -> Option<&'static str> {
     t::fluid_branch_endpoint_error(&topology_of(config), from, to)
 }
 
@@ -28,11 +32,19 @@ pub fn conductor_endpoint_error(
     t::conductor_endpoint_error(&topology_of(config), kind, from, to)
 }
 
-pub fn compatible_conductor_node_ids(config: &NetworkConfig, kind: ConductorKind, opposite: &str) -> Vec<String> {
+pub fn compatible_conductor_node_ids(
+    config: &NetworkConfig,
+    kind: ConductorKind,
+    opposite: &str,
+) -> Vec<String> {
     t::compatible_conductor_node_ids(&topology_of(config), kind, opposite)
 }
 
-pub fn compatible_conductor_kinds(config: &NetworkConfig, from: &str, to: &str) -> Vec<ConductorKind> {
+pub fn compatible_conductor_kinds(
+    config: &NetworkConfig,
+    from: &str,
+    to: &str,
+) -> Vec<ConductorKind> {
     t::compatible_conductor_kinds(&topology_of(config), from, to)
 }
 

@@ -14,7 +14,10 @@ pub enum MultiItem {
 impl MultiItem {
     pub fn id(&self) -> &str {
         match self {
-            MultiItem::Node(id) | MultiItem::Branch(id) | MultiItem::SolidNode(id) | MultiItem::Conductor(id) => id,
+            MultiItem::Node(id)
+            | MultiItem::Branch(id)
+            | MultiItem::SolidNode(id)
+            | MultiItem::Conductor(id) => id,
         }
     }
     pub fn as_selection(&self) -> Selection {

@@ -185,7 +185,12 @@ impl Store {
 
     /// A store holding `base` exactly as given (no layout normalisation, no
     /// autosave read): the constructor tests and `boot` share.
-    pub fn with_document(storage: Box<dyn Storage>, prefs: Prefs, base: NetworkConfig, token: String) -> Store {
+    pub fn with_document(
+        storage: Box<dyn Storage>,
+        prefs: Prefs,
+        base: NetworkConfig,
+        token: String,
+    ) -> Store {
         let config = resolve_active(&base, None).expect("Base always resolves");
         let (model_text, line_map) = serialize_text_with_line_map(&base);
         Store {
@@ -320,7 +325,9 @@ impl Store {
         if resolved != self.config {
             return Err("config != apply_variant(base, active)".into());
         }
-        if self.text_diagnostics.is_empty() && self.model_text != openflume_core::text::serialize_text(&self.base) {
+        if self.text_diagnostics.is_empty()
+            && self.model_text != openflume_core::text::serialize_text(&self.base)
+        {
             return Err("model_text != serialize_text(base)".into());
         }
         Ok(())
@@ -328,7 +335,10 @@ impl Store {
 
     // ── internals shared by the action modules ───────────────────────────
 
-    fn spec_of<'a>(base: &'a NetworkConfig, id: Option<&str>) -> Option<&'a openflume_core::schema::VariantSpec> {
+    fn spec_of<'a>(
+        base: &'a NetworkConfig,
+        id: Option<&str>,
+    ) -> Option<&'a openflume_core::schema::VariantSpec> {
         id.and_then(|id| base.variants.iter().flatten().find(|v| v.id == id))
     }
 
@@ -456,7 +466,13 @@ impl Store {
             .nodes
             .iter()
             .map(|n| n.id.clone())
-            .chain(self.config.solid_nodes.iter().flatten().map(|n| n.id.clone()))
+            .chain(
+                self.config
+                    .solid_nodes
+                    .iter()
+                    .flatten()
+                    .map(|n| n.id.clone()),
+            )
             .collect()
     }
 }
@@ -478,5 +494,8 @@ fn mint_document_token() -> String {
         .unwrap_or(0);
     // Two tokens minted in the same millisecond still differ.
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    super::ids::new_document_token(millis, millis.rotate_left(17) ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    super::ids::new_document_token(
+        millis,
+        millis.rotate_left(17) ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+    )
 }

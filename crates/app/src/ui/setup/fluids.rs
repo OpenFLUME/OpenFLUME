@@ -1,8 +1,13 @@
 use egui::{Id, RichText, TextEdit, Ui};
-use openflume_core::fluids::catalogue::{CURATED_REAL_FLUIDS, FLUID_CATALOGUE, Transport, canonicalize_fluid_name};
+use openflume_core::fluids::catalogue::{
+    CURATED_REAL_FLUIDS, FLUID_CATALOGUE, Transport, canonicalize_fluid_name,
+};
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidSpec};
 
-use crate::state::fluids_ui::{fluid_param_defs, fluid_spec_label, model_preset, next_named_fluid_name, preset_params, spec_for_model};
+use crate::state::fluids_ui::{
+    fluid_param_defs, fluid_spec_label, model_preset, next_named_fluid_name, preset_params,
+    spec_for_model,
+};
 use crate::state::store::Store;
 use crate::state::units::format_number;
 use crate::ui::inspector::widgets::{self, plain_number, section, select};
@@ -14,7 +19,10 @@ enum Target {
     Named(String),
 }
 
-fn spec_of<'a>(cfg: &'a openflume_core::schema::NetworkConfig, t: &Target) -> Option<&'a FluidSpec> {
+fn spec_of<'a>(
+    cfg: &'a openflume_core::schema::NetworkConfig,
+    t: &Target,
+) -> Option<&'a FluidSpec> {
     match t {
         Target::Default => Some(&cfg.fluid),
         Target::Named(n) => cfg.fluids.as_ref()?.get(n),
@@ -33,7 +41,9 @@ fn set_spec(store: &mut Store, t: &Target, spec: FluidSpec) {
 }
 
 fn card(ui: &mut Ui, store: &mut Store, t: Target) {
-    let Some(spec) = spec_of(store.config(), &t).cloned() else { return };
+    let Some(spec) = spec_of(store.config(), &t).cloned() else {
+        return;
+    };
     let key = match &t {
         Target::Default => "default".to_string(),
         Target::Named(n) => n.clone(),
@@ -45,10 +55,16 @@ fn card(ui: &mut Ui, store: &mut Store, t: Target) {
                 ui.label(RichText::new(fluid_spec_label(&spec)).color(theme::TEXT_3));
             }
             Target::Named(name) => {
-                if let Some(next) = widgets::text_commit(ui, Id::new(("fluid-name", &key)), name, 130.0, "name") {
+                if let Some(next) =
+                    widgets::text_commit(ui, Id::new(("fluid-name", &key)), name, 130.0, "name")
+                {
                     store.rename_named_fluid(name, &next);
                 }
-                if ui.small_button("Delete").on_hover_text(format!("Delete {name}")).clicked() {
+                if ui
+                    .small_button("Delete")
+                    .on_hover_text(format!("Delete {name}"))
+                    .clicked()
+                {
                     store.remove_named_fluid(name);
                 }
             }
@@ -59,7 +75,13 @@ fn card(ui: &mut Ui, store: &mut Store, t: Target) {
             (FluidModelKind::ExpandableLiquid, "Expandable Liquid"),
             (FluidModelKind::RealFluid, "Real fluid (CoolProp)"),
         ];
-        if let Some(m) = select(ui, Id::new(("fluid-model", &key)), "Model", &spec.model, &models) {
+        if let Some(m) = select(
+            ui,
+            Id::new(("fluid-model", &key)),
+            "Model",
+            &spec.model,
+            &models,
+        ) {
             set_spec(store, &t, spec_for_model(m));
             return;
         }
@@ -74,15 +96,33 @@ fn card(ui: &mut Ui, store: &mut Store, t: Target) {
 fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
     let custom = spec.preset.is_none();
     let preset = model_preset(spec.model);
-    let choices = [(false, preset.map_or("Preset", |(_, l)| l)), (true, "Custom")];
-    if let Some(is_custom) = select(ui, Id::new(("fluid-preset", key)), "Preset", &custom, &choices) {
+    let choices = [
+        (false, preset.map_or("Preset", |(_, l)| l)),
+        (true, "Custom"),
+    ];
+    if let Some(is_custom) = select(
+        ui,
+        Id::new(("fluid-preset", key)),
+        "Preset",
+        &custom,
+        &choices,
+    ) {
         if is_custom {
             // Seed the preset constants into editable fields.
-            let seeded: indexmap::IndexMap<String, FluidParamValue> = preset_params(spec.model, preset.map(|p| p.0))
-                .into_iter()
-                .map(|(k, _, v)| (k.to_string(), FluidParamValue::Number(v)))
-                .collect();
-            set_spec(store, t, FluidSpec { model: spec.model, preset: None, params: Some(seeded) });
+            let seeded: indexmap::IndexMap<String, FluidParamValue> =
+                preset_params(spec.model, preset.map(|p| p.0))
+                    .into_iter()
+                    .map(|(k, _, v)| (k.to_string(), FluidParamValue::Number(v)))
+                    .collect();
+            set_spec(
+                store,
+                t,
+                FluidSpec {
+                    model: spec.model,
+                    preset: None,
+                    params: Some(seeded),
+                },
+            );
         } else {
             set_spec(store, t, spec_for_model(spec.model));
         }
@@ -90,22 +130,44 @@ fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidS
     }
     if custom {
         for def in fluid_param_defs(spec.model) {
-            let cur = spec.params.as_ref().and_then(|p| p.get(def.key)).and_then(FluidParamValue::as_number);
-            if let Some(Some(v)) = plain_number(ui, Id::new(("fluid-param", key, def.key)), def.label, cur, "") {
+            let cur = spec
+                .params
+                .as_ref()
+                .and_then(|p| p.get(def.key))
+                .and_then(FluidParamValue::as_number);
+            if let Some(Some(v)) = plain_number(
+                ui,
+                Id::new(("fluid-param", key, def.key)),
+                def.label,
+                cur,
+                "",
+            ) {
                 let mut next = spec.clone();
-                next.params.get_or_insert_with(Default::default).insert(def.key.to_string(), FluidParamValue::Number(v));
+                next.params
+                    .get_or_insert_with(Default::default)
+                    .insert(def.key.to_string(), FluidParamValue::Number(v));
                 set_spec(store, t, next);
             }
         }
     } else {
         for (_, label, value) in preset_params(spec.model, spec.preset) {
-            ui.label(RichText::new(format!("{label}: {}", format_number(value))).small().color(theme::TEXT_2));
+            ui.label(
+                RichText::new(format!("{label}: {}", format_number(value)))
+                    .small()
+                    .color(theme::TEXT_2),
+            );
         }
     }
 }
 
 fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
-    let current = spec.params.as_ref().and_then(|p| p.get("fluidName")).and_then(FluidParamValue::as_text).unwrap_or("").to_string();
+    let current = spec
+        .params
+        .as_ref()
+        .and_then(|p| p.get("fluidName"))
+        .and_then(FluidParamValue::as_text)
+        .unwrap_or("")
+        .to_string();
     let canonical = canonicalize_fluid_name(&current);
     let search_id = Id::new(("fluid-search", key));
     let mut search: String = ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
@@ -113,47 +175,83 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
         ui.label(RichText::new("CoolProp fluid").small().color(theme::TEXT_2));
         match canonical {
             Some(n) => ui.label(RichText::new(n).strong()),
-            None => ui.label(RichText::new(format!("{current:?} is not in the catalogue")).color(theme::DANGER)),
+            None => ui.label(
+                RichText::new(format!("{current:?} is not in the catalogue")).color(theme::DANGER),
+            ),
         };
     });
-    ui.add(TextEdit::singleline(&mut search).hint_text("Search name, alias or CAS…").desired_width(220.0));
+    ui.add(
+        TextEdit::singleline(&mut search)
+            .hint_text("Search name, alias or CAS…")
+            .desired_width(220.0),
+    );
     ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
     let q = search.trim().to_lowercase();
     let matches = |e: &openflume_core::fluids::catalogue::CatalogueEntry| {
-        q.is_empty() || e.name.to_lowercase().contains(&q) || e.cas.to_lowercase().contains(&q) || e.aliases.iter().any(|a| a.to_lowercase().contains(&q))
+        q.is_empty()
+            || e.name.to_lowercase().contains(&q)
+            || e.cas.to_lowercase().contains(&q)
+            || e.aliases.iter().any(|a| a.to_lowercase().contains(&q))
     };
     let mut pick: Option<&'static str> = None;
-    egui::ScrollArea::vertical().max_height(180.0).id_salt(("fluid-list", key)).show(ui, |ui| {
-        let mut row = |ui: &mut Ui, e: &openflume_core::fluids::catalogue::CatalogueEntry| {
-            let no_transport = e.viscosity != Transport::Yes || e.conductivity != Transport::Yes;
-            let text = if no_transport { format!("{} ⚠ no transport model", e.name) } else { e.name.to_string() };
-            if ui.selectable_label(canonical == Some(e.name), text).clicked() {
-                pick = Some(e.name);
-            }
-        };
-        if q.is_empty() {
-            ui.label(RichText::new("Favorites").size(10.0).color(theme::TEXT_3));
-            for fav in CURATED_REAL_FLUIDS {
-                if let Some(e) = FLUID_CATALOGUE.iter().find(|e| e.name == fav) {
-                    row(ui, e);
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .id_salt(("fluid-list", key))
+        .show(ui, |ui| {
+            let mut row = |ui: &mut Ui, e: &openflume_core::fluids::catalogue::CatalogueEntry| {
+                let no_transport =
+                    e.viscosity != Transport::Yes || e.conductivity != Transport::Yes;
+                let text = if no_transport {
+                    format!("{} ⚠ no transport model", e.name)
+                } else {
+                    e.name.to_string()
+                };
+                if ui
+                    .selectable_label(canonical == Some(e.name), text)
+                    .clicked()
+                {
+                    pick = Some(e.name);
                 }
+            };
+            if q.is_empty() {
+                ui.label(RichText::new("Favorites").size(10.0).color(theme::TEXT_3));
+                for fav in CURATED_REAL_FLUIDS {
+                    if let Some(e) = FLUID_CATALOGUE.iter().find(|e| e.name == fav) {
+                        row(ui, e);
+                    }
+                }
+                ui.label(
+                    RichText::new(format!("All fluids ({})", FLUID_CATALOGUE.len()))
+                        .size(10.0)
+                        .color(theme::TEXT_3),
+                );
             }
-            ui.label(RichText::new(format!("All fluids ({})", FLUID_CATALOGUE.len())).size(10.0).color(theme::TEXT_3));
-        }
-        for e in FLUID_CATALOGUE.iter().filter(|e| matches(e)) {
-            row(ui, e);
-        }
-    });
+            for e in FLUID_CATALOGUE.iter().filter(|e| matches(e)) {
+                row(ui, e);
+            }
+        });
     if let Some(name) = pick {
         let mut next = spec.clone();
-        next.params.get_or_insert_with(Default::default).insert("fluidName".into(), FluidParamValue::Text(name.to_string()));
+        next.params
+            .get_or_insert_with(Default::default)
+            .insert("fluidName".into(), FluidParamValue::Text(name.to_string()));
         set_spec(store, t, next);
     }
-    if let Some(entry) = canonical.and_then(openflume_core::fluids::catalogue::get_fluid_catalogue_entry)
+    if let Some(entry) =
+        canonical.and_then(openflume_core::fluids::catalogue::get_fluid_catalogue_entry)
         && (entry.viscosity != Transport::Yes || entry.conductivity != Transport::Yes)
     {
-        let external = spec.params.as_ref().and_then(|p| p.get("transport")).and_then(FluidParamValue::as_text) == Some("external");
-        if let Some(on) = widgets::checkbox(ui, "Network carries its own transport (transport: external)", external) {
+        let external = spec
+            .params
+            .as_ref()
+            .and_then(|p| p.get("transport"))
+            .and_then(FluidParamValue::as_text)
+            == Some("external");
+        if let Some(on) = widgets::checkbox(
+            ui,
+            "Network carries its own transport (transport: external)",
+            external,
+        ) {
             let mut next = spec.clone();
             let params = next.params.get_or_insert_with(Default::default);
             if on {
@@ -163,22 +261,37 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
             }
             set_spec(store, t, next);
         }
-        widgets::error_line(ui, "This fluid has no built-in viscosity / conductivity model; declare external transport or choose another fluid.");
+        widgets::error_line(
+            ui,
+            "This fluid has no built-in viscosity / conductivity model; declare external transport or choose another fluid.",
+        );
     }
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store) {
     section(ui, "Fluid roster");
     card(ui, store, Target::Default);
-    let names: Vec<String> = store.config().fluids.iter().flat_map(|f| f.keys().cloned()).collect();
+    let names: Vec<String> = store
+        .config()
+        .fluids
+        .iter()
+        .flat_map(|f| f.keys().cloned())
+        .collect();
     for n in names {
         ui.add_space(4.0);
         card(ui, store, Target::Named(n));
     }
     ui.add_space(6.0);
-    if ui.button("+ Add fluid").on_hover_text("Append a named, isolated fluid continuum").clicked() {
+    if ui
+        .button("+ Add fluid")
+        .on_hover_text("Append a named, isolated fluid continuum")
+        .clicked()
+    {
         let name = next_named_fluid_name(store.config());
         store.set_named_fluid(&name, spec_for_model(FluidModelKind::Incompressible));
     }
-    widgets::hint(ui, "Unlike fluids couple only thermally, through solids. A node picks its fluid in the inspector.");
+    widgets::hint(
+        ui,
+        "Unlike fluids couple only thermally, through solids. A node picks its fluid in the inspector.",
+    );
 }

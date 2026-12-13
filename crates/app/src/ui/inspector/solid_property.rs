@@ -3,7 +3,9 @@
 
 use egui::{Id, RichText, TextEdit, Ui};
 use openflume_core::schema::SolidPropertySpec;
-use openflume_core::solid_properties::{SOLID_MATERIAL_NAMES, SolidProperty, solid_material, validate_solid_property_spec};
+use openflume_core::solid_properties::{
+    SOLID_MATERIAL_NAMES, SolidProperty, solid_material, validate_solid_property_spec,
+};
 
 use super::widgets::{self, labelled, select};
 use crate::state::units::QuantityKind;
@@ -29,17 +31,36 @@ fn mode_of(spec: &SolidPropertySpec) -> Mode {
     }
 }
 
-fn default_for(mode: Mode, property: SolidProperty, previous: &SolidPropertySpec) -> SolidPropertySpec {
+fn default_for(
+    mode: Mode,
+    property: SolidProperty,
+    previous: &SolidPropertySpec,
+) -> SolidPropertySpec {
     let constant = match previous {
         SolidPropertySpec::Constant(v) => *v,
-        _ => if property == SolidProperty::Cp { 500.0 } else { 15.0 },
+        _ => {
+            if property == SolidProperty::Cp {
+                500.0
+            } else {
+                15.0
+            }
+        }
     };
     match mode {
         Mode::Constant => SolidPropertySpec::Constant(constant),
-        Mode::Material => SolidPropertySpec::Material { material: SOLID_MATERIAL_NAMES[0].to_string() },
-        Mode::Table => SolidPropertySpec::Table { table: vec![[77.0, constant], [300.0, constant]] },
-        Mode::Equation => SolidPropertySpec::Expression { expression: constant.to_string(), t_range: [20.0, 400.0] },
-        Mode::TimeTable => SolidPropertySpec::TimeTable { time_table: vec![[0.0, constant], [1.0, constant]] },
+        Mode::Material => SolidPropertySpec::Material {
+            material: SOLID_MATERIAL_NAMES[0].to_string(),
+        },
+        Mode::Table => SolidPropertySpec::Table {
+            table: vec![[77.0, constant], [300.0, constant]],
+        },
+        Mode::Equation => SolidPropertySpec::Expression {
+            expression: constant.to_string(),
+            t_range: [20.0, 400.0],
+        },
+        Mode::TimeTable => SolidPropertySpec::TimeTable {
+            time_table: vec![[0.0, constant], [1.0, constant]],
+        },
     }
 }
 
@@ -56,7 +77,11 @@ pub fn solid_property_field(
     owner: &str,
     allow_time_table: bool,
 ) -> Option<SolidPropertySpec> {
-    let quantity = if property == SolidProperty::Cp { QuantityKind::SpecificHeat } else { QuantityKind::ThermalConductivity };
+    let quantity = if property == SolidProperty::Cp {
+        QuantityKind::SpecificHeat
+    } else {
+        QuantityKind::ThermalConductivity
+    };
     let mut out = None;
     let mut modes = vec![
         (Mode::Constant, "Constant"),
@@ -67,19 +92,36 @@ pub fn solid_property_field(
     if allow_time_table || mode_of(spec) == Mode::TimeTable {
         modes.push((Mode::TimeTable, "Time table"));
     }
-    if let Some(m) = select(ui, id.with("mode"), &format!("{label} specification mode"), &mode_of(spec), &modes) {
+    if let Some(m) = select(
+        ui,
+        id.with("mode"),
+        &format!("{label} specification mode"),
+        &mode_of(spec),
+        &modes,
+    ) {
         out = Some(default_for(m, property, spec));
     }
     match spec {
         SolidPropertySpec::Constant(v) => {
-            if let Some(change) = widgets::unit_number(ui, id.with("const"), ctx, label, quantity, None, Some(*v), false)
-                && let widgets::NumberChange::Set(x) = change
+            if let Some(change) = widgets::unit_number(
+                ui,
+                id.with("const"),
+                ctx,
+                label,
+                quantity,
+                None,
+                Some(*v),
+                false,
+            ) && let widgets::NumberChange::Set(x) = change
             {
                 out = Some(SolidPropertySpec::Constant(x));
             }
         }
         SolidPropertySpec::Material { material } => {
-            let names: Vec<(String, &str)> = SOLID_MATERIAL_NAMES.iter().map(|n| (n.to_string(), *n)).collect();
+            let names: Vec<(String, &str)> = SOLID_MATERIAL_NAMES
+                .iter()
+                .map(|n| (n.to_string(), *n))
+                .collect();
             if let Some(m) = select(ui, id.with("mat"), "Material", material, &names) {
                 out = Some(SolidPropertySpec::Material { material: m });
             }
@@ -89,21 +131,55 @@ pub fn solid_property_field(
             }
         }
         SolidPropertySpec::Table { table } => {
-            let (k_kind, k_label) = if property == SolidProperty::Cp { (QuantityKind::SpecificHeat, "cp") } else { (QuantityKind::ThermalConductivity, "k") };
-            if let Some(rows) = widgets::schedule_editor(ui, id.with("table"), ctx, table, ("Temperature", QuantityKind::Temperature), (k_label, k_kind)) {
+            let (k_kind, k_label) = if property == SolidProperty::Cp {
+                (QuantityKind::SpecificHeat, "cp")
+            } else {
+                (QuantityKind::ThermalConductivity, "k")
+            };
+            if let Some(rows) = widgets::schedule_editor(
+                ui,
+                id.with("table"),
+                ctx,
+                table,
+                ("Temperature", QuantityKind::Temperature),
+                (k_label, k_kind),
+            ) {
                 out = Some(SolidPropertySpec::Table { table: rows });
             }
         }
         SolidPropertySpec::TimeTable { time_table } => {
-            let (k_kind, k_label) = if property == SolidProperty::Cp { (QuantityKind::SpecificHeat, "cp") } else { (QuantityKind::ThermalConductivity, "k") };
-            if let Some(rows) = widgets::schedule_editor(ui, id.with("ttable"), ctx, time_table, ("Time", QuantityKind::Time), (k_label, k_kind)) {
+            let (k_kind, k_label) = if property == SolidProperty::Cp {
+                (QuantityKind::SpecificHeat, "cp")
+            } else {
+                (QuantityKind::ThermalConductivity, "k")
+            };
+            if let Some(rows) = widgets::schedule_editor(
+                ui,
+                id.with("ttable"),
+                ctx,
+                time_table,
+                ("Time", QuantityKind::Time),
+                (k_label, k_kind),
+            ) {
                 out = Some(SolidPropertySpec::TimeTable { time_table: rows });
             }
         }
-        SolidPropertySpec::Expression { expression, t_range } => {
+        SolidPropertySpec::Expression {
+            expression,
+            t_range,
+        } => {
             labelled(ui, &format!("{label} = f(T)  (SI, T in K)"), |ui| {
-                if let Some(text) = widgets::text_commit(ui, id.with("expr"), expression, 220.0, "e.g. 400 + 0.1 * T") {
-                    out = Some(SolidPropertySpec::Expression { expression: text, t_range: *t_range });
+                if let Some(text) = widgets::text_commit(
+                    ui,
+                    id.with("expr"),
+                    expression,
+                    220.0,
+                    "e.g. 400 + 0.1 * T",
+                ) {
+                    out = Some(SolidPropertySpec::Expression {
+                        expression: text,
+                        t_range: *t_range,
+                    });
                 }
             });
             let mut range = *t_range;
@@ -112,7 +188,11 @@ pub fn solid_property_field(
                 for (i, name) in ["T min (K)", "T max (K)"].into_iter().enumerate() {
                     let mut text = range[i].to_string();
                     ui.label(RichText::new(name).small().color(theme::TEXT_2));
-                    let r = ui.add(TextEdit::singleline(&mut text).desired_width(64.0).id(id.with(("range", i))));
+                    let r = ui.add(
+                        TextEdit::singleline(&mut text)
+                            .desired_width(64.0)
+                            .id(id.with(("range", i))),
+                    );
                     if r.lost_focus()
                         && let Ok(v) = text.parse::<f64>()
                         && v != range[i]
@@ -123,7 +203,10 @@ pub fn solid_property_field(
                 }
             });
             if changed {
-                out = Some(SolidPropertySpec::Expression { expression: expression.clone(), t_range: range });
+                out = Some(SolidPropertySpec::Expression {
+                    expression: expression.clone(),
+                    t_range: range,
+                });
             }
         }
     }

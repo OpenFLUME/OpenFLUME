@@ -29,9 +29,12 @@ impl Storage for LocalStorageBackend {
     }
 
     fn set(&self, key: &str, value: &str) -> Result<(), StorageError> {
-        let storage = Self::storage().ok_or_else(|| StorageError("localStorage is unavailable".into()))?;
+        let storage =
+            Self::storage().ok_or_else(|| StorageError("localStorage is unavailable".into()))?;
         // Quota errors surface here; the in-memory model is unaffected.
-        storage.set_item(key, value).map_err(|_| StorageError("localStorage refused the write (quota?)".into()))
+        storage
+            .set_item(key, value)
+            .map_err(|_| StorageError("localStorage refused the write (quota?)".into()))
     }
 
     fn remove(&self, key: &str) {
@@ -57,10 +60,15 @@ fn download(file_name: &str, contents: &str) -> Result<(), String> {
     let parts = js_sys::Array::of1(&JsValue::from_str(contents));
     let options = web_sys::BlobPropertyBag::new();
     options.set_type("text/plain;charset=utf-8");
-    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options).map_err(|_| "cannot create a Blob")?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|_| "cannot create an object URL")?;
-    let anchor: web_sys::HtmlAnchorElement =
-        document.create_element("a").map_err(|_| "cannot create a link")?.dyn_into().map_err(|_| "not an anchor")?;
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options)
+        .map_err(|_| "cannot create a Blob")?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob)
+        .map_err(|_| "cannot create an object URL")?;
+    let anchor: web_sys::HtmlAnchorElement = document
+        .create_element("a")
+        .map_err(|_| "cannot create a link")?
+        .dyn_into()
+        .map_err(|_| "not an anchor")?;
     anchor.set_href(&url);
     anchor.set_download(file_name);
     let body = document.body().ok_or("no body")?;
@@ -76,7 +84,13 @@ impl Platform for WebPlatform {
         Box::new(LocalStorageBackend)
     }
 
-    fn save_text(&self, suggested_name: &str, contents: &str, _filter: &str, _ext: &str) -> SaveOutcome {
+    fn save_text(
+        &self,
+        suggested_name: &str,
+        contents: &str,
+        _filter: &str,
+        _ext: &str,
+    ) -> SaveOutcome {
         match download(suggested_name, contents) {
             Ok(()) => SaveOutcome::Saved("downloads".into()),
             Err(e) => SaveOutcome::Failed(e),
@@ -84,20 +98,31 @@ impl Platform for WebPlatform {
     }
 
     fn request_open_model(&self, ctx: &egui::Context) {
-        let Some(document) = window().and_then(|w| w.document()) else { return };
-        let Ok(element) = document.create_element("input") else { return };
-        let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() else { return };
+        let Some(document) = window().and_then(|w| w.document()) else {
+            return;
+        };
+        let Ok(element) = document.create_element("input") else {
+            return;
+        };
+        let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() else {
+            return;
+        };
         input.set_type("file");
         input.set_accept(".fn,.json");
         let slot = self.opened.clone();
         let ctx = ctx.clone();
         let input_for_cb = input.clone();
         let on_change = Closure::once_into_js(move || {
-            let Some(file) = input_for_cb.files().and_then(|f| f.get(0)) else { return };
+            let Some(file) = input_for_cb.files().and_then(|f| f.get(0)) else {
+                return;
+            };
             let name = file.name();
             wasm_bindgen_futures::spawn_local(async move {
                 let result = match wasm_bindgen_futures::JsFuture::from(file.text()).await {
-                    Ok(text) => Ok(OpenedFile { name, text: text.as_string().unwrap_or_default() }),
+                    Ok(text) => Ok(OpenedFile {
+                        name,
+                        text: text.as_string().unwrap_or_default(),
+                    }),
                     Err(_) => Err("cannot read the selected file".to_string()),
                 };
                 *slot.borrow_mut() = Some(result);
@@ -113,7 +138,9 @@ impl Platform for WebPlatform {
     }
 
     fn startup_args(&self) -> StartupArgs {
-        let hash = window().and_then(|w| w.location().hash().ok()).unwrap_or_default();
+        let hash = window()
+            .and_then(|w| w.location().hash().ok())
+            .unwrap_or_default();
         let example = hash
             .trim_start_matches('#')
             .split('&')
@@ -128,7 +155,11 @@ impl Platform for WebPlatform {
             && let Ok(history) = w.history()
         {
             let loc = w.location();
-            let path = format!("{}{}", loc.pathname().unwrap_or_default(), loc.search().unwrap_or_default());
+            let path = format!(
+                "{}{}",
+                loc.pathname().unwrap_or_default(),
+                loc.search().unwrap_or_default()
+            );
             let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&path));
         }
     }

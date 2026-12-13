@@ -10,7 +10,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use openflume_core::schema::{Branch, Conductor, FluidNode, NetworkConfig, Note, ParamSlot, SolidNode};
+use openflume_core::schema::{
+    Branch, Conductor, FluidNode, NetworkConfig, Note, ParamSlot, SolidNode,
+};
 use openflume_core::usercode::rewrite_ids::rewrite_expression_ids;
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +70,9 @@ impl Store {
         let mut node_ids: Vec<String> = self.canvas_selection.clone();
         let mut note_ids: Vec<String> = Vec::new();
         match &self.selection {
-            Selection::Node(id) | Selection::SolidNode(id) if !node_ids.contains(id) => node_ids.push(id.clone()),
+            Selection::Node(id) | Selection::SolidNode(id) if !node_ids.contains(id) => {
+                node_ids.push(id.clone())
+            }
             Selection::Note(id) => note_ids.push(id.clone()),
             Selection::Multi(items) => {
                 for item in items {
@@ -83,9 +87,19 @@ impl Store {
         }
         let set: HashSet<&str> = node_ids.iter().map(String::as_str).collect();
         let c = &self.config;
-        let nodes: Vec<FluidNode> = c.nodes.iter().filter(|n| set.contains(n.id.as_str())).cloned().collect();
-        let solid_nodes: Vec<SolidNode> =
-            c.solid_nodes.iter().flatten().filter(|n| set.contains(n.id.as_str())).cloned().collect();
+        let nodes: Vec<FluidNode> = c
+            .nodes
+            .iter()
+            .filter(|n| set.contains(n.id.as_str()))
+            .cloned()
+            .collect();
+        let solid_nodes: Vec<SolidNode> = c
+            .solid_nodes
+            .iter()
+            .flatten()
+            .filter(|n| set.contains(n.id.as_str()))
+            .cloned()
+            .collect();
         let branches = c
             .branches
             .iter()
@@ -99,8 +113,21 @@ impl Store {
             .filter(|k| set.contains(k.from.as_str()) && set.contains(k.to.as_str()))
             .cloned()
             .collect();
-        let notes = c.notes.iter().flatten().filter(|n| note_ids.contains(&n.id)).cloned().collect();
-        let payload = ClipPayload { format: CLIP_FORMAT.into(), nodes, solid_nodes, branches, conductors, notes };
+        let notes = c
+            .notes
+            .iter()
+            .flatten()
+            .filter(|n| note_ids.contains(&n.id))
+            .cloned()
+            .collect();
+        let payload = ClipPayload {
+            format: CLIP_FORMAT.into(),
+            nodes,
+            solid_nodes,
+            branches,
+            conductors,
+            notes,
+        };
         (!payload.is_empty()).then_some(payload)
     }
 
@@ -111,12 +138,30 @@ impl Store {
             return None;
         }
         let mut taken_nodes = self.node_id_set();
-        let mut taken_branches: HashSet<String> = self.config.branches.iter().map(|b| b.id.clone()).collect();
-        let mut taken_conductors: HashSet<String> = self.config.conductors.iter().flatten().map(|c| c.id.clone()).collect();
-        let mut taken_notes: HashSet<String> = self.config.notes.iter().flatten().map(|n| n.id.clone()).collect();
+        let mut taken_branches: HashSet<String> =
+            self.config.branches.iter().map(|b| b.id.clone()).collect();
+        let mut taken_conductors: HashSet<String> = self
+            .config
+            .conductors
+            .iter()
+            .flatten()
+            .map(|c| c.id.clone())
+            .collect();
+        let mut taken_notes: HashSet<String> = self
+            .config
+            .notes
+            .iter()
+            .flatten()
+            .map(|n| n.id.clone())
+            .collect();
 
         let mut node_map: HashMap<String, String> = HashMap::new();
-        for id in clip.nodes.iter().map(|n| &n.id).chain(clip.solid_nodes.iter().map(|n| &n.id)) {
+        for id in clip
+            .nodes
+            .iter()
+            .map(|n| &n.id)
+            .chain(clip.solid_nodes.iter().map(|n| &n.id))
+        {
             let new_id = create_id(&letter_prefix(id), &taken_nodes);
             taken_nodes.insert(new_id.clone());
             node_map.insert(id.clone(), new_id);
@@ -157,10 +202,30 @@ impl Store {
             }
         });
 
-        let groups: HashSet<&str> = self.config.groups.iter().flatten().map(|g| g.id.as_str()).collect();
-        let fluids: HashSet<&str> = self.config.fluids.iter().flatten().map(|(k, _)| k.as_str()).collect();
-        let known_fluid = |f: &Option<String>| f.as_deref().filter(|f| fluids.contains(f)).map(str::to_string);
-        let known_group = |g: &Option<String>| g.as_deref().filter(|g| groups.contains(g)).map(str::to_string);
+        let groups: HashSet<&str> = self
+            .config
+            .groups
+            .iter()
+            .flatten()
+            .map(|g| g.id.as_str())
+            .collect();
+        let fluids: HashSet<&str> = self
+            .config
+            .fluids
+            .iter()
+            .flatten()
+            .map(|(k, _)| k.as_str())
+            .collect();
+        let known_fluid = |f: &Option<String>| {
+            f.as_deref()
+                .filter(|f| fluids.contains(f))
+                .map(str::to_string)
+        };
+        let known_group = |g: &Option<String>| {
+            g.as_deref()
+                .filter(|g| groups.contains(g))
+                .map(str::to_string)
+        };
 
         let mut counts = RepeatCounts::default();
         let mut created_nodes: Vec<String> = Vec::new();
@@ -220,7 +285,10 @@ impl Store {
                 Selection::SolidNode(only.clone())
             };
         }
-        self.notice = format!("Pasted {}", super::super::repeat_selection::format_repeat_counts(&counts));
+        self.notice = format!(
+            "Pasted {}",
+            super::super::repeat_selection::format_repeat_counts(&counts)
+        );
         Some(counts)
     }
 }

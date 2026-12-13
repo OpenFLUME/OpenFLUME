@@ -8,7 +8,9 @@ use openflume_core::schema::Param;
 use serde_json::Value;
 
 use super::widgets::{self, ParamChange, section};
-use crate::state::fields::{FieldDef, FieldKind, branch_fields, conductor_fields, get_param, param_to_json, set_field};
+use crate::state::fields::{
+    FieldDef, FieldKind, branch_fields, conductor_fields, get_param, param_to_json, set_field,
+};
 use crate::state::selection::MultiItem;
 use crate::state::store::Store;
 use crate::state::units::QuantityKind as Q;
@@ -23,7 +25,9 @@ const NODE_FIELDS: [FieldDef; 4] = [
 ];
 const SOLID_FIELDS: [FieldDef; 3] = [
     FieldDef::new("temperature", "Temperature", Q::Temperature, 1.0),
-    FieldDef::new("mass", "Mass", Q::Dimensionless, 0.1).optional().with_note("kg"),
+    FieldDef::new("mass", "Mass", Q::Dimensionless, 0.1)
+        .optional()
+        .with_note("kg"),
     FieldDef::new("heatInput", "Heat Input", Q::Power, 1.0).optional(),
 ];
 
@@ -35,14 +39,34 @@ enum Shared {
 
 fn shared(values: impl Iterator<Item = Option<Param>>) -> Shared {
     let mut it = values;
-    let Some(first) = it.next() else { return Shared::Same(None) };
-    if it.all(|v| v == first) { Shared::Same(first) } else { Shared::Mixed }
+    let Some(first) = it.next() else {
+        return Shared::Same(None);
+    };
+    if it.all(|v| v == first) {
+        Shared::Same(first)
+    } else {
+        Shared::Mixed
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn bulk_field(ui: &mut Ui, ctx: &FieldCtx, salt: &str, def: &FieldDef, values: Shared) -> Option<Option<Param>> {
+fn bulk_field(
+    ui: &mut Ui,
+    ctx: &FieldCtx,
+    salt: &str,
+    def: &FieldDef,
+    values: Shared,
+) -> Option<Option<Param>> {
     match values {
-        Shared::Same(v) => widgets::param_field(ui, Id::new((salt, def.key)), ctx, def, &format!("multi.{}", def.key), v.as_ref()).map(|c| match c {
+        Shared::Same(v) => widgets::param_field(
+            ui,
+            Id::new((salt, def.key)),
+            ctx,
+            def,
+            &format!("multi.{}", def.key),
+            v.as_ref(),
+        )
+        .map(|c| match c {
             ParamChange::Set(p) => Some(p),
             ParamChange::Clear => None,
         }),
@@ -52,8 +76,13 @@ fn bulk_field(ui: &mut Ui, ctx: &FieldCtx, salt: &str, def: &FieldDef, values: S
             let mut out = None;
             widgets::labelled(ui, def.label, |ui| {
                 ui.label(RichText::new("Mixed").italics().color(theme::TEXT_3));
-                if let Some(t) = widgets::text_commit(ui, Id::new((salt, def.key, "mixed")), "", 120.0, "set all…")
-                    && let widgets::NumberChange::Set(v) = parse_for(&t, &mixed, ctx)
+                if let Some(t) = widgets::text_commit(
+                    ui,
+                    Id::new((salt, def.key, "mixed")),
+                    "",
+                    120.0,
+                    "set all…",
+                ) && let widgets::NumberChange::Set(v) = parse_for(&t, &mixed, ctx)
                 {
                     out = Some(Some(Param::Value(v)));
                 }
@@ -66,21 +95,77 @@ fn bulk_field(ui: &mut Ui, ctx: &FieldCtx, salt: &str, def: &FieldDef, values: S
 fn parse_for(text: &str, def: &FieldDef, ctx: &FieldCtx) -> widgets::NumberChange {
     let unit = ctx.prefs.get(def.quantity);
     match text.trim().parse::<f64>() {
-        Ok(v) if v.is_finite() => widgets::NumberChange::Set(crate::state::units::convert_to_si(def.quantity, v, unit)),
+        Ok(v) if v.is_finite() => {
+            widgets::NumberChange::Set(crate::state::units::convert_to_si(def.quantity, v, unit))
+        }
         _ => widgets::NumberChange::Clear,
     }
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem]) {
     let cfg = ctx.config;
-    let node_ids: Vec<&str> = items.iter().filter_map(|i| if let MultiItem::Node(id) = i { Some(id.as_str()) } else { None }).collect();
-    let solid_ids: Vec<&str> = items.iter().filter_map(|i| if let MultiItem::SolidNode(id) = i { Some(id.as_str()) } else { None }).collect();
-    let branch_ids: Vec<&str> = items.iter().filter_map(|i| if let MultiItem::Branch(id) = i { Some(id.as_str()) } else { None }).collect();
-    let conductor_ids: Vec<&str> = items.iter().filter_map(|i| if let MultiItem::Conductor(id) = i { Some(id.as_str()) } else { None }).collect();
-    let nodes: Vec<_> = cfg.nodes.iter().filter(|n| node_ids.contains(&n.id.as_str())).collect();
-    let solids: Vec<_> = cfg.solid_nodes.iter().flatten().filter(|n| solid_ids.contains(&n.id.as_str())).collect();
-    let branches: Vec<_> = cfg.branches.iter().filter(|b| branch_ids.contains(&b.id.as_str())).collect();
-    let conductors: Vec<_> = cfg.conductors.iter().flatten().filter(|c| conductor_ids.contains(&c.id.as_str())).collect();
+    let node_ids: Vec<&str> = items
+        .iter()
+        .filter_map(|i| {
+            if let MultiItem::Node(id) = i {
+                Some(id.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    let solid_ids: Vec<&str> = items
+        .iter()
+        .filter_map(|i| {
+            if let MultiItem::SolidNode(id) = i {
+                Some(id.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    let branch_ids: Vec<&str> = items
+        .iter()
+        .filter_map(|i| {
+            if let MultiItem::Branch(id) = i {
+                Some(id.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    let conductor_ids: Vec<&str> = items
+        .iter()
+        .filter_map(|i| {
+            if let MultiItem::Conductor(id) = i {
+                Some(id.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    let nodes: Vec<_> = cfg
+        .nodes
+        .iter()
+        .filter(|n| node_ids.contains(&n.id.as_str()))
+        .collect();
+    let solids: Vec<_> = cfg
+        .solid_nodes
+        .iter()
+        .flatten()
+        .filter(|n| solid_ids.contains(&n.id.as_str()))
+        .collect();
+    let branches: Vec<_> = cfg
+        .branches
+        .iter()
+        .filter(|b| branch_ids.contains(&b.id.as_str()))
+        .collect();
+    let conductors: Vec<_> = cfg
+        .conductors
+        .iter()
+        .flatten()
+        .filter(|c| conductor_ids.contains(&c.id.as_str()))
+        .collect();
 
     ui.label(
         RichText::new(format!(
@@ -92,7 +177,10 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
         ))
         .color(theme::TEXT_2),
     );
-    widgets::hint(ui, "Edits apply to every selected element as one undo step.");
+    widgets::hint(
+        ui,
+        "Edits apply to every selected element as one undo step.",
+    );
 
     if !nodes.is_empty() {
         section(ui, "Fluid nodes");
@@ -118,7 +206,12 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
                 }
                 let ids: Vec<String> = solids.iter().map(|n| n.id.clone()).collect();
                 store.edit(|c| {
-                    for n in c.solid_nodes.iter_mut().flatten().filter(|n| ids.contains(&n.id)) {
+                    for n in c
+                        .solid_nodes
+                        .iter_mut()
+                        .flatten()
+                        .filter(|n| ids.contains(&n.id))
+                    {
                         let _ = set_field(n, def.key, v.as_ref().map(param_to_json));
                     }
                 });
@@ -126,11 +219,15 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
         }
     }
     // Branches share fields only when they share a component type.
-    let types: std::collections::BTreeSet<&str> = branches.iter().map(|b| b.component.type_name()).collect();
+    let types: std::collections::BTreeSet<&str> =
+        branches.iter().map(|b| b.component.type_name()).collect();
     if types.len() == 1 {
         let ty = *types.iter().next().expect("one type");
         section(ui, &format!("Branches ({ty})"));
-        for def in branch_fields(ty).iter().filter(|d| d.kind == FieldKind::Param) {
+        for def in branch_fields(ty)
+            .iter()
+            .filter(|d| d.kind == FieldKind::Param)
+        {
             let vals = shared(branches.iter().map(|b| get_param(&b.component, def.key)));
             if let Some(v) = bulk_field(ui, ctx, "multi-branch", def, vals) {
                 if v.is_none() && !def.optional {
@@ -146,9 +243,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
         }
     } else if branches.len() > 1 {
         section(ui, "Branches");
-        widgets::hint(ui, "Selected branches use different component types; select one type to bulk-edit its parameters.");
+        widgets::hint(
+            ui,
+            "Selected branches use different component types; select one type to bulk-edit its parameters.",
+        );
     }
-    let kinds: std::collections::BTreeSet<&str> = conductors.iter().map(|c| c.spec.kind()).collect();
+    let kinds: std::collections::BTreeSet<&str> =
+        conductors.iter().map(|c| c.spec.kind()).collect();
     if kinds.len() == 1 {
         let kind = *kinds.iter().next().expect("one kind");
         section(ui, &format!("Conductors ({kind})"));
@@ -160,7 +261,12 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
                 }
                 let ids: Vec<String> = conductors.iter().map(|c| c.id.clone()).collect();
                 store.edit(|c| {
-                    for k in c.conductors.iter_mut().flatten().filter(|k| ids.contains(&k.id)) {
+                    for k in c
+                        .conductors
+                        .iter_mut()
+                        .flatten()
+                        .filter(|k| ids.contains(&k.id))
+                    {
                         let _ = set_field(&mut k.spec, def.key, v.as_ref().map(param_to_json));
                     }
                 });

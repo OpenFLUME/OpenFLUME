@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use openflume_core::repeat::{
-    CanvasOffset, CreatedIds, CrossingConductors, IdStrategy, PhysicalOffset, RepeatMembers, RepeatOptions,
-    analyze_repeat_unit, repeat_unit, split_pipe_branch,
+    CanvasOffset, CreatedIds, CrossingConductors, IdStrategy, PhysicalOffset, RepeatMembers,
+    RepeatOptions, analyze_repeat_unit, repeat_unit, split_pipe_branch,
 };
 use openflume_core::schema::{Group, NetworkConfig};
 
@@ -57,7 +57,12 @@ impl Store {
             for n in c.nodes.iter_mut().filter(|n| node_ids.contains(&n.id)) {
                 n.group = Some(gid.clone());
             }
-            for n in c.solid_nodes.iter_mut().flatten().filter(|n| node_ids.contains(&n.id)) {
+            for n in c
+                .solid_nodes
+                .iter_mut()
+                .flatten()
+                .filter(|n| node_ids.contains(&n.id))
+            {
                 n.group = Some(gid.clone());
             }
         })
@@ -70,13 +75,27 @@ impl Store {
             if let Some(g) = c.groups.as_mut() {
                 g.retain(|g| g.id != group_id);
             }
-            for n in c.nodes.iter_mut().filter(|n| n.group.as_deref() == Some(group_id)) {
+            for n in c
+                .nodes
+                .iter_mut()
+                .filter(|n| n.group.as_deref() == Some(group_id))
+            {
                 n.group = None;
             }
-            for n in c.solid_nodes.iter_mut().flatten().filter(|n| n.group.as_deref() == Some(group_id)) {
+            for n in c
+                .solid_nodes
+                .iter_mut()
+                .flatten()
+                .filter(|n| n.group.as_deref() == Some(group_id))
+            {
                 n.group = None;
             }
-            for n in c.notes.iter_mut().flatten().filter(|n| n.group.as_deref() == Some(group_id)) {
+            for n in c
+                .notes
+                .iter_mut()
+                .flatten()
+                .filter(|n| n.group.as_deref() == Some(group_id))
+            {
                 n.group = None;
             }
         });
@@ -93,7 +112,12 @@ impl Store {
             for n in c.nodes.iter_mut().filter(|n| node_ids.contains(&n.id)) {
                 n.group = g.clone();
             }
-            for n in c.solid_nodes.iter_mut().flatten().filter(|n| node_ids.contains(&n.id)) {
+            for n in c
+                .solid_nodes
+                .iter_mut()
+                .flatten()
+                .filter(|n| node_ids.contains(&n.id))
+            {
                 n.group = g.clone();
             }
         })
@@ -107,7 +131,12 @@ impl Store {
                 if let Some(n) = self.config.nodes.iter().find(|n| &n.id == *id) {
                     return n.group.is_none();
                 }
-                self.config.solid_nodes.iter().flatten().find(|n| &n.id == *id).is_some_and(|n| n.group.is_none())
+                self.config
+                    .solid_nodes
+                    .iter()
+                    .flatten()
+                    .find(|n| &n.id == *id)
+                    .is_some_and(|n| n.group.is_none())
             })
             .cloned()
             .collect()
@@ -129,7 +158,14 @@ impl Store {
                     .iter()
                     .find(|n| &n.id == id)
                     .map(|n| (n.x, n.y))
-                    .or_else(|| self.config.solid_nodes.iter().flatten().find(|n| &n.id == id).map(|n| (n.x, n.y)))
+                    .or_else(|| {
+                        self.config
+                            .solid_nodes
+                            .iter()
+                            .flatten()
+                            .find(|n| &n.id == id)
+                            .map(|n| (n.x, n.y))
+                    })
             })
             .collect();
         let min = |f: fn(&(f64, f64)) -> f64| pos.iter().map(f).fold(f64::INFINITY, f64::min);
@@ -139,11 +175,28 @@ impl Store {
             (min(|p| p.1) + max(|p| p.1)) / 2.0,
         );
         let snapped = snap_origin_to_grid(origin, GROUP_WIDTH, GROUP_HEIGHT);
-        let existing: HashSet<String> = self.config.groups.iter().flatten().map(|g| g.id.clone()).collect();
+        let existing: HashSet<String> = self
+            .config
+            .groups
+            .iter()
+            .flatten()
+            .map(|g| g.id.clone())
+            .collect();
         let gid = create_id("G", &existing);
-        let label = format!("Subnetwork {}", self.config.groups.as_ref().map_or(0, Vec::len) + 1);
+        let label = format!(
+            "Subnetwork {}",
+            self.config.groups.as_ref().map_or(0, Vec::len) + 1
+        );
         let count = members.len();
-        self.add_group(Group { id: gid.clone(), label: label.clone(), x: snapped.x, y: snapped.y }, &members);
+        self.add_group(
+            Group {
+                id: gid.clone(),
+                label: label.clone(),
+                x: snapped.x,
+                y: snapped.y,
+            },
+            &members,
+        );
         self.set_selection(Selection::Group(gid.clone()));
         self.canvas_selection.clear();
         self.notice = format!("{label} created with {count} members");
@@ -195,7 +248,10 @@ impl Store {
         self.edit_without_staling(|c| match kind {
             Reorderable::Node => move_item(&mut c.nodes, from, to),
             Reorderable::Branch => move_item(&mut c.branches, from, to),
-            Reorderable::SolidNode => c.solid_nodes.iter_mut().for_each(|l| move_item(l, from, to)),
+            Reorderable::SolidNode => c
+                .solid_nodes
+                .iter_mut()
+                .for_each(|l| move_item(l, from, to)),
             Reorderable::Conductor => c.conductors.iter_mut().for_each(|l| move_item(l, from, to)),
             Reorderable::Note => c.notes.iter_mut().for_each(|l| move_item(l, from, to)),
         })
@@ -212,8 +268,13 @@ impl Store {
     /// cloned as `<label> copy`.  Returns `None` when nothing applied.
     pub fn duplicate_selection(&mut self) -> Option<DuplicateCounts> {
         let node_ids: HashSet<&str> = self.config.nodes.iter().map(|n| n.id.as_str()).collect();
-        let solid_ids: HashSet<&str> =
-            self.config.solid_nodes.iter().flatten().map(|n| n.id.as_str()).collect();
+        let solid_ids: HashSet<&str> = self
+            .config
+            .solid_nodes
+            .iter()
+            .flatten()
+            .map(|n| n.id.as_str())
+            .collect();
 
         // Targets: canvas multi-selection, else a single panel-selected node.
         let mut target_ids: Vec<String> = self
@@ -232,22 +293,43 @@ impl Store {
         // Single selected branch: duplicate as a parallel branch (endpoints are
         // explicit by construction, so it is safe).
         if target_ids.is_empty() {
-            let Selection::Branch(bid) = &self.selection else { return None };
+            let Selection::Branch(bid) = &self.selection else {
+                return None;
+            };
             let src = self.config.branches.iter().find(|b| &b.id == bid)?.clone();
-            let taken: HashSet<String> = self.config.branches.iter().map(|b| b.id.clone()).collect();
+            let taken: HashSet<String> =
+                self.config.branches.iter().map(|b| b.id.clone()).collect();
             let new_id = create_id("b", &taken);
             let mut copy = src.clone();
             copy.id = new_id.clone();
-            copy.label = Some(format!("{} copy", src.label.as_deref().filter(|l| !l.is_empty()).unwrap_or(&src.id)));
+            copy.label = Some(format!(
+                "{} copy",
+                src.label
+                    .as_deref()
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or(&src.id)
+            ));
             self.edit(|c| c.branches.push(copy));
             self.set_selection(Selection::Branch(new_id));
             self.notice = "Duplicated 1 branch".into();
-            return Some(DuplicateCounts { nodes: 0, branches: 1, conductors: 0 });
+            return Some(DuplicateCounts {
+                nodes: 0,
+                branches: 1,
+                conductors: 0,
+            });
         }
 
         let members = RepeatMembers {
-            nodes: target_ids.iter().filter(|id| node_ids.contains(id.as_str())).cloned().collect(),
-            solid_nodes: target_ids.iter().filter(|id| solid_ids.contains(id.as_str())).cloned().collect(),
+            nodes: target_ids
+                .iter()
+                .filter(|id| node_ids.contains(id.as_str()))
+                .cloned()
+                .collect(),
+            solid_nodes: target_ids
+                .iter()
+                .filter(|id| solid_ids.contains(id.as_str()))
+                .cloned()
+                .collect(),
         };
         let analysis = analyze_repeat_unit(&self.config, &members).ok()?;
         let mut opts = RepeatOptions::new(members.clone(), None, 2);
@@ -268,9 +350,17 @@ impl Store {
             &result.created,
         );
         self.commit_edited(cfg.clone(), true);
-        let new_nodes: Vec<String> =
-            result.created.nodes.iter().chain(&result.created.solid_nodes).cloned().collect();
-        let (branch_count, conductor_count) = (result.created.branches.len(), result.created.conductors.len());
+        let new_nodes: Vec<String> = result
+            .created
+            .nodes
+            .iter()
+            .chain(&result.created.solid_nodes)
+            .cloned()
+            .collect();
+        let (branch_count, conductor_count) = (
+            result.created.branches.len(),
+            result.created.conductors.len(),
+        );
         let mut parts = Vec::new();
         if !new_nodes.is_empty() {
             parts.push(plural(new_nodes.len(), "node", "nodes"));
@@ -283,7 +373,11 @@ impl Store {
         }
         self.notice = format!("Duplicated {}", parts.join(", "));
         self.select_created_nodes(&new_nodes);
-        Some(DuplicateCounts { nodes: new_nodes.len(), branches: branch_count, conductors: conductor_count })
+        Some(DuplicateCounts {
+            nodes: new_nodes.len(),
+            branches: branch_count,
+            conductors: conductor_count,
+        })
     }
 
     /// Canvas selection becomes the created nodes; exactly one created node
@@ -316,14 +410,17 @@ impl Store {
         physical_offset: Option<(f64, f64, f64)>,
     ) -> Option<RepeatCounts> {
         if count < 2 {
-            self.notice = format!("Cannot repeat: count must be an integer of at least 2 (got {count})");
+            self.notice =
+                format!("Cannot repeat: count must be an integer of at least 2 (got {count})");
             return None;
         }
         let r = analyze_repeat_selection(&self.config, &self.selection, &self.canvas_selection);
         if !r.can_repeat {
             self.notice = format!(
                 "Cannot repeat: {}",
-                r.reason.as_deref().unwrap_or("the selection is not a repeatable unit")
+                r.reason
+                    .as_deref()
+                    .unwrap_or("the selection is not a repeatable unit")
             );
             return None;
         }
@@ -347,7 +444,13 @@ impl Store {
         // single-member case IS a duplicate); a multi-instance repeat keeps the
         // panel on the template, the sweepable / editable instance 1 whenever
         // parameters are linked.
-        let created: Vec<String> = out.created.nodes.iter().chain(&out.created.solid_nodes).cloned().collect();
+        let created: Vec<String> = out
+            .created
+            .nodes
+            .iter()
+            .chain(&out.created.solid_nodes)
+            .cloned()
+            .collect();
         self.notice = format!("Repeated unit {count}×: {}", format_repeat_counts(&counts));
         self.select_created_nodes(&created);
         Some(counts)
@@ -357,7 +460,12 @@ impl Store {
     /// (core `split_pipe_branch`).  Same single-undo-step, selection and notice
     /// conventions as `repeat_selection`; failures return `None` without
     /// touching history.
-    pub fn split_branch(&mut self, branch_id: &str, segments: i64, link_params: bool) -> Option<RepeatCounts> {
+    pub fn split_branch(
+        &mut self,
+        branch_id: &str,
+        segments: i64,
+        link_params: bool,
+    ) -> Option<RepeatCounts> {
         let out = match split_pipe_branch(&self.config, branch_id, segments, link_params) {
             Ok(o) => o,
             Err(e) => {
@@ -367,8 +475,17 @@ impl Store {
         };
         self.commit_edited(out.config, true);
         let counts = counts_of(&out.created);
-        self.canvas_selection = out.created.nodes.iter().chain(&out.created.solid_nodes).cloned().collect();
-        self.notice = format!("Split {branch_id} into {segments} segments: {}", format_repeat_counts(&counts));
+        self.canvas_selection = out
+            .created
+            .nodes
+            .iter()
+            .chain(&out.created.solid_nodes)
+            .cloned()
+            .collect();
+        self.notice = format!(
+            "Split {branch_id} into {segments} segments: {}",
+            format_repeat_counts(&counts)
+        );
         Some(counts)
     }
 
@@ -413,7 +530,13 @@ impl Store {
         {
             return false;
         }
-        let changed = self.edit_deleting(&node_ids, &branch_ids, &conductor_ids, &note_ids, &group_ids);
+        let changed = self.edit_deleting(
+            &node_ids,
+            &branch_ids,
+            &conductor_ids,
+            &note_ids,
+            &group_ids,
+        );
         for g in &group_ids {
             self.close_group_tab(g);
         }
@@ -438,7 +561,9 @@ impl Store {
             });
             if let Some(k) = c.conductors.as_mut() {
                 k.retain(|k| {
-                    !conductors.contains(&k.id) && !nodes.contains(&k.from) && !nodes.contains(&k.to)
+                    !conductors.contains(&k.id)
+                        && !nodes.contains(&k.from)
+                        && !nodes.contains(&k.to)
                 });
             }
             if let Some(j) = c.junctions.as_mut() {
@@ -454,13 +579,27 @@ impl Store {
                 if let Some(g) = c.groups.as_mut() {
                     g.retain(|g| &g.id != gid);
                 }
-                for n in c.nodes.iter_mut().filter(|n| n.group.as_deref() == Some(gid)) {
+                for n in c
+                    .nodes
+                    .iter_mut()
+                    .filter(|n| n.group.as_deref() == Some(gid))
+                {
                     n.group = None;
                 }
-                for n in c.solid_nodes.iter_mut().flatten().filter(|n| n.group.as_deref() == Some(gid)) {
+                for n in c
+                    .solid_nodes
+                    .iter_mut()
+                    .flatten()
+                    .filter(|n| n.group.as_deref() == Some(gid))
+                {
                     n.group = None;
                 }
-                for n in c.notes.iter_mut().flatten().filter(|n| n.group.as_deref() == Some(gid)) {
+                for n in c
+                    .notes
+                    .iter_mut()
+                    .flatten()
+                    .filter(|n| n.group.as_deref() == Some(gid))
+                {
                     n.group = None;
                 }
             }

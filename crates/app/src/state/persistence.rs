@@ -58,7 +58,9 @@ impl Storage for MemoryStorage {
         self.map.borrow().get(key).cloned()
     }
     fn set(&self, key: &str, value: &str) -> Result<(), StorageError> {
-        self.map.borrow_mut().insert(key.to_string(), value.to_string());
+        self.map
+            .borrow_mut()
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
     fn remove(&self, key: &str) {
@@ -132,7 +134,9 @@ impl Prefs {
         {
             prefs.units = UnitPreferences::merged_over_si(stored);
         }
-        if let Some(n) = storage.get(KEY_SIGFIGS).and_then(|raw| raw.trim().parse::<usize>().ok())
+        if let Some(n) = storage
+            .get(KEY_SIGFIGS)
+            .and_then(|raw| raw.trim().parse::<usize>().ok())
             && (3..=6).contains(&n)
         {
             prefs.sig_figs = n;

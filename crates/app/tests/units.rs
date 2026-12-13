@@ -38,9 +38,7 @@ fn known_value_spot_checks() {
     assert!(
         (convert_from_si(ThermalConductivity, 1.730734666, "BTU/(hr·ft·°F)") - 1.0).abs() < 5e-7
     );
-    assert!(
-        (convert_to_si(HeatTransferCoeff, 1.0, "BTU/(hr·ft²·°F)") - 5.678263337).abs() < 5e-7
-    );
+    assert!((convert_to_si(HeatTransferCoeff, 1.0, "BTU/(hr·ft²·°F)") - 5.678263337).abs() < 5e-7);
     assert!(
         (convert_from_si(HeatTransferCoeff, 5.678263337, "BTU/(hr·ft²·°F)") - 1.0).abs() < 5e-7
     );

@@ -26,16 +26,18 @@
 //! UTF-16 units; both coincide for ASCII).
 
 use openflume_core::formula_fields::{
-    BINDABLE_CORRELATION_FIELDS, BINDABLE_NODE_FIELDS, BINDABLE_POSITION_AXES, BINDABLE_SOLID_FIELDS,
-    bindable_component_fields,
+    BINDABLE_CORRELATION_FIELDS, BINDABLE_NODE_FIELDS, BINDABLE_POSITION_AXES,
+    BINDABLE_SOLID_FIELDS, bindable_component_fields,
 };
-use openflume_core::schema::{BranchComponent, ConductionK, ConductorType, NetworkConfig, Param, SolidPropertySpec};
+use openflume_core::schema::{
+    BranchComponent, ConductionK, ConductorType, NetworkConfig, Param, SolidPropertySpec,
+};
 use openflume_core::usercode::expression::expression_builtin_names;
 pub use openflume_core::usercode::formula_tokens::FormulaAccessor;
-use openflume_core::usercode::formula_tokens::{ FormulaToken, FormulaTokenKind, escape_formula_id, quote_formula_id, tokenize_formula,
+use openflume_core::usercode::formula_tokens::{
+    FormulaToken, FormulaTokenKind, escape_formula_id, quote_formula_id, tokenize_formula,
 };
 use serde_json::Value;
-
 
 /// Every accessor, in catalog order.
 pub const ACCESSOR_ORDER: [FormulaAccessor; 8] = [
@@ -50,26 +52,49 @@ pub const ACCESSOR_ORDER: [FormulaAccessor; 8] = [
 ];
 
 fn accessor_index(a: FormulaAccessor) -> usize {
-    ACCESSOR_ORDER.iter().position(|x| *x == a).expect("every accessor is listed")
+    ACCESSOR_ORDER
+        .iter()
+        .position(|x| *x == a)
+        .expect("every accessor is listed")
 }
 
 fn accessor_meta(a: FormulaAccessor) -> (&'static str, &'static str) {
     match a {
-        FormulaAccessor::Pipe => ("pipe('id')", "pipe branch geometry + derived area/volume/surfaceArea"),
+        FormulaAccessor::Pipe => (
+            "pipe('id')",
+            "pipe branch geometry + derived area/volume/surfaceArea",
+        ),
         FormulaAccessor::HeatedPipe => ("heatedPipe('id')", "pipe's set plus ua/wallTemperature"),
         FormulaAccessor::Bend => ("bend('id')", "bend diameter/angle/rOverD + derived area"),
-        FormulaAccessor::Branch => ("branch('id')", "any branch's stored numeric component properties"),
+        FormulaAccessor::Branch => (
+            "branch('id')",
+            "any branch's stored numeric component properties",
+        ),
         FormulaAccessor::Node => ("node('id')", "fluid node volume/z (never solver state)"),
-        FormulaAccessor::Conductor => ("conductor('id')", "conductor numeric properties (kind-specific)"),
+        FormulaAccessor::Conductor => (
+            "conductor('id')",
+            "conductor numeric properties (kind-specific)",
+        ),
         FormulaAccessor::Solid => ("solid('id')", "solid node temperature/mass"),
-        FormulaAccessor::Reg => ("reg('name')", "initial register value (logic writes not visible)"),
+        FormulaAccessor::Reg => (
+            "reg('name')",
+            "initial register value (logic writes not visible)",
+        ),
     }
 }
 
 const HELPERS: [(&str, &str, &str); 4] = [
     ("circleArea", "circleArea(d)", "circle area π·d²/4"),
-    ("circleDiameter", "circleDiameter(a)", "diameter from area √(4·a/π)"),
-    ("cylinderVolume", "cylinderVolume(L, d)", "cylinder volume L·π·d²/4"),
+    (
+        "circleDiameter",
+        "circleDiameter(a)",
+        "diameter from area √(4·a/π)",
+    ),
+    (
+        "cylinderVolume",
+        "cylinderVolume(L, d)",
+        "cylinder volume L·π·d²/4",
+    ),
     ("cylinderArea", "cylinderArea(L, d)", "lateral area π·d·L"),
 ];
 
@@ -222,25 +247,45 @@ fn derived_prop(name: &str, formula: &str, value: Option<f64>) -> FormulaPropert
         derived: true,
         value,
         detail: match value {
-            Some(v) => format!("derived {formula} = {}", openflume_core::js_compat::js_number_to_string(v)),
+            Some(v) => format!(
+                "derived {formula} = {}",
+                openflume_core::js_compat::js_number_to_string(v)
+            ),
             None => format!("derived {formula}"),
         },
     }
 }
 
-fn pipe_like_properties(length: &Param, diameter: &Param, roughness: &Param, elevation: Option<&Param>) -> Vec<FormulaPropertyInfo> {
+fn pipe_like_properties(
+    length: &Param,
+    diameter: &Param,
+    roughness: &Param,
+    elevation: Option<&Param>,
+) -> Vec<FormulaPropertyInfo> {
     let mut props = Vec::new();
     props.extend(stored_prop("length", &["length"], Some(length)));
     props.extend(stored_prop("diameter", &["diameter"], Some(diameter)));
     props.extend(stored_prop("roughness", &["roughness"], Some(roughness)));
     if let Some(e) = elevation {
-        props.extend(stored_prop("elevationChange", &["elevationChange"], Some(e)));
+        props.extend(stored_prop(
+            "elevationChange",
+            &["elevationChange"],
+            Some(e),
+        ));
     }
     let l = length.value().filter(|v| v.is_finite());
     let d = diameter.value().filter(|v| v.is_finite());
     props.push(derived_prop("area", "π·d²/4", d.map(circle_area)));
-    props.push(derived_prop("volume", "L·π·d²/4", l.zip(d).map(|(l, d)| l * circle_area(d))));
-    props.push(derived_prop("surfaceArea", "π·d·L", l.zip(d).map(|(l, d)| PI * d * l)));
+    props.push(derived_prop(
+        "volume",
+        "L·π·d²/4",
+        l.zip(d).map(|(l, d)| l * circle_area(d)),
+    ));
+    props.push(derived_prop(
+        "surfaceArea",
+        "π·d·L",
+        l.zip(d).map(|(l, d)| PI * d * l),
+    ));
     props
 }
 
@@ -249,7 +294,9 @@ fn pipe_like_properties(length: &Param, diameter: &Param, roughness: &Param, ele
 /// numeric properties and are not exposed, mirroring the core scope.
 fn generic_branch_properties(component: &BranchComponent) -> Vec<FormulaPropertyInfo> {
     let bindable = bindable_component_fields(component.type_name()).unwrap_or(&[]);
-    let Value::Object(map) = serde_json::to_value(component).unwrap_or(Value::Null) else { return Vec::new() };
+    let Value::Object(map) = serde_json::to_value(component).unwrap_or(Value::Null) else {
+        return Vec::new();
+    };
     let mut props = Vec::new();
     for (key, v) in &map {
         if key == "type" {
@@ -261,7 +308,9 @@ fn generic_branch_properties(component: &BranchComponent) -> Vec<FormulaProperty
                     props.push(literal_prop(key, x));
                 }
             }
-            Value::Object(o) if bindable.contains(&key.as_str()) && o.len() == 1 && o.contains_key("expr") => {
+            Value::Object(o)
+                if bindable.contains(&key.as_str()) && o.len() == 1 && o.contains_key("expr") =>
+            {
                 props.push(FormulaPropertyInfo {
                     name: key.clone(),
                     path: vec![key.clone()],
@@ -326,7 +375,11 @@ fn conductor_properties(conductor: &openflume_core::schema::Conductor) -> Vec<Fo
             props.extend(stored_prop("area", &["area"], Some(area)));
             props.extend(stored_prop("length", &["length"], Some(length)));
         }
-        ConductorType::Convection { h, area, correlation } => {
+        ConductorType::Convection {
+            h,
+            area,
+            correlation,
+        } => {
             props.extend(stored_prop("area", &["area"], Some(area)));
             if let Some(h) = h {
                 props.extend(stored_prop("h", &["h"], Some(h)));
@@ -339,7 +392,10 @@ fn conductor_properties(conductor: &openflume_core::schema::Conductor) -> Vec<Fo
                     ("inletLiquidReynolds", corr.inlet_liquid_reynolds.as_ref()),
                     ("segmentLength", corr.segment_length.as_ref()),
                     ("frontEnergyFactor", corr.front_energy_factor.as_ref()),
-                    ("rewetHysteresisOffsetK", corr.rewet_hysteresis_offset_k.as_ref()),
+                    (
+                        "rewetHysteresisOffsetK",
+                        corr.rewet_hysteresis_offset_k.as_ref(),
+                    ),
                 ];
                 debug_assert_eq!(BINDABLE_CORRELATION_FIELDS.len(), fields.len());
                 for (name, v) in fields {
@@ -347,10 +403,18 @@ fn conductor_properties(conductor: &openflume_core::schema::Conductor) -> Vec<Fo
                 }
             }
         }
-        ConductorType::Radiation { emissivity, area, view_factor } => {
+        ConductorType::Radiation {
+            emissivity,
+            area,
+            view_factor,
+        } => {
             props.extend(stored_prop("emissivity", &["emissivity"], Some(emissivity)));
             props.extend(stored_prop("area", &["area"], Some(area)));
-            props.extend(stored_prop("viewFactor", &["viewFactor"], Some(view_factor)));
+            props.extend(stored_prop(
+                "viewFactor",
+                &["viewFactor"],
+                Some(view_factor),
+            ));
         }
     }
     props
@@ -358,8 +422,11 @@ fn conductor_properties(conductor: &openflume_core::schema::Conductor) -> Vec<Fo
 
 fn solid_properties(solid: &openflume_core::schema::SolidNode) -> Vec<FormulaPropertyInfo> {
     let mut props = Vec::new();
-    let fields: [(&str, Option<&Param>); 3] =
-        [("temperature", Some(&solid.temperature)), ("mass", solid.mass.as_ref()), ("heatInput", solid.heat_input.as_ref())];
+    let fields: [(&str, Option<&Param>); 3] = [
+        ("temperature", Some(&solid.temperature)),
+        ("mass", solid.mass.as_ref()),
+        ("heatInput", solid.heat_input.as_ref()),
+    ];
     debug_assert_eq!(BINDABLE_SOLID_FIELDS.len(), fields.len());
     for (name, v) in fields {
         props.extend(stored_prop(name, &[name], v));
@@ -373,9 +440,10 @@ fn solid_properties(solid: &openflume_core::schema::SolidNode) -> Vec<FormulaPro
 /// ranking is fully deterministic for a given config.
 pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
     let mut entities: [Vec<FormulaEntityInfo>; 8] = Default::default();
-    let push = |entities: &mut [Vec<FormulaEntityInfo>; 8], a: FormulaAccessor, e: FormulaEntityInfo| {
-        entities[accessor_index(a)].push(e);
-    };
+    let push =
+        |entities: &mut [Vec<FormulaEntityInfo>; 8], a: FormulaAccessor, e: FormulaEntityInfo| {
+            entities[accessor_index(a)].push(e);
+        };
 
     for branch in &config.branches {
         let type_name = branch.component.type_name();
@@ -390,20 +458,48 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             },
         );
         let special = match &branch.component {
-            BranchComponent::Pipe { length, diameter, roughness, elevation_change, .. } => Some((
+            BranchComponent::Pipe {
+                length,
+                diameter,
+                roughness,
+                elevation_change,
+                ..
+            } => Some((
                 FormulaAccessor::Pipe,
                 pipe_like_properties(length, diameter, roughness, elevation_change.as_ref()),
             )),
-            BranchComponent::HeatedPipe { length, diameter, roughness, elevation_change, ua, wall_temperature, .. } => {
-                let mut props = pipe_like_properties(length, diameter, roughness, elevation_change.as_ref());
+            BranchComponent::HeatedPipe {
+                length,
+                diameter,
+                roughness,
+                elevation_change,
+                ua,
+                wall_temperature,
+                ..
+            } => {
+                let mut props =
+                    pipe_like_properties(length, diameter, roughness, elevation_change.as_ref());
                 props.extend(stored_prop("ua", &["ua"], Some(ua)));
-                props.extend(stored_prop("wallTemperature", &["wallTemperature"], Some(wall_temperature)));
+                props.extend(stored_prop(
+                    "wallTemperature",
+                    &["wallTemperature"],
+                    Some(wall_temperature),
+                ));
                 Some((FormulaAccessor::HeatedPipe, props))
             }
-            BranchComponent::Bend { diameter, angle, r_over_d, roughness } => {
+            BranchComponent::Bend {
+                diameter,
+                angle,
+                r_over_d,
+                roughness,
+            } => {
                 let mut props = Vec::new();
                 props.extend(stored_prop("diameter", &["diameter"], Some(diameter)));
-                props.extend(stored_prop("angle", &["angle"], Some(&Param::Value(*angle))));
+                props.extend(stored_prop(
+                    "angle",
+                    &["angle"],
+                    Some(&Param::Value(*angle)),
+                ));
                 props.extend(stored_prop("rOverD", &["rOverD"], Some(r_over_d)));
                 if let Some(r) = roughness {
                     props.extend(stored_prop("roughness", &["roughness"], Some(r)));
@@ -418,7 +514,12 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             push(
                 &mut entities,
                 accessor,
-                FormulaEntityInfo { id: branch.id.clone(), accessor, detail: format!("{type_name} branch"), properties },
+                FormulaEntityInfo {
+                    id: branch.id.clone(),
+                    accessor,
+                    detail: format!("{type_name} branch"),
+                    properties,
+                },
             );
         }
     }
@@ -476,7 +577,10 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             FormulaEntityInfo {
                 id: name.clone(),
                 accessor: FormulaAccessor::Reg,
-                detail: format!("register = {}", openflume_core::js_compat::js_number_to_string(*v)),
+                detail: format!(
+                    "register = {}",
+                    openflume_core::js_compat::js_number_to_string(*v)
+                ),
                 properties: Vec::new(),
             },
         );
@@ -490,18 +594,31 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             .iter()
             .map(|a| {
                 let (signature, detail) = accessor_meta(*a);
-                FormulaNameInfo { name: a.as_str().into(), signature: signature.into(), detail: detail.into() }
+                FormulaNameInfo {
+                    name: a.as_str().into(),
+                    signature: signature.into(),
+                    detail: detail.into(),
+                }
             })
             .collect(),
         helpers: HELPERS
             .iter()
-            .map(|(n, s, d)| FormulaNameInfo { name: (*n).into(), signature: (*s).into(), detail: (*d).into() })
+            .map(|(n, s, d)| FormulaNameInfo {
+                name: (*n).into(),
+                signature: (*s).into(),
+                detail: (*d).into(),
+            })
             .collect(),
         builtins: expression_builtin_names()
             .into_iter()
             .map(|name| {
-                let (signature, detail) = builtin_meta(name).unwrap_or((name, "expression builtin"));
-                FormulaNameInfo { name: name.into(), signature: signature.into(), detail: detail.into() }
+                let (signature, detail) =
+                    builtin_meta(name).unwrap_or((name, "expression builtin"));
+                FormulaNameInfo {
+                    name: name.into(),
+                    signature: signature.into(),
+                    detail: detail.into(),
+                }
             })
             .collect(),
         entities,
@@ -511,7 +628,12 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
 // ── insertion text ─────────────────────────────────────────────────────
 
 /// Complete reference source, e.g. `pipe('seg1').volume` or `reg('gain')`.
-pub fn reference_source(accessor: FormulaAccessor, id: &str, property_path: &[&str], quote: char) -> String {
+pub fn reference_source(
+    accessor: FormulaAccessor,
+    id: &str,
+    property_path: &[&str],
+    quote: char,
+) -> String {
     let mut out = format!("{}({})", accessor.as_str(), quote_formula_id(id, quote));
     for p in property_path {
         out.push('.');
@@ -523,7 +645,11 @@ pub fn reference_source(accessor: FormulaAccessor, id: &str, property_path: &[&s
 /// Apply a suggestion to `source`, replacing the completion's range with its
 /// insert text.  Returns the new source and the caret at the end of the
 /// inserted text.  Never panics: ranges are clamped to char boundaries.
-pub fn apply_formula_completion(source: &str, completion: &FormulaCompletion, suggestion: &FormulaSuggestion) -> (String, usize) {
+pub fn apply_formula_completion(
+    source: &str,
+    completion: &FormulaCompletion,
+    suggestion: &FormulaSuggestion,
+) -> (String, usize) {
     let clamp = |n: usize| {
         let mut n = n.min(source.len());
         while !source.is_char_boundary(n) {
@@ -569,14 +695,21 @@ fn accessor_from(value: &str) -> Option<FormulaAccessor> {
 
 /// True when the string token has a closing quote (≥ 2 chars, ends on it).
 fn is_terminated_string(source: &str, token: &FormulaToken) -> bool {
-    token.end - token.start >= 2 && source.as_bytes()[token.end - 1] == source.as_bytes()[token.start]
+    token.end - token.start >= 2
+        && source.as_bytes()[token.end - 1] == source.as_bytes()[token.start]
 }
 
 /// Prefix-filter + deterministic rank: an exact match floats to the top and the
 /// remaining order is the (fixed) catalog order — stable, locale independent.
 fn rank_suggestions(prefix: &str, items: Vec<FormulaSuggestion>) -> Vec<FormulaSuggestion> {
-    let mut filtered: Vec<FormulaSuggestion> =
-        if prefix.is_empty() { items } else { items.into_iter().filter(|s| s.label.starts_with(prefix)).collect() };
+    let mut filtered: Vec<FormulaSuggestion> = if prefix.is_empty() {
+        items
+    } else {
+        items
+            .into_iter()
+            .filter(|s| s.label.starts_with(prefix))
+            .collect()
+    };
     filtered.sort_by_key(|s| u8::from(!(s.label == prefix && !prefix.is_empty())));
     filtered
 }
@@ -585,16 +718,28 @@ fn id_suggestion(entity: &FormulaEntityInfo, quoted: bool) -> FormulaSuggestion 
     FormulaSuggestion {
         kind: SuggestionKind::Id,
         label: entity.id.clone(),
-        insert_text: if quoted { quote_formula_id(&entity.id, '\'') } else { escape_formula_id(&entity.id, '\'') },
+        insert_text: if quoted {
+            quote_formula_id(&entity.id, '\'')
+        } else {
+            escape_formula_id(&entity.id, '\'')
+        },
         detail: entity.detail.clone(),
     }
 }
 
-fn property_suggestion(prop: &FormulaPropertyInfo, chain_depth: usize, needs_dot: bool) -> FormulaSuggestion {
+fn property_suggestion(
+    prop: &FormulaPropertyInfo,
+    chain_depth: usize,
+    needs_dot: bool,
+) -> FormulaSuggestion {
     // At the accessor root suggest the whole (possibly nested) path so every
     // suggestion is a COMPLETE valid reference; inside a typed chain suggest
     // just the next segment.
-    let text = if chain_depth == 0 { prop.path.join(".") } else { prop.name.clone() };
+    let text = if chain_depth == 0 {
+        prop.path.join(".")
+    } else {
+        prop.name.clone()
+    };
     FormulaSuggestion {
         kind: SuggestionKind::Property,
         insert_text: format!("{}{text}", if needs_dot { "." } else { "" }),
@@ -626,7 +771,11 @@ fn toplevel_items(catalog: &FormulaCatalog) -> Vec<FormulaSuggestion> {
             kind: SuggestionKind::Builtin,
             label: b.name.clone(),
             insert_text: b.name.clone(),
-            detail: if b.signature == b.name { b.detail.clone() } else { format!("{} — {}", b.signature, b.detail) },
+            detail: if b.signature == b.name {
+                b.detail.clone()
+            } else {
+                format!("{} — {}", b.signature, b.detail)
+            },
         });
     }
     items
@@ -667,10 +816,18 @@ fn compute_completion(source: &str, pos: usize, catalog: &FormulaCatalog) -> For
                 && let Some(accessor) = accessor_from(&head.value)
             {
                 let inner_start = last.start + 1;
-                let inner_end = if is_terminated_string(source, last) { last.end - 1 } else { last.end };
+                let inner_end = if is_terminated_string(source, last) {
+                    last.end - 1
+                } else {
+                    last.end
+                };
                 let prefix = source[inner_start..pos.min(inner_end).max(inner_start)].to_string();
                 // Already inside a string literal: insert the escaped id, no quotes.
-                let items = catalog.entities_of(accessor).iter().map(|e| id_suggestion(e, false)).collect();
+                let items = catalog
+                    .entities_of(accessor)
+                    .iter()
+                    .map(|e| id_suggestion(e, false))
+                    .collect();
                 return FormulaCompletion {
                     kind: CompletionKind::Id,
                     replace_start: inner_start,
@@ -704,7 +861,11 @@ fn compute_completion(source: &str, pos: usize, catalog: &FormulaCatalog) -> For
                 .filter(|t| t.kind == FormulaTokenKind::String)
                 .map_or(pos, |t| t.end);
             // No quote typed yet: insert a fully quoted, escaped id literal.
-            let items = catalog.entities_of(accessor).iter().map(|e| id_suggestion(e, true)).collect();
+            let items = catalog
+                .entities_of(accessor)
+                .iter()
+                .map(|e| id_suggestion(e, true))
+                .collect();
             return FormulaCompletion {
                 kind: CompletionKind::Id,
                 replace_start: pos,
@@ -726,9 +887,14 @@ fn compute_completion(source: &str, pos: usize, catalog: &FormulaCatalog) -> For
         if head.kind != FormulaTokenKind::Ident {
             continue;
         }
-        let Some(accessor) = accessor_from(&head.value) else { continue };
+        let Some(accessor) = accessor_from(&head.value) else {
+            continue;
+        };
         let (open, arg, close) = (before[i + 1], before[i + 2], before[i + 3]);
-        if !is_punct(open, "(") || arg.kind != FormulaTokenKind::String || !is_terminated_string(source, arg) {
+        if !is_punct(open, "(")
+            || arg.kind != FormulaTokenKind::String
+            || !is_terminated_string(source, arg)
+        {
             continue;
         }
         if !is_punct(close, ")") {
@@ -771,7 +937,9 @@ fn compute_completion(source: &str, pos: usize, catalog: &FormulaCatalog) -> For
         {
             replace_end = next.end;
         }
-        let prefix = partial.map_or(String::new(), |p| source[p.start..pos.max(p.start)].to_string());
+        let prefix = partial.map_or(String::new(), |p| {
+            source[p.start..pos.max(p.start)].to_string()
+        });
         let needs_dot = replace_start == 0 || source.as_bytes()[replace_start - 1] != b'.';
 
         // At the reference root offer EVERY leaf (nested correlation leaves keep
@@ -786,12 +954,16 @@ fn compute_completion(source: &str, pos: usize, catalog: &FormulaCatalog) -> For
                     .iter()
                     .filter(|p| {
                         chain.is_empty()
-                            || (p.path.len() == chain.len() + 1 && chain.iter().enumerate().all(|(k, seg)| &p.path[k] == seg))
+                            || (p.path.len() == chain.len() + 1
+                                && chain.iter().enumerate().all(|(k, seg)| &p.path[k] == seg))
                     })
                     .collect()
             })
             .unwrap_or_default();
-        let items = candidates.into_iter().map(|p| property_suggestion(p, chain.len(), needs_dot)).collect();
+        let items = candidates
+            .into_iter()
+            .map(|p| property_suggestion(p, chain.len(), needs_dot))
+            .collect();
         return FormulaCompletion {
             kind: CompletionKind::Property,
             replace_start,
@@ -833,7 +1005,11 @@ fn compute_completion(source: &str, pos: usize, catalog: &FormulaCatalog) -> For
 /// prefix-filtered suggestions from the catalog.  An out-of-range caret is
 /// clamped (to a char boundary); every irregular context degrades to a plain
 /// toplevel completion.
-pub fn completion_context(source: &str, caret: usize, catalog: &FormulaCatalog) -> FormulaCompletion {
+pub fn completion_context(
+    source: &str,
+    caret: usize,
+    catalog: &FormulaCatalog,
+) -> FormulaCompletion {
     let mut pos = caret.min(source.len());
     while !source.is_char_boundary(pos) {
         pos -= 1;

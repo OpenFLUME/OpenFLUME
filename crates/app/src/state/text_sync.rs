@@ -20,7 +20,12 @@ use super::selection::Selection;
 /// Byte offset of each line start; `offsets[0]` is line 1's start.
 pub fn line_start_offsets(text: &str) -> Vec<usize> {
     std::iter::once(0)
-        .chain(text.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i + 1))
+        .chain(
+            text.bytes()
+                .enumerate()
+                .filter(|(_, b)| *b == b'\n')
+                .map(|(i, _)| i + 1),
+        )
         .collect()
 }
 
@@ -37,7 +42,11 @@ pub fn offset_for_line(offsets: &[usize], line: usize) -> usize {
 /// End offset (exclusive, before the newline) of 1-based `line`.
 pub fn line_end_offset(text: &str, offsets: &[usize], line: usize) -> usize {
     let idx = line.clamp(1, offsets.len()) - 1;
-    if idx + 1 < offsets.len() { offsets[idx + 1] - 1 } else { text.len() }
+    if idx + 1 < offsets.len() {
+        offsets[idx + 1] - 1
+    } else {
+        text.len()
+    }
 }
 
 /// LineMap key for a selection (`SolidNode` maps to the `solid:` prefix); `None`
@@ -95,7 +104,9 @@ pub fn reveal_target_for_selection(
     if caret_echo == Some(selection) {
         return None;
     }
-    line_map.get(&line_map_key_for_selection(selection)?).copied()
+    line_map
+        .get(&line_map_key_for_selection(selection)?)
+        .copied()
 }
 
 /// Text → store policy: the selection the store should adopt for a caret on

@@ -57,7 +57,13 @@ pub trait Platform {
     fn storage(&self) -> Box<dyn Storage>;
     /// Ask the user where to save and write `contents` (`filter` names the file
     /// type in the dialog, `ext` is its extension without the dot).
-    fn save_text(&self, suggested_name: &str, contents: &str, filter: &str, ext: &str) -> SaveOutcome;
+    fn save_text(
+        &self,
+        suggested_name: &str,
+        contents: &str,
+        filter: &str,
+        ext: &str,
+    ) -> SaveOutcome;
     /// Save the model (`.fn`).
     fn save_model(&self, suggested_name: &str, contents: &str) -> SaveOutcome {
         self.save_text(suggested_name, contents, "OpenFLUME model", "fn")

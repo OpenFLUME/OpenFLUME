@@ -58,7 +58,10 @@ impl CanvasPoint {
 
 /// Rendered note box, falling back to the default / auto size.
 pub fn note_size(width: Option<f64>, height: Option<f64>) -> (f64, f64) {
-    (width.unwrap_or(NOTE_WIDTH), height.unwrap_or(NOTE_MIN_HEIGHT))
+    (
+        width.unwrap_or(NOTE_WIDTH),
+        height.unwrap_or(NOTE_MIN_HEIGHT),
+    )
 }
 
 pub fn fluid_node_size(kind: NodeKind) -> f64 {
@@ -147,7 +150,11 @@ pub fn edge_run(sx: f64, sy: f64, tx: f64, ty: f64) -> EdgeRun {
     let live = length > 1e-9;
     EdgeRun {
         length,
-        angle_deg: if live { dy.atan2(dx) * 180.0 / std::f64::consts::PI } else { 0.0 },
+        angle_deg: if live {
+            dy.atan2(dx) * 180.0 / std::f64::consts::PI
+        } else {
+            0.0
+        },
         mid_x: (sx + tx) / 2.0,
         mid_y: (sy + ty) / 2.0,
         normal_x: if live { -dy / length } else { 0.0 },

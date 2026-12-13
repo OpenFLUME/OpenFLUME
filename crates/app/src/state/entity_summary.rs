@@ -9,8 +9,8 @@ use openflume_core::schema::NetworkConfig;
 use serde_json::{Map, Value};
 
 use super::component_registry::{component_label, conductor_label};
-use super::format::{DEFAULT_SIG_FIGS, format_sig, format_with_unit};
 use super::fluids_ui::fluid_spec_label;
+use super::format::{DEFAULT_SIG_FIGS, format_sig, format_with_unit};
 use super::selection::EntityKind;
 use super::units::{QuantityKind, UnitPreferences};
 
@@ -42,9 +42,16 @@ pub struct EntitySummary {
 }
 
 /// Formula-bound fields carry `{ expr }`; show the expression verbatim.
-fn scalar_text(value: Option<&Value>, quantity: QuantityKind, prefs: Option<&UnitPreferences>) -> Option<String> {
+fn scalar_text(
+    value: Option<&Value>,
+    quantity: QuantityKind,
+    prefs: Option<&UnitPreferences>,
+) -> Option<String> {
     match value? {
-        Value::Number(n) => n.as_f64().filter(|v| v.is_finite()).map(|v| format_with_unit(v, quantity, prefs, DEFAULT_SIG_FIGS)),
+        Value::Number(n) => n
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .map(|v| format_with_unit(v, quantity, prefs, DEFAULT_SIG_FIGS)),
         Value::Object(o) => o.get("expr").map(|e| match e {
             Value::String(s) => format!("= {s}"),
             other => format!("= {other}"),
@@ -53,9 +60,18 @@ fn scalar_text(value: Option<&Value>, quantity: QuantityKind, prefs: Option<&Uni
     }
 }
 
-fn push(rows: &mut Vec<SummaryRow>, label: &str, value: Option<&Value>, q: QuantityKind, prefs: Option<&UnitPreferences>) {
+fn push(
+    rows: &mut Vec<SummaryRow>,
+    label: &str,
+    value: Option<&Value>,
+    q: QuantityKind,
+    prefs: Option<&UnitPreferences>,
+) {
     if let Some(text) = scalar_text(value, q, prefs) {
-        rows.push(SummaryRow { label: label.into(), value: text });
+        rows.push(SummaryRow {
+            label: label.into(),
+            value: text,
+        });
     }
 }
 
@@ -63,15 +79,24 @@ fn push_plain(rows: &mut Vec<SummaryRow>, label: &str, value: Option<&Value>, su
     match value {
         Some(Value::Number(n)) => {
             if let Some(v) = n.as_f64().filter(|v| v.is_finite()) {
-                rows.push(SummaryRow { label: label.into(), value: format!("{}{suffix}", format_sig(v, DEFAULT_SIG_FIGS)) });
+                rows.push(SummaryRow {
+                    label: label.into(),
+                    value: format!("{}{suffix}", format_sig(v, DEFAULT_SIG_FIGS)),
+                });
             }
         }
-        Some(Value::String(s)) if !s.is_empty() => rows.push(SummaryRow { label: label.into(), value: s.clone() }),
+        Some(Value::String(s)) if !s.is_empty() => rows.push(SummaryRow {
+            label: label.into(),
+            value: s.clone(),
+        }),
         _ => {}
     }
 }
 
-fn branch_parameter_rows(c: &Map<String, Value>, prefs: Option<&UnitPreferences>) -> Vec<SummaryRow> {
+fn branch_parameter_rows(
+    c: &Map<String, Value>,
+    prefs: Option<&UnitPreferences>,
+) -> Vec<SummaryRow> {
     use QuantityKind as Q;
     let mut rows = Vec::new();
     let ty = c.get("type").and_then(Value::as_str).unwrap_or("");
@@ -105,7 +130,13 @@ fn branch_parameter_rows(c: &Map<String, Value>, prefs: Option<&UnitPreferences>
         }
         "reliefValve" => {
             push(r, "Crack", c.get("crackPressure"), Q::Pressure, prefs);
-            push(r, "Full open", c.get("fullOpenPressure"), Q::Pressure, prefs);
+            push(
+                r,
+                "Full open",
+                c.get("fullOpenPressure"),
+                Q::Pressure,
+                prefs,
+            );
             push(r, "Area", c.get("area"), Q::Area, prefs);
         }
         "resistance" | "customResistance" => {
@@ -114,7 +145,10 @@ fn branch_parameter_rows(c: &Map<String, Value>, prefs: Option<&UnitPreferences>
         }
         "pump" => {
             if let Some(Value::Array(curve)) = c.get("curve") {
-                r.push(SummaryRow { label: "Curve".into(), value: format!("{} points", curve.len()) });
+                r.push(SummaryRow {
+                    label: "Curve".into(),
+                    value: format!("{} points", curve.len()),
+                });
             }
         }
         "bend" => {
@@ -133,7 +167,10 @@ fn branch_parameter_rows(c: &Map<String, Value>, prefs: Option<&UnitPreferences>
         }
         "dpTable" => {
             if let Some(Value::Array(points)) = c.get("points") {
-                r.push(SummaryRow { label: "Table".into(), value: format!("{} points", points.len()) });
+                r.push(SummaryRow {
+                    label: "Table".into(),
+                    value: format!("{} points", points.len()),
+                });
             }
         }
         "userComponent" => push_plain(r, "Component", c.get("component"), ""),
@@ -144,7 +181,10 @@ fn branch_parameter_rows(c: &Map<String, Value>, prefs: Option<&UnitPreferences>
             if ty == "capillaryChannel" {
                 push_plain(r, "Contact angle", c.get("contactAngle"), "°");
                 if c.get("stopValve").is_some() {
-                    r.push(SummaryRow { label: "Stop valve".into(), value: "yes".into() });
+                    r.push(SummaryRow {
+                        label: "Stop valve".into(),
+                        value: "yes".into(),
+                    });
                 }
             }
         }
@@ -153,7 +193,10 @@ fn branch_parameter_rows(c: &Map<String, Value>, prefs: Option<&UnitPreferences>
     rows
 }
 
-fn conductor_parameter_rows(t: &Map<String, Value>, prefs: Option<&UnitPreferences>) -> Vec<SummaryRow> {
+fn conductor_parameter_rows(
+    t: &Map<String, Value>,
+    prefs: Option<&UnitPreferences>,
+) -> Vec<SummaryRow> {
     use QuantityKind as Q;
     let mut rows = Vec::new();
     let r = &mut rows;
@@ -165,8 +208,14 @@ fn conductor_parameter_rows(t: &Map<String, Value>, prefs: Option<&UnitPreferenc
         }
         "convection" => {
             if let Some(Value::Object(corr)) = t.get("correlation") {
-                let model = corr.get("model").and_then(Value::as_str).unwrap_or("correlation");
-                r.push(SummaryRow { label: "Model".into(), value: model.into() });
+                let model = corr
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .unwrap_or("correlation");
+                r.push(SummaryRow {
+                    label: "Model".into(),
+                    value: model.into(),
+                });
             } else {
                 push_plain(r, "h", t.get("h"), "");
             }
@@ -191,7 +240,10 @@ fn as_map(v: Value) -> Map<String, Value> {
 
 fn labelled(label: &Option<String>, id: &str, rows: &mut Vec<SummaryRow>) {
     if let Some(l) = label.as_deref().filter(|l| !l.is_empty() && *l != id) {
-        rows.push(SummaryRow { label: "Label".into(), value: l.into() });
+        rows.push(SummaryRow {
+            label: "Label".into(),
+            value: l.into(),
+        });
     }
 }
 
@@ -211,26 +263,46 @@ pub fn summarize_entity(
             labelled(&node.label, &node.id, &mut rows);
             rows.push(SummaryRow {
                 label: "Fluid".into(),
-                value: node.fluid.clone().unwrap_or_else(|| fluid_spec_label(&config.fluid)),
+                value: node
+                    .fluid
+                    .clone()
+                    .unwrap_or_else(|| fluid_spec_label(&config.fluid)),
             });
             push(&mut rows, "Pressure", j.get("pressure"), Q::Pressure, prefs);
             if node.quality.is_some() {
                 push_plain(&mut rows, "Quality", j.get("quality"), "");
             } else {
-                push(&mut rows, "Temperature", j.get("temperature"), Q::Temperature, prefs);
+                push(
+                    &mut rows,
+                    "Temperature",
+                    j.get("temperature"),
+                    Q::Temperature,
+                    prefs,
+                );
             }
             push(&mut rows, "Volume", j.get("volume"), Q::Volume, prefs);
             push(&mut rows, "Heat input", j.get("heatInput"), Q::Power, prefs);
             if node.pressure_schedule.is_some() || node.temperature_schedule.is_some() {
-                rows.push(SummaryRow { label: "Schedules".into(), value: "yes".into() });
+                rows.push(SummaryRow {
+                    label: "Schedules".into(),
+                    value: "yes".into(),
+                });
             }
             if let Some(g) = &node.group {
-                rows.push(SummaryRow { label: "Subnetwork".into(), value: g.clone() });
+                rows.push(SummaryRow {
+                    label: "Subnetwork".into(),
+                    value: g.clone(),
+                });
             }
             let boundary = node.node_type == openflume_core::schema::NodeKind::Boundary;
             Some(EntitySummary {
                 title: node.id.clone(),
-                subtitle: if boundary { "Boundary node" } else { "Internal node" }.into(),
+                subtitle: if boundary {
+                    "Boundary node"
+                } else {
+                    "Internal node"
+                }
+                .into(),
                 glyph: GlyphSpec::Node { boundary },
                 rows,
             })
@@ -239,12 +311,20 @@ pub fn summarize_entity(
             let branch = config.branches.iter().find(|b| b.id == id)?;
             let mut rows = Vec::new();
             labelled(&branch.label, &branch.id, &mut rows);
-            rows.push(SummaryRow { label: "From → to".into(), value: format!("{} → {}", branch.from, branch.to) });
-            rows.extend(branch_parameter_rows(&as_map(serde_json::to_value(&branch.component).ok()?), prefs));
+            rows.push(SummaryRow {
+                label: "From → to".into(),
+                value: format!("{} → {}", branch.from, branch.to),
+            });
+            rows.extend(branch_parameter_rows(
+                &as_map(serde_json::to_value(&branch.component).ok()?),
+                prefs,
+            ));
             Some(EntitySummary {
                 title: branch.id.clone(),
                 subtitle: component_label(branch.component.type_name()).into(),
-                glyph: GlyphSpec::Branch { component: branch.component.type_name().into() },
+                glyph: GlyphSpec::Branch {
+                    component: branch.component.type_name().into(),
+                },
                 rows,
             })
         }
@@ -253,18 +333,32 @@ pub fn summarize_entity(
             let j = as_map(serde_json::to_value(node).ok()?);
             let mut rows = Vec::new();
             labelled(&node.label, &node.id, &mut rows);
-            push(&mut rows, "Temperature", j.get("temperature"), Q::Temperature, prefs);
+            push(
+                &mut rows,
+                "Temperature",
+                j.get("temperature"),
+                Q::Temperature,
+                prefs,
+            );
             push_plain(&mut rows, "Mass", j.get("mass"), " kg");
             match j.get("cp") {
                 Some(Value::Number(_)) => push_plain(&mut rows, "cp", j.get("cp"), " J/kg·K"),
-                Some(_) => rows.push(SummaryRow { label: "cp".into(), value: "table / material".into() }),
+                Some(_) => rows.push(SummaryRow {
+                    label: "cp".into(),
+                    value: "table / material".into(),
+                }),
                 None => {}
             }
             push(&mut rows, "Heat input", j.get("heatInput"), Q::Power, prefs);
             let ambient = node.solid_type == openflume_core::schema::SolidKind::Ambient;
             Some(EntitySummary {
                 title: node.id.clone(),
-                subtitle: if ambient { "Ambient node" } else { "Solid node" }.into(),
+                subtitle: if ambient {
+                    "Ambient node"
+                } else {
+                    "Solid node"
+                }
+                .into(),
                 glyph: GlyphSpec::SolidNode { ambient },
                 rows,
             })
@@ -273,24 +367,40 @@ pub fn summarize_entity(
             let c = config.conductors.iter().flatten().find(|c| c.id == id)?;
             let mut rows = Vec::new();
             labelled(&c.label, &c.id, &mut rows);
-            rows.push(SummaryRow { label: "Between".into(), value: format!("{} ↔ {}", c.from, c.to) });
+            rows.push(SummaryRow {
+                label: "Between".into(),
+                value: format!("{} ↔ {}", c.from, c.to),
+            });
             let spec = as_map(serde_json::to_value(&c.spec).ok()?);
             rows.extend(conductor_parameter_rows(&spec, prefs));
             Some(EntitySummary {
                 title: c.id.clone(),
                 subtitle: format!("{} tie", conductor_label(c.spec.kind())),
-                glyph: GlyphSpec::Conductor { kind: c.spec.kind().into() },
+                glyph: GlyphSpec::Conductor {
+                    kind: c.spec.kind().into(),
+                },
                 rows,
             })
         }
         EntityKind::Group => {
             let g = config.groups.iter().flatten().find(|g| g.id == id)?;
-            let members = config.nodes.iter().filter(|n| n.group.as_deref() == Some(g.id.as_str())).count();
+            let members = config
+                .nodes
+                .iter()
+                .filter(|n| n.group.as_deref() == Some(g.id.as_str()))
+                .count();
             Some(EntitySummary {
-                title: if g.label.is_empty() { g.id.clone() } else { g.label.clone() },
+                title: if g.label.is_empty() {
+                    g.id.clone()
+                } else {
+                    g.label.clone()
+                },
                 subtitle: "Subnetwork".into(),
                 glyph: GlyphSpec::Group,
-                rows: vec![SummaryRow { label: "Members".into(), value: format!("{members} nodes") }],
+                rows: vec![SummaryRow {
+                    label: "Members".into(),
+                    value: format!("{members} nodes"),
+                }],
             })
         }
         EntityKind::Note => {
@@ -304,7 +414,10 @@ pub fn summarize_entity(
                 title: n.id.clone(),
                 subtitle: "Note".into(),
                 glyph: GlyphSpec::Note,
-                rows: vec![SummaryRow { label: "Text".into(), value: text }],
+                rows: vec![SummaryRow {
+                    label: "Text".into(),
+                    value: text,
+                }],
             })
         }
     }

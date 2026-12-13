@@ -19,7 +19,11 @@ pub struct ModelFileError {
 impl std::fmt::Display for ModelFileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let n = self.diagnostics.len();
-        write!(f, "invalid model file ({n} error{}):", if n == 1 { "" } else { "s" })?;
+        write!(
+            f,
+            "invalid model file ({n} error{}):",
+            if n == 1 { "" } else { "s" }
+        )?;
         for d in self.diagnostics.iter().take(8) {
             match d.line {
                 Some(line) => write!(f, "\nline {line}: {}", d.message)?,
@@ -139,8 +143,15 @@ impl Store {
             .clone()
             .filter(|id| parsed.variants.iter().flatten().any(|v| &v.id == id));
         // Wholesale replacement can remove groups with open tabs.
-        let groups: Vec<&str> = parsed.groups.iter().flatten().map(|g| g.id.as_str()).collect();
-        self.view.open_group_tabs.retain(|t| groups.contains(&t.as_str()));
+        let groups: Vec<&str> = parsed
+            .groups
+            .iter()
+            .flatten()
+            .map(|g| g.id.as_str())
+            .collect();
+        self.view
+            .open_group_tabs
+            .retain(|t| groups.contains(&t.as_str()));
         if self
             .view
             .active_group_tab
@@ -151,7 +162,10 @@ impl Store {
         }
         let (active, config) = match resolve_active(&parsed, active.as_deref()) {
             Ok(config) => (active, config),
-            Err(_) => (None, resolve_active(&parsed, None).expect("Base always resolves")),
+            Err(_) => (
+                None,
+                resolve_active(&parsed, None).expect("Base always resolves"),
+            ),
         };
         self.config = config;
         self.active_variant = active;

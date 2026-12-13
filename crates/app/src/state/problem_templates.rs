@@ -28,19 +28,35 @@ fn blurb(id: &str) -> (&'static str, &'static [&'static str]) {
     match id {
         "liquid-network" => (
             "Steady flow splits and pressure drops through a piping network.",
-            &["Water (incompressible)", "Steady solve", "Pipe/junction starter"],
+            &[
+                "Water (incompressible)",
+                "Steady solve",
+                "Pipe/junction starter",
+            ],
         ),
         "gas-blowdown" => (
             "A pressurized volume vents through an orifice over time.",
-            &["Ideal gas", "Transient solve with tuned dt/end time", "Orifice (Y-factor, choking included)"],
+            &[
+                "Ideal gas",
+                "Transient solve with tuned dt/end time",
+                "Orifice (Y-factor, choking included)",
+            ],
         ),
         "conjugate-ht" => (
             "Fluid stream coupled to a solid wall with convection and radiation.",
-            &["Solid wall nodes + conductors", "Convection correlation preselected", "Steady solve"],
+            &[
+                "Solid wall nodes + conductors",
+                "Convection correlation preselected",
+                "Steady solve",
+            ],
         ),
         "heat-exchanger" => (
             "Two streams exchanging heat through a separating wall.",
-            &["Two named fluid continua", "Wall conductors between streams", "Steady solve"],
+            &[
+                "Two named fluid continua",
+                "Wall conductors between streams",
+                "Steady solve",
+            ],
         ),
         "cryo-chilldown" => (
             "Cryogen quenching a warm line — two-phase transients and wall cooldown.",
@@ -68,7 +84,13 @@ pub fn problem_templates() -> Vec<ProblemTemplate> {
         .into_iter()
         .map(|t| {
             let (description, seeds) = blurb(&t.id);
-            ProblemTemplate { id: t.id, label: t.label, description, seeds, example_slug: t.example_slug }
+            ProblemTemplate {
+                id: t.id,
+                label: t.label,
+                description,
+                seeds,
+                example_slug: t.example_slug,
+            }
         })
         .collect()
 }
@@ -76,8 +98,12 @@ pub fn problem_templates() -> Vec<ProblemTemplate> {
 /// Build the starter config for a template (a fresh deep copy), renamed to the
 /// template label so the user's file is not called by the example's name.
 pub fn build_template_config(template: &ProblemTemplate) -> Result<NetworkConfig, String> {
-    let example = example_by_slug(&template.example_slug)
-        .ok_or_else(|| format!("Problem template \"{}\" references unknown example \"{}\"", template.id, template.example_slug))?;
+    let example = example_by_slug(&template.example_slug).ok_or_else(|| {
+        format!(
+            "Problem template \"{}\" references unknown example \"{}\"",
+            template.id, template.example_slug
+        )
+    })?;
     let mut cfg = example.load().map_err(|e| e.to_string())?;
     cfg.meta.name = template.label.clone();
     Ok(cfg)

@@ -30,13 +30,20 @@ pub fn parse_advanced_config_json(section: AdvancedSection, text: &str) -> Resul
             let Value::Object(map) = &value else {
                 return Err("Registers must be a JSON object.".into());
             };
-            if map.values().any(|v| !v.as_f64().is_some_and(f64::is_finite)) {
+            if map
+                .values()
+                .any(|v| !v.as_f64().is_some_and(f64::is_finite))
+            {
                 return Err("Register values must be finite numbers.".into());
             }
         }
         AdvancedSection::Logic | AdvancedSection::Controllers => {
             let Value::Array(items) = &value else {
-                let what = if section == AdvancedSection::Logic { "Logic rules" } else { "Controllers" };
+                let what = if section == AdvancedSection::Logic {
+                    "Logic rules"
+                } else {
+                    "Controllers"
+                };
                 return Err(format!("{what} must be a JSON array."));
             };
             if items.iter().any(|v| !v.is_object()) {

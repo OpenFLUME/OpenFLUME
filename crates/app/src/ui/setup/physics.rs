@@ -10,12 +10,32 @@ use crate::ui::theme;
 type Closure = (&'static str, &'static str, &'static str, f64);
 
 const DITTUS: [Closure; 3] = [
-    ("dittusBoelter", "leadingCoefficient", "Leading coefficient C", 0.023),
-    ("dittusBoelter", "reynoldsExponent", "Reynolds exponent m", 0.8),
-    ("dittusBoelter", "prandtlExponent", "Prandtl exponent n", 0.4),
+    (
+        "dittusBoelter",
+        "leadingCoefficient",
+        "Leading coefficient C",
+        0.023,
+    ),
+    (
+        "dittusBoelter",
+        "reynoldsExponent",
+        "Reynolds exponent m",
+        0.8,
+    ),
+    (
+        "dittusBoelter",
+        "prandtlExponent",
+        "Prandtl exponent n",
+        0.4,
+    ),
 ];
 const MIROPOLSKII: [Closure; 6] = [
-    ("miropolskii", "leadingCoefficient", "Leading coefficient", 0.023),
+    (
+        "miropolskii",
+        "leadingCoefficient",
+        "Leading coefficient",
+        0.023,
+    ),
     ("miropolskii", "reynoldsExponent", "Reynolds exponent", 0.8),
     ("miropolskii", "prandtlExponent", "Prandtl exponent", 0.8),
     ("miropolskii", "yCoefficient", "Y coefficient", 1.0),
@@ -23,9 +43,19 @@ const MIROPOLSKII: [Closure; 6] = [
     ("miropolskii", "yQualityExponent", "Y quality exponent", 0.0),
 ];
 const SWAMEE: [Closure; 4] = [
-    ("swameeJain", "leadingCoefficient", "Leading coefficient", 0.25),
+    (
+        "swameeJain",
+        "leadingCoefficient",
+        "Leading coefficient",
+        0.25,
+    ),
     ("swameeJain", "roughnessDivisor", "Roughness divisor", 3.7),
-    ("swameeJain", "reynoldsCoefficient", "Reynolds coefficient", 5.74),
+    (
+        "swameeJain",
+        "reynoldsCoefficient",
+        "Reynolds coefficient",
+        5.74,
+    ),
     ("swameeJain", "reynoldsExponent", "Reynolds exponent", 0.9),
 ];
 
@@ -34,10 +64,11 @@ const SWAMEE: [Closure; 4] = [
 /// unspecified config stays bit-identical to one that never carried the field.
 fn set_closure(store: &mut Store, group: &str, key: Option<&str>, value: Option<f64>) {
     store.edit(|cfg| {
-        let mut map: Map<String, Value> = match cfg.closure_params.as_ref().map(serde_json::to_value) {
-            Some(Ok(Value::Object(m))) => m,
-            _ => Map::new(),
-        };
+        let mut map: Map<String, Value> =
+            match cfg.closure_params.as_ref().map(serde_json::to_value) {
+                Some(Ok(Value::Object(m))) => m,
+                _ => Map::new(),
+            };
         match key {
             None => match value {
                 Some(v) => {
@@ -65,11 +96,19 @@ fn set_closure(store: &mut Store, group: &str, key: Option<&str>, value: Option<
                 }
             }
         }
-        cfg.closure_params = if map.is_empty() { None } else { serde_json::from_value::<ClosureParams>(Value::Object(map)).ok() };
+        cfg.closure_params = if map.is_empty() {
+            None
+        } else {
+            serde_json::from_value::<ClosureParams>(Value::Object(map)).ok()
+        };
     });
 }
 
-fn closure_value(cfg: &openflume_core::schema::NetworkConfig, group: &str, key: &str) -> Option<f64> {
+fn closure_value(
+    cfg: &openflume_core::schema::NetworkConfig,
+    group: &str,
+    key: &str,
+) -> Option<f64> {
     let v = serde_json::to_value(cfg.closure_params.as_ref()?).ok()?;
     v.get(group)?.get(key)?.as_f64()
 }
@@ -88,13 +127,24 @@ fn closure_group(ui: &mut Ui, store: &mut Store, title: &str, rows: &[Closure]) 
 pub fn show(ui: &mut Ui, store: &mut Store) {
     let s = store.config().settings.clone();
     section(ui, "Compressible formulation");
-    if let Some(on) = widgets::checkbox(ui, "Momentum flux (convective-acceleration term)", s.momentum_flux == Some(true)) {
+    if let Some(on) = widgets::checkbox(
+        ui,
+        "Momentum flux (convective-acceleration term)",
+        s.momentum_flux == Some(true),
+    ) {
         store.update_settings(|st| st.momentum_flux = on.then_some(true));
     }
-    if let Some(on) = widgets::checkbox(ui, "Kinetic energy (stagnation-enthalpy transport)", s.kinetic_energy == Some(true)) {
+    if let Some(on) = widgets::checkbox(
+        ui,
+        "Kinetic energy (stagnation-enthalpy transport)",
+        s.kinetic_energy == Some(true),
+    ) {
         store.update_settings(|st| st.kinetic_energy = on.then_some(true));
     }
-    let name = match (s.momentum_flux == Some(true), s.kinetic_energy == Some(true)) {
+    let name = match (
+        s.momentum_flux == Some(true),
+        s.kinetic_energy == Some(true),
+    ) {
         (true, true) => "Quasi-1-D compressible: momentum flux + kinetic energy",
         (true, false) => "Momentum flux only (no kinetic-energy term)",
         (false, true) => "Kinetic energy only (no momentum-flux term)",
@@ -109,21 +159,40 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
             Id::new("settings-momentum-scheme"),
             "Momentum-flux scheme",
             &scheme,
-            &[(MomentumFluxScheme::Upwind, "Limited upwind (default)"), (MomentumFluxScheme::Central, "Central")],
+            &[
+                (MomentumFluxScheme::Upwind, "Limited upwind (default)"),
+                (MomentumFluxScheme::Central, "Central"),
+            ],
         ) {
-            store.update_settings(|st| st.momentum_flux_scheme = (m != MomentumFluxScheme::Upwind).then_some(m));
+            store.update_settings(|st| {
+                st.momentum_flux_scheme = (m != MomentumFluxScheme::Upwind).then_some(m)
+            });
         }
     });
-    let central_steady = s.momentum_flux == Some(true) && s.momentum_flux_scheme == Some(MomentumFluxScheme::Central) && s.mode == SolveMode::Steady;
+    let central_steady = s.momentum_flux == Some(true)
+        && s.momentum_flux_scheme == Some(MomentumFluxScheme::Central)
+        && s.mode == SolveMode::Steady;
     ui.add_enabled_ui(central_steady, |ui| {
-        if let Some(on) = widgets::checkbox(ui, "Second-law admissibility audit (transonic)", s.transonic_admissibility != Some(false)) {
+        if let Some(on) = widgets::checkbox(
+            ui,
+            "Second-law admissibility audit (transonic)",
+            s.transonic_admissibility != Some(false),
+        ) {
             store.update_settings(|st| st.transonic_admissibility = (!on).then_some(false));
         }
     });
 
     section(ui, "Closure calibration");
     let any = store.config().closure_params.is_some();
-    ui.label(RichText::new(if any { "Custom constants set" } else { "All published values" }).small().color(theme::TEXT_3));
+    ui.label(
+        RichText::new(if any {
+            "Custom constants set"
+        } else {
+            "All published values"
+        })
+        .small()
+        .color(theme::TEXT_3),
+    );
     egui::CollapsingHeader::new("Closure constants").id_salt("settings-closure").default_open(any).show(ui, |ui| {
         closure_group(ui, store, "Dittus–Boelter", &DITTUS);
         closure_group(ui, store, "Miropolskii", &MIROPOLSKII);

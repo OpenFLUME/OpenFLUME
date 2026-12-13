@@ -39,7 +39,7 @@ approx = "0.7"
 # openflume-app (egui front end)
 egui = "0.33"
 eframe = "0.33"
-egui_kittest = { version = "0.33", features = ["eframe"] }
+egui_kittest = { version = "0.33", features = ["eframe", "wgpu"] }
 rfd = "0.18"
 dirs = "7"
 env_logger = "0.11"
@@ -51,7 +51,7 @@ tempfile = "3"
 web-sys = { version = "0.3", features = [
   "Window", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "HtmlInputElement",
   "Storage", "Blob", "BlobPropertyBag", "Url", "File", "FileList", "FileReader", "Event",
-  "EventTarget", "Location", "History", "Navigator", "Clipboard",
+  "EventTarget", "Location", "History", "Navigator", "Clipboard", "HtmlCanvasElement",
 ] }
 
 [workspace.lints.rust]

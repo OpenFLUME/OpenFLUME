@@ -26,22 +26,41 @@ const ZOOM_TIER_SPARSE: f64 = 0.3;
 pub const DENSE_ELEMENT_COUNT: usize = 50;
 
 pub fn zoom_tier(zoom: f64, dense: bool) -> ZoomTier {
-    let full = if dense { ZOOM_TIER_FULL_DENSE } else { ZOOM_TIER_FULL };
+    let full = if dense {
+        ZOOM_TIER_FULL_DENSE
+    } else {
+        ZOOM_TIER_FULL
+    };
     if zoom >= full {
         return ZoomTier::Full;
     }
-    let names = if dense { ZOOM_TIER_NAMES_DENSE } else { ZOOM_TIER_NAMES };
+    let names = if dense {
+        ZOOM_TIER_NAMES_DENSE
+    } else {
+        ZOOM_TIER_NAMES
+    };
     if zoom >= names {
         return ZoomTier::Names;
     }
-    if zoom >= ZOOM_TIER_SPARSE { ZoomTier::Sparse } else { ZoomTier::Hidden }
+    if zoom >= ZOOM_TIER_SPARSE {
+        ZoomTier::Sparse
+    } else {
+        ZoomTier::Hidden
+    }
 }
 
 /// Whether a node's name is drawn: the canvas labels toggle is absolute (it
 /// outranks selection); below it is the density ladder.  `pinned` boundary /
 /// ambient nodes keep their name one tier longer; `culled` is the screen-space
 /// declutter verdict.
-pub fn shows_node_name(tier: ZoomTier, show_labels: bool, selected: bool, hovered: bool, pinned: bool, culled: bool) -> bool {
+pub fn shows_node_name(
+    tier: ZoomTier,
+    show_labels: bool,
+    selected: bool,
+    hovered: bool,
+    pinned: bool,
+    culled: bool,
+) -> bool {
     if !show_labels {
         return false;
     }

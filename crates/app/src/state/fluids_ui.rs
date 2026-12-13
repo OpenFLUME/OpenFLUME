@@ -14,8 +14,15 @@ fn preset_name(p: FluidPreset) -> &'static str {
 /// Short display label for a fluid spec (model / preset / CoolProp name).
 pub fn fluid_spec_label(spec: &FluidSpec) -> String {
     if spec.model == FluidModelKind::RealFluid {
-        let name = spec.params.as_ref().and_then(|p| p.get("fluidName")).and_then(|v| v.as_text());
-        return name.filter(|n| !n.is_empty()).unwrap_or("realFluid").to_string();
+        let name = spec
+            .params
+            .as_ref()
+            .and_then(|p| p.get("fluidName"))
+            .and_then(|v| v.as_text());
+        return name
+            .filter(|n| !n.is_empty())
+            .unwrap_or("realFluid")
+            .to_string();
     }
     match spec.preset {
         Some(p) => preset_name(p).to_string(),
@@ -24,7 +31,11 @@ pub fn fluid_spec_label(spec: &FluidSpec) -> String {
 }
 
 pub fn named_fluid_names(config: &NetworkConfig) -> Vec<String> {
-    config.fluids.iter().flat_map(|f| f.keys().cloned()).collect()
+    config
+        .fluids
+        .iter()
+        .flat_map(|f| f.keys().cloned())
+        .collect()
 }
 
 pub fn default_fluid_label(config: &NetworkConfig) -> String {
@@ -47,7 +58,11 @@ pub fn fluids_summary(config: &NetworkConfig) -> String {
     if names.is_empty() {
         return fluid_spec_label(&config.fluid);
     }
-    let used: std::collections::HashSet<&str> = config.nodes.iter().filter_map(|n| n.fluid.as_deref()).collect();
+    let used: std::collections::HashSet<&str> = config
+        .nodes
+        .iter()
+        .filter_map(|n| n.fluid.as_deref())
+        .collect();
     let mut parts = vec![fluid_spec_label(&config.fluid)];
     parts.extend(names.into_iter().filter(|n| used.contains(n.as_str())));
     parts.join(", ")
@@ -67,7 +82,9 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
     match model {
         FluidModelKind::Incompressible => Some((FluidPreset::Water, "Water")),
         FluidModelKind::IdealGas => Some((FluidPreset::Air, "Air")),
-        FluidModelKind::ExpandableLiquid => Some((FluidPreset::WaterExpandable, "Water Expandable")),
+        FluidModelKind::ExpandableLiquid => {
+            Some((FluidPreset::WaterExpandable, "Water Expandable"))
+        }
         FluidModelKind::RealFluid => None,
     }
 }
@@ -76,11 +93,22 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
 pub fn spec_for_model(model: FluidModelKind) -> FluidSpec {
     use openflume_core::schema::FluidParamValue;
     match model_preset(model) {
-        Some((preset, _)) => FluidSpec { model, preset: Some(preset), params: None },
+        Some((preset, _)) => FluidSpec {
+            model,
+            preset: Some(preset),
+            params: None,
+        },
         None => FluidSpec {
             model,
             preset: None,
-            params: Some([("fluidName".to_string(), FluidParamValue::Text("Nitrogen".into()))].into_iter().collect()),
+            params: Some(
+                [(
+                    "fluidName".to_string(),
+                    FluidParamValue::Text("Nitrogen".into()),
+                )]
+                .into_iter()
+                .collect(),
+            ),
         },
     }
 }
@@ -102,24 +130,40 @@ pub fn fluid_param_defs(model: FluidModelKind) -> Vec<FluidParamDef> {
             d("mu", "Viscosity mu", 1e-6),
             d("cp", "Specific heat cp", 1.0),
         ],
-        _ => vec![d("rho", "Density rho", 0.1), d("mu", "Viscosity mu", 1e-5), d("cp", "Specific heat cp", 1.0)],
+        _ => vec![
+            d("rho", "Density rho", 0.1),
+            d("mu", "Viscosity mu", 1e-5),
+            d("cp", "Specific heat cp", 1.0),
+        ],
     }
 }
 
 /// The canonical constants of a named preset (shown read-only), `(key, label,
 /// value)`, pulled from the core fluid classes so they cannot drift.
-pub fn preset_params(model: FluidModelKind, preset: Option<FluidPreset>) -> Vec<(&'static str, &'static str, f64)> {
+pub fn preset_params(
+    model: FluidModelKind,
+    preset: Option<FluidPreset>,
+) -> Vec<(&'static str, &'static str, f64)> {
     use openflume_core::fluids::FluidModel;
     use openflume_core::fluids::analytic::{ExpandableLiquid, IdealGas, IncompressibleLiquid};
     let cp = |m: &dyn FluidModel| m.cp(101325.0, 293.0).unwrap_or(f64::NAN);
     match (model, preset) {
         (FluidModelKind::Incompressible, Some(FluidPreset::Water)) => {
             let w = IncompressibleLiquid::water();
-            vec![("rho", "Density rho", w.rho), ("mu", "Viscosity mu", w.mu), ("cp", "Specific heat cp", cp(&w))]
+            vec![
+                ("rho", "Density rho", w.rho),
+                ("mu", "Viscosity mu", w.mu),
+                ("cp", "Specific heat cp", cp(&w)),
+            ]
         }
         (FluidModelKind::IdealGas, Some(FluidPreset::Air)) => {
             let a = IdealGas::air();
-            vec![("R", "Gas constant R", a.r), ("gamma", "Heat ratio gamma", a.gamma), ("mu", "Viscosity mu", a.mu), ("cp", "Specific heat cp", cp(&a))]
+            vec![
+                ("R", "Gas constant R", a.r),
+                ("gamma", "Heat ratio gamma", a.gamma),
+                ("mu", "Viscosity mu", a.mu),
+                ("cp", "Specific heat cp", cp(&a)),
+            ]
         }
         (FluidModelKind::ExpandableLiquid, Some(FluidPreset::WaterExpandable)) => {
             let w = ExpandableLiquid::water_expandable();

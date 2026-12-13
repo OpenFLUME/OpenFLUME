@@ -70,7 +70,11 @@ fn is_partial_number_text(s: &str) -> bool {
     if body == "." {
         return true;
     }
-    let Some(mantissa) = body.strip_suffix(['+', '-']).and_then(|m| m.strip_suffix(['e', 'E'])).or_else(|| body.strip_suffix(['e', 'E'])) else {
+    let Some(mantissa) = body
+        .strip_suffix(['+', '-'])
+        .and_then(|m| m.strip_suffix(['e', 'E']))
+        .or_else(|| body.strip_suffix(['e', 'E']))
+    else {
         return false;
     };
     !mantissa.is_empty() && is_finite_number_text(mantissa)
@@ -116,7 +120,11 @@ fn preview_from_resolution(config: &NetworkConfig, path: &str) -> FormulaPreview
         },
         Err(errors) => {
             let prefix = format!("Parameter binding {path}: ");
-            let own: Vec<String> = errors.iter().filter_map(|e| e.strip_prefix(&prefix)).map(str::to_string).collect();
+            let own: Vec<String> = errors
+                .iter()
+                .filter_map(|e| e.strip_prefix(&prefix))
+                .map(str::to_string)
+                .collect();
             if !own.is_empty() {
                 return FormulaPreview::Error(own);
             }
@@ -131,7 +139,9 @@ fn preview_from_resolution(config: &NetworkConfig, path: &str) -> FormulaPreview
             }
             // The failure belongs to another field; this field's own value is
             // simply not resolvable until that is fixed.
-            FormulaPreview::Error(vec!["unresolved while another formula in the model has errors".into()])
+            FormulaPreview::Error(vec![
+                "unresolved while another formula in the model has errors".into(),
+            ])
         }
     }
 }
@@ -144,10 +154,18 @@ fn preview_from_resolution(config: &NetworkConfig, path: &str) -> FormulaPreview
 /// snapshot's `resolved` map does not list this path the expression is
 /// evaluated against the static scope so the panel shows the value instead of
 /// a false "no formula binding is stored here".
-pub fn preview_bound_field(config: &NetworkConfig, path: &str, committed: Option<&str>) -> FormulaPreview {
+pub fn preview_bound_field(
+    config: &NetworkConfig,
+    path: &str,
+    committed: Option<&str>,
+) -> FormulaPreview {
     let preview = preview_from_resolution(config, path);
-    let FormulaPreview::Error(errors) = &preview else { return preview };
-    let Some(expr) = committed else { return preview };
+    let FormulaPreview::Error(errors) = &preview else {
+        return preview;
+    };
+    let Some(expr) = committed else {
+        return preview;
+    };
     if !errors.iter().any(|e| e.ends_with(NO_BINDING)) {
         return preview;
     }
@@ -164,4 +182,4 @@ cylinderVolume(L,d), cylinderArea(L,d); builtins min/max/sqrt/exp/log/…/pi.";
 
 /// Static-semantics note: resolved once, SI, no solver state.
 pub const FORMULA_SEMANTICS_HELP: &str = "Formulas use SI units and are resolved once against the static model before each solve — \
-no t, no solver state (P/T/ṁ/…), no schedules.";
+no t, no solver state (P/T/mdot/…), no schedules.";

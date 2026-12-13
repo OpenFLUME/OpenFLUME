@@ -51,19 +51,31 @@ pub struct SettingsTabInfo {
 }
 
 pub const SETTINGS_TABS: [SettingsTabInfo; 6] = [
-    SettingsTabInfo { id: SettingsTab::Solver, label: "Solver", title: "Mode, convergence, time stepping" },
+    SettingsTabInfo {
+        id: SettingsTab::Solver,
+        label: "Solver",
+        title: "Mode, convergence, time stepping",
+    },
     SettingsTabInfo {
         id: SettingsTab::Physics,
         label: "Physics",
         title: "Compressible formulation and closure calibration",
     },
-    SettingsTabInfo { id: SettingsTab::Fluids, label: "Fluids", title: "Default fluid and named continua" },
+    SettingsTabInfo {
+        id: SettingsTab::Fluids,
+        label: "Fluids",
+        title: "Default fluid and named continua",
+    },
     SettingsTabInfo {
         id: SettingsTab::Species,
         label: "Species",
         title: "Multi-species transport and reactions",
     },
-    SettingsTabInfo { id: SettingsTab::Units, label: "Units", title: "Display units and presets" },
+    SettingsTabInfo {
+        id: SettingsTab::Units,
+        label: "Units",
+        title: "Display units and presets",
+    },
     SettingsTabInfo {
         id: SettingsTab::Extensibility,
         label: "Extensibility",

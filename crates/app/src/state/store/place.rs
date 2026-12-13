@@ -4,13 +4,15 @@
 use std::collections::HashSet;
 
 use openflume_core::schema::{
-    Branch, Conductor, FluidNode, Note, NodeKind, Param, SolidKind, SolidNode,
+    Branch, Conductor, FluidNode, NodeKind, Note, Param, SolidKind, SolidNode,
 };
 
 use super::Store;
 use crate::state::canvas_geometry::*;
 use crate::state::component_registry::{default_component, default_conductor};
-use crate::state::connection_rules::{ConductorKind, conductor_endpoint_error, fluid_branch_endpoint_error};
+use crate::state::connection_rules::{
+    ConductorKind, conductor_endpoint_error, fluid_branch_endpoint_error,
+};
 use crate::state::ids::{FlowRect, create_id, find_free_position};
 use crate::state::selection::Selection;
 
@@ -99,7 +101,12 @@ impl Store {
     /// (P = 101325 Pa, T = 293 K, internal V = 0.1 m³); ids `N…` / `B…` unique
     /// across fluid and solid nodes.  Selects the new node when dropped at a
     /// pointer.
-    pub fn place_fluid_node(&mut self, kind: NodeKind, at: Placement, group: Option<&str>) -> String {
+    pub fn place_fluid_node(
+        &mut self,
+        kind: NodeKind,
+        at: Placement,
+        group: Option<&str>,
+    ) -> String {
         let taken: HashSet<String> = self.node_id_set();
         let id = create_id(if kind == NodeKind::Boundary { "B" } else { "N" }, &taken);
         let size = fluid_node_size(kind);
@@ -120,7 +127,12 @@ impl Store {
     }
 
     /// Place a solid (`S…`, mass 1 kg, cp 500) or ambient (`A…`) node at 293 K.
-    pub fn place_solid_node(&mut self, kind: SolidKind, at: Placement, group: Option<&str>) -> String {
+    pub fn place_solid_node(
+        &mut self,
+        kind: SolidKind,
+        at: Placement,
+        group: Option<&str>,
+    ) -> String {
         let taken: HashSet<String> = self.node_id_set();
         let id = create_id(if kind == SolidKind::Ambient { "A" } else { "S" }, &taken);
         let (x, y) = self.origin_for(at, SOLID_NODE_SIZE, SOLID_NODE_SIZE);
@@ -142,7 +154,13 @@ impl Store {
     /// read as a block of text, not centred on a point like a node glyph).  A
     /// placed note is always selected so the editor opens.
     pub fn place_note(&mut self, at: (f64, f64), group: Option<&str>) -> String {
-        let taken: HashSet<String> = self.config.notes.iter().flatten().map(|n| n.id.clone()).collect();
+        let taken: HashSet<String> = self
+            .config
+            .notes
+            .iter()
+            .flatten()
+            .map(|n| n.id.clone())
+            .collect();
         let id = create_id("NOTE", &taken);
         let p = snap_origin_to_grid(CanvasPoint::new(at.0, at.1), NOTE_WIDTH, NOTE_MIN_HEIGHT);
         self.add_note(Note {
@@ -162,11 +180,17 @@ impl Store {
     /// component's defaults and select it.  Illegal endpoints return the
     /// connection rule's message (the canvas shows it until the next
     /// interaction).
-    pub fn connect_branch(&mut self, from: &str, to: &str, component_type: &str) -> Result<String, String> {
+    pub fn connect_branch(
+        &mut self,
+        from: &str,
+        to: &str,
+        component_type: &str,
+    ) -> Result<String, String> {
         if let Some(err) = fluid_branch_endpoint_error(&self.config, from, to) {
             return Err(err.to_string());
         }
-        let component = default_component(component_type).ok_or_else(|| format!("Unknown component type \"{component_type}\""))?;
+        let component = default_component(component_type)
+            .ok_or_else(|| format!("Unknown component type \"{component_type}\""))?;
         let taken: HashSet<String> = self.config.branches.iter().map(|b| b.id.clone()).collect();
         let id = create_id("b", &taken);
         // Clear endpoint selection before the new selection (a node + a branch
@@ -187,7 +211,12 @@ impl Store {
     }
 
     /// Create a thermal conductor of `kind` and select it.
-    pub fn connect_conductor(&mut self, from: &str, to: &str, kind: ConductorKind) -> Result<String, String> {
+    pub fn connect_conductor(
+        &mut self,
+        from: &str,
+        to: &str,
+        kind: ConductorKind,
+    ) -> Result<String, String> {
         if from == to {
             return Err("A thermal conductor requires two different nodes".into());
         }
@@ -195,9 +224,21 @@ impl Store {
             return Err(err.to_string());
         }
         let spec = default_conductor(kind.as_str()).ok_or("unknown conductor kind")?;
-        let taken: HashSet<String> = self.config.conductors.iter().flatten().map(|c| c.id.clone()).collect();
+        let taken: HashSet<String> = self
+            .config
+            .conductors
+            .iter()
+            .flatten()
+            .map(|c| c.id.clone())
+            .collect();
         let id = create_id("c", &taken);
-        self.add_conductor(Conductor { id: id.clone(), label: None, from: from.to_string(), to: to.to_string(), spec });
+        self.add_conductor(Conductor {
+            id: id.clone(),
+            label: None,
+            from: from.to_string(),
+            to: to.to_string(),
+            spec,
+        });
         self.set_selection(Selection::Conductor(id.clone()));
         Ok(id)
     }

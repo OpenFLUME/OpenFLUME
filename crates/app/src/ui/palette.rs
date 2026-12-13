@@ -22,7 +22,12 @@ pub enum PaletteOutcome {
     CancelRun,
 }
 
-pub fn show(ctx: &egui::Context, store: &mut Store, st: &mut PaletteState, running: bool) -> PaletteOutcome {
+pub fn show(
+    ctx: &egui::Context,
+    store: &mut Store,
+    st: &mut PaletteState,
+    running: bool,
+) -> PaletteOutcome {
     if !store.view.show_command_palette {
         st.opened = false;
         return PaletteOutcome::None;
@@ -33,10 +38,20 @@ pub fn show(ctx: &egui::Context, store: &mut Store, st: &mut PaletteState, runni
         st.active = 0;
     }
     let commands: Vec<Command> = build_commands(store.config(), running);
-    let filtered: Vec<Command> = filter_commands(&commands, &st.query).into_iter().cloned().collect();
+    let filtered: Vec<Command> = filter_commands(&commands, &st.query)
+        .into_iter()
+        .cloned()
+        .collect();
     st.active = st.active.min(filtered.len().saturating_sub(1));
 
-    let (down, up, enter, escape) = ctx.input(|i| (i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowUp), i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+    let (down, up, enter, escape) = ctx.input(|i| {
+        (
+            i.key_pressed(Key::ArrowDown),
+            i.key_pressed(Key::ArrowUp),
+            i.key_pressed(Key::Enter),
+            i.key_pressed(Key::Escape),
+        )
+    });
     if down && !filtered.is_empty() {
         st.active = (st.active + 1) % filtered.len();
     }
@@ -45,37 +60,58 @@ pub fn show(ctx: &egui::Context, store: &mut Store, st: &mut PaletteState, runni
     }
     let mut run: Option<Command> = None;
     let mut close = escape;
-    egui::Area::new(Id::new("command-palette")).order(egui::Order::Foreground).anchor(Align2::CENTER_TOP, [0.0, 80.0]).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(10.0).show(ui, |ui| {
-            ui.set_width(460.0);
-            let resp = ui.add(TextEdit::singleline(&mut st.query).hint_text("Type a command or an element id…").desired_width(f32::INFINITY).id(Id::new("palette-input")));
-            resp.request_focus();
-            if resp.changed() {
-                st.active = 0;
-            }
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                if filtered.is_empty() {
-                    ui.label(RichText::new("No matching commands.").color(theme::TEXT_3));
-                }
-                for (i, c) in filtered.iter().enumerate() {
-                    let r = ui.horizontal(|ui| {
-                        let r = ui.selectable_label(i == st.active, &c.label);
-                        if let Some(h) = &c.hint {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(h).small().color(theme::TEXT_3)));
-                        }
-                        r
-                    });
-                    if r.inner.clicked() {
-                        run = Some(c.clone());
+    egui::Area::new(Id::new("command-palette"))
+        .order(egui::Order::Foreground)
+        .anchor(Align2::CENTER_TOP, [0.0, 80.0])
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.set_width(460.0);
+                    let resp = ui.add(
+                        TextEdit::singleline(&mut st.query)
+                            .hint_text("Type a command or an element id…")
+                            .desired_width(f32::INFINITY)
+                            .id(Id::new("palette-input")),
+                    );
+                    resp.request_focus();
+                    if resp.changed() {
+                        st.active = 0;
                     }
-                    if i == st.active && (down || up) {
-                        r.inner.scroll_to_me(None);
-                    }
-                }
-            });
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            if filtered.is_empty() {
+                                ui.label(
+                                    RichText::new("No matching commands.").color(theme::TEXT_3),
+                                );
+                            }
+                            for (i, c) in filtered.iter().enumerate() {
+                                let r = ui.horizontal(|ui| {
+                                    let r = ui.selectable_label(i == st.active, &c.label);
+                                    if let Some(h) = &c.hint {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    RichText::new(h).small().color(theme::TEXT_3),
+                                                )
+                                            },
+                                        );
+                                    }
+                                    r
+                                });
+                                if r.inner.clicked() {
+                                    run = Some(c.clone());
+                                }
+                                if i == st.active && (down || up) {
+                                    r.inner.scroll_to_me(None);
+                                }
+                            }
+                        });
+                });
         });
-    });
     if enter && run.is_none() {
         run = filtered.get(st.active).cloned();
     }
@@ -97,13 +133,15 @@ fn apply(store: &mut Store, action: &CommandAction) -> PaletteOutcome {
         CommandAction::PlaceFluidNode(kind) => {
             store.set_active_tab(AppTab::Editor);
             let (x, y) = store.free_drop_position(300.0, 200.0, &[]);
-            let id = store.place_fluid_node(*kind, crate::state::store::Placement::Free(x, y), None);
+            let id =
+                store.place_fluid_node(*kind, crate::state::store::Placement::Free(x, y), None);
             store.set_selection(Selection::Node(id));
         }
         CommandAction::PlaceSolidNode(kind) => {
             store.set_active_tab(AppTab::Editor);
             let (x, y) = store.free_drop_position(300.0, 200.0, &[]);
-            let id = store.place_solid_node(*kind, crate::state::store::Placement::Free(x, y), None);
+            let id =
+                store.place_solid_node(*kind, crate::state::store::Placement::Free(x, y), None);
             store.set_selection(Selection::SolidNode(id));
         }
         CommandAction::OpenSetup => store.set_active_tab(AppTab::Config),

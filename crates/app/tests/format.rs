@@ -1,8 +1,8 @@
 //! Port of `src/ui/tests/format.test.ts`.
 
+use QuantityKind::*;
 use openflume_app::state::format::*;
 use openflume_app::state::units::*;
-use QuantityKind::*;
 
 #[test]
 fn format_sig_handles_zero_and_non_finite_values() {
@@ -100,7 +100,10 @@ fn resolve_scale_scales_length_into_the_si_prefix_family() {
     assert!((s.convert(0.02) - 2.0).abs() < 1e-9);
     assert_eq!(resolve_scale(&[0.002], Length, None).unit_id(), "mm");
     assert_eq!(resolve_scale(&[0.0002], Length, None).unit_id(), "µm");
-    assert_eq!(resolve_scale(&[50e-6, 100e-6], Length, None).unit_id(), "µm");
+    assert_eq!(
+        resolve_scale(&[50e-6, 100e-6], Length, None).unit_id(),
+        "µm"
+    );
     assert_eq!(resolve_scale(&[3.0, 5.0], Length, None).unit_id(), "m");
 }
 
@@ -112,17 +115,29 @@ fn resolve_scale_never_picks_bar_atm_or_psi() {
 
 #[test]
 fn resolve_scale_never_auto_scales_offset_units_or_kinds_without_a_family() {
-    assert_eq!(resolve_scale(&[300.0, 400.0], Temperature, None).unit_id(), "K");
-    assert_eq!(resolve_scale(&[300.0], Temperature, Some("C")).unit_id(), "C");
+    assert_eq!(
+        resolve_scale(&[300.0, 400.0], Temperature, None).unit_id(),
+        "K"
+    );
+    assert_eq!(
+        resolve_scale(&[300.0], Temperature, Some("C")).unit_id(),
+        "C"
+    );
     assert_eq!(resolve_scale(&[0.5, 3600.0], Time, None).unit_id(), "s");
-    assert_eq!(resolve_scale(&[std::f64::consts::PI], Angle, None).unit_id(), "deg");
+    assert_eq!(
+        resolve_scale(&[std::f64::consts::PI], Angle, None).unit_id(),
+        "deg"
+    );
     assert_eq!(resolve_scale(&[1000.0], Dimensionless, None).unit_id(), "-");
 }
 
 #[test]
 fn resolve_scale_handles_degenerate_inputs() {
     assert_eq!(resolve_scale(&[], Pressure, None).unit_id(), "Pa");
-    assert_eq!(resolve_scale(&[0.0, 0.0, -0.0], Pressure, None).unit_id(), "Pa");
+    assert_eq!(
+        resolve_scale(&[0.0, 0.0, -0.0], Pressure, None).unit_id(),
+        "Pa"
+    );
     let bad = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
     assert_eq!(resolve_scale(&bad, Pressure, None).unit_id(), "Pa");
     assert_eq!(resolve_scale(&[1e-12], Pressure, None).unit_id(), "Pa");
@@ -142,20 +157,35 @@ fn resolve_scale_honours_a_non_base_user_preference_verbatim() {
 fn format_with_unit_auto_scales_base_si_preferences() {
     let si = si_preset();
     assert_eq!(format_with_unit(1500.0, Pressure, Some(&si), 4), "1.5 kPa");
-    assert_eq!(format_with_unit(0.0291494, MassFlow, Some(&si), 4), "29.15 g/s");
+    assert_eq!(
+        format_with_unit(0.0291494, MassFlow, Some(&si), 4),
+        "29.15 g/s"
+    );
     assert_eq!(format_with_unit(0.0, Pressure, Some(&si), 4), "0 Pa");
 }
 
 #[test]
 fn format_with_unit_respects_explicit_unit_preferences() {
-    assert_eq!(format_with_unit(101325.0, Pressure, Some(&us_preset()), 4), "14.7 psi");
-    assert_eq!(format_with_unit(373.15, Temperature, Some(&metric_preset()), 4), "100 °C");
-    assert_eq!(format_with_unit(0.45359237, MassFlow, Some(&us_preset()), 4), "1 lbm/s");
+    assert_eq!(
+        format_with_unit(101325.0, Pressure, Some(&us_preset()), 4),
+        "14.7 psi"
+    );
+    assert_eq!(
+        format_with_unit(373.15, Temperature, Some(&metric_preset()), 4),
+        "100 °C"
+    );
+    assert_eq!(
+        format_with_unit(0.45359237, MassFlow, Some(&us_preset()), 4),
+        "1 lbm/s"
+    );
 }
 
 #[test]
 fn format_with_unit_omits_the_dimensionless_placeholder() {
-    assert_eq!(format_with_unit(0.6, Dimensionless, Some(&si_preset()), 4), "0.6");
+    assert_eq!(
+        format_with_unit(0.6, Dimensionless, Some(&si_preset()), 4),
+        "0.6"
+    );
 }
 
 #[test]
@@ -167,7 +197,10 @@ fn format_in_scale_reuses_a_resolved_scale() {
 
 #[test]
 fn clamp_display_delta_clamps_fp_noise() {
-    assert_eq!(clamp_display_delta(300.00000000000006 - 300.0, 300.0, 4), 0.0);
+    assert_eq!(
+        clamp_display_delta(300.00000000000006 - 300.0, 300.0, 4),
+        0.0
+    );
     assert_eq!(clamp_display_delta(-5.684341886080801e-14, 300.0, 4), 0.0);
     assert_eq!(clamp_display_delta(2.0, 1e16, 4), 0.0);
     assert_eq!(clamp_display_delta(-1e-15, 0.5, 4), 0.0);
@@ -191,5 +224,8 @@ fn clamp_display_delta_keeps_real_deltas_and_returns_positive_zero() {
     assert!(clamp_display_delta(-1e-20, 1.0, 4).is_sign_positive());
     assert!(clamp_display_delta(f64::NAN, 100.0, 4).is_nan());
     assert_eq!(clamp_display_delta(f64::INFINITY, 100.0, 4), f64::INFINITY);
-    assert_eq!(clamp_display_delta(f64::NEG_INFINITY, 100.0, 4), f64::NEG_INFINITY);
+    assert_eq!(
+        clamp_display_delta(f64::NEG_INFINITY, 100.0, 4),
+        f64::NEG_INFINITY
+    );
 }

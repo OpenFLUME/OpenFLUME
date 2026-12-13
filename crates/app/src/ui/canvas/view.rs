@@ -17,7 +17,10 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { pan: Vec2::ZERO, zoom: 1.0 }
+        View {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+        }
     }
 }
 
@@ -46,40 +49,33 @@ impl View {
         }
         let w = bounds.width().max(1.0);
         let h = bounds.height().max(1.0);
-        let zoom = ((size.x / (w * (1.0 + 2.0 * FIT_PADDING))).min(size.y / (h * (1.0 + 2.0 * FIT_PADDING)))).clamp(MIN_ZOOM, FIT_MAX_ZOOM);
+        let zoom = ((size.x / (w * (1.0 + 2.0 * FIT_PADDING)))
+            .min(size.y / (h * (1.0 + 2.0 * FIT_PADDING))))
+        .clamp(MIN_ZOOM, FIT_MAX_ZOOM);
         let center = bounds.center();
-        View { pan: vec2(size.x / 2.0 - center.x * zoom, size.y / 2.0 - center.y * zoom), zoom }
+        View {
+            pan: vec2(
+                size.x / 2.0 - center.x * zoom,
+                size.y / 2.0 - center.y * zoom,
+            ),
+            zoom,
+        }
     }
 
     /// Pan so `world` sits at the centre of a viewport of `size`.
     pub fn center_on(&mut self, world: Pos2, size: Vec2) {
-        self.pan = vec2(size.x / 2.0 - world.x * self.zoom, size.y / 2.0 - world.y * self.zoom);
+        self.pan = vec2(
+            size.x / 2.0 - world.x * self.zoom,
+            size.y / 2.0 - world.y * self.zoom,
+        );
     }
 
     pub fn visible_world(&self, origin: Pos2, rect: Rect) -> Rect {
-        Rect::from_two_pos(self.to_world(origin, rect.min), self.to_world(origin, rect.max))
+        Rect::from_two_pos(
+            self.to_world(origin, rect.min),
+            self.to_world(origin, rect.max),
+        )
     }
-}
-
-pub fn rect_of(points: impl IntoIterator<Item = Pos2>) -> Option<Rect> {
-    let mut it = points.into_iter();
-    let first = it.next()?;
-    let mut r = Rect::from_min_max(first, first);
-    for p in it {
-        r.extend_with(p);
-    }
-    Some(r)
-}
-
-pub fn expand_to_include(r: &mut Option<Rect>, other: Rect) {
-    match r {
-        Some(r) => *r = r.union(other),
-        None => *r = Some(other),
-    }
-}
-
-pub fn centered(center: Pos2, half: f32) -> Rect {
-    Rect::from_center_size(center, vec2(half * 2.0, half * 2.0))
 }
 
 pub fn p(x: f64, y: f64) -> Pos2 {

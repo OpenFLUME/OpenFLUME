@@ -151,7 +151,9 @@ pub fn format_with_unit(
     prefs: Option<&UnitPreferences>,
     sig_figs: usize,
 ) -> String {
-    let unit_id = prefs.map(|p| p.get(kind)).unwrap_or_else(|| base_unit(kind));
+    let unit_id = prefs
+        .map(|p| p.get(kind))
+        .unwrap_or_else(|| base_unit(kind));
     let scale = resolve_scale(&[value], kind, Some(unit_id));
     format_in_scale(value, &scale, sig_figs)
 }
@@ -179,7 +181,11 @@ pub fn clamp_display_delta(delta: f64, reference: f64, sig_figs: usize) -> f64 {
     }
     let r = reference.abs();
     let fp_floor = r.max(1.0) * f64::EPSILON * 16.0;
-    let mag = if r > 0.0 { 10f64.powf(r.log10().floor()) } else { 1.0 };
+    let mag = if r > 0.0 {
+        10f64.powf(r.log10().floor())
+    } else {
+        1.0
+    };
     let display_floor = (mag * 10f64.powf(-((sig_figs.max(1) - 1) as f64))) / 2.0;
     if delta.abs() <= fp_floor.max(display_floor) {
         0.0

@@ -44,14 +44,50 @@ fn cmd(id: &str, label: &str, hint: &str, keywords: &str, action: CommandAction)
 pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
     let mut commands = vec![
         if running {
-            cmd("cancel-run", "Cancel run", "solver", "", CommandAction::CancelRun)
+            cmd(
+                "cancel-run",
+                "Cancel run",
+                "solver",
+                "",
+                CommandAction::CancelRun,
+            )
         } else {
-            cmd("run", "Run simulation", "solver", "solve start", CommandAction::Run)
+            cmd(
+                "run",
+                "Run simulation",
+                "solver",
+                "solve start",
+                CommandAction::Run,
+            )
         },
-        cmd("place-internal", "Place internal node", "model", "add fluid node", CommandAction::PlaceFluidNode(NodeKind::Internal)),
-        cmd("place-boundary", "Place boundary node", "model", "add fluid node", CommandAction::PlaceFluidNode(NodeKind::Boundary)),
-        cmd("place-solid", "Place solid node", "model", "add thermal node", CommandAction::PlaceSolidNode(SolidKind::Solid)),
-        cmd("place-ambient", "Place ambient node", "model", "add thermal node", CommandAction::PlaceSolidNode(SolidKind::Ambient)),
+        cmd(
+            "place-internal",
+            "Place internal node",
+            "model",
+            "add fluid node",
+            CommandAction::PlaceFluidNode(NodeKind::Internal),
+        ),
+        cmd(
+            "place-boundary",
+            "Place boundary node",
+            "model",
+            "add fluid node",
+            CommandAction::PlaceFluidNode(NodeKind::Boundary),
+        ),
+        cmd(
+            "place-solid",
+            "Place solid node",
+            "model",
+            "add thermal node",
+            CommandAction::PlaceSolidNode(SolidKind::Solid),
+        ),
+        cmd(
+            "place-ambient",
+            "Place ambient node",
+            "model",
+            "add thermal node",
+            CommandAction::PlaceSolidNode(SolidKind::Ambient),
+        ),
         cmd(
             "open-settings",
             "Go to Setup",
@@ -59,9 +95,27 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             "settings configuration solver physics fluids species units",
             CommandAction::OpenSetup,
         ),
-        cmd("tab-model", "Go to Model canvas", "view", "", CommandAction::GoTab(AppTab::Editor)),
-        cmd("tab-results", "Go to Results", "view", "runs analysis plots history", CommandAction::GoTab(AppTab::Results)),
-        cmd("tab-sweep", "Go to Sweep", "view", "parameter exploration", CommandAction::GoTab(AppTab::Sweep)),
+        cmd(
+            "tab-model",
+            "Go to Model canvas",
+            "view",
+            "",
+            CommandAction::GoTab(AppTab::Editor),
+        ),
+        cmd(
+            "tab-results",
+            "Go to Results",
+            "view",
+            "runs analysis plots history",
+            CommandAction::GoTab(AppTab::Results),
+        ),
+        cmd(
+            "tab-sweep",
+            "Go to Sweep",
+            "view",
+            "parameter exploration",
+            CommandAction::GoTab(AppTab::Sweep),
+        ),
     ];
     for n in &config.nodes {
         let label = match n.label.as_deref().filter(|l| !l.is_empty() && *l != n.id) {
@@ -72,7 +126,13 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             NodeKind::Internal => "internal",
             NodeKind::Boundary => "boundary",
         };
-        commands.push(cmd(&format!("goto-node-{}", n.id), &label, hint, "select jump", CommandAction::Jump(Selection::Node(n.id.clone()))));
+        commands.push(cmd(
+            &format!("goto-node-{}", n.id),
+            &label,
+            hint,
+            "select jump",
+            CommandAction::Jump(Selection::Node(n.id.clone())),
+        ));
     }
     for b in &config.branches {
         commands.push(cmd(
@@ -117,7 +177,12 @@ pub fn filter_commands<'a>(commands: &'a [Command], query: &str) -> Vec<&'a Comm
     let q = query.trim().to_lowercase();
     commands
         .iter()
-        .filter(|c| q.is_empty() || format!("{} {}", c.label, c.keywords).to_lowercase().contains(&q))
+        .filter(|c| {
+            q.is_empty()
+                || format!("{} {}", c.label, c.keywords)
+                    .to_lowercase()
+                    .contains(&q)
+        })
         .take(MAX_PALETTE_ROWS)
         .collect()
 }

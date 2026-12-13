@@ -22,10 +22,19 @@ const COLUMN_PITCH: f64 = 170.0;
 /// reference).
 pub fn normalize_canvas_layout(cfg: &NetworkConfig) -> Cow<'_, NetworkConfig> {
     let solids = cfg.solid_nodes.as_deref().unwrap_or(&[]);
-    let mut xs: Vec<f64> = cfg.nodes.iter().map(|n| n.x).chain(solids.iter().map(|n| n.x)).collect();
+    let mut xs: Vec<f64> = cfg
+        .nodes
+        .iter()
+        .map(|n| n.x)
+        .chain(solids.iter().map(|n| n.x))
+        .collect();
     xs.sort_by(f64::total_cmp);
     xs.dedup();
-    let span = if xs.len() >= 2 { xs[xs.len() - 1] - xs[0] } else { 0.0 };
+    let span = if xs.len() >= 2 {
+        xs[xs.len() - 1] - xs[0]
+    } else {
+        0.0
+    };
     let k = if span.is_finite() && span > 0.0 && span < MIN_READABLE_SPAN {
         COLUMN_PITCH / (span / (xs.len() - 1) as f64)
     } else {
@@ -59,7 +68,11 @@ pub fn normalize_canvas_layout(cfg: &NetworkConfig) -> Cow<'_, NetworkConfig> {
         }
     }
     for group in out.groups.iter_mut().flatten() {
-        let p = snap_origin_to_grid(CanvasPoint::new(group.x, group.y), GROUP_WIDTH, GROUP_HEIGHT);
+        let p = snap_origin_to_grid(
+            CanvasPoint::new(group.x, group.y),
+            GROUP_WIDTH,
+            GROUP_HEIGHT,
+        );
         if p.x != group.x || p.y != group.y {
             group.x = p.x;
             group.y = p.y;
@@ -76,5 +89,9 @@ pub fn normalize_canvas_layout(cfg: &NetworkConfig) -> Cow<'_, NetworkConfig> {
             changed = true;
         }
     }
-    if changed { Cow::Owned(out) } else { Cow::Borrowed(cfg) }
+    if changed {
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(cfg)
+    }
 }

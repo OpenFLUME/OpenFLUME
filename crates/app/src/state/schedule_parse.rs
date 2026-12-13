@@ -51,10 +51,14 @@ pub fn cells_to_schedule(
     let mut rows = Vec::new();
     let mut skipped = 0;
     for line in cells {
-        let parsed = (line.len() >= 2).then(|| (parse_strict_number(&line[0]), parse_strict_number(&line[1])));
+        let parsed = (line.len() >= 2)
+            .then(|| (parse_strict_number(&line[0]), parse_strict_number(&line[1])));
         match parsed {
             Some((Some(x), Some(y))) => {
-                rows.push([convert_to_si(x_kind, x, x_unit), convert_to_si(y_kind, y, y_unit)]);
+                rows.push([
+                    convert_to_si(x_kind, x, x_unit),
+                    convert_to_si(y_kind, y, y_unit),
+                ]);
             }
             _ => skipped += 1,
         }
@@ -75,10 +79,14 @@ pub fn parse_schedule_text(
 
 /// Index of the first row whose x decreases (schedules must be non-decreasing).
 pub fn first_monotonic_violation(rows: &[[f64; 2]]) -> Option<usize> {
-    rows.windows(2).position(|w| w[1][0] < w[0][0]).map(|i| i + 1)
+    rows.windows(2)
+        .position(|w| w[1][0] < w[0][0])
+        .map(|i| i + 1)
 }
 
 /// True when any two rows share an identical x value.
 pub fn has_duplicate_x(rows: &[[f64; 2]]) -> bool {
-    rows.iter().enumerate().any(|(i, r)| rows[..i].iter().any(|p| p[0] == r[0]))
+    rows.iter()
+        .enumerate()
+        .any(|(i, r)| rows[..i].iter().any(|p| p[0] == r[0]))
 }

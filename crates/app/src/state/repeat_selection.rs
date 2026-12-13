@@ -17,12 +17,15 @@ use std::collections::HashSet;
 
 use openflume_core::param_bindings::preview_network_parameters;
 use openflume_core::repeat::{
-    CrossingConductors, RepeatMembers, analyze_repeat_unit, validate_repeat_unit, validate_split_branch,
+    CrossingConductors, RepeatMembers, analyze_repeat_unit, validate_repeat_unit,
+    validate_split_branch,
 };
 use openflume_core::schema::{BranchComponent, ControllerConfig, ControllerSense, NetworkConfig};
 use openflume_core::usercode::formula_tokens::{FormulaAccessor, FormulaSegment, segment_formula};
 
-use super::canvas_geometry::{CANVAS_GRID_SIZE, SOLID_NODE_SIZE, CanvasPoint, fluid_node_size, snap_point_to_grid};
+use super::canvas_geometry::{
+    CANVAS_GRID_SIZE, CanvasPoint, SOLID_NODE_SIZE, fluid_node_size, snap_point_to_grid,
+};
 use super::format::format_sig;
 use super::selection::{MultiItem, Selection};
 
@@ -54,7 +57,12 @@ pub fn repeat_members_from_selection(
     canvas_selection: &[String],
 ) -> RepeatSelection {
     let node_ids: HashSet<&str> = config.nodes.iter().map(|n| n.id.as_str()).collect();
-    let solid_ids: HashSet<&str> = config.solid_nodes.iter().flatten().map(|n| n.id.as_str()).collect();
+    let solid_ids: HashSet<&str> = config
+        .solid_nodes
+        .iter()
+        .flatten()
+        .map(|n| n.id.as_str())
+        .collect();
     let mut selected_branches = Vec::new();
     if let Selection::Multi(items) = selection {
         for item in items {
@@ -69,17 +77,30 @@ pub fn repeat_members_from_selection(
         .filter(|id| node_ids.contains(id.as_str()) || solid_ids.contains(id.as_str()))
         .collect();
     if !from_canvas.is_empty() {
-        members.nodes = from_canvas.iter().filter(|id| node_ids.contains(id.as_str())).map(|s| s.to_string()).collect();
-        members.solid_nodes =
-            from_canvas.iter().filter(|id| solid_ids.contains(id.as_str())).map(|s| s.to_string()).collect();
+        members.nodes = from_canvas
+            .iter()
+            .filter(|id| node_ids.contains(id.as_str()))
+            .map(|s| s.to_string())
+            .collect();
+        members.solid_nodes = from_canvas
+            .iter()
+            .filter(|id| solid_ids.contains(id.as_str()))
+            .map(|s| s.to_string())
+            .collect();
     } else {
         match selection {
-            Selection::Node(id) if node_ids.contains(id.as_str()) => members.nodes = vec![id.clone()],
-            Selection::SolidNode(id) if solid_ids.contains(id.as_str()) => members.solid_nodes = vec![id.clone()],
+            Selection::Node(id) if node_ids.contains(id.as_str()) => {
+                members.nodes = vec![id.clone()]
+            }
+            Selection::SolidNode(id) if solid_ids.contains(id.as_str()) => {
+                members.solid_nodes = vec![id.clone()]
+            }
             Selection::Multi(items) => {
                 for item in items {
                     match item {
-                        MultiItem::Node(id) if node_ids.contains(id.as_str()) => members.nodes.push(id.clone()),
+                        MultiItem::Node(id) if node_ids.contains(id.as_str()) => {
+                            members.nodes.push(id.clone())
+                        }
                         MultiItem::SolidNode(id) if solid_ids.contains(id.as_str()) => {
                             members.solid_nodes.push(id.clone())
                         }
@@ -90,7 +111,10 @@ pub fn repeat_members_from_selection(
             _ => {}
         }
     }
-    RepeatSelection { members, selected_branches }
+    RepeatSelection {
+        members,
+        selected_branches,
+    }
 }
 
 /// Button-state analysis for a would-be repeat of the current selection.
@@ -112,8 +136,10 @@ pub fn analyze_repeat_selection(
     selection: &Selection,
     canvas_selection: &[String],
 ) -> Repeatability {
-    let RepeatSelection { members, selected_branches } =
-        repeat_members_from_selection(config, selection, canvas_selection);
+    let RepeatSelection {
+        members,
+        selected_branches,
+    } = repeat_members_from_selection(config, selection, canvas_selection);
     let no = |reason: String, seam: Option<String>, members: RepeatMembers| Repeatability {
         can_repeat: false,
         seam_branch: seam,
@@ -121,7 +147,11 @@ pub fn analyze_repeat_selection(
         members,
     };
     if members.nodes.len() + members.solid_nodes.len() == 0 {
-        return no("select the nodes of the unit to repeat".into(), None, members);
+        return no(
+            "select the nodes of the unit to repeat".into(),
+            None,
+            members,
+        );
     }
     let analysis = match analyze_repeat_unit(config, &members) {
         Ok(a) => a,
@@ -129,36 +159,58 @@ pub fn analyze_repeat_selection(
     };
     // An explicitly selected ENTRY branch disambiguates the seam; two or more
     // selected entry branches are contradictory.
-    let explicit: Vec<&String> =
-        selected_branches.iter().filter(|id| analysis.entry_crossings.contains(id)).collect();
+    let explicit: Vec<&String> = selected_branches
+        .iter()
+        .filter(|id| analysis.entry_crossings.contains(id))
+        .collect();
     if explicit.len() > 1 {
         let ids: Vec<&str> = explicit.iter().map(|s| s.as_str()).collect();
-        return no(format!("multiple selected branches enter the unit: {}", ids.join(", ")), None, members);
+        return no(
+            format!(
+                "multiple selected branches enter the unit: {}",
+                ids.join(", ")
+            ),
+            None,
+            members,
+        );
     }
     // A selected branch that does NOT enter the unit would be rejected as the
     // seam at execution time: surface that exact error now rather than
     // silently falling back to the derived seam and ignoring the user's pick.
     if explicit.is_empty()
         && let Some(first) = selected_branches.first()
-        && let Err(e) = validate_repeat_unit(config, &members, Some(first), CrossingConductors::Share)
+        && let Err(e) =
+            validate_repeat_unit(config, &members, Some(first), CrossingConductors::Share)
     {
         return no(e.0, None, members);
     }
-    let seam = explicit.first().map(|s| s.to_string()).or(analysis.seam_branch.clone());
+    let seam = explicit
+        .first()
+        .map(|s| s.to_string())
+        .or(analysis.seam_branch.clone());
     let Some(seam) = seam else {
-        let reason = analysis.seam_error.clone().unwrap_or_else(|| "no seam branch could be derived".into());
+        let reason = analysis
+            .seam_error
+            .clone()
+            .unwrap_or_else(|| "no seam branch could be derived".into());
         return no(reason, None, members);
     };
     if let Err(e) = validate_repeat_unit(config, &members, Some(&seam), CrossingConductors::Share) {
         return no(e.0, Some(seam), members);
     }
-    Repeatability { can_repeat: true, seam_branch: Some(seam), reason: None, members }
+    Repeatability {
+        can_repeat: true,
+        seam_branch: Some(seam),
+        reason: None,
+        members,
+    }
 }
 
 /// "1 node, 2 branches" fragment for the repeat / split notices.
 pub fn format_repeat_counts(c: &RepeatCounts) -> String {
     let mut parts = Vec::new();
-    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     if c.nodes > 0 {
         parts.push(plural(c.nodes, "node", "nodes"));
     }
@@ -191,10 +243,16 @@ pub fn apply_duplicate_copy_labels(
     created: &openflume_core::repeat::CreatedIds,
 ) {
     let copy = |label: &Option<String>, id: &str| {
-        Some(format!("{} copy", label.as_deref().filter(|l| !l.is_empty()).unwrap_or(id)))
+        Some(format!(
+            "{} copy",
+            label.as_deref().filter(|l| !l.is_empty()).unwrap_or(id)
+        ))
     };
     for (k, id) in members.nodes.iter().enumerate() {
-        let (Some(orig), Some(cid)) = (before.nodes.iter().find(|n| &n.id == id), created.nodes.get(k)) else {
+        let (Some(orig), Some(cid)) = (
+            before.nodes.iter().find(|n| &n.id == id),
+            created.nodes.get(k),
+        ) else {
             continue;
         };
         if let Some(clone) = after.nodes.iter_mut().find(|n| &n.id == cid) {
@@ -202,17 +260,26 @@ pub fn apply_duplicate_copy_labels(
         }
     }
     for (k, id) in members.solid_nodes.iter().enumerate() {
-        let (Some(orig), Some(cid)) =
-            (before.solid_nodes.iter().flatten().find(|n| &n.id == id), created.solid_nodes.get(k))
-        else {
+        let (Some(orig), Some(cid)) = (
+            before.solid_nodes.iter().flatten().find(|n| &n.id == id),
+            created.solid_nodes.get(k),
+        ) else {
             continue;
         };
-        if let Some(clone) = after.solid_nodes.iter_mut().flatten().find(|n| &n.id == cid) {
+        if let Some(clone) = after
+            .solid_nodes
+            .iter_mut()
+            .flatten()
+            .find(|n| &n.id == cid)
+        {
             clone.label = copy(&orig.label, &orig.id);
         }
     }
     for (k, id) in induced_branches.iter().enumerate() {
-        let (Some(orig), Some(cid)) = (before.branches.iter().find(|n| &n.id == id), created.branches.get(k)) else {
+        let (Some(orig), Some(cid)) = (
+            before.branches.iter().find(|n| &n.id == id),
+            created.branches.get(k),
+        ) else {
             continue;
         };
         if let Some(clone) = after.branches.iter_mut().find(|n| &n.id == cid) {
@@ -220,9 +287,10 @@ pub fn apply_duplicate_copy_labels(
         }
     }
     for (k, id) in induced_conductors.iter().enumerate() {
-        let (Some(orig), Some(cid)) =
-            (before.conductors.iter().flatten().find(|n| &n.id == id), created.conductors.get(k))
-        else {
+        let (Some(orig), Some(cid)) = (
+            before.conductors.iter().flatten().find(|n| &n.id == id),
+            created.conductors.get(k),
+        ) else {
             continue;
         };
         if let Some(clone) = after.conductors.iter_mut().flatten().find(|n| &n.id == cid) {
@@ -286,7 +354,10 @@ pub fn parse_count(raw: &str, wording: &CountWording) -> Result<i64, String> {
         ));
     }
     if value > REPEAT_COUNT_MAX as f64 {
-        return Err(format!("{} is limited to {REPEAT_COUNT_MAX} {} (got {value}).", wording.verb, wording.noun));
+        return Err(format!(
+            "{} is limited to {REPEAT_COUNT_MAX} {} (got {value}).",
+            wording.verb, wording.noun
+        ));
     }
     Ok(value as i64)
 }
@@ -299,7 +370,10 @@ pub fn parse_repeat_count(raw: &str) -> Result<i64, String> {
 /// these): branches include the per-instance seam clone; conductors include the
 /// crossing conductors cloned "share"-style.  `None` when the selection cannot
 /// repeat.
-pub fn per_instance_repeat_counts(config: &NetworkConfig, r: &Repeatability) -> Option<RepeatCounts> {
+pub fn per_instance_repeat_counts(
+    config: &NetworkConfig,
+    r: &Repeatability,
+) -> Option<RepeatCounts> {
     if !r.can_repeat {
         return None;
     }
@@ -352,7 +426,7 @@ fn member_bounds_width(config: &NetworkConfig, members: &RepeatMembers) -> Optio
             max_right = max_right.max(n.x + SOLID_NODE_SIZE);
         }
     }
-    (min_x != f64::INFINITY).then(|| max_right - min_x)
+    (min_x != f64::INFINITY).then_some(max_right - min_x)
 }
 
 /// Default per-instance canvas translation.  Preferred: the pitch that maps the
@@ -362,18 +436,29 @@ fn member_bounds_width(config: &NetworkConfig, members: &RepeatMembers) -> Optio
 /// way snapped to the grid (a sub-grid pitch keeps its exact delta rather than
 /// collapse to zero and stack the instances).
 fn default_canvas_offset(config: &NetworkConfig, r: &Repeatability) -> (f64, f64) {
-    let seam = r.seam_branch.as_deref().and_then(|id| config.branches.iter().find(|b| b.id == id));
+    let seam = r
+        .seam_branch
+        .as_deref()
+        .and_then(|id| config.branches.iter().find(|b| b.id == id));
     if let Some(seam) = seam
         && r.can_repeat
     {
-        let exit_id = analyze_repeat_unit(config, &r.members).ok().and_then(|a| a.exit_node);
+        let exit_id = analyze_repeat_unit(config, &r.members)
+            .ok()
+            .and_then(|a| a.exit_node);
         let from = config.nodes.iter().find(|n| n.id == seam.from);
-        let exit = exit_id.as_deref().and_then(|id| config.nodes.iter().find(|n| n.id == id));
+        let exit = exit_id
+            .as_deref()
+            .and_then(|id| config.nodes.iter().find(|n| n.id == id));
         if let (Some(from), Some(exit)) = (from, exit) {
             let pitch = CanvasPoint::new(exit.x - from.x, exit.y - from.y);
             if pitch.x != 0.0 || pitch.y != 0.0 {
                 let snapped = snap_point_to_grid(pitch);
-                return if snapped.x == 0.0 && snapped.y == 0.0 { (pitch.x, pitch.y) } else { (snapped.x, snapped.y) };
+                return if snapped.x == 0.0 && snapped.y == 0.0 {
+                    (pitch.x, pitch.y)
+                } else {
+                    (snapped.x, snapped.y)
+                };
             }
         }
     }
@@ -390,7 +475,8 @@ fn default_canvas_offset(config: &NetworkConfig, r: &Repeatability) -> (f64, f64
 /// end-to-end in the hydrostatics / 3D layout.  Zero when the seam is not a
 /// pipe / heatedPipe or its length does not resolve.
 fn default_physical_offset(config: &NetworkConfig, seam: Option<&str>) -> (f64, f64, f64) {
-    seam.and_then(|id| resolved_branch_length(config, id)).map_or((0.0, 0.0, 0.0), |l| (l, 0.0, 0.0))
+    seam.and_then(|id| resolved_branch_length(config, id))
+        .map_or((0.0, 0.0, 0.0), |l| (l, 0.0, 0.0))
 }
 
 pub fn derive_repeat_defaults(config: &NetworkConfig, r: &Repeatability) -> RepeatSpacingDefaults {
@@ -434,8 +520,10 @@ fn parse_spacing_field(raw: &str, blank: Option<f64>) -> Option<Option<f64>> {
 /// button is enabled exactly when this returns `Ok`.
 pub fn build_repeat_args(d: &RepeatDraft) -> Result<RepeatArgs, String> {
     let count = parse_repeat_count(&d.count)?;
-    let (Some(Some(cx)), Some(Some(cy))) = (parse_spacing_field(&d.canvas_x, None), parse_spacing_field(&d.canvas_y, None))
-    else {
+    let (Some(Some(cx)), Some(Some(cy))) = (
+        parse_spacing_field(&d.canvas_x, None),
+        parse_spacing_field(&d.canvas_y, None),
+    ) else {
         return Err("Canvas spacing needs a finite number for both x and y.".into());
     };
     let (Some(Some(px)), Some(Some(py)), Some(Some(pz))) = (
@@ -445,7 +533,12 @@ pub fn build_repeat_args(d: &RepeatDraft) -> Result<RepeatArgs, String> {
     ) else {
         return Err("Physical spacing fields need numbers (or blank for 0).".into());
     };
-    Ok(RepeatArgs { count, link_params: d.link_params, canvas_offset: (cx, cy), physical_offset: (px, py, pz) })
+    Ok(RepeatArgs {
+        count,
+        link_params: d.link_params,
+        canvas_offset: (cx, cy),
+        physical_offset: (px, py, pz),
+    })
 }
 
 // ── Split-pipe derivations ─────────────────────────────────────────────
@@ -474,7 +567,10 @@ pub fn analyze_split_selection(
     selection: &Selection,
     canvas_selection: &[String],
 ) -> Splittability {
-    let no = |reason: String| Splittability { branch_id: None, reason: Some(reason) };
+    let no = |reason: String| Splittability {
+        branch_id: None,
+        reason: Some(reason),
+    };
     let Selection::Branch(id) = selection else {
         return no("select a single pipe or heated pipe branch".into());
     };
@@ -482,7 +578,10 @@ pub fn analyze_split_selection(
         return no("select a single pipe or heated pipe branch".into());
     }
     match validate_split_branch(config, id) {
-        Ok(b) => Splittability { branch_id: Some(b.id.clone()), reason: None },
+        Ok(b) => Splittability {
+            branch_id: Some(b.id.clone()),
+            reason: None,
+        },
         Err(e) => no(e.0),
     }
 }
@@ -501,9 +600,15 @@ pub fn resolved_branch_length(config: &NetworkConfig, branch_id: &str) -> Option
         return None;
     }
     let resolved = preview_network_parameters(config).ok()?;
-    let b = resolved.config.branches.iter().find(|b| b.id == branch_id)?;
+    let b = resolved
+        .config
+        .branches
+        .iter()
+        .find(|b| b.id == branch_id)?;
     let length = match &b.component {
-        BranchComponent::Pipe { length, .. } | BranchComponent::HeatedPipe { length, .. } => length.value()?,
+        BranchComponent::Pipe { length, .. } | BranchComponent::HeatedPipe { length, .. } => {
+            length.value()?
+        }
         _ => return None,
     };
     (length.is_finite() && length > 0.0).then_some(length)
@@ -538,7 +643,10 @@ pub struct SplitArgs {
 }
 
 pub fn build_split_args(d: &SplitDraft) -> Result<SplitArgs, String> {
-    Ok(SplitArgs { segments: parse_split_count(&d.segments)?, link_params: d.link_params })
+    Ok(SplitArgs {
+        segments: parse_split_count(&d.segments)?,
+        link_params: d.link_params,
+    })
 }
 
 // ── Uncloned-record detection ──────────────────────────────────────────
@@ -577,11 +685,29 @@ pub fn repeat_unit_reference_ids(config: &NetworkConfig, r: &Repeatability) -> U
     if !r.can_repeat {
         return UnitReferenceIds::default();
     }
-    let Ok(a) = analyze_repeat_unit(config, &r.members) else { return UnitReferenceIds::default() };
+    let Ok(a) = analyze_repeat_unit(config, &r.members) else {
+        return UnitReferenceIds::default();
+    };
     UnitReferenceIds {
-        nodes: r.members.nodes.iter().chain(&r.members.solid_nodes).cloned().collect(),
-        branches: a.induced_branches.iter().cloned().chain(r.seam_branch.clone()).collect(),
-        conductors: a.induced_conductors.iter().chain(&a.crossing_conductors).cloned().collect(),
+        nodes: r
+            .members
+            .nodes
+            .iter()
+            .chain(&r.members.solid_nodes)
+            .cloned()
+            .collect(),
+        branches: a
+            .induced_branches
+            .iter()
+            .cloned()
+            .chain(r.seam_branch.clone())
+            .collect(),
+        conductors: a
+            .induced_conductors
+            .iter()
+            .chain(&a.crossing_conductors)
+            .cloned()
+            .collect(),
     }
 }
 
@@ -590,21 +716,30 @@ pub fn repeat_unit_reference_ids(config: &NetworkConfig, r: &Repeatability) -> U
 /// rules carry expression STRINGS, scanned with the tolerant formula segmenter:
 /// only syntactically complete accessor references match, `reg('…')` reads never
 /// do, and a malformed expression yields no reference.  Pure; never panics.
-pub fn uncloned_unit_references(config: &NetworkConfig, unit: &UnitReferenceIds) -> Vec<UnclonedReference> {
+pub fn uncloned_unit_references(
+    config: &NetworkConfig,
+    unit: &UnitReferenceIds,
+) -> Vec<UnclonedReference> {
     let nodes: HashSet<&str> = unit.nodes.iter().map(String::as_str).collect();
     let branches: HashSet<&str> = unit.branches.iter().map(String::as_str).collect();
     let conductors: HashSet<&str> = unit.conductors.iter().map(String::as_str).collect();
     let mut refs = Vec::new();
     let mut push = |source, id: &str, targets: Vec<String>| {
         if !targets.is_empty() {
-            refs.push(UnclonedReference { source, id: id.to_string(), targets });
+            refs.push(UnclonedReference {
+                source,
+                id: id.to_string(),
+                targets,
+            });
         }
     };
 
     for ctrl in config.controllers.iter().flatten() {
         let mut targets: Vec<String> = Vec::new();
         let mut note = |id: &str, is_node: bool| {
-            if (if is_node { &nodes } else { &branches }).contains(id) && !targets.iter().any(|t| t == id) {
+            if (if is_node { &nodes } else { &branches }).contains(id)
+                && !targets.iter().any(|t| t == id)
+            {
                 targets.push(id.to_string());
             }
         };
@@ -643,13 +778,17 @@ pub fn uncloned_unit_references(config: &NetworkConfig, unit: &UnitReferenceIds)
         let mut targets: Vec<String> = Vec::new();
         let mut scan = |source: &str| {
             for seg in segment_formula(source) {
-                let FormulaSegment::Chip { chip, .. } = seg else { continue };
+                let FormulaSegment::Chip { chip, .. } = seg else {
+                    continue;
+                };
                 if chip.accessor == FormulaAccessor::Reg {
                     continue;
                 }
                 let in_unit = match chip.accessor {
                     FormulaAccessor::Conductor => conductors.contains(chip.id.as_str()),
-                    FormulaAccessor::Node | FormulaAccessor::Solid => nodes.contains(chip.id.as_str()),
+                    FormulaAccessor::Node | FormulaAccessor::Solid => {
+                        nodes.contains(chip.id.as_str())
+                    }
                     _ => branches.contains(chip.id.as_str()),
                 };
                 if in_unit && !targets.contains(&chip.id) {
@@ -673,10 +812,32 @@ fn entity_display_name(config: &NetworkConfig, id: &str) -> String {
         .iter()
         .find(|n| n.id == id)
         .map(|n| &n.label)
-        .or_else(|| config.solid_nodes.iter().flatten().find(|s| s.id == id).map(|s| &s.label))
-        .or_else(|| config.branches.iter().find(|b| b.id == id).map(|b| &b.label))
-        .or_else(|| config.conductors.iter().flatten().find(|c| c.id == id).map(|c| &c.label));
-    label.and_then(|l| l.clone()).unwrap_or_else(|| id.to_string())
+        .or_else(|| {
+            config
+                .solid_nodes
+                .iter()
+                .flatten()
+                .find(|s| s.id == id)
+                .map(|s| &s.label)
+        })
+        .or_else(|| {
+            config
+                .branches
+                .iter()
+                .find(|b| b.id == id)
+                .map(|b| &b.label)
+        })
+        .or_else(|| {
+            config
+                .conductors
+                .iter()
+                .flatten()
+                .find(|c| c.id == id)
+                .map(|c| &c.label)
+        });
+    label
+        .and_then(|l| l.clone())
+        .unwrap_or_else(|| id.to_string())
 }
 
 /// The Repeat dialog's warning sentences, one per referencing record.
@@ -708,7 +869,11 @@ pub fn repeat_uncloned_warnings(config: &NetworkConfig, r: &Repeatability) -> Ve
 /// becomes the last segment), so a referencing record does not break: it then
 /// sees only that one segment, not the new ones upstream of it.
 pub fn split_uncloned_warnings(config: &NetworkConfig, branch_id: &str) -> Vec<String> {
-    let unit = UnitReferenceIds { nodes: vec![], branches: vec![branch_id.to_string()], conductors: vec![] };
+    let unit = UnitReferenceIds {
+        nodes: vec![],
+        branches: vec![branch_id.to_string()],
+        conductors: vec![],
+    };
     uncloned_unit_references(config, &unit)
         .into_iter()
         .map(|rf| {

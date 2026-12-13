@@ -40,7 +40,10 @@ fn removing_a_fluid_node_also_removes_attached_conductors_and_their_selection() 
     ok(&s);
     assert_eq!(s.config().conductors, Some(vec![]));
     assert_eq!(s.selection(), &Selection::None);
-    assert!(s.config().branches.is_empty(), "branch b1 touched A and goes with it");
+    assert!(
+        s.config().branches.is_empty(),
+        "branch b1 touched A and goes with it"
+    );
 }
 
 #[test]
@@ -70,20 +73,41 @@ fn duplicates_selected_nodes_with_internal_edges_reminted_ids_offset_and_copy_la
     s.set_canvas_selection(vec!["A".into(), "B".into()]);
     let res = s.duplicate_selection();
     ok(&s);
-    assert_eq!(res, Some(DuplicateCounts { nodes: 2, branches: 1, conductors: 0 }));
+    assert_eq!(
+        res,
+        Some(DuplicateCounts {
+            nodes: 2,
+            branches: 1,
+            conductors: 0
+        })
+    );
     let c = s.config();
     assert_eq!(c.nodes.len(), 4);
     assert_eq!(c.branches.len(), 2);
-    let copy_a = c.nodes.iter().find(|n| n.label.as_deref() == Some("In copy")).expect("copy of A");
-    let copy_b = c.nodes.iter().find(|n| n.label.as_deref() == Some("Out copy")).expect("copy of B");
+    let copy_a = c
+        .nodes
+        .iter()
+        .find(|n| n.label.as_deref() == Some("In copy"))
+        .expect("copy of A");
+    let copy_b = c
+        .nodes
+        .iter()
+        .find(|n| n.label.as_deref() == Some("Out copy"))
+        .expect("copy of B");
     assert_eq!((copy_a.x, copy_a.y), (130.0, 130.0));
     assert_ne!(copy_a.id, "A");
     let copied = c.branches.iter().find(|b| b.id != "b1").unwrap();
     assert_eq!(copied.from, copy_a.id);
     assert_eq!(copied.to, copy_b.id);
     assert_eq!(copied.label.as_deref(), Some("Pipe copy"));
-    let sel: std::collections::HashSet<&str> = s.canvas_selection().iter().map(String::as_str).collect();
-    assert_eq!(sel, [copy_a.id.as_str(), copy_b.id.as_str()].into_iter().collect());
+    let sel: std::collections::HashSet<&str> =
+        s.canvas_selection().iter().map(String::as_str).collect();
+    assert_eq!(
+        sel,
+        [copy_a.id.as_str(), copy_b.id.as_str()]
+            .into_iter()
+            .collect()
+    );
     assert_eq!(s.notice(), "Duplicated 2 nodes, 1 branch");
 }
 
@@ -93,7 +117,14 @@ fn partial_selections_do_not_duplicate_dangling_edges() {
     s.set_canvas_selection(vec!["A".into()]);
     let res = s.duplicate_selection();
     ok(&s);
-    assert_eq!(res, Some(DuplicateCounts { nodes: 1, branches: 0, conductors: 0 }));
+    assert_eq!(
+        res,
+        Some(DuplicateCounts {
+            nodes: 1,
+            branches: 0,
+            conductors: 0
+        })
+    );
     assert_eq!(s.config().branches.len(), 1);
     // Exactly one created node also selects it in the inspector.
     assert!(matches!(s.selection(), Selection::Node(id) if id != "A"));
@@ -105,7 +136,14 @@ fn a_single_selected_branch_duplicates_as_a_parallel_branch() {
     s.set_selection(Selection::Branch("b1".into()));
     let res = s.duplicate_selection();
     ok(&s);
-    assert_eq!(res, Some(DuplicateCounts { nodes: 0, branches: 1, conductors: 0 }));
+    assert_eq!(
+        res,
+        Some(DuplicateCounts {
+            nodes: 0,
+            branches: 1,
+            conductors: 0
+        })
+    );
     let c = s.config();
     assert_eq!(c.branches.len(), 2);
     let dup = c.branches.iter().find(|b| b.id != "b1").unwrap();
@@ -211,8 +249,15 @@ fn settings_edits_drop_cleared_keys_like_a_config_that_never_had_them() {
 fn clears_stale_canvas_multi_selection_when_selecting_one_entity() {
     let mut s = store();
     s.set_canvas_selection(vec!["A".into(), "B".into()]);
-    s.set_selection(Selection::Multi(vec![MultiItem::Node("A".into()), MultiItem::Node("B".into())]));
-    assert_eq!(s.canvas_selection(), ["A", "B"], "a multi keeps the canvas selection");
+    s.set_selection(Selection::Multi(vec![
+        MultiItem::Node("A".into()),
+        MultiItem::Node("B".into()),
+    ]));
+    assert_eq!(
+        s.canvas_selection(),
+        ["A", "B"],
+        "a multi keeps the canvas selection"
+    );
 
     s.set_selection(Selection::Node("A".into()));
     assert_eq!(s.selection(), &Selection::Node("A".into()));
@@ -225,7 +270,10 @@ fn clears_stale_canvas_multi_selection_when_selecting_one_entity() {
 #[test]
 fn a_multi_selection_survives_while_any_member_survives_an_edit() {
     let mut s = store();
-    s.set_selection(Selection::Multi(vec![MultiItem::Node("A".into()), MultiItem::Branch("b1".into())]));
+    s.set_selection(Selection::Multi(vec![
+        MultiItem::Node("A".into()),
+        MultiItem::Branch("b1".into()),
+    ]));
     s.remove_node("A");
     // A and its branch b1 are both gone.
     assert_eq!(s.selection(), &Selection::None);
@@ -234,7 +282,15 @@ fn a_multi_selection_survives_while_any_member_survives_an_edit() {
 // ── notes ───────────────────────────────────────────────────────────────
 
 fn note(id: &str, text: &str, x: f64, y: f64) -> Note {
-    Note { id: id.into(), text: text.into(), x, y, width: None, height: None, group: None }
+    Note {
+        id: id.into(),
+        text: text.into(),
+        x,
+        y,
+        width: None,
+        height: None,
+        group: None,
+    }
 }
 
 #[test]
@@ -249,7 +305,10 @@ fn adds_edits_moves_and_removes_a_note_through_undoable_steps() {
         n.y = 90.0;
     });
     let n = &s.config().notes.as_ref().unwrap()[0];
-    assert_eq!((n.text.as_str(), n.x, n.y), ("Cd from Idelchik", 45.0, 90.0));
+    assert_eq!(
+        (n.text.as_str(), n.x, n.y),
+        ("Cd from Idelchik", 45.0, 90.0)
+    );
 
     s.undo();
     let n = &s.config().notes.as_ref().unwrap()[0];
@@ -276,7 +335,10 @@ fn stores_an_explicit_size_on_resize_and_drops_it_again_when_cleared() {
     let mut s = store();
     s.add_note(note("NOTE1", "sized", 0.0, 0.0));
     let json = serde_json::to_value(&s.config().notes.as_ref().unwrap()[0]).unwrap();
-    assert_eq!(json, json!({ "id": "NOTE1", "text": "sized", "x": 0.0, "y": 0.0 }));
+    assert_eq!(
+        json,
+        json!({ "id": "NOTE1", "text": "sized", "x": 0.0, "y": 0.0 })
+    );
 
     s.update_note("NOTE1", |n| {
         n.width = Some(240.0);
@@ -286,7 +348,10 @@ fn stores_an_explicit_size_on_resize_and_drops_it_again_when_cleared() {
 
     s.update_note("NOTE1", |n| n.height = None);
     let json = serde_json::to_value(&s.config().notes.as_ref().unwrap()[0]).unwrap();
-    assert!(json.get("height").is_none(), "cleared means absent, not null");
+    assert!(
+        json.get("height").is_none(),
+        "cleared means absent, not null"
+    );
     assert_eq!(json["width"], 240.0);
 
     s.undo();
@@ -318,7 +383,15 @@ fn notes_dirty_the_file_but_never_stale_a_displayed_result() {
 #[test]
 fn unpins_notes_from_a_dissolved_subnetwork_instead_of_leaving_a_dangling_reference() {
     let mut s = store();
-    s.add_group(Group { id: "G1".into(), label: "Core".into(), x: 0.0, y: 0.0 }, &[]);
+    s.add_group(
+        Group {
+            id: "G1".into(),
+            label: "Core".into(),
+            x: 0.0,
+            y: 0.0,
+        },
+        &[],
+    );
     let mut pinned = note("NOTE1", "inside", 15.0, 15.0);
     pinned.group = Some("G1".into());
     s.add_note(pinned);
@@ -354,10 +427,24 @@ fn routes_edits_into_the_active_variant_leaving_the_base_untouched() {
     s.update_node("A", |n| n.temperature = Some(Param::Value(250.0)));
     ok(&s);
 
-    assert_eq!(temp_of(&s, 0), Some(Param::Value(250.0)), "what you see is the variant");
-    assert_eq!(s.base().nodes[0].temperature, Some(Param::Value(300.0)), "the base still says 300");
-    let patch = s.base().variants.as_ref().unwrap()[0].patch.clone().unwrap();
-    assert_eq!(serde_json::to_value(&patch).unwrap(), json!({ "nodes": { "A": { "temperature": 250.0 } } }));
+    assert_eq!(
+        temp_of(&s, 0),
+        Some(Param::Value(250.0)),
+        "what you see is the variant"
+    );
+    assert_eq!(
+        s.base().nodes[0].temperature,
+        Some(Param::Value(300.0)),
+        "the base still says 300"
+    );
+    let patch = s.base().variants.as_ref().unwrap()[0]
+        .patch
+        .clone()
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&patch).unwrap(),
+        json!({ "nodes": { "A": { "temperature": 250.0 } } })
+    );
 
     s.set_active_variant(None);
     ok(&s);
@@ -377,10 +464,15 @@ fn records_non_entity_document_edits_made_while_a_variant_is_active() {
         "coolant",
         serde_json::from_value(json!({ "model": "idealGas", "preset": "air" })).unwrap(),
     );
-    s.update_species(Some(serde_json::from_value(json!({ "names": ["N2"], "molecularWeights": [0.028] })).unwrap()));
+    s.update_species(Some(
+        serde_json::from_value(json!({ "names": ["N2"], "molecularWeights": [0.028] })).unwrap(),
+    ));
     ok(&s);
 
-    let patch = s.base().variants.as_ref().unwrap()[0].patch.clone().unwrap();
+    let patch = s.base().variants.as_ref().unwrap()[0]
+        .patch
+        .clone()
+        .unwrap();
     let fields = serde_json::to_value(&patch).unwrap()["fields"].clone();
     assert_eq!(fields["notes"][0]["id"], "n1");
     assert_eq!(fields["fluids"]["coolant"]["model"], "idealGas");
@@ -413,7 +505,14 @@ fn keeps_the_displayed_config_equal_to_the_resolved_file() {
     let id = s.create_variant("V");
     s.update_node("A", |n| n.temperature = Some(Param::Value(250.0)));
     s.add_note(note("n1", "x", 0.0, 0.0));
-    let spec = s.base().variants.as_ref().unwrap().iter().find(|v| v.id == id).unwrap();
+    let spec = s
+        .base()
+        .variants
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|v| v.id == id)
+        .unwrap();
     assert_eq!(s.config(), &apply_variant(s.base(), Some(spec)).unwrap());
 }
 
@@ -437,7 +536,11 @@ fn writes_variants_into_the_fn_text_so_they_travel_with_the_model() {
     s.update_node("A", |n| n.temperature = Some(Param::Value(250.0)));
     assert!(s.model_text().contains("variants: "));
     assert!(s.model_text().contains("\"Cold day\""));
-    let node_line = s.model_text().lines().find(|l| l.starts_with("node \"A\"")).unwrap();
+    let node_line = s
+        .model_text()
+        .lines()
+        .find(|l| l.starts_with("node \"A\""))
+        .unwrap();
     assert!(node_line.contains("\"temperature\":300"), "{node_line}");
 }
 
@@ -460,7 +563,11 @@ fn undo_restores_both_the_file_and_the_active_variant() {
 fn switching_variants_is_not_an_edit_but_refits_the_canvas() {
     let mut s = store();
     let id = s.create_variant("V");
-    let (depth, epoch, token) = (s.undo_depth(), s.config_epoch(), s.document_token().to_string());
+    let (depth, epoch, token) = (
+        s.undo_depth(),
+        s.config_epoch(),
+        s.document_token().to_string(),
+    );
     s.set_active_variant(None);
     s.set_active_variant(Some(&id));
     s.set_active_variant(Some(&id)); // same id: no-op
@@ -499,7 +606,10 @@ fn renames_and_duplicates_variants() {
     let mut s = store();
     let id = s.create_variant("V");
     assert!(s.rename_variant(&id, "  Renamed  "));
-    assert!(!s.rename_variant(&id, "Renamed"), "unchanged names are ignored");
+    assert!(
+        !s.rename_variant(&id, "Renamed"),
+        "unchanged names are ignored"
+    );
     assert!(!s.rename_variant(&id, "   "), "empty names are ignored");
     assert_eq!(s.base().variants.as_ref().unwrap()[0].name, "Renamed");
 
@@ -540,7 +650,10 @@ fn loading_a_different_model_clears_variants_and_session_state() {
     assert_eq!(s.config().meta.name, "Other model");
     assert_eq!(s.selection(), &Selection::None);
     assert!(!s.dirty());
-    assert!(s.can_undo(), "loading is an undo step (decision: kept, see README)");
+    assert!(
+        s.can_undo(),
+        "loading is an undo step (decision: kept, see README)"
+    );
 }
 
 // ── reorder ─────────────────────────────────────────────────────────────
@@ -573,7 +686,11 @@ fn reorder_marks_the_file_dirty_but_never_stales_results() {
 fn reorder_round_trips_through_the_fn_text_in_the_new_order() {
     let mut s = store();
     s.reorder_entity(Reorderable::Node, 0, 1);
-    let lines: Vec<&str> = s.model_text().lines().filter(|l| l.starts_with("node ")).collect();
+    let lines: Vec<&str> = s
+        .model_text()
+        .lines()
+        .filter(|l| l.starts_with("node "))
+        .collect();
     assert!(lines[0].contains("\"B\""));
     assert!(lines[1].contains("\"A\""));
 }
@@ -606,17 +723,40 @@ fn renaming_a_named_fluid_retargets_nodes_in_one_undoable_edit() {
     assert!(!s.rename_named_fluid("ghost", "x"));
     s.remove_named_fluid("coolant");
     ok(&s);
-    assert!(s.config().fluids.is_none(), "deleting the last entry removes the map");
-    assert_eq!(s.config().nodes[0].fluid, None, "referencing nodes fall back to the default");
+    assert!(
+        s.config().fluids.is_none(),
+        "deleting the last entry removes the map"
+    );
+    assert_eq!(
+        s.config().nodes[0].fluid,
+        None,
+        "referencing nodes fall back to the default"
+    );
 }
 
 #[test]
 fn removing_the_last_species_cleans_up_node_mass_fractions() {
     let mut s = store();
-    s.update_species(Some(serde_json::from_value(json!({ "names": ["N2", "O2"], "molecularWeights": [0.028, 0.032] })).unwrap()));
-    s.update_node("A", |n| n.mass_fractions = Some([("N2".to_string(), 0.8), ("O2".to_string(), 0.2)].into_iter().collect()));
-    s.update_species(Some(serde_json::from_value(json!({ "names": ["N2"], "molecularWeights": [0.028] })).unwrap()));
-    assert_eq!(s.config().nodes[0].mass_fractions.as_ref().unwrap().len(), 1);
+    s.update_species(Some(
+        serde_json::from_value(
+            json!({ "names": ["N2", "O2"], "molecularWeights": [0.028, 0.032] }),
+        )
+        .unwrap(),
+    ));
+    s.update_node("A", |n| {
+        n.mass_fractions = Some(
+            [("N2".to_string(), 0.8), ("O2".to_string(), 0.2)]
+                .into_iter()
+                .collect(),
+        )
+    });
+    s.update_species(Some(
+        serde_json::from_value(json!({ "names": ["N2"], "molecularWeights": [0.028] })).unwrap(),
+    ));
+    assert_eq!(
+        s.config().nodes[0].mass_fractions.as_ref().unwrap().len(),
+        1
+    );
     s.update_species(None);
     ok(&s);
     assert!(s.config().species.is_none());
@@ -626,7 +766,10 @@ fn removing_the_last_species_cleans_up_node_mass_fractions() {
 #[test]
 fn creates_a_subnetwork_from_two_ungrouped_nodes_and_ungroup_keeps_positions() {
     let mut s = store();
-    assert!(s.create_subnetwork().is_none(), "needs at least two selected members");
+    assert!(
+        s.create_subnetwork().is_none(),
+        "needs at least two selected members"
+    );
     s.set_canvas_selection(vec!["A".into(), "B".into()]);
     let gid = s.create_subnetwork().expect("two ungrouped members");
     ok(&s);
@@ -638,7 +781,10 @@ fn creates_a_subnetwork_from_two_ungrouped_nodes_and_ungroup_keeps_positions() {
     s.remove_group(&gid);
     assert_eq!(s.config().nodes[0].group, None);
     assert_eq!((s.config().nodes[0].x, s.config().nodes[0].y), (x, y));
-    assert!(s.view.open_group_tabs.is_empty(), "removing a group closes its tab");
+    assert!(
+        s.view.open_group_tabs.is_empty(),
+        "removing a group closes its tab"
+    );
 }
 
 #[test]
@@ -651,7 +797,10 @@ fn placing_nodes_uses_the_canvas_defaults_and_unique_ids() {
     let w = s.place_solid_node(SolidKind::Solid, Placement::Pointer(10.0, 10.0), None);
     let amb = s.place_solid_node(SolidKind::Ambient, Placement::Pointer(10.0, 10.0), None);
     ok(&s);
-    assert_eq!((n.as_str(), b.as_str(), w.as_str(), amb.as_str()), ("N1", "B1", "S1", "A1"));
+    assert_eq!(
+        (n.as_str(), b.as_str(), w.as_str(), amb.as_str()),
+        ("N1", "B1", "S1", "A1")
+    );
     let node = s.config().nodes.iter().find(|x| x.id == "N1").unwrap();
     assert_eq!(node.volume, Some(Param::Value(0.1)));
     assert_eq!(node.pressure, Some(Param::Value(101325.0)));

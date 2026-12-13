@@ -12,10 +12,22 @@ const INDEX_JSON: &str = include_str!("../../../../examples/index.json");
 
 /// Every embedded file.  A test asserts this covers the whole index.
 const FILES: &[(&str, &str)] = &[
-    ("sanity-orifice-hand-calc.fn", include_str!("../../../../examples/sanity-orifice-hand-calc.fn")),
-    ("three-pipe-junction.fn", include_str!("../../../../examples/three-pipe-junction.fn")),
-    ("tank-blowdown.fn", include_str!("../../../../examples/tank-blowdown.fn")),
-    ("water-distribution-network.fn", include_str!("../../../../examples/water-distribution-network.fn")),
+    (
+        "sanity-orifice-hand-calc.fn",
+        include_str!("../../../../examples/sanity-orifice-hand-calc.fn"),
+    ),
+    (
+        "three-pipe-junction.fn",
+        include_str!("../../../../examples/three-pipe-junction.fn"),
+    ),
+    (
+        "tank-blowdown.fn",
+        include_str!("../../../../examples/tank-blowdown.fn"),
+    ),
+    (
+        "water-distribution-network.fn",
+        include_str!("../../../../examples/water-distribution-network.fn"),
+    ),
     (
         "heated-pipe-with-radiating-wall-conjugate-ht.fn",
         include_str!("../../../../examples/heated-pipe-with-radiating-wall-conjugate-ht.fn"),
@@ -24,7 +36,10 @@ const FILES: &[(&str, &str)] = &[
         "spacecraft-radiator-panel-ammonia-loop-heat-pipe.fn",
         include_str!("../../../../examples/spacecraft-radiator-panel-ammonia-loop-heat-pipe.fn"),
     ),
-    ("lox-rp-1-thruster-combustor.fn", include_str!("../../../../examples/lox-rp-1-thruster-combustor.fn")),
+    (
+        "lox-rp-1-thruster-combustor.fn",
+        include_str!("../../../../examples/lox-rp-1-thruster-combustor.fn"),
+    ),
     (
         "lox-rp-1-thruster-transient-startup.fn",
         include_str!("../../../../examples/lox-rp-1-thruster-transient-startup.fn"),
@@ -37,13 +52,22 @@ const FILES: &[(&str, &str)] = &[
         "water-water-counterflow-heat-exchanger.fn",
         include_str!("../../../../examples/water-water-counterflow-heat-exchanger.fn"),
     ),
-    ("entrapped-air-line.fn", include_str!("../../../../examples/entrapped-air-line.fn")),
-    ("cryogenic-line-cooldown.fn", include_str!("../../../../examples/cryogenic-line-cooldown.fn")),
+    (
+        "entrapped-air-line.fn",
+        include_str!("../../../../examples/entrapped-air-line.fn"),
+    ),
+    (
+        "cryogenic-line-cooldown.fn",
+        include_str!("../../../../examples/cryogenic-line-cooldown.fn"),
+    ),
     (
         "extension-cryo-tank-vent-control-transient.fn",
         include_str!("../../../../examples/extension-cryo-tank-vent-control-transient.fn"),
     ),
-    ("lh2-tank-no-vent-fill.fn", include_str!("../../../../examples/lh2-tank-no-vent-fill.fn")),
+    (
+        "lh2-tank-no-vent-fill.fn",
+        include_str!("../../../../examples/lh2-tank-no-vent-fill.fn"),
+    ),
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,14 +132,22 @@ pub fn examples() -> Vec<Example> {
         .examples
         .into_iter()
         .filter_map(|e| {
-            Some(Example { text: file_text(&e.file)?, slug: e.slug, name: e.name, group: e.group, mode: e.mode })
+            Some(Example {
+                text: file_text(&e.file)?,
+                slug: e.slug,
+                name: e.name,
+                group: e.group,
+                mode: e.mode,
+            })
         })
         .collect()
 }
 
 pub fn example_by_slug(slug: &str) -> Option<Example> {
     let wanted = slug.to_lowercase();
-    examples().into_iter().find(|e| e.slug == wanted || example_slug(&e.name) == wanted)
+    examples()
+        .into_iter()
+        .find(|e| e.slug == wanted || example_slug(&e.name) == wanted)
 }
 
 pub fn example_by_name(name: &str) -> Option<Example> {
@@ -138,6 +170,10 @@ pub fn template_refs() -> Vec<TemplateRef> {
     index()
         .problem_templates
         .into_iter()
-        .map(|t| TemplateRef { id: t.id, label: t.label, example_slug: t.example_slug })
+        .map(|t| TemplateRef {
+            id: t.id,
+            label: t.label,
+            example_slug: t.example_slug,
+        })
         .collect()
 }

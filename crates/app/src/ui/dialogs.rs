@@ -41,7 +41,11 @@ pub fn confirm(ctx: &egui::Context, c: &Confirm) -> Option<bool> {
             if ui.button("Cancel").clicked() {
                 result = Some(false);
             }
-            if ui.add(egui::Button::new(&c.accept).fill(theme::ACCENT)).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+            if ui
+                .add(egui::Button::new(&c.accept).fill(theme::ACCENT))
+                .clicked()
+                || ui.input(|i| i.key_pressed(Key::Enter))
+            {
                 result = Some(true);
             }
         });
@@ -53,14 +57,9 @@ pub fn confirm(ctx: &egui::Context, c: &Confirm) -> Option<bool> {
 }
 
 /// The New-model dialog state: which starting point is chosen.
+#[derive(Default)]
 pub struct NewModelState {
     pub choice: Option<String>,
-}
-
-impl Default for NewModelState {
-    fn default() -> Self {
-        NewModelState { choice: None }
-    }
 }
 
 pub enum NewModelOutcome {
@@ -77,20 +76,34 @@ pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome
         ui.heading("New model");
         ui.label(RichText::new("Starting point").small().color(theme::TEXT_3));
         ui.add_space(4.0);
-        if ui.selectable_label(st.choice.is_none(), RichText::new("Blank network").strong()).clicked() {
+        if ui
+            .selectable_label(st.choice.is_none(), RichText::new("Blank network").strong())
+            .clicked()
+        {
             st.choice = None;
         }
-        ui.label(RichText::new("An empty canvas with default solver settings.").small().color(theme::TEXT_3));
+        ui.label(
+            RichText::new("An empty canvas with default solver settings.")
+                .small()
+                .color(theme::TEXT_3),
+        );
         ui.add_space(4.0);
         for t in &templates {
             let selected = st.choice.as_deref() == Some(t.id.as_str());
-            if ui.selectable_label(selected, RichText::new(&t.label).strong()).clicked() {
+            if ui
+                .selectable_label(selected, RichText::new(&t.label).strong())
+                .clicked()
+            {
                 st.choice = Some(t.id.clone());
             }
             ui.label(RichText::new(t.description).small().color(theme::TEXT_3));
             if selected {
                 for s in t.seeds {
-                    ui.label(RichText::new(format!("   • {s}")).small().color(theme::TEXT_2));
+                    ui.label(
+                        RichText::new(format!("   • {s}"))
+                            .small()
+                            .color(theme::TEXT_2),
+                    );
                 }
             }
             ui.add_space(2.0);
@@ -100,7 +113,10 @@ pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome
             if ui.button("Cancel").clicked() {
                 out = NewModelOutcome::Cancel;
             }
-            if ui.add(egui::Button::new("Create").fill(theme::ACCENT)).clicked() {
+            if ui
+                .add(egui::Button::new("Create").fill(theme::ACCENT))
+                .clicked()
+            {
                 out = NewModelOutcome::Accept(match &st.choice {
                     None => PendingAction::NewBlank,
                     Some(id) => PendingAction::NewTemplate(id.clone()),
@@ -123,7 +139,8 @@ pub struct RepeatDialogState {
 impl RepeatDialogState {
     /// Seed from the current selection's derived spacing defaults.
     pub fn open(store: &Store) -> RepeatDialogState {
-        let r = analyze_repeat_selection(store.config(), store.selection(), store.canvas_selection());
+        let r =
+            analyze_repeat_selection(store.config(), store.selection(), store.canvas_selection());
         let d = derive_repeat_defaults(store.config(), &r);
         let f = |v: f64| crate::state::units::format_number(v);
         RepeatDialogState {
@@ -197,12 +214,12 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
             let enabled = r.can_repeat && parsed.is_ok();
             let go = ui.add_enabled(enabled, egui::Button::new("Repeat").fill(theme::ACCENT)).clicked();
             let enter = enabled && ui.input(|i| i.key_pressed(Key::Enter));
-            if go || enter {
-                if let Ok(args) = &parsed {
-                    match store.repeat_selection(args.count, args.link_params, Some(args.canvas_offset), Some(args.physical_offset)) {
-                        Some(_) => keep = false,
-                        None => st.submit_error = Some(store.notice().to_string()),
-                    }
+            if (go || enter)
+                && let Ok(args) = &parsed
+            {
+                match store.repeat_selection(args.count, args.link_params, Some(args.canvas_offset), Some(args.physical_offset)) {
+                    Some(_) => keep = false,
+                    None => st.submit_error = Some(store.notice().to_string()),
                 }
             }
         });
@@ -217,7 +234,13 @@ pub struct SplitDialogState {
 
 impl SplitDialogState {
     pub fn open(branch: &str) -> Self {
-        SplitDialogState { branch: branch.to_string(), draft: SplitDraft { segments: "2".into(), link_params: true } }
+        SplitDialogState {
+            branch: branch.to_string(),
+            draft: SplitDraft {
+                segments: "2".into(),
+                link_params: true,
+            },
+        }
     }
 }
 
@@ -269,17 +292,26 @@ pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool
     let m = Modal::new(Id::new("issues-panel")).show(ctx, |ui| {
         ui.set_width(520.0);
         ui.heading(format!("Validation issues ({})", issues.len()));
-        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-            for issue in issues {
-                if ui.add(egui::Button::new(RichText::new(issue).color(theme::TEXT_1)).frame(false).wrap()).clicked() {
-                    // Select the element the issue names and go to the canvas.
-                    if let Some(sel) = match_selection_from_error(issue, store.config()) {
-                        store.jump_to(sel);
-                        close = true;
+        egui::ScrollArea::vertical()
+            .max_height(360.0)
+            .show(ui, |ui| {
+                for issue in issues {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new(issue).color(theme::TEXT_1))
+                                .frame(false)
+                                .wrap(),
+                        )
+                        .clicked()
+                    {
+                        // Select the element the issue names and go to the canvas.
+                        if let Some(sel) = match_selection_from_error(issue, store.config()) {
+                            store.jump_to(sel);
+                            close = true;
+                        }
                     }
                 }
-            }
-        });
+            });
         ui.add_space(6.0);
         if ui.button("Close").clicked() {
             close = true;
