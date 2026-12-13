@@ -708,3 +708,118 @@ mod decode_network_config_expression_objects {
         );
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* TypeScript cross-check                                              */
+/* ------------------------------------------------------------------ */
+
+/// Exact outcomes (resolved values in evaluation order, error strings) of the
+/// TypeScript resolver on a battery of single- and multi-binding configs
+/// (`golden/gen_param_binding_cases.ts`).
+mod typescript_golden {
+    use super::*;
+
+    fn apply_binding(config: &mut Value, target: &Value, expr: &str) {
+        let field = target["field"].as_str().unwrap();
+        let slot: &mut Value = if let Some(id) = target.get("node") {
+            let n = config["nodes"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|n| n["id"] == *id)
+                .unwrap();
+            &mut n[field]
+        } else if let Some(id) = target.get("branch") {
+            &mut branch_mut(config, id.as_str().unwrap())["component"][field]
+        } else {
+            let id = &target["conductor"];
+            let c = config["conductors"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|c| c["id"] == *id)
+                .unwrap();
+            match field.strip_prefix("correlation.") {
+                Some(sub) => &mut c["type"]["correlation"][sub],
+                None => &mut c["type"][field],
+            }
+        };
+        *slot = json!({ "expr": expr });
+    }
+
+    fn golden() -> Value {
+        let text = include_str!("golden/param_binding_cases.json");
+        serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn resolution_outcomes_match_the_typescript_resolver_exactly() {
+        let golden = golden();
+        let cases = golden["cases"].as_array().unwrap();
+        assert!(cases.len() > 200);
+        let (mut ok, mut failed) = (0, 0);
+        for case in cases {
+            let mut config = golden["base"].clone();
+            for b in case["bindings"].as_array().unwrap() {
+                apply_binding(&mut config, &b["target"], b["expr"].as_str().unwrap());
+            }
+            let label = case["bindings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| b["expr"].as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let decoded = decode_network_config(&config)
+                .unwrap_or_else(|e| panic!("{label}: golden config must decode: {e:?}"));
+            let got = resolve_network_parameters(&decoded);
+            let want = &case["outcome"];
+            if want["ok"] == true {
+                ok += 1;
+                let got = got.unwrap_or_else(|e| panic!("{label}: expected success, got {e:?}"));
+                let want_pairs: Vec<(String, f64)> = want["resolved"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| (p[0].as_str().unwrap().to_string(), p[1].as_f64().unwrap()))
+                    .collect();
+                let got_pairs: Vec<(String, f64)> =
+                    got.resolved.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                assert_eq!(got_pairs, want_pairs, "{label}");
+            } else {
+                failed += 1;
+                let want_errors: Vec<String> = want["errors"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|e| e.as_str().unwrap().to_string())
+                    .collect();
+                let got = got.expect_err(&label);
+                assert_eq!(got, want_errors, "{label}");
+            }
+        }
+        assert!(ok > 50 && failed > 100, "{ok} ok / {failed} failed");
+    }
+
+    #[test]
+    fn evaluate_static_expression_matches_the_typescript_outcomes() {
+        let golden = golden();
+        let config = decode_network_config(&golden["base"]).unwrap();
+        for case in golden["evals"].as_array().unwrap() {
+            let expr = case["expr"].as_str().unwrap();
+            let got = evaluate_static_expression(&config, expr);
+            let want = &case["outcome"];
+            if want["ok"] == true {
+                assert_eq!(got.unwrap(), want["value"].as_f64().unwrap(), "{expr}");
+            } else {
+                let want_errors: Vec<String> = want["errors"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|e| e.as_str().unwrap().to_string())
+                    .collect();
+                assert_eq!(got.unwrap_err(), want_errors, "{expr}");
+            }
+        }
+    }
+}
