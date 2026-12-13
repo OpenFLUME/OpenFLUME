@@ -47,10 +47,10 @@ pub struct DynamicCheckValve {
     pub preload: f64,
     pub damping: f64,
     pub stroke: f64,
-    /// Poppet travel [m]: 0 = seated/closed, `stroke` = fully open. Mutable —
+    /// Poppet travel \[m\]: 0 = seated/closed, `stroke` = fully open. Mutable —
     /// `advance_state` integrates it once per accepted transient step.
     pub x: f64,
-    /// Poppet velocity [m/s]. Mutable, same lifecycle as `x`.
+    /// Poppet velocity \[m/s\]. Mutable, same lifecycle as `x`.
     pub v: f64,
 }
 

@@ -42,7 +42,7 @@ pub fn rect_shape_factor(width: f64, height: f64) -> f64 {
     1.0 - ((192.0 * a) / (js_pow(PI, 5.0) * b)) * sum
 }
 
-/// Hydraulic diameter `D_h = 4A/P = 2wh/(w + h)` [m].
+/// Hydraulic diameter `D_h = 4A/P = 2wh/(w + h)` \[m\].
 pub fn rect_hydraulic_diameter(width: f64, height: f64) -> f64 {
     (2.0 * width * height) / (width + height)
 }
@@ -96,7 +96,7 @@ pub fn rect_section(width: f64, height: f64) -> RectSection {
     }
 }
 
-/// Frictional pressure drop [Pa] of a liquid column of length `length` in a
+/// Frictional pressure drop \[Pa\] of a liquid column of length `length` in a
 /// rectangular section, signed with ṁ.
 ///
 /// Laminar (`Re_Dh < RE_LAMINAR`): the exact linear law

@@ -34,7 +34,7 @@ pub fn expansibility_y(r: f64, kappa: Option<f64>) -> f64 {
     (((kappa / (kappa - 1.0)) * term) / omr).sqrt()
 }
 
-/// Zero-flow linearisation threshold [kg/s] for the orifice momentum row —
+/// Zero-flow linearisation threshold \[kg/s\] for the orifice momentum row —
 /// the same value as `solver::pressure_drop::ZERO_FLOW_THRESHOLD`.
 pub const ORIFICE_ZERO_FLOW: f64 = 1e-7;
 

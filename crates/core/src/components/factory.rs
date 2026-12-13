@@ -12,7 +12,7 @@
 //!    share a compiled definition (see the purity contract on
 //!    [`UserDefinedComponent`](super::UserDefinedComponent)).
 //! 3. Construction itself is the exhaustive match in
-//!    [`registry::construct_branch_component`].
+//!    `registry::construct_branch_component`.
 
 use super::BranchComponent;
 use super::registry::{ConstructEnv, construct_branch_component};

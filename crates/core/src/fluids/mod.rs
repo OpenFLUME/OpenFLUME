@@ -35,7 +35,7 @@
 //! | `fluid.fluidName`                         | [`RealFluidApi::fluid_name`]                                 |
 //! | `saturationPressure(T)`, `saturationProperties(P)` (= `getSatProps`), `surfaceTension(P)`, `transportPropsPT`, `reportingPropertiesPH` | the same-named [`RealFluidApi`] methods |
 //! | `getFluidLimits(name)`                    | [`RealFluidApi::limits`]                                     |
-//! | `clampToValidPH/PT(name, …)`              | [`RealFluidApi::clamp_to_valid_ph/pt`], implemented once for every EOS by [`clamp::PhClamper`] over an [`clamp::EosProbe`] |
+//! | `clampToValidPH/PT(name, …)`              | `RealFluidApi::clamp_to_valid_ph`/`clamp_to_valid_pt`, implemented once for every EOS by [`clamp::PhClamper`] over an [`clamp::EosProbe`] |
 //! | `clampToValidPHFor(fluid, …)` (solver)    | the free function [`clamp_to_valid_ph`] (analytic models pass through) |
 //! | `new RealFluid(name)` in `createFluidModel` | `create_real_fluid` below, to be replaced by `RealFluid::new` |
 //!
@@ -170,7 +170,7 @@ impl FluidPhase {
 /// Thermodynamic state at `(P, h)` (`PHState`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PHState {
-    /// Temperature [K].
+    /// Temperature \[K\].
     pub t: f64,
     /// Density [kg/m³].
     pub rho: f64,
@@ -307,7 +307,7 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
     fn cp(&self, p: f64, t: f64) -> FluidResult<f64>;
     fn cv(&self, p: f64, t: f64) -> FluidResult<f64>;
     fn enthalpy(&self, p: f64, t: f64) -> FluidResult<f64>;
-    /// True specific internal energy [J/kg].
+    /// True specific internal energy \[J/kg\].
     fn internal_energy(&self, p: f64, t: f64) -> FluidResult<f64>;
     /// Inverse: T from h(P,T).
     fn temperature_from_enthalpy(&self, p: f64, h: f64) -> FluidResult<f64>;
@@ -429,7 +429,7 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
         Err(FluidError::unsupported("this fluid model has no entropy"))
     }
 
-    /// Isentropic speed of sound a(P,T) [m/s].
+    /// Isentropic speed of sound a(P,T) \[m/s\].
     fn speed_of_sound(&self, _p: f64, _t: f64) -> FluidResult<f64> {
         Err(FluidError::unsupported(
             "this fluid model has no speed of sound",
@@ -460,7 +460,7 @@ pub trait RealFluidApi: FluidModel {
     /// Canonical CoolProp/HEOS fluid name (`fluidName`).
     fn fluid_name(&self) -> &str;
 
-    /// Saturation pressure at `T` [Pa] (`saturationPressure`).
+    /// Saturation pressure at `T` \[Pa\] (`saturationPressure`).
     fn saturation_pressure(&self, t: f64) -> FluidResult<f64>;
 
     /// Saturation bundle at `P` (`saturationProperties` = `getSatProps`).

@@ -19,7 +19,7 @@ pub const CAPILLARY_GRAVITY: f64 = STANDARD_GRAVITY;
 pub const DEFAULT_SURFACE_TENSION: f64 = 0.072;
 /// Default gas (air) dynamic viscosity [Pa·s] at ~20 °C.
 pub const DEFAULT_GAS_VISCOSITY: f64 = 1.81e-5;
-/// Default sidewall expansion angle [deg] of a stop (burst) valve: an abrupt
+/// Default sidewall expansion angle \[deg\] of a stop (burst) valve: an abrupt
 /// widening.
 pub const DEFAULT_STOP_VALVE_EXPANSION: f64 = 90.0;
 /// A pinned or trapped channel is modelled as closed: its resistance is this
@@ -53,14 +53,14 @@ pub struct CapillaryChannelOptions {
     pub height: f64,
     pub length: f64,
     pub elevation_change: Option<f64>,
-    /// Advancing contact angle [deg] on every wall unless overridden below.
+    /// Advancing contact angle \[deg\] on every wall unless overridden below.
     pub contact_angle: f64,
     pub contact_angle_top: Option<f64>,
     pub contact_angle_bottom: Option<f64>,
     /// Both sidewalls (the walls `width` apart).
     pub contact_angle_sides: Option<f64>,
     pub surface_tension: Option<f64>,
-    /// Override of the geometric capillary pressure [Pa] (e.g. a pillar-array
+    /// Override of the geometric capillary pressure \[Pa\] (e.g. a pillar-array
     /// capillary pump, paper or another non-rectangular wick).
     pub capillary_pressure: Option<f64>,
     pub gas_viscosity: Option<f64>,
@@ -74,7 +74,7 @@ fn deg(a: f64) -> f64 {
     (a * std::f64::consts::PI) / 180.0
 }
 
-/// Young–Laplace capillary pressure [Pa] of a meniscus in a rectangular
+/// Young–Laplace capillary pressure \[Pa\] of a meniscus in a rectangular
 /// channel (positive = the meniscus pulls liquid INTO the dry part):
 ///
 /// `P_cap = γ [ (cos θ_top + cos θ_bottom) / h + 2 cos θ_sides / w ]`.
@@ -91,7 +91,7 @@ pub fn rect_capillary_pressure(
             + (2.0 * deg(theta_sides).cos()) / width)
 }
 
-/// Burst pressure [Pa] of a capillary stop valve: the channel's sidewalls open
+/// Burst pressure \[Pa\] of a capillary stop valve: the channel's sidewalls open
 /// out at `expansion_angle` β (90° = abrupt) into a wider chamber while the
 /// top and bottom walls continue, the planar-chip geometry of Cho, Kim, Kang &
 /// Kim, J. Colloid Interface Sci. 306 (2007) 379:
@@ -173,7 +173,7 @@ pub struct CapillaryChannel {
     pub hydraulic_diameter: f64,
     pub surface_tension: f64,
     pub gas_viscosity: f64,
-    /// Capillary pressure [Pa] of a moving meniscus (positive = wicking).
+    /// Capillary pressure \[Pa\] of a moving meniscus (positive = wicking).
     pub capillary_pressure: f64,
     pub stop_valve: Option<ResolvedStopValve>,
     pub initial_fill: f64,
@@ -183,7 +183,7 @@ pub struct CapillaryChannel {
     /// Gas resistance per unit length [Pa·s/m⁴].
     gas_resistance_per_length: f64,
 
-    /// Liquid length [m], measured from the end liquid entered by.
+    /// Liquid length \[m\], measured from the end liquid entered by.
     pub fill: f64,
     pub side: FillSide,
     pub status: CapillaryChannelStatus,

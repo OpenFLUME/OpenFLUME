@@ -12,7 +12,7 @@
 //!   3. Non-default parameters demonstrably REACH the physics (otherwise the
 //!      calibration surface would be dead wiring).
 //!
-//! Resolution and validation run now. The plumbing cases need the components,
+//! Resolution, validation and the friction plumbing run now. The remaining plumbing cases need the
 //! correlations, real-fluid and solver ports and are `#[ignore]`d until then
 //! (listed in PORTING.md).
 
@@ -266,38 +266,106 @@ mod swamee_jain_closure_plumbing {
     // RE_SWEEP = [1, 10, 100, 1000, 2299, 2300, 2301, 3000, 3999, 4000, 4001,
     //             1e4, 1e5, 1e6, 1e7, 1e8, Infinity];  EPS_D = [0, 1e-6, 1e-4, 1e-2]
 
+    use super::DEFAULT_CLOSURE_PARAMS;
+    use openflume_core::components::friction_factor::{
+        PO_CIRCULAR, darcy_friction_factor, darcy_friction_factor_default,
+    };
+    use openflume_core::components::{Bend, BranchComponent, DropContext, Pipe};
+    use openflume_core::dual::{Dual, constant};
+
+    const RE_SWEEP: [f64; 17] = [
+        1.0,
+        10.0,
+        100.0,
+        1000.0,
+        2299.0,
+        2300.0,
+        2301.0,
+        3000.0,
+        3999.0,
+        4000.0,
+        4001.0,
+        1e4,
+        1e5,
+        1e6,
+        1e7,
+        1e8,
+        f64::INFINITY,
+    ];
+    const EPS_D: [f64; 4] = [0.0, 1e-6, 1e-4, 1e-2];
+
     #[test]
-    #[ignore = "pending: components port"]
     fn scalar_path_explicit_defaults_are_strictly_identical_to_omitted() {
-        // darcy_friction_factor(Re, e, Some(&DEFAULT_CLOSURE_PARAMS.swamee_jain))
-        //   == darcy_friction_factor(Re, e, None)   (bit-equal, whole sweep)
-        unimplemented!("re-enable when `components` lands");
+        for re in RE_SWEEP {
+            for e in EPS_D {
+                let a =
+                    darcy_friction_factor(re, e, &DEFAULT_CLOSURE_PARAMS.swamee_jain, PO_CIRCULAR);
+                assert_eq!(a.to_bits(), darcy_friction_factor_default(re, e).to_bits());
+            }
+        }
     }
 
     #[test]
-    #[ignore = "pending: components port"]
     fn dual_path_value_and_derivative_strictly_identical_to_omitted() {
-        // darcy_friction_factor::<Dual>(constant(Re), e, defaults) == (.., None)
-        // in both .v and .d, over the whole sweep.
-        unimplemented!("re-enable when `components` lands");
+        for re in RE_SWEEP {
+            for e in EPS_D {
+                let a: Dual = darcy_friction_factor(
+                    constant(re),
+                    e,
+                    &DEFAULT_CLOSURE_PARAMS.swamee_jain,
+                    PO_CIRCULAR,
+                );
+                let b: Dual = darcy_friction_factor_default(constant(re), e);
+                assert_eq!(a.v.to_bits(), b.v.to_bits());
+                assert_eq!(a.d.to_bits(), b.d.to_bits());
+            }
+        }
     }
 
     #[test]
-    #[ignore = "pending: components port"]
     fn component_level_pipe_bend_with_explicit_defaults_are_strictly_identical() {
-        // mdot in [-5, -0.01, 0.01, 0.1, 1, 50]: Pipe(10, 0.05, 1e-5) vs
-        // Pipe(10, 0.05, 1e-5, 0, sj) pressure_drop(mdot, 1000, 1e-3) bit-equal
-        // (value and dual value/derivative); Bend(0.05, 90, 2, 1e-5) vs
-        // Bend(.., sj) likewise.
-        unimplemented!("re-enable when `components` lands");
+        let sj = DEFAULT_CLOSURE_PARAMS.swamee_jain;
+        let ctx = DropContext::default();
+        for mdot in [-5.0, -0.01, 0.01, 0.1, 1.0, 50.0] {
+            let p1 = Pipe::new(10.0, 0.05, 1e-5);
+            let p2 = Pipe::new(10.0, 0.05, 1e-5).with_friction_params(sj);
+            assert_eq!(
+                p2.pressure_drop(mdot, 1000.0, 1e-3, &ctx)
+                    .unwrap()
+                    .to_bits(),
+                p1.pressure_drop(mdot, 1000.0, 1e-3, &ctx)
+                    .unwrap()
+                    .to_bits()
+            );
+            let dd = |p: &Pipe| {
+                p.pressure_drop_dual(constant(mdot), Dual::from(1000.0), Dual::from(1e-3), &ctx)
+                    .unwrap()
+            };
+            let (d1, d2) = (dd(&p1), dd(&p2));
+            assert_eq!(d2.v.to_bits(), d1.v.to_bits());
+            assert_eq!(d2.d.to_bits(), d1.d.to_bits());
+
+            let b1 = Bend::new(0.05, 90.0, 2.0, 1e-5);
+            let b2 = Bend::new(0.05, 90.0, 2.0, 1e-5).with_friction_params(sj);
+            assert_eq!(
+                b2.pressure_drop(mdot, 1000.0, 1e-3, &ctx)
+                    .unwrap()
+                    .to_bits(),
+                b1.pressure_drop(mdot, 1000.0, 1e-3, &ctx)
+                    .unwrap()
+                    .to_bits()
+            );
+        }
     }
 
     #[test]
-    #[ignore = "pending: components port"]
     fn non_default_swamee_jain_constants_reach_the_friction_factor() {
-        // Re = 1e5, e = 1e-4: doubling reynoldsCoefficient (2 × 5.74) gives a
-        // strictly larger friction factor than the default.
-        unimplemented!("re-enable when `components` lands");
+        let (re, e) = (1e5, 1e-4);
+        let base = darcy_friction_factor_default(re, e);
+        let mut sj = DEFAULT_CLOSURE_PARAMS.swamee_jain;
+        sj.reynolds_coefficient = 2.0 * 5.74;
+        let bumped = darcy_friction_factor(re, e, &sj, PO_CIRCULAR);
+        assert!(bumped > base); // larger Re-term ⇒ larger f
     }
 }
 
@@ -331,7 +399,7 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: components + fluids port"]
+    #[ignore = "pending: correlations port + heos adapter (HeatedPipe seam: miropolskii_pipe_h)"]
     fn heated_pipe_miropolskii_branch_honours_the_threaded_closure_params() {
         // HeatedPipe(10, 0.015875, 1.5e-6, 0, 50, 300, "miropolskii", closure):
         // defaults == omitted bit-equal; doubled leading coefficient doubles the

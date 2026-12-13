@@ -2,7 +2,7 @@
 //!
 //! Each component implements [`BranchComponent`]: a pressure drop
 //! `ΔP(ṁ, ρ, μ, …)` evaluated for plain numbers and — where the TypeScript has
-//! a `pressureDropDual` — for forward-mode [`Dual`](crate::dual::Dual)s, plus
+//! a `pressureDropDual` — for forward-mode [`Dual`]s, plus
 //! optional heat exchange, stateful time integration and geometry accessors.
 //! One module per component:
 //!
@@ -140,14 +140,14 @@ pub type ComponentResult<T> = Result<T, ComponentError>;
 /// (`t, T, fluid, pFrom, pTo` in TypeScript).
 #[derive(Clone, Copy, Default)]
 pub struct DropContext<'a> {
-    /// Solver time [s]; `None` for steady solves.
+    /// Solver time \[s\]; `None` for steady solves.
     pub t: Option<f64>,
-    /// Upstream temperature [K] when known.
+    /// Upstream temperature \[K\] when known.
     pub temperature: Option<f64>,
     /// The branch's working fluid (shared handle: user components keep it
     /// for the duration of a call).
     pub fluid: Option<&'a SharedFluid>,
-    /// Endpoint pressures [Pa] (used by pressure-sensing components).
+    /// Endpoint pressures \[Pa\] (used by pressure-sensing components).
     pub p_from: Option<f64>,
     pub p_to: Option<f64>,
 }
@@ -211,7 +211,7 @@ pub trait BranchComponent: Send + Sync + fmt::Debug {
         None
     }
 
-    /// `ΔP = P_from − P_to` [Pa] for mass flow `mdot` [kg/s] (signed).
+    /// `ΔP = P_from − P_to` \[Pa\] for mass flow `mdot` \[kg/s\] (signed).
     fn pressure_drop(
         &self,
         mdot: f64,
@@ -241,19 +241,19 @@ pub trait BranchComponent: Send + Sync + fmt::Debug {
         Err(ComponentError::NoDualPath(self.type_name()))
     }
 
-    /// Flow area [m²] (`area`).
+    /// Flow area \[m²\] (`area`).
     fn area(&self) -> Option<f64> {
         None
     }
 
-    /// Hydraulic diameter 4A/P [m] for non-circular sections — the Reynolds
+    /// Hydraulic diameter 4A/P \[m\] for non-circular sections — the Reynolds
     /// length scale in reported results.  `None` = the circle-equivalent
     /// diameter of `area`.
     fn hydraulic_diameter(&self) -> Option<f64> {
         None
     }
 
-    /// Initial ṁ guess [kg/s] used when the branch sets no `initialMdot`.
+    /// Initial ṁ guess \[kg/s\] used when the branch sets no `initialMdot`.
     /// `None` = the network-wide default (0.1 kg/s), which is many orders of
     /// magnitude too large for a microchannel.
     fn default_initial_mdot(&self) -> Option<f64> {
@@ -283,7 +283,7 @@ pub trait BranchComponent: Send + Sync + fmt::Debug {
         None
     }
 
-    /// Elevation change from → to [m] (0 for components without one).
+    /// Elevation change from → to \[m\] (0 for components without one).
     fn elevation_change(&self) -> f64 {
         0.0
     }
@@ -293,7 +293,7 @@ pub trait BranchComponent: Send + Sync + fmt::Debug {
         false
     }
 
-    /// Heat rate [W] to the stream (`getBranchHeat`).
+    /// Heat rate \[W\] to the stream (`getBranchHeat`).
     fn branch_heat(
         &self,
         _mdot: f64,

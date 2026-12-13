@@ -1,5 +1,5 @@
 //! Hand-written query layer over the generated CoolProp HEOS fluid catalogue
-//! ([`catalogue_data`](super::catalogue_data), regenerated with
+//! (`catalogue_data`, regenerated with
 //! `scripts/rust-port/gen-fluid-catalogue.ts`).
 //!
 //! Everything here is synchronous, side-effect free and independent of the

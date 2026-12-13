@@ -37,7 +37,7 @@ impl CavitatingVenturi {
         }
     }
 
-    /// Mass flow [kg/s].  A fluid without an EOS (no vapour-pressure curve)
+    /// Mass flow \[kg/s\].  A fluid without an EOS (no vapour-pressure curve)
     /// yields 0, as in TypeScript (`!(fluid instanceof RealFluid)`); a failed
     /// saturation-pressure or density evaluation is an `Err`.
     pub fn mass_flow(

@@ -80,16 +80,22 @@ impl Bend {
         table[table.len() - 1][1]
     }
 
-    pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S, mu: S) -> S {
-        let a = self.flow_area();
-        let v = mdot / (rho * a);
-        let re = (rho * v.abs() * self.diameter) / mu;
-        let f = darcy_friction_factor(
+    /// Darcy friction factor of the arc at Reynolds number `re` (shared with
+    /// `Pipe`).
+    pub fn friction_factor<S: Scalar>(&self, re: S) -> S {
+        darcy_friction_factor(
             re,
             self.roughness / self.diameter,
             &self.friction_params,
             PO_CIRCULAR,
-        );
+        )
+    }
+
+    pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S, mu: S) -> S {
+        let a = self.flow_area();
+        let v = mdot / (rho * a);
+        let re = (rho * v.abs() * self.diameter) / mu;
+        let f = self.friction_factor(re);
 
         let k90 = self.k90();
         let k_bend = k90 * js_pow(self.angle / 90.0, 0.85);

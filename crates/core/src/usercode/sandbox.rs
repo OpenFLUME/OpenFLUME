@@ -28,10 +28,10 @@
 //!
 //! # `args` (a Rhai object map)
 //!
-//! `pressure_drop(args)`: `mdot` [kg/s, signed], `rho`, `mu`, `t` [s], `params`
+//! `pressure_drop(args)`: `mdot` [kg/s, signed], `rho`, `mu`, `t` \[s\], `params`
 //! (map of numbers: metadata defaults merged with branch overrides), and —
-//! each *absent* (`()`) when unknown — `T` [K], `pFrom`, `pTo` [Pa], `area`
-//! [m²], `fluid`.
+//! each *absent* (`()`) when unknown — `T` \[K\], `pFrom`, `pTo` \[Pa\], `area`
+//! \[m²\], `fluid`.
 //!
 //! `heat(args)`: `mdot`, `Tup`, `cp`, `params`, and optionally `P`, `h`,
 //! `area`, `fluid`.

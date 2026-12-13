@@ -17,21 +17,21 @@ use crate::js_compat::{js_max, js_min};
 /// The `PropsSI` surface the limits and clamps need.  Every method may fail
 /// (the TypeScript wraps each call in `try/catch` and keeps a default).
 pub trait EosProbe: Send + Sync {
-    /// Minimum valid temperature `TMIN` [K].
+    /// Minimum valid temperature `TMIN` \[K\].
     fn t_min(&self) -> FluidResult<f64>;
-    /// Maximum valid temperature `TMAX` [K].
+    /// Maximum valid temperature `TMAX` \[K\].
     fn t_max(&self) -> FluidResult<f64>;
-    /// Triple-point temperature `TTRIPLE` [K].
+    /// Triple-point temperature `TTRIPLE` \[K\].
     fn t_triple(&self) -> FluidResult<f64>;
-    /// Saturation pressure at `(T, Q)` [Pa].
+    /// Saturation pressure at `(T, Q)` \[Pa\].
     fn p_sat_tq(&self, t: f64, quality: f64) -> FluidResult<f64>;
-    /// Mass enthalpy at saturation `(T, Q)` [J/kg].
+    /// Mass enthalpy at saturation `(T, Q)` \[J/kg\].
     fn h_tq(&self, t: f64, quality: f64) -> FluidResult<f64>;
-    /// Mass enthalpy at `(T, P)` [J/kg].
+    /// Mass enthalpy at `(T, P)` \[J/kg\].
     fn h_tp(&self, t: f64, p: f64) -> FluidResult<f64>;
     /// Mass density at saturation `(T, Q)` [kg/m³].
     fn rho_tq(&self, t: f64, quality: f64) -> FluidResult<f64>;
-    /// Melting temperature at pressure `p` [K]; `None` when the fluid has no
+    /// Melting temperature at pressure `p` \[K\]; `None` when the fluid has no
     /// melting line or the query is rejected.
     fn melting_temperature(&self, p: f64) -> Option<f64>;
 }
