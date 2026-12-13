@@ -220,6 +220,46 @@ fn round_trips_through_the_fn_text_projection() {
     );
 }
 
+fn rect_network(component: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "meta": { "name": "rect", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 200 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "a", "type": "boundary", "x": 0, "y": 0, "pressure": 101326, "temperature": 300 },
+            { "id": "b", "type": "boundary", "x": 0, "y": 0, "pressure": 101325, "temperature": 300 },
+        ],
+        "branches": [{ "id": "c", "from": "a", "to": "b", "component": component }],
+    })
+}
+
+fn validate_rect(component: serde_json::Value) -> Vec<String> {
+    use openflume_core::config::decode_network_config;
+    openflume_core::validate::validate_network(
+        &decode_network_config(&rect_network(component)).unwrap(),
+    )
+}
+
+#[test]
+fn rejects_non_positive_geometry_and_negative_roughness() {
+    let errs = validate_rect(serde_json::json!({
+        "type": "rectChannel", "width": 0, "height": -1, "length": 0.01, "roughness": -1e-6,
+    }));
+    assert!(errs.contains(&"Rect channel c width must be positive".to_string()));
+    assert!(errs.contains(&"Rect channel c height must be positive".to_string()));
+    assert!(errs.iter().any(|e| e.contains("roughness")));
+}
+
+#[test]
+fn accepts_formula_bound_geometry() {
+    // The validate half of the TS case; the steady solve against the
+    // laminar-resistance reference is pending the solver port.
+    let errs = validate_rect(serde_json::json!({
+        "type": "rectChannel", "width": { "expr": "2 * 50e-6" }, "height": 50e-6, "length": 0.01,
+    }));
+    assert_eq!(errs, Vec::<String>::new());
+}
+
 mod pending {
     macro_rules! pending {
         ($($name:ident: $why:literal => $what:literal,)*) => {$(
@@ -235,10 +275,8 @@ mod pending {
             "rectChannel › 'solves a single channel…' › velocity/reynolds results and iterations < 10",
         matches_an_independent_linear_nodal_solve_on_a_wheatstone_bridge: "pending: solver port" =>
             "rectChannel › Wheatstone bridge of channels",
-        accepts_formula_bound_geometry: "pending: param_bindings port" =>
-            "rectChannel › 'accepts formula-bound geometry'",
-        rejects_non_positive_geometry_and_negative_roughness: "pending: validate port" =>
-            "rectChannel validation › rejects non-positive geometry",
+        solves_formula_bound_geometry: "pending: solver port" =>
+            "rectChannel › 'accepts formula-bound geometry' › solveSteady mdot/RHO = 1000 / rectLaminarResistance(100e-6, 50e-6, 0.01, MU) (the validate half runs above)",
         solver_zero_flow_secant_bypass_via_component_pressure_drop: "pending: solver port" =>
             "rectChannel › componentPressureDrop(m, rho, mu, ch) === ch.pressureDrop(m, rho, mu) at m = 1e-9",
     }

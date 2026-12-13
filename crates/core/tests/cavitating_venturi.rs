@@ -236,6 +236,44 @@ fn transition_smoothness_mdot_is_continuous_and_derivative_bounded_through_pv() 
     assert!(max_deriv < 2e-7, "{max_deriv}");
 }
 
+/// `validateNetwork` cases of the "CavitatingVenturi component" block.
+mod validation {
+    use super::*;
+    use openflume_core::config::decode_network_config;
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+
+    fn make_config(fluid: Value) -> Value {
+        json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": fluid,
+            "nodes": [
+                { "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN, "temperature": T_IN },
+                { "id": "out", "type": "boundary", "x": 1, "y": 0, "pressure": P_V * 0.5, "temperature": T_IN },
+            ],
+            "branches": [{ "id": "cv", "from": "in", "to": "out",
+                           "component": { "type": "cavitatingVenturi", "throatArea": a_throat(), "cd": CD } }],
+        })
+    }
+
+    fn validate(config: &Value) -> Vec<String> {
+        validate_network(&decode_network_config(config).unwrap())
+    }
+
+    #[test]
+    fn validates_with_zero_errors_for_real_fluid() {
+        let cfg = make_config(json!({ "model": "realFluid", "params": { "fluidName": "NitrousOxide" } }));
+        assert_eq!(validate(&cfg), Vec::<String>::new());
+    }
+
+    #[test]
+    fn rejects_non_real_fluid_model() {
+        let cfg = make_config(json!({ "model": "incompressible", "preset": "water" }));
+        assert!(validate(&cfg).iter().any(|e| e.contains("realFluid")));
+    }
+}
+
 mod pending {
     macro_rules! pending {
         ($($name:ident: $why:literal => $what:literal,)*) => {$(
@@ -247,8 +285,6 @@ mod pending {
         )*};
     }
     pending! {
-        validates_with_zero_errors_for_real_fluid: "pending: validate port" => "cavitatingVenturi › validates with zero errors for realFluid",
-        rejects_non_real_fluid_model: "pending: validate port" => "cavitatingVenturi › rejects non-realFluid fluid model",
         network_cavitating_regime_with_nitrous_oxide: "pending: heos adapter + solver port" => "cavitatingVenturi › cavitating regime (N2O, 1%)",
         network_downstream_independence_with_nitrous_oxide: "pending: heos adapter + solver port" => "cavitatingVenturi › downstream independence (N2O, 0.5%)",
         network_non_cavitating_regime_with_nitrous_oxide: "pending: heos adapter + solver port" => "cavitatingVenturi › non-cavitating regime (N2O)",

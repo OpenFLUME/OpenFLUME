@@ -2,8 +2,9 @@
 //! (Young–Laplace / Cho et al. thresholds, the per-state pressure drop and
 //! its dual twin, snapshot/restore).  The dynamic cases (Washburn filling,
 //! Jurin rise, T-junction splitting, pinning/valves/air traps, adaptive
-//! stepping, text format, validation) need `capillary::CapillaryNetwork`, the
-//! transient solver and the validator, and are `pending` stubs at the bottom.
+//! stepping, text format, validation) need `capillary::CapillaryNetwork` and the
+//! transient solver and are `pending` stubs at the bottom; the validation and
+//! text-format cases run in `validation_and_text_format`.
 
 use openflume_core::components::capillary_channel::FillSide;
 use openflume_core::components::{
@@ -283,7 +284,138 @@ mod pending {
         is_transactional_across_adaptive_candidates: "pending: capillary + transient port" => "solver integration › snapshot/advance/restore",
         progress_snapshots_carry_capillary_histories: "pending: capillary + transient port" => "solver integration › progress snapshots",
         gives_the_solver_an_analytic_jacobian_that_matches_finite_differences: "pending: solver port" => "solver integration › probeJacobians",
-        validation_requires_an_incompressible_liquid_and_rejects_bad_states: "pending: validate port" => "capillary validation (4 cases)",
-        round_trips_through_the_fn_text_projection_stop_valve_and_wetness: "pending: validate port" => "capillary text format",
+    }
+}
+
+/// `capillary validation and text format` of `capillaryChannel.test.ts`.
+mod validation_and_text_format {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::text::{parse_text, serialize_text};
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+
+    const P0: f64 = 101325.0;
+
+    /// `cap(extra)`: a 100 µm × 50 µm × 5 mm channel at 30° contact angle.
+    fn cap(extra: Value) -> Value {
+        let mut c = json!({
+            "type": "capillaryChannel", "width": 100e-6, "height": 50e-6,
+            "length": 5e-3, "contactAngle": 30,
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            c[k] = v.clone();
+        }
+        c
+    }
+
+    /// `net(nodes, branches)`: nodes are `(id, internal, wet)`.
+    fn net(nodes: &[(&str, bool, Option<bool>)], branches: &[(&str, &str, &str, Value)]) -> Value {
+        json!({
+            "meta": { "name": "capillary", "version": 2 },
+            "settings": { "mode": "transient", "tolerance": 1e-9, "maxIterations": 200,
+                          "dt": 1e-3, "endTime": 0.1 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": nodes.iter().map(|(id, internal, wet)| {
+                let mut n = json!({
+                    "id": id, "type": if *internal { "internal" } else { "boundary" },
+                    "x": 0, "y": 0, "pressure": P0, "temperature": 300,
+                });
+                if *internal { n["volume"] = json!(1e-12); }
+                if let Some(w) = wet { n["initiallyWet"] = json!(w); }
+                n
+            }).collect::<Vec<_>>(),
+            "branches": branches.iter().map(|(id, from, to, c)| {
+                json!({ "id": id, "from": from, "to": to, "component": c })
+            }).collect::<Vec<_>>(),
+        })
+    }
+
+    fn validate(config: &Value) -> Vec<String> {
+        validate_network(&decode_network_config(config).unwrap())
+    }
+
+    #[test]
+    fn requires_an_incompressible_liquid() {
+        let mut cfg = net(
+            &[("in", false, Some(true)), ("out", false, None)],
+            &[("c", "in", "out", cap(json!({})))],
+        );
+        cfg["fluid"] = json!({ "model": "idealGas", "preset": "air" });
+        assert!(validate(&cfg).iter().any(|e| e.contains("requires an incompressible")));
+    }
+
+    #[test]
+    fn forbids_ordinary_components_on_dry_nodes() {
+        let cfg = net(
+            &[("in", false, Some(true)), ("J", true, Some(false)), ("out", false, None)],
+            &[
+                ("c", "in", "J", cap(json!({}))),
+                ("p", "J", "out",
+                 json!({ "type": "pipe", "length": 0.01, "diameter": 1e-4, "roughness": 0 })),
+            ],
+        );
+        assert!(validate(&cfg).iter().any(|e| e.starts_with("Node J starts dry")));
+    }
+
+    #[test]
+    fn rejects_initial_states_that_enclose_gas_or_start_liquid_at_a_dry_node() {
+        let cfg = net(
+            &[("a", false, Some(true)), ("b", false, Some(true)), ("c", false, None), ("d", false, None)],
+            &[
+                ("between", "a", "b", cap(json!({}))),
+                ("partial", "a", "b", cap(json!({ "initialFill": 0.5 }))),
+                ("fromDry", "c", "d", cap(json!({ "initialFill": 0.3 }))),
+                ("primed", "a", "b", cap(json!({ "initialFill": 1 }))),
+            ],
+        );
+        let errs = validate(&cfg);
+        assert!(errs.iter().any(|e| e.contains("between starts empty between two wet")));
+        assert!(errs.iter().any(|e| e.contains("partial starts partly filled")));
+        assert!(errs.iter().any(|e| e.contains("fromDry starts 30% filled from node c")));
+        assert!(!errs.iter().any(|e| e.starts_with("Capillary channel primed")));
+    }
+
+    #[test]
+    fn rejects_a_stop_valve_that_cannot_hold_a_meniscus_and_out_of_range_parameters() {
+        // `stopValve.end: "middle"` of the TS case is a decode error here
+        // (closed enum); the other out-of-range parameters are validated.
+        let mut cfg = net(
+            &[("in", false, Some(true)), ("out", false, None)],
+            &[
+                ("weak", "in", "out", cap(json!({ "stopValve": {} }))),
+                ("bad", "in", "out",
+                 cap(json!({ "contactAngle": 200, "gasViscosity": 0, "initialFill": 2,
+                             "stopValve": { "end": "middle", "burstPressure": -5 } }))),
+            ],
+        );
+        assert!(decode_network_config(&cfg).is_err());
+        cfg["branches"][1]["component"]["stopValve"]["end"] = json!("to");
+        let errs = validate(&cfg);
+        assert!(errs.iter().any(|e| e.contains("weak stopValve cannot hold")));
+        for frag in [
+            "bad contactAngle",
+            "bad gasViscosity",
+            "bad initialFill",
+            "bad stopValve.burstPressure",
+        ] {
+            assert!(errs.iter().any(|e| e.contains(frag)), "{frag}: {errs:?}");
+        }
+    }
+
+    #[test]
+    fn round_trips_through_the_fn_text_projection_stop_valve_and_wetness_included() {
+        let cfg = decode_network_config(&net(
+            &[("in", false, Some(true)), ("out", false, Some(false))],
+            &[("c", "in", "out",
+               cap(json!({ "contactAngle": 100, "contactAngleBottom": 60, "initialFill": 0.25,
+                           "stopValve": { "end": "to", "expansionAngle": 60 } })))],
+        ))
+        .unwrap();
+        let parsed = parse_text(&serialize_text(&cfg));
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let parsed = parsed.config.unwrap();
+        assert_eq!(parsed.branches[0].component, cfg.branches[0].component);
+        let wet: Vec<_> = parsed.nodes.iter().map(|n| n.initially_wet).collect();
+        assert_eq!(wet, [Some(true), Some(false)]);
     }
 }
