@@ -6,7 +6,9 @@
 //! * [`formula_tokens`] tolerant tokenizer / reference segmenter for the
 //!   visual formula editor.
 //! * [`rewrite_ids`]    entity-id rewriting inside formula source.
+//! * [`sandbox`]        Rhai sandbox for user-authored branch components.
 
 pub mod expression;
 pub mod formula_tokens;
 pub mod rewrite_ids;
+pub mod sandbox;

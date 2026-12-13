@@ -3,12 +3,14 @@
 pub mod chemistry;
 pub mod closure_params;
 pub mod combustion;
+pub mod components;
 pub mod config;
 pub mod constants;
 pub mod dar_hartwig;
 pub mod diagnostics;
 pub mod dual;
 pub mod fluid_front;
+pub mod fluids;
 pub mod graph;
 pub mod js_compat;
 pub mod perf;

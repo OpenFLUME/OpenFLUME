@@ -104,34 +104,35 @@ Example: `PORT=8080 LIBRARY_DIR=~/my-components npm run serve:dist`
 ## File format
 
 - Files must live under `library/components/` (or `$LIBRARY_DIR`) and end in
-  **`.component.js`**. Subdirectories are scanned recursively; every other
-  file is ignored.
-- Each file calls the ambient **`defineComponent({...})`** exactly once. The
-  app injects that function when evaluating the file — component files have
-  **no imports and no exports** and must be fully self-contained.
-- The current definition shape is
-  `defineComponent({ metadata: { name, label?, params? }, pressureDrop, heat? })`.
-  `metadata.params` is an array of
-  `{ name, label?, unit?, default, min?, max? }`; every `default` is a finite
-  number. Branches reference `metadata.name` and supply per-instance `params`
-  and an optional contextual `area`.
-- `pressureDrop(args)` receives `mdot`, `rho`, `mu`, `t`, optional `T`,
-  `pFrom`, `pTo`, `area`, frozen `params`, and a branch-scoped read-only
-  `fluid` property accessor. It returns a finite pressure drop in Pa. It
-  cannot access registers, the network, or solver internals.
+  **`.component.rhai`** (Rust port; the TypeScript server still scans the
+  legacy `.component.js` twins until it is removed). Subdirectories are
+  scanned recursively; every other file is ignored.
+- Each file is a self-contained [Rhai](https://rhai.rs) script with **no
+  imports and no exports**. It declares a `metadata` map
+  (`name`, `label?`, `description?`, `version?`, `params?`) and the functions
+  `pressure_drop(args)` and, optionally, `heat(args)`. `metadata.params` is an
+  array of `#{ name, label?, unit?, "default", min?, max? }` (quote `"default"`:
+  it is a reserved word in Rhai); every default is a finite number. Branches
+  reference `metadata.name` and supply per-instance `params` and an optional
+  contextual `area`.
+- `pressure_drop(args)` receives `mdot`, `rho`, `mu`, `t`, optional `T`,
+  `pFrom`, `pTo`, `area` (absent = `()`), `params`, and a branch-scoped
+  read-only `fluid` property accessor. It returns a finite pressure drop in Pa.
+  It cannot access registers, the network, or solver internals.
 - Optional `heat(args)` receives `mdot`, `Tup`, `cp`, optional `P`, `h`,
   `area`, `params`, and `fluid`, and returns a finite heat rate in W.
-- See [`components/example-resistance.component.js`](components/example-resistance.component.js)
+- See [`components/example-resistance.component.rhai`](components/example-resistance.component.rhai)
   for a complete, commented template modeled on the built-in K-factor
   resistance.
 
 ## Trust model — read this before adding files
 
-**Component files are executable JavaScript.** Discovery and solver compilation
-use `new Function` in strict mode. This limits convenient lexical inputs but is
-not a security boundary: code can still reach browser globals. Loading
-embedded source that does not match the local library triggers a consent prompt
-remembered by source hash, but local-library files are treated as trusted code.
+**Component files are code**, but they run in a sandboxed Rhai engine: no
+file-system, network or module access, no clock, no `eval`, and bounded
+operations/recursion/sizes (see `docs/usercode.md`, "Security Model"). A
+component can only return a number; it can still silently change your physics,
+so review it like source. Loading embedded source that does not match the
+local library triggers a consent prompt remembered by source hash.
 
 Therefore:
 

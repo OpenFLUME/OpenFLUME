@@ -53,3 +53,7 @@ required-features = ["scientific"]
 [[test]]
 name = "physics_golden"
 required-features = ["scientific"]
+
+[[test]]
+name = "cavitating_venturi"
+required-features = ["scientific"]

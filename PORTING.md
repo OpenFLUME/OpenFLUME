@@ -89,6 +89,13 @@ Read `AGENTS.md` first. Then:
   `--check` byte-compares the committed file). The committed file was produced from the TS
   tables by `scripts/rust-port/cea_tables_from_ts.py` through the generator's emitter, and
   verified bit-identical (all 6600 numbers). The file is `#[rustfmt::skip]`.
+- **Fluids and components** (`fluids`, `components`): `Arc<dyn FluidModel>` (`components::SharedFluid`),
+  real-fluid-only API via `fluid.as_real() -> Option<&dyn RealFluidApi>` (no downcasting); fallible
+  property methods return `FluidResult`. Components implement `BranchComponent`
+  (`pressure_drop`/`pressure_drop_dual` taking a `DropContext`; one generic `drop_generic<S: Scalar>`
+  per component; `supports_dual()` false ⇒ FD column). Solver special cases downcast with
+  `as_any()`, `as_pipe()` covers Pipe + HeatedPipe (`instanceof Pipe`). Stateful components use
+  `advance_state`/`snapshot_state`/`restore_state`.
 - Golden cross-checks against the TypeScript implementation for the leaves live in
   `crates/core/tests/golden/` (`gen_*.ts` regenerate them with `npx tsx`).
 
@@ -106,8 +113,8 @@ re-enabled):
 - `tests/outer_cycle.rs` — `fires_on_a_periodic_outer_orbit_and_leaves_the_result_bit_identical`: pending `transient`.
 - `tests/diagnostics.rs` — `h_floor_clamp_counter_fires_when_the_clamp_binds…` (pending `correlations`, real fluids);
   slow chilldown baseline (pending `transient`; stays `#[ignore = "slow: …"]`).
-- Not ported (belongs to the Rhai sandbox port of `usercode::sandbox`): the `defineComponent compiler`
-  block of `usercode.test.ts`.
+- The `defineComponent compiler` block of `usercode.test.ts` is ported (rewritten for Rhai) in
+  `tests/usercode_sandbox.rs`.
 
 - `crates/core/tests/config.rs` — pending: `validate` port (`validate_network` is a
   stub returning no issues, `crates/core/src/validate/mod.rs`; replace it and
@@ -149,6 +156,37 @@ re-enabled):
     `transient`/`solver`), `species_validation.rs`, `validate_reactions.rs` (pending `validate`):
     the TS cases are solver/validator-level; the chemistry model-level equivalents run in `reacting_flow.rs`.
 
+### Pending: fluids / components / user components (this port)
+
+Network-level cases stay as `#[ignore]` stubs naming the TS case; port their bodies when the
+dependency lands.
+
+- `tests/fluid_catalogue.rs` — `validate_network_with_the_full_catalogue` (5): pending `validate`.
+- `tests/fluid_capabilities.rs` — `the_coolprop_backed_model_declares_…`: pending heos adapter (`RealFluid`).
+- `tests/clamp_to_valid_ph.rs` (3) and `tests/mixed_eos.rs` (4): pending heos adapter (+ `validate`,
+  solver, transient). The clamp algorithm itself is covered by the unit tests in `fluids::clamp`.
+- `tests/components.rs::pending` (13): `components.test.ts`/`components2.test.ts` network cases
+  (Bend/AreaChange/FlowSource/Regulator/gas-orifice/HeatedPipe networks): pending `solver`/`transient`.
+  Their single-branch analogues are active, solved by bisection on the component's own momentum
+  balance.
+- `tests/dynamic_check_valve.rs` (2): transient network cases — pending `transient`.
+- `tests/area_change_reversal.rs` (2), `tests/orifice_reverse_flow.rs` (5): pending `solver`/
+  `transient` (+ heos adapter for the `realFluid` variants).
+- `tests/rect_channel.rs` (5): Wheatstone bridge, single-channel results (`velocity`/`reynolds`),
+  turbulent solve, zero-flow-secant bypass — `solver`; formula-bound geometry — `param_bindings`;
+  geometry validation — `validate`.
+- `tests/capillary_channel.rs` (18): all dynamic cases (`capillary::CapillaryNetwork`, `transient`),
+  steady/Jacobian probes (`solver`), validation + text format (`validate`).
+- `tests/cavitating_venturi.rs` (scientific; 6): validation (`validate`), N₂O network/transition cases
+  (heos adapter). The component cases run against an analytic stand-in `RealFluidApi`.
+- `tests/declarative_components.rs::pending` (5): `usercodeIntegration` solver cases and the
+  `validation of declarative/user components` block.
+- `HeatedPipe` seam: `components::heated_pipe::MiropolskiiPipeH`; `ConstructEnv::new` passes
+  `miropolskii_pipe_h_pending` (fails loudly). When `correlations` lands, pass its
+  `miropolskii_pipe_h` there (one line) and enable `heated_pipe_miropolskii_branch_honours_…`.
+- Not ported (unrepresentable): TS "throws on an unknown component type" — the typed schema rejects
+  `type: "banana"` at decode time.
+
 ## Shared schema types
 
 `crates/core/src/schema/` owns every persisted type. Modules that port a
@@ -187,7 +225,7 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | `usercode::expression`     | `usercode/expression.ts`                 | done   |
 | `usercode::formula_tokens` | `usercode/formulaTokens.ts`              | done   |
 | `usercode::rewrite_ids`    | `usercode/rewriteIds.ts`                 | done   |
-| `usercode::sandbox`        | `usercode/sandbox.ts` (JS → Rhai)        | todo   |
+| `usercode::sandbox`        | `usercode/sandbox.ts` (JS → Rhai)        | done   |
 | `closure_params`           | `closureParams.ts`                       | done   |
 | `stiff_ode`                | `stiffOde.ts`                            | done   |
 | `graph`, `topology`        | `graph.ts`, `topology.ts`                | done   |
@@ -195,8 +233,8 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | `solver::linalg`           | `solver/linalg.ts`                       | done   |
 | `solver::outer_cycle`      | `solver/outerCycle.ts`                   | done   |
 | `js_compat` (new)          | JS `Math.*`/`%`/`String(n)` semantics    | done   |
-| `fluids`                   | `fluids/*`                               | todo   |
-| `components`               | `components/*`, `componentFactory.ts`    | todo   |
+| `fluids`                   | `fluids/*` (analytic models, mixtures, catalogue, clamps; `RealFluid` waits for `openflume-heos`) | done (except `RealFluid`) |
+| `components`               | `components/*`, `componentFactory.ts`    | done (HeatedPipe boiling via seam, see below) |
 | `correlations`             | `correlations/*`, `correlations.ts`      | todo   |
 | `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | done (model); correlation-wrapper/solver-level tests pending |
 | `combustion`, `chemistry`, `constants` | `combustion/*`, `chemistry.ts`, `constants.ts` | done (model); junction/solver-level tests pending |
