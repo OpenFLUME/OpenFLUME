@@ -1,0 +1,19 @@
+// Fluid Network config v2
+network "Sanity: conduction ladder + lumped cooldown" {
+settings: {"mode":"transient","dt":1,"endTime":500,"tolerance":1e-9,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","preset":"water"}
+node "dummy_in" boundary @ (0, 300) data: {"pressure":100000,"temperature":300,"label":"Dummy in","position":{"x":0,"y":0,"z":0}}
+node "stream" boundary @ (200, 300) data: {"pressure":100000,"temperature":300,"label":"Stream 300 K","position":{"x":1,"y":0,"z":0}}
+solid "amb_cold" ambient @ (0, 0) data: {"position":{"x":0,"y":0,"z":0},"temperature":300,"label":"Cold 300 K"}
+solid "s1" solid @ (80, 0) data: {"position":{"x":0.1,"y":0,"z":0},"temperature":300,"mass":0.1,"cp":100,"label":"expect 325 K"}
+solid "s2" solid @ (160, 0) data: {"position":{"x":0.2,"y":0,"z":0},"temperature":300,"mass":0.1,"cp":100,"label":"expect 350 K"}
+solid "s3" solid @ (240, 0) data: {"position":{"x":0.3,"y":0,"z":0},"temperature":300,"mass":0.1,"cp":100,"label":"expect 375 K"}
+solid "amb_hot" ambient @ (320, 0) data: {"position":{"x":0.4,"y":0,"z":0},"temperature":400,"label":"Hot 400 K"}
+solid "solid_cool" solid @ (160, 150) data: {"position":{"x":0.2,"y":0,"z":0},"temperature":400,"mass":1,"cp":100,"label":"expect 336.8 K @ 100 s"}
+branch "dummy_pipe": "dummy_in" -> "stream" pipe data: {"label":"Dummy pipe","length":1,"diameter":0.1,"roughness":0}
+conductor "c_cold_s1": "amb_cold" -> "s1" conduction data: {"label":"Cond cold-s1","k":100,"area":0.01,"length":0.1}
+conductor "c_s1_s2": "s1" -> "s2" conduction data: {"label":"Cond s1-s2","k":100,"area":0.01,"length":0.1}
+conductor "c_s2_s3": "s2" -> "s3" conduction data: {"label":"Cond s2-s3","k":100,"area":0.01,"length":0.1}
+conductor "c_s3_hot": "s3" -> "amb_hot" conduction data: {"label":"Cond s3-hot","k":100,"area":0.01,"length":0.1}
+conductor "c_conv": "solid_cool" -> "stream" convection data: {"label":"Conv cool-stream","h":10,"area":0.1}
+}

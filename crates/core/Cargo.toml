@@ -18,6 +18,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 rhai = { workspace = true }
+indexmap = { version = "2", features = ["serde"] }
+serde_path_to_error = "0.1"
 
 [dev-dependencies]
 approx = { workspace = true }

@@ -1,0 +1,29 @@
+// Fluid Network config v2
+network "Water distribution network" {
+settings: {"mode":"steady","tolerance":1e-8,"maxIterations":500,"relaxation":0.8}
+fluid: {"model":"incompressible","preset":"water"}
+node "SRC" boundary @ (2, 2) data: {"pressure":200000,"temperature":300,"label":"Supply","position":{"x":0,"y":0,"z":0}}
+node "N0" internal @ (154, 4) data: {"pressure":400000,"temperature":300,"label":"Pump out","position":{"x":0.5,"y":0,"z":0}}
+node "N1" internal @ (304, 4) data: {"pressure":350000,"temperature":300,"label":"Header","position":{"x":5.5,"y":0,"z":0}}
+node "N2" internal @ (454, 124) data: {"pressure":300000,"temperature":300,"label":"Leg1 mid","position":{"x":12,"y":3,"z":3}}
+node "N3" internal @ (454, 4) data: {"pressure":300000,"temperature":300,"label":"Leg2 mid","position":{"x":13.5,"y":0,"z":0}}
+node "N4" internal @ (454, -116) data: {"pressure":300000,"temperature":300,"label":"Leg3 mid","position":{"x":12,"y":-3,"z":-3}}
+node "N5" internal @ (604, 4) data: {"pressure":250000,"temperature":300,"label":"Return merge","position":{"x":14,"y":0,"z":0}}
+node "N6" internal @ (754, -71) data: {"pressure":200000,"temperature":300,"label":"Return low","position":{"x":19.5,"y":-2,"z":0}}
+node "N7" internal @ (754, 79) data: {"pressure":200000,"temperature":300,"label":"Return high","position":{"x":19.5,"y":2,"z":0}}
+node "D_LOW" boundary @ (902, -73) data: {"pressure":150000,"temperature":300,"label":"Discharge low","position":{"x":19.5,"y":-2,"z":-5}}
+node "D_HIGH" boundary @ (902, 77) data: {"pressure":120000,"temperature":300,"label":"Discharge high","position":{"x":19.5,"y":2,"z":5}}
+branch "pump": "SRC" -> "N0" pump data: {"label":"Pump","curve":[[0,300000],[0.01,250000],[0.02,150000],[0.03,50000]]}
+branch "main": "N0" -> "N1" pipe data: {"label":"Main header","length":5,"diameter":0.05,"roughness":0.00001}
+branch "leg1_p": "N1" -> "N2" pipe data: {"label":"Leg1 pipe","length":8,"diameter":0.03,"roughness":{"expr":"pipe('main').roughness"},"elevationChange":3}
+branch "leg1_v": "N2" -> "N5" valve data: {"label":"Leg1 valve","area":0.001,"cd":0.6,"position":0.5}
+branch "leg2_p": "N1" -> "N3" pipe data: {"label":"Leg2 pipe","length":{"expr":"pipe('leg1_p').length"},"diameter":{"expr":"pipe('leg1_p').diameter"},"roughness":{"expr":"pipe('main').roughness"},"elevationChange":0}
+branch "leg2_v": "N3" -> "N5" valve data: {"label":"Leg2 valve","area":{"expr":"branch('leg1_v').area"},"cd":{"expr":"branch('leg1_v').cd"},"position":0.8}
+branch "leg3_p": "N1" -> "N4" pipe data: {"label":"Leg3 pipe","length":{"expr":"pipe('leg1_p').length"},"diameter":{"expr":"pipe('leg1_p').diameter"},"roughness":{"expr":"pipe('main').roughness"},"elevationChange":-3}
+branch "leg3_v": "N4" -> "N5" valve data: {"label":"Leg3 valve","area":{"expr":"branch('leg1_v').area"},"cd":{"expr":"branch('leg1_v').cd"},"position":1}
+branch "ret1": "N5" -> "N6" pipe data: {"label":"Return low","length":6,"diameter":0.04,"roughness":{"expr":"pipe('main').roughness"}}
+branch "ret2": "N5" -> "N7" pipe data: {"label":"Return high","length":{"expr":"pipe('ret1').length"},"diameter":{"expr":"pipe('ret1').diameter"},"roughness":{"expr":"pipe('main').roughness"}}
+branch "dis_low": "N6" -> "D_LOW" pipe data: {"label":"Discharge low","length":4,"diameter":{"expr":"pipe('ret1').diameter"},"roughness":{"expr":"pipe('main').roughness"},"elevationChange":-5}
+branch "dis_high": "N7" -> "D_HIGH" pipe data: {"label":"Discharge high","length":{"expr":"pipe('dis_low').length"},"diameter":{"expr":"pipe('ret1').diameter"},"roughness":{"expr":"pipe('main').roughness"},"elevationChange":5}
+note "overview" @ (-15, 195) data: {"text":"A pump pushes water through pipes to three paths.\nEach path has a valve that can be partly open.\nSome pipes go up or down, which changes how hard the pump must work.\nChange valve settings to send more or less flow down each path.","width":270}
+}

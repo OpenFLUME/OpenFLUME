@@ -1,0 +1,11 @@
+// Fluid Network config v2
+network "Sanity: 50/50 flow split" {
+settings: {"mode":"steady","tolerance":1e-9,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","preset":"water"}
+node "in" boundary @ (0, 0) data: {"pressure":300000,"temperature":300,"label":"Inlet","position":{"x":0,"y":0,"z":0}}
+node "j" internal @ (200, 0) data: {"pressure":150000,"temperature":300,"label":"Junction","position":{"x":0,"y":0,"z":0}}
+node "out" boundary @ (400, 0) data: {"pressure":100000,"temperature":300,"label":"Outlet","position":{"x":2,"y":0,"z":0}}
+branch "fs": "in" -> "j" flowSource data: {"label":"Flow source 2.000 kg/s","massFlow":2}
+branch "p1": "j" -> "out" pipe data: {"label":"Pipe 1 (expect 1.000 kg/s)","length":2,"diameter":0.05,"roughness":0}
+branch "p2": "j" -> "out" pipe data: {"label":"Pipe 2 (expect 1.000 kg/s)","length":2,"diameter":0.05,"roughness":0}
+}

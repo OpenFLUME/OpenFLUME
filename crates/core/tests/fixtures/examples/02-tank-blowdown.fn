@@ -1,0 +1,9 @@
+// Fluid Network config v2
+network "Tank blowdown" {
+settings: {"mode":"transient","dt":0.01,"endTime":5,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"idealGas","preset":"air"}
+node "tank" internal @ (4, 4) data: {"pressure":500000,"temperature":300,"volume":0.1,"label":"Tank","position":{"x":0,"y":0,"z":0}}
+node "ambient" boundary @ (302, 2) data: {"pressure":101325,"temperature":300,"label":"Ambient","position":{"x":1,"y":0,"z":0}}
+branch "orifice": "tank" -> "ambient" orifice data: {"label":"Orifice","area":0.0001,"cd":0.6}
+note "overview" @ (-15, 75) data: {"text":"A tank of air starts at 500 kPa.\nIt vents through a hole to outside air at 101 kPa.\nPress Run and watch tank pressure fall over 5 seconds.","width":240}
+}
