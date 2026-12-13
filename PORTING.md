@@ -122,14 +122,15 @@ re-enabled):
 - `tests/topology.rs` — 2 cases (`topology_consistency_with_validate_network`): pending `validate` port.
 - `tests/closure_params.rs` — `validate_network_surfaces_closure_params_errors` (pending `validate`);
   4 Swamee–Jain plumbing cases (pending `components`: `darcy_friction_factor`, `Pipe`, `Bend`);
-  4 convection plumbing cases (pending `correlations`, real fluids, `HeatedPipe`);
   4 end-to-end cases (pending `transient`, `solver::build_solver_context`; `solid_properties` is ported).
   `structural_exclusion…` now asserts smuggled keys are rejected at decode (the persisted `schema::ClosureParams` is
   `deny_unknown_fields`; the TypeScript resolver dropped them silently).
-  The `H_RELAX == 0.5` / `FALLBACK_H_FLOOR == 5` assertions of the structural-exclusion case move to `correlations`.
+  (The 4 convection plumbing cases run against recorded real-fluid properties, with `*_live` twins
+  `#[ignore = "pending: heos adapter"]`; the `H_RELAX`/`FALLBACK_H_FLOOR` assertions are in the
+  structural-exclusion case.)
 - `tests/outer_cycle.rs` — `fires_on_a_periodic_outer_orbit_and_leaves_the_result_bit_identical`: pending `transient`.
-- `tests/diagnostics.rs` — `h_floor_clamp_counter_fires_when_the_clamp_binds…` (pending `correlations`, real fluids);
-  slow chilldown baseline (pending `transient`; stays `#[ignore = "slow: …"]`).
+- `tests/diagnostics.rs` — slow chilldown baseline (pending `transient`; stays `#[ignore = "slow: …"]`).
+  (`h_floor_clamp_counter_fires_when_the_clamp_binds…` runs on recorded properties + a `_live` twin.)
 - The `defineComponent compiler` block of `usercode.test.ts` is ported (rewritten for Rhai) in
   `tests/usercode_sandbox.rs`.
 
@@ -178,13 +179,14 @@ re-enabled):
   linearly interpolated, `tests/support/lh2.rs`). Once real fluids land, the
   `evaluate_*` tests could switch to live properties; the recorded numbers stay valid as
   goldens. Still ignored:
-  - `tests/dar_hartwig.rs` — `latch_state_machine_via_update_darr_hartwig_latches_step_level` and the
-    3 `conductor_plumbing` cases (pending `correlations` + fluids); the 2 `bit_identity_of_existing_models`
-    cases (pending `solver` / `transient`); the LH2 chilldown smoke (pending `transient`).
-  - `tests/tt_wf.rs` — 2 `evaluate_convection_h` cases (pending `correlations`), 5 `tt_wf_schema_validation`
-    cases (pending `validate`).
-  - `tests/fluid_front.rs` — 5 placeholder blocks: heat-gate local cases (pending `correlations`), fixed-step,
-    adaptive, reversal network runs (pending `transient`), schema validation (pending `validate`).
+  - `tests/dar_hartwig.rs` — the 2 `bit_identity_of_existing_models`
+    cases (pending `solver` / `transient`); the LH2 chilldown smoke (pending `transient`). (The latch
+    state machine and the 3 `conductor_plumbing` cases run on recorded LH2 properties.)
+  - `tests/tt_wf.rs` — 5 `tt_wf_schema_validation` cases (pending `validate`). (The 2
+    `evaluate_convection_h` cases run on recorded LH2 properties.)
+  - `tests/fluid_front.rs` — 4 placeholder blocks: fixed-step, adaptive, reversal network runs
+    (pending `transient`), schema validation (pending `validate`). (The 6 local heat-gate cases run on
+    recorded LH2 properties.)
   - `tests/combustion.rs` — junction validation (pending `validate`), thruster / transient junction
     (pending `solver`, `transient`).
   - `tests/reacting_flow.rs`, `species_transport.rs`, `chemistry_sub_step_failure.rs` (pending
@@ -216,11 +218,50 @@ dependency lands.
   (heos adapter). The component cases run against an analytic stand-in `RealFluidApi`.
 - `tests/declarative_components.rs::pending` (5): `usercodeIntegration` solver cases and the
   `validation of declarative/user components` block.
-- `HeatedPipe` seam: `components::heated_pipe::MiropolskiiPipeH`; `ConstructEnv::new` passes
-  `miropolskii_pipe_h_pending` (fails loudly). When `correlations` lands, pass its
-  `miropolskii_pipe_h` there (one line) and enable `heated_pipe_miropolskii_branch_honours_…`.
+- `HeatedPipe` seam: `components::heated_pipe::MiropolskiiPipeH`; `ConstructEnv::new` now passes
+  `correlations::miropolskii_pipe_h` (the failing `miropolskii_pipe_h_stub` remains for component
+  tests that must not need a fluid). `heated_pipe_miropolskii_branch_honours_…` is enabled in
+  `tests/closure_params.rs`.
 - Not ported (unrepresentable): TS "throws on an unknown component type" — the typed schema rejects
   `type: "banana"` at decode time.
+
+### Pending: correlations (this port)
+
+The convection-correlation layer is verified without the Rust real-fluid adapter by **recorded
+fluids**: `tests/golden/gen_correlation_cases.ts` runs the TypeScript layer with a `RealFluid`
+subclass that logs every property call (`statePH`, `viscosity`, `cp`, `density`, `enthalpyPT`,
+`saturationProperties`, `surfaceTension`, `transportPropsPT`, `saturationTemperature`, plus
+`clampToValidPH` for each state handed in) and stores the TS results of every scenario in
+`golden/correlation_cases.json`. `tests/support/recorded.rs` is a test-only `RealFluidApi` replaying
+those calls (exact-argument lookup; a ≤1e-9-relative neighbour is accepted for arguments recomputed
+inside the layer; anything unrecorded is an error — never an invented value). `tests/correlations_golden.rs`
+reproduces every TS number at 1e-12 relative (Water DB / custom-vs-DB / h-floor / scope table,
+N₂ Miropolskii two-phase + single-phase + closure reach + `miropolskii_pipe_h`, LH2 Darr–Hartwig
+plumbing + latch machine, TT-WF plumbing + accepted-step lifecycle + counters, fluid-front gate sweep,
+R21 external-transport custom h).
+
+- Live twins, all `#[ignore = "pending: heos adapter"]` (use `support::corr::live`, i.e.
+  `create_fluid_model(RealFluid, …)`; they run unchanged once the adapter is wired into
+  `fluids::create_real_fluid`): `tests/correlations.rs` (k spot checks ×2, DB hand calc, custom≡DB,
+  Miropolskii hand calc ×2, single-phase fallback), `tests/closure_params.rs` (`*_live` ×4),
+  `tests/diagnostics.rs` (`h_floor_…_live`). When the adapter lands, also regenerate nothing: the
+  recordings stay valid as TS goldens.
+- `tests/correlations.rs` (scientific) — pending `solver`: DB steady solve, custom≡DB solve, two-phase
+  Miropolskii solve, liquid-phase Miropolskii solve, constant-h series solve; pending `transient`:
+  mini chilldown.
+- `tests/custom_correlation.rs` — pending `validate`: 6 validation cases; pending `solver`: literal-h
+  equivalence, generic-scope solve, unknown-identifier solve, failing-expression solve,
+  `build_solver_context` compile-once ×2 (use `Arc::ptr_eq` on `CustomExpressionCache` entries);
+  pending `transient`: `t`-tracking transient. The compile-cache memoisation itself is tested directly.
+- `tests/external_transport.rs` — pending `validate`: 9 validation cases; pending `solver` + heos adapter:
+  the R21 wall-heated-tube solve. (The correlation-level promise runs on recorded R21.)
+- `tests/chilldown_local_tsat.rs` (scientific) — 3 cases pending `transient` + heos adapter.
+- Seams for the solver port: `correlations::NodeFluidLookup` (per-node fluid; implement it for
+  `fluid_assignment::FluidAssignment<SharedFluid>` as `self.node(id).ok()`), `CorrelationCtx`
+  (owned by the solver context; `update_darr_hartwig_latches` / `update_tt_wf_states` take
+  `&mut CorrelationCtx`, `evaluate_convection_h` takes `&`), `CustomExpressionCache` (shared `Arc`,
+  filled by `build_solver_context`), `ConvectionCorrelation::from_resolved` /
+  `CorrelationConductor::from_resolved` (from a `ResolvedNetworkConfig` conductor).
 
 ## Shared schema types
 
@@ -245,7 +286,18 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 
 | Rust                       | Source                                   | Status |
 | -------------------------- | ---------------------------------------- | ------ |
-| `openflume-heos`           | CoolProp HEOS (C++), via coolprop-wasm   | todo   |
+| `openflume-heos`           | CoolProp HEOS (C++), via coolprop-wasm   | done   |
+
+`openflume-heos` ports CoolProp `a3c74302` (pure and pseudo-pure fluids, PT,
+HmassP, PSmass, PUmass, DmassT, DmassUmass, PQ, QT inputs, transport,
+surface tension, melting lines). Fluid data: `crates/heos/data/fluids.bin`
+(`scripts/rust-port/heos-pack-fluids.mjs`). Reference tables:
+`scripts/rust-port/heos-reference.mjs` → `crates/heos/tests/reference/`; key
+fluids in the fast tier (`tests/reference_key.rs`), all fluids under
+`--features scientific` (`tests/reference_all.rs`). Accepted deviations from
+coolprop-wasm are listed with their evidence in
+`crates/heos/tests/common/mod.rs` (`exception`, `WASM_ONLY_FAILURES`).
+Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 
 ### crates/core
 
@@ -270,7 +322,7 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | `js_compat` (new)          | JS `Math.*`/`%`/`String(n)` semantics    | done   |
 | `fluids`                   | `fluids/*` (analytic models, mixtures, catalogue, clamps; `RealFluid` waits for `openflume-heos`) | done (except `RealFluid`) |
 | `components`               | `components/*`, `componentFactory.ts`    | done (HeatedPipe boiling via seam, see below) |
-| `correlations`             | `correlations/*`, `correlations.ts`      | todo   |
+| `correlations`             | `correlations/*`, `correlations.ts`      | done (solver/validate/transient-level tests pending, see below) |
 | `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | done (model); correlation-wrapper/solver-level tests pending |
 | `combustion`, `chemistry`, `constants` | `combustion/*`, `chemistry.ts`, `constants.ts` | done (model); junction/solver-level tests pending |
 | `solid_properties`         | `solidProperties.ts`                     | done (solver-dependent tests pending) |
