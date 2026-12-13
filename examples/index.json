@@ -1,0 +1,134 @@
+{
+  "examples": [
+    {
+      "slug": "sanity-orifice-hand-calc",
+      "name": "Sanity: orifice hand-calc",
+      "group": "Verify-by-inspection",
+      "mode": "steady",
+      "file": "sanity-orifice-hand-calc.fn"
+    },
+    {
+      "slug": "three-pipe-junction",
+      "name": "Three-pipe junction",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "three-pipe-junction.fn"
+    },
+    {
+      "slug": "tank-blowdown",
+      "name": "Tank blowdown",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "tank-blowdown.fn"
+    },
+    {
+      "slug": "water-distribution-network",
+      "name": "Water distribution network",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "water-distribution-network.fn"
+    },
+    {
+      "slug": "heated-pipe-with-radiating-wall-conjugate-ht",
+      "name": "Heated pipe with radiating wall (conjugate HT)",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "heated-pipe-with-radiating-wall-conjugate-ht.fn"
+    },
+    {
+      "slug": "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
+      "name": "Spacecraft radiator panel (ammonia loop heat pipe)",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "spacecraft-radiator-panel-ammonia-loop-heat-pipe.fn"
+    },
+    {
+      "slug": "lox-rp-1-thruster-combustor",
+      "name": "LOX/RP-1 thruster (combustor)",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "lox-rp-1-thruster-combustor.fn"
+    },
+    {
+      "slug": "lox-rp-1-thruster-transient-startup",
+      "name": "LOX/RP-1 thruster (transient startup)",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "lox-rp-1-thruster-transient-startup.fn"
+    },
+    {
+      "slug": "capillary-circuit-stop-plus-trigger-valve",
+      "name": "Capillary circuit (stop + trigger valve)",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "capillary-circuit-stop-plus-trigger-valve.fn"
+    },
+    {
+      "slug": "water-water-counterflow-heat-exchanger",
+      "name": "Water-water counterflow heat exchanger",
+      "group": "Benchmarks",
+      "mode": "steady",
+      "file": "water-water-counterflow-heat-exchanger.fn"
+    },
+    {
+      "slug": "entrapped-air-line",
+      "name": "Entrapped-air line",
+      "group": "Benchmarks",
+      "mode": "transient",
+      "file": "entrapped-air-line.fn"
+    },
+    {
+      "slug": "cryogenic-line-cooldown",
+      "name": "Cryogenic line cooldown",
+      "group": "Benchmarks",
+      "mode": "transient",
+      "file": "cryogenic-line-cooldown.fn"
+    },
+    {
+      "slug": "extension-cryo-tank-vent-control-transient",
+      "name": "Extension: Cryo tank vent control (transient)",
+      "group": "Extensibility",
+      "mode": "transient",
+      "file": "extension-cryo-tank-vent-control-transient.fn"
+    },
+    {
+      "slug": "lh2-tank-no-vent-fill",
+      "name": "LH2 tank no-vent fill",
+      "group": "Extensibility",
+      "mode": "transient",
+      "file": "lh2-tank-no-vent-fill.fn"
+    }
+  ],
+  "problemTemplates": [
+    {
+      "id": "liquid-network",
+      "label": "Liquid distribution network",
+      "exampleSlug": "water-distribution-network"
+    },
+    {
+      "id": "gas-blowdown",
+      "label": "Gas blowdown",
+      "exampleSlug": "tank-blowdown"
+    },
+    {
+      "id": "conjugate-ht",
+      "label": "Heated pipe with wall (conjugate HT)",
+      "exampleSlug": "heated-pipe-with-radiating-wall-conjugate-ht"
+    },
+    {
+      "id": "heat-exchanger",
+      "label": "Counterflow heat exchanger",
+      "exampleSlug": "water-water-counterflow-heat-exchanger"
+    },
+    {
+      "id": "cryo-chilldown",
+      "label": "Cryogenic line chilldown",
+      "exampleSlug": "cryogenic-line-cooldown"
+    },
+    {
+      "id": "thruster-feed",
+      "label": "Thruster feed and combustor",
+      "exampleSlug": "lox-rp-1-thruster-combustor"
+    }
+  ]
+}
