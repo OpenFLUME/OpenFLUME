@@ -4,6 +4,7 @@ pub mod closure_params;
 pub mod config;
 pub mod diagnostics;
 pub mod dual;
+pub mod formula_fields;
 pub mod graph;
 pub mod js_compat;
 pub mod perf;

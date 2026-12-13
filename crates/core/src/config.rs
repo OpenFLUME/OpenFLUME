@@ -42,6 +42,10 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
+use crate::formula_fields::{
+    BINDABLE_COMPONENT_FIELDS, BINDABLE_CONDUCTOR_FIELDS, BINDABLE_CORRELATION_FIELDS,
+    BINDABLE_NODE_FIELDS, BINDABLE_POSITION_AXES, BINDABLE_SOLID_FIELDS, lookup,
+};
 use crate::schema::NetworkConfig;
 pub use crate::schema::SUPPORTED_CONFIG_VERSION;
 use crate::text::js::{js_string, js_stringify};
@@ -118,106 +122,6 @@ type Result<T> = std::result::Result<T, ConfigDecodeError>;
 
 /// Per-element structural check of an object array.
 type ElementCheck = fn(&Map<String, Value>, &str) -> Result<()>;
-
-/* ------------------------------------------------------------------ */
-/* Static formula-field tables (mirror formulaFields.ts)               */
-/* ------------------------------------------------------------------ */
-
-const BINDABLE_NODE_FIELDS: [&str; 4] = ["pressure", "temperature", "volume", "heatInput"];
-const BINDABLE_SOLID_FIELDS: [&str; 3] = ["temperature", "mass", "heatInput"];
-const BINDABLE_POSITION_AXES: [&str; 3] = ["x", "y", "z"];
-
-/// Formula-bindable component fields per component type; also the exact list
-/// of known component types.
-const BINDABLE_COMPONENT_FIELDS: &[(&str, &[&str])] = &[
-    (
-        "pipe",
-        &["length", "diameter", "roughness", "elevationChange"],
-    ),
-    (
-        "heatedPipe",
-        &[
-            "length",
-            "diameter",
-            "roughness",
-            "elevationChange",
-            "ua",
-            "wallTemperature",
-        ],
-    ),
-    ("bend", &["diameter", "rOverD", "roughness"]),
-    ("orifice", &["area", "cd"]),
-    ("cavitatingVenturi", &["throatArea", "cd", "recoveryFactor"]),
-    ("resistance", &["k", "area"]),
-    ("valve", &["area", "cd", "position"]),
-    ("checkValve", &["area", "cd"]),
-    (
-        "dynamicCheckValve",
-        &[
-            "area",
-            "cd",
-            "discArea",
-            "mass",
-            "springRate",
-            "preload",
-            "damping",
-            "stroke",
-            "initialPosition",
-        ],
-    ),
-    (
-        "reliefValve",
-        &["crackPressure", "fullOpenPressure", "area", "cd"],
-    ),
-    ("pump", &[]),
-    ("areaChange", &["areaIn", "areaOut"]),
-    ("flowSource", &["massFlow"]),
-    ("regulator", &["setPressure", "maxCdA"]),
-    ("dpTable", &[]),
-    ("customResistance", &["area", "diameter"]),
-    ("userComponent", &["area"]),
-    (
-        "rectChannel",
-        &["width", "height", "length", "roughness", "elevationChange"],
-    ),
-    (
-        "capillaryChannel",
-        &[
-            "width",
-            "height",
-            "length",
-            "elevationChange",
-            "contactAngle",
-            "contactAngleTop",
-            "contactAngleBottom",
-            "contactAngleSides",
-            "surfaceTension",
-            "capillaryPressure",
-            "gasViscosity",
-            "initialFill",
-        ],
-    ),
-];
-
-const BINDABLE_CONDUCTOR_FIELDS: &[(&str, &[&str])] = &[
-    ("conduction", &["area", "length"]),
-    ("convection", &["h", "area"]),
-    ("radiation", &["emissivity", "area", "viewFactor"]),
-];
-
-const BINDABLE_CORRELATION_FIELDS: [&str; 7] = [
-    "diameter",
-    "flowArea",
-    "axialPosition",
-    "inletLiquidReynolds",
-    "segmentLength",
-    "frontEnergyFactor",
-    "rewetHysteresisOffsetK",
-];
-
-fn lookup<'a>(table: &'a [(&str, &[&str])], key: &str) -> Option<&'a [&'a str]> {
-    table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
-}
 
 /* ------------------------------------------------------------------ */
 /* Structural helpers                                                  */
