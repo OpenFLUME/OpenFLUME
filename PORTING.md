@@ -293,4 +293,4 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| todo   |
 | `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | todo |
 | `openflume-python`         | `python/`                                | todo   |
-| `openflume-app`            | `src/ui`, `src/App.tsx`                  | todo   |
+| `openflume-app`            | `src/ui`, `src/App.tsx`                  | wip: phase A done (state, platform, model editor, Setup, text/table views, native + web builds); solve, results, sweeps, run history, 3D, component authoring pending. See `crates/app/README.md` |
