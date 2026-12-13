@@ -10,7 +10,7 @@
 //! (`validate::branches`, `param_bindings`).
 
 use super::capillary_channel::CapillaryChannelOptions;
-use super::heated_pipe::{MiropolskiiPipeH, miropolskii_pipe_h_pending};
+use super::heated_pipe::MiropolskiiPipeH;
 use super::{
     AreaChange, Bend, BranchComponent, CapillaryChannel, CavitatingVenturi, CheckValve,
     CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatedPipe, Orifice,
@@ -28,7 +28,7 @@ pub struct ConstructEnv<'a> {
     /// `factory` for why per-branch compilation matters).
     pub user_definition: &'a dyn Fn(&str) -> Result<UserComponentDefinition, UserCodeError>,
     /// The Miropolskii boiling correlation for `heatedPipe`
-    /// ([`miropolskii_pipe_h_pending`] until `correlations` is ported).
+    /// ([`crate::correlations::miropolskii_pipe_h`] from [`ConstructEnv::new`]).
     pub miropolskii_pipe_h: MiropolskiiPipeH,
 }
 
@@ -42,7 +42,7 @@ impl<'a> ConstructEnv<'a> {
             branch_id,
             closure_params,
             user_definition,
-            miropolskii_pipe_h: miropolskii_pipe_h_pending,
+            miropolskii_pipe_h: crate::correlations::miropolskii_pipe_h,
         }
     }
 }
