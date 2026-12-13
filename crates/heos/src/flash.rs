@@ -4,9 +4,10 @@
 //! fluids with superancillaries enabled (CoolProp's default).
 
 use crate::core::{Core, Param, Phase};
-use crate::error::{value_err, HeosError, Result};
+use crate::error::{HeosError, Result, value_err};
 use crate::numerics::{
-    brent, colpiv_qr_solve2, eps_tolerance, halley, is_in_closed_range, toms748, valid, Resid1D, DBL_EPSILON, HUGE,
+    DBL_EPSILON, HUGE, Resid1D, brent, colpiv_qr_solve2, eps_tolerance, halley, is_in_closed_range,
+    toms748, valid,
 };
 use crate::state::HeosState;
 
@@ -26,7 +27,10 @@ impl HeosState {
     }
 
     fn crit_hsu(&self, other: Param) -> Result<f64> {
-        let (tc, rc) = (self.core.fluid.t_critical(), self.core.fluid.rhomolar_critical());
+        let (tc, rc) = (
+            self.core.fluid.t_critical(),
+            self.core.fluid.rhomolar_critical(),
+        );
         match other {
             Param::Smolar => self.core.calc_smolar_nocache(tc, rc),
             Param::Hmolar => self.core.calc_hmolar_nocache(tc, rc),
@@ -48,7 +52,8 @@ impl HeosState {
     fn quality_from(&mut self, other: Param, value: f64) -> Result<f64> {
         Ok(match other {
             Param::Dmolar => {
-                (1.0 / value - 1.0 / self.sat_l.rhomolar) / (1.0 / self.sat_v.rhomolar - 1.0 / self.sat_l.rhomolar)
+                (1.0 / value - 1.0 / self.sat_l.rhomolar)
+                    / (1.0 / self.sat_v.rhomolar - 1.0 / self.sat_l.rhomolar)
             }
             Param::Smolar | Param::Hmolar | Param::Umolar => {
                 let l = Self::sat_value(&mut self.sat_l, other)?;
@@ -96,10 +101,18 @@ impl HeosState {
                     if self.has_melting_line() {
                         self.check_melting()?;
                     }
-                    if self.core.t > t_crit { Phase::Supercritical } else { Phase::SupercriticalLiquid }
+                    if self.core.t > t_crit {
+                        Phase::Supercritical
+                    } else {
+                        Phase::SupercriticalLiquid
+                    }
                 }
                 Param::Dmolar => {
-                    if self.core.rhomolar < rho_crit { Phase::SupercriticalGas } else { Phase::SupercriticalLiquid }
+                    if self.core.rhomolar < rho_crit {
+                        Phase::SupercriticalGas
+                    } else {
+                        Phase::SupercriticalLiquid
+                    }
                 }
                 Param::Smolar | Param::Hmolar | Param::Umolar => {
                     if self.value_of(other) > self.crit_hsu(other)? {
@@ -108,7 +121,11 @@ impl HeosState {
                         Phase::SupercriticalLiquid
                     }
                 }
-                _ => return Err(value_err!("supercritical pressure but other invalid for now")),
+                _ => {
+                    return Err(value_err!(
+                        "supercritical pressure but other invalid for now"
+                    ));
+                }
             };
             self.core.phase = ph;
             return Ok(false);
@@ -160,7 +177,8 @@ impl HeosState {
                 } else {
                     self.core.t = tsat;
                     self.core.q = q;
-                    self.core.rhomolar = 1.0 / (q / self.sat_v.rhomolar + (1.0 - q) / self.sat_l.rhomolar);
+                    self.core.rhomolar =
+                        1.0 / (q / self.sat_v.rhomolar + (1.0 - q) / self.sat_l.rhomolar);
                     self.core.phase = Phase::TwoPhase;
                 }
                 return Ok(false);
@@ -298,7 +316,12 @@ impl HeosState {
                 }
             }
             let q = tmp.quality_from(other, value)?;
-            let (rl, tl, rv, tv) = (tmp.sat_l.rhomolar, tmp.sat_l.t, tmp.sat_v.rhomolar, tmp.sat_v.t);
+            let (rl, tl, rv, tv) = (
+                tmp.sat_l.rhomolar,
+                tmp.sat_l.t,
+                tmp.sat_v.rhomolar,
+                tmp.sat_v.t,
+            );
             self.sat_l.update_dmolar_t_imposed(rl, tl)?;
             self.sat_v.update_dmolar_t_imposed(rv, tv)?;
             self.core.c.rho_l_molar = Some(rl);
@@ -335,7 +358,10 @@ impl HeosState {
                 self.core.phase = Phase::Gas;
             }
         } else {
-            return Err(value_err!("The pressure [{} Pa] cannot be used in p_phase_determination", g(self.core.p)));
+            return Err(value_err!(
+                "The pressure [{} Pa] cannot be used in p_phase_determination",
+                g(self.core.p)
+            ));
         }
         Ok(false)
     }
@@ -343,7 +369,9 @@ impl HeosState {
     /// `T_phase_determination_pure_or_pseudopure` (other ∈ {P, Dmolar}).
     pub(crate) fn t_phase_determination(&mut self, other: Param, value: f64) -> Result<()> {
         if !valid(value) {
-            return Err(value_err!("value to T_phase_determination_pure_or_pseudopure is invalid"));
+            return Err(value_err!(
+                "value to T_phase_determination_pure_or_pseudopure is invalid"
+            ));
         }
         let fluid = self.core.fluid.clone();
         let t_crit = fluid.t_critical();
@@ -375,7 +403,11 @@ impl HeosState {
                         Phase::SupercriticalGas
                     }
                 }
-                _ => return Err(value_err!("T=Tcrit; invalid input for other to T_phase_determination_pure_or_pseudopure")),
+                _ => {
+                    return Err(value_err!(
+                        "T=Tcrit; invalid input for other to T_phase_determination_pure_or_pseudopure"
+                    ));
+                }
             };
         } else if t < t_crit {
             if self.superanc_enabled() {
@@ -449,7 +481,9 @@ impl HeosState {
                             self.core.q = -1000.0;
                             return Ok(());
                         } else {
-                            return Err(value_err!("Two-phase inputs not supported for pseudo-pure for now"));
+                            return Err(value_err!(
+                                "Two-phase inputs not supported for pseudo-pure for now"
+                            ));
                         }
                     }
                 }
@@ -475,9 +509,17 @@ impl HeosState {
                         let p_l = fluid.anc.p_l.evaluate(t)?;
                         if qanc < 0.01
                             && self.core.p > p_l * 1.05
-                            && self.core.first_partial_deriv(Param::P, Param::Dmolar, Param::T)? > 0.0
-                            && self.core.second_partial_deriv(Param::P, Param::Dmolar, Param::T, Param::Dmolar, Param::T)?
+                            && self
+                                .core
+                                .first_partial_deriv(Param::P, Param::Dmolar, Param::T)?
                                 > 0.0
+                            && self.core.second_partial_deriv(
+                                Param::P,
+                                Param::Dmolar,
+                                Param::T,
+                                Param::Dmolar,
+                                Param::T,
+                            )? > 0.0
                         {
                             self.core.phase = Phase::Liquid;
                             self.core.q = -1000.0;
@@ -490,7 +532,11 @@ impl HeosState {
                         }
                     }
                 }
-                _ => return Err(value_err!("invalid input for other to T_phase_determination_pure_or_pseudopure")),
+                _ => {
+                    return Err(value_err!(
+                        "invalid input for other to T_phase_determination_pure_or_pseudopure"
+                    ));
+                }
             }
             // Full saturation calculation at T
             let mut tmp = HeosState::new(fluid.clone());
@@ -513,8 +559,14 @@ impl HeosState {
                 ));
             }
             let q = tmp.quality_from(other, value)?;
-            let (rl, tl, rv, tv, pl, pv) =
-                (tmp.sat_l.rhomolar, tmp.sat_l.t, tmp.sat_v.rhomolar, tmp.sat_v.t, tmp.sat_l.p, tmp.sat_v.p);
+            let (rl, tl, rv, tv, pl, pv) = (
+                tmp.sat_l.rhomolar,
+                tmp.sat_l.t,
+                tmp.sat_v.rhomolar,
+                tmp.sat_v.t,
+                tmp.sat_l.p,
+                tmp.sat_v.p,
+            );
             self.sat_l.update_dmolar_t_imposed(rl, tl)?;
             self.sat_v.update_dmolar_t_imposed(rv, tv)?;
             self.core.c.rho_l_molar = Some(rl);
@@ -536,10 +588,18 @@ impl HeosState {
             self.core.q = 1e9;
             self.core.phase = match other {
                 Param::P => {
-                    if self.core.p > p_crit { Phase::Supercritical } else { Phase::SupercriticalGas }
+                    if self.core.p > p_crit {
+                        Phase::Supercritical
+                    } else {
+                        Phase::SupercriticalGas
+                    }
                 }
                 Param::Dmolar => {
-                    if self.core.rhomolar > rho_crit { Phase::SupercriticalLiquid } else { Phase::SupercriticalGas }
+                    if self.core.rhomolar > rho_crit {
+                        Phase::SupercriticalLiquid
+                    } else {
+                        Phase::SupercriticalGas
+                    }
                 }
                 _ => return Err(value_err!("supercritical temp but other invalid for now")),
             };
@@ -559,7 +619,9 @@ impl HeosState {
 
     /// `PT_flash` (pure / pseudo-pure).
     pub(crate) fn pt_flash(&mut self) -> Result<()> {
-        if self.core.imposed.is_none() {
+        if let Some(imposed) = self.core.imposed {
+            self.core.phase = imposed;
+        } else {
             let f = &self.core.fluid;
             if self.core.t < 0.9 * f.eos.ttriple + 0.1 * f.t_max_sat() {
                 let t = self.core.t;
@@ -571,8 +633,6 @@ impl HeosState {
             if !self.core.phase.is_homogeneous() {
                 return Err(value_err!("twophase not implemented yet"));
             }
-        } else {
-            self.core.phase = self.core.imposed.unwrap();
         }
         let (t, p) = (self.core.t, self.core.p);
         self.core.rhomolar = self.core.solver_rho_tp(t, p, -1.0)?;
@@ -619,7 +679,9 @@ impl HeosState {
                 tmax_sat
             ));
         } else if !fluid.eos.pseudo_pure {
-            return Err(HeosError::NotImplemented("saturation solver without superancillary".into()));
+            return Err(HeosError::NotImplemented(
+                "saturation solver without superancillary".into(),
+            ));
         } else if q.abs() < DBL_EPSILON {
             self.core.p = fluid.anc.p_l.evaluate(t)?;
             let rho_anc = fluid.anc.rho_l.evaluate(t)?;
@@ -683,7 +745,9 @@ impl HeosState {
             self.core.rhomolar = 1.0 / (q / self.sat_v.rhomolar + (1.0 - q) / self.sat_l.rhomolar);
             return Ok(());
         }
-        Err(HeosError::NotImplemented("saturation solver without superancillary".into()))
+        Err(HeosError::NotImplemented(
+            "saturation solver without superancillary".into(),
+        ))
     }
 
     /// `DHSU_T_flash` for other = Dmolar (no imposed phase).
@@ -784,12 +848,23 @@ impl HeosState {
         Ok(())
     }
 
-    fn hsu_p_flash_singlephase_brent(&mut self, other: Param, value: f64, tmin: f64, tmax: f64, phase: Phase) -> Result<()> {
+    fn hsu_p_flash_singlephase_brent(
+        &mut self,
+        other: Param,
+        value: f64,
+        tmin: f64,
+        tmax: f64,
+        phase: Phase,
+    ) -> Result<()> {
         if !valid(self.core.p) {
-            return Err(value_err!("value for p in HSU_P_flash_singlephase_Brent is invalid"));
+            return Err(value_err!(
+                "value for p in HSU_P_flash_singlephase_Brent is invalid"
+            ));
         }
         if !valid(value) {
-            return Err(value_err!("value for other in HSU_P_flash_singlephase_Brent is invalid"));
+            return Err(value_err!(
+                "value for other in HSU_P_flash_singlephase_Brent is invalid"
+            ));
         }
         let p = self.core.p;
         if matches!(self.core.phase, Phase::Liquid | Phase::Gas) {
@@ -823,21 +898,34 @@ impl HeosState {
             r.iter = 0;
             let res = {
                 let mut f = |t: f64| r.call(t);
-                toms748(&mut f, tmin, tmax, resid_tmin, resid_tmax, eps_tolerance(44), 100)
+                toms748(
+                    &mut f,
+                    tmin,
+                    tmax,
+                    resid_tmin,
+                    resid_tmax,
+                    eps_tolerance(44),
+                    100,
+                )
             };
             match res {
                 Err(e) => Err(e),
-                Ok(_) if !is_in_closed_range(tmin, tmax, r.st.core.t) => {
-                    Err(value_err!("TOMS748 method yielded out of bound T of {}", g(r.st.core.t)))
-                }
+                Ok(_) if !is_in_closed_range(tmin, tmax, r.st.core.t) => Err(value_err!(
+                    "TOMS748 method yielded out of bound T of {}",
+                    g(r.st.core.t)
+                )),
                 Ok(_) => Ok(()),
             }
         } else {
             r.iter = 0;
             match halley(&mut r, tstart, 1e-12, 100, 1e-12, 1.0) {
                 Err(e) => Err(e),
-                Ok(_) if !is_in_closed_range(tmin, tmax, r.st.core.t) || r.st.core.phase != phase => {
-                    Err(value_err!("Halley's method was unable to find a solution in HSU_P_flash_singlephase_Brent"))
+                Ok(_)
+                    if !is_in_closed_range(tmin, tmax, r.st.core.t) || r.st.core.phase != phase =>
+                {
+                    Err(value_err!(
+                        "Halley's method was unable to find a solution in HSU_P_flash_singlephase_Brent"
+                    ))
                 }
                 Ok(_) => Ok(()),
             }
@@ -860,9 +948,13 @@ impl HeosState {
         } else {
             match nd_newton_2d(r.st, p, value, other, tstart, rhostart) {
                 Err(e) => Err(e),
-                Ok(()) if !is_in_closed_range(tmin, tmax, r.st.core.t) || r.st.core.phase != phase => Err(value_err!(
-                    "2D Newton method was unable to find a solution in HSU_P_flash_singlephase_Brent"
-                )),
+                Ok(())
+                    if !is_in_closed_range(tmin, tmax, r.st.core.t) || r.st.core.phase != phase =>
+                {
+                    Err(value_err!(
+                        "2D Newton method was unable to find a solution in HSU_P_flash_singlephase_Brent"
+                    ))
+                }
                 Ok(()) => Ok(()),
             }
         };
@@ -920,9 +1012,14 @@ impl HeosState {
             let tv_tr = fluid.triple_vapor.t;
             let yl = y_nocache(&self.core, tl_tr, rho_l_tr)?;
             let yv = y_nocache(&self.core, tv_tr, rho_v_tr)?;
-            let y_solid = (yv - yl) / (1.0 / rho_v_tr - 1.0 / rho_l_tr) * (1.0 / rho - 1.0 / rho_l_tr) + yl;
+            let y_solid =
+                (yv - yl) / (1.0 / rho_v_tr - 1.0 / rho_l_tr) * (1.0 / rho - 1.0 / rho_l_tr) + yl;
             if value < y_solid {
-                return Err(value_err!("Other input [{}:{}] is solid", other_index(other), g(value)));
+                return Err(value_err!(
+                    "Other input [{}:{}] is solid",
+                    other_index(other),
+                    g(value)
+                ));
             }
             let mut omega = 1.0;
             let mut max_iter = 200;
@@ -940,19 +1037,32 @@ impl HeosState {
                     }
                 }
             }
-            let sat = if use_liq { &mut self.sat_l } else { &mut self.sat_v };
+            let sat = if use_liq {
+                &mut self.sat_l
+            } else {
+                &mut self.sat_v
+            };
             let sat_y = Self::sat_value(sat, other)?;
             let sat_t = sat.t;
             if value > sat_y {
                 self.core.specify_phase(Phase::Gas);
-                let mut r = DResid { core: &mut self.core, rho, value, other, tmin: sat_t, tmax: tmax15 };
+                let mut r = DResid {
+                    core: &mut self.core,
+                    rho,
+                    value,
+                    other,
+                    tmin: sat_t,
+                    tmax: tmax15,
+                };
                 let t = match halley(&mut r, 0.5 * (sat_t + tmax15), 1e-10, 100, 1e-12, 1.0) {
                     Ok(t) => t,
                     Err(_) => brent(&mut r, sat_t, tmax15, DBL_EPSILON, 1e-12, 100)?,
                 };
                 self.core.t = t;
                 self.core.q = 10000.0;
-                self.core.p = self.core.calc_pressure_nocache(self.core.t, self.core.rhomolar);
+                self.core.p = self
+                    .core
+                    .calc_pressure_nocache(self.core.t, self.core.rhomolar);
                 self.core.unspecify_phase();
                 self.core.recalculate_singlephase_phase();
             } else {
@@ -968,7 +1078,14 @@ impl HeosState {
             if value > y {
                 self.core.specify_phase(Phase::Gas);
                 self.core.phase = Phase::Gas;
-                let mut r = DResid { core: &mut self.core, rho, value, other, tmin: tv_tr, tmax: tmax15 };
+                let mut r = DResid {
+                    core: &mut self.core,
+                    rho,
+                    value,
+                    other,
+                    tmin: tv_tr,
+                    tmax: tmax15,
+                };
                 let t = match halley(&mut r, 0.5 * (tv_tr + tmax15), DBL_EPSILON, 100, 1e-12, 1.0) {
                     Ok(t) => t,
                     Err(_) => brent(&mut r, tv_tr, tmax15, DBL_EPSILON, 1e-12, 100)?,
@@ -985,7 +1102,14 @@ impl HeosState {
             if value > y {
                 self.core.specify_phase(Phase::Gas);
                 self.core.phase = Phase::Liquid;
-                let mut r = DResid { core: &mut self.core, rho, value, other, tmin: tl_tr, tmax: tmax15 };
+                let mut r = DResid {
+                    core: &mut self.core,
+                    rho,
+                    value,
+                    other,
+                    tmin: tl_tr,
+                    tmax: tmax15,
+                };
                 let t = match halley(&mut r, 0.5 * (tl_tr + tmax15), DBL_EPSILON, 100, 1e-12, 1.0) {
                     Ok(t) => t,
                     Err(_) => brent(&mut r, tl_tr, tmax15, DBL_EPSILON, 1e-12, 100)?,
@@ -1012,7 +1136,8 @@ impl HeosState {
             let st = &mut *self;
             let mut f = crate::numerics::Fn1(|t: f64| -> Result<f64> {
                 st.update(crate::InputPair::QT, 0.0, t)?;
-                qd = (1.0 / rho_spec - 1.0 / st.sat_l.rhomolar) / (1.0 / st.sat_v.rhomolar - 1.0 / st.sat_l.rhomolar);
+                qd = (1.0 / rho_spec - 1.0 / st.sat_l.rhomolar)
+                    / (1.0 / st.sat_v.rhomolar - 1.0 / st.sat_l.rhomolar);
                 let l = Self::sat_value(&mut st.sat_l, other)?;
                 let v = Self::sat_value(&mut st.sat_v, other)?;
                 let qo = (value - l) / (v - l);
@@ -1068,10 +1193,14 @@ impl Resid1D for PyResid<'_> {
         Ok(r)
     }
     fn deriv(&mut self, _t: f64) -> Result<f64> {
-        self.st.core.first_partial_deriv(self.other, Param::T, Param::P)
+        self.st
+            .core
+            .first_partial_deriv(self.other, Param::T, Param::P)
     }
     fn second_deriv(&mut self, _t: f64) -> Result<f64> {
-        self.st.core.second_partial_deriv(self.other, Param::T, Param::P, Param::T, Param::P)
+        self.st
+            .core
+            .second_partial_deriv(self.other, Param::T, Param::P, Param::T, Param::P)
     }
     fn input_not_in_range(&self, x: f64) -> bool {
         x < self.tmin || x > self.tmax
@@ -1124,12 +1253,28 @@ impl Resid1D for DResid<'_> {
         }
     }
     fn deriv(&mut self, _t: f64) -> Result<f64> {
-        let d = self.core.first_partial_deriv(self.other, Param::T, Param::Dmolar)?;
-        Ok(if self.other == Param::P { d / self.value } else { d })
+        let d = self
+            .core
+            .first_partial_deriv(self.other, Param::T, Param::Dmolar)?;
+        Ok(if self.other == Param::P {
+            d / self.value
+        } else {
+            d
+        })
     }
     fn second_deriv(&mut self, _t: f64) -> Result<f64> {
-        let d = self.core.second_partial_deriv(self.other, Param::T, Param::Dmolar, Param::T, Param::Dmolar)?;
-        Ok(if self.other == Param::P { d / self.value } else { d })
+        let d = self.core.second_partial_deriv(
+            self.other,
+            Param::T,
+            Param::Dmolar,
+            Param::T,
+            Param::Dmolar,
+        )?;
+        Ok(if self.other == Param::P {
+            d / self.value
+        } else {
+            d
+        })
     }
     fn input_not_in_range(&self, t: f64) -> bool {
         t < self.tmin || t > self.tmax
@@ -1139,7 +1284,14 @@ impl Resid1D for DResid<'_> {
 /// `NDNewtonRaphson_Jacobian` on the (T, ρ) residual of
 /// HSU_P_flash_singlephase_Brent (the step is solved with Eigen's
 /// column-pivoting Householder QR, as in CoolProp).
-fn nd_newton_2d(st: &mut HeosState, p: f64, value: f64, other: Param, t0: f64, rho0: f64) -> Result<()> {
+fn nd_newton_2d(
+    st: &mut HeosState,
+    p: f64,
+    value: f64,
+    other: Param,
+    t0: f64,
+    rho0: f64,
+) -> Result<()> {
     let mut x = [t0, rho0];
     let tol = 1e-12;
     let maxiter = 20;
@@ -1149,12 +1301,18 @@ fn nd_newton_2d(st: &mut HeosState, p: f64, value: f64, other: Param, t0: f64, r
         st.core.update_dmolar_t_direct(x[1], x[0])?;
         let j = [
             [
-                st.core.first_partial_deriv(Param::P, Param::T, Param::Dmolar)? / p,
-                st.core.first_partial_deriv(Param::P, Param::Dmolar, Param::T)? / p,
+                st.core
+                    .first_partial_deriv(Param::P, Param::T, Param::Dmolar)?
+                    / p,
+                st.core
+                    .first_partial_deriv(Param::P, Param::Dmolar, Param::T)?
+                    / p,
             ],
             [
-                st.core.first_partial_deriv(other, Param::T, Param::Dmolar)?,
-                st.core.first_partial_deriv(other, Param::Dmolar, Param::T)?,
+                st.core
+                    .first_partial_deriv(other, Param::T, Param::Dmolar)?,
+                st.core
+                    .first_partial_deriv(other, Param::Dmolar, Param::T)?,
             ],
         ];
         let f0 = [(st.core.p - p) / p, keyed(st, other)? - value];
@@ -1198,12 +1356,20 @@ fn fmt_g(x: f64, prec: usize) -> String {
     if exp < -4 || exp >= prec as i32 {
         let s = format!("{:.*e}", prec - 1, x);
         let (m, e) = s.split_once('e').unwrap();
-        let m = if m.contains('.') { m.trim_end_matches('0').trim_end_matches('.') } else { m };
+        let m = if m.contains('.') {
+            m.trim_end_matches('0').trim_end_matches('.')
+        } else {
+            m
+        };
         let ev: i32 = e.parse().unwrap();
         format!("{m}e{}{:02}", if ev < 0 { '-' } else { '+' }, ev.abs())
     } else {
         let decimals = (prec as i32 - 1 - exp).max(0) as usize;
         let s = format!("{:.*}", decimals, x);
-        if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s
+        }
     }
 }

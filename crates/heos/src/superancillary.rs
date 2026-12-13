@@ -13,7 +13,7 @@
 
 use crate::data::Node;
 use crate::error::{HeosError, Result};
-use crate::numerics::{eps_tolerance, toms748, DBL_EPSILON};
+use crate::numerics::{DBL_EPSILON, eps_tolerance, toms748};
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone)]
@@ -41,7 +41,15 @@ impl ChebExp {
     }
 
     /// `solve_for_x_count`: root of eval(x) = y on [a, b] with TOMS 748.
-    fn solve_for_x(&self, y: f64, a: f64, b: f64, bits: u32, max_iter: u64, boundsytol: f64) -> Result<f64> {
+    fn solve_for_x(
+        &self,
+        y: f64,
+        a: f64,
+        b: f64,
+        bits: u32,
+        max_iter: u64,
+        boundsytol: f64,
+    ) -> Result<f64> {
         let mut f = |x: f64| Ok(self.eval(x) - y);
         let fa = f(a)?;
         if fa.abs() < boundsytol {
@@ -81,7 +89,11 @@ impl Approx1D {
                 ir = im;
             }
         }
-        if x < self.exps[il as usize].xmax { il as usize } else { ir as usize }
+        if x < self.exps[il as usize].xmax {
+            il as usize
+        } else {
+            ir as usize
+        }
     }
 
     #[inline]
@@ -109,7 +121,11 @@ impl Approx1D {
     fn parse(arr: Node<'_>) -> Result<Self> {
         let mut exps = Vec::new();
         for b in arr.items() {
-            exps.push(ChebExp { xmin: b.f64("xmin")?, xmax: b.f64("xmax")?, coef: b.vec("coef")? });
+            exps.push(ChebExp {
+                xmin: b.f64("xmin")?,
+                xmax: b.f64("xmax")?,
+                coef: b.vec("coef")?,
+            });
         }
         if exps.is_empty() {
             return Err(HeosError::Data("empty superancillary expansion".into()));
@@ -125,10 +141,8 @@ pub(crate) struct SuperAncillary {
     rho_v: Approx1D,
     p: Approx1D,
     invlnp: OnceLock<std::result::Result<Approx1D, HeosError>>,
-    pub tmin: f64,
     pub tcrit_num: f64,
     pub rhocrit_num: f64,
-    pub pmin: f64,
     pub pmax: f64,
 }
 
@@ -138,13 +152,10 @@ impl SuperAncillary {
         let rho_v = Approx1D::parse(c.at("jexpansions_rhoV")?)?;
         let p = Approx1D::parse(c.at("jexpansions_p")?)?;
         let meta = c.at("meta")?;
-        let pmin = p.eval(p.xmin());
         let pmax = p.eval(p.xmax());
         Ok(SuperAncillary {
-            tmin: p.xmin(),
             tcrit_num: meta.f64("Tcrittrue / K")?,
             rhocrit_num: meta.f64("rhocrittrue / mol/m^3")?,
-            pmin,
             pmax,
             rho_l,
             rho_v,
@@ -156,7 +167,11 @@ impl SuperAncillary {
     /// Saturated liquid (Q=0) or vapor (Q=1) molar density at T.
     #[inline]
     pub fn rho(&self, t: f64, q: u8) -> f64 {
-        if q == 0 { self.rho_l.eval(t) } else { self.rho_v.eval(t) }
+        if q == 0 {
+            self.rho_l.eval(t)
+        } else {
+            self.rho_v.eval(t)
+        }
     }
 
     /// Saturation pressure at T.
@@ -184,10 +199,14 @@ impl SuperAncillary {
             let p = lnp.exp();
             let solns = self.p.get_x_for_y(p, 64, 100, 1e-8)?;
             if solns.len() != 1 {
-                if (i == 0 || i == npts - 1) && (p > pmin * (1.0 - eps * 1000.0) && p < pmin * (1.0 + eps * 1000.0)) {
+                if (i == 0 || i == npts - 1)
+                    && (p > pmin * (1.0 - eps * 1000.0) && p < pmin * (1.0 + eps * 1000.0))
+                {
                     return Ok(self.p.xmin());
                 }
-                if (i == 0 || i == npts - 1) && (p > pmax * (1.0 - eps * 1000.0) && p < pmax * (1.0 + eps * 1000.0)) {
+                if (i == 0 || i == npts - 1)
+                    && (p > pmax * (1.0 - eps * 1000.0) && p < pmax * (1.0 + eps * 1000.0))
+                {
                     return Ok(self.p.xmax());
                 }
                 if solns.len() > 1 {
@@ -257,9 +276,15 @@ fn dyadic_splitting(
             }
         }
         if c.iter().any(|v| !v.is_finite()) {
-            return Err(HeosError::Value("At least one coefficient is non-finite".into()));
+            return Err(HeosError::Value(
+                "At least one coefficient is non-finite".into(),
+            ));
         }
-        Ok(ChebExp { xmin, xmax, coef: c })
+        Ok(ChebExp {
+            xmin,
+            xmax,
+            coef: c,
+        })
     };
     let mut exps = vec![builder(xmin, xmax)?];
     for _ in 0..max_refine_passes {

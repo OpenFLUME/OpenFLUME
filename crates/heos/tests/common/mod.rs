@@ -234,7 +234,9 @@ pub fn exception(c: &Ctx) -> Option<f64> {
         // same rows agree to the flash tolerance.
         // (MethylLinolenate PT(5.58e-5 Pa, 285.6 K) liquid: Δp = 5e-8 Pa
         // ≙ Δρ/ρ = 5e-17.)
-        ("flash" | "pt", "P", "PT" | "HmassP" | "PSmass" | "PUmass") => Some(1e-12 * c.rho_dpdrho.abs() / c.p.abs()),
+        ("flash" | "pt", "P", "PT" | "HmassP" | "PSmass" | "PUmass") => {
+            Some(1e-12 * c.rho_dpdrho.abs() / c.p.abs())
+        }
         // (ρ, u) flashes report p = p(T, ρ) at the iterated temperature; for
         // liquids T(∂p/∂T)_ρ is up to 1e4 times p, so the Halley solver's
         // stopping tolerance on T (|ΔT/T| < 1e-12 per step) is amplified in
@@ -250,7 +252,9 @@ pub fn exception(c: &Ctx) -> Option<f64> {
         // SES36 both phases' density solves land on the same root
         // (ρV = ρL to 16 digits), so the quotient is rounding noise (native
         // CoolProp gives dT/dp = 2.398e-5, wasm 2.416e-5).
-        ("saturation", _, "PQ") if sat_deriv && c.v1 > 0.99 * p_crit && c.fluid.name() == "SES36" => {
+        ("saturation", _, "PQ")
+            if sat_deriv && c.v1 > 0.99 * p_crit && c.fluid.name() == "SES36" =>
+        {
             Some(f64::INFINITY)
         }
         ("saturation", _, "PQ") if sat_deriv && c.v1 > 0.99 * p_crit => Some(1e-6),
@@ -272,8 +276,20 @@ pub fn exception(c: &Ctx) -> Option<f64> {
 pub const WASM_ONLY_FAILURES: &[(&str, &str, f64, &str, f64)] = &[
     // ECS conformal-state solver at 0.25 Pa: wasm reports "Not able to get a
     // solution" (near-singular Jacobian), native converges.
-    ("R12", "PSmass", 2.5029528562753756e-1, "viscosity", 4.6018459564105729e-06),
-    ("R12", "PSmass", 2.5029528562753756e-1, "conductivity", 0.0023189608174792454),
+    (
+        "R12",
+        "PSmass",
+        2.5029528562753756e-1,
+        "viscosity",
+        4.6018459564105729e-06,
+    ),
+    (
+        "R12",
+        "PSmass",
+        2.5029528562753756e-1,
+        "conductivity",
+        0.0023189608174792454,
+    ),
 ];
 
 /// Outcome of comparing one fluid.
@@ -313,7 +329,10 @@ fn fmt_ref(c: &Cell) -> String {
 
 pub fn compare_fluid(fluid: &str) -> Report {
     let doc = load(fluid);
-    let mut rep = Report { fluid: fluid.to_owned(), ..Default::default() };
+    let mut rep = Report {
+        fluid: fluid.to_owned(),
+        ..Default::default()
+    };
     let f = match openflume_heos::Fluid::by_name(fluid) {
         Ok(f) => f,
         Err(e) => {
@@ -345,7 +364,7 @@ pub fn compare_fluid(fluid: &str) -> Report {
         if let Cell::Num(r) = cell(&trivial[k]) {
             let e = scaled(got, r, 0.0);
             note(&mut rep, &format!("trivial.{k}"), e);
-            if !(e <= 1e-12) {
+            if e.is_nan() || e > 1e-12 {
                 rep.fail(format!("trivial {k}: got {got:e} ref {r:e}"));
             }
         }
@@ -359,7 +378,12 @@ pub fn compare_fluid(fluid: &str) -> Report {
     }
     // CoolProp reports the aliases as one comma-joined string (aliases may
     // themselves contain commas, e.g. "1,2-dichloroethane").
-    let mut ref_aliases: Vec<&str> = info["aliases"].as_str().unwrap_or("").split(',').filter(|s| !s.is_empty()).collect();
+    let mut ref_aliases: Vec<&str> = info["aliases"]
+        .as_str()
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .collect();
     let joined = f.aliases().join(",");
     let mut got_aliases: Vec<&str> = joined.split(',').filter(|s| !s.is_empty()).collect();
     ref_aliases.sort();
@@ -377,19 +401,46 @@ pub fn compare_fluid(fluid: &str) -> Report {
         ("Tmin", ml.map(|m| m.tmin)),
         ("Tmax", ml.map(|m| m.tmax)),
     ] {
-        compare_cell(&mut rep, "melting", k, "", &cell(&melt["limits"][k]), got.ok_or(HeosError::NoModel("".into())), 1e-12, 0.0);
+        compare_cell(
+            &mut rep,
+            "melting",
+            k,
+            "",
+            &cell(&melt["limits"][k]),
+            got.ok_or(HeosError::NoModel("".into())),
+            1e-12,
+            0.0,
+        );
     }
     let st = HeosState::new(f.clone());
     for row in melt["rows"].as_array().unwrap() {
         let kind = row[0].as_str().unwrap();
         let x = row[1].as_f64().unwrap();
-        let got = if kind == "T(p)" { st.melting_temperature(x) } else { st.melting_pressure(x) };
-        compare_cell(&mut rep, "melting", kind, &format!("{kind} {x}"), &cell(&row[2]), got, 1e-12, 0.0);
+        let got = if kind == "T(p)" {
+            st.melting_temperature(x)
+        } else {
+            st.melting_pressure(x)
+        };
+        compare_cell(
+            &mut rep,
+            "melting",
+            kind,
+            &format!("{kind} {x}"),
+            &cell(&row[2]),
+            got,
+            1e-12,
+            0.0,
+        );
     }
 
     // State tables.
     for (tname, table) in doc["tables"].as_object().unwrap() {
-        let cols: Vec<&str> = table["cols"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+        let cols: Vec<&str> = table["cols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap())
+            .collect();
         let rows = table["rows"].as_array().unwrap();
         let mut floor = vec![0.0f64; cols.len()];
         for row in rows {
@@ -413,9 +464,11 @@ pub fn compare_fluid(fluid: &str) -> Report {
                 match (cell(&row[3]), &upd) {
                     (Cell::Abort, _) => rep.skipped += 1,
                     (Cell::Err(_), Err(_)) => {}
-                    (Cell::Err(m), Ok(())) => {
-                        rep.fail(format!("{ctx}: CoolProp threw `{m}`, port succeeded (T={:e}, rho={:e})", s.t(), s.rhomass()))
-                    }
+                    (Cell::Err(m), Ok(())) => rep.fail(format!(
+                        "{ctx}: CoolProp threw `{m}`, port succeeded (T={:e}, rho={:e})",
+                        s.t(),
+                        s.rhomass()
+                    )),
                     (c, _) => rep.fail(format!("{ctx}: bad reference row {}", fmt_ref(&c))),
                 }
                 continue;
@@ -428,8 +481,12 @@ pub fn compare_fluid(fluid: &str) -> Report {
             for (j, col) in cols.iter().enumerate().skip(3) {
                 let (mut rho_dpdrho, mut t_dpdt) = (f64::NAN, f64::NAN);
                 if *col == "P" && (tname == "flash" || tname == "pt") {
-                    rho_dpdrho = s.rhomolar() * s.first_partial_deriv(Param::P, Param::Dmolar, Param::T).unwrap_or(f64::NAN);
-                    t_dpdt = s.t() * s.first_partial_deriv(Param::P, Param::T, Param::Dmolar).unwrap_or(f64::NAN);
+                    rho_dpdrho = s.rhomolar()
+                        * s.first_partial_deriv(Param::P, Param::Dmolar, Param::T)
+                            .unwrap_or(f64::NAN);
+                    t_dpdt = s.t()
+                        * s.first_partial_deriv(Param::P, Param::T, Param::Dmolar)
+                            .unwrap_or(f64::NAN);
                 }
                 let ctx_e = Ctx {
                     fluid: &f,
@@ -442,11 +499,14 @@ pub fn compare_fluid(fluid: &str) -> Report {
                     t_dpdt,
                     p: row[j].as_f64().unwrap_or(f64::NAN),
                 };
-                let tol = exception(&ctx_e).map(|t| t.max(tolerance(tname, col, p))).unwrap_or_else(|| tolerance(tname, col, p));
+                let tol = exception(&ctx_e)
+                    .map(|t| t.max(tolerance(tname, col, p)))
+                    .unwrap_or_else(|| tolerance(tname, col, p));
                 let got = column(&mut s, col);
                 let mut refcell = cell(&row[j]);
-                if let Some(&(_, _, _, _, native)) =
-                    WASM_ONLY_FAILURES.iter().find(|w| w.0 == fluid && w.1 == p && w.2 == v1 && w.3 == *col)
+                if let Some(&(_, _, _, _, native)) = WASM_ONLY_FAILURES
+                    .iter()
+                    .find(|w| w.0 == fluid && w.1 == p && w.2 == v1 && w.3 == *col)
                 {
                     refcell = Cell::Num(native);
                 }
@@ -481,7 +541,16 @@ fn note(rep: &mut Report, key: &str, e: f64) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn compare_cell(rep: &mut Report, table: &str, col: &str, ctx: &str, r: &Cell, got: Result<f64, HeosError>, tol: f64, floor: f64) {
+fn compare_cell(
+    rep: &mut Report,
+    table: &str,
+    col: &str,
+    ctx: &str,
+    r: &Cell,
+    got: Result<f64, HeosError>,
+    tol: f64,
+    floor: f64,
+) {
     rep.cells += 1;
     let key = format!("{table}.{col}");
     match (r, got) {
@@ -489,7 +558,9 @@ fn compare_cell(rep: &mut Report, table: &str, col: &str, ctx: &str, r: &Cell, g
         (Cell::NoModel, Err(HeosError::NoModel(_))) => {}
         (Cell::NoModel, other) => rep.fail(format!("{ctx} {col}: expected NoModel, got {other:?}")),
         (Cell::Err(_), Err(_)) => {}
-        (Cell::Err(m), Ok(x)) => rep.fail(format!("{ctx} {col}: CoolProp threw `{m}`, port gave {x:e}")),
+        (Cell::Err(m), Ok(x)) => rep.fail(format!(
+            "{ctx} {col}: CoolProp threw `{m}`, port gave {x:e}"
+        )),
         (Cell::Num(x), Err(e)) => rep.fail(format!("{ctx} {col}: ref {x:e}, port threw `{e}`")),
         (Cell::Num(x), Ok(g)) => {
             if col == "phase" {
@@ -501,8 +572,10 @@ fn compare_cell(rep: &mut Report, table: &str, col: &str, ctx: &str, r: &Cell, g
             }
             let e = scaled(g, *x, floor);
             note(rep, &key, e);
-            if !(e <= tol) {
-                rep.fail(format!("{ctx} {col}: ref {x:e} got {g:e} (err {e:.2e} > {tol:.0e})"));
+            if e.is_nan() || e > tol {
+                rep.fail(format!(
+                    "{ctx} {col}: ref {x:e} got {g:e} (err {e:.2e} > {tol:.0e})"
+                ));
             }
         }
     }

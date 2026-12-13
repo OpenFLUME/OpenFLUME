@@ -30,7 +30,13 @@ pub struct SimpleState {
 
 impl Default for SimpleState {
     fn default() -> Self {
-        SimpleState { t: HUGE, p: HUGE, rhomolar: HUGE, hmolar: HUGE, smolar: HUGE }
+        SimpleState {
+            t: HUGE,
+            p: HUGE,
+            rhomolar: HUGE,
+            hmolar: HUGE,
+            smolar: HUGE,
+        }
     }
 }
 
@@ -107,7 +113,13 @@ impl Fluid {
         let triple = |key: &str| -> Result<SimpleState> {
             let s = states.at(key)?;
             if s.is_empty_object() {
-                Ok(SimpleState { t: -1.0, p: -1.0, rhomolar: -1.0, hmolar: HUGE, smolar: HUGE })
+                Ok(SimpleState {
+                    t: -1.0,
+                    p: -1.0,
+                    rhomolar: -1.0,
+                    hmolar: HUGE,
+                    smolar: HUGE,
+                })
             } else {
                 parse_state(s)
             }
@@ -115,7 +127,12 @@ impl Fluid {
         let triple_liquid = triple("triple_liquid")?;
         let triple_vapor = triple("triple_vapor")?;
 
-        let e = doc.at("EOS")?.items().into_iter().next().ok_or_else(|| HeosError::Data("no EOS".into()))?;
+        let e = doc
+            .at("EOS")?
+            .items()
+            .into_iter()
+            .next()
+            .ok_or_else(|| HeosError::Data("no EOS".into()))?;
         let est = e.at("STATES")?;
         let reduce = parse_state(est.at("reducing")?)?;
         let sat_min_liquid = parse_state(est.at("sat_min_liquid")?)?;
@@ -170,9 +187,16 @@ impl Fluid {
             anc.p_l = SaturationAncillary::parse(a.at("pS")?)?;
             anc.p_v = anc.p_l.clone();
         } else {
-            return Err(HeosError::Data("Pressure ancillary curves are missing or invalid".into()));
+            return Err(HeosError::Data(
+                "Pressure ancillary curves are missing or invalid".into(),
+            ));
         }
-        for (key, slot) in [("hL", &mut anc.h_l), ("hLV", &mut anc.h_lv), ("sL", &mut anc.s_l), ("sLV", &mut anc.s_lv)] {
+        for (key, slot) in [
+            ("hL", &mut anc.h_l),
+            ("hLV", &mut anc.h_lv),
+            ("sL", &mut anc.s_l),
+            ("sLV", &mut anc.s_lv),
+        ] {
             if let Some(n) = a.get(key) {
                 *slot = SaturationAncillary::parse(n)?;
             }
@@ -184,7 +208,18 @@ impl Fluid {
             anc.melting_line = Some(MeltingLine::parse(n)?);
         }
         let transport = TransportData::parse(doc.get("TRANSPORT"), &eos)?;
-        Ok(Fluid { name, cas, aliases, eos, crit, triple_liquid, triple_vapor, anc, transport, superanc })
+        Ok(Fluid {
+            name,
+            cas,
+            aliases,
+            eos,
+            crit,
+            triple_liquid,
+            triple_vapor,
+            anc,
+            transport,
+            superanc,
+        })
     }
 
     /// Look up a fluid by canonical name or alias.
@@ -293,13 +328,21 @@ impl Fluid {
     }
     /// Maximum saturation pressure [Pa] (critical pressure for pure fluids).
     pub fn p_max_sat(&self) -> f64 {
-        if self.eos.pseudo_pure { self.eos.max_sat_p.p } else { self.p_critical() }
+        if self.eos.pseudo_pure {
+            self.eos.max_sat_p.p
+        } else {
+            self.p_critical()
+        }
     }
     /// Maximum saturation temperature [K].
     pub fn t_max_sat(&self) -> f64 {
         if self.eos.pseudo_pure {
             let t = self.eos.max_sat_t.t;
-            if crate::numerics::valid(t) { t } else { self.t_critical() }
+            if crate::numerics::valid(t) {
+                t
+            } else {
+                self.t_critical()
+            }
         } else {
             self.t_critical()
         }
@@ -334,7 +377,9 @@ impl Fluid {
     pub fn surface_tension_at(&self, t: f64) -> Result<f64> {
         match &self.anc.surface_tension {
             Some(s) => s.evaluate(t),
-            None => Err(HeosError::NoModel("surface tension curve not provided".into())),
+            None => Err(HeosError::NoModel(
+                "surface tension curve not provided".into(),
+            )),
         }
     }
 }
@@ -393,7 +438,11 @@ pub fn catalogue() -> &'static [CatalogueEntry] {
                     .unwrap_or(false);
                 let tr = root.get("TRANSPORT");
                 let flag = |k: &str| {
-                    if tr.map(|t| t.has(k)).unwrap_or(false) { TransportFlag::Yes } else { TransportFlag::No }
+                    if tr.map(|t| t.has(k)).unwrap_or(false) {
+                        TransportFlag::Yes
+                    } else {
+                        TransportFlag::No
+                    }
                 };
                 CatalogueEntry {
                     name: info.str("NAME").expect("NAME").to_owned(),

@@ -2,15 +2,30 @@
 //! (CoolProp `Ancillaries.h` / `Ancillaries.cpp`).
 
 use crate::data::Node;
-use crate::error::{value_err, HeosError, Result};
-use crate::numerics::{brent, extrapolating_secant, is_in_closed_range, Fn1, DBL_EPSILON, HUGE};
+use crate::error::{HeosError, Result, value_err};
+use crate::numerics::{DBL_EPSILON, Fn1, HUGE, brent, extrapolating_secant, is_in_closed_range};
 
 #[derive(Debug, Clone)]
 enum AncKind {
     NotSet,
-    NotExponential { n: Vec<f64>, t: Vec<f64>, reducing_value: f64, t_r: f64 },
-    Exponential { n: Vec<f64>, t: Vec<f64>, reducing_value: f64, t_r: f64, using_tau_r: bool },
-    Rational { num: Vec<f64>, den: Vec<f64>, max_abs_error: f64 },
+    NotExponential {
+        n: Vec<f64>,
+        t: Vec<f64>,
+        reducing_value: f64,
+        t_r: f64,
+    },
+    Exponential {
+        n: Vec<f64>,
+        t: Vec<f64>,
+        reducing_value: f64,
+        t_r: f64,
+        using_tau_r: bool,
+    },
+    Rational {
+        num: Vec<f64>,
+        den: Vec<f64>,
+        max_abs_error: f64,
+    },
 }
 
 /// `SaturationAncillaryFunction`.
@@ -23,7 +38,11 @@ pub(crate) struct SaturationAncillary {
 
 impl Default for SaturationAncillary {
     fn default() -> Self {
-        SaturationAncillary { kind: AncKind::NotSet, tmin: HUGE, tmax: HUGE }
+        SaturationAncillary {
+            kind: AncKind::NotSet,
+            tmin: HUGE,
+            tmax: HUGE,
+        }
     }
 }
 
@@ -54,7 +73,11 @@ impl SaturationAncillary {
                 _ => (HUGE, HUGE),
             };
             return Ok(SaturationAncillary {
-                kind: AncKind::Rational { num: c.vec("A")?, den: c.vec("B")?, max_abs_error: c.f64("max_abs_error")? },
+                kind: AncKind::Rational {
+                    num: c.vec("A")?,
+                    den: c.vec("B")?,
+                    max_abs_error: c.f64("max_abs_error")?,
+                },
                 tmin,
                 tmax,
             });
@@ -67,9 +90,20 @@ impl SaturationAncillary {
         let using_tau_r = c.bool("using_tau_r")?;
         let t_r = c.f64("T_r")?;
         let kind = if ty == "rhoLnoexp" {
-            AncKind::NotExponential { n, t, reducing_value, t_r }
+            AncKind::NotExponential {
+                n,
+                t,
+                reducing_value,
+                t_r,
+            }
         } else {
-            AncKind::Exponential { n, t, reducing_value, t_r, using_tau_r }
+            AncKind::Exponential {
+                n,
+                t,
+                reducing_value,
+                t_r,
+                using_tau_r,
+            }
         };
         Ok(SaturationAncillary { kind, tmin, tmax })
     }
@@ -90,7 +124,12 @@ impl SaturationAncillary {
         match &self.kind {
             AncKind::NotSet => Err(value_err!("type not set")),
             AncKind::Rational { num, den, .. } => Ok(poly_eval(num, t) / poly_eval(den, t)),
-            AncKind::NotExponential { n, t: tt, reducing_value, t_r } => {
+            AncKind::NotExponential {
+                n,
+                t: tt,
+                reducing_value,
+                t_r,
+            } => {
                 let theta = 1.0 - t / t_r;
                 let mut summer = 0.0;
                 for i in 0..n.len() {
@@ -98,7 +137,13 @@ impl SaturationAncillary {
                 }
                 Ok(reducing_value * (1.0 + summer))
             }
-            AncKind::Exponential { n, t: tt, reducing_value, t_r, using_tau_r } => {
+            AncKind::Exponential {
+                n,
+                t: tt,
+                reducing_value,
+                t_r,
+                using_tau_r,
+            } => {
                 let theta = 1.0 - t / t_r;
                 let mut summer = 0.0;
                 for i in 0..n.len() {
@@ -132,11 +177,17 @@ pub(crate) struct SurfaceTension {
 
 impl SurfaceTension {
     pub fn parse(c: Node<'_>) -> Result<Self> {
-        Ok(SurfaceTension { a: c.vec("a")?, n: c.vec("n")?, tc: c.f64("Tc")? })
+        Ok(SurfaceTension {
+            a: c.vec("a")?,
+            n: c.vec("n")?,
+            tc: c.f64("Tc")?,
+        })
     }
     pub fn evaluate(&self, t: f64) -> Result<f64> {
         if self.a.is_empty() {
-            return Err(HeosError::NoModel("surface tension curve not provided".into()));
+            return Err(HeosError::NoModel(
+                "surface tension curve not provided".into(),
+            ));
         }
         if t > self.tc {
             return Err(value_err!("Must be saturated state : T <= Tc"));
@@ -213,7 +264,11 @@ impl MeltingLine {
             "Simon" => MeltKind::Simon,
             "polynomial_in_Tr" => MeltKind::PolyTr,
             "polynomial_in_Theta" => MeltKind::PolyTheta,
-            _ => return Err(HeosError::Data(format!("melting line type [{ty}] is not understood"))),
+            _ => {
+                return Err(HeosError::Data(format!(
+                    "melting line type [{ty}] is not understood"
+                )));
+            }
         };
         let mut parts = Vec::new();
         for p in c.at("parts")?.items() {
@@ -239,7 +294,14 @@ impl MeltingLine {
         }
         let first = &parts[0];
         let last = &parts[parts.len() - 1];
-        Ok(MeltingLine { kind, tmin: first.tmin, pmin: first.pmin, tmax: last.tmax, pmax: last.pmax, parts })
+        Ok(MeltingLine {
+            kind,
+            tmin: first.tmin,
+            pmin: first.pmin,
+            tmax: last.tmax,
+            pmax: last.pmax,
+            parts,
+        })
     }
 
     /// Melting pressure at temperature `t` [Pa].

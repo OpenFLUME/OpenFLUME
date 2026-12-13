@@ -6,7 +6,11 @@ mod common;
 fn check(fluid: &str) {
     let rep = common::compare_fluid(fluid);
     common::print_report(&rep);
-    assert!(rep.failures.is_empty(), "{fluid}: {} mismatches against CoolProp", rep.failures.len());
+    assert!(
+        rep.failures.is_empty(),
+        "{fluid}: {} mismatches against CoolProp",
+        rep.failures.len()
+    );
 }
 
 macro_rules! key_fluid {

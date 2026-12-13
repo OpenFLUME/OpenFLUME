@@ -11,7 +11,7 @@ pub(crate) const DBL_EPSILON: f64 = f64::EPSILON;
 /// CoolProp `ValidNumber`: finite (NaN and ±inf are invalid).
 #[inline]
 pub(crate) fn valid(x: f64) -> bool {
-    x <= f64::MAX && x >= -f64::MAX
+    (-f64::MAX..=f64::MAX).contains(&x)
 }
 
 /// CoolProp `powInt`: repeated multiplication (NOT `f64::powi`, which may
@@ -82,7 +82,12 @@ pub(crate) fn solve_cubic(a: f64, b: f64, c: f64, d: f64) -> (usize, f64, f64, f
         let t0 = m * (arg - 0.0 * 2.0 * pi / 3.0).cos();
         let t1 = m * (arg - 1.0 * 2.0 * pi / 3.0).cos();
         let t2 = m * (arg - 2.0 * 2.0 * pi / 3.0).cos();
-        (3, t0 - b / (3.0 * a), t1 - b / (3.0 * a), t2 - b / (3.0 * a))
+        (
+            3,
+            t0 - b / (3.0 * a),
+            t1 - b / (3.0 * a),
+            t2 - b / (3.0 * a),
+        )
     }
 }
 
@@ -120,20 +125,31 @@ fn val(msg: impl Into<String>) -> HeosError {
 }
 
 /// Brent's method (CoolProp `Brent`).
-pub(crate) fn brent(f: &mut dyn Resid1D, mut a: f64, mut b: f64, macheps: f64, t: f64, maxiter: i32) -> Result<f64> {
+pub(crate) fn brent(
+    f: &mut dyn Resid1D,
+    mut a: f64,
+    mut b: f64,
+    macheps: f64,
+    t: f64,
+    maxiter: i32,
+) -> Result<f64> {
     let mut fa = f.call(a)?;
     let mut fb = f.call(b)?;
     if fb.abs() < t {
         return Ok(b);
     }
     if !valid(fb) {
-        return Err(val(format!("Brent's method f(b) is NAN for b = {b}, other input was a = {a}")));
+        return Err(val(format!(
+            "Brent's method f(b) is NAN for b = {b}, other input was a = {a}"
+        )));
     }
     if fa.abs() < t {
         return Ok(a);
     }
     if !valid(fa) {
-        return Err(val(format!("Brent's method f(a) is NAN for a = {a}, other input was b = {b}")));
+        return Err(val(format!(
+            "Brent's method f(a) is NAN for a = {a}, other input was b = {b}"
+        )));
     }
     if fa * fb > 0.0 {
         return Err(val(format!(
@@ -233,7 +249,9 @@ pub(crate) fn brent(f: &mut dyn Resid1D, mut a: f64, mut b: f64, macheps: f64, t
             return Err(val("Brent's method c is NAN"));
         }
         if iter > maxiter {
-            return Err(sol(format!("Brent's method reached maximum number of steps of {maxiter} ")));
+            return Err(sol(format!(
+                "Brent's method reached maximum number of steps of {maxiter} "
+            )));
         }
         if fb.abs() < 2.0 * macheps * b.abs() {
             return Ok(b);
@@ -243,7 +261,14 @@ pub(crate) fn brent(f: &mut dyn Resid1D, mut a: f64, mut b: f64, macheps: f64, t
 }
 
 /// Halley's method (CoolProp `Halley`, `omega` from the residual options).
-pub(crate) fn halley(f: &mut dyn Resid1D, x0: f64, ftol: f64, maxiter: i32, xtol_rel: f64, omega: f64) -> Result<f64> {
+pub(crate) fn halley(
+    f: &mut dyn Resid1D,
+    x0: f64,
+    ftol: f64,
+    maxiter: i32,
+    xtol_rel: f64,
+    omega: f64,
+) -> Result<f64> {
     let mut iter = 0;
     let mut x = x0;
     let mut fval: f64 = 999.0;
@@ -289,16 +314,24 @@ pub(crate) fn householder4(f: &mut dyn Resid1D, x0: f64, ftol: f64, maxiter: i32
         let d2fdx2 = f.second_deriv(x)?;
         let d3fdx3 = f.third_deriv(x)?;
         if !valid(fval) {
-            return Err(val("Residual function in Householder4 returned invalid number"));
+            return Err(val(
+                "Residual function in Householder4 returned invalid number",
+            ));
         }
         if !valid(dfdx) {
-            return Err(val("Derivative function in Householder4 returned invalid number"));
+            return Err(val(
+                "Derivative function in Householder4 returned invalid number",
+            ));
         }
         if !valid(d2fdx2) {
-            return Err(val("Second derivative function in Householder4 returned invalid number"));
+            return Err(val(
+                "Second derivative function in Householder4 returned invalid number",
+            ));
         }
         if !valid(d3fdx3) {
-            return Err(val("Third derivative function in Householder4 returned invalid number"));
+            return Err(val(
+                "Third derivative function in Householder4 returned invalid number",
+            ));
         }
         let dx = -omega * fval * (pow2(dfdx) - fval * d2fdx2 / 2.0)
             / (pow3(dfdx) - fval * dfdx * d2fdx2 + d3fdx3 * pow2(fval) / 6.0);
@@ -367,7 +400,13 @@ pub(crate) fn secant(f: &mut dyn Resid1D, x0: f64, dx: f64, tol: f64, maxiter: i
 
 /// Secant variant that returns its best estimate when the residual becomes
 /// invalid (CoolProp `ExtrapolatingSecant`).
-pub(crate) fn extrapolating_secant(f: &mut dyn Resid1D, x0: f64, dx: f64, tol: f64, maxiter: i32) -> Result<f64> {
+pub(crate) fn extrapolating_secant(
+    f: &mut dyn Resid1D,
+    x0: f64,
+    dx: f64,
+    tol: f64,
+    maxiter: i32,
+) -> Result<f64> {
     let omega = 1.0;
     let (mut x1, mut x2, mut x3, mut y0, mut y1) = (0.0, 0.0, 0.0, 0.0, 0.0);
     let mut x;
@@ -473,7 +512,11 @@ fn quadratic_interpolate(a: f64, b: f64, d: f64, fa: f64, fb: f64, fd: f64, coun
     }
     let mut c = if sign(aq) * sign(fa) > 0 { a } else { b };
     for _ in 1..=count {
-        c -= safe_div(fa + (bq + aq * (c - b)) * (c - a), bq + aq * (2.0 * c - a - b), 1.0 + c - a);
+        c -= safe_div(
+            fa + (bq + aq * (c - b)) * (c - a),
+            bq + aq * (2.0 * c - a - b),
+            1.0 + c - a,
+        );
     }
     if c <= a || c >= b {
         c = secant_interpolate(a, b, fa, fb);
@@ -563,7 +606,9 @@ pub(crate) fn toms748(
     let mut count = max_iter;
     let (mut a, mut b) = (ax, bx);
     if a >= b {
-        return Err(val(format!("Error in function {FUNC}: Parameters a and b out of order: a={a}")));
+        return Err(val(format!(
+            "Error in function {FUNC}: Parameters a and b out of order: a={a}"
+        )));
     }
     let (mut fa, mut fb) = (fax, fbx);
     if tol_ok(eps, a, b) || fa == 0.0 || fb == 0.0 {
@@ -580,9 +625,15 @@ pub(crate) fn toms748(
         )));
     }
     if sign(fa) * sign(fb) > 0 {
-        return Err(val(format!("Error in function {FUNC}: Parameters a and b do not bracket the root: a={a}")));
+        return Err(val(format!(
+            "Error in function {FUNC}: Parameters a and b do not bracket the root: a={a}"
+        )));
     }
-    let nan_exit = |x: f64| val(format!("Error in function {FUNC}: The function returned NaN at {x}, so the root can not be located"));
+    let nan_exit = |x: f64| {
+        val(format!(
+            "Error in function {FUNC}: The function returned NaN at {x}, so the root can not be located"
+        ))
+    };
     let mut fe = 1e5;
     let mut e = 1e5;
     let mut fd = 1e5;
@@ -642,7 +693,11 @@ pub(crate) fn toms748(
         if count == 0 || fa == 0.0 || tol_ok(eps, a, b) {
             break;
         }
-        let (u, fu) = if fa.abs() < fb.abs() { (a, fa) } else { (b, fb) };
+        let (u, fu) = if fa.abs() < fb.abs() {
+            (a, fa)
+        } else {
+            (b, fb)
+        };
         let mut c = u - 2.0 * (fu / (fb - fa)) * (b - a);
         if (c - u).abs() > (b - a) / 2.0 {
             c = a + (b - a) / 2.0;
@@ -692,16 +747,23 @@ pub(crate) fn colpiv_qr_solve2(j: [[f64; 2]; 2], r: [f64; 2]) -> [f64; 2] {
         (qr[0][1] * qr[0][1] + qr[1][1] * qr[1][1]).sqrt(),
     ];
     let mut norms_updated = norms_direct;
-    let maxn = if norms_updated[1] > norms_updated[0] { norms_updated[1] } else { norms_updated[0] };
+    let maxn = if norms_updated[1] > norms_updated[0] {
+        norms_updated[1]
+    } else {
+        norms_updated[0]
+    };
     let threshold_helper = (maxn * EPS) * (maxn * EPS) / rows;
     let norm_downdate_threshold = EPS.sqrt();
     let mut nonzero_pivots = 2usize;
     let mut perm = [0usize, 1usize];
     let mut h_coeffs = [0.0f64; 2];
-    let mut essential0 = 0.0;
 
     // k = 0
-    let biggest = if norms_updated[1] > norms_updated[0] { 1 } else { 0 };
+    let biggest = if norms_updated[1] > norms_updated[0] {
+        1
+    } else {
+        0
+    };
     if norms_updated[biggest] * norms_updated[biggest] < threshold_helper * rows {
         nonzero_pivots = 0;
     }
@@ -713,7 +775,7 @@ pub(crate) fn colpiv_qr_solve2(j: [[f64; 2]; 2], r: [f64; 2]) -> [f64; 2] {
         norms_direct.swap(0, 1);
         perm.swap(0, 1);
     }
-    {
+    let essential0 = {
         let c0 = qr[0][0];
         let tail_sq = qr[1][0] * qr[1][0];
         let (tau, beta, ess) = if tail_sq <= f64::MIN_POSITIVE {
@@ -723,10 +785,9 @@ pub(crate) fn colpiv_qr_solve2(j: [[f64; 2]; 2], r: [f64; 2]) -> [f64; 2] {
             if c0 >= 0.0 {
                 beta = -beta;
             }
-            (( beta - c0) / beta, beta, qr[1][0] / (c0 - beta))
+            ((beta - c0) / beta, beta, qr[1][0] / (c0 - beta))
         };
         h_coeffs[0] = tau;
-        essential0 = ess;
         qr[0][0] = beta;
         qr[1][0] = ess;
         if tau != 0.0 {
@@ -749,9 +810,11 @@ pub(crate) fn colpiv_qr_solve2(j: [[f64; 2]; 2], r: [f64; 2]) -> [f64; 2] {
                 norms_updated[1] *= temp.sqrt();
             }
         }
-    }
+        ess
+    };
     // k = 1 (one remaining row: the Householder reflection is the identity)
-    if nonzero_pivots == 2 && norms_updated[1] * norms_updated[1] < threshold_helper * (rows - 1.0) {
+    if nonzero_pivots == 2 && norms_updated[1] * norms_updated[1] < threshold_helper * (rows - 1.0)
+    {
         nonzero_pivots = 1;
     }
     h_coeffs[1] = 0.0;
@@ -795,7 +858,9 @@ pub(crate) fn linsolve2(j: [[f64; 2]; 2], r: [f64; 2]) -> Result<[f64; 2]> {
             }
         }
         if ab[index][col].abs() < 10.0 * DBL_EPSILON {
-            return Err(val(format!("Zero occurred in row {index}, the matrix is singular. ")));
+            return Err(val(format!(
+                "Zero occurred in row {index}, the matrix is singular. "
+            )));
         }
         ab.swap(col, index);
         let pivot = ab[col][col];

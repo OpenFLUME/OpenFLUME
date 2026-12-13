@@ -5,7 +5,7 @@
 
 use crate::core::{Param, Phase};
 use crate::error::{HeosError, Result};
-use crate::numerics::{brent, linsolve2, secant, valid, Resid1D, DBL_EPSILON, HUGE};
+use crate::numerics::{DBL_EPSILON, HUGE, Resid1D, brent, linsolve2, secant, valid};
 use crate::state::HeosState;
 
 fn sol(m: String) -> HeosError {
@@ -14,7 +14,13 @@ fn sol(m: String) -> HeosError {
 
 impl HeosState {
     /// `saturation_D_pure` (Akasaka-style Newton on τ and the other density).
-    pub(crate) fn saturation_d_pure(&mut self, rhomolar: f64, imposed_liq: bool, omega_opt: f64, max_iterations: i32) -> Result<()> {
+    pub(crate) fn saturation_d_pure(
+        &mut self,
+        rhomolar: f64,
+        imposed_liq: bool,
+        omega_opt: f64,
+        max_iterations: i32,
+    ) -> Result<()> {
         let fluid = self.core.fluid.clone();
         let reduce = fluid.eos.reduce;
         let (mut t, mut rho_l, mut rho_v);
@@ -40,22 +46,28 @@ impl HeosState {
             let al = *self.sat_l.ar();
             let av = *self.sat_v.ar();
             let r = [
-                -(delta_v * (1.0 + delta_v * av.dalphar_ddelta) - delta_l * (1.0 + delta_l * al.dalphar_ddelta)),
+                -(delta_v * (1.0 + delta_v * av.dalphar_ddelta)
+                    - delta_l * (1.0 + delta_l * al.dalphar_ddelta)),
                 -(delta_v * av.dalphar_ddelta + av.alphar + delta_v.ln()
                     - delta_l * al.dalphar_ddelta
                     - al.alphar
                     - delta_l.ln()),
             ];
-            let j00 = delta_v.powf(2.0) * av.d2alphar_ddelta_dtau - delta_l.powf(2.0) * al.d2alphar_ddelta_dtau;
-            let j10 = delta_v * av.d2alphar_ddelta_dtau + av.dalphar_dtau - delta_l * al.d2alphar_ddelta_dtau - al.dalphar_dtau;
+            let j00 = delta_v.powf(2.0) * av.d2alphar_ddelta_dtau
+                - delta_l.powf(2.0) * al.d2alphar_ddelta_dtau;
+            let j10 = delta_v * av.d2alphar_ddelta_dtau + av.dalphar_dtau
+                - delta_l * al.d2alphar_ddelta_dtau
+                - al.dalphar_dtau;
             let (j01, j11) = if imposed_liq {
                 (
-                    1.0 + 2.0 * delta_v * av.dalphar_ddelta + delta_v.powf(2.0) * av.d2alphar_ddelta2,
+                    1.0 + 2.0 * delta_v * av.dalphar_ddelta
+                        + delta_v.powf(2.0) * av.d2alphar_ddelta2,
                     delta_v * av.d2alphar_ddelta2 + 2.0 * av.dalphar_ddelta + 1.0 / delta_v,
                 )
             } else {
                 (
-                    -1.0 - 2.0 * delta_l * al.dalphar_ddelta - delta_l.powf(2.0) * al.d2alphar_ddelta2,
+                    -1.0 - 2.0 * delta_l * al.dalphar_ddelta
+                        - delta_l.powf(2.0) * al.d2alphar_ddelta2,
                     -delta_l * al.d2alphar_ddelta2 - 2.0 * al.dalphar_ddelta - 1.0 / delta_l,
                 )
             };
@@ -98,7 +110,9 @@ impl HeosState {
             }
         }
         if p_error.abs() > 1e-3 {
-            return Err(sol(format!("saturation_D_pure solver abs error on p [{p_error}] > limit [0.001]")));
+            return Err(sol(format!(
+                "saturation_D_pure solver abs error on p [{p_error}] > limit [0.001]"
+            )));
         }
         Ok(())
     }
@@ -153,8 +167,10 @@ impl HeosState {
             let kv = delta_v * av.dalphar_ddelta + av.alphar + delta_v.ln();
             p_l = r_u * reduce.rhomolar * t * jl;
             p_v = r_u * reduce.rhomolar * t * jv;
-            let djl = 1.0 + 2.0 * delta_l * al.dalphar_ddelta + delta_l * delta_l * al.d2alphar_ddelta2;
-            let djv = 1.0 + 2.0 * delta_v * av.dalphar_ddelta + delta_v * delta_v * av.d2alphar_ddelta2;
+            let djl =
+                1.0 + 2.0 * delta_l * al.dalphar_ddelta + delta_l * delta_l * al.d2alphar_ddelta2;
+            let djv =
+                1.0 + 2.0 * delta_v * av.dalphar_ddelta + delta_v * delta_v * av.d2alphar_ddelta2;
             let dkl = 2.0 * al.dalphar_ddelta + delta_l * al.d2alphar_ddelta2 + 1.0 / delta_l;
             let dkv = 2.0 * av.dalphar_ddelta + delta_v * av.d2alphar_ddelta2 + 1.0 / delta_v;
             let big_delta = djv * dkl - djl * dkv;
@@ -176,7 +192,9 @@ impl HeosState {
             rho_v = delta_v * reduce.rhomolar;
             iter += 1;
             if iter > 100 {
-                return Err(sol("Akasaka solver did not converge after 100 iterations".into()));
+                return Err(sol(
+                    "Akasaka solver did not converge after 100 iterations".into()
+                ));
             }
             if !(error > 1e-10
                 && step_l.abs() > 10.0 * DBL_EPSILON * step_l.abs()
@@ -209,7 +227,11 @@ impl HeosState {
             let p = fluid.anc.p_v.evaluate(t)?;
             let tl = fluid.triple_liquid;
             let tv = fluid.triple_vapor;
-            if rho_l < crit.rhomolar * 0.8 || rho_l > tl.rhomolar * 1.2 || rho_v > crit.rhomolar * 1.2 || rho_v < tv.rhomolar * 0.8 {
+            if rho_l < crit.rhomolar * 0.8
+                || rho_l > tl.rhomolar * 1.2
+                || rho_v > crit.rhomolar * 1.2
+                || rho_v < tv.rhomolar * 0.8
+            {
                 rho_l = (crit.rhomolar - tl.rhomolar) / (crit.t - tl.t) * (t - tl.t) + tl.rhomolar;
                 self.sat_l.update_dmolar_t_direct(rho_l, t)?;
                 rho_v = if self.sat_l.p > 0.0 {
@@ -225,8 +247,16 @@ impl HeosState {
             if ((self.sat_l.p - p) / p).abs() > 0.1 {
                 for _ in 0..6 {
                     let f = self.sat_l.p - self.sat_v.p;
-                    let dpdrho = self.sat_l.first_partial_deriv(Param::P, Param::Dmolar, Param::T)?;
-                    let d2 = self.sat_l.second_partial_deriv(Param::P, Param::Dmolar, Param::T, Param::Dmolar, Param::T)?;
+                    let dpdrho =
+                        self.sat_l
+                            .first_partial_deriv(Param::P, Param::Dmolar, Param::T)?;
+                    let d2 = self.sat_l.second_partial_deriv(
+                        Param::P,
+                        Param::Dmolar,
+                        Param::T,
+                        Param::Dmolar,
+                        Param::T,
+                    )?;
                     let dr = -(2.0 * f * dpdrho) / (2.0 * dpdrho.powf(2.0) - f * d2);
                     rho_l += dr;
                     if (dr / rho_l).abs() < DBL_EPSILON {
@@ -259,8 +289,14 @@ impl HeosState {
             let p_v = self.sat_v.p;
             let v_l = 1.0 / self.sat_l.rhomolar;
             let v_v = 1.0 / self.sat_v.rhomolar;
-            let alpha_l = self.sat_l.first_partial_deriv(Param::P, Param::Dmolar, Param::T)? * (-self.sat_l.rhomolar.powi(2));
-            let alpha_v = self.sat_v.first_partial_deriv(Param::P, Param::Dmolar, Param::T)? * (-self.sat_v.rhomolar.powi(2));
+            let alpha_l = self
+                .sat_l
+                .first_partial_deriv(Param::P, Param::Dmolar, Param::T)?
+                * (-self.sat_l.rhomolar.powi(2));
+            let alpha_v = self
+                .sat_v
+                .first_partial_deriv(Param::P, Param::Dmolar, Param::T)?
+                * (-self.sat_v.rhomolar.powi(2));
             let rt = self.sat_l.r() * t;
             let hl = (self.sat_l.a0(0, 0)? + self.sat_l.ar().alphar) * rt;
             let hv = (self.sat_v.a0(0, 0)? + self.sat_v.ar().alphar) * rt;
@@ -269,7 +305,11 @@ impl HeosState {
             let b = alpha_l * (p_l - p_v - alpha_v * (v_l - v_v));
             let c = alpha_v * (v_l - v_v) * (p_m - p_l) + 0.5 * (p_l - p_v).powi(2);
             let sqrt_arg = (b * b / (4.0 * a * a) - c / a).abs();
-            let sgn = if (alpha_l - alpha_v) / alpha_v > 0.0 { 1.0 } else { -1.0 };
+            let sgn = if (alpha_l - alpha_v) / alpha_v > 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
             let dv_l = if sqrt_arg.abs() > 1e-10 {
                 -0.5 * b / a + sgn * sqrt_arg.sqrt()
             } else {
@@ -299,7 +339,9 @@ impl HeosState {
                     "Maxwell solver did not converge after 30 iterations;  rhoL: {rho_l} rhoV: {rho_v} error: {error}"
                 )));
             }
-            if !(self.sat_l.p < 0.0 || (error > 1e-10 && small_step_count < 4 && backwards_step_count < 6)) {
+            if !(self.sat_l.p < 0.0
+                || (error > 1e-10 && small_step_count < 4 && backwards_step_count < 6))
+            {
                 break;
             }
         }
@@ -308,13 +350,19 @@ impl HeosState {
 
     fn saturation_t_pure_1d_p(&mut self, t: f64, p: f64, rho_l: f64, rho_v: f64) -> Result<()> {
         if !valid(p) {
-            return Err(HeosError::Value(format!("options.p is not valid in saturation_T_pure_1D_P for T = {t}")));
+            return Err(HeosError::Value(format!(
+                "options.p is not valid in saturation_T_pure_1D_P for T = {t}"
+            )));
         }
         if !valid(rho_l) {
-            return Err(HeosError::Value(format!("options.rhoL is not valid in saturation_T_pure_1D_P for T = {t}")));
+            return Err(HeosError::Value(format!(
+                "options.rhoL is not valid in saturation_T_pure_1D_P for T = {t}"
+            )));
         }
         if !valid(rho_v) {
-            return Err(HeosError::Value(format!("options.rhoV is not valid in saturation_T_pure_1D_P for T = {t}")));
+            return Err(HeosError::Value(format!(
+                "options.rhoV is not valid in saturation_T_pure_1D_P for T = {t}"
+            )));
         }
         struct R<'a> {
             st: &'a mut HeosState,
@@ -330,7 +378,12 @@ impl HeosState {
             }
         }
         let fluid = self.core.fluid.clone();
-        let mut r = R { st: self, t, rho_l, rho_v };
+        let mut r = R {
+            st: self,
+            t,
+            rho_l,
+            rho_v,
+        };
         if secant(&mut r, p, p * 1.1, 1e-10, 100).is_err() {
             let pmax = (p * 1.03).min(fluid.p_critical() + 1e-6);
             let pmin = (p * 0.97).max(fluid.p_triple() - 1e-6);

@@ -18,5 +18,9 @@ fn all_fluids_match_coolprop() {
             failed.push(format!("{fluid} ({})", rep.failures.len()));
         }
     }
-    assert!(failed.is_empty(), "fluids with mismatches: {}", failed.join(", "));
+    assert!(
+        failed.is_empty(),
+        "fluids with mismatches: {}",
+        failed.join(", ")
+    );
 }

@@ -43,13 +43,12 @@ fn index() -> &'static Index {
             let len = r.u32() as usize;
             fluids.push((name, off, len));
         }
-        Index { keys, fluids, base: r.pos }
+        Index {
+            keys,
+            fluids,
+            base: r.pos,
+        }
     })
-}
-
-/// Names of the packed fluids in catalogue (code-point sorted) order.
-pub(crate) fn fluid_names() -> impl Iterator<Item = &'static str> {
-    index().fluids.iter().map(|f| f.0.as_str())
 }
 
 pub(crate) fn fluid_count() -> usize {
@@ -61,7 +60,10 @@ pub(crate) fn fluid_doc(i: usize) -> Doc {
     let ix = index();
     let (_, off, len) = &ix.fluids[i];
     let start = ix.base + off;
-    let mut r = Reader { b: &BLOB[start..start + len], pos: 0 };
+    let mut r = Reader {
+        b: &BLOB[start..start + len],
+        pos: 0,
+    };
     Doc { v: r.value() }
 }
 

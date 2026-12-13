@@ -2,9 +2,9 @@
 //! `AbstractState` for one HEOS fluid.
 
 use crate::core::{Core, Param, Phase};
-use crate::error::{value_err, HeosError, Result};
+use crate::error::{HeosError, Result, value_err};
 use crate::fluid::Fluid;
-use crate::numerics::{valid, DBL_EPSILON};
+use crate::numerics::DBL_EPSILON;
 use std::sync::Arc;
 
 /// Input pairs accepted by [`HeosState::update`] (CoolProp `input_pairs`).
@@ -60,7 +60,12 @@ impl HeosState {
         sat_l.specify_phase(Phase::Liquid);
         let mut sat_v = Core::new(fluid.clone());
         sat_v.specify_phase(Phase::Gas);
-        HeosState { core: Core::new(fluid), sat_l, sat_v, akasaka_guess: None }
+        HeosState {
+            core: Core::new(fluid),
+            sat_l,
+            sat_v,
+            akasaka_guess: None,
+        }
     }
 
     /// A fresh state for a fluid looked up by name or alias.
@@ -122,7 +127,9 @@ impl HeosState {
                 self.core.q = v1;
                 self.core.t = v2;
                 if !(0.0..=1.0).contains(&self.core.q) {
-                    return Err(HeosError::OutOfRange("Input vapor quality [Q] must be between 0 and 1".into()));
+                    return Err(HeosError::OutOfRange(
+                        "Input vapor quality [Q] must be between 0 and 1".into(),
+                    ));
                 }
                 self.qt_flash()?;
             }
@@ -130,7 +137,9 @@ impl HeosState {
                 self.core.p = v1;
                 self.core.q = v2;
                 if !(0.0..=1.0).contains(&self.core.q) {
-                    return Err(HeosError::OutOfRange("Input vapor quality [Q] must be between 0 and 1".into()));
+                    return Err(HeosError::OutOfRange(
+                        "Input vapor quality [Q] must be between 0 and 1".into(),
+                    ));
                 }
                 self.pq_flash()?;
             }
@@ -264,7 +273,8 @@ impl HeosState {
         }
         if self.is_two_phase() {
             let q = self.core.q;
-            let g = q * self.sat_v.gibbsmolar_homog()? + (1.0 - q) * self.sat_l.gibbsmolar_homog()?;
+            let g =
+                q * self.sat_v.gibbsmolar_homog()? + (1.0 - q) * self.sat_l.gibbsmolar_homog()?;
             self.core.c.gibbsmolar = Some(g);
             Ok(g)
         } else if self.core.phase.is_homogeneous() {
@@ -340,7 +350,9 @@ impl HeosState {
         if matches!(self.core.phase, Phase::TwoPhase | Phase::CriticalPoint) {
             self.core.fluid.surface_tension_at(self.core.t)
         } else {
-            Err(value_err!("surface tension is only defined within the two-phase region; Try PQ or QT inputs"))
+            Err(value_err!(
+                "surface tension is only defined within the two-phase region; Try PQ or QT inputs"
+            ))
         }
     }
 
@@ -352,7 +364,14 @@ impl HeosState {
     }
 
     /// Second partial derivative (CoolProp `second_partial_deriv`).
-    pub fn second_partial_deriv(&mut self, of: Param, wrt1: Param, c1: Param, wrt2: Param, c2: Param) -> Result<f64> {
+    pub fn second_partial_deriv(
+        &mut self,
+        of: Param,
+        wrt1: Param,
+        c1: Param,
+        wrt2: Param,
+        c2: Param,
+    ) -> Result<f64> {
         self.core.second_partial_deriv(of, wrt1, c1, wrt2, c2)
     }
 
@@ -387,7 +406,9 @@ impl HeosState {
 
     /// Residual and ideal-gas Helmholtz-energy derivatives at the current
     /// state (for verification against CoolProp's low-level getters).
-    pub fn helmholtz_derivatives(&mut self) -> (crate::HelmholtzDerivatives, crate::HelmholtzDerivatives) {
+    pub fn helmholtz_derivatives(
+        &mut self,
+    ) -> (crate::HelmholtzDerivatives, crate::HelmholtzDerivatives) {
         let ar = *self.core.ar();
         (ar, self.core.a0_all())
     }
@@ -406,9 +427,5 @@ impl HeosState {
             Some(m) => m.p_of_t(t),
             None => Err(value_err!("Melting line curve not set")),
         }
-    }
-
-    pub(crate) fn check_valid(x: f64) -> bool {
-        valid(x)
     }
 }

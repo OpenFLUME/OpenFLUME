@@ -6,7 +6,7 @@
 
 use crate::data::Node;
 use crate::error::{HeosError, Result};
-use crate::numerics::{pow2, pow3, pow4, pow_int, valid, DBL_EPSILON};
+use crate::numerics::{DBL_EPSILON, pow_int, pow2, pow3, pow4, valid};
 
 /// All partial derivatives of a Helmholtz-energy contribution with respect
 /// to τ and δ up to fourth order.  For ideal-gas terms the same field names
@@ -243,7 +243,12 @@ struct NonAnalyticElement {
     big_d: f64,
 }
 
-fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, derivs: &mut HelmholtzDerivatives) {
+fn nonanalytic_all(
+    elements: &[NonAnalyticElement],
+    tau_in: f64,
+    delta_in: f64,
+    derivs: &mut HelmholtzDerivatives,
+) {
     if elements.is_empty() {
         return;
     }
@@ -263,9 +268,13 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
 
         let theta = (1.0 - tau) + a_i * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai));
         let dtheta_dtau = -1.0;
-        let dtheta_ddelta = a_i / betai * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai) - 1.0) * (delta - 1.0);
-        let d2theta_ddelta2 = a_i / betai * (1.0 / betai - 1.0) * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai) - 1.0);
-        let d3theta_ddelta3 = a_i / betai * (2.0 - 3.0 / betai + 1.0 / pow2(betai)) * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai))
+        let dtheta_ddelta =
+            a_i / betai * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai) - 1.0) * (delta - 1.0);
+        let d2theta_ddelta2 =
+            a_i / betai * (1.0 / betai - 1.0) * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai) - 1.0);
+        let d3theta_ddelta3 = a_i / betai
+            * (2.0 - 3.0 / betai + 1.0 / pow2(betai))
+            * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai))
             / pow3(delta - 1.0);
         let d4theta_ddelta4 = a_i / betai
             * (-6.0 + 11.0 / betai - 6.0 / pow2(betai) + 1.0 / pow3(betai))
@@ -278,11 +287,21 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
         let dpsi_dtau = dpsi_dtau_over_psi * psi;
         let d2psi_ddelta2_over_psi = (2.0 * c_i * pow2(delta - 1.0) - 1.0) * 2.0 * c_i;
         let d2psi_ddelta2 = d2psi_ddelta2_over_psi * psi;
-        let d3psi_ddelta3 = 2.0 * c_i * psi * (-4.0 * c_i * c_i * pow3(delta - 1.0) + 6.0 * c_i * (delta - 1.0));
-        let d4psi_ddelta4 = 4.0 * c_i * c_i * psi * (4.0 * c_i * c_i * pow4(delta - 1.0) - 12.0 * c_i * pow2(delta - 1.0) + 3.0);
+        let d3psi_ddelta3 =
+            2.0 * c_i * psi * (-4.0 * c_i * c_i * pow3(delta - 1.0) + 6.0 * c_i * (delta - 1.0));
+        let d4psi_ddelta4 = 4.0
+            * c_i
+            * c_i
+            * psi
+            * (4.0 * c_i * c_i * pow4(delta - 1.0) - 12.0 * c_i * pow2(delta - 1.0) + 3.0);
         let d2psi_dtau2 = (2.0 * d_i * pow2(tau - 1.0) - 1.0) * 2.0 * d_i * psi;
-        let d3psi_dtau3 = 2.0 * d_i * psi * (-4.0 * d_i * d_i * pow3(tau - 1.0) + 6.0 * d_i * (tau - 1.0));
-        let d4psi_dtau4 = 4.0 * d_i * d_i * psi * (4.0 * d_i * d_i * pow4(tau - 1.0) - 12.0 * d_i * pow2(tau - 1.0) + 3.0);
+        let d3psi_dtau3 =
+            2.0 * d_i * psi * (-4.0 * d_i * d_i * pow3(tau - 1.0) + 6.0 * d_i * (tau - 1.0));
+        let d4psi_dtau4 = 4.0
+            * d_i
+            * d_i
+            * psi
+            * (4.0 * d_i * d_i * pow4(tau - 1.0) - 12.0 * d_i * pow2(tau - 1.0) + 3.0);
         let d2psi_ddelta_dtau = dpsi_ddelta * dpsi_dtau_over_psi;
         let d3psi_ddelta2_dtau = d2psi_ddelta2 * dpsi_dtau_over_psi;
         let d3psi_ddelta_dtau2 = d2psi_dtau2 * dpsi_ddelta_over_psi;
@@ -292,18 +311,26 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
 
         let big_delta = pow2(theta) + b_i * pw(pow2(delta - 1.0), ai);
         let dbd_dtau = 2.0 * theta * dtheta_dtau;
-        let dbd_ddelta = 2.0 * theta * dtheta_ddelta + 2.0 * b_i * ai * pw(pow2(delta - 1.0), ai - 1.0) * (delta - 1.0);
+        let dbd_ddelta = 2.0 * theta * dtheta_ddelta
+            + 2.0 * b_i * ai * pw(pow2(delta - 1.0), ai - 1.0) * (delta - 1.0);
         let d2bd_dtau2 = 2.0;
         let d2bd_ddelta_dtau = 2.0 * dtheta_dtau * dtheta_ddelta;
-        let d2bd_ddelta2 =
-            2.0 * (theta * d2theta_ddelta2 + pow2(dtheta_ddelta) + b_i * (2.0 * ai * ai - ai) * pw(pow2(delta - 1.0), ai - 1.0));
+        let d2bd_ddelta2 = 2.0
+            * (theta * d2theta_ddelta2
+                + pow2(dtheta_ddelta)
+                + b_i * (2.0 * ai * ai - ai) * pw(pow2(delta - 1.0), ai - 1.0));
         let d3bd_dtau3 = 0.0;
         let d3bd_ddelta_dtau2 = 0.0;
         let d3bd_ddelta2_dtau = 2.0 * dtheta_dtau * d2theta_ddelta2;
         let d3bd_ddelta3 = 2.0
             * (theta * d3theta_ddelta3
                 + 3.0 * dtheta_ddelta * d2theta_ddelta2
-                + 2.0 * b_i * ai * (2.0 * ai * ai - 3.0 * ai + 1.0) * pw(pow2(delta - 1.0), ai - 1.0) / (delta - 1.0));
+                + 2.0
+                    * b_i
+                    * ai
+                    * (2.0 * ai * ai - 3.0 * ai + 1.0)
+                    * pw(pow2(delta - 1.0), ai - 1.0)
+                    / (delta - 1.0));
         let d4bd_dtau4 = 0.0;
         let d4bd_ddelta_dtau3 = 0.0;
         let d4bd_ddelta2_dtau2 = 0.0;
@@ -312,11 +339,17 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
             * (theta * d4theta_ddelta4
                 + 4.0 * dtheta_ddelta * d3theta_ddelta3
                 + 3.0 * pow2(d2theta_ddelta2)
-                + 2.0 * b_i * ai * (4.0 * ai * ai * ai - 12.0 * ai * ai + 11.0 * ai - 3.0) * pw(pow2(delta - 1.0), ai - 2.0));
+                + 2.0
+                    * b_i
+                    * ai
+                    * (4.0 * ai * ai * ai - 12.0 * ai * ai + 11.0 * ai - 3.0)
+                    * pw(pow2(delta - 1.0), ai - 2.0));
 
         let dbdbi_ddelta = bi * pw(big_delta, bi - 1.0) * dbd_ddelta;
         let dbdbi_dtau = -2.0 * theta * bi * pw(big_delta, bi - 1.0);
-        let d2bdbi_ddelta2 = bi * (pw(big_delta, bi - 1.0) * d2bd_ddelta2 + (bi - 1.0) * pw(big_delta, bi - 2.0) * pw(dbd_ddelta, 2.0));
+        let d2bdbi_ddelta2 = bi
+            * (pw(big_delta, bi - 1.0) * d2bd_ddelta2
+                + (bi - 1.0) * pw(big_delta, bi - 2.0) * pw(dbd_ddelta, 2.0));
         let d3bdbi_ddelta3 = bi
             * (pw(big_delta, bi - 1.0) * d3bd_ddelta3
                 + d2bd_ddelta2 * (bi - 1.0) * pw(big_delta, bi - 2.0) * dbd_ddelta
@@ -328,11 +361,18 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
             * (delta - 1.0)
             * pw(pw(delta - 1.0, 2.0), 1.0 / (2.0 * betai) - 1.0)
             - 2.0 * theta * bi * (bi - 1.0) * pw(big_delta, bi - 2.0) * dbd_ddelta;
-        let d2bdbi_dtau2 = 2.0 * bi * pw(big_delta, bi - 1.0) + 4.0 * pw(theta, 2.0) * bi * (bi - 1.0) * pw(big_delta, bi - 2.0);
+        let d2bdbi_dtau2 = 2.0 * bi * pw(big_delta, bi - 1.0)
+            + 4.0 * pw(theta, 2.0) * bi * (bi - 1.0) * pw(big_delta, bi - 2.0);
         let d3bdbi_dtau3 = -12.0 * theta * bi * (bi - 1.0) * pw(big_delta, bi - 2.0)
             - 8.0 * pw(theta, 3.0) * bi * (bi - 1.0) * (bi - 2.0) * pw(big_delta, bi - 3.0);
         let d3bdbi_ddelta_dtau2 = 2.0 * bi * (bi - 1.0) * pw(big_delta, bi - 2.0) * dbd_ddelta
-            + 4.0 * pw(theta, 2.0) * bi * (bi - 1.0) * (bi - 2.0) * pw(big_delta, bi - 3.0) * dbd_ddelta
+            + 4.0
+                * pw(theta, 2.0)
+                * bi
+                * (bi - 1.0)
+                * (bi - 2.0)
+                * pw(big_delta, bi - 3.0)
+                * dbd_ddelta
             + 8.0 * theta * bi * (bi - 1.0) * pw(big_delta, bi - 2.0) * dtheta_ddelta;
         let d3bdbi_ddelta2_dtau = bi
             * ((bi - 1.0) * pw(big_delta, bi - 2.0) * dbd_dtau * d2bd_ddelta2
@@ -357,12 +397,16 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
                 + d4bd_ddelta4);
         let d4bdbi_ddelta_dtau3 = bi * (bi - 1.0) * delta_bi / pow2(bd)
             * dbd_ddelta
-            * ((bi - 1.0) * (bi - 2.0) * pow3(dbd_dtau) / pow2(bd) + 3.0 * (bi - 1.0) * dbd_dtau / bd * d2bd_dtau2 + d3bd_dtau3)
+            * ((bi - 1.0) * (bi - 2.0) * pow3(dbd_dtau) / pow2(bd)
+                + 3.0 * (bi - 1.0) * dbd_dtau / bd * d2bd_dtau2
+                + d3bd_dtau3)
             + bi * delta_bi / bd
                 * ((bi - 1.0)
                     * (bi - 2.0)
-                    * (3.0 * pow2(dbd_dtau) / pow2(bd) * d2bd_ddelta_dtau - 2.0 * pow3(dbd_dtau) / pow3(bd) * dbd_ddelta)
-                    + 3.0 * (bi - 1.0)
+                    * (3.0 * pow2(dbd_dtau) / pow2(bd) * d2bd_ddelta_dtau
+                        - 2.0 * pow3(dbd_dtau) / pow3(bd) * dbd_ddelta)
+                    + 3.0
+                        * (bi - 1.0)
                         * (dbd_dtau / bd * d3bd_ddelta_dtau2 + d2bd_dtau2 / bd * d2bd_ddelta_dtau
                             - dbd_ddelta / pow2(bd) * dbd_dtau * d2bd_dtau2)
                     + d4bd_ddelta_dtau3);
@@ -374,9 +418,12 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
             + bi * delta_bi / bd
                 * ((bi - 1.0)
                     * (bi - 2.0)
-                    * (3.0 * pow2(dbd_ddelta) / pow2(bd) * d2bd_ddelta_dtau - 2.0 * pow3(dbd_ddelta) / pow3(bd) * dbd_dtau)
-                    + 3.0 * (bi - 1.0)
-                        * (dbd_ddelta / bd * d3bd_ddelta2_dtau + d2bd_ddelta2 / bd * d2bd_ddelta_dtau
+                    * (3.0 * pow2(dbd_ddelta) / pow2(bd) * d2bd_ddelta_dtau
+                        - 2.0 * pow3(dbd_ddelta) / pow3(bd) * dbd_dtau)
+                    + 3.0
+                        * (bi - 1.0)
+                        * (dbd_ddelta / bd * d3bd_ddelta2_dtau
+                            + d2bd_ddelta2 / bd * d2bd_ddelta_dtau
                             - dbd_dtau / pow2(bd) * dbd_ddelta * d2bd_ddelta2)
                     + d4bd_ddelta3_dtau);
         let d4bdbi_ddelta2_dtau2 = bi * delta_bi / pow4(bd)
@@ -393,9 +440,12 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
         derivs.alphar += delta * ni * delta_bi * psi;
 
         derivs.dalphar_dtau += ni * delta * (delta_bi * dpsi_dtau + dbdbi_dtau * psi);
-        derivs.dalphar_ddelta += ni * (delta_bi * (psi + delta * dpsi_ddelta) + dbdbi_ddelta * delta * psi);
+        derivs.dalphar_ddelta +=
+            ni * (delta_bi * (psi + delta * dpsi_ddelta) + dbdbi_ddelta * delta * psi);
 
-        derivs.d2alphar_dtau2 += ni * delta * (d2bdbi_dtau2 * psi + 2.0 * dbdbi_dtau * dpsi_dtau + delta_bi * d2psi_dtau2);
+        derivs.d2alphar_dtau2 += ni
+            * delta
+            * (d2bdbi_dtau2 * psi + 2.0 * dbdbi_dtau * dpsi_dtau + delta_bi * d2psi_dtau2);
         derivs.d2alphar_ddelta_dtau += ni
             * (delta_bi * (dpsi_dtau + delta * d2psi_ddelta_dtau)
                 + delta * dbdbi_ddelta * dpsi_dtau
@@ -408,7 +458,10 @@ fn nonanalytic_all(elements: &[NonAnalyticElement], tau_in: f64, delta_in: f64, 
 
         derivs.d3alphar_dtau3 += ni
             * delta
-            * (d3bdbi_dtau3 * psi + 3.0 * d2bdbi_dtau2 * dpsi_dtau + 3.0 * dbdbi_dtau * d2psi_dtau2 + delta_bi * d3psi_dtau3);
+            * (d3bdbi_dtau3 * psi
+                + 3.0 * d2bdbi_dtau2 * dpsi_dtau
+                + 3.0 * dbdbi_dtau * d2psi_dtau2
+                + delta_bi * d3psi_dtau3);
         derivs.d3alphar_ddelta_dtau2 += ni
             * delta
             * (d2bdbi_dtau2 * dpsi_ddelta
@@ -528,11 +581,16 @@ impl GaoB {
             let ex = (1.0 / bb).exp();
             let ftau = pw(tau, t) * (1.0 / (b + beta * pw(-gamma + tau, 2.0))).exp();
             let fdelta = pw(delta, d) * (eta * pw(delta - epsilon, 2.0)).exp();
-            let tau_dftau = (2.0 * beta * pw(tau, t + 1.0) * (gamma - tau) + t * pw(tau, t) * pw(bb, 2.0)) * ex / pw(bb, 2.0);
+            let tau_dftau =
+                (2.0 * beta * pw(tau, t + 1.0) * (gamma - tau) + t * pw(tau, t) * pw(bb, 2.0)) * ex
+                    / pw(bb, 2.0);
             let g2 = pw(gamma - tau, 2.0);
             let tau2_d2 = pw(tau, t)
                 * (4.0 * beta * t * tau * pw(bb, 2.0) * (gamma - tau)
-                    + 2.0 * beta * pw(tau, 2.0) * (4.0 * beta * bb * g2 + 2.0 * beta * g2 - pw(bb, 2.0))
+                    + 2.0
+                        * beta
+                        * pw(tau, 2.0)
+                        * (4.0 * beta * bb * g2 + 2.0 * beta * g2 - pw(bb, 2.0))
                     + t * pw(bb, 4.0) * (t - 1.0))
                 * ex
                 / pw(bb, 4.0);
@@ -541,8 +599,14 @@ impl GaoB {
                     * pw(beta, 2.0)
                     * pw(tau, 3.0)
                     * (gamma - tau)
-                    * (12.0 * beta * bb * g2 + 2.0 * beta * g2 - 6.0 * pw(bb, 3.0) + pw(bb, 2.0) * (12.0 * beta * g2 - 3.0))
-                    + 6.0 * beta * t * pw(tau, 2.0) * pw(bb, 2.0) * (4.0 * beta * bb * g2 + 2.0 * beta * g2 - pw(bb, 2.0))
+                    * (12.0 * beta * bb * g2 + 2.0 * beta * g2 - 6.0 * pw(bb, 3.0)
+                        + pw(bb, 2.0) * (12.0 * beta * g2 - 3.0))
+                    + 6.0
+                        * beta
+                        * t
+                        * pw(tau, 2.0)
+                        * pw(bb, 2.0)
+                        * (4.0 * beta * bb * g2 + 2.0 * beta * g2 - pw(bb, 2.0))
                     + 6.0 * beta * t * tau * pw(bb, 4.0) * (gamma - tau) * (t - 1.0)
                     + t * pw(bb, 6.0) * (pw(t, 2.0) - 3.0 * t + 2.0))
                 * ex
@@ -554,7 +618,8 @@ impl GaoB {
                     * pw(tau, 3.0)
                     * pw(bb, 2.0)
                     * (gamma - tau)
-                    * (12.0 * beta * bb * g2 + 2.0 * beta * g2 - 6.0 * pw(bb, 3.0) + pw(bb, 2.0) * (12.0 * beta * g2 - 3.0))
+                    * (12.0 * beta * bb * g2 + 2.0 * beta * g2 - 6.0 * pw(bb, 3.0)
+                        + pw(bb, 2.0) * (12.0 * beta * g2 - 3.0))
                     + pw(beta, 2.0)
                         * pw(tau, 4.0)
                         * (pw(beta, 2.0) * (192.0 * b + 192.0 * beta * g2) * pw(gamma - tau, 4.0)
@@ -563,29 +628,57 @@ impl GaoB {
                             + 48.0 * beta * pw(bb, 2.0) * g2 * (12.0 * beta * g2 - 1.0)
                             + 24.0 * pw(bb, 5.0)
                             + pw(bb, 4.0) * (-288.0 * beta * g2 + 12.0))
-                    + 12.0 * beta * t * pw(tau, 2.0) * pw(bb, 4.0) * (t - 1.0) * (4.0 * beta * bb * g2 + 2.0 * beta * g2 - pw(bb, 2.0))
-                    + 8.0 * beta * t * tau * pw(bb, 6.0) * (gamma - tau) * (pw(t, 2.0) - 3.0 * t + 2.0)
+                    + 12.0
+                        * beta
+                        * t
+                        * pw(tau, 2.0)
+                        * pw(bb, 4.0)
+                        * (t - 1.0)
+                        * (4.0 * beta * bb * g2 + 2.0 * beta * g2 - pw(bb, 2.0))
+                    + 8.0
+                        * beta
+                        * t
+                        * tau
+                        * pw(bb, 6.0)
+                        * (gamma - tau)
+                        * (pw(t, 2.0) - 3.0 * t + 2.0)
                     + t * pw(bb, 8.0) * (pw(t, 3.0) - 6.0 * pw(t, 2.0) + 11.0 * t - 6.0))
                 * ex
                 / pw(bb, 8.0);
             let de2 = pw(delta - epsilon, 2.0);
             let exd = (eta * de2).exp();
-            let delta_dfd = (d * pw(delta, d) + 2.0 * pw(delta, d + 1.0) * eta * (delta - epsilon)) * exd;
+            let delta_dfd =
+                (d * pw(delta, d) + 2.0 * pw(delta, d + 1.0) * eta * (delta - epsilon)) * exd;
             let delta2_d2 = pw(delta, d)
-                * (4.0 * d * delta * eta * (delta - epsilon) + d * (d - 1.0) + 2.0 * pw(delta, 2.0) * eta * (2.0 * eta * de2 + 1.0))
+                * (4.0 * d * delta * eta * (delta - epsilon)
+                    + d * (d - 1.0)
+                    + 2.0 * pw(delta, 2.0) * eta * (2.0 * eta * de2 + 1.0))
                 * exd;
             let delta3_d3 = pw(delta, d)
                 * (6.0 * d * pw(delta, 2.0) * eta * (2.0 * eta * de2 + 1.0)
                     + 6.0 * d * delta * eta * (d - 1.0) * (delta - epsilon)
                     + d * (pw(d, 2.0) - 3.0 * d + 2.0)
-                    + 4.0 * pw(delta, 3.0) * pw(eta, 2.0) * (delta - epsilon) * (2.0 * eta * de2 + 3.0))
+                    + 4.0
+                        * pw(delta, 3.0)
+                        * pw(eta, 2.0)
+                        * (delta - epsilon)
+                        * (2.0 * eta * de2 + 3.0))
                 * exd;
             let delta4_d4 = pw(delta, d)
-                * (16.0 * d * pw(delta, 3.0) * pw(eta, 2.0) * (delta - epsilon) * (2.0 * eta * de2 + 3.0)
+                * (16.0
+                    * d
+                    * pw(delta, 3.0)
+                    * pw(eta, 2.0)
+                    * (delta - epsilon)
+                    * (2.0 * eta * de2 + 3.0)
                     + 12.0 * d * pw(delta, 2.0) * eta * (d - 1.0) * (2.0 * eta * de2 + 1.0)
                     + 8.0 * d * delta * eta * (delta - epsilon) * (pw(d, 2.0) - 3.0 * d + 2.0)
                     + d * (pw(d, 3.0) - 6.0 * pw(d, 2.0) + 11.0 * d - 6.0)
-                    + pw(delta, 4.0) * pw(eta, 2.0) * (16.0 * pw(eta, 2.0) * pw(delta - epsilon, 4.0) + 48.0 * eta * de2 + 12.0))
+                    + pw(delta, 4.0)
+                        * pw(eta, 2.0)
+                        * (16.0 * pw(eta, 2.0) * pw(delta - epsilon, 4.0)
+                            + 48.0 * eta * de2
+                            + 12.0))
                 * exd;
 
             derivs.alphar += n * ftau * fdelta;
@@ -652,7 +745,8 @@ impl ResidualHelmholtz {
                 }
                 "ResidualHelmholtzGaussian" => {
                     let (n, d, t) = (v("n")?, v("d")?, v("t")?);
-                    let (eta, eps, beta, gamma) = (v("eta")?, v("epsilon")?, v("beta")?, v("gamma")?);
+                    let (eta, eps, beta, gamma) =
+                        (v("eta")?, v("epsilon")?, v("beta")?, v("gamma")?);
                     for i in 0..n.len() {
                         out.genexp.elements.push(GenExpElement {
                             n: n[i],
@@ -752,7 +846,9 @@ impl ResidualHelmholtz {
                     out.genexp.delta_li_in_u = true;
                 }
                 other => {
-                    return Err(HeosError::Data(format!("Unsupported Residual helmholtz type: {other}")));
+                    return Err(HeosError::Data(format!(
+                        "Unsupported Residual helmholtz type: {other}"
+                    )));
                 }
             }
         }
@@ -775,6 +871,9 @@ struct CP0PolyT {
 }
 
 /// The ideal-gas Helmholtz energy of one fluid (`IdealHelmholtzContainer`).
+/// Generalized Planck-Einstein coefficients (n, θ, c, d).
+type PlanckEinstein = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>);
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct IdealHelmholtz {
     lead: Option<(f64, f64)>,
@@ -782,7 +881,7 @@ pub(crate) struct IdealHelmholtz {
     log_tau: Option<f64>,
     power: Option<(Vec<f64>, Vec<f64>)>,
     /// Generalized Planck-Einstein: (n, theta, c, d)
-    pe: Option<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>)>,
+    pe: Option<PlanckEinstein>,
     cp0_constant: Option<(f64, f64)>, // (cp_over_R, tau0)
     cp0_poly: Option<CP0PolyT>,
     prefactor: f64,
@@ -833,7 +932,8 @@ impl IdealHelmholtz {
             d.d3alphar_dtau3 += s;
             let mut s = 0.0;
             for i in 0..n.len() {
-                s += n[i] * t[i] * (t[i] - 1.0) * (t[i] - 2.0) * (t[i] - 3.0) * tau.powf(t[i] - 4.0);
+                s +=
+                    n[i] * t[i] * (t[i] - 1.0) * (t[i] - 2.0) * (t[i] - 3.0) * tau.powf(t[i] - 4.0);
             }
             d.d4alphar_dtau4 += s;
         }
@@ -846,7 +946,8 @@ impl IdealHelmholtz {
                 s01 += n[i] * theta[i] * dd[i] * e / para;
                 s02 += n[i] * pow2(theta[i]) * c[i] * dd[i] * e / pow2(para);
                 s03 += n[i] * pow3(theta[i]) * c[i] * dd[i] * (c[i] - dd[i] * e) * e / pow3(para);
-                let bracket = 6.0 * pow3(dd[i]) * pow3(e) - 12.0 * dd[i] * dd[i] * para * pow2(e) + 7.0 * dd[i] * pow2(para) * e
+                let bracket = 6.0 * pow3(dd[i]) * pow3(e) - 12.0 * dd[i] * dd[i] * para * pow2(e)
+                    + 7.0 * dd[i] * pow2(para) * e
                     - pow3(para);
                 s04 += -n[i] * dd[i] * pow4(theta[i]) * bracket * e / pow4(para);
             }
@@ -921,7 +1022,8 @@ impl IdealHelmholtz {
                 } else if zero(t[i] + 1.0) {
                     sum += -3.0 * c[i] / (pow3(tau) * tc);
                 } else {
-                    sum += -c[i] * (t[i] + 2.0) * (t[i] + 3.0) * (tc / tau).powf(t[i]) / (tau * tau * tau * tau);
+                    sum += -c[i] * (t[i] + 2.0) * (t[i] + 3.0) * (tc / tau).powf(t[i])
+                        / (tau * tau * tau * tau);
                 }
             }
             d.d4alphar_dtau4 += sum;
@@ -942,7 +1044,10 @@ impl IdealHelmholtz {
     }
 
     pub fn parse(arr: Node<'_>, prefactor: f64) -> Result<Self> {
-        let mut out = IdealHelmholtz { prefactor, ..Default::default() };
+        let mut out = IdealHelmholtz {
+            prefactor,
+            ..Default::default()
+        };
         let dup = |what: &str| HeosError::Data(format!("Cannot add another {what} term"));
         for c in arr.items() {
             let ty = c.str("type")?;
@@ -997,7 +1102,13 @@ impl IdealHelmholtz {
                     }
                     let tc = c.f64("Tc")?;
                     let t0 = c.f64("T0")?;
-                    out.cp0_poly = Some(CP0PolyT { c: c.vec("c")?, t: c.vec("t")?, tc, t0, tau0: tc / t0 });
+                    out.cp0_poly = Some(CP0PolyT {
+                        c: c.vec("c")?,
+                        t: c.vec("t")?,
+                        tc,
+                        t0,
+                        tau0: tc / t0,
+                    });
                 }
                 "IdealGasHelmholtzCP0AlyLee" => {
                     let k = c.vec("c")?;
@@ -1010,8 +1121,13 @@ impl IdealHelmholtz {
                                 p.t.push(0.0);
                             }
                             None => {
-                                out.cp0_poly =
-                                    Some(CP0PolyT { c: vec![k[0]], t: vec![0.0], tc, t0, tau0: tc / t0 })
+                                out.cp0_poly = Some(CP0PolyT {
+                                    c: vec![k[0]],
+                                    t: vec![0.0],
+                                    tc,
+                                    t0,
+                                    tau0: tc / t0,
+                                })
                             }
                         }
                     }

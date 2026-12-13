@@ -7,10 +7,12 @@
 //! residual Helmholtz derivatives are computed all at once on first use; the
 //! phase flag survives `clear()` (as `_phase` does in CoolProp).
 
-use crate::error::{value_err, HeosError, Result};
+use crate::error::{Result, value_err};
 use crate::fluid::Fluid;
 use crate::helmholtz::HelmholtzDerivatives;
-use crate::numerics::{brent, halley, householder4, pow2, solve_cubic, valid, Resid1D, DBL_EPSILON, HUGE};
+use crate::numerics::{
+    DBL_EPSILON, HUGE, Resid1D, brent, halley, householder4, pow2, solve_cubic, valid,
+};
 use std::sync::Arc;
 
 /// CoolProp phase flags (same numbering as `CoolProp::phases`).
@@ -41,7 +43,10 @@ impl Phase {
         self as u8
     }
     pub(crate) fn is_supercritical(self) -> bool {
-        matches!(self, Phase::Supercritical | Phase::SupercriticalLiquid | Phase::SupercriticalGas)
+        matches!(
+            self,
+            Phase::Supercritical | Phase::SupercriticalLiquid | Phase::SupercriticalGas
+        )
     }
     pub(crate) fn is_homogeneous(self) -> bool {
         matches!(self, Phase::Liquid | Phase::Gas | Phase::CriticalPoint) || self.is_supercritical()
@@ -308,7 +313,9 @@ impl Core {
             ));
         }
         if t < 0.0 {
-            return Err(value_err!("The temperature of {t:.6} K is below the minimum of 0.000000 K"));
+            return Err(value_err!(
+                "The temperature of {t:.6} K is below the minimum of 0.000000 K"
+            ));
         }
         self.clear();
         self.rhomolar = rhomolar;
@@ -342,7 +349,11 @@ impl Core {
                 Phase::Liquid => self.q = -1000.0,
                 Phase::Gas => self.q = 1000.0,
                 Phase::SupercriticalLiquid => self.q = -1000.0,
-                _ => return Err(value_err!("Temperature specified is not the imposed phase region.")),
+                _ => {
+                    return Err(value_err!(
+                        "Temperature specified is not the imposed phase region."
+                    ));
+                }
             }
         } else if self.t > tc && self.t > self.fluid.eos.ttriple {
             self.q = 1e9;
@@ -368,7 +379,11 @@ impl Core {
         let pc = self.fluid.p_critical();
         let tc = self.fluid.t_critical();
         self.phase = if self.p > pc {
-            if self.t > tc { Phase::Supercritical } else { Phase::SupercriticalLiquid }
+            if self.t > tc {
+                Phase::Supercritical
+            } else {
+                Phase::SupercriticalLiquid
+            }
         } else if self.t > tc {
             Phase::SupercriticalGas
         } else if self.rhomolar > self.fluid.rhomolar_critical() {
@@ -398,7 +413,9 @@ impl Core {
         self.tau = self.tr() / self.t;
         let da0 = self.a0(1, 0)?;
         let ar = *self.ar();
-        let h = self.r() * self.t * (1.0 + self.tau * (da0 + ar.dalphar_dtau) + self.delta * ar.dalphar_ddelta);
+        let h = self.r()
+            * self.t
+            * (1.0 + self.tau * (da0 + ar.dalphar_dtau) + self.delta * ar.dalphar_ddelta);
         self.c.hmolar = Some(h);
         Ok(h)
     }
@@ -467,8 +484,11 @@ impl Core {
         let (tau, delta) = (self.tau, self.delta);
         let v = self.r()
             * (-tau.powf(2.0) * (ar.d2alphar_dtau2 + d2a0)
-                + (1.0 + delta * ar.dalphar_ddelta - delta * tau * ar.d2alphar_ddelta_dtau).powf(2.0)
-                    / (1.0 + 2.0 * delta * ar.dalphar_ddelta + delta.powf(2.0) * ar.d2alphar_ddelta2));
+                + (1.0 + delta * ar.dalphar_ddelta - delta * tau * ar.d2alphar_ddelta_dtau)
+                    .powf(2.0)
+                    / (1.0
+                        + 2.0 * delta * ar.dalphar_ddelta
+                        + delta.powf(2.0) * ar.d2alphar_ddelta2));
         self.c.cpmolar = Some(v);
         Ok(v)
     }
@@ -491,7 +511,8 @@ impl Core {
         let (tau, delta) = (self.tau, self.delta);
         let w = (self.r() * self.t / self.mm()
             * (1.0 + 2.0 * delta * ar.dalphar_ddelta + delta.powf(2.0) * ar.d2alphar_ddelta2
-                - (1.0 + delta * ar.dalphar_ddelta - delta * tau * ar.d2alphar_ddelta_dtau).powf(2.0)
+                - (1.0 + delta * ar.dalphar_ddelta - delta * tau * ar.d2alphar_ddelta_dtau)
+                    .powf(2.0)
                     / (tau.powf(2.0) * (ar.d2alphar_dtau2 + d2a0))))
             .sqrt();
         self.c.speed_sound = Some(w);
@@ -513,7 +534,13 @@ impl Core {
         let delta = rhomolar / self.rhor();
         let tau = self.tr() / t;
         let ar = self.alphar_nocache(tau, delta);
-        let da0 = self.alpha0_checked(self.alpha0_nocache(tau, delta).dalphar_dtau, 1, 0, tau, delta)?;
+        let da0 = self.alpha0_checked(
+            self.alpha0_nocache(tau, delta).dalphar_dtau,
+            1,
+            0,
+            tau,
+            delta,
+        )?;
         Ok(self.r() * t * (1.0 + tau * (da0 + ar.dalphar_dtau) + delta * ar.dalphar_ddelta))
     }
 
@@ -531,16 +558,14 @@ impl Core {
         let delta = rhomolar / self.rhor();
         let tau = self.tr() / t;
         let ar = self.alphar_nocache(tau, delta);
-        let da0 = self.alpha0_checked(self.alpha0_nocache(tau, delta).dalphar_dtau, 1, 0, tau, delta)?;
+        let da0 = self.alpha0_checked(
+            self.alpha0_nocache(tau, delta).dalphar_dtau,
+            1,
+            0,
+            tau,
+            delta,
+        )?;
         Ok(self.r() * t * tau * (da0 + ar.dalphar_dtau))
-    }
-
-    pub fn calc_gibbsmolar_nocache(&self, t: f64, rhomolar: f64) -> Result<f64> {
-        let delta = rhomolar / self.rhor();
-        let tau = self.tr() / t;
-        let ar = self.alphar_nocache(tau, delta);
-        let a0 = self.alpha0_checked(self.alpha0_nocache(tau, delta).alphar, 0, 0, tau, delta)?;
-        Ok(self.r() * t * (1.0 + a0 + ar.alphar + delta * ar.dalphar_ddelta))
     }
 
     // ------------------------------------------------------------------
@@ -558,8 +583,12 @@ impl Core {
         let tau = tr / t;
         let mm = self.mm();
         let ar = *self.ar();
-        let (dar_dd, d2ar_dd2, d2ar_dddt, d2ar_dt2) =
-            (ar.dalphar_ddelta, ar.d2alphar_ddelta2, ar.d2alphar_ddelta_dtau, ar.d2alphar_dtau2);
+        let (dar_dd, d2ar_dd2, d2ar_dddt, d2ar_dt2) = (
+            ar.dalphar_ddelta,
+            ar.d2alphar_ddelta2,
+            ar.d2alphar_ddelta_dtau,
+            ar.d2alphar_dtau2,
+        );
         Ok(match index {
             Param::T => (1.0, 0.0),
             Param::Dmolar => (0.0, 1.0),
@@ -571,8 +600,11 @@ impl Core {
             }
             Param::Hmass | Param::Hmolar => {
                 let d2a0 = self.a0(2, 0)?;
-                let mut dt = r * (-tau.powf(2.0) * (d2a0 + d2ar_dt2) + (1.0 + delta * dar_dd - tau * delta * d2ar_dddt));
-                let mut drho = t * r / rho * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2);
+                let mut dt = r
+                    * (-tau.powf(2.0) * (d2a0 + d2ar_dt2)
+                        + (1.0 + delta * dar_dd - tau * delta * d2ar_dddt));
+                let mut drho = t * r / rho
+                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2);
                 if index == Param::Hmass {
                     drho /= mm;
                     dt /= mm;
@@ -620,7 +652,9 @@ impl Core {
             Param::Cvmolar | Param::Cvmass => {
                 let d3a0 = self.a0(3, 0)?;
                 let d2a0 = self.a0(2, 0)?;
-                let mut dt = r / t * tau.powf(2.0) * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + d2ar_dt2));
+                let mut dt = r / t
+                    * tau.powf(2.0)
+                    * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + d2ar_dt2));
                 let mut drho = r / rho * (-tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 if index == Param::Cvmass {
                     drho /= mm;
@@ -635,8 +669,11 @@ impl Core {
                 let d3ar_dd2t = ar.d3alphar_ddelta2_dtau;
                 let mut dt = r / t
                     * tau.powf(2.0)
-                    * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + d2ar_dt2) + delta * d3ar_ddt2);
-                dt += (t * r / rho * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
+                    * (tau * (d3a0 + ar.d3alphar_dtau3)
+                        + 2.0 * (d2a0 + d2ar_dt2)
+                        + delta * d3ar_ddt2);
+                dt += (t * r / rho
+                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
                     * (r * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2
                         - 2.0 * delta * tau * d2ar_dddt
@@ -644,22 +681,34 @@ impl Core {
                     / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2)).powf(2.0);
                 dt -= ((r / rho
                     * delta
-                    * (delta * d2ar_dd2 - tau.powf(2.0) * d3ar_ddt2 + dar_dd - tau * delta * d3ar_dd2t - tau * d2ar_dddt))
+                    * (delta * d2ar_dd2 - tau.powf(2.0) * d3ar_ddt2 + dar_dd
+                        - tau * delta * d3ar_dd2t
+                        - tau * d2ar_dddt))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
-                    + (t * r / rho * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
+                    + (t * r / rho
+                        * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
                         * (rho * r / t * (tau.powf(2.0) * delta * d3ar_ddt2)))
                     / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2));
                 let mut drho = r / rho
                     * delta
-                    * (delta * d2ar_dd2 - tau.powf(2.0) * d3ar_ddt2 + dar_dd - tau * delta * d3ar_dd2t - tau * d2ar_dddt);
-                drho += (t * r / rho * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
+                    * (delta * d2ar_dd2 - tau.powf(2.0) * d3ar_ddt2 + dar_dd
+                        - tau * delta * d3ar_dd2t
+                        - tau * d2ar_dddt);
+                drho += (t * r / rho
+                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
                     * (t * r / rho
-                        * (2.0 * delta * dar_dd + 4.0 * delta.powf(2.0) * d2ar_dd2 + delta.powf(3.0) * ar.d3alphar_ddelta3))
+                        * (2.0 * delta * dar_dd
+                            + 4.0 * delta.powf(2.0) * d2ar_dd2
+                            + delta.powf(3.0) * ar.d3alphar_ddelta3))
                     / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2)).powf(2.0);
-                drho -= ((r * t * (delta / rho).powf(2.0) * (tau * d3ar_dd2t + 2.0 * d2ar_dd2 + delta * ar.d3alphar_ddelta3))
+                drho -= ((r
+                    * t
+                    * (delta / rho).powf(2.0)
+                    * (tau * d3ar_dd2t + 2.0 * d2ar_dd2 + delta * ar.d3alphar_ddelta3))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
-                    + (t * r / rho * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
+                    + (t * r / rho
+                        * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
                         * (r * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2
                             - 2.0 * delta * tau * d2ar_dddt
                             - tau * delta.powf(2.0) * d3ar_dd2t)))
@@ -677,17 +726,21 @@ impl Core {
                 let aa = 1.0 + delta * dar_dd - delta * tau * d2ar_dddt;
                 let bb = tau.powf(2.0) * (d2a0 + d2ar_dt2);
                 let daa_dtau = -delta * tau * ar.d3alphar_ddelta_dtau2;
-                let dbb_dtau = tau.powf(2.0) * (d3a0 + ar.d3alphar_dtau3) + 2.0 * tau * (d2a0 + d2ar_dt2);
+                let dbb_dtau =
+                    tau.powf(2.0) * (d3a0 + ar.d3alphar_dtau3) + 2.0 * tau * (d2a0 + d2ar_dt2);
                 let w = self.speed_sound_homog()?;
                 let dt = 1.0 / 2.0 / w / t
                     * (w.powf(2.0)
                         - r * tr / mm
-                            * (2.0 * delta * d2ar_dddt + delta.powf(2.0) * ar.d3alphar_ddelta2_dtau
+                            * (2.0 * delta * d2ar_dddt
+                                + delta.powf(2.0) * ar.d3alphar_ddelta2_dtau
                                 - (2.0 * aa / bb * daa_dtau - (aa / bb).powf(2.0) * dbb_dtau)));
-                let daa_ddelta = dar_dd + delta * d2ar_dd2 - tau * (d2ar_dddt + delta * ar.d3alphar_ddelta2_dtau);
+                let daa_ddelta = dar_dd + delta * d2ar_dd2
+                    - tau * (d2ar_dddt + delta * ar.d3alphar_ddelta2_dtau);
                 let dbb_ddelta = tau.powf(2.0) * (d3a0_ddt2 + ar.d3alphar_ddelta_dtau2);
                 let drho = r * t / 2.0 / mm / w / rhor
-                    * (2.0 * (dar_dd + delta * d2ar_dd2) + (2.0 * delta * d2ar_dd2 + delta.powf(2.0) * ar.d3alphar_ddelta3)
+                    * (2.0 * (dar_dd + delta * d2ar_dd2)
+                        + (2.0 * delta * d2ar_dd2 + delta.powf(2.0) * ar.d3alphar_ddelta3)
                         - (2.0 * aa / bb * daa_ddelta - (aa / bb).powf(2.0) * dbb_ddelta));
                 (dt, drho)
             }
@@ -711,11 +764,14 @@ impl Core {
             Param::Delta => (0.0, 0.0, 0.0),
             Param::P => {
                 let drho2 = t * r / rho
-                    * (2.0 * delta * ar.dalphar_ddelta + 4.0 * delta.powf(2.0) * ar.d2alphar_ddelta2
+                    * (2.0 * delta * ar.dalphar_ddelta
+                        + 4.0 * delta.powf(2.0) * ar.d2alphar_ddelta2
                         + delta.powf(3.0) * ar.d3alphar_ddelta3);
                 let dt2 = rho * r / t * (tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 let drho_dt = r
-                    * (1.0 + 2.0 * delta * ar.dalphar_ddelta + delta.powf(2.0) * ar.d2alphar_ddelta2
+                    * (1.0
+                        + 2.0 * delta * ar.dalphar_ddelta
+                        + delta.powf(2.0) * ar.d2alphar_ddelta2
                         - 2.0 * delta * tau * ar.d2alphar_ddelta_dtau
                         - tau * delta.powf(2.0) * ar.d3alphar_ddelta2_dtau);
                 (dt2, drho_dt, drho2)
@@ -723,14 +779,21 @@ impl Core {
             Param::Hmass | Param::Hmolar => {
                 let d3a0 = self.a0(3, 0)?;
                 let d2a0 = self.a0(2, 0)?;
-                let mut drho2 = r * t * (delta / rho).powf(2.0)
-                    * (tau * ar.d3alphar_ddelta2_dtau + 2.0 * ar.d2alphar_ddelta2 + delta * ar.d3alphar_ddelta3);
+                let mut drho2 = r
+                    * t
+                    * (delta / rho).powf(2.0)
+                    * (tau * ar.d3alphar_ddelta2_dtau
+                        + 2.0 * ar.d2alphar_ddelta2
+                        + delta * ar.d3alphar_ddelta3);
                 let mut dt2 = r / t
                     * tau.powf(2.0)
-                    * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + ar.d2alphar_dtau2) + delta * ar.d3alphar_ddelta_dtau2);
+                    * (tau * (d3a0 + ar.d3alphar_dtau3)
+                        + 2.0 * (d2a0 + ar.d2alphar_dtau2)
+                        + delta * ar.d3alphar_ddelta_dtau2);
                 let mut drho_dt = r / rho
                     * delta
-                    * (delta * ar.d2alphar_ddelta2 - tau.powf(2.0) * ar.d3alphar_ddelta_dtau2 + ar.dalphar_ddelta
+                    * (delta * ar.d2alphar_ddelta2 - tau.powf(2.0) * ar.d3alphar_ddelta_dtau2
+                        + ar.dalphar_ddelta
                         - tau * delta * ar.d3alphar_ddelta2_dtau
                         - tau * ar.d2alphar_ddelta_dtau);
                 if index == Param::Hmass {
@@ -744,9 +807,13 @@ impl Core {
                 let d3a0 = self.a0(3, 0)?;
                 let d2a0 = self.a0(2, 0)?;
                 let mut drho2 = r / rho.powf(2.0)
-                    * (1.0 - delta.powf(2.0) * ar.d2alphar_ddelta2 + tau * delta.powf(2.0) * ar.d3alphar_ddelta2_dtau);
-                let mut dt2 = r * (tau / t).powf(2.0) * (tau * (d3a0 + ar.d3alphar_dtau3) + 3.0 * (d2a0 + ar.d2alphar_dtau2));
-                let mut drho_dt = r / (t * rho) * (-tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
+                    * (1.0 - delta.powf(2.0) * ar.d2alphar_ddelta2
+                        + tau * delta.powf(2.0) * ar.d3alphar_ddelta2_dtau);
+                let mut dt2 = r
+                    * (tau / t).powf(2.0)
+                    * (tau * (d3a0 + ar.d3alphar_dtau3) + 3.0 * (d2a0 + ar.d2alphar_dtau2));
+                let mut drho_dt =
+                    r / (t * rho) * (-tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 if index == Param::Smass {
                     drho2 /= mm;
                     drho_dt /= mm;
@@ -758,7 +825,9 @@ impl Core {
                 let d3a0 = self.a0(3, 0)?;
                 let d2a0 = self.a0(2, 0)?;
                 let mut drho2 = r * t * tau * (delta / rho).powf(2.0) * ar.d3alphar_ddelta2_dtau;
-                let mut dt2 = r / t * tau.powf(2.0) * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + ar.d2alphar_dtau2));
+                let mut dt2 = r / t
+                    * tau.powf(2.0)
+                    * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + ar.d2alphar_dtau2));
                 let mut drho_dt = r / rho * (-tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 if index == Param::Umass {
                     drho2 /= mm;
@@ -768,7 +837,10 @@ impl Core {
                 (dt2, drho_dt, drho2)
             }
             other => {
-                return Err(value_err!("input to get_dT_drho_second_derivatives[{}] is invalid", other.short()));
+                return Err(value_err!(
+                    "input to get_dT_drho_second_derivatives[{}] is invalid",
+                    other.short()
+                ));
             }
         })
     }
@@ -780,7 +852,14 @@ impl Core {
         Ok((dof_dt * dc_drho - dof_drho * dc_dt) / (dwrt_dt * dc_drho - dwrt_drho * dc_dt))
     }
 
-    pub fn second_partial_deriv(&mut self, of1: Param, wrt1: Param, c1: Param, wrt2: Param, c2: Param) -> Result<f64> {
+    pub fn second_partial_deriv(
+        &mut self,
+        of1: Param,
+        wrt1: Param,
+        c1: Param,
+        wrt2: Param,
+        c2: Param,
+    ) -> Result<f64> {
         let (dof1_dt, dof1_drho) = self.get_dt_drho(of1)?;
         let (dwrt1_dt, dwrt1_drho) = self.get_dt_drho(wrt1)?;
         let (dc1_dt, dc1_drho) = self.get_dt_drho(c1)?;
@@ -791,13 +870,22 @@ impl Core {
         let (dc2_dt, dc2_drho) = self.get_dt_drho(c2)?;
         let n = dof1_dt * dc1_drho - dof1_drho * dc1_dt;
         let d = dwrt1_dt * dc1_drho - dwrt1_drho * dc1_dt;
-        let dn_drho = dof1_dt * d2c1_drho2 + d2of1_drhodt * dc1_drho - dof1_drho * d2c1_drhodt - d2of1_drho2 * dc1_dt;
-        let dd_drho = dwrt1_dt * d2c1_drho2 + d2wrt1_drhodt * dc1_drho - dwrt1_drho * d2c1_drhodt - d2wrt1_drho2 * dc1_dt;
-        let dn_dt = dof1_dt * d2c1_drhodt + d2of1_dt2 * dc1_drho - dof1_drho * d2c1_dt2 - d2of1_drhodt * dc1_dt;
-        let dd_dt = dwrt1_dt * d2c1_drhodt + d2wrt1_dt2 * dc1_drho - dwrt1_drho * d2c1_dt2 - d2wrt1_drhodt * dc1_dt;
+        let dn_drho = dof1_dt * d2c1_drho2 + d2of1_drhodt * dc1_drho
+            - dof1_drho * d2c1_drhodt
+            - d2of1_drho2 * dc1_dt;
+        let dd_drho = dwrt1_dt * d2c1_drho2 + d2wrt1_drhodt * dc1_drho
+            - dwrt1_drho * d2c1_drhodt
+            - d2wrt1_drho2 * dc1_dt;
+        let dn_dt = dof1_dt * d2c1_drhodt + d2of1_dt2 * dc1_drho
+            - dof1_drho * d2c1_dt2
+            - d2of1_drhodt * dc1_dt;
+        let dd_dt = dwrt1_dt * d2c1_drhodt + d2wrt1_dt2 * dc1_drho
+            - dwrt1_drho * d2c1_dt2
+            - d2wrt1_drhodt * dc1_dt;
         let dderiv1_drho = (d * dn_drho - n * dd_drho) / d.powf(2.0);
         let dderiv1_dt = (d * dn_dt - n * dd_dt) / d.powf(2.0);
-        Ok((dderiv1_dt * dc2_drho - dderiv1_drho * dc2_dt) / (dwrt2_dt * dc2_drho - dwrt2_drho * dc2_dt))
+        Ok((dderiv1_dt * dc2_drho - dderiv1_drho * dc2_dt)
+            / (dwrt2_dt * dc2_drho - dwrt2_drho * dc2_dt))
     }
 
     // ------------------------------------------------------------------
@@ -811,7 +899,8 @@ impl Core {
         let (tci, pci, w) = (e.reduce.t, e.reduce.p, e.acentric);
         let m_i = 0.480 + 1.574 * w - 0.176 * w.powf(2.0);
         let b = 1.0 * (0.08664 * r_u * tci / pci) + 0.0;
-        let a_i = 0.42747 * (r_u * tci).powf(2.0) / pci * (1.0 + m_i * (1.0 - (t / tci).sqrt())).powf(2.0);
+        let a_i = 0.42747 * (r_u * tci).powf(2.0) / pci
+            * (1.0 + m_i * (1.0 - (t / tci).sqrt())).powf(2.0);
         let a = 1.0 * 1.0 * (a_i * a_i).sqrt() * (1.0 - 0.0) + 0.0;
         let aa = a * p / (r_u * t).powf(2.0);
         let bb = b * p / (r_u * t);
@@ -844,7 +933,10 @@ impl Core {
         let rhor = self.rhor();
         if rho_guess < 0.0 {
             rho_guess = self.solver_rho_tp_srk(t, p, phase)?;
-            if matches!(phase, Phase::Gas | Phase::SupercriticalGas | Phase::Supercritical) {
+            if matches!(
+                phase,
+                Phase::Gas | Phase::SupercriticalGas | Phase::Supercritical
+            ) {
                 if rho_guess < 0.0 || !valid(rho_guess) {
                     rho_guess = p / (self.r() * t);
                 }
@@ -854,7 +946,13 @@ impl Core {
                     let rho = halley(&mut TpResid::new(self, t, p), anc, 1e-8, 100, 1e-12, 1.0)?;
                     if !valid(rho)
                         || self.first_partial_deriv(Param::P, Param::Dmolar, Param::T)? < 0.0
-                        || self.second_partial_deriv(Param::P, Param::Dmolar, Param::T, Param::Dmolar, Param::T)? < 0.0
+                        || self.second_partial_deriv(
+                            Param::P,
+                            Param::Dmolar,
+                            Param::T,
+                            Param::Dmolar,
+                            Param::T,
+                        )? < 0.0
                     {
                         return Err(value_err!("Liquid density is invalid"));
                     }
@@ -863,7 +961,14 @@ impl Core {
                 return match first {
                     Ok(r) => Ok(r),
                     Err(_) => {
-                        let rho = brent(&mut TpResid::new(self, t, p), anc * 0.9, anc * 1.3, DBL_EPSILON, 1e-8, 100)?;
+                        let rho = brent(
+                            &mut TpResid::new(self, t, p),
+                            anc * 0.9,
+                            anc * 1.3,
+                            DBL_EPSILON,
+                            1e-8,
+                            100,
+                        )?;
                         if !valid(rho) {
                             return Err(value_err!(""));
                         }
@@ -874,11 +979,25 @@ impl Core {
                 let anc = self.fluid.anc.rho_l.evaluate(t)?;
                 let anc_tt = self.fluid.anc.rho_l.evaluate(self.fluid.eos.ttriple)?;
                 let rhoc = self.fluid.rhomolar_critical();
-                let r1 = brent(&mut TpResid::new(self, t, p), anc * 0.99, rhoc * 4.0, DBL_EPSILON, 1e-8, 100);
+                let r1 = brent(
+                    &mut TpResid::new(self, t, p),
+                    anc * 0.99,
+                    rhoc * 4.0,
+                    DBL_EPSILON,
+                    1e-8,
+                    100,
+                );
                 return match r1 {
                     Ok(rho) if valid(rho) => Ok(rho),
                     _ => {
-                        let rho = brent(&mut TpResid::new(self, t, p), anc * 0.99, anc_tt * 1.1, DBL_EPSILON, 1e-8, 100)?;
+                        let rho = brent(
+                            &mut TpResid::new(self, t, p),
+                            anc * 0.99,
+                            anc_tt * 1.1,
+                            DBL_EPSILON,
+                            1e-8,
+                            100,
+                        )?;
                         if !valid(rho) {
                             return Err(value_err!(""));
                         }
@@ -894,13 +1013,25 @@ impl Core {
             }
             if phase == Phase::Liquid {
                 let dpdrho = self.first_partial_deriv(Param::P, Param::Dmolar, Param::T)?;
-                let d2 = self.second_partial_deriv(Param::P, Param::Dmolar, Param::T, Param::Dmolar, Param::T)?;
+                let d2 = self.second_partial_deriv(
+                    Param::P,
+                    Param::Dmolar,
+                    Param::T,
+                    Param::Dmolar,
+                    Param::T,
+                )?;
                 if dpdrho < 0.0 || d2 < 0.0 {
                     return householder4(&mut TpResid::new(self, t, p), 3.0 * rhor, 1e-8, 100);
                 }
             } else if phase == Phase::Gas {
                 let dpdrho = self.first_partial_deriv(Param::P, Param::Dmolar, Param::T)?;
-                let d2 = self.second_partial_deriv(Param::P, Param::Dmolar, Param::T, Param::Dmolar, Param::T)?;
+                let d2 = self.second_partial_deriv(
+                    Param::P,
+                    Param::Dmolar,
+                    Param::T,
+                    Param::Dmolar,
+                    Param::T,
+                )?;
                 if dpdrho < 0.0 || d2 > 0.0 {
                     return householder4(&mut TpResid::new(self, t, p), 1e-6, 1e-8, 100);
                 }
@@ -911,11 +1042,27 @@ impl Core {
             Ok(r) => Ok(r),
             Err(e) => {
                 if matches!(phase, Phase::Supercritical | Phase::SupercriticalGas) {
-                    return brent(&mut TpResid::new(self, t, p), 1e-10, 3.0 * rhor, DBL_EPSILON, 1e-8, 100);
+                    return brent(
+                        &mut TpResid::new(self, t, p),
+                        1e-10,
+                        3.0 * rhor,
+                        DBL_EPSILON,
+                        1e-8,
+                        100,
+                    );
                 } else if t > self.fluid.t_critical() {
-                    return match brent(&mut TpResid::new(self, t, p), 1e-10, 5.0 * rhor, DBL_EPSILON, 1e-8, 100) {
+                    return match brent(
+                        &mut TpResid::new(self, t, p),
+                        1e-10,
+                        5.0 * rhor,
+                        DBL_EPSILON,
+                        1e-8,
+                        100,
+                    ) {
                         Ok(r) => Ok(r),
-                        Err(_) => householder4(&mut TpResid::new(self, t, p), 3.0 * rhor, 1e-8, 100),
+                        Err(_) => {
+                            householder4(&mut TpResid::new(self, t, p), 3.0 * rhor, 1e-8, 100)
+                        }
                     };
                 }
                 Err(value_err!(
@@ -940,7 +1087,14 @@ impl<'a> TpResid<'a> {
     pub fn new(core: &'a mut Core, t: f64, p: f64) -> Self {
         let rhor = core.rhor();
         let r_u = core.r();
-        TpResid { core, t, p, delta: HUGE, rhor, r_u }
+        TpResid {
+            core,
+            t,
+            p,
+            delta: HUGE,
+            rhor,
+            r_u,
+        }
     }
 }
 
@@ -953,24 +1107,27 @@ impl Resid1D for TpResid<'_> {
     fn deriv(&mut self, _x: f64) -> Result<f64> {
         let (t, d) = (self.t, self.delta);
         let ar = *self.core.ar();
-        Ok(self.r_u * t * (1.0 + 2.0 * d * ar.dalphar_ddelta + pow2(d) * ar.d2alphar_ddelta2) / self.p)
+        Ok(
+            self.r_u * t * (1.0 + 2.0 * d * ar.dalphar_ddelta + pow2(d) * ar.d2alphar_ddelta2)
+                / self.p,
+        )
     }
     fn second_deriv(&mut self, _x: f64) -> Result<f64> {
         let (t, d) = (self.t, self.delta);
         let ar = *self.core.ar();
-        Ok(self.r_u * t / self.rhor * (2.0 * ar.dalphar_ddelta + 4.0 * d * ar.d2alphar_ddelta2 + pow2(d) * ar.d3alphar_ddelta3)
+        Ok(self.r_u * t / self.rhor
+            * (2.0 * ar.dalphar_ddelta
+                + 4.0 * d * ar.d2alphar_ddelta2
+                + pow2(d) * ar.d3alphar_ddelta3)
             / self.p)
     }
     fn third_deriv(&mut self, _x: f64) -> Result<f64> {
         let (t, d) = (self.t, self.delta);
         let ar = *self.core.ar();
         Ok(self.r_u * t / pow2(self.rhor)
-            * (6.0 * ar.d2alphar_ddelta2 + 6.0 * d * ar.d3alphar_ddelta3 + pow2(d) * ar.d4alphar_ddelta4)
+            * (6.0 * ar.d2alphar_ddelta2
+                + 6.0 * d * ar.d3alphar_ddelta3
+                + pow2(d) * ar.d4alphar_ddelta4)
             / self.p)
     }
-}
-
-/// Error for solver states that have no defined value.
-pub(crate) fn not_two_phase(what: &str) -> HeosError {
-    value_err!("phase is invalid in calc_{what}")
 }

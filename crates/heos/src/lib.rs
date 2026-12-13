@@ -64,6 +64,8 @@ mod vle;
 pub use crate::ancillary::MeltingLine;
 pub use crate::core::{Param, Phase};
 pub use crate::error::{HeosError, Result};
-pub use crate::fluid::{canonical_name, catalogue, CatalogueEntry, Fluid, SimpleState, TransportFlag};
+pub use crate::fluid::{
+    CatalogueEntry, Fluid, SimpleState, TransportFlag, canonical_name, catalogue,
+};
 pub use crate::helmholtz::HelmholtzDerivatives;
 pub use crate::state::{HeosState, InputPair};
