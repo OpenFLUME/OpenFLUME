@@ -274,12 +274,28 @@ mod closure_params_validation {
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn validate_network_surfaces_closure_params_errors() {
-        // TS: minimalNetwork() with `closureParams = { solidCpScale: -1 }` ->
-        // validate_network(cfg) contains an error including
-        // "closureParams.solidCpScale".
-        unimplemented!("re-enable when `validate` lands");
+        // TS uses its chilldown `minimalNetwork()`; the assertion only needs a
+        // valid network carrying `closureParams`, so a one-pipe water network
+        // stands in.
+        let cfg = serde_json::json!({
+            "meta": { "name": "closure", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "closureParams": { "solidCpScale": -1 },
+            "nodes": [
+                { "id": "a", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                { "id": "b", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 },
+            ],
+            "branches": [{ "id": "p", "from": "a", "to": "b",
+                "component": { "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 } }],
+        });
+        let cfg = openflume_core::config::decode_network_config(&cfg).unwrap();
+        let errs = openflume_core::validate::validate_network(&cfg);
+        assert!(
+            errs.iter().any(|e| e.contains("closureParams.solidCpScale")),
+            "{errs:?}"
+        );
     }
 }
 

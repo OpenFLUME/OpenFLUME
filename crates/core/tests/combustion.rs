@@ -248,18 +248,159 @@ mod table_integrity_and_lookup_errors {
     }
 }
 
-mod pending_blocks {
-    #[test]
-    #[ignore = "pending: validate port"]
-    fn junction_validation_block() {
-        // TS "junction validation" (10 cases): minimal junction network,
-        // transient volume requirement, kineticEnergy, boundary junction node,
-        // inlet endpoint, required roles, unknown propellants, efficiency
-        // range, named idealGas product fluid, product-stream branch, unlike
-        // fluids on a non-inlet branch.
-        unimplemented!("re-enable when `validate` lands");
+/// Port of the `junction validation` block of `src/ui/tests/reactingJunction.test.ts`.
+mod junction_validation {
+    use openflume_core::config::{decode_and_validate_network, decode_network_config};
+    use serde_json::{Value, json};
+
+    /// Minimal valid junction network: two feed tanks, two injector orifices
+    /// meeting at a chamber (the junction), one product branch to an exhaust
+    /// boundary.  The lox/fuel inlets connect unlike fluids to the gas node —
+    /// legal ONLY because they are declared junction inlets.
+    fn mini_junction_network() -> Value {
+        let gas = json!({ "model": "idealGas", "params": { "R": 363.6, "gamma": 1.127, "mu": 0.000106, "cp": 3236 } });
+        json!({
+            "meta": { "name": "mini junction", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 200,
+                          "relaxation": 0.9, "kineticEnergy": true },
+            "fluid": gas,
+            "fluids": {
+                "gas": gas,
+                "lox": { "model": "incompressible", "params": { "rho": 1141, "mu": 0.000195, "cp": 1700 } },
+                "rp1": { "model": "incompressible", "params": { "rho": 810, "mu": 0.0017, "cp": 2000 } },
+            },
+            "junctions": [{
+                "id": "jn", "node": "chamber",
+                "inlets": [{ "branch": "oxIn", "role": "oxidizer" }, { "branch": "fuelIn", "role": "fuel" }],
+                "model": { "type": "ceaTable", "propellants": "lox-rp1", "efficiency": 0.94 },
+                "productFluid": "gas",
+            }],
+            "nodes": [
+                { "id": "loxTank", "type": "boundary", "x": 0, "y": 0, "pressure": 1.3e6, "temperature": 90, "fluid": "lox" },
+                { "id": "fuelTank", "type": "boundary", "x": 0, "y": 100, "pressure": 1.3e6, "temperature": 300, "fluid": "rp1" },
+                { "id": "chamber", "type": "internal", "x": 100, "y": 50, "pressure": 1e6, "temperature": 3200, "fluid": "gas" },
+                { "id": "exhaust", "type": "boundary", "x": 200, "y": 50, "pressure": 1e5, "temperature": 2000, "fluid": "gas" },
+            ],
+            "branches": [
+                { "id": "oxIn", "from": "loxTank", "to": "chamber", "component": { "type": "orifice", "area": 3.2e-5, "cd": 0.65 } },
+                { "id": "fuelIn", "from": "fuelTank", "to": "chamber", "component": { "type": "orifice", "area": 1.5e-5, "cd": 0.65 } },
+                { "id": "out", "from": "chamber", "to": "exhaust",
+                  "component": { "type": "pipe", "length": 0.1, "diameter": 0.02, "roughness": 0, "frictionFactor": 0.02 } },
+            ],
+        })
     }
 
+    fn validation_errors(mutate: impl FnOnce(&mut Value)) -> Vec<String> {
+        let mut cfg = mini_junction_network();
+        mutate(&mut cfg);
+        decode_and_validate_network(&cfg).unwrap().errors
+    }
+
+    fn joined(errors: &[String]) -> String {
+        errors.join("\n")
+    }
+
+    #[test]
+    fn accepts_the_minimal_junction_network_incl_unlike_fluid_inlets() {
+        assert_eq!(validation_errors(|_| {}), Vec::<String>::new());
+    }
+
+    #[test]
+    fn accepts_transient_mode_when_every_internal_node_carries_a_volume() {
+        // The chamber's ordinary MASS row picks up a real d(ρV)/dt storage
+        // term like any other internal node (hence the generic volume
+        // requirement), while the junction's ENERGY row stays the same
+        // quasi-steady CEA closure as steady.
+        let errors = validation_errors(|cfg| {
+            cfg["settings"]["mode"] = json!("transient");
+            cfg["settings"]["dt"] = json!(0.01);
+            cfg["settings"]["endTime"] = json!(0.1);
+            cfg["nodes"][2]["volume"] = json!(1e-4);
+        });
+        assert_eq!(errors, Vec::<String>::new());
+    }
+
+    #[test]
+    fn requires_kinetic_energy_the_coupled_enthalpy_system() {
+        let errors = validation_errors(|cfg| {
+            cfg["settings"].as_object_mut().unwrap().remove("kineticEnergy");
+        });
+        assert!(joined(&errors).contains("require settings.kineticEnergy"));
+    }
+
+    #[test]
+    fn rejects_a_boundary_junction_node() {
+        let errors = validation_errors(|cfg| cfg["junctions"][0]["node"] = json!("exhaust"));
+        assert!(joined(&errors).contains("must be internal"));
+    }
+
+    #[test]
+    fn rejects_an_inlet_branch_that_does_not_end_at_the_junction_node() {
+        let errors = validation_errors(|cfg| {
+            // Reverse the ox inlet: chamber -> loxTank.
+            cfg["branches"][0]["from"] = json!("chamber");
+            cfg["branches"][0]["to"] = json!("loxTank");
+        });
+        assert!(joined(&errors).contains("must END at the junction node"));
+    }
+
+    #[test]
+    fn requires_every_role_the_model_consumes() {
+        let errors = validation_errors(|cfg| {
+            cfg["junctions"][0]["inlets"] = json!([{ "branch": "oxIn", "role": "oxidizer" }]);
+        });
+        assert!(joined(&errors).contains("requires an inlet with role \"fuel\""));
+    }
+
+    #[test]
+    fn rejects_unknown_propellants_at_the_decode_boundary() {
+        // `model.propellants` is a closed enum here, so the TypeScript
+        // validation message ("model.propellants must be one of") becomes a
+        // decode error naming the allowed values.
+        let mut cfg = mini_junction_network();
+        cfg["junctions"][0]["model"]["propellants"] = json!("unobtainium");
+        let err = decode_network_config(&cfg).unwrap_err();
+        assert!(err.message.contains("lox-rp1"), "{}", err.message);
+    }
+
+    #[test]
+    fn rejects_an_out_of_range_efficiency() {
+        let errors = validation_errors(|cfg| cfg["junctions"][0]["model"]["efficiency"] = json!(1.5));
+        assert!(joined(&errors).contains("efficiency must be a finite number"));
+    }
+
+    #[test]
+    fn requires_the_product_fluid_to_be_a_named_ideal_gas_entry() {
+        let errors = validation_errors(|cfg| {
+            cfg["fluids"]["gas"] = json!({
+                "model": "incompressible",
+                "params": { "rho": 1, "mu": 1e-5, "cp": 1000 },
+            });
+        });
+        assert!(joined(&errors).contains("model must be \"idealGas\""));
+    }
+
+    #[test]
+    fn requires_a_product_stream_branch_besides_the_inlets() {
+        let errors = validation_errors(|cfg| {
+            cfg["branches"].as_array_mut().unwrap().retain(|b| b["id"] != "out");
+            cfg["nodes"].as_array_mut().unwrap().retain(|n| n["id"] != "exhaust");
+        });
+        assert!(joined(&errors).contains("no product-stream branch"));
+    }
+
+    #[test]
+    fn still_rejects_unlike_fluids_on_a_non_inlet_branch() {
+        let errors = validation_errors(|cfg| {
+            // "out" connects gas -> gas; retarget it at the RP-1 tank.
+            cfg["branches"][2]["to"] = json!("fuelTank");
+            cfg["nodes"].as_array_mut().unwrap().retain(|n| n["id"] != "exhaust");
+        });
+        assert!(!errors.is_empty());
+    }
+}
+
+mod pending_blocks {
     #[test]
     #[ignore = "pending: solver + transient + fluids port"]
     fn lox_rp1_thruster_and_transient_reacting_junction_blocks() {

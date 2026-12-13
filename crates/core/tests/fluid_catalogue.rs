@@ -150,43 +150,69 @@ mod canonicalize {
     }
 }
 
-/// `validateNetwork with the full catalogue` — needs the `validate` port
-/// (`validate::fluid_spec`).  Cases to port, each building the one-pipe
-/// `realFluidConfig(name)` network of the TS test:
-///  - accepts canonical names beyond the old allowlist (R134a, Ammonia, R410A, Air)
-///  - accepts a registered alias (R717)
-///  - rejects unknown names ('"Unobtanium"' … 'not a CoolProp HEOS fluid')
-///  - rejects no-transport fluids (OrthoHydrogen, R41, Xenon; '"<name>"' … 'no viscosity')
-///  - grandfathers NitrousOxide
-///  - validation never needs a real-fluid backend
 mod validate_network_with_the_full_catalogue {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::validate::validate_network;
+    use serde_json::json;
+
+    fn validate_real_fluid(name: &str) -> Vec<String> {
+        let config = json!({
+            "meta": { "name": "catalogue-test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": name } },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 },
+            ],
+            "branches": [{
+                "id": "b1", "from": "A", "to": "B",
+                "component": { "type": "orifice", "area": 0.001, "cd": 0.6 },
+            }],
+        });
+        validate_network(&decode_network_config(&config).unwrap())
+    }
+
     #[test]
-    #[ignore = "pending: validate port"]
     fn accepts_canonical_catalogue_names_beyond_the_old_allowlist() {
-        unimplemented!("pending: validate port");
+        for name in ["R134a", "Ammonia", "R410A", "Air"] {
+            assert_eq!(validate_real_fluid(name), Vec::<String>::new(), "{name}");
+        }
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn accepts_a_registered_alias_without_rejecting_the_config() {
-        unimplemented!("pending: validate port");
+        assert_eq!(validate_real_fluid("R717"), Vec::<String>::new()); // Ammonia alias
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn rejects_unknown_fluid_names_with_a_catalogue_aware_message() {
-        unimplemented!("pending: validate port");
+        let errs = validate_real_fluid("Unobtanium");
+        assert!(errs
+            .iter()
+            .any(|e| e.contains("\"Unobtanium\"") && e.contains("not a CoolProp HEOS fluid")));
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn rejects_no_transport_catalogue_fluids_with_a_clear_zero_transport_error() {
-        unimplemented!("pending: validate port");
+        for name in ["OrthoHydrogen", "R41", "Xenon"] {
+            let errs = validate_real_fluid(name);
+            assert!(
+                errs.iter()
+                    .any(|e| e.contains(&format!("\"{name}\"")) && e.contains("no viscosity")),
+                "{name}: {errs:?}"
+            );
+        }
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn grandfathers_the_curated_favorites() {
-        unimplemented!("pending: validate port");
+        // NitrousOxide validates despite having no transport model.
+        assert_eq!(validate_real_fluid("NitrousOxide"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn does_not_require_a_real_fluid_backend() {
+        // Validation consults the static catalogue only; no EOS is constructed.
+        assert_eq!(validate_real_fluid("Water"), Vec::<String>::new());
     }
 }
