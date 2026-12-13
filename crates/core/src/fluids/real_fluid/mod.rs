@@ -54,6 +54,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use openflume_heos::{Fluid, HeosError, HeosState, InputPair, Param, Phase};
 
+use cache::ShardedGenCache;
 use cache::key_bits;
 pub use cache::{GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY};
 pub use jsfmt::{to_exponential as js_to_exponential, to_fixed as js_to_fixed};
@@ -134,10 +135,10 @@ pub struct RealFluid {
     tc: f64,
     clamper: PhClamper,
     limits_computed: OnceLock<()>,
-    sat_props: Mutex<GenCacheMap<u64, SatProps>>,
-    sat_derivs: Mutex<GenCacheMap<u64, SatDerivs>>,
+    sat_props: ShardedGenCache<u64, SatProps>,
+    sat_derivs: ShardedGenCache<u64, SatDerivs>,
     surface_tension: Mutex<LruMap<u64, f64>>,
-    ph: Mutex<GenCacheMap<(u64, u64), PhCacheEntry>>,
+    ph: ShardedGenCache<(u64, u64), PhCacheEntry>,
 }
 
 impl fmt::Debug for RealFluid {
@@ -240,10 +241,10 @@ impl RealFluid {
             tc,
             clamper,
             limits_computed: OnceLock::new(),
-            sat_props: Mutex::new(GenCacheMap::new(PROPERTY_CACHE_CAPACITY)),
-            sat_derivs: Mutex::new(GenCacheMap::new(PROPERTY_CACHE_CAPACITY)),
+            sat_props: ShardedGenCache::new(PROPERTY_CACHE_CAPACITY),
+            sat_derivs: ShardedGenCache::new(PROPERTY_CACHE_CAPACITY),
             surface_tension: Mutex::new(LruMap::new(PROPERTY_CACHE_CAPACITY)),
-            ph: Mutex::new(GenCacheMap::new(PROPERTY_CACHE_CAPACITY)),
+            ph: ShardedGenCache::new(PROPERTY_CACHE_CAPACITY),
         })
     }
 
@@ -255,12 +256,12 @@ impl RealFluid {
     /// Diagnostic cache sizes (`getFluidCacheSizes`), read-only.
     pub fn cache_sizes(&self) -> FluidCacheSizes {
         FluidCacheSizes {
-            sat_prop_cache: lock(&self.sat_props).len(),
-            sat_deriv_cache: lock(&self.sat_derivs).len(),
+            sat_prop_cache: self.sat_props.len(),
+            sat_deriv_cache: self.sat_derivs.len(),
             surface_tension_cache: lock(&self.surface_tension).len(),
             state_pool: self.pool.idle(),
             fluid_limits_cache: usize::from(self.limits_computed.get().is_some()),
-            ph_cache: lock(&self.ph).len(),
+            ph_cache: self.ph.len(),
         }
     }
 
@@ -431,7 +432,7 @@ impl RealFluid {
         // steps.  The cache is bounded (the exact-key set grows without bound
         // on long transients).
         let key = key_bits(p);
-        if let Some(props) = lock(&self.sat_props).get(&key) {
+        if let Some(props) = self.sat_props.get(&key) {
             return Ok(props);
         }
         let mut st = self.pool.take();
@@ -441,7 +442,7 @@ impl RealFluid {
         // the derivative reads on a positioned state are ~1 µs each — so read
         // them here and spare it its own two PQ saturation solves.  Values are
         // bit-identical (same reads on identically-updated states).
-        let want_derivs = lock(&self.sat_derivs).get(&key).is_none();
+        let want_derivs = self.sat_derivs.get(&key).is_none();
 
         // Saturated liquid (Q=0)
         self.flash(&mut st, InputPair::PQ, p, 0.0).map_err(raw)?;
@@ -480,7 +481,7 @@ impl RealFluid {
                 st.first_saturation_deriv(Param::Dmass, Param::P),
             )
         {
-            lock(&self.sat_derivs).set(
+            self.sat_derivs.set(
                 key,
                 SatDerivs {
                     dtsat: dt,
@@ -508,13 +509,13 @@ impl RealFluid {
             kf,
             kg,
         };
-        lock(&self.sat_props).set(key, props);
+        self.sat_props.set(key, props);
         Ok(props)
     }
 
     /// Cache-only satProps lookup: no EOS work on a miss.
     fn peek_sat_props(&self, p: f64) -> Option<SatProps> {
-        lock(&self.sat_props).get(&key_bits(p))
+        self.sat_props.get(&key_bits(p))
     }
 
     /// `getSatDerivs`: pressure derivatives of the saturation-curve
@@ -523,7 +524,7 @@ impl RealFluid {
     fn get_sat_derivs(&self, p: f64) -> FluidResult<SatDerivs> {
         let _g = PropertyGuard::new(PropertyCallKind::GetSatDerivs);
         let key = key_bits(p);
-        if let Some(d) = lock(&self.sat_derivs).get(&key) {
+        if let Some(d) = self.sat_derivs.get(&key) {
             return Ok(d);
         }
         let mut st = self.pool.take();
@@ -548,7 +549,7 @@ impl RealFluid {
             drhof: f.2,
             drhog: g.2,
         };
-        lock(&self.sat_derivs).set(key, derivs);
+        self.sat_derivs.set(key, derivs);
         Ok(derivs)
     }
 
@@ -1158,23 +1159,22 @@ impl FluidModel for RealFluid {
             record_ph_key(PhKeyKind::StatePh, self.name, p, h);
         }
         let key = (key_bits(p), key_bits(h));
-        if let Some(e) = lock(&self.ph).get(&key)
+        if let Some(e) = self.ph.get(&key)
             && let Some(st) = e.st
         {
             record_cache_hit(PhCacheKind::StatePh);
             return Ok(st);
         }
         let ComputedPh { st, u, d } = self.compute_ph(p, h)?;
-        let mut cache = lock(&self.ph);
-        let mut e = cache.get(&key).unwrap_or_default();
-        e.st = Some(st);
-        if u.is_some() {
-            e.u = u;
-        }
-        if d.is_some() && e.d.is_none() {
-            e.d = d;
-        }
-        cache.set(key, e);
+        self.ph.update(key, |e| {
+            e.st = Some(st);
+            if u.is_some() {
+                e.u = u;
+            }
+            if d.is_some() && e.d.is_none() {
+                e.d = d;
+            }
+        });
         Ok(st)
     }
 
@@ -1210,17 +1210,14 @@ impl FluidModel for RealFluid {
             record_ph_key(PhKeyKind::InternalEnergyPh, self.name, p, h);
         }
         let key = (key_bits(p), key_bits(h));
-        if let Some(e) = lock(&self.ph).get(&key)
+        if let Some(e) = self.ph.get(&key)
             && let Some(u) = e.u
         {
             record_cache_hit(PhCacheKind::InternalEnergyPh);
             return Ok(u);
         }
         let u = self.internal_energy_ph_body(p, h)?;
-        let mut cache = lock(&self.ph);
-        let mut e = cache.get(&key).unwrap_or_default();
-        e.u = Some(u);
-        cache.set(key, e);
+        self.ph.update(key, |e| e.u = Some(u));
         Ok(u)
     }
 
@@ -1357,7 +1354,7 @@ impl FluidModel for RealFluid {
     fn derivatives_ph(&self, p: f64, h: f64) -> FluidResult<PHDerivatives> {
         let _g = PropertyGuard::new(PropertyCallKind::DerivativesPh);
         let key = (key_bits(p), key_bits(h));
-        let cached = lock(&self.ph).get(&key);
+        let cached = self.ph.get(&key);
         if let Some(e) = cached
             && let Some(d) = e.d
         {
@@ -1369,10 +1366,7 @@ impl FluidModel for RealFluid {
         // derivatives_ph(P, h).phase == state_ph(P, h).phase even in the
         // sub-ULP window where independent region tests could disagree.
         let d = self.derivatives_ph_body(p, h, cached.and_then(|e| e.st).map(|s| s.phase))?;
-        let mut cache = lock(&self.ph);
-        let mut e = cache.get(&key).unwrap_or_default();
-        e.d = Some(d);
-        cache.set(key, e);
+        self.ph.update(key, |e| e.d = Some(d));
         Ok(d)
     }
 

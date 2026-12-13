@@ -9,7 +9,7 @@
 //! only for the push/pop — and an operation's state can never be repositioned
 //! under it.  A [`HeosState`] carries no result from one `update` to the next
 //! (`update` clears it first; verified bit-for-bit by
-//! `tests/real_fluid_golden.rs`), so a pooled state is interchangeable with a
+//! `tests/real_fluid_threads.rs`), so a pooled state is interchangeable with a
 //! fresh one and results are independent of the pool's history.
 
 use std::sync::{Arc, Mutex, MutexGuard};

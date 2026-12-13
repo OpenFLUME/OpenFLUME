@@ -439,7 +439,7 @@ fn single_phase_pt_path_matches_typescript() {
             let rtol = if nc { TOL_NEAR_CRITICAL } else { TOL };
             let tag = |k: &str| format!("pt.{k}{}", if nc { " (near-critical)" } else { "" });
 
-            let mut cmp = |key: &str, got: Result<f64, FluidError>, atol: f64| {
+            let cmp = |key: &str, got: Result<f64, FluidError>, atol: f64| {
                 let w = &s[key];
                 match got {
                     Ok(g) if !is_error(w) => close(&tag(key), &ctx, g, num(w), rtol, atol),

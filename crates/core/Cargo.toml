@@ -57,3 +57,19 @@ required-features = ["scientific"]
 [[test]]
 name = "cavitating_venturi"
 required-features = ["scientific"]
+
+[[test]]
+name = "real_fluid"
+required-features = ["scientific"]
+
+[[test]]
+name = "state_ph_dual"
+required-features = ["scientific"]
+
+[[test]]
+name = "property_derivatives"
+required-features = ["scientific"]
+
+[[test]]
+name = "two_phase_props"
+required-features = ["scientific"]

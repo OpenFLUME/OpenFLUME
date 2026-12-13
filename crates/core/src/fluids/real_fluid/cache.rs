@@ -11,6 +11,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::sync::Mutex;
+
+use super::pool::lock;
 
 /// Capacity of the exact-pressure-keyed property caches.  Sized far above any
 /// simultaneous working set (a 50-node network touches ~10² distinct
@@ -208,6 +211,65 @@ impl<K: Hash + Eq + Clone, V: Clone> GenCacheMap<K, V> {
     }
 }
 
+/// Number of independently locked shards of a [`ShardedGenCache`].
+const SHARDS: usize = 16;
+
+/// A [`GenCacheMap`] split into independently locked shards (by key hash) so
+/// threads sharing one [`RealFluid`](super::RealFluid) do not queue on one
+/// mutex for the ~20 ns of a cache hit.  Measured on the vapor sweep of
+/// `examples/bench_real_fluid.rs`: with a single lock the hit path fell from
+/// 56 M calls/s on one thread to 14 M calls/s total on eight; sharded it
+/// scales.  The total size stays ≤ `capacity` (each shard holds
+/// `capacity / SHARDS`); eviction is per shard, which only changes WHICH
+/// memoized values are recomputed, never their value.
+#[derive(Debug)]
+pub(super) struct ShardedGenCache<K, V> {
+    shards: Box<[Mutex<GenCacheMap<K, V>>]>,
+}
+
+impl<K: Hash + Eq + Clone, V: Clone> ShardedGenCache<K, V> {
+    pub(super) fn new(capacity: usize) -> Self {
+        let per_shard = (capacity / SHARDS).max(2);
+        Self {
+            shards: (0..SHARDS)
+                .map(|_| Mutex::new(GenCacheMap::new(per_shard)))
+                .collect(),
+        }
+    }
+
+    fn shard(&self, key: &K) -> &Mutex<GenCacheMap<K, V>> {
+        let mut h = BitsHasher::default();
+        key.hash(&mut h);
+        // Multiplicative hashing: the high bits are the well-mixed ones.
+        &self.shards[(h.finish() >> 40) as usize % SHARDS]
+    }
+
+    pub(super) fn get(&self, key: &K) -> Option<V> {
+        lock(self.shard(key)).get(key)
+    }
+
+    pub(super) fn set(&self, key: K, value: V) {
+        lock(self.shard(&key)).set(key, value);
+    }
+
+    /// Read-modify-write of one entry (`Default` when absent) under the shard
+    /// lock, so concurrent writers of different fields of the same key merge
+    /// instead of overwriting each other.
+    pub(super) fn update(&self, key: K, f: impl FnOnce(&mut V))
+    where
+        V: Default,
+    {
+        let mut shard = lock(self.shard(&key));
+        let mut value = shard.get(&key).unwrap_or_default();
+        f(&mut value);
+        shard.set(key, value);
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.shards.iter().map(|s| lock(s).len()).sum()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,6 +318,24 @@ mod tests {
     #[should_panic(expected = "capacity")]
     fn gen_cache_rejects_capacity_below_two() {
         let _ = GenCacheMap::<u64, u64>::new(1);
+    }
+
+    #[test]
+    fn sharded_cache_stays_bounded_and_merges_updates() {
+        let c = ShardedGenCache::<(u64, u64), (Option<u64>, Option<u64>)>::new(256);
+        for i in 0..5000u64 {
+            c.update((i, i ^ 0xdead), |e| e.0 = Some(i));
+            assert!(c.len() <= 256);
+        }
+        c.update((4999, 4999 ^ 0xdead), |e| e.1 = Some(7));
+        let e = c.get(&(4999, 4999 ^ 0xdead)).unwrap();
+        assert_eq!(e, (Some(4999), Some(7)));
+        // The shards are used evenly enough that a small working set survives.
+        let c = ShardedGenCache::<u64, u64>::new(8192);
+        for i in 0..400u64 {
+            c.set(f64::to_bits(1e6 + i as f64 * 0.37), i);
+        }
+        assert_eq!(c.len(), 400);
     }
 
     #[test]

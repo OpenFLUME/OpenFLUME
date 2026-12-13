@@ -96,6 +96,21 @@ Read `AGENTS.md` first. Then:
   per component; `supports_dual()` false ⇒ FD column). Solver special cases downcast with
   `as_any()`, `as_pipe()` covers Pipe + HeatedPipe (`instanceof Pipe`). Stateful components use
   `advance_state`/`snapshot_state`/`restore_state`.
+- **`RealFluid`** (`fluids::real_fluid`, built by `create_fluid_model` / `RealFluid::new(name)`; `Send + Sync`):
+  caches (`(P, h)` fused entry, saturation bundle, saturation slopes, surface tension) are per instance, bounded
+  and sharded; every operation checks a `HeosState` out of a pool (a state carries nothing from one `update` to
+  the next, verified bitwise), so flashes never run under a lock and threads sharing one instance scale. Every
+  `PropsSI`-style site of `realFluid.ts` maps a failed flash to `+∞` (coolprop-wasm's `PropsSI` never throws),
+  so the `isFinite` fallback chains (limits, compressed-liquid floor, inverses, `getSurfaceTension`) behave as
+  in TypeScript. Beyond the trait: `RealFluid::cache_sizes()` (`getFluidCacheSizes`), and the
+  `RealFluidApi::{props_si_ph, props_si_pq, fresh_state_ph}` hooks the `solver::safe_props` cascade uses.
+  `getFluidLimits(name)` / `clampToValidPH(name, …)` / `getSatProps(name, …)` become methods on the fluid
+  (`as_real().limits()`, `clamp_to_valid_ph`, `saturation_properties`). The TS fresh-`AbstractState` retries on
+  "abort / out of bounds" errors are kept (an abort-class error replaces the pooled state and re-flashes) but no
+  `openflume-heos` error carries those words. Cross-check: `tests/real_fluid_golden.rs`
+  (`golden/real_fluid_cases.json`, `gen_real_fluid_cases.ts`): agreement with the TS `RealFluid` ~1e-12 relative
+  (bars 1e-9 / derivatives 1e-8 / near-critical 1e-7). Throughput: `cargo run --release -p openflume-core
+  --example bench_real_fluid` vs `npx tsx scripts/rust-port/bench-real-fluid-state-ph.ts`.
 - Golden cross-checks against the TypeScript implementation for the leaves live in
   `crates/core/tests/golden/` (`gen_*.ts` regenerate them with `npx tsx`).
 
@@ -175,7 +190,7 @@ re-enabled):
   `combustion.rs`, `reacting_flow.rs`, plus the TS cross-check `tests/physics_golden.rs`).
   The para-hydrogen inputs that the TS tests take from `RealFluid` are recorded in
   `tests/golden/lh2_properties.json` (`gen_lh2_properties.ts`; vapor lookup tabulated and
-  linearly interpolated, `tests/support/lh2.rs`). Once real fluids land, the
+  linearly interpolated, `tests/support/lh2.rs`). `RealFluid` has landed, so the
   `evaluate_*` tests could switch to live properties; the recorded numbers stay valid as
   goldens. Still ignored:
   - `tests/dar_hartwig.rs` — `latch_state_machine_via_update_darr_hartwig_latches_step_level` and the
@@ -191,29 +206,44 @@ re-enabled):
     `transient`/`solver`), `species_validation.rs`, `validate_reactions.rs` (pending `validate`):
     the TS cases are solver/validator-level; the chemistry model-level equivalents run in `reacting_flow.rs`.
 
+### Pending: real fluids (`RealFluid` port)
+
+- `tests/real_fluid.rs` (scientific) — 5 network cases (water pipe network, N₂ orifice ×2, N₂ tank blowdown vs RK4,
+  CO₂ energy mixing: `solver`/`transient`), the two-phase error through solver init (`solver`), 3 `validate` cases.
+- `tests/real_fluid_kinetic_energy.rs` (3) and `tests/real_fluid_transonic.rs` (4): whole-network solves — `validate`,
+  `solver`, `transient`. `tests/property_fallback_certification.rs` (3): `solveStateStep` certification — `solver`
+  (the cascade itself is `tests/safe_props.rs`).
+- `tests/real_fluid_golden.rs::exactly_at_the_critical_pressure_agrees_with_typescript` (ignored, a finding in
+  `crates/heos`): at a pressure bit-equal to `p_critical()` the HmassP flash refuses (Nitrogen, ParaHydrogen, Methane …)
+  or silently returns `T = Tc` for a hotter state (Water); one ulp above it is exact again. Re-enable when heos
+  handles `p == p_critical` (the adapter routes `P >= Pc` to the same flash the TypeScript used).
+- The `evaluate_*` cases of `dar_hartwig.rs` / `tt_wf.rs` could now switch from the recorded LH2 tables to live
+  `RealFluid("ParaHydrogen")` properties (the tables stay valid as goldens); `closure_params.rs`'s HeatedPipe case still
+  waits for `correlations`.
+
 ### Pending: fluids / components / user components (this port)
 
 Network-level cases stay as `#[ignore]` stubs naming the TS case; port their bodies when the
 dependency lands.
 
 - `tests/fluid_catalogue.rs` — `validate_network_with_the_full_catalogue` (5): pending `validate`.
-- `tests/fluid_capabilities.rs` — `the_coolprop_backed_model_declares_…`: pending heos adapter (`RealFluid`).
-- `tests/clamp_to_valid_ph.rs` (3) and `tests/mixed_eos.rs` (4): pending heos adapter (+ `validate`,
-  solver, transient). The clamp algorithm itself is covered by the unit tests in `fluids::clamp`.
+- `tests/mixed_eos.rs` (4): the whole-network cases (validate, steady, coupled-h KE, transient) — pending `validate`,
+  `solver`, `transient`. (`clamp_to_valid_ph.rs` and `fluid_capabilities.rs` are live on `RealFluid`.)
 - `tests/components.rs::pending` (13): `components.test.ts`/`components2.test.ts` network cases
   (Bend/AreaChange/FlowSource/Regulator/gas-orifice/HeatedPipe networks): pending `solver`/`transient`.
   Their single-branch analogues are active, solved by bisection on the component's own momentum
   balance.
 - `tests/dynamic_check_valve.rs` (2): transient network cases — pending `transient`.
 - `tests/area_change_reversal.rs` (2), `tests/orifice_reverse_flow.rs` (5): pending `solver`/
-  `transient` (+ heos adapter for the `realFluid` variants).
+  `transient` (the `realFluid` variants need `RealFluid`, now available).
 - `tests/rect_channel.rs` (5): Wheatstone bridge, single-channel results (`velocity`/`reynolds`),
   turbulent solve, zero-flow-secant bypass — `solver`; formula-bound geometry — `param_bindings`;
   geometry validation — `validate`.
 - `tests/capillary_channel.rs` (18): all dynamic cases (`capillary::CapillaryNetwork`, `transient`),
   steady/Jacobian probes (`solver`), validation + text format (`validate`).
-- `tests/cavitating_venturi.rs` (scientific; 6): validation (`validate`), N₂O network/transition cases
-  (heos adapter). The component cases run against an analytic stand-in `RealFluidApi`.
+- `tests/cavitating_venturi.rs` (scientific; 5): validation (`validate`) and the three N₂O network cases
+  (`solver`). The component cases run against an analytic stand-in `RealFluidApi`; the N₂O transition-smoothness
+  case runs on the real `RealFluid`.
 - `tests/declarative_components.rs::pending` (5): `usercodeIntegration` solver cases and the
   `validation of declarative/user components` block.
 - `HeatedPipe` seam: `components::heated_pipe::MiropolskiiPipeH`; `ConstructEnv::new` passes
@@ -277,9 +307,10 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | `graph`, `topology`        | `graph.ts`, `topology.ts`                | done   |
 | `diagnostics`, `perf`      | `diagnostics.ts`, `perf.ts`              | done   |
 | `solver::linalg`           | `solver/linalg.ts`                       | done   |
+| `solver::safe_props`       | `solver/safeProps.ts`                    | done   |
 | `solver::outer_cycle`      | `solver/outerCycle.ts`                   | done   |
 | `js_compat` (new)          | JS `Math.*`/`%`/`String(n)` semantics    | done   |
-| `fluids`                   | `fluids/*` (analytic models, mixtures, catalogue, clamps; `RealFluid` waits for `openflume-heos`) | done (except `RealFluid`) |
+| `fluids`                   | `fluids/*` (analytic models, mixtures, catalogue, clamps, `RealFluid` on `openflume-heos`) | done   |
 | `components`               | `components/*`, `componentFactory.ts`    | done (HeatedPipe boiling via seam, see below) |
 | `correlations`             | `correlations/*`, `correlations.ts`      | todo   |
 | `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | done (model); correlation-wrapper/solver-level tests pending |
