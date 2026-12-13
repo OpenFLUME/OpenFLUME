@@ -19,9 +19,10 @@
 //! are independent of the interpolation; the physical-anchor bands are wide
 //! compared with the table's interpolation error.
 //!
-//! Cases that go through the correlation wrapper, solver or transient
-//! integrator (`correlations`, `solver`, `transient`) are `#[ignore]`d until
-//! those ports land (listed in PORTING.md).
+//! The conductor-plumbing and latch cases run against the recorded LH2
+//! property calls (`support::recorded`); cases that need the solver or
+//! transient integrator (`solver`, `transient`) are `#[ignore]`d until those
+//! ports land (listed in PORTING.md).
 
 mod support;
 
@@ -49,6 +50,89 @@ fn sat() -> &'static DhSatState {
 }
 fn re_lin() -> f64 {
     (G * D) / sat().muf // local-G estimate = production fallback
+}
+
+/* =============================================================================
+ * Correlation-layer plumbing helpers (conductor / ctx over the RECORDED LH2
+ * fluid — property calls replayed from the TypeScript `RealFluid`, see
+ * `support::recorded` / `golden/gen_correlation_cases.ts`).
+ * ============================================================================= */
+mod plumbing {
+    use super::*;
+    use openflume_core::correlations::{
+        ConvectionCorrelation, CorrelationBranch, CorrelationConductor, CorrelationCtx,
+        CorrelationNodeKind, CorrelationState, DarrHartwigSharedState,
+    };
+    use openflume_core::fluids::RealFluidApi;
+    use openflume_core::schema::CorrelationModel;
+    use support::corr::{flow_area, nodes, state, with_solid};
+    use support::recorded::Golden;
+
+    pub const P: f64 = 2e5;
+
+    pub fn fluid() -> support::recorded::RecordedFluid {
+        Golden::fluid("paraH2")
+    }
+
+    pub fn mdot() -> f64 {
+        G * flow_area(D)
+    }
+
+    pub fn ctx(shared: DarrHartwigSharedState) -> CorrelationCtx {
+        use CorrelationNodeKind::{Boundary, Internal};
+        let mut ctx = CorrelationCtx::new(
+            support::corr::recorded("paraH2"),
+            true,
+            vec![
+                CorrelationBranch::new("b0", "in", "f1"),
+                CorrelationBranch::new("b1", "f1", "out"),
+            ],
+            nodes(&[("in", Boundary), ("f1", Internal), ("out", Boundary)]),
+        );
+        ctx.dar_hartwig = Some(shared);
+        ctx
+    }
+
+    pub fn shared() -> DarrHartwigSharedState {
+        DarrHartwigSharedState {
+            latch: Default::default(),
+            axial_position: [("c1".to_string(), 0.5)].into(),
+        }
+    }
+
+    pub fn cond() -> CorrelationConductor {
+        CorrelationConductor::new("c1", "f1", "w1", std::f64::consts::PI * D * 0.5)
+            .with_correlation(ConvectionCorrelation {
+                flow_area: Some(flow_area(D)),
+                axial_position: Some(0.5),
+                ..ConvectionCorrelation::named(CorrelationModel::DarrHartwig, D)
+            })
+    }
+
+    pub fn make_state(tw: f64, xe: f64) -> CorrelationState {
+        let f = fluid();
+        let sat = f.saturation_properties(P).unwrap();
+        with_solid(
+            state(
+                "f1",
+                P,
+                sat.tsat,
+                Some(sat.hf + xe * (sat.hg - sat.hf)),
+                &[mdot(), mdot()],
+            ),
+            "w1",
+            tw,
+        )
+    }
+
+    pub fn h_node(xe: f64) -> f64 {
+        let sat = fluid().saturation_properties(P).unwrap();
+        sat.hf + xe * (sat.hg - sat.hf)
+    }
+
+    pub fn t_sat() -> f64 {
+        fluid().saturation_properties(P).unwrap().tsat
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -683,21 +767,87 @@ mod regime_selection_across_a_t_w_sweep_p1_p_16_logic {
     }
 
     #[test]
-    #[ignore = "pending: correlations port"]
     fn latch_state_machine_via_update_darr_hartwig_latches_step_level() {
-        // TS: c1 (convection conductor, f1 → w1, correlation darrHartwig,
-        // axialPosition 0.5, flowArea πD²/4, mdot = G·flowArea) with
-        // update_darr_hartwig_latches at successive wall temperatures:
-        //   Tw = 100            → latch false (memoryless init)
-        //   Tw = Twet − 0.5     → latch true (rewet)
-        //   Tw = Twet + 1.5     → still true (inside the 2 K band)
-        //   Tw = Twet + 2 + 0.5 → false (unlatches)
-        //   Tw = Twet − 0.5     → true again, and then
-        //   evaluate_convection_h(cond, ctx, state(Tw = Twet + 1.5)) equals
-        //   darr_hartwig_heat_flux(.., L = DH_L_FRONT_MIN, latched = true).hEff
-        //   to 1e-12 relative (quench-front L = z − z_qf = 0 floored to
-        //   DH_L_FRONT_MIN).
-        unimplemented!("re-enable when `correlations` lands");
+        use openflume_core::correlations::{
+            DarrHartwigHeatFluxArgs, darr_hartwig_heat_flux, evaluate_convection_h,
+            update_darr_hartwig_latches,
+        };
+        use openflume_core::dar_hartwig::DH_L_FRONT_MIN;
+        use openflume_core::fluids::{FluidModel, RealFluidApi};
+        use plumbing::*;
+
+        let f = fluid();
+        let mut cx = ctx(shared());
+        let c = cond();
+        let sat = f.saturation_properties(P).unwrap();
+        let twet = darr_hartwig_wet_temperature(
+            G,
+            D,
+            sat.rhof,
+            f.surface_tension(P).unwrap(),
+            f.critical_temperature(),
+        )
+        .t_wet;
+        let latched = |cx: &openflume_core::correlations::CorrelationCtx| {
+            cx.dar_hartwig.as_ref().unwrap().latch["c1"].rewet_latched
+        };
+
+        // Hot wall: not latched (memoryless init)
+        update_darr_hartwig_latches(&mut cx, std::slice::from_ref(&c), &make_state(100.0, 0.3));
+        assert!(!latched(&cx));
+        // Cooling path crosses T_wet: latched (rewet)
+        update_darr_hartwig_latches(
+            &mut cx,
+            std::slice::from_ref(&c),
+            &make_state(twet - 0.5, 0.3),
+        );
+        assert!(latched(&cx));
+        // Small rebound within the 2 K band: STAYS latched (no FB re-entry)
+        update_darr_hartwig_latches(
+            &mut cx,
+            std::slice::from_ref(&c),
+            &make_state(twet + 1.5, 0.3),
+        );
+        assert!(latched(&cx));
+        // Reheat beyond T_wet + 2 K: unlatches
+        update_darr_hartwig_latches(
+            &mut cx,
+            std::slice::from_ref(&c),
+            &make_state(twet + DH_HYSTERESIS + 0.5, 0.3),
+        );
+        assert!(!latched(&cx));
+        // …and the evaluation honors the frozen latch: at Twet + 1.5 the unlatched
+        // map would be FB; the latched map stays TB.
+        update_darr_hartwig_latches(
+            &mut cx,
+            std::slice::from_ref(&c),
+            &make_state(twet - 0.5, 0.3),
+        );
+        assert!(latched(&cx));
+        let h_latched =
+            evaluate_convection_h(&c, &cx, &make_state(twet + 1.5, 0.3), None, None).unwrap();
+        // Quench-front L semantics: z_qf is the most-downstream LATCHED
+        // position — here c1 itself (z = 0.5), so the plumbing computes
+        // L = z − z_qf = 0 at the front node, floored to DH_L_FRONT_MIN
+        // (counted as frontDistance).  The direct call must pass that same
+        // effective L for an exact comparison; with L = 0.5 the two paths
+        // differ by 1.35 % via the IAF buoyancy term (∝ L^(−1/4)).
+        let direct = darr_hartwig_heat_flux(
+            &f,
+            &DarrHartwigHeatFluxArgs {
+                p: P,
+                h_node: h_node(0.3),
+                t_node: t_sat(),
+                tw: twet + 1.5,
+                g: G,
+                d: D,
+                l: DH_L_FRONT_MIN,
+                inlet_liquid_reynolds: None,
+                latched: true,
+            },
+        )
+        .unwrap();
+        assert!((h_latched - direct.h_eff).abs() / direct.h_eff.abs() < 1e-12);
     }
 }
 
@@ -918,32 +1068,73 @@ mod validity_clamps_counted_never_silently_extrapolated {
  * 7. Plumbing through evaluateConvectionH (task reqs 2–4)
  * ============================================================================= */
 mod conductor_plumbing {
+    use super::plumbing::*;
+    use super::*;
+    use openflume_core::correlations::{
+        DarrHartwigHeatFluxArgs, FALLBACK_H_FLOOR, darr_hartwig_heat_flux, evaluate_convection_h,
+    };
+    use openflume_core::diagnostics::{get_solver_diagnostics, reset_solver_diagnostics};
+
+    fn direct(inlet_liquid_reynolds: Option<f64>) -> f64 {
+        darr_hartwig_heat_flux(
+            &fluid(),
+            &DarrHartwigHeatFluxArgs {
+                p: P,
+                h_node: h_node(0.3),
+                t_node: t_sat(),
+                tw: 100.0,
+                g: G,
+                d: D,
+                l: 0.5,
+                inlet_liquid_reynolds,
+                latched: false,
+            },
+        )
+        .unwrap()
+        .h_eff
+    }
+
+    fn rel(a: f64, b: f64) -> f64 {
+        (a - b).abs() / b.abs()
+    }
+
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
     fn evaluate_convection_h_returns_the_guarded_secant_h_eff_matches_direct_evaluation() {
-        // TS: evaluate_convection_h(cond, ctx, state(Tw = 100)) vs
-        // darr_hartwig_heat_flux(fluid, {P, hNode = hf + 0.3·hfg, Tnode = Tsat,
-        // Tw: 100, G, D, L: 0.5, latched: false}).hEff — rel < 1e-12; and the
-        // darrHartwig diagnostics propertyFailureCount / missingWallTempCount
-        // stay 0.
-        unimplemented!("re-enable when `correlations` lands");
+        reset_solver_diagnostics();
+        let h = evaluate_convection_h(&cond(), &ctx(shared()), &make_state(100.0, 0.3), None, None)
+            .unwrap();
+        assert!(rel(h, direct(None)) < 1e-12);
+        let diag = get_solver_diagnostics();
+        assert_eq!(diag.darr_hartwig.property_failure_count, 0);
+        assert_eq!(diag.darr_hartwig.missing_wall_temp_count, 0);
     }
 
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
     fn missing_wall_temperature_fallback_floor_counted_documented() {
-        // TS: state.solidT has no w1 entry → h == FALLBACK_H_FLOOR and
-        // diagnostics.darrHartwig.missingWallTempCount == 1.
-        unimplemented!("re-enable when `correlations` lands");
+        reset_solver_diagnostics();
+        let mut st = make_state(100.0, 0.3);
+        st.solid_t = Some(Default::default()); // no w1 entry
+        let h = evaluate_convection_h(&cond(), &ctx(shared()), &st, None, None).unwrap();
+        assert_eq!(h, FALLBACK_H_FLOOR);
+        assert_eq!(
+            get_solver_diagnostics()
+                .darr_hartwig
+                .missing_wall_temp_count,
+            1
+        );
+        reset_solver_diagnostics();
     }
 
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
     fn inlet_liquid_reynolds_override_is_honored_per_pipe_global_value() {
-        // TS: correlation.inletLiquidReynolds = 1e5 → evaluate_convection_h
-        // matches darr_hartwig_heat_flux(.., inletLiquidReynolds: 1e5).hEff
-        // to 1e-12 relative.
-        unimplemented!("re-enable when `correlations` lands");
+        reset_solver_diagnostics();
+        let mut c = cond();
+        c.correlation.as_mut().unwrap().inlet_liquid_reynolds = Some(1e5);
+        let h =
+            evaluate_convection_h(&c, &ctx(shared()), &make_state(100.0, 0.3), None, None).unwrap();
+        assert!(rel(h, direct(Some(1e5))) < 1e-12);
+        // and it differs from the local-G estimate (the override reaches the physics)
+        assert!(rel(h, direct(None)) > 1e-4);
     }
 }
 

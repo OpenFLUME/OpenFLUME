@@ -12,9 +12,15 @@
 //!   3. Non-default parameters demonstrably REACH the physics (otherwise the
 //!      calibration surface would be dead wiring).
 //!
-//! Resolution, validation and the friction plumbing run now. The remaining plumbing cases need the
-//! correlations, real-fluid and solver ports and are `#[ignore]`d until then
-//! (listed in PORTING.md).
+//! Resolution, validation, the friction plumbing and the convection plumbing
+//! run now.  The convection cases evaluate against a `RealFluidApi` replaying
+//! the property calls recorded from the TypeScript `RealFluid`
+//! (`support::recorded`, `golden/gen_correlation_cases.ts`) and have a
+//! `#[ignore = "pending: heos adapter"]` twin on the live model.  The
+//! end-to-end cases need the transient/solver ports and are `#[ignore]`d until
+//! then (listed in PORTING.md).
+
+mod support;
 
 use openflume_core::closure_params::{
     ClosureParams, DEFAULT_CLOSURE_PARAMS, DittusBoelterOverrides, MiropolskiiOverrides,
@@ -135,8 +141,9 @@ mod closure_params_resolution {
         }
         assert!(rj.get("hRelax").is_none());
         assert!(rj.get("FALLBACK_H_FLOOR").is_none());
-        // (The TS also asserts H_RELAX === 0.5 and FALLBACK_H_FLOOR === 5 from
-        // correlations; those constants are checked where correlations lands.)
+        // The numerics constants still live where they always lived (untouched):
+        assert_eq!(openflume_core::correlations::H_RELAX, 0.5);
+        assert_eq!(openflume_core::correlations::FALLBACK_H_FLOOR, 5.0);
     }
 
     #[test]
@@ -374,37 +381,217 @@ mod swamee_jain_closure_plumbing {
 // ---------------------------------------------------------------------------
 
 mod convection_closure_plumbing {
+    use super::*;
+    use openflume_core::components::BranchComponent;
+    use openflume_core::components::SharedFluid;
+    use openflume_core::components::heated_pipe::HeatedPipe;
+    use openflume_core::correlations::{
+        CorrelationConductor, FALLBACK_H_FLOOR, evaluate_convection_h, miropolskii_pipe_h,
+    };
+    use openflume_core::schema::{BoilingModel, CorrelationModel as M};
+    use support::corr::{cond, ctx_ab, ctx_series, live, named, recorded, state};
+
+    fn eval(
+        c: &CorrelationConductor,
+        ctx: &openflume_core::correlations::CorrelationCtx,
+        s: &openflume_core::correlations::CorrelationState,
+    ) -> f64 {
+        evaluate_convection_h(c, ctx, s, None, None).unwrap()
+    }
+
+    fn dittus_boelter_defaults_identical(fluid: SharedFluid) {
+        let (p, t) = (1e5, 300.0);
+        let h_node = fluid.enthalpy_pt(p, t).unwrap();
+        let c = cond(named(M::DittusBoelter, 0.1), 1.0);
+        for mdot in [0.5, 5.0, 50.0] {
+            let s = state("A", p, t, Some(h_node), &[mdot]);
+            let omitted = ctx_ab(fluid.clone(), true);
+            let mut defaulted = ctx_ab(fluid.clone(), true);
+            defaulted.closure_params = Some(DEFAULT_CLOSURE_PARAMS);
+            assert_eq!(eval(&c, &defaulted, &s), eval(&c, &omitted, &s));
+        }
+    }
+
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
     fn dittus_boelter_explicit_defaults_strictly_identical_to_omitted() {
-        // Water, P = 1e5, T = 300, mdot in [0.5, 5, 50]: evaluate_convection_h
-        // with ctx.closure_params = defaults is bit-equal to omitted.
-        unimplemented!("re-enable when `correlations` lands");
+        dittus_boelter_defaults_identical(recorded("water"));
     }
 
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
+    #[ignore = "pending: heos adapter"]
+    fn dittus_boelter_explicit_defaults_strictly_identical_to_omitted_live() {
+        dittus_boelter_defaults_identical(live("Water"));
+    }
+
+    fn miropolskii_two_phase_defaults_identical(fluid: SharedFluid) {
+        let p = 5e5;
+        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let h_mix = 0.5 * (sat.hf + sat.hg); // quality 0.5 — two-phase
+        let c = cond(named(M::Miropolskii, 0.015875), 1.0);
+        for mdot in [0.02, 0.2, 2.0] {
+            let s = state("A", p, sat.tsat, Some(h_mix), &[mdot, mdot]);
+            let omitted = ctx_series(fluid.clone());
+            let mut defaulted = ctx_series(fluid.clone());
+            defaulted.closure_params = Some(DEFAULT_CLOSURE_PARAMS);
+            let h_omitted = eval(&c, &omitted, &s);
+            assert_eq!(eval(&c, &defaulted, &s), h_omitted);
+            // not the floor: a real evaluation
+            assert!(h_omitted > FALLBACK_H_FLOOR);
+        }
+    }
+
+    #[test]
     fn miropolskii_two_phase_explicit_defaults_strictly_identical_to_omitted() {
-        // Nitrogen at 5e5 Pa, quality 0.5 (h = (hf + hg)/2), mdot in
-        // [0.02, 0.2, 2]; also h > FALLBACK_H_FLOOR (a real evaluation).
-        unimplemented!("re-enable when `correlations` lands");
+        miropolskii_two_phase_defaults_identical(recorded("nitrogen"));
     }
 
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
+    #[ignore = "pending: heos adapter"]
+    fn miropolskii_two_phase_explicit_defaults_strictly_identical_to_omitted_live() {
+        miropolskii_two_phase_defaults_identical(live("Nitrogen"));
+    }
+
+    fn closure_constants_reach(fluid: SharedFluid) {
+        let p = 5e5;
+        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let h_mix = 0.5 * (sat.hf + sat.hg);
+        let c = cond(named(M::Miropolskii, 0.015875), 1.0);
+        let mut ctx = ctx_series(fluid);
+        ctx.branches.truncate(1);
+        ctx.closure_params = Some(DEFAULT_CLOSURE_PARAMS);
+        let s = state("A", p, sat.tsat, Some(h_mix), &[0.2]);
+        let h0 = eval(&c, &ctx, &s);
+        ctx.closure_params = Some(resolve_closure_params(Some(&ClosureParams {
+            miropolskii: Some(MiropolskiiOverrides {
+                leading_coefficient: Some(2.0 * 0.023),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })));
+        let h1 = eval(&c, &ctx, &s);
+        // h is linear in the leading coefficient (no floor binding: h0 >> 5)
+        assert!((h1 / h0 - 2.0).abs() < 1e-12);
+
+        // Y-coefficient zeroing must RAISE film-boiling h (Y ≤ 1 by construction)
+        ctx.closure_params = Some(resolve_closure_params(Some(&ClosureParams {
+            miropolskii: Some(MiropolskiiOverrides {
+                y_coefficient: Some(0.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })));
+        let h2 = eval(&c, &ctx, &s);
+        assert!(h2 > h0);
+
+        // …and the Dittus–Boelter constants reach the single-phase path
+        let db = cond(named(M::DittusBoelter, 0.015875), 1.0);
+        let mut dctx = ctx_ab(ctx.fluid.clone(), true);
+        let h_liq = ctx.fluid.enthalpy_pt(p, 80.0).unwrap();
+        let sl = state("A", p, 80.0, Some(h_liq), &[0.5]);
+        let b0 = eval(&db, &dctx, &sl);
+        dctx.closure_params = Some(resolve_closure_params(Some(&ClosureParams {
+            dittus_boelter: Some(DittusBoelterOverrides {
+                leading_coefficient: Some(2.0 * 0.023),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })));
+        // (a turbulent state: Re ≫ 4000, so h is linear in the coefficient)
+        assert!((eval(&db, &dctx, &sl) / b0 - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn closure_constants_reach_the_convection_h_both_models() {
-        // h is linear in the Miropolskii leading coefficient (|h1/h0 - 2| <
-        // 1e-12 when it is doubled); zeroing yCoefficient strictly raises h.
-        unimplemented!("re-enable when `correlations` lands");
+        closure_constants_reach(recorded("nitrogen"));
     }
 
     #[test]
-    #[ignore = "pending: correlations port + heos adapter (HeatedPipe seam: miropolskii_pipe_h)"]
+    #[ignore = "pending: heos adapter"]
+    fn closure_constants_reach_the_convection_h_both_models_live() {
+        closure_constants_reach(live("Nitrogen"));
+    }
+
+    fn heated_pipe_honours_closure(fluid: SharedFluid) {
+        let p = 5e5;
+        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let h_mix = 0.5 * (sat.hf + sat.hg);
+        let mk = |closure: Option<&ResolvedClosureParams>| {
+            HeatedPipe::new(
+                10.0,
+                0.015875,
+                1.5e-6,
+                0.0,
+                50.0,
+                300.0,
+                Some(BoilingModel::Miropolskii),
+                closure,
+                miropolskii_pipe_h,
+            )
+        };
+        let heat = |hp: &HeatedPipe| {
+            hp.branch_heat(0.2, 90.0, 1000.0, Some(&fluid), Some(p), Some(h_mix))
+                .unwrap()
+        };
+        let q0 = heat(&mk(None));
+        let q1 = heat(&mk(Some(&DEFAULT_CLOSURE_PARAMS)));
+        assert_eq!(q1, q0);
+        let doubled = resolve_closure_params(Some(&ClosureParams {
+            miropolskii: Some(MiropolskiiOverrides {
+                leading_coefficient: Some(2.0 * 0.023),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }));
+        let q2 = heat(&mk(Some(&doubled)));
+        assert!((q2 / q0 - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn heated_pipe_miropolskii_branch_honours_the_threaded_closure_params() {
-        // HeatedPipe(10, 0.015875, 1.5e-6, 0, 50, 300, "miropolskii", closure):
-        // defaults == omitted bit-equal; doubled leading coefficient doubles the
-        // branch heat (|q2/q0 - 2| < 1e-12).
-        unimplemented!("re-enable when `components` lands");
+        heated_pipe_honours_closure(recorded("nitrogen"));
+    }
+
+    #[test]
+    #[ignore = "pending: heos adapter"]
+    fn heated_pipe_miropolskii_branch_honours_the_threaded_closure_params_live() {
+        heated_pipe_honours_closure(live("Nitrogen"));
+    }
+
+    #[test]
+    fn heated_pipe_boiling_h_is_the_real_correlation_through_the_constructed_component() {
+        // The component registry wires `correlations::miropolskii_pipe_h`
+        // (ConstructEnv::new); the closure params reach it from the config.
+        use openflume_core::components::registry::ConstructEnv;
+        let user_definition =
+            |_: &str| -> Result<_, openflume_core::usercode::sandbox::UserCodeError> {
+                unreachable!("no user components")
+            };
+        let env = ConstructEnv::new("b1", &DEFAULT_CLOSURE_PARAMS, &user_definition);
+        let f: openflume_core::components::heated_pipe::MiropolskiiPipeH = env.miropolskii_pipe_h;
+        let fluid = recorded("nitrogen");
+        let p = 5e5;
+        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let h_mix = 0.5 * (sat.hf + sat.hg);
+        let via_env = f(
+            0.2,
+            0.015875,
+            fluid.as_real().unwrap(),
+            p,
+            h_mix,
+            &DEFAULT_CLOSURE_PARAMS,
+        )
+        .unwrap();
+        let direct = miropolskii_pipe_h(
+            0.2,
+            0.015875,
+            fluid.as_real().unwrap(),
+            p,
+            h_mix,
+            &DEFAULT_CLOSURE_PARAMS,
+        )
+        .unwrap();
+        assert_eq!(via_env, direct);
+        assert!(via_env > FALLBACK_H_FLOOR);
     }
 }
 

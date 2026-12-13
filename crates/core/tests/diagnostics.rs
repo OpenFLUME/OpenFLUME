@@ -12,7 +12,15 @@
 //!
 //! The counter-API case runs now (counters are thread-local, so the parallel
 //! test threads cannot disturb each other). The two cases that drive real
-//! solves are `#[ignore]`d until the correlations/transient ports land.
+//! solves are `#[ignore]`d until the transient port lands; the h-floor case
+//! runs against recorded real-fluid properties (`support::recorded`).
+
+mod support;
+
+use openflume_core::components::SharedFluid;
+use openflume_core::correlations::{FALLBACK_H_FLOOR, evaluate_convection_h};
+use openflume_core::schema::CorrelationModel;
+use support::corr::{cond, ctx_ab, live, named, recorded, state};
 
 use openflume_core::diagnostics::{
     DarrHartwigValidityClamp, FluidFrontEvent, SolverDiagnostics, StatePhFallbackTier,
@@ -213,16 +221,38 @@ mod solver_diagnostics_counters {
         assert_eq!(v["fluidFront"]["commitCount"], 0);
     }
 
+    /// Real-fluid water, Dittus–Boelter, zero flow (G = 0): Nu = 3.66 (laminar
+    /// floor of the correlation) with k ≈ 0.6 W/mK and D = 1 m gives
+    /// hRaw ≈ 2.2 W/m²K < FALLBACK_H_FLOOR = 5, so the clamp must bind.
+    fn h_floor_clamp_binds(fluid: SharedFluid) {
+        reset_solver_diagnostics();
+        let c = cond(named(CorrelationModel::DittusBoelter, 1.0), 1.0);
+        let ctx = ctx_ab(fluid.clone(), true);
+        let (p, t) = (1e5, 300.0);
+        let h_node = fluid.enthalpy_pt(p, t).unwrap();
+        let s = state("A", p, t, Some(h_node), &[0.0]);
+        let h = evaluate_convection_h(&c, &ctx, &s, None, None).unwrap();
+        assert_eq!(h, FALLBACK_H_FLOOR); // clamped up to the floor
+        assert_eq!(get_solver_diagnostics().h_floor_clamp_count, 1);
+        // A second evaluation at healthy flow must NOT bind the clamp
+        let s_flow = state("A", p, t, Some(h_node), &[5.0]);
+        let h_flow = evaluate_convection_h(&c, &ctx, &s_flow, None, None).unwrap();
+        assert!(h_flow > FALLBACK_H_FLOOR);
+        assert_eq!(get_solver_diagnostics().h_floor_clamp_count, 1);
+        reset_solver_diagnostics();
+    }
+
+    /// Runs against the recorded CoolProp properties of the TypeScript run
+    /// (`support::recorded`); the live-model twin is below.
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
     fn h_floor_clamp_counter_fires_when_the_clamp_binds_zero_baseline_is_not_vacuous() {
-        // TS: real-fluid Water, Dittus–Boelter conduction-free convection
-        // conductor (area 1, diameter 1), P = 1e5, T = 300, zero flow (mdots=[0]):
-        // Nu = 3.66 laminar floor, k ≈ 0.6 W/mK, D = 1 m -> hRaw ≈ 2.2 < 5, so
-        // evaluate_convection_h == FALLBACK_H_FLOOR and h_floor_clamp_count == 1;
-        // a second evaluation at mdots=[5] is > FALLBACK_H_FLOOR and leaves the
-        // count at 1.
-        unimplemented!("re-enable when `correlations` lands");
+        h_floor_clamp_binds(recorded("water"));
+    }
+
+    #[test]
+    #[ignore = "pending: heos adapter"]
+    fn h_floor_clamp_counter_fires_when_the_clamp_binds_zero_baseline_is_not_vacuous_live() {
+        h_floor_clamp_binds(live("Water"));
     }
 
     #[test]
