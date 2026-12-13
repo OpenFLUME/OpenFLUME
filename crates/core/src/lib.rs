@@ -6,6 +6,7 @@ pub mod combustion;
 pub mod components;
 pub mod config;
 pub mod constants;
+pub mod correlations;
 pub mod dar_hartwig;
 pub mod diagnostics;
 pub mod dual;

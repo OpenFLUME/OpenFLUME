@@ -12,10 +12,8 @@ use crate::schema::BoilingModel;
 /// (`correlations::miropolskiiPipeH`): `h` [W/m²K] for a pipe of `diameter`
 /// carrying `mdot` at the node state `(P, h)`.
 ///
-/// The `correlations` module is not ported yet, so [`HeatedPipe`] takes the
-/// function as a value; the registry passes [`miropolskii_pipe_h_pending`]
-/// until the port lands, at which point it passes the real one and nothing
-/// else changes.
+/// [`HeatedPipe`] takes the function as a value (so component tests can inject
+/// a stub); the registry passes [`crate::correlations::miropolskii_pipe_h`].
 pub type MiropolskiiPipeH = fn(
     mdot: f64,
     diameter: f64,
@@ -25,10 +23,10 @@ pub type MiropolskiiPipeH = fn(
     closure: &ResolvedClosureParams,
 ) -> FluidResult<f64>;
 
-/// Placeholder for [`MiropolskiiPipeH`] until `correlations` is ported.  Fails
-/// loudly instead of inventing a heat-transfer coefficient; unreachable until
-/// an EOS-backed fluid exists.
-pub fn miropolskii_pipe_h_pending(
+/// Test stub for [`MiropolskiiPipeH`]: fails loudly instead of inventing a
+/// heat-transfer coefficient.  Production wiring uses
+/// [`crate::correlations::miropolskii_pipe_h`].
+pub fn miropolskii_pipe_h_stub(
     _mdot: f64,
     _diameter: f64,
     _fluid: &dyn RealFluidApi,
@@ -37,7 +35,7 @@ pub fn miropolskii_pipe_h_pending(
     _closure: &ResolvedClosureParams,
 ) -> FluidResult<f64> {
     Err(FluidError::unsupported(
-        "Miropolskii boiling correlation is not available (pending: correlations port)",
+        "Miropolskii boiling correlation is not available (stub)",
     ))
 }
 

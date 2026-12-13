@@ -9,7 +9,7 @@
 //! equation, regulator residual, transient schedules, momentumFlux flags) are
 //! ported as `#[ignore = "pending: solver port"]` stubs at the bottom.
 
-use openflume_core::components::heated_pipe::miropolskii_pipe_h_pending;
+use openflume_core::components::heated_pipe::miropolskii_pipe_h_stub;
 use openflume_core::components::{
     AreaChange, Bend, BranchComponent, CheckValve, DropContext, DynamicCheckValve, FlowResistance,
     HeatedPipe, Orifice, Pump, ReliefValve, Valve, critical_pressure_ratio, expansibility_y,
@@ -488,7 +488,7 @@ mod heated_pipe {
             T_WALL,
             None,
             None,
-            miropolskii_pipe_h_pending,
+            miropolskii_pipe_h_stub,
         )
     }
 

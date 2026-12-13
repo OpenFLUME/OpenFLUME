@@ -57,3 +57,11 @@ required-features = ["scientific"]
 [[test]]
 name = "cavitating_venturi"
 required-features = ["scientific"]
+
+[[test]]
+name = "correlations"
+required-features = ["scientific"]
+
+[[test]]
+name = "chilldown_local_tsat"
+required-features = ["scientific"]

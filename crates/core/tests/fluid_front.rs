@@ -8,9 +8,12 @@
 //! contracts of the resulting kernel — no NBS data, no fitting: exact
 //! backward-Euler recurrence, tracer conservation, bounds, reversal.
 //!
-//! The heat-gate (`correlations`/`transient`) and network-level blocks need
-//! the correlation wrapper, solver, transient integrator and real fluids; they
-//! are `#[ignore]`d placeholders (listed in PORTING.md).
+//! The local heat-gate block runs against the recorded LH2 property calls
+//! (`support::recorded`); the network-level blocks need the solver, transient
+//! integrator and real fluids; they are `#[ignore]`d placeholders (listed in
+//! PORTING.md).
+
+mod support;
 
 use indexmap::IndexMap;
 use openflume_core::fluid_front::{
@@ -559,21 +562,207 @@ mod advect_fluid_front_upwind_be_kernel {
 }
 
 /* =============================================================================
- * C. Heat-gate limits, network-level histories, validation (need other ports)
+ * C. Local heat-gate limits (hand-built correlation context, LH2 fixture)
+ *
+ * The LH2 properties are the RECORDED calls of the TypeScript `RealFluid`
+ * (`support::recorded`, `golden/gen_correlation_cases.ts`).
  * ============================================================================= */
-mod pending_blocks {
-    #[test]
-    #[ignore = "pending: correlations + fluids port"]
-    fn tt_wf_dry_side_front_gate_local_hand_built_ctx() {
-        // TS block "TT-WF dry-side front gate": a = 0 ⇒ exactly zero dry-side
-        // h (bypasses the h floor); a = 1 ⇒ bit-identical to the ungated TT-WF
-        // evaluation; smooth sweep in a is C1, bounded by [0, h(a=1)] and
-        // monotone; fWet = 1 ⇒ gate inert; flag off with transport state
-        // present ⇒ gate not applied; boundary-attached conductor reads the
-        // configured fluidFrontInlet value (6 cases).
-        unimplemented!("re-enable when `correlations` lands");
+mod tt_wf_dry_side_front_gate_local_hand_built_ctx {
+    use super::support;
+    use openflume_core::correlations::{
+        ConvectionCorrelation, CorrelationBranch, CorrelationConductor, CorrelationCtx,
+        CorrelationNodeKind, CorrelationState, TtWfSharedState, TtWfWall, evaluate_convection_h,
+    };
+    use openflume_core::fluid_front::FluidFrontSharedState;
+    use openflume_core::schema::CorrelationModel;
+    use openflume_core::tt_wf::TtWfState;
+    use support::corr::{nodes, recorded, state, with_solid};
+    use support::recorded::{Golden, num};
+
+    const P: f64 = 2e5;
+    const D: f64 = 0.0102;
+    const G: f64 = 38.0;
+    // Cold-vapor node at 100 K (xe ≈ 3) against a 300 K wall: qDry > 0 with
+    // Tv = max(Eq. 9, 100) < Tw — a clean dry-side FB/SP evaluation.
+    const T_NODE: f64 = 100.0;
+    const TW: f64 = 300.0;
+
+    fn h_node() -> f64 {
+        num(&Golden::case("paraH2.fluidFront.gate")["hNode"])
     }
 
+    fn a_fluid() -> f64 {
+        std::f64::consts::FRAC_PI_4 * D * D
+    }
+
+    struct Fx {
+        ctx: CorrelationCtx,
+        cond: CorrelationConductor,
+        state: CorrelationState,
+    }
+
+    fn make_ctx(a: Option<f64>, flagged: bool, f_wet: f64) -> Fx {
+        use CorrelationNodeKind::{Boundary, Internal};
+        let mdot = G * a_fluid();
+        let cond = CorrelationConductor::new("conv0", "A", "WALL", std::f64::consts::PI * D)
+            .with_correlation(ConvectionCorrelation {
+                axial_position: Some(0.5),
+                segment_length: Some(1.0),
+                fluid_front: flagged,
+                ..ConvectionCorrelation::named(CorrelationModel::TtWf, D)
+            });
+        let mut ctx = CorrelationCtx::new(
+            recorded("paraH2"),
+            true,
+            vec![
+                CorrelationBranch::new("b1", "F0", "A"),
+                CorrelationBranch::new("b2", "A", "F2"),
+            ],
+            nodes(&[
+                ("F0", Boundary),
+                ("A", Internal),
+                ("F2", Boundary),
+                ("WALL", Boundary),
+            ]),
+        );
+        ctx.tt_wf = Some(TtWfSharedState {
+            state: [(
+                "conv0".to_string(),
+                TtWfState {
+                    f_wet,
+                    rewet_latched: f_wet > 0.0,
+                },
+            )]
+            .into(),
+            axial_position: [("conv0".to_string(), 0.5)].into(),
+            wall: [("conv0".to_string(), TtWfWall::constant_cp(0.1, 385.0))].into(),
+            last_snapshot: Default::default(),
+        });
+        ctx.fluid_front = a.map(|a| FluidFrontSharedState {
+            a: [("A".to_string(), a)].into(),
+            boundary: Default::default(),
+            node_ids: vec!["A".into()],
+            prev_mass: [("A".to_string(), 1.0)].into(),
+        });
+        let mut st = state("A", P, T_NODE, Some(h_node()), &[mdot, mdot]);
+        st.node_mu = Some([("A".to_string(), 1e-5)].into());
+        Fx {
+            ctx,
+            cond,
+            state: with_solid(st, "WALL", TW),
+        }
+    }
+
+    fn h_of(fx: &Fx) -> f64 {
+        evaluate_convection_h(&fx.cond, &fx.ctx, &fx.state, None, None).unwrap()
+    }
+
+    fn h(a: Option<f64>, flagged: bool, f_wet: f64) -> f64 {
+        h_of(&make_ctx(a, flagged, f_wet))
+    }
+
+    #[test]
+    fn a_0_exactly_zero_dry_side_heat_exchange_bypasses_the_h_floor() {
+        assert_eq!(h(Some(0.0), true, 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_1_bit_identical_to_the_ungated_tt_wf_evaluation() {
+        let gated = h(Some(1.0), true, 0.0);
+        let ungated = h(None, false, 0.0);
+        assert_eq!(gated, ungated);
+        assert!(gated > 0.0); // a real dry-side evaluation, not the floor
+    }
+
+    #[test]
+    fn smooth_sweep_in_a_c1_bounded_by_0_h_a_1_monotone_no_jumps() {
+        let h1 = h(Some(1.0), true, 0.0);
+        let mut prev = 0.0;
+        let da = 1e-3;
+        let mut a: f64 = da;
+        while a <= 1.0 + 1e-12 {
+            let v = h(Some(a.min(1.0)), true, 0.0);
+            assert!(v >= 0.0);
+            assert!(v <= h1 + 1e-9);
+            assert!(v >= prev); // monotone non-decreasing
+            // no jumps: smoothstep slope ≤ 1.5 ⇒ |Δh| ≤ 1.5·h1·Δa (tight C1 check)
+            assert!((v - prev).abs() <= 1.6 * h1 * da);
+            prev = v;
+            a += da;
+        }
+        assert_eq!(prev, h1);
+        // zero-slope ends (quadratic approach): |h(δ)| ≤ 3.5·δ²·h1 etc.
+        let d = 1e-3;
+        assert!(h(Some(d), true, 0.0) <= 3.5 * d * d * h1);
+        assert!(h1 - h(Some(1.0 - d), true, 0.0) <= 3.5 * d * d * h1);
+    }
+
+    #[test]
+    fn fully_wetted_conductor_f_wet_1_the_gate_is_inert_for_any_a() {
+        let h0 = h(Some(0.0), true, 1.0);
+        let h05 = h(Some(0.5), true, 1.0);
+        let h1 = h(Some(1.0), true, 1.0);
+        assert_eq!(h0, h1);
+        assert_eq!(h05, h1);
+        assert!(h1 > 0.0);
+    }
+
+    #[test]
+    fn flag_off_but_transport_state_present_gate_not_applied_per_conductor_opt_in() {
+        let ungated = h(None, false, 0.0);
+        // a = 0 available, but the conductor is not flagged
+        assert_eq!(h(Some(0.0), false, 0.0), ungated);
+    }
+
+    #[test]
+    fn boundary_attached_conductor_the_gate_reads_the_configured_boundary_value_not_a_welded_0() {
+        // The chilldown builder attaches conv0 to the inlet boundary node f0;
+        // boundary nodes carry no transported state, so the gate must consult
+        // the configured boundary value — a cryogenic inlet (a_bnd = 1) is
+        // pure front fluid from t = 0 and its gate must be fully OPEN
+        // (bit-identical to the ungated evaluation at the same fluid state).
+        let base = make_ctx(None, false, 0.0);
+        let cond_b = |flagged: bool| {
+            let mut c = base.cond.clone();
+            c.from = "F0".into();
+            c.to = "WALL".into();
+            c.correlation.as_mut().unwrap().fluid_front = flagged;
+            c
+        };
+        let mut st = state("F0", P, T_NODE, Some(h_node()), &base.state.mdots);
+        st.node_mu = Some([("F0".to_string(), 1e-5)].into());
+        let state_f0 = with_solid(st, "WALL", TW);
+        let mk_ff = |bnd: Option<f64>| FluidFrontSharedState {
+            // internal state is irrelevant for the boundary-attached conductor
+            a: [("A".to_string(), 0.5)].into(),
+            boundary: bnd
+                .map(|b| [("F0".to_string(), b)].into())
+                .unwrap_or_default(),
+            node_ids: vec!["A".into()],
+            prev_mass: [("A".to_string(), 1.0)].into(),
+        };
+        let eval = |c: &CorrelationConductor, ctx: &CorrelationCtx| {
+            evaluate_convection_h(c, ctx, &state_f0, None, None).unwrap()
+        };
+        // Ungated reference at the same (boundary) fluid state:
+        let ungated = eval(&cond_b(false), &base.ctx);
+        assert!(ungated > 0.0); // a real dry-side evaluation
+        let mut ctx = base.ctx.clone();
+        // a_bnd = 1 (cryogenic inlet): fully open gate — bit-identical.
+        ctx.fluid_front = Some(mk_ff(Some(1.0)));
+        assert_eq!(eval(&cond_b(true), &ctx), ungated);
+        // a_bnd = 0 (warm boundary) or absent: gate fully closed — exactly 0.
+        ctx.fluid_front = Some(mk_ff(Some(0.0)));
+        assert_eq!(eval(&cond_b(true), &ctx), 0.0);
+        ctx.fluid_front = Some(mk_ff(None));
+        assert_eq!(eval(&cond_b(true), &ctx), 0.0);
+    }
+}
+
+/* =============================================================================
+ * C'. Network-level histories, validation (need other ports)
+ * ============================================================================= */
+mod pending_blocks {
     #[test]
     #[ignore = "pending: transient + solver + fluids port"]
     fn fixed_step_3_segment_gated_lh2_line_network() {

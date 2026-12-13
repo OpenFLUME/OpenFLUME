@@ -3,12 +3,17 @@
 //! Fixture: LH2, 2 bar — identical construction to `tests/dar_hartwig.rs`.
 //! The para-hydrogen properties come from `golden/lh2_properties.json`
 //! (recorded from the TypeScript `RealFluid`, see `support::lh2` and
-//! `golden/gen_lh2_properties.ts`). Cases that need the correlation wrapper
-//! (`evaluate_convection_h`) or `validate_network` are `#[ignore]`d until
-//! those ports land (listed in PORTING.md).
+//! `golden/gen_lh2_properties.ts`). The `evaluate_convection_h` cases run
+//! against the recorded LH2 property calls (`support::recorded`); the cases
+//! that need `validate_network` are `#[ignore]`d until that port lands
+//! (listed in PORTING.md).
 
 mod support;
 
+use openflume_core::correlations::{
+    ConvectionCorrelation, CorrelationConductor, CorrelationCtx, CorrelationState,
+    FALLBACK_H_FLOOR, TtWfSharedState, TtWfWall, evaluate_convection_h,
+};
 use openflume_core::dar_hartwig::{
     DH_DT_NODE_GUARD, DhEvaluateArgs, DhRegime, DhResult, DhSatState, DhVaporProps,
     evaluate_darr_hartwig,
@@ -17,6 +22,7 @@ use openflume_core::diagnostics::{
     TtWfDiagnostics, get_solver_diagnostics, record_tt_wf_evaluation, reset_solver_diagnostics,
 };
 use openflume_core::js_compat::{js_max, js_min, js_pow};
+use openflume_core::schema::CorrelationModel;
 use openflume_core::tt_wf::{
     TTWF_CHI_DRY, TTWF_DEFAULT_PARAMS, TTWF_FRONT_ENERGY_EPS, TTWF_SMOOTH_MIN_EPS,
     TtWfEvaluateArgs, TtWfLatchTransition, TtWfLimiter, TtWfOutcome, TtWfParams, TtWfParamsPartial,
@@ -1121,28 +1127,102 @@ mod diagnostics_and_phase_2_h_map_integration {
         assert_eq!(get_solver_diagnostics().tt_wf, TtWfDiagnostics::default());
     }
 
-    #[test]
-    #[ignore = "pending: correlations + fluids port"]
-    fn a_tt_wf_conductor_in_evaluate_convection_h_evaluates_the_integrated_closure_never_silent_d_h()
-     {
-        // TS: conductor conv-ttwf (A → WALL, correlation ttWf, D, axialPosition
-        // 0.5, segmentLength 1), accepted state {fWet 0.3, latched}, wall 385·T
-        // (0.5 kg/m), state P = 2 bar, nodeT = Tsat, hNode = hf + 0.5·hfg,
-        // mdots = [0.01], solidT WALL = 40. evaluate_convection_h must equal
-        // evaluate_tt_wf(base_args{Tw 40, G = ½·0.01/(πD²/4), L 0,
-        // ReLin = G·D/muf, segmentLength 1, dt 0, state accepted}).hEff
-        // exactly, differ from FALLBACK_H_FLOOR, leave notIntegratedCount 0
-        // and not mutate the accepted state.
-        unimplemented!("re-enable when `correlations` lands");
+    /// Conductor `conv-ttwf` (A → WALL, ttWf, D, axialPosition 0.5,
+    /// segmentLength 1) in a hand-built context over the RECORDED LH2
+    /// properties (`support::recorded`), accepted state {fWet 0.3, latched},
+    /// wall 385·T (0.5 kg/m), P = 2 bar, nodeT = Tsat, hNode = hf + 0.5·hfg,
+    /// mdots = [0.01], solidT WALL = 40.
+    fn conv_ttwf_fixture(
+        with_shared_state: bool,
+    ) -> (
+        CorrelationConductor,
+        CorrelationCtx,
+        CorrelationState,
+        TtWfState,
+    ) {
+        use support::corr::{ctx_ab, recorded, state, with_solid};
+        let cond = CorrelationConductor::new("conv-ttwf", "A", "WALL", 0.1).with_correlation(
+            ConvectionCorrelation {
+                axial_position: Some(0.5),
+                segment_length: Some(1.0),
+                ..ConvectionCorrelation::named(CorrelationModel::TtWf, D)
+            },
+        );
+        let accepted = st(0.3, true);
+        let mut ctx = ctx_ab(recorded("paraH2"), true);
+        if with_shared_state {
+            ctx.tt_wf = Some(TtWfSharedState {
+                state: [("conv-ttwf".to_string(), accepted)].into(),
+                axial_position: [("conv-ttwf".to_string(), 0.5)].into(),
+                wall: [(
+                    "conv-ttwf".to_string(),
+                    TtWfWall::constant_cp(WALL_M_PER_L, WALL_CP),
+                )]
+                .into(),
+                last_snapshot: Default::default(),
+            });
+        }
+        let s = sat();
+        let state = with_solid(
+            state("A", 2e5, tsat(), Some(s.hf + 0.5 * s.hfg), &[0.01]),
+            "WALL",
+            40.0,
+        );
+        (cond, ctx, state, accepted)
     }
 
     #[test]
-    #[ignore = "pending: correlations + fluids port"]
+    fn a_tt_wf_conductor_in_evaluate_convection_h_evaluates_the_integrated_closure_never_silent_d_h()
+     {
+        reset_solver_diagnostics();
+        let (cond, ctx, state, accepted) = conv_ttwf_fixture(true);
+        let h = evaluate_convection_h(&cond, &ctx, &state, None, None).unwrap();
+        // Independent expectation: the pure evaluator at the same local state.
+        // G from the documented convention ½·Σ|mdot|/flowArea; L = z − z_qf = 0
+        // (the conductor's own accepted latch is set, so it IS the quench
+        // front; the evaluator floors L at 0.05 m internally); dt = 0
+        // (flux-only).
+        let g_exp = (0.5 * 0.01) / (std::f64::consts::FRAC_PI_4 * D * D);
+        let expected = ok(evaluate_tt_wf(&args_with(|a| {
+            a.tw = 40.0;
+            a.g = g_exp;
+            a.l = 0.0;
+            a.re_lin = (g_exp * D) / sat().muf;
+            a.segment_length = 1.0;
+            a.dt = 0.0;
+            a.state = accepted;
+        })));
+        // The pure evaluator here uses the 10-digit TABULATED vapor lookup
+        // (`support::lh2`, linear interpolation); the correlation path uses the
+        // recorded exact CoolProp values, so the two agree to the table's
+        // interpolation error rather than bit-for-bit (the TS test is `toBe`).
+        // The bit-level agreement with the TypeScript h is asserted against the
+        // recorded TS number below (and in tests/correlations_golden.rs).
+        assert!(
+            (h - expected.h_eff).abs() / expected.h_eff < 1e-5, // measured 4.5e-6
+            "{h} vs {}",
+            expected.h_eff
+        );
+        let ts = support::recorded::Golden::case("paraH2.ttWf.plumbing");
+        assert!((h - support::recorded::num(&ts["h"])).abs() / h < 1e-12);
+        assert_ne!(h, FALLBACK_H_FLOOR);
+        // The Phase-1 guard counter stays at zero forever after integration.
+        assert_eq!(get_solver_diagnostics().tt_wf.not_integrated_count, 0);
+        // …and the frozen accepted state was not mutated by the h-map evaluation.
+        assert_eq!(ctx.tt_wf.as_ref().unwrap().state["conv-ttwf"], accepted);
+        reset_solver_diagnostics();
+    }
+
+    #[test]
     fn a_tt_wf_conductor_without_shared_state_takes_the_counted_loud_fallback() {
-        // TS: same conductor but ctx has no ttWf shared state →
-        // evaluate_convection_h == FALLBACK_H_FLOOR, invalidInputCount 1,
-        // notIntegratedCount 0.
-        unimplemented!("re-enable when `correlations` lands");
+        reset_solver_diagnostics();
+        let (cond, ctx, state, _) = conv_ttwf_fixture(false);
+        let h = evaluate_convection_h(&cond, &ctx, &state, None, None).unwrap();
+        assert_eq!(h, FALLBACK_H_FLOOR);
+        let d = get_solver_diagnostics().tt_wf;
+        assert_eq!(d.invalid_input_count, 1);
+        assert_eq!(d.not_integrated_count, 0);
+        reset_solver_diagnostics();
     }
 }
 
