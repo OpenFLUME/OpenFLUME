@@ -19,8 +19,8 @@
 //!
 //! # How `RealFluid` (the `openflume-heos` adapter) plugs in
 //!
-//! `RealFluid` is **not** implemented here (it waits for the `openflume-heos`
-//! crate).  The intended mapping of `realFluid.ts` onto this module is:
+//! [`RealFluid`] ([`real_fluid`]) implements both traits on top of
+//! `openflume-heos`.  The mapping of `realFluid.ts` onto this module is:
 //!
 //! | TypeScript `RealFluid`                    | Rust                                                        |
 //! | ----------------------------------------- | ----------------------------------------------------------- |
@@ -37,13 +37,12 @@
 //! | `getFluidLimits(name)`                    | [`RealFluidApi::limits`]                                     |
 //! | `clampToValidPH/PT(name, …)`              | `RealFluidApi::clamp_to_valid_ph`/`clamp_to_valid_pt`, implemented once for every EOS by [`clamp::PhClamper`] over an [`clamp::EosProbe`] |
 //! | `clampToValidPHFor(fluid, …)` (solver)    | the free function [`clamp_to_valid_ph`] (analytic models pass through) |
-//! | `new RealFluid(name)` in `createFluidModel` | `create_real_fluid` below, to be replaced by `RealFluid::new` |
+//! | `new RealFluid(name)` in `createFluidModel` | [`RealFluid::new`] (`create_fluid_model` calls it)            |
 //!
-//! The `freshFactory`/`propsSI` rungs of the TypeScript `safeStatePH` cascade
-//! guard against a corrupted cached CoolProp WASM `AbstractState`; they have no
-//! pure-Rust counterpart.  What remains of the cascade — the saturation-dome
-//! algebra from [`RealFluidApi::saturation_properties`] and the last-resort
-//! finite state — is written against this trait in the solver port.
+//! The TypeScript `safeStatePH` cascade (`freshFactory`, `propsSI`,
+//! saturation dome, last resort) lives in `solver::safe_props`; its first two
+//! rungs reach the EOS through [`RealFluidApi::fresh_state_ph`] and
+//! [`RealFluidApi::props_si_ph`] / [`RealFluidApi::props_si_pq`].
 
 use std::any::Any;
 use std::fmt;
@@ -60,6 +59,7 @@ pub mod catalogue;
 mod catalogue_data;
 pub mod clamp;
 pub mod mixture;
+pub mod real_fluid;
 
 pub use analytic::{ExpandableLiquid, IdealGas, IncompressibleLiquid};
 pub use catalogue::{
@@ -70,6 +70,7 @@ pub use catalogue::{
 };
 pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
+pub use real_fluid::{FluidCacheSizes, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY, RealFluid};
 
 /// Failure of a fluid-property evaluation.  The TypeScript code throws; the
 /// callers implement their fallback chains on `Err`.
@@ -94,7 +95,8 @@ pub enum FluidError {
         curated: String,
     },
     /// A `realFluid` model was requested but no EOS backend is linked into
-    /// this build (the `openflume-heos` adapter has not been wired in yet).
+    /// this build.  No longer produced (the `openflume-heos` adapter is
+    /// always linked); kept so exhaustive matches downstream stay valid.
     #[error("real-fluid backend not available: cannot construct \"{0}\"")]
     BackendUnavailable(String),
 }
@@ -491,6 +493,50 @@ pub trait RealFluidApi: FluidModel {
 
     /// Clamp `(P, T)` into the valid box (`clampToValidPT`).
     fn clamp_to_valid_pt(&self, p: f64, t: f64) -> (f64, f64);
+
+    /// Direct, uncached `PropsSI(output, "P", p, "HMASS", h, fluid)`.  Like
+    /// `PropsSI` it never fails: a rejected state yields `+∞`.  Used by the
+    /// `propsSI` rung of the `safe_state_ph` cascade.  The default (a backend
+    /// with no direct EOS access) always reports failure.
+    fn props_si_ph(&self, _output: PropsSiOutput, _p: f64, _h: f64) -> f64 {
+        f64::INFINITY
+    }
+
+    /// Direct, uncached `PropsSI(output, "P", p, "Q", q, fluid)`; `+∞` on
+    /// failure (see [`props_si_ph`](Self::props_si_ph)).
+    fn props_si_pq(&self, _output: PropsSiOutput, _p: f64, _q: f64) -> f64 {
+        f64::INFINITY
+    }
+
+    /// `(P, h)` state read from a brand-new EOS state (the `freshFactory`
+    /// rung of the `safe_state_ph` cascade, for a cached state an
+    /// unrecoverable EOS abort may have corrupted).  The default (no EOS
+    /// state to refresh) fails.
+    fn fresh_state_ph(&self, _p: f64, _h: f64) -> FluidResult<PHState> {
+        Err(FluidError::unsupported(
+            "this fluid model has no fresh-state (P,h) flash",
+        ))
+    }
+}
+
+/// Output keys of the direct `PropsSI`-style queries
+/// ([`RealFluidApi::props_si_ph`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropsSiOutput {
+    /// `"T"` — temperature \[K\].
+    T,
+    /// `"Dmass"` — mass density [kg/m³].
+    Dmass,
+    /// `"Q"` — vapour quality.
+    Q,
+    /// `"HMASS"` — mass enthalpy \[J/kg\].
+    Hmass,
+    /// `"V"` — dynamic viscosity [Pa·s].
+    Viscosity,
+    /// `"CONDUCTIVITY"` — thermal conductivity [W/(m·K)].
+    Conductivity,
+    /// `"Cpmass"` — isobaric specific heat [J/(kg·K)].
+    Cpmass,
 }
 
 /// EOS-agnostic P–h clamp (`clampToValidPHFor`): real fluids get their
@@ -518,9 +564,8 @@ fn number_param(params: Option<&IndexMap<String, FluidParamValue>>, key: &str) -
 /// Construct the fluid model for a schema `fluid.model` (`createFluidModel`).
 ///
 /// Missing numeric parameters take the TypeScript defaults.  `realFluid`
-/// needs the EOS backend: until `openflume-heos` is wired in this returns
-/// [`FluidError::BackendUnavailable`] (after validating the fluid name against
-/// the catalogue, as `new RealFluid` does).
+/// builds a [`RealFluid`] on `openflume-heos` (the fluid name is validated
+/// against the catalogue, as `new RealFluid` does).
 pub fn create_fluid_model(
     model: FluidModelKind,
     preset: Option<FluidPreset>,
@@ -577,15 +622,6 @@ pub fn create_fluid_model_from_spec(spec: &FluidSpec) -> FluidResult<Arc<dyn Flu
     create_fluid_model(spec.model, spec.preset, spec.params.as_ref())
 }
 
-/// Seam for the `openflume-heos` adapter: replace the body with
-/// `RealFluid::new(name)` once the EOS crate is wired in.
 fn create_real_fluid(name: &str) -> FluidResult<Arc<dyn FluidModel>> {
-    let Some(canonical) = canonicalize_fluid_name(name) else {
-        return Err(FluidError::UnknownFluid {
-            name: name.to_string(),
-            count: FLUID_CATALOGUE_COUNT,
-            curated: CURATED_REAL_FLUIDS.join(", "),
-        });
-    };
-    Err(FluidError::BackendUnavailable(canonical.to_string()))
+    Ok(Arc::new(RealFluid::new(name)?))
 }

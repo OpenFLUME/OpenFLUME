@@ -1,10 +1,11 @@
 //! Port of `cavitatingVenturi.test.ts` (scientific tier).
 //!
 //! The component needs a `RealFluidApi` (vapour pressure `Pv(T)`).  The
-//! `openflume-heos` adapter is not wired in yet, so the component-level cases
-//! run against a small analytic stand-in EOS (`ToyLiquid`: constant liquid
-//! density, `Pv(T)` a steep power law) — same closure, same tolerances; the
-//! N₂O-specific network cases are `pending` stubs.
+//! component-level cases run against a small analytic stand-in EOS
+//! (`ToyLiquid`: constant liquid density, `Pv(T)` a steep power law) — same
+//! closure, same tolerances; `transition_smoothness_with_nitrous_oxide` runs
+//! the real `RealFluid("NitrousOxide")` through the same sweep; the N₂O
+//! network cases are `pending` stubs (solver).
 
 use std::any::Any;
 
@@ -236,6 +237,39 @@ fn transition_smoothness_mdot_is_continuous_and_derivative_bounded_through_pv() 
     assert!(max_deriv < 2e-7, "{max_deriv}");
 }
 
+#[test]
+fn transition_smoothness_with_nitrous_oxide_mdot_is_continuous_and_derivative_bounded_through_pv() {
+    // The TypeScript case: the real RealFluid("NitrousOxide") through the same
+    // 200-point sweep.
+    let fluid = openflume_core::fluids::RealFluid::new("NitrousOxide").unwrap();
+    let cv = CavitatingVenturi::new(a_throat(), CD, 0.0);
+    let n = 200;
+    let (p_min, p_max) = (1.0e6, 5.0e6);
+    let p_outs: Vec<f64> = (0..=n)
+        .map(|i| p_min + (p_max - p_min) * (i as f64 / n as f64))
+        .collect();
+    let mdots: Vec<f64> = p_outs
+        .iter()
+        .map(|&p| cv.mass_flow(P_IN, p, T_IN, &fluid).unwrap())
+        .collect();
+
+    // No jump: maximum increase across the sweep must stay below 1e-3 kg/s
+    let max_increase = mdots
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .fold(0.0_f64, f64::max);
+    assert!(max_increase <= 1e-3, "{max_increase}");
+
+    // Numerical derivative bound (central differences): 0.2 kg/s per MPa = 2e-7 kg/s per Pa
+    let mut max_deriv = 0.0_f64;
+    for i in 1..mdots.len() - 1 {
+        let dp = p_outs[i + 1] - p_outs[i - 1];
+        let dm = mdots[i + 1] - mdots[i - 1];
+        max_deriv = max_deriv.max((dm / dp).abs());
+    }
+    assert!(max_deriv < 2e-7, "{max_deriv}");
+}
+
 /// `validateNetwork` cases of the "CavitatingVenturi component" block.
 mod validation {
     use super::*;
@@ -286,9 +320,8 @@ mod pending {
         )*};
     }
     pending! {
-        network_cavitating_regime_with_nitrous_oxide: "pending: heos adapter + solver port" => "cavitatingVenturi › cavitating regime (N2O, 1%)",
-        network_downstream_independence_with_nitrous_oxide: "pending: heos adapter + solver port" => "cavitatingVenturi › downstream independence (N2O, 0.5%)",
-        network_non_cavitating_regime_with_nitrous_oxide: "pending: heos adapter + solver port" => "cavitatingVenturi › non-cavitating regime (N2O)",
-        transition_smoothness_with_nitrous_oxide: "pending: heos adapter" => "cavitatingVenturi › transition smoothness with RealFluid('NitrousOxide')",
+        network_cavitating_regime_with_nitrous_oxide: "pending: solver port" => "cavitatingVenturi › cavitating regime (N2O, 1%)",
+        network_downstream_independence_with_nitrous_oxide: "pending: solver port" => "cavitatingVenturi › downstream independence (N2O, 0.5%)",
+        network_non_cavitating_regime_with_nitrous_oxide: "pending: solver port" => "cavitatingVenturi › non-cavitating regime (N2O)",
     }
 }

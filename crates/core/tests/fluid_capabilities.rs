@@ -8,7 +8,7 @@
 use openflume_core::dual::variable;
 use openflume_core::fluids::{
     ANALYTIC_FLUID_CAPABILITIES, ExpandableLiquid, FluidError, FluidModel, FluidPhase, IdealGas,
-    IncompressibleLiquid, REAL_FLUID_CAPABILITIES, create_fluid_model,
+    IncompressibleLiquid, REAL_FLUID_CAPABILITIES, RealFluid, create_fluid_model,
 };
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidPreset};
 
@@ -27,8 +27,8 @@ fn analytic_closures_carry_t_as_the_state_and_never_flash() {
 
 #[test]
 fn the_eos_backed_model_declares_an_enthalpy_state_with_a_dome() {
-    // `RealFluid` itself waits for the heos adapter; its declaration is pinned
-    // here so the adapter cannot drift from the TypeScript contract.
+    // The declaration itself is pinned so the adapter cannot drift from the
+    // TypeScript contract `{ twoPhase: true, enthalpyState: true }`.
     assert_eq!(
         (
             REAL_FLUID_CAPABILITIES.two_phase,
@@ -39,9 +39,11 @@ fn the_eos_backed_model_declares_an_enthalpy_state_with_a_dome() {
 }
 
 #[test]
-#[ignore = "pending: heos adapter (RealFluid)"]
 fn the_coolprop_backed_model_declares_an_enthalpy_state_with_a_dome() {
-    unimplemented!("new RealFluid(\"Nitrogen\").capabilities == REAL_FLUID_CAPABILITIES");
+    let n2: Box<dyn FluidModel> = Box::new(RealFluid::new("Nitrogen").unwrap());
+    assert_eq!(n2.capabilities(), REAL_FLUID_CAPABILITIES);
+    assert!(n2.capabilities().two_phase && n2.capabilities().enthalpy_state);
+    assert!(n2.as_real().is_some());
 }
 
 #[test]
@@ -148,7 +150,7 @@ fn create_fluid_model_applies_presets_params_and_defaults() {
 }
 
 #[test]
-fn real_fluid_requires_a_catalogue_name_and_a_backend() {
+fn real_fluid_requires_a_catalogue_name() {
     let mut p = indexmap::IndexMap::new();
     p.insert(
         "fluidName".to_string(),
@@ -161,6 +163,7 @@ fn real_fluid_requires_a_catalogue_name_and_a_backend() {
             .contains("Unsupported real fluid \"Unobtanium\"")
     );
     p.insert("fluidName".to_string(), FluidParamValue::Text("N2".into()));
-    let err = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap_err();
-    assert_eq!(err, FluidError::BackendUnavailable("Nitrogen".into()));
+    // An alias resolves to the canonical catalogue name.
+    let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
+    assert_eq!(m.as_real().unwrap().fluid_name(), "Nitrogen");
 }

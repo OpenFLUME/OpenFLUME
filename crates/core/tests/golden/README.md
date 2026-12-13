@@ -25,6 +25,10 @@ the menu (`sanity-*`, `gfssp-*`, `pump-startup`, the N₂O venturis,
 `builder` and `options` (the arguments), `usedBy` (the TS test/script) and the
 config file.
 
+Model-level cross-checks of the leaf modules live next to these (`gen_*.ts` → `*.json`); for the real-fluid
+adapter, `gen_real_fluid_cases.ts` → `real_fluid_cases.json` records the TypeScript `RealFluid` (CoolProp via
+coolprop-wasm) on 8 fluids plus the limits of all 124 catalogue fluids, compared by `tests/real_fluid_golden.rs`.
+
 ## File format
 
 ```jsonc
