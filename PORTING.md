@@ -72,12 +72,37 @@ Read `AGENTS.md` first. Then:
 - To run TypeScript for reference values: `npx tsx <script>` or
   `npx vitest run <file>` (node_modules is symlinked into each worktree).
 
+## Conventions established by the leaf modules
+
+- **JS numeric semantics** live in `openflume_core::js_compat` (`js_max`, `js_min`,
+  `js_clamp`, `js_round`, `js_pow`, `js_sign`, `js_number_to_string`). Port every
+  `Math.max`/`Math.min`/`Math.round`/`Math.pow`/`String(n)` through them: `f64::max`/`min`
+  ignore NaN, `f64::clamp` panics, `f64::round` rounds half away from zero. The module
+  doc has the full table.
+- **Residuals are written once, generic over `Scalar`** (`f64` or `Dual`): see the
+  `scalar` module doc (no `f64 op S` in generic code, branch on `.value()`, use the
+  `js_*` methods, domain-edge behaviour differs between `f64` and `Dual` exactly as in TS).
+- **Opt-in instrumentation** (`diagnostics`, `perf`, the outer-cycle test hook) is
+  thread-local: record, snapshot and reset on the thread that runs the solve.
+- Golden cross-checks against the TypeScript implementation for the leaves live in
+  `crates/core/tests/golden/` (`gen_*.ts` regenerate them with `npx tsx`).
+
 ## Pending tests
 
 Ported tests that are ignored until a dependency lands (remove the line when
 re-enabled):
 
-- (none yet)
+- `tests/topology.rs` — 2 cases (`topology_consistency_with_validate_network`): pending `validate` port.
+- `tests/closure_params.rs` — `validate_network_surfaces_closure_params_errors` (pending `validate`);
+  4 Swamee–Jain plumbing cases (pending `components`: `darcy_friction_factor`, `Pipe`, `Bend`);
+  4 convection plumbing cases (pending `correlations`, real fluids, `HeatedPipe`);
+  4 end-to-end cases (pending `transient`, `solid_properties`, `solver::build_solver_context`).
+  The `H_RELAX == 0.5` / `FALLBACK_H_FLOOR == 5` assertions of the structural-exclusion case move to `correlations`.
+- `tests/outer_cycle.rs` — `fires_on_a_periodic_outer_orbit_and_leaves_the_result_bit_identical`: pending `transient`.
+- `tests/diagnostics.rs` — `h_floor_clamp_counter_fires_when_the_clamp_binds…` (pending `correlations`, real fluids);
+  slow chilldown baseline (pending `transient`; stays `#[ignore = "slow: …"]`).
+- Not ported (belongs to the Rhai sandbox port of `usercode::sandbox`): the `defineComponent compiler`
+  block of `usercode.test.ts`.
 
 ## Module map
 
@@ -98,17 +123,18 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | `text`                     | `substrate/textProjection.ts`            | todo   |
 | `variants`                 | `variants.ts`                            | todo   |
 | `validate::references`     | `validate/references.ts`                 | todo   |
-| `scalar`, `dual`           | `dual.ts`                                | todo   |
-| `usercode::expression`     | `usercode/expression.ts`                 | todo   |
-| `usercode::formula_tokens` | `usercode/formulaTokens.ts`              | todo   |
-| `usercode::rewrite_ids`    | `usercode/rewriteIds.ts`                 | todo   |
+| `scalar`, `dual`           | `dual.ts`                                | done   |
+| `usercode::expression`     | `usercode/expression.ts`                 | done   |
+| `usercode::formula_tokens` | `usercode/formulaTokens.ts`              | done   |
+| `usercode::rewrite_ids`    | `usercode/rewriteIds.ts`                 | done   |
 | `usercode::sandbox`        | `usercode/sandbox.ts` (JS → Rhai)        | todo   |
-| `closure_params`           | `closureParams.ts`                       | todo   |
-| `stiff_ode`                | `stiffOde.ts`                            | todo   |
-| `graph`, `topology`        | `graph.ts`, `topology.ts`                | todo   |
-| `diagnostics`, `perf`      | `diagnostics.ts`, `perf.ts`              | todo   |
-| `solver::linalg`           | `solver/linalg.ts`                       | todo   |
-| `solver::outer_cycle`      | `solver/outerCycle.ts`                   | todo   |
+| `closure_params`           | `closureParams.ts`                       | done   |
+| `stiff_ode`                | `stiffOde.ts`                            | done   |
+| `graph`, `topology`        | `graph.ts`, `topology.ts`                | done   |
+| `diagnostics`, `perf`      | `diagnostics.ts`, `perf.ts`              | done   |
+| `solver::linalg`           | `solver/linalg.ts`                       | done   |
+| `solver::outer_cycle`      | `solver/outerCycle.ts`                   | done   |
+| `js_compat` (new)          | JS `Math.*`/`%`/`String(n)` semantics    | done   |
 | `fluids`                   | `fluids/*`                               | todo   |
 | `components`               | `components/*`, `componentFactory.ts`    | todo   |
 | `correlations`             | `correlations/*`, `correlations.ts`      | todo   |
