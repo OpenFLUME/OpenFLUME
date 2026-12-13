@@ -598,16 +598,12 @@ fn invalid_inputs_fail_on_both_sides() {
 /// Exactly `P = Pc` is the boundary of `state_ph`'s `P >= Pc` branch and a
 /// knife edge for the EOS flash.  CoolProp (the TypeScript) answers the
 /// compressed-supercritical-liquid and supercritical states there for 3 of the
-/// 8 fluids; `openflume-heos` handles a pressure bit-equal to `p_critical()`
-/// differently: its single-phase HmassP flash refuses (Nitrogen, ParaHydrogen,
-/// Methane …) or SILENTLY returns `T = Tc` for a hotter state (Water,
-/// h(P_c, 1.05·Tc) → T = 647.096 K instead of 679.451 K).  One ulp above
-/// (`P·(1 + 1e-12)`) it is exact again.  This is a `crates/heos` finding, not
-/// an adapter defect (the adapter routes `P >= Pc` to the same flash the
-/// TypeScript used); the test states the intended behaviour and stays ignored
-/// until heos handles `p == p_critical`.
+/// 8 fluids (its saturation branch decides p = pc from a 0/0 quality whose
+/// sign is set by rounding).  `openflume-heos` routes p = pc to the
+/// supercritical branch with a bracket on the root's side of Tc, so it
+/// answers every state CoolProp answers (and more, see
+/// `crates/heos/tests/critical_edge.rs`).
 #[test]
-#[ignore = "finding: heos HmassP flash at P == p_critical exactly refuses or returns T = Tc (fix in crates/heos)"]
 fn exactly_at_the_critical_pressure_agrees_with_typescript() {
     let mut deviations = Vec::new();
     for (name, fc) in cases()["fluids"].as_object().unwrap() {

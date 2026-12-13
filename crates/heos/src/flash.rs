@@ -94,7 +94,19 @@ impl HeosState {
         let rho_crit = fluid.rhomolar_critical();
         let ptriple = fluid.eos.ptriple;
 
-        if self.core.p > psat_max {
+        // Deliberate deviation from CoolProp a3c74302: a pressure bit-equal
+        // to the superancillary's numerical critical pressure (= psat_max
+        // for pure fluids) is treated as supercritical.  CoolProp sends it
+        // to the saturation branch, where T_sat = Tc and ρL = ρV = ρc, so the
+        // quality (y − yL)/(yV − yL) is a 0/0 whose sign is set by rounding:
+        // native CoolProp refuses liquid-like states (Nitrogen, ParaHydrogen,
+        // Methane: "below the minimum value") and returns T = Tc for hotter
+        // ones (Water), while coolprop-wasm, rounding differently, solves
+        // some of them.  The supercritical branch classifies against the
+        // critical-point value of y instead and is continuous with
+        // p = pc·(1 + 1 ulp).
+        let at_numerical_pc = self.superanc_enabled() && self.core.p == psat_max;
+        if self.core.p > psat_max || at_numerical_pc {
             self.core.q = 1e9;
             let ph = match other {
                 Param::T => {
@@ -785,6 +797,7 @@ impl HeosState {
         let fluid = self.core.fluid.clone();
         let p = self.core.p;
         let (tmin, tmax);
+        let mut full_range = None;
         match self.core.phase {
             Phase::Gas => {
                 tmax = 1.5 * fluid.eos.tmax;
@@ -826,16 +839,56 @@ impl HeosState {
                 }
             }
             Phase::SupercriticalLiquid | Phase::SupercriticalGas | Phase::Supercritical => {
-                tmax = 1.5 * fluid.eos.tmax;
-                tmin = match &fluid.anc.melting_line {
+                let mut hi = 1.5 * fluid.eos.tmax;
+                let mut lo = match &fluid.anc.melting_line {
                     Some(m) if p > m.pmin => m.t_of_p(p)? - 1e-3,
                     _ => fluid.eos.tmin - 1e-3,
                 };
+                // At p = pc exactly (see p_phase_determination) bracket on
+                // the side of Tc where the root lies, as CoolProp's saturation
+                // branch does with T_sat(pc) = Tc.
+                // y(T, pc) is monotonic and equals y_crit at Tc, so the root
+                // is in that half; the full-range bracket straddles the
+                // critical point, where the (T, p) density solve and the
+                // fallbacks fail (as they do for CoolProp at pc·(1 + 1 ulp)).
+                // The side is decided by the same (T, p) evaluation the
+                // residual uses, y(Tc, pc), so that a state at the critical
+                // point itself is bracketed consistently.
+                if self.superanc_enabled() && p == fluid.p_max_sat() {
+                    full_range = Some((lo, hi));
+                    let tc = fluid.t_critical();
+                    let mut probe = HeosState::new(fluid.clone());
+                    let y_tc = probe
+                        .update(crate::InputPair::PT, p, tc)
+                        .and_then(|_| keyed(&mut probe, other));
+                    match y_tc {
+                        Ok(y) if value >= y => lo = tc,
+                        Ok(_) => hi = tc,
+                        Err(_) => {}
+                    }
+                }
+                tmin = lo;
+                tmax = hi;
             }
             _ => return Err(value_err!("Not a valid homogeneous state")),
         }
         let phase = self.core.phase;
-        if let Err(e) = self.hsu_p_flash_singlephase_brent(other, value, tmin, tmax, phase) {
+        let mut res = self.hsu_p_flash_singlephase_brent(other, value, tmin, tmax, phase);
+        // At p = pc the half-range bracket can still fail for states at the
+        // critical point itself (the (T, p) density solve just above Tc);
+        // the full supercritical range then sometimes succeeds.
+        if let (Err(_), Some((lo, hi))) = (&res, full_range) {
+            self.core.p = p;
+            self.core.phase = phase;
+            self.core.unspecify_phase();
+            if self
+                .hsu_p_flash_singlephase_brent(other, value, lo, hi, phase)
+                .is_ok()
+            {
+                res = Ok(());
+            }
+        }
+        if let Err(e) = res {
             return Err(value_err!(
                 "unable to solve 1phase PY flash with Tmin={}, Tmax={} due to error: {}",
                 g(tmin),

@@ -189,10 +189,6 @@ re-enabled):
 - `tests/real_fluid_kinetic_energy.rs` (3) and `tests/real_fluid_transonic.rs` (4): whole-network solves — `validate`,
   `solver`, `transient`. `tests/property_fallback_certification.rs` (3): `solveStateStep` certification — `solver`
   (the cascade itself is `tests/safe_props.rs`).
-- `tests/real_fluid_golden.rs::exactly_at_the_critical_pressure_agrees_with_typescript` (ignored, a finding in
-  `crates/heos`): at a pressure bit-equal to `p_critical()` the HmassP flash refuses (Nitrogen, ParaHydrogen, Methane …)
-  or silently returns `T = Tc` for a hotter state (Water); one ulp above it is exact again. Re-enable when heos
-  handles `p == p_critical` (the adapter routes `P >= Pc` to the same flash the TypeScript used).
 - The `evaluate_*` cases of `dar_hartwig.rs` / `tt_wf.rs` could now switch from the recorded LH2 tables to live
   `RealFluid("ParaHydrogen")` properties (the tables stay valid as goldens); `closure_params.rs`'s HeatedPipe case still
   waits for `correlations`.
@@ -336,6 +332,10 @@ fluids in the fast tier (`tests/reference_key.rs`), all fluids under
 `--features scientific` (`tests/reference_all.rs`). Accepted deviations from
 coolprop-wasm are listed with their evidence in
 `crates/heos/tests/common/mod.rs` (`exception`, `WASM_ONLY_FAILURES`).
+Deliberate deviation: a pressure bit-equal to `p_critical()` takes the
+supercritical branch of the (H|S|U, p) flashes (CoolProp decides it from a
+rounding-dependent 0/0 quality); checked by `tests/critical_edge.rs`
+(`scripts/rust-port/heos-critical-edge.mjs`).
 Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 
 ### crates/core

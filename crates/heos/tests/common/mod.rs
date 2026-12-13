@@ -72,7 +72,10 @@ pub fn reference_fluids() -> Vec<String> {
         .expect("reference dir")
         .filter_map(|e| {
             let n = e.ok()?.file_name().into_string().ok()?;
-            n.strip_suffix(".json.gz").map(str::to_owned)
+            // critical_edge.json.gz is a separate table (tests/critical_edge.rs).
+            n.strip_suffix(".json.gz")
+                .filter(|n| *n != "critical_edge")
+                .map(str::to_owned)
         })
         .collect();
     v.sort();
