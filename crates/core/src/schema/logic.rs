@@ -148,7 +148,7 @@ pub enum ControllerSense {
 ///   pressureSchedule);
 /// - `boundaryTemperature` — temperature of a BOUNDARY node (overrides
 ///   temperature / temperatureSchedule);
-/// - `heatInput` — heat input [W] of a fluid or solid node.
+/// - `heatInput` — heat input \[W\] of a fluid or solid node.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ControllerOutputTarget {

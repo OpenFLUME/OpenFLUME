@@ -28,7 +28,7 @@ pub const DEFAULT_GRAVITY: GravityVector = GravityVector {
     z: -STANDARD_GRAVITY_MAGNITUDE,
 };
 
-/// Optional physical coordinates [m] in the z-up lab frame.  Canvas `x`/`y`
+/// Optional physical coordinates \[m\] in the z-up lab frame.  Canvas `x`/`y`
 /// stay pixels and are never solver input.  Partial is allowed: a 1-D line
 /// may set only `x`; hydrostatics may set only `z`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -80,7 +80,7 @@ pub struct FluidNode {
     pub node_type: NodeKind,
     pub x: f64,
     pub y: f64,
-    /// Physical coordinates [m] (z-up).  Canvas `x`/`y` remain schematic
+    /// Physical coordinates \[m\] (z-up).  Canvas `x`/`y` remain schematic
     /// pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<PhysicalPosition>,
@@ -92,7 +92,7 @@ pub struct FluidNode {
     pub temperature: Option<Param>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quality: Option<f64>,
-    /// Node fluid volume [m³] — formula-bindable.
+    /// Node fluid volume \[m³\] — formula-bindable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<Param>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,7 +110,7 @@ pub struct FluidNode {
     /// resolve to the same fluid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fluid: Option<String>,
-    /// Cryogenic-front boundary input value a_bnd ∈ [0,1] — BOUNDARY nodes
+    /// Cryogenic-front boundary input value a_bnd ∈ \[0,1\] — BOUNDARY nodes
     /// only, and only meaningful when at least one ttWf conductor opts into
     /// the fluid-front model (`correlation.fluidFront: true`).  1 marks a
     /// cryogenic inlet: flow ENTERING the domain through this node carries

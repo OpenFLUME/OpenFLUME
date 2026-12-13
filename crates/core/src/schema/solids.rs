@@ -193,7 +193,7 @@ pub struct SolidNode {
     pub label: Option<String>,
     pub x: f64,
     pub y: f64,
-    /// Physical coordinates [m]; canvas `x`/`y` remain schematic pixels.
+    /// Physical coordinates \[m\]; canvas `x`/`y` remain schematic pixels.
     /// (A legacy top-level `z` is folded into `position.z` by the decoder.)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<PhysicalPosition>,
@@ -255,7 +255,7 @@ pub enum CorrelationModel {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Correlation {
     pub model: CorrelationModel,
-    /// Characteristic diameter [m].  REQUIRED (positive) for the named
+    /// Characteristic diameter \[m\].  REQUIRED (positive) for the named
     /// models — validation enforces; OPTIONAL for `custom` (the scope
     /// exposes D / a derived flowArea only when it is set).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -274,7 +274,7 @@ pub struct Correlation {
     /// (validation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<IndexMap<String, f64>>,
-    /// darrHartwig/ttWf: axial coordinate from pipe inlet [m] (quench-front L).
+    /// darrHartwig/ttWf: axial coordinate from pipe inlet \[m\] (quench-front L).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axial_position: Option<Param>,
     /// darrHartwig/ttWf: inlet liquid Reynolds Re_l,in (one value per pipe);
@@ -282,7 +282,7 @@ pub struct Correlation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inlet_liquid_reynolds: Option<Param>,
     /// ttWf only: axial length Δz of the segment this conductor represents
-    /// [m].  The wetted fraction f_w is a SUBCELL state: the rewet front sits
+    /// \[m\].  The wetted fraction f_w is a SUBCELL state: the rewet front sits
     /// at z_left + f_w·Δz.  No defensible default exists — required by
     /// validation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,7 +293,7 @@ pub struct Correlation {
     /// [0.25, 4]; default 1.  NOT a solver control.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub front_energy_factor: Option<Param>,
-    /// ttWf only: rewet-to-dry hysteresis temperature separation ΔT_h [K].
+    /// ttWf only: rewet-to-dry hysteresis temperature separation ΔT_h \[K\].
     /// Globally-fixed PHYSICAL parameter — prior scale ~1 K, hard bounds
     /// [0, 5] K; default 2 K (consistent with the D-H latch offset
     /// `DH_HYSTERESIS`).  NOT a solver control.
@@ -302,7 +302,7 @@ pub struct Correlation {
     /// ttWf only, OPT-IN (default off ⇒ bit-identical TT-WF): gate the
     /// dry-side (film/SP) heat exchange by the transported cryogenic front
     /// fraction a of the conductor's fluid node, q_dry' = g(a)·q_dry with
-    /// g = smoothstep on [0,1] (docs/fluid-front-transport.md).  Setting this
+    /// g = smoothstep on \[0,1\] (docs/fluid-front-transport.md).  Setting this
     /// on ANY ttWf conductor enables the network-wide front-transport state
     /// (one a_i per internal fluid node, advanced once per accepted transient
     /// step from the accepted branch mdots and node masses — no

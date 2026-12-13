@@ -43,7 +43,7 @@ pub enum ResistanceK {
 /// held until the liquid-side pressure exceeds the burst pressure, or until
 /// liquid reaches that node from elsewhere (trigger valve).  The burst
 /// pressure follows from the geometry (Cho et al. 2007; sidewalls expand by
-/// `expansionAngle` deg, default 90) unless `burstPressure` [Pa] is given.
+/// `expansionAngle` deg, default 90) unless `burstPressure` \[Pa\] is given.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StopValve {
@@ -82,7 +82,7 @@ pub enum BranchComponent {
         /// GFSSP benchmark cases.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         friction_factor: Option<f64>,
-        /// Outlet diameter [m] for a linearly tapered pipe (quasi-1-D area
+        /// Outlet diameter \[m\] for a linearly tapered pipe (quasi-1-D area
         /// change, e.g. one segment of a converging-diverging nozzle).
         /// Friction uses the mean diameter; with `settings.momentumFlux` and
         /// `settings.kineticEnergy` the endpoint areas feed the acceleration
@@ -135,24 +135,24 @@ pub enum BranchComponent {
         area: Param,
         cd: Param,
         /// Moving mass of the poppet/disc (plus any effective added fluid
-        /// mass) [kg]. Must be positive — a massless valve has no well-posed
+        /// mass) \[kg\]. Must be positive — a massless valve has no well-posed
         /// dynamics.
         mass: Param,
         /// Spring stiffness k [N/m].
         spring_rate: Param,
-        /// Spring preload force at x=0 [N] — the closing force that sets the
+        /// Spring preload force at x=0 \[N\] — the closing force that sets the
         /// cracking pressure ≈ preload / discArea.
         preload: Param,
         /// Viscous damping coefficient c [N·s/m]. 0 = undamped (may
         /// chatter/oscillate indefinitely around equilibrium).
         damping: Param,
-        /// Full poppet travel from seated (x=0) to fully open (x=stroke) [m].
+        /// Full poppet travel from seated (x=0) to fully open (x=stroke) \[m\].
         stroke: Param,
-        /// Disc area the pressure differential acts on [m²]. Defaults to
+        /// Disc area the pressure differential acts on \[m²\]. Defaults to
         /// `area` (the orifice/seat area) when omitted.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         disc_area: Option<Param>,
-        /// Initial fractional opening in [0,1] at t=0. Default 0 (closed).
+        /// Initial fractional opening in \[0,1\] at t=0. Default 0 (closed).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         initial_position: Option<Param>,
     },
@@ -215,12 +215,12 @@ pub enum BranchComponent {
     /// resistance for any aspect ratio, smooth blend to Swamee–Jain on the
     /// hydraulic diameter above Re 2300.  See `RectChannel`.
     RectChannel {
-        /// Channel width [m] (in-plane).
+        /// Channel width \[m\] (in-plane).
         width: Param,
-        /// Channel height (etch / mould depth) [m].
+        /// Channel height (etch / mould depth) \[m\].
         height: Param,
         length: Param,
-        /// Absolute wall roughness [m] (turbulent regime only). Default 0.
+        /// Absolute wall roughness \[m\] (turbulent regime only). Default 0.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         roughness: Option<Param>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -237,9 +237,9 @@ pub enum BranchComponent {
         length: Param,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         elevation_change: Option<Param>,
-        /// Advancing contact angle [deg], all walls, in [0, 180].
+        /// Advancing contact angle \[deg\], all walls, in [0, 180].
         contact_angle: Param,
-        /// Per-wall overrides [deg] (e.g. glass floor, PDMS roof).
+        /// Per-wall overrides \[deg\] (e.g. glass floor, PDMS roof).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         contact_angle_top: Option<Param>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -250,7 +250,7 @@ pub enum BranchComponent {
         /// Liquid–gas surface tension [N/m]. Default 0.072 (water).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         surface_tension: Option<Param>,
-        /// Capillary pressure override [Pa] (positive wicks liquid in) for
+        /// Capillary pressure override \[Pa\] (positive wicks liquid in) for
         /// non-rectangular wicks such as pillar-array capillary pumps.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         capillary_pressure: Option<Param>,

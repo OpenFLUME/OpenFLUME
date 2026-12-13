@@ -1306,6 +1306,26 @@ mod parse_text_never_panics {
     }
 
     #[test]
+    fn tolerates_crlf_line_endings_and_surrounding_whitespace() {
+        let config = fixtures().into_iter().next().unwrap().1;
+        let crlf = serialize_text(&config).replace('\n', "\r\n");
+        assert_eq!(expect_ok(&parse_text(&crlf)), &config);
+        let indented: String = serialize_text(&config)
+            .split('\n')
+            .map(|l| {
+                if l.is_empty() {
+                    String::new()
+                } else {
+                    format!("  \t{l}  ")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replacen("  \t// Fluid", "// Fluid", 1);
+        assert_eq!(expect_ok(&parse_text(&indented)), &config);
+    }
+
+    #[test]
     fn handles_every_line_boundary_truncation_of_a_valid_document() {
         let base = base();
         let lines: Vec<&str> = base.split('\n').collect();

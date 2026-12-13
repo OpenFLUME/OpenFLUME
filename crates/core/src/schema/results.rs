@@ -183,7 +183,7 @@ pub struct NodeStatePropertyHistories {
 /// owns the model; this is the reporting form carried in results).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CombustionGasState {
-    /// Equilibrium chamber (stagnation) temperature [K].
+    /// Equilibrium chamber (stagnation) temperature \[K\].
     #[serde(rename = "T0", deserialize_with = "nan::scalar")]
     pub t0: f64,
     /// Equilibrium mixture molecular weight [kg/mol].
@@ -198,7 +198,7 @@ pub struct CombustionGasState {
     /// Self-consistent ideal-gas cp = gamma/(gamma-1)*R [J/(kg*K)].
     #[serde(deserialize_with = "nan::scalar")]
     pub cp: f64,
-    /// Equilibrium viscosity [Pa*s].
+    /// Equilibrium viscosity \[Pa*s\].
     #[serde(deserialize_with = "nan::scalar")]
     pub mu: f64,
     /// CEA's own characteristic velocity c* [m/s] — a validation reference
@@ -213,10 +213,10 @@ pub struct CombustionGasState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JunctionSummary {
-    /// Solved junction (chamber) pressure [Pa].
+    /// Solved junction (chamber) pressure \[Pa\].
     #[serde(deserialize_with = "nan::scalar")]
     pub pc: f64,
-    /// Solved product-node temperature [K] (efficiency already applied).
+    /// Solved product-node temperature \[K\] (efficiency already applied).
     #[serde(deserialize_with = "nan::scalar")]
     pub product_temperature: f64,
     /// Per-role inlet mass flows [kg/s] (Σ|ṁ| over that role's inlets).
@@ -271,10 +271,10 @@ pub struct JunctionGasHistory {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JunctionSummaryHistory {
-    /// Solved junction (chamber) pressure [Pa].
+    /// Solved junction (chamber) pressure \[Pa\].
     #[serde(deserialize_with = "nan::vec")]
     pub pc: Vec<f64>,
-    /// Solved product-node temperature [K] (efficiency already applied).
+    /// Solved product-node temperature \[K\] (efficiency already applied).
     #[serde(deserialize_with = "nan::vec")]
     pub product_temperature: Vec<f64>,
     /// Per-role inlet mass flows [kg/s] (Σ|ṁ| over that role's inlets).
@@ -456,7 +456,7 @@ pub struct SteadyBranchResult {
         deserialize_with = "nan::opt_scalar"
     )]
     pub mass_flux: Option<f64>,
-    /// Dynamic pressure ½ρV² [Pa] — components with a flow area only.
+    /// Dynamic pressure ½ρV² \[Pa\] — components with a flow area only.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -573,7 +573,7 @@ pub enum TtWfRegime {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TtWfConductorHistory {
-    /// Wetted fraction f_w ∈ [0,1] (subcell front coordinate
+    /// Wetted fraction f_w ∈ \[0,1\] (subcell front coordinate
     /// z = z_left + f_w·Δz).
     #[serde(deserialize_with = "nan::vec")]
     pub f_wet: Vec<f64>,
@@ -591,7 +591,7 @@ pub struct TtWfConductorHistory {
 /// docs/fluid-front-transport.md).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FluidFrontNodeHistory {
-    /// Cryogenic front fraction a ∈ [0,1]: the advected cryogenic-inlet-fluid
+    /// Cryogenic front fraction a ∈ \[0,1\]: the advected cryogenic-inlet-fluid
     /// inventory fraction of the node (NOT equilibrium quality, NOT vapor
     /// temperature, NOT wall wetted fraction).
     #[serde(deserialize_with = "nan::vec")]
@@ -612,7 +612,7 @@ pub struct BranchFlowHistories {
         deserialize_with = "nan::opt_vec"
     )]
     pub velocity: Option<Vec<f64>>,
-    /// Branch pressure drop [Pa]: the component's own closure evaluated at
+    /// Branch pressure drop \[Pa\]: the component's own closure evaluated at
     /// each accepted step (elevation head included, plus the momentum-flux
     /// term when `settings.momentumFlux` is on).  With fluid inertia this
     /// deliberately differs from P_from − P_to, because the momentum balance
