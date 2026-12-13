@@ -13,6 +13,7 @@ pub mod model_advisor;
 pub mod param_bindings;
 pub mod perf;
 pub mod repeat;
+pub mod result_findings;
 pub mod scalar;
 pub mod schema;
 pub mod solid_properties;
