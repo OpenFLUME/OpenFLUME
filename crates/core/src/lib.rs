@@ -11,6 +11,7 @@ pub mod graph;
 pub mod js_compat;
 pub mod param_bindings;
 pub mod perf;
+pub mod repeat;
 pub mod scalar;
 pub mod schema;
 pub mod solid_properties;
