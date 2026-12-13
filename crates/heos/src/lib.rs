@@ -1,1 +1,69 @@
-//! Placeholder; see PORTING.md.
+//! Pure-Rust port of CoolProp's Helmholtz-energy (HEOS) backend for pure and
+//! pseudo-pure fluids: multiparameter equations of state, superancillary
+//! saturation curves, flash routines and transport-property models.
+//!
+//! The port follows CoolProp (git `a3c74302`, the source of the
+//! `coolprop-wasm` build OpenFLUME used before) term by term, including its
+//! solver chains, phase logic and error behaviour, and is verified against
+//! reference tables generated with `coolprop-wasm`
+//! (`scripts/rust-port/heos-reference.mjs` → `tests/reference/`).
+//! Mixtures, the cubic/PC-SAFT backends and tabular interpolation are out of
+//! scope.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
+//! binary (`data/fluids.bin`, packed by `scripts/rust-port/heos-pack-fluids.mjs`).
+//!
+//! # API
+//!
+//! - [`Fluid`] is the immutable, shareable (`Arc`, `Send + Sync`) fluid
+//!   model.  [`Fluid::by_name`] accepts CoolProp names, aliases and
+//!   OpenFLUME's `HEOS::` prefixed names; [`catalogue`] lists all fluids with
+//!   their trivial parameters and available transport models.
+//! - [`HeosState`] is the mutable state (CoolProp `AbstractState`).
+//!   [`HeosState::update`] flashes to an [`InputPair`]; getters return
+//!   cached results.  Getters that may fail inside the two-phase dome or for
+//!   fluids without a model return `Result`.
+//! - [`HeosState::first_partial_deriv`] / [`HeosState::second_partial_deriv`]
+//!   take [`Param`] keys; [`HeosState::first_saturation_deriv`] is valid after
+//!   a PQ or QT update.
+//! - Errors are typed ([`HeosError`]).  Every state CoolProp rejects with an
+//!   exception is an `Err` here (same kind, message text close to
+//!   CoolProp's), e.g. temperatures below the melting line, p-T inputs on the
+//!   saturation curve, or transport properties of fluids without a model
+//!   ([`HeosError::NoModel`]).
+//!
+//! ```
+//! use openflume_heos::{HeosState, InputPair};
+//! let mut s = HeosState::by_name("Nitrogen").unwrap();
+//! s.update(InputPair::PT, 101325.0, 300.0).unwrap();
+//! let rho = s.rhomass();
+//! assert!((rho - 1.1381).abs() < 1e-3);
+//! s.update(InputPair::PQ, 101325.0, 0.5).unwrap();
+//! assert!((s.t() - 77.355).abs() < 1e-2);
+//! ```
+//!
+//! # Numerics
+//!
+//! Floating-point evaluation mirrors the C++ (same operation order, `powf`
+//! where CoolProp calls `pow`).  Remaining differences come from libm
+//! (`exp`, `ln`, `powf` may differ from the reference platform by an ulp) and
+//! are amplified only where CoolProp's own iterations are ill-conditioned;
+//! see the tolerances documented in `tests/common/mod.rs`.
+
+mod ancillary;
+mod core;
+mod data;
+mod error;
+mod flash;
+mod fluid;
+mod helmholtz;
+mod numerics;
+mod state;
+mod superancillary;
+mod transport;
+mod vle;
+
+pub use crate::ancillary::MeltingLine;
+pub use crate::core::{Param, Phase};
+pub use crate::error::{HeosError, Result};
+pub use crate::fluid::{canonical_name, catalogue, CatalogueEntry, Fluid, SimpleState, TransportFlag};
+pub use crate::helmholtz::HelmholtzDerivatives;
+pub use crate::state::{HeosState, InputPair};
