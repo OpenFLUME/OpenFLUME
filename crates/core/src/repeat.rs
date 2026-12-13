@@ -1604,3 +1604,47 @@ fn set_extensive(
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn label_for(label: &str, pairs: &[(&str, &str)]) -> String {
+        let mut map = IdMap::default();
+        for (from, to) in pairs {
+            map.insert(from, (*to).to_string());
+        }
+        // The id-map path of `instance_label` (a mapped id is present).
+        instance_label(Some(label), 2, &map).unwrap()
+    }
+
+    /// Expected strings come from running the TypeScript `instanceLabel`
+    /// regex replacement (`(^|[^A-Za-z0-9_])id(?![A-Za-z0-9_])`, global) in
+    /// node, including ids that end in a non-word character, where the
+    /// consumed-left-boundary rule matters.
+    #[test]
+    fn label_boundary_matcher_agrees_with_the_javascript_regex() {
+        assert_eq!(
+            label_for(
+                "n1,n1 (n1) n1-n1 xn1 n1x n1_ _n1",
+                &[("n1", "n2"), ("wall1", "wall2")]
+            ),
+            "n2,n2 (n2) n2-n2 xn1 n1x n1_ _n1"
+        );
+        assert_eq!(label_for("a- a-a- a-", &[("a-", "Z")]), "Z a-Z Z");
+        assert_eq!(label_for("n1 n1 n1n1 n1", &[("n1", "n2")]), "n2 n2 n1n1 n2");
+    }
+
+    #[test]
+    fn trailing_integer_helpers_follow_the_javascript_regexes() {
+        assert_eq!(split_trailing_integer("wall12"), Some(("wall", "12")));
+        assert_eq!(split_trailing_integer("12"), Some(("", "12")));
+        assert_eq!(split_trailing_integer("wall"), None);
+        // `.` does not match a line terminator.
+        assert_eq!(split_trailing_integer("a\nb1"), None);
+        let mut taken = HashSet::new();
+        assert_eq!(instance_id("seg", 3, &mut taken), "seg_3");
+        assert_eq!(instance_id("n9", 2, &mut taken), "n10");
+        assert_eq!(instance_id("n9", 2, &mut taken), "n11"); // collision walks upward
+    }
+}
