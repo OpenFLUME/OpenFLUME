@@ -1230,51 +1230,131 @@ mod diagnostics_and_phase_2_h_map_integration {
  * Schema validation (validate)
  * ============================================================================= */
 mod tt_wf_schema_validation {
-    // All five cases build ttwfConfig(corr, mode) — transient/steady settings,
-    // realFluid ParaHydrogen, boundary IN + internal A (2 bar, 23 K, V = 1e-3),
-    // solid W (50 K, mass 0.5, cp 385), pipe p1 IN → A (L 1, D 0.0102,
-    // roughness 1e-5), convection conductor c1 A → W (area 0.32, correlation
-    // ttWf with diameter D plus per-case fields) — and call validate_network.
+    use super::D;
+    use openflume_core::config::decode_network_config;
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+
+    /// ttwfConfig(corr, mode): realFluid ParaHydrogen, boundary IN + internal
+    /// A (2 bar, 23 K, V = 1e-3), solid W (50 K, mass 0.5, cp 385), pipe p1
+    /// IN → A, convection conductor c1 A → W with a ttWf correlation.
+    fn ttwf_config(corr: Value, transient: bool) -> Value {
+        let settings = if transient {
+            json!({ "mode": "transient", "dt": 0.01, "endTime": 0.02, "tolerance": 1e-8, "maxIterations": 50 })
+        } else {
+            json!({ "mode": "steady", "tolerance": 1e-8, "maxIterations": 50 })
+        };
+        let mut correlation = json!({ "model": "ttWf", "diameter": D });
+        for (k, v) in corr.as_object().unwrap() {
+            correlation[k] = v.clone();
+        }
+        json!({
+            "meta": { "name": "ttwf-validate", "version": 2 },
+            "settings": settings,
+            "fluid": { "model": "realFluid", "params": { "fluidName": "ParaHydrogen" } },
+            "nodes": [
+                { "id": "IN", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 23 },
+                { "id": "A", "type": "internal", "x": 1, "y": 0, "pressure": 2e5, "temperature": 23, "volume": 1e-3 },
+            ],
+            "solidNodes": [
+                { "id": "W", "type": "solid", "x": 1, "y": 1, "temperature": 50, "mass": 0.5, "cp": 385 },
+            ],
+            "branches": [
+                { "id": "p1", "from": "IN", "to": "A",
+                  "component": { "type": "pipe", "length": 1, "diameter": D, "roughness": 1e-5 } },
+            ],
+            "conductors": [
+                { "id": "c1", "from": "A", "to": "W",
+                  "type": { "kind": "convection", "area": 0.32, "correlation": correlation } },
+            ],
+        })
+    }
+
+    fn validate(config: &Value) -> Vec<String> {
+        validate_network(&decode_network_config(config).unwrap())
+    }
+
+    fn joined(config: &Value) -> String {
+        validate(config).join("\n")
+    }
+
+    /// withDerivedGeometry fills missing axialPosition / segmentLength from
+    /// pipe lengths when the pipe graph is a unique simple path — as the
+    /// IN→A graph is.  Branch the graph at A so the derivation cannot apply.
+    fn non_derivable(corr: Value) -> Value {
+        let mut cfg = ttwf_config(corr, true);
+        let nodes = cfg["nodes"].as_array_mut().unwrap();
+        nodes.push(json!({ "id": "B", "type": "internal", "x": 2, "y": 0, "pressure": 2e5, "temperature": 23, "volume": 1e-3 }));
+        nodes.push(json!({ "id": "C", "type": "internal", "x": 1, "y": 1, "pressure": 2e5, "temperature": 23, "volume": 1e-3 }));
+        let branches = cfg["branches"].as_array_mut().unwrap();
+        for (id, to) in [("p2", "B"), ("p3", "C")] {
+            branches.push(json!({ "id": id, "from": "A", "to": to,
+                "component": { "type": "pipe", "length": 1, "diameter": D, "roughness": 1e-5 } }));
+        }
+        cfg
+    }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn accepts_a_well_formed_tt_wf_conductor_params_optional() {
-        // {axialPosition 0.5, segmentLength 1} and the same plus
-        // frontEnergyFactor 0.5, rewetHysteresisOffsetK 3 → no issues.
-        unimplemented!("re-enable when `validate` lands");
+        assert_eq!(
+            validate(&ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1 }), true)),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            validate(&ttwf_config(
+                json!({ "axialPosition": 0.5, "segmentLength": 1,
+                        "frontEnergyFactor": 0.5, "rewetHysteresisOffsetK": 3 }),
+                true
+            )),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn requires_axial_position_segment_length_and_transient_mode() {
-        // Graph branched at A (p2: A → B, p3: A → C) so geometry derivation
-        // cannot fill the fields: only segmentLength → error mentions
-        // axialPosition; only axialPosition → mentions segmentLength;
-        // segmentLength -1 → mentions segmentLength; steady mode → mentions
-        // "transient".
-        unimplemented!("re-enable when `validate` lands");
+        assert!(joined(&non_derivable(json!({ "segmentLength": 1 }))).contains("axialPosition"));
+        assert!(joined(&non_derivable(json!({ "axialPosition": 0.5 }))).contains("segmentLength"));
+        assert!(
+            joined(&ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": -1 }), true))
+                .contains("segmentLength")
+        );
+        let steady = joined(&ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1 }), false));
+        assert!(steady.contains("transient"), "{steady}");
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn enforces_the_pre_registered_physical_bounds() {
-        // frontEnergyFactor 0.1 / 5 → error mentions frontEnergyFactor;
-        // rewetHysteresisOffsetK -1 / 6 → mentions rewetHysteresisOffsetK;
-        // inclusive edges (0.25, 0) and (4, 5) → no issues.
-        unimplemented!("re-enable when `validate` lands");
+        let with = |k: &str, v: f64| {
+            ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1, k: v }), true)
+        };
+        assert!(joined(&with("frontEnergyFactor", 0.1)).contains("frontEnergyFactor"));
+        assert!(joined(&with("frontEnergyFactor", 5.0)).contains("frontEnergyFactor"));
+        assert!(joined(&with("rewetHysteresisOffsetK", -1.0)).contains("rewetHysteresisOffsetK"));
+        assert!(joined(&with("rewetHysteresisOffsetK", 6.0)).contains("rewetHysteresisOffsetK"));
+        // bounds are inclusive at the edges
+        for (q, k) in [(0.25, 0.0), (4.0, 5.0)] {
+            let cfg = ttwf_config(
+                json!({ "axialPosition": 0.5, "segmentLength": 1,
+                        "frontEnergyFactor": q, "rewetHysteresisOffsetK": k }),
+                true,
+            );
+            assert_eq!(validate(&cfg), Vec::<String>::new());
+        }
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn requires_a_solid_wall_endpoint_with_thermal_mass_ambient_rejected() {
-        // solidNodes = [W ambient 50 K] → error matches /solid.*wall endpoint|wall endpoint/.
-        unimplemented!("re-enable when `validate` lands");
+        let mut cfg = ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1 }), true);
+        cfg["solidNodes"] = json!([
+            { "id": "W", "type": "ambient", "x": 1, "y": 1, "temperature": 50 }
+        ]);
+        assert!(joined(&cfg).contains("wall endpoint"));
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
     fn requires_real_fluid_species_models_are_structurally_excluded() {
-        // fluid = incompressible water → error mentions realFluid.
-        unimplemented!("re-enable when `validate` lands");
+        let mut cfg = ttwf_config(json!({ "axialPosition": 0.5, "segmentLength": 1 }), true);
+        cfg["fluid"] = json!({ "model": "incompressible", "preset": "water" });
+        assert!(joined(&cfg).contains("realFluid"));
     }
 }

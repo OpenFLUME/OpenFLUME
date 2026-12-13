@@ -791,12 +791,101 @@ mod pending_blocks {
     }
 
     #[test]
-    #[ignore = "pending: validate port"]
-    fn schema_validation_and_backward_compatibility() {
-        // TS block "schema validation and backward compatibility":
-        // fluidFront flag rejected on non-ttWf correlations; fluidFrontInlet
-        // bounds and boundary-only; no TransientResult.fluidFront field
-        // without the opt-in flag (3 cases).
-        unimplemented!("re-enable when `validate` lands");
+    #[ignore = "pending: transient + solver + fluids port"]
+    fn backward_compatibility_no_front_field_without_the_opt_in_flag() {
+        // TS "backward compatibility: no front field without the opt-in flag":
+        // ttWf WITHOUT the flag and a non-ttWf (miropolskii) model both leave
+        // TransientResult.fluidFront undefined (and miropolskii also ttWf).
+        unimplemented!("re-enable when `transient` lands");
+    }
+}
+
+/// "fluid-front schema validation" half of the TS block E.
+mod fluid_front_schema_validation {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+
+    const D_TUBE: f64 = 0.0102;
+    const OD: f64 = 0.0127;
+    const RHO_CU: f64 = 8960.0;
+    const CP_CU: f64 = 385.0;
+    const SEG_L: f64 = 1.0;
+    const P_IN: f64 = 2.5e5;
+    const P_OUT: f64 = 2e5;
+
+    /// `buildFrontLine({ nSeg: 1, endTime: 1, dt: 0.25 })`.
+    fn build_front_line(miropolskii: bool) -> Value {
+        let a_fluid = std::f64::consts::FRAC_PI_4 * D_TUBE * D_TUBE;
+        let a_metal = std::f64::consts::FRAC_PI_4 * (OD * OD - D_TUBE * D_TUBE);
+        let m_seg = RHO_CU * a_metal * SEG_L;
+        let vol = a_fluid * SEG_L;
+        let correlation = if miropolskii {
+            // The TS test then sets `fluidFront = true` on every correlation.
+            json!({ "model": "miropolskii", "diameter": D_TUBE, "axialPosition": SEG_L,
+                    "fluidFront": true })
+        } else {
+            json!({ "model": "ttWf", "diameter": D_TUBE, "axialPosition": SEG_L,
+                    "segmentLength": SEG_L, "fluidFront": true })
+        };
+        json!({
+            "meta": { "name": "front-net-1", "version": 2 },
+            "settings": { "mode": "transient", "tolerance": 1e-6, "maxIterations": 100,
+                          "relaxation": 0.8, "endTime": 1, "dt": 0.25, "timeStepping": "fixed" },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "ParaHydrogen" } },
+            "nodes": [
+                { "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN,
+                  "quality": 0, "fluidFrontInlet": 1 },
+                { "id": "f1", "type": "internal", "x": SEG_L, "y": 0,
+                  "pressure": P_IN - (P_IN - P_OUT) / 2.0, "quality": 1, "volume": vol },
+                { "id": "f2", "type": "boundary", "x": 2.0 * SEG_L, "y": 0,
+                  "pressure": P_OUT, "temperature": 300 },
+            ],
+            "solidNodes": [
+                { "id": "s1", "type": "solid", "x": SEG_L, "y": 1, "temperature": 300,
+                  "mass": m_seg, "cp": CP_CU },
+            ],
+            "conductors": [
+                { "id": "conv1", "from": "f1", "to": "s1",
+                  "type": { "kind": "convection", "area": std::f64::consts::PI * D_TUBE * SEG_L,
+                            "correlation": correlation } },
+            ],
+            "branches": [
+                { "id": "pipe0", "from": "f0", "to": "f1",
+                  "component": { "type": "pipe", "length": SEG_L, "diameter": D_TUBE, "roughness": 1.5e-6 } },
+                { "id": "pipe1", "from": "f1", "to": "f2",
+                  "component": { "type": "pipe", "length": SEG_L, "diameter": D_TUBE, "roughness": 1.5e-6 } },
+            ],
+        })
+    }
+
+    fn validate(config: &Value) -> Vec<String> {
+        validate_network(&decode_network_config(config).unwrap())
+    }
+
+    #[test]
+    fn fluid_front_flag_rejected_on_non_tt_wf_correlations() {
+        let errs = validate(&build_front_line(true));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("fluidFront gate is only supported for the ttWf")),
+            "{errs:?}"
+        );
+    }
+
+    #[test]
+    fn fluid_front_inlet_bounds_and_boundary_only() {
+        let mut cfg = build_front_line(false);
+        cfg["nodes"][0]["fluidFrontInlet"] = json!(1.5);
+        assert!(validate(&cfg)
+            .iter()
+            .any(|e| e.contains("fluidFrontInlet must be in [0,1]")));
+        let mut cfg2 = build_front_line(false);
+        cfg2["nodes"][1]["fluidFrontInlet"] = json!(1); // internal node
+        assert!(validate(&cfg2)
+            .iter()
+            .any(|e| e.contains("only meaningful on boundary nodes")));
+        // and the nominal gated config validates clean
+        assert_eq!(validate(&build_front_line(false)), Vec::<String>::new());
     }
 }

@@ -504,12 +504,224 @@ mod pending {
     fn solve_steady_propagates_user_code_errors_with_the_branch_source_id() {
         unimplemented!("usercodeIntegration: solveSteady(cfg) throws /branch u1 \\(bad\\)/");
     }
+}
+
+/// `validation of declarative/user components` block of
+/// `declarativeComponents.test.ts` plus `logic validation additions` of
+/// `usercodeIntegration.test.ts`.
+///
+/// Type-level rejections of the TypeScript cases (`on: "bogus"`, a controller
+/// `type: ""`, `stop: 1`, `reason: 2`, an unknown component library `format`)
+/// are decode errors in the typed schema and are covered by the `config`
+/// suite; the reference, range and syntax checks run here.
+mod validation_of_declarative_and_user_components {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::schema::{BranchComponent as Schema, ControllerConfig};
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+
+    fn make_config(overrides: &[(&str, Value)]) -> Value {
+        let mut c = json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 100 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "a", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                { "id": "b", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 },
+            ],
+            "branches": [],
+        });
+        for (k, v) in overrides {
+            c[*k] = v.clone();
+        }
+        c
+    }
+
+    fn validate(config: &Value) -> Vec<String> {
+        validate_network(&decode_network_config(config).unwrap())
+    }
+
+    fn any(errs: &[String], needle: &str) -> bool {
+        errs.iter().any(|e| e.contains(needle))
+    }
+
+    fn one_branch(component: Value) -> Value {
+        make_config(&[(
+            "branches",
+            json!([{ "id": "b1", "from": "a", "to": "b", "component": component }]),
+        )])
+    }
+
+    const MINE: &str = "const metadata = #{ name: \"mine\" };\nfn pressure_drop(args) { 0.0 }";
 
     #[test]
-    #[ignore = "pending: validate port"]
-    fn validation_of_declarative_and_user_components() {
-        unimplemented!(
-            "declarativeComponents: 'validation of declarative/user components' block (5 cases, incl. non-compiling code is rejected without executing)"
-        );
+    fn accepts_a_valid_dp_table_custom_resistance_user_component_network() {
+        let cfg = make_config(&[
+            (
+                "branches",
+                json!([
+                    { "id": "b1", "from": "a", "to": "b",
+                      "component": { "type": "dpTable", "points": [[0, 0], [1, 1000]], "extrapolate": "linear" } },
+                    { "id": "b2", "from": "a", "to": "b",
+                      "component": { "type": "customResistance",
+                                     "k": { "kTable": [[100, 5], [1000, 2]] }, "area": 0.01, "diameter": 0.1 } },
+                    { "id": "b3", "from": "a", "to": "b",
+                      "component": { "type": "userComponent", "component": "mine",
+                                     "params": { "K": 3 }, "area": 0.01 } },
+                ]),
+            ),
+            ("componentLibrary", json!({ "mine": { "code": MINE } })),
+        ]);
+        assert_eq!(validate(&cfg), Vec::<String>::new());
+    }
+
+    #[test]
+    fn rejects_unsorted_non_finite_dp_table_points() {
+        let mk = |points: Value| validate(&one_branch(json!({ "type": "dpTable", "points": points })));
+        assert!(any(&mk(json!([[1, 0], [0.5, 1]])), "strictly increasing"));
+        assert!(any(&mk(json!([[0, 0]])), "at least 2"));
+        // NaN cannot be written in JSON: build the config and poison a point.
+        let mut cfg = decode_network_config(&one_branch(
+            json!({ "type": "dpTable", "points": [[0, 0], [1, 1]] }),
+        ))
+        .unwrap();
+        if let Schema::DpTable { points, .. } = &mut cfg.branches[0].component {
+            points[1][1] = f64::NAN;
+        }
+        assert!(any(&validate_network(&cfg), "finite"));
+    }
+
+    #[test]
+    fn rejects_bad_custom_resistance_specs() {
+        let mk = |c: Value| validate(&one_branch(c));
+        assert!(any(
+            &mk(json!({ "type": "customResistance", "k": -1, "area": 0.01 })),
+            "non-negative"
+        ));
+        assert!(any(
+            &mk(json!({ "type": "customResistance", "k": { "kTable": [[1, 1]] },
+                        "area": 0.01, "diameter": 0.1 })),
+            "at least 2"
+        ));
+        assert!(any(
+            &mk(json!({ "type": "customResistance", "k": { "kTable": [[2, 1], [1, 1]] },
+                        "area": 0.01, "diameter": 0.1 })),
+            "strictly increasing"
+        ));
+        assert!(any(
+            &mk(json!({ "type": "customResistance", "k": { "kTable": [[1, 1], [2, 1]] },
+                        "area": 0.01 })),
+            "diameter"
+        ));
+    }
+
+    #[test]
+    fn rejects_unknown_library_references_and_non_compiling_code_without_executing() {
+        let cfg = one_branch(json!({ "type": "userComponent", "component": "ghost" }));
+        assert!(any(&validate(&cfg), "unknown componentLibrary entry: ghost"));
+
+        let dummy = json!([{ "id": "d", "from": "a", "to": "b",
+                             "component": { "type": "orifice", "area": 0.01, "cd": 0.6 } }]);
+        let cfg2 = make_config(&[
+            ("branches", dummy.clone()),
+            ("componentLibrary", json!({ "bad": { "code": "fn pressure_drop(args) {" } })),
+        ]);
+        assert!(any(&validate(&cfg2), "does not compile"));
+
+        // Compile-check must not execute: side-effecting code still passes
+        // (the Rhai analogue of `throw new Error('must not run')`).
+        let cfg3 = make_config(&[
+            ("branches", dummy),
+            (
+                "componentLibrary",
+                json!({ "sneak": { "code": "throw \"must not run\";", "format": "inline" } }),
+            ),
+        ]);
+        assert_eq!(validate(&cfg3), Vec::<String>::new());
+    }
+
+    #[test]
+    fn validates_registers_logic_controllers_shapes_and_expression_syntax() {
+        let good = make_config(&[
+            (
+                "settings",
+                json!({ "mode": "transient", "dt": 0.01, "endTime": 0.05,
+                        "tolerance": 1e-9, "maxIterations": 100 }),
+            ),
+            (
+                "branches",
+                json!([{ "id": "d", "from": "a", "to": "b",
+                         "component": { "type": "valve", "area": 0.01, "cd": 0.6, "position": 0.5 } }]),
+            ),
+            ("registers", json!({ "pumpOn": 1 })),
+            (
+                "logic",
+                json!([{ "id": "l1", "on": "stepAccepted", "when": "node('a').P > 1e5",
+                         "set": { "pumpOn": "1 - pumpOn" } }]),
+            ),
+            (
+                "controllers",
+                json!([{ "id": "c1", "type": "pid",
+                         "sense": { "kind": "node", "id": "b", "quantity": "pressure" },
+                         "setpoint": 1.5e5, "gains": { "kp": 1e-6, "ki": 0, "kd": 0 },
+                         "output": { "kind": "valvePosition", "id": "d" },
+                         "limits": { "min": 0, "max": 1 }, "initialOutput": 0.5 }]),
+            ),
+        ]);
+        assert_eq!(validate(&good), Vec::<String>::new());
+
+        let bad = make_config(&[
+            (
+                "logic",
+                json!([{ "id": "l1", "when": "1 +" }, { "id": "l1", "when": "1" }]),
+            ),
+            (
+                "controllers",
+                json!([{ "id": "c1", "type": "pid",
+                         "sense": { "kind": "node", "id": "ghost", "quantity": "pressure" },
+                         "setpoint": 1, "gains": { "kp": 1, "ki": 0, "kd": 0 },
+                         "output": { "kind": "valvePosition", "id": "ghostBranch" } }]),
+            ),
+        ]);
+        let errs = validate(&bad);
+        assert!(any(&errs, "Logic rule l1 when"));
+        assert!(any(&errs, "Duplicate logic rule id"));
+        assert!(any(&errs, "Controller c1 sense references missing node: ghost"));
+        assert!(any(&errs, "Controller c1 output references missing branch: ghostBranch"));
+        // makeConfig is steady-mode: controllers are transient-only.
+        assert!(any(&errs, "Controllers require settings.mode \"transient\""));
+        // Non-finite register / setpoint / gain values are not representable
+        // in JSON: poison the decoded config.
+        let mut cfg = decode_network_config(&bad).unwrap();
+        cfg.registers = Some([("r".to_string(), f64::NAN)].into_iter().collect());
+        if let Some(ControllerConfig::Pid(p)) = cfg.controllers.as_mut().and_then(|c| c.first_mut()) {
+            p.setpoint = f64::NAN;
+            p.gains.kp = f64::INFINITY;
+        }
+        let errs = validate_network(&cfg);
+        assert!(any(&errs, "Register \"r\""));
+        assert!(any(&errs, "Controller c1 setpoint must be a finite number"));
+        assert!(any(&errs, "Controller c1 gains.kp must be a finite number"));
+    }
+
+    #[test]
+    fn logic_accepts_stop_and_reason() {
+        // usercodeIntegration "logic validation additions": the wrong-type
+        // half (stop: 1, reason: 2) is a decode error in the typed schema.
+        let good = make_config(&[
+            (
+                "branches",
+                json!([{ "id": "r1", "from": "a", "to": "b",
+                         "component": { "type": "resistance", "k": 8, "area": 0.01 } }]),
+            ),
+            (
+                "logic",
+                json!([{ "id": "l1", "when": "t > 1", "stop": true, "reason": "done" }]),
+            ),
+        ]);
+        assert_eq!(validate(&good), Vec::<String>::new());
+        let mut bad = good.clone();
+        bad["logic"][0]["stop"] = json!(1);
+        assert!(decode_network_config(&bad).is_err());
     }
 }
