@@ -15,24 +15,39 @@ use openflume_validation::nbs_chilldown::{Station, station_x_m};
 use openflume_validation::ttwf_fluid_front_trace_evaluation::*;
 use openflume_validation::ttwf_trace_evaluation::TTWF_PREREGISTERED_PARAMS;
 
+mod support;
+use support::assert_json_close;
+
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 10f64.powi(-digits) / 2.0, "{a} vs {b} (digits {digits})");
+    assert!(
+        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        "{a} vs {b} (digits {digits})"
+    );
 }
 
 #[test]
 fn echoes_the_fixed_front_configuration_and_matches_the_tt_wf_preregistered_vector() {
-    assert!(TTWF_FLUID_FRONT_PREREGISTERED.fluid_front);
+    const { assert!(TTWF_FLUID_FRONT_PREREGISTERED.fluid_front) };
     assert_eq!(TTWF_FLUID_FRONT_PREREGISTERED.fluid_front_inlet, 1.0);
     // The TT-WF parameter vector under test is the SAME pre-registered
     // vector as the ungated campaign — no second tuning surface.
-    assert_eq!(TTWF_FLUID_FRONT_PREREGISTERED.front_energy_factor, TTWF_PREREGISTERED_PARAMS.front_energy_factor);
+    assert_eq!(
+        TTWF_FLUID_FRONT_PREREGISTERED.front_energy_factor,
+        TTWF_PREREGISTERED_PARAMS.front_energy_factor
+    );
     assert_eq!(
         TTWF_FLUID_FRONT_PREREGISTERED.rewet_hysteresis_offset_k,
         TTWF_PREREGISTERED_PARAMS.rewet_hysteresis_offset_k
     );
     // … and both equal the core defaults (the driver self-checks this too).
-    assert_eq!(TTWF_DEFAULT_PARAMS.front_energy_factor, TTWF_PREREGISTERED_PARAMS.front_energy_factor);
-    assert_eq!(TTWF_DEFAULT_PARAMS.rewet_hysteresis_offset_k, TTWF_PREREGISTERED_PARAMS.rewet_hysteresis_offset_k);
+    assert_eq!(
+        TTWF_DEFAULT_PARAMS.front_energy_factor,
+        TTWF_PREREGISTERED_PARAMS.front_energy_factor
+    );
+    assert_eq!(
+        TTWF_DEFAULT_PARAMS.rewet_hysteresis_offset_k,
+        TTWF_PREREGISTERED_PARAMS.rewet_hysteresis_offset_k
+    );
 }
 
 const TIMES: [f64; 5] = [0.0, 1.0, 2.0, 3.0, 4.0];
@@ -42,7 +57,8 @@ fn extracts_smooth_a_crossings_and_bounds_with_hand_computed_values() {
     // a: 0 → 0.2 → 0.6 → 1 → 1: 0.5 crossing between k=1 and k=2 at
     // 1 + 0.3/0.4 = 1.75; 0.99 crossing between k=2 and k=3 at
     // 2 + 0.39/0.4 = 2.975.
-    let s = summarize_fluid_front_node_history("f1", 10.16, &TIMES, &[0.0, 0.2, 0.6, 1.0, 1.0]).unwrap();
+    let s = summarize_fluid_front_node_history("f1", 10.16, &TIMES, &[0.0, 0.2, 0.6, 1.0, 1.0])
+        .unwrap();
     assert_eq!(s.node_id, "f1");
     close(s.axial_position_m, 10.16, 12);
     close(s.a50_s.unwrap(), 1.75, 12);
@@ -54,7 +70,8 @@ fn extracts_smooth_a_crossings_and_bounds_with_hand_computed_values() {
 
 #[test]
 fn a_front_that_never_arrives_reports_none_crossings_never_fabricated() {
-    let s = summarize_fluid_front_node_history("f3", 30.48, &TIMES, &[0.0, 0.05, 0.1, 0.12, 0.12]).unwrap();
+    let s = summarize_fluid_front_node_history("f3", 30.48, &TIMES, &[0.0, 0.05, 0.1, 0.12, 0.12])
+        .unwrap();
     assert_eq!(s.a50_s, None);
     assert_eq!(s.a99_s, None);
     assert_eq!(s.final_a, 0.12);
@@ -63,7 +80,9 @@ fn a_front_that_never_arrives_reports_none_crossings_never_fabricated() {
 
 #[test]
 fn errors_on_a_history_time_length_mismatch() {
-    let e = summarize_fluid_front_node_history("f1", 10.16, &TIMES, &[0.0, 1.0]).unwrap_err().to_string();
+    let e = summarize_fluid_front_node_history("f1", 10.16, &TIMES, &[0.0, 1.0])
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("alignment contract"), "{e}");
 }
 
@@ -78,8 +97,15 @@ fn anchors_the_inlet_boundary_at_a_1_constant_and_interpolates_to_the_exact_stat
     let times = [0.0, 1.0, 2.0, 3.0];
     let arrivals = fluid_front_station_arrivals(
         &times,
-        &[FrontNode { axial_position_m: 2.0 * station_x_m(Station::S1), fraction: vec![0.0, 0.0, 1.0, 1.0] }],
-        FrontBoundaryOptions { inlet_x_m: 0.0, inlet_a: 1.0, outlet_x_m: 3.0 * station_x_m(Station::S1) },
+        &[FrontNode {
+            axial_position_m: 2.0 * station_x_m(Station::S1),
+            fraction: vec![0.0, 0.0, 1.0, 1.0],
+        }],
+        FrontBoundaryOptions {
+            inlet_x_m: 0.0,
+            inlet_a: 1.0,
+            outlet_x_m: 3.0 * station_x_m(Station::S1),
+        },
         None,
     )
     .unwrap();
@@ -95,11 +121,24 @@ fn the_outlet_anchor_carries_the_upwind_last_internal_node_series() {
     // (x = L), which duplicates the upwind series — so the station-4 field
     // equals the last internal node's series exactly.
     let times = [0.0, 1.0, 2.0, 3.0];
-    let last = FrontNode { axial_position_m: 50.8, fraction: vec![0.0, 0.0, 0.6, 1.0] };
+    let last = FrontNode {
+        axial_position_m: 50.8,
+        fraction: vec![0.0, 0.0, 0.6, 1.0],
+    };
     let arrivals = fluid_front_station_arrivals(
         &times,
-        &[FrontNode { axial_position_m: 10.16, fraction: vec![0.0, 1.0, 1.0, 1.0] }, last],
-        FrontBoundaryOptions { inlet_x_m: 0.0, inlet_a: 1.0, outlet_x_m: 60.96 },
+        &[
+            FrontNode {
+                axial_position_m: 10.16,
+                fraction: vec![0.0, 1.0, 1.0, 1.0],
+            },
+            last,
+        ],
+        FrontBoundaryOptions {
+            inlet_x_m: 0.0,
+            inlet_a: 1.0,
+            outlet_x_m: 60.96,
+        },
         None,
     )
     .unwrap();
@@ -114,8 +153,15 @@ fn a_front_that_never_arrives_yields_none_for_every_station() {
     let times = [0.0, 1.0, 2.0, 3.0];
     let arrivals = fluid_front_station_arrivals(
         &times,
-        &[FrontNode { axial_position_m: 10.16, fraction: vec![0.0, 0.1, 0.2, 0.3] }],
-        FrontBoundaryOptions { inlet_x_m: 0.0, inlet_a: 0.0, outlet_x_m: 60.96 },
+        &[FrontNode {
+            axial_position_m: 10.16,
+            fraction: vec![0.0, 0.1, 0.2, 0.3],
+        }],
+        FrontBoundaryOptions {
+            inlet_x_m: 0.0,
+            inlet_a: 0.0,
+            outlet_x_m: 60.96,
+        },
         None,
     )
     .unwrap();
@@ -128,7 +174,11 @@ fn a_front_that_never_arrives_yields_none_for_every_station() {
 }
 
 fn node(id: &str, density: [f64; 4]) -> TracerAuditNode {
-    TracerAuditNode { id: id.into(), volume_m3: 1.0, density: density.to_vec() }
+    TracerAuditNode {
+        id: id.into(),
+        volume_m3: 1.0,
+        density: density.to_vec(),
+    }
 }
 
 #[test]
@@ -170,7 +220,11 @@ fn a_mismatch_is_reported_not_hidden_scale_referenced() {
     fraction.insert("f1".to_string(), vec![0.0, 0.25]); // claims 0.25 kg stored…
     let audit = fluid_front_tracer_audit(&FluidFrontTracerAuditInput {
         times_s: vec![0.0, 1.0],
-        nodes: vec![TracerAuditNode { id: "f1".into(), volume_m3: 1.0, density: vec![1.0, 1.0] }],
+        nodes: vec![TracerAuditNode {
+            id: "f1".into(),
+            volume_m3: 1.0,
+            density: vec![1.0, 1.0],
+        }],
         fraction,
         inlet_mdot: vec![1.0, 1.0], // …but the boundary supplied 1 kg
         outlet_mdot: vec![0.0, 0.0],
@@ -189,7 +243,11 @@ fn degenerate_single_sample_results_yield_none_not_a_fabricated_zero() {
     fraction.insert("f1".to_string(), vec![0.0]);
     let audit = fluid_front_tracer_audit(&FluidFrontTracerAuditInput {
         times_s: vec![0.0],
-        nodes: vec![TracerAuditNode { id: "f1".into(), volume_m3: 1.0, density: vec![1.0] }],
+        nodes: vec![TracerAuditNode {
+            id: "f1".into(),
+            volume_m3: 1.0,
+            density: vec![1.0],
+        }],
         fraction,
         inlet_mdot: vec![1.0],
         outlet_mdot: vec![0.0],
@@ -197,4 +255,67 @@ fn degenerate_single_sample_results_yield_none_not_a_fabricated_zero() {
         inlet_boundary_a: 1.0,
     });
     assert!(audit.is_none());
+}
+
+// ---- artifact schema (ttwf-fluid-front-trace-case@1) -------------------------------------
+
+#[test]
+fn the_fluid_front_artifact_round_trips_and_extends_the_ttwf_solve_record() {
+    let ttwf = serde_json::json!({
+        "schema": "ttwf-fluid-front-trace-case@1",
+        "commitSha": "abc", "measuredAt": "2026-01-01T00:00:00Z", "datasetVersion": "v",
+        "runId": "nbs9264-fig12", "closure": "ttWf+fluidFront",
+        "ttwfParams": {"frontEnergyFactor": 1, "rewetHysteresisOffsetK": 2},
+        "fluidFrontConfig": {"fluidFront": true, "fluidFrontInlet": 1},
+        "crossFluidExtrapolation": true,
+        "config": {
+            "fluidName": "Nitrogen", "segments": 6, "lengthM": 60.96, "drivingPressurePa": 596000,
+            "outletPressurePa": 101325, "outletTemperatureK": 300, "initialTemperatureK": 306.8,
+            "dtS": 10, "endTimeS": 300, "timeStepping": "fixed", "outletWallCoupling": "upwind",
+            "solidProperties": "ofhc-copper", "closureParams": "defaults (untouched)",
+        },
+        "solve": {
+            "status": "timeout", "converged": false, "aborted": true, "timedOut": true, "solveWallS": 9, "steps": 3,
+            "hFloorClampCount": 0,
+            "statePHFallbackCount": {"freshFactory": 0, "propsSI": 0, "saturationDome": 0, "lastResort": 0},
+            "darrHartwig": {
+                "validityClamps": {"relin": 0, "twetCrit": 0, "tvapLimit": 0, "frontDistance": 0, "regimeCollapse": 0},
+                "propertyFailureCount": 0, "missingWallTempCount": 0,
+            },
+            "ttWf": {
+                "fWetClampCount": 0, "latchSetCount": 0, "latchClearCount": 0, "invalidInputCount": 0,
+                "energyLimiterCount": 0, "supplyLimiterCount": 0, "notIntegratedCount": 0,
+            },
+            "acceptedSteps": 3, "rejectedSteps": 0,
+            "fluidFront": {"boundsClampCount": 0, "invalidInputCount": 0, "commitCount": 3},
+        },
+        "tracer": {
+            "relativeError": 0, "dStoredTracerKg": 1, "integralBoundaryInfluxKg": 1, "scaleKg": 1,
+            "method": FLUID_FRONT_TRACER_AUDIT_METHOD,
+        },
+        "kneeThresholdK": 111.3, "rateHalfWindowS": 10, "stations": [],
+        "pooled": {"nStations": 0, "nSamples": 0},
+        "front150": {
+            "model": {"arrivals": [], "missingStations": [], "complete": true},
+            "data": {"arrivals": [], "missingStations": [], "complete": true},
+            "discordantPairs": 0,
+        },
+        "scalar": {"thresholdK": 111.3},
+        "modelStationTraces": [],
+        "fluidFront": {
+            "timesS": [0, 10], "boundary": {"f0": 1},
+            "perNode": [{"nodeId": "f1", "axialPositionM": 10, "a50S": 3, "finalA": 1, "minA": 0, "maxA": 1}],
+            "perStation": [{"station": 1, "a99S": 4}],
+            "histories": {"f1": {"axialPositionM": 10, "fraction": [0, 1]}},
+        },
+    });
+    let a: TtWfFluidFrontTraceCaseArtifact = serde_json::from_value(ttwf.clone()).unwrap();
+    assert_eq!(a.solve.fluid_front.commit_count, 3);
+    assert_eq!(
+        a.solve.base.status,
+        openflume_validation::ttwf_trace_evaluation::CaseSolveStatus::Timeout
+    );
+    assert_eq!(a.fluid_front.as_ref().unwrap().per_node[0].a50_s, Some(3.0));
+    let back = serde_json::to_value(&a).unwrap();
+    assert_json_close(&back, &ttwf, 0.0, "artifact");
 }

@@ -113,7 +113,10 @@ fn carries_run_conditions_provenance_and_digitizer_uncertainty_on_every_trace() 
     for r in runs() {
         let f = &r.provenance.source_file;
         assert!(f.starts_with("nbs9264_fig") && f.ends_with(".csv"), "{f}");
-        assert!(f["nbs9264_fig".len()..].starts_with(|c: char| c.is_ascii_digit()), "{f}");
+        assert!(
+            f["nbs9264_fig".len()..].starts_with(|c: char| c.is_ascii_digit()),
+            "{f}"
+        );
         assert!(r.provenance.citation.contains("NBS Report 9264"));
         assert!(r.pdf_page > 22);
         assert!((r.driving_pressure.pa - r.driving_pressure.atm * 101325.0).abs() <= 1.0);
@@ -132,12 +135,23 @@ fn carries_run_conditions_provenance_and_digitizer_uncertainty_on_every_trace() 
 #[test]
 fn trust_is_a_function_of_the_runs_qc_flags_never_of_the_inlet_condition() {
     for r in runs() {
-        let compromised = r.traces.iter().any(|t| t.qc.flags.iter().any(|f| RUN_COMPROMISING_QC_FLAGS.contains(f)));
+        let compromised = r.traces.iter().any(|t| {
+            t.qc.flags
+                .iter()
+                .any(|f| RUN_COMPROMISING_QC_FLAGS.contains(f))
+        });
         assert_eq!(
             r.calibration_tier,
-            if compromised { TraceCalibrationTier::DiagnosticOnly } else { TraceCalibrationTier::Trusted }
+            if compromised {
+                TraceCalibrationTier::DiagnosticOnly
+            } else {
+                TraceCalibrationTier::Trusted
+            }
         );
-        assert_eq!(run_tier_from_qc(r.traces.iter().map(|t| &t.qc)), r.calibration_tier);
+        assert_eq!(
+            run_tier_from_qc(r.traces.iter().map(|t| &t.qc)),
+            r.calibration_tier
+        );
     }
 }
 
@@ -145,11 +159,24 @@ fn trust_is_a_function_of_the_runs_qc_flags_never_of_the_inlet_condition() {
 fn trusted_is_figs_02_05_10_to_14() {
     assert_eq!(
         ids(&nbs_trusted_trace_runs()),
-        ["nbs9264-fig02", "nbs9264-fig05", "nbs9264-fig10", "nbs9264-fig11", "nbs9264-fig12", "nbs9264-fig13", "nbs9264-fig14"]
+        [
+            "nbs9264-fig02",
+            "nbs9264-fig05",
+            "nbs9264-fig10",
+            "nbs9264-fig11",
+            "nbs9264-fig12",
+            "nbs9264-fig13",
+            "nbs9264-fig14"
+        ]
     );
     assert_eq!(
         ids(&nbs_trusted_saturated_trace_runs()),
-        ["nbs9264-fig02", "nbs9264-fig10", "nbs9264-fig11", "nbs9264-fig12"]
+        [
+            "nbs9264-fig02",
+            "nbs9264-fig10",
+            "nbs9264-fig11",
+            "nbs9264-fig12"
+        ]
     );
     for r in nbs_trusted_saturated_trace_runs() {
         assert_eq!(r.inlet_condition, LiquidState::Saturated);
@@ -161,13 +188,21 @@ fn trusted_is_figs_02_05_10_to_14() {
 fn diagnostic_only_is_the_runs_with_overlapping_cold_tails_or_a_pre_t0_valve_opening() {
     assert_eq!(
         ids(&nbs_diagnostic_trace_runs()),
-        ["nbs9264-fig03", "nbs9264-fig04", "nbs9264-fig06", "nbs9264-fig07"]
+        [
+            "nbs9264-fig03",
+            "nbs9264-fig04",
+            "nbs9264-fig06",
+            "nbs9264-fig07"
+        ]
     );
     for r in nbs_diagnostic_trace_runs() {
         assert_eq!(r.calibration_tier, TraceCalibrationTier::DiagnosticOnly);
     }
     // Trusted + diagnostic partition the corpus.
-    assert_eq!(nbs_trusted_trace_runs().len() + nbs_diagnostic_trace_runs().len(), runs().len());
+    assert_eq!(
+        nbs_trusted_trace_runs().len() + nbs_diagnostic_trace_runs().len(),
+        runs().len()
+    );
 }
 
 fn min(v: &[f64]) -> f64 {
@@ -200,11 +235,19 @@ fn fig12_stn4_clicker_gold_fully_clicked_to_the_86k_plateau() {
 fn fig11_stns_1_to_3_stop_before_the_cold_plateau_stn4_usable() {
     let r = run("nbs9264-fig11");
     for i in 0..3 {
-        assert!(r.traces[i].qc.flags.contains(&TraceQcFlag::TruncatedColdTail));
+        assert!(
+            r.traces[i]
+                .qc
+                .flags
+                .contains(&TraceQcFlag::TruncatedColdTail)
+        );
         assert!(!r.traces[i].qc.cold_tail_usable);
     }
     assert!(r.traces[3].qc.cold_tail_usable);
-    let usable: Vec<u8> = cold_tail_usable_traces(r).iter().map(|t| t.station.id()).collect();
+    let usable: Vec<u8> = cold_tail_usable_traces(r)
+        .iter()
+        .map(|t| t.station.id())
+        .collect();
     assert_eq!(usable, [4]);
 }
 
@@ -213,7 +256,10 @@ fn sparse_original_markers_flag_agrees_with_marker_counts_corpus_wide() {
     for r in runs() {
         for tr in &r.traces {
             let sparse = tr.original_marker_count < SPARSE_MARKER_THRESHOLD;
-            assert_eq!(tr.qc.flags.contains(&TraceQcFlag::SparseOriginalMarkers), sparse);
+            assert_eq!(
+                tr.qc.flags.contains(&TraceQcFlag::SparseOriginalMarkers),
+                sparse
+            );
         }
     }
     // Clicker gold (2026-08-13): every station has ≥ 9 hand-clicked
@@ -305,11 +351,19 @@ fn data_integrity_times_ascending_values_finite_in_a_loose_band() {
 #[test]
 fn each_run_spans_its_metadata_time_span_and_starts_near_ambient() {
     for r in runs() {
-        let t_max = r.traces.iter().map(|t| t.times_s[t.times_s.len() - 1]).fold(f64::NEG_INFINITY, f64::max);
+        let t_max = r
+            .traces
+            .iter()
+            .map(|t| t.times_s[t.times_s.len() - 1])
+            .fold(f64::NEG_INFINITY, f64::max);
         assert!((t_max - r.time_span_s).abs() < 0.01);
         // Every run's warmest station sample is in the ambient band (the
         // report states the line starts ~ambient, ~270–300 K).
-        let warmest = r.traces.iter().map(|t| t.wall_temps_k[0]).fold(f64::NEG_INFINITY, f64::max);
+        let warmest = r
+            .traces
+            .iter()
+            .map(|t| t.wall_temps_k[0])
+            .fold(f64::NEG_INFINITY, f64::max);
         assert!(warmest > 240.0 && warmest < 310.0);
     }
 }
@@ -319,13 +373,33 @@ fn physically_suspect_low_t_regions_are_qc_marked_not_asserted_valid() {
     // fig02: stn3/4 knees cross at t~66 s in the hand-clicked gold data
     // (low-T crossing; NBS attributes such crossings to measurement error).
     let fig02 = run("nbs9264-fig02");
-    assert!(fig02.traces[2].qc.flags.contains(&TraceQcFlag::CurveCrossingRegion));
-    assert!(fig02.traces[3].qc.flags.contains(&TraceQcFlag::CurveCrossingRegion));
+    assert!(
+        fig02.traces[2]
+            .qc
+            .flags
+            .contains(&TraceQcFlag::CurveCrossingRegion)
+    );
+    assert!(
+        fig02.traces[3]
+            .qc
+            .flags
+            .contains(&TraceQcFlag::CurveCrossingRegion)
+    );
     // fig10: the auto-pipeline stn3/4 low-T crossing was a chaining
     // artifact — the clicker gold data has NO crossing, so no flag.
     let fig10 = run("nbs9264-fig10");
-    assert!(!fig10.traces[2].qc.flags.contains(&TraceQcFlag::CurveCrossingRegion));
-    assert!(!fig10.traces[3].qc.flags.contains(&TraceQcFlag::CurveCrossingRegion));
+    assert!(
+        !fig10.traces[2]
+            .qc
+            .flags
+            .contains(&TraceQcFlag::CurveCrossingRegion)
+    );
+    assert!(
+        !fig10.traces[3]
+            .qc
+            .flags
+            .contains(&TraceQcFlag::CurveCrossingRegion)
+    );
     // fig03: all four cold tails overlap → per-station tails unattributable.
     for tr in &run("nbs9264-fig03").traces {
         assert!(tr.qc.flags.contains(&TraceQcFlag::AmbiguousTailAssignment));
@@ -350,7 +424,9 @@ fn embedded_sha256_matches_the_source_csvs_on_disk() {
         hash.update([0u8]);
         assert_eq!(
             nbs9264_source_text(f).unwrap().as_bytes(),
-            fs::read(digitized_dir().join("chilldown").join(f)).unwrap().as_slice()
+            fs::read(digitized_dir().join("chilldown").join(f))
+                .unwrap()
+                .as_slice()
         );
     }
     let disk: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
@@ -362,7 +438,8 @@ fn embedded_sha256_matches_the_source_csvs_on_disk() {
 fn parsed_run_data_row_counts_match_an_independent_csv_reparse() {
     let mut total = 0;
     for raw in nbs9264_trace_run_data() {
-        let text = fs::read_to_string(digitized_dir().join("chilldown").join(&raw.source_file)).unwrap();
+        let text =
+            fs::read_to_string(digitized_dir().join("chilldown").join(&raw.source_file)).unwrap();
         let rows: Vec<&str> = text
             .split('\n')
             .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("time_s,"))
@@ -388,7 +465,9 @@ fn provenance_guard_rejects_the_positions_implied_by_the_bad_list() {
     // station 1; the other three are wrong and must be rejected.
     assert_eq!(station_id_from_source_m(6.1).unwrap(), Station::S1);
     for ft in [60.0, 100.0, 140.0] {
-        let e = station_id_from_source_m(ft_to_m(ft)).unwrap_err().to_string();
+        let e = station_id_from_source_m(ft_to_m(ft))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("known-bad"), "{e}");
     }
     assert_eq!(NBS9264_KNOWN_BAD_STATION_FT, [20.0, 60.0, 100.0, 140.0]);
@@ -436,9 +515,18 @@ fn the_curated_corpus_validates() {
 
 #[test]
 fn condition_id_mapping_with_pressure_agreement() {
-    assert_eq!(run("nbs9264-fig02").condition_id.as_deref(), Some("satLH2-P74.97"));
-    assert_eq!(run("nbs9264-fig12").condition_id.as_deref(), Some("satLN2-P86.73"));
-    assert_eq!(run("nbs9264-fig07").condition_id.as_deref(), Some("subLH2-P161.7"));
+    assert_eq!(
+        run("nbs9264-fig02").condition_id.as_deref(),
+        Some("satLH2-P74.97")
+    );
+    assert_eq!(
+        run("nbs9264-fig12").condition_id.as_deref(),
+        Some("satLN2-P86.73")
+    );
+    assert_eq!(
+        run("nbs9264-fig07").condition_id.as_deref(),
+        Some("subLH2-P161.7")
+    );
     // figs 10/11 (sat LN2 2.5/3.4 atm) have no Table-6 counterpart.
     assert_eq!(run("nbs9264-fig10").condition_id, None);
     assert_eq!(run("nbs9264-fig11").condition_id, None);
@@ -472,9 +560,17 @@ fn fig02_stn4_smooth_knee_crossing_lands_near_the_table6_chilldown_time() {
 fn raw_run_data_equals_the_typescript_generated_module() {
     let g = golden("nbs_data.json");
     assert_eq!(g["version"], nbs_trace_dataset().version);
-    assert_eq!(g["sourceHash"].as_str().unwrap(), nbs9264_source_hash_sha256());
+    assert_eq!(
+        g["sourceHash"].as_str().unwrap(),
+        nbs9264_source_hash_sha256()
+    );
     assert_eq!(g["totalSamples"], 10_195);
-    let want_files: Vec<&str> = g["sourceFiles"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+    let want_files: Vec<&str> = g["sourceFiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
     assert_eq!(want_files, nbs9264_source_files());
 
     let have: Vec<Value> = nbs9264_trace_run_data()

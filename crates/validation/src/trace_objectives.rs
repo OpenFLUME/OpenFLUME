@@ -470,6 +470,7 @@ pub struct TraceFeatureOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeakCoolingRate {
+    #[serde(rename = "rateKperS")]
     pub rate_k_per_s: f64,
     pub time_s: f64,
 }

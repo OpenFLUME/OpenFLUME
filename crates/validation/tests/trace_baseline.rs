@@ -16,7 +16,10 @@ use openflume_validation::trace_baseline::*;
 use openflume_validation::trace_objectives::{StationTraceRef, TraceSample};
 
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 10f64.powi(-digits) / 2.0, "{a} vs {b} (digits {digits})");
+    assert!(
+        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        "{a} vs {b} (digits {digits})"
+    );
 }
 
 /// `T(x, t) = 300 − x − t` on a 3-node wall grid at 0 / 30.48 / 60.96 m —
@@ -26,7 +29,10 @@ fn synthetic_model(times_s: &[f64]) -> ModelWallHistory {
     let wall_x_m = vec![0.0, 30.48, 60.96];
     ModelWallHistory {
         times_s: times_s.to_vec(),
-        wall_traces_k: wall_x_m.iter().map(|x| times_s.iter().map(|t| 300.0 - x - t).collect()).collect(),
+        wall_traces_k: wall_x_m
+            .iter()
+            .map(|x| times_s.iter().map(|t| 300.0 - x - t).collect())
+            .collect(),
         wall_x_m,
         ..Default::default()
     }
@@ -66,7 +72,10 @@ fn station_4_is_bracketed_by_the_outlet_wall_node_at_60_96_m() {
 fn solve_plan_covers_exactly_the_7_trusted_corpus_runs() {
     let mut plan: Vec<&str> = TRACE_BASELINE_SOLVE_PLAN.iter().map(|s| s.run_id).collect();
     plan.sort_unstable();
-    let mut trusted: Vec<&str> = nbs_trusted_trace_runs().iter().map(|r| r.run_id.as_str()).collect();
+    let mut trusted: Vec<&str> = nbs_trusted_trace_runs()
+        .iter()
+        .map(|r| r.run_id.as_str())
+        .collect();
     trusted.sort_unstable();
     assert_eq!(plan, trusted);
 }
@@ -79,7 +88,13 @@ fn lh2_runs_use_parahydrogen_n6_dt_2_5_ln2_runs_nitrogen_n6_dt_10() {
         assert_eq!(spec.dt_s, 2.5);
         assert_eq!(spec.segments, 6);
     }
-    for id in ["nbs9264-fig10", "nbs9264-fig11", "nbs9264-fig12", "nbs9264-fig13", "nbs9264-fig14"] {
+    for id in [
+        "nbs9264-fig10",
+        "nbs9264-fig11",
+        "nbs9264-fig12",
+        "nbs9264-fig13",
+        "nbs9264-fig14",
+    ] {
         let spec = solve_spec_for_run(id).unwrap();
         assert_eq!(spec.fluid_name, "Nitrogen");
         assert_eq!(spec.dt_s, 10.0);
@@ -102,7 +117,10 @@ fn rejects_diagnostic_only_runs() {
 }
 
 fn data_sample(tr: &openflume_validation::nbs_trace_corpus::CorpusWallTempTrace) -> TraceSample {
-    TraceSample { times_s: tr.times_s.clone(), values_k: tr.wall_temps_k.clone() }
+    TraceSample {
+        times_s: tr.times_s.clone(),
+        values_k: tr.wall_temps_k.clone(),
+    }
 }
 
 #[test]
@@ -112,7 +130,10 @@ fn per_station_identity_a_model_equal_to_the_data_gives_exactly_zero_error() {
             let cmp = compare_station_trace(
                 &data_sample(tr),
                 tr,
-                StationComparisonOptions { knee_threshold_k: data_native_knee_threshold_k(run), rate_half_window_s: 5.0 },
+                StationComparisonOptions {
+                    knee_threshold_k: data_native_knee_threshold_k(run),
+                    rate_half_window_s: 5.0,
+                },
             )
             .unwrap();
             assert_eq!(cmp.metrics.rmse_k, Some(0.0));
@@ -178,7 +199,10 @@ fn qc_truncated_tails_exclude_cold_side_features_on_the_data_side_never_imputed(
     let cmp = compare_station_trace(
         &data_sample(stn1),
         stn1,
-        StationComparisonOptions { knee_threshold_k: data_native_knee_threshold_k(fig11), rate_half_window_s: 5.0 },
+        StationComparisonOptions {
+            knee_threshold_k: data_native_knee_threshold_k(fig11),
+            rate_half_window_s: 5.0,
+        },
     )
     .unwrap();
     assert!(!cmp.cold_tail_usable);
@@ -195,7 +219,11 @@ fn qc_truncated_tails_exclude_cold_side_features_on_the_data_side_never_imputed(
     let refs: Vec<StationTraceRef<'_>> = fig11
         .traces
         .iter()
-        .map(|t| StationTraceRef { station: t.station, times_s: &t.times_s, values_k: &t.wall_temps_k })
+        .map(|t| StationTraceRef {
+            station: t.station,
+            times_s: &t.times_s,
+            values_k: &t.wall_temps_k,
+        })
         .collect();
     let ordering = guarded_front_ordering_150k(&refs).unwrap();
     assert!(ordering.missing_stations.is_empty());
@@ -206,7 +234,10 @@ fn qc_truncated_tails_exclude_cold_side_features_on_the_data_side_never_imputed(
 #[test]
 fn fig11_stns_1_to_3_keep_mid_front_features_but_lose_cold_side_ones() {
     let fig11 = get_trace_run("nbs9264-fig11").unwrap();
-    let opts = |run| StationComparisonOptions { knee_threshold_k: data_native_knee_threshold_k(run), rate_half_window_s: 5.0 };
+    let opts = |run| StationComparisonOptions {
+        knee_threshold_k: data_native_knee_threshold_k(run),
+        rate_half_window_s: 5.0,
+    };
     for st in 0..3 {
         let tr = &fig11.traces[st];
         let cmp = compare_station_trace(&data_sample(tr), tr, opts(fig11)).unwrap();
@@ -231,15 +262,24 @@ fn knee_threshold_is_the_data_native_tsat_p_drive_plus_15k_convention() {
 
 #[test]
 fn onset_below_threshold_290_when_the_record_starts_above_290k_else_drop_from_start_5() {
-    let a = TraceSample { times_s: vec![0.0, 1.0], values_k: vec![300.0, 250.0] };
+    let a = TraceSample {
+        times_s: vec![0.0, 1.0],
+        values_k: vec![300.0, 250.0],
+    };
     assert_eq!(onset_options_for(&a).1, OnsetConvention::BelowThreshold290);
-    let b = TraceSample { times_s: vec![0.0, 1.0], values_k: vec![285.0, 250.0] };
+    let b = TraceSample {
+        times_s: vec![0.0, 1.0],
+        values_k: vec![285.0, 250.0],
+    };
     assert_eq!(onset_options_for(&b).1, OnsetConvention::DropFromStart5);
 }
 
 #[test]
 fn the_run_rate_half_window_is_the_max_over_model_and_data_adaptive_windows() {
-    let coarse = TraceSample { times_s: vec![0.0, 10.0, 20.0, 30.0], values_k: vec![300.0, 250.0, 200.0, 150.0] }; // 3·dt = 30
+    let coarse = TraceSample {
+        times_s: vec![0.0, 10.0, 20.0, 30.0],
+        values_k: vec![300.0, 250.0, 200.0, 150.0],
+    }; // 3·dt = 30
     let fine = TraceSample {
         times_s: vec![0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0],
         values_k: vec![300.0, 290.0, 280.0, 270.0, 260.0, 250.0, 240.0],
@@ -250,12 +290,26 @@ fn the_run_rate_half_window_is_the_max_over_model_and_data_adaptive_windows() {
 
 #[test]
 fn guarded_front_ordering_150k_drops_final_interval_crossings_into_missing_stations() {
-    let t1 = TraceSample { times_s: vec![0.0, 1.0, 2.0], values_k: vec![300.0, 200.0, 90.0] };
-    let t2 = TraceSample { times_s: vec![0.0, 1.0, 2.0, 3.0], values_k: vec![300.0, 200.0, 90.0, 85.0] };
+    let t1 = TraceSample {
+        times_s: vec![0.0, 1.0, 2.0],
+        values_k: vec![300.0, 200.0, 90.0],
+    };
+    let t2 = TraceSample {
+        times_s: vec![0.0, 1.0, 2.0, 3.0],
+        values_k: vec![300.0, 200.0, 90.0, 85.0],
+    };
     let ordering = guarded_front_ordering_150k(&[
         // crosses 150 K between the last two samples only → guard fires.
-        StationTraceRef { station: Station::S1, times_s: &t1.times_s, values_k: &t1.values_k },
-        StationTraceRef { station: Station::S2, times_s: &t2.times_s, values_k: &t2.values_k },
+        StationTraceRef {
+            station: Station::S1,
+            times_s: &t1.times_s,
+            values_k: &t1.values_k,
+        },
+        StationTraceRef {
+            station: Station::S2,
+            times_s: &t2.times_s,
+            values_k: &t2.values_k,
+        },
     ])
     .unwrap();
     assert_eq!(ordering.missing_stations, [Station::S1]);
@@ -276,7 +330,10 @@ fn compare_station_trace_wires_qc_weight_and_both_feature_sets_through() {
     let cmp = compare_station_trace(
         &model,
         data,
-        StationComparisonOptions { knee_threshold_k: data_native_knee_threshold_k(run), rate_half_window_s: 5.0 },
+        StationComparisonOptions {
+            knee_threshold_k: data_native_knee_threshold_k(run),
+            rate_half_window_s: 5.0,
+        },
     )
     .unwrap();
     close(cmp.metrics.rmse_k.unwrap(), 5.0, 9);
@@ -296,16 +353,29 @@ struct Unified {
 }
 
 fn unified() -> Unified {
-    let run = nbs_trusted_trace_runs().into_iter().find(|r| r.run_id == "nbs9264-fig12").unwrap();
+    let run = nbs_trusted_trace_runs()
+        .into_iter()
+        .find(|r| r.run_id == "nbs9264-fig12")
+        .unwrap();
     let times_s = [0.0, 10.0, 20.0, 30.0];
     let base = synthetic_model(&times_s);
     // Pressure falls linearly from 4 bar at the inlet to 1.1 bar at the exit.
     let fluid_x_m = vec![0.0, 30.48, 60.96];
     let pressure_traces_pa = fluid_x_m
         .iter()
-        .map(|x| times_s.iter().map(|_| 4e5 - ((4e5 - 1.1e5) * x) / 60.96).collect())
+        .map(|x| {
+            times_s
+                .iter()
+                .map(|_| 4e5 - ((4e5 - 1.1e5) * x) / 60.96)
+                .collect()
+        })
         .collect();
-    Unified { run, base, fluid_x_m, pressure_traces_pa }
+    Unified {
+        run,
+        base,
+        fluid_x_m,
+        pressure_traces_pa,
+    }
 }
 
 fn tsat(p: f64) -> f64 {
@@ -323,7 +393,10 @@ fn with_model_pressures_the_threshold_is_tsat_p_local_plus_15k_at_each_station()
     let cmp = compare_run_traces(
         u.run,
         &model,
-        &CompareRunOptions { saturation_temperature_k: Some(&tsat), ..Default::default() },
+        &CompareRunOptions {
+            saturation_temperature_k: Some(&tsat),
+            ..Default::default()
+        },
     )
     .unwrap();
     assert_eq!(cmp.knee_definition, KneeDefinition::LocalSaturation);
@@ -350,13 +423,20 @@ fn the_data_knee_uses_the_identical_threshold() {
     let cmp = compare_run_traces(
         u.run,
         &model,
-        &CompareRunOptions { saturation_temperature_k: Some(&tsat), ..Default::default() },
+        &CompareRunOptions {
+            saturation_temperature_k: Some(&tsat),
+            ..Default::default()
+        },
     )
     .unwrap();
     for s in &cmp.stations {
         if s.cold_tail_usable && s.data_features.knee_time_s.is_available() {
             let tr = &u.run.traces[s.station.index()];
-            let min = tr.wall_temps_k.iter().copied().fold(f64::INFINITY, f64::min);
+            let min = tr
+                .wall_temps_k
+                .iter()
+                .copied()
+                .fold(f64::INFINITY, f64::min);
             assert!(min < s.knee_threshold_k);
         }
     }
@@ -383,13 +463,19 @@ fn the_margin_is_a_parameter() {
     let a = compare_run_traces(
         u.run,
         &model,
-        &CompareRunOptions { saturation_temperature_k: Some(&tsat), knee_margin_k: Some(30.0) },
+        &CompareRunOptions {
+            saturation_temperature_k: Some(&tsat),
+            knee_margin_k: Some(30.0),
+        },
     )
     .unwrap();
     let b = compare_run_traces(
         u.run,
         &model,
-        &CompareRunOptions { saturation_temperature_k: Some(&tsat), ..Default::default() },
+        &CompareRunOptions {
+            saturation_temperature_k: Some(&tsat),
+            ..Default::default()
+        },
     )
     .unwrap();
     for (i, k) in a.knee_thresholds_k.iter().enumerate() {

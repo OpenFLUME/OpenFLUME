@@ -62,7 +62,11 @@ fn interpolation_errors_on_bad_input() {
 fn interpolates_every_time_slice_to_the_station() {
     // Three nodes at 0/10/20 m; field T(x,k) = x + 100*k (linear in x ⇒ exact).
     let x_pos = [0.0, 10.0, 20.0];
-    let traces = vec![vec![0.0, 100.0, 200.0], vec![10.0, 110.0, 210.0], vec![20.0, 120.0, 220.0]];
+    let traces = vec![
+        vec![0.0, 100.0, 200.0],
+        vec![10.0, 110.0, 210.0],
+        vec![20.0, 120.0, 220.0],
+    ];
     let s = interpolate_trace_to_station(&x_pos, &traces, 15.0).unwrap();
     assert_eq!(s, [15.0, 115.0, 215.0]);
 }
@@ -71,7 +75,10 @@ fn interpolates_every_time_slice_to_the_station() {
 fn trace_interpolation_clamps_beyond_the_last_node() {
     let x_pos = [0.0, 10.0, 20.0];
     let traces = vec![vec![0.0, 5.0], vec![10.0, 15.0], vec![20.0, 25.0]];
-    assert_eq!(interpolate_trace_to_station(&x_pos, &traces, 25.0).unwrap(), [20.0, 25.0]);
+    assert_eq!(
+        interpolate_trace_to_station(&x_pos, &traces, 25.0).unwrap(),
+        [20.0, 25.0]
+    );
 }
 
 #[test]
@@ -105,18 +112,30 @@ fn crossing_brackets_the_naive_step_answer() {
 fn handles_direction_above() {
     let times = [0.0, 1.0, 2.0, 3.0];
     let values = [10.0, 30.0, 50.0, 70.0]; // crosses 40 between k=1 and k=2
-    let t = threshold_crossing_time(&times, &values, 40.0, CrossingDirection::Above).unwrap().unwrap();
+    let t = threshold_crossing_time(&times, &values, 40.0, CrossingDirection::Above)
+        .unwrap()
+        .unwrap();
     close(t, 1.5, 5e-13);
 }
 
 #[test]
 fn returns_times_0_when_already_past_the_threshold_at_record_start() {
-    assert_eq!(cross(&[5.0, 10.0, 15.0], &[50.0, 40.0, 30.0], 100.0), Some(5.0));
+    assert_eq!(
+        cross(&[5.0, 10.0, 15.0], &[50.0, 40.0, 30.0], 100.0),
+        Some(5.0)
+    );
 }
 
 #[test]
 fn returns_none_for_a_non_crossing_trace() {
-    assert_eq!(cross(&[0.0, 10.0, 20.0, 30.0], &[300.0, 250.0, 200.0, 150.0], 100.0), None);
+    assert_eq!(
+        cross(
+            &[0.0, 10.0, 20.0, 30.0],
+            &[300.0, 250.0, 200.0, 150.0],
+            100.0
+        ),
+        None
+    );
 }
 
 #[test]
@@ -125,7 +144,11 @@ fn non_monotone_convention_first_crossing_is_returned() {
     let times = [0.0, 1.0, 2.0, 3.0, 4.0];
     let values = [300.0, 150.0, 90.0, 150.0, 80.0];
     // first crossing between k=1 (150) and k=2 (90): t = 1 + (150−100)/(150−90)
-    close(cross(&times, &values, 100.0).unwrap(), 1.0 + 50.0 / 60.0, 5e-10);
+    close(
+        cross(&times, &values, 100.0).unwrap(),
+        1.0 + 50.0 / 60.0,
+        5e-10,
+    );
 }
 
 #[test]

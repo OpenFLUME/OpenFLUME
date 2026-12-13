@@ -385,7 +385,10 @@ pub fn schumann_run_from_result(
 
 /// Solve one case and compare the wall temperature with the closed form
 /// (`runSchumannCase`; `solve` is the transient solver).
-pub fn run_schumann_case(solve: crate::TransientSolver<'_>, spec: &SchumannSpec) -> Result<SchumannRun> {
+pub fn run_schumann_case(
+    solve: crate::TransientSolver<'_>,
+    spec: &SchumannSpec,
+) -> Result<SchumannRun> {
     let cfg = build_schumann_network(spec)?;
     let t0 = std::time::Instant::now();
     let res = solve(&cfg)?;

@@ -397,6 +397,7 @@ pub struct StationCaseFeatures {
     pub knee_s: ModelDataPairWithReason,
     #[serde(rename = "drop150to50S")]
     pub drop_150_to_50_s: ModelDataPairWithReason,
+    #[serde(rename = "peakRateKperS")]
     pub peak_rate_k_per_s: PeakRateFeature,
     pub plateau_fraction: ModelDataPairWithReason,
 }

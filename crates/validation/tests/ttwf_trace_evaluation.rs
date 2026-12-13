@@ -13,16 +13,28 @@ use openflume_core::tt_wf::TTWF_DEFAULT_PARAMS;
 use openflume_validation::nbs_chilldown::{Station, station_x_m};
 use openflume_validation::ttwf_trace_evaluation::*;
 
+mod support;
+use support::assert_json_close;
+
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 10f64.powi(-digits) / 2.0, "{a} vs {b} (digits {digits})");
+    assert!(
+        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        "{a} vs {b} (digits {digits})"
+    );
 }
 
 #[test]
 fn preregistered_params_equal_the_core_tt_wf_defaults() {
     // The evaluation driver self-checks this at startup and refuses to run
     // on drift; this test is the suite-level pin of the same contract.
-    assert_eq!(TTWF_DEFAULT_PARAMS.front_energy_factor, TTWF_PREREGISTERED_PARAMS.front_energy_factor);
-    assert_eq!(TTWF_DEFAULT_PARAMS.rewet_hysteresis_offset_k, TTWF_PREREGISTERED_PARAMS.rewet_hysteresis_offset_k);
+    assert_eq!(
+        TTWF_DEFAULT_PARAMS.front_energy_factor,
+        TTWF_PREREGISTERED_PARAMS.front_energy_factor
+    );
+    assert_eq!(
+        TTWF_DEFAULT_PARAMS.rewet_hysteresis_offset_k,
+        TTWF_PREREGISTERED_PARAMS.rewet_hysteresis_offset_k
+    );
 }
 
 const TIMES: [f64; 5] = [0.0, 1.0, 2.0, 3.0, 4.0];
@@ -57,9 +69,21 @@ fn extracts_latch_transitions_smooth_f_wet_crossings_and_compressed_regime_runs(
     assert_eq!(
         s.regime_runs,
         [
-            TtWfRegimeRun { regime: TtWfRegime::Fb, from_s: 0.0, to_s: 1.0 },
-            TtWfRegimeRun { regime: TtWfRegime::Nb, from_s: 2.0, to_s: 3.0 },
-            TtWfRegimeRun { regime: TtWfRegime::Db, from_s: 4.0, to_s: 4.0 },
+            TtWfRegimeRun {
+                regime: TtWfRegime::Fb,
+                from_s: 0.0,
+                to_s: 1.0
+            },
+            TtWfRegimeRun {
+                regime: TtWfRegime::Nb,
+                from_s: 2.0,
+                to_s: 3.0
+            },
+            TtWfRegimeRun {
+                regime: TtWfRegime::Db,
+                from_s: 4.0,
+                to_s: 4.0
+            },
         ]
     );
 }
@@ -77,7 +101,14 @@ fn never_latched_never_arrived_histories_report_none_not_fabricated_times() {
     assert_eq!(s.f_wet_50_s, None);
     assert_eq!(s.f_wet_99_s, None);
     assert_eq!(s.latch_set_count, 0);
-    assert_eq!(s.regime_runs, [TtWfRegimeRun { regime: TtWfRegime::Fb, from_s: 0.0, to_s: 4.0 }]);
+    assert_eq!(
+        s.regime_runs,
+        [TtWfRegimeRun {
+            regime: TtWfRegime::Fb,
+            from_s: 0.0,
+            to_s: 4.0
+        }]
+    );
 }
 
 #[test]
@@ -87,7 +118,9 @@ fn errors_on_a_history_time_length_mismatch_the_accepted_step_alignment_contract
         rewet_latched: vec![false, true],
         regime: vec![TtWfRegime::Fb, TtWfRegime::Nb],
     };
-    let e = summarize_ttwf_conductor_history("conv0", 0.0, &TIMES, &bad).unwrap_err().to_string();
+    let e = summarize_ttwf_conductor_history("conv0", 0.0, &TIMES, &bad)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("alignment contract"), "{e}");
 }
 
@@ -102,8 +135,14 @@ fn interpolates_the_f_wet_field_in_space_to_the_exact_station_before_crossing() 
     let arrivals = ttwf_station_front_arrivals(
         &times,
         &[
-            FWetConductor { axial_position_m: 0.0, f_wet: vec![0.0, 0.0, 1.0, 1.0] },
-            FWetConductor { axial_position_m: 2.0 * station_x_m(Station::S1), f_wet: vec![0.0, 0.0, 0.0, 1.0] },
+            FWetConductor {
+                axial_position_m: 0.0,
+                f_wet: vec![0.0, 0.0, 1.0, 1.0],
+            },
+            FWetConductor {
+                axial_position_m: 2.0 * station_x_m(Station::S1),
+                f_wet: vec![0.0, 0.0, 0.0, 1.0],
+            },
         ],
         None,
     )
@@ -119,8 +158,14 @@ fn a_front_that_never_arrives_yields_none_reported_never_extrapolated() {
     let arrivals = ttwf_station_front_arrivals(
         &times,
         &[
-            FWetConductor { axial_position_m: 0.0, f_wet: vec![0.0, 0.1, 0.2, 0.3] },
-            FWetConductor { axial_position_m: 60.96, f_wet: vec![0.0, 0.1, 0.2, 0.3] },
+            FWetConductor {
+                axial_position_m: 0.0,
+                f_wet: vec![0.0, 0.1, 0.2, 0.3],
+            },
+            FWetConductor {
+                axial_position_m: 60.96,
+                f_wet: vec![0.0, 0.1, 0.2, 0.3],
+            },
         ],
         None,
     )
@@ -167,10 +212,110 @@ fn run_restriction_intersects_before_pooling() {
 fn a_closure_with_no_completed_solves_reports_none_never_0() {
     let p = pool_campaign(
         "ttWf",
-        &[CampaignRunRow { run_id: "runX".into(), status: "timeout".into(), rmse_k: None, mae_k: None }],
+        &[CampaignRunRow {
+            run_id: "runX".into(),
+            status: "timeout".into(),
+            rmse_k: None,
+            mae_k: None,
+        }],
         None,
     );
     assert_eq!(p.runs_ok, 0);
     assert_eq!(p.rmse_k, None);
     assert_eq!(p.mae_k, None);
+}
+
+// ---- artifact schema (ttwf-trace-case@1) ------------------------------------------------
+
+/// A case artifact in the field names the TypeScript interface (and the JSON
+/// artifacts of the campaign) use; it must survive a decode/encode round trip
+/// unchanged, so reports written by either implementation read in the other.
+fn sample_artifact_json() -> serde_json::Value {
+    serde_json::json!({
+        "schema": "ttwf-trace-case@1",
+        "commitSha": "abc", "measuredAt": "2026-01-01T00:00:00Z", "datasetVersion": "nbs9264-trace-corpus@1.1.0",
+        "runId": "nbs9264-fig12", "closure": "ttWf",
+        "ttwfParams": {"frontEnergyFactor": 1, "rewetHysteresisOffsetK": 2},
+        "crossFluidExtrapolation": true,
+        "config": {
+            "fluidName": "Nitrogen", "segments": 6, "lengthM": 60.96, "drivingPressurePa": 596000,
+            "outletPressurePa": 101325, "outletTemperatureK": 300, "initialTemperatureK": 306.8,
+            "dtS": 10, "endTimeS": 300, "timeStepping": "fixed", "outletWallCoupling": "upwind",
+            "solidProperties": "ofhc-copper", "closureParams": "defaults (untouched)",
+        },
+        "solve": {
+            "status": "ok", "converged": true, "aborted": false, "timedOut": false, "solveWallS": 1.5, "steps": 30,
+            "finalTimeS": 300, "hFloorClampCount": 0,
+            "statePHFallbackCount": {"freshFactory": 0, "propsSI": 1, "saturationDome": 2, "lastResort": 3},
+            "darrHartwig": {
+                "validityClamps": {"relin": 0, "twetCrit": 1, "tvapLimit": 2, "frontDistance": 3, "regimeCollapse": 4},
+                "propertyFailureCount": 0, "missingWallTempCount": 0,
+            },
+            "ttWf": {
+                "fWetClampCount": 0, "latchSetCount": 1, "latchClearCount": 0, "invalidInputCount": 0,
+                "energyLimiterCount": 0, "supplyLimiterCount": 0, "notIntegratedCount": 0,
+            },
+        },
+        "energy": {
+            "relativeError": 1e-9, "dStoredFluidJ": 1, "dStoredSolidJ": -2, "integralBoundaryFluxJ": 3,
+            "integralBoundaryReservoirJ": 4, "scaleJ": 5, "method": TTWF_ENERGY_AUDIT_METHOD,
+        },
+        "kneeThresholdK": 111.3, "rateHalfWindowS": 10,
+        "stations": [{
+            "station": 4, "qualityWeight": 1, "coldTailUsable": true, "qcFlags": ["curveCrossingRegion"],
+            "nSamples": 30, "overlapStartS": 0, "overlapEndS": 130, "rmseK": 5, "maeK": 4, "nrmse": 0.02,
+            "scaleK": 220, "onsetConvention": {"model": "belowThreshold290", "data": "dropFromStart5"},
+            "features": {
+                "onsetS": {"model": 1, "data": 2},
+                "crossing150KS": {"model": 60, "data": 59, "dataReason": "x"},
+                "crossing50KS": {}, "kneeS": {"model": 100}, "drop150to50S": {"data": 3},
+                "peakRateKperS": {"model": 11, "data": 12, "atS": {"model": 55, "data": 56}},
+                "plateauFraction": {"model": 0.7},
+            },
+        }],
+        "pooled": {"nStations": 4, "nSamples": 100, "rmseK": 6, "maeK": 5},
+        "front150": {
+            "model": {"arrivals": [{"station": 1, "timeS": 10}], "missingStations": [4], "complete": false},
+            "data": {"arrivals": [], "missingStations": [], "complete": true},
+            "discordantPairs": 0,
+        },
+        "scalar": {
+            "chilldownTimeS": 130, "thresholdK": 111.3, "tSatLocalK": 96.3, "dataKneeS": 128,
+            "table6": {"conditionId": "satLN2-P86.73", "experimentalS": 130, "gfsspS": 140, "errorPct": 1.5},
+        },
+        "modelStationTraces": [{"station": 1, "timesS": [0, 10], "valuesK": [300, 200]}],
+        "ttwf": {
+            "timesS": [0, 10],
+            "perConductor": [{
+                "conductorId": "conv1", "axialPositionM": 10.16, "latchSetS": 10, "latchSetCount": 1,
+                "latchClearCount": 0, "fWet50S": 5, "fWet99S": 9, "finalFWet": 1, "minFWet": 0, "maxFWet": 1,
+                "regimeRuns": [{"regime": "FB", "fromS": 0, "toS": 10}],
+            }],
+            "perStation": [{"station": 1, "fWet50S": 5}],
+            "histories": {"conv1": {
+                "axialPositionM": 10.16, "fWet": [0, 1], "rewetLatched": [false, true], "regime": ["FB", "DB"],
+            }},
+        },
+    })
+}
+
+#[test]
+fn the_case_artifact_round_trips_in_the_typescript_field_names() {
+    let json = sample_artifact_json();
+    let a: TtWfTraceCaseArtifact = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(a.solve.state_ph_fallback_count.props_si, 1);
+    assert_eq!(
+        a.stations[0]
+            .features
+            .crossing_150k_s
+            .data_reason
+            .as_deref(),
+        Some("x")
+    );
+    assert_eq!(
+        a.ttwf.as_ref().unwrap().per_conductor[0].f_wet_99_s,
+        Some(9.0)
+    );
+    let back = serde_json::to_value(&a).unwrap();
+    assert_json_close(&back, &json, 0.0, "artifact");
 }

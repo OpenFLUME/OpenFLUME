@@ -8,7 +8,10 @@ use openflume_validation::nbs_trace_corpus::{get_trace_run, nbs_trace_runs};
 use openflume_validation::trace_objectives::*;
 
 fn sample(times_s: &[f64], f: impl Fn(f64) -> f64) -> TraceSample {
-    TraceSample { times_s: times_s.to_vec(), values_k: times_s.iter().map(|t| f(*t)).collect() }
+    TraceSample {
+        times_s: times_s.to_vec(),
+        values_k: times_s.iter().map(|t| f(*t)).collect(),
+    }
 }
 
 fn uniform(t0: f64, t1: f64, dt: f64) -> Vec<f64> {
@@ -16,7 +19,11 @@ fn uniform(t0: f64, t1: f64, dt: f64) -> Vec<f64> {
     let mut t = t0;
     while t <= t1 + 1e-12 {
         // `Number(t.toFixed(9))`
-        out.push(openflume_core::fluids::real_fluid::js_to_fixed(t, 9).parse::<f64>().unwrap());
+        out.push(
+            openflume_core::fluids::real_fluid::js_to_fixed(t, 9)
+                .parse::<f64>()
+                .unwrap(),
+        );
         t += dt;
     }
     out
@@ -28,12 +35,17 @@ fn data_trace(station: Station, tr: &TraceSample, weight: f64, cold: bool) -> Da
         values_k: tr.values_k.clone(),
         station,
         quality_weight: weight,
-        qc: DataTraceQc { cold_tail_usable: cold },
+        qc: DataTraceQc {
+            cold_tail_usable: cold,
+        },
     }
 }
 
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 10f64.powi(-digits) / 2.0, "{a} vs {b} (digits {digits})");
+    assert!(
+        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        "{a} vs {b} (digits {digits})"
+    );
 }
 
 fn align(m: &TraceSample, d: &TraceSample) -> AlignedTraces {
@@ -53,7 +65,10 @@ fn identical_traces_on_the_same_grid_give_rmse_mae_exactly_0() {
 #[test]
 fn uniform_plus_2k_model_offset_gives_rmse_mae_2k_exactly() {
     let t = uniform(0.0, 50.0, 1.0);
-    let a = align(&sample(&t, |x| 302.0 - 2.0 * x), &sample(&t, |x| 300.0 - 2.0 * x));
+    let a = align(
+        &sample(&t, |x| 302.0 - 2.0 * x),
+        &sample(&t, |x| 300.0 - 2.0 * x),
+    );
     close(trace_rmse_k(&a).unwrap(), 2.0, 12);
     close(trace_mae_k(&a).unwrap(), 2.0, 12);
 }
@@ -77,7 +92,10 @@ fn restricts_to_the_support_overlap_never_extrapolates_the_experiment() {
     let f = |x: f64| 300.0 - 2.0 * x;
     let a = align(&sample(&t_model, f), &sample(&t_data, f));
     assert_eq!(a.overlap_end_s, 40.0);
-    assert_eq!(a.times_s.iter().copied().fold(f64::NEG_INFINITY, f64::max), 40.0);
+    assert_eq!(
+        a.times_s.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        40.0
+    );
     assert_eq!(a.times_s.len(), 9); // 0,5,...,40
     close(trace_rmse_k(&a).unwrap(), 0.0, 10);
 
@@ -86,12 +104,18 @@ fn restricts_to_the_support_overlap_never_extrapolates_the_experiment() {
     let t_model2 = uniform(0.0, 100.0, 5.0);
     let a2 = align(&sample(&t_model2, f), &sample(&t_data2, f));
     assert_eq!(a2.overlap_start_s, 10.0);
-    assert_eq!(a2.times_s.iter().copied().fold(f64::INFINITY, f64::min), 10.0);
+    assert_eq!(
+        a2.times_s.iter().copied().fold(f64::INFINITY, f64::min),
+        10.0
+    );
 }
 
 #[test]
 fn returns_an_empty_alignment_when_supports_do_not_overlap() {
-    let a = align(&sample(&uniform(0.0, 10.0, 1.0), |x| x), &sample(&uniform(20.0, 30.0, 1.0), |x| x));
+    let a = align(
+        &sample(&uniform(0.0, 10.0, 1.0), |x| x),
+        &sample(&uniform(20.0, 30.0, 1.0), |x| x),
+    );
     assert!(a.times_s.is_empty());
     assert_eq!(trace_rmse_k(&a), None);
     assert_eq!(trace_mae_k(&a), None);
@@ -124,7 +148,10 @@ fn st(station: Station, rmse_k: f64, w: f64, n: usize) -> StationTraceMetrics {
 fn within_run_pooling_is_quality_weighted() {
     // rmse 10 (w=1) and rmse 20 (w=0.5), equal n:
     // mse = (1·100 + 0.5·400)/1.5 = 200 → rmse = 14.1421
-    let run = pool_run_metrics(&[st(Station::S1, 10.0, 1.0, 10), st(Station::S2, 20.0, 0.5, 10)]);
+    let run = pool_run_metrics(&[
+        st(Station::S1, 10.0, 1.0, 10),
+        st(Station::S2, 20.0, 0.5, 10),
+    ]);
     close(run.mse_k2.unwrap(), 200.0, 9);
     close(run.rmse_k.unwrap(), 200f64.sqrt(), 9);
     assert_eq!(run.n_stations, 2);
@@ -165,7 +192,12 @@ fn runs_and_stations_with_undefined_metrics_are_skipped_not_zero_filled() {
     let run = pool_run_metrics(&[st(Station::S1, 10.0, 1.0, 10), bad]);
     assert_eq!(run.n_stations, 1);
     close(run.rmse_k.unwrap(), 10.0, 12);
-    let empty = RunTraceMetrics { n_stations: 0, n_samples: 0, weight_sum: 0.0, ..Default::default() };
+    let empty = RunTraceMetrics {
+        n_stations: 0,
+        n_samples: 0,
+        weight_sum: 0.0,
+        ..Default::default()
+    };
     assert_eq!(aggregate_run_level_metrics(&[run, empty]).n_runs, 1);
 }
 
@@ -202,12 +234,19 @@ fn feats(tr: &TraceSample, o: TraceFeatureOptions) -> TraceFeatures {
 }
 
 fn avail(f: &Feature<f64>) -> f64 {
-    *f.value().unwrap_or_else(|| panic!("unavailable: {:?}", f.reason()))
+    *f.value()
+        .unwrap_or_else(|| panic!("unavailable: {:?}", f.reason()))
 }
 
 #[test]
 fn smooth_crossings_land_exactly_on_the_piecewise_linear_curve() {
-    let f = feats(&trace_q(), TraceFeatureOptions { knee_threshold_k: Some(95.0), ..Default::default() });
+    let f = feats(
+        &trace_q(),
+        TraceFeatureOptions {
+            knee_threshold_k: Some(95.0),
+            ..Default::default()
+        },
+    );
     // 150 K crossing: 300 − 11(t−50) = 150 → t = 50 + 150/11 = 63.6364
     close(avail(&f.crossing_150k_s), 50.0 + 150.0 / 11.0, 9);
     // knee at 95 K: t = 50 + 205/11 = 68.6364
@@ -223,7 +262,9 @@ fn onset_below_threshold_290k_and_drop_from_start_5k_conventions() {
     let f_fixed = feats(
         &trace_q(),
         TraceFeatureOptions {
-            onset: Some(OnsetOptions::BelowThreshold { threshold_k: Some(290.0) }),
+            onset: Some(OnsetOptions::BelowThreshold {
+                threshold_k: Some(290.0),
+            }),
             ..Default::default()
         },
     );
@@ -232,7 +273,10 @@ fn onset_below_threshold_290k_and_drop_from_start_5k_conventions() {
     assert_eq!(f_fixed.onset_threshold_k, 290.0);
     let f_drop = feats(
         &trace_q(),
-        TraceFeatureOptions { onset: Some(OnsetOptions::DropFromStart { drop_k: Some(5.0) }), ..Default::default() },
+        TraceFeatureOptions {
+            onset: Some(OnsetOptions::DropFromStart { drop_k: Some(5.0) }),
+            ..Default::default()
+        },
     );
     // 295 K → t = 50 + 5/11
     close(avail(&f_drop.onset_time_s), 50.0 + 5.0 / 11.0, 9);
@@ -243,7 +287,11 @@ fn onset_below_threshold_290k_and_drop_from_start_5k_conventions() {
 fn peak_cooling_rate_recovers_the_exact_11_k_per_s_slope_of_the_drop() {
     let f = feats(
         &trace_q(),
-        TraceFeatureOptions { knee_threshold_k: Some(95.0), rate_half_window_s: Some(2.0), ..Default::default() },
+        TraceFeatureOptions {
+            knee_threshold_k: Some(95.0),
+            rate_half_window_s: Some(2.0),
+            ..Default::default()
+        },
     );
     let p = f.peak_cooling_rate.value().expect("peak available");
     close(p.rate_k_per_s, 11.0, 9);
@@ -265,7 +313,11 @@ fn least_squares_derivative_is_exact_on_a_linear_ramp_and_robust_on_nonuniform_g
 fn plateau_fraction_of_the_pre_knee_interval() {
     let f = feats(
         &trace_q(),
-        TraceFeatureOptions { knee_threshold_k: Some(95.0), rate_half_window_s: Some(2.0), ..Default::default() },
+        TraceFeatureOptions {
+            knee_threshold_k: Some(95.0),
+            rate_half_window_s: Some(2.0),
+            ..Default::default()
+        },
     );
     // Pre-knee interval ≈ [0, 68.64]: flat for t ≲ 48 (window ±2 s
     // smears the t=50 break), dropping after.  Expect ≈ 0.7.
@@ -281,35 +333,65 @@ fn cold_tail_unusable_gates_cold_side_features_mid_front_retained() {
     let tr = sample(&uniform(0.0, 65.0, 1.0), q);
     let f = feats(
         &tr,
-        TraceFeatureOptions { knee_threshold_k: Some(95.0), cold_tail_usable: Some(false), ..Default::default() },
+        TraceFeatureOptions {
+            knee_threshold_k: Some(95.0),
+            cold_tail_usable: Some(false),
+            ..Default::default()
+        },
     );
     assert!(f.crossing_150k_s.is_available());
     assert!(!f.crossing_50k_s.is_available());
     assert!(!f.knee_time_s.is_available());
     assert!(!f.drop_150_to_50_s.is_available());
     assert!(!f.plateau_fraction_pre_knee.is_available());
-    assert!(f.knee_time_s.reason().unwrap().contains("cold tail flagged unusable"));
+    assert!(
+        f.knee_time_s
+            .reason()
+            .unwrap()
+            .contains("cold tail flagged unusable")
+    );
 }
 
 #[test]
 fn a_crossing_in_the_final_sample_interval_is_unavailable() {
     // Threshold crossed between the last two samples only.
     let f = feats(
-        &TraceSample { times_s: vec![0.0, 1.0, 2.0], values_k: vec![300.0, 200.0, 90.0] },
+        &TraceSample {
+            times_s: vec![0.0, 1.0, 2.0],
+            values_k: vec![300.0, 200.0, 90.0],
+        },
         TraceFeatureOptions::default(),
     );
     assert!(!f.crossing_150k_s.is_available());
-    assert!(f.crossing_150k_s.reason().unwrap().contains("final sample interval"));
+    assert!(
+        f.crossing_150k_s
+            .reason()
+            .unwrap()
+            .contains("final sample interval")
+    );
     // Same crossing one sample earlier is fine.
-    let tr2 = TraceSample { times_s: vec![0.0, 1.0, 2.0, 3.0], values_k: vec![300.0, 200.0, 90.0, 85.0] };
-    assert!(feats(&tr2, TraceFeatureOptions::default()).crossing_150k_s.is_available());
+    let tr2 = TraceSample {
+        times_s: vec![0.0, 1.0, 2.0, 3.0],
+        values_k: vec![300.0, 200.0, 90.0, 85.0],
+    };
+    assert!(
+        feats(&tr2, TraceFeatureOptions::default())
+            .crossing_150k_s
+            .is_available()
+    );
 }
 
 #[test]
 fn peak_rate_unavailable_on_too_short_records() {
     let f = feats(
-        &TraceSample { times_s: vec![0.0, 1.0], values_k: vec![300.0, 250.0] },
-        TraceFeatureOptions { rate_half_window_s: Some(1.0), ..Default::default() },
+        &TraceSample {
+            times_s: vec![0.0, 1.0],
+            values_k: vec![300.0, 250.0],
+        },
+        TraceFeatureOptions {
+            rate_half_window_s: Some(1.0),
+            ..Default::default()
+        },
     );
     assert!(!f.peak_cooling_rate.is_available());
 }
@@ -318,7 +400,9 @@ fn peak_rate_unavailable_on_too_short_records() {
 
 // Station s crosses 150 K at t = 10·s (front propagates downstream).
 fn mk_trace(delay_s: f64) -> TraceSample {
-    sample(&uniform(0.0, 100.0, 1.0), |x| 300.0 - (x - delay_s).max(0.0) * 5.0)
+    sample(&uniform(0.0, 100.0, 1.0), |x| {
+        300.0 - (x - delay_s).max(0.0) * 5.0
+    })
 }
 
 fn refs(items: &[(Station, TraceSample)]) -> Vec<(Station, TraceSample)> {
@@ -328,7 +412,11 @@ fn refs(items: &[(Station, TraceSample)]) -> Vec<(Station, TraceSample)> {
 fn ordering(items: &[(Station, TraceSample)], threshold: f64) -> FrontArrivalOrdering {
     let r: Vec<StationTraceRef<'_>> = items
         .iter()
-        .map(|(s, t)| StationTraceRef { station: *s, times_s: &t.times_s, values_k: &t.values_k })
+        .map(|(s, t)| StationTraceRef {
+            station: *s,
+            times_s: &t.times_s,
+            values_k: &t.values_k,
+        })
         .collect();
     front_arrival_ordering(&r, threshold).unwrap()
 }
@@ -385,7 +473,10 @@ fn missing_crossings_are_reported_discordance_counts_order_swaps() {
 fn a_trace_aligned_against_itself_gives_exactly_zero_error_on_every_corpus_run() {
     for run in nbs_trace_runs() {
         for tr in &run.traces {
-            let s = TraceSample { times_s: tr.times_s.clone(), values_k: tr.wall_temps_k.clone() };
+            let s = TraceSample {
+                times_s: tr.times_s.clone(),
+                values_k: tr.wall_temps_k.clone(),
+            };
             let a = align(&s, &s);
             assert_eq!(trace_rmse_k(&a), Some(0.0));
             assert_eq!(trace_mae_k(&a), Some(0.0));
@@ -401,7 +492,10 @@ fn qc_gated_features_on_the_audit_flagged_trusted_traces() {
     // (t ≈ 238.7 s) available; the 50 K crossing is unavailable because
     // it is never crossed (LN2 plateau ~86 K), not because of QC.
     let t10 = &get_trace_run("nbs9264-fig10").unwrap().traces[3];
-    let s10 = TraceSample { times_s: t10.times_s.clone(), values_k: t10.wall_temps_k.clone() };
+    let s10 = TraceSample {
+        times_s: t10.times_s.clone(),
+        values_k: t10.wall_temps_k.clone(),
+    };
     let f = feats(
         &s10,
         TraceFeatureOptions {
@@ -420,7 +514,10 @@ fn qc_gated_features_on_the_audit_flagged_trusted_traces() {
     // 150 K mid-front crossing (t ≈ 59.7 s) IS retained.
     let t11 = &get_trace_run("nbs9264-fig11").unwrap().traces[0];
     assert!(!t11.qc.cold_tail_usable);
-    let s11 = TraceSample { times_s: t11.times_s.clone(), values_k: t11.wall_temps_k.clone() };
+    let s11 = TraceSample {
+        times_s: t11.times_s.clone(),
+        values_k: t11.wall_temps_k.clone(),
+    };
     let f11 = feats(
         &s11,
         TraceFeatureOptions {
@@ -434,7 +531,10 @@ fn qc_gated_features_on_the_audit_flagged_trusted_traces() {
 
     // fig12 stn1 (clean, cold-tail usable): the knee IS available.
     let t12 = &get_trace_run("nbs9264-fig12").unwrap().traces[0];
-    let s12 = TraceSample { times_s: t12.times_s.clone(), values_k: t12.wall_temps_k.clone() };
+    let s12 = TraceSample {
+        times_s: t12.times_s.clone(),
+        values_k: t12.wall_temps_k.clone(),
+    };
     let f12 = feats(
         &s12,
         TraceFeatureOptions {
@@ -453,7 +553,11 @@ fn front_arrival_at_150k_is_downstream_ordered_on_the_trusted_ln2_runs() {
         let r: Vec<StationTraceRef<'_>> = run
             .traces
             .iter()
-            .map(|tr| StationTraceRef { station: tr.station, times_s: &tr.times_s, values_k: &tr.wall_temps_k })
+            .map(|tr| StationTraceRef {
+                station: tr.station,
+                times_s: &tr.times_s,
+                values_k: &tr.wall_temps_k,
+            })
             .collect();
         let o = front_arrival_ordering(&r, 150.0).unwrap();
         assert!(o.complete);
@@ -464,11 +568,22 @@ fn front_arrival_at_150k_is_downstream_ordered_on_the_trusted_ln2_runs() {
 
 #[test]
 fn rejects_malformed_samples() {
-    assert!(align_traces(
-        &TraceSample { times_s: vec![0.0, 1.0], values_k: vec![1.0] },
-        &TraceSample::default(),
-        None
-    )
-    .is_err());
-    assert!(observed_temperature_span_k(&TraceSample { times_s: vec![1.0, 0.5], values_k: vec![1.0, 2.0] }).is_err());
+    assert!(
+        align_traces(
+            &TraceSample {
+                times_s: vec![0.0, 1.0],
+                values_k: vec![1.0]
+            },
+            &TraceSample::default(),
+            None
+        )
+        .is_err()
+    );
+    assert!(
+        observed_temperature_span_k(&TraceSample {
+            times_s: vec![1.0, 0.5],
+            values_k: vec![1.0, 2.0]
+        })
+        .is_err()
+    );
 }

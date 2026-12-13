@@ -56,7 +56,9 @@ fn every_source_file_is_transcribed_with_its_citation_and_full_row_count() {
     for (name, t) in &tables {
         let prov = t.provenance.join("\n");
         assert!(
-            ["NASA", "NBS", "National Bureau"].iter().any(|k| prov.contains(k)),
+            ["NASA", "NBS", "National Bureau"]
+                .iter()
+                .any(|k| prov.contains(k)),
             "{name}: provenance lacks a source citation"
         );
         let text = fs::read_to_string(digitized_dir().join(t.file)).unwrap();
@@ -77,8 +79,16 @@ fn transcription_equals_the_typescript_generator_output() {
     let g = golden("experimental_data.json");
     assert_eq!(g["version"], EXPERIMENTAL_DATASET_VERSION);
     // The TypeScript hash is the pin: the Rust hash over the same bytes.
-    assert_eq!(g["sourceHash"].as_str().unwrap(), experimental_source_hash_sha256());
-    let want_files: Vec<&str> = g["sourceFiles"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+    assert_eq!(
+        g["sourceHash"].as_str().unwrap(),
+        experimental_source_hash_sha256()
+    );
+    let want_files: Vec<&str> = g["sourceFiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
     assert_eq!(want_files, experimental_source_files());
 
     let tables = experimental_tables();

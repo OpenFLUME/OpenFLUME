@@ -9,7 +9,9 @@ use serde_json::Value;
 
 /// Read a golden file of `tests/golden`.
 pub fn golden(name: &str) -> Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
@@ -27,8 +29,16 @@ pub fn json_diff(actual: &Value, expected: &Value, rel: f64, path: &str) -> Resu
     match (actual, expected) {
         (Value::Number(a), Value::Number(b)) => {
             let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
-            let ok = if rel == 0.0 { a == b } else { (a - b).abs() <= rel * a.abs().max(b.abs()) };
-            if ok { Ok(()) } else { Err(format!("{path}: {a} != {b} (rel {rel})")) }
+            let ok = if rel == 0.0 {
+                a == b
+            } else {
+                (a - b).abs() <= rel * a.abs().max(b.abs())
+            };
+            if ok {
+                Ok(())
+            } else {
+                Err(format!("{path}: {a} != {b} (rel {rel})"))
+            }
         }
         (Value::Array(a), Value::Array(b)) => {
             if a.len() != b.len() {
@@ -42,12 +52,18 @@ pub fn json_diff(actual: &Value, expected: &Value, rel: f64, path: &str) -> Resu
         (Value::Object(a), Value::Object(b)) => {
             for k in a.keys() {
                 if !b.contains_key(k) {
-                    return Err(format!("{path}: unexpected key {k} (value {})", short(&a[k])));
+                    return Err(format!(
+                        "{path}: unexpected key {k} (value {})",
+                        short(&a[k])
+                    ));
                 }
             }
             for k in b.keys() {
                 if !a.contains_key(k) {
-                    return Err(format!("{path}: missing key {k} (expected {})", short(&b[k])));
+                    return Err(format!(
+                        "{path}: missing key {k} (expected {})",
+                        short(&b[k])
+                    ));
                 }
             }
             for (k, x) in a {
@@ -62,7 +78,11 @@ pub fn json_diff(actual: &Value, expected: &Value, rel: f64, path: &str) -> Resu
 
 fn short(v: &Value) -> String {
     let s = v.to_string();
-    if s.len() > 200 { format!("{}…", &s[..200]) } else { s }
+    if s.len() > 200 {
+        format!("{}…", &s[..200])
+    } else {
+        s
+    }
 }
 
 /// `serde_json::to_value` of a serializable value.

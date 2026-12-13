@@ -61,7 +61,10 @@ fn ln_gamma_matches_math_lgamma() {
         (50000.5, 490989.83315821405),
     ];
     for (x, v) in reference {
-        assert!((ln_gamma(x).unwrap() - v).abs() < 1e-13 * v.abs().max(1.0), "lnGamma({x})");
+        assert!(
+            (ln_gamma(x).unwrap() - v).abs() < 1e-13 * v.abs().max(1.0),
+            "lnGamma({x})"
+        );
     }
     assert!(ln_gamma(1.0).unwrap().abs() < 5e-15);
     assert!((ln_gamma(10.0).unwrap() - 362880f64.ln()).abs() < 5e-13);
@@ -69,8 +72,14 @@ fn ln_gamma_matches_math_lgamma() {
 
 #[test]
 fn ln_gamma_rejects_non_positive_arguments() {
-    assert!(matches!(ln_gamma(0.0), Err(openflume_validation::Error::Range(_))));
-    assert!(matches!(ln_gamma(-1.0), Err(openflume_validation::Error::Range(_))));
+    assert!(matches!(
+        ln_gamma(0.0),
+        Err(openflume_validation::Error::Range(_))
+    ));
+    assert!(matches!(
+        ln_gamma(-1.0),
+        Err(openflume_validation::Error::Range(_))
+    ));
 }
 
 #[test]
@@ -149,8 +158,16 @@ fn agrees_with_the_defining_integral() {
 
 #[test]
 fn rejects_invalid_arguments() {
-    for (a, b) in [(-1.0, 1.0), (1.0, -1.0), (f64::NAN, 1.0), (1.0, f64::INFINITY)] {
-        assert!(matches!(schumann_j(a, b), Err(openflume_validation::Error::Range(_))), "({a}, {b})");
+    for (a, b) in [
+        (-1.0, 1.0),
+        (1.0, -1.0),
+        (f64::NAN, 1.0),
+        (1.0, f64::INFINITY),
+    ] {
+        assert!(
+            matches!(schumann_j(a, b), Err(openflume_validation::Error::Range(_))),
+            "({a}, {b})"
+        );
     }
 }
 
@@ -198,11 +215,23 @@ fn satisfies_the_governing_equations_central_finite_differences() {
 
 #[test]
 fn dimensional_wrappers_apply_the_transit_delay() {
-    let p = SchumannParams { a: 0.038, b: 0.94, u: 4.0, tf0: 33.15, tw0: 300.0 };
+    let p = SchumannParams {
+        a: 0.038,
+        b: 0.94,
+        u: 4.0,
+        tf0: 33.15,
+        tw0: 300.0,
+    };
     let z = 0.5;
     // Before z/u the wall is untouched and the fluid is at its initial temperature.
-    assert_eq!(schumann_wall_temperature(&p, z, 0.5 * (z / p.u)).unwrap(), 300.0);
-    assert_eq!(schumann_fluid_temperature(&p, z, 0.5 * (z / p.u)).unwrap(), 300.0);
+    assert_eq!(
+        schumann_wall_temperature(&p, z, 0.5 * (z / p.u)).unwrap(),
+        300.0
+    );
+    assert_eq!(
+        schumann_fluid_temperature(&p, z, 0.5 * (z / p.u)).unwrap(),
+        300.0
+    );
     // Long after the front the wall approaches the inlet temperature.
     let late = schumann_wall_temperature(&p, z, 2000.0).unwrap();
     assert!(late >= 33.15);
@@ -210,7 +239,10 @@ fn dimensional_wrappers_apply_the_transit_delay() {
     // Mid-transient value equals the dimensionless formula.
     let t = 40.0;
     let tau = p.a * (t - z / p.u);
-    assert!((schumann_wall_temperature(&p, z, t).unwrap() - (33.15 + 266.85 * j(tau, p.b * z))).abs() < 5e-11);
+    assert!(
+        (schumann_wall_temperature(&p, z, t).unwrap() - (33.15 + 266.85 * j(tau, p.b * z))).abs()
+            < 5e-11
+    );
 }
 
 // ---- cross-check against the TypeScript implementation ---------------------------
@@ -221,15 +253,31 @@ fn j_and_ln_gamma_and_temperatures_agree_with_the_typescript_values() {
     // libm exp/log/pow vs V8: ulp-level differences, amplified by at most the
     // length of the summation.
     for c in g["schumannJ"].as_array().unwrap() {
-        let (a, b, want) = (c["a"].as_f64().unwrap(), c["b"].as_f64().unwrap(), c["j"].as_f64().unwrap());
+        let (a, b, want) = (
+            c["a"].as_f64().unwrap(),
+            c["b"].as_f64().unwrap(),
+            c["j"].as_f64().unwrap(),
+        );
         let have = j(a, b);
-        assert!((have - want).abs() <= 1e-12 * want.abs().max(1e-300), "J({a}, {b}): {have} vs {want}");
+        assert!(
+            (have - want).abs() <= 1e-12 * want.abs().max(1e-300),
+            "J({a}, {b}): {have} vs {want}"
+        );
     }
     for c in g["lnGamma"].as_array().unwrap() {
         let (x, want) = (c["x"].as_f64().unwrap(), c["v"].as_f64().unwrap());
-        assert!((ln_gamma(x).unwrap() - want).abs() <= 1e-13 * want.abs().max(1.0), "lnGamma({x})");
+        assert!(
+            (ln_gamma(x).unwrap() - want).abs() <= 1e-13 * want.abs().max(1.0),
+            "lnGamma({x})"
+        );
     }
-    let p = SchumannParams { a: 0.038, b: 0.94, u: 4.0, tf0: 33.15, tw0: 300.0 };
+    let p = SchumannParams {
+        a: 0.038,
+        b: 0.94,
+        u: 4.0,
+        tf0: 33.15,
+        tw0: 300.0,
+    };
     for c in g["schumannTemps"].as_array().unwrap() {
         let (z, t) = (c["z"].as_f64().unwrap(), c["t"].as_f64().unwrap());
         for (key, have) in [
@@ -237,7 +285,10 @@ fn j_and_ln_gamma_and_temperatures_agree_with_the_typescript_values() {
             ("fluid", schumann_fluid_temperature(&p, z, t).unwrap()),
         ] {
             let want = c[key].as_f64().unwrap();
-            assert!((have - want).abs() <= 1e-11 * want.abs(), "{key}({z}, {t}): {have} vs {want}");
+            assert!(
+                (have - want).abs() <= 1e-11 * want.abs(),
+                "{key}({z}, {t}): {have} vs {want}"
+            );
         }
     }
 }

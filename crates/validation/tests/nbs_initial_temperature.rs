@@ -7,7 +7,7 @@ use openflume_validation::nbs_chilldown::nbs_chilldown_data;
 use openflume_validation::nbs_initial_temperature::*;
 use openflume_validation::nbs_trace_corpus::{get_trace_run, nbs_trace_runs};
 use serde_json::{Value, json};
-use support::{assert_json_close, golden, to_json};
+use support::{assert_json_close, golden};
 
 #[test]
 fn is_the_median_of_the_four_first_samples_and_lies_within_their_range() {
@@ -46,14 +46,22 @@ fn fig12_starts_at_306_8_k_at_every_station() {
 fn nine_table6_rows_take_their_runs_value_the_other_nine_the_corpus_mean() {
     let from_trace = nbs_chilldown_data()
         .iter()
-        .filter(|p| matches!(initial_wall_temperature_for_point(p).source, InitialTemperatureSource::Trace { .. }))
+        .filter(|p| {
+            matches!(
+                initial_wall_temperature_for_point(p).source,
+                InitialTemperatureSource::Trace { .. }
+            )
+        })
         .count();
     assert_eq!(from_trace, 9);
     for p in nbs_chilldown_data() {
         let c = initial_wall_temperature_for_point(p);
         match c.source {
             InitialTemperatureSource::Trace { run_id } => {
-                assert_eq!(c.k, initial_wall_temperature_for_run(get_trace_run(&run_id).unwrap()));
+                assert_eq!(
+                    c.k,
+                    initial_wall_temperature_for_run(get_trace_run(&run_id).unwrap())
+                );
             }
             InitialTemperatureSource::CorpusMean => {
                 assert_eq!(c.k, corpus_initial_wall_temperature().mean_k);
@@ -99,10 +107,11 @@ fn equals_the_typescript_module() {
                 InitialTemperatureSource::Trace { run_id } => {
                     json!({"id": p.id, "K": c.k, "source": "trace", "runId": run_id})
                 }
-                InitialTemperatureSource::CorpusMean => json!({"id": p.id, "K": c.k, "source": "corpusMean"}),
+                InitialTemperatureSource::CorpusMean => {
+                    json!({"id": p.id, "K": c.k, "source": "corpusMean"})
+                }
             }
         })
         .collect();
     assert_json_close(&Value::Array(per_point), &t["perPoint"], 0.0, "perPoint");
-    let _ = to_json(&0);
 }

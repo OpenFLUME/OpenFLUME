@@ -91,18 +91,24 @@ fn builds_a_valid_network_whose_derived_groups_reproduce_a_and_b() {
         assert!(validate_network(&cfg).is_empty());
         let p = schumann_parameters(&spec);
         let SchumannGeometry { id, od, l } = SCHUMANN_GEOMETRY;
-        let SchumannProperties { rho_w, c_w, c_f, .. } = SCHUMANN_PROPERTIES;
+        let SchumannProperties {
+            rho_w, c_w, c_f, ..
+        } = SCHUMANN_PROPERTIES;
         let aw = (std::f64::consts::PI / 4.0) * (od * od - id * id);
         // Re-derive a and b from what the builder actually wrote into the network.
         let conductors = cfg.conductors.as_ref().unwrap();
         let conv0 = conductors.iter().find(|c| c.id == "conv5").unwrap();
         let h = match &conv0.spec {
-            openflume_core::schema::ConductorType::Convection { h: Some(h), .. } => h.value().unwrap(),
+            openflume_core::schema::ConductorType::Convection { h: Some(h), .. } => {
+                h.value().unwrap()
+            }
             other => panic!("not a convection conductor: {other:?}"),
         };
         let source = cfg.branches.iter().find(|br| br.id == "pipe0").unwrap();
         let mdot = match &source.component {
-            openflume_core::schema::BranchComponent::FlowSource { mass_flow, .. } => mass_flow.value().unwrap(),
+            openflume_core::schema::BranchComponent::FlowSource { mass_flow, .. } => {
+                mass_flow.value().unwrap()
+            }
             other => panic!("not a flow source: {other:?}"),
         };
         let hp = h * std::f64::consts::PI * id;
@@ -162,7 +168,10 @@ fn check_order(series: &[(f64, f64)]) {
 
 #[test]
 fn observed_orders_recovers_the_exponent_of_a_power_law() {
-    let series: Vec<(f64, f64)> = [0.1, 0.05, 0.025].iter().map(|h: &f64| (*h, 3.0 * h.powf(1.3))).collect();
+    let series: Vec<(f64, f64)> = [0.1, 0.05, 0.025]
+        .iter()
+        .map(|h: &f64| (*h, 3.0 * h.powf(1.3)))
+        .collect();
     for p in observed_orders(&series) {
         assert!((p - 1.3).abs() < 1e-12);
     }
@@ -180,7 +189,10 @@ fn observed_orders_recovers_the_exponent_of_a_power_law() {
 #[ignore = "pending: transient port (solver)"]
 fn inner_newton_stops_on_its_round_off_floor_at_n_60_and_80_issue_54() {
     for n in [60usize, 80] {
-        let spec = SchumannSpec { t_end: Some(5.0), ..SchumannSpec::new(n, 0.25, 0.94) };
+        let spec = SchumannSpec {
+            t_end: Some(5.0),
+            ..SchumannSpec::new(n, 0.25, 0.94)
+        };
         let cfg = build_schumann_network(&spec).unwrap();
         assert_eq!(cfg.settings.tolerance, 1e-10);
         assert_eq!(cfg.settings.max_iterations, 100);
@@ -211,7 +223,12 @@ fn builder_produces_the_typescript_network_config() {
             k_axial: s.get("kAxial").and_then(Value::as_f64),
         };
         let cfg = build_schumann_network(&spec).unwrap();
-        assert_json_close(&config_json(&cfg), &case["config"], 0.0, &format!("schumann {}", json!(s)));
+        assert_json_close(
+            &config_json(&cfg),
+            &case["config"],
+            0.0,
+            &format!("schumann {}", json!(s)),
+        );
     }
 }
 
@@ -222,7 +239,11 @@ fn derived_parameters_match_the_typescript_values() {
         let s = &case["spec"];
         let spec = SchumannSpec {
             a: s.get("a").and_then(Value::as_f64),
-            ..SchumannSpec::new(s["N"].as_u64().unwrap() as usize, s["dt"].as_f64().unwrap(), s["b"].as_f64().unwrap())
+            ..SchumannSpec::new(
+                s["N"].as_u64().unwrap() as usize,
+                s["dt"].as_f64().unwrap(),
+                s["b"].as_f64().unwrap(),
+            )
         };
         let p = schumann_parameters(&spec);
         for (key, have) in [
@@ -239,7 +260,12 @@ fn derived_parameters_match_the_typescript_values() {
         }
     }
     let orders = observed_orders(&[(0.1, 1.72e-2), (0.05, 8.74e-3), (0.025, 4.41e-3)]);
-    let want: Vec<f64> = g["observedOrders"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    let want: Vec<f64> = g["observedOrders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
     for (h, w) in orders.iter().zip(want) {
         assert!((h - w).abs() <= 1e-13 * w.abs());
     }

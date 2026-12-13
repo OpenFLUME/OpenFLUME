@@ -47,7 +47,7 @@ fn rig_geometry_matches_the_published_geometry() {
     assert!(close(NBS_CHILLDOWN_RIG.length_m, 60.96, 9));
     assert!(close(NBS_CHILLDOWN_RIG.inner_diameter_m, 0.015875, 9));
     assert!(close(NBS_CHILLDOWN_RIG.outer_diameter_m, 0.01905, 9));
-    assert!(NBS_CHILLDOWN_RIG.vacuum_jacketed);
+    const { assert!(NBS_CHILLDOWN_RIG.vacuum_jacketed) };
     assert_eq!(NBS_CHILLDOWN_RIG.material, "copper");
 }
 
@@ -77,13 +77,17 @@ fn table6_contains_exactly_18_points_with_the_published_group_split() {
     assert_eq!(get_chilldown_points(Lh2, Subcooled).len(), 6);
     assert_eq!(get_chilldown_points(Ln2, Saturated).len(), 3);
     assert_eq!(get_chilldown_points(Ln2, Subcooled).len(), 5);
-    let ids: std::collections::BTreeSet<&str> = nbs_chilldown_data().iter().map(|p| p.id.as_str()).collect();
+    let ids: std::collections::BTreeSet<&str> =
+        nbs_chilldown_data().iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids.len(), 18);
 }
 
 #[test]
 fn table6_spot_checks_against_the_verified_transcription() {
-    let sat = nbs_chilldown_data().iter().find(|p| p.id == "satLN2-P74.97").unwrap();
+    let sat = nbs_chilldown_data()
+        .iter()
+        .find(|p| p.id == "satLN2-P74.97")
+        .unwrap();
     assert_eq!(sat.driving_pressure.psia, 74.97);
     assert!(close(sat.driving_pressure.pa, 516900.0, 0));
     assert_eq!(sat.saturation_temperature.unwrap().deg_f, -289.71);
@@ -91,7 +95,10 @@ fn table6_spot_checks_against_the_verified_transcription() {
     assert_eq!(sat.experimental_chilldown_time_s, 150.0);
     assert_eq!(sat.gfssp_predicted_chilldown_time_s, 160.0);
 
-    let sub = nbs_chilldown_data().iter().find(|p| p.id == "subLN2-P36.75").unwrap();
+    let sub = nbs_chilldown_data()
+        .iter()
+        .find(|p| p.id == "subLN2-P36.75")
+        .unwrap();
     assert!(close(sub.subcooled_at_temperature.unwrap().k, 76.0, 2));
     assert_eq!(sub.experimental_chilldown_time_s, 222.0);
     assert_eq!(sub.gfssp_predicted_chilldown_time_s, 250.0);
@@ -114,9 +121,16 @@ fn physical_trend_chilldown_time_strictly_decreases_with_driving_pressure() {
     for fluid in [ChilldownFluid::Lh2, ChilldownFluid::Ln2] {
         for cond in [InletCondition::Saturated, InletCondition::Subcooled] {
             let mut pts = get_chilldown_points(fluid, cond);
-            pts.sort_by(|a, b| a.driving_pressure.pa.partial_cmp(&b.driving_pressure.pa).unwrap());
+            pts.sort_by(|a, b| {
+                a.driving_pressure
+                    .pa
+                    .partial_cmp(&b.driving_pressure.pa)
+                    .unwrap()
+            });
             for i in 1..pts.len() {
-                assert!(pts[i].experimental_chilldown_time_s < pts[i - 1].experimental_chilldown_time_s);
+                assert!(
+                    pts[i].experimental_chilldown_time_s < pts[i - 1].experimental_chilldown_time_s
+                );
             }
         }
     }
@@ -162,7 +176,11 @@ fn traces_array_is_empty_but_has_the_explicit_drop_in_shape() {
         station: Station::S4,
         times_s: vec![0.0, 10.0, 20.0],
         wall_temps_k: vec![300.0, 200.0, 95.0],
-        provenance: TraceProvenance { source_doc: "NBS-9264".into(), figure: "Fig. 12".into(), page: Some(25) },
+        provenance: TraceProvenance {
+            source_doc: "NBS-9264".into(),
+            figure: "Fig. 12".into(),
+            page: Some(25),
+        },
         digitization_method: "WebPlotDigitizer".into(),
         estimated_uncertainty: EstimatedUncertainty {
             time_s: Some(1.0),
@@ -191,7 +209,12 @@ fn chilldown_horizon_is_three_times_the_measured_time_at_least_300_s() {
 fn data_rig_and_constants_equal_the_typescript_module() {
     let g = golden("nbs_data.json");
     assert_json_close(&to_json(&nbs_chilldown_data()), &g["table6"], 0.0, "table6");
-    let notes: Vec<&str> = g["uncertaintyNotes"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+    let notes: Vec<&str> = g["uncertaintyNotes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap())
+        .collect();
     assert_eq!(notes, NBS_CHILLDOWN_UNCERTAINTY_NOTES);
 
     let r = &NBS_CHILLDOWN_RIG;
@@ -238,12 +261,27 @@ fn data_rig_and_constants_equal_the_typescript_module() {
         0.0,
         "flowModel",
     );
-    assert_json_close(&json!({"LN2": NBS_TIME_STEP_S.ln2, "LH2": NBS_TIME_STEP_S.lh2}), &c["timeStep"], 0.0, "dt");
+    assert_json_close(
+        &json!({"LN2": NBS_TIME_STEP_S.ln2, "LH2": NBS_TIME_STEP_S.lh2}),
+        &c["timeStep"],
+        0.0,
+        "dt",
+    );
     assert_eq!(c["inletK"], NBS_INLET_RESTRICTION_K);
-    assert_json_close(&json!(NBS_INLET_RESTRICTION_K_SENSITIVITY), &c["inletKSens"], 0.0, "inletKSens");
+    assert_json_close(
+        &json!(NBS_INLET_RESTRICTION_K_SENSITIVITY),
+        &c["inletKSens"],
+        0.0,
+        "inletKSens",
+    );
     assert_eq!(c["outletPa"], NBS_OUTLET_PRESSURE_PA);
     assert_eq!(c["documentedOutletPa"], NBS_DOCUMENTED_OUTLET_PRESSURE_PA);
-    assert_json_close(&to_json(&DEFAULT_CHILLDOWN_TIME_DEFINITION), &c["defaultDefinition"], 0.0, "definition");
+    assert_json_close(
+        &to_json(&DEFAULT_CHILLDOWN_TIME_DEFINITION),
+        &c["defaultDefinition"],
+        0.0,
+        "definition",
+    );
     for pair in c["horizons"].as_array().unwrap() {
         let (t, h) = (pair[0].as_f64().unwrap(), pair[1].as_f64().unwrap());
         assert_eq!(chilldown_horizon_s(t), h, "horizon of {t}");
