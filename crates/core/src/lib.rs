@@ -2,8 +2,10 @@
 
 pub mod closure_params;
 pub mod config;
+pub mod constants;
 pub mod diagnostics;
 pub mod dual;
+pub mod fluids;
 pub mod graph;
 pub mod js_compat;
 pub mod perf;
