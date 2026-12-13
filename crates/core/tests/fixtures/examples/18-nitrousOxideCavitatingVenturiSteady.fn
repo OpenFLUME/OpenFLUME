@@ -1,0 +1,8 @@
+// Fluid Network config v2
+network "N₂O cavitating venturi (choked-flow closure, steady)" {
+settings: {"mode":"steady","tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"realFluid","params":{"fluidName":"NitrousOxide"}}
+node "inlet" boundary @ (0, 0) data: {"pressure":5515800,"temperature":244.26,"label":"Inlet","position":{"x":0,"y":0,"z":0}}
+node "outlet" boundary @ (300, 0) data: {"pressure":3447400,"temperature":244.26,"label":"Outlet","position":{"x":0.22,"y":0,"z":0}}
+branch "cv": "inlet" -> "outlet" cavitatingVenturi data: {"label":"Cavitating venturi","throatArea":0.0000049087,"cd":0.84,"recoveryFactor":0.55}
+}

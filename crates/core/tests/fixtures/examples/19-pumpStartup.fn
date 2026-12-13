@@ -1,0 +1,16 @@
+// Fluid Network config v2
+network "Pump startup transient" {
+settings: {"mode":"transient","dt":0.05,"endTime":5,"tolerance":1e-8,"maxIterations":500,"relaxation":0.8}
+fluid: {"model":"incompressible","preset":"water"}
+node "res" boundary @ (0, 0) data: {"pressure":100000,"temperature":300,"label":"Reservoir","position":{"x":0,"y":0,"z":0}}
+node "pumpOut" internal @ (150, 0) data: {"pressure":250000,"temperature":300,"volume":0.02,"label":"Pump out","position":{"x":0,"y":0,"z":0}}
+node "seg1" internal @ (300, 0) data: {"pressure":200000,"temperature":300,"volume":0.02,"label":"Seg1","position":{"x":40,"y":0,"z":0}}
+node "seg2" internal @ (450, 0) data: {"pressure":180000,"temperature":300,"volume":0.02,"label":"Seg2","position":{"x":80,"y":0,"z":0}}
+node "seg3" internal @ (600, 0) data: {"pressure":160000,"temperature":300,"volume":0.02,"label":"Seg3","position":{"x":120,"y":0,"z":0}}
+node "disch" boundary @ (750, 0) data: {"pressure":100000,"temperature":300,"label":"Discharge","position":{"x":120,"y":0,"z":0}}
+branch "pump": "res" -> "pumpOut" pump data: {"label":"Pump","curve":[[0,300000],[0.005,250000],[0.01,150000],[0.02,50000]]}
+branch "pipe1": "pumpOut" -> "seg1" pipe data: {"label":"Pipe1","length":40,"diameter":0.05,"roughness":0.00001}
+branch "pipe2": "seg1" -> "seg2" pipe data: {"label":"Pipe2","length":40,"diameter":0.05,"roughness":0.00001}
+branch "pipe3": "seg2" -> "seg3" pipe data: {"label":"Pipe3","length":40,"diameter":0.05,"roughness":0.00001}
+branch "valve": "seg3" -> "disch" valve data: {"label":"Valve","area":0.0005,"cd":0.6,"position":0,"positionSchedule":[[0,0],[2,1],[5,1]]}
+}
