@@ -199,7 +199,10 @@ impl PhClamper {
         // At and just above the triple-point pressure the melting line is at
         // (or below) Tmin and the probe may reject the query; it must not
         // disable the probe for the pressures where it is needed.
-        if !(p > 1.05 * pmin) {
+        // `!(p > …)` rather than `p <= …`: also true for NaN, as in TypeScript.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        let at_triple_point = !(p > 1.05 * pmin);
+        if at_triple_point {
             return f64::NEG_INFINITY;
         }
         match self.probe.melting_temperature(p) {

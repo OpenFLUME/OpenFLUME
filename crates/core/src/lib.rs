@@ -1,6 +1,7 @@
 //! Placeholder; see PORTING.md.
 
 pub mod closure_params;
+pub mod components;
 pub mod config;
 pub mod constants;
 pub mod diagnostics;
