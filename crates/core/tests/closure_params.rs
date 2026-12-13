@@ -98,27 +98,45 @@ mod closure_params_resolution {
     }
 
     #[test]
-    fn structural_exclusion_solver_numerics_keys_are_dropped_by_the_resolver() {
+    fn structural_exclusion_solver_numerics_keys_cannot_reach_the_resolver() {
         // Smuggle every numerical-hack knob a calibration must never touch,
-        // through the JSON door a config would use.
-        let smuggled: ClosureParams = serde_json::from_value(serde_json::json!({
-            "hRelax": 0.99,
-            "H_RELAX": 0.99,
-            "FALLBACK_H_FLOOR": 42,
-            "trustRegionDelta": 5,
-            "ptcDeltaTau": 1e6,
-            "zeroFlowThreshold": 1,
-            "blendSharpness": 1000,
-            "maxIterations": 1,
-            "fdStep": 1e-9,
-            "dittusBoelter": { "laminarNusselt": 9.99, "blendLoRe": 1 },
-            "swameeJain": { "laminarCoefficient": 32 },
-            "miropolskii": { "qualityClamp": 0.5 }
-        }))
-        .unwrap();
-        let r = resolve_closure_params(Some(&smuggled));
-        // Deep-equals the defaults AND carries none of the smuggled keys: the
-        // serialised form has EXACTLY the default group's keys.
+        // through the JSON door a config would use.  The TypeScript resolver
+        // dropped such keys silently; the Rust decoder is stricter
+        // (`deny_unknown_fields` on the persisted type) and rejects them, so
+        // they cannot reach the resolver at all.
+        let top = [
+            ("hRelax", serde_json::json!(0.99)),
+            ("H_RELAX", serde_json::json!(0.99)),
+            ("FALLBACK_H_FLOOR", serde_json::json!(42)),
+            ("trustRegionDelta", serde_json::json!(5)),
+            ("ptcDeltaTau", serde_json::json!(1e6)),
+            ("zeroFlowThreshold", serde_json::json!(1)),
+            ("blendSharpness", serde_json::json!(1000)),
+            ("maxIterations", serde_json::json!(1)),
+            ("fdStep", serde_json::json!(1e-9)),
+        ];
+        for (key, value) in top {
+            let doc = serde_json::json!({ key: value });
+            assert!(
+                serde_json::from_value::<ClosureParams>(doc).is_err(),
+                "top-level key {key} must be rejected"
+            );
+        }
+        let nested = [
+            serde_json::json!({ "dittusBoelter": { "laminarNusselt": 9.99 } }),
+            serde_json::json!({ "dittusBoelter": { "blendLoRe": 1 } }),
+            serde_json::json!({ "swameeJain": { "laminarCoefficient": 32 } }),
+            serde_json::json!({ "miropolskii": { "qualityClamp": 0.5 } }),
+        ];
+        for doc in nested {
+            assert!(
+                serde_json::from_value::<ClosureParams>(doc.clone()).is_err(),
+                "{doc} must be rejected"
+            );
+        }
+        // What remains decodable resolves to exactly the default groups, and
+        // the serialised form has EXACTLY the default group's keys.
+        let r = resolve_closure_params(Some(&ClosureParams::default()));
         assert_eq!(r, DEFAULT_CLOSURE_PARAMS);
         let keys = |v: &serde_json::Value| -> Vec<String> {
             let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
