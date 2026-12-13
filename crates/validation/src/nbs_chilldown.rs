@@ -9,14 +9,14 @@
 //!   AIAA 2015-3850, 51st AIAA/SAE/ASEE Joint Propulsion Conference,
 //!   Orlando FL, July 2015.  Table 6 — "Measured and Predicted Chilldown
 //!   Time for NBS Test Setup" (p. 23).
-//!   NTRS: https://ntrs.nasa.gov/citations/20150016531
+//!   NTRS: <https://ntrs.nasa.gov/citations/20150016531>
 //!
 //! Underlying experiment:
 //!   Brennan, J.A., Brentari, E.G., Smith, R.V., Steward, W.G.,
 //!   "Cooldown of Cryogenic Transfer Lines — An Experimental Report,"
 //!   NBS Report 9264 (NASA Contract R-45), National Bureau of Standards,
 //!   Boulder CO, Nov 7 1966.  Also cataloged as NASA-CR-81338.
-//!   NTRS: https://ntrs.nasa.gov/citations/19670007291
+//!   NTRS: <https://ntrs.nasa.gov/citations/19670007291>
 //!
 //! VERIFICATION STATUS (2026-08-04):
 //!   All 18 rows below were verified digit-for-digit against the rendered
