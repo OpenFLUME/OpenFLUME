@@ -8,10 +8,38 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lib]
+name = "openflume_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "openflume-app"
+path = "src/main.rs"
+
 [dependencies]
 openflume-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+indexmap = { version = "2", features = ["serde"] }
+thiserror = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = { workspace = true }
+dirs = { workspace = true }
+env_logger = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+egui_kittest = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true
