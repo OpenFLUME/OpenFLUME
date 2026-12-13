@@ -13,6 +13,7 @@ pub mod param_bindings;
 pub mod perf;
 pub mod scalar;
 pub mod schema;
+pub mod solid_properties;
 pub mod solver;
 pub mod stiff_ode;
 pub mod text;
