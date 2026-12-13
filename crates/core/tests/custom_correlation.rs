@@ -15,7 +15,7 @@
 //!
 //! CoolProp-free (incompressible / hand-built contexts only), so it runs in
 //! the fast tier.  The cases that need the solver (`solve_steady`,
-//! `solve_transient`, `build_solver_context`) or `validate_network` are
+//! `solve_transient`, `build_solver_context`) are
 //! `#[ignore]`d stubs naming the TS case (listed in PORTING.md).
 
 mod support;
@@ -118,14 +118,14 @@ mod generic_scope_on_incompressible_fluid {
     use super::*;
 
     #[test]
-    #[ignore = "pending: validate + solver port"]
+    #[ignore = "pending: solver port"]
     fn validates_without_real_fluid_and_evaluates_g_d_flow_area_params() {
         // TS: flowConfig custom "param('base') + params.slope * G * D",
         // D = 0.008, flowArea = 5e-5, params {base: 50, slope: 0.002}:
         // validate_network == [], steady solve converges, reported h ==
         // 50 + 0.002·G·D to 9 digits with G = ½(|ṁ_b1|+|ṁ_b2|)/flowArea.
         let _ = flow_config(json!({}));
-        unimplemented!("re-enable when `validate` and `solver` land");
+        unimplemented!("re-enable when `solver` lands");
     }
 
     #[test]
@@ -424,11 +424,11 @@ mod runtime_safety {
     use super::*;
 
     #[test]
-    #[ignore = "pending: validate + solver port"]
+    #[ignore = "pending: solver port"]
     fn unknown_identifier_in_a_solve_falls_back_to_the_literal_h_without_crashing() {
         // TS: flowConfig custom "bogusIdentifier * 2" with literal h = 42:
         // validate == [], steady solve converges, conv1 heatTransferCoeff == 42.
-        unimplemented!("re-enable when `validate` and `solver` land");
+        unimplemented!("re-enable when `solver` lands");
     }
 
     #[test]
@@ -509,12 +509,12 @@ mod runtime_safety {
     }
 
     #[test]
-    #[ignore = "pending: validate + solver port"]
+    #[ignore = "pending: solver port"]
     fn a_solve_with_a_failing_expression_converges_at_the_fallback_h() {
         // TS: series config, literal h = 25 + custom "sqrt(-1)": validate == [],
         // steady converges, heatTransferCoeff == 25, heatRate ≈
         // (400−300)/(Rcond + 1/(25·0.01)) to 9 digits.
-        unimplemented!("re-enable when `validate` and `solver` land");
+        unimplemented!("re-enable when `solver` lands");
     }
 }
 

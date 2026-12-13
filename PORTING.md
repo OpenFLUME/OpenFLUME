@@ -119,9 +119,7 @@ Read `AGENTS.md` first. Then:
 Ported tests that are ignored until a dependency lands (remove the line when
 re-enabled):
 
-- `tests/topology.rs` — 2 cases (`topology_consistency_with_validate_network`): pending `validate` port.
-- `tests/closure_params.rs` — `validate_network_surfaces_closure_params_errors` (pending `validate`);
-  4 Swamee–Jain plumbing cases (pending `components`: `darcy_friction_factor`, `Pipe`, `Bend`);
+- `tests/closure_params.rs` — 4 Swamee–Jain plumbing cases (pending `components`: `darcy_friction_factor`, `Pipe`, `Bend`);
   4 end-to-end cases (pending `transient`, `solver::build_solver_context`; `solid_properties` is ported).
   `structural_exclusion…` now asserts smuggled keys are rejected at decode (the persisted `schema::ClosureParams` is
   `deny_unknown_fields`; the TypeScript resolver dropped them silently).
@@ -134,42 +132,18 @@ re-enabled):
 - The `defineComponent compiler` block of `usercode.test.ts` is ported (rewritten for Rhai) in
   `tests/usercode_sandbox.rs`.
 
-- `tests/param_bindings.rs` — pending: `validate` (3 cases of `validate_network_with_bindings`, plus the
-  `validate_network == []` after the conduction-k case) and solver/transient (4 cases of `solver_equivalence`).
-- `tests/geometry.rs` — 2 cases pending `validate` (`validateNetwork` filters of `axialPosition` errors).
-- `tests/solid_properties.rs` — `validate_network_integration` pending `validate`.
-- `tests/solid_property_time_varying.rs` — 16 stubs: validate (transient accepts / steady rejects time tables, the
-  decoded-variants validate case), solver (`probe_thermal_subsystem`/`solve_steady` time-table defence, expression k in
-  steady solves, thermal-subsystem Jacobian vs FD) and transient (expression cp enthalpy telescoping, time-table cp/k
-  cadence, adaptive time-table landing / rejected trials).
+- `tests/param_bindings.rs` — solver/transient: 4 cases of `solver_equivalence`.
+- `tests/solid_property_time_varying.rs` — 13 stubs: solver (`probe_thermal_subsystem`/`solve_steady` time-table defence,
+  expression k in steady solves, thermal-subsystem Jacobian vs FD) and transient (expression cp enthalpy telescoping,
+  time-table cp/k cadence, adaptive time-table landing / rejected trials). The validate cases are live.
 - `tests/split_pipe.rs` — 3 solver stubs (10-way physics equivalence, elevation split mdot, heatedPipe outlet
-  temperature). Every `validateNetwork(got) == []` assertion in `split_pipe.rs`, `repeat.rs` and the geometry/advisor
-  tests already calls `validate::validate_network`, which is the stub: those become live when `validate` lands.
+  temperature). Its `validate_network(got) == []` assertions (and those of `repeat.rs`, geometry, advisor) are live.
 - `tests/result_findings.rs` — `shipped_examples_stay_quiet` pending the steady solver.
 - `tests/fluid_assignment.rs` — `solver_context_cases` pending `solver::build_solver_context` (the `ctx.fluidAssignment`
   cases of `coreCleanup.test.ts` / `multiFluid.test.ts`).
 - App port: `src/ui/tests/repeatGuardParity.test.ts` has a UI half (`analyzeRepeatSelection`,
   `analyzeSplitSelection`, `src/ui/repeatSelection.ts`): the rows are kept in `tests/repeat_guard_parity.rs` (execution
   half, with the UI input of each row in comments); port the UI half alongside `repeatSelection` with the same rows.
-
-- `crates/core/tests/config.rs` — pending: `validate` port (`validate_network` is a
-  stub returning no issues, `crates/core/src/validate/mod.rs`; replace it and
-  re-enable):
-  - `decode_and_validate_returns_semantic_validation_errors_for_well_formed_but_invalid_configs`
-  - `rejects_prototype_keys_as_library_entries`
-  - `accepts_a_library_entry_that_genuinely_owns_the_key_to_string`
-- `crates/core/tests/text_projection.rs` — pending: `validate` port (`param_bindings` is ported;
-  the first one only needs `validate` wired to call `resolve_network_parameters`):
-  - `formula_bindings::surfaces_formula_resolution_errors_as_parse_errors_validation_phase`
-  - `error_cases::full_validator_reports_a_dangling_endpoint_on_the_branch_line`
-  - `error_cases::hands_out_a_work_in_progress_document_that_fails_solver_validation`
-  - `error_cases::leaves_line_undefined_for_whole_document_semantic_errors`
-  - `elevation::full_validator_reports_the_dangling_ref_under_a_derived_marker`
-  The active tests next to them run the same scenarios against
-  `parse_text_with_validator(…, &validate_references)` or an injected stand-in
-  validator. Until `validate_network` is wired, `text::parse_text` and
-  `config::decode_and_validate_network` hand out configs that have only passed
-  decoding.
 
 - Physics models (`dar_hartwig`, `tt_wf`, `fluid_front`, `combustion`, `chemistry`) — the pure
   correlations are tested now (`tests/dar_hartwig.rs`, `tt_wf.rs`, `fluid_front.rs`,
@@ -182,26 +156,25 @@ re-enabled):
   - `tests/dar_hartwig.rs` — the 2 `bit_identity_of_existing_models`
     cases (pending `solver` / `transient`); the LH2 chilldown smoke (pending `transient`). (The latch
     state machine and the 3 `conductor_plumbing` cases run on recorded LH2 properties.)
-  - `tests/tt_wf.rs` — 5 `tt_wf_schema_validation` cases (pending `validate`). (The 2
-    `evaluate_convection_h` cases run on recorded LH2 properties.)
-  - `tests/fluid_front.rs` — 4 placeholder blocks: fixed-step, adaptive, reversal network runs
-    (pending `transient`), schema validation (pending `validate`). (The 6 local heat-gate cases run on
+  - `tests/tt_wf.rs` — none (schema validation is live; the 2 `evaluate_convection_h` cases run on recorded LH2
+    properties).
+  - `tests/fluid_front.rs` — 4 placeholder blocks: fixed-step, adaptive, reversal network runs and the
+    no-`fluidFront`-field backward-compatibility solve (pending `transient`); schema validation is live. (The 6 local heat-gate cases run on
     recorded LH2 properties.)
-  - `tests/combustion.rs` — junction validation (pending `validate`), thruster / transient junction
-    (pending `solver`, `transient`).
+  - `tests/combustion.rs` — thruster / transient junction (pending `solver`, `transient`); junction
+    validation is live.
   - `tests/reacting_flow.rs`, `species_transport.rs`, `chemistry_sub_step_failure.rs` (pending
-    `transient`/`solver`), `species_validation.rs`, `validate_reactions.rs` (pending `validate`):
-    the TS cases are solver/validator-level; the chemistry model-level equivalents run in `reacting_flow.rs`.
+    `transient`/`solver`): the TS cases are solver-level; the chemistry model-level equivalents run in
+    `reacting_flow.rs`. `species_validation.rs` and `validate_reactions.rs` are live.
 
 ### Pending: fluids / components / user components (this port)
 
 Network-level cases stay as `#[ignore]` stubs naming the TS case; port their bodies when the
 dependency lands.
 
-- `tests/fluid_catalogue.rs` — `validate_network_with_the_full_catalogue` (5): pending `validate`.
 - `tests/fluid_capabilities.rs` — `the_coolprop_backed_model_declares_…`: pending heos adapter (`RealFluid`).
-- `tests/clamp_to_valid_ph.rs` (3) and `tests/mixed_eos.rs` (4): pending heos adapter (+ `validate`,
-  solver, transient). The clamp algorithm itself is covered by the unit tests in `fluids::clamp`.
+- `tests/clamp_to_valid_ph.rs` (3) and `tests/mixed_eos.rs` (3 solves): pending heos adapter (+ solver,
+  transient); the unlike-EOS validation cases of `mixed_eos.rs` are live. The clamp algorithm itself is covered by the unit tests in `fluids::clamp`.
 - `tests/components.rs::pending` (13): `components.test.ts`/`components2.test.ts` network cases
   (Bend/AreaChange/FlowSource/Regulator/gas-orifice/HeatedPipe networks): pending `solver`/`transient`.
   Their single-branch analogues are active, solved by bisection on the component's own momentum
@@ -209,21 +182,58 @@ dependency lands.
 - `tests/dynamic_check_valve.rs` (2): transient network cases — pending `transient`.
 - `tests/area_change_reversal.rs` (2), `tests/orifice_reverse_flow.rs` (5): pending `solver`/
   `transient` (+ heos adapter for the `realFluid` variants).
-- `tests/rect_channel.rs` (5): Wheatstone bridge, single-channel results (`velocity`/`reynolds`),
-  turbulent solve, zero-flow-secant bypass — `solver`; formula-bound geometry — `param_bindings`;
-  geometry validation — `validate`.
-- `tests/capillary_channel.rs` (18): all dynamic cases (`capillary::CapillaryNetwork`, `transient`),
-  steady/Jacobian probes (`solver`), validation + text format (`validate`).
-- `tests/cavitating_venturi.rs` (scientific; 6): validation (`validate`), N₂O network/transition cases
-  (heos adapter). The component cases run against an analytic stand-in `RealFluidApi`.
-- `tests/declarative_components.rs::pending` (5): `usercodeIntegration` solver cases and the
-  `validation of declarative/user components` block.
+- `tests/rect_channel.rs` (4): Wheatstone bridge, single-channel results (`velocity`/`reynolds`),
+  zero-flow-secant bypass, the formula-bound-geometry solve — `solver`.
+- `tests/capillary_channel.rs` (16): all dynamic cases (`capillary::CapillaryNetwork`, `transient`),
+  steady/Jacobian probes (`solver`). Validation and text format are live. `capillary.rs` holds only
+  `initial_node_wetness` so far (needed by validation); the dynamic `CapillaryNetwork` (meniscus events,
+  fill-state advance, `commit`/`onNodeWetted`) lands with the solver/transient port.
+- `tests/cavitating_venturi.rs` (scientific; 4): N₂O network/transition cases (heos adapter); validation
+  is live. The component cases run against an analytic stand-in `RealFluidApi`.
+- `tests/declarative_components.rs::pending` (4): `usercodeIntegration` solver cases (the validation block,
+  and `logic validation additions`, are live).
 - `HeatedPipe` seam: `components::heated_pipe::MiropolskiiPipeH`; `ConstructEnv::new` now passes
   `correlations::miropolskii_pipe_h` (the failing `miropolskii_pipe_h_stub` remains for component
   tests that must not need a fluid). `heated_pipe_miropolskii_branch_honours_…` is enabled in
   `tests/closure_params.rs`.
 - Not ported (unrepresentable): TS "throws on an unknown component type" — the typed schema rejects
   `type: "banana"` at decode time.
+
+### Validation port (`validate`, `logic_runtime`)
+
+`validate::validate_network` is the full semantic validator (resolve formula bindings first, then 15 sections in the
+TS order); `config::decode_and_validate_network` and `text::parse_text` call it. Messages, ordering and paths are
+byte-identical to TypeScript — verified by `tests/validate_golden.rs`, which replays ≈950 cases from
+`tests/golden/validate_cases.json` (`gen_validate_cases.ts`: every shipped model as is, 9 seeded random mutations of
+each, ≈290 targeted per-rule cases) against the TS `validateNetwork`.
+
+Deviations (all consequences of the typed schema / Rhai):
+- Checks that guard values outside the declared types (`typeof x !== "number"`, unknown `model` / `kind` / component
+  `type` tags, hook event / controller trigger / sense quantity outside their unions, `inertia` on a non-pipe,
+  `initiallyWet` non-boolean, non-string `expression`, `stop`/`reason` types) are decode errors, not validation
+  messages. The Rust decoder also rejects some mutations the TS decoder accepts (missing required fields, unknown
+  fields); ≈9 % of the random golden mutations therefore never reach the validator on the Rust side (the test caps this
+  at 10 % and requires every targeted/unmutated case to decode).
+- Component-library `code` is Rhai: `component_library` compiles it with `check_user_code_syntax`, so syntax-error
+  message text differs from the JS one (the golden only exercises "code must be a non-empty string").
+- JS object key ordering of integer-like keys (species / mass fractions named `"1"`) and prototype-key lookups on
+  `fluids` (`config.fluids["toString"]` is truthy in TS) are not reproduced.
+- `capillary_channel_param_errors` uses a private `js_to_fixed` (JS `toFixed` rounds ties up; Rust formats half to even).
+- `junction_validation`'s "unknown propellants" is a decode error naming the allowed values.
+- `tests/external_transport_validation.rs` holds the validation half of `externalTransport.test.ts`
+  (`external_transport.rs` is the correlation-level half). Validation blocks embedded in solver-level TS files
+  (`solver.test.ts`, `transient.test.ts`, `realFluid.test.ts`, `twoPhaseFlow.test.ts`, `closureFluidState.test.ts`) are in
+  `tests/validate_network.rs`; `thermal.test.ts`'s in `tests/thermal_validation.rs`; `controllers.test.ts` →
+  `tests/controllers.rs` (actuation solves pending); `multiFluid.test.ts` → `tests/multi_fluid.rs`.
+- The `defineComponent` fixtures of the text-projection tests were rewritten from JS to Rhai
+  (`const metadata = #{…}; fn pressure_drop(args) { … }`, with the quoted key `"default"`: it is a reserved word in Rhai —
+  the module doc of `usercode::sandbox` shows it unquoted).
+
+`logic_runtime`: `LogicRuntime::new(registers, logic) -> Result`, `fire(event, &Arc<dyn LogicStateScope>, LogicEventInfo)`,
+`snapshot`/`restore`/`final_registers`/`register_value`, `create_logic_runtime(&NetworkConfig)`, `logic_result_fields`.
+The solver implements `LogicStateScope` (`node`/`branch`/`solid` → `IndexMap<String, f64>`, failing with an `evaluate`
+`ExpressionError` on an unknown id). Solver-driven lifecycle cases (steady/transient/adaptive `usercodeIntegration`
+blocks) are pending; the runtime semantics are covered directly by `tests/logic_runtime.rs`.
 
 ### Pending: correlations (this port)
 
@@ -249,12 +259,12 @@ R21 external-transport custom h).
 - `tests/correlations.rs` (scientific) — pending `solver`: DB steady solve, custom≡DB solve, two-phase
   Miropolskii solve, liquid-phase Miropolskii solve, constant-h series solve; pending `transient`:
   mini chilldown.
-- `tests/custom_correlation.rs` — pending `validate`: 6 validation cases; pending `solver`: literal-h
+- `tests/custom_correlation.rs` — validation cases are live; pending `solver`: literal-h
   equivalence, generic-scope solve, unknown-identifier solve, failing-expression solve,
   `build_solver_context` compile-once ×2 (use `Arc::ptr_eq` on `CustomExpressionCache` entries);
   pending `transient`: `t`-tracking transient. The compile-cache memoisation itself is tested directly.
-- `tests/external_transport.rs` — pending `validate`: 9 validation cases; pending `solver` + heos adapter:
-  the R21 wall-heated-tube solve. (The correlation-level promise runs on recorded R21.)
+- `tests/external_transport.rs` — pending `solver` + heos adapter: the R21 wall-heated-tube solve (the 9
+  validation cases are live in `tests/external_transport_validation.rs`). (The correlation-level promise runs on recorded R21.)
 - `tests/chilldown_local_tsat.rs` (scientific) — 3 cases pending `transient` + heos adapter.
 - Seams for the solver port: `correlations::NodeFluidLookup` (per-node fluid; implement it for
   `fluid_assignment::FluidAssignment<SharedFluid>` as `self.node(id).ok()`), `CorrelationCtx`
@@ -327,11 +337,12 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | `combustion`, `chemistry`, `constants` | `combustion/*`, `chemistry.ts`, `constants.ts` | done (model); junction/solver-level tests pending |
 | `solid_properties`         | `solidProperties.ts`                     | done (solver-dependent tests pending) |
 | `fluid_assignment`         | `fluidAssignment.ts` (generic over the model type) | done   |
-| `param_bindings`, `formula_fields`, `geometry` | same names       | done (solver/validate tests pending) |
-| `repeat`                   | `repeat.ts`                              | done (solver/validate tests pending) |
-| `validate`                 | `validate.ts`, `validate/*`              | todo   |
-| `capillary`                | `capillary.ts`                           | todo   |
-| `logic_runtime`, `controller_runtime` | same names                    | todo   |
+| `param_bindings`, `formula_fields`, `geometry` | same names       | done (solver tests pending) |
+| `repeat`                   | `repeat.ts`                              | done (solver tests pending) |
+| `validate`                 | `validate.ts`, `validate/*`              | done   |
+| `capillary`                | `capillary.ts`                           | wip (`initial_node_wetness` only; `CapillaryNetwork` with solver/transient) |
+| `logic_runtime`            | `logicRuntime.ts`                        | done (solver-driven lifecycle cases pending) |
+| `controller_runtime`       | `controllerRuntime.ts`                   | todo   |
 | `solver`                   | `solver.ts`, `solver/*`                  | todo   |
 | `transient`                | `transient.ts`, `transient/*`            | todo   |
 | `continuation`             | `continuation.ts`                        | todo   |

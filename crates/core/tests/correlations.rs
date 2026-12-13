@@ -213,12 +213,12 @@ mod custom_correlation_model_dittus_boelter_equivalence {
     }
 
     #[test]
-    #[ignore = "pending: validate + solver port"]
+    #[ignore = "pending: solver port"]
     fn solve_level_reported_h_matches_the_builtin_dittus_boelter_solve_closely() {
         // TS: the §2 network solved twice (builtin vs custom DB_EXPR):
         // validate_network(custom) == [], both converge, h and heat rate agree
         // to 1e-9 relative.
-        unimplemented!("re-enable when `validate` and `solver` land");
+        unimplemented!("re-enable when `solver` lands");
     }
 }
 

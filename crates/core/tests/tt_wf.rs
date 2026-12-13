@@ -4,9 +4,8 @@
 //! The para-hydrogen properties come from `golden/lh2_properties.json`
 //! (recorded from the TypeScript `RealFluid`, see `support::lh2` and
 //! `golden/gen_lh2_properties.ts`). The `evaluate_convection_h` cases run
-//! against the recorded LH2 property calls (`support::recorded`); the cases
-//! that need `validate_network` are `#[ignore]`d until that port lands
-//! (listed in PORTING.md).
+//! against the recorded LH2 property calls (`support::recorded`); the schema
+//! validation cases run `validate_network`.
 
 mod support;
 

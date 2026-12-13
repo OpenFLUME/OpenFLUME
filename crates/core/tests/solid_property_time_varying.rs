@@ -3,8 +3,7 @@
 //!
 //! Port of `src/core/__tests__/solidPropertyTimeVarying.test.ts`: the
 //! sampling / validation / dispatch cases and the text-projection and decode
-//! boundary cases run now; the cases that need the solver, transient solver or
-//! `validate_network` are ported as `#[ignore]`d stubs listing what they check
+//! boundary cases run now; the cases that need the solver or transient solver are ported as `#[ignore]`d stubs listing what they check
 //! (see PORTING.md "Pending tests").
 
 use openflume_core::config::decode_network_config;
