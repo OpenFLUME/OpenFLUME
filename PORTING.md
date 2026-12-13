@@ -130,7 +130,7 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 
 | Rust                       | TypeScript                               | Status |
 | -------------------------- | ---------------------------------------- | ------ |
-| `examples/*.fn`            | `src/ui/examples.ts` + builders          | todo   |
+| `examples/*.fn`            | `src/ui/examples.ts` + builders          | exported (+ TS goldens in `crates/core/tests/golden/`) |
 | `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| todo   |
 | `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | todo |
 | `openflume-python`         | `python/`                                | todo   |

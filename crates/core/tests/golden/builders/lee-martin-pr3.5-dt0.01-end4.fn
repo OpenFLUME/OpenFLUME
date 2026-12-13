@@ -1,0 +1,28 @@
+// Fluid Network config v2
+network "Entrapped-air line" {
+settings: {"mode":"transient","dt":0.01,"endTime":4,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"incompressible","preset":"water"}
+node "1" boundary @ (0, 0) data: {"pressure":354725,"temperature":293,"label":"1 Reservoir","position":{"x":-0.1,"y":0,"z":0}}
+node "2" internal @ (80, 0) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"2","position":{"x":0,"y":0,"z":0}}
+node "3" internal @ (160, 0) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"3","position":{"x":0.6096,"y":0,"z":0}}
+node "4" internal @ (240, 60) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"4","position":{"x":1.2192,"y":0,"z":0}}
+node "5" internal @ (320, 60) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"5","position":{"x":1.8288000000000002,"y":0,"z":0}}
+node "6" internal @ (400, 0) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"6","position":{"x":2.4384,"y":0,"z":0}}
+node "7" internal @ (480, 0) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"7","position":{"x":3.048,"y":0,"z":0}}
+node "8" internal @ (560, 60) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"8","position":{"x":3.6576000000000004,"y":0,"z":0}}
+node "9" internal @ (640, 60) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"9","position":{"x":4.2672,"y":0,"z":0}}
+node "10" internal @ (720, 0) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"10","position":{"x":4.8768,"y":0,"z":0}}
+node "11" internal @ (800, 0) data: {"pressure":101350,"temperature":293,"volume":0.0003245263787702625,"label":"11","position":{"x":5.486400000000001,"y":0,"z":0}}
+node "12" internal @ (880, 0) data: {"pressure":101350,"temperature":293,"volume":0.0029583636557463057,"gasCushion":{"initialGasVolume":0.002633837276976043,"polytropicIndex":1.03},"label":"12 Air cushion","position":{"x":6.096,"y":0,"z":0}}
+branch "valve": "1" -> "2" valve data: {"label":"Valve","area":0.0005323595452268085,"cd":0.6,"position":0,"positionSchedule":[[0,0],[0.15,0],[0.4,1]]}
+branch "p1": "2" -> "3" pipe data: {"label":"Pipe 1","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p2": "3" -> "4" pipe data: {"label":"Pipe 2","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p3": "4" -> "5" pipe data: {"label":"Pipe 3","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p4": "5" -> "6" pipe data: {"label":"Pipe 4","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p5": "6" -> "7" pipe data: {"label":"Pipe 5","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p6": "7" -> "8" pipe data: {"label":"Pipe 6","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p7": "8" -> "9" pipe data: {"label":"Pipe 7","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p8": "9" -> "10" pipe data: {"label":"Pipe 8","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p9": "10" -> "11" pipe data: {"label":"Pipe 9","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+branch "p10": "11" -> "12" pipe data: {"label":"Pipe 10","initialMdot":0,"length":0.6096,"diameter":0.026035,"roughness":0.0000015,"inertia":true}
+}

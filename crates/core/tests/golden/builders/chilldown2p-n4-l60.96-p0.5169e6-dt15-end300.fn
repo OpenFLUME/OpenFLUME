@@ -1,0 +1,28 @@
+// Fluid Network config v2
+network "Cryogenic chilldown — two-phase Nitrogen (NBS/GFSSP Fig.14)" {
+settings: {"mode":"transient","tolerance":0.00001,"maxIterations":200,"relaxation":0.7,"endTime":300,"dt":15,"timeStepping":"fixed"}
+fluid: {"model":"realFluid","params":{"fluidName":"Nitrogen"}}
+node "f0" boundary @ (0, 0) data: {"pressure":516900,"quality":0,"label":"Inlet","position":{"x":0,"y":0,"z":0}}
+node "f1" internal @ (170, 0) data: {"pressure":413006.25,"temperature":300,"volume":0.003016492961502291,"label":"Node 1","position":{"x":15.24,"y":0,"z":0}}
+node "f2" internal @ (340, 0) data: {"pressure":309112.5,"temperature":300,"volume":0.003016492961502291,"label":"Node 2","position":{"x":30.48,"y":0,"z":0}}
+node "f3" internal @ (510, 0) data: {"pressure":205218.75,"temperature":300,"volume":0.003016492961502291,"label":"Node 3","position":{"x":45.72,"y":0,"z":0}}
+node "f4" boundary @ (680, 0) data: {"pressure":101325,"temperature":300,"label":"Outlet","position":{"x":60.96,"y":0,"z":0}}
+solid "s0" solid @ (0, 80) data: {"position":{"x":0,"y":0,"z":0},"temperature":300,"mass":11.892221851426633,"cp":385,"label":"Wall inlet"}
+solid "s1" solid @ (170, 80) data: {"position":{"x":15.24,"y":0,"z":0},"temperature":300,"mass":11.892221851426633,"cp":385,"label":"Wall 1"}
+solid "s2" solid @ (340, 80) data: {"position":{"x":30.48,"y":0,"z":0},"temperature":300,"mass":11.892221851426633,"cp":385,"label":"Wall 2"}
+solid "s3" solid @ (510, 80) data: {"position":{"x":45.72,"y":0,"z":0},"temperature":300,"mass":11.892221851426633,"cp":385,"label":"Wall 3"}
+solid "s4" solid @ (680, 80) data: {"position":{"x":60.96,"y":0,"z":0},"temperature":300,"mass":11.892221851426633,"cp":385,"label":"Wall outlet"}
+branch "pipe0": "f0" -> "f1" pipe data: {"label":"Pipe 0","length":15.24,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe1": "f1" -> "f2" pipe data: {"label":"Pipe 1","length":15.24,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe2": "f2" -> "f3" pipe data: {"label":"Pipe 2","length":15.24,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe3": "f3" -> "f4" pipe data: {"label":"Pipe 3","length":15.24,"diameter":0.015875,"roughness":0.0000015}
+conductor "conv0": "f0" -> "s0" convection data: {"label":"Conv 0","area":0.7600612186462467,"correlation":{"model":"miropolskii","diameter":0.015875,"flowArea":0.00019793260902246004}}
+conductor "conv1": "f1" -> "s1" convection data: {"label":"Conv 1","area":0.7600612186462467,"correlation":{"model":"miropolskii","diameter":0.015875,"flowArea":0.00019793260902246004}}
+conductor "conv2": "f2" -> "s2" convection data: {"label":"Conv 2","area":0.7600612186462467,"correlation":{"model":"miropolskii","diameter":0.015875,"flowArea":0.00019793260902246004}}
+conductor "conv3": "f3" -> "s3" convection data: {"label":"Conv 3","area":0.7600612186462467,"correlation":{"model":"miropolskii","diameter":0.015875,"flowArea":0.00019793260902246004}}
+conductor "conv4": "f4" -> "s4" convection data: {"label":"Conv 4","area":0.7600612186462467,"correlation":{"model":"miropolskii","diameter":0.015875,"flowArea":0.00019793260902246004}}
+conductor "cond0": "s0" -> "s1" conduction data: {"label":"Cond 0","k":400,"area":0.00008709034796988244,"length":15.24}
+conductor "cond1": "s1" -> "s2" conduction data: {"label":"Cond 1","k":400,"area":0.00008709034796988244,"length":15.24}
+conductor "cond2": "s2" -> "s3" conduction data: {"label":"Cond 2","k":400,"area":0.00008709034796988244,"length":15.24}
+conductor "cond3": "s3" -> "s4" conduction data: {"label":"Cond 3","k":400,"area":0.00008709034796988244,"length":15.24}
+}
