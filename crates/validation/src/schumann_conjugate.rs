@@ -383,6 +383,16 @@ pub fn schumann_run_from_result(
     })
 }
 
+/// Solve one case and compare the wall temperature with the closed form
+/// (`runSchumannCase`; `solve` is the transient solver).
+pub fn run_schumann_case(solve: crate::TransientSolver<'_>, spec: &SchumannSpec) -> Result<SchumannRun> {
+    let cfg = build_schumann_network(spec)?;
+    let t0 = std::time::Instant::now();
+    let res = solve(&cfg)?;
+    let wall_seconds = t0.elapsed().as_secs_f64();
+    schumann_run_from_result(spec, &cfg, &res, wall_seconds)
+}
+
 /// Observed convergence order between consecutive (h, error) pairs,
 /// `p = ln(e₁/e₂) / ln(h₁/h₂)`, for a sequence ordered from coarse to fine.
 pub fn observed_orders(series: &[(f64, f64)]) -> Vec<f64> {
