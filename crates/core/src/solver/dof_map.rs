@@ -58,9 +58,19 @@ impl DofMap {
     /// internal node index, which energy unknown (if any) enters the coupled
     /// system.
     pub fn new(ctx: &SolverContext, energy_kind_of: impl Fn(usize) -> EnergyKind) -> Self {
-        let n_int = ctx.n_int;
-        let n_branch = ctx.n_branch;
-        let n_nodes = ctx.nodes.len();
+        Self::with_layout(ctx.nodes.len(), &ctx.internal_nodes, ctx.n_branch, energy_kind_of)
+    }
+
+    /// The layout for `n_nodes` nodes of which `internal_nodes` (node
+    /// indices, in pressure-column order) are internal, and `n_branch`
+    /// branches.
+    pub fn with_layout(
+        n_nodes: usize,
+        internal_nodes: &[usize],
+        n_branch: usize,
+        energy_kind_of: impl Fn(usize) -> EnergyKind,
+    ) -> Self {
+        let n_int = internal_nodes.len();
         let mut col_kind = Vec::with_capacity(n_int + n_branch + n_int);
         col_kind.extend(std::iter::repeat_n(DofKind::P, n_int));
         col_kind.extend(std::iter::repeat_n(DofKind::Mdot, n_branch));
@@ -68,8 +78,8 @@ impl DofMap {
         let mut energy_col = vec![None; n_nodes];
         let mut energy_kind = vec![EnergyKind::None; n_nodes];
         let mut pressure_col = vec![None; n_nodes];
-        for &i in &ctx.internal_nodes {
-            pressure_col[i] = ctx.nodes[i].internal;
+        for (col, &i) in internal_nodes.iter().enumerate() {
+            pressure_col[i] = Some(col);
             let kind = energy_kind_of(i);
             energy_kind[i] = kind;
             match kind {
