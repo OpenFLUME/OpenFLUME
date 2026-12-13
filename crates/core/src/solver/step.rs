@@ -1130,6 +1130,18 @@ fn refresh_node_properties(ctx: &SolverContext, state: &mut StepState) -> Solver
     Ok(())
 }
 
+thread_local! {
+    static FORCE_CHEMISTRY_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (the TS suite mocks `integrateBDF1`): make every reaction
+/// sub-step integration on this thread fail, as a stiff integrator exceeding
+/// its step budget would.  Not part of the public API.
+#[doc(hidden)]
+pub fn set_force_chemistry_failure(on: bool) {
+    FORCE_CHEMISTRY_FAILURE.with(|c| c.set(on));
+}
+
 /// Operator-split reaction sub-step: after the transport solve of a step,
 /// integrate the Arrhenius kinetics at every internal node over dt with the
 /// node's post-transport (P, Y, T) as the initial condition.  Returns the ids
@@ -1164,6 +1176,10 @@ fn run_chemistry_sub_step(
             .collect();
         y0.push(t);
         let f = make_chemistry_rhs(p, reactions, &ctx.species_names, r_mix, cp);
+        if FORCE_CHEMISTRY_FAILURE.with(std::cell::Cell::get) {
+            failed.push(ctx.nodes[node].id.clone());
+            continue;
+        }
         match integrate_bdf1(
             f,
             &y0,

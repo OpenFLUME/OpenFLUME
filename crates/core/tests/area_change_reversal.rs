@@ -7,6 +7,12 @@
 //!    not add a second one) and gives the kinetic-energy terms its true end
 //!    areas through `end_areas`.
 
+mod support;
+
+use openflume_core::schema::NetworkConfig;
+use openflume_core::validate::validate_network;
+use serde_json::json;
+use support::solve::{cfg, steady};
 use openflume_core::components::{
     AreaChange, BranchComponent as _, BranchEnd, DropContext, kinetic_end_area,
 };
@@ -69,20 +75,75 @@ fn exposes_no_taper_area_out_but_gives_kinetic_energy_terms_the_true_end_areas()
     assert_eq!(kinetic_end_area(&ac, BranchEnd::To), Some(A_SMALL));
 }
 
-mod pending {
-    #[test]
-    #[ignore = "pending: solver port"]
-    fn declared_either_way_in_a_network_gives_the_antisymmetric_dp() {
-        unimplemented!(
-            "areaChangeReversal › 'declared either way in a network' (expansion, contraction)"
-        );
-    }
+const P_LO: f64 = 2e5;
 
-    #[test]
-    #[ignore = "pending: solver port"]
-    fn incompressible_dp_is_unchanged_by_momentum_flux() {
-        unimplemented!(
-            "areaChangeReversal › AreaChange with settings.momentumFlux (2 geometries × 2 declarations)"
-        );
+/// hi (boundary) → flowSource → mid → areaChange → lo (boundary).
+/// `reversed` declares the area change lo → mid with its areas swapped.
+fn network(area_in: f64, area_out: f64, reversed: bool, momentum_flux: Option<bool>) -> NetworkConfig {
+    let mut settings = json!({ "mode": "steady", "tolerance": 1e-10, "maxIterations": 200 });
+    if let Some(m) = momentum_flux {
+        settings["momentumFlux"] = json!(m);
+    }
+    let ac = if reversed {
+        json!({ "id": "ac", "from": "lo", "to": "mid", "component": { "type": "areaChange", "areaIn": area_out, "areaOut": area_in } })
+    } else {
+        json!({ "id": "ac", "from": "mid", "to": "lo", "component": { "type": "areaChange", "areaIn": area_in, "areaOut": area_out } })
+    };
+    cfg(json!({
+        "settings": settings,
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "hi", "type": "boundary", "pressure": 5e5, "temperature": 300 },
+            { "id": "mid", "type": "internal", "pressure": 3e5, "temperature": 300, "volume": 1e-3 },
+            { "id": "lo", "type": "boundary", "pressure": P_LO, "temperature": 300 }
+        ],
+        "branches": [
+            { "id": "src", "from": "hi", "to": "mid", "component": { "type": "flowSource", "massFlow": MDOT } },
+            ac
+        ]
+    }))
+}
+
+
+#[test]
+fn declared_either_way_in_a_network_gives_the_antisymmetric_dp() {
+    for (label, a_in, a_out) in GEOMETRIES {
+        let cf = network(a_in, a_out, false, None);
+        let cr = network(a_in, a_out, true, None);
+        assert!(validate_network(&cf).is_empty(), "{label}");
+        assert!(validate_network(&cr).is_empty(), "{label}");
+        let f = steady(&cf);
+        let r = steady(&cr);
+        assert!(f.converged && r.converged, "{label}");
+        assert_close!(f.branches["ac"].mdot, MDOT, 9);
+        assert_close!(r.branches["ac"].mdot, -MDOT, 9);
+        let dp_f = f.nodes["mid"].pressure - P_LO;
+        let dp_r = P_LO - r.nodes["mid"].pressure;
+        assert!(dp_f.abs() > 10.0, "{label}");
+        assert!((dp_f + dp_r).abs() < 1e-6 * dp_f.abs(), "{label}");
+    }
+}
+
+#[test]
+fn network_expansion_recovers_pressure_and_contraction_loses_it_in_either_declaration() {
+    for rev in [false, true] {
+        let (_, a_in, a_out) = GEOMETRIES[0];
+        assert!(steady(&network(a_in, a_out, rev, None)).nodes["mid"].pressure < P_LO);
+        let (_, a_in, a_out) = GEOMETRIES[1];
+        assert!(steady(&network(a_in, a_out, rev, None)).nodes["mid"].pressure > P_LO);
+    }
+}
+
+#[test]
+fn incompressible_dp_is_unchanged_by_momentum_flux() {
+    for (label, a_in, a_out) in GEOMETRIES {
+        for reversed in [false, true] {
+            let off = steady(&network(a_in, a_out, reversed, Some(false)));
+            let on = steady(&network(a_in, a_out, reversed, Some(true)));
+            assert!(off.converged && on.converged, "{label} {reversed}");
+            let dp_off = off.nodes["mid"].pressure - P_LO;
+            let dp_on = on.nodes["mid"].pressure - P_LO;
+            assert!((dp_on - dp_off).abs() < 1e-9 * dp_off.abs() + 1e-6, "{label} {reversed}");
+        }
     }
 }
