@@ -1,9 +1,14 @@
 //! Placeholder; see PORTING.md.
 
+pub mod chemistry;
 pub mod closure_params;
+pub mod combustion;
 pub mod config;
+pub mod constants;
+pub mod dar_hartwig;
 pub mod diagnostics;
 pub mod dual;
+pub mod fluid_front;
 pub mod graph;
 pub mod js_compat;
 pub mod perf;
@@ -13,6 +18,7 @@ pub mod solver;
 pub mod stiff_ode;
 pub mod text;
 pub mod topology;
+pub mod tt_wf;
 pub mod usercode;
 pub mod validate;
 pub mod variants;

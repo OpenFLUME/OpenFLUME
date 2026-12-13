@@ -84,6 +84,11 @@ Read `AGENTS.md` first. Then:
   `js_*` methods, domain-edge behaviour differs between `f64` and `Dual` exactly as in TS).
 - **Opt-in instrumentation** (`diagnostics`, `perf`, the outer-cycle test hook) is
   thread-local: record, snapshot and reset on the thread that runs the solve.
+- **Generated CEA tables**: `scripts/build-cea-tables.py` now emits
+  `crates/core/src/combustion/cea_tables.rs` (it needs the `cea` package only to generate;
+  `--check` byte-compares the committed file). The committed file was produced from the TS
+  tables by `scripts/rust-port/cea_tables_from_ts.py` through the generator's emitter, and
+  verified bit-identical (all 6600 numbers). The file is `#[rustfmt::skip]`.
 - Golden cross-checks against the TypeScript implementation for the leaves live in
   `crates/core/tests/golden/` (`gen_*.ts` regenerate them with `npx tsx`).
 
@@ -122,6 +127,27 @@ re-enabled):
   validator. Until `validate_network` is wired, `text::parse_text` and
   `config::decode_and_validate_network` hand out configs that have only passed
   decoding.
+
+- Physics models (`dar_hartwig`, `tt_wf`, `fluid_front`, `combustion`, `chemistry`) — the pure
+  correlations are tested now (`tests/dar_hartwig.rs`, `tt_wf.rs`, `fluid_front.rs`,
+  `combustion.rs`, `reacting_flow.rs`, plus the TS cross-check `tests/physics_golden.rs`).
+  The para-hydrogen inputs that the TS tests take from `RealFluid` are recorded in
+  `tests/golden/lh2_properties.json` (`gen_lh2_properties.ts`; vapor lookup tabulated and
+  linearly interpolated, `tests/support/lh2.rs`). Once real fluids land, the
+  `evaluate_*` tests could switch to live properties; the recorded numbers stay valid as
+  goldens. Still ignored:
+  - `tests/dar_hartwig.rs` — `latch_state_machine_via_update_darr_hartwig_latches_step_level` and the
+    3 `conductor_plumbing` cases (pending `correlations` + fluids); the 2 `bit_identity_of_existing_models`
+    cases (pending `solver` / `transient`); the LH2 chilldown smoke (pending `transient`).
+  - `tests/tt_wf.rs` — 2 `evaluate_convection_h` cases (pending `correlations`), 5 `tt_wf_schema_validation`
+    cases (pending `validate`).
+  - `tests/fluid_front.rs` — 5 placeholder blocks: heat-gate local cases (pending `correlations`), fixed-step,
+    adaptive, reversal network runs (pending `transient`), schema validation (pending `validate`).
+  - `tests/combustion.rs` — junction validation (pending `validate`), thruster / transient junction
+    (pending `solver`, `transient`).
+  - `tests/reacting_flow.rs`, `species_transport.rs`, `chemistry_sub_step_failure.rs` (pending
+    `transient`/`solver`), `species_validation.rs`, `validate_reactions.rs` (pending `validate`):
+    the TS cases are solver/validator-level; the chemistry model-level equivalents run in `reacting_flow.rs`.
 
 ## Shared schema types
 
@@ -172,8 +198,8 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | `fluids`                   | `fluids/*`                               | todo   |
 | `components`               | `components/*`, `componentFactory.ts`    | todo   |
 | `correlations`             | `correlations/*`, `correlations.ts`      | todo   |
-| `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | todo   |
-| `combustion`, `chemistry`  | `combustion/*`, `chemistry.ts`           | todo   |
+| `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | done (model); correlation-wrapper/solver-level tests pending |
+| `combustion`, `chemistry`, `constants` | `combustion/*`, `chemistry.ts`, `constants.ts` | done (model); junction/solver-level tests pending |
 | `solid_properties`         | `solidProperties.ts`                     | todo   |
 | `fluid_assignment`         | `fluidAssignment.ts`                     | todo   |
 | `param_bindings`, `formula_fields`, `geometry` | same names       | todo   |

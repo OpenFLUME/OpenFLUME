@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Generator for src/core/combustion/generated/ceaTables.ts — equilibrium
+Generator for crates/core/src/combustion/cea_tables.rs — equilibrium
 combustion-gas property tables (chamber state) for the built-in propellant
 pairs, computed with NASA's open-source CEA (Chemical Equilibrium with
 Applications, https://github.com/nasa/cea, Apache-2.0).
 
 This is an OFFLINE generator only.  CEA is native Fortran with a Python
 binding; it is not a JavaScript dependency and is never imported at runtime.
-The committed output (ceaTables.ts) is a static, plain-data lookup table —
-the browser app only interpolates it (src/core/combustion/combustionGas.ts).
+The committed output (cea_tables.rs) is a static, plain-data lookup table —
+the solver only interpolates it (crates/core/src/combustion/combustion_gas.rs).
 
 Usage (one-time environment setup, then regenerate/check as needed):
 
@@ -16,7 +16,7 @@ Usage (one-time environment setup, then regenerate/check as needed):
     source .venv-cea/bin/activate      # .venv-cea\\Scripts\\activate on Windows
     pip install cea numpy
 
-    python3 scripts/build-cea-tables.py            # regenerate ceaTables.ts
+    python3 scripts/build-cea-tables.py            # regenerate cea_tables.rs
     python3 scripts/build-cea-tables.py --check     # diff-only, exit 1 on drift
 
 Physics (see docs/combustion.md for the full derivation):
@@ -36,9 +36,9 @@ Physics (see docs/combustion.md for the full derivation):
               single number to pair with mw for a FROZEN, constant-gamma
               ideal-gas surrogate of the equilibrium gas through the nozzle
               (the runtime's stated "frozen downstream of the chamber"
-              simplification — see combustionGas.ts).
+              simplification — see combustion_gas.rs).
     - muPaS   equilibrium viscosity [Pa*s] (CEA reports millipoise; *1e-4)
-    - cstar   CEA's characteristic velocity c* [m/s] — shipped ONLY as a
+    - cstar   CEA's characteristic velocity c* \\[m/s\\] — shipped ONLY as a
               validation reference for the solved network's emergent
               c* = Pc*At/mdot; the runtime never reads this field.
 
@@ -73,19 +73,24 @@ import numpy as np
 try:
     import cea
 except ImportError:
-    sys.stderr.write(
-        "error: the `cea` package is not installed.\n"
-        "  python3 -m venv .venv-cea\n"
-        "  source .venv-cea/bin/activate\n"
-        "  pip install cea numpy\n"
-        "  python3 scripts/build-cea-tables.py\n"
-    )
-    sys.exit(1)
+    # Only generation needs CEA; emit_file() (and its tests) do not.
+    cea = None
+
+
+def require_cea() -> None:
+    if cea is None:
+        sys.stderr.write(
+            "error: the `cea` package is not installed.\n"
+            "  python3 -m venv .venv-cea\n"
+            "  source .venv-cea/bin/activate\n"
+            "  pip install cea numpy\n"
+            "  python3 scripts/build-cea-tables.py\n"
+        )
+        sys.exit(1)
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-OUT_PATH = (
-    SCRIPT_DIR.parent / "src" / "core" / "combustion" / "generated" / "ceaTables.ts"
-)
+OUT_PATH = SCRIPT_DIR.parent / "crates" / "core" / "src" / "combustion" / "cea_tables.rs"
 
 # ---------------------------------------------------------------------------
 # Grid and propellant definitions
@@ -171,110 +176,118 @@ def solve_grid(reactant_names: list[str], temperatures_k: list[float]) -> dict[s
 
 
 # ---------------------------------------------------------------------------
-# TypeScript emission
+# Rust emission
 # ---------------------------------------------------------------------------
 
 
 def fmt(x: float, sig: int = 7) -> str:
-    """Round to `sig` significant figures and print the shortest clean form."""
+    """Round to `sig` significant figures and print the shortest round-trip
+    form as a Rust `f64` literal (always carries a `.` or an exponent)."""
     if x == 0:
-        return "0"
+        return "0.0"
     rounded = float(f"{x:.{sig}g}")
-    return repr(rounded)
+    text = repr(rounded)
+    if "." not in text and "e" not in text and "inf" not in text and "nan" not in text:
+        text += ".0"
+    return text
 
 
 def fmt_row(row: np.ndarray) -> str:
     return "[" + ", ".join(fmt(float(v)) for v in row) + "]"
 
 
-def fmt_table_2d(arr: np.ndarray) -> str:
+def fmt_table_2d(arr: np.ndarray, indent: str) -> str:
     lines = ["["]
     for row in arr:
-        lines.append(f"    {fmt_row(row)},")
-    lines.append("  ]")
+        lines.append(f"{indent}    {fmt_row(row)},")
+    lines.append(f"{indent}]")
     return "\n".join(lines)
 
 
 def emit_file(tables: dict[str, dict[str, np.ndarray]], cea_version: str) -> str:
+    n_pc = len(PC_GRID_PA)
+    n_of = len(OF_GRID)
     lines: list[str] = []
-    lines.append("/**")
-    lines.append(" * GENERATED FILE — do not edit by hand.")
-    lines.append(" * Regenerate with: python3 scripts/build-cea-tables.py")
-    lines.append(" * (requires a one-time `pip install cea numpy` — see the script")
-    lines.append(" * header and docs/combustion.md; CEA is never a runtime dependency)")
-    lines.append(" *")
+    lines.append("//! GENERATED FILE — do not edit by hand.")
+    lines.append("//! Regenerate with: python3 scripts/build-cea-tables.py")
+    lines.append("//! (requires a one-time `pip install cea numpy` — see the script")
+    lines.append("//! header and docs/combustion.md; CEA is never a runtime dependency)")
+    lines.append("//!")
     lines.append(
-        f" * Source: NASA CEA (Chemical Equilibrium with Applications) v{cea_version}"
+        f"//! Source: NASA CEA (Chemical Equilibrium with Applications) v{cea_version}"
     )
-    lines.append(" * (https://github.com/nasa/cea, Apache-2.0), RocketSolver HP-equilibrium")
-    lines.append(" * chamber solve (infinite-area combustor, shifting equilibrium), one call")
-    lines.append(" * per grid point.  See scripts/build-cea-tables.py for the full physics")
-    lines.append(" * and units derivation (in particular why `gammaS` is CEA's gamma_s and")
-    lines.append(" * not cp_eq/cv_eq, and why cp_eq itself is not stored).")
-    lines.append(" *")
-    lines.append(" * Reactants (CEA thermo.lib, standard storable/cryogenic injection states):")
-    lines.append(" *   lox-rp1: O2(L) at 90.17 K + RP-1 at 298.15 K")
-    lines.append(" *   lox-ch4: O2(L) at 90.17 K + CH4(L) at 111.6 K")
-    lines.append(" *")
+    lines.append("//! (<https://github.com/nasa/cea>, Apache-2.0), RocketSolver HP-equilibrium")
+    lines.append("//! chamber solve (infinite-area combustor, shifting equilibrium), one call")
+    lines.append("//! per grid point.  See `scripts/build-cea-tables.py` for the full physics")
+    lines.append("//! and units derivation (in particular why `gamma_s` is CEA's gamma_s and")
+    lines.append("//! not cp_eq/cv_eq, and why cp_eq itself is not stored).")
+    lines.append("//!")
+    lines.append("//! Reactants (CEA thermo.lib, standard storable/cryogenic injection states):")
+    lines.append("//!   lox-rp1: O2(L) at 90.17 K + RP-1 at 298.15 K")
+    lines.append("//!   lox-ch4: O2(L) at 90.17 K + CH4(L) at 111.6 K")
+    lines.append("//!")
     lines.append(
-        f" * Grid: Pc log-spaced {PC_GRID_PA[0]/1e6:g}-{PC_GRID_PA[-1]/1e6:g} MPa "
-        f"({len(PC_GRID_PA)} pts) x O/F linear {OF_GRID[0]:g}-{OF_GRID[-1]:g} "
-        f"({len(OF_GRID)} pts)."
+        f"//! Grid: Pc log-spaced {PC_GRID_PA[0]/1e6:g}-{PC_GRID_PA[-1]/1e6:g} MPa "
+        f"({n_pc} pts) x O/F linear {OF_GRID[0]:g}-{OF_GRID[-1]:g} "
+        f"({n_of} pts)."
     )
-    lines.append(" * Every grid point converged at generation time (verified, not assumed).")
-    lines.append(" */")
+    lines.append("//! Every grid point converged at generation time (verified, not assumed).")
+    lines.append("//!")
+    lines.append("//! This file is excluded from `rustfmt` (`#[rustfmt::skip]` on the `mod`")
+    lines.append("//! declaration) so `--check` stays a byte comparison.")
     lines.append("")
-    lines.append('export type CombustionPropellants = "lox-rp1" | "lox-ch4";')
+    lines.append("// Table values are data, not mathematical constants (e.g. a gamma near 1.12838).")
+    lines.append("#![allow(clippy::approx_constant)]")
     lines.append("")
-    lines.append("export interface CeaChamberTable {")
-    lines.append("  /** Chamber stagnation pressure grid [Pa], strictly increasing. */")
-    lines.append("  readonly pcGridPa: readonly number[];")
-    lines.append("  /** Oxidizer/fuel mass-ratio grid, strictly increasing. */")
-    lines.append("  readonly ofGrid: readonly number[];")
-    lines.append(
-        "  /** Equilibrium chamber (stagnation) temperature [K], [pcIndex][ofIndex]. */"
-    )
-    lines.append("  readonly t0: readonly (readonly number[])[];")
-    lines.append("  /** Equilibrium mixture molecular weight [kg/mol]. */")
-    lines.append("  readonly mw: readonly (readonly number[])[];")
-    lines.append(
-        "  /** CEA isentropic exponent gamma_s — the frozen-flow ideal-gas surrogate; "
-    )
-    lines.append("   *  see the script header for why this is not cp_eq/cv_eq. */")
-    lines.append("  readonly gammaS: readonly (readonly number[])[];")
-    lines.append("  /** Equilibrium viscosity [Pa*s]. */")
-    lines.append("  readonly muPaS: readonly (readonly number[])[];")
-    lines.append(
-        "  /** CEA characteristic velocity c* [m/s] — validation reference only; "
-    )
-    lines.append("   *  the runtime combustor model never reads this field. */")
-    lines.append("  readonly cstar: readonly (readonly number[])[];")
+    lines.append("/// Number of chamber-pressure grid points.")
+    lines.append(f"pub const N_PC: usize = {n_pc};")
+    lines.append("/// Number of O/F grid points.")
+    lines.append(f"pub const N_OF: usize = {n_of};")
+    lines.append("")
+    lines.append("/// One propellant pair's chamber-equilibrium table, `[pc_index][of_index]`.")
+    lines.append("#[derive(Debug)]")
+    lines.append("pub struct CeaChamberTable {")
+    lines.append("    /// Chamber stagnation pressure grid \\[Pa\\], strictly increasing.")
+    lines.append("    pub pc_grid_pa: [f64; N_PC],")
+    lines.append("    /// Oxidizer/fuel mass-ratio grid, strictly increasing.")
+    lines.append("    pub of_grid: [f64; N_OF],")
+    lines.append("    /// Equilibrium chamber (stagnation) temperature \\[K\\].")
+    lines.append("    pub t0: [[f64; N_OF]; N_PC],")
+    lines.append("    /// Equilibrium mixture molecular weight \\[kg/mol\\].")
+    lines.append("    pub mw: [[f64; N_OF]; N_PC],")
+    lines.append("    /// CEA isentropic exponent gamma_s — the frozen-flow ideal-gas surrogate;")
+    lines.append("    /// see the script header for why this is not cp_eq/cv_eq.")
+    lines.append("    pub gamma_s: [[f64; N_OF]; N_PC],")
+    lines.append("    /// Equilibrium viscosity \\[Pa*s\\].")
+    lines.append("    pub mu_pa_s: [[f64; N_OF]; N_PC],")
+    lines.append("    /// CEA characteristic velocity c* \\[m/s\\] — validation reference only;")
+    lines.append("    /// the runtime combustor model never reads this field.")
+    lines.append("    pub cstar: [[f64; N_OF]; N_PC],")
     lines.append("}")
     lines.append("")
-    lines.append("export const CEA_PROVENANCE = {")
-    lines.append(f'  ceaVersion: "{cea_version}",')
-    lines.append('  generatedBy: "scripts/build-cea-tables.py",')
-    lines.append("} as const;")
-    lines.append("")
-    lines.append(
-        "export const CEA_TABLES: Record<CombustionPropellants, CeaChamberTable> = {"
-    )
+    lines.append("/// Version of the CEA build the tables were generated with.")
+    lines.append(f'pub const CEA_VERSION: &str = "{cea_version}";')
+    lines.append("/// Script that generated this file.")
+    lines.append('pub const CEA_GENERATED_BY: &str = "scripts/build-cea-tables.py";')
     for key, table in tables.items():
-        lines.append(f'  "{key}": {{')
-        lines.append(f"    pcGridPa: {fmt_row(PC_GRID_PA)},")
-        lines.append(f"    ofGrid: {fmt_row(OF_GRID)},")
-        lines.append(f"    t0: {fmt_table_2d(table['t0'])},")
-        lines.append(f"    mw: {fmt_table_2d(table['mw'])},")
-        lines.append(f"    gammaS: {fmt_table_2d(table['gammaS'])},")
-        lines.append(f"    muPaS: {fmt_table_2d(table['muPaS'])},")
-        lines.append(f"    cstar: {fmt_table_2d(table['cstar'])},")
-        lines.append("  },")
-    lines.append("};")
+        name = key.upper().replace("-", "_")
+        lines.append("")
+        lines.append(f"/// `{key}` chamber-equilibrium table.")
+        lines.append(f"pub static {name}: CeaChamberTable = CeaChamberTable {{")
+        lines.append(f"    pc_grid_pa: {fmt_row(PC_GRID_PA)},")
+        lines.append(f"    of_grid: {fmt_row(OF_GRID)},")
+        lines.append(f"    t0: {fmt_table_2d(table['t0'], '    ')},")
+        lines.append(f"    mw: {fmt_table_2d(table['mw'], '    ')},")
+        lines.append(f"    gamma_s: {fmt_table_2d(table['gammaS'], '    ')},")
+        lines.append(f"    mu_pa_s: {fmt_table_2d(table['muPaS'], '    ')},")
+        lines.append(f"    cstar: {fmt_table_2d(table['cstar'], '    ')},")
+        lines.append("};")
     lines.append("")
     return "\n".join(lines)
 
 
 def main() -> None:
+    require_cea()
     check_only = "--check" in sys.argv[1:]
 
     cea_version = cea.lib_version()
