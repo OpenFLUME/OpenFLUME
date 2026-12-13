@@ -1,6 +1,8 @@
 //! Port of `dynamicCheckValve.test.ts` (component-level ODE tests; the
 //! transient network cases need the transient solver).
 
+mod support;
+
 use openflume_core::components::{BranchComponent, DynamicCheckValve};
 
 /// Closed-form step response of an underdamped 2nd-order spring-mass-damper
@@ -132,18 +134,38 @@ fn snapshot_restore_rolls_back_a_candidate_trajectory() {
     assert_eq!(v.dynamic_state(), vec![v.position()]);
 }
 
-#[test]
-#[ignore = "pending: transient port"]
-fn opens_under_a_sustained_forward_dp_above_cracking_pressure_in_a_transient_solve() {
-    unimplemented!(
-        "dynamicCheckValve.test.ts › DynamicCheckValve in a transient network solve (1/2)"
-    );
+fn dcv_network(pa: f64, pb: f64) -> serde_json::Value {
+    serde_json::json!({
+        "settings": { "mode": "transient", "dt": 0.0005, "endTime": 0.05, "tolerance": 1e-9,
+            "maxIterations": 500, "relaxation": 0.9 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "A", "type": "boundary", "pressure": pa, "temperature": 300 },
+            { "id": "B", "type": "boundary", "pressure": pb, "temperature": 300 }
+        ],
+        "branches": [{ "id": "dcv", "from": "A", "to": "B", "component": { "type": "dynamicCheckValve",
+            "area": 0.001, "cd": 0.6, "mass": 0.05, "springRate": 5000, "preload": 50, "damping": 5,
+            "stroke": 0.005, "initialPosition": 0 } }]
+    })
 }
 
 #[test]
-#[ignore = "pending: transient port"]
+fn opens_under_a_sustained_forward_dp_above_cracking_pressure_in_a_transient_solve() {
+    let res = support::solve::transient_json(dcv_network(200000.0, 200000.0 - 65000.0));
+    assert!(res.converged);
+    // index 0 is the raw pre-solve initial guess; the first Newton-solved
+    // step is index 1.
+    let m = &res.branches["dcv"].mdot[1..];
+    assert!(m[0].abs() < 1e-3);
+    assert!(m[m.len() - 1] > m[0]);
+    assert!(m[m.len() - 1] > 0.0);
+}
+
+#[test]
 fn blocks_reverse_flow_stays_seated_under_a_reverse_pressure_differential() {
-    unimplemented!(
-        "dynamicCheckValve.test.ts › DynamicCheckValve in a transient network solve (2/2)"
-    );
+    let res = support::solve::transient_json(dcv_network(150000.0, 200000.0));
+    assert!(res.converged);
+    for m in &res.branches["dcv"].mdot[1..] {
+        assert!(m.abs() < 1e-4);
+    }
 }

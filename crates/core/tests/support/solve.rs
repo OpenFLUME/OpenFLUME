@@ -84,3 +84,44 @@ macro_rules! assert_rel {
         assert!(rel <= tol, "{} = {a} vs {e}: rel {rel:e} > {tol:e}", stringify!($a));
     }};
 }
+
+/// RK4 integrator for dy/dt = f(t, y) (the TS tests' `rk4Vec`).
+pub fn rk4_vec(f: impl Fn(f64, &[f64]) -> Vec<f64>, y0: &[f64], t0: f64, tf: f64, dt: f64) -> Vec<f64> {
+    let mut y = y0.to_vec();
+    let mut t = t0;
+    let steps = ((tf - t0) / dt).ceil() as usize;
+    let h = (tf - t0) / steps as f64;
+    for _ in 0..steps {
+        let k1 = f(t, &y);
+        let y2: Vec<f64> = y.iter().zip(&k1).map(|(v, k)| v + h * k / 2.0).collect();
+        let k2 = f(t + h / 2.0, &y2);
+        let y3: Vec<f64> = y.iter().zip(&k2).map(|(v, k)| v + h * k / 2.0).collect();
+        let k3 = f(t + h / 2.0, &y3);
+        let y4: Vec<f64> = y.iter().zip(&k3).map(|(v, k)| v + h * k).collect();
+        let k4 = f(t + h, &y4);
+        for j in 0..y.len() {
+            y[j] += (h / 6.0) * (k1[j] + 2.0 * k2[j] + 2.0 * k3[j] + k4[j]);
+        }
+        t += h;
+    }
+    y
+}
+
+/// Air tank blowdown (0.1 m³, 1 MPa → 0.1 MPa through a 1e-4 m² Cd 0.6
+/// orifice) integrated by RK4: (P_ref, T_ref) at `end`.
+pub fn blowdown_reference(end: f64) -> (f64, f64) {
+    let (r, cp) = (287.0, 1005.0);
+    let cv = cp - r;
+    let (t0, v, p0, pout) = (300.0, 0.1, 1e6, 1e5);
+    let orifice = openflume_core::components::Orifice::new(1e-4, 0.6);
+    let m0 = (p0 * v) / (r * t0);
+    let ode = |_t: f64, y: &[f64]| {
+        let t = y[1] / (y[0] * cv);
+        let p = (y[0] * r * t) / v;
+        let mdot = orifice.mass_flow(p, pout, t, r, 1.4);
+        vec![-mdot, -mdot * cp * t]
+    };
+    let y = rk4_vec(ode, &[m0, m0 * cv * t0], 0.0, end, 1e-4);
+    let t_ref = y[1] / (y[0] * cv);
+    ((y[0] * r * t_ref) / v, t_ref)
+}
