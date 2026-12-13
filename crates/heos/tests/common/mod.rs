@@ -307,6 +307,7 @@ impl Report {
     pub fn worst(&self) -> (String, f64) {
         self.max_err
             .iter()
+            .filter(|(k, _)| !k.ends_with('*'))
             .max_by(|a, b| a.1.total_cmp(b.1))
             .map(|(k, v)| (k.clone(), *v))
             .unwrap_or_default()
@@ -499,9 +500,17 @@ pub fn compare_fluid(fluid: &str) -> Report {
                     t_dpdt,
                     p: row[j].as_f64().unwrap_or(f64::NAN),
                 };
-                let tol = exception(&ctx_e)
+                let excepted = exception(&ctx_e);
+                let tol = excepted
                     .map(|t| t.max(tolerance(tname, col, p)))
                     .unwrap_or_else(|| tolerance(tname, col, p));
+                // Cells under a documented exception are tracked separately
+                // so `Report::worst` shows the largest regular deviation.
+                let col_key = if excepted.is_some() {
+                    format!("{col}*")
+                } else {
+                    (*col).to_owned()
+                };
                 let got = column(&mut s, col);
                 let mut refcell = cell(&row[j]);
                 if let Some(&(_, _, _, _, native)) = WASM_ONLY_FAILURES
@@ -510,7 +519,9 @@ pub fn compare_fluid(fluid: &str) -> Report {
                 {
                     refcell = Cell::Num(native);
                 }
-                compare_cell(&mut rep, tname, col, &ctx, &refcell, got, tol, floor[j]);
+                compare_cell(
+                    &mut rep, tname, &col_key, &ctx, &refcell, got, tol, floor[j],
+                );
             }
         }
     }
