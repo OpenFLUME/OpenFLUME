@@ -302,6 +302,66 @@ R21 external-transport custom h).
   filled by `build_solver_context`), `ConvectionCorrelation::from_resolved` /
   `CorrelationConductor::from_resolved` (from a `ResolvedNetworkConfig` conductor).
 
+### Validation port, phase 1 (`openflume-validation`)
+
+All 18 modules of `src/validation/` are ported (`a1_engine`, `cavitation_hord`, `chilldown_metric`, `choked_flow`,
+`microfluidics`, `mrs_data`, `mrs_radiator`, `nbs_chilldown`, `nbs_initial_temperature`, `nbs_trace_corpus`, `schumann`,
+`schumann_conjugate`, `station_interp`, `tank_self_pressurization`, `trace_baseline`, `trace_objectives`,
+`ttwf_fluid_front_trace_evaluation`, `ttwf_trace_evaluation`) with the 17 test files of `src/validation/__tests__/`
+(`tests/<name>.rs`; `cavitation_hord`, `choked_flow`, `microfluidics`, `tank_self_pressurization` are
+`required-features = ["scientific"]`, as in `vitest.fast.config.ts`). Report generators (`scripts/*-report.ts`) are phase 2.
+
+- **Data strategy**: no generated code. `validation/data/digitized/**` CSVs are embedded with `include_str!` and parsed
+  lazily by `data::experimental` (`scripts/build-experimental-data.ts`: 9 tables, cells `Num`/`Str`/`Null`, provenance
+  lines verbatim) and `data::nbs_trace` (`scripts/build-nbs-trace-corpus.ts`: the 11 NBS-9264 figure CSVs + metadata, with
+  the generator's header regexes and integrity checks as hand-written scanners). The SHA-256 source hash is computed from
+  the embedded bytes (`sha2`); a failing `--check` mode has no counterpart because there is nothing to drift.
+  `tests/experimental_data.rs` / `tests/nbs_trace_corpus.rs` pin hash, every transcribed cell, every raw sample and the
+  curated `TraceRun`s against the TypeScript generator output (`tests/golden/experimental_data.json`, `nbs_data.json`).
+- **Goldens** (`crates/validation/tests/golden/`): `gen_validation_cases.test.ts` is a vitest file (run:
+  `npx vitest run --config crates/validation/tests/golden/vitest.config.ts`) because it `vi.mock`s `solveSteady` /
+  `solveTransient` to capture the networks the TS cases build (the microfluidics, choked-flow, Hord and Hasan builders do
+  not export them). It writes `experimental_data.json`, `nbs_data.json`, `pure_cases.json` (features of all 44 corpus
+  traces, `compareRunTraces` of all 11 runs, chilldown-metric sweep, Anzelius–Schumann J/lnΓ/temperatures, MRS
+  readers/metrics, choked-flow transcription QC of all 556 rows, Hord/Hasan reference quantities, TT-WF plumbing) and
+  `builder_configs.json` (the `NetworkConfig` of every builder: Schumann, MRS, A-1, microfluidics ×6, choked flow ×6,
+  Hord, Hasan; plus the TS solve results for the solver-port comparison). Agreement: data, QC decisions and trace
+  objectives bit-identical (`assert_json_close(…, 0.0)`); libm-dependent values 1e-12…1e-13 relative (`exp`/`ln`/`pow`
+  in `schumann_j`, cos of degrees); EOS-derived values (Hord, Hasan, choked flow) 1e-9 relative.
+- **API shape**: pure modules return `Result<_, openflume_validation::Error>` where TS throws (`Error::{Data, Invalid,
+  Range, Network, Fluid}`; messages verbatim — tests match them). Stations are `nbs_chilldown::Station` (serialises as 1–4);
+  `Feature<T>` is `Available(T) | Unavailable(reason)`; TS `undefined` is `Option`. Configs are built as JSON literals and
+  decoded through `config::decode_network_config_owned` (`network::decode_config`), so every builder is checked against the
+  schema (builder output is compared with the TS JSON, key order aside).
+- **Solver seam**: cases that solve take the solver as a closure — `SteadySolver<'_>` / `TransientSolver<'_>`
+  (`&dyn Fn(&NetworkConfig) -> Result<SteadyResult | TransientResult>`) — and are split into `*_config` (builder),
+  `*_from_result` (post-processing; `schumann_run_from_result`, `a1_metrics`, `mrs_panel_run_from_result`,
+  `lee_2012_from_result`, `hasan_result_from_result`, `predict_from_result`, …) and the combined function
+  (`run_schumann_case`, `solve_a1`, `balance_a1`, `solve_mrs_panel`/`solve_mrs_leg_chained`, `vasilakis_2019`,
+  `lee_2012`, `solve_hasan`, `evaluate_hord`, `predict`). To enable the pending tests, point `tests/support/mod.rs`
+  `solve_steady` / `solve_transient` (currently `Err("pending: solver port")`) at `openflume_core::solver` /
+  `transient`; then remove the `#[ignore]`s.
+- **Deviations from TS** (all intentional): `NBS_TRACE_DATASET.generator` names the Rust loader; `read_registry` rejects a
+  `set` outside primary/secondary/excluded (TS casts the string); `interpolate_trace_to_station` errors on a trace shorter
+  than the first (TS reads `undefined`); `Feature`/`onsetThresholdK` is always present; `observed_orders` takes
+  `(h, error)` tuples; the `MRS_VARIANTS` record is `mrs_variants()` (ordered `Vec`); the HEM reference scans use
+  `openflume-heos` directly (`getCoolProp()` equivalents). Clippy: the crate allows `neg_cmp_op_on_partial_ord`
+  (`!(x > y)` is the NaN-aware JS form) and the two doc-list lints (module docs are the TS headers carried over).
+- **Extra live cases** (not in TS; they evaluate the independent references the solver cases compare with, so the
+  references are covered before the solver exists): Guermonprez nodal reference vs the paper's statements + symmetry; Reis
+  Hagen–Poiseuille brackets the measurement; Hasan analytic vs paper within 7.5 % (follows from the TS 0.5 % + 7 % bands);
+  Lee time-grid collapse identity; artifact (`ttwf-trace-case@1`, `ttwf-fluid-front-trace-case@1`) JSON round trips.
+
+Pending (ignored `pending: solver port` / `pending: transient port`; 34 cases, bodies complete):
+
+- `tests/a1_engine.rs` — 2: baseline + balanced engine (`solve_a1`, `balance_a1`).
+- `tests/mrs_radiator.rs` — 3: panel/leg solves (heat/mass closure, hand-calc agreement, tolerance ladder, TP1A chain).
+- `tests/schumann_conjugate.rs` — 4 (transient): fast configuration, first-order convergence ×2, N ≥ 60 round-off-floor exit.
+- `tests/cavitation_hord.rs` (scientific) — 3: closure solves (+ a comparison with the TS solve in the golden).
+- `tests/choked_flow.rs` (scientific) — 7: nozzle regimes ×5, orifice ×2 (`predict`).
+- `tests/microfluidics.rs` (scientific) — 10: Vasilakis ×2, Tan–Takeuchi, Guermonprez, Reis ×3 (steady); Lee ×3 (transient).
+- `tests/tank_self_pressurization.rs` (scientific) — 5 (transient; one compares with the TS solve in the golden).
+
 ## Shared schema types
 
 `crates/core/src/schema/` owns every persisted type. Modules that port a
@@ -383,7 +443,7 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | Rust                       | TypeScript                               | Status |
 | -------------------------- | ---------------------------------------- | ------ |
 | `examples/*.fn`            | `src/ui/examples.ts` + builders          | exported (+ TS goldens in `crates/core/tests/golden/`) |
-| `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| todo   |
+| `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| wip — phase 1 done (all modules, solver-free logic, tests, goldens); phase 2: report generators + solver-dependent tests |
 | `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | todo |
 | `openflume-python`         | `python/`                                | todo   |
 | `openflume-app`            | `src/ui`, `src/App.tsx`                  | todo   |
