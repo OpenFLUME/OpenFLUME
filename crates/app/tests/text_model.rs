@@ -353,10 +353,20 @@ fn selection_survives_a_text_replacement_that_keeps_the_entity_and_clears_otherw
         .replace("\"pressure\":100000", "\"pressure\":110000");
     s.set_model_text(&edited);
     assert_eq!(s.selection(), &Selection::Node("A".into()));
+    // Renaming A to C (and its branch's endpoint) removes the selected entity
+    // while keeping a network the full validator accepts.
     let removed: String = s
         .model_text()
         .lines()
-        .filter(|l| !l.starts_with("node \"A\"") && !l.starts_with("branch \"b1\""))
+        .map(|l| {
+            if l.starts_with("node \"A\"") {
+                l.replacen("node \"A\"", "node \"C\"", 1)
+            } else if l.starts_with("branch \"b1\"") {
+                l.replace("\"A\"", "\"C\"")
+            } else {
+                l.to_string()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n");
     assert!(s.set_model_text(&removed), "{:?}", s.text_diagnostics());
