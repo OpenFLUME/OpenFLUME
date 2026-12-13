@@ -1213,14 +1213,14 @@ fn validate_time_table(table: &[Pair], property: SolidProperty, owner: &str) -> 
             ));
             break;
         }
-        if !(v > 0.0) || !v.is_finite() {
+        if !v.is_finite() || v <= 0.0 {
             errs.push(format!(
                 "{owner}: {property} timeTable values must be positive finite (point {i}: value={})",
                 js_number_to_string(v)
             ));
             break;
         }
-        if i > 0 && !(t > table[i - 1][0]) {
+        if i > 0 && t <= table[i - 1][0] {
             errs.push(format!(
                 "{owner}: {property} timeTable times must be strictly increasing (point {i})"
             ));
@@ -1309,21 +1309,21 @@ fn validate_table(table: &[Pair], property: SolidProperty, owner: &str) -> Vec<S
         return errs;
     }
     for (i, [t, v]) in table.iter().copied().enumerate() {
-        if !(t > 0.0) || !t.is_finite() {
+        if !t.is_finite() || t <= 0.0 {
             errs.push(format!(
                 "{owner}: {property} table temperatures must be positive finite K (point {i}: T={})",
                 js_number_to_string(t)
             ));
             break;
         }
-        if !(v > 0.0) || !v.is_finite() {
+        if !v.is_finite() || v <= 0.0 {
             errs.push(format!(
                 "{owner}: {property} table values must be positive finite (point {i}: value={})",
                 js_number_to_string(v)
             ));
             break;
         }
-        if i > 0 && !(t > table[i - 1][0]) {
+        if i > 0 && t <= table[i - 1][0] {
             errs.push(format!(
                 "{owner}: {property} table temperatures must be strictly increasing (point {i})"
             ));
