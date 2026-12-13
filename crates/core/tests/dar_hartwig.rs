@@ -1,0 +1,993 @@
+//! Darr–Hartwig 2020 LH2 flow-boiling correlation set — validation tests
+//! (port of `src/core/__tests__/darrHartwig.test.ts`).
+//!
+//! Every constant and formula is traceable to the primary source: Darr &
+//! Hartwig, NTRS 20190029114 (preprint of Cryogenics 105:102999, 2020) —
+//! cited as "P1". The hand-calcs below RE-DERIVE the formulas from P1
+//! independently of `dar_hartwig.rs` (algebraic formulas ⇒ exact agreement
+//! expected, 1e-10 relative), and physical anchors from the paper are
+//! asserted (q″_NB(ΔT=2 K) ∈ [5,10] kW/m² — P1's own sanity check;
+//! T_wet ∈ [31,33] K — P1 p. 15).
+//!
+//! The TypeScript test takes its para-hydrogen properties from `RealFluid`
+//! (CoolProp). The pure correlation is tested here against the same numbers,
+//! recorded from the TypeScript run into `golden/lh2_properties.json`
+//! (`golden/gen_lh2_properties.ts`): the saturation bundles, the
+//! temperatures of superheated nodes, and the superheated-vapor lookup
+//! tabulated in T and interpolated linearly (`support::lh2`). The hand-calcs
+//! call the same lookup as the implementation, so the 1e-10 agreement tests
+//! are independent of the interpolation; the physical-anchor bands are wide
+//! compared with the table's interpolation error.
+//!
+//! Cases that go through the correlation wrapper, solver or transient
+//! integrator (`correlations`, `solver`, `transient`) are `#[ignore]`d until
+//! those ports land (listed in PORTING.md).
+
+mod support;
+
+use openflume_core::dar_hartwig::{
+    DH_HYSTERESIS, DH_L_FRONT_MIN, DH_RE_LIN_MIN, DhClampKind, DhEvaluateArgs, DhRegime, DhResult,
+    DhSatState, darr_hartwig_actual_quality, darr_hartwig_dnb_temperature, darr_hartwig_k,
+    darr_hartwig_vapor_temperature, darr_hartwig_wet_temperature, evaluate_darr_hartwig,
+};
+use openflume_core::js_compat::{js_max, js_min, js_pow};
+use support::lh2::{Lh2Case, lh2};
+
+/* =============================================================================
+ * Test fixture state: P = 2 bar LH2, G = 38 kg/m²s, D = 1.02 cm — the middle
+ * of the GRC fit envelope (P1: G_avg = 21/38/81 kg/m²s, ID 1.02 cm).
+ * ============================================================================= */
+const D: f64 = 0.0102;
+const G: f64 = 38.0;
+const L_FRONT: f64 = 0.5;
+
+fn fx() -> &'static Lh2Case {
+    lh2("2bar")
+}
+fn sat() -> &'static DhSatState {
+    &fx().sat
+}
+fn re_lin() -> f64 {
+    (G * D) / sat().muf // local-G estimate = production fallback
+}
+
+#[derive(Default, Clone, Copy)]
+struct Over {
+    t_node: Option<f64>,
+    g: Option<f64>,
+    re_lin: Option<f64>,
+    l: Option<f64>,
+    latched: Option<bool>,
+}
+
+fn eval_dh(tw: f64, xe: f64) -> DhResult {
+    eval_dh_with(tw, xe, Over::default())
+}
+
+fn eval_dh_with(tw: f64, xe: f64, over: Over) -> DhResult {
+    let case = fx();
+    let vap = |t: f64| case.vap(t);
+    evaluate_darr_hartwig(&DhEvaluateArgs {
+        sat: &case.sat,
+        vapor_props: &vap,
+        tw,
+        t_node: over.t_node.unwrap_or(case.sat.t_sat), // two-phase node
+        g: over.g.unwrap_or(G),
+        xe,
+        d: D,
+        l: over.l.unwrap_or(L_FRONT),
+        re_lin: over.re_lin.unwrap_or_else(re_lin),
+        latched: over.latched.unwrap_or(false),
+    })
+}
+
+/* =============================================================================
+ * Independent in-test re-implementations (spec formulas re-typed; do NOT
+ * import the implementation's algebra).
+ * ============================================================================= */
+const GRAV: f64 = 9.80665;
+fn smoothstep(t: f64) -> f64 {
+    let s = js_min(1.0, js_max(0.0, t));
+    s * s * (3.0 - 2.0 * s)
+}
+
+/// P1 Eq. 7, Table 1 — naive (textbook) evaluation.
+fn hand_xa(xe: f64, k: f64) -> f64 {
+    if xe <= 0.0 {
+        return 0.0;
+    }
+    js_pow(js_pow(xe, -k) + 1.0, -1.0 / k)
+}
+
+/// P1 Eq. 9.
+fn hand_tv(xe: f64, xa: f64, s: &DhSatState) -> f64 {
+    ((xe - xa) / xa) * (s.hfg / s.cpg) + s.t_sat
+}
+
+/// P1 Eq. 18.
+fn hand_twet(gg: f64, dd: f64, s: &DhSatState) -> f64 {
+    let we_d = (gg * gg * dd) / (s.rhof * s.sigma);
+    0.844 * s.t_cr * (1.0 + 0.06 * js_pow(we_d, 0.208))
+}
+
+/// P1 Table 1 + text Eq. (6) prefactor, with the implementation's IAF ramp
+/// and p-norm epsilon.
+#[allow(clippy::too_many_arguments)]
+fn hand_fb(
+    case: &Lh2Case,
+    tw: f64,
+    gg: f64,
+    dd: f64,
+    l: f64,
+    xe: f64,
+    xa: f64,
+    tv: f64,
+    s: &DhSatState,
+) -> f64 {
+    let tf = 0.5 * (tw + tv); // film temperature (Rohsenow/Groeneveld usage)
+    let vf = case.vap(tf);
+    let pr_vf = (vf.cp * vf.mu) / vf.k;
+    let mut nu_df = 0.0;
+    if xe > 0.0 && xa > 0.0 {
+        let rho_v = case.vap(tv).rho; // ρ_v at (T_v, P) [P1 Eq. 5]
+        let alpha = 1.0 / (1.0 + (rho_v / s.rhof) * ((1.0 - xa) / xa));
+        let re_tp = (gg * xa * dd) / (vf.mu * alpha);
+        nu_df = 0.015 * js_pow(re_tp, 0.8774) * js_pow(pr_vf, 0.6112);
+    }
+    let sramp = if xe <= 0.9 {
+        1.0
+    } else if xe >= 1.0 {
+        0.0
+    } else {
+        1.0 - smoothstep((xe - 0.9) / 0.1)
+    };
+    let mut nu_iaf = 0.0;
+    if sramp > 0.0 {
+        let d_tsat = js_max(tw - s.t_sat, 0.1);
+        let bracket =
+            (s.rhog * (s.rhof - s.rhog) * GRAV * s.hfg * js_pow(s.kg, 3.0)) / (l * s.mug * d_tsat);
+        let h_buoy = 0.06 * js_pow(js_max(bracket, 0.0), 0.25);
+        let nu_buoy = (h_buoy * dd) / s.kg; // (D/k_v) prefactor — P1 text Eq. (6)
+        let re_v = (gg * dd) / s.mug;
+        let pr_v_sat = (s.cpg * s.mug) / s.kg;
+        let nu_slug = 0.015 * js_pow(1.0 - xa, 4.0) * js_pow(re_v, 0.8) * js_pow(pr_v_sat, 0.8);
+        nu_iaf = sramp * (nu_buoy + nu_slug);
+    }
+    let nu_fb = js_pow(
+        js_pow(nu_iaf + 1e-30, 0.75) + js_pow(nu_df + 1e-30, 0.75),
+        4.0 / 3.0,
+    );
+    (nu_fb * s.kg * (tw - tv)) / dd
+}
+
+/// P1 Eqs. 13–16 — h-form with Ja (textbook); the implementation uses the
+/// algebraically identical q-form.
+fn hand_nb(d_t: f64, gg: f64, dd: f64, s: &DhSatState) -> f64 {
+    let re_l = (gg * dd) / s.muf;
+    let pr_l = (s.cpf * s.muf) / s.kf;
+    let h_db = (0.023 * js_pow(re_l, 0.8) * js_pow(pr_l, 0.4) * s.kf) / dd;
+    let ja = (s.cpf * d_t) / s.hfg;
+    let h_nb = 61.6 * js_pow(re_l, -0.332) * js_pow(ja, -0.254) * h_db;
+    h_nb * d_t
+}
+
+/// P1 Eq. 17 — linear bridge between hand anchors.
+fn hand_tb(tw: f64, twet: f64, t_dnb: f64, q_nb_at_dnb: f64, q_fb_at_wet: f64) -> f64 {
+    ((q_nb_at_dnb - q_fb_at_wet) * (tw - twet)) / (t_dnb - twet) + q_fb_at_wet
+}
+
+fn rel(a: f64, b: f64) -> f64 {
+    (a - b).abs() / js_max(b.abs(), 1e-30)
+}
+
+/// vitest `toBeCloseTo(expected, digits)`.
+fn assert_close_to(actual: f64, expected: f64, digits: i32) {
+    let tol = 10f64.powi(-digits) / 2.0;
+    assert!(
+        (actual - expected).abs() < tol,
+        "{actual} not close to {expected} (digits {digits})"
+    );
+}
+
+/* =============================================================================
+ * 1. Non-equilibrium closure: K, x_a, T_v (P1 Eqs. 7, 9)
+ * ============================================================================= */
+mod x_a_closure_and_bulk_vapor_temperature_hand_calc {
+    use super::*;
+
+    #[test]
+    fn k_is_5_26e_5_re_l_in_plus_0_11_per_p1_table_1() {
+        assert_eq!(darr_hartwig_k(0.0), 0.11);
+        assert_close_to(darr_hartwig_k(1e5), 5.26 + 0.11, 12);
+        assert_close_to(darr_hartwig_k(247000.0), 5.26e-5 * 247000.0 + 0.11, 12);
+    }
+
+    #[test]
+    fn x_a_matches_the_naive_formula_and_stays_below_x_e() {
+        let cases: [(f64, f64); 6] = [
+            (0.05, 1.956),
+            (0.5, 2.5),
+            (1.0, 5.37),
+            (2.0, 5.37),
+            (1e-3, 5.0),
+            (50.0, 13.1),
+        ];
+        for (xe, k) in cases {
+            let xa = darr_hartwig_actual_quality(xe, k);
+            assert!(rel(xa, hand_xa(xe, k)) < 1e-12, "xe={xe} K={k}");
+            assert!(xa < xe, "xe={xe} K={k}");
+            assert!(xa > 0.0, "xe={xe} K={k}");
+        }
+        // Limits: x_a → 0 as x_e → 0⁺; x_a → 1 as x_e → ∞
+        assert!(darr_hartwig_actual_quality(1e-12, 5.0) < 1e-9);
+        assert!(darr_hartwig_actual_quality(1e6, 5.0) > 0.999);
+        // Subcooled: exactly 0 (DF term off, P1 p. 13)
+        assert_eq!(darr_hartwig_actual_quality(0.0, 5.0), 0.0);
+        assert_eq!(darr_hartwig_actual_quality(-0.3, 5.0), 0.0);
+    }
+
+    #[test]
+    fn t_v_matches_eq_9_hand_calc_at_3_states() {
+        let sat = sat();
+        for xe in [0.3, 0.8, 3.0] {
+            let k = darr_hartwig_k(re_lin());
+            let xa = hand_xa(xe, k);
+            let tv_expected = hand_tv(xe, xa, sat);
+            let tv_actual = darr_hartwig_vapor_temperature(xe, xa, sat.hfg, sat.cpg, sat.t_sat);
+            assert!(rel(tv_actual, tv_expected) < 1e-12);
+            assert!(tv_actual >= sat.t_sat); // T_v ≥ T_sat always
+        }
+        // xa = 0 (subcooled): T_v = T_sat
+        assert_eq!(
+            darr_hartwig_vapor_temperature(-0.1, 0.0, sat.hfg, sat.cpg, sat.t_sat),
+            sat.t_sat
+        );
+    }
+}
+
+/* =============================================================================
+ * 2. Rewet / DNB temperatures (P1 Eqs. 18–19)
+ * ============================================================================= */
+mod t_wet_and_t_dnb {
+    use super::*;
+
+    #[test]
+    fn t_wet_matches_eq_18_hand_calc_and_lands_in_the_spec_range_31_33_k() {
+        // G = 21/38 kg/m²s (the low/mid fit-envelope mass fluxes per P1):
+        // raw Eq. 18 lands in P1's 31–33 K band with no clamp. Hand values at
+        // the test conditions (P = 2 bar, D = 1.02 cm, parahydrogen):
+        //   G = 21 → We_D = 43.6  → T_wet = 31.457 K
+        //   G = 38 → We_D = 142.8 → T_wet = 32.481 K
+        let sat = sat();
+        for gg in [21.0, 38.0] {
+            let w = darr_hartwig_wet_temperature(gg, D, sat.rhof, sat.sigma, sat.t_cr);
+            assert!(!w.clamped);
+            assert!(rel(w.t_wet, hand_twet(gg, D, sat)) < 1e-12);
+            assert!(w.t_wet > 31.0);
+            assert!(w.t_wet < 33.0);
+        }
+    }
+
+    #[test]
+    fn t_wet_at_g_81_raw_eq_18_overshoots_t_cr_so_the_twet_crit_cap_binds_in_envelope_edge() {
+        // Hand-calc at the test conditions: We_D = 648.8 → raw T_wet = 34.213 K
+        // > T_cr = 32.938 K. Raw Eq. 18 crosses T_cr at We_D ≈ 223 ⟺
+        // G* ≈ 47.5 kg/m²s at 2 bar — INSIDE the fit envelope (G ≤ 81), and the
+        // overshoot persists at every P1 test pressure (raw T_wet(81) =
+        // 33.80–34.61 K over 0.9–3.2 bar): P1's "gives reasonable values of 31 K
+        // to 33 K for hydrogen depending on the mass flux and the local pressure"
+        // (p. 15) does not hold at the high-G end with real LH2 properties.
+        // A rewet temperature above T_cr is physically meaningless for a boiling
+        // regime map, so the documented T_cr cap (twetCrit) is the intended
+        // behavior here — not a clamp malfunction.
+        let sat = sat();
+        let raw = hand_twet(81.0, D, sat);
+        assert!(raw > sat.t_cr);
+        let w = darr_hartwig_wet_temperature(81.0, D, sat.rhof, sat.sigma, sat.t_cr);
+        assert!(w.clamped);
+        assert_eq!(w.t_wet, sat.t_cr);
+        // …and the capped value still lands in P1's stated band.
+        assert!(w.t_wet > 31.0);
+        assert!(w.t_wet < 33.0);
+    }
+
+    #[test]
+    fn t_dnb_is_t_sat_plus_2_k_lh2_specific() {
+        let sat = sat();
+        assert_eq!(darr_hartwig_dnb_temperature(sat.t_sat), sat.t_sat + 2.0);
+        let r = eval_dh(100.0, 0.3);
+        assert_eq!(r.t_dnb, sat.t_sat + 2.0);
+    }
+}
+
+/* =============================================================================
+ * 3. Per-regime hand-calc validation (task test 1) — 1e-10 relative
+ * ============================================================================= */
+mod film_boiling_hand_calc_p1_eqs_10_11 {
+    use super::*;
+    const TW_FB: f64 = 100.0; // deep FB (T_wet ≈ 32.5 K)
+
+    #[test]
+    fn xe_0_05_iaf_dominant_low_quality() {
+        fb_case(0.05);
+    }
+    #[test]
+    fn xe_0_3_mixed() {
+        fb_case(0.3);
+    }
+    #[test]
+    fn xe_0_8_df_dominant_medium_high_quality() {
+        fb_case(0.8);
+    }
+
+    fn fb_case(xe: f64) {
+        let sat = sat();
+        let r = eval_dh(TW_FB, xe);
+        assert_eq!(r.regime, DhRegime::Fb);
+        let k = 5.26e-5 * re_lin() + 0.11;
+        let xa = hand_xa(xe, k);
+        let tv = hand_tv(xe, xa, sat);
+        let q_expected = hand_fb(fx(), TW_FB, G, D, L_FRONT, xe, xa, tv, sat);
+        assert!(rel(r.q_flux, q_expected) < 1e-10);
+        assert_close_to(r.xa, xa, 12);
+        // h_eff is the exact secant through the node temperature (T_node = T_sat)
+        assert!(rel(r.h_eff, q_expected / (TW_FB - sat.t_sat)) < 1e-10);
+    }
+
+    #[test]
+    fn subcooled_node_xe_lt_0_nu_df_zero_iaf_only_fb() {
+        let sat = sat();
+        let r = eval_dh(TW_FB, -0.05);
+        let q_expected = hand_fb(fx(), TW_FB, G, D, L_FRONT, -0.05, 0.0, sat.t_sat, sat);
+        assert!(rel(r.q_flux, q_expected) < 1e-10);
+        assert_eq!(r.xa, 0.0);
+        assert_eq!(r.tv, sat.t_sat);
+    }
+
+    #[test]
+    fn superheated_node_xe_1_5_iaf_ramp_fully_off_p1_hard_cut_state_s_0() {
+        let sat = sat();
+        let xe = 1.5;
+        let t_node = fx().temperature_from_enthalpy(xe);
+        let r = eval_dh_with(
+            TW_FB,
+            xe,
+            Over {
+                t_node: Some(t_node),
+                ..Over::default()
+            },
+        );
+        let k = 5.26e-5 * re_lin() + 0.11;
+        let xa = hand_xa(xe, k);
+        let tv = hand_tv(xe, xa, sat);
+        let q_expected = hand_fb(fx(), TW_FB, G, D, L_FRONT, xe, xa, tv, sat);
+        assert!(rel(r.q_flux, q_expected) < 1e-10);
+        assert!(rel(r.h_eff, q_expected / (TW_FB - t_node)) < 1e-10);
+    }
+
+    #[test]
+    fn fb_physical_sanity_q_grows_with_t_w_and_with_quality() {
+        let r_low = eval_dh(60.0, 0.3);
+        let r_high = eval_dh(295.0, 0.3);
+        assert!(r_high.q_flux > r_low.q_flux);
+        // DFFB-scale h for H2 at G = 38: hundreds of W/m²K (literature band)
+        assert!(r_high.h_eff > 100.0);
+        assert!(r_high.h_eff < 2000.0);
+    }
+}
+
+mod nucleate_boiling_hand_calc_p1_eqs_13_16 {
+    use super::*;
+
+    #[test]
+    fn d_t_1_k_pure_nb_outside_both_blend_bands() {
+        nb_case(1.0);
+    }
+    #[test]
+    fn d_t_1_4_k_pure_nb_outside_both_blend_bands() {
+        nb_case(1.4);
+    }
+
+    fn nb_case(d_t: f64) {
+        let sat = sat();
+        let r = eval_dh(sat.t_sat + d_t, 0.3);
+        assert_eq!(r.regime, DhRegime::Nb);
+        let q_expected = hand_nb(d_t, G, D, sat);
+        assert!(rel(r.q_flux, q_expected) < 1e-10);
+        // h_eff = q″/ΔT exactly (T_node = T_sat)
+        assert!(rel(r.h_eff, q_expected / d_t) < 1e-10);
+    }
+
+    #[test]
+    fn p1_sanity_anchor_q_nb_d_t_2_k_in_5_10_kw_m2_shirai_et_al_cross_check() {
+        let q = hand_nb(2.0, G, D, sat());
+        assert!(q > 5e3);
+        assert!(q < 10e3);
+    }
+
+    #[test]
+    fn anchor_exactness_q_t_dnb_equals_q_nb_d_t_2_k_through_the_blend() {
+        let sat = sat();
+        let r = eval_dh(sat.t_sat + 2.0, 0.3); // blend center: qTB anchor == qNB anchor
+        let q_expected = hand_nb(2.0, G, D, sat);
+        assert!(rel(r.q_flux, q_expected) < 1e-10);
+    }
+}
+
+mod transition_bridge_hand_calc_p1_eq_17 {
+    use super::*;
+
+    #[test]
+    fn mid_bridge_flux_matches_the_linear_interpolation_of_hand_anchors() {
+        let sat = sat();
+        let r_probe = eval_dh(100.0, 0.3);
+        let twet = r_probe.t_wet;
+        let t_dnb = r_probe.t_dnb;
+        let tw = 0.5 * (t_dnb + twet); // 28.64 K — clear of both blend bands
+        let k = 5.26e-5 * re_lin() + 0.11;
+        let xa = hand_xa(0.3, k);
+        let tv = hand_tv(0.3, xa, sat);
+        let q_fb_at_wet = hand_fb(fx(), twet, G, D, L_FRONT, 0.3, xa, tv, sat);
+        let q_nb_at_dnb = hand_nb(2.0, G, D, sat);
+        let q_expected = hand_tb(tw, twet, t_dnb, q_nb_at_dnb, q_fb_at_wet);
+
+        let r = eval_dh(tw, 0.3);
+        assert_eq!(r.regime, DhRegime::Tb);
+        assert!(rel(r.q_flux, q_expected) < 1e-10);
+    }
+
+    #[test]
+    fn anchor_exactness_q_t_wet_equals_the_fb_flux_evaluated_at_t_wet() {
+        let sat = sat();
+        let r_probe = eval_dh(100.0, 0.3);
+        let k = 5.26e-5 * re_lin() + 0.11;
+        let xa = hand_xa(0.3, k);
+        let tv = hand_tv(0.3, xa, sat);
+        let q_fb_at_wet = hand_fb(fx(), r_probe.t_wet, G, D, L_FRONT, 0.3, xa, tv, sat);
+        let r = eval_dh(r_probe.t_wet, 0.3); // blend center: qTB(Twet) == qFB(Twet)
+        assert!(rel(r.q_flux, q_fb_at_wet) < 1e-10);
+    }
+}
+
+mod single_phase_vapor_limit_p1_eq_12_continuous_x_a {
+    use super::*;
+
+    #[test]
+    fn xe_20_regime_sp_xa_ge_0_99_and_q_approaches_the_printed_eq_12() {
+        let sat = sat();
+        let xe = 20.0;
+        let t_node = fx().temperature_from_enthalpy(xe);
+        let tw = 700.0; // above T_v ≈ 632 K at this quality
+        let r = eval_dh_with(
+            tw,
+            xe,
+            Over {
+                t_node: Some(t_node),
+                ..Over::default()
+            },
+        );
+        assert_eq!(r.regime, DhRegime::Sp);
+        assert!(r.xa >= 0.99);
+        assert!(r.q_flux > 0.0);
+        // Printed SP limit (α = 1 exactly, no IAF): Nu = 0.015·(G·D/μ_v,f)^0.8774·Pr_v,f^0.6112
+        let vf = fx().vap(0.5 * (tw + r.tv));
+        let nu_sp =
+            0.015 * js_pow((G * D) / vf.mu, 0.8774) * js_pow((vf.cp * vf.mu) / vf.k, 0.6112);
+        let q_sp = (nu_sp * sat.kg * (tw - r.tv)) / D;
+        // Deviation budget (the 0.99→1 snap of P1 p. 13 is intentionally
+        // removed): x_a rides at 0.998545 < 1 here, so Re_tp = G·x_a·D/(μ_v,f·α)
+        // < G·D/μ_v,f and q″ sits BELOW the printed Eq. 12 by
+        //   ≈ 1 − (x_a/α)^0.8774 ≈ 0.8774·(1 − x_a) = 1.277e-3   (α = 0.9999984;
+        // the IAF ramp is irrelevant — S(x_e = 20) = 0 long since). This is the
+        // documented continuous-riding deviation, not a ramp mis-implementation:
+        // assert it is fully explained by the x_a-riding (50 % margin over the
+        // leading-order estimate covers α and higher-order terms)…
+        let xa_ride_bound = 1.0 - js_pow(r.xa, 0.8774);
+        assert!(rel(r.q_flux, q_sp) < 1.5 * xa_ride_bound);
+        // …and pin the implementation EXACTLY against the x_a/α-corrected SP
+        // form (hand_fb at x_e = 20 has S = 0, i.e. it IS the corrected form).
+        let q_corr = hand_fb(fx(), tw, G, D, L_FRONT, xe, r.xa, r.tv, sat);
+        assert!(rel(r.q_flux, q_corr) < 1e-10);
+    }
+}
+
+/* =============================================================================
+ * 3b. SP-branch T_v semantics (P1 p. 13) — regression for the 2026-08-07
+ * audit fix. Eq. 9 with frozen sat c_p,v UNDER-reads the bulk vapor
+ * temperature by up to ~80 K at NBS pressures (c_p,v,sat 13.4→19.5→29.4
+ * kJ/kgK over 2→5.2→11.2 bar); P1's SP branch sets x_a = 1 and drives on the
+ * node bulk gas temperature instead. The implementation floors T_v at the
+ * node bulk temperature (continuous form of P1's switch). Every test below
+ * FAILS on the pre-fix code. Fixture: the NBS LH2 74.97 psia point
+ * (P = 5.169 bar, D = 1.5875 cm).
+ * ============================================================================= */
+mod sp_branch_t_v_floor_at_node_bulk_temperature_p1_p_13 {
+    use super::*;
+    const D2: f64 = 0.015875;
+    const G2: f64 = 75.0; // kg/m²s — the stall-phase mass flux of the recorded run
+    const XE_WARM: f64 = 8.0; // deep-SP warm fill gas, the dominant downstream state
+
+    fn eval_dh2(tw: f64, xe: f64, t_node: f64) -> DhResult {
+        let case = lh2("5.169bar");
+        let vap = |t: f64| case.vap(t);
+        evaluate_darr_hartwig(&DhEvaluateArgs {
+            sat: &case.sat,
+            vapor_props: &vap,
+            tw,
+            t_node,
+            g: G2,
+            xe,
+            d: D2,
+            l: 0.5,
+            re_lin: (G2 * D2) / case.sat.muf,
+            latched: false,
+        })
+    }
+    fn bulk_at(xe: f64) -> f64 {
+        lh2("5.169bar").state_ph_t(xe)
+    }
+
+    #[test]
+    fn t_v_never_under_reads_the_node_bulk_temperature_the_floor_invariant() {
+        for xe in [2.0, 4.0, XE_WARM] {
+            let t_bulk = bulk_at(xe);
+            let r = eval_dh2(300.0, xe, t_bulk);
+            // pre-fix: Eq. 9 gave 46.1 / 83.6 / 158.6 K against bulk 56.9 / 115.0 /
+            // 206.2 K — under-reading by up to 47.6 K at this pressure.
+            assert!(r.tv >= t_bulk - 1e-9);
+        }
+    }
+
+    #[test]
+    fn heat_flow_direction_is_physical_for_gas_warmer_cooler_than_the_wall() {
+        let t_bulk = bulk_at(XE_WARM); // ≈ 206 K; pre-fix T_v(Eq. 9) ≈ 158.6 K
+        let tw = 180.0; // between the two: pre-fix sign is wrong here
+        let r = eval_dh2(tw, XE_WARM, t_bulk);
+        // Gas at 206 K over a 180 K wall must HEAT the wall: q″(wall→fluid) < 0.
+        assert!(r.q_flux < 0.0);
+        // …and the secant seen by the conductor must stay POSITIVE
+        // (Q = h_eff·A·(T_w − T_node), both factors negative ⇒ heat into wall).
+        assert!(r.h_eff > 0.0);
+    }
+
+    #[test]
+    fn wall_and_gas_at_the_same_temperature_exchange_zero_heat_with_a_physical_h() {
+        // (Tnode = 300 K = wall: the warm-stagnant-fill state of the recorded run)
+        let r = eval_dh2(300.0, XE_WARM, 300.0);
+        assert!(r.q_flux.abs() < 1000.0); // pre-fix: ~108 kW/m²
+        // secant must be the plain vapor h = Nu·k/D, not the 1e5–1e6 guard blow-up
+        assert!(r.h_eff > 0.0);
+        assert!(r.h_eff < 20000.0); // pre-fix: ~1.2e6 W/m²K via the 0.1 K guard
+    }
+
+    #[test]
+    fn warm_300_k_wall_over_two_phase_lh2_at_74_97_psia_selects_film_boiling() {
+        let r = eval_dh2(300.0, 0.3, lh2("5.169bar").sat.t_sat);
+        assert_eq!(r.regime, DhRegime::Fb);
+        assert!(r.q_flux > 0.0);
+    }
+
+    #[test]
+    fn t_v_floor_is_inactive_inside_the_fitted_fb_region_2_bar_low_x_e() {
+        // At the P1 fit conditions Eq. 9 exceeds the (two-phase) bulk temperature
+        // and must remain authoritative — the floor must not flatten physical
+        // non-equilibrium there. With Tnode = T_sat the floor can never bind
+        // (T_v ≥ T_sat always), so T_v must equal the hand-computed Eq. 9 exactly.
+        let sat = sat();
+        let r = eval_dh(250.0, 0.5); // module fixture: 2 bar, Tnode = T_sat
+        assert_eq!(r.tv, hand_tv(0.5, r.xa, sat));
+        assert!(r.tv > sat.t_sat + 3.0); // real non-equilibrium, unfloored
+    }
+}
+
+/* =============================================================================
+ * 3c. P1 Figure-5 canonical anchor (primary-source sample curve).
+ * Figure 5 (p. 12, page image read 2026-08-07): q-DF / q-IAF / q-combined vs
+ * equilibrium quality at G = 20 kg/m²s, P = 200 kPa, T_w = 250 K (D = 1.02 cm
+ * test section). Chart-read anchors with generous bands (chart tolerance),
+ * tight enough to catch sign errors or order-of-magnitude drift:
+ *   q-IAF > 100 kW/m² as x_e → 0, ≈ 33 at x_e ≈ 0.5, → 0 by x_e ≈ 1;
+ *   q-DF peaks ≈ 33 kW/m² near x_e ≈ 1.5–2 and decays to ≈ 11 at x_e = 6,
+ *   positive throughout (this is the published evidence that the film-boiling
+ *   driving force (T_w − T_v) stays positive across the figure's x_e range).
+ * ============================================================================= */
+mod p1_figure_5_canonical_curve_g_20_p_200_kpa_t_w_250_k {
+    use super::*;
+    const G5: f64 = 20.0;
+
+    fn eval_fig5(xe: f64) -> DhResult {
+        let case = fx();
+        let vap = |t: f64| case.vap(t);
+        evaluate_darr_hartwig(&DhEvaluateArgs {
+            sat: &case.sat, // module fixture is exactly P = 200 kPa para-H2
+            vapor_props: &vap,
+            tw: 250.0,
+            t_node: case.sat.t_sat, // figure is a correlation breakdown, not a node state
+            g: G5,
+            xe,
+            d: D,
+            l: 0.5,
+            re_lin: (G5 * D) / case.sat.muf,
+            latched: false,
+        })
+    }
+
+    #[test]
+    fn low_quality_iaf_dominated_magnitude_and_decay() {
+        let k = |xe: f64| eval_fig5(xe).q_flux / 1000.0;
+        assert!(k(0.02) > 50.0); // figure: > 100 near 0
+        assert!(k(0.02) < 160.0);
+        assert!(k(0.1) > 45.0);
+        assert!(k(0.1) < 120.0);
+        assert!(k(0.5) > 25.0);
+        assert!(k(0.5) < 70.0);
+    }
+
+    #[test]
+    fn dispersed_flow_peak_and_positive_tail_the_t_v_driving_force_check() {
+        let q2 = eval_fig5(2.0).q_flux / 1000.0; // peak region ≈ 33
+        assert!(q2 > 20.0);
+        assert!(q2 < 40.0);
+        let q6 = eval_fig5(6.0).q_flux / 1000.0; // ≈ 11, positive
+        assert!(q6 > 4.0);
+        assert!(q6 < 20.0);
+        // positivity of q″ out to x_e = 6 ⟺ T_v < T_w across the figure's range
+        for xe in [0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            assert!(eval_fig5(xe).q_flux > 0.0, "xe={xe}");
+        }
+    }
+}
+
+/* =============================================================================
+ * 4. Regime logic + rewet hysteresis latch (task test 2)
+ * ============================================================================= */
+mod regime_selection_across_a_t_w_sweep_p1_p_16_logic {
+    use super::*;
+
+    #[test]
+    fn db_nb_tb_fb_as_t_w_rises_at_fixed_state() {
+        let sat = sat();
+        let r_probe = eval_dh(100.0, 0.3);
+        assert_eq!(eval_dh(sat.t_sat - 1.0, 0.3).regime, DhRegime::Db);
+        assert_eq!(eval_dh(sat.t_sat + 1.0, 0.3).regime, DhRegime::Nb);
+        assert_eq!(eval_dh(sat.t_sat + 2.5, 0.3).regime, DhRegime::Tb); // above TDnb
+        assert_eq!(
+            eval_dh(0.5 * (r_probe.t_dnb + r_probe.t_wet), 0.3).regime,
+            DhRegime::Tb
+        );
+        assert_eq!(eval_dh(r_probe.t_wet + 1.0, 0.3).regime, DhRegime::Fb);
+        assert_eq!(eval_dh(295.0, 0.3).regime, DhRegime::Fb);
+    }
+
+    #[test]
+    fn latched_the_fb_boundary_shifts_by_exactly_dh_hysteresis_2_k() {
+        let r_probe = eval_dh(100.0, 0.3);
+        let twet = r_probe.t_wet;
+        let latched = |l: bool| Over {
+            latched: Some(l),
+            ..Over::default()
+        };
+        // Just above T_wet: unlatched → FB; latched → still TB (anti-flap)
+        assert_eq!(
+            eval_dh_with(twet + 1.0, 0.3, latched(false)).regime,
+            DhRegime::Fb
+        );
+        let r_latched = eval_dh_with(twet + 1.0, 0.3, latched(true));
+        assert_eq!(r_latched.regime, DhRegime::Tb);
+        assert_eq!(r_latched.t_wet_eff, twet + DH_HYSTERESIS);
+        // Above T_wet + 2 K: FB again
+        assert_eq!(
+            eval_dh_with(twet + DH_HYSTERESIS + 1.0, 0.3, latched(true)).regime,
+            DhRegime::Fb
+        );
+    }
+
+    #[test]
+    #[ignore = "pending: correlations port"]
+    fn latch_state_machine_via_update_darr_hartwig_latches_step_level() {
+        // TS: c1 (convection conductor, f1 → w1, correlation darrHartwig,
+        // axialPosition 0.5, flowArea πD²/4, mdot = G·flowArea) with
+        // update_darr_hartwig_latches at successive wall temperatures:
+        //   Tw = 100            → latch false (memoryless init)
+        //   Tw = Twet − 0.5     → latch true (rewet)
+        //   Tw = Twet + 1.5     → still true (inside the 2 K band)
+        //   Tw = Twet + 2 + 0.5 → false (unlatches)
+        //   Tw = Twet − 0.5     → true again, and then
+        //   evaluate_convection_h(cond, ctx, state(Tw = Twet + 1.5)) equals
+        //   darr_hartwig_heat_flux(.., L = DH_L_FRONT_MIN, latched = true).hEff
+        //   to 1e-12 relative (quench-front L = z − z_qf = 0 floored to
+        //   DH_L_FRONT_MIN).
+        unimplemented!("re-enable when `correlations` lands");
+    }
+}
+
+/* =============================================================================
+ * 5. Continuity sweeps (task test 3 — the anti-limit-cycle guarantee)
+ * ============================================================================= */
+mod c0_c1_continuity_of_q_t_w_and_boundedness_of_h_eff {
+    use super::*;
+
+    struct Pt {
+        q: f64,
+        h: f64,
+    }
+
+    fn sweep(t_lo: f64, t_hi: f64, step: f64, xe: f64, latched: bool) -> Vec<Pt> {
+        let mut out = Vec::new();
+        let mut tw = t_lo;
+        while tw <= t_hi + 1e-12 {
+            let r = eval_dh_with(
+                tw,
+                xe,
+                Over {
+                    latched: Some(latched),
+                    ..Over::default()
+                },
+            );
+            out.push(Pt {
+                q: r.q_flux,
+                h: r.h_eff,
+            });
+            tw += step;
+        }
+        out
+    }
+
+    #[test]
+    fn through_t_dnb_no_jumps_bounded_numerical_derivative() {
+        let t_dnb = sat().t_sat + 2.0;
+        let step = 5e-3;
+        let pts = sweep(t_dnb - 1.5, t_dnb + 1.5, step, 0.3, false);
+        let mut max_slope: f64 = 0.0;
+        for i in 1..pts.len() {
+            let dq = (pts[i].q - pts[i - 1].q).abs();
+            max_slope = js_max(max_slope, dq / step);
+            // A hard switch would jump O(1e3) W/m² in one step; the physical slope
+            // here is ≲ 4·10³ W/m²K (NB branch at ΔT ≥ 0.5 K).
+            assert!(dq < 3e4 * step);
+        }
+        assert!(max_slope < 3e4);
+        assert!(max_slope > 100.0); // non-vacuous (real signal present)
+    }
+
+    #[test]
+    fn through_t_wet_no_jumps_bounded_numerical_derivative_also_latched() {
+        let twet = eval_dh(100.0, 0.3).t_wet;
+        for latched in [false, true] {
+            let tb = twet + if latched { DH_HYSTERESIS } else { 0.0 };
+            let step = 5e-3;
+            let pts = sweep(tb - 1.5, tb + 1.5, step, 0.3, latched);
+            let mut max_slope: f64 = 0.0;
+            for i in 1..pts.len() {
+                let dq = (pts[i].q - pts[i - 1].q).abs();
+                max_slope = js_max(max_slope, dq / step);
+                assert!(dq < 3e4 * step);
+            }
+            assert!(max_slope < 3e4);
+            assert!(max_slope > 10.0);
+        }
+    }
+
+    #[test]
+    fn through_t_sat_db_nb_implementer_extension_c0_with_the_physical_nb_cusp() {
+        let sat = sat();
+        let step = 2e-3;
+        let pts = sweep(sat.t_sat - 0.5, sat.t_sat + 0.5, step, 0.3, false);
+        for i in 1..pts.len() {
+            // q″ ∝ ΔT^0.746 cusp at ΔT→0 is the PUBLISHED NB behavior —
+            // assert Hölder-scale smallness (no value jump), not Lipschitz.
+            assert!((pts[i].q - pts[i - 1].q).abs() < 4e4 * step);
+        }
+        // C0 at the seam itself: values approach q = 0 from both sides
+        let below = eval_dh(sat.t_sat - 1e-3, 0.3).q_flux;
+        let above = eval_dh(sat.t_sat + 1e-3, 0.3).q_flux;
+        assert!(below.abs() < 50.0);
+        assert!(above.abs() < 50.0);
+    }
+
+    #[test]
+    fn h_eff_stays_finite_and_bounded_as_t_w_to_t_node_the_secant_guard() {
+        let sat = sat();
+        let step = 1e-3;
+        let pts = sweep(sat.t_sat - 0.5, sat.t_sat + 0.5, step, 0.3, false);
+        let mut max_h: f64 = 0.0;
+        for p in &pts {
+            assert!(p.h.is_finite());
+            assert!(p.h > 0.0); // q″ and (T_w − T_node) share sign here
+            max_h = js_max(max_h, p.h);
+        }
+        // Bound: the guard caps the denominator at 0.1 K (the h-cap guard);
+        // max|q″| in this band is ~2000 W/m² ⇒ h_eff ≲ 2e4 W/m²K.
+        assert!(max_h < 2e4);
+        assert!(max_h > 1000.0); // non-vacuous (DB branch h ≈ 1079)
+    }
+
+    #[test]
+    fn h_eff_finite_over_the_full_chilldown_range_t_w_in_t_node_300() {
+        let sat = sat();
+        for xe in [-0.05, 0.05, 0.3, 0.8, 1.5] {
+            let t_node = if xe <= 1.0 {
+                sat.t_sat
+            } else {
+                fx().temperature_from_enthalpy(xe)
+            };
+            let mut tw = t_node;
+            while tw <= 300.0 {
+                let r = eval_dh_with(
+                    tw,
+                    xe,
+                    Over {
+                        t_node: Some(t_node),
+                        ..Over::default()
+                    },
+                );
+                assert!(r.q_flux.is_finite(), "xe={xe} Tw={tw}");
+                assert!(r.h_eff.is_finite(), "xe={xe} Tw={tw}");
+                tw += 0.37;
+            }
+        }
+    }
+}
+
+/* =============================================================================
+ * 6. Validity-envelope guards (P1 fit envelope)
+ * ============================================================================= */
+mod validity_clamps_counted_never_silently_extrapolated {
+    use super::*;
+
+    #[test]
+    fn re_l_in_outside_1e4_1e6_clamps_and_is_equivalent_to_the_boundary_value() {
+        let with_re = |re: f64| Over {
+            re_lin: Some(re),
+            ..Over::default()
+        };
+        let r = eval_dh_with(100.0, 0.3, with_re(500.0));
+        assert!(r.clamps.contains(&DhClampKind::Relin));
+        let r_boundary = eval_dh_with(100.0, 0.3, with_re(DH_RE_LIN_MIN));
+        assert_eq!(r.q_flux, r_boundary.q_flux);
+        let r_hi = eval_dh_with(100.0, 0.3, with_re(1e9));
+        assert!(r_hi.clamps.contains(&DhClampKind::Relin));
+    }
+
+    #[test]
+    fn l_below_the_0_05_m_front_floor_clamps_quench_front_singularity_guard() {
+        let with_l = |l: f64| Over {
+            l: Some(l),
+            ..Over::default()
+        };
+        let r = eval_dh_with(100.0, 0.3, with_l(0.005));
+        assert!(r.clamps.contains(&DhClampKind::FrontDistance));
+        let r_floor = eval_dh_with(100.0, 0.3, with_l(DH_L_FRONT_MIN));
+        assert_eq!(r.q_flux, r_floor.q_flux);
+    }
+
+    #[test]
+    fn t_wet_weber_blow_up_clamps_at_t_cr() {
+        let g_blow = 500.0; // We_D ≈ 2.5e4 — far outside the fit (G ≤ 81)
+        let r = eval_dh_with(
+            100.0,
+            0.3,
+            Over {
+                g: Some(g_blow),
+                ..Over::default()
+            },
+        );
+        assert!(r.clamps.contains(&DhClampKind::TwetCrit));
+        assert_eq!(r.t_wet, sat().t_cr);
+    }
+
+    #[test]
+    fn t_v_beyond_the_property_ceiling_clamps_xe_huge() {
+        let r = eval_dh_with(
+            300.0,
+            1e6,
+            Over {
+                t_node: Some(900.0),
+                ..Over::default()
+            },
+        );
+        assert!(r.clamps.contains(&DhClampKind::TvapLimit));
+        assert_eq!(r.tv, sat().t_vap_max);
+        assert!(r.q_flux.is_finite());
+    }
+
+    #[test]
+    fn near_critical_pressure_collapses_the_regime_map_with_a_counted_guard() {
+        // 1.2 MPa = 0.93·Pc — far above the fit range (≤ ~3.2 bar)
+        let case = lh2("12bar");
+        let vap = |t: f64| case.vap(t);
+        let r = evaluate_darr_hartwig(&DhEvaluateArgs {
+            sat: &case.sat,
+            vapor_props: &vap,
+            tw: 100.0,
+            t_node: case.sat.t_sat,
+            g: G,
+            xe: 0.3,
+            d: D,
+            l: L_FRONT,
+            re_lin: re_lin(),
+            latched: false,
+        });
+        assert!(r.clamps.contains(&DhClampKind::RegimeCollapse));
+        assert!(r.q_flux.is_finite());
+        assert!(r.t_dnb < case.sat.t_sat + 2.0);
+    }
+}
+
+/* =============================================================================
+ * 7. Plumbing through evaluateConvectionH (task reqs 2–4)
+ * ============================================================================= */
+mod conductor_plumbing {
+    #[test]
+    #[ignore = "pending: correlations + fluids port"]
+    fn evaluate_convection_h_returns_the_guarded_secant_h_eff_matches_direct_evaluation() {
+        // TS: evaluate_convection_h(cond, ctx, state(Tw = 100)) vs
+        // darr_hartwig_heat_flux(fluid, {P, hNode = hf + 0.3·hfg, Tnode = Tsat,
+        // Tw: 100, G, D, L: 0.5, latched: false}).hEff — rel < 1e-12; and the
+        // darrHartwig diagnostics propertyFailureCount / missingWallTempCount
+        // stay 0.
+        unimplemented!("re-enable when `correlations` lands");
+    }
+
+    #[test]
+    #[ignore = "pending: correlations + fluids port"]
+    fn missing_wall_temperature_fallback_floor_counted_documented() {
+        // TS: state.solidT has no w1 entry → h == FALLBACK_H_FLOOR and
+        // diagnostics.darrHartwig.missingWallTempCount == 1.
+        unimplemented!("re-enable when `correlations` lands");
+    }
+
+    #[test]
+    #[ignore = "pending: correlations + fluids port"]
+    fn inlet_liquid_reynolds_override_is_honored_per_pipe_global_value() {
+        // TS: correlation.inletLiquidReynolds = 1e5 → evaluate_convection_h
+        // matches darr_hartwig_heat_flux(.., inletLiquidReynolds: 1e5).hEff
+        // to 1e-12 relative.
+        unimplemented!("re-enable when `correlations` lands");
+    }
+}
+
+/* =============================================================================
+ * 8. Bit-identity: pre-change goldens (task test 5)
+ * Captured on main @ 6ed2d6c BEFORE the darrHartwig plumbing existed.
+ * ============================================================================= */
+mod bit_identity_of_existing_models {
+    #[test]
+    #[ignore = "pending: solver port"]
+    fn constant_h_steady_regression_reproduces_exact_pre_change_digits() {
+        // TS: steady, incompressible water; conduction a1(400 K) –k=10,A=0.01,
+        // L=0.1– s1, convection s1 → f1 (h=100, A=0.01), dummy flowSource
+        // branch; conv1.heatRate == 50, conv1.heatTransferCoeff == 100,
+        // s1.temperature == 350 (exact).
+        unimplemented!("re-enable when `solver` lands");
+    }
+
+    #[test]
+    #[ignore = "pending: transient + fluids port"]
+    fn miropolskii_two_phase_transient_reproduces_exact_pre_change_digits() {
+        // TS: 2-segment N2 two-phase transient (dt 0.5, endTime 2) with
+        // miropolskii conductors; golden traces of w1/w2 temperature,
+        // c1 heatTransferCoeff/heatRate, m1 pressure/temperature/quality are
+        // pinned in src/core/__tests__/darrHartwig.test.ts (section 8).
+        unimplemented!("re-enable when `transient` lands");
+    }
+}
+
+/* =============================================================================
+ * 9. Integration smoke test: one LH2 chilldown segment (task test 6)
+ * ============================================================================= */
+mod lh2_chilldown_smoke_darr_hartwig_selected {
+    #[test]
+    #[ignore = "pending: transient + correlations + fluids port"]
+    fn runs_converges_cools_the_wall_counters_clean() {
+        // TS: ParaHydrogen transient, in(3 bar, x=0) → f1 (250 K, V = A·0.5)
+        // → out; D = 0.0102, SS wall mass, 0.5 m darrHartwig convection
+        // conductor; converged, wall cools monotonically, h ∈ (0, 5e4),
+        // diagnostics: lastResort == 0, propertyFailureCount == 0,
+        // missingWallTempCount == 0, tvapLimit == 0, regimeCollapse == 0,
+        // relin/twetCrit/hFloorClampCount ≤ 2 (t = 0 state only), and every
+        // recorded state i ≥ 1 re-evaluated via darr_hartwig_heat_flux is
+        // clamp-free with hEff ≥ FALLBACK_H_FLOOR.
+        unimplemented!("re-enable when `transient` lands");
+    }
+}

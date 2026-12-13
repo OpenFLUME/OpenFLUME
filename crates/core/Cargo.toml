@@ -37,3 +37,15 @@ required-features = ["scientific"]
 [[test]]
 name = "diagnostics"
 required-features = ["scientific"]
+
+[[test]]
+name = "dar_hartwig"
+required-features = ["scientific"]
+
+[[test]]
+name = "tt_wf"
+required-features = ["scientific"]
+
+[[test]]
+name = "fluid_front"
+required-features = ["scientific"]

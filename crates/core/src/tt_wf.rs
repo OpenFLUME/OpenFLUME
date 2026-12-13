@@ -116,6 +116,9 @@ use crate::dar_hartwig::{
     darr_hartwig_actual_quality, darr_hartwig_dnb_temperature, darr_hartwig_k,
     darr_hartwig_vapor_temperature, darr_hartwig_wet_temperature,
 };
+use crate::diagnostics::{
+    TtWfEvaluationSummary, TtWfLatchTransition as DiagLatchTransition, TtWfLimiter as DiagLimiter,
+};
 use crate::js_compat::{js_max, js_min, js_number_to_string};
 
 // ---------------------------------------------------------------------------
@@ -410,6 +413,37 @@ pub struct TtWfInvalidInput {
 }
 
 pub type TtWfOutcome = Result<TtWfResult, TtWfInvalidInput>;
+
+/// The fields of an evaluation outcome that the diagnostics counters read
+/// (`diagnostics::record_tt_wf_evaluation`, the TS `recordTtWfEvaluation`).
+pub fn tt_wf_evaluation_summary(outcome: &TtWfOutcome) -> TtWfEvaluationSummary {
+    match outcome {
+        Err(_) => TtWfEvaluationSummary {
+            ok: false,
+            f_wet_clamped: false,
+            latch_transition: DiagLatchTransition::None,
+            rewet_latched: false,
+            r_front: 0.0,
+            limiter: DiagLimiter::None,
+        },
+        Ok(r) => TtWfEvaluationSummary {
+            ok: true,
+            f_wet_clamped: r.f_wet_clamped,
+            latch_transition: match r.latch_transition {
+                TtWfLatchTransition::Set => DiagLatchTransition::Set,
+                TtWfLatchTransition::Cleared => DiagLatchTransition::Cleared,
+                TtWfLatchTransition::Unchanged => DiagLatchTransition::None,
+            },
+            rewet_latched: r.proposed_state.rewet_latched,
+            r_front: r.r_front,
+            limiter: match r.limiter {
+                TtWfLimiter::Energy => DiagLimiter::Energy,
+                TtWfLimiter::Supply => DiagLimiter::Supply,
+                TtWfLimiter::None => DiagLimiter::None,
+            },
+        },
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Pure pieces (exported so tests can re-derive every intermediate)

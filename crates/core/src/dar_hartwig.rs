@@ -600,6 +600,19 @@ impl DhClampKind {
     }
 }
 
+impl From<DhClampKind> for crate::diagnostics::DarrHartwigValidityClamp {
+    fn from(kind: DhClampKind) -> Self {
+        use crate::diagnostics::DarrHartwigValidityClamp as C;
+        match kind {
+            DhClampKind::Relin => C::Relin,
+            DhClampKind::TwetCrit => C::TwetCrit,
+            DhClampKind::TvapLimit => C::TvapLimit,
+            DhClampKind::FrontDistance => C::FrontDistance,
+            DhClampKind::RegimeCollapse => C::RegimeCollapse,
+        }
+    }
+}
+
 /// Insertion-ordered set semantics of the TypeScript `Set<DHClampKind>`.
 pub(crate) fn add_clamp(clamps: &mut Vec<DhClampKind>, kind: DhClampKind) {
     if !clamps.contains(&kind) {
