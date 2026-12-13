@@ -9,6 +9,7 @@ pub mod formula_fields;
 pub mod geometry;
 pub mod graph;
 pub mod js_compat;
+pub mod model_advisor;
 pub mod param_bindings;
 pub mod perf;
 pub mod repeat;
