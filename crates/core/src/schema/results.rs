@@ -112,6 +112,14 @@ pub struct NodeStateProperties {
         deserialize_with = "nan::opt_scalar"
     )]
     pub specific_heat: Option<f64>,
+    /// Isochoric specific heat cv [J/(kg·K)] — real fluids only (the
+    /// reporting bundle carries it; steady results publish it).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub cv: Option<f64>,
     /// Thermal conductivity k [W/(m·K)].
     #[serde(
         default,
@@ -680,8 +688,10 @@ pub struct TransientNodeResult {
         deserialize_with = "nan::opt_vec"
     )]
     pub quality: Option<Vec<f64>>,
+    /// Phase per sample (`null` where the node's fluid has none — an analytic
+    /// node in a mixed-EOS network).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub phase: Option<Vec<String>>,
+    pub phase: Option<Vec<Option<String>>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

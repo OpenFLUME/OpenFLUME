@@ -114,6 +114,20 @@ impl<M> FluidAssignment<M> {
         Ok(self.fluid_for_node(id))
     }
 
+    /// The named model `name` (multi-fluid networks only).
+    pub fn named(&self, name: &str) -> Option<&M> {
+        self.maps.as_ref()?.named.get(name)
+    }
+
+    /// Replace the named model `name` in place (the live named-model map —
+    /// the solver swaps a reacting junction's product gas between outer
+    /// iterations).  No-op without named fluids.
+    pub fn set_named(&mut self, name: &str, model: M) {
+        if let Some(maps) = self.maps.as_mut() {
+            maps.named.insert(name.to_string(), model);
+        }
+    }
+
     /// Fluid serving the given branch.
     pub fn branch(&self, id: &str) -> Result<&M, FluidAssignmentError> {
         if !self.branch_ids.contains(id) {
