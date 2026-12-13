@@ -155,10 +155,7 @@ fn to_value(config: &NetworkConfig) -> Value {
     serde_json::to_value(config).expect("a NetworkConfig always serialises to JSON")
 }
 
-fn entity_list_mut<'a>(
-    doc: &'a mut Map<String, Value>,
-    key: EntityKey,
-) -> Option<&'a mut Vec<Value>> {
+fn entity_list_mut(doc: &mut Map<String, Value>, key: EntityKey) -> Option<&mut Vec<Value>> {
     match doc.get_mut(key.json_key()) {
         Some(Value::Array(list)) => Some(list),
         _ => None,
@@ -285,23 +282,27 @@ pub fn resolve_variant(
         let additions: [(EntityKey, Vec<Value>); 4] = [
             (
                 EntityKey::Nodes,
-                added.nodes.as_ref().map(to_values).unwrap_or_default(),
+                added.nodes.as_deref().map(to_values).unwrap_or_default(),
             ),
             (
                 EntityKey::Branches,
-                added.branches.as_ref().map(to_values).unwrap_or_default(),
+                added.branches.as_deref().map(to_values).unwrap_or_default(),
             ),
             (
                 EntityKey::SolidNodes,
                 added
                     .solid_nodes
-                    .as_ref()
+                    .as_deref()
                     .map(to_values)
                     .unwrap_or_default(),
             ),
             (
                 EntityKey::Conductors,
-                added.conductors.as_ref().map(to_values).unwrap_or_default(),
+                added
+                    .conductors
+                    .as_deref()
+                    .map(to_values)
+                    .unwrap_or_default(),
             ),
         ];
         for (key, additions) in additions {
@@ -336,7 +337,7 @@ pub fn resolve_variant(
     })
 }
 
-fn to_values<T: serde::Serialize>(items: &Vec<T>) -> Vec<Value> {
+fn to_values<T: serde::Serialize>(items: &[T]) -> Vec<Value> {
     items
         .iter()
         .map(|i| serde_json::to_value(i).expect("schema types serialise"))

@@ -44,7 +44,7 @@ use serde_json::{Map, Value};
 
 use crate::schema::NetworkConfig;
 pub use crate::schema::SUPPORTED_CONFIG_VERSION;
-use crate::text::js::js_stringify;
+use crate::text::js::{js_string, js_stringify};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConfigDecodeErrorCode {
@@ -115,6 +115,9 @@ impl ConfigDecodeError {
 }
 
 type Result<T> = std::result::Result<T, ConfigDecodeError>;
+
+/// Per-element structural check of an object array.
+type ElementCheck = fn(&Map<String, Value>, &str) -> Result<()>;
 
 /* ------------------------------------------------------------------ */
 /* Static formula-field tables (mirror formulaFields.ts)               */
@@ -291,11 +294,7 @@ fn optional_object<'a>(
 }
 
 /// Every element of `arr` must be a plain object; `check` runs per element.
-fn check_elements(
-    arr: &[Value],
-    path: &str,
-    check: Option<fn(&Map<String, Value>, &str) -> Result<()>>,
-) -> Result<()> {
+fn check_elements(arr: &[Value], path: &str, check: Option<ElementCheck>) -> Result<()> {
     for (i, el) in arr.iter().enumerate() {
         let el_path = format!("{path}[{i}]");
         match el {
@@ -381,11 +380,24 @@ fn check_number_or_expression(value: Option<&Value>, path: &str) -> Result<()> {
                 return Ok(());
             }
             if let Some(expr) = m.get("expr") {
+                if !expr.is_string() {
+                    return Err(ConfigDecodeError::invalid(
+                        format!("{path}.expr"),
+                        format!(
+                            "expression object's \"expr\" must be a string, got {}",
+                            describe(Some(expr))
+                        ),
+                    ));
+                }
+                // The TypeScript decoder reported this case with the same
+                // "must be a string" text even though it is a string; say
+                // what is actually wrong.
+                let extra = m.keys().find(|k| *k != "expr").map_or("", String::as_str);
                 return Err(ConfigDecodeError::invalid(
-                    format!("{path}.expr"),
+                    path,
                     format!(
-                        "expression object's \"expr\" must be a string, got {}",
-                        describe(Some(expr))
+                        "expression object has unexpected key {} (only \"expr\" is allowed)",
+                        js_string(extra)
                     ),
                 ));
             }
@@ -856,8 +868,16 @@ fn map_serde_error(path: String, detail: &str) -> ConfigDecodeError {
     if let Some(rest) = detail.strip_prefix("unknown field ")
         && let Some(field) = quoted(rest)
     {
+        // The tracked path already ends at the offending key when serde could
+        // attribute it (plain structs); otherwise (buffered tagged enums) the
+        // key is appended.
+        let located = path.rsplit('.').next() == Some(field);
         return ConfigDecodeError::invalid(
-            join_key(&path, field),
+            if located {
+                path
+            } else {
+                join_key(&path, field)
+            },
             format!("unknown field \"{field}\""),
         );
     }

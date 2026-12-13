@@ -82,7 +82,7 @@ pub struct FluidSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArrheniusReaction {
     pub reactants: IndexMap<String, f64>,
     pub products: IndexMap<String, f64>,

@@ -139,15 +139,16 @@ pub enum ControllerSense {
 }
 
 /// PID controller actuation target:
-///  - `valvePosition`        — position of a `valve` branch (overrides its
-///                             position / positionSchedule until changed);
-///  - `flowRate`             — mass flow of a `flowSource` branch (overrides
-///                             massFlow / massFlowSchedule);
-///  - `boundaryPressure`     — pressure of a BOUNDARY node (overrides
-///                             pressure / pressureSchedule);
-///  - `boundaryTemperature`  — temperature of a BOUNDARY node (overrides
-///                             temperature / temperatureSchedule);
-///  - `heatInput`            — heat input [W] of a fluid or solid node.
+///
+/// - `valvePosition` — position of a `valve` branch (overrides its
+///   position / positionSchedule until changed);
+/// - `flowRate` — mass flow of a `flowSource` branch (overrides massFlow /
+///   massFlowSchedule);
+/// - `boundaryPressure` — pressure of a BOUNDARY node (overrides pressure /
+///   pressureSchedule);
+/// - `boundaryTemperature` — temperature of a BOUNDARY node (overrides
+///   temperature / temperatureSchedule);
+/// - `heatInput` — heat input [W] of a fluid or solid node.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ControllerOutputTarget {

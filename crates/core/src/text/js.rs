@@ -31,7 +31,10 @@ pub fn js_number(x: f64) -> String {
         .split_once('e')
         .expect("LowerExp always has an exponent");
     let exp: i32 = exp.parse().expect("LowerExp exponent is an integer");
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let mut digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    if digits.len() >= 15 {
+        resolve_tie_to_even(&mut digits, x.abs(), exp);
+    }
     let k = digits.len() as i32;
     // Value = 0.<digits> × 10^n (ECMAScript's n).
     let n = exp + 1;
@@ -52,6 +55,57 @@ pub fn js_number(x: f64) -> String {
         }
     };
     format!("{sign}{body}")
+}
+
+/// ECMAScript picks, among the shortest digit strings that round-trip, the one
+/// closest to `x`, and on an exact tie the one with an even last digit; Rust's
+/// shortest-digit generator breaks such ties upward.  A tie needs the exact
+/// binary value to sit precisely halfway between two `k`-digit decimals, which
+/// only happens when its exact expansion is `k + 1` digits ending in 5 (e.g.
+/// 664754940030335.25, where JS prints `…335.2`).
+fn resolve_tie_to_even(digits: &mut String, x: f64, exp: i32) {
+    let k = digits.len();
+    let exact = format!("{x:.40e}");
+    let Some((mantissa, exact_exp)) = exact.split_once('e') else {
+        return;
+    };
+    if exact_exp.parse::<i32>().ok() != Some(exp) {
+        return;
+    }
+    let exact_digits: Vec<u8> = mantissa.bytes().filter(|b| *b != b'.').collect();
+    if exact_digits.len() <= k + 1
+        || exact_digits[k] != b'5'
+        || exact_digits[k + 1..].iter().any(|b| *b != b'0')
+    {
+        return;
+    }
+    let lo = exact_digits[..k].to_vec();
+    let mut hi = lo.clone();
+    let mut i = k;
+    loop {
+        if i == 0 {
+            return; // carry out of the leading digit: leave as generated
+        }
+        i -= 1;
+        if hi[i] == b'9' {
+            hi[i] = b'0';
+        } else {
+            hi[i] += 1;
+            break;
+        }
+    }
+    let even = if (lo[k - 1] - b'0').is_multiple_of(2) {
+        lo
+    } else {
+        hi
+    };
+    let candidate = String::from_utf8(even).expect("ASCII digits");
+    let round_trips = format!("{}.{}e{exp}", &candidate[..1], &candidate[1..])
+        .parse::<f64>()
+        .is_ok_and(|back| back == x);
+    if round_trips {
+        *digits = candidate;
+    }
 }
 
 fn write_string(out: &mut String, s: &str) {
@@ -160,6 +214,9 @@ mod tests {
             (123456789012345680000.0, "123456789012345680000"),
             (4503599627370496.0, "4503599627370496"),
             (0.30000000000000004, "0.30000000000000004"),
+            // Exact ties between two shortest candidates go to the even digit.
+            (664754940030335.25, "664754940030335.2"),
+            (664754940030335.75, "664754940030335.8"),
         ];
         for (x, want) in cases {
             assert_eq!(js_number(*x), *want, "js_number({x:e})");

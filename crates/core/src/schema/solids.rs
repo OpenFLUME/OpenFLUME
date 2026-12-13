@@ -9,35 +9,31 @@ use super::nodes::PhysicalPosition;
 use super::param::{Pair, Param};
 
 /// Solid-property specification (specific heat cp, thermal conductivity k).
-///  - `Constant`   — constant (legacy behaviour, bit-identical);
-///  - `Table`      — `{ table: [[T, v], …] }` piecewise-linear in T (K),
-///                   clamped outside the knot range; T strictly increasing,
-///                   values > 0;
-///  - `Material`   — `{ material: '<name>' }` named preset from the
-///                   `SOLID_MATERIALS` registry (see `solid_properties`;
-///                   ofhc-copper, grcop-84, aluminum-6061-t6, stainless
-///                   304/316, inconel-718, ptfe, g10-cr-normal/warp);
-///  - `Expression` — `{ expression, tRange }` custom temperature equation in
-///                   the SAFE expression language (`usercode::expression`)
-///                   with `T` (K) in scope; sampled ONCE at solver-context
-///                   build over `tRange` ([Tmin, Tmax], both positive K,
-///                   increasing) into the canonical piecewise-linear T curve
-///                   — the sampled form then uses the exact
-///                   value/integral/slope logic of `PiecewiseLinearProperty`
-///                   (no per-step expression evaluation, exact Jacobians as
-///                   for `Table`);
-///  - `TimeTable`  — `{ timeTable: [[t, v], …] }` TIME-varying property:
-///                   piecewise-linear in solve time t (s), clamped outside the
-///                   knot range; t ≥ 0 strictly increasing, values > 0.
-///                   TRANSIENT ONLY (validation rejects it in steady mode —
-///                   there is no t to evaluate at).  The value is FROZEN per
-///                   candidate step at the step's endpoint time (backward
-///                   Euler): cp(t) enters the storage term as
-///                   m·cp(t_end)·ΔT/dt and k(t) as a constant conductance for
-///                   the step, so the per-step Jacobian stays exact (no
-///                   T-derivative from a time table inside a step).  timeTable
-///                   knots join the adaptive stepper's event grid (like
-///                   schedules).
+///
+/// - `Constant` — constant (legacy behaviour, bit-identical).
+/// - `Table` — `{ table: [[T, v], …] }` piecewise-linear in T (K), clamped
+///   outside the knot range; T strictly increasing, values > 0.
+/// - `Material` — `{ material: '<name>' }` named preset from the
+///   `SOLID_MATERIALS` registry (see `solid_properties`; ofhc-copper,
+///   grcop-84, aluminum-6061-t6, stainless 304/316, inconel-718, ptfe,
+///   g10-cr-normal/warp).
+/// - `Expression` — `{ expression, tRange }` custom temperature equation in
+///   the SAFE expression language (`usercode::expression`) with `T` (K) in
+///   scope; sampled ONCE at solver-context build over `tRange` ([Tmin, Tmax],
+///   both positive K, increasing) into the canonical piecewise-linear T curve
+///   — the sampled form then uses the exact value/integral/slope logic of
+///   `PiecewiseLinearProperty` (no per-step expression evaluation, exact
+///   Jacobians as for `Table`).
+/// - `TimeTable` — `{ timeTable: [[t, v], …] }` TIME-varying property:
+///   piecewise-linear in solve time t (s), clamped outside the knot range;
+///   t ≥ 0 strictly increasing, values > 0.  TRANSIENT ONLY (validation
+///   rejects it in steady mode — there is no t to evaluate at).  The value is
+///   FROZEN per candidate step at the step's endpoint time (backward Euler):
+///   cp(t) enters the storage term as m·cp(t_end)·ΔT/dt and k(t) as a
+///   constant conductance for the step, so the per-step Jacobian stays exact
+///   (no T-derivative from a time table inside a step).  timeTable knots join
+///   the adaptive stepper's event grid (like schedules).
+///
 /// For T-dependent cp the solid energy storage uses the exact enthalpy
 /// integral of the represented curve (see `solve_thermal_subsystem` in
 /// `solver`).
@@ -320,6 +316,11 @@ pub struct Correlation {
 }
 
 /// The thermal link between two thermal nodes, tagged on `kind`.
+///
+/// Configs are built once and read many times, so the size difference between
+/// the convection variant (which carries the optional correlation) and the
+/// others is not worth a `Box` in every consumer.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ConductorType {

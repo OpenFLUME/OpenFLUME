@@ -77,7 +77,39 @@ Read `AGENTS.md` first. Then:
 Ported tests that are ignored until a dependency lands (remove the line when
 re-enabled):
 
-- (none yet)
+- `crates/core/tests/config.rs` — pending: `validate` port (`validate_network` is a
+  stub returning no issues, `crates/core/src/validate/mod.rs`; replace it and
+  re-enable):
+  - `decode_and_validate_returns_semantic_validation_errors_for_well_formed_but_invalid_configs`
+  - `rejects_prototype_keys_as_library_entries`
+  - `accepts_a_library_entry_that_genuinely_owns_the_key_to_string`
+- `crates/core/tests/text_projection.rs` — pending: `validate` port (and
+  `param_bindings` for the first one):
+  - `formula_bindings::surfaces_formula_resolution_errors_as_parse_errors_validation_phase`
+  - `error_cases::full_validator_reports_a_dangling_endpoint_on_the_branch_line`
+  - `error_cases::hands_out_a_work_in_progress_document_that_fails_solver_validation`
+  - `error_cases::leaves_line_undefined_for_whole_document_semantic_errors`
+  - `elevation::full_validator_reports_the_dangling_ref_under_a_derived_marker`
+  The active tests next to them run the same scenarios against
+  `parse_text_with_validator(…, &validate_references)` or an injected stand-in
+  validator. Until `validate_network` is wired, `text::parse_text` and
+  `config::decode_and_validate_network` hand out configs that have only passed
+  decoding.
+
+## Shared schema types
+
+`crates/core/src/schema/` owns every persisted type. Modules that port a
+TypeScript counterpart should reuse these instead of redefining them:
+
+- `schema::ClosureParams` (+ `*Overrides`) is the config-facing `closureParams`;
+  `closure_params` owns defaults and the resolved form.
+- `schema::UserComponentMetadata` / `UserComponentParamSpec` is the persisted
+  component descriptor; `usercode::sandbox` owns the runtime side.
+- `schema::CombustionGasState` and `schema::CombustionPropellants` are the
+  reporting/persisted forms; `combustion` owns the models and tables.
+- Bindable fields are `schema::Param`; `NetworkConfig::visit_params_mut` walks
+  every bindable site (the resolver in `param_bindings` builds on it) and
+  `ResolvedNetworkConfig::new` proves none remain.
 
 ## Module map
 
@@ -93,11 +125,11 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 
 | Rust module                | TypeScript                               | Status |
 | -------------------------- | ---------------------------------------- | ------ |
-| `schema`                   | `schema.ts`                              | todo   |
-| `config`                   | `config.ts`                              | todo   |
-| `text`                     | `substrate/textProjection.ts`            | todo   |
-| `variants`                 | `variants.ts`                            | todo   |
-| `validate::references`     | `validate/references.ts`                 | todo   |
+| `schema`                   | `schema.ts`                              | done   |
+| `config`                   | `config.ts`                              | done   |
+| `text`                     | `substrate/textProjection.ts`            | done   |
+| `variants`                 | `variants.ts`                            | done   |
+| `validate::references`     | `validate/references.ts`                 | done   |
 | `scalar`, `dual`           | `dual.ts`                                | todo   |
 | `usercode::expression`     | `usercode/expression.ts`                 | todo   |
 | `usercode::formula_tokens` | `usercode/formulaTokens.ts`              | todo   |
