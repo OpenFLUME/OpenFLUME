@@ -156,9 +156,6 @@ re-enabled):
 - `tests/result_findings.rs` — `shipped_examples_stay_quiet` pending the steady solver.
 - `tests/fluid_assignment.rs` — `solver_context_cases` pending `solver::build_solver_context` (the `ctx.fluidAssignment`
   cases of `coreCleanup.test.ts` / `multiFluid.test.ts`).
-- App port: `src/ui/tests/repeatGuardParity.test.ts` has a UI half (`analyzeRepeatSelection`,
-  `analyzeSplitSelection`, `src/ui/repeatSelection.ts`): the rows are kept in `tests/repeat_guard_parity.rs` (execution
-  half, with the UI input of each row in comments); port the UI half alongside `repeatSelection` with the same rows.
 
 - Physics models (`dar_hartwig`, `tt_wf`, `fluid_front`, `combustion`, `chemistry`) — the pure
   correlations are tested now (`tests/dar_hartwig.rs`, `tt_wf.rs`, `fluid_front.rs`,
@@ -386,4 +383,4 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| todo   |
 | `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | todo |
 | `openflume-python`         | `python/`                                | todo   |
-| `openflume-app`            | `src/ui`, `src/App.tsx`                  | todo   |
+| `openflume-app`            | `src/ui`, `src/App.tsx`                  | wip: phase A done (state, platform, model editor, Setup, text/table views, native + web builds); solve, results, sweeps, run history, 3D, component authoring pending. See `crates/app/README.md` |

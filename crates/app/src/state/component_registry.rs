@@ -1,0 +1,298 @@
+//! Single source of truth for every branch component type and conductor kind
+//! the UI offers (port of `src/ui/componentRegistry.ts`).
+//!
+//! Connection choices, the inspector's type dropdown, canvas glyphs and
+//! new-element defaults ALL read from here, so a component that exists in the
+//! schema can never silently go missing from the UI.
+
+use openflume_core::schema::{BranchComponent, ConductorType, Extrapolate, Param};
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComponentCategory {
+    Common,
+    Advanced,
+    Custom,
+}
+
+impl ComponentCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            ComponentCategory::Common => "Common",
+            ComponentCategory::Advanced => "Advanced",
+            ComponentCategory::Custom => "Custom",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BranchComponentDef {
+    /// Persisted `type` name.
+    pub id: &'static str,
+    pub label: &'static str,
+    pub category: ComponentCategory,
+}
+
+use ComponentCategory::*;
+
+const fn def(
+    id: &'static str,
+    label: &'static str,
+    category: ComponentCategory,
+) -> BranchComponentDef {
+    BranchComponentDef {
+        id,
+        label,
+        category,
+    }
+}
+
+/// In chooser order (common, then advanced, then custom, within the array's own
+/// order).
+pub const BRANCH_COMPONENTS: [BranchComponentDef; 19] = [
+    def("pipe", "Pipe", Common),
+    def("valve", "Valve", Common),
+    def("orifice", "Orifice", Common),
+    def("pump", "Pump", Common),
+    def("checkValve", "Check Valve", Common),
+    def("reliefValve", "Relief Valve", Common),
+    def("dynamicCheckValve", "Dynamic Check Valve", Advanced),
+    def("flowSource", "Flow Source", Common),
+    def("cavitatingVenturi", "Cavitating Venturi", Advanced),
+    def("resistance", "Resistance", Advanced),
+    def("bend", "Bend", Advanced),
+    def("areaChange", "Area Change", Advanced),
+    def("regulator", "Regulator", Advanced),
+    def("heatedPipe", "Heated Pipe", Advanced),
+    def("dpTable", "Pressure Drop Table", Custom),
+    def("rectChannel", "Rectangular Channel", Common),
+    def("capillaryChannel", "Capillary Channel", Advanced),
+    def("customResistance", "Custom Resistance", Custom),
+    def("userComponent", "Local Component", Custom),
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct ConductorDef {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
+pub const CONDUCTORS: [ConductorDef; 3] = [
+    ConductorDef {
+        id: "conduction",
+        label: "Conduction",
+    },
+    ConductorDef {
+        id: "convection",
+        label: "Convection",
+    },
+    ConductorDef {
+        id: "radiation",
+        label: "Radiation",
+    },
+];
+
+pub fn component_def(type_name: &str) -> Option<&'static BranchComponentDef> {
+    BRANCH_COMPONENTS.iter().find(|d| d.id == type_name)
+}
+
+pub fn component_label(type_name: &str) -> &str {
+    component_def(type_name).map_or(type_name, |d| d.label)
+}
+
+pub fn conductor_label(kind: &str) -> &str {
+    CONDUCTORS
+        .iter()
+        .find(|d| d.id == kind)
+        .map_or(kind, |d| d.label)
+}
+
+fn p(v: f64) -> Param {
+    Param::Value(v)
+}
+
+/// A fresh component of a known type with sane defaults.
+pub fn default_component(type_name: &str) -> Option<BranchComponent> {
+    use BranchComponent as B;
+    Some(match type_name {
+        "pipe" => B::Pipe {
+            length: p(1.0),
+            diameter: p(0.02),
+            roughness: p(1e-5),
+            elevation_change: None,
+            inertia: None,
+            friction_factor: None,
+            diameter_out: None,
+        },
+        "valve" => B::Valve {
+            area: p(0.001),
+            cd: p(0.6),
+            position: p(1.0),
+            position_schedule: None,
+        },
+        "orifice" => B::Orifice {
+            area: p(0.001),
+            cd: p(0.6),
+        },
+        "pump" => B::Pump {
+            curve: vec![[0.0, 0.0], [0.001, 100000.0]],
+        },
+        "checkValve" => B::CheckValve {
+            area: p(0.001),
+            cd: p(0.6),
+        },
+        "reliefValve" => B::ReliefValve {
+            crack_pressure: p(150000.0),
+            full_open_pressure: p(200000.0),
+            area: p(0.001),
+            cd: p(0.6),
+        },
+        "dynamicCheckValve" => B::DynamicCheckValve {
+            area: p(0.001),
+            cd: p(0.6),
+            mass: p(0.05),
+            spring_rate: p(5000.0),
+            preload: p(50.0),
+            damping: p(5.0),
+            stroke: p(0.005),
+            disc_area: None,
+            initial_position: Some(p(0.0)),
+        },
+        "flowSource" => B::FlowSource {
+            mass_flow: p(0.1),
+            mass_flow_schedule: None,
+        },
+        "cavitatingVenturi" => B::CavitatingVenturi {
+            throat_area: p(5e-6),
+            cd: p(0.84),
+            recovery_factor: Some(p(0.5)),
+        },
+        "resistance" => B::Resistance {
+            k: p(1.0),
+            area: p(0.001),
+        },
+        "bend" => B::Bend {
+            diameter: p(0.02),
+            angle: 90.0,
+            r_over_d: p(1.5),
+            roughness: Some(p(1e-5)),
+        },
+        "areaChange" => B::AreaChange {
+            area_in: p(0.001),
+            area_out: p(0.002),
+        },
+        "regulator" => B::Regulator {
+            set_pressure: p(150000.0),
+            max_cd_a: p(0.001),
+        },
+        "heatedPipe" => B::HeatedPipe {
+            length: p(1.0),
+            diameter: p(0.02),
+            roughness: p(1e-5),
+            elevation_change: Some(p(0.0)),
+            ua: p(10.0),
+            wall_temperature: p(350.0),
+            boiling_model: None,
+        },
+        "dpTable" => B::DpTable {
+            points: vec![[0.0, 0.0], [1.0, 1000.0]],
+            extrapolate: Some(Extrapolate::Clamp),
+        },
+        "rectChannel" => B::RectChannel {
+            width: p(100e-6),
+            height: p(50e-6),
+            length: p(0.01),
+            roughness: None,
+            elevation_change: None,
+        },
+        "capillaryChannel" => B::CapillaryChannel {
+            width: p(100e-6),
+            height: p(50e-6),
+            length: p(0.01),
+            elevation_change: None,
+            contact_angle: p(30.0),
+            contact_angle_top: None,
+            contact_angle_bottom: None,
+            contact_angle_sides: None,
+            surface_tension: None,
+            capillary_pressure: None,
+            gas_viscosity: None,
+            initial_fill: None,
+            initial_fill_from: None,
+            stop_valve: None,
+        },
+        "customResistance" => B::CustomResistance {
+            k: openflume_core::schema::ResistanceK::Constant(1.0),
+            area: p(0.001),
+            diameter: None,
+        },
+        "userComponent" => B::UserComponent {
+            component: String::new(),
+            params: Some(Default::default()),
+            area: Some(p(0.001)),
+        },
+        _ => return None,
+    })
+}
+
+pub fn default_conductor(kind: &str) -> Option<ConductorType> {
+    use openflume_core::schema::ConductionK;
+    Some(match kind {
+        "conduction" => ConductorType::Conduction {
+            k: ConductionK::from(1.0),
+            area: p(0.01),
+            length: p(0.1),
+        },
+        "convection" => ConductorType::Convection {
+            h: Some(p(100.0)),
+            area: p(0.01),
+            correlation: None,
+        },
+        "radiation" => ConductorType::Radiation {
+            emissivity: p(0.8),
+            area: p(0.01),
+            view_factor: p(1.0),
+        },
+        _ => return None,
+    })
+}
+
+fn json_kind(v: &Value) -> u8 {
+    match v {
+        Value::Null => 0,
+        Value::Bool(_) => 1,
+        Value::Number(_) => 2,
+        Value::String(_) => 3,
+        Value::Array(_) => 4,
+        Value::Object(_) => 5,
+    }
+}
+
+/// Defaults for `type_name` with compatible fields carried over from `current`:
+/// a key present in both with a matching JSON type keeps the current value, so
+/// pipe → heatedPipe keeps length / diameter / roughness and orifice → valve
+/// keeps area / cd.
+pub fn migrate_component(type_name: &str, current: &BranchComponent) -> Option<BranchComponent> {
+    let fresh = default_component(type_name)?;
+    let Value::Object(mut next) = serde_json::to_value(&fresh).ok()? else {
+        return Some(fresh);
+    };
+    let Value::Object(cur) = serde_json::to_value(current).ok()? else {
+        return Some(fresh);
+    };
+    let keys: Vec<String> = next.keys().cloned().collect();
+    for key in keys {
+        if key == "type" {
+            continue;
+        }
+        if let Some(cur_val) = cur.get(&key)
+            && json_kind(cur_val) == json_kind(&next[&key])
+        {
+            next.insert(key, cur_val.clone());
+        }
+    }
+    Some(
+        serde_json::from_value::<BranchComponent>(Value::Object(Map::from_iter(next)))
+            .unwrap_or(fresh),
+    )
+}

@@ -1,0 +1,12 @@
+# Web build of the OpenFLUME editor.
+#   cd crates/app && trunk serve            # dev server on http://127.0.0.1:8080
+#   cd crates/app && trunk build --release  # static site in crates/app/dist
+# Install trunk once with `cargo install trunk --locked` and add the wasm
+# target with `rustup target add wasm32-unknown-unknown`.
+[build]
+target = "index.html"
+dist = "dist"
+
+[serve]
+address = "127.0.0.1"
+port = 8080

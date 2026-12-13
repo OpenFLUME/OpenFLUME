@@ -36,6 +36,24 @@ rhai = { version = "1.27", features = ["sync"] }
 clap = { version = "4.6", features = ["derive"] }
 approx = "0.7"
 
+# openflume-app (egui front end)
+egui = "0.33"
+eframe = "0.33"
+egui_kittest = { version = "0.33", features = ["eframe", "wgpu"] }
+rfd = "0.18"
+dirs = "7"
+env_logger = "0.11"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+log = "0.4"
+tempfile = "3"
+web-sys = { version = "0.3", features = [
+  "Window", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "HtmlInputElement",
+  "Storage", "Blob", "BlobPropertyBag", "Url", "File", "FileList", "FileReader", "Event",
+  "EventTarget", "Location", "History", "Navigator", "Clipboard", "HtmlCanvasElement",
+] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "allow"

@@ -1,0 +1,32 @@
+//! UI-agnostic application state.  No egui imports anywhere below this
+//! module: everything is plain data and pure transitions, unit-tested without
+//! a window.  See the crate README for the architecture.
+
+pub mod canvas_geometry;
+pub mod canvas_layout;
+pub mod component_registry;
+pub mod connection_geometry;
+pub mod connection_rules;
+pub mod entity_summary;
+pub mod example_link;
+pub mod examples;
+pub mod fields;
+pub mod fluids_ui;
+pub mod format;
+pub mod formula_binding;
+pub mod formula_completion;
+pub mod ids;
+pub mod js_fmt;
+pub mod palette;
+pub mod persistence;
+pub mod problem_templates;
+pub mod repeat_selection;
+pub mod schedule_parse;
+pub mod selection;
+pub mod settings_json;
+pub mod store;
+pub mod text_sync;
+pub mod units;
+pub mod validation;
+pub mod workspace;
+pub mod zoom_tiers;

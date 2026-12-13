@@ -1,0 +1,652 @@
+//! Branch panel: identity, endpoints, component type and its parameters.
+
+use egui::{Id, RichText, Ui};
+use openflume_core::schema::{
+    BoilingModel, BranchComponent, ChannelEnd, Extrapolate, Param, ResistanceK, StopValve,
+};
+use serde_json::{Value, json};
+
+use super::param_row;
+use super::widgets::{
+    self, NumberChange, ParamChange, labelled, plain_number, section, select, unit_number,
+};
+use crate::state::component_registry::{
+    BRANCH_COMPONENTS, ComponentCategory, component_def, migrate_component,
+};
+use crate::state::fields::{
+    FieldDef, FieldKind, branch_fields, get_field, get_number, get_param, param_to_json, set_field,
+};
+use crate::state::store::Store;
+use crate::state::units::QuantityKind as Q;
+use crate::ui::ctx::FieldCtx;
+use crate::ui::theme;
+
+/// Write a field change into a branch's component through its JSON form.
+pub(super) fn apply_component_field(
+    store: &mut Store,
+    id: &str,
+    def: &FieldDef,
+    change: Option<Param>,
+) {
+    let value = match change {
+        None => None,
+        Some(p) if def.kind != FieldKind::Param && p.is_expr() => return,
+        Some(p) => Some(param_to_json(&p)),
+    };
+    store.update_branch(id, |b| {
+        let _ = set_field(&mut b.component, def.key, value);
+    });
+}
+
+fn set_json(store: &mut Store, id: &str, key: &str, value: Option<Value>) {
+    store.update_branch(id, |b| {
+        let _ = set_field(&mut b.component, key, value);
+    });
+}
+
+/// Endpoint select: every fluid node, tagged with its subnetwork.
+fn endpoint_select(
+    ui: &mut Ui,
+    ctx: &FieldCtx,
+    salt: &str,
+    label: &str,
+    current: &str,
+) -> Option<String> {
+    let options: Vec<(String, String)> = ctx
+        .config
+        .nodes
+        .iter()
+        .map(|n| {
+            let name = n
+                .label
+                .as_deref()
+                .filter(|l| !l.is_empty() && *l != n.id)
+                .map(|l| format!("{} — {l}", n.id))
+                .unwrap_or_else(|| n.id.clone());
+            (
+                n.id.clone(),
+                match &n.group {
+                    Some(g) => format!("[{g}] {name}"),
+                    None => name,
+                },
+            )
+        })
+        .collect();
+    let refs: Vec<(String, &str)> = options
+        .iter()
+        .map(|(v, l)| (v.clone(), l.as_str()))
+        .collect();
+    select(
+        ui,
+        Id::new((salt, label)),
+        label,
+        &current.to_string(),
+        &refs,
+    )
+}
+
+pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
+    let Some(branch) = ctx.config.branches.iter().find(|b| b.id == id).cloned() else {
+        ui.label("This branch no longer exists.");
+        return;
+    };
+    let salt = format!("branch-{id}");
+    let type_name = branch.component.type_name();
+
+    section(ui, "Identity");
+    labelled(ui, "Label", |ui| {
+        if let Some(text) = widgets::text_commit(
+            ui,
+            Id::new((&salt, "label")),
+            branch.label.as_deref().unwrap_or(""),
+            190.0,
+            id,
+        ) {
+            let label = (!text.trim().is_empty()).then(|| text.trim().to_string());
+            store.update_branch(id, |b| b.label = label);
+        }
+    });
+    if let Some(from) = endpoint_select(ui, ctx, &salt, "From", &branch.from) {
+        store.update_branch(id, |b| b.from = from);
+    }
+    if let Some(to) = endpoint_select(ui, ctx, &salt, "To", &branch.to) {
+        store.update_branch(id, |b| b.to = to);
+    }
+    if from_to_same(&branch.from, &branch.to) {
+        widgets::error_line(ui, "A fluid branch requires two different fluid nodes");
+    }
+    let guess_hint = if matches!(
+        branch.component,
+        BranchComponent::RectChannel { .. } | BranchComponent::CapillaryChannel { .. }
+    ) {
+        "Auto (1e-9 kg/s)"
+    } else {
+        "Auto (0.1 kg/s)"
+    };
+    let _ = guess_hint;
+    if let Some(change) = unit_number(
+        ui,
+        Id::new((&salt, "mdot")),
+        ctx,
+        "Initial flow guess",
+        Q::MassFlow,
+        None,
+        branch.initial_mdot,
+        true,
+    ) {
+        store.update_branch(id, |b| {
+            b.initial_mdot = match change {
+                NumberChange::Set(v) => Some(v),
+                NumberChange::Clear => None,
+            }
+        });
+    }
+    widgets::hint(
+        ui,
+        "Warm start only (except a transient pipe with fluid inertia, where it is mdot at t = 0).",
+    );
+
+    section(ui, "Component");
+    let mut options: Vec<(&str, String)> = Vec::new();
+    for cat in [
+        ComponentCategory::Common,
+        ComponentCategory::Advanced,
+        ComponentCategory::Custom,
+    ] {
+        for d in BRANCH_COMPONENTS.iter().filter(|d| d.category == cat) {
+            options.push((d.id, format!("{} · {}", cat.label(), d.label)));
+        }
+    }
+    let refs: Vec<(String, &str)> = options
+        .iter()
+        .map(|(v, l)| (v.to_string(), l.as_str()))
+        .collect();
+    if let Some(new_type) = select(
+        ui,
+        Id::new((&salt, "type")),
+        "Component Type",
+        &type_name.to_string(),
+        &refs,
+    ) && let Some(next) = migrate_component(&new_type, &branch.component)
+    {
+        store.update_branch(id, |b| b.component = next);
+    }
+    if let Some(def) = component_def(type_name) {
+        ui.label(RichText::new(def.label).small().color(theme::TEXT_3));
+    }
+
+    for def in branch_fields(type_name) {
+        let value = match def.kind {
+            FieldKind::Param => get_param(&branch.component, def.key),
+            _ => get_number(&branch.component, def.key).map(Param::Value),
+        };
+        let value = if def.kind == FieldKind::AngleDegrees && value.is_none() {
+            Some(Param::Value(90.0))
+        } else {
+            value
+        };
+        if let Some(change) = param_row(
+            ui,
+            &salt,
+            ctx,
+            def,
+            &format!("branch '{id}'.{}", def.key),
+            value.as_ref(),
+        ) {
+            apply_component_field(store, id, def, change);
+        }
+    }
+
+    match &branch.component {
+        BranchComponent::Pipe {
+            friction_factor,
+            diameter_out,
+            inertia,
+            diameter,
+            ..
+        } => {
+            pipe_extras(
+                ui,
+                store,
+                ctx,
+                id,
+                &salt,
+                *friction_factor,
+                *diameter_out,
+                *inertia,
+                diameter,
+            );
+        }
+        BranchComponent::HeatedPipe { boiling_model, .. } => {
+            let opts = [
+                (None, "UA·ΔT only"),
+                (Some(BoilingModel::Miropolskii), "Miropolskii film boiling"),
+            ];
+            if let Some(m) = select(
+                ui,
+                Id::new((&salt, "boil")),
+                "Boiling model",
+                boiling_model,
+                &opts,
+            ) {
+                set_json(store, id, "boilingModel", m.map(|_| json!("miropolskii")));
+            }
+        }
+        BranchComponent::Valve {
+            position_schedule, ..
+        } => {
+            ui.label(
+                RichText::new("Position schedule")
+                    .small()
+                    .color(theme::TEXT_2),
+            );
+            if let Some(rows) = widgets::schedule_editor(
+                ui,
+                Id::new((&salt, "pos-sched")),
+                ctx,
+                position_schedule.as_deref().unwrap_or(&[]),
+                ("Time", Q::Time),
+                ("Position", Q::Dimensionless),
+            ) {
+                set_json(
+                    store,
+                    id,
+                    "positionSchedule",
+                    (!rows.is_empty()).then(|| json!(rows)),
+                );
+            }
+        }
+        BranchComponent::FlowSource {
+            mass_flow_schedule, ..
+        } => {
+            ui.label(
+                RichText::new("Mass-flow schedule")
+                    .small()
+                    .color(theme::TEXT_2),
+            );
+            if let Some(rows) = widgets::schedule_editor(
+                ui,
+                Id::new((&salt, "mdot-sched")),
+                ctx,
+                mass_flow_schedule.as_deref().unwrap_or(&[]),
+                ("Time", Q::Time),
+                ("Mass flow", Q::MassFlow),
+            ) {
+                set_json(
+                    store,
+                    id,
+                    "massFlowSchedule",
+                    (!rows.is_empty()).then(|| json!(rows)),
+                );
+            }
+        }
+        BranchComponent::Pump { curve } => {
+            ui.label(RichText::new("Pump curve").small().color(theme::TEXT_2));
+            if let Some(rows) = widgets::schedule_editor(
+                ui,
+                Id::new((&salt, "curve")),
+                ctx,
+                curve,
+                ("Flow", Q::VolumetricFlow),
+                ("ΔP rise", Q::Pressure),
+            ) {
+                set_json(store, id, "curve", Some(json!(rows)));
+            }
+        }
+        BranchComponent::DpTable {
+            points,
+            extrapolate,
+        } => {
+            ui.label(
+                RichText::new("ΔP(mdot) points")
+                    .small()
+                    .color(theme::TEXT_2),
+            );
+            if let Some(rows) = widgets::schedule_editor(
+                ui,
+                Id::new((&salt, "dp")),
+                ctx,
+                points,
+                ("Mass flow", Q::MassFlow),
+                ("ΔP", Q::Pressure),
+            ) {
+                set_json(store, id, "points", Some(json!(rows)));
+            }
+            let opts = [
+                (None, "Clamp (default)"),
+                (Some(Extrapolate::Clamp), "Clamp"),
+                (Some(Extrapolate::Linear), "Linear"),
+            ];
+            if let Some(m) = select(
+                ui,
+                Id::new((&salt, "extrap")),
+                "Extrapolation",
+                extrapolate,
+                &opts,
+            ) {
+                set_json(
+                    store,
+                    id,
+                    "extrapolate",
+                    m.map(|m| {
+                        json!(if m == Extrapolate::Linear {
+                            "linear"
+                        } else {
+                            "clamp"
+                        })
+                    }),
+                );
+            }
+        }
+        BranchComponent::CustomResistance { k, diameter, .. } => {
+            custom_resistance(ui, store, ctx, id, &salt, k, diameter.as_ref());
+        }
+        BranchComponent::CapillaryChannel {
+            initial_fill_from,
+            stop_valve,
+            initial_fill,
+            ..
+        } => {
+            capillary_extras(
+                ui,
+                store,
+                ctx,
+                id,
+                &salt,
+                *initial_fill_from,
+                stop_valve.as_ref(),
+                initial_fill.as_ref(),
+            );
+        }
+        BranchComponent::UserComponent {
+            component, params, ..
+        } => {
+            labelled(ui, "Local Component", |ui| {
+                if let Some(text) = widgets::text_commit(
+                    ui,
+                    Id::new((&salt, "ucomp")),
+                    component,
+                    190.0,
+                    "library key",
+                ) {
+                    set_json(store, id, "component", Some(json!(text)));
+                }
+            });
+            let known = ctx
+                .config
+                .component_library
+                .as_ref()
+                .is_some_and(|l| l.contains_key(component));
+            if !component.is_empty() && !known {
+                widgets::error_line(
+                    ui,
+                    "This component is not embedded in the model's component library.",
+                );
+            }
+            for (name, value) in params.clone().unwrap_or_default() {
+                if let Some(Some(v)) = plain_number(
+                    ui,
+                    Id::new((&salt, "uparam", &name)),
+                    &name,
+                    Some(value),
+                    "",
+                ) {
+                    let mut next = params.clone().unwrap_or_default();
+                    next.insert(name, v);
+                    set_json(store, id, "params", Some(json!(next)));
+                }
+            }
+        }
+        _ => {}
+    }
+    let _ = ParamChange::Clear;
+}
+
+fn from_to_same(a: &str, b: &str) -> bool {
+    a == b
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pipe_extras(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    id: &str,
+    salt: &str,
+    friction_factor: Option<f64>,
+    diameter_out: Option<f64>,
+    inertia: Option<bool>,
+    diameter: &Param,
+) {
+    // Friction closure: Swamee–Jain correlation or a constant Darcy factor that
+    // bypasses it (0 is a frictionless pipe, so it needs its own mode).
+    let constant = friction_factor.is_some();
+    if let Some(c) = select(
+        ui,
+        Id::new((salt, "fmode")),
+        "Friction",
+        &constant,
+        &[(false, "Correlation (Swamee–Jain)"), (true, "Constant f")],
+    ) {
+        set_json(store, id, "frictionFactor", c.then(|| json!(0.02)));
+    }
+    if let Some(f) = friction_factor {
+        if let Some(Some(v)) = plain_number(
+            ui,
+            Id::new((salt, "f")),
+            "Darcy friction factor f",
+            Some(f),
+            "",
+        ) {
+            set_json(store, id, "frictionFactor", Some(json!(v.max(0.0))));
+        }
+        widgets::hint(
+            ui,
+            if f == 0.0 {
+                "Zero f is a frictionless pipe."
+            } else {
+                "Used at every Reynolds number (the textbook Fanno / Rayleigh convention)."
+            },
+        );
+    } else {
+        widgets::hint(
+            ui,
+            "Swamee–Jain above the transition, 64/Re laminar, smoothly blended between.",
+        );
+    }
+    let tapered = diameter_out.is_some();
+    if let Some(on) = widgets::checkbox(ui, "Tapered outlet", tapered) {
+        let default = diameter.value().unwrap_or(0.01);
+        set_json(store, id, "diameterOut", on.then(|| json!(default)));
+    }
+    if tapered {
+        if let Some(change) = unit_number(
+            ui,
+            Id::new((salt, "dout")),
+            ctx,
+            "Outlet Diameter",
+            Q::Length,
+            None,
+            diameter_out,
+            false,
+        ) && let NumberChange::Set(v) = change
+        {
+            set_json(store, id, "diameterOut", Some(json!(v)));
+        }
+        let quasi = ctx.config.settings.momentum_flux == Some(true)
+            && ctx.config.settings.kinetic_energy == Some(true);
+        widgets::hint(
+            ui,
+            if quasi {
+                "Friction uses the mean diameter. The endpoint areas feed the acceleration and kinetic-energy terms."
+            } else {
+                "Friction uses the mean diameter. Enable Momentum flux and Kinetic energy in Setup → Physics for the endpoint areas to drive the acceleration and kinetic-energy terms."
+            },
+        );
+    }
+    if let Some(on) = widgets::checkbox(ui, "Include fluid inertia", inertia == Some(true)) {
+        set_json(store, id, "inertia", on.then(|| json!(true)));
+    }
+}
+
+fn custom_resistance(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    id: &str,
+    salt: &str,
+    k: &ResistanceK,
+    diameter: Option<&Param>,
+) {
+    match k {
+        ResistanceK::Constant(v) => {
+            if let Some(Some(x)) = plain_number(ui, Id::new((salt, "k")), "K factor", Some(*v), "")
+            {
+                set_json(store, id, "k", Some(json!(x)));
+            }
+            if ui.button("Make K depend on Reynolds").clicked() {
+                set_json(
+                    store,
+                    id,
+                    "k",
+                    Some(json!({ "kTable": [[1.0, *v], [1e5, *v]] })),
+                );
+                if diameter.is_none() {
+                    set_json(store, id, "diameter", Some(json!(0.02)));
+                }
+            }
+        }
+        ResistanceK::Table { k_table } => {
+            ui.label(RichText::new("K(Re) points").small().color(theme::TEXT_2));
+            if let Some(rows) = widgets::schedule_editor(
+                ui,
+                Id::new((salt, "ktable")),
+                ctx,
+                k_table,
+                ("Re", Q::Dimensionless),
+                ("K", Q::Dimensionless),
+            ) {
+                set_json(store, id, "k", Some(json!({ "kTable": rows })));
+            }
+            let last = k_table.last().map(|r| r[1]).unwrap_or(1.0);
+            widgets::hint(
+                ui,
+                &format!(
+                    "{} points · last K {}",
+                    k_table.len(),
+                    crate::state::format::format_sig(last, 4)
+                ),
+            );
+            if ui.button("Replace with constant K").clicked() {
+                set_json(store, id, "k", Some(json!(last)));
+            }
+            let def = FieldDef::new("diameter", "Diameter", Q::Length, 1e-3).optional();
+            if let Some(change) = param_row(
+                ui,
+                salt,
+                ctx,
+                &def,
+                &format!("branch '{id}'.diameter"),
+                diameter,
+            ) {
+                set_json(store, id, "diameter", change.as_ref().map(param_to_json));
+            }
+            widgets::hint(
+                ui,
+                "Required: the table is a function of Reynolds number, which needs the hydraulic diameter.",
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn capillary_extras(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    id: &str,
+    salt: &str,
+    initial_fill_from: Option<ChannelEnd>,
+    stop_valve: Option<&StopValve>,
+    initial_fill: Option<&Param>,
+) {
+    let def = FieldDef::new("initialFill", "Initial fill", Q::Dimensionless, 0.1)
+        .optional()
+        .with_note("0–1");
+    if let Some(change) = param_row(
+        ui,
+        salt,
+        ctx,
+        &def,
+        &format!("branch '{id}'.initialFill"),
+        initial_fill,
+    ) {
+        set_json(store, id, "initialFill", change.as_ref().map(param_to_json));
+    }
+    let ends = [(ChannelEnd::From, "From node"), (ChannelEnd::To, "To node")];
+    let cur = initial_fill_from.unwrap_or(ChannelEnd::From);
+    if let Some(e) = select(
+        ui,
+        Id::new((salt, "fillfrom")),
+        "Initial liquid enters from",
+        &cur,
+        &ends,
+    ) {
+        set_json(
+            store,
+            id,
+            "initialFillFrom",
+            Some(json!(if e == ChannelEnd::To { "to" } else { "from" })),
+        );
+    }
+    if let Some(on) = widgets::checkbox(ui, "Stop (burst) valve", stop_valve.is_some()) {
+        set_json(store, id, "stopValve", on.then(|| json!({})));
+    }
+    if let Some(sv) = stop_valve {
+        let end = sv.end.unwrap_or(ChannelEnd::To);
+        if let Some(e) = select(ui, Id::new((salt, "svend")), "Stop valve end", &end, &ends) {
+            let mut v = serde_json::to_value(sv).unwrap_or(json!({}));
+            v["end"] = json!(if e == ChannelEnd::To { "to" } else { "from" });
+            set_json(store, id, "stopValve", Some(v));
+        }
+        if let Some(change) = unit_number(
+            ui,
+            Id::new((salt, "svang")),
+            ctx,
+            "Sidewall expansion angle",
+            Q::Angle,
+            None,
+            sv.expansion_angle.map(|d| d.to_radians()),
+            true,
+        ) {
+            let mut v = serde_json::to_value(sv).unwrap_or(json!({}));
+            match change {
+                NumberChange::Set(rad) => v["expansionAngle"] = json!(rad.to_degrees()),
+                NumberChange::Clear => {
+                    v.as_object_mut().map(|o| o.remove("expansionAngle"));
+                }
+            }
+            set_json(store, id, "stopValve", Some(v));
+        }
+        if let Some(change) = unit_number(
+            ui,
+            Id::new((salt, "svburst")),
+            ctx,
+            "Burst pressure override",
+            Q::Pressure,
+            None,
+            sv.burst_pressure,
+            true,
+        ) {
+            let mut v = serde_json::to_value(sv).unwrap_or(json!({}));
+            match change {
+                NumberChange::Set(p) => v["burstPressure"] = json!(p),
+                NumberChange::Clear => {
+                    v.as_object_mut().map(|o| o.remove("burstPressure"));
+                }
+            }
+            set_json(store, id, "stopValve", Some(v));
+        }
+    }
+    let _ = get_field(&0.0f64, "x");
+}

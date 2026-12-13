@@ -1,0 +1,18 @@
+//! egui presentation.  The studio layout: toolbar on top, project outline on the
+//! left, workspace tabs with the active view in the centre, and the contextual
+//! property inspector on the right.  All behaviour lives in `crate::state`;
+//! this module only draws it and forwards gestures.
+
+pub mod app;
+pub mod canvas;
+pub mod canvas_glyph;
+pub mod ctx;
+pub mod dialogs;
+pub mod inspector;
+pub mod model_views;
+pub mod outline;
+pub mod palette;
+pub mod setup;
+pub mod theme;
+
+pub use app::StudioApp;
