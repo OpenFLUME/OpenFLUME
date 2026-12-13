@@ -3,3 +3,4 @@
 
 pub mod linalg;
 pub mod outer_cycle;
+pub mod safe_props;
