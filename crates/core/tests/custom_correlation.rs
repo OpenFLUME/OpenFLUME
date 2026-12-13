@@ -232,29 +232,165 @@ mod generic_scope_on_incompressible_fluid {
 /* ------------------------------------------------------------------ */
 
 mod validation {
-    macro_rules! pending_validate {
-        ($($name:ident: $what:literal,)+) => {$(
-            #[test]
-            #[ignore = "pending: validate port"]
-            fn $name() {
-                unimplemented!("{}", concat!("TS: ", $what, " — re-enable when `validate` lands"));
-            }
-        )+};
+    use openflume_core::config::decode_network_config;
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+
+    /// `seriesConfig(convType)`: ambient 400 K –cond→ solid –conv→ fluid
+    /// boundary, with a dummy flowSource branch.
+    fn series_config(conv_type: Value) -> Value {
+        json!({
+            "meta": { "name": "custom-series", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+                { "id": "f2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 },
+            ],
+            "solidNodes": [
+                { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": 400 },
+                { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 },
+            ],
+            "conductors": [
+                { "id": "cond1", "from": "a1", "to": "s1",
+                  "type": { "kind": "conduction", "k": 10, "area": 0.01, "length": 0.1 } },
+                { "id": "conv1", "from": "s1", "to": "f1", "type": conv_type },
+            ],
+            "branches": [{ "id": "dummy", "from": "f1", "to": "f2",
+                           "component": { "type": "flowSource", "massFlow": 0 } }],
+        })
     }
 
-    pending_validate! {
-        accepts_a_minimal_custom_correlation_expression_only_on_incompressible:
-            "validate_network(base) == []",
-        requires_a_non_empty_parseable_expression:
-            "missing / '' / '   ' / '0.023 *' / 42 ⇒ /Conductor conv1 custom correlation expression/",
-        rejects_non_positive_diameter_flow_area_when_supplied:
-            "diameter 0 / flowArea −1 ⇒ 'Conductor conv1 correlation diameter|flowArea must be positive'",
-        rejects_non_finite_non_object_params_with_field_specific_errors:
-            "params {a: NaN} / [1, 2] ⇒ field-specific errors; decode rejects non-object params at conductors[1].type.correlation.params",
-        keeps_the_named_models_requirements_unchanged:
-            "dittusBoelter requires realFluid + positive diameter; expression/params rejected on named models",
-        still_requires_a_positive_literal_h_floor_when_h_is_supplied:
-            "h = −3 ⇒ 'Conductor conv1 h (fallback floor) must be positive if provided'",
+    fn base() -> Value {
+        series_config(json!({ "kind": "convection", "area": 0.01,
+                              "correlation": { "model": "custom", "expression": "100" } }))
+    }
+
+    fn with_correlation(correlation: Value) -> Value {
+        let mut cfg = base();
+        cfg["conductors"][1]["type"]["correlation"] = correlation;
+        cfg
+    }
+
+    fn validate(config: &Value) -> Vec<String> {
+        validate_network(&decode_network_config(config).unwrap())
+    }
+
+    fn joined(config: &Value) -> String {
+        validate(config).join(" ")
+    }
+
+    #[test]
+    fn accepts_a_minimal_custom_correlation_expression_only_on_incompressible() {
+        assert_eq!(validate(&base()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn requires_a_non_empty_parseable_expression() {
+        // `expression: 42` is a decode error in the typed schema.
+        for correlation in [
+            json!({ "model": "custom" }),
+            json!({ "model": "custom", "expression": "" }),
+            json!({ "model": "custom", "expression": "   " }),
+            json!({ "model": "custom", "expression": "0.023 *" }),
+        ] {
+            let errs = validate(&with_correlation(correlation.clone()));
+            assert!(!errs.is_empty(), "{correlation}");
+            assert!(
+                errs.join(" ").contains("Conductor conv1 custom correlation expression"),
+                "{correlation}: {errs:?}"
+            );
+        }
+        assert!(decode_network_config(&with_correlation(
+            json!({ "model": "custom", "expression": 42 })
+        ))
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_non_positive_diameter_flow_area_when_supplied() {
+        assert!(joined(&with_correlation(json!({ "model": "custom", "expression": "100", "diameter": 0 })))
+            .contains("Conductor conv1 correlation diameter must be positive"));
+        assert!(joined(&with_correlation(json!({ "model": "custom", "expression": "100", "flowArea": -1 })))
+            .contains("Conductor conv1 correlation flowArea must be positive"));
+    }
+
+    #[test]
+    fn rejects_non_finite_non_object_params_with_field_specific_errors() {
+        // NaN is not JSON: poison the decoded config.
+        let mut cfg = decode_network_config(&with_correlation(
+            json!({ "model": "custom", "expression": "100", "params": { "a": 1 } }),
+        ))
+        .unwrap();
+        if let Some(conductors) = cfg.conductors.as_mut()
+            && let openflume_core::schema::ConductorType::Convection {
+                correlation: Some(corr),
+                ..
+            } = &mut conductors[1].spec
+        {
+            corr.params.as_mut().unwrap().insert("a".into(), f64::NAN);
+        }
+        assert!(validate_network(&cfg)
+            .join(" ")
+            .contains("Conductor conv1 custom correlation param \"a\" must be a finite number"));
+        // The decode boundary rejects non-object params structurally.
+        let err = decode_network_config(&with_correlation(
+            json!({ "model": "custom", "expression": "100", "params": [1, 2] }),
+        ))
+        .unwrap_err();
+        assert!(
+            err.path.starts_with("conductors[1].type.correlation"),
+            "{}",
+            err.path
+        );
+    }
+
+    #[test]
+    fn keeps_the_named_models_requirements_unchanged() {
+        // dittusBoelter still requires realFluid …
+        let db = with_correlation(json!({ "model": "dittusBoelter", "diameter": 0.05 }));
+        assert!(joined(&db).contains("Conductor conv1 correlation requires realFluid fluid model"));
+        // … and a positive diameter (now also when absent).
+        let mut db_no_d = series_config(json!({ "kind": "convection", "area": 0.01, "h": 10,
+                                                "correlation": { "model": "dittusBoelter" } }));
+        db_no_d["fluid"] = json!({ "model": "realFluid", "params": { "fluidName": "Water" } });
+        assert!(joined(&db_no_d).contains("Conductor conv1 correlation diameter must be positive"));
+        // expression/params are rejected on named models.
+        let db_expr = with_correlation(json!({ "model": "dittusBoelter", "diameter": 0.05, "expression": "100" }));
+        assert!(joined(&db_expr).contains("expression is only supported for the custom model"));
+        let db_params = with_correlation(json!({ "model": "dittusBoelter", "diameter": 0.05, "params": { "a": 1 } }));
+        assert!(joined(&db_params).contains("params are only supported for the custom model"));
+    }
+
+    #[test]
+    fn still_requires_a_positive_literal_h_floor_when_h_is_supplied() {
+        let mut cfg = with_correlation(json!({ "model": "custom", "expression": "100" }));
+        cfg["conductors"][1]["type"]["h"] = json!(-3);
+        assert!(joined(&cfg)
+            .contains("Conductor conv1 h (fallback floor) must be positive if provided"));
+    }
+
+    /// The `validate_network == []` assertions embedded in the solver cases.
+    #[test]
+    fn the_solver_case_networks_validate() {
+        let flow = |correlation: Value, h: Option<f64>| {
+            let mut cfg = super::flow_config(correlation);
+            if let Some(h) = h {
+                cfg["conductors"][0]["type"]["h"] = json!(h);
+            }
+            cfg
+        };
+        let g_d = flow(
+            json!({ "model": "custom", "expression": "param('base') + params.slope * G * D",
+                    "diameter": 0.008, "flowArea": 5e-5, "params": { "base": 50, "slope": 0.002 } }),
+            None,
+        );
+        assert_eq!(validate(&g_d), Vec::<String>::new());
+        let bogus = flow(json!({ "model": "custom", "expression": "bogusIdentifier * 2" }), Some(42.0));
+        assert_eq!(validate(&bogus), Vec::<String>::new());
+        let failing = series_config(json!({ "kind": "convection", "area": 0.01, "h": 25,
+            "correlation": { "model": "custom", "expression": "sqrt(-1)" } }));
+        assert_eq!(validate(&failing), Vec::<String>::new());
     }
 }
 
