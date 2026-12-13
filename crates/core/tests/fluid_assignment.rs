@@ -204,11 +204,41 @@ mod spec_helpers {
 }
 
 mod solver_context_cases {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::solver::build_solver_context;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    /// coreCleanup.test.ts › FluidAssignment: a single-fluid network is
+    /// single-fluid-backed (every lookup returns the context fluid itself)
+    /// and unknown ids fail loudly.  (The two-loop heat exchanger's distinct
+    /// continua are asserted in `multi_fluid.rs`.)
     #[test]
-    #[ignore = "pending: solver port"]
     fn context_fluid_assignment_returns_the_context_fluid_and_fails_loudly_on_unknown_ids() {
-        // coreCleanup.test.ts / multiFluid.test.ts: build_solver_context(...)
-        // .fluid_assignment: node/branch identity with ctx.fluid for a single
-        // fluid; distinct models per continuum for the two-loop heat exchanger.
+        let c = decode_network_config(&json!({
+            "meta": { "name": "t", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 50 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                { "id": "M", "type": "internal", "x": 1, "y": 0, "pressure": 1.5e5, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 2, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ],
+            "branches": [
+                { "id": "r1", "from": "A", "to": "M", "component": { "type": "resistance", "k": 1, "area": 1e-3 } },
+                { "id": "r2", "from": "M", "to": "B", "component": { "type": "resistance", "k": 1, "area": 1e-3 } }
+            ]
+        }))
+        .unwrap();
+        let ctx = build_solver_context(&c).unwrap();
+        let fa = &ctx.fluid_assignment;
+        for b in ["r1", "r2"] {
+            assert!(Arc::ptr_eq(fa.branch(b).unwrap(), &ctx.fluid));
+        }
+        for n in ["A", "M"] {
+            assert!(Arc::ptr_eq(fa.node(n).unwrap(), &ctx.fluid));
+        }
+        assert!(fa.branch("ghost").unwrap_err().to_string().contains("unknown branch \"ghost\""));
+        assert!(fa.node("ghost").unwrap_err().to_string().contains("unknown node \"ghost\""));
     }
 }

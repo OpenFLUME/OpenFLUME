@@ -7,6 +7,8 @@
 //! stepper over the same tank conditions — runs here: exponential decay of
 //! Y_A and the heat-release temperature rise, with the same tolerances.
 
+mod support;
+
 use indexmap::IndexMap;
 use openflume_core::chemistry::{
     ArrheniusReaction, compute_chemistry_rates, compute_chemistry_rates_default, make_chemistry_rhs,
@@ -147,21 +149,50 @@ mod chemistry_sub_step_failure_model_level {
 }
 
 mod solver_level_cases {
-    #[test]
-    #[ignore = "pending: transient + solver port"]
-    fn well_mixed_reactor_a_to_b_transient_network_solve() {
-        // TS: idealGas air, species A/B (0.028 kg/mol, cp 1000), reaction
-        // A→B k = 10; boundary in/out + internal tank (V = 1e-3, 2e5 Pa, 300 K,
-        // Y_A = 1) joined by zero-massFlow flowSource branches; dt 0.002,
-        // endTime 0.5; Y_A(tank)[idx = round(endTime/dt)] within 1% of exp(-k·t).
-        unimplemented!("re-enable when `transient` lands");
+    use openflume_core::js_compat::js_round;
+    use serde_json::{Value, json};
+
+    use super::support::solve::transient_json;
+
+    fn tank(k: f64, cp: f64, heat: Option<f64>) -> Value {
+        let mut rxn = json!({ "reactants": { "A": 1 }, "products": { "B": 1 }, "A": k, "b": 0, "Ea": 0 });
+        if let Some(h) = heat {
+            rxn["heatOfReaction"] = json!(h);
+        }
+        let node = |id: &str, kind: &str| {
+            let mut n = json!({ "id": id, "type": kind, "pressure": 2e5, "temperature": 300, "massFractions": { "A": 1, "B": 0 } });
+            if kind == "internal" {
+                n["volume"] = json!(0.001);
+            }
+            n
+        };
+        json!({
+            "settings": { "mode": "transient", "dt": 0.002, "endTime": 0.5, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": { "model": "idealGas", "preset": "air" },
+            "species": { "names": ["A", "B"], "molecularWeights": [0.028, 0.028], "cp": [cp, cp], "reactions": [rxn] },
+            "nodes": [node("in", "boundary"), node("tank", "internal"), node("out", "boundary")],
+            "branches": [
+                { "id": "s1", "from": "in", "to": "tank", "component": { "type": "flowSource", "massFlow": 0 } },
+                { "id": "s2", "from": "tank", "to": "out", "component": { "type": "flowSource", "massFlow": 0 } }
+            ]
+        })
     }
 
     #[test]
-    #[ignore = "pending: transient + solver port"]
+    fn well_mixed_reactor_a_to_b_transient_network_solve() {
+        let res = transient_json(tank(10.0, 1000.0, None));
+        let idx = js_round(0.5 / 0.002) as usize;
+        let ya = res.nodes["tank"].mass_fractions.as_ref().unwrap()["A"][idx];
+        let expected = (-10.0_f64 * 0.5).exp();
+        assert!((ya - expected).abs() / expected < 0.01);
+    }
+
+    #[test]
     fn heat_release_variant_transient_network_solve() {
-        // TS: same network with heatOfReaction = 1e5 J/kg, cp = 1000: tank
-        // T[idx] within 2% (relative to ΔT = 100 K) of T0 + Y_A0·Δh/cp.
-        unimplemented!("re-enable when `transient` lands");
+        let res = transient_json(tank(10.0, 1000.0, Some(1e5)));
+        let idx = js_round(0.5 / 0.002) as usize;
+        let tf = res.nodes["tank"].temperature[idx];
+        let expected_dt = 1e5 / 1000.0;
+        assert!((tf - (300.0 + expected_dt)).abs() / expected_dt < 0.02);
     }
 }

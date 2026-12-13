@@ -635,31 +635,75 @@ mod validate_network_with_bindings {
 /* ------------------------------------------------------------------ */
 
 mod solver_equivalence {
+    use super::*;
+    use openflume_core::solver::{SteadyOptions, solve_steady};
+    use openflume_core::transient::{TransientOptions, solve_transient};
+
+    fn decode(v: &Value) -> NetworkConfig {
+        decode_network_config(v).unwrap()
+    }
+
     #[test]
-    #[ignore = "pending: solver port"]
     fn solve_steady_on_a_bound_config_matches_the_equivalent_literal_config() {
-        // diameter = circleDiameter(circleArea(0.05)), length =
-        // cylinderVolume(2, 0.05) / circleArea(0.05); mdot and node-a pressure
-        // bit-identical to the literal solve.
+        let literal = steady_base_json();
+        let mut bound = steady_base_json();
+        bind_component(&mut bound, "seg1", "diameter", "circleDiameter(circleArea(0.05))");
+        bind_component(&mut bound, "seg1", "length", "cylinderVolume(2, 0.05) / circleArea(0.05)");
+        let r_lit = solve_steady(&decode(&literal), SteadyOptions::default()).unwrap();
+        let r_bound = solve_steady(&decode(&bound), SteadyOptions::default()).unwrap();
+        assert!(r_bound.converged);
+        assert_eq!(r_bound.branches["seg1"].mdot, r_lit.branches["seg1"].mdot);
+        assert_eq!(r_bound.nodes["a"].pressure, r_lit.nodes["a"].pressure);
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solve_steady_errors_clearly_on_unresolvable_bindings() {
-        // /invalid parameter bindings/
+        let mut config = steady_base_json();
+        bind_component(&mut config, "seg1", "length", "pipe('ghost').volume");
+        let err = solve_steady(&decode(&config), SteadyOptions::default()).unwrap_err();
+        assert!(err.to_string().contains("invalid parameter bindings"), "{err}");
     }
 
     #[test]
-    #[ignore = "pending: transient port"]
     fn solve_transient_resolves_node_volumes_from_pipe_geometry_bound_equals_literal() {
-        // n1.volume = pipe('p1').volume + pipe('p2').volume vs 2 * pipeArea * 1,
-        // node n1 pressure equal to 10 digits at every step.
+        let make = |bound: bool| -> Value {
+            let volume = if bound {
+                json!({ "expr": "pipe('p1').volume + pipe('p2').volume" })
+            } else {
+                json!(2.0 * pipe_area() * 1.0)
+            };
+            json!({
+                "meta": { "name": "bindings-transient", "version": 2 },
+                "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.2, "tolerance": 1e-8, "maxIterations": 100 },
+                "fluid": { "model": "incompressible", "preset": "water" },
+                "nodes": [
+                    { "id": "a", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                    { "id": "n1", "type": "internal", "x": 1, "y": 0, "pressure": 1.5e5, "temperature": 300, "volume": volume },
+                    { "id": "b", "type": "boundary", "x": 2, "y": 0, "pressure": 1e5, "temperature": 300 }
+                ],
+                "branches": [
+                    { "id": "p1", "from": "a", "to": "n1", "component": { "type": "pipe", "length": 1, "diameter": PIPE_D, "roughness": 1e-5 } },
+                    { "id": "p2", "from": "n1", "to": "b", "component": { "type": "pipe", "length": 1, "diameter": PIPE_D, "roughness": 1e-5 } }
+                ]
+            })
+        };
+        let r_lit = solve_transient(&decode(&make(false)), TransientOptions::default()).unwrap();
+        let r_bound = solve_transient(&decode(&make(true)), TransientOptions::default()).unwrap();
+        assert!(r_bound.converged);
+        assert_eq!(r_bound.times, r_lit.times);
+        let (pl, pb) = (&r_lit.nodes["n1"].pressure, &r_bound.nodes["n1"].pressure);
+        for i in 0..pl.len() {
+            assert!((pb[i] - pl[i]).abs() < 0.5e-10, "i={i}");
+        }
     }
 
     #[test]
-    #[ignore = "pending: transient port"]
     fn solve_transient_errors_clearly_on_unresolvable_bindings() {
-        // /invalid parameter bindings/
+        let mut config = steady_base_json();
+        config["settings"] = json!({ "mode": "transient", "dt": 0.1, "endTime": 1, "tolerance": 1e-6, "maxIterations": 100 });
+        bind_component(&mut config, "seg1", "length", "node('missing').pressure");
+        let err = solve_transient(&decode(&config), TransientOptions::default()).unwrap_err();
+        assert!(err.to_string().contains("invalid parameter bindings"), "{err}");
     }
 }
 
