@@ -316,6 +316,16 @@ impl Fluid {
     pub fn has_conductivity_model(&self) -> bool {
         self.transport.conductivity_model_provided
     }
+    /// Kind of viscosity model ("ECS", "rhosr-CS", "Chung", "hardcoded",
+    /// "dilute+residual", or "none"), for diagnostics.
+    pub fn viscosity_model(&self) -> &'static str {
+        self.transport.viscosity_kind()
+    }
+    /// Kind of thermal-conductivity model ("ECS", "hardcoded",
+    /// "dilute+residual+critical", or "none"), for diagnostics.
+    pub fn conductivity_model(&self) -> &'static str {
+        self.transport.conductivity_kind()
+    }
     /// Whether a surface-tension correlation is available.
     pub fn has_surface_tension_model(&self) -> bool {
         self.anc.surface_tension.is_some()

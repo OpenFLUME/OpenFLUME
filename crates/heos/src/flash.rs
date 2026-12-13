@@ -6,7 +6,7 @@
 use crate::core::{Core, Param, Phase};
 use crate::error::{value_err, HeosError, Result};
 use crate::numerics::{
-    brent, eps_tolerance, halley, is_in_closed_range, linsolve2, toms748, valid, Resid1D, DBL_EPSILON, HUGE,
+    brent, colpiv_qr_solve2, eps_tolerance, halley, is_in_closed_range, toms748, valid, Resid1D, DBL_EPSILON, HUGE,
 };
 use crate::state::HeosState;
 
@@ -851,7 +851,11 @@ impl HeosState {
             Err(e) => e,
         };
         let pc = r.st.core.fluid.p_critical();
-        let nd: Result<()> = if 0.95 * pc > p || p > pc {
+        // CoolProp tests the state's current `_p` here, which is NaN when the
+        // failing evaluation left the state invalid; the 2-D Newton fallback
+        // then runs even at supercritical pressures.
+        let p_now = r.st.core.p;
+        let nd: Result<()> = if 0.95 * pc > p_now || p_now > pc {
             Err(err)
         } else {
             match nd_newton_2d(r.st, p, value, other, tstart, rhostart) {
@@ -1133,9 +1137,8 @@ impl Resid1D for DResid<'_> {
 }
 
 /// `NDNewtonRaphson_Jacobian` on the (T, ρ) residual of
-/// HSU_P_flash_singlephase_Brent.  CoolProp solves the 2x2 step with
-/// Eigen's column-pivoting Householder QR; the Gauss-Jordan solve used
-/// here agrees to rounding.
+/// HSU_P_flash_singlephase_Brent (the step is solved with Eigen's
+/// column-pivoting Householder QR, as in CoolProp).
 fn nd_newton_2d(st: &mut HeosState, p: f64, value: f64, other: Param, t0: f64, rho0: f64) -> Result<()> {
     let mut x = [t0, rho0];
     let tol = 1e-12;
@@ -1155,7 +1158,7 @@ fn nd_newton_2d(st: &mut HeosState, p: f64, value: f64, other: Param, t0: f64, r
             ],
         ];
         let f0 = [(st.core.p - p) / p, keyed(st, other)? - value];
-        let v = linsolve2(j, [-f0[0], -f0[1]])?;
+        let v = colpiv_qr_solve2(j, [-f0[0], -f0[1]]);
         let mut max_relchange: f64 = -1.0;
         for i in 0..2 {
             x[i] += v[i];

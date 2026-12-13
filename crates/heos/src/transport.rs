@@ -6,7 +6,7 @@ use crate::core::{Core, Param, Phase};
 use crate::data::Node;
 use crate::error::{value_err, HeosError, Result};
 use crate::fluid::{Eos, Fluid};
-use crate::numerics::{linsolve2, pow2, pow3, pow4, pow_int, valid, DBL_EPSILON, HUGE};
+use crate::numerics::{colpiv_qr_solve2, pow2, pow3, pow4, pow_int, valid, DBL_EPSILON, HUGE};
 use std::f64::consts::PI;
 
 #[derive(Debug, Clone, Default)]
@@ -237,6 +237,34 @@ impl TransportData {
             td.conductivity_model_provided = true;
         }
         Ok(td)
+    }
+
+    pub fn viscosity_kind(&self) -> &'static str {
+        if !self.viscosity_model_provided {
+            "none"
+        } else if self.visc_ecs.is_some() {
+            "ECS"
+        } else if self.visc_rhosr.is_some() {
+            "rhosr-CS"
+        } else if self.visc_chung.is_some() {
+            "Chung"
+        } else if self.visc_hardcoded.is_some() {
+            "hardcoded"
+        } else {
+            "dilute+residual"
+        }
+    }
+
+    pub fn conductivity_kind(&self) -> &'static str {
+        if !self.conductivity_model_provided {
+            "none"
+        } else if self.cond_ecs.is_some() {
+            "ECS"
+        } else if self.cond_hardcoded.is_some() {
+            "hardcoded"
+        } else {
+            "dilute+residual+critical"
+        }
     }
 
     fn default_transport(&mut self, eos: &Eos) {
@@ -1084,7 +1112,7 @@ impl Core {
                 [a.dalphar_dtau * dtau_dt, a.dalphar_ddelta * ddelta_drho],
                 [rf.delta * a.d2alphar_ddelta_dtau * dtau_dt, (rf.delta * a.d2alphar_ddelta2 + a.dalphar_ddelta) * ddelta_drho],
             ];
-            let v = linsolve2(j, [-r[0], -r[1]])?;
+            let v = colpiv_qr_solve2(j, [-r[0], -r[1]]);
             let mut good = false;
             let (t_init, rho_init) = (rf.t, rf.rhomolar);
             let resid_old = (pow2(r[0]) + pow2(r[1])).sqrt();

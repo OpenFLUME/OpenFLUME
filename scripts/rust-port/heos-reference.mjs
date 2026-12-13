@@ -52,6 +52,13 @@ async function child(name) {
     writeSync(2, `@@OP ${key}\n`);
     return SKIP.has(key);
   };
+  // An abort surfaces as a catchable WebAssembly.RuntimeError but leaves the
+  // module unusable: exit so the parent retries with this op skipped.
+  const fatal = (e) => {
+    if (e instanceof WebAssembly.RuntimeError || /Aborted\(/.test(String(e?.message ?? e))) {
+      process.exit(3);
+    }
+  };
   const cell = (f) => {
     if (op()) return ABORT;
     try {
@@ -60,6 +67,7 @@ async function child(name) {
       if (typeof v !== "number") return `E:non-number ${String(v)}`;
       return Number.isFinite(v) ? v : String(v);
     } catch (e) {
+      fatal(e);
       return `E:${msgOf(e)}`;
     }
   };
@@ -193,6 +201,7 @@ async function child(name) {
         try {
           s.update(IP[`${pair}_INPUTS`], v1, v2);
         } catch (e) {
+          fatal(e);
           return [pair, v1, v2, `E:${msgOf(e)}`];
         }
         return [pair, v1, v2, ...cols.map(([, f]) => cell(() => f(s)))];
@@ -252,7 +261,8 @@ async function child(name) {
       try {
         s.update(IP.QT_INPUTS, 0, T);
         return s.p();
-      } catch {
+      } catch (e) {
+        fatal(e);
         return NaN;
       }
     });
@@ -300,7 +310,8 @@ async function child(name) {
           try {
             s.update(IP[`${pair}_INPUTS`], v1, v2);
             return s.hmass();
-          } catch {
+          } catch (e) {
+            fatal(e);
             return NaN;
           }
         });

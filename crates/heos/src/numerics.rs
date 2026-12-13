@@ -675,6 +675,110 @@ pub(crate) fn toms748(
     Ok((a, b))
 }
 
+/// Solve `j · x = r` for a 2x2 system the way Eigen's
+/// `ColPivHouseholderQR::solve` does (Eigen 3.4 algorithm, specialised to two
+/// columns), as CoolProp uses it in `NDNewtonRaphson_Jacobian` and the ECS
+/// conformal-state solver.  The rank decision matters: for a numerically
+/// rank-deficient Jacobian (e.g. the conformal solver at near-ideal-gas
+/// states, where both residual rows are proportional) Eigen drops the
+/// second pivot and sets that unknown's step to zero instead of taking a
+/// huge step along the null space.
+pub(crate) fn colpiv_qr_solve2(j: [[f64; 2]; 2], r: [f64; 2]) -> [f64; 2] {
+    const EPS: f64 = f64::EPSILON;
+    let rows = 2.0;
+    let mut qr = j;
+    let mut norms_direct = [
+        (qr[0][0] * qr[0][0] + qr[1][0] * qr[1][0]).sqrt(),
+        (qr[0][1] * qr[0][1] + qr[1][1] * qr[1][1]).sqrt(),
+    ];
+    let mut norms_updated = norms_direct;
+    let maxn = if norms_updated[1] > norms_updated[0] { norms_updated[1] } else { norms_updated[0] };
+    let threshold_helper = (maxn * EPS) * (maxn * EPS) / rows;
+    let norm_downdate_threshold = EPS.sqrt();
+    let mut nonzero_pivots = 2usize;
+    let mut perm = [0usize, 1usize];
+    let mut h_coeffs = [0.0f64; 2];
+    let mut essential0 = 0.0;
+
+    // k = 0
+    let biggest = if norms_updated[1] > norms_updated[0] { 1 } else { 0 };
+    if norms_updated[biggest] * norms_updated[biggest] < threshold_helper * rows {
+        nonzero_pivots = 0;
+    }
+    if biggest != 0 {
+        for row in qr.iter_mut() {
+            row.swap(0, 1);
+        }
+        norms_updated.swap(0, 1);
+        norms_direct.swap(0, 1);
+        perm.swap(0, 1);
+    }
+    {
+        let c0 = qr[0][0];
+        let tail_sq = qr[1][0] * qr[1][0];
+        let (tau, beta, ess) = if tail_sq <= f64::MIN_POSITIVE {
+            (0.0, c0, 0.0)
+        } else {
+            let mut beta = (c0 * c0 + tail_sq).sqrt();
+            if c0 >= 0.0 {
+                beta = -beta;
+            }
+            (( beta - c0) / beta, beta, qr[1][0] / (c0 - beta))
+        };
+        h_coeffs[0] = tau;
+        essential0 = ess;
+        qr[0][0] = beta;
+        qr[1][0] = ess;
+        if tau != 0.0 {
+            let tmp = ess * qr[1][1] + qr[0][1];
+            qr[0][1] -= tau * tmp;
+            qr[1][1] -= tau * ess * tmp;
+        }
+        if norms_updated[1] != 0.0 {
+            let mut temp = qr[0][1].abs() / norms_updated[1];
+            temp = (1.0 + temp) * (1.0 - temp);
+            if temp < 0.0 {
+                temp = 0.0;
+            }
+            let ratio = norms_updated[1] / norms_direct[1];
+            let temp2 = temp * (ratio * ratio);
+            if temp2 <= norm_downdate_threshold {
+                norms_direct[1] = qr[1][1].abs();
+                norms_updated[1] = norms_direct[1];
+            } else {
+                norms_updated[1] *= temp.sqrt();
+            }
+        }
+    }
+    // k = 1 (one remaining row: the Householder reflection is the identity)
+    if nonzero_pivots == 2 && norms_updated[1] * norms_updated[1] < threshold_helper * (rows - 1.0) {
+        nonzero_pivots = 1;
+    }
+    h_coeffs[1] = 0.0;
+
+    if nonzero_pivots == 0 {
+        return [0.0, 0.0];
+    }
+    // c = Qᵀ r (only the first reflection is non-trivial)
+    let mut c = r;
+    if h_coeffs[0] != 0.0 {
+        let tmp = essential0 * c[1] + c[0];
+        c[0] -= h_coeffs[0] * tmp;
+        c[1] -= h_coeffs[0] * essential0 * tmp;
+    }
+    let mut x = [0.0f64; 2];
+    if nonzero_pivots == 2 {
+        let x1 = c[1] / qr[1][1];
+        let x0 = (c[0] - qr[0][1] * x1) / qr[0][0];
+        x[perm[0]] = x0;
+        x[perm[1]] = x1;
+    } else {
+        x[perm[0]] = c[0] / qr[0][0];
+        x[perm[1]] = 0.0;
+    }
+    x
+}
+
 /// Solve a 2x2 linear system with CoolProp's Gauss-Jordan elimination with
 /// partial pivoting (`linsolve_Gauss_Jordan`).
 pub(crate) fn linsolve2(j: [[f64; 2]; 2], r: [f64; 2]) -> Result<[f64; 2]> {

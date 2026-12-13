@@ -394,6 +394,8 @@ impl Core {
         if let Some(h) = self.c.hmolar {
             return Ok(h);
         }
+        self.delta = self.rhomolar / self.rhor();
+        self.tau = self.tr() / self.t;
         let da0 = self.a0(1, 0)?;
         let ar = *self.ar();
         let h = self.r() * self.t * (1.0 + self.tau * (da0 + ar.dalphar_dtau) + self.delta * ar.dalphar_ddelta);
@@ -405,7 +407,10 @@ impl Core {
         if let Some(s) = self.c.smolar {
             return Ok(s);
         }
-        let a0 = self.a0_all();
+        self.delta = self.rhomolar / self.rhor();
+        self.tau = self.tr() / self.t;
+        // CoolProp evaluates the ideal part uncached (and unchecked) here.
+        let a0 = self.alpha0_nocache(self.tau, self.delta);
         let ar = *self.ar();
         let s = self.r() * (self.tau * (a0.dalphar_dtau + ar.dalphar_dtau) - a0.alphar - ar.alphar);
         self.c.smolar = Some(s);
@@ -416,6 +421,8 @@ impl Core {
         if let Some(u) = self.c.umolar {
             return Ok(u);
         }
+        self.delta = self.rhomolar / self.rhor();
+        self.tau = self.tr() / self.t;
         let da0 = self.a0(1, 0)?;
         let ar = *self.ar();
         let u = self.r() * self.t * self.tau * (da0 + ar.dalphar_dtau);
@@ -427,6 +434,8 @@ impl Core {
         if let Some(g) = self.c.gibbsmolar {
             return Ok(g);
         }
+        self.delta = self.rhomolar / self.rhor();
+        self.tau = self.tr() / self.t;
         let ar = *self.ar();
         let a0 = self.a0(0, 0)?;
         let g = self.r() * self.t * (1.0 + a0 + ar.alphar + self.delta * ar.dalphar_ddelta);
