@@ -140,6 +140,15 @@ impl ExpressionError {
 /// Returning `None` means "no such property".
 pub trait ExprObject: Send + Sync {
     fn get(&self, name: &str) -> Option<Value>;
+
+    /// Property read that may FAIL, for objects whose JS counterpart has a
+    /// throwing getter (e.g. `param_bindings` static views: a bound field
+    /// that is not a finite number). `Ok(None)` is "no such property". The
+    /// evaluator reads object properties through this method; the default
+    /// forwards to [`ExprObject::get`].
+    fn try_get(&self, name: &str) -> Result<Option<Value>, ExpressionError> {
+        Ok(self.get(name))
+    }
 }
 
 /// The empty scope.
@@ -960,7 +969,7 @@ fn read_property(obj: &Value, name: &str) -> Result<Value, ExpressionError> {
         Value::Object(o) => {
             // OWN properties only: inherited members (toString, hasOwnProperty,
             // valueOf, …) are not reachable from expressions.
-            o.get(name)
+            o.try_get(name)?
                 .ok_or_else(|| ExpressionError::evaluate(format!("Unknown property \"{name}\"")))
         }
         Value::Function(_) | Value::Builtin(_) => Err(ExpressionError::evaluate(format!(
