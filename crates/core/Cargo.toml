@@ -25,3 +25,13 @@ approx = { workspace = true }
 
 [lints]
 workspace = true
+
+# Scientific-tier test targets (the old filename-based exclusions in
+# vitest.fast.config.ts).
+[[test]]
+name = "closure_params"
+required-features = ["scientific"]
+
+[[test]]
+name = "diagnostics"
+required-features = ["scientific"]

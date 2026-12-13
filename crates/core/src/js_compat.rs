@@ -129,8 +129,23 @@ pub fn js_number_to_string(x: f64) -> String {
         return if x > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
     }
     let sign = if x < 0.0 { "-" } else { "" };
-    // `{:e}` yields the shortest digit string that round-trips: "d.ddde±x".
-    let sci = format!("{:e}", x.abs());
+    // `{:e}` yields a shortest digit string that round-trips: "d.ddde±x".
+    let ax = x.abs();
+    let mut sci = format!("{:e}", ax);
+    // ECMAScript additionally requires the k-digit candidate CLOSEST to x, and
+    // the even one on an exact tie (e.g. 739520332877168.25 → "...168.2"),
+    // where the shortest-digits generator may pick either. The exactly rounded
+    // k-digit rendering (ties-to-even on the exact binary value) is that
+    // candidate whenever it round-trips.
+    let k_digits = sci
+        .split_once('e')
+        .map_or(0, |(m, _)| m.chars().filter(char::is_ascii_digit).count());
+    if k_digits > 0 {
+        let exact = format!("{:.*e}", k_digits - 1, ax);
+        if exact.parse::<f64>() == Ok(ax) {
+            sci = exact;
+        }
+    }
     let (mantissa, exp) = sci
         .split_once('e')
         .expect("LowerExp always has an exponent");
