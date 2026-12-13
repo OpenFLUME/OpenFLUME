@@ -1,5 +1,6 @@
 //! Placeholder; see PORTING.md.
 
+pub mod capillary;
 pub mod chemistry;
 pub mod closure_params;
 pub mod combustion;
@@ -16,6 +17,7 @@ pub mod formula_fields;
 pub mod geometry;
 pub mod graph;
 pub mod js_compat;
+pub mod logic_runtime;
 pub mod model_advisor;
 pub mod param_bindings;
 pub mod perf;

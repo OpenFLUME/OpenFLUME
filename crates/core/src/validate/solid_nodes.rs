@@ -1,0 +1,106 @@
+//! Solid/ambient node validation — shares the id namespace with fluid nodes
+//! (checked against `node_ids` from [`super::nodes`]).
+
+use std::collections::HashSet;
+
+use super::times_non_decreasing;
+use crate::schema::{ResolvedNetworkConfig, SolidKind, SolidPropertySpec, SolveMode};
+use crate::solid_properties::{SolidProperty, is_time_table_spec, validate_solid_property_spec};
+
+pub struct SolidNodeValidation {
+    pub errors: Vec<String>,
+    pub solid_node_ids: HashSet<String>,
+    pub ambient_ids: HashSet<String>,
+}
+
+pub fn validate_solid_nodes(
+    config: &ResolvedNetworkConfig,
+    node_ids: &HashSet<String>,
+    group_ids: &HashSet<String>,
+) -> SolidNodeValidation {
+    let mut errors: Vec<String> = Vec::new();
+    let mut solid_node_ids: HashSet<String> = HashSet::new();
+    let mut ambient_ids: HashSet<String> = HashSet::new();
+    let transient = config.settings.mode == SolveMode::Transient;
+    for s_node in config.solid_nodes.iter().flatten() {
+        if node_ids.contains(&s_node.id) || solid_node_ids.contains(&s_node.id) {
+            errors.push(format!("Duplicate node id: {}", s_node.id));
+        }
+        solid_node_ids.insert(s_node.id.clone());
+        if let Some(group) = &s_node.group
+            && !group_ids.contains(group)
+        {
+            errors.push(format!(
+                "Solid node {} references unknown group: {group}",
+                s_node.id
+            ));
+        }
+        match s_node.solid_type {
+            SolidKind::Ambient => {
+                ambient_ids.insert(s_node.id.clone());
+                // `temperature` is required by the typed schema.
+                if let Some(s) = &s_node.temperature_schedule
+                    && s.len() > 1
+                    && !times_non_decreasing(s)
+                {
+                    errors.push(format!(
+                        "Ambient node {} temperatureSchedule times must be non-decreasing",
+                        s_node.id
+                    ));
+                }
+            }
+            SolidKind::Solid => {
+                let owner = format!("Solid node {}", s_node.id);
+                let cp = s_node.cp.as_ref();
+                if transient {
+                    if s_node.mass.as_ref().is_none_or(|m| m.resolved() <= 0.0) {
+                        errors.push(format!(
+                            "Solid node {} must have positive mass in transient mode",
+                            s_node.id
+                        ));
+                    }
+                    match cp {
+                        None => errors.push(format!(
+                            "Solid node {} must have positive cp in transient mode",
+                            s_node.id
+                        )),
+                        Some(SolidPropertySpec::Constant(v)) if *v <= 0.0 => {
+                            errors.push(format!(
+                                "Solid node {} must have positive cp in transient mode",
+                                s_node.id
+                            ));
+                        }
+                        Some(SolidPropertySpec::Constant(_)) => {}
+                        Some(spec) => errors.extend(validate_solid_property_spec(
+                            Some(spec),
+                            SolidProperty::Cp,
+                            &owner,
+                        )),
+                    }
+                } else if let Some(spec) = cp
+                    && !matches!(spec, SolidPropertySpec::Constant(_))
+                {
+                    errors.extend(validate_solid_property_spec(
+                        Some(spec),
+                        SolidProperty::Cp,
+                        &owner,
+                    ));
+                }
+                // Time-varying cp has no steady meaning — reject it
+                // explicitly (never silently evaluate at t = 0).
+                if !transient && is_time_table_spec(cp) {
+                    errors.push(format!(
+                        "Solid node {}: cp timeTable is only supported in transient mode (a time-varying property has no steady-state meaning)",
+                        s_node.id
+                    ));
+                }
+            }
+        }
+    }
+
+    SolidNodeValidation {
+        errors,
+        solid_node_ids,
+        ambient_ids,
+    }
+}

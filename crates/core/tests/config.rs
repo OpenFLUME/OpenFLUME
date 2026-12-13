@@ -396,8 +396,8 @@ fn rejects_nested_shapes_validate_would_crash_on() {
 
 #[test]
 fn never_lets_validation_crash_on_decoded_input() {
-    // Anything the decoder accepts is a typed config; the stand-in validator
-    // must be able to walk it.
+    // Anything the decoder accepts is a typed config; the validator must be
+    // able to walk it.
     let accepted = [
         valid_config(),
         with(
@@ -412,10 +412,14 @@ fn never_lets_validation_crash_on_decoded_input() {
                      "type": { "kind": "conduction", "k": 1, "area": 1, "length": 1 } }]),
         ),
     ];
-    for input in &accepted {
+    let expected_first_errors = [
+        vec![],
+        vec!["No nodes defined".to_string()],
+        vec!["Conductor c references missing node: ghost".to_string()],
+    ];
+    for (input, expected) in accepted.iter().zip(&expected_first_errors) {
         let decoded = decode_and_validate_network(input).unwrap();
-        // The semantic validator is not ported yet and reports nothing.
-        assert!(decoded.errors.is_empty());
+        assert_eq!(&decoded.errors, expected);
     }
     let err = decode_network_config(&with(valid_config(), "nodes", json!([{}]))).unwrap_err();
     assert!(err.message.contains("nodes[0].type"), "{}", err.message);
@@ -552,8 +556,7 @@ fn decode_and_validate_returns_config_and_empty_errors_for_a_runnable_config() {
 
 #[test]
 fn decode_and_validate_returns_the_validators_messages() {
-    // Wired through the injectable seam; the real validator lands with the
-    // `validate` port.
+    // Wired through the injectable seam.
     let decoded = decode_and_validate_network_with(&valid_config(), &|c| {
         vec![format!("{} nodes", c.nodes.len())]
     })
@@ -562,7 +565,6 @@ fn decode_and_validate_returns_the_validators_messages() {
 }
 
 #[test]
-#[ignore = "pending: validate port (validate_network semantic errors)"]
 fn decode_and_validate_returns_semantic_validation_errors_for_well_formed_but_invalid_configs() {
     let mut broken = valid_config();
     broken["nodes"][0] = json!({ "id": "a", "type": "boundary", "x": 0, "y": 0 });
@@ -596,7 +598,6 @@ fn config_with_user_component(component: Value, library: Value) -> Value {
 }
 
 #[test]
-#[ignore = "pending: validate port (componentLibrary lookups)"]
 fn rejects_prototype_keys_as_library_entries() {
     for key in ["toString", "constructor", "hasOwnProperty"] {
         let decoded =
@@ -614,7 +615,6 @@ fn rejects_prototype_keys_as_library_entries() {
 }
 
 #[test]
-#[ignore = "pending: validate port (componentLibrary lookups)"]
 fn accepts_a_library_entry_that_genuinely_owns_the_key_to_string() {
     let library: Value =
         serde_json::from_str(r#"{"toString":{"code":"defineComponent({})"}}"#).unwrap();

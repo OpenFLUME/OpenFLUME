@@ -18,10 +18,9 @@
 //!    top-level/nested content fixtures;
 //!  - `parse_text` never panics on malformed / fuzz-like inputs.
 //!
-//! Cases that need the semantic validator (`validate_network`, not ported yet)
-//! are `#[ignore]`d as `pending: validate port`; the reference-integrity
-//! subset of them runs now through `parse_text_with_validator` with
-//! `validate_references`.
+//! The reference-integrity subset of the dangling-endpoint cases also runs
+//! through `parse_text_with_validator` with `validate_references`, next to
+//! the same cases against the full `validate_network` that `parse_text` uses.
 
 #[path = "text_projection/fixtures.rs"]
 mod fixtures;
@@ -85,8 +84,7 @@ fn minimal_text(body: &[&str]) -> String {
     lines.join("\n")
 }
 
-/// Parse with the referential-integrity subset of the semantic validator —
-/// the part of `validate_network` that exists in Rust today.
+/// Parse with the referential-integrity subset of the semantic validator.
 fn parse_refs(text: &str) -> ParseResult {
     parse_text_with_validator(text, &validate_references)
 }
@@ -201,7 +199,6 @@ mod formula_bindings {
     }
 
     #[test]
-    #[ignore = "pending: validate port (param_bindings formula resolution)"]
     fn surfaces_formula_resolution_errors_as_parse_errors_validation_phase() {
         let mut doc = minimal_json();
         doc["nodes"].as_array_mut().unwrap().push(json!({
@@ -247,7 +244,7 @@ mod stable_serialization_after_parse {
             );
             // The multiline user code survives on a single (escaped) line.
             if name == "Extension: embedded K resistance" {
-                assert!(first_text.contains("defineComponent({"));
+                assert!(first_text.contains("const metadata = #{"));
                 assert!(first_text.contains("\\n"));
                 assert_eq!(
                     parsed_config.component_library.as_ref().unwrap()["embedded-k"].code,
@@ -467,7 +464,6 @@ mod error_cases {
     }
 
     #[test]
-    #[ignore = "pending: validate port (validate_network reports dangling endpoints)"]
     fn full_validator_reports_a_dangling_endpoint_on_the_branch_line() {
         let branch_line = "branch \"p1\": \"a\" -> \"ghost\" pipe data: {\"length\":1,\"diameter\":0.05,\"roughness\":1e-5}";
         let text = minimal_text(&[branch_line]);
@@ -491,7 +487,6 @@ mod error_cases {
     ];
 
     #[test]
-    #[ignore = "pending: validate port (\"No boundary nodes defined\")"]
     fn hands_out_a_work_in_progress_document_that_fails_solver_validation() {
         // No boundary node: the solver rejects it, the editor must still open
         // it (Save wrote it without complaint).
@@ -576,7 +571,6 @@ mod error_cases {
     }
 
     #[test]
-    #[ignore = "pending: validate port (\"No boundary nodes defined\")"]
     fn leaves_line_undefined_for_whole_document_semantic_errors() {
         // Valid structure, but no boundary node -> whole-document semantic error.
         let text = [
@@ -781,7 +775,6 @@ mod elevation {
     }
 
     #[test]
-    #[ignore = "pending: validate port (validate_network reports dangling endpoints)"]
     fn full_validator_reports_the_dangling_ref_under_a_derived_marker() {
         let text = minimal_text(&[
             "branch \"p1\": \"a\" -> \"ghost\" pipe data: {\"length\":1,\"diameter\":0.05,\"roughness\":1e-5,\"elevationChange\":\"derived\"}",
@@ -1096,7 +1089,7 @@ mod uncommon_top_level_and_nested_content {
                         "name": "my-k", "label": "My K",
                         "params": [{ "name": "K", "default": 1, "min": 0 }],
                     },
-                    "code": "defineComponent({\n  metadata: { name: 'my-k', label: 'My K', params: [{ name: 'K', default: 1, min: 0 }] },\n  pressureDrop(args) { return args.params.K; }\n});",
+                    "code": "const metadata = #{\n  name: \"my-k\", label: \"My K\",\n  params: [ #{ name: \"K\", \"default\": 1.0, min: 0.0 } ],\n};\nfn pressure_drop(args) { args.params.K }",
                 },
             },
             "groups": [{ "id": "G1", "label": "Core Ω group", "x": 10, "y": 20 }],

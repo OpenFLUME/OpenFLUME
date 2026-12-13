@@ -374,7 +374,7 @@ const EMBEDDED_K_RESISTANCE: &str = r####"{
           }
         ]
       },
-      "code": "defineComponent({\n  metadata: { name: 'embedded-k', label: 'Embedded K resistance', params: [{ name: 'K', default: 2, min: 0 }] },\n  pressureDrop(args) {\n    const area = args.area ?? 1e-4;\n    return args.params.K * args.mdot * Math.abs(args.mdot) / (2 * args.rho * area * area);\n  }\n});"
+      "code": "const metadata = #{\n  name: \"embedded-k\", label: \"Embedded K resistance\",\n  params: [ #{ name: \"K\", \"default\": 2.0, min: 0.0 } ],\n};\nfn pressure_drop(args) {\n  let area = if args.area == () { 1.0e-4 } else { args.area };\n  args.params.K * args.mdot * abs(args.mdot) / (2.0 * args.rho * area * area)\n}"
     }
   },
   "nodes": [
