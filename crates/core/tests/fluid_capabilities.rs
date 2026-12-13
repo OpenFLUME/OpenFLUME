@@ -30,7 +30,10 @@ fn the_eos_backed_model_declares_an_enthalpy_state_with_a_dome() {
     // `RealFluid` itself waits for the heos adapter; its declaration is pinned
     // here so the adapter cannot drift from the TypeScript contract.
     assert_eq!(
-        (REAL_FLUID_CAPABILITIES.two_phase, REAL_FLUID_CAPABILITIES.enthalpy_state),
+        (
+            REAL_FLUID_CAPABILITIES.two_phase,
+            REAL_FLUID_CAPABILITIES.enthalpy_state
+        ),
         (true, true)
     );
 }
