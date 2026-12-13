@@ -108,3 +108,7 @@ python/build/
 # Docs-site (VitePress) caches
 site/.vitepress/cache/
 site/.vitepress/.temp/
+
+# Rust
+/target/
+**/*.rs.bk

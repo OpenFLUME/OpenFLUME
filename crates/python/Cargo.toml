@@ -1,0 +1,17 @@
+[package]
+name = "openflume-python"
+description = "Python bindings for OpenFLUME (PyO3)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "_openflume"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+openflume-core = { workspace = true }
+serde_json = { workspace = true }

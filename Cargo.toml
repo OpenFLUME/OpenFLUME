@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/heos",
+  "crates/core",
+  "crates/validation",
+  "crates/cli",
+  "crates/python",
+  "crates/app",
+]
+default-members = [
+  "crates/heos",
+  "crates/core",
+  "crates/validation",
+  "crates/cli",
+]
+
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+repository = "https://github.com/OpenFLUME/OpenFLUME"
+homepage = "https://openflume.github.io/"
+authors = ["OpenFLUME contributors"]
+
+[workspace.dependencies]
+openflume-heos = { path = "crates/heos", version = "0.5.0" }
+openflume-core = { path = "crates/core", version = "0.5.0" }
+openflume-validation = { path = "crates/validation", version = "0.5.0" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+thiserror = "2"
+rhai = { version = "1.27", features = ["sync"] }
+clap = { version = "4.6", features = ["derive"] }
+approx = "0.7"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "allow"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+too_many_arguments = "allow"
+excessive_precision = "allow"
+needless_range_loop = "allow"
+many_single_char_names = "allow"
+float_cmp = "allow"
+
+[profile.dev]
+# Solver tests are numerically heavy; unoptimised builds make the suite crawl.
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,19 @@
+[package]
+name = "openflume-heos"
+description = "Pure-Rust Helmholtz-energy equations of state and transport properties (CoolProp HEOS-compatible) for OpenFLUME"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+approx = { workspace = true }
+
+[lints]
+workspace = true
