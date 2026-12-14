@@ -14,7 +14,7 @@ mod support;
 use std::sync::OnceLock;
 
 use openflume_core::fluids::{FluidModel, RealFluid};
-use openflume_core::schema::{NetworkConfig, TransientResult};
+use openflume_core::schema::{NetworkConfig, Param, TransientResult};
 use openflume_validation::chilldown_metric::{
     ChilldownMetricInput, ChilldownMetricResult, predicted_chilldown_time,
     predicted_chilldown_time_sweep,
@@ -113,6 +113,13 @@ fn wall_and_fluid(cfg: &NetworkConfig, res: &TransientResult) -> WallFluidGrid {
 }
 
 fn run_case(point: &'static ChilldownDataPoint) -> (Case, TransientResult) {
+    run_case_perturbed(point, 0.0)
+}
+
+/// `run_case` with every solid node started at T₀·(1 + eps), the fluid
+/// untouched: the protocol of the checked-in perturbation study
+/// (`examples/chill_sensitivity.rs`, PORTING.md "FINDING 1, follow-up").
+fn run_case_perturbed(point: &'static ChilldownDataPoint, eps: f64) -> (Case, TransientResult) {
     let subcooled = point.inlet_condition == InletCondition::Subcooled;
     let w = NBS_LINE_WALL_MODEL;
     let f = NBS_LINE_FLOW_MODEL;
@@ -144,6 +151,13 @@ fn run_case(point: &'static ChilldownDataPoint) -> (Case, TransientResult) {
         ..Default::default()
     })
     .unwrap();
+    let mut cfg = cfg;
+    if eps != 0.0 {
+        let t0 = initial_wall_temperature_for_point(point).k;
+        for sn in cfg.solid_nodes.as_mut().unwrap() {
+            sn.temperature = Param::Value(t0 * (1.0 + eps));
+        }
+    }
     let res = solve_transient(&cfg).unwrap();
     let (wall_x, wall_traces, fluid_x, pressure_traces) = wall_and_fluid(&cfg, &res);
     let inlet_liquid_k = if subcooled {
@@ -301,7 +315,7 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
     }
 
     #[test]
-    #[ignore = "slow: TS describeSlow (RUN_SLOW=1)"]
+    #[ignore = "slow: TS describeSlow (RUN_SLOW=1) + 10 perturbed N=3 solves (ensemble gate)"]
     fn subcooled_74_97_psia_finite_inside_the_wide_band_the_measured_ordering_is_a_known_deficiency()
      {
         // cases: [sat 61.74, sat 74.97, sat 86.73, sub 74.97] — matched pair is 1 vs 3.
@@ -321,12 +335,80 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
             cases[3].0.point.driving_pressure.psia
         );
         println!("74.97 psia: saturated={sat:.1}s subcooled={sub:.1}s");
-        // The measurement is sub 100 s < sat 150 s; this N = 3 model's subcooled
-        // time is LONGER than its saturated one (a documented deficiency: the
-        // outlet wall sits on a Miropolskii shelf), so only the wide band is gated.
+        // The measurement is sub 100 s < sat 150 s (GFSSP: 100 s < 160 s); this
+        // N = 3 model's subcooled time is LONGER than its saturated one (149.6 s
+        // against 129.4 s, a documented deficiency: the outlet wall sits on a
+        // Miropolskii shelf at near-zero quality), so the ordering is not
+        // asserted; the gate keeps the subcooled time inside the same wide
+        // regression band as the saturated ones, 0.5–1.6 × the measured 100 s.
+        //
+        // That band is a statement about the model's chilldown time.  For this
+        // row the model's chilldown time is not one number: the knee is
+        // numerically chaotic (PORTING.md, FINDING 1; chilldown report,
+        // "Numerical reproducibility of the subcooled-LN₂ rows").  A relative
+        // perturbation of 1e-15…1e-4 of the initial wall temperature moves it
+        // over 144.9–187.9 s, and 12 of 71 TypeScript and 9 of 71 Rust solves
+        // of the checked-in study are ≥ 160 s (medians 149.1 s both;
+        // `tests/chill_sensitivity_ensemble.rs`).  A single solve against
+        // 160 s therefore fails on about one platform/build in seven with no
+        // change in the physics.  The gate is applied to what is
+        // reproducible:
         let exp = cases[3].0.point.experimental_chilldown_time_s;
+        //
+        // 1. The unperturbed solve has a finite knee, above the band's lower
+        //    edge (unchanged), and inside the checked-in ensemble envelope of
+        //    this row (TS + Rust, 142 solves) widened by the 1 s noise margin
+        //    of the report check: a solve outside it means the distribution
+        //    itself moved, which is a regression to investigate.
+        let band = openflume_validation::reports::chilldown_check::SUBCOOLED_LN2_N3_ENSEMBLE
+            .iter()
+            .find(|b| b.row == "subLN2-P74.97")
+            .unwrap();
+        let margin = openflume_validation::reports::chilldown_check::ENVELOPE_MARGIN_S;
+        assert!(sub.is_finite());
         assert!(sub > exp * 0.5);
-        assert!(sub < exp * 1.6);
+        assert!(
+            sub >= band.min_s - margin && sub <= band.max_s + margin,
+            "{sub} outside the ensemble envelope [{}, {}] ± {margin} s",
+            band.min_s,
+            band.max_s
+        );
+        // 2. The original band, 0.5–1.6 × measured, holds for the model's
+        //    chilldown time as an ensemble: ten perturbed solves (the study's
+        //    protocol, ε = ±1e-15, ±1e-13, ±1e-11, ±1e-9, ±1e-7) plus the
+        //    unperturbed one, every knee finite and above 0.5 × measured, and
+        //    the median below 1.6 × measured.  With the study's 13–15 % chance
+        //    of a single draw ≥ 160 s (9/71 Rust, 12/71 TS), the median of 11
+        //    exceeds it with probability 0.1–0.3 % (binomial, ≥ 6 of 11)
+        //    unless the distribution moves.
+        let pt = cases[3].0.point;
+        let eps = [
+            1e-15, -1e-15, 1e-13, -1e-13, 1e-11, -1e-11, 1e-9, -1e-9, 1e-7, -1e-7,
+        ];
+        let mut knees: Vec<f64> = std::thread::scope(|s| {
+            let hs: Vec<_> = eps
+                .iter()
+                .map(|&e| {
+                    s.spawn(move || {
+                        let (c, res) = run_case_perturbed(pt, e);
+                        assert!(!res.aborted.unwrap_or(false));
+                        assert_no_nan(&res);
+                        c.metric(&DEFAULT_CHILLDOWN_TIME_DEFINITION)
+                            .time_s
+                            .expect("perturbed solve has a knee")
+                    })
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        knees.push(sub);
+        knees.sort_by(f64::total_cmp);
+        let median = knees[knees.len() / 2];
+        println!("74.97 psia subcooled ensemble knees [s]: {knees:.1?}; median {median:.1}");
+        for &k in &knees {
+            assert!(k.is_finite() && k > exp * 0.5, "{k}");
+        }
+        assert!(median < exp * 1.6, "median {median} ≥ {}", exp * 1.6);
     }
 
     #[test]
