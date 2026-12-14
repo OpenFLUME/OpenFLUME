@@ -1,11 +1,15 @@
 [package]
 name = "openflume-cli"
-description = "OpenFLUME command-line interface"
+description = "OpenFLUME command-line interface and the shared model/solve/sweep/serve layer behind it"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+
+[lib]
+name = "openflume_cli"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openflume"
@@ -13,10 +17,16 @@ path = "src/main.rs"
 
 [dependencies]
 openflume-core = { workspace = true }
-openflume-validation = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 clap = { workspace = true }
+httparse = { workspace = true }
+ctrlc = { workspace = true }
+
+[dev-dependencies]
+assert_cmd = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

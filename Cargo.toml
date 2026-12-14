@@ -28,13 +28,21 @@ authors = ["OpenFLUME contributors"]
 openflume-heos = { path = "crates/heos", version = "0.5.0" }
 openflume-core = { path = "crates/core", version = "0.5.0" }
 openflume-validation = { path = "crates/validation", version = "0.5.0" }
+openflume-cli = { path = "crates/cli", version = "0.5.0" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 thiserror = "2"
 rhai = { version = "1.27", features = ["sync"] }
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 approx = "0.7"
+
+# openflume-cli / openflume-python
+httparse = "1"
+ctrlc = "3"
+assert_cmd = "2"
+pyo3 = { version = "0.30", features = ["abi3-py310"] }
+pythonize = "0.30"
 
 # openflume-app (egui front end)
 egui = "0.33"
