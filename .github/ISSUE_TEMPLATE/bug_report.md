@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a defect in the solver, UI, or companion tooling
+about: Report a defect in the solver, app, CLI, Python package, or tooling
 title: ""
 labels: bug
 assignees: ""
@@ -11,10 +11,10 @@ assignees: ""
 Run the project gate locally and include the outcome:
 
 ```bash
-npm run check
+cargo test
 ```
 
-If `npm run check` fails, include the failing command and its output.
+If it fails, include the failing command and its output.
 
 ## Description
 
@@ -53,9 +53,10 @@ plausibility), state:
 
 - OS: [e.g. macOS 15, Ubuntu 24.04]
 - Browser (if UI-related): [e.g. Chrome 128, Firefox 130]
-- Node version (`node --version`): [e.g. 22.9.0]
+- App (web build or native desktop), CLI or Python package: [e.g. `openflume --version`, `pip show openflume`]
+- Rust version (if built from source, `rustc --version`): [e.g. 1.90.0]
 - Commit or version: [e.g. 0.1.0, or `git rev-parse HEAD`]
 
 ## Additional context
 
-Screenshots, console logs, or anything else that helps reproduce the issue.
+Screenshots, logs, or anything else that helps reproduce the issue.
