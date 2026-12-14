@@ -488,6 +488,7 @@ REASON_WORKER = "JS Web-Worker/protocol plumbing replaced by the Rust SolveBacke
 
 # (basename, case-title regex, reason). Applied to cases left unmatched by name.
 INTENTIONAL: list[tuple[str, str, str]] = [
+    ("analysisShell", r"AnalysisDisclosure", REASON_TSX),
     ("pidSymbols", r".", "crates/app/README.md §2.15: P&ID glyphs are deliberately simple painted glyphs, not the PidSymbol.tsx artwork; the symbol geometry has no behavioural contract"),
     ("channelContext", r"^(focused|accepts a ChannelId|handles missing references|group selection|reads only the captured|never mutates the config|maps every point|centers degenerate|lays out a graph|identical coordinates)", "crates/app/README.md §7: the focus-context graph / network graph / layout of channelContext.ts is not called by anything in the TypeScript UI (only by its own tests) and was not ported"),
     ("channelViews", r"^(composes one axis|splits unit-unsafe|keeps a quantity-homogeneous|appends dashed|resamples|skips ragged|a steady current|handles empty/garbage|derives finite rows|adds baselineValue|omits baseline|is finite-only|yields no rows|preset view|custom view|honors the cap)", "crates/app/README.md §7: the aggregate chart / row composition of channelViews.ts is not called by the TypeScript UI and was not ported (the registry, presets and channel selection are ported)"),
@@ -511,11 +512,14 @@ INTENTIONAL: list[tuple[str, str, str]] = [
 for _b in ["convectionModel", "convergenceDiarySection", "formulaExpressionEditor", "formulaUnitInput", "kTablePanel",
            "multiPropertyPanel", "namedFluidsUi", "propertyPanelGaps", "repeatDialog", "settingsFluidPicker", "settingsPhysics",
            "settingsTabs", "shellComponents", "solidPropertyField", "solidPropertyModes", "speciesEditor", "splitPipeDialog",
-           "analysisShell", "channelExplorerComponent", "junctionUi"]:
+           "channelExplorerComponent", "junctionUi"]:
     INTENTIONAL.append((_b, r".", REASON_TSX))
 
 # Verified-by-hand equivalences the name heuristic cannot see (basename, title regex, Rust reference).
 VERIFIED: list[tuple[str, str, str]] = [
+    ("analysisShell", r"view model", "app/run_records.rs::run_strip_titles_and_outcomes, run_strip_composes_a_status_sentence, run_strip_idle_state_has_no_badges_and_a_zero_event_diary_still_badges"),
+    ("examplesTextRoundTrip", r"covers exactly 14|zero named failures", "app/examples.rs::the_index_lists_fourteen_embedded_examples_in_four_groups, every_example_opens_and_round_trips_through_its_own_text_without_drift"),
+    ("problemTemplates", r"describes its seeds", "app/examples.rs::templates_have_unique_ids_labels_and_described_seeds"),
     ("analyticDerivativesPH", r"matches central FD", "core/analytic_derivatives_ph.rs::analytic_derivatives_ph_matches_central_fd_of_state_ph (the it.each table is a loop in the Rust test)"),
     ("fluidFrontTransport", r"closes the GLOBAL tracer budget|gate action|front/wetting|solveStateStep", "core/fluid_front.rs bundled network tests (sections cite each TS case)"),
     ("serve", r"normalizes (plain|percent-encoded) dot segments|rejects malformed percent-encoding", "cli/serve.rs::resolve_static_path_stays_inside_the_root"),
