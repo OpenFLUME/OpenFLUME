@@ -10,7 +10,9 @@ use openflume_core::components::{
 use openflume_core::schema::{CapillaryEventKind, NetworkConfig, TransientResult};
 use serde_json::{Value, json};
 
-use super::charts::{BarChart, BarSeries, ChartStyle, Legend, LineChart, MarkerShape, Series, colors as C};
+use super::charts::{
+    BarChart, BarSeries, ChartStyle, Legend, LineChart, MarkerShape, Series, colors as C,
+};
 use super::jsfmt::{exponential, fixed, num};
 use super::models;
 use super::{Ctx, join, max_of, render, solve_steady, solve_transient};
@@ -44,7 +46,12 @@ struct CapNode {
     wet: Option<bool>,
 }
 fn nd(id: &'static str, internal: bool, p: Option<f64>, wet: Option<bool>) -> CapNode {
-    CapNode { id, internal, p, wet }
+    CapNode {
+        id,
+        internal,
+        p,
+        wet,
+    }
 }
 
 fn cap_network(
@@ -95,7 +102,10 @@ fn run(cfg: &NetworkConfig) -> Result<TransientResult> {
     require_valid("microfluidics report", cfg)?;
     let r = solve_transient(cfg)?;
     if !r.converged {
-        return Err(Error::Network(format!("{}: did not converge", cfg.meta.name)));
+        return Err(Error::Network(format!(
+            "{}: did not converge",
+            cfg.meta.name
+        )));
     }
     Ok(r)
 }
@@ -134,7 +144,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         .iter()
         .map(|&(a, po)| (a, po, rect_poiseuille_number(1.0, a)))
         .collect();
-    let shah_max = max_of(&shah_rows.iter().map(|r| rel_err(r.2, r.1)).collect::<Vec<_>>());
+    let shah_max = max_of(
+        &shah_rows
+            .iter()
+            .map(|r| rel_err(r.2, r.1))
+            .collect::<Vec<_>>(),
+    );
     let mut po_curve = Vec::new();
     for k in 0..=60 {
         let a = 10f64.powf(-2.0 + (2.0 * k as f64) / 60.0);
@@ -163,8 +178,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                     C::REF,
                 )
                 .marker(MarkerShape::Square),
-                Series::line("circular pipe (64)", vec![(-2.0, 64.0), (0.0, 64.0)], C::GREY)
-                    .dash("5 4"),
+                Series::line(
+                    "circular pipe (64)",
+                    vec![(-2.0, 64.0), (0.0, 64.0)],
+                    C::GREY,
+                )
+                .dash("5 4"),
             ],
         )
         .style(style)
@@ -185,7 +204,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let wb_fill = washburn_t(wb_l, 0.0, 0.0);
     let wb_run = |steps: f64| -> Result<TransientResult> {
         run(&cap_network(
-            &[nd("in", false, None, Some(true)), nd("out", false, None, None)],
+            &[
+                nd("in", false, None, Some(true)),
+                nd("out", false, None, None),
+            ],
             &[(
                 "c",
                 "in",
@@ -256,7 +278,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let ju_pc = rect_capillary_pressure(ju_w, ju_w, GAMMA, 30.0, 30.0, 30.0);
     let ju_heq = ju_pc / (RHO * G);
     let ju_run = run(&cap_network(
-        &[nd("pool", false, None, Some(true)), nd("top", false, None, None)],
+        &[
+            nd("pool", false, None, Some(true)),
+            nd("top", false, None, None),
+        ],
         &[(
             "c",
             "pool",
@@ -321,7 +346,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             nd("out", false, None, None),
         ],
         &[
-            ("pump", "src", "in", json!({ "type": "flowSource", "massFlow": sy_q * RHO })),
+            (
+                "pump",
+                "src",
+                "in",
+                json!({ "type": "flowSource", "massFlow": sy_q * RHO }),
+            ),
             (
                 "c",
                 "in",
@@ -378,7 +408,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
 
     // A5. The shipped capillary-circuit example
     ctx.log("A5 capillary circuit");
-    let circuit = run(&models::example("capillary-circuit-stop-plus-trigger-valve")?)?;
+    let circuit = run(&models::example(
+        "capillary-circuit-stop-plus-trigger-valve",
+    )?)?;
     let circuit_events: Vec<_> = circuit
         .capillary
         .as_ref()
@@ -397,7 +429,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     ctx.log("B3 Guermonprez");
     let mut ladder = Vec::new();
     for c in GUERMONPREZ_2015_CASES.iter() {
-        ladder.push((*c, guermonprez_ladder(&solve_steady, GUERMONPREZ_2015_BRANCHES, c.ratio)?));
+        ladder.push((
+            *c,
+            guermonprez_ladder(&solve_steady, GUERMONPREZ_2015_BRANCHES, c.ratio)?,
+        ));
     }
     ctx.log("B4 Reis");
     let reis = REIS_2021;
@@ -413,8 +448,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         Some(reis.diameter + reis.diameter_sd),
     )?;
     let reis_fig2 = reis_2021_flow(&solve_steady, reis.fig2.h / reis.fig2.l, None)?;
-    let reis_diameter_fit =
-        reis.diameter * (reis.measured.flow / reis_measured.solved).powf(0.25);
+    let reis_diameter_fit = reis.diameter * (reis.measured.flow / reis_measured.solved).powf(0.25);
     let reis_curve = |d: f64| -> Result<Vec<(f64, f64)>> {
         [0.15, 0.3, 0.45, 0.6, 0.75, 0.85]
             .iter()
@@ -450,20 +484,32 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
 
     // Figures for Part B
     let col3 = [C::RED, C::BLUE, C::GREEN];
-    let mk3 = [MarkerShape::Circle, MarkerShape::Square, MarkerShape::Triangle];
+    let mk3 = [
+        MarkerShape::Circle,
+        MarkerShape::Square,
+        MarkerShape::Triangle,
+    ];
     let mut lad_series = Vec::new();
     for (k, (c, r)) in ladder.iter().enumerate() {
         lad_series.push(
             Series::markers(
                 &format!("OpenFLUME R/Rb = {}", num(c.ratio)),
-                r.fractions.iter().enumerate().map(|(i, f)| ((i + 1) as f64, *f)).collect(),
+                r.fractions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| ((i + 1) as f64, *f))
+                    .collect(),
                 col3[k],
             )
             .marker(mk3[k]),
         );
         lad_series.push(Series::line(
             &format!("exact nodal solve R/Rb = {}", num(c.ratio)),
-            r.reference.iter().enumerate().map(|(i, f)| ((i + 1) as f64, *f)).collect(),
+            r.reference
+                .iter()
+                .enumerate()
+                .map(|(i, f)| ((i + 1) as f64, *f))
+                .collect(),
             col3[k],
         ));
     }
@@ -488,7 +534,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "H / L",
             "flow rate [µL/s]",
             vec![
-                Series::line("OpenFLUME, Dh = 204 µm", reis_curve(reis.diameter)?, C::BLUE),
+                Series::line(
+                    "OpenFLUME, Dh = 204 µm",
+                    reis_curve(reis.diameter)?,
+                    C::BLUE,
+                ),
                 Series::line(
                     "Dh + 13.8 µm (stated SD)",
                     reis_curve(reis.diameter + reis.diameter_sd)?,
@@ -554,7 +604,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         .render(),
     )?;
     let sub = |xs: Vec<(f64, f64)>, every: usize| -> Vec<(f64, f64)> {
-        xs.into_iter().enumerate().filter(|(i, _)| i % every == 0).map(|(_, p)| p).collect()
+        xs.into_iter()
+            .enumerate()
+            .filter(|(i, _)| i % every == 0)
+            .map(|(_, p)| p)
+            .collect()
     };
     let mut lee_series = vec![Series::line(
         "exact isothermal-bubble ODE",
@@ -572,7 +626,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             Series::markers(
                 &format!("OpenFLUME, {} µL bubble", num(*v)),
                 sub(
-                    r.scaled_time.iter().enumerate().map(|(i, t)| (*t, r.q1[i] * 6e10)).collect(),
+                    r.scaled_time
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| (*t, r.q1[i] * 6e10))
+                        .collect(),
                     41 + 13 * k,
                 ),
                 col3[k],
@@ -601,81 +659,118 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             figures[n]
         )
     };
-    let max_rbv = max_of(&olan.rbv.iter().map(|v| rel_err(v.solved, v.entry.p)).collect::<Vec<_>>());
+    let max_rbv = max_of(
+        &olan
+            .rbv
+            .iter()
+            .map(|v| rel_err(v.solved, v.entry.p))
+            .collect::<Vec<_>>(),
+    );
     let max_lee = max_of(&lee_runs.iter().map(|l| lee_err(&l.1)).collect::<Vec<_>>());
     let max_wb = max_of(&wb_errors.iter().map(|e| e.1).collect::<Vec<_>>());
     let ladder_dev = max_of(
         &ladder
             .iter()
             .flat_map(|(_, r)| {
-                r.fractions.iter().enumerate().map(|(i, f)| (f - r.reference[i]).abs())
+                r.fractions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| (f - r.reference[i]).abs())
             })
             .collect::<Vec<_>>(),
     );
     let vp = &vas_data.published;
     let slots: Vec<String> = vec![
-        pct(shah_max, 3),                                                              // 0
-        sci(max_wb, 2),                                                                // 1
-        sci(rel_err(ju_final, ju_heq), 2),                                             // 2
-        sci(sy_err.max(feed_err), 2),                                                  // 3
-        fixed(vas.inlet_pressure_a, 1),                                                // 4
-        num(vp.inlet_pressure_comsol),                                                 // 5
-        pct(max_rbv, 1),                                                               // 6
-        sci(max_lee, 2),                                                               // 7
+        pct(shah_max, 3),                  // 0
+        sci(max_wb, 2),                    // 1
+        sci(rel_err(ju_final, ju_heq), 2), // 2
+        sci(sy_err.max(feed_err), 2),      // 3
+        fixed(vas.inlet_pressure_a, 1),    // 4
+        num(vp.inlet_pressure_comsol),     // 5
+        pct(max_rbv, 1),                   // 6
+        sci(max_lee, 2),                   // 7
         join(
             shah_rows.iter().map(|r| {
-                format!("| {} | {} | {} | {} |", num(r.0), num(r.1), fixed(r.2, 3), pct(rel_err(r.2, r.1), 3))
+                format!(
+                    "| {} | {} | {} | {} |",
+                    num(r.0),
+                    num(r.1),
+                    fixed(r.2, 3),
+                    pct(rel_err(r.2, r.1), 3)
+                )
             }),
             "\n",
-        ),                                                                             // 8
-        pct((1.0 - pipe_over_rect).abs(), 0),                                          // 9
-        if pipe_over_rect < 1.0 { "less" } else { "more" }.into(),                     // 10
-        fig(1, "Laminar f·Re of a rectangular duct against Shah & London's tabulated values."), // 11
-        num(wb_w * 1e6),                                                               // 12
-        num(wb_h * 1e6),                                                               // 13
-        num(wb_l * 1e3),                                                               // 14
-        num(wb_theta),                                                                 // 15
-        num(GAMMA),                                                                    // 16
-        fixed(wb_fill, 4),                                                             // 17
+        ), // 8
+        pct((1.0 - pipe_over_rect).abs(), 0), // 9
+        if pipe_over_rect < 1.0 { "less" } else { "more" }.into(), // 10
+        fig(
+            1,
+            "Laminar f·Re of a rectangular duct against Shah & London's tabulated values.",
+        ), // 11
+        num(wb_w * 1e6),                   // 12
+        num(wb_h * 1e6),                   // 13
+        num(wb_l * 1e3),                   // 14
+        num(wb_theta),                     // 15
+        num(GAMMA),                        // 16
+        fixed(wb_fill, 4),                 // 17
         join(
-            wb_errors.iter().map(|e| format!("| {} | {} | {} |", e.0, sci(e.1, 2), fixed(e.2, 4))),
+            wb_errors
+                .iter()
+                .map(|e| format!("| {} | {} | {} |", e.0, sci(e.1, 2), fixed(e.2, 4))),
             "\n",
-        ),                                                                             // 18
-        fig(2, "Front position against the exact law with displaced-air resistance and the classic (air-free) Washburn law; markers are a 20-step OpenFLUME run."), // 19
-        num(ju_w * 1e6),                                                               // 20
-        num(ju_l * 1e3),                                                               // 21
-        fixed(ju_heq * 1e3, 3),                                                        // 22
-        fixed(ju_final * 1e3, 3),                                                      // 23
-        if ju_monotone { "yes" } else { "NO" }.into(),                                 // 24
-        fig(3, "Capillary rise approaching the Jurin height."),                        // 25
-        sci(sy_err, 2),                                                                // 26
-        num(feed_dp),                                                                  // 27
-        num(feed_l * 1e3),                                                             // 28
-        sci(feed_err, 2),                                                              // 29
+        ), // 18
+        fig(
+            2,
+            "Front position against the exact law with displaced-air resistance and the classic (air-free) Washburn law; markers are a 20-step OpenFLUME run.",
+        ), // 19
+        num(ju_w * 1e6),                   // 20
+        num(ju_l * 1e3),                   // 21
+        fixed(ju_heq * 1e3, 3),            // 22
+        fixed(ju_final * 1e3, 3),          // 23
+        if ju_monotone { "yes" } else { "NO" }.into(), // 24
+        fig(3, "Capillary rise approaching the Jurin height."), // 25
+        sci(sy_err, 2),                    // 26
+        num(feed_dp),                      // 27
+        num(feed_l * 1e3),                 // 28
+        sci(feed_err, 2),                  // 29
         join(
             circuit_events.iter().map(|e| {
-                format!("| {} | {} | {} | {} |", fixed(e.time, 4), kind_str(e.kind), e.branch, e.node)
+                format!(
+                    "| {} | {} | {} | {} |",
+                    fixed(e.time, 4),
+                    kind_str(e.kind),
+                    e.branch,
+                    e.node
+                )
             }),
             "\n",
-        ),                                                                             // 30
-        fixed(vas.inlet_pressure_b, 1),                                                // 31
-        fixed(vas.ratio, 3),                                                           // 32
-        fixed((0.7 - vas.ratio) / 0.01, 0),                                            // 33
+        ), // 30
+        fixed(vas.inlet_pressure_b, 1),    // 31
+        fixed(vas.ratio, 3),               // 32
+        fixed((0.7 - vas.ratio) / 0.01, 0), // 33
         join(
             tan.iter().map(|d| {
                 let dv = &d.device;
                 format!(
                     "| {} | {}/{}/{}/{}/{} | {} | {} | {} | {} |",
                     dv.id,
-                    num(dv.w1), num(dv.l1), num(dv.w2), num(dv.l2), num(dv.h),
+                    num(dv.w1),
+                    num(dv.l1),
+                    num(dv.w2),
+                    num(dv.l2),
+                    num(dv.h),
                     fixed(d.ratio, 3),
                     num(dv.ratio_paper),
                     if d.predicts_trapping { "yes" } else { "no" },
-                    if dv.trapped { "every bead trapped" } else { "no bead trapped" }
+                    if dv.trapped {
+                        "every bead trapped"
+                    } else {
+                        "no bead trapped"
+                    }
                 )
             }),
             "\n",
-        ),                                                                             // 34
+        ), // 34
         join(
             ladder.iter().map(|(c, r)| {
                 format!(
@@ -690,21 +785,32 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 )
             }),
             "\n",
-        ),                                                                             // 35
-        sci(ladder_dev, 2),                                                            // 36
-        fig(4, "Branch-flow fractions of the 20-branch ladder for three resistance ratios."), // 37
-        fixed(reis_measured.solved * 1e9, 2),                                          // 38
-        fixed(reis_lo.solved * 1e9, 2),                                                // 39
-        fixed(reis_hi.solved * 1e9, 2),                                                // 40
-        fixed(reis_fig2.solved * 1e9, 2),                                              // 41
-        sci(rel_err(reis_measured.solved, reis_measured.hagen_poiseuille), 2),         // 42
-        fixed(reis_diameter_fit * 1e6, 0),                                             // 43
-        fig(5, "Siphon flow against head ratio with the diameter-uncertainty band and the two reported measurements."), // 44
+        ), // 35
+        sci(ladder_dev, 2),                // 36
+        fig(
+            4,
+            "Branch-flow fractions of the 20-branch ladder for three resistance ratios.",
+        ), // 37
+        fixed(reis_measured.solved * 1e9, 2), // 38
+        fixed(reis_lo.solved * 1e9, 2),    // 39
+        fixed(reis_hi.solved * 1e9, 2),    // 40
+        fixed(reis_fig2.solved * 1e9, 2),  // 41
+        sci(
+            rel_err(reis_measured.solved, reis_measured.hagen_poiseuille),
+            2,
+        ), // 42
+        fixed(reis_diameter_fit * 1e6, 0), // 43
+        fig(
+            5,
+            "Siphon flow against head ratio with the diameter-uncertainty band and the two reported measurements.",
+        ), // 44
         join(
             olan.rbv.iter().map(|v| {
                 format!(
                     "| {} × {} | {} | {} | {} | {} | {} |",
-                    num(v.entry.w), num(v.entry.h), num(v.entry.p),
+                    num(v.entry.w),
+                    num(v.entry.h),
+                    num(v.entry.p),
                     fixed(v.solved, 0),
                     pct(rel_err(v.solved, v.entry.p), 1),
                     fixed(v.solved_rbv_text_angle, 0),
@@ -712,30 +818,38 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 )
             }),
             "\n",
-        ),                                                                             // 45
-        fixed(olan.pump.solved, 0),                                                    // 46
-        pct(rel_err(olan.pump.solved, olan.pump.entry.p), 1),                          // 47
-        fig(6, "Retention burst valve pressures: paper Table 1 against OpenFLUME with both stated cover angles."), // 48
+        ), // 45
+        fixed(olan.pump.solved, 0),        // 46
+        pct(rel_err(olan.pump.solved, olan.pump.entry.p), 1), // 47
+        fig(
+            6,
+            "Retention burst valve pressures: paper Table 1 against OpenFLUME with both stated cover angles.",
+        ), // 48
         join(
-            lee_runs.iter().map(|(v, r)| format!("| {} µL | 10⁻⁹ | {} |", num(*v), sci(lee_err(r), 2))),
+            lee_runs
+                .iter()
+                .map(|(v, r)| format!("| {} µL | 10⁻⁹ | {} |", num(*v), sci(lee_err(r), 2))),
             "\n",
-        ),                                                                             // 49
-        sci(lee_err(&lee_tol), 2),                                                     // 50
-        join(lee_conv.iter().map(|e| sci(*e, 2)), " / "),                              // 51
-        sci(lee_collapse, 2),                                                          // 52
-        fig(7, "Flow from syringe 1 (branch R₁) after the syringe step, in scaled time: three bubble volumes on one exact curve."), // 53
-        vas_data.citation.into(),                                                      // 54
-        vas_data.doi.into(),                                                           // 55
-        TAN_TAKEUCHI_2007_CITATION.into(),                                             // 56
-        TAN_TAKEUCHI_2007_DOI.into(),                                                  // 57
-        GUERMONPREZ_2015_CITATION.into(),                                              // 58
-        GUERMONPREZ_2015_DOI.into(),                                                   // 59
-        REIS_2021_CITATION.into(),                                                     // 60
-        REIS_2021_DOI.into(),                                                          // 61
-        OLANREWAJU_2016_CITATION.into(),                                               // 62
-        OLANREWAJU_2016_DOI.into(),                                                    // 63
-        LEE_2012_CITATION.into(),                                                      // 64
-        LEE_2012_DOI.into(),                                                           // 65
+        ), // 49
+        sci(lee_err(&lee_tol), 2),         // 50
+        join(lee_conv.iter().map(|e| sci(*e, 2)), " / "), // 51
+        sci(lee_collapse, 2),              // 52
+        fig(
+            7,
+            "Flow from syringe 1 (branch R₁) after the syringe step, in scaled time: three bubble volumes on one exact curve.",
+        ), // 53
+        vas_data.citation.into(),          // 54
+        vas_data.doi.into(),               // 55
+        TAN_TAKEUCHI_2007_CITATION.into(), // 56
+        TAN_TAKEUCHI_2007_DOI.into(),      // 57
+        GUERMONPREZ_2015_CITATION.into(),  // 58
+        GUERMONPREZ_2015_DOI.into(),       // 59
+        REIS_2021_CITATION.into(),         // 60
+        REIS_2021_DOI.into(),              // 61
+        OLANREWAJU_2016_CITATION.into(),   // 62
+        OLANREWAJU_2016_DOI.into(),        // 63
+        LEE_2012_CITATION.into(),          // 64
+        LEE_2012_DOI.into(),               // 65
     ];
     ctx.write_report("microfluidics-report.md", &render(T0, &slots))
 }

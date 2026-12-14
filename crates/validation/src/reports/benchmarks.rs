@@ -19,7 +19,11 @@ fn pct(x: f64, d: usize) -> String {
     super::pct(x, d)
 }
 fn k_diff(x: f64, d: usize) -> String {
-    format!("{}{} K", if x >= 0.0 { "+" } else { "−" }, fixed(x.abs(), d))
+    format!(
+        "{}{} K",
+        if x >= 0.0 { "+" } else { "−" },
+        fixed(x.abs(), d)
+    )
 }
 
 struct Row {
@@ -214,7 +218,11 @@ fn bench_c(rows: &mut Vec<Row>) -> Result<()> {
         "Duty",
         "GFSSP output",
         "25.6 kW",
-        format!("{} kW ({})", fixed(q / 1000.0, 2), pct(q / 25600.0 - 1.0, 2)),
+        format!(
+            "{} kW ({})",
+            fixed(q / 1000.0, 2),
+            pct(q / 25600.0 - 1.0, 2)
+        ),
         "3 %",
     ));
     Ok(())
@@ -228,7 +236,9 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
     let p = &res.nodes["12"].pressure;
     let pk = find_peaks(p);
     let first = p[pk[0]] / 1e6;
-    let periods: Vec<f64> = (1..pk.len()).map(|i| (pk[i] - pk[i - 1]) as f64 * dt).collect();
+    let periods: Vec<f64> = (1..pk.len())
+        .map(|i| (pk[i] - pk[i - 1]) as f64 * dt)
+        .collect();
 
     // Independent rigid-column RK4 at a refined solver step (as in
     // leeMartin.test.ts): one pipe of 10 × segment length, the valve ramp,
@@ -261,7 +271,11 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
         a,
         0.6,
         0.0,
-        Some(vec![(0.0, 0.0).into(), (0.15, 0.0).into(), (0.4, 1.0).into()]),
+        Some(vec![
+            (0.0, 0.0).into(),
+            (0.15, 0.0).into(),
+            (0.4, 1.0).into(),
+        ]),
     );
     let f = |t: f64, y: [f64; 2]| -> Result<[f64; 2]> {
         if valve.get_position(Some(t)) <= 0.0 {
@@ -297,8 +311,7 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
     let p_r = find_peaks(&prk);
     let amp_err = pf[p_s[0]] / prk[p_r[0]] - 1.0;
     let t_err = (p_s[0] as f64 * solver_dt) / (p_r[0] as f64 * h) - 1.0;
-    let per_err =
-        ((p_s[1] - p_s[0]) as f64 * solver_dt) / ((p_r[1] - p_r[0]) as f64 * h) - 1.0;
+    let per_err = ((p_s[1] - p_s[0]) as f64 * solver_dt) / ((p_r[1] - p_r[0]) as f64 * h) - 1.0;
     let b = "D. Lee & Martin entrapped air";
     rows.push(row(
         b,
@@ -318,7 +331,11 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
         "Oscillation period (Δt = 0.01 s)",
         "GFSSP output (figure)",
         "≈ 0.55–0.60 s",
-        format!("{}–{} s", fixed(min_of(&periods), 2), fixed(max_of(&periods), 2)),
+        format!(
+            "{}–{} s",
+            fixed(min_of(&periods), 2),
+            fixed(max_of(&periods), 2)
+        ),
         "0.5–0.65 s",
     ));
     rows.push(row(
@@ -326,7 +343,12 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
         "First peak, its time, first period (Δt = 0.003 s)",
         "Independent RK4 (same lumped ODE)",
         "RK4, h = 1 ms",
-        format!("{}, {}, {}", pct(amp_err, 1), pct(t_err, 1), pct(per_err, 1)),
+        format!(
+            "{}, {}, {}",
+            pct(amp_err, 1),
+            pct(t_err, 1),
+            pct(per_err, 1)
+        ),
         "8 % each",
     ));
     let _ = num(0.0);
@@ -348,16 +370,55 @@ fn bench_e(rows: &mut Vec<Row>) -> Result<()> {
             quantity: quantity.into(),
             ref_type: "SINDA/FLUINT output".into(),
             reference: format!("{} {unit}", fixed(deck, d)).trim().to_string(),
-            achieved: format!("{} {unit} ({})", fixed(model, d), pct(model / deck - 1.0, 1))
-                .replacen("  ", " ", 1),
+            achieved: format!(
+                "{} {unit} ({})",
+                fixed(model, d),
+                pct(model / deck - 1.0, 1)
+            )
+            .replacen("  ", " ", 1),
             gate: gate.into(),
         })
     };
-    q("Fill fraction at 15 min", g["fillFrac"], 0.739, "", 3, "5 %");
-    q("Tank pressure at 15 min", g["Ptank"] / psi, 59.721, "psia", 2, "0.5 %");
-    q("Vapor temperature at 15 min", g["TV"] / rank, 47.387, "R", 2, "5 %");
-    q("Liquid temperature at 15 min", g["TL"] / rank, 38.098, "R", 2, "5 %");
-    q("TVS vent flow at 15 min", g["mdotTvs"] / lbm_hr, 0.0522, "lbm/hr", 4, "5 %");
+    q(
+        "Fill fraction at 15 min",
+        g["fillFrac"],
+        0.739,
+        "",
+        3,
+        "5 %",
+    );
+    q(
+        "Tank pressure at 15 min",
+        g["Ptank"] / psi,
+        59.721,
+        "psia",
+        2,
+        "0.5 %",
+    );
+    q(
+        "Vapor temperature at 15 min",
+        g["TV"] / rank,
+        47.387,
+        "R",
+        2,
+        "5 %",
+    );
+    q(
+        "Liquid temperature at 15 min",
+        g["TL"] / rank,
+        38.098,
+        "R",
+        2,
+        "5 %",
+    );
+    q(
+        "TVS vent flow at 15 min",
+        g["mdotTvs"] / lbm_hr,
+        0.0522,
+        "lbm/hr",
+        4,
+        "5 %",
+    );
     Ok(())
 }
 

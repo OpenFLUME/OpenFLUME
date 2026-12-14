@@ -18,22 +18,38 @@ use std::time::Instant;
 
 use openflume_core::config::decode_network_config;
 use openflume_core::fluid_assignment::network_uses_real_fluid;
-use openflume_core::perf::{PerfOptions, PerfSnapshot, get_perf_snapshot, set_perf_enabled, set_perf_enabled_with};
+use openflume_core::perf::{
+    PerfOptions, PerfSnapshot, get_perf_snapshot, set_perf_enabled, set_perf_enabled_with,
+};
 use openflume_core::transient::{TransientOptions, solve_transient};
 use serde_json::Value;
 
 fn sum_calls(s: &PerfSnapshot) -> u64 {
     let c = &s.property_calls;
-    c.state_ph + c.derivatives_ph + c.internal_energy_ph + c.get_sat_props + c.get_sat_derivs + c.pt_flash + c.reporting_ph + c.other
+    c.state_ph
+        + c.derivatives_ph
+        + c.internal_energy_ph
+        + c.get_sat_props
+        + c.get_sat_derivs
+        + c.pt_flash
+        + c.reporting_ph
+        + c.other
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(file) = args.first().filter(|a| !a.starts_with("--")) else {
-        eprintln!("usage: transient_perf <config.json> [--end s] [--out f] [--quiet] [--set k=v …]");
+        eprintln!(
+            "usage: transient_perf <config.json> [--end s] [--out f] [--quiet] [--set k=v …]"
+        );
         std::process::exit(2);
     };
-    let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let opt = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
     let quiet = args.iter().any(|a| a == "--quiet");
     let t0 = Instant::now();
     let text = std::fs::read_to_string(file).unwrap_or_else(|e| {
@@ -56,7 +72,8 @@ fn main() {
             eprintln!("--set expects key=value, got \"{kv}\"");
             std::process::exit(2);
         };
-        raw["settings"][k] = serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_string()));
+        raw["settings"][k] =
+            serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_string()));
     }
     let config = decode_network_config(&raw).unwrap_or_else(|e| {
         eprintln!("decode: {e}");
@@ -71,7 +88,12 @@ fn main() {
     let _ = network_uses_real_fluid(&config);
     let t_init = t0.elapsed();
 
-    set_perf_enabled_with(true, PerfOptions { track_unique_keys: false });
+    set_perf_enabled_with(
+        true,
+        PerfOptions {
+            track_unique_keys: false,
+        },
+    );
     let prev = std::cell::RefCell::new(get_perf_snapshot());
     let prev_wall = std::cell::Cell::new(Instant::now());
     let prev_step = std::cell::Cell::new(0usize);
@@ -94,7 +116,10 @@ fn main() {
                         p.time,
                         now.duration_since(prev_wall.get()).as_secs_f64() * 1e3 / n,
                         (s.residual_calls - pv.residual_calls) as f64 / n,
-                        (s.jacobian_builds.hybrid + s.jacobian_builds.fd - pv.jacobian_builds.hybrid - pv.jacobian_builds.fd) as f64 / n,
+                        (s.jacobian_builds.hybrid + s.jacobian_builds.fd
+                            - pv.jacobian_builds.hybrid
+                            - pv.jacobian_builds.fd) as f64
+                            / n,
                         (s.dense_solve_calls - pv.dense_solve_calls) as f64 / n,
                         (s.custom_h_evals - pv.custom_h_evals) as f64 / n,
                         (s.custom_h_ms - pv.custom_h_ms) / n,
@@ -134,6 +159,7 @@ fn main() {
     });
     println!("{}", serde_json::to_string_pretty(&summary).unwrap());
     if let Some(out) = opt("--out") {
-        std::fs::write(&out, serde_json::to_string(&result).unwrap()).unwrap_or_else(|e| eprintln!("{out}: {e}"));
+        std::fs::write(&out, serde_json::to_string(&result).unwrap())
+            .unwrap_or_else(|e| eprintln!("{out}: {e}"));
     }
 }

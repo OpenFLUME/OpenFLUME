@@ -50,7 +50,9 @@ fn gamma_fn(g: f64) -> f64 {
     g.sqrt() * (2.0 / (g + 1.0)).powf((g + 1.0) / (2.0 * (g - 1.0)))
 }
 fn area_ratio_of_m(m: f64, g: f64) -> f64 {
-    (1.0 / m) * ((2.0 / (g + 1.0)) * (1.0 + ((g - 1.0) / 2.0) * m * m)).powf((g + 1.0) / (2.0 * (g - 1.0)))
+    (1.0 / m)
+        * ((2.0 / (g + 1.0)) * (1.0 + ((g - 1.0) / 2.0) * m * m))
+            .powf((g + 1.0) / (2.0 * (g - 1.0)))
 }
 fn mach_of_area_ratio(ar: f64, g: f64, sub: bool) -> f64 {
     if ar <= 1.0 {
@@ -123,16 +125,20 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let prop = CombustionPropellants::LoxRp1;
     let bounds = combustion_gas_bounds(prop);
     let lookup = |pc: f64, of: f64| -> Result<openflume_core::schema::CombustionGasState> {
-        lookup_combustion_gas(prop, pc, of).map(|r| r.state).map_err(|e| Error::Network(e.to_string()))
+        lookup_combustion_gas(prop, pc, of)
+            .map(|r| r.state)
+            .map_err(|e| Error::Network(e.to_string()))
     };
     let (npc, nof) = (25usize, 97usize);
     let mut cp_err_max: f64 = 0.0;
     let mut cstar_gap_max: f64 = 0.0;
     let mut cstar_gap_at = (0.0, 0.0);
     for i in 0..npc {
-        let pc = bounds.pc_min_pa * (bounds.pc_max_pa / bounds.pc_min_pa).powf(i as f64 / (npc - 1) as f64);
+        let pc = bounds.pc_min_pa
+            * (bounds.pc_max_pa / bounds.pc_min_pa).powf(i as f64 / (npc - 1) as f64);
         for j in 0..nof {
-            let of = bounds.of_min + ((bounds.of_max - bounds.of_min) * j as f64) / (nof - 1) as f64;
+            let of =
+                bounds.of_min + ((bounds.of_max - bounds.of_min) * j as f64) / (nof - 1) as f64;
             let s = lookup(pc, of)?;
             let cp_from_gamma = (s.gamma / (s.gamma - 1.0)) * s.r;
             cp_err_max = cp_err_max.max((s.cp - cp_from_gamma).abs() / s.cp);
@@ -145,10 +151,17 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         }
     }
     let op_state = lookup(9.8e5, 2.59)?;
-    let cstar_gap_at_op = (op_state.cstar - (op_state.r * op_state.t0).sqrt() / gamma_fn(op_state.gamma)).abs() / op_state.cstar;
-    let pc_levels: Vec<f64> = [2e5, 1e6, 8e6].iter().copied().filter(|p| *p >= bounds.pc_min_pa && *p <= bounds.pc_max_pa).collect();
-    let of_sweep: Vec<f64> =
-        (0..=96).map(|j| bounds.of_min + ((bounds.of_max - bounds.of_min) * j as f64) / 96.0).collect();
+    let cstar_gap_at_op =
+        (op_state.cstar - (op_state.r * op_state.t0).sqrt() / gamma_fn(op_state.gamma)).abs()
+            / op_state.cstar;
+    let pc_levels: Vec<f64> = [2e5, 1e6, 8e6]
+        .iter()
+        .copied()
+        .filter(|p| *p >= bounds.pc_min_pa && *p <= bounds.pc_max_pa)
+        .collect();
+    let of_sweep: Vec<f64> = (0..=96)
+        .map(|j| bounds.of_min + ((bounds.of_max - bounds.of_min) * j as f64) / 96.0)
+        .collect();
     let cols = [C_BLUE, C_RED, C_GREEN];
     let mut t0_series = Vec::new();
     let mut gamma_series = Vec::new();
@@ -167,18 +180,28 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     write_fig(
         1,
         "cea-t0-of",
-        LineChart::new("LOX/RP-1 adiabatic chamber temperature (CEA equilibrium)", "Mixture ratio O/F", "T0 [K]", t0_series)
-            .legend(Legend::BottomRight)
-            .style(style)
-            .render(),
+        LineChart::new(
+            "LOX/RP-1 adiabatic chamber temperature (CEA equilibrium)",
+            "Mixture ratio O/F",
+            "T0 [K]",
+            t0_series,
+        )
+        .legend(Legend::BottomRight)
+        .style(style)
+        .render(),
     )?;
     write_fig(
         2,
         "cea-gamma-of",
-        LineChart::new("LOX/RP-1 product isentropic exponent (CEA equilibrium)", "Mixture ratio O/F", "γs", gamma_series)
-            .legend(Legend::TopRight)
-            .style(style)
-            .render(),
+        LineChart::new(
+            "LOX/RP-1 product isentropic exponent (CEA equilibrium)",
+            "Mixture ratio O/F",
+            "γs",
+            gamma_series,
+        )
+        .legend(Legend::TopRight)
+        .style(style)
+        .render(),
     )?;
     let cstar_pc = 1e6;
     let mut frozen_pts = Vec::new();
@@ -198,7 +221,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Mixture ratio O/F",
             "c* [m/s]",
             vec![
-                Series::line("sqrt(R T0)/Gamma(gamma) from tabulated state", frozen_pts, C_ANALYTIC),
+                Series::line(
+                    "sqrt(R T0)/Gamma(gamma) from tabulated state",
+                    frozen_pts,
+                    C_ANALYTIC,
+                ),
                 Series::markers("tabulated c*", tab_pts, C_RED).marker(MarkerShape::Circle),
             ],
         )
@@ -258,12 +285,18 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let n = &res.nodes[&st.id];
         let rho = n.pressure / (r_gas * n.temperature);
         let v = mdot_gas / (rho * st.a);
-        Psi { p: n.pressure, t: n.temperature, m: v / (gamma * r_gas * n.temperature).sqrt() }
+        Psi {
+            p: n.pressure,
+            t: n.temperature,
+            m: v / (gamma * r_gas * n.temperature).sqrt(),
+        }
     };
 
     // Part 2 — integral quantities
     ctx.log("Part 2 — integral quantities");
-    let eff = cv["junctions"][0]["model"]["efficiency"].as_f64().unwrap_or(1.0);
+    let eff = cv["junctions"][0]["model"]["efficiency"]
+        .as_f64()
+        .unwrap_or(1.0);
     let closure_err = (res.nodes["chamber"].temperature - eff * jn.gas.t0).abs() / jn.gas.t0;
     let g0 = 9.80665;
     let orifice_check = |branch_id: &str, rho: f64| -> (f64, f64, f64) {
@@ -271,8 +304,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let comp = &b["component"];
         let up = find(nodes_v, b["from"].as_str().unwrap()).unwrap();
         let dn = find(nodes_v, b["to"].as_str().unwrap()).unwrap();
-        let dz = dn["position"]["z"].as_f64().unwrap_or(0.0) - up["position"]["z"].as_f64().unwrap_or(0.0);
-        let dp = res.nodes[b["from"].as_str().unwrap()].pressure - res.nodes[b["to"].as_str().unwrap()].pressure - rho * g0 * dz;
+        let dz = dn["position"]["z"].as_f64().unwrap_or(0.0)
+            - up["position"]["z"].as_f64().unwrap_or(0.0);
+        let dp = res.nodes[b["from"].as_str().unwrap()].pressure
+            - res.nodes[b["to"].as_str().unwrap()].pressure
+            - rho * g0 * dz;
         let mdot_an = jf(&comp["cd"]) * jf(&comp["area"]) * (2.0 * rho * f64::max(dp, 0.0)).sqrt();
         let mdot_num = res.branches[branch_id].mdot;
         (mdot_an, mdot_num, (mdot_num - mdot_an).abs() / mdot_an)
@@ -291,7 +327,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
 
     // (d) formula-coupled twin
     ctx.log("Part 2(d) — formula-coupled twin (outer iteration)");
-    let twin_gas_params = json!({ "R": jn.gas.r, "gamma": jn.gas.gamma, "mu": jn.gas.mu, "cp": jn.gas.cp });
+    let twin_gas_params =
+        json!({ "R": jn.gas.r, "gamma": jn.gas.gamma, "mu": jn.gas.mu, "cp": jn.gas.cp });
     let twin_t_target = eff * jn.gas.t0;
     let chamber_node = find(nodes_v, "chamber").unwrap().clone();
     let lox_inj_base = find(branches_v, "loxInjector").unwrap()["component"].clone();
@@ -305,7 +342,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         .collect();
     let build_twin = |pc: f64, ox_guess: f64, fuel_guess: f64, gas_guess: f64| -> Value {
         let mut fluids = cv["fluids"].as_object().cloned().unwrap_or_default();
-        fluids.insert("gas".into(), json!({ "model": "idealGas", "params": twin_gas_params }));
+        fluids.insert(
+            "gas".into(),
+            json!({ "model": "idealGas", "params": twin_gas_params }),
+        );
         let (cx, cy) = (jf(&chamber_node["x"]), jf(&chamber_node["y"]));
         let pos = chamber_node["position"].clone();
         let mut nodes: Vec<Value> = nodes_v.as_array().unwrap().clone();
@@ -332,9 +372,16 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         out
     };
     let eval_twin = |pc: f64, gas_guess: f64| -> Result<(f64, f64, f64)> {
-        let cfg = decode_validated("formula-coupled twin", build_twin(pc, gas_guess * 0.72, gas_guess * 0.28, gas_guess))?;
+        let cfg = decode_validated(
+            "formula-coupled twin",
+            build_twin(pc, gas_guess * 0.72, gas_guess * 0.28, gas_guess),
+        )?;
         let r = steady_converged(&cfg, "formula-coupled twin solve")?;
-        Ok((r.nodes["chamber"].pressure, r.branches["loxInjector"].mdot, r.branches["fuelInjector"].mdot))
+        Ok((
+            r.nodes["chamber"].pressure,
+            r.branches["loxInjector"].mdot,
+            r.branches["fuelInjector"].mdot,
+        ))
     };
     let mut twin_pc = jn.pc;
     let mut twin_gas = jn.mdot_total;
@@ -360,7 +407,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let j22 = (pert_gas.1 + pert_gas.2 - d_gas - (base.1 + base.2)) / d_gas;
         let det = j11 * j22 - j12 * j21;
         if !det.is_finite() || det.abs() < 1e-300 {
-            return Err(Error::Network("formula-coupled twin Newton Jacobian is singular".into()));
+            return Err(Error::Network(
+                "formula-coupled twin Newton Jacobian is singular".into(),
+            ));
         }
         let dx_pc = -(j22 * f1 - j12 * f2) / det;
         let dx_gas = -(-j21 * f1 + j11 * f2) / det;
@@ -369,7 +418,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         twin_gas += damp * dx_gas;
     }
     if !twin_converged {
-        return Err(Error::Network("formula-coupled twin Newton iteration did not converge".into()));
+        return Err(Error::Network(
+            "formula-coupled twin Newton iteration did not converge".into(),
+        ));
     }
     let twin = (twin_pc, twin_ox, twin_fuel);
 
@@ -386,9 +437,18 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         .enumerate()
         .map(|(i, st)| {
             let ar = st.a / at;
-            let m = if i == throat_idx { 1.0 } else { mach_of_area_ratio(ar, gamma, i < throat_idx) };
+            let m = if i == throat_idx {
+                1.0
+            } else {
+                mach_of_area_ratio(ar, gamma, i < throat_idx)
+            };
             let s = 1.0 + ((gamma - 1.0) / 2.0) * m * m;
-            Isen { z: st.z, m, p: p0 * s.powf(-gamma / (gamma - 1.0)), t: t0_stag / s }
+            Isen {
+                z: st.z,
+                m,
+                p: p0 * s.powf(-gamma / (gamma - 1.0)),
+                t: t0_stag / s,
+            }
         })
         .collect();
     let artifact_ids: HashSet<String> = stations
@@ -408,7 +468,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 if st.id == "chamber" {
                     0.0
                 } else {
-                    res.conductors.as_ref().and_then(|c| c.get(&format!("{}GasFilm", st.id))).map(|c| c.heat_rate).unwrap_or(0.0)
+                    res.conductors
+                        .as_ref()
+                        .and_then(|c| c.get(&format!("{}GasFilm", st.id)))
+                        .map(|c| c.heat_rate)
+                        .unwrap_or(0.0)
                 },
             )
         })
@@ -437,7 +501,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                     let m2 = mx * mx;
                     (
                         ((mx * (1.0 + ((gamma - 1.0) / 2.0) * m2)) / (1.0 - m2))
-                            * (((gamma * m2) / 2.0) * (friction_f / d) + ((1.0 + gamma * m2) / (2.0 * t0x)) * dt0dx - d_adx / area),
+                            * (((gamma * m2) / 2.0) * (friction_f / d)
+                                + ((1.0 + gamma * m2) / (2.0 * t0x)) * dt0dx
+                                - d_adx / area),
                         dt0dx,
                     )
                 };
@@ -451,7 +517,14 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             let t = t0 / (1.0 + ((gamma - 1.0) / 2.0) * m * m);
             let v = m * (gamma * r_gas * t).sqrt();
             let rho = mdot_gas / (b.a * v);
-            out.push((b.id.clone(), Psi { p: rho * r_gas * t, t, m }));
+            out.push((
+                b.id.clone(),
+                Psi {
+                    p: rho * r_gas * t,
+                    t,
+                    m,
+                },
+            ));
         }
         out
     };
@@ -502,18 +575,40 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         }
     }
     let z_of = |id: &str| stations.iter().find(|s| s.id == id).unwrap().z;
-    let mut profile_fig = |n: usize, name: &str, title: &str, ylabel: &str, pick: &dyn Fn(&Psi) -> f64, pick_isen: &dyn Fn(&Isen) -> f64| -> Result<()> {
+    let mut profile_fig = |n: usize,
+                           name: &str,
+                           title: &str,
+                           ylabel: &str,
+                           pick: &dyn Fn(&Psi) -> f64,
+                           pick_isen: &dyn Fn(&Isen) -> f64|
+     -> Result<()> {
         let mut series = vec![
-            Series::line("frozen γ isentropic (geometric A/At)", isentropic.iter().map(|s| (s.z, pick_isen(s))).collect(), C_ANALYTIC),
+            Series::line(
+                "frozen γ isentropic (geometric A/At)",
+                isentropic.iter().map(|s| (s.z, pick_isen(s))).collect(),
+                C_ANALYTIC,
+            ),
             Series::markers(
                 "RK4 ODE, friction + wall heat (both legs)",
-                sub_leg.iter().chain(sup_leg.iter()).map(|(id, s)| (z_of(id), pick(s))).collect(),
+                sub_leg
+                    .iter()
+                    .chain(sup_leg.iter())
+                    .map(|(id, s)| (z_of(id), pick(s)))
+                    .collect(),
                 C_GREEN,
             )
             .marker(MarkerShape::Triangle),
             Series::markers(
-                if !artifact_ids.is_empty() { "solver (clean stations)" } else { "solver stations" },
-                stations.iter().filter(|st| !artifact_ids.contains(&st.id)).map(|st| (st.z, pick(&solved_at(st)))).collect(),
+                if !artifact_ids.is_empty() {
+                    "solver (clean stations)"
+                } else {
+                    "solver stations"
+                },
+                stations
+                    .iter()
+                    .filter(|st| !artifact_ids.contains(&st.id))
+                    .map(|st| (st.z, pick(&solved_at(st))))
+                    .collect(),
                 C_BLUE,
             )
             .marker(MarkerShape::Circle),
@@ -522,7 +617,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             series.push(
                 Series::markers(
                     "solver (transonic-artifact stations)",
-                    stations.iter().filter(|st| artifact_ids.contains(&st.id)).map(|st| (st.z, pick(&solved_at(st)))).collect(),
+                    stations
+                        .iter()
+                        .filter(|st| artifact_ids.contains(&st.id))
+                        .map(|st| (st.z, pick(&solved_at(st))))
+                        .collect(),
                     C_RED,
                 )
                 .marker(MarkerShape::Square),
@@ -532,18 +631,44 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             n,
             name,
             LineChart::new(title, "axial position z [m]", ylabel, series)
-                .legend(if name == "nozzle-mach" { Legend::TopLeft } else { Legend::TopRight })
+                .legend(if name == "nozzle-mach" {
+                    Legend::TopLeft
+                } else {
+                    Legend::TopRight
+                })
                 .style(style)
                 .render(),
         )
     };
-    profile_fig(4, "nozzle-pressure", "Nozzle static pressure: solver vs analytical references", "P [Pa]", &|s| s.p, &|s| s.p)?;
-    profile_fig(5, "nozzle-mach", "Nozzle Mach number: solver vs analytical references", "M", &|s| s.m, &|s| s.m)?;
-    profile_fig(6, "nozzle-temperature", "Nozzle static temperature: solver vs analytical references", "T [K]", &|s| s.t, &|s| s.t)?;
+    profile_fig(
+        4,
+        "nozzle-pressure",
+        "Nozzle static pressure: solver vs analytical references",
+        "P [Pa]",
+        &|s| s.p,
+        &|s| s.p,
+    )?;
+    profile_fig(
+        5,
+        "nozzle-mach",
+        "Nozzle Mach number: solver vs analytical references",
+        "M",
+        &|s| s.m,
+        &|s| s.m,
+    )?;
+    profile_fig(
+        6,
+        "nozzle-temperature",
+        "Nozzle static temperature: solver vs analytical references",
+        "T [K]",
+        &|s| s.t,
+        &|s| s.t,
+    )?;
 
     // Part 4 — wall stack
     ctx.log("Part 4 — wall stack resistance network");
-    let k_table = get_solid_material_table("ofhc-copper", SolidProperty::K).map_err(|e| Error::Network(e.to_string()))?;
+    let k_table = get_solid_material_table("ofhc-copper", SolidProperty::K)
+        .map_err(|e| Error::Network(e.to_string()))?;
     let copper_k = |t: f64| -> f64 {
         if t <= k_table[0][0] {
             return k_table[0][1];
@@ -589,7 +714,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         for _ in 0..20 {
             let gfr = (copper_k((tl + tf) / 2.0) * root.0) / root.1;
             let gft = (copper_k((tf + ts) / 2.0) * tip.0) / tip.1;
-            let mut a = [[gg + gb + gfr, -gfr, 0.0], [-gfr, gfr + gf + gft, -gft], [0.0, -gft, gft + gs]];
+            let mut a = [
+                [gg + gb + gfr, -gfr, 0.0],
+                [-gfr, gfr + gf + gft, -gft],
+                [0.0, -gft, gft + gs],
+            ];
             let mut rhs = [gg * tg + gb * tc, gf * tc, gs * tc];
             for c in 0..3 {
                 for r in c + 1..3 {
@@ -610,7 +739,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 }
                 x[r] = s / a[r][r];
             }
-            let d = f64::max(f64::max((x[0] - tl).abs(), (x[1] - tf).abs()), (x[2] - ts).abs());
+            let d = f64::max(
+                f64::max((x[0] - tl).abs(), (x[1] - tf).abs()),
+                (x[2] - ts).abs(),
+            );
             tl = x[0];
             tf = x[1];
             ts = x[2];
@@ -618,7 +750,13 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 break;
             }
         }
-        WallAn { tc, tl, tf, ts, q: gg * (tg - tl) }
+        WallAn {
+            tc,
+            tl,
+            tf,
+            ts,
+            q: gg * (tg - tl),
+        }
     };
     struct WallRow {
         id: String,
@@ -646,7 +784,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let mut wall_tmax_k: f64 = 0.0;
     let mut wall_qmax_rel: f64 = 0.0;
     for r in &wall_rows {
-        wall_tmax_k = wall_tmax_k.max((r.tl - r.an.tl).abs()).max((r.tf - r.an.tf).abs()).max((r.ts - r.an.ts).abs());
+        wall_tmax_k = wall_tmax_k
+            .max((r.tl - r.an.tl).abs())
+            .max((r.tf - r.an.tf).abs())
+            .max((r.ts - r.an.ts).abs());
         wall_qmax_rel = wall_qmax_rel.max((r.q - r.an.q).abs() / r.an.q.abs());
     }
     let cp_rp1 = 2000.0;
@@ -657,14 +798,18 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             + conds[&format!("{}ShellFilm", st.id)].heat_rate;
     }
     let mdot_fuel = res.branches["fuelInjector"].mdot;
-    let coolant_rise = mdot_fuel * cp_rp1 * (res.nodes["chamberCoolant"].temperature - res.nodes["fuelTank"].temperature);
+    let coolant_rise = mdot_fuel
+        * cp_rp1
+        * (res.nodes["chamberCoolant"].temperature - res.nodes["fuelTank"].temperature);
     let coolant_balance_err = (coolant_film_q - coolant_rise).abs() / coolant_rise;
     let (h_cool, fin_t, channel_h) = (15000.0, 0.001, 0.003);
     let throat_wall = wall_rows.iter().find(|r| r.id == "throat").unwrap();
     let k_fin = copper_k((throat_wall.an.tf + throat_wall.an.tc) / 2.0 + 0.0);
     let m_fin = ((2.0 * h_cool) / (k_fin * fin_t)).sqrt();
     let eta_fin_an = (m_fin * channel_h).tanh() / (m_fin * channel_h);
-    let wr = |f: &dyn Fn(&WallRow) -> f64| -> Vec<(f64, f64)> { wall_rows.iter().map(|r| (r.z, f(r))).collect() };
+    let wr = |f: &dyn Fn(&WallRow) -> f64| -> Vec<(f64, f64)> {
+        wall_rows.iter().map(|r| (r.z, f(r))).collect()
+    };
     write_fig(
         7,
         "wall-temps",
@@ -674,11 +819,14 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "T [K]",
             vec![
                 Series::line("inner liner — resistance network", wr(&|r| r.an.tl), C_RED),
-                Series::markers("inner liner — solver", wr(&|r| r.tl), C_RED).marker(MarkerShape::Circle),
+                Series::markers("inner liner — solver", wr(&|r| r.tl), C_RED)
+                    .marker(MarkerShape::Circle),
                 Series::line("fins — resistance network", wr(&|r| r.an.tf), C_ORANGE),
-                Series::markers("fins — solver", wr(&|r| r.tf), C_ORANGE).marker(MarkerShape::Triangle),
+                Series::markers("fins — solver", wr(&|r| r.tf), C_ORANGE)
+                    .marker(MarkerShape::Triangle),
                 Series::line("outer shell — resistance network", wr(&|r| r.an.ts), C_BLUE),
-                Series::markers("outer shell — solver", wr(&|r| r.ts), C_BLUE).marker(MarkerShape::Square),
+                Series::markers("outer shell — solver", wr(&|r| r.ts), C_BLUE)
+                    .marker(MarkerShape::Square),
                 Series::line("RP-1 coolant (per station)", wr(&|r| r.an.tc), C_GREEN).dash("5 3"),
             ],
         )
@@ -688,7 +836,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     )?;
     let area_of_film = |id: &str| -> f64 {
         let c = find(conductors_v, &format!("{id}GasFilm")).unwrap();
-        if c["type"]["kind"] == "convection" { jf(&c["type"]["area"]) } else { 1.0 }
+        if c["type"]["kind"] == "convection" {
+            jf(&c["type"]["area"])
+        } else {
+            1.0
+        }
     };
     write_fig(
         8,
@@ -698,9 +850,23 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "axial position z [m]",
             "q'' [kW/m²]",
             vec![
-                Series::line("resistance network", wall_rows.iter().map(|r| (r.z, r.an.q / area_of_film(&r.id) / 1000.0)).collect(), C_ANALYTIC),
-                Series::markers("solver", wall_rows.iter().map(|r| (r.z, r.q / area_of_film(&r.id) / 1000.0)).collect(), C_BLUE)
-                    .marker(MarkerShape::Circle),
+                Series::line(
+                    "resistance network",
+                    wall_rows
+                        .iter()
+                        .map(|r| (r.z, r.an.q / area_of_film(&r.id) / 1000.0))
+                        .collect(),
+                    C_ANALYTIC,
+                ),
+                Series::markers(
+                    "solver",
+                    wall_rows
+                        .iter()
+                        .map(|r| (r.z, r.q / area_of_film(&r.id) / 1000.0))
+                        .collect(),
+                    C_BLUE,
+                )
+                .marker(MarkerShape::Circle),
             ],
         )
         .legend(Legend::TopRight)
@@ -715,7 +881,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let t_config = models::example("lox-rp-1-thruster-transient-startup")?;
     let t_res = solve_transient(&t_config)?;
     if !t_res.converged {
-        return Err(Error::Network("transient thruster solve did not converge".into()));
+        return Err(Error::Network(
+            "transient thruster solve did not converge".into(),
+        ));
     }
     let t_jn = &t_res.junctions.as_ref().unwrap()["mainCombustor"];
     let t_times = &t_res.times;
@@ -726,7 +894,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let mut raw = serde_json::to_value(&t_config).map_err(|e| Error::Network(e.to_string()))?;
     raw["settings"]["mode"] = json!("steady");
     for id in ["loxTank", "fuelTank"] {
-        let n = raw["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == id).unwrap();
+        let n = raw["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|n| n["id"] == id)
+            .unwrap();
         n.as_object_mut().unwrap().remove("pressureSchedule");
         n["pressure"] = json!(feed_psi_final * psi);
     }
@@ -736,10 +909,13 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let ramp_end_idx = t_times.iter().position(|t| *t >= 1.0).unwrap();
     let held_p = &t_chamber_p[ramp_end_idx..];
     let held_spread = (max_of(held_p) - super::min_of(held_p)) / held_p[0];
-    let pc_quasi_err = (t_chamber_p[t_last] - t_steady_ref.nodes["chamber"].pressure).abs() / t_steady_ref.nodes["chamber"].pressure;
+    let pc_quasi_err = (t_chamber_p[t_last] - t_steady_ref.nodes["chamber"].pressure).abs()
+        / t_steady_ref.nodes["chamber"].pressure;
     let t0_quasi_err = (t_jn.gas.t0[t_last] - t_steady_jn.gas.t0).abs() / t_steady_jn.gas.t0;
-    let of_quasi_err = (t_jn.of.as_ref().unwrap()[t_last] - t_steady_jn.of.unwrap()).abs() / t_steady_jn.of.unwrap();
-    let exhaust_spread = (max_of(t_exhaust_p) - super::min_of(t_exhaust_p)) / (t_exhaust_p.iter().fold(0.0, |a, b| a + b) / t_exhaust_p.len() as f64);
+    let of_quasi_err = (t_jn.of.as_ref().unwrap()[t_last] - t_steady_jn.of.unwrap()).abs()
+        / t_steady_jn.of.unwrap();
+    let exhaust_spread = (max_of(t_exhaust_p) - super::min_of(t_exhaust_p))
+        / (t_exhaust_p.iter().fold(0.0, |a, b| a + b) / t_exhaust_p.len() as f64);
     let t_end_time = t_config.settings.end_time.unwrap();
     write_fig(
         9,
@@ -750,18 +926,39 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "P [kPa]",
             vec![
                 {
-                    let mut s = Series::new("LOX/RP-1 feed pressure (authored schedule)", t_times.iter().enumerate().map(|(i, t)| (*t, t_lox_p[i] / 1e3)).collect(), C_BLUE, Mode::Both);
+                    let mut s = Series::new(
+                        "LOX/RP-1 feed pressure (authored schedule)",
+                        t_times
+                            .iter()
+                            .enumerate()
+                            .map(|(i, t)| (*t, t_lox_p[i] / 1e3))
+                            .collect(),
+                        C_BLUE,
+                        Mode::Both,
+                    );
                     s.marker = Some(MarkerShape::Square);
                     s
                 },
                 {
-                    let mut s = Series::new("chamber pressure Pc (solved)", t_times.iter().enumerate().map(|(i, t)| (*t, t_chamber_p[i] / 1e3)).collect(), C_RED, Mode::Both);
+                    let mut s = Series::new(
+                        "chamber pressure Pc (solved)",
+                        t_times
+                            .iter()
+                            .enumerate()
+                            .map(|(i, t)| (*t, t_chamber_p[i] / 1e3))
+                            .collect(),
+                        C_RED,
+                        Mode::Both,
+                    );
                     s.marker = Some(MarkerShape::Circle);
                     s
                 },
                 Series::line(
                     "steady Pc at the fully-ramped feed pressure",
-                    vec![(0.0, t_steady_ref.nodes["chamber"].pressure / 1e3), (2.0, t_steady_ref.nodes["chamber"].pressure / 1e3)],
+                    vec![
+                        (0.0, t_steady_ref.nodes["chamber"].pressure / 1e3),
+                        (2.0, t_steady_ref.nodes["chamber"].pressure / 1e3),
+                    ],
                     C_RED,
                 )
                 .dash("5 3"),
@@ -773,8 +970,17 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     )?;
 
     // Report
-    let fig = |n: usize, caption: &str| format!("![Figure {n}](figures/combustion/{})\n\n*Figure {n}. {caption}*", fig_files[n]);
-    let mut artifact_list: Vec<&str> = stations.iter().filter(|s| artifact_ids.contains(&s.id)).map(|s| s.id.as_str()).collect();
+    let fig = |n: usize, caption: &str| {
+        format!(
+            "![Figure {n}](figures/combustion/{})\n\n*Figure {n}. {caption}*",
+            fig_files[n]
+        )
+    };
+    let mut artifact_list: Vec<&str> = stations
+        .iter()
+        .filter(|s| artifact_ids.contains(&s.id))
+        .map(|s| s.id.as_str())
+        .collect();
     artifact_list.dedup();
     let sonic_set_prose = if !artifact_ids.is_empty() {
         format!("all but the sonic-point set {}", artifact_list.join(", "))
@@ -785,124 +991,162 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         wall_rows.iter().map(|r| {
             format!(
                 "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
-                r.id, fixed(r.an.tl, 1), fixed(r.tl, 1), fixed(r.an.tf, 1), fixed(r.tf, 1), fixed(r.an.ts, 1), fixed(r.ts, 1),
-                fixed(r.an.q / 1000.0, 2), fixed(r.q / 1000.0, 2)
+                r.id,
+                fixed(r.an.tl, 1),
+                fixed(r.tl, 1),
+                fixed(r.an.tf, 1),
+                fixed(r.tf, 1),
+                fixed(r.an.ts, 1),
+                fixed(r.ts, 1),
+                fixed(r.an.q / 1000.0, 2),
+                fixed(r.q / 1000.0, 2)
             )
         }),
         "\n",
     );
     let slots: Vec<String> = vec![
-        stations.len().to_string(),                                                  // 0
-        p2(max_of(&[sub_stats.1, sub_stats.2, sub_stats.3])),                         // 1
-        p2(sup_stats.1),                                                             // 2
-        p2(mdot_excess.abs()),                                                       // 3
-        exponential(wall_tmax_k, 1),                                                 // 4
-        p2(f64::max(pc_quasi_err, t0_quasi_err)),                                    // 5
-        num(eff),                                                                    // 6
-        sig(jn.pc / 1e3, 5),                                                         // 7
-        fixed(jn.of.unwrap(), 4),                                                    // 8
-        fixed(jn.mdot_by_role["oxidizer"], 5),                                       // 9
-        fixed(jn.mdot_by_role["fuel"], 5),                                           // 10
-        fixed(jn.gas.t0, 1),                                                         // 11
-        fixed(gamma, 4),                                                             // 12
-        fixed(r_gas, 2),                                                             // 13
-        npc.to_string(),                                                             // 14
-        nof.to_string(),                                                             // 15
-        sig(bounds.pc_min_pa / 1e5, 3),                                              // 16
-        sig(bounds.pc_max_pa / 1e5, 3),                                              // 17
-        num(bounds.of_min),                                                          // 18
-        num(bounds.of_max),                                                          // 19
-        p2(cp_err_max),                                                              // 20
-        p2(cstar_gap_max),                                                           // 21
-        sig(cstar_gap_at.0 / 1e5, 3),                                                // 22
-        fixed(cstar_gap_at.1, 2),                                                    // 23
-        p2(cstar_gap_at_op),                                                         // 24
-        fixed(peak_t0.0, 2),                                                         // 25
-        fixed(peak_t0.1, 0),                                                         // 26
-        fixed(peak_cstar.0, 2),                                                      // 27
-        fixed(peak_cstar.1, 0),                                                      // 28
-        fig(1, "Adiabatic chamber temperature vs mixture ratio at three chamber pressures (CEA equilibrium tables)."), // 29
-        fig(2, "Product isentropic exponent γ_s vs mixture ratio."),                 // 30
-        fig(3, "Characteristic velocity at 10 bar: tabulated c\\* (markers) against the frozen closed form √(R·T0)/Γ(γ) evaluated from the tabulated state (line)."), // 31
-        fixed(res.nodes["chamber"].temperature, 2),                                  // 32
-        fixed(eff * jn.gas.t0, 2),                                                   // 33
-        p2(closure_err),                                                             // 34
-        fixed(ox_check.0, 6),                                                        // 35
-        fixed(ox_check.1, 6),                                                        // 36
-        p2(ox_check.2),                                                              // 37
-        fixed(fuel_check.0, 6),                                                      // 38
-        fixed(fuel_check.1, 6),                                                      // 39
-        p2(fuel_check.2),                                                            // 40
-        sig(p0 / 1e3, 5),                                                            // 41
-        fixed(t0_stag, 1),                                                           // 42
-        fixed(mdot_ideal, 5),                                                        // 43
-        fixed(mdot_gas, 5),                                                          // 44
-        if mdot_excess > 0.0 { "more" } else { "less" }.into(),                      // 45
-        fixed(cstar_emergent, 1),                                                    // 46
-        p2(cstar_err.abs()),                                                         // 47
-        if cstar_err < 0.0 { "below" } else { "above" }.into(),                      // 48
-        fixed(cstar_ref, 1),                                                         // 49
-        p2(0.0571),                                                                  // 50
-        p2(0.058),                                                                   // 51
-        p2(0.0143),                                                                  // 52
-        sig(twin.0 / 1e3, 6),                                                        // 53
-        fixed(twin.1, 6),                                                            // 54
-        fixed(twin.2, 6),                                                            // 55
-        pct((jn.pc - twin.0).abs() / twin.0, 3),                                     // 56
-        pct((jn.mdot_by_role["oxidizer"] - twin.1).abs() / twin.1, 3),               // 57
-        pct((jn.mdot_by_role["fuel"] - twin.2).abs() / twin.2, 3),                   // 58
-        num(friction_f),                                                             // 59
-        sub_end_id,                                                                  // 60
-        num(sub_leg_max_m),                                                          // 61
-        sup_start_id,                                                                // 62
-        last_station_id,                                                             // 63
-        num(sup_leg_min_m),                                                          // 64
-        sub_stats.0.to_string(),                                                     // 65
-        p2(sub_stats.1),                                                             // 66
-        p2(sub_stats.2),                                                             // 67
-        p2(sub_stats.3),                                                             // 68
-        sup_stats.0.to_string(),                                                     // 69
-        p2(sup_stats.2),                                                             // 70
-        p2(sup_stats.3),                                                             // 71
-        sonic_set_prose,                                                             // 72
-        p2(isen_max_p),                                                              // 73
-        isen_max_p_id,                                                               // 74
-        fig(4, &format!("Static pressure along the nozzle: frozen-γ isentrope (line), RK4 ODE with friction and wall heat (triangles), solver stations (circles{}).", if !artifact_ids.is_empty() { "; sonic-point stations as red squares" } else { "" })), // 75
-        fig(5, "Mach number along the nozzle (derived from solved ṁ, P, T). The sonic transition falls inside a near-throat segment and is smeared first-order across it; the profile stays monotone through the throat."), // 76
-        fig(6, "Static temperature along the nozzle."),                              // 77
-        wall_rows.len().to_string(),                                                 // 78
-        p2(wall_qmax_rel),                                                           // 79
-        fixed(coolant_film_q / 1e3, 2),                                              // 80
-        (wall_rows.len() * 3).to_string(),                                           // 81
-        fixed(coolant_rise / 1e3, 2),                                                // 82
-        p2(coolant_balance_err),                                                     // 83
-        fixed(conds["chamberGasFilm"].heat_rate / 1e3, 2),                           // 84
-        fixed(eta_fin_an, 3),                                                        // 85
-        fixed(m_fin, 1),                                                             // 86
-        wall_table_rows,                                                             // 87
-        fig(7, "Wall stack temperatures along the engine: analytic resistance network (lines) vs solver solid nodes (markers); dashed line is the per-station coolant temperature."), // 88
-        fig(8, "Gas-side wall heat flux along the engine: resistance network (line) vs solver (markers). The peak sits at the throat, as the (Dt/D)^1.8 film scaling dictates."), // 89
-        "100".into(),                                                                // 90
-        num(feed_psi_final),                                                         // 91
-        sig(t_chamber_p[t_last] / 1e3, 5),                                           // 92
-        sig(t_steady_ref.nodes["chamber"].pressure / 1e3, 5),                        // 93
-        p2(pc_quasi_err),                                                            // 94
-        fixed(t_jn.gas.t0[t_last], 1),                                               // 95
-        fixed(t_steady_jn.gas.t0, 1),                                                // 96
-        p2(t0_quasi_err),                                                            // 97
-        fixed(t_jn.of.as_ref().unwrap()[t_last], 4),                                 // 98
-        fixed(t_steady_jn.of.unwrap(), 4),                                           // 99
-        p2(of_quasi_err),                                                            // 100
-        t_times.len().to_string(),                                                   // 101
-        num(t_config.settings.dt.unwrap()),                                          // 102
-        num(t_end_time),                                                             // 103
-        p2(held_spread),                                                             // 104
-        sig(t_lox_p[0] / psi, 4),                                                    // 105
-        sig(t_lox_p[t_last] / psi, 4),                                               // 106
-        p2(exhaust_spread),                                                          // 107
-        fig(9, &format!("Feed and chamber pressure vs time through the {}-second startup ramp: the chamber (red) tracks the feed (blue) quasi-statically, converging onto the steady solution at the fully-ramped feed pressure (dashed) by the end of the hold.", num(t_end_time))), // 108
-        p2(f64::max(ox_check.2, fuel_check.2)),                                      // 109
-        p2(max_of(&[pc_quasi_err, t0_quasi_err, of_quasi_err])),                     // 110
+        stations.len().to_string(),                           // 0
+        p2(max_of(&[sub_stats.1, sub_stats.2, sub_stats.3])), // 1
+        p2(sup_stats.1),                                      // 2
+        p2(mdot_excess.abs()),                                // 3
+        exponential(wall_tmax_k, 1),                          // 4
+        p2(f64::max(pc_quasi_err, t0_quasi_err)),             // 5
+        num(eff),                                             // 6
+        sig(jn.pc / 1e3, 5),                                  // 7
+        fixed(jn.of.unwrap(), 4),                             // 8
+        fixed(jn.mdot_by_role["oxidizer"], 5),                // 9
+        fixed(jn.mdot_by_role["fuel"], 5),                    // 10
+        fixed(jn.gas.t0, 1),                                  // 11
+        fixed(gamma, 4),                                      // 12
+        fixed(r_gas, 2),                                      // 13
+        npc.to_string(),                                      // 14
+        nof.to_string(),                                      // 15
+        sig(bounds.pc_min_pa / 1e5, 3),                       // 16
+        sig(bounds.pc_max_pa / 1e5, 3),                       // 17
+        num(bounds.of_min),                                   // 18
+        num(bounds.of_max),                                   // 19
+        p2(cp_err_max),                                       // 20
+        p2(cstar_gap_max),                                    // 21
+        sig(cstar_gap_at.0 / 1e5, 3),                         // 22
+        fixed(cstar_gap_at.1, 2),                             // 23
+        p2(cstar_gap_at_op),                                  // 24
+        fixed(peak_t0.0, 2),                                  // 25
+        fixed(peak_t0.1, 0),                                  // 26
+        fixed(peak_cstar.0, 2),                               // 27
+        fixed(peak_cstar.1, 0),                               // 28
+        fig(
+            1,
+            "Adiabatic chamber temperature vs mixture ratio at three chamber pressures (CEA equilibrium tables).",
+        ), // 29
+        fig(2, "Product isentropic exponent γ_s vs mixture ratio."), // 30
+        fig(
+            3,
+            "Characteristic velocity at 10 bar: tabulated c\\* (markers) against the frozen closed form √(R·T0)/Γ(γ) evaluated from the tabulated state (line).",
+        ), // 31
+        fixed(res.nodes["chamber"].temperature, 2),           // 32
+        fixed(eff * jn.gas.t0, 2),                            // 33
+        p2(closure_err),                                      // 34
+        fixed(ox_check.0, 6),                                 // 35
+        fixed(ox_check.1, 6),                                 // 36
+        p2(ox_check.2),                                       // 37
+        fixed(fuel_check.0, 6),                               // 38
+        fixed(fuel_check.1, 6),                               // 39
+        p2(fuel_check.2),                                     // 40
+        sig(p0 / 1e3, 5),                                     // 41
+        fixed(t0_stag, 1),                                    // 42
+        fixed(mdot_ideal, 5),                                 // 43
+        fixed(mdot_gas, 5),                                   // 44
+        if mdot_excess > 0.0 { "more" } else { "less" }.into(), // 45
+        fixed(cstar_emergent, 1),                             // 46
+        p2(cstar_err.abs()),                                  // 47
+        if cstar_err < 0.0 { "below" } else { "above" }.into(), // 48
+        fixed(cstar_ref, 1),                                  // 49
+        p2(0.0571),                                           // 50
+        p2(0.058),                                            // 51
+        p2(0.0143),                                           // 52
+        sig(twin.0 / 1e3, 6),                                 // 53
+        fixed(twin.1, 6),                                     // 54
+        fixed(twin.2, 6),                                     // 55
+        pct((jn.pc - twin.0).abs() / twin.0, 3),              // 56
+        pct((jn.mdot_by_role["oxidizer"] - twin.1).abs() / twin.1, 3), // 57
+        pct((jn.mdot_by_role["fuel"] - twin.2).abs() / twin.2, 3), // 58
+        num(friction_f),                                      // 59
+        sub_end_id,                                           // 60
+        num(sub_leg_max_m),                                   // 61
+        sup_start_id,                                         // 62
+        last_station_id,                                      // 63
+        num(sup_leg_min_m),                                   // 64
+        sub_stats.0.to_string(),                              // 65
+        p2(sub_stats.1),                                      // 66
+        p2(sub_stats.2),                                      // 67
+        p2(sub_stats.3),                                      // 68
+        sup_stats.0.to_string(),                              // 69
+        p2(sup_stats.2),                                      // 70
+        p2(sup_stats.3),                                      // 71
+        sonic_set_prose,                                      // 72
+        p2(isen_max_p),                                       // 73
+        isen_max_p_id,                                        // 74
+        fig(
+            4,
+            &format!(
+                "Static pressure along the nozzle: frozen-γ isentrope (line), RK4 ODE with friction and wall heat (triangles), solver stations (circles{}).",
+                if !artifact_ids.is_empty() {
+                    "; sonic-point stations as red squares"
+                } else {
+                    ""
+                }
+            ),
+        ), // 75
+        fig(
+            5,
+            "Mach number along the nozzle (derived from solved ṁ, P, T). The sonic transition falls inside a near-throat segment and is smeared first-order across it; the profile stays monotone through the throat.",
+        ), // 76
+        fig(6, "Static temperature along the nozzle."),       // 77
+        wall_rows.len().to_string(),                          // 78
+        p2(wall_qmax_rel),                                    // 79
+        fixed(coolant_film_q / 1e3, 2),                       // 80
+        (wall_rows.len() * 3).to_string(),                    // 81
+        fixed(coolant_rise / 1e3, 2),                         // 82
+        p2(coolant_balance_err),                              // 83
+        fixed(conds["chamberGasFilm"].heat_rate / 1e3, 2),    // 84
+        fixed(eta_fin_an, 3),                                 // 85
+        fixed(m_fin, 1),                                      // 86
+        wall_table_rows,                                      // 87
+        fig(
+            7,
+            "Wall stack temperatures along the engine: analytic resistance network (lines) vs solver solid nodes (markers); dashed line is the per-station coolant temperature.",
+        ), // 88
+        fig(
+            8,
+            "Gas-side wall heat flux along the engine: resistance network (line) vs solver (markers). The peak sits at the throat, as the (Dt/D)^1.8 film scaling dictates.",
+        ), // 89
+        "100".into(),                                         // 90
+        num(feed_psi_final),                                  // 91
+        sig(t_chamber_p[t_last] / 1e3, 5),                    // 92
+        sig(t_steady_ref.nodes["chamber"].pressure / 1e3, 5), // 93
+        p2(pc_quasi_err),                                     // 94
+        fixed(t_jn.gas.t0[t_last], 1),                        // 95
+        fixed(t_steady_jn.gas.t0, 1),                         // 96
+        p2(t0_quasi_err),                                     // 97
+        fixed(t_jn.of.as_ref().unwrap()[t_last], 4),          // 98
+        fixed(t_steady_jn.of.unwrap(), 4),                    // 99
+        p2(of_quasi_err),                                     // 100
+        t_times.len().to_string(),                            // 101
+        num(t_config.settings.dt.unwrap()),                   // 102
+        num(t_end_time),                                      // 103
+        p2(held_spread),                                      // 104
+        sig(t_lox_p[0] / psi, 4),                             // 105
+        sig(t_lox_p[t_last] / psi, 4),                        // 106
+        p2(exhaust_spread),                                   // 107
+        fig(
+            9,
+            &format!(
+                "Feed and chamber pressure vs time through the {}-second startup ramp: the chamber (red) tracks the feed (blue) quasi-statically, converging onto the steady solution at the fully-ramped feed pressure (dashed) by the end of the hold.",
+                num(t_end_time)
+            ),
+        ), // 108
+        p2(f64::max(ox_check.2, fuel_check.2)),               // 109
+        p2(max_of(&[pc_quasi_err, t0_quasi_err, of_quasi_err])), // 110
     ];
     ctx.write_report("combustion-report.md", &render(T0, &slots))
 }

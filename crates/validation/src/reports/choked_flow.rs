@@ -62,10 +62,13 @@ fn exclusion_table(rows: &[&ChokedFlowPoint]) -> String {
         }
         *counts.entry(k).or_insert(0) += 1;
     }
-    let mut entries: Vec<(String, usize)> = order.into_iter().map(|k| {
-        let v = counts[&k];
-        (k, v)
-    }).collect();
+    let mut entries: Vec<(String, usize)> = order
+        .into_iter()
+        .map(|k| {
+            let v = counts[&k];
+            (k, v)
+        })
+        .collect();
     // Stable sort, descending by count (JS sort is stable).
     entries.sort_by(|a, b| b.1.cmp(&a.1));
     join(entries.iter().map(|(k, v)| format!("| {k} | {v} |")), "\n")
@@ -93,7 +96,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let n2 = RealFluid::new("Nitrogen")?;
     let ch4 = RealFluid::new("Methane")?;
     let fluid_of = |name: ChokedFluid| -> &RealFluid {
-        if name == ChokedFluid::Methane { &ch4 } else { &n2 }
+        if name == ChokedFluid::Methane {
+            &ch4
+        } else {
+            &n2
+        }
     };
 
     let noz_rows = nozzle_points()?;
@@ -107,7 +114,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     }
     let mut ori_at_pb = Vec::new();
     for p in &ori_usable {
-        ori_at_pb.push(predict(&solve_steady, p, Some(ClosureName::OrificeAtMeasuredPb))?);
+        ori_at_pb.push(predict(
+            &solve_steady,
+            p,
+            Some(ClosureName::OrificeAtMeasuredPb),
+        )?);
     }
     let mut ori_choked = Vec::new();
     for p in &ori_usable {
@@ -144,10 +155,16 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
 
     let regime_stats = |rs: &[ChokedFlowResult], reg: InletRegime| Stats {
         model: ratio_stats(
-            &rs.iter().filter(|r| r.regime == reg).map(ratio).collect::<Vec<_>>(),
+            &rs.iter()
+                .filter(|r| r.regime == reg)
+                .map(ratio)
+                .collect::<Vec<_>>(),
         ),
         hem: ratio_stats(
-            &rs.iter().filter(|r| r.regime == reg).map(hem_ratio).collect::<Vec<_>>(),
+            &rs.iter()
+                .filter(|r| r.regime == reg)
+                .map(hem_ratio)
+                .collect::<Vec<_>>(),
         ),
     };
 
@@ -172,7 +189,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             geom_rows.push(format!(
                 "| {} | {} | {} | {} | {} | {} | {}–{} | {} | {}–{} |",
                 g.as_str(),
-                if fl == ChokedFluid::Methane { "CH₄" } else { "N₂" },
+                if fl == ChokedFluid::Methane {
+                    "CH₄"
+                } else {
+                    "N₂"
+                },
                 reg.as_str(),
                 sel[0].closure.as_str(),
                 m.n,
@@ -238,8 +259,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let sat_oc = s(&ori_choked, INLET_REGIMES[1]);
 
     // Where in the near-saturated band the large errors sit.
-    let near_sat: Vec<&ChokedFlowResult> =
-        nozzle.iter().filter(|r| r.regime == INLET_REGIMES[1]).collect();
+    let near_sat: Vec<&ChokedFlowResult> = nozzle
+        .iter()
+        .filter(|r| r.regime == INLET_REGIMES[1])
+        .collect();
     let mut near_close = Vec::new();
     let mut near_far = Vec::new();
     for r in &near_sat {
@@ -281,7 +304,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         hord.push(evaluate_hord(&solve_steady, &r)?);
     }
     let hord_converged = hord.iter().all(|r| r.converged);
-    let pv_err: Vec<f64> = hord.iter().map(|r| (r.pv - r.run.pv_tab).abs() / r.run.pv_tab).collect();
+    let pv_err: Vec<f64> = hord
+        .iter()
+        .map(|r| (r.pv - r.run.pv_tab).abs() / r.run.pv_tab)
+        .collect();
     let depression_c: Vec<f64> = hord.iter().map(|r| (r.pv - r.p_c) / r.pv).collect();
     let depression_min: Vec<f64> = hord.iter().map(|r| (r.pv - r.p_min) / r.pv).collect();
     let g_ratio: Vec<f64> = hord.iter().map(|r| r.g_closure / r.g_at_pc).collect();
@@ -321,10 +347,18 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             vec![
                 Series::line("y = 1", pts(&[(0.0, 1.0), (1.0, 1.0)]), C::REF),
                 Series::markers("HEM reference", liq_hem, C::ORANGE).marker(MarkerShape::Triangle),
-                Series::markers("OpenFLUME cavitatingVenturi (choked, Cd = 1)", liq_model, C::BLUE)
-                    .marker(MarkerShape::Circle),
-                Series::line("P₀/Pv = 2 regime boundary", pts(&[(0.5, 0.0), (0.5, 1.4)]), C::GREY)
-                    .dash("4 4"),
+                Series::markers(
+                    "OpenFLUME cavitatingVenturi (choked, Cd = 1)",
+                    liq_model,
+                    C::BLUE,
+                )
+                .marker(MarkerShape::Circle),
+                Series::line(
+                    "P₀/Pv = 2 regime boundary",
+                    pts(&[(0.5, 0.0), (0.5, 1.4)]),
+                    C::GREY,
+                )
+                .dash("4 4"),
             ],
         )
         .legend(Legend::BottomLeft)
@@ -346,7 +380,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Reduced stagnation temperature T₀/Tc",
             "G (model) / G (measured)",
             vec![
-                Series::line("y = 1", pts(&[(min_of(&hot_tr), 1.0), (max_of(&hot_tr), 1.0)]), C::REF),
+                Series::line(
+                    "y = 1",
+                    pts(&[(min_of(&hot_tr), 1.0), (max_of(&hot_tr), 1.0)]),
+                    C::REF,
+                ),
                 Series::markers(
                     "OpenFLUME orifice (κ = c²ρ/P, Cd = 1)",
                     hot_noz.iter().map(|r| (tr(r), ratio(r))).collect(),
@@ -457,10 +495,16 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Inlet temperature T₀ [K]",
             "Pressure [kPa]",
             vec![
-                Series::line("Pv(T₀), OpenFLUME (closure throat pressure)", hord_pv, C::REF),
+                Series::line(
+                    "Pv(T₀), OpenFLUME (closure throat pressure)",
+                    hord_pv,
+                    C::REF,
+                ),
                 Series::markers(
                     "Pv(T₀), tabulated",
-                    hord.iter().map(|r| (r.run.t0, r.run.pv_tab / 1e3)).collect(),
+                    hord.iter()
+                        .map(|r| (r.run.t0, r.run.pv_tab / 1e3))
+                        .collect(),
                     C::REF,
                 )
                 .marker(MarkerShape::Diamond),
@@ -530,92 +574,107 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     sorted_pv.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let _ = pv_vec;
     let slots: Vec<String> = vec![
-        (nozzle.len() + ori_usable.len()).to_string(),                                // 0
-        nozzle.len().to_string(),                                                     // 1
-        ori_usable.len().to_string(),                                                 // 2
-        hord.len().to_string(),                                                       // 3
-        f3(m(&sub_n).median),                                                         // 4
-        f3(m(&sub_n).min),                                                            // 5
-        f3(m(&sub_n).max),                                                            // 6
-        f3(m(&gas_n).min),                                                            // 7
-        f3(m(&gas_n).max),                                                            // 8
-        f3(m(&sat_n).median),                                                         // 9
-        f3(m(&sat_n).min),                                                            // 10
-        pct(m(&sup_n).median - 1.0, 0),                                               // 11
-        pct(m(&sup_n).max - 1.0, 0),                                                  // 12
-        f3(h(&sup_n).median),                                                         // 13
-        num(CD_SHARP_ORIFICE),                                                        // 14
-        pct(m(&sub_o).min - 1.0, 1),                                                  // 15
-        pct(m(&sub_o).max - 1.0, 1),                                                  // 16
-        fixed(100.0 * min_max(&depression_c).0, 0),                                   // 17
-        fixed(100.0 * min_max(&depression_c).1, 0),                                   // 18
-        fixed(100.0 * (1.0 - min_max(&g_ratio).1), 0),                                // 19
-        fixed(100.0 * (1.0 - min_max(&g_ratio).0), 0),                                // 20
-        per_table,                                                                    // 21
-        ori_rows.len().to_string(),                                                   // 22
-        exclusion_table(&all_rows),                                                   // 23
-        f3(cd_range.0),                                                               // 24
-        f3(cd_range.1),                                                               // 25
-        fixed(tc_n2, 2),                                                              // 26
-        fixed(pc_n2 / 1e6, 3),                                                        // 27
-        fixed(tc_ch4, 2),                                                             // 28
-        INLET_REGIMES[0].as_str().into(),                                             // 29
-        INLET_REGIMES[1].as_str().into(),                                             // 30
-        INLET_REGIMES[2].as_str().into(),                                             // 31
-        INLET_REGIMES[3].as_str().into(),                                             // 32
-        num(CD_NOZZLE),                                                               // 33
-        if all_converged { "All" } else { "Not all" }.into(),                         // 34
-        (nozzle.len() + 2 * ori_usable.len()).to_string(),                            // 35
-        nozzle_summary,                                                               // 36
-        geom_rows,                                                                    // 37
-        pct(m(&sub_n).median - 1.0, 1),                                               // 38
-        pct(m(&sub_n).min - 1.0, 1),                                                  // 39
-        pct(m(&sub_n).max - 1.0, 1),                                                  // 40
-        f3(h(&sub_n).median),                                                         // 41
-        f3(far_stats.median),                                                         // 42
-        f3(far_stats.min),                                                            // 43
-        f3(far_stats.max),                                                            // 44
-        far_stats.n.to_string(),                                                      // 45
-        f3(close_stats.median),                                                       // 46
-        f3(close_stats.min),                                                          // 47
-        f3(close_stats.max),                                                          // 48
-        close_stats.n.to_string(),                                                    // 49
-        f3(close_hem.median),                                                         // 50
-        fixed(1.0 / close_stats.min, 1),                                              // 51
-        fixed(1.0 / close_hem.min, 1),                                                // 52
-        fig(1, "Liquid inlets, all four nozzles: OpenFLUME's choked-liquid closure (C_d = 1) and the HEM reference against measurement, plotted against the inlet saturation ratio P_v(T₀)/P₀. Points right of the dashed line are near-saturated (P₀ < 2P_v)."), // 53
-        pct(m(&sup_n).median - 1.0, 1),                                               // 54
-        pct(m(&sup_n).min - 1.0, 1),                                                  // 55
-        pct(m(&sup_n).max - 1.0, 1),                                                  // 56
-        f3(h(&sup_n).min),                                                            // 57
-        f3(h(&sup_n).max),                                                            // 58
-        pct(m(&gas_n).min - 1.0, 1),                                                  // 59
-        pct(m(&gas_n).max - 1.0, 1),                                                  // 60
-        fig(2, "Supercritical and gaseous inlets, all nozzles: OpenFLUME's expansibility closure (κ frozen at the inlet state, C_d = 1) and the HEM reference against measurement."), // 61
-        fig(3, "All usable nozzle points: OpenFLUME's primary closure against the measured maximum mass flux, by inlet regime (dashed: ±10 %)."), // 62
-        orifice_summary,                                                              // 63
-        pct(m(&sat_o).min - 1.0, 1),                                                  // 64
-        pct(m(&sat_o).max - 1.0, 1),                                                  // 65
-        f3(min_of(&y_cold)),                                                          // 66
-        f3(max_of(&y_cold)),                                                          // 67
-        f3(min_of(&y_warm)),                                                          // 68
-        f3(max_of(&y_warm)),                                                          // 69
-        f3(m(&sub_oc).median),                                                        // 70
-        f3(m(&sat_oc).median),                                                        // 71
-        f3(h(&sub_oc).median),                                                        // 72
-        f3(h(&sat_oc).median),                                                        // 73
-        fig(4, "Sharp-edged orifice, liquid nitrogen: the orifice closure at the measured back pressure, the choked-at-P_v closure and HEM, all with C_d = 0.61, against measurement."), // 74
-        if hord_converged { "All" } else { "Not all" }.into(),                        // 75
-        fixed(100.0 * max_of(&pv_err), 2),                                            // 76
-        fixed(100.0 * sorted_pv[sorted_pv.len() / 2], 2),                             // 77
-        fixed(100.0 * min_max(&depression_min).0, 0),                                 // 78
-        fixed(100.0 * min_max(&depression_min).1, 0),                                 // 79
-        f3(min_max(&port2_sat).0),                                                    // 80
-        f3(min_max(&port2_sat).1),                                                    // 81
-        f3(min_max(&downstream_sat).1),                                               // 82
-        f3(min_max(&g_ratio).0),                                                      // 83
-        f3(min_max(&g_ratio).1),                                                      // 84
-        fig(5, "Hord's liquid-hydrogen venturi: the closure's throat pressure P_v(T₀) (OpenFLUME and tabulated) against the measured cavity pressure at the leading edge and the minimum over all ports."), // 85
+        (nozzle.len() + ori_usable.len()).to_string(), // 0
+        nozzle.len().to_string(),                      // 1
+        ori_usable.len().to_string(),                  // 2
+        hord.len().to_string(),                        // 3
+        f3(m(&sub_n).median),                          // 4
+        f3(m(&sub_n).min),                             // 5
+        f3(m(&sub_n).max),                             // 6
+        f3(m(&gas_n).min),                             // 7
+        f3(m(&gas_n).max),                             // 8
+        f3(m(&sat_n).median),                          // 9
+        f3(m(&sat_n).min),                             // 10
+        pct(m(&sup_n).median - 1.0, 0),                // 11
+        pct(m(&sup_n).max - 1.0, 0),                   // 12
+        f3(h(&sup_n).median),                          // 13
+        num(CD_SHARP_ORIFICE),                         // 14
+        pct(m(&sub_o).min - 1.0, 1),                   // 15
+        pct(m(&sub_o).max - 1.0, 1),                   // 16
+        fixed(100.0 * min_max(&depression_c).0, 0),    // 17
+        fixed(100.0 * min_max(&depression_c).1, 0),    // 18
+        fixed(100.0 * (1.0 - min_max(&g_ratio).1), 0), // 19
+        fixed(100.0 * (1.0 - min_max(&g_ratio).0), 0), // 20
+        per_table,                                     // 21
+        ori_rows.len().to_string(),                    // 22
+        exclusion_table(&all_rows),                    // 23
+        f3(cd_range.0),                                // 24
+        f3(cd_range.1),                                // 25
+        fixed(tc_n2, 2),                               // 26
+        fixed(pc_n2 / 1e6, 3),                         // 27
+        fixed(tc_ch4, 2),                              // 28
+        INLET_REGIMES[0].as_str().into(),              // 29
+        INLET_REGIMES[1].as_str().into(),              // 30
+        INLET_REGIMES[2].as_str().into(),              // 31
+        INLET_REGIMES[3].as_str().into(),              // 32
+        num(CD_NOZZLE),                                // 33
+        if all_converged { "All" } else { "Not all" }.into(), // 34
+        (nozzle.len() + 2 * ori_usable.len()).to_string(), // 35
+        nozzle_summary,                                // 36
+        geom_rows,                                     // 37
+        pct(m(&sub_n).median - 1.0, 1),                // 38
+        pct(m(&sub_n).min - 1.0, 1),                   // 39
+        pct(m(&sub_n).max - 1.0, 1),                   // 40
+        f3(h(&sub_n).median),                          // 41
+        f3(far_stats.median),                          // 42
+        f3(far_stats.min),                             // 43
+        f3(far_stats.max),                             // 44
+        far_stats.n.to_string(),                       // 45
+        f3(close_stats.median),                        // 46
+        f3(close_stats.min),                           // 47
+        f3(close_stats.max),                           // 48
+        close_stats.n.to_string(),                     // 49
+        f3(close_hem.median),                          // 50
+        fixed(1.0 / close_stats.min, 1),               // 51
+        fixed(1.0 / close_hem.min, 1),                 // 52
+        fig(
+            1,
+            "Liquid inlets, all four nozzles: OpenFLUME's choked-liquid closure (C_d = 1) and the HEM reference against measurement, plotted against the inlet saturation ratio P_v(T₀)/P₀. Points right of the dashed line are near-saturated (P₀ < 2P_v).",
+        ), // 53
+        pct(m(&sup_n).median - 1.0, 1),                // 54
+        pct(m(&sup_n).min - 1.0, 1),                   // 55
+        pct(m(&sup_n).max - 1.0, 1),                   // 56
+        f3(h(&sup_n).min),                             // 57
+        f3(h(&sup_n).max),                             // 58
+        pct(m(&gas_n).min - 1.0, 1),                   // 59
+        pct(m(&gas_n).max - 1.0, 1),                   // 60
+        fig(
+            2,
+            "Supercritical and gaseous inlets, all nozzles: OpenFLUME's expansibility closure (κ frozen at the inlet state, C_d = 1) and the HEM reference against measurement.",
+        ), // 61
+        fig(
+            3,
+            "All usable nozzle points: OpenFLUME's primary closure against the measured maximum mass flux, by inlet regime (dashed: ±10 %).",
+        ), // 62
+        orifice_summary,                               // 63
+        pct(m(&sat_o).min - 1.0, 1),                   // 64
+        pct(m(&sat_o).max - 1.0, 1),                   // 65
+        f3(min_of(&y_cold)),                           // 66
+        f3(max_of(&y_cold)),                           // 67
+        f3(min_of(&y_warm)),                           // 68
+        f3(max_of(&y_warm)),                           // 69
+        f3(m(&sub_oc).median),                         // 70
+        f3(m(&sat_oc).median),                         // 71
+        f3(h(&sub_oc).median),                         // 72
+        f3(h(&sat_oc).median),                         // 73
+        fig(
+            4,
+            "Sharp-edged orifice, liquid nitrogen: the orifice closure at the measured back pressure, the choked-at-P_v closure and HEM, all with C_d = 0.61, against measurement.",
+        ), // 74
+        if hord_converged { "All" } else { "Not all" }.into(), // 75
+        fixed(100.0 * max_of(&pv_err), 2),             // 76
+        fixed(100.0 * sorted_pv[sorted_pv.len() / 2], 2), // 77
+        fixed(100.0 * min_max(&depression_min).0, 0),  // 78
+        fixed(100.0 * min_max(&depression_min).1, 0),  // 79
+        f3(min_max(&port2_sat).0),                     // 80
+        f3(min_max(&port2_sat).1),                     // 81
+        f3(min_max(&downstream_sat).1),                // 82
+        f3(min_max(&g_ratio).0),                       // 83
+        f3(min_max(&g_ratio).1),                       // 84
+        fig(
+            5,
+            "Hord's liquid-hydrogen venturi: the closure's throat pressure P_v(T₀) (OpenFLUME and tabulated) against the measured cavity pressure at the leading edge and the minimum over all ports.",
+        ), // 85
     ];
     ctx.write_report("choked-flow-report.md", &render(T0, &slots))
 }

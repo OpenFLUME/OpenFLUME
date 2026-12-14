@@ -130,8 +130,5 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         fixed(meas_ratio[0], 2),
         fixed(meas_ratio[meas_ratio.len() - 1], 2),
     ];
-    ctx.write_report(
-        "tank-self-pressurization-report.md",
-        &render(T0, &slots),
-    )
+    ctx.write_report("tank-self-pressurization-report.md", &render(T0, &slots))
 }

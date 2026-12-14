@@ -156,7 +156,9 @@ fn rayleigh_p_over_pstar(m: f64) -> f64 {
 }
 
 fn cosine_grid(l: f64, n: usize) -> Vec<f64> {
-    let mut xs: Vec<f64> = (0..=n).map(|i| (l / 2.0) * (1.0 - (PI * i as f64 / n as f64).cos())).collect();
+    let mut xs: Vec<f64> = (0..=n)
+        .map(|i| (l / 2.0) * (1.0 - (PI * i as f64 / n as f64).cos()))
+        .collect();
     xs[0] = 0.0;
     xs[n] = l;
     xs
@@ -196,12 +198,22 @@ fn build_duct_network(d: &DuctDef, xs: &[f64], o: &DuctOpts) -> Result<NetworkCo
     let mut branches: Vec<Value> = Vec::new();
     for i in 0..=n {
         let frac = xs[i] / xs[n];
-        let pguess = o.guess.as_ref().map(|g| g.0[i]).unwrap_or(d.p1 + (o.exit_p - d.p1) * frac);
+        let pguess = o
+            .guess
+            .as_ref()
+            .map(|g| g.0[i])
+            .unwrap_or(d.p1 + (o.exit_p - d.p1) * frac);
         let tguess = o.guess.as_ref().map(|g| g.1[i]).unwrap_or(d.t1);
         if i == 0 {
             nodes.push(boundary("n0", 0.0, 0.0, d.p1, d.t1));
         } else if i == n {
-            nodes.push(boundary(&format!("n{i}"), i as f64 * 40.0, 0.0, o.exit_p, o.exit_t));
+            nodes.push(boundary(
+                &format!("n{i}"),
+                i as f64 * 40.0,
+                0.0,
+                o.exit_p,
+                o.exit_t,
+            ));
         } else {
             let mut nd = json!({
                 "id": format!("n{i}"), "type": "internal", "x": i as f64 * 40.0, "y": 0,
@@ -223,7 +235,12 @@ fn build_duct_network(d: &DuctDef, xs: &[f64], o: &DuctOpts) -> Result<NetworkCo
         if (dout - din).abs() > 1e-12 {
             comp["diameterOut"] = json!(dout);
         }
-        let mut b = branch(&format!("b{i}"), &format!("n{i}"), &format!("n{}", i + 1), comp);
+        let mut b = branch(
+            &format!("b{i}"),
+            &format!("n{i}"),
+            &format!("n{}", i + 1),
+            comp,
+        );
         if let Some(m) = o.initial_mdot {
             b["initialMdot"] = json!(m);
         }
@@ -275,7 +292,14 @@ fn solve_profile(d: &DuctDef, xs: &[f64], o: &DuctOpts) -> Result<SolvedProfile>
         t.push(tt);
         m.push(mdot / (rho * area_of((d.d)(xs[i])) * sound_speed(tt)));
     }
-    Ok(SolvedProfile { xs: xs.to_vec(), p, t, m, mdot, converged: res.converged })
+    Ok(SolvedProfile {
+        xs: xs.to_vec(),
+        p,
+        t,
+        m,
+        mdot,
+        converged: res.converged,
+    })
 }
 
 fn analytic_seed(an: &[DuctStation], xs: &[f64]) -> (Vec<f64>, Vec<f64>) {
@@ -296,7 +320,12 @@ struct CaseStats {
     skipped: usize,
 }
 
-fn profile_stats(sol: &SolvedProfile, an: &[DuctStation], mdot_an: f64, m_skip_above: Option<f64>) -> CaseStats {
+fn profile_stats(
+    sol: &SolvedProfile,
+    an: &[DuctStation],
+    mdot_an: f64,
+    m_skip_above: Option<f64>,
+) -> CaseStats {
     let (mut max_p, mut max_t, mut max_m): (f64, f64, f64) = (0.0, 0.0, 0.0);
     let (mut stations, mut skipped) = (0, 0);
     let mut i = 1;
@@ -315,7 +344,14 @@ fn profile_stats(sol: &SolvedProfile, an: &[DuctStation], mdot_an: f64, m_skip_a
         max_t = max_t.max((sol.t[k] - a.t).abs() / a.t);
         max_m = max_m.max((sol.m[k] - a.m).abs() / a.m);
     }
-    CaseStats { mdot_err: (sol.mdot - mdot_an).abs() / mdot_an, max_p, max_t, max_m, stations, skipped }
+    CaseStats {
+        mdot_err: (sol.mdot - mdot_an).abs() / mdot_an,
+        max_p,
+        max_t,
+        max_m,
+        stations,
+        skipped,
+    }
 }
 
 fn nozzle_geom() -> (f64, f64, f64, f64, f64) {
@@ -327,7 +363,13 @@ fn nozzle_duct(f: f64, q: f64) -> DuctDef {
     let slope_c = (dth - din) / x_th;
     let slope_d = (dex - dth) / (l - x_th);
     DuctDef {
-        d: Box::new(move |x| if x <= x_th { din + slope_c * x } else { dth + slope_d * (x - x_th) }),
+        d: Box::new(move |x| {
+            if x <= x_th {
+                din + slope_c * x
+            } else {
+                dth + slope_d * (x - x_th)
+            }
+        }),
         d_ddx: Box::new(move |x| if x < x_th { slope_c } else { slope_d }),
         f,
         q,
@@ -363,7 +405,15 @@ fn nozzle_uniform_grid(n_total: usize) -> Vec<f64> {
 }
 
 fn pipe_duct(f: f64, q: f64, m1: f64) -> DuctDef {
-    DuctDef { d: Box::new(|_| d_pipe()), d_ddx: Box::new(|_| 0.0), f, q, p1: p1(), t1: t1(), m1 }
+    DuctDef {
+        d: Box::new(|_| d_pipe()),
+        d_ddx: Box::new(|_| 0.0),
+        f,
+        q,
+        p1: p1(),
+        t1: t1(),
+        m1,
+    }
 }
 
 fn dense_analytic(d: &DuctDef, l: f64) -> Vec<DuctStation> {
@@ -374,9 +424,30 @@ fn fig1_pipe_schematic() -> String {
     let (w, h, px, py, pw, ph) = (720.0, 252.0, 150.0, 118.0, 440.0, 52.0);
     let yc = py + ph / 2.0;
     let s: Vec<String> = [
-        w, h, w / 2.0, px, px + pw, py, pw, ph, px + pw / 2.0, yc + 4.0, px - 70.0, yc, px - 8.0, px - 20.0,
-        yc - 6.0, yc + 6.0, px + pw + 8.0, px + pw + 70.0, px + pw + 58.0, py + ph + 22.0, py + ph + 40.0,
-        py + ph + 34.0, py + ph + 46.0, py + ph + 62.0,
+        w,
+        h,
+        w / 2.0,
+        px,
+        px + pw,
+        py,
+        pw,
+        ph,
+        px + pw / 2.0,
+        yc + 4.0,
+        px - 70.0,
+        yc,
+        px - 8.0,
+        px - 20.0,
+        yc - 6.0,
+        yc + 6.0,
+        px + pw + 8.0,
+        px + pw + 70.0,
+        px + pw + 58.0,
+        py + ph + 22.0,
+        py + ph + 40.0,
+        py + ph + 34.0,
+        py + ph + 46.0,
+        py + ph + 62.0,
     ]
     .iter()
     .map(|v| num(*v))
@@ -392,10 +463,35 @@ fn fig2_nozzle_schematic() -> String {
     let x_ex = x0 + 30.0 * scale_x;
     let (r_in, r_th, r_ex) = (4.0 * scale_y, 3.0 * scale_y, 3.6 * scale_y);
     let s: Vec<String> = [
-        w, h, w / 2.0, x0, yc - r_in, x_th, yc - r_th, x_ex, yc - r_ex, yc + r_ex, yc + r_th, yc + r_in, yc,
-        x0 - 8.0, x0 - 20.0, yc - 6.0, yc + 6.0, yc - r_in - 22.0, yc - r_in - 6.0, x0 - 6.0, yc + r_in + 18.0,
-        yc + r_th + 18.0, x_ex + 4.0, yc + r_ex + 18.0, yc + r_in + 34.0, yc + r_in + 28.0, yc + r_in + 40.0,
-        (x0 + x_ex) / 2.0, yc + r_in + 52.0,
+        w,
+        h,
+        w / 2.0,
+        x0,
+        yc - r_in,
+        x_th,
+        yc - r_th,
+        x_ex,
+        yc - r_ex,
+        yc + r_ex,
+        yc + r_th,
+        yc + r_in,
+        yc,
+        x0 - 8.0,
+        x0 - 20.0,
+        yc - 6.0,
+        yc + 6.0,
+        yc - r_in - 22.0,
+        yc - r_in - 6.0,
+        x0 - 6.0,
+        yc + r_in + 18.0,
+        yc + r_th + 18.0,
+        x_ex + 4.0,
+        yc + r_ex + 18.0,
+        yc + r_in + 34.0,
+        yc + r_in + 28.0,
+        yc + r_in + 40.0,
+        (x0 + x_ex) / 2.0,
+        yc + r_in + 52.0,
     ]
     .iter()
     .map(|v| num(*v))
@@ -408,7 +504,11 @@ fn fig3_grid_schematic(xs_in: &[f64]) -> String {
     let dots = join(
         xs_in.iter().map(|x| {
             let px = x0 + ((x1 - x0) * x) / l;
-            format!("<circle cx=\"{}\" cy=\"{}\" r=\"4\" fill=\"#1f5fa8\"/>", fixed(px, 1), num(y))
+            format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"4\" fill=\"#1f5fa8\"/>",
+                fixed(px, 1),
+                num(y)
+            )
         }),
         "\n",
     );
@@ -434,7 +534,11 @@ fn stats_row(name: &str, s: &CaseStats) -> String {
         pct(s.max_t, 1),
         pct(s.max_m, 1),
         s.stations,
-        if s.skipped > 0 { format!(" (+{} near-choke excluded)", s.skipped) } else { String::new() }
+        if s.skipped > 0 {
+            format!(" (+{} near-choke excluded)", s.skipped)
+        } else {
+            String::new()
+        }
     )
 }
 
@@ -460,11 +564,30 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let fanno_exit_t = fanno_t0_in / (1.0 + (GAMMA - 1.0) / 2.0);
     let fanno_mdot_an = analytic_mdot(&fanno);
     let fanno_dense = dense_analytic(&fanno, lstar_fanno);
-    write_fig(3, "grid-distribution", fig3_grid_schematic(&cosine_grid(lstar_fanno, 20)))?;
+    write_fig(
+        3,
+        "grid-distribution",
+        fig3_grid_schematic(&cosine_grid(lstar_fanno, 20)),
+    )?;
     let grids: Vec<(&str, Vec<f64>, &'static str, MarkerShape)> = vec![
-        ("21 nodes, uniform", uniform_grid(lstar_fanno, 20), C_RED, MarkerShape::Square),
-        ("21 nodes, clustered", cosine_grid(lstar_fanno, 20), C_BLUE, MarkerShape::Circle),
-        ("41 nodes, clustered", cosine_grid(lstar_fanno, 40), C_GREEN, MarkerShape::Triangle),
+        (
+            "21 nodes, uniform",
+            uniform_grid(lstar_fanno, 20),
+            C_RED,
+            MarkerShape::Square,
+        ),
+        (
+            "21 nodes, clustered",
+            cosine_grid(lstar_fanno, 20),
+            C_BLUE,
+            MarkerShape::Circle,
+        ),
+        (
+            "41 nodes, clustered",
+            cosine_grid(lstar_fanno, 40),
+            C_GREEN,
+            MarkerShape::Triangle,
+        ),
     ];
     let mut fanno_runs: Vec<ProfRun> = Vec::new();
     for (label, xs, color, marker) in grids {
@@ -484,9 +607,19 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let stats = profile_stats(&sol, &analytic, fanno_mdot_an, Some(0.95));
         ctx.log(format!(
             "  {label}: converged={} mdotErr={} maxP={} maxT={} maxM={}",
-            sol.converged, pct(stats.mdot_err, 2), pct(stats.max_p, 1), pct(stats.max_t, 1), pct(stats.max_m, 1)
+            sol.converged,
+            pct(stats.mdot_err, 2),
+            pct(stats.max_p, 1),
+            pct(stats.max_t, 1),
+            pct(stats.max_m, 1)
         ));
-        fanno_runs.push(ProfRun { label: label.to_string(), sol, stats, color, marker });
+        fanno_runs.push(ProfRun {
+            label: label.to_string(),
+            sol,
+            stats,
+            color,
+            marker,
+        });
     }
     let fanno_xs_up = cosine_grid(lstar_fanno, 20);
     let fanno_an_up = integrate(&fanno, &fanno_xs_up);
@@ -509,7 +642,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     );
     let fanno_pstar = fanno_exit_p;
     let an_line = |dense: &[DuctStation], f: &dyn Fn(&DuctStation) -> f64| -> Series {
-        Series::line("Analytical (RK4)", dense.iter().map(|a| (to_inch(a.x), f(a))).collect(), C_ANALYTIC)
+        Series::line(
+            "Analytical (RK4)",
+            dense.iter().map(|a| (to_inch(a.x), f(a))).collect(),
+            C_ANALYTIC,
+        )
     };
     let fanno_markers = |f: &dyn Fn(&SolvedProfile, usize) -> f64| -> Vec<Series> {
         fanno_runs
@@ -517,7 +654,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             .map(|r| {
                 Series::markers(
                     &format!("Numerical, {}", r.label),
-                    r.sol.xs.iter().enumerate().map(|(i, x)| (to_inch(*x), f(&r.sol, i))).collect(),
+                    r.sol
+                        .xs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, x)| (to_inch(*x), f(&r.sol, i)))
+                        .collect(),
                     r.color,
                 )
                 .marker(r.marker)
@@ -529,25 +671,39 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     write_fig(
         4,
         "fanno-pressure",
-        LineChart::new("Fanno flow: pressure ratio p/p* along the pipe", "Axial distance x [in]", "p / p*", s4)
-            .style(style)
-            .render(),
+        LineChart::new(
+            "Fanno flow: pressure ratio p/p* along the pipe",
+            "Axial distance x [in]",
+            "p / p*",
+            s4,
+        )
+        .style(style)
+        .render(),
     )?;
     let mut s5 = vec![an_line(&fanno_dense, &|a| to_rankine(a.t))];
     s5.extend(fanno_markers(&|s, i| to_rankine(s.t[i])));
     write_fig(
         5,
         "fanno-temperature",
-        LineChart::new("Fanno flow: static temperature along the pipe", "Axial distance x [in]", "Temperature [°R]", s5)
-            .legend(Legend::BottomLeft)
-            .style(style)
-            .render(),
+        LineChart::new(
+            "Fanno flow: static temperature along the pipe",
+            "Axial distance x [in]",
+            "Temperature [°R]",
+            s5,
+        )
+        .legend(Legend::BottomLeft)
+        .style(style)
+        .render(),
     )?;
     let fanno_main = &fanno_runs[1];
     let one_marker = |sol: &SolvedProfile, f: &dyn Fn(&SolvedProfile, usize) -> f64| -> Series {
         Series::markers(
             "Numerical, 21 nodes clustered",
-            sol.xs.iter().enumerate().map(|(i, x)| (to_inch(*x), f(sol, i))).collect(),
+            sol.xs
+                .iter()
+                .enumerate()
+                .map(|(i, x)| (to_inch(*x), f(sol, i)))
+                .collect(),
             C_BLUE,
         )
         .marker(MarkerShape::Circle)
@@ -559,7 +715,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Fanno flow: Mach number along the pipe",
             "Axial distance x [in]",
             "Mach number",
-            vec![an_line(&fanno_dense, &|a| a.m), one_marker(&fanno_main.sol, &|s, i| s.m[i])],
+            vec![
+                an_line(&fanno_dense, &|a| a.m),
+                one_marker(&fanno_main.sol, &|s, i| s.m[i]),
+            ],
         )
         .style(style)
         .render(),
@@ -595,8 +754,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     );
     ctx.log(format!(
         "  converged={} Q={} Btu/s mdotErr={} maxP={} maxT={} maxM={}",
-        ray_sol.converged, fixed(ray_q_total / BTU, 0), pct(ray_stats.mdot_err, 2), pct(ray_stats.max_p, 1),
-        pct(ray_stats.max_t, 1), pct(ray_stats.max_m, 1)
+        ray_sol.converged,
+        fixed(ray_q_total / BTU, 0),
+        pct(ray_stats.mdot_err, 2),
+        pct(ray_stats.max_p, 1),
+        pct(ray_stats.max_t, 1),
+        pct(ray_stats.max_m, 1)
     ));
     let q_btu = fixed(ray_q_total / BTU, 0);
     write_fig(
@@ -606,7 +769,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             &format!("Rayleigh flow: static temperature (Q = {q_btu} Btu/s)"),
             "Axial distance x [in]",
             "Temperature [°R]",
-            vec![an_line(&ray_dense, &|a| to_rankine(a.t)), one_marker(&ray_sol, &|s, i| to_rankine(s.t[i]))],
+            vec![
+                an_line(&ray_dense, &|a| to_rankine(a.t)),
+                one_marker(&ray_sol, &|s, i| to_rankine(s.t[i])),
+            ],
         )
         .legend(Legend::TopLeft)
         .style(style)
@@ -619,7 +785,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             &format!("Rayleigh flow: static pressure (Q = {q_btu} Btu/s)"),
             "Axial distance x [in]",
             "Pressure [psia]",
-            vec![an_line(&ray_dense, &|a| to_psia(a.p)), one_marker(&ray_sol, &|s, i| to_psia(s.p[i]))],
+            vec![
+                an_line(&ray_dense, &|a| to_psia(a.p)),
+                one_marker(&ray_sol, &|s, i| to_psia(s.p[i])),
+            ],
         )
         .style(style)
         .render(),
@@ -631,7 +800,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             &format!("Rayleigh flow: Mach number (Q = {q_btu} Btu/s)"),
             "Axial distance x [in]",
             "Mach number",
-            vec![an_line(&ray_dense, &|a| a.m), one_marker(&ray_sol, &|s, i| s.m[i])],
+            vec![
+                an_line(&ray_dense, &|a| a.m),
+                one_marker(&ray_sol, &|s, i| s.m[i]),
+            ],
         )
         .legend(Legend::TopLeft)
         .style(style)
@@ -666,7 +838,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     );
     ctx.log(format!(
         "  converged={} mdotErr={} maxP={} maxT={} maxM={}",
-        comb_sol.converged, pct(comb_stats.mdot_err, 2), pct(comb_stats.max_p, 1), pct(comb_stats.max_t, 1),
+        comb_sol.converged,
+        pct(comb_stats.mdot_err, 2),
+        pct(comb_stats.max_p, 1),
+        pct(comb_stats.max_t, 1),
         pct(comb_stats.max_m, 1)
     ));
     write_fig(
@@ -676,7 +851,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Combined friction and heat: static temperature (f = 0.002, Q = 555 Btu/s)",
             "Axial distance x [in]",
             "Temperature [°R]",
-            vec![an_line(&comb_dense, &|a| to_rankine(a.t)), one_marker(&comb_sol, &|s, i| to_rankine(s.t[i]))],
+            vec![
+                an_line(&comb_dense, &|a| to_rankine(a.t)),
+                one_marker(&comb_sol, &|s, i| to_rankine(s.t[i])),
+            ],
         )
         .legend(Legend::TopLeft)
         .style(style)
@@ -689,7 +867,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Combined friction and heat: static pressure (f = 0.002, Q = 555 Btu/s)",
             "Axial distance x [in]",
             "Pressure [psia]",
-            vec![an_line(&comb_dense, &|a| to_psia(a.p)), one_marker(&comb_sol, &|s, i| to_psia(s.p[i]))],
+            vec![
+                an_line(&comb_dense, &|a| to_psia(a.p)),
+                one_marker(&comb_sol, &|s, i| to_psia(s.p[i])),
+            ],
         )
         .style(style)
         .render(),
@@ -701,7 +882,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Combined friction and heat: Mach number (f = 0.002, Q = 555 Btu/s)",
             "Axial distance x [in]",
             "Mach number",
-            vec![an_line(&comb_dense, &|a| a.m), one_marker(&comb_sol, &|s, i| s.m[i])],
+            vec![
+                an_line(&comb_dense, &|a| a.m),
+                one_marker(&comb_sol, &|s, i| s.m[i]),
+            ],
         )
         .legend(Legend::TopLeft)
         .style(style)
@@ -714,7 +898,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let nozzle_fh = nozzle_duct(0.05, 1e6);
     let noz_xs = nozzle_grid();
     let noz_xs_uniform = nozzle_uniform_grid(33);
-    let run_nozzle = |d: &DuctDef, xs: &[f64], scheme: Option<&'static str>| -> Result<(SolvedProfile, CaseStats)> {
+    let run_nozzle = |d: &DuctDef,
+                      xs: &[f64],
+                      scheme: Option<&'static str>|
+     -> Result<(SolvedProfile, CaseStats)> {
         let analytic = integrate(d, xs);
         let last = analytic[analytic.len() - 1];
         let sol = solve_profile(
@@ -741,20 +928,43 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let noz_fh_dense = dense_analytic(&nozzle_fh, noz_l);
     ctx.log(format!(
         "  friction only ({} nodes): converged={} mdotErr={} maxP={} maxT={} maxM={}",
-        noz_xs.len(), noz_f_sol.converged, pct(noz_f_stats.mdot_err, 2), pct(noz_f_stats.max_p, 1),
-        pct(noz_f_stats.max_t, 1), pct(noz_f_stats.max_m, 1)
+        noz_xs.len(),
+        noz_f_sol.converged,
+        pct(noz_f_stats.mdot_err, 2),
+        pct(noz_f_stats.max_p, 1),
+        pct(noz_f_stats.max_t, 1),
+        pct(noz_f_stats.max_m, 1)
     ));
     ctx.log(format!(
         "  friction only ({} nodes, uniform): converged={} maxP={}",
-        noz_xs_uniform.len(), noz_fu_sol.converged, pct(noz_fu_stats.max_p, 1)
+        noz_xs_uniform.len(),
+        noz_fu_sol.converged,
+        pct(noz_fu_stats.max_p, 1)
     ));
     ctx.log(format!(
         "  friction + heat ({} nodes): converged={} mdotErr={} maxP={} maxT={} maxM={}",
-        noz_xs.len(), noz_fh_sol.converged, pct(noz_fh_stats.mdot_err, 2), pct(noz_fh_stats.max_p, 1),
-        pct(noz_fh_stats.max_t, 1), pct(noz_fh_stats.max_m, 1)
+        noz_xs.len(),
+        noz_fh_sol.converged,
+        pct(noz_fh_stats.mdot_err, 2),
+        pct(noz_fh_stats.max_p, 1),
+        pct(noz_fh_stats.max_t, 1),
+        pct(noz_fh_stats.max_m, 1)
     ));
-    let mk = |label: &str, sol: &SolvedProfile, f: &dyn Fn(&SolvedProfile, usize) -> f64, color: &'static str, m: MarkerShape| {
-        Series::markers(label, sol.xs.iter().enumerate().map(|(i, x)| (to_inch(*x), f(sol, i))).collect(), color).marker(m)
+    let mk = |label: &str,
+              sol: &SolvedProfile,
+              f: &dyn Fn(&SolvedProfile, usize) -> f64,
+              color: &'static str,
+              m: MarkerShape| {
+        Series::markers(
+            label,
+            sol.xs
+                .iter()
+                .enumerate()
+                .map(|(i, x)| (to_inch(*x), f(sol, i)))
+                .collect(),
+            color,
+        )
+        .marker(m)
     };
     write_fig(
         13,
@@ -765,24 +975,61 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Pressure [psia]",
             vec![
                 an_line(&noz_f_dense, &|a| to_psia(a.p)),
-                mk(&format!("Numerical, {} nodes uniform", noz_xs_uniform.len()), &noz_fu_sol, &|s, i| to_psia(s.p[i]), C_RED, MarkerShape::Square),
-                mk(&format!("Numerical, {} nodes clustered", noz_xs.len()), &noz_f_sol, &|s, i| to_psia(s.p[i]), C_BLUE, MarkerShape::Circle),
+                mk(
+                    &format!("Numerical, {} nodes uniform", noz_xs_uniform.len()),
+                    &noz_fu_sol,
+                    &|s, i| to_psia(s.p[i]),
+                    C_RED,
+                    MarkerShape::Square,
+                ),
+                mk(
+                    &format!("Numerical, {} nodes clustered", noz_xs.len()),
+                    &noz_f_sol,
+                    &|s, i| to_psia(s.p[i]),
+                    C_BLUE,
+                    MarkerShape::Circle,
+                ),
             ],
         )
         .style(style)
         .render(),
     )?;
-    let four = |title: &str, ylabel: &str, legend: Option<Legend>, f: &dyn Fn(&DuctStation) -> f64, g: &dyn Fn(&SolvedProfile, usize) -> f64| -> String {
+    let four = |title: &str,
+                ylabel: &str,
+                legend: Option<Legend>,
+                f: &dyn Fn(&DuctStation) -> f64,
+                g: &dyn Fn(&SolvedProfile, usize) -> f64|
+     -> String {
         let mut c = LineChart::new(
             title,
             "Axial distance x [in]",
             ylabel,
             vec![
-                Series::line("Friction only — analytical", noz_f_dense.iter().map(|a| (to_inch(a.x), f(a))).collect(), C_ANALYTIC),
-                mk("Friction only — numerical", &noz_f_sol, g, C_BLUE, MarkerShape::Circle),
-                Series::line("Friction + heat — analytical", noz_fh_dense.iter().map(|a| (to_inch(a.x), f(a))).collect(), C_ANALYTIC)
-                    .dash("7 4"),
-                mk("Friction + heat — numerical", &noz_fh_sol, g, C_RED, MarkerShape::Triangle),
+                Series::line(
+                    "Friction only — analytical",
+                    noz_f_dense.iter().map(|a| (to_inch(a.x), f(a))).collect(),
+                    C_ANALYTIC,
+                ),
+                mk(
+                    "Friction only — numerical",
+                    &noz_f_sol,
+                    g,
+                    C_BLUE,
+                    MarkerShape::Circle,
+                ),
+                Series::line(
+                    "Friction + heat — analytical",
+                    noz_fh_dense.iter().map(|a| (to_inch(a.x), f(a))).collect(),
+                    C_ANALYTIC,
+                )
+                .dash("7 4"),
+                mk(
+                    "Friction + heat — numerical",
+                    &noz_fh_sol,
+                    g,
+                    C_RED,
+                    MarkerShape::Triangle,
+                ),
             ],
         )
         .style(style);
@@ -791,68 +1038,150 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         }
         c.render()
     };
-    write_fig(14, "nozzle-mach", four("Nozzle flow: Mach number, friction only vs friction + heat", "Mach number", None, &|a| a.m, &|s, i| s.m[i]))?;
-    write_fig(15, "nozzle-pressure", four("Nozzle flow: pressure, friction only vs friction + heat", "Pressure [psia]", None, &|a| to_psia(a.p), &|s, i| to_psia(s.p[i])))?;
-    write_fig(16, "nozzle-temperature", four("Nozzle flow: temperature, friction only vs friction + heat", "Temperature [°R]", Some(Legend::TopLeft), &|a| to_rankine(a.t), &|s, i| to_rankine(s.t[i])))?;
+    write_fig(
+        14,
+        "nozzle-mach",
+        four(
+            "Nozzle flow: Mach number, friction only vs friction + heat",
+            "Mach number",
+            None,
+            &|a| a.m,
+            &|s, i| s.m[i],
+        ),
+    )?;
+    write_fig(
+        15,
+        "nozzle-pressure",
+        four(
+            "Nozzle flow: pressure, friction only vs friction + heat",
+            "Pressure [psia]",
+            None,
+            &|a| to_psia(a.p),
+            &|s, i| to_psia(s.p[i]),
+        ),
+    )?;
+    write_fig(
+        16,
+        "nozzle-temperature",
+        four(
+            "Nozzle flow: temperature, friction only vs friction + heat",
+            "Temperature [°R]",
+            Some(Legend::TopLeft),
+            &|a| to_rankine(a.t),
+            &|s, i| to_rankine(s.t[i]),
+        ),
+    )?;
 
     // Report
     let fig = |n: usize, caption: &str| {
-        format!("![Figure {n}](figures/compressible/{})\n\n*Figure {n}. {caption}*", figures[n])
+        format!(
+            "![Figure {n}](figures/compressible/{})\n\n*Figure {n}. {caption}*",
+            figures[n]
+        )
     };
     let slots: Vec<String> = vec![
-        fig(1, "Schematic of the constant-area pipe used for cases 1–3."),               // 0
-        fig(2, "Schematic of the converging-diverging nozzle used for cases 4–5."),      // 1
-        noz_xs.len().to_string(),                                                        // 2
-        noz_xs_uniform.len().to_string(),                                                // 3
-        fig(3, "Cosine-clustered 21-node distribution for the constant-area duct."),     // 4
+        fig(1, "Schematic of the constant-area pipe used for cases 1–3."), // 0
+        fig(
+            2,
+            "Schematic of the converging-diverging nozzle used for cases 4–5.",
+        ), // 1
+        noz_xs.len().to_string(),                                          // 2
+        noz_xs_uniform.len().to_string(),                                  // 3
+        fig(
+            3,
+            "Cosine-clustered 21-node distribution for the constant-area duct.",
+        ), // 4
         stats_row(
-            &format!("1 — Fanno (21 uniform){}", if fanno_runs[0].sol.converged { "" } else { " (not converged)" }),
+            &format!(
+                "1 — Fanno (21 uniform){}",
+                if fanno_runs[0].sol.converged {
+                    ""
+                } else {
+                    " (not converged)"
+                }
+            ),
             &fanno_runs[0].stats,
-        ),                                                                               // 5
-        stats_row("1 — Fanno (21 clustered)", &fanno_runs[1].stats),                     // 6
-        stats_row("1 — Fanno (41 clustered)", &fanno_runs[2].stats),                     // 7
-        stats_row("2 — Rayleigh (21 clustered)", &ray_stats),                            // 8
-        stats_row("3 — Combined (21 clustered)", &comb_stats),                           // 9
-        stats_row(&format!("4 — Nozzle, friction ({} clustered)", noz_xs.len()), &noz_f_stats), // 10
-        stats_row(&format!("5 — Nozzle, friction + heat ({} clustered)", noz_xs.len()), &noz_fh_stats), // 11
-        pct(fanno_stats_upwind.mdot_err, 2),                                             // 12
-        pct(fanno_stats_upwind.max_m, 1),                                                // 13
-        fanno_stats_upwind.stations.to_string(),                                         // 14
-        pct(ray_stats_upwind.mdot_err, 2),                                               // 15
-        pct(ray_stats_upwind.max_m, 1),                                                  // 16
-        ray_stats_upwind.stations.to_string(),                                           // 17
-        pct(comb_stats_upwind.mdot_err, 2),                                              // 18
-        pct(comb_stats_upwind.max_m, 1),                                                 // 19
-        comb_stats_upwind.stations.to_string(),                                          // 20
-        pct(noz_f_upwind.mdot_err, 2),                                                   // 21
-        pct(noz_f_upwind.max_m, 1),                                                      // 22
-        noz_f_upwind.stations.to_string(),                                               // 23
-        pct(noz_fh_upwind.mdot_err, 2),                                                  // 24
-        pct(noz_fh_upwind.max_m, 1),                                                     // 25
-        noz_fh_upwind.stations.to_string(),                                              // 26
-        fixed(to_inch(lstar_fanno), 0),                                                  // 27
-        pct(fanno_runs[0].stats.max_p, 1),                                               // 28
-        pct(fanno_runs[1].stats.max_p, 2),                                               // 29
-        pct(fanno_runs[1].stats.mdot_err, 2),                                            // 30
-        fig(4, "Pressure distribution for Fanno flow with various grid distributions."), // 31
-        fig(5, "Temperature distribution for Fanno flow with various grid distributions."), // 32
-        fig(6, "Case 1 — Fanno flow: Mach number along the pipe length."),               // 33
-        fixed(ray_q_total / BTU, 0),                                                     // 34
-        pct((ray_q_total / BTU - 2088.0).abs() / 2088.0, 1),                             // 35
-        fig(7, "Temperature distribution for Rayleigh flow."),                           // 36
-        fig(8, "Pressure distribution for Rayleigh flow."),                              // 37
-        fig(9, "Mach number distribution for Rayleigh flow."),                           // 38
-        pct(f64::max(comb_stats.max_p, comb_stats.max_t), 1),                            // 39
-        pct(comb_stats.max_m, 1),                                                        // 40
-        fig(10, "Combined friction and heat transfer: effect on temperature."),          // 41
-        fig(11, "Combined friction and heat transfer: effect on pressure."),             // 42
-        fig(12, "Combined friction and heat transfer: effect on Mach number."),          // 43
-        pct(f64::max(f64::max(noz_f_stats.max_p, noz_f_stats.max_m), 0.001), 1),         // 44
-        pct(f64::max(noz_f_stats.max_m, noz_fh_stats.max_m), 1),                         // 45
-        fig(13, "Grid study on the pressure distribution in the converging-diverging nozzle (friction only)."), // 46
-        fig(14, "Mach number for nozzle flow: friction only and friction + heat, analytical vs numerical."), // 47
-        fig(15, "Pressure distribution for nozzle flow: friction only and friction + heat, analytical vs numerical."), // 48
-        fig(16, "Temperature distribution for nozzle flow: friction only and friction + heat, analytical vs numerical."), // 49
+        ), // 5
+        stats_row("1 — Fanno (21 clustered)", &fanno_runs[1].stats),       // 6
+        stats_row("1 — Fanno (41 clustered)", &fanno_runs[2].stats),       // 7
+        stats_row("2 — Rayleigh (21 clustered)", &ray_stats),              // 8
+        stats_row("3 — Combined (21 clustered)", &comb_stats),             // 9
+        stats_row(
+            &format!("4 — Nozzle, friction ({} clustered)", noz_xs.len()),
+            &noz_f_stats,
+        ), // 10
+        stats_row(
+            &format!("5 — Nozzle, friction + heat ({} clustered)", noz_xs.len()),
+            &noz_fh_stats,
+        ), // 11
+        pct(fanno_stats_upwind.mdot_err, 2),                               // 12
+        pct(fanno_stats_upwind.max_m, 1),                                  // 13
+        fanno_stats_upwind.stations.to_string(),                           // 14
+        pct(ray_stats_upwind.mdot_err, 2),                                 // 15
+        pct(ray_stats_upwind.max_m, 1),                                    // 16
+        ray_stats_upwind.stations.to_string(),                             // 17
+        pct(comb_stats_upwind.mdot_err, 2),                                // 18
+        pct(comb_stats_upwind.max_m, 1),                                   // 19
+        comb_stats_upwind.stations.to_string(),                            // 20
+        pct(noz_f_upwind.mdot_err, 2),                                     // 21
+        pct(noz_f_upwind.max_m, 1),                                        // 22
+        noz_f_upwind.stations.to_string(),                                 // 23
+        pct(noz_fh_upwind.mdot_err, 2),                                    // 24
+        pct(noz_fh_upwind.max_m, 1),                                       // 25
+        noz_fh_upwind.stations.to_string(),                                // 26
+        fixed(to_inch(lstar_fanno), 0),                                    // 27
+        pct(fanno_runs[0].stats.max_p, 1),                                 // 28
+        pct(fanno_runs[1].stats.max_p, 2),                                 // 29
+        pct(fanno_runs[1].stats.mdot_err, 2),                              // 30
+        fig(
+            4,
+            "Pressure distribution for Fanno flow with various grid distributions.",
+        ), // 31
+        fig(
+            5,
+            "Temperature distribution for Fanno flow with various grid distributions.",
+        ), // 32
+        fig(6, "Case 1 — Fanno flow: Mach number along the pipe length."), // 33
+        fixed(ray_q_total / BTU, 0),                                       // 34
+        pct((ray_q_total / BTU - 2088.0).abs() / 2088.0, 1),               // 35
+        fig(7, "Temperature distribution for Rayleigh flow."),             // 36
+        fig(8, "Pressure distribution for Rayleigh flow."),                // 37
+        fig(9, "Mach number distribution for Rayleigh flow."),             // 38
+        pct(f64::max(comb_stats.max_p, comb_stats.max_t), 1),              // 39
+        pct(comb_stats.max_m, 1),                                          // 40
+        fig(
+            10,
+            "Combined friction and heat transfer: effect on temperature.",
+        ), // 41
+        fig(
+            11,
+            "Combined friction and heat transfer: effect on pressure.",
+        ), // 42
+        fig(
+            12,
+            "Combined friction and heat transfer: effect on Mach number.",
+        ), // 43
+        pct(
+            f64::max(f64::max(noz_f_stats.max_p, noz_f_stats.max_m), 0.001),
+            1,
+        ), // 44
+        pct(f64::max(noz_f_stats.max_m, noz_fh_stats.max_m), 1),           // 45
+        fig(
+            13,
+            "Grid study on the pressure distribution in the converging-diverging nozzle (friction only).",
+        ), // 46
+        fig(
+            14,
+            "Mach number for nozzle flow: friction only and friction + heat, analytical vs numerical.",
+        ), // 47
+        fig(
+            15,
+            "Pressure distribution for nozzle flow: friction only and friction + heat, analytical vs numerical.",
+        ), // 48
+        fig(
+            16,
+            "Temperature distribution for nozzle flow: friction only and friction + heat, analytical vs numerical.",
+        ), // 49
     ];
     ctx.write_report("compressible-report.md", &render(T3, &slots))
 }

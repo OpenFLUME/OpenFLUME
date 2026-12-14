@@ -7,7 +7,11 @@ use openflume_validation::compare_transient::compare_transient_results;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).take(2).collect();
+    let files: Vec<&String> = args
+        .iter()
+        .filter(|a| !a.starts_with("--"))
+        .take(2)
+        .collect();
     if files.len() < 2 {
         eprintln!("usage: compare_transient a.json b.json [--steps N]");
         std::process::exit(2);

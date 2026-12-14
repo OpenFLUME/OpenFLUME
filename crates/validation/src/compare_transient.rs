@@ -39,7 +39,10 @@ impl TransientComparison {
 
     /// The table the TypeScript script printed.
     pub fn format(&self) -> String {
-        let mut out = format!("common time points: {} (t = 0 … {})\n", self.n_times, self.t_last);
+        let mut out = format!(
+            "common time points: {} (t = 0 … {})\n",
+            self.n_times, self.t_last
+        );
         out.push_str(&format!(
             "{:<40} {:>8} {:>10} {:>12} {:>12}\n",
             "group", "entries", "identical", "max|Δ|", "max relΔ"
@@ -52,10 +55,17 @@ impl TransientComparison {
                 s.identical,
                 s.max_abs,
                 s.max_rel,
-                if s.max_rel > 0.0 { format!("  @ {}", s.where_) } else { String::new() }
+                if s.max_rel > 0.0 {
+                    format!("  @ {}", s.where_)
+                } else {
+                    String::new()
+                }
             ));
         }
-        out.push_str(&format!("overall max relative difference: {:.3e}\n", self.worst()));
+        out.push_str(&format!(
+            "overall max relative difference: {:.3e}\n",
+            self.worst()
+        ));
         out
     }
 }
@@ -83,12 +93,23 @@ fn series_value(v: &Value) -> f64 {
     }
 }
 
-fn walk(a: &Value, b: &Value, path: &mut Vec<String>, n_times: usize, groups: &mut BTreeMap<String, Stat>) {
+fn walk(
+    a: &Value,
+    b: &Value,
+    path: &mut Vec<String>,
+    n_times: usize,
+    groups: &mut BTreeMap<String, Stat>,
+) {
     match (a, b) {
         (Value::Array(x), Value::Array(y)) => {
             if is_number_series(x) {
                 let n = x.len().min(y.len()).min(n_times);
-                let g: String = path.iter().filter(|p| !p.starts_with('#')).cloned().collect::<Vec<_>>().join(".");
+                let g: String = path
+                    .iter()
+                    .filter(|p| !p.starts_with('#'))
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(".");
                 let s = groups.entry(g).or_default();
                 for i in 0..n {
                     let (xv, yv) = (series_value(&x[i]), series_value(&y[i]));
@@ -118,7 +139,8 @@ fn walk(a: &Value, b: &Value, path: &mut Vec<String>, n_times: usize, groups: &m
             for (k, xv) in x {
                 let Some(yv) = y.get(k) else { continue };
                 let is_id = path.last().is_some_and(|l| {
-                    ["nodes", "branches", "solidNodes", "conductors", "junctions"].contains(&l.as_str())
+                    ["nodes", "branches", "solidNodes", "conductors", "junctions"]
+                        .contains(&l.as_str())
                 });
                 path.push(if is_id { format!("#{k}") } else { k.clone() });
                 walk(xv, yv, path, n_times, groups);
@@ -131,7 +153,11 @@ fn walk(a: &Value, b: &Value, path: &mut Vec<String>, n_times: usize, groups: &m
 
 /// Compare two `TransientResult` documents (see the module docs).  `steps`
 /// limits the comparison to the first `steps` steps (`steps + 1` time points).
-pub fn compare_transient_results(a: &Value, b: &Value, steps: Option<usize>) -> Result<TransientComparison, String> {
+pub fn compare_transient_results(
+    a: &Value,
+    b: &Value,
+    steps: Option<usize>,
+) -> Result<TransientComparison, String> {
     let times = |v: &Value| -> Result<Vec<f64>, String> {
         v.get("times")
             .and_then(Value::as_array)
@@ -139,10 +165,17 @@ pub fn compare_transient_results(a: &Value, b: &Value, steps: Option<usize>) -> 
             .ok_or_else(|| "document has no `times` array".to_string())
     };
     let (ta, tb) = (times(a)?, times(b)?);
-    let n_times = ta.len().min(tb.len()).min(steps.map_or(usize::MAX, |s| s + 1));
+    let n_times = ta
+        .len()
+        .min(tb.len())
+        .min(steps.map_or(usize::MAX, |s| s + 1));
     let mut groups = BTreeMap::new();
     walk(a, b, &mut Vec::new(), n_times, &mut groups);
-    Ok(TransientComparison { n_times, t_last: ta.get(n_times.wrapping_sub(1)).copied().unwrap_or(f64::NAN), groups })
+    Ok(TransientComparison {
+        n_times,
+        t_last: ta.get(n_times.wrapping_sub(1)).copied().unwrap_or(f64::NAN),
+        groups,
+    })
 }
 
 #[cfg(test)]
@@ -168,7 +201,10 @@ mod tests {
         let s = &c.groups["nodes.pressure"];
         // Entity ids collapse: a.pressure and b.pressure are one group.
         assert_eq!((s.n, s.identical), (6, 6));
-        assert!(c.format().contains("overall max relative difference: 0.000e0"));
+        assert!(
+            c.format()
+                .contains("overall max relative difference: 0.000e0")
+        );
     }
 
     #[test]

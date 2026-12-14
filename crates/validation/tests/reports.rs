@@ -12,7 +12,10 @@ fn docs() -> PathBuf {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("openflume-reports-test-{}-{name}", std::process::id()))
+    std::env::temp_dir().join(format!(
+        "openflume-reports-test-{}-{name}",
+        std::process::id()
+    ))
 }
 
 fn check(name: &str) {
@@ -65,13 +68,27 @@ fn every_registered_report_has_a_test_or_is_listed() {
         assert!(
             matches!(
                 r.name,
-                "benchmarks" | "choked-flow" | "compressible" | "engine-balance" | "fluid-transient" | "hydraulics"
-                    | "microfluidics" | "tank-pressurization" | "tank-transient" | "thermal" | "combustion" | "mrs"
+                "benchmarks"
+                    | "choked-flow"
+                    | "compressible"
+                    | "engine-balance"
+                    | "fluid-transient"
+                    | "hydraulics"
+                    | "microfluidics"
+                    | "tank-pressurization"
+                    | "tank-transient"
+                    | "thermal"
+                    | "combustion"
+                    | "mrs"
                     | "chilldown"
             ),
             "report {} has no regeneration test",
             r.name
         );
     }
-    assert!(reports::list().iter().all(|r| docs().join(r.output).exists() || r.name == "chilldown"));
+    assert!(
+        reports::list()
+            .iter()
+            .all(|r| docs().join(r.output).exists() || r.name == "chilldown")
+    );
 }

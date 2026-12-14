@@ -299,7 +299,10 @@ fn line_chart(o: &LineChart) -> String {
         let x = sx(v);
         parts.push(format!(
             "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#e0e0e0\" stroke-width=\"1\"/>",
-            num(x), num(mt), num(x), num(mt + ph)
+            num(x),
+            num(mt),
+            num(x),
+            num(mt + ph)
         ));
         parts.push(format!(
             "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-size=\"11\">{}</text>",
@@ -314,7 +317,10 @@ fn line_chart(o: &LineChart) -> String {
         let y = sy(v);
         parts.push(format!(
             "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#e0e0e0\" stroke-width=\"1\"/>",
-            num(ml), num(y), num(ml + pw), num(y)
+            num(ml),
+            num(y),
+            num(ml + pw),
+            num(y)
         ));
         parts.push(format!(
             "<text x=\"{}\" y=\"{}\" text-anchor=\"end\" font-size=\"11\">{}</text>",
@@ -516,7 +522,10 @@ fn bar_chart(o: &BarChart) -> String {
         let y = sy(v);
         parts.push(format!(
             "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#e0e0e0\" stroke-width=\"1\"/>",
-            num(ml), num(y), num(ml + pw), num(y)
+            num(ml),
+            num(y),
+            num(ml + pw),
+            num(y)
         ));
         parts.push(format!(
             "<text x=\"{}\" y=\"{}\" text-anchor=\"end\" font-size=\"11\">{}</text>",
@@ -572,8 +581,7 @@ fn bar_chart(o: &BarChart) -> String {
         o.y_label
     ));
 
-    let legend_w =
-        js_max_len(o.series.iter().map(|s| label_len(&s.label, o.style))) * 6.4 + 44.0;
+    let legend_w = js_max_len(o.series.iter().map(|s| label_len(&s.label, o.style))) * 6.4 + 44.0;
     let legend_h = o.series.len() as f64 * 18.0 + 8.0;
     let lx = if o.legend_right {
         ml + pw - legend_w - 8.0

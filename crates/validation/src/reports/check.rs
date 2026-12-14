@@ -27,7 +27,11 @@ impl Default for Tolerances {
         Tolerances {
             rel: 1e-6,
             sci_noise_below: 1e-6,
-            volatile: vec!["takes about".into(), "wall time of".into(), "of solver time".into()],
+            volatile: vec![
+                "takes about".into(),
+                "wall time of".into(),
+                "of solver time".into(),
+            ],
         }
     }
 }
@@ -204,7 +208,11 @@ pub fn compare_markdown(old: &str, new: &str, tol: &Tolerances) -> Comparison {
                 .push((idx + 1, (*a).to_string(), (*b).to_string()));
             continue;
         }
-        if tol.volatile.iter().any(|v| a.contains(v.as_str()) || b.contains(v.as_str())) {
+        if tol
+            .volatile
+            .iter()
+            .any(|v| a.contains(v.as_str()) || b.contains(v.as_str()))
+        {
             continue;
         }
         for (x, y) in na.iter().zip(nb.iter()) {
@@ -264,7 +272,10 @@ mod tests {
     #[test]
     fn labels_with_digits_are_not_numbers() {
         let (s, n) = tokenize("Table 6, N2 at 3D, x = −1.5e+3 K");
-        assert_eq!(n.iter().map(|x| x.value).collect::<Vec<_>>(), [6.0, -1500.0]);
+        assert_eq!(
+            n.iter().map(|x| x.value).collect::<Vec<_>>(),
+            [6.0, -1500.0]
+        );
         assert!(s.contains("N2") && s.contains("3D"));
     }
 }

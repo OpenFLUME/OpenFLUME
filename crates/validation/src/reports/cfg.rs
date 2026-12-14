@@ -51,7 +51,8 @@ pub fn water() -> Value {
 
 /// `runSolve` of the steady scripts: validate, solve, require convergence.
 pub fn run_steady(config: &NetworkConfig) -> Result<SteadyResult> {
-    require_valid("invalid network", config).map_err(|e| Error::Network(format!("invalid network: {e}")))?;
+    require_valid("invalid network", config)
+        .map_err(|e| Error::Network(format!("invalid network: {e}")))?;
     let res = solve_steady(config)?;
     if !res.converged {
         return Err(Error::Network(format!(

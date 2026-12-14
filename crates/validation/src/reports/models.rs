@@ -84,6 +84,7 @@ pub fn builder(id: &str) -> Result<NetworkConfig> {
 
 /// A shipped example (`examples/<slug>.fn`).
 pub fn example(slug: &str) -> Result<NetworkConfig> {
-    let text = example_text(slug).ok_or_else(|| Error::Invalid(format!("unknown example {slug}")))?;
+    let text =
+        example_text(slug).ok_or_else(|| Error::Invalid(format!("unknown example {slug}")))?;
     parse(slug, text)
 }

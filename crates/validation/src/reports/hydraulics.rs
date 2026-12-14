@@ -151,13 +151,26 @@ fn fig1_loop_schematic(lb: &[LoopBranch]) -> String {
         ("N6", 430.0, 365.0),
         ("LP", 580.0, 235.0),
     ];
-    let pos = |id: &str| node_pos.iter().find(|n| n.0 == id).map(|n| (n.1, n.2)).unwrap();
+    let pos = |id: &str| {
+        node_pos
+            .iter()
+            .find(|n| n.0 == id)
+            .map(|n| (n.1, n.2))
+            .unwrap()
+    };
     let mut parts: Vec<String> = vec![
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\" font-family=\"Helvetica, Arial, sans-serif\">",
-            num(w), num(h), num(w), num(h)
+            num(w),
+            num(h),
+            num(w),
+            num(h)
         ),
-        format!("<rect width=\"{}\" height=\"{}\" fill=\"white\"/>", num(w), num(h)),
+        format!(
+            "<rect width=\"{}\" height=\"{}\" fill=\"white\"/>",
+            num(w),
+            num(h)
+        ),
         format!(
             "<text x=\"{}\" y=\"26\" text-anchor=\"middle\" font-size=\"15\" font-weight=\"bold\">Multi-loop water network (case 4)</text>",
             num(w / 2.0)
@@ -174,7 +187,10 @@ fn fig1_loop_schematic(lb: &[LoopBranch]) -> String {
         };
         parts.push(format!(
             "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#666\" stroke-width=\"1.6\"/>",
-            num(x1), num(y1), num(x2), num(y2)
+            num(x1),
+            num(y1),
+            num(x2),
+            num(y2)
         ));
         parts.push(format!(
             "<text x=\"{}\" y=\"{}\"{} font-size=\"10.5\" fill=\"#333\">{} (K={})</text>",
@@ -196,8 +212,12 @@ fn fig1_loop_schematic(lb: &[LoopBranch]) -> String {
             num(x), num(y + 4.0)
         ));
     }
-    parts.push("<text x=\"110\" y=\"285\" text-anchor=\"middle\" font-size=\"11.5\">500 kPa</text>".into());
-    parts.push("<text x=\"580\" y=\"285\" text-anchor=\"middle\" font-size=\"11.5\">100 kPa</text>".into());
+    parts.push(
+        "<text x=\"110\" y=\"285\" text-anchor=\"middle\" font-size=\"11.5\">500 kPa</text>".into(),
+    );
+    parts.push(
+        "<text x=\"580\" y=\"285\" text-anchor=\"middle\" font-size=\"11.5\">100 kPa</text>".into(),
+    );
     parts.push(format!(
         "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-size=\"12\">All 12 branches are square-law resistances ΔP = K·ṁ|ṁ|/(2ρA²), A = 0.001 m².</text>",
         num(w / 2.0),
@@ -215,12 +235,20 @@ struct SweepPoint {
     err: f64,
 }
 
-fn two_node_pipe(name: &str, pin: f64, pout: f64, comp: serde_json::Value) -> Result<openflume_core::schema::NetworkConfig> {
+fn two_node_pipe(
+    name: &str,
+    pin: f64,
+    pout: f64,
+    comp: serde_json::Value,
+) -> Result<openflume_core::schema::NetworkConfig> {
     network(
         name,
         steady_settings(0.9),
         water(),
-        vec![boundary("A", 0.0, 0.0, pin, 300.0), boundary("B", 1.0, 0.0, pout, 300.0)],
+        vec![
+            boundary("A", 0.0, 0.0, pin, 300.0),
+            boundary("B", 1.0, 0.0, pout, 300.0),
+        ],
         vec![branch("p1", "A", "B", comp)],
     )
 }
@@ -261,7 +289,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     ctx.log("Case 1 — laminar pipe flow (Hagen–Poiseuille)");
     let (lam_d, lam_l, lam_pin) = (0.01, 10.0, 200_000.0);
     let mut lam_points = Vec::new();
-    for re_target in [200.0, 400.0, 600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 1800.0] {
+    for re_target in [
+        200.0, 400.0, 600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 1800.0,
+    ] {
         let mdot_an = (re_target * PI * lam_d * MU) / 4.0;
         let dp = (128.0 * MU * lam_l * mdot_an) / (PI * RHO * f64::powf(lam_d, 4.0));
         let cfg = two_node_pipe(
@@ -272,14 +302,23 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         )?;
         let res = run_steady(&cfg)?;
         let b = &res.branches["p1"];
-        lam_points.push(SweepPoint { dp, mdot_an, mdot: b.mdot, re: b.reynolds, err: rel_err(b.mdot, mdot_an) });
+        lam_points.push(SweepPoint {
+            dp,
+            mdot_an,
+            mdot: b.mdot,
+            re: b.reynolds,
+            err: rel_err(b.mdot, mdot_an),
+        });
     }
     let lam_max_err = max_of(&lam_points.iter().map(|p| p.err).collect::<Vec<_>>());
     let lam_re_min = min_of(&lam_points.iter().map(|p| p.re).collect::<Vec<_>>());
     let lam_re_max = max_of(&lam_points.iter().map(|p| p.re).collect::<Vec<_>>());
     ctx.log(format!(
         "  {} points, Re {}–{}, max mdot err = {}",
-        lam_points.len(), fixed(lam_re_min, 0), fixed(lam_re_max, 0), pct_e(lam_max_err)
+        lam_points.len(),
+        fixed(lam_re_min, 0),
+        fixed(lam_re_max, 0),
+        pct_e(lam_max_err)
     ));
     let mut lam_dense = Vec::new();
     {
@@ -301,7 +340,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 Series::line("Analytical (Hagen–Poiseuille)", lam_dense, C_ANALYTIC),
                 Series::markers(
                     "Numerical (OpenFLUME)",
-                    lam_points.iter().map(|p| (p.dp / KPA, p.mdot * 1000.0)).collect(),
+                    lam_points
+                        .iter()
+                        .map(|p| (p.dp / KPA, p.mdot * 1000.0))
+                        .collect(),
                     C_BLUE,
                 )
                 .marker(MarkerShape::Circle),
@@ -330,14 +372,22 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             )?;
             let res = run_steady(&cfg)?;
             let b = &res.branches["p1"];
-            turb_points.push(SweepPoint { dp, mdot_an, mdot: b.mdot, re: b.reynolds, err: rel_err(b.mdot, mdot_an) });
+            turb_points.push(SweepPoint {
+                dp,
+                mdot_an,
+                mdot: b.mdot,
+                re: b.reynolds,
+                err: rel_err(b.mdot, mdot_an),
+            });
         }
     }
     let turb_max_err = max_of(&turb_points.iter().map(|p| p.err).collect::<Vec<_>>());
     let turb_re_min = min_of(&turb_points.iter().map(|p| p.re).collect::<Vec<_>>());
     ctx.log(format!(
         "  {} points, Re ≥ {}, max mdot err = {}",
-        turb_points.len(), exponential(turb_re_min, 1), pct_e(turb_max_err)
+        turb_points.len(),
+        exponential(turb_re_min, 1),
+        pct_e(turb_max_err)
     ));
     let mut turb_dense = Vec::new();
     {
@@ -352,7 +402,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         3,
         "turbulent-flow",
         LineChart::new(
-            &format!("Turbulent pipe flow: mass flow vs pressure drop (fixed f = {})", num(turb_f)),
+            &format!(
+                "Turbulent pipe flow: mass flow vs pressure drop (fixed f = {})",
+                num(turb_f)
+            ),
             "Pressure drop ΔP [kPa]",
             "Mass flow rate ṁ [kg/s]",
             vec![
@@ -373,7 +426,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     // Case 3 — parallel-pipe flow split
     ctx.log("Case 3 — parallel-pipe flow split");
     let (par_pin, par_pout) = (250_000.0, 200_000.0);
-    let par_pipes: [(&str, f64, f64, f64); 3] = [("p1", 0.04, 8.0, 0.02), ("p2", 0.06, 12.0, 0.025), ("p3", 0.025, 6.0, 0.03)];
+    let par_pipes: [(&str, f64, f64, f64); 3] = [
+        ("p1", 0.04, 8.0, 0.02),
+        ("p2", 0.06, 12.0, 0.025),
+        ("p3", 0.025, 6.0, 0.03),
+    ];
     let par_dp = par_pin - par_pout;
     let par_analytic: Vec<f64> = par_pipes
         .iter()
@@ -397,8 +454,15 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             .collect(),
     )?;
     let par_res = run_steady(&par_cfg)?;
-    let par_num: Vec<f64> = par_pipes.iter().map(|p| par_res.branches[p.0].mdot).collect();
-    let par_errs: Vec<f64> = par_num.iter().enumerate().map(|(i, m)| rel_err(*m, par_analytic[i])).collect();
+    let par_num: Vec<f64> = par_pipes
+        .iter()
+        .map(|p| par_res.branches[p.0].mdot)
+        .collect();
+    let par_errs: Vec<f64> = par_num
+        .iter()
+        .enumerate()
+        .map(|(i, m)| rel_err(*m, par_analytic[i]))
+        .collect();
     let par_total_an = par_analytic.iter().fold(0.0, |a, b| a + b);
     let par_total_num = par_num.iter().fold(0.0, |a, b| a + b);
     let par_max_err = max_of(&par_errs);
@@ -420,11 +484,27 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 "Mass flow rate ṁ [kg/s]",
                 par_pipes
                     .iter()
-                    .map(|p| format!("{} (D={} mm, L={} m, f={})", p.0, fixed(p.1 * 1000.0, 0), num(p.2), num(p.3)))
+                    .map(|p| {
+                        format!(
+                            "{} (D={} mm, L={} m, f={})",
+                            p.0,
+                            fixed(p.1 * 1000.0, 0),
+                            num(p.2),
+                            num(p.3)
+                        )
+                    })
                     .collect(),
                 vec![
-                    BarSeries { label: "Analytical".into(), values: par_analytic.clone(), color: C_ANALYTIC },
-                    BarSeries { label: "Numerical".into(), values: par_num.clone(), color: C_BLUE },
+                    BarSeries {
+                        label: "Analytical".into(),
+                        values: par_analytic.clone(),
+                        color: C_ANALYTIC,
+                    },
+                    BarSeries {
+                        label: "Numerical".into(),
+                        values: par_num.clone(),
+                        color: C_BLUE,
+                    },
                 ],
             )
         }
@@ -454,7 +534,14 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         water(),
         loop_nodes,
         lb.iter()
-            .map(|b| branch(b.id, b.from, b.to, json!({ "type": "resistance", "k": b.k, "area": b.a })))
+            .map(|b| {
+                branch(
+                    b.id,
+                    b.from,
+                    b.to,
+                    json!({ "type": "resistance", "k": b.k, "area": b.a }),
+                )
+            })
             .collect(),
     )?;
     let loop_res = run_steady(&loop_cfg)?;
@@ -517,14 +604,18 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         .collect();
     let mut loop_max_flow_err: f64 = 0.0;
     for (i, b) in lb.iter().enumerate() {
-        loop_max_flow_err = loop_max_flow_err.max(rel_err(loop_res.branches[b.id].mdot, ref_flows[i]));
+        loop_max_flow_err =
+            loop_max_flow_err.max(rel_err(loop_res.branches[b.id].mdot, ref_flows[i]));
     }
     let mut loop_max_p_err: f64 = 0.0;
     for (i, id) in loop_ids.iter().enumerate() {
         loop_max_p_err = loop_max_p_err.max(rel_err(loop_res.nodes[*id].pressure, ref_p[i]));
     }
     let loop_defs: [(&[&str], &[f64]); 4] = [
-        (&["b1", "b2", "b11", "b5", "b4"], &[1.0, 1.0, 1.0, -1.0, -1.0]),
+        (
+            &["b1", "b2", "b11", "b5", "b4"],
+            &[1.0, 1.0, 1.0, -1.0, -1.0],
+        ),
         (&["b10", "b5", "b11", "b2"], &[1.0, 1.0, -1.0, -1.0]),
         (&["b7", "b8", "b12", "b5"], &[1.0, 1.0, -1.0, -1.0]),
         (&["b3", "b6", "b11"], &[1.0, -1.0, -1.0]),
@@ -553,10 +644,18 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 "Reference mass flow ṁ [kg/s] (independent Newton)",
                 "Solver mass flow ṁ [kg/s]",
                 vec![
-                    Series::line("Perfect agreement (y = x)", vec![(lo, lo), (hi, hi)], C_ANALYTIC).dash("6 4"),
+                    Series::line(
+                        "Perfect agreement (y = x)",
+                        vec![(lo, lo), (hi, hi)],
+                        C_ANALYTIC,
+                    )
+                    .dash("6 4"),
                     Series::markers(
                         "OpenFLUME branches",
-                        lb.iter().enumerate().map(|(i, b)| (ref_flows[i], loop_res.branches[b.id].mdot)).collect(),
+                        lb.iter()
+                            .enumerate()
+                            .map(|(i, b)| (ref_flows[i], loop_res.branches[b.id].mdot))
+                            .collect(),
                         C_GREEN,
                     )
                     .marker(MarkerShape::Diamond),
@@ -594,7 +693,13 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             json!({ "type": "pipe", "length": col_h, "diameter": col_d, "roughness": 0, "elevationChange": col_h }),
         ));
     }
-    let col_cfg = network("hydraulics case 5 static column", steady_settings(0.9), water(), col_nodes, col_branches)?;
+    let col_cfg = network(
+        "hydraulics case 5 static column",
+        steady_settings(0.9),
+        water(),
+        col_nodes,
+        col_branches,
+    )?;
     let col_res = run_steady(&col_cfg)?;
     let mut col_max_dev: f64 = 0.0;
     for i in 1..col_nseg {
@@ -605,21 +710,30 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let col_span = RHO * G * col_total;
     let col_max_dev_rel = col_max_dev / col_span;
     let col_max_mdot = max_of(
-        &(0..col_nseg).map(|i| col_res.branches[&format!("cb{i}")].mdot.abs()).collect::<Vec<_>>(),
+        &(0..col_nseg)
+            .map(|i| col_res.branches[&format!("cb{i}")].mdot.abs())
+            .collect::<Vec<_>>(),
     );
     ctx.log(format!(
         "  static column: max node-P deviation = {} Pa ({} of ρgH), max |mdot| = {} kg/s",
-        exponential(col_max_dev, 2), pct_e(col_max_dev_rel), exponential(col_max_mdot, 2)
+        exponential(col_max_dev, 2),
+        pct_e(col_max_dev_rel),
+        exponential(col_max_mdot, 2)
     ));
 
-    let (ris_l, ris_d, ris_f, ris_dz, ris_dpfric, ris_pbot) = (20.0, 0.05, 0.02, 5.0, 30_000.0, 300_000.0);
-    let riser_mdot_an = area_of(ris_d) * ((2.0 * RHO * ris_dpfric) / (ris_f * (ris_l / ris_d))).sqrt();
+    let (ris_l, ris_d, ris_f, ris_dz, ris_dpfric, ris_pbot) =
+        (20.0, 0.05, 0.02, 5.0, 30_000.0, 300_000.0);
+    let riser_mdot_an =
+        area_of(ris_d) * ((2.0 * RHO * ris_dpfric) / (ris_f * (ris_l / ris_d))).sqrt();
     let riser_ptop = ris_pbot - (RHO * G * ris_dz + ris_dpfric);
     let riser_cfg = network(
         "hydraulics case 5 riser",
         steady_settings(0.9),
         water(),
-        vec![boundary("bot", 0.0, 0.0, ris_pbot, 300.0), boundary("top", 1.0, 1.0, riser_ptop, 300.0)],
+        vec![
+            boundary("bot", 0.0, 0.0, ris_pbot, 300.0),
+            boundary("top", 1.0, 1.0, riser_ptop, 300.0),
+        ],
         vec![branch(
             "r1",
             "bot",
@@ -632,7 +746,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let riser_err = rel_err(riser_mdot, riser_mdot_an);
     ctx.log(format!(
         "  flowing riser: mdot = {} kg/s (analytic {}), err = {}",
-        fmt(riser_mdot, 6), fmt(riser_mdot_an, 6), pct_e(riser_err)
+        fmt(riser_mdot, 6),
+        fmt(riser_mdot_an, 6),
+        pct_e(riser_err)
     ));
     write_fig(
         6,
@@ -683,7 +799,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             return c[0].1 + slope * (q - c[0].0);
         }
         if q >= c[c.len() - 1].0 {
-            let slope = (c[c.len() - 1].1 - c[c.len() - 2].1) / (c[c.len() - 1].0 - c[c.len() - 2].0);
+            let slope =
+                (c[c.len() - 1].1 - c[c.len() - 2].1) / (c[c.len() - 1].0 - c[c.len() - 2].0);
             return c[c.len() - 1].1 + slope * (q - c[c.len() - 1].0);
         }
         for i in 0..c.len() - 1 {
@@ -699,7 +816,13 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let v = mdot / (RHO * a);
         RHO * G * ps_dz + ps_f * (ps_l / ps_d) * ((RHO * v * v.abs()) / 2.0)
     };
-    let pump_mdot_ref = bisection(&|m| pump_rise(m) - system_demand(m), 0.0, pump_curve[2].0 * RHO, 1e-12, 200);
+    let pump_mdot_ref = bisection(
+        &|m| pump_rise(m) - system_demand(m),
+        0.0,
+        pump_curve[2].0 * RHO,
+        1e-12,
+        200,
+    );
     let pump_rise_ref = pump_rise(pump_mdot_ref);
     let pump_cfg = network(
         "hydraulics case 6 pump",
@@ -711,7 +834,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             boundary("disch", 2.0, 0.0, ps_pres, 300.0),
         ],
         vec![
-            branch("pump", "supply", "mid", json!({ "type": "pump", "curve": pump_curve })),
+            branch(
+                "pump",
+                "supply",
+                "mid",
+                json!({ "type": "pump", "curve": pump_curve }),
+            ),
             branch(
                 "pipe",
                 "mid",
@@ -727,8 +855,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let pump_rise_err = rel_err(pump_rise_num, pump_rise_ref);
     ctx.log(format!(
         "  operating point: mdot = {} kg/s (ref {}), rise = {} kPa (ref {}); errs {} / {}",
-        fmt(pump_mdot_num, 6), fmt(pump_mdot_ref, 6), fmt(pump_rise_num / KPA, 3), fmt(pump_rise_ref / KPA, 3),
-        pct_e(pump_mdot_err), pct_e(pump_rise_err)
+        fmt(pump_mdot_num, 6),
+        fmt(pump_mdot_ref, 6),
+        fmt(pump_rise_num / KPA, 3),
+        fmt(pump_rise_ref / KPA, 3),
+        pct_e(pump_mdot_err),
+        pct_e(pump_rise_err)
     ));
     {
         let m_max = 18.0;
@@ -765,7 +897,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
 
     // Report markdown
     let fig = |n: usize, caption: &str| {
-        format!("![Figure {n}](figures/hydraulics/{})\n\n*Figure {n}. {caption}*", figures[n])
+        format!(
+            "![Figure {n}](figures/hydraulics/{})\n\n*Figure {n}. {caption}*",
+            figures[n]
+        )
     };
     let loop_flow_table = {
         let mut lines = vec![
@@ -777,7 +912,13 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             let s = loop_res.branches[b.id].mdot;
             lines.push(format!(
                 "| {} ({}→{}) | {} | {} | {} | {} |",
-                b.id, b.from, b.to, num(b.k), fixed(r, 6), fixed(s, 6), pct_e(rel_err(s, r))
+                b.id,
+                b.from,
+                b.to,
+                num(b.k),
+                fixed(r, 6),
+                fixed(s, 6),
+                pct_e(rel_err(s, r))
             ));
         }
         lines.join("\n")
@@ -792,105 +933,171 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             let s = loop_res.nodes[*id].pressure;
             lines.push(format!(
                 "| {} | {} | {} | {} |",
-                id, fixed(r / KPA, 3), fixed(s / KPA, 3), pct_e(rel_err(s, r))
+                id,
+                fixed(r / KPA, 3),
+                fixed(s / KPA, 3),
+                pct_e(rel_err(s, r))
             ));
         }
         lines.join("\n")
     };
     let parallel_table = {
         let mut lines = vec![
-            "| Branch | D [mm] | L [m] | f | ṁ analytic [kg/s] | ṁ numerical [kg/s] | error |".to_string(),
-            "| ------ | ------ | ----- | - | ----------------- | ------------------ | ----- |".to_string(),
+            "| Branch | D [mm] | L [m] | f | ṁ analytic [kg/s] | ṁ numerical [kg/s] | error |"
+                .to_string(),
+            "| ------ | ------ | ----- | - | ----------------- | ------------------ | ----- |"
+                .to_string(),
         ];
         for (i, p) in par_pipes.iter().enumerate() {
             lines.push(format!(
                 "| {} | {} | {} | {} | {} | {} | {} |",
-                p.0, fixed(p.1 * 1000.0, 0), num(p.2), num(p.3), fixed(par_analytic[i], 6), fixed(par_num[i], 6), pct_e(par_errs[i])
+                p.0,
+                fixed(p.1 * 1000.0, 0),
+                num(p.2),
+                num(p.3),
+                fixed(par_analytic[i], 6),
+                fixed(par_num[i], 6),
+                pct_e(par_errs[i])
             ));
         }
         lines.push(format!(
             "| **total** | — | — | — | {} | {} | {} |",
-            fixed(par_total_an, 6), fixed(par_total_num, 6), pct_e(par_total_err)
+            fixed(par_total_an, 6),
+            fixed(par_total_num, 6),
+            pct_e(par_total_err)
         ));
         lines.join("\n")
     };
-    let n_compared = lam_points.len() + turb_points.len() + par_pipes.len() + 1 + lb.len() + loop_ids.len() + (col_nseg - 1) + 1 + 1 + 1;
+    let n_compared = lam_points.len()
+        + turb_points.len()
+        + par_pipes.len()
+        + 1
+        + lb.len()
+        + loop_ids.len()
+        + (col_nseg - 1)
+        + 1
+        + 1
+        + 1;
     let max_err_all = max_of(&[
-        lam_max_err, turb_max_err, par_max_err, par_total_err, loop_max_flow_err, loop_max_p_err,
-        col_max_dev_rel, riser_err, pump_mdot_err, pump_rise_err,
+        lam_max_err,
+        turb_max_err,
+        par_max_err,
+        par_total_err,
+        loop_max_flow_err,
+        loop_max_p_err,
+        col_max_dev_rel,
+        riser_err,
+        pump_mdot_err,
+        pump_rise_err,
     ]);
     let turb_re_max = max_of(&turb_points.iter().map(|p| p.re).collect::<Vec<_>>());
     let slots: Vec<String> = vec![
-        n_compared.to_string(),                                                           // 0
-        pct_e(max_err_all),                                                               // 1
-        exponential(max_err_all, 1),                                                      // 2
-        num(RHO),                                                                         // 3
-        num(MU),                                                                          // 4
-        fixed(lam_re_min, 0),                                                             // 5
-        fixed(lam_re_max, 0),                                                             // 6
-        fig(1, "Topology of the multi-loop water network (case 4): two pressure boundaries at 500 kPa and 100 kPa, six internal nodes, twelve square-law resistance branches forming four independent loops."), // 7
-        ref_iterations.to_string(),                                                       // 8
-        num(G),                                                                           // 9
-        lam_points.len().to_string(),                                                     // 10
-        pct_e(lam_max_err),                                                               // 11
-        turb_points.len().to_string(),                                                    // 12
-        pct_e(turb_max_err),                                                              // 13
-        par_pipes.len().to_string(),                                                      // 14
-        pct_e(par_max_err),                                                               // 15
-        pct_e(par_total_err),                                                             // 16
-        lb.len().to_string(),                                                             // 17
-        pct_e(loop_max_flow_err),                                                         // 18
-        loop_ids.len().to_string(),                                                       // 19
-        pct_e(loop_max_p_err),                                                            // 20
-        (col_nseg - 1).to_string(),                                                       // 21
-        pct_e(col_max_dev_rel),                                                           // 22
-        pct_e(riser_err),                                                                 // 23
-        pct_e(pump_mdot_err),                                                             // 24
-        pct_e(pump_rise_err),                                                             // 25
-        fixed(lam_d * 1000.0, 0),                                                         // 26
-        num(lam_l),                                                                       // 27
-        sweep_table(&lam_points),                                                         // 28
-        fig(2, "Laminar pipe flow: solved mass flow rate vs pressure drop against the exact Hagen–Poiseuille line."), // 29
-        fixed(turb_d * 1000.0, 0),                                                        // 30
-        num(turb_l),                                                                      // 31
-        num(turb_f),                                                                      // 32
-        fixed(turb_points[0].dp / KPA, 0),                                                // 33
-        fixed(turb_points[turb_points.len() - 1].dp / KPA, 0),                            // 34
-        exponential(turb_re_min, 1),                                                      // 35
-        exponential(turb_re_max, 1),                                                      // 36
-        sweep_table(&turb_points),                                                        // 37
-        fig(3, "Turbulent pipe flow with fixed friction factor: solved mass flow rate vs pressure drop against the exact Darcy–Weisbach inversion."), // 38
-        fixed(par_dp / KPA, 0),                                                           // 39
-        parallel_table,                                                                   // 40
-        fig(4, "Parallel-pipe flow split: analytic vs numerical branch flows for three unequal pipes at common ΔP."), // 41
-        exponential(loop_max_closure, 1),                                                 // 42
-        loop_flow_table,                                                                  // 43
-        loop_pressure_table,                                                              // 44
-        fig(5, "Multi-loop network: parity of solver branch flows against the independent Newton reference — all 12 branches on the y = x line."), // 45
-        num(col_total),                                                                   // 46
-        col_nseg.to_string(),                                                             // 47
-        fixed(col_p0 / KPA, 0),                                                           // 48
-        fixed(col_top_p / KPA, 2),                                                        // 49
-        exponential(col_max_dev, 2),                                                      // 50
-        fixed(col_span / KPA, 1),                                                         // 51
-        exponential(col_max_mdot, 2),                                                     // 52
-        num(ris_l),                                                                       // 53
-        num(ris_dz),                                                                      // 54
-        fixed((RHO * G * ris_dz) / KPA, 2),                                               // 55
-        fixed(ris_dpfric / KPA, 0),                                                       // 56
-        fmt(riser_mdot, 6),                                                               // 57
-        fmt(riser_mdot_an, 6),                                                            // 58
-        fig(6, "Static water column: solved nodal pressures vs the analytic hydrostatic line P = P₀ − ρgz."), // 59
-        join(pump_curve.iter().map(|(q, p)| format!("{} kPa at {} m³/s", fixed(p / KPA, 0), num(*q))), ", "), // 60
-        fixed(ps_d * 1000.0, 0),                                                          // 61
-        num(ps_l),                                                                        // 62
-        num(ps_dz),                                                                       // 63
-        fmt(pump_mdot_ref, 6),                                                            // 64
-        fixed(pump_rise_ref / KPA, 3),                                                    // 65
-        fmt(pump_mdot_num, 6),                                                            // 66
-        fixed(pump_rise_num / KPA, 3),                                                    // 67
-        fig(7, "Pump operating point: pump curve, system curve, and the solver's converged operating point at their intersection."), // 68
-        pct_e(max_of(&[lam_max_err, turb_max_err, par_max_err, loop_max_flow_err, loop_max_p_err, col_max_dev_rel, riser_err, pump_mdot_err, pump_rise_err])), // 69
+        n_compared.to_string(),      // 0
+        pct_e(max_err_all),          // 1
+        exponential(max_err_all, 1), // 2
+        num(RHO),                    // 3
+        num(MU),                     // 4
+        fixed(lam_re_min, 0),        // 5
+        fixed(lam_re_max, 0),        // 6
+        fig(
+            1,
+            "Topology of the multi-loop water network (case 4): two pressure boundaries at 500 kPa and 100 kPa, six internal nodes, twelve square-law resistance branches forming four independent loops.",
+        ), // 7
+        ref_iterations.to_string(),  // 8
+        num(G),                      // 9
+        lam_points.len().to_string(), // 10
+        pct_e(lam_max_err),          // 11
+        turb_points.len().to_string(), // 12
+        pct_e(turb_max_err),         // 13
+        par_pipes.len().to_string(), // 14
+        pct_e(par_max_err),          // 15
+        pct_e(par_total_err),        // 16
+        lb.len().to_string(),        // 17
+        pct_e(loop_max_flow_err),    // 18
+        loop_ids.len().to_string(),  // 19
+        pct_e(loop_max_p_err),       // 20
+        (col_nseg - 1).to_string(),  // 21
+        pct_e(col_max_dev_rel),      // 22
+        pct_e(riser_err),            // 23
+        pct_e(pump_mdot_err),        // 24
+        pct_e(pump_rise_err),        // 25
+        fixed(lam_d * 1000.0, 0),    // 26
+        num(lam_l),                  // 27
+        sweep_table(&lam_points),    // 28
+        fig(
+            2,
+            "Laminar pipe flow: solved mass flow rate vs pressure drop against the exact Hagen–Poiseuille line.",
+        ), // 29
+        fixed(turb_d * 1000.0, 0),   // 30
+        num(turb_l),                 // 31
+        num(turb_f),                 // 32
+        fixed(turb_points[0].dp / KPA, 0), // 33
+        fixed(turb_points[turb_points.len() - 1].dp / KPA, 0), // 34
+        exponential(turb_re_min, 1), // 35
+        exponential(turb_re_max, 1), // 36
+        sweep_table(&turb_points),   // 37
+        fig(
+            3,
+            "Turbulent pipe flow with fixed friction factor: solved mass flow rate vs pressure drop against the exact Darcy–Weisbach inversion.",
+        ), // 38
+        fixed(par_dp / KPA, 0),      // 39
+        parallel_table,              // 40
+        fig(
+            4,
+            "Parallel-pipe flow split: analytic vs numerical branch flows for three unequal pipes at common ΔP.",
+        ), // 41
+        exponential(loop_max_closure, 1), // 42
+        loop_flow_table,             // 43
+        loop_pressure_table,         // 44
+        fig(
+            5,
+            "Multi-loop network: parity of solver branch flows against the independent Newton reference — all 12 branches on the y = x line.",
+        ), // 45
+        num(col_total),              // 46
+        col_nseg.to_string(),        // 47
+        fixed(col_p0 / KPA, 0),      // 48
+        fixed(col_top_p / KPA, 2),   // 49
+        exponential(col_max_dev, 2), // 50
+        fixed(col_span / KPA, 1),    // 51
+        exponential(col_max_mdot, 2), // 52
+        num(ris_l),                  // 53
+        num(ris_dz),                 // 54
+        fixed((RHO * G * ris_dz) / KPA, 2), // 55
+        fixed(ris_dpfric / KPA, 0),  // 56
+        fmt(riser_mdot, 6),          // 57
+        fmt(riser_mdot_an, 6),       // 58
+        fig(
+            6,
+            "Static water column: solved nodal pressures vs the analytic hydrostatic line P = P₀ − ρgz.",
+        ), // 59
+        join(
+            pump_curve
+                .iter()
+                .map(|(q, p)| format!("{} kPa at {} m³/s", fixed(p / KPA, 0), num(*q))),
+            ", ",
+        ), // 60
+        fixed(ps_d * 1000.0, 0),     // 61
+        num(ps_l),                   // 62
+        num(ps_dz),                  // 63
+        fmt(pump_mdot_ref, 6),       // 64
+        fixed(pump_rise_ref / KPA, 3), // 65
+        fmt(pump_mdot_num, 6),       // 66
+        fixed(pump_rise_num / KPA, 3), // 67
+        fig(
+            7,
+            "Pump operating point: pump curve, system curve, and the solver's converged operating point at their intersection.",
+        ), // 68
+        pct_e(max_of(&[
+            lam_max_err,
+            turb_max_err,
+            par_max_err,
+            loop_max_flow_err,
+            loop_max_p_err,
+            col_max_dev_rel,
+            riser_err,
+            pump_mdot_err,
+            pump_rise_err,
+        ])), // 69
     ];
     let _ = col_d;
     ctx.write_report("incompressible-hydraulics-report.md", &render(T0, &slots))

@@ -10,6 +10,20 @@
 //! Library API: [`list`] and [`run`]; `--check` mode is [`check_report`].
 //! The `openflume-report` binary is a thin wrapper.
 
+// The generators are line-for-line ports of the TypeScript scripts (loops,
+// nested conditions and tuple-typed intermediates kept as written so each
+// section can be compared with its source); the style lints that would
+// restructure them are allowed here.
+#![allow(
+    clippy::type_complexity,
+    clippy::collapsible_if,
+    clippy::redundant_closure,
+    clippy::manual_repeat_n,
+    clippy::unnecessary_sort_by,
+    clippy::manual_is_multiple_of,
+    clippy::manual_strip
+)]
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -233,7 +247,11 @@ pub fn run(name: &str, opts: &Options) -> Result<RunSummary> {
     let info = info(name).ok_or_else(|| {
         Error::Invalid(format!(
             "unknown report \"{name}\" (known: {})",
-            REPORTS.iter().map(|r| r.name).collect::<Vec<_>>().join(", ")
+            REPORTS
+                .iter()
+                .map(|r| r.name)
+                .collect::<Vec<_>>()
+                .join(", ")
         ))
     })?;
     let ctx = Ctx::new(opts.clone());

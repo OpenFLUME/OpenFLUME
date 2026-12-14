@@ -13,7 +13,9 @@ use std::process::ExitCode;
 use openflume_validation::reports::{self, check::Tolerances};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: openflume-report list | run [--out DIR] [--quick] [NAME…] | check [--docs DIR] [--tol REL] [--quick] [NAME…]");
+    eprintln!(
+        "usage: openflume-report list | run [--out DIR] [--quick] [NAME…] | check [--docs DIR] [--tol REL] [--quick] [NAME…]"
+    );
     ExitCode::from(2)
 }
 
@@ -66,17 +68,27 @@ fn main() -> ExitCode {
             let mut failed = false;
             for n in &names {
                 match reports::run(n, &opts) {
-                    Ok(s) => println!("== {} done in {:.1} s ({} files)", s.name, s.seconds, s.files.len()),
+                    Ok(s) => println!(
+                        "== {} done in {:.1} s ({} files)",
+                        s.name,
+                        s.seconds,
+                        s.files.len()
+                    ),
                     Err(e) => {
                         eprintln!("== {n} FAILED: {e}");
                         failed = true;
                     }
                 }
             }
-            if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+            if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         "check" => {
-            let scratch = std::env::temp_dir().join(format!("openflume-report-check-{}", std::process::id()));
+            let scratch =
+                std::env::temp_dir().join(format!("openflume-report-check-{}", std::process::id()));
             let mut failed = false;
             for n in &names {
                 let t0 = std::time::Instant::now();
@@ -92,7 +104,10 @@ fn main() -> ExitCode {
                             println!("  line {l}:\n    - {a}\n    + {b}");
                         }
                         for d in c.violations().take(20) {
-                            println!("  line {}: {} → {} (rel {:.2e})", d.line, d.old, d.new, d.rel);
+                            println!(
+                                "  line {}: {} → {} (rel {:.2e})",
+                                d.line, d.old, d.new, d.rel
+                            );
                         }
                         failed |= !c.passed();
                     }
@@ -103,7 +118,11 @@ fn main() -> ExitCode {
                 }
             }
             let _ = std::fs::remove_dir_all(&scratch);
-            if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+            if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         _ => usage(),
     }
