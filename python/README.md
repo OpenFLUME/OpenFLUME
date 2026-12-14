@@ -43,7 +43,7 @@ Parameter sweeps run in parallel on native threads (the GIL is released):
 ```python
 base = of.example("Sanity: orifice hand-calc")
 sweep = of.sweep(base, {"branches[o].component.cd": [0.55, 0.60, 0.65]}, outputs=["branches.o.mdot"])
-print(sweep.column("branches.o.mdot"))      # sweep.to_frame() gives a pandas DataFrame
+print(sweep.column("branches.o.mdot"))  # sweep.to_frame() gives a pandas DataFrame
 ```
 
 Fluid properties use the same EOS models as the solver:

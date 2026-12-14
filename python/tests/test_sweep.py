@@ -145,3 +145,22 @@ def test_module_level_sweep_accepts_a_path(tmp_path):
     model = of.example("Sanity: orifice hand-calc").save(tmp_path / "m.fn")
     sweep = of.sweep(model, [(CD, [0.5, 0.6])], outputs=["branches.o.mdot"])
     assert sweep.all_converged and len(sweep) == 2
+
+
+def test_ctrl_c_cancels_a_running_sweep():
+    import _thread
+    import threading
+    import time
+
+    net = of.example("lox-rp-1-thruster-transient-startup")
+    net.settings["endTime"] = 0.2  # ~1 s per case
+    timer = threading.Timer(0.3, _thread.interrupt_main)
+    started = time.perf_counter()
+    timer.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            net.sweep({"settings.tolerance": [1e-9] * 16}, threads=2)
+    finally:
+        timer.cancel()
+    assert time.perf_counter() - started < 5.0
+    assert of.example("Sanity: orifice hand-calc").solve().converged
