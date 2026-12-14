@@ -12,9 +12,9 @@ radiation and a uniform absorbed flux (shooting method).  The fin heat as a func
 once per absorbed flux.  The prime tube is not modelled, as in the 1973 model (a separate circuit, see the protocol).
 
 Inputs.  Registry and panel-outlet CSVs, the R21 transport table (viscosity and conductivity), and CoolProp 8.0.0 for the
-R21 density, specific heat and enthalpy.  Run with `pip install -r scripts/reference/requirements-mrs.txt`.
+R21 density, specific heat and enthalpy.  Run with `pip install -r tools/reference/requirements-mrs.txt`.
 
-Usage:  python scripts/reference/mrs_hand_calc.py [--out results.csv] [--points 1A,4,...] [--set primary|all]
+Usage:  python tools/reference/mrs_hand_calc.py [--out results.csv] [--points 1A,4,...] [--set primary|all]
 """
 import argparse
 import csv

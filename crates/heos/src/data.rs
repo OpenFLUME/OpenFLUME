@@ -1,5 +1,5 @@
 //! Decoder for the embedded fluid blob (`data/fluids.bin`, written by
-//! `scripts/rust-port/heos-pack-fluids.mjs`).  The blob is a tiny binary JSON
+//! `tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`).  The blob is a tiny binary JSON
 //! whose numbers are the exact doubles CoolProp holds in memory after its
 //! own (rapidjson, normal-precision) parse of the fluid files; see the
 //! packer's header for why that matters.

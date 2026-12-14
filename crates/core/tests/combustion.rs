@@ -208,7 +208,7 @@ mod table_integrity_and_lookup_errors {
             (200000.0, 30000000.0, 1.0, 5.0)
         );
         assert_eq!(CEA_PROVENANCE.cea_version, "3.3.2");
-        assert_eq!(CEA_PROVENANCE.generated_by, "scripts/build-cea-tables.py");
+        assert_eq!(CEA_PROVENANCE.generated_by, "tools/build-cea-tables.py");
     }
 
     #[test]

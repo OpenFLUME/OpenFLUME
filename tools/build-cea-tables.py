@@ -16,8 +16,8 @@ Usage (one-time environment setup, then regenerate/check as needed):
     source .venv-cea/bin/activate      # .venv-cea\\Scripts\\activate on Windows
     pip install cea numpy
 
-    python3 scripts/build-cea-tables.py            # regenerate cea_tables.rs
-    python3 scripts/build-cea-tables.py --check     # diff-only, exit 1 on drift
+    python3 tools/build-cea-tables.py            # regenerate cea_tables.rs
+    python3 tools/build-cea-tables.py --check     # diff-only, exit 1 on drift
 
 Physics (see docs/combustion.md for the full derivation):
 
@@ -84,7 +84,7 @@ def require_cea() -> None:
             "  python3 -m venv .venv-cea\n"
             "  source .venv-cea/bin/activate\n"
             "  pip install cea numpy\n"
-            "  python3 scripts/build-cea-tables.py\n"
+            "  python3 tools/build-cea-tables.py\n"
         )
         sys.exit(1)
 
@@ -209,7 +209,7 @@ def emit_file(tables: dict[str, dict[str, np.ndarray]], cea_version: str) -> str
     n_of = len(OF_GRID)
     lines: list[str] = []
     lines.append("//! GENERATED FILE — do not edit by hand.")
-    lines.append("//! Regenerate with: python3 scripts/build-cea-tables.py")
+    lines.append("//! Regenerate with: python3 tools/build-cea-tables.py")
     lines.append("//! (requires a one-time `pip install cea numpy` — see the script")
     lines.append("//! header and docs/combustion.md; CEA is never a runtime dependency)")
     lines.append("//!")
@@ -218,7 +218,7 @@ def emit_file(tables: dict[str, dict[str, np.ndarray]], cea_version: str) -> str
     )
     lines.append("//! (<https://github.com/nasa/cea>, Apache-2.0), RocketSolver HP-equilibrium")
     lines.append("//! chamber solve (infinite-area combustor, shifting equilibrium), one call")
-    lines.append("//! per grid point.  See `scripts/build-cea-tables.py` for the full physics")
+    lines.append("//! per grid point.  See `tools/build-cea-tables.py` for the full physics")
     lines.append("//! and units derivation (in particular why `gamma_s` is CEA's gamma_s and")
     lines.append("//! not cp_eq/cv_eq, and why cp_eq itself is not stored).")
     lines.append("//!")
@@ -268,7 +268,7 @@ def emit_file(tables: dict[str, dict[str, np.ndarray]], cea_version: str) -> str
     lines.append("/// Version of the CEA build the tables were generated with.")
     lines.append(f'pub const CEA_VERSION: &str = "{cea_version}";')
     lines.append("/// Script that generated this file.")
-    lines.append('pub const CEA_GENERATED_BY: &str = "scripts/build-cea-tables.py";')
+    lines.append('pub const CEA_GENERATED_BY: &str = "tools/build-cea-tables.py";')
     for key, table in tables.items():
         name = key.upper().replace("-", "_")
         lines.append("")
@@ -310,7 +310,7 @@ def main() -> None:
         if current == output:
             sys.stderr.write("CEA tables are up to date\n")
             return
-        sys.stderr.write("CEA tables are STALE — run: python3 scripts/build-cea-tables.py\n")
+        sys.stderr.write("CEA tables are STALE — run: python3 tools/build-cea-tables.py\n")
         sys.exit(1)
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)

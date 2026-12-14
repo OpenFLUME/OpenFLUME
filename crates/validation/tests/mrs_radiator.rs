@@ -3,7 +3,7 @@
 //! size and bookkeeping, the convection expression against an independent
 //! implementation, the energy and mass closure of a panel, and the agreement of
 //! one tube with the independent hand calculation
-//! (`scripts/reference/mrs_hand_calc.py`).
+//! (`tools/reference/mrs_hand_calc.py`).
 //!
 //! The panel solves run the steady solver, as does everything else, plus the
 //! cross-check of the builder, the readers and the metrics against the
@@ -336,7 +336,7 @@ fn closes_the_panel_heat_and_mass_balances_and_agrees_with_the_hand_calculation_
     assert!(t4.tout_f > t8.tout_f);
     assert!(t8.tout_f > 142.34);
     let extrapolated = 2.0 * t8.tout_f - t4.tout_f;
-    // Hand calculation (scripts/reference/mrs_hand_calc.py tube_march, 192
+    // Hand calculation (tools/reference/mrs_hand_calc.py tube_march, 192
     // segments, same properties and fin conductivity 200.9 vs 201): 142.33 F.
     assert!((extrapolated - 142.33).abs() < 0.25);
 }
@@ -369,7 +369,7 @@ fn does_not_fail_when_the_requested_tolerance_is_below_the_round_off_floor() {
 fn runs_the_tp1a_chain_of_four_full_panels_at_4_segments_against_the_hand_calculation_and_the_test()
 {
     // System-level check of the primary trace (the full N = 8 and N = 16 runs
-    // are in scripts/mrs-validation-report.ts).  Measured at N = 4, panels
+    // are in last-typescript: scripts/mrs-validation-report.ts).  Measured at N = 4, panels
     // 1, 3, 4, 2 of the first TP1A chain (about 6 s):
     //   OpenFLUME 145.94, 124.91, 111.90, 103.70 F
     //   hand calc 144.00, 122.49, 109.66, 101.82 F  (OpenFLUME - hand 1.94, 2.42, 2.24, 1.88)

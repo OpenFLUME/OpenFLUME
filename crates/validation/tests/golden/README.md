@@ -10,5 +10,7 @@ evidence for the Rust port — do not regenerate from Rust and do not edit by ha
 | `pure_cases.json` | pure functions on fixed inputs and on the real data (trace objectives/baseline, Schumann, MRS, choked-flow QC, Hord/Hasan references, TT-WF plumbing) | `tests/trace_golden.rs`, `schumann.rs`, `mrs_radiator.rs`, `choked_flow.rs`, `cavitation_hord.rs`, `tank_self_pressurization.rs`, `microfluidics.rs`, `a1_engine.rs` |
 | `builder_configs.json` | the `NetworkConfig` of every network builder (captured from the solver call where the case does not export it) and the TS solve results of the real-fluid cases | the same files |
 
-Regenerate (only for a deliberate change): `npx vitest run --config crates/validation/tests/golden/vitest.config.ts`
+Regenerate (only for a deliberate change, from a `last-typescript` checkout with the overlay of
+`tools/typescript-reference/` applied — see its README):
+`npx vitest run --config crates/validation/tests/golden/vitest.config.ts`
 (a vitest file so that it can `vi.mock` the solver to capture the networks).

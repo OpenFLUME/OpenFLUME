@@ -1,12 +1,12 @@
 //! GENERATED FILE — do not edit by hand.
-//! Regenerate with: python3 scripts/build-cea-tables.py
+//! Regenerate with: python3 tools/build-cea-tables.py
 //! (requires a one-time `pip install cea numpy` — see the script
 //! header and docs/combustion.md; CEA is never a runtime dependency)
 //!
 //! Source: NASA CEA (Chemical Equilibrium with Applications) v3.3.2
 //! (<https://github.com/nasa/cea>, Apache-2.0), RocketSolver HP-equilibrium
 //! chamber solve (infinite-area combustor, shifting equilibrium), one call
-//! per grid point.  See `scripts/build-cea-tables.py` for the full physics
+//! per grid point.  See `tools/build-cea-tables.py` for the full physics
 //! and units derivation (in particular why `gamma_s` is CEA's gamma_s and
 //! not cp_eq/cv_eq, and why cp_eq itself is not stored).
 //!
@@ -52,7 +52,7 @@ pub struct CeaChamberTable {
 /// Version of the CEA build the tables were generated with.
 pub const CEA_VERSION: &str = "3.3.2";
 /// Script that generated this file.
-pub const CEA_GENERATED_BY: &str = "scripts/build-cea-tables.py";
+pub const CEA_GENERATED_BY: &str = "tools/build-cea-tables.py";
 
 /// `lox-rp1` chamber-equilibrium table.
 pub static LOX_RP1: CeaChamberTable = CeaChamberTable {

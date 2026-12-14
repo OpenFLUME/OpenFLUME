@@ -1,0 +1,8 @@
+# Tools
+
+| path | what |
+| ---- | ---- |
+| `build-cea-tables.py` | generates `crates/core/src/combustion/cea_tables.rs` from NASA CEA (`pip install cea==3.3.2 numpy`; `--check` byte-compares the committed file, run in CI) |
+| `build-docs-redirects.py` | redirect stubs for the old `/OpenFLUME/docs/` address (run by `deploy.yml`) |
+| `reference/` | independent Python comparators/table builders for the MRS validation (`validation/data/digitized/mrs/README.md`) |
+| `typescript-reference/` | provenance: the TypeScript scripts that generated the checked-in goldens (README inside) |

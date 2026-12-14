@@ -1,6 +1,6 @@
 //! Flashes at a pressure bit-equal to `p_critical()` (the superancillary's
 //! numerical critical point) against coolprop-wasm
-//! (`scripts/rust-port/heos-critical-edge.mjs` →
+//! (`tools/typescript-reference/overlay/scripts/rust-port/heos-critical-edge.mjs` →
 //! `tests/reference/critical_edge.json.gz`; MethylOleate is absent because
 //! coolprop-wasm aborts on it).
 //!

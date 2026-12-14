@@ -4,7 +4,7 @@
 //! This module is the ONLY place that reads the generated tables at runtime;
 //! everything else (the schema, validation, and the reacting-junction model in
 //! [`super::model`]) goes through [`lookup_combustion_gas`] /
-//! [`lookup_chamber_t0_dual`]. See `scripts/build-cea-tables.py` and
+//! [`lookup_chamber_t0_dual`]. See `tools/build-cea-tables.py` and
 //! `docs/combustion.md` for how the tables were produced and why `gamma` here
 //! is CEA's isentropic exponent gamma_s rather than cp_eq/cv_eq.
 //!
