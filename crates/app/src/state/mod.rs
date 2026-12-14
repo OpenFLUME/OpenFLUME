@@ -4,7 +4,9 @@
 
 pub mod canvas_geometry;
 pub mod canvas_layout;
+pub mod channel_explorer;
 pub mod channel_export;
+pub mod channel_views;
 pub mod channels;
 pub mod component_authoring;
 pub mod component_library;
