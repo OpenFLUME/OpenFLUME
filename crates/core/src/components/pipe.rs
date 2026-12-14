@@ -97,11 +97,22 @@ impl Pipe {
     /// real-fluid analytic Jacobian (density and viscosity have analytic
     /// partials w.r.t. the seeded unknown); constants reproduce the legacy
     /// mdot-only derivative.
+    ///
+    /// The TypeScript scalar `pressureDrop` and dual `pressureDropDual`
+    /// associate the Re, friction and elevation products differently; each
+    /// order is kept on its own path (`S::HAS_DERIVATIVE`) so the residual and
+    /// the Jacobian both reproduce TypeScript bit for bit.  With the scalar
+    /// order on both paths, two entries of the first Jacobian of
+    /// `lox-rp-1-thruster-transient-startup` differed from TypeScript by 1 ulp.
     pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S, mu: S) -> S {
         let a = self.friction_area();
         let d = self.friction_diameter();
         let v = mdot / (rho * a);
-        let re = (rho * v.abs() * d) / mu;
+        let re = if S::HAS_DERIVATIVE {
+            (rho * d * v.abs()) / mu
+        } else {
+            (rho * v.abs() * d) / mu
+        };
 
         let f = match self.fixed_friction_factor {
             Some(f) => S::constant(f),
@@ -110,9 +121,15 @@ impl Pipe {
             }
         };
 
-        let dp_friction = (f * (self.length / d) * (rho * v * v.abs())) / 2.0;
-        let dp_elevation = rho * STANDARD_GRAVITY * self.elevation_change;
-        dp_friction + dp_elevation
+        if S::HAS_DERIVATIVE {
+            let dp_friction = f * (S::constant(self.length / d) * ((rho * (v * v.abs())) / 2.0));
+            let dp_elevation = rho * (STANDARD_GRAVITY * self.elevation_change);
+            dp_friction + dp_elevation
+        } else {
+            let dp_friction = (f * (self.length / d) * (rho * v * v.abs())) / 2.0;
+            let dp_elevation = rho * STANDARD_GRAVITY * self.elevation_change;
+            dp_friction + dp_elevation
+        }
     }
 }
 
