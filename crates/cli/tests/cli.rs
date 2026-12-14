@@ -952,33 +952,39 @@ fn ctrl_c_cancels_a_running_solve_and_writes_the_partial_result() {
     let tmp = TempDir::new().unwrap();
     let out_path = tmp.path().join("partial.json");
     let bin = assert_cmd::cargo::cargo_bin!("openflume");
-    let child = StdCommand::new(bin)
+    let mut child = StdCommand::new(bin)
         .args([
             "solve",
             "example:lox-rp-1-thruster-transient-startup",
             "--json",
-            "-q",
             "-o",
         ])
         .arg(&out_path)
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Let the solve get going (the full run takes several seconds), then ^C.
-    std::thread::sleep(Duration::from_millis(1000));
+    // The "solving" line is printed once the Ctrl-C handler is installed.
+    // Give the solve a moment to get going (the full run takes seconds), then ^C.
+    let mut stderr = std::io::BufReader::new(child.stderr.take().unwrap());
+    let mut first = String::new();
+    std::io::BufRead::read_line(&mut stderr, &mut first).unwrap();
+    assert!(first.starts_with("solving "), "{first}");
+    std::thread::sleep(Duration::from_millis(500));
     let status = StdCommand::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
         .unwrap();
     assert!(status.success());
     let started = std::time::Instant::now();
-    let out = child.wait_with_output().unwrap();
+    let mut rest = String::new();
+    stderr.read_to_string(&mut rest).unwrap();
+    let status = child.wait().unwrap();
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "the solve stopped promptly"
     );
-    assert_eq!(out.status.code(), Some(130));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("interrupted"));
+    assert_eq!(status.code(), Some(130));
+    assert!(rest.contains("interrupted"), "{rest}");
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&out_path).unwrap()).unwrap();
     assert_eq!(v["aborted"], true);
     assert_eq!(v["converged"], false);

@@ -506,6 +506,14 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
     }
     let cancel = CancelToken::new();
     install_ctrlc(&cancel);
+    if !args.quiet {
+        // Also the signal that Ctrl-C now cancels instead of killing the process.
+        eprintln!(
+            "solving \"{}\" ({})...",
+            config.meta.name,
+            mode_name(args.mode.map_or(config.settings.mode, Into::into))
+        );
+    }
     let mut reporter = Reporter::new(args.quiet);
     let started = Instant::now();
     let solved = solve(
