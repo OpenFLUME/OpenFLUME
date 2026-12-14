@@ -6,10 +6,10 @@
 //! provides: a measurement with its error bar, the authors' own model value,
 //! or an exact reference computed here.
 //!
-//! The network solves are `#[ignore]`d until the solver is ported (steady for
-//! Vasilakis/Tan/Guermonprez/Reis, transient for Lee).  Everything that is an
+//! The network solves run the solvers (steady for
+//! Vasilakis/Tan/Guermonprez/Reis, transient for Lee), next to every
 //! independent reference — the ladder nodal solve, Hagen–Poiseuille, the
-//! Young–Laplace pressures — runs now, and the case networks are cross-checked
+//! Young–Laplace pressures — and the case networks are cross-checked
 //! against what the TypeScript builders produced (`golden/builder_configs.json`).
 
 mod support;
@@ -21,7 +21,6 @@ use support::{assert_json_close, config_json, golden, solve_steady, solve_transi
 // ---- Vasilakis et al. 2019 — pressure/flow-balanced serial-dilution cell -----------------
 
 #[test]
-#[ignore = "pending: solver port"]
 fn vasilakis_balances_both_inlet_pressures_at_the_comsol_value() {
     let r = vasilakis_2019(&solve_steady).unwrap();
     let pub_ = vasilakis_2019_data().published;
@@ -33,7 +32,6 @@ fn vasilakis_balances_both_inlet_pressures_at_the_comsol_value() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn vasilakis_produces_the_2_to_3_design_dilution_ratio_within_the_measurement_accuracy() {
     let r = vasilakis_2019(&solve_steady).unwrap();
     let pub_ = vasilakis_2019_data().published;
@@ -52,7 +50,6 @@ fn vasilakis_produces_the_2_to_3_design_dilution_ratio_within_the_measurement_ac
 // ---- Tan & Takeuchi 2007 — hydrodynamic trap design rule ---------------------------------
 
 #[test]
-#[ignore = "pending: solver port"]
 fn tan_takeuchi_reproduces_q1_over_q2_of_both_devices_and_predicts_which_one_traps_beads() {
     for d in tan_takeuchi_2007(&solve_steady).unwrap() {
         assert!(
@@ -67,7 +64,6 @@ fn tan_takeuchi_reproduces_q1_over_q2_of_both_devices_and_predicts_which_one_tra
 // ---- Guermonprez, Michelin & Baroud 2015 — 20-branch ladder manifold ----------------------
 
 #[test]
-#[ignore = "pending: solver port"]
 fn guermonprez_matches_the_papers_distribution_statement_and_an_exact_nodal_solve() {
     for c in GUERMONPREZ_2015_CASES {
         let r = guermonprez_ladder(&solve_steady, GUERMONPREZ_2015_BRANCHES, c.ratio).unwrap();
@@ -125,14 +121,12 @@ fn guermonprez_reference_fractions_sum_to_one_and_are_symmetric() {
 // ---- Reis et al. 2021 — gravity-driven microcapillary siphon ------------------------------
 
 #[test]
-#[ignore = "pending: solver port"]
 fn reis_equals_hagen_poiseuille_for_10_bores_under_hydrostatic_head() {
     let r = reis_2021_flow(&solve_steady, REIS_2021.measured.h_over_l, None).unwrap();
     assert!((r.solved - r.hagen_poiseuille).abs() / r.hagen_poiseuille < 1e-9);
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn reis_brackets_the_measured_flow_within_the_stated_bore_diameter_uncertainty() {
     let c = REIS_2021;
     let lo = reis_2021_flow(
@@ -154,7 +148,6 @@ fn reis_brackets_the_measured_flow_within_the_stated_bore_diameter_uncertainty()
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn reis_gives_about_2_5_ul_per_s_for_the_fig2_devices() {
     let c = REIS_2021;
     let r = reis_2021_flow(&solve_steady, c.fig2.h / c.fig2.l, None).unwrap();
@@ -220,7 +213,6 @@ fn max_rel(r: &Lee2012Result) -> f64 {
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn lee_follows_the_exact_isothermal_bubble_ode_for_2_5_and_10_ul_bubbles() {
     for v in LEE_2012.bubbles {
         assert!(
@@ -231,14 +223,12 @@ fn lee_follows_the_exact_isothermal_bubble_ode_for_2_5_and_10_ul_bubbles() {
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn lee_does_so_at_the_ui_default_tolerance_too() {
     // flow-scaled Newton stopping test
     assert!(max_rel(&lee_2012(&solve_transient, 5.0, 1e-6, 200.0).unwrap()) < 2e-3);
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn lee_collapses_the_responses_onto_one_curve_in_t_over_t0() {
     // t0 = V0·R3/P0, as the paper reports.
     let small = lee_2012(&solve_transient, 2.0, 1e-9, 200.0).unwrap();

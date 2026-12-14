@@ -90,16 +90,17 @@ pub fn to_json<T: serde::Serialize>(v: &T) -> Value {
     serde_json::to_value(v).expect("serializable")
 }
 
-/// Placeholder of the steady solver until the solver port lands: every case
-/// that calls it is `#[ignore = "pending: solver port"]`.  Replace the body
-/// with `openflume_core::solver::solve_steady(cfg)` then.
-pub fn solve_steady(_cfg: &NetworkConfig) -> Result<SteadyResult, Error> {
-    Err(Error::Network("pending: solver port".into()))
+/// The steady solver (`openflume_core::solver::solve_steady`) behind the
+/// harness's solver seam.
+pub fn solve_steady(cfg: &NetworkConfig) -> Result<SteadyResult, Error> {
+    openflume_core::solver::solve_steady(cfg, Default::default())
+        .map_err(|e| Error::Network(e.to_string()))
 }
 
-/// Placeholder of the transient solver (see [`solve_steady`]).
-pub fn solve_transient(_cfg: &NetworkConfig) -> Result<TransientResult, Error> {
-    Err(Error::Network("pending: transient port".into()))
+/// The transient solver (`openflume_core::transient::solve_transient`).
+pub fn solve_transient(cfg: &NetworkConfig) -> Result<TransientResult, Error> {
+    openflume_core::transient::solve_transient(cfg, Default::default())
+        .map_err(|e| Error::Network(e.to_string()))
 }
 
 /// Round-trip a config through the persisted JSON form (what the builders'

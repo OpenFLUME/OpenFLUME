@@ -16,26 +16,82 @@
 //! its local fluid temperature; for two-phase flow that is Tsat(P_local),
 //! approached from above.
 //!
-//! All three cases solve the N=4 audit chilldown (`buildAuditChilldownConfig`,
-//! `solve_transient`, N₂ real fluid): pending `transient` + the heos adapter.
-//! The correlation layer that feeds this case (Miropolskii `h` against the
-//! adjacent node's state) is verified in `correlations` / `correlations_golden`.
+//! All three cases share one N=4 audit chilldown solve
+//! (`support::audit::audit_chilldown_config`, `solve_transient`, N₂ real
+//! fluid).  The correlation layer that feeds this case (Miropolskii `h` against
+//! the adjacent node's state) is verified in `correlations` /
+//! `correlations_golden`.
 
-macro_rules! pending_transient {
-    ($($name:ident: $what:literal,)+) => {$(
-        #[test]
-        #[ignore = "pending: transient port + heos adapter"]
-        fn $name() {
-            unimplemented!("{}", concat!("TS: ", $what, " — re-enable when `transient` lands"));
-        }
-    )+};
+mod support;
+
+use openflume_core::schema::TransientResult;
+use std::sync::OnceLock;
+use support::corr::live;
+
+const N: usize = 4;
+
+fn result() -> &'static TransientResult {
+    static RES: OnceLock<TransientResult> = OnceLock::new();
+    RES.get_or_init(|| support::solve::transient(&support::audit::audit_chilldown_config()))
 }
 
-pending_transient! {
-    converges_and_every_wall_stays_at_or_above_local_tsat_at_all_time_steps:
-        "solve_transient(buildAuditChilldownConfig()) converges; for every s_i and every recorded time, Twall >= Tsat(P_local(f_i)) − 0.25 K",
-    interior_fluid_nodes_end_two_phase_and_pinned_at_local_tsat:
-        "final-step f1..f3: 0 < quality < 1, |Tfluid − Tsat(P_local)| < 0.1 K, P_local < 0.5169 MPa; s3 above Tsat(f3) by < 1 K",
-    walls_approach_local_fluid_temperature_from_above:
-        "final-step Twall(s_i) >= Tfluid(f_i) − 0.05 K for i = 1..3",
+fn tsat(p: f64) -> f64 {
+    live("Nitrogen").saturation_temperature(p).unwrap()
+}
+
+#[test]
+fn converges_and_every_wall_stays_at_or_above_local_tsat_at_all_time_steps() {
+    let res = result();
+    assert!(res.converged);
+    // Tolerance rationale: the measured minimum margin over the run is +0.08 K
+    // (s3, t = 300 s, still converging down to local Tsat).  0.25 K absorbs
+    // solver noise while failing loudly if a wall ever drops meaningfully
+    // below local saturation — the impossible case.
+    const TOL: f64 = 0.25;
+    for i in 0..=N {
+        for k in 0..res.times.len() {
+            let t_wall = res.solid_nodes.as_ref().unwrap()[&format!("s{i}")].temperature[k];
+            let p_local = res.nodes[&format!("f{i}")].pressure[k];
+            let t_sat = tsat(p_local);
+            assert!(
+                t_wall >= t_sat - TOL,
+                "s{i} at t={}s: Twall={t_wall:.3} < Tsat(P_local={p_local:.0})={t_sat:.3}",
+                res.times[k]
+            );
+        }
+    }
+}
+
+#[test]
+fn interior_fluid_nodes_end_two_phase_and_pinned_at_local_tsat() {
+    let res = result();
+    let last = res.times.len() - 1;
+    for i in 1..N {
+        let f = &res.nodes[&format!("f{i}")];
+        let q = f.quality.as_ref().unwrap()[last];
+        let (p_local, t_fluid) = (f.pressure[last], f.temperature[last]);
+        assert!(q > 0.0 && q < 1.0, "f{i} quality {q}");
+        // HEM two-phase node temperature must equal local saturation temperature.
+        assert!(
+            (t_fluid - tsat(p_local)).abs() < 0.1,
+            "f{i} Tfluid vs Tsat(P_local)"
+        );
+        assert!(p_local < 0.5169e6);
+    }
+    // The audit's s3 value: above local Tsat, not below inlet Tsat.
+    let t_sat_f3 = tsat(res.nodes["f3"].pressure[last]);
+    let t_wall_s3 = res.solid_nodes.as_ref().unwrap()["s3"].temperature[last];
+    assert!(t_wall_s3 > t_sat_f3);
+    assert!(t_wall_s3 - t_sat_f3 < 1.0); // still converging; was +0.08 K
+}
+
+#[test]
+fn walls_approach_local_fluid_temperature_from_above() {
+    let res = result();
+    let last = res.times.len() - 1;
+    for i in 1..N {
+        let t_wall = res.solid_nodes.as_ref().unwrap()[&format!("s{i}")].temperature[last];
+        let t_fluid = res.nodes[&format!("f{i}")].temperature[last];
+        assert!(t_wall >= t_fluid - 0.05, "s{i}");
+    }
 }

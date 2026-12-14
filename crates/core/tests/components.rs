@@ -7,13 +7,14 @@
 //! component's own `pressure_drop` — same physics, same tolerances, no solver
 //! needed.  The cases that genuinely need the network solver (energy
 //! equation, regulator residual, transient schedules, momentumFlux flags) are
-//! ported as `#[ignore = "pending: solver port"]` stubs at the bottom.
+//! run through `solve_steady` / `solve_transient` in the `network` module.
 
 use openflume_core::components::heated_pipe::miropolskii_pipe_h_stub;
 use openflume_core::components::{
     AreaChange, Bend, BranchComponent, CheckValve, DropContext, DynamicCheckValve, FlowResistance,
     HeatedPipe, Orifice, Pump, ReliefValve, Valve, critical_pressure_ratio, expansibility_y,
 };
+use openflume_core::config::decode_network_config;
 use openflume_core::fluids::IdealGas;
 
 const RHO: f64 = 998.0; // water preset in the TS network cases
@@ -546,30 +547,268 @@ mod heated_pipe {
     }
 }
 
-/// Cases that need the network solver (`solve_steady` / `solve_transient`).
-mod pending {
-    macro_rules! pending {
-        ($($name:ident: $what:literal,)*) => {$(
-            #[test]
-            #[ignore = "pending: solver port"]
-            fn $name() {
-                unimplemented!($what);
-            }
-        )*};
+/// Network-level cases of `components2.test.ts` (`solve_steady` /
+/// `solve_transient`).
+mod network {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn make(fluid: Value, nodes: Value, branches: Value) -> openflume_core::schema::NetworkConfig {
+        decode_network_config(&json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": fluid, "nodes": nodes, "branches": branches
+        }))
+        .unwrap()
     }
-    pending! {
-        bend_converges_in_a_simple_network: "components2 › Bend › converges in a simple network",
-        area_change_converges_in_a_simple_network: "components2 › AreaChange › converges in a simple network",
-        flow_source_imposed_mdot_appears_exactly_regardless_of_dp_sign: "components2 › FlowSource › imposed mdot (1e-12)",
-        flow_source_schedule_works_in_transient: "components2 › FlowSource › schedule works in transient",
-        regulator_holds_downstream_pressure_at_set_pressure: "components2 › Regulator › regulating regime",
-        regulator_goes_wide_open_when_supply_is_below_set_pressure: "components2 › Regulator › supply below set pressure",
-        orifice_ideal_gas_network_unchoked_matches_isentropic_formula: "components2 › Orifice ideal gas › unchoked network (0.5%)",
-        orifice_ideal_gas_network_choked_mdot_constant_below_critical: "components2 › Orifice ideal gas › choked network (<0.1%)",
-        orifice_ideal_gas_network_choked_matches_analytical: "components2 › Orifice ideal gas › choked analytical (0.5%)",
-        orifice_incompressible_network_falls_back_to_bernoulli: "components2 › Orifice › Bernoulli fallback network",
-        lone_gas_orifice_is_independent_of_momentum_flux_and_kinetic_energy: "components2 › Orifice expansibility Y › flags (1e-9)",
-        heated_pipe_network_steady_t_out_matches_effectiveness_formula: "components2 › HeatedPipe › steady T_out (UA 50 / 5000, 0.2%)",
-        heated_pipe_network_large_ua_drives_t_out_close_to_t_wall: "components2 › HeatedPipe › large UA",
+
+    fn water() -> Value {
+        json!({ "model": "incompressible", "preset": "water" })
+    }
+
+    fn air() -> Value {
+        json!({ "model": "idealGas", "preset": "air" })
+    }
+
+    fn two_nodes(p_a: f64, p_b: f64, t: f64) -> Value {
+        json!([
+            { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": p_a, "temperature": t },
+            { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": p_b, "temperature": t }
+        ])
+    }
+
+    fn solve(c: &openflume_core::schema::NetworkConfig) -> openflume_core::schema::SteadyResult {
+        let r = openflume_core::solver::solve_steady(c, Default::default()).unwrap();
+        assert!(r.converged);
+        r
+    }
+
+    #[test]
+    fn bend_converges_in_a_simple_network() {
+        let c = make(
+            water(),
+            two_nodes(200000.0, 190000.0, 300.0),
+            json!([{ "id": "b1", "from": "A", "to": "B",
+            "component": { "type": "bend", "diameter": 0.05, "angle": 90, "rOverD": 2, "roughness": 1e-5 } }]),
+        );
+        assert!(solve(&c).branches["b1"].mdot.abs() > 0.0);
+    }
+
+    #[test]
+    fn area_change_converges_in_a_simple_network() {
+        // A contraction: the static pressure falls in the flow direction.
+        let c = make(
+            water(),
+            two_nodes(200000.0, 190000.0, 300.0),
+            json!([{ "id": "a1", "from": "A", "to": "B",
+            "component": { "type": "areaChange", "areaIn": 0.002, "areaOut": 0.001 } }]),
+        );
+        assert!(solve(&c).branches["a1"].mdot > 0.0);
+    }
+
+    #[test]
+    fn flow_source_imposed_mdot_appears_exactly_regardless_of_dp_sign() {
+        let mut c = make(
+            water(),
+            two_nodes(200000.0, 200000.0, 300.0),
+            json!([{ "id": "fs", "from": "A", "to": "B",
+            "component": { "type": "flowSource", "massFlow": 0.3 } }]),
+        );
+        c.settings.tolerance = 1e-12;
+        assert!((solve(&c).branches["fs"].mdot - 0.3).abs() < 1e-12);
+    }
+
+    #[test]
+    fn flow_source_schedule_works_in_transient() {
+        let (dt, end) = (0.1, 1.0);
+        let c = decode_network_config(&json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "transient", "dt": dt, "endTime": end, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": water(), "nodes": two_nodes(200000.0, 190000.0, 300.0),
+            "branches": [{ "id": "fs", "from": "A", "to": "B",
+                "component": { "type": "flowSource", "massFlow": 0, "massFlowSchedule": [[0, 0.1], [end, 0.5]] } }]
+        }))
+        .unwrap();
+        let res = openflume_core::transient::solve_transient(&c, Default::default()).unwrap();
+        assert!(res.converged);
+        for i in 1..res.times.len() {
+            let expected = 0.1 + (0.5 - 0.1) * (res.times[i] / end);
+            assert!((res.branches["fs"].mdot[i] - expected).abs() < 1e-5);
+        }
+    }
+
+    fn regulator_net(
+        p_supply: f64,
+        p_set: f64,
+        mid_p: f64,
+        max_cd_a: f64,
+        a_o: f64,
+        cd: f64,
+    ) -> openflume_core::schema::NetworkConfig {
+        make(
+            water(),
+            json!([
+                { "id": "SUP", "type": "boundary", "x": 0, "y": 0, "pressure": p_supply, "temperature": 300 },
+                { "id": "MID", "type": "internal", "x": 1, "y": 0, "pressure": mid_p, "temperature": 300 },
+                { "id": "OUT", "type": "boundary", "x": 2, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ]),
+            json!([
+                { "id": "reg", "from": "SUP", "to": "MID", "component": { "type": "regulator", "setPressure": p_set, "maxCdA": max_cd_a } },
+                { "id": "o1", "from": "MID", "to": "OUT", "component": { "type": "orifice", "area": a_o, "cd": cd } }
+            ]),
+        )
+    }
+
+    #[test]
+    fn regulator_holds_downstream_pressure_at_set_pressure() {
+        let (p_set, a_o, cd) = (5e5, 0.001, 0.6);
+        let res = solve(&regulator_net(20e5, p_set, p_set, cd * a_o * 2.0, a_o, cd));
+        assert!((res.nodes["MID"].pressure - p_set).abs() / p_set < 0.005);
+    }
+
+    #[test]
+    fn regulator_goes_wide_open_when_supply_is_below_set_pressure() {
+        let (p_supply, p_set, p_out, a_o, cd) = (3e5, 5e5, 1e5, 0.001, 0.6);
+        let max_cd_a = cd * a_o * 2.0;
+        let res = solve(&regulator_net(
+            p_supply,
+            p_set,
+            p_supply * 0.5,
+            max_cd_a,
+            a_o,
+            cd,
+        ));
+        assert!(res.nodes["MID"].pressure < p_supply);
+        // Hand calc: series orifice with maxCdA + fixed orifice.
+        let rho = 998.0;
+        let f = |m: f64| {
+            (m * m.abs()) / (2.0 * rho * max_cd_a * max_cd_a)
+                + (m * m.abs()) / (2.0 * rho * (cd * a_o).powi(2))
+                - (p_supply - p_out)
+        };
+        let (mut lo, mut hi) = (0.001, 10.0);
+        while f(lo) > 0.0 {
+            lo *= 0.5;
+        }
+        while f(hi) < 0.0 {
+            hi *= 2.0;
+        }
+        let expected = bisect(lo, hi, f);
+        assert!((res.branches["reg"].mdot - expected).abs() / expected.abs() < 0.01);
+    }
+
+    const R: f64 = 287.0;
+    const GAMMA: f64 = 1.4;
+    const T: f64 = 300.0;
+    const A: f64 = 1e-4;
+    const CD: f64 = 0.6;
+    const P_UP: f64 = 5e5;
+
+    fn orifice_net(fluid: Value, p_up: f64, p_down: f64) -> openflume_core::schema::NetworkConfig {
+        make(
+            fluid,
+            two_nodes(p_up, p_down, T),
+            json!([{ "id": "oc", "from": "A", "to": "B",
+            "component": { "type": "orifice", "area": A, "cd": CD } }]),
+        )
+    }
+
+    #[test]
+    fn orifice_ideal_gas_network_unchoked_matches_isentropic_formula() {
+        let p_down = P_UP * 0.7;
+        let expected = Orifice::new(A, CD).mass_flow(P_UP, p_down, T, R, GAMMA);
+        let res = solve(&orifice_net(air(), P_UP, p_down));
+        assert!((res.branches["oc"].mdot - expected).abs() / expected < 0.005);
+    }
+
+    #[test]
+    fn orifice_ideal_gas_network_choked_mdot_constant_below_critical() {
+        let crit = (2.0_f64 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0));
+        let r1 = solve(&orifice_net(air(), P_UP, P_UP * crit * 0.9));
+        let r2 = solve(&orifice_net(air(), P_UP, P_UP * crit * 0.5));
+        assert!(
+            (r1.branches["oc"].mdot - r2.branches["oc"].mdot).abs() / r1.branches["oc"].mdot
+                < 0.001
+        );
+    }
+
+    #[test]
+    fn orifice_ideal_gas_network_choked_matches_analytical() {
+        let crit = (2.0_f64 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0));
+        let p_down = P_UP * crit * 0.5;
+        let expected = Orifice::new(A, CD).mass_flow(P_UP, p_down, T, R, GAMMA);
+        let res = solve(&orifice_net(air(), P_UP, p_down));
+        assert!((res.branches["oc"].mdot - expected).abs() / expected < 0.005);
+    }
+
+    #[test]
+    fn orifice_incompressible_network_falls_back_to_bernoulli() {
+        let expected = CD * A * (2.0 * 1000.0 * (200000.0_f64 - 190000.0)).sqrt();
+        let c = orifice_net(water(), 200000.0, 190000.0);
+        assert!(openflume_core::validate::validate_network(&c).is_empty());
+        let res = solve(&c);
+        assert!((res.branches["oc"].mdot - expected).abs() / expected < 0.005);
+    }
+
+    #[test]
+    fn lone_gas_orifice_is_independent_of_momentum_flux_and_kinetic_energy() {
+        let mdots: Vec<f64> = [(false, false), (true, false), (false, true), (true, true)]
+            .iter()
+            .map(|(mf, ke)| {
+                let mut c = orifice_net(air(), 5e5, 101325.0);
+                c.settings.max_iterations = 200;
+                c.settings.momentum_flux = Some(*mf);
+                c.settings.kinetic_energy = Some(*ke);
+                solve(&c).branches["oc"].mdot
+            })
+            .collect();
+        for m in &mdots {
+            assert!((m - mdots[0]).abs() / mdots[0] < 1e-9);
+        }
+    }
+
+    fn heated_pipe_net(ua: f64) -> openflume_core::schema::NetworkConfig {
+        make(
+            water(),
+            json!([
+                { "id": "IN", "type": "boundary", "x": 0, "y": 0, "pressure": 200000, "temperature": 300 },
+                { "id": "OUT", "type": "internal", "x": 1, "y": 0, "pressure": 190000, "temperature": 300 },
+                { "id": "AMB", "type": "boundary", "x": 2, "y": 0, "pressure": 180000, "temperature": 300 }
+            ]),
+            json!([
+                { "id": "hp", "from": "IN", "to": "OUT", "component": { "type": "heatedPipe", "length": 2, "diameter": 0.02,
+                    "roughness": 1e-5, "ua": ua, "wallTemperature": 350 } },
+                { "id": "o1", "from": "OUT", "to": "AMB", "component": { "type": "orifice", "area": 0.001, "cd": 0.6 } }
+            ]),
+        )
+    }
+
+    const CP: f64 = 4182.0;
+    const T_IN: f64 = 300.0;
+    const T_WALL: f64 = 350.0;
+
+    #[test]
+    fn heated_pipe_network_steady_t_out_matches_effectiveness_formula() {
+        for ua in [50.0, 5000.0] {
+            let res = solve(&heated_pipe_net(ua));
+            let m = res.branches["hp"].mdot;
+            let t_out = res.nodes["OUT"].temperature;
+            let ntu = ua / (m * CP);
+            let expected = T_WALL - (T_WALL - T_IN) * (-ntu).exp();
+            let expected_q = m * CP * (expected - T_IN);
+            assert!((t_out - expected).abs() / expected < 0.002, "ua {ua}");
+            // Energy conservation: Q added equals ṁ·cp·ΔT.
+            let q = m * CP * (t_out - T_IN);
+            assert!((q - expected_q).abs() / expected_q < 0.001, "ua {ua}");
+        }
+    }
+
+    #[test]
+    fn heated_pipe_network_large_ua_drives_t_out_close_to_t_wall() {
+        let ua = 10000.0;
+        let res = solve(&heated_pipe_net(ua));
+        let ntu = ua / (res.branches["hp"].mdot * CP);
+        let expected = T_WALL - (T_WALL - T_IN) * (-ntu).exp();
+        assert!((res.nodes["OUT"].temperature - expected).abs() / expected < 0.002);
     }
 }

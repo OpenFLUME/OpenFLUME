@@ -2,9 +2,10 @@
 //! short-circuit of the transient outer loop (solver/outer_cycle.rs, wired in
 //! solver/step.rs).
 //!
-//! The snapshot/detector unit case runs now; the end-to-end case needs the
-//! transient solver, real fluids and perf wiring and is `#[ignore]`d until
-//! those land (listed in PORTING.md).
+//! The snapshot/detector unit case and the end-to-end periodic-orbit case
+//! (transient solver, real fluid, perf counters) both run.
+
+mod support;
 
 use openflume_core::solver::outer_cycle::{
     OuterCycleDetector, OuterSnapshot, OuterSnapshotBuilder, OuterValue,
@@ -112,17 +113,83 @@ fn short_circuit_switch_is_thread_local_and_defaults_on() {
     set_outer_cycle_short_circuit_enabled(true);
 }
 
+/// Horizontal LN₂ transfer line, N segments, cold walls, discontinuous
+/// custom h (vapour Nusselt below ρ = 100 kg/m³, a two-level boiling map
+/// above it).
+fn cycling_line(n: usize) -> serde_json::Value {
+    use serde_json::json;
+    let (l, d) = (7.0, 0.0102);
+    let seg = l / n as f64;
+    let flow_area = (std::f64::consts::PI / 4.0) * d * d;
+    let mut nodes =
+        vec![json!({ "id": "f0", "type": "boundary", "pressure": 373000, "temperature": 88.4 })];
+    for i in 1..=n + 1 {
+        let end = i == 1 || i == n + 1;
+        nodes.push(json!({ "id": format!("f{i}"), "type": "internal", "pressure": 373000.0 - (i - 1) as f64 * 900.0,
+            "temperature": 285, "volume": flow_area * seg * if end { 0.5 } else { 1.0 } }));
+    }
+    nodes.push(json!({ "id": format!("f{}", n + 2), "type": "boundary", "pressure": 373000.0 - n as f64 * 900.0, "temperature": 300 }));
+    let mut branches = vec![
+        json!({ "id": "in", "from": "f0", "to": "f1", "component": { "type": "flowSource", "massFlow": 0.0045 } }),
+    ];
+    for i in 1..=n {
+        branches.push(
+            json!({ "id": format!("pipe{i}"), "from": format!("f{i}"), "to": format!("f{}", i + 1),
+            "component": { "type": "pipe", "length": seg, "diameter": d, "roughness": 1.5e-6 } }),
+        );
+    }
+    branches.push(
+        json!({ "id": "out", "from": format!("f{}", n + 1), "to": format!("f{}", n + 2),
+        "component": { "type": "pipe", "length": 0.05, "diameter": d, "roughness": 1.5e-6 } }),
+    );
+    let mut solids = Vec::new();
+    let mut conductors = Vec::new();
+    for i in 0..=n {
+        let end = i == 0 || i == n;
+        let area = std::f64::consts::PI * d * seg * if end { 0.5 } else { 1.0 };
+        solids.push(json!({ "id": format!("s{i}"), "type": "solid", "temperature": 100,
+            "mass": 0.25 * if end { 0.5 } else { 1.0 }, "cp": { "material": "stainless-steel-304" } }));
+        conductors.push(json!({ "id": format!("conv{i}"), "from": format!("f{}", i + 1), "to": format!("s{i}"),
+            "type": { "kind": "convection", "area": area, "correlation": { "model": "custom",
+                "expression": "rho < 100 ? 3.66*k/D : (Tw - Tf > 30 ? 200 : 4000)", "diameter": d, "flowArea": flow_area } } }));
+    }
+    json!({
+        "settings": { "mode": "transient", "tolerance": 1e-5, "maxIterations": 200, "relaxation": 0.7,
+            "endTime": 2, "dt": 0.25, "timeStepping": "fixed" },
+        "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+        "nodes": nodes, "branches": branches, "solidNodes": solids, "conductors": conductors
+    })
+}
+
 #[test]
-#[ignore = "pending: transient/solver port"]
 fn fires_on_a_periodic_outer_orbit_and_leaves_the_result_bit_identical() {
-    // TS (outerCycle.test.ts): `cyclingLine(3)` — horizontal LN2 transfer line,
-    // N=3 segments, cold stainless-steel walls, custom h
-    // "rho < 100 ? 3.66*k/D : (Tw - Tf > 30 ? 200 : 4000)" (L=7 m, D=0.0102 m,
-    // flowSource 0.0045 kg/s, endTime 2 s, dt 0.25 s fixed, momentumFlux and
-    // kineticEnergy on, Nitrogen real fluid). Solve twice with perf enabled
-    // (trackUniqueKeys off): short-circuit OFF then ON. Assert
-    //   perf.outer_cycle_short_circuits > 0, perf.outer_iters_skipped > 0,
-    //   residual_calls(on) < residual_calls(off),
-    //   the whole TransientResult and step_newton_iterations equal bit-for-bit.
-    unimplemented!("re-enable when `transient` lands");
+    use openflume_core::perf::{PerfOptions, get_perf_snapshot, set_perf_enabled_with};
+    let c = support::solve::cfg(cycling_line(3));
+    set_outer_cycle_short_circuit_enabled(false);
+    set_perf_enabled_with(
+        true,
+        PerfOptions {
+            track_unique_keys: false,
+        },
+    );
+    let full = support::solve::transient(&c);
+    let full_residuals = get_perf_snapshot().residual_calls;
+    set_outer_cycle_short_circuit_enabled(true);
+    set_perf_enabled_with(
+        true,
+        PerfOptions {
+            track_unique_keys: false,
+        },
+    );
+    let fast = support::solve::transient(&c);
+    let perf = get_perf_snapshot();
+    set_perf_enabled_with(false, PerfOptions::default());
+    assert!(perf.outer_cycle_short_circuits > 0);
+    assert!(perf.outer_iters_skipped > 0);
+    assert!(perf.residual_calls < full_residuals);
+    assert_eq!(
+        serde_json::to_string(&fast).unwrap(),
+        serde_json::to_string(&full).unwrap()
+    );
+    assert_eq!(fast.step_newton_iterations, full.step_newton_iterations);
 }

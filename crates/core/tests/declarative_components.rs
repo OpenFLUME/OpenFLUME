@@ -477,32 +477,364 @@ mod factory {
     // (`config::decode_network_config`, covered by tests/config.rs).
 }
 
-/// Network-level cases that need `solve_steady` / `validate_network`.
-mod pending {
+/// Network-level cases of `usercodeIntegration.test.ts`
+/// (`buildSolverContext declarative components`).
+mod solver_integration {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::schema::NetworkConfig;
+    use openflume_core::solver::{SteadyOptions, solve_steady};
+    use serde_json::{Value, json};
+
+    const K_CODE: &str = r#"
+        const metadata = #{ name: "kRes", params: [#{ name: "K", "default": 8, min: 0 }] };
+        fn pressure_drop(args) {
+            args.params.K * args.mdot * abs(args.mdot) / (2.0 * args.rho * args.area * args.area)
+        }
+    "#;
+
+    fn make(library: Option<Value>, branch: Value) -> NetworkConfig {
+        let mut c = json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 200000, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": 100000, "temperature": 300 },
+            ],
+            "branches": [branch],
+        });
+        if let Some(l) = library {
+            c["componentLibrary"] = l;
+        }
+        decode_network_config(&c).unwrap()
+    }
+
+    fn mdot(cfg: &NetworkConfig, id: &str) -> f64 {
+        let r = solve_steady(cfg, SteadyOptions::default()).unwrap();
+        assert!(r.converged);
+        r.branches[id].mdot
+    }
+
+    /// ΔP = K·ṁ²/(2ρA²) → ṁ = sqrt(2·998·0.01²·1e5/8).
+    fn expected() -> f64 {
+        ((2.0 * 998.0 * 0.01 * 0.01 * 1e5) / 8.0_f64).sqrt()
+    }
+
+    fn close6(a: f64, b: f64) {
+        assert!((a - b).abs() < 0.5e-6, "{a} vs {b}");
+    }
+
     #[test]
-    #[ignore = "pending: solver port"]
     fn solves_a_full_network_with_a_define_component_user_component() {
-        unimplemented!(
-            "usercodeIntegration: buildSolverContext declarative components (solve with user K=8, area 0.01 vs built-in resistance)"
+        let user = mdot(
+            &make(
+                Some(json!({ "kRes": { "code": K_CODE } })),
+                json!({ "id": "u1", "from": "A", "to": "B",
+                    "component": { "type": "userComponent", "component": "kRes", "params": { "K": 8 }, "area": 0.01 } }),
+            ),
+            "u1",
         );
+        let builtin = mdot(
+            &make(
+                None,
+                json!({ "id": "r1", "from": "A", "to": "B", "component": { "type": "resistance", "k": 8, "area": 0.01 } }),
+            ),
+            "r1",
+        );
+        close6(user, expected());
+        // The user component must land on the same solution as the built-in.
+        close6(user, builtin);
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solves_a_network_with_an_inline_format_user_component() {
-        unimplemented!("usercodeIntegration");
+        let m = mdot(
+            &make(
+                Some(json!({ "kInline": { "format": "inline",
+                    "code": "return args.params.K * args.mdot * abs(args.mdot) / (2.0 * args.rho * args.area * args.area);" } })),
+                json!({ "id": "u1", "from": "A", "to": "B",
+                    "component": { "type": "userComponent", "component": "kInline", "params": { "K": 8 }, "area": 0.01 } }),
+            ),
+            "u1",
+        );
+        close6(m, expected());
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solves_networks_with_dp_table_and_custom_resistance_branches() {
-        unimplemented!("usercodeIntegration");
+        // Linear table through the origin: ΔP = 2000·ṁ → at ΔP = 1e5, ṁ = 50.
+        let t = mdot(
+            &make(
+                None,
+                json!({ "id": "t1", "from": "A", "to": "B",
+                    "component": { "type": "dpTable", "points": [[0, 0], [50, 1e5]], "extrapolate": "linear" } }),
+            ),
+            "t1",
+        );
+        close6(t, 50.0);
+        let c = mdot(
+            &make(
+                None,
+                json!({ "id": "c1", "from": "A", "to": "B", "component": { "type": "customResistance", "k": 8, "area": 0.01 } }),
+            ),
+            "c1",
+        );
+        close6(c, expected());
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solve_steady_propagates_user_code_errors_with_the_branch_source_id() {
-        unimplemented!("usercodeIntegration: solveSteady(cfg) throws /branch u1 \\(bad\\)/");
+        let cfg = make(
+            Some(
+                json!({ "bad": { "code": "const metadata = #{ name: \"bad\" };\nfn pressure_drop(args) { args.mdot / 0.0 }" } }),
+            ),
+            json!({ "id": "u1", "from": "A", "to": "B",
+                "component": { "type": "userComponent", "component": "bad", "area": 0.01 } }),
+        );
+        let err = solve_steady(&cfg, SteadyOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("branch u1 (bad)"), "{err}");
+    }
+}
+
+/// `logic runtime — steady / transient lifecycle` blocks of
+/// `usercodeIntegration.test.ts`: the registers + LogicRule lifecycle runtime
+/// driven through `solve_steady` / `solve_transient`.
+mod logic_runtime_lifecycle {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::schema::NetworkConfig;
+    use openflume_core::solver::{SteadyOptions, solve_steady};
+    use openflume_core::transient::{TransientOptions, solve_transient};
+    use serde_json::{Value, json};
+
+    fn nodes() -> Value {
+        json!([
+            { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 200000, "temperature": 300 },
+            { "id": "M", "type": "internal", "x": 1, "y": 0, "pressure": 150000, "temperature": 300, "volume": 0.01 },
+            { "id": "B", "type": "boundary", "x": 2, "y": 0, "pressure": 100000, "temperature": 300 }
+        ])
+    }
+
+    fn r1_only() -> Value {
+        json!([{ "id": "r1", "from": "A", "to": "B", "component": { "type": "resistance", "k": 8, "area": 0.01 } }])
+    }
+
+    fn steady_config(extra: Value) -> NetworkConfig {
+        let mut v = json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 200000, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": 100000, "temperature": 300 }
+            ],
+            "branches": []
+        });
+        for (k, e) in extra.as_object().unwrap() {
+            v[k] = e.clone();
+        }
+        decode_network_config(&v).unwrap()
+    }
+
+    fn transient_config(extra: Value) -> NetworkConfig {
+        let mut v = json!({
+            "meta": { "name": "test-transient", "version": 2 },
+            "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.05, "tolerance": 1e-9, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": nodes(),
+            "branches": [
+                { "id": "r1", "from": "A", "to": "M", "component": { "type": "resistance", "k": 8, "area": 0.01 } },
+                { "id": "r2", "from": "M", "to": "B", "component": { "type": "resistance", "k": 8, "area": 0.01 } }
+            ]
+        });
+        for (k, e) in extra.as_object().unwrap() {
+            v[k] = e.clone();
+        }
+        decode_network_config(&v).unwrap()
+    }
+
+    #[test]
+    fn steady_runs_init_step_accepted_per_outer_iteration_converged_and_solve_end() {
+        let mut progress_calls = 0usize;
+        let cfg = steady_config(json!({
+            "branches": r1_only(),
+            "registers": { "hits": 0, "initialized": 0, "sawConverged": 0, "sawEnd": 0, "lastMdot": 0 },
+            "logic": [
+                { "id": "init", "on": "init", "when": "1", "set": { "initialized": "1" } },
+                // `on` omitted → defaults to stepAccepted.
+                { "id": "count", "when": "1", "set": { "hits": "hits + 1", "lastMdot": "branch('r1').mdot" } },
+                { "id": "conv", "on": "converged", "when": "residual < 1e-6", "set": { "sawConverged": "1" } },
+                { "id": "end", "on": "solveEnd", "when": "1", "set": { "sawEnd": "1" } }
+            ]
+        }));
+        let res = solve_steady(
+            &cfg,
+            SteadyOptions {
+                on_progress: Some(Box::new(|_| progress_calls += 1)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(res.converged);
+        let regs = res.final_registers.as_ref().unwrap();
+        assert_eq!(regs["initialized"], 1.0);
+        assert_eq!(regs["hits"], progress_calls as f64);
+        assert!(progress_calls > 0);
+        assert_eq!(regs["sawConverged"], 1.0);
+        assert_eq!(regs["sawEnd"], 1.0);
+        // branch('r1').mdot read the current iterate at the last outer iteration.
+        assert!((regs["lastMdot"] - res.branches["r1"].mdot).abs() < 0.5e-6);
+        assert_eq!(res.user_terminated, None);
+    }
+
+    #[test]
+    fn steady_honors_stop_rules_early_aborted_exit_with_termination_fields() {
+        let cfg = steady_config(json!({
+            "branches": r1_only(),
+            // Fires at the first outer-iteration callback (iter starts at 0) —
+            // the wrapped should-abort then ends the solve early.
+            "logic": [{ "id": "stopper", "on": "stepAccepted", "when": "iter >= 0", "stop": true, "reason": "enough iterations" }]
+        }));
+        let res = solve_steady(&cfg, SteadyOptions::default()).unwrap();
+        assert_eq!(res.user_terminated, Some(true));
+        assert_eq!(res.termination_reason.as_deref(), Some("enough iterations"));
+        assert_eq!(res.aborted, Some(true));
+        assert!(res.iterations < cfg.settings.max_iterations);
+        assert!(res.final_registers.is_some());
+    }
+
+    #[test]
+    fn steady_fails_loudly_when_a_rule_reads_an_unknown_register_or_node() {
+        let bad_reg = steady_config(
+            json!({ "branches": r1_only(), "logic": [{ "id": "bad", "on": "init", "when": "reg('nope') > 0" }] }),
+        );
+        let e = solve_steady(&bad_reg, SteadyOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Unknown register \"nope\""), "{e}");
+        let bad_node = steady_config(
+            json!({ "branches": r1_only(), "logic": [{ "id": "bad", "on": "init", "when": "node('ghost').P > 0" }] }),
+        );
+        let e = solve_steady(&bad_node, SteadyOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Unknown node \"ghost\""), "{e}");
+    }
+
+    #[test]
+    fn transient_fires_init_step_accepted_converged_solve_end_with_register_state_and_dt_scope() {
+        let cfg = transient_config(json!({
+            "registers": { "acc": 0, "sawConverged": 0, "sawEnd": 0, "midP": 0 },
+            "logic": [
+                { "id": "init", "on": "init", "when": "1", "set": { "acc": "10" } },
+                { "id": "accum", "when": "1", "set": { "acc": "acc + dt", "midP": "node('M').P" } },
+                { "id": "conv", "on": "converged", "when": "1", "set": { "sawConverged": "1" } },
+                { "id": "end", "on": "solveEnd", "when": "1", "set": { "sawEnd": "1" } }
+            ]
+        }));
+        let res = solve_transient(&cfg, TransientOptions::default()).unwrap();
+        assert!(res.converged);
+        assert_eq!(res.times, [0.0, 0.01, 0.02, 0.03, 0.04, 0.05]);
+        let regs = res.final_registers.as_ref().unwrap();
+        // init set 10, then 5 accepted steps of dt = 0.01.
+        assert!((regs["acc"] - 10.05).abs() < 0.5e-12);
+        assert_eq!(regs["sawConverged"], 1.0);
+        assert_eq!(regs["sawEnd"], 1.0);
+        assert!((regs["midP"] - res.nodes["M"].pressure.last().unwrap()).abs() < 0.5e-6);
+        assert_eq!(res.user_terminated, None);
+    }
+
+    #[test]
+    fn transient_stop_rule_in_a_fixed_run_returns_the_partial_result_with_termination_fields() {
+        let cfg = transient_config(json!({
+            "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.1, "tolerance": 1e-9, "maxIterations": 200, "relaxation": 0.9 },
+            "registers": { "steps": 0 },
+            "logic": [
+                { "id": "count", "when": "1", "set": { "steps": "steps + 1" } },
+                { "id": "stopper", "on": "stepAccepted", "when": "t >= 0.029", "stop": true, "reason": "target reached" }
+            ]
+        }));
+        let res = solve_transient(&cfg, TransientOptions::default()).unwrap();
+        assert_eq!(res.user_terminated, Some(true));
+        assert_eq!(res.termination_reason.as_deref(), Some("target reached"));
+        // The accepted step that triggered the stop IS recorded: t = 0, …, 0.03.
+        assert_eq!(res.times, [0.0, 0.01, 0.02, 0.03]);
+        assert_eq!(res.final_registers.as_ref().unwrap()["steps"], 3.0);
+        assert_eq!(res.nodes["M"].pressure.len(), res.times.len());
+        assert_eq!(res.branches["r1"].mdot.len(), res.times.len());
+    }
+
+    /// Tight-tolerance blowdown (mirrors `adaptive.test.ts`) — forces rejections.
+    fn blowdown(extra: Value) -> NetworkConfig {
+        let mut v = json!({
+            "meta": { "name": "blowdown-logic", "version": 2 },
+            "settings": { "mode": "transient", "timeStepping": "adaptive",
+                "adaptive": { "dtMin": 0.001, "dtMax": 0.05, "relTol": 1e-10, "absTolP": 1e-6, "absTolT": 1e-6, "safety": 0.9 },
+                "endTime": 0.02, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": { "model": "idealGas", "preset": "air" },
+            "nodes": [
+                { "id": "tank", "type": "internal", "x": 0, "y": 0, "pressure": 1e6, "temperature": 300, "volume": 0.1 },
+                { "id": "out", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ],
+            "branches": [{ "id": "o1", "from": "tank", "to": "out", "component": { "type": "orifice", "area": 1e-4, "cd": 0.6 } }]
+        });
+        for (k, e) in extra.as_object().unwrap() {
+            v[k] = e.clone();
+        }
+        decode_network_config(&v).unwrap()
+    }
+
+    #[test]
+    fn adaptive_step_rejected_sees_rolled_back_registers_step_accepted_counts_accepted_steps_only()
+    {
+        let cfg = blowdown(json!({
+            "registers": { "starts": 0, "rejects": 0, "accepts": 0 },
+            "logic": [
+                { "id": "s", "on": "stepStart", "when": "1", "set": { "starts": "starts + 1" } },
+                { "id": "r", "on": "stepRejected", "when": "1", "set": { "rejects": "rejects + 1" } },
+                { "id": "a", "on": "stepAccepted", "when": "1", "set": { "accepts": "accepts + 1" } }
+            ]
+        }));
+        let res = solve_transient(&cfg, TransientOptions::default()).unwrap();
+        assert!(res.converged);
+        let stats = res.stats.as_ref().unwrap();
+        assert!(stats.rejected_steps > 0);
+        let regs = res.final_registers.as_ref().unwrap();
+        // Steps forced through the dtMin error floor remain in the diagnostic
+        // trajectory but are not certified stepAccepted lifecycle events.
+        assert_eq!(regs["accepts"], stats.steps as f64);
+        // Rollback discipline: stepStart writes of rejected and error-floor
+        // candidates are rolled back; only certified stepAccepted events keep
+        // their speculative writes.
+        assert_eq!(regs["starts"], regs["accepts"]);
+        assert!(regs["rejects"] > 0.0);
+        // Every error-estimate rejection either fired stepRejected or was
+        // force-accepted at dtMin (counted by dtAtMinCount).
+        assert!(
+            regs["rejects"] + f64::from(stats.dt_at_min_count.unwrap_or(0))
+                >= f64::from(stats.rejected_steps)
+        );
+        assert_eq!(res.user_terminated, None);
+    }
+
+    #[test]
+    fn adaptive_stop_rule_in_step_rejected_ends_the_run_at_the_last_accepted_state() {
+        let cfg = blowdown(json!({
+            "logic": [{ "id": "panic", "on": "stepRejected", "when": "1", "stop": true, "reason": "reject budget exceeded" }]
+        }));
+        let res = solve_transient(&cfg, TransientOptions::default()).unwrap();
+        assert_eq!(res.user_terminated, Some(true));
+        assert_eq!(
+            res.termination_reason.as_deref(),
+            Some("reject budget exceeded")
+        );
+        // Stopped at the first rejection: no new step was recorded after it.
+        assert_eq!(
+            res.stats.as_ref().unwrap().steps as usize,
+            res.times.len() - 1
+        );
+        assert!(*res.times.last().unwrap() < 0.02);
     }
 }
 

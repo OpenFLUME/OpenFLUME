@@ -5,9 +5,9 @@
 //! one tube with the independent hand calculation
 //! (`scripts/reference/mrs_hand_calc.py`).
 //!
-//! The panel solves are `#[ignore]`d until the steady solver is ported
-//! (PORTING.md); everything else, plus the cross-check of the builder, the
-//! readers and the metrics against the TypeScript implementation, runs now.
+//! The panel solves run the steady solver, as does everything else, plus the
+//! cross-check of the builder, the readers and the metrics against the
+//! TypeScript implementation.
 
 mod support;
 
@@ -290,7 +290,7 @@ fn matches_an_independent_nusselt_blend_across_laminar_transition_and_turbulent(
     }
 }
 
-// ---- panel solves (pending the steady solver) -------------------------------------
+// ---- panel solves -------------------------------------
 
 fn tp1a_leg_one_tube() -> MrsLegSpec {
     MrsLegSpec {
@@ -304,7 +304,6 @@ fn tp1a_leg_one_tube() -> MrsLegSpec {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn closes_the_panel_heat_and_mass_balances_and_agrees_with_the_hand_calculation_for_one_tube() {
     // TP1A panel 1 conditions, tube 6 only (50 lb/hr), segment refinement.
     let leg = tp1a_leg_one_tube();
@@ -343,7 +342,6 @@ fn closes_the_panel_heat_and_mass_balances_and_agrees_with_the_hand_calculation_
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn does_not_fail_when_the_requested_tolerance_is_below_the_round_off_floor() {
     // Regression for the first failure of this case.  A tolerance of 1e-11 is
     // under the raw-residual floor set by the pressure rows (1.5e-10), the solve
@@ -368,7 +366,6 @@ fn does_not_fail_when_the_requested_tolerance_is_below_the_round_off_floor() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn runs_the_tp1a_chain_of_four_full_panels_at_4_segments_against_the_hand_calculation_and_the_test()
 {
     // System-level check of the primary trace (the full N = 8 and N = 16 runs

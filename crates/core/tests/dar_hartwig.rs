@@ -20,9 +20,8 @@
 //! compared with the table's interpolation error.
 //!
 //! The conductor-plumbing and latch cases run against the recorded LH2
-//! property calls (`support::recorded`); cases that need the solver or
-//! transient integrator (`solver`, `transient`) are `#[ignore]`d until those
-//! ports land (listed in PORTING.md).
+//! property calls (`support::recorded`); the network cases run the solver
+//! and transient integrator on the live real fluid.
 
 mod support;
 
@@ -1143,24 +1142,169 @@ mod conductor_plumbing {
  * Captured on main @ 6ed2d6c BEFORE the darrHartwig plumbing existed.
  * ============================================================================= */
 mod bit_identity_of_existing_models {
+    use super::support::solve::{cfg, steady, transient};
+    use serde_json::json;
+
+    /// `expectGoldenTrace` of `src/testUtils/golden.ts`: 16 ulp relative.
+    fn expect_golden_trace(actual: &[f64], golden: &[f64], rel: f64) {
+        assert_eq!(actual.len(), golden.len());
+        for (a, g) in actual.iter().zip(golden) {
+            let tol = g.abs().max(f64::MIN_POSITIVE) * rel;
+            assert!((a - g).abs() <= tol, "{actual:?} vs {golden:?}");
+        }
+    }
+
+    const GOLDEN_REL_TOL: f64 = 16.0 * f64::EPSILON;
+    const REAL_FLUID_GOLDEN_REL_TOL: f64 = 1e-12;
+
     #[test]
-    #[ignore = "pending: solver port"]
     fn constant_h_steady_regression_reproduces_exact_pre_change_digits() {
-        // TS: steady, incompressible water; conduction a1(400 K) –k=10,A=0.01,
-        // L=0.1– s1, convection s1 → f1 (h=100, A=0.01), dummy flowSource
-        // branch; conv1.heatRate == 50, conv1.heatTransferCoeff == 100,
-        // s1.temperature == 350 (exact).
-        unimplemented!("re-enable when `solver` lands");
+        let res = steady(&cfg(json!({
+            "meta": { "name": "regression", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [{ "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 }],
+            "solidNodes": [
+                { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": 400 },
+                { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
+            ],
+            "conductors": [
+                { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": 10, "area": 0.01, "length": 0.1 } },
+                { "id": "conv1", "from": "s1", "to": "f1", "type": { "kind": "convection", "h": 100, "area": 0.01 } }
+            ],
+            "branches": [{ "id": "dummy", "from": "f1", "to": "f1", "component": { "type": "flowSource", "massFlow": 0 } }]
+        })));
+        assert!(res.converged);
+        let c = &res.conductors.as_ref().unwrap()["conv1"];
+        assert_eq!(c.heat_rate, 50.0);
+        assert_eq!(c.heat_transfer_coeff, Some(100.0));
+        assert_eq!(res.solid_nodes.as_ref().unwrap()["s1"].temperature, 350.0);
     }
 
     #[test]
-    #[ignore = "pending: transient + fluids port"]
     fn miropolskii_two_phase_transient_reproduces_exact_pre_change_digits() {
-        // TS: 2-segment N2 two-phase transient (dt 0.5, endTime 2) with
-        // miropolskii conductors; golden traces of w1/w2 temperature,
-        // c1 heatTransferCoeff/heatRate, m1 pressure/temperature/quality are
-        // pinned in src/core/__tests__/darrHartwig.test.ts (section 8).
-        unimplemented!("re-enable when `transient` lands");
+        let dd = 0.015875_f64;
+        let afl2 = (std::f64::consts::PI / 4.0) * dd * dd;
+        let conv = |id: &str, from: &str, to: &str| {
+            json!({ "id": id, "from": from, "to": to,
+            "type": { "kind": "convection", "area": 0.005, "correlation": { "model": "miropolskii", "diameter": dd, "flowArea": afl2 } } })
+        };
+        let pipe = |id: &str, from: &str, to: &str| {
+            json!({ "id": id, "from": from, "to": to,
+            "component": { "type": "pipe", "length": 0.5, "diameter": dd, "roughness": 1.5e-6 } })
+        };
+        let rt = transient(&cfg(json!({
+            "meta": { "name": "dh-bitid", "version": 2 },
+            "settings": { "mode": "transient", "dt": 0.5, "endTime": 2, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.5 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+            "nodes": [
+                { "id": "in", "type": "boundary", "pressure": 0.4e6, "quality": 0.1 },
+                { "id": "m1", "type": "internal", "pressure": 0.35e6, "quality": 0.1, "volume": 1e-4 },
+                { "id": "m2", "type": "internal", "pressure": 0.3e6, "quality": 0.1, "volume": 1e-4 },
+                { "id": "out", "type": "boundary", "pressure": 0.25e6, "quality": 0.3 }
+            ],
+            "branches": [
+                { "id": "b0", "from": "in", "to": "m1", "component": { "type": "flowSource", "massFlow": 0.08 } },
+                pipe("b1", "m1", "m2"), pipe("b2", "m2", "out")
+            ],
+            "solidNodes": [
+                { "id": "w1", "type": "solid", "temperature": 250, "mass": 0.05, "cp": 400 },
+                { "id": "w2", "type": "solid", "temperature": 250, "mass": 0.05, "cp": 400 }
+            ],
+            "conductors": [
+                conv("c1", "m1", "w1"), conv("c2", "m2", "w2"),
+                { "id": "k1", "from": "w1", "to": "w2", "type": { "kind": "conduction", "k": 400, "area": 4e-5, "length": 0.5 } }
+            ]
+        })));
+        assert!(rt.converged);
+        // The TS goldens are pinned at 16 ulp against CoolProp's exact
+        // floating-point path.  `openflume-heos` reproduces CoolProp HEOS to
+        // ~1e-15 relative but not bit-for-bit; through the Newton solve that
+        // surfaces as ≤ 3.4e-14 relative on the h / pressure / quality traces
+        // (the wall temperatures still agree within 16 ulp).  1e-12 keeps
+        // ~30× margin and stays ~10 orders below any closure change.
+        let tol = REAL_FLUID_GOLDEN_REL_TOL;
+        let solids = rt.solid_nodes.as_ref().unwrap();
+        let c1 = &rt.conductors.as_ref().unwrap()["c1"];
+        let m1 = &rt.nodes["m1"];
+        expect_golden_trace(
+            &solids["w1"].temperature,
+            &[
+                250.0,
+                248.1318359054469,
+                246.33683079985227,
+                244.5593191303614,
+                242.8010865507715,
+            ],
+            GOLDEN_REL_TOL,
+        );
+        expect_golden_trace(
+            &solids["w2"].temperature,
+            &[
+                250.0,
+                247.99023628332407,
+                246.1577345960308,
+                244.3407590130666,
+                242.54303566789494,
+            ],
+            GOLDEN_REL_TOL,
+        );
+        expect_golden_trace(
+            c1.heat_transfer_coeff.as_ref().unwrap(),
+            &[
+                90.81838218567584,
+                92.17931277821674,
+                89.5339986169411,
+                89.6813103226151,
+                89.68273020710521,
+            ],
+            tol,
+        );
+        expect_golden_trace(
+            &c1.heat_rate,
+            &[
+                -72.81023458383926,
+                -74.72448511738017,
+                -71.78493495728279,
+                -71.10624165100933,
+                -70.31899654982645,
+            ],
+            tol,
+        );
+        expect_golden_trace(
+            &m1.pressure,
+            &[
+                350000.0,
+                251814.08179956267,
+                251368.52937083866,
+                251355.5656651236,
+                251353.21261500122,
+            ],
+            tol,
+        );
+        expect_golden_trace(
+            &m1.temperature,
+            &[
+                89.65749481205114,
+                86.00329997859065,
+                85.98448182367225,
+                85.98393392420137,
+                85.98383447238784,
+            ],
+            tol,
+        );
+        let q = m1.quality.as_ref().unwrap();
+        expect_golden_trace(
+            q,
+            &[
+                0.09999999999999992,
+                0.15408101982052433,
+                0.159404205479823,
+                0.1600913986723134,
+                0.16014107939023123,
+            ],
+            tol,
+        );
     }
 }
 
@@ -1168,17 +1312,104 @@ mod bit_identity_of_existing_models {
  * 9. Integration smoke test: one LH2 chilldown segment (task test 6)
  * ============================================================================= */
 mod lh2_chilldown_smoke_darr_hartwig_selected {
+    use super::support::corr::live;
+    use super::support::solve::{cfg, transient};
+    use openflume_core::correlations::{
+        DarrHartwigHeatFluxArgs, FALLBACK_H_FLOOR, darr_hartwig_heat_flux,
+    };
+    use openflume_core::dar_hartwig::DhClampKind;
+    use openflume_core::diagnostics::{get_solver_diagnostics, reset_solver_diagnostics};
+    use serde_json::json;
+
     #[test]
-    #[ignore = "pending: transient + correlations + fluids port"]
     fn runs_converges_cools_the_wall_counters_clean() {
-        // TS: ParaHydrogen transient, in(3 bar, x=0) → f1 (250 K, V = A·0.5)
-        // → out; D = 0.0102, SS wall mass, 0.5 m darrHartwig convection
-        // conductor; converged, wall cools monotonically, h ∈ (0, 5e4),
-        // diagnostics: lastResort == 0, propertyFailureCount == 0,
-        // missingWallTempCount == 0, tvapLimit == 0, regimeCollapse == 0,
-        // relin/twetCrit/hFloorClampCount ≤ 2 (t = 0 state only), and every
-        // recorded state i ≥ 1 re-evaluated via darr_hartwig_heat_flux is
-        // clamp-free with hEff ≥ FALLBACK_H_FLOOR.
-        unimplemented!("re-enable when `transient` lands");
+        reset_solver_diagnostics();
+        let dd = 0.0102_f64; // GRC test-section ID (P1)
+        let od = 0.0127_f64;
+        let seg_l = 0.5;
+        let afl3 = (std::f64::consts::PI / 4.0) * dd * dd;
+        let mdot = 3.1e-3; // ≈ G 38 kg/m²s — mid-fit
+        let res = transient(&cfg(json!({
+            "meta": { "name": "dh-lh2-smoke", "version": 2 },
+            "settings": { "mode": "transient", "dt": 0.1, "endTime": 2, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.5 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "ParaHydrogen" } },
+            "nodes": [
+                { "id": "in", "type": "boundary", "pressure": 3e5, "quality": 0 },
+                { "id": "f1", "type": "internal", "pressure": 2.5e5, "temperature": 250, "volume": afl3 * seg_l },
+                { "id": "out", "type": "boundary", "pressure": 2e5, "temperature": 250 }
+            ],
+            "branches": [
+                { "id": "b0", "from": "in", "to": "f1", "component": { "type": "flowSource", "massFlow": mdot } },
+                { "id": "b1", "from": "f1", "to": "out", "component": { "type": "pipe", "length": seg_l, "diameter": dd, "roughness": 1.5e-6 } }
+            ],
+            "solidNodes": [{ "id": "w1", "type": "solid", "temperature": 250,
+                "mass": 7900.0 * (std::f64::consts::PI / 4.0) * (od * od - dd * dd) * seg_l, "cp": 450 }],
+            "conductors": [{ "id": "c1", "from": "f1", "to": "w1", "type": { "kind": "convection",
+                "area": std::f64::consts::PI * dd * seg_l,
+                "correlation": { "model": "darrHartwig", "diameter": dd, "flowArea": afl3, "axialPosition": seg_l } } }]
+        })));
+        assert!(res.converged);
+        let tw = &res.solid_nodes.as_ref().unwrap()["w1"].temperature;
+        assert!(tw.iter().all(|t| t.is_finite()));
+        // Wall cools monotonically (within solver noise).
+        for i in 1..tw.len() {
+            assert!(tw[i] <= tw[i - 1] + 1e-6);
+        }
+        let n = res.times.len();
+        assert!(tw[n - 1] < 250.0);
+        // Wall never below its local fluid temperature (physical asymptote).
+        assert!(tw[n - 1] > res.nodes["f1"].temperature[n - 1] - 0.5);
+        for h in res.conductors.as_ref().unwrap()["c1"]
+            .heat_transfer_coeff
+            .as_ref()
+            .unwrap()
+        {
+            assert!(h.is_finite() && *h > 0.0 && *h < 5e4, "{h}");
+        }
+        let diag = get_solver_diagnostics();
+        assert_eq!(diag.state_ph_fallback_count.last_resort, 0);
+        assert_eq!(diag.darr_hartwig.property_failure_count, 0);
+        assert_eq!(diag.darr_hartwig.missing_wall_temp_count, 0);
+        assert_eq!(diag.darr_hartwig.validity_clamps.tvap_limit, 0);
+        assert_eq!(diag.darr_hartwig.validity_clamps.regime_collapse, 0);
+        // The relin/twetCrit/hFloor clamps fire only on the t = 0 state (the
+        // ≈ 0.1 kg/s seeded initial guess, counted for the t = 0 h-map and
+        // the identical step-1 entry h-map): rare and bounded, not zero.
+        assert!(diag.darr_hartwig.validity_clamps.relin <= 2);
+        assert!(diag.darr_hartwig.validity_clamps.twet_crit <= 2);
+        assert!(diag.h_floor_clamp_count <= 2);
+        // Re-evaluate the correlation at every recorded state: t = 0
+        // reproduces the counted clamps; every accepted state is in-envelope.
+        let fluid = live("ParaHydrogen");
+        let real = fluid.as_real().unwrap();
+        let (b0m, b1m) = (&res.branches["b0"].mdot, &res.branches["b1"].mdot);
+        let f1n = &res.nodes["f1"];
+        let sweep_at = |i: usize| {
+            darr_hartwig_heat_flux(
+                real,
+                &DarrHartwigHeatFluxArgs {
+                    p: f1n.pressure[i],
+                    h_node: f1n.properties.enthalpy.as_ref().unwrap()[i],
+                    t_node: f1n.temperature[i],
+                    tw: tw[i],
+                    // massFluxAtNode: ½·Σ|ṁ| over attached branches / flowArea
+                    g: (0.5 * (b0m[i].abs() + b1m[i].abs())) / afl3,
+                    d: dd,
+                    l: seg_l,
+                    inlet_liquid_reynolds: None,
+                    latched: false,
+                },
+            )
+        };
+        let r0 = sweep_at(0).unwrap();
+        assert!(r0.clamps.contains(&DhClampKind::Relin));
+        assert!(r0.clamps.contains(&DhClampKind::TwetCrit));
+        assert!(r0.h_eff < FALLBACK_H_FLOOR); // the T_v > T_w sliver catch
+        for i in 1..n {
+            let ri = sweep_at(i).unwrap();
+            assert!(ri.clamps.is_empty(), "{i}: {:?}", ri.clamps);
+            assert!(ri.h_eff >= FALLBACK_H_FLOOR);
+        }
+        reset_solver_diagnostics();
     }
 }

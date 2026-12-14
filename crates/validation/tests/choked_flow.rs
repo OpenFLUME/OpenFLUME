@@ -10,8 +10,8 @@
 //! the expansibility closure) are pinned as documented disagreements so that a
 //! change in either direction is noticed.
 //!
-//! The closure solves (`predict`) are `#[ignore]`d until the steady solver is
-//! ported; transcription QC, the regime split and the HEM reference run now.
+//! The closure solves (`predict`) run the steady solver, next to the
+//! transcription QC, the regime split and the HEM reference.
 
 mod support;
 
@@ -111,7 +111,7 @@ fn hem_reference_agrees_with_supercritical_and_gaseous_data_within_4_percent_med
     }
 }
 
-// ---- closure solves (pending the steady solver) ------------------------------------------
+// ---- closure solves ------------------------------------------
 
 fn predict_all(pts: &[ChokedFlowPoint], closure: Option<ClosureName>) -> Vec<ChokedFlowResult> {
     pts.iter()
@@ -120,7 +120,6 @@ fn predict_all(pts: &[ChokedFlowPoint], closure: Option<ClosureName>) -> Vec<Cho
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn nozzles_every_solve_converges() {
     let nozzle = predict_all(&usable_nozzle(), None);
     assert_eq!(nozzle.len(), 326);
@@ -128,7 +127,6 @@ fn nozzles_every_solve_converges() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn nozzles_subcooled_liquid_choked_liquid_venturi_closure_within_4_5_percent_median() {
     let s = stats(&predict_all(&usable_nozzle(), None), INLET_REGIMES[0]);
     assert_eq!(s.n, 115);
@@ -139,7 +137,6 @@ fn nozzles_subcooled_liquid_choked_liquid_venturi_closure_within_4_5_percent_med
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn nozzles_near_saturated_liquid_under_predicts_documented_non_equilibrium_disagreement() {
     let s = stats(&predict_all(&usable_nozzle(), None), INLET_REGIMES[1]);
     assert_eq!(s.n, 124);
@@ -149,7 +146,6 @@ fn nozzles_near_saturated_liquid_under_predicts_documented_non_equilibrium_disag
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn nozzles_supercritical_expansibility_closure_over_predicts_documented_disagreement() {
     let s = stats(&predict_all(&usable_nozzle(), None), INLET_REGIMES[2]);
     assert_eq!(s.n, 81);
@@ -159,7 +155,6 @@ fn nozzles_supercritical_expansibility_closure_over_predicts_documented_disagree
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn nozzles_gas_expansibility_closure_within_6_percent() {
     let s = stats(&predict_all(&usable_nozzle(), None), INLET_REGIMES[3]);
     assert_eq!(s.n, 6);
@@ -168,7 +163,6 @@ fn nozzles_gas_expansibility_closure_within_6_percent() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn orifice_closure_at_the_measured_back_pressure_minus_7_to_plus_3_percent_for_subcooled_inlets() {
     let at_pb = predict_all(&usable_orifice(), Some(ClosureName::OrificeAtMeasuredPb));
     assert!(at_pb.iter().all(|r| r.converged));
@@ -179,7 +173,6 @@ fn orifice_closure_at_the_measured_back_pressure_minus_7_to_plus_3_percent_for_s
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn orifice_choked_liquid_closure_under_predicts_the_jet_does_not_flash_at_pv_inside_the_orifice() {
     let choked = predict_all(&usable_orifice(), None);
     let sub = stats(&choked, INLET_REGIMES[0]);

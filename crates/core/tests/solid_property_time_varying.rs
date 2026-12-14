@@ -3,8 +3,8 @@
 //!
 //! Port of `src/core/__tests__/solidPropertyTimeVarying.test.ts`: the
 //! sampling / validation / dispatch cases and the text-projection and decode
-//! boundary cases run now; the cases that need the solver or transient solver are ported as `#[ignore]`d stubs listing what they check
-//! (see PORTING.md "Pending tests").
+//! boundary cases run now; the solver / transient cases run `solve_steady`, `solve_transient` and
+//! `probe_thermal_subsystem`.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::schema::{Pair, SolidPropertySpec};
@@ -344,10 +344,49 @@ mod time_table_specs_validation {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn the_solver_defends_itself_a_time_table_without_a_solve_time_errors() {
-        // probe_thermal_subsystem without `t`: /timeTable requires a transient solve time/;
-        // solve_steady with only a k timeTable: /c1.*timeTable requires a transient solve time/
+        use openflume_core::solver::{
+            SteadyOptions, ThermalOptions, build_solver_context, create_initial_state,
+            probe_thermal_subsystem, solve_steady,
+        };
+        // probe_thermal_subsystem with no `t`: the thermal assembly refuses to
+        // evaluate the time curves rather than silently use t = 0.
+        let base = decode_network_config(&time_table_network()).unwrap();
+        let ctx = build_solver_context(&base).unwrap();
+        let state = create_initial_state(&ctx, &base).unwrap();
+        let err = probe_thermal_subsystem(
+            &ctx,
+            &state,
+            ThermalOptions {
+                dt: Some(1.0),
+                prev_state: Some(&state),
+                t: None,
+            },
+            None,
+            None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("timeTable requires a transient solve time"),
+            "{err}"
+        );
+        // Steady solve bypassing validation, with ONLY a k time table
+        // (constant cp): the conductance read errors, naming the conductor.
+        let mut doc = time_table_network();
+        doc["settings"] = json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 50 });
+        doc["solidNodes"] = json!([
+            { "id": "s1", "type": "solid", "x": 0, "y": 5, "temperature": 300, "mass": 1, "cp": 100 },
+            { "id": "amb", "type": "ambient", "x": 1, "y": 5, "temperature": 300 },
+        ]);
+        let steady = decode_network_config(&doc).unwrap();
+        let err = solve_steady(&steady, SteadyOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("c1") && err.contains("timeTable requires a transient solve time"),
+            "{err}"
+        );
     }
 }
 
@@ -355,60 +394,470 @@ mod time_table_specs_validation {
  * Solver-dependent cases (pending)
  * ========================================================================== */
 
+fn cfg(doc: Value) -> openflume_core::schema::NetworkConfig {
+    decode_network_config(&doc).unwrap()
+}
+
+fn dummy_fluid() -> (Value, Value) {
+    (
+        json!([
+            { "id": "d1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+            { "id": "d2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ]),
+        json!([{ "id": "dum", "from": "d1", "to": "d2", "component": { "type": "flowSource", "massFlow": 0 } }]),
+    )
+}
+
+/// Transient lumped-solid document on the dummy fluid network.
+fn lumped(settings: Value, solids: Value, conductors: Option<Value>) -> Value {
+    let (nodes, branches) = dummy_fluid();
+    let mut d = json!({
+        "meta": { "name": "lumped", "version": 2 },
+        "settings": settings,
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": nodes, "branches": branches, "solidNodes": solids
+    });
+    if let Some(c) = conductors {
+        d["conductors"] = c;
+    }
+    d
+}
+
+fn series_config(k: Value) -> Value {
+    json!({
+        "meta": { "name": "expr-series", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+            { "id": "f2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ],
+        "solidNodes": [
+            { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": 400 },
+            { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
+        ],
+        "conductors": [
+            { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": k, "area": 0.01, "length": 0.1 } },
+            { "id": "conv1", "from": "s1", "to": "f1", "type": { "kind": "convection", "h": 100, "area": 0.01 } }
+        ],
+        "branches": [{ "id": "dummy", "from": "f1", "to": "f2", "component": { "type": "flowSource", "massFlow": 0 } }]
+    })
+}
+
+fn solve_steady_doc(doc: Value) -> openflume_core::schema::SteadyResult {
+    let r = openflume_core::solver::solve_steady(&cfg(doc), Default::default()).unwrap();
+    assert!(r.converged);
+    r
+}
+
+fn solve_transient_doc(doc: Value) -> openflume_core::schema::TransientResult {
+    let r = openflume_core::transient::solve_transient(&cfg(doc), Default::default()).unwrap();
+    assert!(r.converged);
+    r
+}
+
 mod expression_k_in_steady_solves {
-    #[test]
-    #[ignore = "pending: solver port"]
-    fn a_linear_expression_is_bit_identical_to_the_equivalent_table() {}
+    use super::*;
 
     #[test]
-    #[ignore = "pending: solver port"]
-    fn a_nonlinear_expression_matches_a_dense_table_of_the_same_function_within_0_5_percent() {}
+    fn a_linear_expression_is_bit_identical_to_the_equivalent_table() {
+        // The sampled knots ARE the table (both go through the identical
+        // PiecewiseLinearProperty path) → the solves must agree bitwise.
+        let knots = sample("150 + 0.4 * T", [77.0, 400.0], K).knots().to_vec();
+        assert_eq!(knots.len(), 2); // linear → endpoints only
+        let r_expr = solve_steady_doc(series_config(
+            json!({ "expression": "150 + 0.4 * T", "tRange": [77, 400] }),
+        ));
+        let r_table = solve_steady_doc(series_config(json!({ "table": knots })));
+        assert_eq!(
+            r_expr.solid_nodes.as_ref().unwrap()["s1"].temperature,
+            r_table.solid_nodes.as_ref().unwrap()["s1"].temperature
+        );
+        for c in ["cond1", "conv1"] {
+            assert_eq!(
+                r_expr.conductors.as_ref().unwrap()[c].heat_rate,
+                r_table.conductors.as_ref().unwrap()[c].heat_rate
+            );
+        }
+    }
 
     #[test]
-    #[ignore = "pending: solver port"]
-    fn a_constant_valued_expression_matches_the_legacy_constant_within_1e_9() {}
+    fn a_nonlinear_expression_matches_a_dense_table_of_the_same_function_within_0_5_percent() {
+        let f = |t: f64| 150.0 + 0.004 * t * t;
+        let dense: Vec<[f64; 2]> = (0..=80)
+            .map(|i| {
+                let t = 4.0 + (396.0 * f64::from(i)) / 80.0;
+                [t, f(t)]
+            })
+            .collect();
+        let r_expr = solve_steady_doc(series_config(
+            json!({ "expression": "150 + 0.004 * T * T", "tRange": [4, 400] }),
+        ));
+        let r_table = solve_steady_doc(series_config(json!({ "table": dense })));
+        let q_e = r_expr.conductors.as_ref().unwrap()["cond1"].heat_rate;
+        let q_t = r_table.conductors.as_ref().unwrap()["cond1"].heat_rate;
+        assert!((q_e - q_t).abs() / q_t.abs() < 0.005, "{q_e} vs {q_t}");
+    }
+
+    #[test]
+    fn a_constant_valued_expression_matches_the_legacy_constant_within_1e_9() {
+        let r_expr = solve_steady_doc(series_config(
+            json!({ "expression": "10", "tRange": [4, 600] }),
+        ));
+        let r_const = solve_steady_doc(series_config(json!(10)));
+        let (a, b) = (
+            r_expr.solid_nodes.as_ref().unwrap()["s1"].temperature,
+            r_const.solid_nodes.as_ref().unwrap()["s1"].temperature,
+        );
+        // Different code path (curve vs constant) — same mathematics, so only
+        // float-op-order rounding may separate them.
+        assert!((a - b).abs() / b < 1e-9);
+    }
 }
 
 mod expression_cp_in_transient_solves {
-    #[test]
-    #[ignore = "pending: transient port"]
-    fn per_step_enthalpy_telescopes_against_the_sampled_curve() {}
+    use super::*;
+    const M: f64 = 2.0; // kg
+    const Q: f64 = 400.0; // W extraction
+    const DT: f64 = 5.0; // s
+    const STEPS: usize = 60;
+
+    /// cp(T) = 300 + 0.5·T on [100, 400]: sampled EXACTLY (linear → 2 knots),
+    /// so the analytic enthalpy inversion below is exact for the solved curve.
+    fn run() -> Vec<f64> {
+        let r = solve_transient_doc(lumped(
+            json!({ "mode": "transient", "dt": DT, "endTime": DT * STEPS as f64, "tolerance": 1e-9,
+                "maxIterations": 100, "relaxation": 0.9 }),
+            json!([{ "id": "mass", "type": "solid", "x": 0, "y": 5, "temperature": 300, "mass": M,
+                "cp": { "expression": "300 + 0.5 * T", "tRange": [100, 400] }, "heatInput": -Q }]),
+            None,
+        ));
+        r.solid_nodes.unwrap()["mass"].temperature.clone()
+    }
 
     #[test]
-    #[ignore = "pending: transient port"]
-    fn the_trace_matches_the_analytic_quadratic_enthalpy_inversion() {}
+    fn per_step_enthalpy_telescopes_against_the_sampled_curve() {
+        let curve = sample("300 + 0.5 * T", [100.0, 400.0], Cp);
+        let h0 = curve.integral(300.0);
+        let trace = run();
+        assert_eq!(trace.len(), STEPS + 1);
+        let mut worst: f64 = 0.0;
+        for n in 1..=STEPS {
+            let expected = h0 - (n as f64 * Q * DT) / M;
+            worst = worst.max((curve.integral(trace[n]) - expected).abs() / expected.abs());
+        }
+        assert!(worst < 1e-7, "worst {worst:e}");
+    }
+
+    #[test]
+    fn the_trace_matches_the_analytic_quadratic_enthalpy_inversion() {
+        // H(T) = 300(T−100) + 0.25(T² − 100²) ⇒ T = 2·(−300 + √(122500 + H)).
+        let trace = run();
+        let mut worst: f64 = 0.0;
+        for n in [1, 7, 23, 47, STEPS] {
+            let hn = 80000.0 - (n as f64 * Q * DT) / M; // H(300) = 80000 exactly
+            let t_ref = 2.0 * (-300.0 + (122500.0 + hn).sqrt());
+            worst = worst.max((trace[n] - t_ref).abs());
+        }
+        assert!(worst < 1e-4, "worst {worst:e}");
+    }
 }
 
 mod thermal_subsystem_jacobian_with_expression_derived_curves {
-    #[test]
-    #[ignore = "pending: solver port"]
-    fn probe_temperatures_are_at_least_0_02_k_from_every_sampled_knot() {}
+    use super::*;
+    use openflume_core::solver::{
+        SolverContext, ThermalOptions, build_solver_context, create_initial_state,
+        probe_thermal_subsystem,
+    };
+
+    const PROBE_T: [(&str, f64); 4] = [
+        ("sA", 83.37),
+        ("sB", 145.71),
+        ("sC", 251.13),
+        ("sD", 350.99),
+    ];
+    const PREV_T: [(&str, f64); 4] = [
+        ("sA", 95.13),
+        ("sB", 140.53),
+        ("sC", 240.27),
+        ("sD", 320.41),
+    ];
+    const DT: f64 = 10.0;
+    const FD_DELTA: f64 = 2e-3;
+
+    fn config() -> openflume_core::schema::NetworkConfig {
+        let expr_k = json!({ "expression": "150 + 0.004 * T * T", "tRange": [4, 400] });
+        let mut d = lumped(
+            json!({ "mode": "transient", "dt": 10, "endTime": 10, "tolerance": 1e-9, "maxIterations": 100, "relaxation": 0.9 }),
+            json!([
+                { "id": "sA", "type": "solid", "x": 0, "y": 5, "temperature": 83.37, "mass": 1.5,
+                  "cp": { "expression": "100 * sqrt(T / 100)", "tRange": [50, 400] }, "heatInput": 30 },
+                { "id": "sB", "type": "solid", "x": 1, "y": 5, "temperature": 145.71, "mass": 2.0,
+                  "cp": { "table": [[4, 12], [100, 260], [300, 400]] } },
+                { "id": "sC", "type": "solid", "x": 2, "y": 5, "temperature": 251.13, "mass": 0.8, "cp": 385, "heatInput": -500 },
+                { "id": "sD", "type": "solid", "x": 3, "y": 5, "temperature": 350.99, "mass": 2.5,
+                  "cp": { "expression": "200 + 0.5 * T", "tRange": [50, 400] } },
+                { "id": "amb", "type": "ambient", "x": 4, "y": 5, "temperature": 77 }
+            ]),
+            Some(json!([
+                { "id": "cAB", "from": "sA", "to": "sB", "type": { "kind": "conduction", "k": expr_k, "area": 0.02, "length": 0.3 } },
+                { "id": "cBC", "from": "sB", "to": "sC", "type": { "kind": "conduction", "k": 150, "area": 0.01, "length": 0.2 } },
+                { "id": "cCD", "from": "sC", "to": "sD", "type": { "kind": "conduction", "k": expr_k, "area": 0.005, "length": 0.4 } },
+                { "id": "rA", "from": "sA", "to": "amb", "type": { "kind": "radiation", "emissivity": 0.3, "area": 0.04, "viewFactor": 0.7 } },
+                { "id": "cvB", "from": "wHot", "to": "sB", "type": { "kind": "convection", "h": 120, "area": 0.03 } }
+            ])),
+        );
+        d["nodes"] = json!([
+            { "id": "wHot", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 250 },
+            { "id": "w2", "type": "boundary", "x": 9, "y": 0, "pressure": 1e5, "temperature": 250 }
+        ]);
+        d["branches"] = json!([{ "id": "dum", "from": "wHot", "to": "w2", "component": { "type": "flowSource", "massFlow": 0 } }]);
+        cfg(d)
+    }
+
+    fn set_solids(
+        ctx: &SolverContext,
+        st: &mut openflume_core::solver::StepState,
+        vals: &[(&str, f64)],
+    ) {
+        for (id, v) in vals {
+            st.solid_t[ctx.solid_node_index[*id]] = *v;
+        }
+    }
 
     #[test]
-    #[ignore = "pending: solver port"]
-    fn analytic_j_matches_central_fd_of_the_residual_entry_by_entry() {}
+    fn probe_temperatures_are_at_least_0_02_k_from_every_sampled_knot() {
+        let ctx = build_solver_context(&config()).unwrap();
+        let mut knots: Vec<f64> = Vec::new();
+        for c in &ctx.conductors {
+            if let Some(k) = &c.k_curve {
+                knots.extend(k.knots().iter().map(|p| p[0]));
+            }
+        }
+        for curve in ctx.solid_cp_curves.iter().flatten() {
+            knots.extend(curve.knots().iter().map(|p| p[0]));
+        }
+        knots.extend([4.0, 100.0, 300.0]); // sB plain table
+        let t = |id: &str| PROBE_T.iter().find(|(i, _)| *i == id).unwrap().1;
+        let mut probes: Vec<f64> = PROBE_T.iter().map(|p| p.1).collect();
+        probes.push((t("sA") + t("sB")) / 2.0);
+        probes.push((t("sC") + t("sD")) / 2.0);
+        for tp in probes {
+            let d = knots
+                .iter()
+                .map(|k| (k - tp).abs())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                d > 0.02,
+                "probe temperature {tp} too close to a knot ({d} K)"
+            );
+        }
+    }
+
+    #[test]
+    fn analytic_j_matches_central_fd_of_the_residual_entry_by_entry() {
+        let config = config();
+        let ctx = build_solver_context(&config).unwrap();
+        // The expression specs must have resolved to curves at context build.
+        assert!(
+            ctx.conductors
+                .iter()
+                .find(|c| c.id == "cAB")
+                .unwrap()
+                .k_curve
+                .is_some()
+        );
+        for id in ["sA", "sD"] {
+            assert!(ctx.solid_cp_curves[ctx.solid_node_index[id]].is_some());
+        }
+        let mut state = create_initial_state(&ctx, &config).unwrap();
+        set_solids(&ctx, &mut state, &PROBE_T);
+        let mut prev = create_initial_state(&ctx, &config).unwrap();
+        set_solids(&ctx, &mut prev, &PREV_T);
+        let opts = || ThermalOptions {
+            dt: Some(DT),
+            prev_state: Some(&prev),
+            t: None,
+        };
+
+        let probe = probe_thermal_subsystem(&ctx, &state, opts(), None, None).unwrap();
+        let n = ctx.n_solid;
+        let t0: Vec<f64> = ctx
+            .solid_ids
+            .iter()
+            .map(|id| PROBE_T.iter().find(|(i, _)| i == id).unwrap().1)
+            .collect();
+        let mut jfd = vec![vec![0.0; n]; n];
+        for k in 0..n {
+            let (mut tp, mut tm) = (t0.clone(), t0.clone());
+            tp[k] += FD_DELTA;
+            tm[k] -= FD_DELTA;
+            let fp = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tp))
+                .unwrap()
+                .f;
+            let fm = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tm))
+                .unwrap()
+                .f;
+            for i in 0..n {
+                jfd[i][k] = (fp[i] - fm[i]) / (2.0 * FD_DELTA);
+            }
+        }
+        for i in 0..n {
+            let row_scale = (0..n)
+                .map(|k| probe.j[i][k].abs().max(jfd[i][k].abs()))
+                .fold(0.0, f64::max);
+            for k in 0..n {
+                let tol = (1e-9 * row_scale).max(1e-5 * probe.j[i][k].abs().max(jfd[i][k].abs()));
+                let mm = (probe.j[i][k] - jfd[i][k]).abs() / tol;
+                assert!(
+                    mm < 1.0,
+                    "J[{}][{}]: analytic={} fd={} (margin {mm})",
+                    probe.ids[i],
+                    probe.ids[k],
+                    probe.j[i][k],
+                    jfd[i][k]
+                );
+            }
+        }
+    }
 }
 
 mod time_table_cadence {
-    #[test]
-    #[ignore = "pending: transient port"]
-    fn cp_matches_the_independent_backward_euler_recurrence_with_cp_frozen_at_the_step_end_time() {}
+    use super::*;
+
+    fn cp_config() -> Value {
+        lumped(
+            json!({ "mode": "transient", "dt": 1, "endTime": 15, "tolerance": 1e-9, "maxIterations": 100, "relaxation": 0.9 }),
+            json!([{ "id": "mass", "type": "solid", "temperature": 300, "mass": 2, "x": 0, "y": 5,
+                "cp": { "timeTable": [[0, 100], [10, 300]] }, "heatInput": 1000 }]),
+            None,
+        )
+    }
 
     #[test]
-    #[ignore = "pending: transient port"]
-    fn cp_differs_macroscopically_from_the_constant_cp_twin() {}
+    fn cp_matches_the_independent_backward_euler_recurrence_with_cp_frozen_at_the_step_end_time() {
+        let (m, q, dt, steps) = (2.0, 1000.0, 1.0, 15usize);
+        // cp(t) = 100 + 20·t for t ≤ 10 s, clamped to 300 after.
+        let cp_of = |t: f64| if t <= 10.0 { 100.0 + 20.0 * t } else { 300.0 };
+        let trace = solve_transient_doc(cp_config()).solid_nodes.unwrap()["mass"]
+            .temperature
+            .clone();
+        assert_eq!(trace.len(), steps + 1);
+        // T_n = T_{n−1} + Q·dt/(m·cp(t_n)): the END-of-step value (backward
+        // Euler); step 1 uses cp(1) = 120, NOT cp(0) = 100.
+        let mut reference = vec![300.0];
+        for n in 1..=steps {
+            reference.push(reference[n - 1] + (q * dt) / (m * cp_of(n as f64 * dt)));
+        }
+        let worst = (1..=steps)
+            .map(|n| (trace[n] - reference[n]).abs())
+            .fold(0.0, f64::max);
+        assert!(worst < 1e-6, "{worst:e}");
+        assert_close(trace[1], 300.0 + (q * dt) / (m * 120.0), 6);
+    }
+
+    fn assert_close(a: f64, b: f64, digits: i32) {
+        assert!((a - b).abs() < 0.5 * 10f64.powi(-digits), "{a} vs {b}");
+    }
 
     #[test]
-    #[ignore = "pending: transient port"]
-    fn k_recorded_heat_rate_equals_k_t_a_over_l_dt_at_every_recorded_time() {}
+    fn cp_differs_macroscopically_from_the_constant_cp_twin() {
+        let mut twin = cp_config();
+        twin["solidNodes"][0]["cp"] = json!(100);
+        let t_var = solve_transient_doc(cp_config()).solid_nodes.unwrap()["mass"].temperature[10];
+        let t_const = solve_transient_doc(twin).solid_nodes.unwrap()["mass"].temperature[10]; // 300 + 10·5
+        assert_close(t_const, 350.0, 8);
+        assert!(t_const - t_var > 5.0);
+    }
 
     #[test]
-    #[ignore = "pending: transient port"]
-    fn adaptive_stepping_lands_exactly_on_the_time_table_knot_never_straddles_it() {}
+    fn k_recorded_heat_rate_equals_k_t_a_over_l_dt_at_every_recorded_time() {
+        // Two ambient reservoirs (400 K / 300 K) joined by a conduction link
+        // whose k ramps 10 → 1010 W/m/K over 10 s (clamped after).  No thermal
+        // mass, so the recorded heat rate is exactly k(t)·A/L·ΔT.
+        let (a, l) = (0.02, 0.5);
+        let doc = |k: Value| {
+            lumped(
+                json!({ "mode": "transient", "dt": 1, "endTime": 12, "tolerance": 1e-9, "maxIterations": 100, "relaxation": 0.9 }),
+                json!([
+                    { "id": "hot", "type": "ambient", "x": 0, "y": 5, "temperature": 400 },
+                    { "id": "cold", "type": "ambient", "x": 1, "y": 5, "temperature": 300 }
+                ]),
+                Some(json!([{ "id": "cd", "from": "hot", "to": "cold",
+                    "type": { "kind": "conduction", "k": k, "area": a, "length": l } }])),
+            )
+        };
+        let res = solve_transient_doc(doc(json!({ "timeTable": [[0, 10], [10, 1010]] })));
+        let curve =
+            resolve_solid_time_property(&time_table(&[[0.0, 10.0], [10.0, 1010.0]]), K, "cd")
+                .unwrap()
+                .unwrap();
+        let heat = &res.conductors.as_ref().unwrap()["cd"].heat_rate;
+        assert_eq!(heat.len(), res.times.len());
+        for (i, t) in res.times.iter().enumerate() {
+            let expected = ((curve.value(*t) * a) / l) * (400.0 - 300.0);
+            assert!((heat[i] - expected).abs() < 1e-9 * expected.abs(), "t={t}");
+        }
+        assert_eq!(heat[0], 40.0);
+        assert_close(heat[5], 2040.0, 9);
+        assert_close(heat[11], 4040.0, 9);
+        assert_close(heat[12], 4040.0, 9);
+        // The constant-k twin stays bit-stable.
+        let r_const = solve_transient_doc(doc(json!(10)));
+        for h in &r_const.conductors.as_ref().unwrap()["cd"].heat_rate {
+            assert_eq!(*h, 40.0);
+        }
+    }
+
+    // cp(t): ramps 200 → 400 over [0, 0.7] s (slope break at 0.7), then flat.
+    // dtInitial = dtMax forces the first (oversized) trial to be REJECTED.
+    fn adaptive_config() -> Value {
+        lumped(
+            json!({ "mode": "transient", "timeStepping": "adaptive",
+                "adaptive": { "dtMin": 1e-3, "dtMax": 0.5, "relTol": 1e-6, "dtInitial": 0.5 },
+                "endTime": 1.4, "tolerance": 1e-9, "maxIterations": 100, "relaxation": 0.9 }),
+            json!([{ "id": "mass", "type": "solid", "temperature": 300, "mass": 1, "x": 0, "y": 5,
+                "cp": { "timeTable": [[0, 200], [0.7, 400], [1.4, 400]] }, "heatInput": 800 }]),
+            None,
+        )
+    }
 
     #[test]
-    #[ignore = "pending: transient port"]
-    fn adaptive_rejected_trials_leave_no_trace() {}
+    fn adaptive_stepping_lands_exactly_on_the_time_table_knot_never_straddles_it() {
+        let res = solve_transient_doc(adaptive_config());
+        assert!(res.times.contains(&0.7));
+        for w in res.times.windows(2) {
+            assert!(!(w[0] < 0.7 && w[1] > 0.7), "{w:?}");
+        }
+    }
+
+    #[test]
+    fn adaptive_rejected_trials_leave_no_trace() {
+        let res = solve_transient_doc(adaptive_config());
+        assert!(res.stats.as_ref().unwrap().rejected_steps > 0); // vacuous otherwise
+        let cp_of = |t: f64| {
+            if t <= 0.7 {
+                200.0 + (200.0 / 0.7) * t
+            } else {
+                400.0
+            }
+        };
+        let q = 800.0;
+        // The accepted step is the step-doubling pair: TWO half-steps, cp
+        // frozen at t+dt/2 and t+dt respectively.
+        let trace = &res.solid_nodes.as_ref().unwrap()["mass"].temperature;
+        let mut reference = vec![300.0];
+        for i in 1..res.times.len() {
+            let dt = res.times[i] - res.times[i - 1];
+            let t_mid = res.times[i - 1] + dt / 2.0;
+            let t_half = reference[i - 1] + (q * (dt / 2.0)) / cp_of(t_mid);
+            reference.push(t_half + (q * (dt / 2.0)) / cp_of(res.times[i]));
+        }
+        let worst = (1..res.times.len())
+            .map(|i| (trace[i] - reference[i]).abs())
+            .fold(0.0, f64::max);
+        assert!(worst < 1e-8, "{worst:e}");
+    }
 }
 
 /* ============================================================================

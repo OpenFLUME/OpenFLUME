@@ -1,14 +1,15 @@
 //! Port of `src/core/__tests__/controllers.test.ts` — the PID controller layer.
 //!
-//! The validation block runs now; the actuation cases are transient solves
-//! (`controller_runtime` + `transient`) and stay `#[ignore]`d stubs, with the
-//! `validate_network(cfg) == []` assertion embedded in each of them ported as
-//! a live test of the same network.
+//! The validation block and the actuation cases (transient solves through
+//! `controller_runtime`), each with its embedded `validate_network(cfg) == []`
+//! assertion, all run.
 //!
 //! Type-level rejections of the TS validation table (`type: "bangbang"`,
 //! `on: "stepStart"` on a PID controller, `quantity: "enthalpy"`, a node
 //! quantity on a branch sense, `kind` outside the union) are decode errors in
 //! the typed schema; the remaining reference/range/steady-mode rows run here.
+
+mod support;
 
 use openflume_core::config::decode_network_config;
 use openflume_core::schema::{ControllerConfig, NetworkConfig};
@@ -39,6 +40,21 @@ fn make_valve_config(controller: Value) -> Value {
     })
 }
 
+const R2_QUAD: f64 = 8.0 / (2.0 * 998.0 * 0.01 * 0.01); // Pa per (kg/s)²
+
+fn valve_quad(pos: f64) -> f64 {
+    let cd_a = 0.6 * 0.01 * pos;
+    1.0 / (2.0 * 998.0 * cd_a * cd_a)
+}
+
+fn solve(config: &Value) -> openflume_core::schema::TransientResult {
+    support::solve::transient(&decode_network_config(config).unwrap())
+}
+
+fn out(res: &openflume_core::schema::TransientResult, id: &str) -> f64 {
+    res.final_controller_outputs.as_ref().unwrap()[id]
+}
+
 fn validate(config: &Value) -> Vec<String> {
     validate_network(&decode_network_config(config).unwrap())
 }
@@ -58,29 +74,53 @@ mod pid_controllers_valve_actuation {
         assert_eq!(validate(&cfg), Vec::<String>::new());
     }
 
-    #[test]
-    #[ignore = "pending: controller_runtime + transient port"]
-    fn opens_the_valve_toward_an_unreachable_flow_setpoint_and_clamps_at_the_max_limit() {
-        // TS: setpoint 60 kg/s > wide-open flow ≈ 43 kg/s; mdot[1] = seeded
-        // sqrt(1e5/(valveQuad(0.3)+R2_QUAD)) (6 digits); final output exactly 1;
-        // final mdot → sqrt(1e5/(valveQuad(1)+R2_QUAD)) (4 digits).
-        unimplemented!("controllers › valve actuation (max limit)");
+    fn vpc(setpoint: f64, initial: f64) -> Value {
+        make_valve_config(json!({
+            "id": "vpc", "type": "pid",
+            "sense": { "kind": "branch", "id": "v1", "quantity": "massFlow" },
+            "setpoint": setpoint, "gains": { "kp": 0.01, "ki": 0.5, "kd": 0 },
+            "output": { "kind": "valvePosition", "id": "v1" },
+            "limits": { "min": 0.1, "max": 1 }, "initialOutput": initial,
+        }))
     }
 
     #[test]
-    #[ignore = "pending: controller_runtime + transient port"]
+    fn opens_the_valve_toward_an_unreachable_flow_setpoint_and_clamps_at_the_max_limit() {
+        // Setpoint 60 kg/s > wide-open flow ≈ 43 kg/s.
+        let res = solve(&vpc(60.0, 0.3));
+        assert!(res.converged);
+        let m = &res.branches["v1"].mdot;
+        assert_close!(m[1], (1e5 / (valve_quad(0.3) + R2_QUAD)).sqrt(), 6);
+        assert!(m[m.len() - 1] > m[1]);
+        assert_eq!(out(&res, "vpc"), 1.0);
+        assert_close!(
+            m[m.len() - 1],
+            (1e5 / (valve_quad(1.0) + R2_QUAD)).sqrt(),
+            4
+        );
+    }
+
+    #[test]
     fn closes_the_valve_to_the_min_limit_when_the_setpoint_is_below_the_achievable_flow() {
-        // TS: setpoint 5 kg/s, initialOutput 0.8; final output exactly 0.1.
-        unimplemented!("controllers › valve actuation (min limit)");
+        let res = solve(&vpc(5.0, 0.8));
+        assert!(res.converged);
+        let m = &res.branches["v1"].mdot;
+        assert_close!(m[1], (1e5 / (valve_quad(0.8) + R2_QUAD)).sqrt(), 6);
+        assert_eq!(out(&res, "vpc"), 0.1);
+        assert!(m[m.len() - 1] < m[1]);
+        assert_close!(
+            m[m.len() - 1],
+            (1e5 / (valve_quad(0.1) + R2_QUAD)).sqrt(),
+            4
+        );
     }
 }
 
 mod pid_controllers_flow_source_actuation {
     use super::*;
 
-    #[test]
-    fn network_validates() {
-        let cfg = json!({
+    fn config() -> Value {
+        json!({
             "meta": { "name": "ctrl-flowsource", "version": 2 },
             "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.2, "tolerance": 1e-9, "maxIterations": 200 },
             "fluid": { "model": "incompressible", "preset": "water" },
@@ -101,26 +141,35 @@ mod pid_controllers_flow_source_actuation {
                 "setpoint": 150000, "gains": { "kp": 0, "ki": 0.05, "kd": 0 },
                 "output": { "kind": "flowRate", "id": "fs" }, "initialOutput": 10,
             }],
-        });
-        assert_eq!(validate(&cfg), Vec::<String>::new());
+        })
     }
 
     #[test]
-    #[ignore = "pending: controller_runtime + transient port"]
+    fn network_validates() {
+        assert_eq!(validate(&config()), Vec::<String>::new());
+    }
+
+    #[test]
     fn drives_the_flow_source_toward_a_pressure_setpoint_override_applies_to_the_next_step() {
-        // TS: mdot[1] = 10 (9 digits); mdot[2] = ki·e1·dt with
-        // e1 = 150000 − (100000 + R2_QUAD·100) (6 digits); final mdot and
-        // finalControllerOutputs.fc → sqrt(50000/R2_QUAD) (1 digit).
-        unimplemented!("controllers › flowSource actuation");
+        let res = solve(&config());
+        assert!(res.converged);
+        let m = &res.branches["fs"].mdot;
+        // Step 1 runs with the seeded initialOutput; the override written
+        // after step 1 applies from step 2.
+        assert_close!(m[1], 10.0, 9);
+        let e1 = 150000.0 - (100000.0 + R2_QUAD * 100.0);
+        assert_close!(m[2], 0.05 * e1 * 0.01, 6);
+        let m_star = (50000.0 / R2_QUAD).sqrt();
+        assert_close!(m[m.len() - 1], m_star, 1);
+        assert_close!(out(&res, "fc"), m_star, 1);
     }
 }
 
 mod pid_controllers_boundary_pressure_actuation {
     use super::*;
 
-    #[test]
-    fn network_validates() {
-        let cfg = json!({
+    fn config() -> Value {
+        json!({
             "meta": { "name": "ctrl-boundary", "version": 2 },
             "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.2, "tolerance": 1e-9, "maxIterations": 200 },
             "fluid": { "model": "incompressible", "preset": "water" },
@@ -136,17 +185,25 @@ mod pid_controllers_boundary_pressure_actuation {
                 "output": { "kind": "boundaryPressure", "id": "A" },
                 "limits": { "min": 1.2e5, "max": 3e5 }, "initialOutput": 200000,
             }],
-        });
-        assert_eq!(validate(&cfg), Vec::<String>::new());
+        })
     }
 
     #[test]
-    #[ignore = "pending: controller_runtime + transient port"]
+    fn network_validates() {
+        assert_eq!(validate(&config()), Vec::<String>::new());
+    }
+
+    #[test]
     fn raises_the_upstream_boundary_pressure_toward_a_flow_setpoint() {
-        // TS: mdot[1] = sqrt(1e5/(2·R2_QUAD)) (6 digits); final mdot → 40
-        // (1 digit); final output ≈ 1e5 + 2·R2_QUAD·40² (−3 digits) inside
-        // [1.2e5, 3e5].
-        unimplemented!("controllers › boundary pressure actuation");
+        let res = solve(&config());
+        assert!(res.converged);
+        let m = &res.branches["r1"].mdot;
+        assert_close!(m[1], (1e5 / (2.0 * R2_QUAD)).sqrt(), 6);
+        assert_close!(m[m.len() - 1], 40.0, 1);
+        let p_star = 1e5 + 2.0 * R2_QUAD * 40.0 * 40.0;
+        let bc = out(&res, "bc");
+        assert_close!(bc, p_star, -3);
+        assert!((1.2e5..=3e5).contains(&bc));
     }
 }
 

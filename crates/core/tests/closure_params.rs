@@ -16,9 +16,7 @@
 //! run now.  The convection cases evaluate against a `RealFluidApi` replaying
 //! the property calls recorded from the TypeScript `RealFluid`
 //! (`support::recorded`, `golden/gen_correlation_cases.ts`) and have a
-//! `#[ignore = "pending: heos adapter"]` twin on the live model.  The
-//! end-to-end cases need the transient/solver ports and are `#[ignore]`d until
-//! then (listed in PORTING.md).
+//! twin on the live model.
 
 mod support;
 
@@ -453,7 +451,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn dittus_boelter_explicit_defaults_strictly_identical_to_omitted_live() {
         dittus_boelter_defaults_identical(live("Water"));
     }
@@ -481,7 +478,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn miropolskii_two_phase_explicit_defaults_strictly_identical_to_omitted_live() {
         miropolskii_two_phase_defaults_identical(live("Nitrogen"));
     }
@@ -541,7 +537,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn closure_constants_reach_the_convection_h_both_models_live() {
         closure_constants_reach(live("Nitrogen"));
     }
@@ -587,7 +582,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn heated_pipe_miropolskii_branch_honours_the_threaded_closure_params_live() {
         heated_pipe_honours_closure(live("Nitrogen"));
     }
@@ -635,30 +629,130 @@ mod convection_closure_plumbing {
 // ---------------------------------------------------------------------------
 
 mod end_to_end_plumbing_real_fluid_transient {
-    // minimalNetwork(): small two-phase chilldown network (N=2, 6 m, Nitrogen,
-    // endTime 20 s, dt 10 s fixed), converging in ~1 s.
+    use super::*;
+    use openflume_core::schema::{NetworkConfig, TransientResult};
+    use openflume_core::solid_properties::{SolidProperty, get_solid_material_table};
+    use serde_json::{Value, json};
+
+    /// Small two-phase chilldown network (N=2, 6 m, Nitrogen, endTime 20 s,
+    /// dt 10 s fixed).
+    fn minimal_network() -> Value {
+        let n = 2usize;
+        let (l, p_in, p_out, t_init) = (6.0, 0.5169e6, 101325.0, 300.0);
+        let (d, od, roughness, rho_cu) = (0.015875_f64, 0.01905_f64, 1.5e-6, 8960.0);
+        let seg_l = l / n as f64;
+        let a_fluid = (std::f64::consts::PI / 4.0) * d * d;
+        let a_metal = (std::f64::consts::PI / 4.0) * (od * od - d * d);
+        let vol = a_fluid * seg_l;
+        let mass_solid = rho_cu * a_metal * seg_l;
+        let conv_area = std::f64::consts::PI * d * seg_l;
+        let mut conductors: Vec<Value> = (0..3)
+            .map(|i| json!({ "id": format!("conv{i}"), "from": format!("f{i}"), "to": format!("s{i}"),
+                "type": { "kind": "convection", "area": conv_area,
+                    "correlation": { "model": "miropolskii", "diameter": d, "flowArea": a_fluid } } }))
+            .collect();
+        conductors.extend((0..2).map(|i| json!({ "id": format!("cond{i}"), "from": format!("s{i}"),
+            "to": format!("s{}", i + 1), "type": { "kind": "conduction", "k": 400, "area": a_metal, "length": seg_l } })));
+        json!({
+            "meta": { "name": "closureParams test network", "version": 2 },
+            "settings": { "mode": "transient", "tolerance": 1e-5, "maxIterations": 200, "relaxation": 0.7,
+                "endTime": 20, "dt": 10, "timeStepping": "fixed" },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+            "nodes": [
+                { "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": p_in, "quality": 0 },
+                { "id": "f1", "type": "internal", "x": 1, "y": 0, "pressure": (p_in + p_out) / 2.0, "temperature": t_init, "volume": vol },
+                { "id": "f2", "type": "boundary", "x": 2, "y": 0, "pressure": p_out, "temperature": t_init }
+            ],
+            "solidNodes": (0..3).map(|i| json!({ "id": format!("s{i}"), "type": "solid", "x": i, "y": 1,
+                "temperature": t_init, "mass": mass_solid, "cp": 385 })).collect::<Vec<_>>(),
+            "conductors": conductors,
+            "branches": (0..2).map(|i| json!({ "id": format!("pipe{i}"), "from": format!("f{i}"), "to": format!("f{}", i + 1),
+                "component": { "type": "pipe", "length": seg_l, "diameter": d, "roughness": roughness } })).collect::<Vec<_>>()
+        })
+    }
+
+    fn run(v: Value) -> TransientResult {
+        support::solve::transient(&support::solve::cfg(v))
+    }
+
+    fn same(a: &TransientResult, b: &TransientResult) {
+        assert_eq!(
+            serde_json::to_string(a).unwrap(),
+            serde_json::to_string(b).unwrap()
+        );
+    }
 
     #[test]
-    #[ignore = "pending: transient port"]
     fn unspecified_closure_params_equal_explicit_defaults_bit_identical_trajectories() {
-        unimplemented!("re-enable when `transient` lands");
+        let a = run(minimal_network());
+        assert!(a.converged);
+        let mut b = minimal_network();
+        b["closureParams"] = serde_json::to_value(resolve_closure_params(None)).unwrap();
+        let mut c = minimal_network();
+        c["closureParams"] = json!({});
+        same(&run(b), &a);
+        same(&run(c), &a);
     }
 
     #[test]
-    #[ignore = "pending: transient port"]
     fn solid_cp_scale_on_constant_cp_equals_hand_scaled_cp_and_differs_from_default() {
-        unimplemented!("re-enable when `transient` lands");
+        let mut scaled = minimal_network();
+        scaled["closureParams"] = json!({ "solidCpScale": 2 });
+        let scaled = run(scaled);
+        let mut manual = minimal_network();
+        for s in manual["solidNodes"].as_array_mut().unwrap() {
+            s["cp"] = json!(770); // = 385 × 2
+        }
+        same(&scaled, &run(manual));
+        let base = run(minimal_network());
+        // The parameter demonstrably reaches the physics.
+        assert_ne!(
+            scaled.solid_nodes.as_ref().unwrap()["s1"].temperature,
+            base.solid_nodes.as_ref().unwrap()["s1"].temperature
+        );
     }
 
     #[test]
-    #[ignore = "pending: transient + solid_properties port"]
     fn solid_cp_scale_on_a_material_cp_curve_equals_explicit_scaled_table() {
-        unimplemented!("re-enable when `transient` lands");
+        let mk = |cp: Value, closure: Option<Value>| {
+            let mut c = minimal_network();
+            for s in c["solidNodes"].as_array_mut().unwrap() {
+                s["cp"] = cp.clone();
+            }
+            if let Some(cl) = closure {
+                c["closureParams"] = cl;
+            }
+            c
+        };
+        let via_scale = run(mk(
+            json!({ "material": "ofhc-copper" }),
+            Some(json!({ "solidCpScale": 1.1 })),
+        ));
+        let table: Vec<[f64; 2]> = get_solid_material_table("ofhc-copper", SolidProperty::Cp)
+            .unwrap()
+            .into_iter()
+            .map(|p| {
+                let [t, v]: [f64; 2] =
+                    serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
+                [t, v * 1.1]
+            })
+            .collect();
+        let via_table = run(mk(json!({ "table": table }), None));
+        same(&via_scale, &via_table);
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn build_solver_context_carries_resolved_params_into_the_correlation_context() {
-        unimplemented!("re-enable when `solver` lands");
+        let mut v = minimal_network();
+        v["closureParams"] = json!({ "miropolskii": { "leadingCoefficient": 0.03 } });
+        let cfg: NetworkConfig = support::solve::cfg(v);
+        let ctx = openflume_core::solver::build_solver_context(&cfg).unwrap();
+        assert_eq!(ctx.closure_params.miropolskii.leading_coefficient, 0.03);
+        assert_eq!(
+            ctx.closure_params.dittus_boelter,
+            DEFAULT_CLOSURE_PARAMS.dittus_boelter
+        );
+        let pipe = ctx.branches[0].component.as_pipe().unwrap();
+        assert_eq!(pipe.friction_params, DEFAULT_CLOSURE_PARAMS.swamee_jain);
     }
 }

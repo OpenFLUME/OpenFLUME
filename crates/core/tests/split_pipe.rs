@@ -7,10 +7,7 @@
 //! contract and its error surface.
 //!
 //! Port of `src/core/__tests__/splitPipe.test.ts`. The physics-equivalence
-//! (headline) cases need the steady solver and are `#[ignore]`d stubs; every
-//! `validateNetwork(got) == []` assertion calls `validate_network`, which is a
-//! stub returning no issues until the `validate` port lands — those
-//! assertions become live automatically (see PORTING.md).
+//! (headline) cases run `solve_steady` before and after the split.
 //!
 //! Headline physics (for the pending cases): a single pipe between two
 //! pressure boundaries is solved, split into 10 segments, and solved again.
@@ -102,6 +99,15 @@ fn split(config: &NetworkConfig, branch_id: &str, segments: i64) -> RepeatOutput
         .unwrap_or_else(|e| panic!("split_pipe_branch failed: {e}"))
 }
 
+/// Justified headline tolerance — see the file header.
+const EQUIV_TOL: f64 = 1e-9;
+
+fn solve(config: &NetworkConfig) -> openflume_core::schema::SteadyResult {
+    let r = openflume_core::solver::solve_steady(config, Default::default()).unwrap();
+    assert!(r.converged);
+    r
+}
+
 fn strings(v: &[&str]) -> Vec<String> {
     v.iter().map(ToString::to_string).collect()
 }
@@ -152,11 +158,34 @@ mod physics_equivalence_one_pipe_vs_ten_segments {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn mass_flow_and_total_pressure_drop_agree_to_solver_tolerance() {
-        // solve_steady(base) vs solve_steady(split(base, "main", 10)):
-        // mdot of every segment == unsplit mdot (rel 1e-9); Σ dP == dP == P_IN − P_OUT;
-        // each segment dP == (P_IN − P_OUT)/10; node m{k} pressure on the linear profile.
+        let base = pressure_line();
+        let unsplit = solve(&base);
+        let got = split(&base, "main", 10).config;
+        assert_validates(&got);
+        let resplit = solve(&got);
+        let m0 = unsplit.branches["main"].mdot;
+        assert!(rel_diff(resplit.branches["main"].mdot, m0) < EQUIV_TOL);
+        for b in &got.branches {
+            // Series chain: every segment carries the same mass flow.
+            assert!(rel_diff(resplit.branches[&b.id].mdot, m0) < EQUIV_TOL);
+        }
+        // Σ segment drops telescopes to the one-pipe drop and to P_IN − P_OUT.
+        let sum_dp: f64 = got
+            .branches
+            .iter()
+            .map(|b| resplit.branches[&b.id].d_p)
+            .sum();
+        assert!(rel_diff(sum_dp, unsplit.branches["main"].d_p) < EQUIV_TOL);
+        assert!(rel_diff(unsplit.branches["main"].d_p, P_IN - P_OUT) < EQUIV_TOL);
+        // The drop divides uniformly: node pressures lie on the linear profile.
+        for b in &got.branches {
+            assert!(rel_diff(resplit.branches[&b.id].d_p, (P_IN - P_OUT) / 10.0) < EQUIV_TOL);
+        }
+        for k in 1..=9 {
+            let want = P_IN - ((P_IN - P_OUT) / 10.0) * k as f64;
+            assert!(rel_diff(resplit.nodes[&format!("m{k}")].pressure, want) < EQUIV_TOL);
+        }
     }
 }
 
@@ -246,10 +275,14 @@ mod structure_and_id_allocation {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn elevation_split_leaves_the_steady_mass_flow_unchanged() {
-        // solve_steady(config) vs solve_steady(split(config, "main", 4)) with
-        // elevationChange 0.6: mdot equal to 1e-9.
+        // Elevation drop is linear in Δz too.
+        let mut raw = pressure_line_json();
+        raw["branches"][0]["component"]["elevationChange"] = json!(0.6);
+        let config = cfg(&raw);
+        let got = split(&config, "main", 4).config;
+        let (unsplit, resplit) = (solve(&config), solve(&got));
+        assert!(rel_diff(resplit.branches["main"].mdot, unsplit.branches["main"].mdot) < EQUIV_TOL);
     }
 }
 
@@ -395,11 +428,31 @@ mod heated_pipe_support {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solves_to_the_same_outlet_temperature_before_and_after_a_4_way_split() {
-        // ε-NTU per segment telescopes exactly: hub temperature equal to 1e-9
-        // (rel) before/after splitting hp (ua = 1e5, wall 350 K) 4 ways, same
-        // mass flow, and 310 < T_hub < 350.
+        // ε-NTU per segment telescopes exactly.
+        let mut raw = pressure_line_json();
+        raw["nodes"] = json!([
+            { "id": "inlet", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN, "temperature": 300 },
+            { "id": "hub", "type": "internal", "x": 50, "y": 0, "volume": 1e-3, "pressure": 1.5e5, "temperature": 300 },
+            { "id": "outlet", "type": "boundary", "x": 100, "y": 0, "pressure": P_OUT, "temperature": 300 },
+        ]);
+        raw["branches"] = json!([
+            { "id": "hp", "from": "inlet", "to": "hub", "component": { "type": "heatedPipe", "length": 2,
+                "diameter": 0.05, "roughness": 1e-5, "ua": 1e5, "wallTemperature": 350 } },
+            pipe_json("tail", "hub", "outlet"),
+        ]);
+        let config = cfg(&raw);
+        let unsplit = solve(&config);
+        let got = split(&config, "hp", 4).config;
+        assert_validates(&got);
+        let resplit = solve(&got);
+        assert!(rel_diff(resplit.branches["hp"].mdot, unsplit.branches["hp"].mdot) < EQUIV_TOL);
+        let (before, after) = (
+            unsplit.nodes["hub"].temperature,
+            resplit.nodes["hub"].temperature,
+        );
+        assert!(before > 310.0 && before < 350.0, "{before}");
+        assert!(rel_diff(after, before) < EQUIV_TOL);
     }
 }
 

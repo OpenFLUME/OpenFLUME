@@ -81,3 +81,31 @@ required-features = ["scientific"]
 [[test]]
 name = "two_phase_props"
 required-features = ["scientific"]
+
+[[test]]
+name = "natural_circulation"
+required-features = ["scientific"]
+
+[[test]]
+name = "two_phase_momentum"
+required-features = ["scientific"]
+
+[[test]]
+name = "multi_fluid_real"
+required-features = ["scientific"]
+
+[[test]]
+name = "analytic_jacobian"
+required-features = ["scientific"]
+
+[[test]]
+name = "two_phase_flow"
+required-features = ["scientific"]
+
+[[test]]
+name = "benchmarks"
+required-features = ["scientific"]
+
+[[test]]
+name = "tt_wf_network"
+required-features = ["scientific"]

@@ -5,7 +5,7 @@
 //! (`ToyLiquid`: constant liquid density, `Pv(T)` a steep power law) — same
 //! closure, same tolerances; `transition_smoothness_with_nitrous_oxide` runs
 //! the real `RealFluid("NitrousOxide")` through the same sweep; the N₂O
-//! network cases are `pending` stubs (solver).
+//! network cases solve the live real-fluid network.
 
 use std::any::Any;
 
@@ -309,19 +309,70 @@ mod validation {
     }
 }
 
-mod pending {
-    macro_rules! pending {
-        ($($name:ident: $why:literal => $what:literal,)*) => {$(
-            #[test]
-            #[ignore = $why]
-            fn $name() {
-                unimplemented!($what);
-            }
-        )*};
+mod network_nitrous_oxide {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+    use serde_json::json;
+
+    use super::{CD, P_IN, T_IN, a_throat};
+
+    fn p_v() -> f64 {
+        RealFluid::new("NitrousOxide")
+            .unwrap()
+            .saturation_pressure(T_IN)
+            .unwrap()
     }
-    pending! {
-        network_cavitating_regime_with_nitrous_oxide: "pending: solver port" => "cavitatingVenturi › cavitating regime (N2O, 1%)",
-        network_downstream_independence_with_nitrous_oxide: "pending: solver port" => "cavitatingVenturi › downstream independence (N2O, 0.5%)",
-        network_non_cavitating_regime_with_nitrous_oxide: "pending: solver port" => "cavitatingVenturi › non-cavitating regime (N2O)",
+
+    fn rho_f() -> f64 {
+        RealFluid::new("NitrousOxide")
+            .unwrap()
+            .density(P_IN, T_IN)
+            .unwrap()
+    }
+
+    fn solve_mdot(p_out: f64) -> f64 {
+        let c = decode_network_config(&json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "NitrousOxide" } },
+            "nodes": [
+                { "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN, "temperature": T_IN },
+                { "id": "out", "type": "boundary", "x": 1, "y": 0, "pressure": p_out, "temperature": T_IN }
+            ],
+            "branches": [{ "id": "cv", "from": "in", "to": "out",
+                "component": { "type": "cavitatingVenturi", "throatArea": a_throat(), "cd": CD } }]
+        }))
+        .unwrap();
+        let r = openflume_core::solver::solve_steady(&c, Default::default()).unwrap();
+        assert!(r.converged, "P_out={p_out}");
+        r.branches["cv"].mdot
+    }
+
+    #[test]
+    fn network_cavitating_regime_with_nitrous_oxide() {
+        let expected = CD * a_throat() * (2.0 * rho_f() * (P_IN - p_v())).sqrt();
+        assert!((solve_mdot(1.0e6) - expected).abs() / expected < 0.01);
+    }
+
+    #[test]
+    fn network_downstream_independence_with_nitrous_oxide() {
+        let mdots: Vec<f64> = [1.0e6, 0.8e6, 0.5e6]
+            .iter()
+            .map(|p| solve_mdot(*p))
+            .collect();
+        let max = mdots.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let min = mdots.iter().copied().fold(f64::INFINITY, f64::min);
+        assert!((max - min).abs() / max.abs() < 0.005);
+    }
+
+    #[test]
+    fn network_non_cavitating_regime_with_nitrous_oxide() {
+        // P_out = 5.0 MPa → small ΔP, no cavitation expected.
+        let p_out1 = 5.0e6;
+        let expected1 = CD * a_throat() * (2.0 * rho_f() * (P_IN - p_out1)).sqrt();
+        let m1 = solve_mdot(p_out1);
+        assert!((m1 - expected1).abs() / expected1 < 0.01);
+        // Higher P_out → lower mdot.
+        assert!(solve_mdot(5.2e6) < m1);
     }
 }

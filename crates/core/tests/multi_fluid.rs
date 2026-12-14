@@ -1,9 +1,8 @@
 //! Port of the validation half of `src/core/__tests__/multiFluid.test.ts`.
 //!
 //! The "FluidAssignment identity" cases are in `fluid_assignment.rs` (the
-//! `build_solver_context` ones stay pending there with the solver port); the
-//! solve of the two-loop heat exchanger is a solver case and stays an
-//! `#[ignore]`d stub next to its `validate_network == []` assertion.
+//! `build_solver_context` ones run there); the two-loop heat exchanger solve
+//! runs next to its `validate_network == []` assertion.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::validate::validate_network;
@@ -70,13 +69,33 @@ mod two_isolated_incompressible_continua_coupled_by_a_wall {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn assigns_distinct_models_and_solves_with_per_continuum_density() {
-        // TS: build_solver_context assignment (w_j → ctx.fluid, o_j ≠, o1 =
-        // node(o_in)), initial nodeRho 998 / 850 (6 digits), steady solve
-        // converges with densities 998 / 850 (4 digits), T(o_j) < 360,
-        // 290 < T(w_j) < T(o_j).
-        unimplemented!("multiFluid › two isolated incompressible continua");
+        use openflume_core::solver::{
+            SteadyOptions, build_solver_context, create_initial_state, solve_steady,
+        };
+        use std::sync::Arc;
+        let config = decode_network_config(&two_loop_hx()).unwrap();
+        assert!(validate_network(&config).is_empty());
+        let ctx = build_solver_context(&config).unwrap();
+        let fa = &ctx.fluid_assignment;
+        assert!(Arc::ptr_eq(fa.node("w_j").unwrap(), &ctx.fluid));
+        assert!(!Arc::ptr_eq(fa.node("o_j").unwrap(), &ctx.fluid));
+        assert!(Arc::ptr_eq(
+            fa.branch("o1").unwrap(),
+            fa.node("o_in").unwrap()
+        ));
+        assert!(Arc::ptr_eq(fa.branch("w1").unwrap(), &ctx.fluid));
+        let state = create_initial_state(&ctx, &config).unwrap();
+        let rho = |id: &str| state.node_rho[ctx.node_idx(id).unwrap()];
+        assert!((rho("w_j") - 998.0).abs() < 0.5e-6);
+        assert!((rho("o_j") - 850.0).abs() < 0.5e-6);
+        let res = solve_steady(&config, SteadyOptions::default()).unwrap();
+        assert!(res.converged);
+        assert!((res.nodes["w_j"].density - 998.0).abs() < 0.5e-4);
+        assert!((res.nodes["o_j"].density - 850.0).abs() < 0.5e-4);
+        assert!(res.nodes["o_j"].temperature < 360.0);
+        assert!(res.nodes["w_j"].temperature > 290.0);
+        assert!(res.nodes["w_j"].temperature < res.nodes["o_j"].temperature);
     }
 }
 

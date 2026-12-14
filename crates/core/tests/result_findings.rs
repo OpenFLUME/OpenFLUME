@@ -295,9 +295,31 @@ mod shipped_examples_stay_quiet {
     // Examples: Sanity: orifice hand-calc, Three-pipe junction, Water
     // distribution network, Heated pipe with radiating wall (conjugate HT),
     // Water-water counterflow heat exchanger.
+    use super::*;
+
     #[test]
-    #[ignore = "pending: solver port"]
-    fn reports_no_error_for_each_steady_example() {}
+    fn reports_no_error_for_each_steady_example() {
+        for slug in [
+            "sanity-orifice-hand-calc",
+            "three-pipe-junction",
+            "water-distribution-network",
+            "heated-pipe-with-radiating-wall-conjugate-ht",
+            "water-water-counterflow-heat-exchanger",
+        ] {
+            let path = format!("{}/../../examples/{slug}.fn", env!("CARGO_MANIFEST_DIR"));
+            let cfg = openflume_core::text::parse_text(&std::fs::read_to_string(path).unwrap())
+                .config
+                .unwrap();
+            let res = openflume_core::solver::solve_steady(&cfg, Default::default()).unwrap();
+            assert!(res.converged, "{slug}");
+            let errors: Vec<String> = assess_result(Some(&cfg), Some(ResultRef::Steady(&res)))
+                .into_iter()
+                .filter(|f| f.severity == FindingSeverity::Error)
+                .map(|f| format!("{}: {}", f.id, f.detail))
+                .collect();
+            assert!(errors.is_empty(), "{slug}: {errors:?}");
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */

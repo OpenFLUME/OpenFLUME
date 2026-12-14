@@ -23,8 +23,8 @@
 //! 4.41e-3 (b = 0.94, orders 0.98, 0.99) and 4.35e-2, 2.26e-2, 1.16e-2
 //! (b = 4, orders 0.94, 0.96).
 //!
-//! The solver cases are `#[ignore]`d until the transient solver is ported
-//! (PORTING.md); the setup case and the builder golden run now.
+//! The solver cases run the transient solver; the setup case and the builder
+//! golden run alongside.
 
 mod support;
 
@@ -38,7 +38,6 @@ fn run(n: usize, dt: f64, b: f64) -> SchumannRun {
 }
 
 #[test]
-#[ignore = "pending: transient port (solver)"]
 fn fast_configuration_n20_dt_0_25() {
     let runs = [("0.94", run(20, 0.25, 0.94)), ("4", run(20, 0.25, 4.0))];
     let r094 = &runs[0].1;
@@ -143,13 +142,11 @@ fn convergence_study(b: f64) -> Vec<(f64, f64)> {
 }
 
 #[test]
-#[ignore = "pending: transient port (solver)"]
 fn first_order_convergence_b_0_94() {
     check_order(&convergence_study(0.94));
 }
 
 #[test]
-#[ignore = "pending: transient port (solver)"]
 fn first_order_convergence_b_4() {
     check_order(&convergence_study(4.0));
 }
@@ -186,7 +183,6 @@ fn observed_orders_recovers_the_exponent_of_a_power_law() {
 // non-improving iterations; the trajectory is bit-identical, because the
 // iterate does not move while the loop grinds.
 #[test]
-#[ignore = "pending: transient port (solver)"]
 fn inner_newton_stops_on_its_round_off_floor_at_n_60_and_80_issue_54() {
     for n in [60usize, 80] {
         let spec = SchumannSpec {

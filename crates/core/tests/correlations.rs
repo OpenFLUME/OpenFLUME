@@ -13,9 +13,9 @@
 //!    (`support::recorded`, `golden/gen_correlation_cases.ts`), so the
 //!    correlation logic is verified now;
 //!  * the same scenario function also runs against the LIVE model in a
-//!    `#[ignore = "pending: heos adapter"]` twin (`support::corr::live`);
-//!  * cases that solve a network (`solve_steady` / `solve_transient`) are
-//!    `#[ignore]`d stubs naming the TS case (`pending: solver` / `transient`).
+//!    twin on the live model (`support::corr::live`);
+//!  * cases that solve a network run `solve_steady` / `solve_transient` on the
+//!    live real fluid.
 
 mod support;
 
@@ -66,6 +66,51 @@ fn db_hand_calc(fluid: &SharedFluid, p: f64, h_node: f64, gnode: f64, d: f64) ->
     (nu * k) / d
 }
 
+/// Water wall-heated pipe: flowSource 0.5 kg/s → mid → pipe (L 2, D 0.03) →
+/// out, wall solid with 5 kW heat input, `conv1` mid → wall.
+fn water_pipe_config(
+    d: f64,
+    correlation: serde_json::Value,
+    fluid_name: &str,
+    t: f64,
+) -> serde_json::Value {
+    use serde_json::json;
+    json!({
+        "meta": { "name": "db-test", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+        "fluid": { "model": "realFluid", "params": { "fluidName": fluid_name } },
+        "nodes": [
+            { "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": t },
+            { "id": "mid", "type": "internal", "x": 1, "y": 0, "pressure": 2e5, "temperature": t },
+            { "id": "out", "type": "boundary", "x": 2, "y": 0, "pressure": 1e5, "temperature": t }
+        ],
+        "branches": [
+            { "id": "b1", "from": "in", "to": "mid", "component": { "type": "flowSource", "massFlow": 0.5 } },
+            { "id": "b2", "from": "mid", "to": "out", "component": { "type": "pipe", "length": 2, "diameter": d, "roughness": 1e-5 } }
+        ],
+        "solidNodes": [{ "id": "wall", "type": "solid", "x": 1, "y": 1, "temperature": 400, "heatInput": 5000 }],
+        "conductors": [{ "id": "conv1", "from": "mid", "to": "wall",
+            "type": { "kind": "convection", "area": 0.01, "correlation": correlation } }]
+    })
+}
+
+fn solve_ok(doc: serde_json::Value) -> openflume_core::schema::SteadyResult {
+    let c = support::solve::cfg(doc);
+    assert_eq!(
+        openflume_core::validate::validate_network(&c),
+        Vec::<String>::new()
+    );
+    let r = support::solve::steady(&c);
+    assert!(r.converged);
+    r
+}
+
+fn conv_h(r: &openflume_core::schema::SteadyResult) -> f64 {
+    r.conductors.as_ref().unwrap()["conv1"]
+        .heat_transfer_coeff
+        .unwrap()
+}
+
 /* =============================================================================
  * 1. Thermal-conductivity spot check
  * ============================================================================= */
@@ -78,14 +123,12 @@ mod thermal_conductivity_spot_check {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn n2_gas_k_about_0_0259_w_mk_at_300_k_1_atm_within_3_percent() {
         let k = k_at(&live("Nitrogen"), 101325.0, 300.0);
         assert!((k - 0.0259).abs() / 0.0259 < 0.03, "k = {k}");
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn water_liquid_k_about_0_61_w_mk_at_300_k_1_atm_within_3_percent() {
         let k = k_at(&live("Water"), 101325.0, 300.0);
         assert!((k - 0.61).abs() / 0.61 < 0.03, "k = {k}");
@@ -135,7 +178,6 @@ mod dittus_boelter_correlation {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn water_pipe_h_matches_the_hand_calc_live() {
         for m in [0.5, 5.0, 50.0] {
             matches_hand_calc(live("Water"), 2e5, 350.0, 0.03, m);
@@ -154,12 +196,26 @@ mod dittus_boelter_correlation {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn steady_water_pipe_reported_h_matches_hand_calc_within_1_percent_q_consistent() {
-        // TS: realFluid Water, flowSource 0.5 kg/s → mid → pipe (L 2, D 0.03) →
-        // out, wall solid with 5 kW heat input, conv1 mid → wall DB (D, flowArea).
-        // converged; |h_reported − h_calc|/h_calc < 1 %; |Q − h·A·ΔT| ≈ 0 (9 d.p.).
-        unimplemented!("re-enable when `solver` lands");
+        let d = 0.03;
+        let a_flow = flow_area(d);
+        let res = solve_ok(water_pipe_config(
+            d,
+            serde_json::json!({ "model": "dittusBoelter", "diameter": d, "flowArea": a_flow }),
+            "Water",
+            350.0,
+        ));
+        let fluid = live("Water");
+        let (p_mid, t_mid) = (res.nodes["mid"].pressure, res.nodes["mid"].temperature);
+        let h_node = fluid.enthalpy_pt(p_mid, t_mid).unwrap();
+        let g = (0.5 * (0.5_f64.abs() + res.branches["b2"].mdot.abs())) / a_flow;
+        let h_calc = db_hand_calc(&fluid, p_mid, h_node, g, d);
+        let h_reported = conv_h(&res);
+        assert!((h_reported - h_calc).abs() / h_calc < 0.01);
+        let q = res.conductors.as_ref().unwrap()["conv1"].heat_rate;
+        let d_t =
+            res.nodes["mid"].temperature - res.solid_nodes.as_ref().unwrap()["wall"].temperature;
+        assert!((q - h_reported * 0.01 * d_t).abs() < 0.5e-9);
     }
 }
 
@@ -207,18 +263,32 @@ mod custom_correlation_model_dittus_boelter_equivalence {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn unit_level_custom_expression_matches_builtin_dittus_boelter_live() {
         unit_level(live("Water"));
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solve_level_reported_h_matches_the_builtin_dittus_boelter_solve_closely() {
-        // TS: the §2 network solved twice (builtin vs custom DB_EXPR):
-        // validate_network(custom) == [], both converge, h and heat rate agree
-        // to 1e-9 relative.
-        unimplemented!("re-enable when `solver` lands");
+        use serde_json::json;
+        let d = 0.03;
+        let a_flow = flow_area(d);
+        let builtin = solve_ok(water_pipe_config(
+            d,
+            json!({ "model": "dittusBoelter", "diameter": d, "flowArea": a_flow }),
+            "Water",
+            350.0,
+        ));
+        let custom = solve_ok(water_pipe_config(
+            d,
+            json!({ "model": "custom", "expression": DB_EXPR, "diameter": d, "flowArea": a_flow }),
+            "Water",
+            350.0,
+        ));
+        let (hb, hc) = (conv_h(&builtin), conv_h(&custom));
+        assert!((hc - hb).abs() / hb < 1e-9);
+        let qb = builtin.conductors.as_ref().unwrap()["conv1"].heat_rate;
+        let qc = custom.conductors.as_ref().unwrap()["conv1"].heat_rate;
+        assert!((qc - qb).abs() / qb.abs() < 1e-9);
     }
 }
 
@@ -278,7 +348,6 @@ mod miropolskii_correlation {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn two_phase_node_h_matches_hand_calc_live() {
         let f = live("Nitrogen");
         let h = miro_h(&f, 0.2, 0.5);
@@ -292,20 +361,42 @@ mod miropolskii_correlation {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn h_increases_with_mass_flux_live() {
         let f = live("Nitrogen");
         assert!(miro_h(&f, 0.4, 0.5) > miro_h(&f, 0.1, 0.5));
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn two_phase_solve_reported_h_matches_hand_calc_within_1_percent_and_h_increases_with_mass_flux()
      {
-        // TS: Nitrogen, 3-node quality-0.5 network with two flowSources
-        // (mdot) and solid wall 100 K; conv1 mid → wall miropolskii; reported
-        // h vs hand calc at the solved quality < 1 %; h(0.4) > h(0.1).
-        unimplemented!("re-enable when `solver` lands");
+        use serde_json::json;
+        let build = |mdot: f64| {
+            json!({
+                "meta": { "name": "miro-test", "version": 2 },
+                "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 500, "relaxation": 0.5 },
+                "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+                "nodes": [
+                    { "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": P, "quality": 0.5 },
+                    { "id": "mid", "type": "internal", "x": 1, "y": 0, "pressure": P, "quality": 0.5 },
+                    { "id": "out", "type": "boundary", "x": 2, "y": 0, "pressure": P, "quality": 0.5 }
+                ],
+                "branches": [
+                    { "id": "b1", "from": "in", "to": "mid", "component": { "type": "flowSource", "massFlow": mdot } },
+                    { "id": "b2", "from": "mid", "to": "out", "component": { "type": "flowSource", "massFlow": mdot } }
+                ],
+                "solidNodes": [{ "id": "wall", "type": "solid", "x": 1, "y": 1, "temperature": 100 }],
+                "conductors": [{ "id": "conv1", "from": "mid", "to": "wall", "type": { "kind": "convection", "area": 0.01,
+                    "correlation": { "model": "miropolskii", "diameter": D, "flowArea": flow_area(D) } } }]
+            })
+        };
+        let f = live("Nitrogen");
+        let res = solve_ok(build(0.2));
+        let q = res.nodes["mid"].quality.unwrap_or(0.0);
+        let h_calc = hand_calc_h(&f, 0.2, q);
+        assert!((conv_h(&res) - h_calc).abs() / h_calc < 0.01);
+        let low = solve_ok(build(0.1));
+        let high = solve_ok(build(0.4));
+        assert!(conv_h(&high) > conv_h(&low));
     }
 }
 
@@ -337,18 +428,32 @@ mod miropolskii_single_phase_fallback {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn falls_back_to_db_consistent_h_on_a_subcooled_liquid_node_live() {
         falls_back(live("Water"), 2e5, 350.0, 0.03, 0.5);
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solve_level_liquid_phase_node_h_matches_hand_calc_within_1_percent() {
-        // TS: Water at 2e5 Pa / 350 K, flowSource 0.5 → mid → pipe → out,
-        // wall 400 K, conv1 miropolskii; mid phase is "liquid"; reported h
-        // within 1 % of the Dittus–Boelter hand calc.
-        unimplemented!("re-enable when `solver` lands");
+        use serde_json::json;
+        let (p, t, d, mdot) = (2e5, 350.0, 0.03, 0.5);
+        let a = flow_area(d);
+        let mut doc = water_pipe_config(
+            d,
+            json!({ "model": "miropolskii", "diameter": d, "flowArea": a }),
+            "Water",
+            t,
+        );
+        doc["solidNodes"][0] =
+            json!({ "id": "wall", "type": "solid", "x": 1, "y": 1, "temperature": 400 });
+        let _ = p;
+        let res = solve_ok(doc);
+        assert_eq!(res.nodes["mid"].phase.as_deref(), Some("liquid"));
+        let fluid = live("Water");
+        let (pm, tm) = (res.nodes["mid"].pressure, res.nodes["mid"].temperature);
+        let h_node = fluid.enthalpy_pt(pm, tm).unwrap();
+        let g = (0.5 * (mdot + res.branches["b2"].mdot.abs())) / a;
+        let h_calc = db_hand_calc(&fluid, pm, h_node, g, d);
+        assert!((conv_h(&res) - h_calc).abs() / h_calc < 0.01);
     }
 }
 
@@ -396,12 +501,29 @@ mod constant_h_regression {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn constant_h_steady_solve_reproduces_the_series_resistance_to_1e_12() {
-        // TS: ambient 400 K –k=10, A=0.01, L=0.1– solid, conv h=100 → fluid
-        // boundary 300 K (incompressible water); |Q − expected|/expected < 1e-12,
-        // conv1 heatTransferCoeff === 100.
-        unimplemented!("re-enable when `solver` lands");
+        use serde_json::json;
+        let (h, a, t_amb, t_fluid) = (100.0, 0.01, 400.0, 300.0);
+        let res = support::solve::steady(&support::solve::cfg(json!({
+            "meta": { "name": "regression", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [{ "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": t_fluid }],
+            "solidNodes": [
+                { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": t_amb },
+                { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
+            ],
+            "conductors": [
+                { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": 10, "area": a, "length": 0.1 } },
+                { "id": "conv1", "from": "s1", "to": "f1", "type": { "kind": "convection", "h": h, "area": a } }
+            ],
+            "branches": [{ "id": "dummy", "from": "f1", "to": "f1", "component": { "type": "flowSource", "massFlow": 0 } }]
+        })));
+        assert!(res.converged);
+        let expected = (t_amb - t_fluid) / (0.1 / (10.0 * a) + 1.0 / (h * a));
+        let actual = res.conductors.as_ref().unwrap()["conv1"].heat_rate;
+        assert!((actual - expected).abs() / expected < 1e-12);
+        assert_eq!(conv_h(&res), h);
     }
 }
 
@@ -409,12 +531,75 @@ mod constant_h_regression {
  * 6. Mini-chilldown sanity
  * ============================================================================= */
 mod mini_chilldown_sanity {
+    use super::*;
+
     #[test]
-    #[ignore = "pending: transient port + heos adapter"]
     fn three_segment_cold_two_phase_flow_chills_warm_walls_h_varies_no_nan() {
-        // TS: Nitrogen, 3 segments (D 0.025/0.02/0.015, wall mass 0.05 kg cp 800,
-        // conv miropolskii), mdot 0.1, dt 0.01 s to 2 s: converged; wall
-        // temperatures finite and non-increasing; final-step h range > 0.
-        unimplemented!("re-enable when `transient` lands");
+        use serde_json::json;
+        let (p, mdot) = (101325.0, 0.1);
+        // Vary diameter per segment so G and h vary along the line.
+        let segs = [
+            ("n1", "w1", 0.025_f64),
+            ("n2", "w2", 0.02),
+            ("n3", "w3", 0.015),
+        ];
+        let mut nodes = vec![
+            json!({ "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": p, "quality": 0.2 }),
+        ];
+        let mut branches = vec![
+            json!({ "id": "b0", "from": "in", "to": "n1", "component": { "type": "flowSource", "massFlow": mdot } }),
+        ];
+        let (mut solids, mut conductors) = (Vec::new(), Vec::new());
+        for (i, (id, wall, d)) in segs.iter().enumerate() {
+            nodes.push(json!({ "id": id, "type": "internal", "pressure": p, "quality": 0.2, "volume": 1e-4 }));
+            let to = if i == segs.len() - 1 {
+                "out"
+            } else {
+                segs[i + 1].0
+            };
+            branches.push(json!({ "id": format!("b{}", i + 1), "from": id, "to": to,
+                "component": { "type": "pipe", "length": 0.1, "diameter": d, "roughness": 1e-5 } }));
+            solids.push(
+                json!({ "id": wall, "type": "solid", "temperature": 300, "mass": 0.05, "cp": 800 }),
+            );
+            conductors.push(json!({ "id": format!("c{}", &id[1..]), "from": id, "to": wall, "type": { "kind": "convection",
+                "area": 0.005, "correlation": { "model": "miropolskii", "diameter": d, "flowArea": flow_area(*d) } } }));
+        }
+        nodes.push(json!({ "id": "out", "type": "boundary", "x": 0, "y": 0, "pressure": p, "quality": 0.2 }));
+        let c = support::solve::cfg(json!({
+            "meta": { "name": "chilldown", "version": 2 },
+            "settings": { "mode": "transient", "dt": 0.01, "endTime": 2.0, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.5 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+            "nodes": nodes, "branches": branches, "solidNodes": solids, "conductors": conductors
+        }));
+        assert_eq!(
+            openflume_core::validate::validate_network(&c),
+            Vec::<String>::new()
+        );
+        let res = support::solve::transient(&c);
+        assert!(res.converged);
+        // No NaN in wall temperatures; walls cool monotonically.
+        for (_, wall, _) in segs {
+            let temps = &res.solid_nodes.as_ref().unwrap()[wall].temperature;
+            assert!(temps.iter().all(|t| t.is_finite()));
+            for i in 1..temps.len() {
+                assert!(temps[i] <= temps[i - 1] + 1e-6);
+            }
+        }
+        // Effective h varies along the line at the final step.
+        let hs: Vec<f64> = segs
+            .iter()
+            .map(|(id, _, _)| {
+                *res.conductors.as_ref().unwrap()[&format!("c{}", &id[1..])]
+                    .heat_transfer_coeff
+                    .as_ref()
+                    .unwrap()
+                    .last()
+                    .unwrap()
+            })
+            .collect();
+        let range = hs.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            - hs.iter().copied().fold(f64::INFINITY, f64::min);
+        assert!(range > 0.0);
     }
 }

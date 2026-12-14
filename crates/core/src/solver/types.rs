@@ -1,0 +1,467 @@
+//! Shared solver data structures (`solver/types.ts`).
+//!
+//! - [`SolverContext`] — everything immutable-per-solve (fluid models, network
+//!   topology/indexing, conductors, resolved property curves) plus the few
+//!   step-level shared states (correlation latches, controller overrides)
+//!   whose lifecycle is documented on each field.  Built once by
+//!   [`build_solver_context`](super::context::build_solver_context) and
+//!   threaded through every solver function.
+//! - [`StepState`] — the complete mutable solution state at one point in time
+//!   (node P/T/ρ/μ[/h/quality/phase/Y], branch mass flows, solid
+//!   temperatures).  Steady solves converge one `StepState` in place;
+//!   transient solves evolve it step by step.
+//!
+//! # Port note: indices instead of id-keyed maps
+//!
+//! The TypeScript state is a set of `Map<string, …>` keyed by node id.  Here
+//! every per-node quantity is a `Vec` indexed by the node's position in
+//! `config.nodes` ([`SolverContext::node_index`]), every solid quantity by its
+//! position in `config.solidNodes`, so the hot residual loops do no string
+//! hashing.  Every TypeScript read `state.nodeX.get(id)` therefore becomes
+//! `state.node_x[idx]`; ids stay available for messages and results.  The
+//! TypeScript maps are always populated for every node (or absent as a whole),
+//! which is exactly what an optional `Vec` represents.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use indexmap::IndexMap;
+
+use crate::capillary::CapillaryNetwork;
+use crate::closure_params::ResolvedClosureParams;
+use crate::combustion::model::CombustionModel;
+use crate::components::{BranchComponent, ComponentError, SharedFluid};
+use crate::correlations::{CorrelationConductor, CorrelationCtx};
+use crate::fluid_assignment::FluidAssignment;
+use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions};
+use crate::schema::{ArrheniusReaction, FluidNode, MomentumFluxScheme, NodeKind, SolidNode};
+use crate::solid_properties::PiecewiseLinearProperty;
+
+/// A solver failure.  The TypeScript code throws; every `catch` of the
+/// solver is an `Err` arm here.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum SolverError {
+    #[error(transparent)]
+    Fluid(#[from] FluidError),
+    #[error(transparent)]
+    Component(#[from] ComponentError),
+    #[error("{0}")]
+    Message(String),
+}
+
+impl SolverError {
+    pub fn msg(m: impl Into<String>) -> Self {
+        SolverError::Message(m.into())
+    }
+}
+
+pub type SolverResult<T> = Result<T, SolverError>;
+
+/// How the momentum row of a branch is closed.  The TypeScript kernel decides
+/// this with `instanceof` chains on every residual evaluation; the answer is a
+/// static property of the component, so it is classified once at context
+/// build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MomentumClosure {
+    /// `ṁ − ṁ_imposed(t)` (FlowSource).
+    FlowSource,
+    /// Y-factor closure in pressure units when the high-pressure node's fluid
+    /// supplies κ; otherwise the Bernoulli ΔP row (Orifice).
+    Orifice,
+    /// `ṁ − ṁ_venturi(P_up, P_down, T_up)` (CavitatingVenturi).
+    CavitatingVenturi,
+    /// `P_down − softmin(P_set, P_up − ΔP)` (Regulator).
+    Regulator,
+    /// `P_from − P_to − ΔP − accel − inertia`.
+    PressureDrop,
+}
+
+/// One branch resolved to solver indices.
+#[derive(Debug)]
+pub struct SolverBranch {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    /// Node indices of the two endpoints.
+    pub from_idx: usize,
+    pub to_idx: usize,
+    pub component: Box<dyn BranchComponent>,
+    pub inertia: Option<bool>,
+    pub closure: MomentumClosure,
+    /// `(L, A)` of a `Pipe`/`HeatedPipe` with `inertia: true` (the
+    /// `b.inertia && b.component instanceof Pipe` gate of the TS kernel).
+    pub pipe_inertia: Option<(f64, f64)>,
+}
+
+/// One reacting junction resolved to solver indices.  The kernel replaces the
+/// junction node's energy row with the thermochemical closure; the step driver
+/// Picard-lags the product continuum's ideal-gas params from `model`.
+pub struct SolverJunctionEntry {
+    pub id: String,
+    /// Internal product node whose energy row carries the closure.
+    pub node_id: String,
+    pub node_idx: usize,
+    /// Inlet branch indices per reactant role (per-role |ṁ| sums feed the
+    /// model), in config order.
+    pub role_branches: IndexMap<String, Vec<usize>>,
+    /// All inlet branch indices — these branches join unlike fluids, so the
+    /// kernel keeps their momentum closure on the UPSTREAM (reactant) density
+    /// only.
+    pub inlet_branch_idx: HashSet<usize>,
+    pub model: Box<dyn CombustionModel>,
+    /// Combustion efficiency applied to the model's adiabatic T0.
+    pub efficiency: f64,
+    /// Named fluid (config.fluids key) of the product continuum, whose model
+    /// instance is swapped in the fluid assignment between outer iterations.
+    pub product_fluid_name: String,
+}
+
+impl std::fmt::Debug for SolverJunctionEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SolverJunctionEntry")
+            .field("id", &self.id)
+            .field("node_id", &self.node_id)
+            .field("role_branches", &self.role_branches)
+            .field("efficiency", &self.efficiency)
+            .field("product_fluid_name", &self.product_fluid_name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A temperature endpoint of a conductor: `state.solidT.get(id) ??
+/// state.nodeT.get(id) ?? 300`, resolved once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempRef {
+    /// Index into `config.solidNodes` (solid or ambient).
+    Solid(usize),
+    /// Fluid node index.
+    Fluid(usize),
+    /// Neither (the 300 K fallback).
+    Missing,
+}
+
+impl TempRef {
+    pub fn temperature(self, state: &StepState) -> f64 {
+        match self {
+            TempRef::Solid(i) => state.solid_t[i],
+            TempRef::Fluid(i) => state.node_t[i],
+            TempRef::Missing => 300.0,
+        }
+    }
+}
+
+/// Conductor kinds with their resolved numbers.
+#[derive(Debug, Clone)]
+pub enum ConductorKind {
+    Conduction {
+        /// Constant k (`typeof type.k === "number"`); `None` when the k is a
+        /// curve (see `k_curve` / `k_time_curve`).
+        k: Option<f64>,
+        area: f64,
+        length: f64,
+    },
+    Convection {
+        h: Option<f64>,
+        area: f64,
+        has_correlation: bool,
+    },
+    Radiation {
+        emissivity: f64,
+        area: f64,
+        view_factor: f64,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct ConductorEntry {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub from_ref: TempRef,
+    pub to_ref: TempRef,
+    pub kind: ConductorKind,
+    /// Resolved T-dependent k curve (conduction only).  `None` ⇔ constant k.
+    pub k_curve: Option<PiecewiseLinearProperty>,
+    /// Resolved TIME-dependent k curve (conduction only, `{ timeTable }`
+    /// spec — transient mode).  The conductance for a candidate step uses the
+    /// constant value k(t_end) (backward Euler).
+    pub k_time_curve: Option<PiecewiseLinearProperty>,
+    /// The convection conductor as the correlation layer sees it.
+    pub correlation_conductor: Option<CorrelationConductor>,
+}
+
+impl ConductorEntry {
+    /// Transfer area \[m²\] of any conductor kind.
+    pub fn area(&self) -> f64 {
+        match self.kind {
+            ConductorKind::Conduction { area, .. }
+            | ConductorKind::Convection { area, .. }
+            | ConductorKind::Radiation { area, .. } => area,
+        }
+    }
+
+    pub fn is_convection(&self) -> bool {
+        matches!(self.kind, ConductorKind::Convection { .. })
+    }
+
+    /// Literal `type.h` of a convection conductor.
+    pub fn literal_h(&self) -> Option<f64> {
+        match self.kind {
+            ConductorKind::Convection { h, .. } => h,
+            _ => None,
+        }
+    }
+}
+
+/// A fluid node with its resolved numbers.
+#[derive(Debug, Clone)]
+pub struct SolverNode {
+    pub id: String,
+    pub kind: NodeKind,
+    /// Column of the node's pressure (= index among internal nodes).
+    pub internal: Option<usize>,
+    /// `node.volume ?? 0`.
+    pub volume: f64,
+    /// `node.pressure` (resolved).
+    pub pressure: Option<f64>,
+    pub temperature: Option<f64>,
+    pub quality: Option<f64>,
+    pub heat_input: Option<f64>,
+    /// `(initialGasVolume, polytropicIndex)`.
+    pub gas_cushion: Option<(f64, f64)>,
+    /// The resolved persisted node.
+    pub config: FluidNode,
+}
+
+/// A solid or ambient node with its resolved numbers.
+#[derive(Debug, Clone)]
+pub struct SolverSolidNode {
+    pub id: String,
+    pub ambient: bool,
+    pub mass: Option<f64>,
+    /// Constant cp (`typeof node.cp === "number"`).
+    pub cp_const: Option<f64>,
+    pub heat_input: Option<f64>,
+    pub config: SolidNode,
+}
+
+/// Per-node fluid lookup in the shape the correlation layer expects.
+impl crate::correlations::NodeFluidLookup for FluidAssignment<SharedFluid> {
+    fn node_fluid(&self, node_id: &str) -> Option<&SharedFluid> {
+        self.node(node_id).ok()
+    }
+}
+
+pub struct SolverContext {
+    /// The network default fluid.
+    pub fluid: SharedFluid,
+    /// Per-node/per-branch fluid lookup (`fluidAssignment`).
+    pub fluid_assignment: FluidAssignment<SharedFluid>,
+    /// `fluid_assignment.node(id)` tabulated by node index (refreshed when a
+    /// junction swaps its product gas).
+    pub node_fluid: Vec<SharedFluid>,
+    /// `fluid_assignment.branch(id)` tabulated by branch index.
+    pub branch_fluid: Vec<SharedFluid>,
+    pub mixture_fluid: Option<IdealGasMixture>,
+    /// True when ANY fluid in the network (default or a named extra) is
+    /// realFluid.  Gates the global numerics strategy — extended transient
+    /// [P, ṁ, h] system, PTC, trust region — conservatively for the whole
+    /// network; per-node property access and state publishing dispatch on
+    /// `as_real()` instead.
+    pub is_real_fluid: bool,
+    pub has_species: bool,
+    /// settings.momentumFlux.
+    pub momentum_flux: bool,
+    /// settings.momentumFluxScheme (default "upwind").
+    pub momentum_flux_scheme: MomentumFluxScheme,
+    /// settings.kineticEnergy.
+    pub kinetic_energy: bool,
+    pub species_names: Vec<String>,
+    pub reactions: Option<Vec<ArrheniusReaction>>,
+    /// Fluid nodes in config order.
+    pub nodes: Vec<SolverNode>,
+    pub node_index: HashMap<String, usize>,
+    /// Node indices of the internal nodes, in config order (pressure column
+    /// order).
+    pub internal_nodes: Vec<usize>,
+    pub boundary_nodes: Vec<usize>,
+    pub internal_ids: Vec<String>,
+    pub boundary_ids: Vec<String>,
+    pub branches: Vec<SolverBranch>,
+    pub branch_index: HashMap<String, usize>,
+    pub n_int: usize,
+    pub n_branch: usize,
+    /// Static branch incidence: per node index, the indices of the branches
+    /// that touch it, ascending.  A branch whose two endpoints are the same
+    /// node appears ONCE.  Ascending branch order is part of the contract: it
+    /// preserves the accumulation order of the full-branch scans it replaces,
+    /// so the sums are unchanged bit-for-bit.
+    pub incident_branches: Vec<Vec<usize>>,
+    /// Static convection incidence: per FLUID node index, the convection
+    /// conductors (indices into `conductors`) that touch it, in `conductors`
+    /// order.
+    pub convection_conductors: Vec<Vec<usize>>,
+    // Thermal subsystem
+    /// Every solid node (solid and ambient) in config order.
+    pub solid_nodes: Vec<SolverSolidNode>,
+    pub solid_node_index: HashMap<String, usize>,
+    /// Non-ambient solid nodes: their index into `solid_nodes`, in config
+    /// order (the thermal Newton's unknown order).
+    pub solid_ids: Vec<String>,
+    pub solid_unknowns: Vec<usize>,
+    /// `solid_nodes` index → thermal unknown index (non-ambient only).
+    pub solid_index: Vec<Option<usize>>,
+    pub conductors: Vec<ConductorEntry>,
+    pub n_solid: usize,
+    /// Resolved T-dependent cp curves per solid node (by `solid_nodes` index).
+    pub solid_cp_curves: Vec<Option<PiecewiseLinearProperty>>,
+    /// Resolved TIME-dependent cp curves per solid node.
+    pub solid_cp_time_curves: Vec<Option<PiecewiseLinearProperty>>,
+    /// Resolved closure-correlation constants.
+    pub closure_params: ResolvedClosureParams,
+    /// Retry-cascade tier that converged the most recent hard step.
+    pub last_good_cascade_tier: Option<usize>,
+    /// The correlation layer's context, OWNED here: it carries the
+    /// darrHartwig latch, the ttWf accepted-step state and the fluid-front
+    /// state (`ctx.darrHartwig` / `ctx.ttWf` / `ctx.fluidFront` in
+    /// TypeScript), all FROZEN within a time step and advanced only at step
+    /// acceptance (`update_conductor_latches` / `update_fluid_front_states`).
+    pub corr: CorrelationCtx,
+    /// True when any convection conductor carries a correlation (the h map
+    /// then needs the full correlation state).
+    pub any_correlation: bool,
+    /// The convection conductors as the correlation layer sees them, in
+    /// `conductors` order.
+    pub corr_conductors: Vec<CorrelationConductor>,
+    /// Capillary-network state.  Present ONLY when the network has
+    /// capillaryChannel branches.
+    pub capillary: Option<CapillaryNetwork>,
+    /// Controller actuation overrides keyed by node id (applied by
+    /// `apply_boundary_conditions` after the base schedules; `heat_input_of`
+    /// reads the heat-input overrides).
+    pub boundary_pressure_override: HashMap<String, f64>,
+    pub boundary_temperature_override: HashMap<String, f64>,
+    pub heat_input_override: HashMap<String, f64>,
+    /// Reacting junctions resolved to solver indices.
+    pub junctions: Vec<SolverJunctionEntry>,
+    /// True when the network declares named fluids (the live named-model map
+    /// backing `fluid_assignment`).
+    pub has_named_fluids: bool,
+}
+
+impl std::fmt::Debug for SolverContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SolverContext")
+            .field("is_real_fluid", &self.is_real_fluid)
+            .field("n_int", &self.n_int)
+            .field("n_branch", &self.n_branch)
+            .field("n_solid", &self.n_solid)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SolverContext {
+    /// Node index of a fluid node id.
+    pub fn node_idx(&self, id: &str) -> Option<usize> {
+        self.node_index.get(id).copied()
+    }
+
+    /// Pressure column of a node (internal nodes only).
+    pub fn internal_index(&self, id: &str) -> Option<usize> {
+        self.node_idx(id).and_then(|i| self.nodes[i].internal)
+    }
+
+    /// Index into `solid_nodes`.
+    pub fn solid_idx(&self, id: &str) -> Option<usize> {
+        self.solid_node_index.get(id).copied()
+    }
+
+    /// Effective heat input \[W\] of a fluid node: the controller override
+    /// when one has been written, else the configured base value
+    /// (`heatInputOf`).
+    pub fn heat_input_of_node(&self, node: usize) -> f64 {
+        let n = &self.nodes[node];
+        if let Some(v) = self.heat_input_override.get(&n.id) {
+            return *v;
+        }
+        n.heat_input.unwrap_or(0.0)
+    }
+
+    /// [`heat_input_of_node`](Self::heat_input_of_node) for a solid node.
+    pub fn heat_input_of_solid(&self, solid: usize) -> f64 {
+        let n = &self.solid_nodes[solid];
+        if let Some(v) = self.heat_input_override.get(&n.id) {
+            return *v;
+        }
+        n.heat_input.unwrap_or(0.0)
+    }
+
+    /// Re-tabulate `node_fluid` / `branch_fluid` (and the correlation
+    /// layer's lookup) after a named fluid model was swapped.
+    pub fn refresh_fluid_tables(&mut self) {
+        for (i, n) in self.nodes.iter().enumerate() {
+            if let Ok(f) = self.fluid_assignment.node(&n.id) {
+                self.node_fluid[i] = f.clone();
+            }
+        }
+        for (j, b) in self.branches.iter().enumerate() {
+            if let Ok(f) = self.fluid_assignment.branch(&b.id) {
+                self.branch_fluid[j] = f.clone();
+            }
+        }
+        self.corr.fluid_assignment = Some(Arc::new(self.fluid_assignment.clone()));
+    }
+}
+
+/// The complete mutable solution state at one point in time.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StepState {
+    pub node_p: Vec<f64>,
+    pub node_t: Vec<f64>,
+    pub node_rho: Vec<f64>,
+    pub node_mu: Vec<f64>,
+    pub node_h: Option<Vec<f64>>,
+    pub node_quality: Option<Vec<Option<f64>>>,
+    pub node_phase: Option<Vec<Option<FluidPhase>>>,
+    /// Composition records, shared by reference as in TypeScript (the outer
+    /// loop replaces a node's whole record rather than mutating it).
+    pub node_y: Vec<Option<Arc<MassFractions>>>,
+    pub mdots: Vec<f64>,
+    /// Temperatures of every solid node (solid and ambient), `solid_nodes`
+    /// order.
+    pub solid_t: Vec<f64>,
+}
+
+impl StepState {
+    /// `nodeH.get(i)`.
+    #[inline]
+    pub fn h(&self, i: usize) -> Option<f64> {
+        self.node_h.as_ref().map(|v| v[i])
+    }
+
+    #[inline]
+    pub fn quality(&self, i: usize) -> Option<f64> {
+        self.node_quality.as_ref().and_then(|v| v[i])
+    }
+
+    #[inline]
+    pub fn phase(&self, i: usize) -> Option<FluidPhase> {
+        self.node_phase.as_ref().and_then(|v| v[i])
+    }
+
+    /// Overwrite `self` with `src`, reusing the allocations
+    /// (`copyStepStateInto`).
+    pub fn copy_from(&mut self, src: &StepState) {
+        self.clone_from(src);
+    }
+}
+
+/// `cloneStepState`.
+pub fn clone_step_state(state: &StepState) -> StepState {
+    state.clone()
+}
+
+/// `copyStepStateInto`.
+pub fn copy_step_state_into(dst: &mut StepState, src: &StepState) {
+    dst.copy_from(src);
+}

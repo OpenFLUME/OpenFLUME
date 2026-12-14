@@ -6,9 +6,8 @@
 //! measured values, not accuracy claims.
 //!
 //! The assertions that need a closure solve (`converged`, the closure mass
-//! flux) are `#[ignore]`d until the steady solver is ported; every quantity
-//! that does not (`P_v`, `p_c`, the port saturation ratios) is asserted now,
-//! and cross-checked against the TypeScript values
+//! flux) run the steady solver; every quantity that does not (`P_v`, `p_c`,
+//! the port saturation ratios) is asserted directly, and cross-checked against the TypeScript values
 //! (`golden/builder_configs.json`).
 
 mod support;
@@ -34,7 +33,6 @@ fn transcribes_all_32_developed_cavity_runs() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn every_closure_solve_converges() {
     let results: Vec<HordResult> = hord_runs()
         .unwrap()
@@ -72,7 +70,6 @@ fn measured_cavity_pressure_lies_below_pv_t0() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn the_closure_under_predicts_a_choked_flux_by_10_to_41_percent() {
     for r in hord_runs().unwrap() {
         let res = evaluate_hord(&solve_steady, &r).unwrap();
@@ -130,7 +127,6 @@ fn closure_networks_equal_the_typescript_ones() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn closure_flux_equals_the_typescript_solve() {
     let g = golden("builder_configs.json");
     let runs = hord_runs().unwrap();

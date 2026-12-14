@@ -1,0 +1,667 @@
+//! Trajectory recording (`transient/resultRecorder.ts`,
+//! `transient/historyRecorders.ts`).
+//!
+//! The per-step arrays are seeded from the t = 0 state; which reporting-only
+//! properties a run carries is decided ONCE from that state (a property the
+//! fluid model cannot supply has no array at all).  Arrays that exist stay
+//! aligned 1:1 with `times`: a later step that cannot evaluate a property
+//! pushes NaN.  TT-WF / fluid-front histories are appended ONLY at t = 0 and
+//! after an accepted step.
+
+use indexmap::IndexMap;
+
+use crate::correlations::TtWfStepSnapshot;
+use crate::dar_hartwig::DhRegime;
+use crate::js_compat::js_pow;
+use crate::schema::{
+    BranchFlowHistories, CapillaryBranchHistory, CapillaryHistory, ClosureFluidState,
+    ConductorTransientResult, FluidFrontNodeHistory, JunctionGasHistory, JunctionSummary,
+    JunctionSummaryHistory, NetworkConfig, NodeStateProperties, NodeStatePropertyHistories,
+    NodeWetnessHistory, SolidTransientResult, TransientBranchResult, TransientNodeResult,
+    TransientResult, TtWfConductorHistory, TtWfRegime,
+};
+use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
+use crate::solver::derived_properties::{
+    BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
+};
+use crate::solver::junction_summary::compute_junction_summaries;
+use crate::solver::thermal::compute_conductor_heat_rate;
+use crate::solver::types::{SolverContext, SolverNode, SolverResult, StepState};
+
+/// Gas-cushion gas volume at pressure `p` (`gasVolume`).
+pub fn gas_volume(node: &SolverNode, p: f64) -> Option<f64> {
+    let (vg0, poly) = node.gas_cushion?;
+    let p0 = node.pressure.unwrap_or(p);
+    let c = p0 * js_pow(vg0, poly);
+    Some(js_pow(c / p, 1.0 / poly))
+}
+
+fn seed(v: Option<f64>) -> Option<Vec<f64>> {
+    v.map(|x| vec![x])
+}
+
+fn push(target: &mut Option<Vec<f64>>, v: Option<f64>) {
+    if let Some(arr) = target {
+        arr.push(v.unwrap_or(f64::NAN));
+    }
+}
+
+fn seed_node_props(p: &NodeStateProperties) -> NodeStatePropertyHistories {
+    NodeStatePropertyHistories {
+        enthalpy: seed(p.enthalpy),
+        internal_energy: seed(p.internal_energy),
+        entropy: seed(p.entropy),
+        viscosity: seed(p.viscosity),
+        specific_heat: seed(p.specific_heat),
+        thermal_conductivity: seed(p.thermal_conductivity),
+        speed_of_sound: seed(p.speed_of_sound),
+    }
+}
+
+fn append_node_props(h: &mut NodeStatePropertyHistories, p: &NodeStateProperties) {
+    push(&mut h.enthalpy, p.enthalpy);
+    push(&mut h.internal_energy, p.internal_energy);
+    push(&mut h.entropy, p.entropy);
+    push(&mut h.viscosity, p.viscosity);
+    push(&mut h.specific_heat, p.specific_heat);
+    push(&mut h.thermal_conductivity, p.thermal_conductivity);
+    push(&mut h.speed_of_sound, p.speed_of_sound);
+}
+
+fn seed_branch(d: &BranchDerivedProperties) -> BranchFlowHistories {
+    BranchFlowHistories {
+        velocity: Some(vec![d.velocity]),
+        d_p: Some(vec![d.d_p]),
+        reynolds: Some(vec![d.reynolds]),
+        mach: seed(d.mach),
+        volumetric_flow: seed(d.volumetric_flow),
+        mass_flux: seed(d.mass_flux),
+        dynamic_pressure: seed(d.dynamic_pressure),
+    }
+}
+
+fn append_branch(h: &mut BranchFlowHistories, d: &BranchDerivedProperties) {
+    push(&mut h.velocity, Some(d.velocity));
+    push(&mut h.d_p, Some(d.d_p));
+    push(&mut h.reynolds, Some(d.reynolds));
+    push(&mut h.mach, d.mach);
+    push(&mut h.volumetric_flow, d.volumetric_flow);
+    push(&mut h.mass_flux, d.mass_flux);
+    push(&mut h.dynamic_pressure, d.dynamic_pressure);
+}
+
+fn seed_junction(s: &JunctionSummary) -> JunctionSummaryHistory {
+    JunctionSummaryHistory {
+        pc: vec![s.pc],
+        product_temperature: vec![s.product_temperature],
+        mdot_by_role: s
+            .mdot_by_role
+            .iter()
+            .map(|(k, v)| (k.clone(), vec![*v]))
+            .collect(),
+        mdot_total: vec![s.mdot_total],
+        of: s.of.map(|o| vec![o]),
+        gas: JunctionGasHistory {
+            t0: vec![s.gas.t0],
+            mw: vec![s.gas.mw],
+            r: vec![s.gas.r],
+            gamma: vec![s.gas.gamma],
+            cp: vec![s.gas.cp],
+            mu: vec![s.gas.mu],
+            cstar: vec![s.gas.cstar],
+        },
+        clamped_pc: vec![s.clamped_pc],
+        clamped_of: vec![s.clamped_of],
+    }
+}
+
+fn append_junction(h: &mut JunctionSummaryHistory, s: &JunctionSummary) {
+    h.pc.push(s.pc);
+    h.product_temperature.push(s.product_temperature);
+    for (role, arr) in h.mdot_by_role.iter_mut() {
+        arr.push(s.mdot_by_role.get(role).copied().unwrap_or(f64::NAN));
+    }
+    h.mdot_total.push(s.mdot_total);
+    if let Some(of) = h.of.as_mut() {
+        of.push(s.of.unwrap_or(f64::NAN));
+    }
+    h.gas.t0.push(s.gas.t0);
+    h.gas.mw.push(s.gas.mw);
+    h.gas.r.push(s.gas.r);
+    h.gas.gamma.push(s.gas.gamma);
+    h.gas.cp.push(s.gas.cp);
+    h.gas.mu.push(s.gas.mu);
+    h.gas.cstar.push(s.gas.cstar);
+    h.clamped_pc.push(s.clamped_pc);
+    h.clamped_of.push(s.clamped_of);
+}
+
+/// The per-step trajectory arrays.
+#[derive(Debug, Clone)]
+pub struct Accumulators {
+    pub times: Vec<f64>,
+    pub nodes: IndexMap<String, TransientNodeResult>,
+    pub branches: IndexMap<String, TransientBranchResult>,
+    pub solids: IndexMap<String, SolidTransientResult>,
+    pub conductors: IndexMap<String, ConductorTransientResult>,
+    pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
+}
+
+/// Seed every accumulator array with the t = 0 state.
+pub fn init_transient_results(
+    ctx: &SolverContext,
+    state: &StepState,
+) -> SolverResult<Accumulators> {
+    let props = node_derived_map(ctx, state);
+    let mut nodes = IndexMap::new();
+    for (i, n) in ctx.nodes.iter().enumerate() {
+        let mut r = TransientNodeResult {
+            properties: seed_node_props(&props[i]),
+            pressure: vec![state.node_p[i]],
+            temperature: vec![state.node_t[i]],
+            density: vec![state.node_rho[i]],
+            gas_volume: gas_volume(n, state.node_p[i]).map(|v| vec![v]),
+            quality: Some(if ctx.is_real_fluid {
+                vec![state.quality(i).unwrap_or(f64::NAN)]
+            } else {
+                Vec::new()
+            }),
+            phase: None,
+            mass_fractions: None,
+        };
+        if ctx.is_real_fluid {
+            r.phase = Some(vec![state.phase(i).map(|p| p.as_str().to_string())]);
+        }
+        if ctx.has_species
+            && let Some(y) = &state.node_y[i]
+        {
+            r.mass_fractions = Some(y.iter().map(|(k, v)| (k.clone(), vec![*v])).collect());
+        }
+        nodes.insert(n.id.clone(), r);
+    }
+    let mut branches = IndexMap::new();
+    for j in 0..ctx.n_branch {
+        let d = branch_derived_properties(ctx, state, j, Some(&props), Some(0.0), None)?;
+        branches.insert(
+            ctx.branches[j].id.clone(),
+            TransientBranchResult {
+                flow: seed_branch(&d),
+                mdot: vec![state.mdots[j]],
+            },
+        );
+    }
+    let mut solids = IndexMap::new();
+    for (k, s) in ctx.solid_nodes.iter().enumerate() {
+        solids.insert(
+            s.id.clone(),
+            SolidTransientResult {
+                temperature: vec![state.solid_t[k]],
+            },
+        );
+    }
+    let h_map = compute_conductor_h_map(ctx, state, None, Some(0.0), None)?;
+    let mut conductors = IndexMap::new();
+    for (k, c) in ctx.conductors.iter().enumerate() {
+        let tf = c.from_ref.temperature(state);
+        let tt = c.to_ref.temperature(state);
+        let q = compute_conductor_heat_rate(ctx, k, tf, tt, Some(&h_map), Some(0.0))?;
+        conductors.insert(
+            c.id.clone(),
+            ConductorTransientResult {
+                heat_rate: vec![q],
+                heat_transfer_coeff: c
+                    .is_convection()
+                    .then(|| vec![effective_h(ctx, Some(&h_map), k)]),
+                heat_flux: conductor_heat_flux(c, q).map(|f| vec![f]),
+            },
+        );
+    }
+    let junctions = compute_junction_summaries(ctx, state)?.map(|m| {
+        m.iter()
+            .map(|(id, s)| (id.clone(), seed_junction(s)))
+            .collect()
+    });
+    Ok(Accumulators {
+        times: vec![0.0],
+        nodes,
+        branches,
+        solids,
+        conductors,
+        junctions,
+    })
+}
+
+/// Append one accepted step (at time `t`).  `prev`/`dt` are the pair the
+/// accepted step's momentum rows were solved against (fluid-inertia term of
+/// the reported dP).
+pub fn record_transient_step(
+    ctx: &SolverContext,
+    config: &NetworkConfig,
+    acc: &mut Accumulators,
+    t: f64,
+    state: &StepState,
+    prev: Option<(&StepState, f64)>,
+) -> SolverResult<()> {
+    acc.times.push(t);
+    let props = node_derived_map(ctx, state);
+    for (i, n) in ctx.nodes.iter().enumerate() {
+        let r = acc.nodes.get_mut(&n.id).unwrap();
+        r.pressure.push(state.node_p[i]);
+        r.temperature.push(state.node_t[i]);
+        r.density.push(state.node_rho[i]);
+        append_node_props(&mut r.properties, &props[i]);
+        if let Some(vg) = gas_volume(n, state.node_p[i])
+            && let Some(arr) = r.gas_volume.as_mut()
+        {
+            arr.push(vg);
+        }
+        if ctx.is_real_fluid {
+            if let Some(q) = r.quality.as_mut() {
+                q.push(state.quality(i).unwrap_or(f64::NAN));
+            }
+            if let Some(p) = r.phase.as_mut() {
+                p.push(state.phase(i).map(|p| p.as_str().to_string()));
+            }
+        }
+        if ctx.has_species
+            && let (Some(y), Some(mf)) = (&state.node_y[i], r.mass_fractions.as_mut())
+        {
+            for (sp, v) in y.iter() {
+                if let Some(arr) = mf.get_mut(sp) {
+                    arr.push(*v);
+                }
+            }
+        }
+    }
+    for j in 0..ctx.n_branch {
+        let d = branch_derived_properties(ctx, state, j, Some(&props), Some(t), prev)?;
+        let e = acc.branches.get_mut(&ctx.branches[j].id).unwrap();
+        e.mdot.push(state.mdots[j]);
+        append_branch(&mut e.flow, &d);
+    }
+    for (k, s) in ctx.solid_nodes.iter().enumerate() {
+        acc.solids
+            .get_mut(&s.id)
+            .unwrap()
+            .temperature
+            .push(state.solid_t[k]);
+    }
+    // Lagged closure fluid state: record h as the step evaluated it.
+    let lagged = if config.settings.closure_fluid_state == Some(ClosureFluidState::Lagged) {
+        prev.map(|p| p.0)
+    } else {
+        None
+    };
+    let h_map = compute_conductor_h_map(ctx, state, None, Some(t), lagged)?;
+    for (k, c) in ctx.conductors.iter().enumerate() {
+        let tf = c.from_ref.temperature(state);
+        let tt = c.to_ref.temperature(state);
+        let q = compute_conductor_heat_rate(ctx, k, tf, tt, Some(&h_map), Some(t))?;
+        let e = acc.conductors.get_mut(&c.id).unwrap();
+        e.heat_rate.push(q);
+        if c.is_convection()
+            && let Some(h) = e.heat_transfer_coeff.as_mut()
+        {
+            h.push(effective_h(ctx, Some(&h_map), k));
+        }
+        if let Some(f) = e.heat_flux.as_mut() {
+            f.push(conductor_heat_flux(c, q).unwrap_or(f64::NAN));
+        }
+    }
+    if let Some(jr) = acc.junctions.as_mut() {
+        let summaries = compute_junction_summaries(ctx, state)?.unwrap_or_default();
+        for (id, h) in jr.iter_mut() {
+            if let Some(s) = summaries.get(id) {
+                append_junction(h, s);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn sl(v: &[f64], n: usize) -> Vec<f64> {
+    v[..n.min(v.len())].to_vec()
+}
+
+fn sl_opt(v: &Option<Vec<f64>>, n: usize) -> Option<Vec<f64>> {
+    v.as_ref().map(|a| sl(a, n))
+}
+
+fn sl_gen<T: Clone>(v: &[T], n: usize) -> Vec<T> {
+    v[..n.min(v.len())].to_vec()
+}
+
+/// TT-WF / fluid-front / capillary histories.
+#[derive(Debug, Clone, Default)]
+pub struct HistoryRecorders {
+    tt_wf: IndexMap<String, TtWfConductorHistory>,
+    fluid_front: IndexMap<String, FluidFrontNodeHistory>,
+    capillary: Option<CapillaryHistory>,
+    capillary_times: Vec<f64>,
+}
+
+fn regime(r: DhRegime) -> TtWfRegime {
+    match r {
+        DhRegime::Db => TtWfRegime::Db,
+        DhRegime::Nb => TtWfRegime::Nb,
+        DhRegime::Tb => TtWfRegime::Tb,
+        DhRegime::Fb => TtWfRegime::Fb,
+        DhRegime::Sp => TtWfRegime::Sp,
+    }
+}
+
+impl HistoryRecorders {
+    pub fn record_tt_wf(&mut self, snap: Option<IndexMap<String, TtWfStepSnapshot>>) {
+        let Some(snap) = snap else { return };
+        for (id, s) in snap {
+            let h = self
+                .tt_wf
+                .entry(id)
+                .or_insert_with(|| TtWfConductorHistory {
+                    f_wet: Vec::new(),
+                    rewet_latched: Vec::new(),
+                    regime: Vec::new(),
+                });
+            h.f_wet.push(s.f_wet);
+            h.rewet_latched.push(s.rewet_latched);
+            h.regime.push(regime(s.regime));
+        }
+    }
+
+    pub fn record_fluid_front(&mut self, snap: Option<IndexMap<String, f64>>) {
+        let Some(snap) = snap else { return };
+        for (id, a) in snap {
+            self.fluid_front
+                .entry(id)
+                .or_insert_with(|| FluidFrontNodeHistory {
+                    fraction: Vec::new(),
+                })
+                .fraction
+                .push(a);
+        }
+    }
+
+    /// Append the capillary network's current state (one entry per recorded
+    /// time).
+    pub fn record_capillary(&mut self, ctx: &SolverContext, t: f64) {
+        let Some(net) = &ctx.capillary else { return };
+        let snap = net.report(&ctx.branches);
+        let cap = self.capillary.get_or_insert_with(|| CapillaryHistory {
+            branches: IndexMap::new(),
+            nodes: IndexMap::new(),
+            events: Vec::new(),
+        });
+        for (id, b) in snap.branches {
+            let h = cap
+                .branches
+                .entry(id)
+                .or_insert_with(|| CapillaryBranchHistory {
+                    fill: Vec::new(),
+                    status: Vec::new(),
+                    fill_end: Vec::new(),
+                });
+            h.fill.push(b.fill);
+            h.status.push(b.status);
+            h.fill_end.push(b.fill_end);
+        }
+        for (id, n) in snap.nodes {
+            cap.nodes
+                .entry(id)
+                .or_insert_with(|| NodeWetnessHistory { wet: Vec::new() })
+                .wet
+                .push(n.wet);
+        }
+        cap.events = snap.events;
+        self.capillary_times.push(t);
+    }
+
+    /// Capillary history sliced to `[0, step_index]` (all when `None`).
+    pub fn capillary_result(&self, step_index: Option<usize>) -> Option<CapillaryHistory> {
+        let cap = self.capillary.as_ref()?;
+        let Some(si) = step_index else {
+            return Some(cap.clone());
+        };
+        let n = si + 1;
+        let branches = cap
+            .branches
+            .iter()
+            .map(|(id, b)| {
+                (
+                    id.clone(),
+                    CapillaryBranchHistory {
+                        fill: sl(&b.fill, n),
+                        status: sl_gen(&b.status, n),
+                        fill_end: sl_gen(&b.fill_end, n),
+                    },
+                )
+            })
+            .collect();
+        let nodes = cap
+            .nodes
+            .iter()
+            .map(|(id, v)| {
+                (
+                    id.clone(),
+                    NodeWetnessHistory {
+                        wet: sl_gen(&v.wet, n),
+                    },
+                )
+            })
+            .collect();
+        let cutoff = if self.capillary_times.is_empty() {
+            None
+        } else {
+            Some(self.capillary_times[n.min(self.capillary_times.len()) - 1])
+        };
+        let events = match cutoff {
+            None => Vec::new(),
+            Some(c) => cap
+                .events
+                .iter()
+                .filter(|e| !(e.time > c))
+                .cloned()
+                .collect(),
+        };
+        Some(CapillaryHistory {
+            branches,
+            nodes,
+            events,
+        })
+    }
+
+    pub fn tt_wf_result(&self) -> Option<IndexMap<String, TtWfConductorHistory>> {
+        (!self.tt_wf.is_empty()).then(|| self.tt_wf.clone())
+    }
+
+    pub fn fluid_front_result(&self) -> Option<IndexMap<String, FluidFrontNodeHistory>> {
+        (!self.fluid_front.is_empty()).then(|| self.fluid_front.clone())
+    }
+}
+
+/// Slice the trajectory down to `[0, step_index]` for progress snapshots and
+/// early returns (`buildPartialTransientResult` + the capillary field).
+pub fn build_partial(
+    acc: &Accumulators,
+    history: &HistoryRecorders,
+    step_index: usize,
+    converged: bool,
+    aborted: bool,
+) -> TransientResult {
+    let n = step_index + 1;
+    let nodes = acc
+        .nodes
+        .iter()
+        .map(|(id, r)| {
+            let p = &r.properties;
+            (
+                id.clone(),
+                TransientNodeResult {
+                    properties: NodeStatePropertyHistories {
+                        enthalpy: sl_opt(&p.enthalpy, n),
+                        internal_energy: sl_opt(&p.internal_energy, n),
+                        entropy: sl_opt(&p.entropy, n),
+                        viscosity: sl_opt(&p.viscosity, n),
+                        specific_heat: sl_opt(&p.specific_heat, n),
+                        thermal_conductivity: sl_opt(&p.thermal_conductivity, n),
+                        speed_of_sound: sl_opt(&p.speed_of_sound, n),
+                    },
+                    pressure: sl(&r.pressure, n),
+                    temperature: sl(&r.temperature, n),
+                    density: sl(&r.density, n),
+                    gas_volume: sl_opt(&r.gas_volume, n),
+                    quality: Some(r.quality.as_ref().map_or_else(Vec::new, |q| sl(q, n))),
+                    phase: r.phase.as_ref().map(|v| sl_gen(v, n)),
+                    mass_fractions: r
+                        .mass_fractions
+                        .as_ref()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
+                },
+            )
+        })
+        .collect();
+    let branches = acc
+        .branches
+        .iter()
+        .map(|(id, b)| {
+            let f = &b.flow;
+            (
+                id.clone(),
+                TransientBranchResult {
+                    flow: BranchFlowHistories {
+                        velocity: sl_opt(&f.velocity, n),
+                        d_p: sl_opt(&f.d_p, n),
+                        reynolds: sl_opt(&f.reynolds, n),
+                        mach: sl_opt(&f.mach, n),
+                        volumetric_flow: sl_opt(&f.volumetric_flow, n),
+                        mass_flux: sl_opt(&f.mass_flux, n),
+                        dynamic_pressure: sl_opt(&f.dynamic_pressure, n),
+                    },
+                    mdot: sl(&b.mdot, n),
+                },
+            )
+        })
+        .collect();
+    let solids = acc
+        .solids
+        .iter()
+        .map(|(id, s)| {
+            (
+                id.clone(),
+                SolidTransientResult {
+                    temperature: sl(&s.temperature, n),
+                },
+            )
+        })
+        .collect();
+    let conductors = acc
+        .conductors
+        .iter()
+        .map(|(id, c)| {
+            (
+                id.clone(),
+                ConductorTransientResult {
+                    heat_rate: sl(&c.heat_rate, n),
+                    heat_transfer_coeff: sl_opt(&c.heat_transfer_coeff, n),
+                    heat_flux: sl_opt(&c.heat_flux, n),
+                },
+            )
+        })
+        .collect();
+    let junctions = acc.junctions.as_ref().map(|m| {
+        m.iter()
+            .map(|(id, h)| {
+                (
+                    id.clone(),
+                    JunctionSummaryHistory {
+                        pc: sl(&h.pc, n),
+                        product_temperature: sl(&h.product_temperature, n),
+                        mdot_by_role: h
+                            .mdot_by_role
+                            .iter()
+                            .map(|(k, v)| (k.clone(), sl(v, n)))
+                            .collect(),
+                        mdot_total: sl(&h.mdot_total, n),
+                        of: sl_opt(&h.of, n),
+                        gas: JunctionGasHistory {
+                            t0: sl(&h.gas.t0, n),
+                            mw: sl(&h.gas.mw, n),
+                            r: sl(&h.gas.r, n),
+                            gamma: sl(&h.gas.gamma, n),
+                            cp: sl(&h.gas.cp, n),
+                            mu: sl(&h.gas.mu, n),
+                            cstar: sl(&h.gas.cstar, n),
+                        },
+                        clamped_pc: sl_gen(&h.clamped_pc, n),
+                        clamped_of: sl_gen(&h.clamped_of, n),
+                    },
+                )
+            })
+            .collect()
+    });
+    let tt_wf = history.tt_wf_result().map(|m| {
+        m.into_iter()
+            .map(|(id, h)| {
+                (
+                    id,
+                    TtWfConductorHistory {
+                        f_wet: sl(&h.f_wet, n),
+                        rewet_latched: sl_gen(&h.rewet_latched, n),
+                        regime: sl_gen(&h.regime, n),
+                    },
+                )
+            })
+            .collect()
+    });
+    let fluid_front = history.fluid_front_result().map(|m| {
+        m.into_iter()
+            .map(|(id, h)| {
+                (
+                    id,
+                    FluidFrontNodeHistory {
+                        fraction: sl(&h.fraction, n),
+                    },
+                )
+            })
+            .collect()
+    });
+    TransientResult {
+        converged,
+        times: sl(&acc.times, n),
+        nodes,
+        branches,
+        solid_nodes: Some(solids),
+        junctions,
+        conductors: Some(conductors),
+        step_residuals: None,
+        step_residuals_scaled: None,
+        step_newton_iterations: None,
+        step_outer_iterations: None,
+        outer_cap_steps: None,
+        tt_wf,
+        fluid_front,
+        capillary: history.capillary_result(Some(step_index)),
+        aborted: aborted.then_some(true),
+        user_terminated: None,
+        termination_reason: None,
+        final_registers: None,
+        final_controller_outputs: None,
+        stats: None,
+    }
+}
+
+/// The full (unsliced) result.
+pub fn build_full(
+    acc: &Accumulators,
+    history: &HistoryRecorders,
+    converged: bool,
+) -> TransientResult {
+    let mut r = build_partial(
+        acc,
+        history,
+        acc.times.len().saturating_sub(1),
+        converged,
+        false,
+    );
+    r.capillary = history.capillary_result(None);
+    r
+}

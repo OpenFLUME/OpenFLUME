@@ -12,8 +12,8 @@
 //! turbine power, turbine power +0.87 %, injector end pressure +1.88 %
 //! ```
 //!
-//! The solver cases are `#[ignore]`d until the steady solver is ported
-//! (PORTING.md); data/sizing and the builder cross-check run now.
+//! The solver cases run `openflume_core::solver::solve_steady` (via
+//! `support::solve_steady`); data/sizing and the builder cross-check run too.
 
 mod support;
 
@@ -88,7 +88,6 @@ fn the_built_network_is_valid_at_the_book_state() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn the_baseline_station_pressures_flows_and_chamber_stay_near_the_book() {
     let base = a1_metrics(&solve_a1(&solve_steady, &A1Options::default()).unwrap()).unwrap();
     assert!(pct_err(base.injector_end, BOOK.injector_end) < 1.85);
@@ -108,7 +107,6 @@ fn the_baseline_station_pressures_flows_and_chamber_stay_near_the_book() {
 }
 
 #[test]
-#[ignore = "pending: solver port"]
 fn the_outer_iteration_closes_the_balance_at_a_shaft_speed_near_7000_rpm() {
     let bal = balance_a1(&solve_steady, FreeParameter::Speed, &A1Options::default()).unwrap();
     let m = &bal.metrics;

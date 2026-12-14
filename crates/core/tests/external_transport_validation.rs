@@ -6,8 +6,8 @@
 //! thermal network with a custom convection expression that carries its own
 //! transport can opt in, and validation then protects the promise.
 //!
-//! The validation block of the TS file; the correlation-level cases and the
-//! solve stub live in `external_transport.rs`.
+//! The validation block and the network solve of the TS file; the
+//! correlation-level cases live in `external_transport.rs`.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::validate::validate_network;
@@ -227,17 +227,78 @@ mod external_transport_fluids_validation {
 }
 
 mod external_transport_fluids_solve {
-    // The solve itself is the `#[ignore]`d stub in `external_transport.rs`.
     use super::*;
+    use openflume_core::schema::SteadyResult;
+
+    fn solve_n(n: usize) -> SteadyResult {
+        let cfg = r21_tube(Opts {
+            n_seg: n,
+            ..Opts::default()
+        });
+        assert_eq!(validate(&cfg), Vec::<String>::new());
+        let res = openflume_core::solver::solve_steady(
+            &decode_network_config(&cfg).unwrap(),
+            Default::default(),
+        )
+        .unwrap();
+        assert!(res.converged);
+        res
+    }
 
     #[test]
-    fn the_wall_heated_tubes_validate() {
-        for n in [50, 100] {
-            let cfg = r21_tube(Opts {
-                n_seg: n,
-                ..Opts::default()
-            });
-            assert_eq!(validate(&cfg), Vec::<String>::new());
+    fn solves_an_r21_wall_heated_tube_and_converges_to_the_marched_exponential_approach() {
+        let r1 = solve_n(50);
+        let r2 = solve_n(100);
+        let t1 = r1.nodes["f50"].temperature;
+        let t2 = r2.nodes["f100"].temperature;
+
+        // Reference: dT/dA = h (Tw − T)/(ṁ cp(T)), RK4 with the same EOS.
+        let fluid = {
+            use openflume_core::fluids::create_fluid_model;
+            use openflume_core::schema::{FluidModelKind, FluidParamValue};
+            let mut params = indexmap::IndexMap::new();
+            params.insert(
+                "fluidName".to_string(),
+                FluidParamValue::Text("R21".to_string()),
+            );
+            params.insert(
+                "transport".to_string(),
+                FluidParamValue::Text("external".to_string()),
+            );
+            create_fluid_model(FluidModelKind::RealFluid, None, Some(&params)).unwrap()
+        };
+        let cp = |t: f64| {
+            let h = fluid.enthalpy_pt(P0, t).unwrap();
+            fluid.state_ph(P0, h).unwrap().cp.unwrap()
+        };
+        let (mdot, h, a, tw) = (0.02, 500.0, 0.1, 340.0);
+        let mut t = 300.0;
+        let n = 2000;
+        let da = a / n as f64;
+        let f = |t: f64| (h * (tw - t)) / (mdot * cp(t));
+        for _ in 0..n {
+            let k1 = f(t);
+            let k2 = f(t + 0.5 * da * k1);
+            let k3 = f(t + 0.5 * da * k2);
+            let k4 = f(t + da * k3);
+            t += (da / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
         }
+        // The cell-outlet (implicit upwind) scheme is first order: the error
+        // halves with the segment count and the Richardson value is within a
+        // few hundredths of a kelvin.
+        let (e1, e2) = ((t1 - t).abs(), (t2 - t).abs());
+        assert!(e2 < 0.6 * e1, "{e1} {e2}");
+        assert!((2.0 * t2 - t1 - t).abs() < 0.05);
+        // Energy closure: heat from the wall equals the enthalpy rise.
+        let q_wall: f64 = r2
+            .conductors
+            .as_ref()
+            .unwrap()
+            .values()
+            .map(|c| -c.heat_rate)
+            .sum();
+        let dh =
+            mdot * (fluid.enthalpy_pt(P0, t2).unwrap() - fluid.enthalpy_pt(P0, 300.0).unwrap());
+        assert!((q_wall - dh).abs() / dh < 1e-3);
     }
 }

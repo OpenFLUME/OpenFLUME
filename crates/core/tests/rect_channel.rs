@@ -5,9 +5,9 @@
 //! (1978), Table 41 (fully developed f·Re of rectangular ducts); Bruus,
 //! "Theoretical Microfluidics" (2008) §3.4 / §4.2 (hydraulic resistance).
 //!
-//! Single-channel network cases are solved here as the root of the channel's
-//! own momentum balance (see `tests/components.rs`); cases that need the
-//! network solver, the validator or the text projection are `pending` stubs.
+//! Single-channel cases are also solved as the root of the channel's own
+//! momentum balance (see `tests/components.rs`); the `network` module runs the
+//! TS cases through `solve_steady`.
 
 use openflume_core::components::{
     BranchComponent, DropContext, RE_LAMINAR, RectChannel, rect_hydraulic_diameter,
@@ -260,24 +260,129 @@ fn accepts_formula_bound_geometry() {
     assert_eq!(errs, Vec::<String>::new());
 }
 
-mod pending {
-    macro_rules! pending {
-        ($($name:ident: $why:literal => $what:literal,)*) => {$(
-            #[test]
-            #[ignore = $why]
-            fn $name() {
-                unimplemented!($what);
-            }
-        )*};
+mod network {
+    use super::*;
+    use openflume_core::config::decode_network_config;
+    use serde_json::{Value, json};
+
+    const P0: f64 = 101325.0;
+
+    /// `network()` of the TS file: water between boundary / internal nodes.
+    fn network(nodes: &[(&str, f64, bool)], branches: &[(&str, &str, &str, Value)]) -> Value {
+        json!({
+            "meta": { "name": "rect", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 200 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": nodes.iter().map(|(id, p, internal)| json!({
+                "id": id, "type": if *internal { "internal" } else { "boundary" },
+                "x": 0, "y": 0, "pressure": p, "temperature": 300 })).collect::<Vec<_>>(),
+            "branches": branches.iter().map(|(id, f, t, c)| json!({ "id": id, "from": f, "to": t, "component": c })).collect::<Vec<_>>()
+        })
     }
-    pending! {
-        reports_d_h_based_re_and_converges_quickly: "pending: solver port" =>
-            "rectChannel › 'solves a single channel…' › velocity/reynolds results and iterations < 10",
-        matches_an_independent_linear_nodal_solve_on_a_wheatstone_bridge: "pending: solver port" =>
-            "rectChannel › Wheatstone bridge of channels",
-        solves_formula_bound_geometry: "pending: solver port" =>
-            "rectChannel › 'accepts formula-bound geometry' › solveSteady mdot/RHO = 1000 / rectLaminarResistance(100e-6, 50e-6, 0.01, MU) (the validate half runs above)",
-        solver_zero_flow_secant_bypass_via_component_pressure_drop: "pending: solver port" =>
-            "rectChannel › componentPressureDrop(m, rho, mu, ch) === ch.pressureDrop(m, rho, mu) at m = 1e-9",
+
+    fn rect(w: f64, h: f64, l: f64) -> Value {
+        json!({ "type": "rectChannel", "width": w, "height": h, "length": l })
+    }
+
+    fn solve(doc: &Value) -> openflume_core::schema::SteadyResult {
+        let c = decode_network_config(doc).unwrap();
+        assert_eq!(
+            openflume_core::validate::validate_network(&c),
+            Vec::<String>::new()
+        );
+        openflume_core::solver::solve_steady(&c, Default::default()).unwrap()
+    }
+
+    #[test]
+    fn reports_d_h_based_re_and_converges_quickly() {
+        let (w, h, l, d_p) = (100e-6, 50e-6, 0.01, 1e4);
+        let r = solve(&network(
+            &[("a", P0 + d_p, false), ("b", P0, false)],
+            &[("c", "a", "b", rect(w, h, l))],
+        ));
+        assert!(r.converged);
+        let q = r.branches["c"].mdot / RHO;
+        let qx = d_p / rect_laminar_resistance(w, h, l, MU);
+        assert!((q - qx).abs() / qx < 1e-10);
+        let v = qx / (w * h);
+        close(r.branches["c"].velocity, v, 10);
+        close(
+            r.branches["c"].reynolds,
+            (RHO * v * rect_hydraulic_diameter(w, h)) / MU,
+            8,
+        );
+        // Converges quickly from the component's laminar warm start.
+        assert!(r.iterations < 10, "{}", r.iterations);
+    }
+
+    #[test]
+    fn matches_an_independent_linear_nodal_solve_on_a_wheatstone_bridge() {
+        let geo: [(&str, &str, &str, f64, f64, f64); 5] = [
+            ("e0", "in", "A", 100e-6, 50e-6, 0.01),
+            ("e1", "in", "B", 60e-6, 50e-6, 0.012),
+            ("e2", "A", "out", 80e-6, 40e-6, 0.008),
+            ("e3", "B", "out", 100e-6, 25e-6, 0.015),
+            ("e4", "A", "B", 50e-6, 50e-6, 0.004),
+        ];
+        let p_in = P0 + 5000.0;
+        let branches: Vec<(&str, &str, &str, Value)> = geo
+            .iter()
+            .map(|(id, f, t, w, h, l)| (*id, *f, *t, rect(*w, *h, *l)))
+            .collect();
+        let r = solve(&network(
+            &[
+                ("in", p_in, false),
+                ("A", P0, true),
+                ("B", P0, true),
+                ("out", P0, false),
+            ],
+            &branches,
+        ));
+        assert!(r.converged);
+        // Reference: 2×2 nodal conductance system.
+        let g: Vec<f64> = geo
+            .iter()
+            .map(|(_, _, _, w, h, l)| 1.0 / rect_laminar_resistance(*w, *h, *l, MU))
+            .collect();
+        let (a11, a12, a22) = (g[0] + g[2] + g[4], -g[4], g[1] + g[3] + g[4]);
+        let (b1, b2) = (g[0] * p_in + g[2] * P0, g[1] * p_in + g[3] * P0);
+        let det = a11 * a22 - a12 * a12;
+        let pa = (b1 * a22 - a12 * b2) / det;
+        let pb = (a11 * b2 - a12 * b1) / det;
+        let p = |n: &str| match n {
+            "in" => p_in,
+            "A" => pa,
+            "B" => pb,
+            _ => P0,
+        };
+        for (k, (id, from, to, ..)) in geo.iter().enumerate() {
+            let q_ref = (p(from) - p(to)) * g[k];
+            let q = r.branches[*id].mdot / RHO;
+            assert!((q - q_ref).abs() / q_ref.abs() < 1e-9, "{id}");
+        }
+    }
+
+    #[test]
+    fn solves_formula_bound_geometry() {
+        let c = json!({ "type": "rectChannel", "width": { "expr": "2 * 50e-6" }, "height": 50e-6, "length": 0.01 });
+        let r = solve(&network(
+            &[("a", P0 + 1000.0, false), ("b", P0, false)],
+            &[("c", "a", "b", c)],
+        ));
+        let q = r.branches["c"].mdot / RHO;
+        let expected = 1000.0 / rect_laminar_resistance(100e-6, 50e-6, 0.01, MU);
+        // toBeCloseTo(…, 18) on a ~1e-9 m³/s quantity: relative ~1e-9.
+        assert!((q - expected).abs() / expected < 1e-9);
+    }
+
+    #[test]
+    fn solver_zero_flow_secant_bypass_via_component_pressure_drop() {
+        use openflume_core::solver::component_pressure_drop;
+        let c = RectChannel::new(2e-3, 1e-3, 0.5).with_roughness(1e-6);
+        let m = 1e-9;
+        assert_eq!(
+            component_pressure_drop(m, RHO, MU, &c, &ctx()).unwrap(),
+            c.pressure_drop(m, RHO, MU, &ctx()).unwrap()
+        );
     }
 }
