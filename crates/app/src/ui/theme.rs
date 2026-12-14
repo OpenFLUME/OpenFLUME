@@ -79,6 +79,18 @@ pub const CARD_RADIUS: u8 = 6;
 /// Setup forms stay readable on wide windows; plots and tables use the width.
 pub const FORM_MAX_WIDTH: f32 = 720.0;
 
+/// The frame of the toolbar and the tab strip: a little air above and below.
+pub fn bar_frame(fill: Color32) -> egui::Frame {
+    egui::Frame::new()
+        .fill(fill)
+        .inner_margin(egui::Margin::symmetric(10, 6))
+}
+
+/// The frame of a modal dialog: popup chrome with a roomy margin.
+pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::popup(&ctx.style()).inner_margin(egui::Margin::same(16))
+}
+
 /// The frame of a side dock: the same margin on all four sides.
 pub fn dock_frame() -> egui::Frame {
     egui::Frame::new()

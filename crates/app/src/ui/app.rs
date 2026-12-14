@@ -9,6 +9,10 @@ use super::dialogs::{
     self, Confirm, NewModelOutcome, NewModelState, PendingAction, RepeatDialogState,
     SplitDialogState,
 };
+use super::icons::{
+    Icon, icon_button, icon_button_small, icon_label, icon_selectable, icon_text_button,
+    icon_text_button_with, relabel,
+};
 use super::library::{self, ComponentEditorState, EditorOutcome, LibraryAction};
 use super::model_views::{self, ModelView, TableState, TextViewState};
 use super::outline::{self, OutlineState};
@@ -660,18 +664,19 @@ impl StudioApp {
                 }
             }
             ui.separator();
-            if ui.button("New").clicked() {
+            if icon_text_button(ui, Icon::New, "New")
+                .on_hover_text("New model")
+                .clicked()
+            {
                 self.new_model = Some(NewModelState::default());
             }
-            if ui
-                .button("Save")
-                .on_hover_text("Save model (.fn)")
+            if icon_text_button(ui, Icon::Save, "Save")
+                .on_hover_text("Save model (.fn) — Ctrl/Cmd+S")
                 .clicked()
             {
                 self.save();
             }
-            if ui
-                .button("Load")
+            if icon_text_button(ui, Icon::Open, "Load")
                 .on_hover_text("Load model (.fn)")
                 .clicked()
             {
@@ -679,21 +684,28 @@ impl StudioApp {
                 self.platform.request_open_model(&ctx);
             }
             ui.separator();
+            let can_undo = self.store.can_undo();
             if ui
-                .add_enabled(self.store.can_undo(), egui::Button::new("Undo"))
-                .on_hover_text("Undo (Ctrl/Cmd+Z)")
+                .add_enabled_ui(can_undo, |ui| {
+                    icon_button(ui, Icon::Undo, "Undo (Ctrl/Cmd+Z)")
+                })
+                .inner
                 .clicked()
             {
                 self.store.undo();
             }
+            let can_redo = self.store.can_redo();
             if ui
-                .add_enabled(self.store.can_redo(), egui::Button::new("Redo"))
-                .on_hover_text("Redo (Ctrl/Cmd+Shift+Z)")
+                .add_enabled_ui(can_redo, |ui| {
+                    icon_button(ui, Icon::Redo, "Redo (Ctrl/Cmd+Shift+Z)")
+                })
+                .inner
                 .clicked()
             {
                 self.store.redo();
             }
-            ui.menu_button("Examples ▾", |ui| {
+            ui.separator();
+            ui.menu_button(Icon::Examples.with("Examples"), |ui| {
                 for (group, list) in example_groups() {
                     ui.label(RichText::new(group).small().color(theme::TEXT_3));
                     for e in list {
@@ -717,14 +729,16 @@ impl StudioApp {
                         ui.add_enabled(false, egui::Button::new("Custom"));
                     }
                 });
-            if ui
-                .button("Commands")
-                .on_hover_text("Command palette (Cmd/Ctrl+K)")
-                .clicked()
+            if icon_button(
+                ui,
+                Icon::Commands,
+                "Commands — command palette (Cmd/Ctrl+K)",
+            )
+            .clicked()
             {
                 self.store.set_show_command_palette(true);
             }
-            if ui.button("Docs").clicked() {
+            if icon_button(ui, Icon::Docs, "Docs — open the documentation site").clicked() {
                 ui.ctx()
                     .open_url(egui::OpenUrl::new_tab("https://openflume.github.io/"));
             }
@@ -793,11 +807,11 @@ impl StudioApp {
     /// Run / Cancel and the progress readout.
     fn run_controls(&mut self, ui: &mut egui::Ui) {
         if self.run_is_busy() {
-            ui.add_enabled(false, egui::Button::new(RichText::new("Running…").strong()));
-            if ui
-                .add(egui::Button::new(
-                    RichText::new("Cancel").color(theme::DANGER),
-                ))
+            ui.add_enabled(
+                false,
+                egui::Button::new(RichText::new(Icon::Clock.with("Running…")).strong()),
+            );
+            if icon_text_button_with(ui, Icon::Stop, "Cancel", None, Some(theme::DANGER))
                 .on_hover_text("Stop the solve (partial results are kept)")
                 .clicked()
             {
@@ -845,12 +859,15 @@ impl StudioApp {
             }
         } else if self.sweep_is_running() {
             // A running sweep holds the shared solver: manual Run is locked out.
-            ui.add_enabled(false, egui::Button::new(RichText::new("Run").strong()))
-                .on_disabled_hover_text(
-                    "A parameter sweep is running — manual Run is paused (see the Sweep tab)",
-                );
-        } else if ui
-            .add(egui::Button::new(RichText::new("Run").strong()).fill(theme::ACCENT))
+            let r = ui.add_enabled(
+                false,
+                egui::Button::new(RichText::new(Icon::Play.with("Run")).strong()),
+            );
+            relabel(&r, egui::WidgetType::Button, "Run", None);
+            r.on_disabled_hover_text(
+                "A parameter sweep is running — manual Run is paused (see the Sweep tab)",
+            );
+        } else if icon_text_button_with(ui, Icon::Play, "Run", Some(theme::ACCENT), None)
             .on_hover_text("Solve the model (steady or transient, per Setup)")
             .clicked()
         {
@@ -863,7 +880,7 @@ impl StudioApp {
         ui.horizontal(|ui| {
             let editor_active = self.store.view.active_tab == AppTab::Editor
                 && self.store.view.active_group_tab.is_none();
-            if ui.selectable_label(editor_active, "Model").clicked() {
+            if icon_selectable(ui, Icon::Tree, editor_active, "Model").clicked() {
                 self.store.set_active_tab(AppTab::Editor);
             }
             let tabs: Vec<String> = self.store.view.open_group_tabs.clone();
@@ -882,17 +899,16 @@ impl StudioApp {
                     self.store.set_active_group_tab(Some(gid.clone()));
                     self.store.view.active_tab = AppTab::Editor;
                 }
-                if ui
-                    .small_button("×")
-                    .on_hover_text("Close subnetwork tab")
-                    .clicked()
-                {
+                if icon_button_small(ui, Icon::Close, "Close subnetwork tab").clicked() {
                     self.store.close_group_tab(&gid);
                 }
             }
-            for tab in [AppTab::Config, AppTab::Sweep, AppTab::Results] {
-                if ui
-                    .selectable_label(self.store.view.active_tab == tab, tab.label())
+            for (tab, icon) in [
+                (AppTab::Config, Icon::Sliders),
+                (AppTab::Sweep, Icon::ChartBars),
+                (AppTab::Results, Icon::Chart),
+            ] {
+                if icon_selectable(ui, icon, self.store.view.active_tab == tab, tab.label())
                     .clicked()
                 {
                     self.store.set_active_tab(tab);
@@ -983,23 +999,27 @@ impl eframe::App for StudioApp {
         let prefs = self.store.prefs.units.clone();
         let issues: Vec<String> = self.validation.issues().to_vec();
 
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| self.toolbar(ui));
+        egui::TopBottomPanel::top("toolbar")
+            .frame(theme::bar_frame(theme::BG_1))
+            .show(ctx, |ui| self.toolbar(ui));
 
         if !self.banner.is_empty() {
-            egui::TopBottomPanel::top("banner").show(ctx, |ui| {
-                let mut dismiss = false;
-                for msg in &self.banner {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(msg).color(theme::DANGER));
-                    });
-                }
-                if ui.small_button("Dismiss").clicked() {
-                    dismiss = true;
-                }
-                if dismiss {
-                    self.banner.clear();
-                }
-            });
+            egui::TopBottomPanel::top("banner")
+                .frame(theme::bar_frame(theme::with_alpha(theme::DANGER, 30)))
+                .show(ctx, |ui| {
+                    let mut dismiss = false;
+                    for msg in &self.banner {
+                        ui.horizontal_wrapped(|ui| {
+                            icon_label(ui, Icon::Warning, msg, theme::DANGER);
+                        });
+                    }
+                    if icon_text_button(ui, Icon::Close, "Dismiss").clicked() {
+                        dismiss = true;
+                    }
+                    if dismiss {
+                        self.banner.clear();
+                    }
+                });
         }
 
         let tab = self.store.view.active_tab;
@@ -1043,7 +1063,7 @@ impl eframe::App for StudioApp {
             .frame(egui::Frame::new().fill(theme::BG_0))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("tabs")
-                    .frame(egui::Frame::new().fill(theme::BG_1).inner_margin(4.0))
+                    .frame(theme::bar_frame(theme::BG_1))
                     .show_inside(ui, |ui| self.tabs(ui));
                 match self.store.view.active_tab {
                     AppTab::Editor => {

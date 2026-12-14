@@ -244,6 +244,9 @@ pub fn icon_text_button_with(
     if let Some(c) = color {
         rt = rt.color(c);
     }
+    if fill.is_some() {
+        rt = rt.strong();
+    }
     let mut b = egui::Button::new(rt);
     if let Some(f) = fill {
         b = b.fill(f);
@@ -267,4 +270,12 @@ pub fn paint(ui: &Ui, rect: egui::Rect, icon: Icon, size: f32, color: Color32) {
         icon_font(size),
         color,
     );
+}
+
+/// A selectable label (tab strips, option lists) with a leading icon.  The
+/// accessible label is just `text`.
+pub fn icon_selectable(ui: &mut Ui, icon: Icon, selected: bool, text: &str) -> Response {
+    let r = ui.selectable_label(selected, icon.with(text));
+    relabel(&r, WidgetType::SelectableLabel, text, Some(selected));
+    r
 }
