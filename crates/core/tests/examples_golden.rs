@@ -708,3 +708,44 @@ golden!(
     "nitrous-oxide-cavitating-venturi-steady",
     real(REAL_TOL_FLOOR)
 );
+
+/// The comparator tells null, NaN, +∞ and −∞ apart (the goldens spell each
+/// one; `support::js_value` encodes the Rust side the same way).  The only
+/// accepted cross-class pair is TypeScript `undefined` (null) against the
+/// Rust NaN sentinel in a node quality series.
+#[test]
+fn comparator_distinguishes_non_finite_classes() {
+    use serde_json::json;
+    use support::js_value::to_js_value;
+    assert_eq!(
+        to_js_value(&vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.5]).unwrap(),
+        json!(["NaN", "Infinity", "-Infinity", 1.5])
+    );
+    assert_eq!(to_js_value(&None::<f64>).unwrap(), Value::Null);
+    let structural = |g: Value, r: Value| compare(&g, &r).structural.len();
+    for (g, r) in [
+        (json!({"x": ["NaN"]}), json!({"x": ["Infinity"]})),
+        (json!({"x": ["Infinity"]}), json!({"x": ["-Infinity"]})),
+        (json!({"x": [null]}), json!({"x": ["NaN"]})),
+        (json!({"x": ["NaN"]}), json!({"x": [null]})),
+        (json!({"x": ["NaN"]}), json!({"x": [1.0]})),
+        (
+            json!({"n": {"quality": ["NaN"]}}),
+            json!({"n": {"quality": [null]}}),
+        ),
+    ] {
+        assert_eq!(structural(g.clone(), r.clone()), 1, "{g} vs {r}");
+    }
+    for (g, r) in [
+        (
+            json!({"x": ["NaN", "Infinity", null]}),
+            json!({"x": ["NaN", "Infinity", null]}),
+        ),
+        (
+            json!({"n": {"quality": [null, 0.5]}}),
+            json!({"n": {"quality": ["NaN", 0.5]}}),
+        ),
+    ] {
+        assert_eq!(structural(g.clone(), r.clone()), 0, "{g} vs {r}");
+    }
+}
