@@ -6,6 +6,8 @@
 //! `FluidModel` trait, capabilities declaring the energy unknown) is covered
 //! in `fluid_capabilities.rs`.
 
+mod support;
+
 use openflume_core::config::decode_network_config;
 use openflume_core::validate::validate_network;
 use serde_json::{Value, json};
@@ -71,20 +73,75 @@ fn the_kinetic_energy_and_transient_variants_also_validate() {
     assert_eq!(validate(&transient), Vec::<String>::new());
 }
 
+fn steady_of(doc: &Value) -> openflume_core::schema::SteadyResult {
+    support::solve::steady(&support::solve::cfg(doc.clone()))
+}
+
+fn expect_jacket_physics(res: &openflume_core::schema::SteadyResult) {
+    let (tg, tc) = (res.nodes["g"].temperature, res.nodes["c"].temperature);
+    let tw = res.solid_nodes.as_ref().unwrap()["wall"].temperature;
+    // Flow direction as configured (pressure-driven, both loops).
+    assert!(res.branches["g1"].mdot > 0.0);
+    assert!(res.branches["c1"].mdot > 0.0);
+    // Heat path: hot gas above the wall, wall above the coolant.
+    assert!(tg > tw && tw > tc);
+    // Gas measurably cooled below its inlet, coolant measurably warmed.
+    assert!(tg < 699.5);
+    assert!(tc > 300.01);
+    // Coolant stays liquid (deeply subcooled: Tsat(2 bar) ≈ 393 K).
+    assert!(tc < 390.0);
+    assert!(res.nodes["c"].density > 900.0);
+    // Steady wall stores nothing: the g→wall and c→wall rates are equal and
+    // opposite.
+    let conductors = res.conductors.as_ref().unwrap();
+    let (qg, qc) = (conductors["cv_g"].heat_rate, conductors["cv_c"].heat_rate);
+    assert!(qg > 50.0); // a real heat duty, not numerical dust
+    assert!((qg + qc).abs() < 0.02 * qg.abs());
+}
+
 #[test]
-#[ignore = "pending: heos adapter + solver port"]
 fn steady_segregated_solve_converges_with_per_node_property_dispatch() {
-    unimplemented!("mixedEos › steady segregated");
+    let res = steady_of(&gas_over_water_jacket());
+    assert!(res.converged);
+    expect_jacket_physics(&res);
 }
 
 #[test]
-#[ignore = "pending: heos adapter + solver port"]
 fn steady_coupled_h_system_kinetic_energy_carries_both_eos_classes() {
-    unimplemented!("mixedEos › steady coupled h-system (KE)");
+    let mut config = gas_over_water_jacket();
+    config["settings"]["kineticEnergy"] = json!(true);
+    assert_eq!(validate(&config), Vec::<String>::new());
+    let res = steady_of(&config);
+    assert!(res.converged);
+    expect_jacket_physics(&res);
+    // The coupled answer agrees with the segregated one to within the genuine
+    // KE effect: the gas runs ≈ 120 m/s here, so stagnation-enthalpy
+    // transport shifts the static gas temperature by ≲ 1 K (TS measured 0.7 K).
+    let reference = steady_of(&gas_over_water_jacket());
+    assert!((res.nodes["g"].temperature - reference.nodes["g"].temperature).abs() < 1.5);
+    assert!((res.nodes["c"].temperature - reference.nodes["c"].temperature).abs() < 0.5);
+    let wall = |r: &openflume_core::schema::SteadyResult| r.solid_nodes.as_ref().unwrap()["wall"].temperature;
+    assert!((wall(&res) - wall(&reference)).abs() < 1.0);
 }
 
 #[test]
-#[ignore = "pending: heos adapter + transient port"]
 fn transient_extended_system_marches_the_mixed_network_to_the_steady_state() {
-    unimplemented!("mixedEos › transient");
+    let mut config = gas_over_water_jacket();
+    config["settings"] = json!({
+        "mode": "transient", "tolerance": 1e-6, "dt": 0.05, "endTime": 3.0,
+        "maxIterations": 200, "relaxation": 0.7,
+    });
+    assert_eq!(validate(&config), Vec::<String>::new());
+    let res = support::solve::transient(&support::solve::cfg(config));
+    assert!(res.converged);
+    let steady = steady_of(&gas_over_water_jacket());
+    // The slowest pole is the coolant node's flush time ρV/ṁ (a few seconds):
+    // at 3 s the march sits within ~1.3 K of the steady solve and still
+    // approaching — a 1.5 K bar proves convergence to the right answer.
+    let last = |v: &[f64]| *v.last().unwrap();
+    assert!((last(&res.solid_nodes.as_ref().unwrap()["wall"].temperature) - steady.solid_nodes.as_ref().unwrap()["wall"].temperature).abs() < 1.5);
+    assert!((last(&res.nodes["g"].temperature) - steady.nodes["g"].temperature).abs() < 1.5);
+    assert!((last(&res.nodes["c"].temperature) - steady.nodes["c"].temperature).abs() < 1.5);
+    // The transient records real-fluid extras for the coolant node.
+    assert_eq!(res.nodes["c"].phase.as_ref().unwrap().last().unwrap().as_deref(), Some("liquid"));
 }
