@@ -20,6 +20,7 @@ for (const file of process.argv.slice(2)) {
   const dir = join(OUT, name);
   mkdirSync(dir, { recursive: true });
   const listing = [];
+  const cuts = [];
   let idx = 0;
   const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart()).line + 1;
   const norm = (s) => s.replace(/\s+/g, " ");
@@ -43,6 +44,7 @@ for (const file of process.argv.slice(2)) {
         if (/\{\{(?!\d+\}\})/.test(body.replace(/\{\{\d+\}\}/g, "")))
           throw new Error(`${file}: literal braces in template at line ${lineOf(node)}`);
         const id = `t${idx++}`;
+        cuts.push([node.getStart(), node.getEnd(), `__TEMPLATE_${id}__`]);
         writeFileSync(join(dir, `${id}.tmpl`), body);
         listing.push(`## ${id}  (TS line ${lineOf(node)}, ${nl} lines)`);
         for (const { n, e } of slots.values()) listing.push(`${n}: ${e}`);
@@ -54,5 +56,8 @@ for (const file of process.argv.slice(2)) {
   };
   visit(sf);
   writeFileSync(join(dir, "slots.txt"), listing.join("\n"));
+  let code = src;
+  for (const [a, b, r] of cuts.sort((x, y) => y[0] - x[0])) code = code.slice(0, a) + r + code.slice(b);
+  writeFileSync(join(dir, "code.ts.txt"), code);
   console.log(`${name}: ${idx} templates`);
 }

@@ -21,6 +21,7 @@ use crate::error::{Error, Result};
 pub mod charts;
 pub mod check;
 pub mod jsfmt;
+pub mod models;
 
 pub mod benchmarks;
 pub mod chilldown;

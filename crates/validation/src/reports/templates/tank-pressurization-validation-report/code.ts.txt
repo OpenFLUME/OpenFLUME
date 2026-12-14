@@ -1,0 +1,91 @@
+/**
+ * tank-pressurization-validation-report.ts — generates the liquid-hydrogen
+ * tank self-pressurization validation report
+ * (docs/validation/tank-self-pressurization-report.md) and its SVG figure
+ * (docs/validation/figures/tank-self-pressurization/).
+ *
+ * Compares OpenFLUME's lumped real-fluid tank with the measured pressure
+ * rise rates of Hasan, Lin & Van Dresar (NASA TM-103804, 1991), with the
+ * paper's homogeneous model, and with an analytic homogeneous reference.
+ * The case is defined once in src/validation/tankSelfPressurization.ts and
+ * gated by src/validation/__tests__/tankSelfPressurization.test.ts.
+ *
+ * All numbers come from live solves — rerun after solver changes:
+ *
+ *   npx tsx scripts/tank-pressurization-validation-report.ts
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { initRealFluids } from "../src/core";
+import {
+  HASAN_TANK,
+  hasanCases,
+  hasanWallArea,
+  solveHasan,
+} from "../src/validation/tankSelfPressurization";
+import { C, groupedBarChart } from "./lib/report-charts";
+
+const kPaHr = (paPerS: number) => (paPerS * 3600) / 1000;
+const pct = (x: number, d = 1) =>
+  `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(d)} %`;
+
+const outDir = join(process.cwd(), "docs", "validation");
+const figDir = join(outDir, "figures", "tank-self-pressurization");
+mkdirSync(figDir, { recursive: true });
+
+await initRealFluids();
+console.log("Generating tank self-pressurization report…");
+const { area, scale } = hasanWallArea();
+const results = hasanCases().map(solveHasan);
+for (const r of results)
+  console.log(
+    `  q = ${r.case.heatFlux} W/m²: model ${kPaHr(r.model).toFixed(3)} kPa/h, analytic ${kPaHr(r.analytic).toFixed(3)}, paper ${kPaHr(r.case.paperHomogeneous).toFixed(3)}, measured ${kPaHr(r.case.measuredSteadyBoiloff).toFixed(3)}`,
+  );
+
+const figFile = "fig01-rise-rates.svg";
+writeFileSync(
+  join(figDir, figFile),
+  groupedBarChart({
+    title: "K-Site LH₂ tank: self-pressurization rate",
+    xLabel: "Wall heat flux",
+    yLabel: "Pressure rise rate [kPa/h]",
+    categories: results.map((r) => `${r.case.heatFlux} W/m²`),
+    headroom: 1.35,
+    series: [
+      {
+        label: "Measured (steady boil-off start)",
+        values: results.map((r) => kPaHr(r.case.measuredSteadyBoiloff)),
+        color: C.ref,
+      },
+      {
+        label: "Homogeneous model (Hasan et al.)",
+        values: results.map((r) => kPaHr(r.case.paperHomogeneous)),
+        color: C.orange,
+      },
+      {
+        label: "OpenFLUME lumped tank",
+        values: results.map((r) => kPaHr(r.model)),
+        color: C.blue,
+      },
+    ],
+  }),
+);
+console.log(`  wrote figures/tank-self-pressurization/${figFile}`);
+
+const rows = results
+  .map((r) => {
+    const c = r.case;
+    return `| ${c.heatFlux} | ${(c.pLow / 1e3).toFixed(0)}–${(c.pHigh / 1e3).toFixed(0)} | ${kPaHr(c.measuredSteadyBoiloff).toFixed(3)} | ${c.measuredIsothermal === null ? "—" : kPaHr(c.measuredIsothermal).toFixed(3)} | ${kPaHr(c.paperHomogeneous).toFixed(3)} | ${kPaHr(r.analytic).toFixed(3)} | ${kPaHr(r.model).toFixed(3)} | ${(c.measuredSteadyBoiloff / r.model).toFixed(2)} |`;
+  })
+  .join("\n");
+const vsAnalytic = results.map((r) => Math.abs(r.model / r.analytic - 1));
+const vsPaper = results.map((r) => r.model / r.case.paperHomogeneous - 1);
+const measRatio = results.map((r) => r.case.measuredSteadyBoiloff / r.model);
+const allConverged = results.every((r) => r.converged);
+const maxLeak = Math.max(...results.map((r) => r.valveLeak));
+
+const report = __TEMPLATE_t0__;
+
+writeFileSync(join(outDir, "tank-self-pressurization-report.md"), report);
+console.log(`\nwrote docs/validation/tank-self-pressurization-report.md`);
