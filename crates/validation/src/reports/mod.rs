@@ -81,7 +81,7 @@ pub const REPORTS: &[ReportInfo] = &[
         script: "scripts/combustion-validation-report.ts",
         output: "combustion-report.md",
         figures: Some("combustion"),
-        slow: false,
+        slow: true,
     },
     ReportInfo {
         name: "compressible",
