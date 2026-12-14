@@ -81,3 +81,15 @@ required-features = ["scientific"]
 [[test]]
 name = "two_phase_props"
 required-features = ["scientific"]
+
+[[test]]
+name = "natural_circulation"
+required-features = ["scientific"]
+
+[[test]]
+name = "two_phase_momentum"
+required-features = ["scientific"]
+
+[[test]]
+name = "multi_fluid_real"
+required-features = ["scientific"]
