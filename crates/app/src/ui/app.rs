@@ -1006,6 +1006,7 @@ impl eframe::App for StudioApp {
         let mut outline_actions: Vec<ResultsAction> = Vec::new();
         if self.outline_open {
             egui::SidePanel::left("outline")
+                .frame(theme::dock_frame())
                 .default_width(250.0)
                 .width_range(200.0..=420.0)
                 .show(ctx, |ui| {
@@ -1021,6 +1022,7 @@ impl eframe::App for StudioApp {
         let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
         if show_inspector {
             egui::SidePanel::right("inspector")
+                .frame(theme::dock_frame())
                 .default_width(self.inspector_width)
                 .width_range(240.0..=560.0)
                 .resizable(true)

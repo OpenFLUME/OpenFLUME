@@ -74,12 +74,7 @@ const RUNS: usize = 3;
 /// Paint the whole tab.
 pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAction> {
     let mut out = Vec::new();
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.add_space(6.0);
-            view(ui, store, st, &mut out);
-        });
+    theme::tab_page(ui, "results", None, |ui| view(ui, store, st, &mut out));
     if let Some(id) = st.show_diary.take() {
         let _ = id;
         st.open[DIARY] = true;

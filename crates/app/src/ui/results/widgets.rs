@@ -44,12 +44,13 @@ pub fn banner(ui: &mut Ui, text: &str, color: Color32) {
     egui::Frame::new()
         .fill(theme::with_alpha(color, 28))
         .stroke(theme::stroke(1.0, theme::with_alpha(color, 120)))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::symmetric(10, 6))
+        .corner_radius(theme::CARD_RADIUS)
+        .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(RichText::new(text).color(theme::TEXT_1));
         });
-    ui.add_space(8.0);
+    ui.add_space(theme::SPACE_MD);
 }
 
 /// A titled, collapsible section with an optional badge.  Returns the content
