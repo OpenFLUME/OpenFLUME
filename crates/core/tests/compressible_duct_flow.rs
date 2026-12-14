@@ -14,6 +14,8 @@
 //! Case 1 geometry reproduces the paper exactly: with M₁ = 0.5, f = 0.002,
 //! D = 6 in the Fanno critical length (paper eq. 7) is 3207 in.
 
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 mod support;
 
 use openflume_core::schema::{NetworkConfig, SteadyResult};
@@ -85,7 +87,9 @@ fn integrate_duct(d: &DuctDef, xs: &[f64], substeps: usize, m_max: f64) -> Vec<D
         let dt0_dx = (d.q * std::f64::consts::PI * dd) / (mdot * CP);
         let m2 = m * m;
         let coeff = (m * (1.0 + ((GAMMA - 1.0) / 2.0) * m2)) / (1.0 - m2);
-        let dm_dx = coeff * (((GAMMA * m2) / 2.0) * (d.f / dd) + ((1.0 + GAMMA * m2) / (2.0 * t0)) * dt0_dx - da_dx / a);
+        let dm_dx = coeff
+            * (((GAMMA * m2) / 2.0) * (d.f / dd) + ((1.0 + GAMMA * m2) / (2.0 * t0)) * dt0_dx
+                - da_dx / a);
         (dm_dx, dt0_dx)
     };
     let station = |x: f64, m: f64, t0: f64| {
@@ -129,7 +133,8 @@ fn integrate(d: &DuctDef, xs: &[f64]) -> Vec<DuctStation> {
 /// f·L*/D as a function of Mach number (Darcy f).
 fn fanno_f_lstar_over_d(m: f64) -> f64 {
     let m2 = m * m;
-    (1.0 - m2) / (GAMMA * m2) + ((1.0 + GAMMA) / (2.0 * GAMMA)) * (((1.0 + GAMMA) * m2) / (2.0 + (GAMMA - 1.0) * m2)).ln()
+    (1.0 - m2) / (GAMMA * m2)
+        + ((1.0 + GAMMA) / (2.0 * GAMMA)) * (((1.0 + GAMMA) * m2) / (2.0 + (GAMMA - 1.0) * m2)).ln()
 }
 
 fn fanno_p_over_pstar(m: f64) -> f64 {
@@ -149,7 +154,9 @@ fn rayleigh_p_over_pstar(m: f64) -> f64 {
 
 /// Cosine-clustered stations on [0, L]: dense at both ends (paper Fig. 3).
 fn cosine_grid(l: f64, n: usize) -> Vec<f64> {
-    let mut xs: Vec<f64> = (0..=n).map(|i| (l / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n as f64).cos())).collect();
+    let mut xs: Vec<f64> = (0..=n)
+        .map(|i| (l / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n as f64).cos()))
+        .collect();
     xs[0] = 0.0;
     xs[n] = l;
     xs
@@ -166,7 +173,14 @@ struct DuctNetworkOptions {
 
 impl DuctNetworkOptions {
     fn new(exit_p: f64, exit_t: f64) -> Self {
-        Self { exit_p, exit_t, guess: None, initial_mdot: None, tolerance: None, relaxation: None }
+        Self {
+            exit_p,
+            exit_t,
+            guess: None,
+            initial_mdot: None,
+            tolerance: None,
+            relaxation: None,
+        }
     }
 }
 
@@ -261,7 +275,13 @@ struct ProfileTolerances {
     m_skip_above: Option<f64>,
 }
 
-fn compare_profiles(res: &SteadyResult, d: &DuctDef, xs: &[f64], analytic: &[DuctStation], tol: &ProfileTolerances) {
+fn compare_profiles(
+    res: &SteadyResult,
+    d: &DuctDef,
+    xs: &[f64],
+    analytic: &[DuctStation],
+    tol: &ProfileTolerances,
+) {
     let mdot = res.branches["b0"].mdot;
     for i in 1..xs.len() - 1 {
         if i >= analytic.len() {
@@ -274,20 +294,46 @@ fn compare_profiles(res: &SteadyResult, d: &DuctDef, xs: &[f64], analytic: &[Duc
         let node = &res.nodes[&format!("n{i}")];
         let m = node_mach(mdot, node.density, node.temperature, (d.d)(xs[i]));
         let at = format!("x={:.2} m (analytic M={:.3})", xs[i], a.m);
-        assert!((node.pressure - a.p).abs() / a.p < tol.p, "P at {at}: {} vs {}", node.pressure, a.p);
-        assert!((node.temperature - a.t).abs() / a.t < tol.t, "T at {at}: {} vs {}", node.temperature, a.t);
-        assert!((m - a.m).abs() / a.m < tol.m, "Mach at {at}: {m} vs {}", a.m);
+        assert!(
+            (node.pressure - a.p).abs() / a.p < tol.p,
+            "P at {at}: {} vs {}",
+            node.pressure,
+            a.p
+        );
+        assert!(
+            (node.temperature - a.t).abs() / a.t < tol.t,
+            "T at {at}: {} vs {}",
+            node.temperature,
+            a.t
+        );
+        assert!(
+            (m - a.m).abs() / a.m < tol.m,
+            "Mach at {at}: {m} vs {}",
+            a.m
+        );
     }
 }
 
 fn pipe_duct(f: f64, q: f64, m1: f64) -> DuctDef {
-    DuctDef { d: Box::new(|_| D_PIPE), dd_dx: Box::new(|_| 0.0), f, q, p1: P1, t1: t1(), m1 }
+    DuctDef {
+        d: Box::new(|_| D_PIPE),
+        dd_dx: Box::new(|_| 0.0),
+        f,
+        q,
+        p1: P1,
+        t1: t1(),
+        m1,
+    }
 }
 
 fn guess_from(analytic: &[DuctStation], n: usize) -> (Vec<f64>, Vec<f64>) {
     (
-        (0..n).map(|i| analytic[i.min(analytic.len() - 1)].p).collect(),
-        (0..n).map(|i| analytic[i.min(analytic.len() - 1)].t).collect(),
+        (0..n)
+            .map(|i| analytic[i.min(analytic.len() - 1)].p)
+            .collect(),
+        (0..n)
+            .map(|i| analytic[i.min(analytic.len() - 1)].t)
+            .collect(),
     )
 }
 
@@ -327,7 +373,15 @@ mod case_1_fanno_flow {
         o.guess = Some(guess_from(&analytic, xs.len()));
         let config = build_duct_network(&duct, &xs, &o);
         let res = solve_duct(&config);
-        Fixture { duct, xs, analytic, exit_p, exit_t, config, res }
+        Fixture {
+            duct,
+            xs,
+            analytic,
+            exit_p,
+            exit_t,
+            config,
+            res,
+        }
     }
 
     #[test]
@@ -337,7 +391,8 @@ mod case_1_fanno_flow {
     }
 
     #[test]
-    fn mass_flow_matches_the_analytical_choked_flow_rate_upwind_scheme_accuracy_central_under_1_percent() {
+    fn mass_flow_matches_the_analytical_choked_flow_rate_upwind_scheme_accuracy_central_under_1_percent()
+     {
         // Default limited-upwind momentum faces are first-order at the choking
         // cell — GFSSP-class accuracy.  TS measured 2.1 %.
         let fx = fixture();
@@ -351,7 +406,18 @@ mod case_1_fanno_flow {
     #[test]
     fn static_p_t_and_mach_profiles_match_the_analytical_fanno_solution() {
         let fx = fixture();
-        compare_profiles(&fx.res, &fx.duct, &fx.xs, &fx.analytic, &ProfileTolerances { p: 0.03, t: 0.02, m: 0.05, m_skip_above: Some(0.95) });
+        compare_profiles(
+            &fx.res,
+            &fx.duct,
+            &fx.xs,
+            &fx.analytic,
+            &ProfileTolerances {
+                p: 0.03,
+                t: 0.02,
+                m: 0.05,
+                m_skip_above: Some(0.95),
+            },
+        );
     }
 
     #[test]
@@ -370,7 +436,9 @@ mod case_1_fanno_flow {
     #[test]
     fn reports_branch_mach_numbers_rising_toward_1_at_the_exit() {
         let fx = fixture();
-        let machs: Vec<f64> = (0..fx.xs.len() - 1).map(|j| fx.res.branches[&format!("b{j}")].mach.unwrap()).collect();
+        let machs: Vec<f64> = (0..fx.xs.len() - 1)
+            .map(|j| fx.res.branches[&format!("b{j}")].mach.unwrap())
+            .collect();
         assert!(machs.iter().all(|m| *m > 0.0));
         for j in 1..machs.len() {
             assert!(machs[j] > machs[j - 1], "j={j}");
@@ -394,9 +462,16 @@ mod case_1_fanno_flow {
             o.relaxation = Some(relaxation);
             let cold = with_scheme_central(&build_duct_network(&duct, &xs_u, &o));
             let r = solve_duct(&cold);
-            assert!(r.warnings.as_ref().is_none_or(Vec::is_empty), "relax {relaxation}: {:?}", r.warnings);
+            assert!(
+                r.warnings.as_ref().is_none_or(Vec::is_empty),
+                "relax {relaxation}: {:?}",
+                r.warnings
+            );
             let mdot = r.branches["b0"].mdot;
-            assert!((mdot - analytic_mdot(&duct)).abs() / analytic_mdot(&duct) < 0.002, "relax {relaxation}");
+            assert!(
+                (mdot - analytic_mdot(&duct)).abs() / analytic_mdot(&duct) < 0.002,
+                "relax {relaxation}"
+            );
             // Subsonic everywhere inside the duct, Mach rising monotonically.
             let mut prev = 0.0;
             for i in 1..20 {
@@ -447,7 +522,15 @@ mod case_2_rayleigh_flow {
         o.guess = Some(guess_from(&analytic, xs.len()));
         let config = build_duct_network(&duct, &xs, &o);
         let res = solve_duct(&config);
-        Fixture { duct, xs, analytic, mdot_an, q_total, config, res }
+        Fixture {
+            duct,
+            xs,
+            analytic,
+            mdot_an,
+            q_total,
+            config,
+            res,
+        }
     }
 
     #[test]
@@ -466,13 +549,25 @@ mod case_2_rayleigh_flow {
     }
 
     #[test]
-    fn static_p_t_and_mach_profiles_match_the_analytical_rayleigh_solution_within_the_papers_5_percent() {
+    fn static_p_t_and_mach_profiles_match_the_analytical_rayleigh_solution_within_the_papers_5_percent()
+     {
         // The last interior station sits at analytic M = 0.945; the node-lumped
         // heat allocation chokes the discrete solution one node early there —
         // the near-choking discrepancy the paper reports — so stations beyond
         // M = 0.92 are excluded.
         let fx = fixture();
-        compare_profiles(&fx.res, &fx.duct, &fx.xs, &fx.analytic, &ProfileTolerances { p: 0.05, t: 0.05, m: 0.05, m_skip_above: Some(0.92) });
+        compare_profiles(
+            &fx.res,
+            &fx.duct,
+            &fx.xs,
+            &fx.analytic,
+            &ProfileTolerances {
+                p: 0.05,
+                t: 0.05,
+                m: 0.05,
+                m_skip_above: Some(0.92),
+            },
+        );
     }
 
     #[test]
@@ -527,10 +622,19 @@ mod case_3_combined_friction_and_heat {
         let mut o = DuctNetworkOptions::new(last.p, last.t);
         o.initial_mdot = Some(analytic_mdot(&d));
         o.relaxation = Some(0.5);
-        o.guess = Some((analytic.iter().map(|a| a.p).collect(), analytic.iter().map(|a| a.t).collect()));
+        o.guess = Some((
+            analytic.iter().map(|a| a.p).collect(),
+            analytic.iter().map(|a| a.t).collect(),
+        ));
         let config = build_duct_network(&d, &xs_used, &o);
         let res = solve_duct(&config);
-        Fixture { duct: d, xs_used, analytic, config, res }
+        Fixture {
+            duct: d,
+            xs_used,
+            analytic,
+            config,
+            res,
+        }
     }
 
     #[test]
@@ -546,7 +650,18 @@ mod case_3_combined_friction_and_heat {
     #[test]
     fn static_p_t_and_mach_profiles_match_the_analytical_combined_solution() {
         let fx = fixture();
-        compare_profiles(&fx.res, &fx.duct, &fx.xs_used, &fx.analytic, &ProfileTolerances { p: 0.04, t: 0.03, m: 0.06, m_skip_above: Some(0.95) });
+        compare_profiles(
+            &fx.res,
+            &fx.duct,
+            &fx.xs_used,
+            &fx.analytic,
+            &ProfileTolerances {
+                p: 0.04,
+                t: 0.03,
+                m: 0.06,
+                m_skip_above: Some(0.95),
+            },
+        );
     }
 }
 
@@ -564,7 +679,13 @@ fn nozzle_duct(f: f64, q: f64) -> DuctDef {
     let slope_c = (NOZ_DTH - NOZ_DIN) / NOZ_XTH;
     let slope_d = (NOZ_DEX - NOZ_DTH) / (NOZ_L - NOZ_XTH);
     DuctDef {
-        d: Box::new(move |x| if x <= NOZ_XTH { NOZ_DIN + slope_c * x } else { NOZ_DTH + slope_d * (x - NOZ_XTH) }),
+        d: Box::new(move |x| {
+            if x <= NOZ_XTH {
+                NOZ_DIN + slope_c * x
+            } else {
+                NOZ_DTH + slope_d * (x - NOZ_XTH)
+            }
+        }),
         dd_dx: Box::new(move |x| if x < NOZ_XTH { slope_c } else { slope_d }),
         f,
         q,
@@ -582,7 +703,11 @@ fn nozzle_grid() -> Vec<f64> {
         xs.push((NOZ_XTH / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n_c as f64).cos()));
     }
     for i in 0..=n_d {
-        xs.push(NOZ_XTH + ((NOZ_L - NOZ_XTH) / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n_d as f64).cos()));
+        xs.push(
+            NOZ_XTH
+                + ((NOZ_L - NOZ_XTH) / 2.0)
+                    * (1.0 - (std::f64::consts::PI * i as f64 / n_d as f64).cos()),
+        );
     }
     xs
 }
@@ -600,9 +725,17 @@ fn nozzle_fixture(q: f64) -> NozzleFixture {
     let analytic = integrate(&duct, &xs);
     let last = *analytic.last().unwrap();
     let mut o = DuctNetworkOptions::new(last.p, last.t);
-    o.guess = Some(((0..xs.len()).map(|i| analytic[i].p).collect(), (0..xs.len()).map(|i| analytic[i].t).collect()));
+    o.guess = Some((
+        (0..xs.len()).map(|i| analytic[i].p).collect(),
+        (0..xs.len()).map(|i| analytic[i].t).collect(),
+    ));
     let res = solve_duct(&build_duct_network(&duct, &xs, &o));
-    NozzleFixture { duct, xs, analytic, res }
+    NozzleFixture {
+        duct,
+        xs,
+        analytic,
+        res,
+    }
 }
 
 mod case_4_nozzle_flow_with_friction_adiabatic {
@@ -627,7 +760,18 @@ mod case_4_nozzle_flow_with_friction_adiabatic {
     #[test]
     fn static_p_t_and_mach_profiles_match_the_analytical_nozzle_solution() {
         let fx = nozzle_fixture(0.0);
-        compare_profiles(&fx.res, &fx.duct, &fx.xs, &fx.analytic, &ProfileTolerances { p: 0.04, t: 0.02, m: 0.06, m_skip_above: None });
+        compare_profiles(
+            &fx.res,
+            &fx.duct,
+            &fx.xs,
+            &fx.analytic,
+            &ProfileTolerances {
+                p: 0.04,
+                t: 0.02,
+                m: 0.06,
+                m_skip_above: None,
+            },
+        );
     }
 
     #[test]
@@ -638,7 +782,11 @@ mod case_4_nozzle_flow_with_friction_adiabatic {
             let node = &fx.res.nodes[&format!("n{i}")];
             node_mach(mdot, node.density, node.temperature, (fx.duct.d)(fx.xs[i]))
         };
-        let i_throat = fx.xs.iter().position(|x| (x - NOZ_XTH).abs() < 1e-12).unwrap();
+        let i_throat = fx
+            .xs
+            .iter()
+            .position(|x| (x - NOZ_XTH).abs() < 1e-12)
+            .unwrap();
         assert!(i_throat > 0);
         let (m_in, m_th, m_ex) = (mach_at(1), mach_at(i_throat), mach_at(fx.xs.len() - 2));
         assert!(m_th > m_in);
@@ -669,7 +817,18 @@ mod case_5_nozzle_flow_with_friction_and_heat {
     #[test]
     fn static_p_t_and_mach_profiles_match_the_analytical_heated_nozzle_solution() {
         let fx = nozzle_fixture(Q);
-        compare_profiles(&fx.res, &fx.duct, &fx.xs, &fx.analytic, &ProfileTolerances { p: 0.04, t: 0.03, m: 0.06, m_skip_above: None });
+        compare_profiles(
+            &fx.res,
+            &fx.duct,
+            &fx.xs,
+            &fx.analytic,
+            &ProfileTolerances {
+                p: 0.04,
+                t: 0.03,
+                m: 0.06,
+                m_skip_above: None,
+            },
+        );
     }
 
     #[test]
@@ -678,7 +837,12 @@ mod case_5_nozzle_flow_with_friction_and_heat {
         let mdot = fx.res.branches["b0"].mdot;
         let i_ex = fx.xs.len() - 2;
         let node = &fx.res.nodes[&format!("n{i_ex}")];
-        let m = node_mach(mdot, node.density, node.temperature, (fx.duct.d)(fx.xs[i_ex]));
+        let m = node_mach(
+            mdot,
+            node.density,
+            node.temperature,
+            (fx.duct.d)(fx.xs[i_ex]),
+        );
         let t0 = node.temperature * (1.0 + ((GAMMA - 1.0) / 2.0) * m * m);
         let a = fx.analytic[i_ex];
         assert!(t0 > t1() * (1.0 + ((GAMMA - 1.0) / 2.0) * 0.25 * 0.25));
@@ -692,8 +856,10 @@ mod pipe_friction_factor_and_settings_kinetic_energy {
     use super::*;
 
     fn water_net(nodes: Value, branches: Value, settings: Value) -> NetworkConfig {
-        cfg(json!({ "meta": { "name": "x", "version": 2 }, "settings": settings,
-            "fluid": { "model": "incompressible", "preset": "water" }, "nodes": nodes, "branches": branches }))
+        cfg(
+            json!({ "meta": { "name": "x", "version": 2 }, "settings": settings,
+            "fluid": { "model": "incompressible", "preset": "water" }, "nodes": nodes, "branches": branches }),
+        )
     }
 
     #[test]
@@ -761,7 +927,11 @@ mod pipe_friction_factor_and_settings_kinetic_energy {
         let duct = pipe_duct(f, 0.0, 0.5);
         let xs = [0.0, l / 2.0, l];
         let analytic = integrate(&duct, &xs);
-        let res = solve_duct(&build_duct_network(&duct, &xs, &DuctNetworkOptions::new(analytic[2].p, analytic[2].t)));
+        let res = solve_duct(&build_duct_network(
+            &duct,
+            &xs,
+            &DuctNetworkOptions::new(analytic[2].p, analytic[2].t),
+        ));
         let node = &res.nodes["n1"];
         assert!(node.temperature < t1()); // static T drops
         let mdot = res.branches["b0"].mdot;

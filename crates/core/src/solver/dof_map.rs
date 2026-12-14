@@ -58,7 +58,12 @@ impl DofMap {
     /// internal node index, which energy unknown (if any) enters the coupled
     /// system.
     pub fn new(ctx: &SolverContext, energy_kind_of: impl Fn(usize) -> EnergyKind) -> Self {
-        Self::with_layout(ctx.nodes.len(), &ctx.internal_nodes, ctx.n_branch, energy_kind_of)
+        Self::with_layout(
+            ctx.nodes.len(),
+            &ctx.internal_nodes,
+            ctx.n_branch,
+            energy_kind_of,
+        )
     }
 
     /// The layout for `n_nodes` nodes of which `internal_nodes` (node

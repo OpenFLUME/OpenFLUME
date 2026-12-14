@@ -171,7 +171,11 @@ mod physics_equivalence_one_pipe_vs_ten_segments {
             assert!(rel_diff(resplit.branches[&b.id].mdot, m0) < EQUIV_TOL);
         }
         // Σ segment drops telescopes to the one-pipe drop and to P_IN − P_OUT.
-        let sum_dp: f64 = got.branches.iter().map(|b| resplit.branches[&b.id].d_p).sum();
+        let sum_dp: f64 = got
+            .branches
+            .iter()
+            .map(|b| resplit.branches[&b.id].d_p)
+            .sum();
         assert!(rel_diff(sum_dp, unsplit.branches["main"].d_p) < EQUIV_TOL);
         assert!(rel_diff(unsplit.branches["main"].d_p, P_IN - P_OUT) < EQUIV_TOL);
         // The drop divides uniformly: node pressures lie on the linear profile.
@@ -443,7 +447,10 @@ mod heated_pipe_support {
         assert_validates(&got);
         let resplit = solve(&got);
         assert!(rel_diff(resplit.branches["hp"].mdot, unsplit.branches["hp"].mdot) < EQUIV_TOL);
-        let (before, after) = (unsplit.nodes["hub"].temperature, resplit.nodes["hub"].temperature);
+        let (before, after) = (
+            unsplit.nodes["hub"].temperature,
+            resplit.nodes["hub"].temperature,
+        );
         assert!(before > 310.0 && before < 350.0, "{before}");
         assert!(rel_diff(after, before) < EQUIV_TOL);
     }

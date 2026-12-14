@@ -811,16 +811,22 @@ mod network {
     fn build_front_line(o: FrontLine) -> NetworkConfig {
         let n = o.n_seg;
         let v = vol() * o.vol_scale.unwrap_or(1.0);
-        let mut nodes = vec![json!({ "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN,
-            "quality": 0, "fluidFrontInlet": 1 })];
+        let mut nodes = vec![
+            json!({ "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN,
+            "quality": 0, "fluidFrontInlet": 1 }),
+        ];
         let mut solids = Vec::new();
         let mut conductors = Vec::new();
         for i in 1..=n {
             let p0 = P_IN - ((P_IN - P_OUT) * i as f64) / (n + 1) as f64;
-            nodes.push(json!({ "id": format!("f{i}"), "type": "internal", "x": i as f64 * SEG_L, "y": 0,
-                "pressure": p0, "quality": 1, "volume": v }));
-            solids.push(json!({ "id": format!("s{i}"), "type": "solid", "x": i as f64 * SEG_L, "y": 1,
-                "temperature": 300, "mass": m_seg(), "cp": CP_CU }));
+            nodes.push(
+                json!({ "id": format!("f{i}"), "type": "internal", "x": i as f64 * SEG_L, "y": 0,
+                "pressure": p0, "quality": 1, "volume": v }),
+            );
+            solids.push(
+                json!({ "id": format!("s{i}"), "type": "solid", "x": i as f64 * SEG_L, "y": 1,
+                "temperature": 300, "mass": m_seg(), "cp": CP_CU }),
+            );
             let corr = if o.miropolskii {
                 json!({ "model": "miropolskii", "diameter": D_TUBE, "axialPosition": i as f64 * SEG_L })
             } else {
@@ -841,11 +847,15 @@ mod network {
                 "component": { "type": "pipe", "length": SEG_L, "diameter": D_TUBE, "roughness": 1.5e-6 } }))
             .collect();
         let settings = match o.adaptive {
-            Some((dt_initial, dt_min, dt_max, rel_tol)) => json!({ "mode": "transient", "tolerance": 1e-6,
+            Some((dt_initial, dt_min, dt_max, rel_tol)) => {
+                json!({ "mode": "transient", "tolerance": 1e-6,
                 "maxIterations": 100, "relaxation": 0.8, "endTime": o.end_time, "timeStepping": "adaptive",
-                "adaptive": { "dtInitial": dt_initial, "dtMin": dt_min, "dtMax": dt_max, "relTol": rel_tol } }),
-            None => json!({ "mode": "transient", "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.8,
-                "endTime": o.end_time, "dt": o.dt.unwrap_or(0.25), "timeStepping": "fixed" }),
+                "adaptive": { "dtInitial": dt_initial, "dtMin": dt_min, "dtMax": dt_max, "relTol": rel_tol } })
+            }
+            None => {
+                json!({ "mode": "transient", "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.8,
+                "endTime": o.end_time, "dt": o.dt.unwrap_or(0.25), "timeStepping": "fixed" })
+            }
         };
         decode(json!({
             "meta": { "name": format!("front-net-{n}"), "version": 2 },
@@ -856,11 +866,21 @@ mod network {
     }
 
     fn first_crossing(times: &[f64], series: &[f64], threshold: f64) -> Option<f64> {
-        times.iter().zip(series).find(|(_, v)| **v >= threshold).map(|(t, _)| *t)
+        times
+            .iter()
+            .zip(series)
+            .find(|(_, v)| **v >= threshold)
+            .map(|(t, _)| *t)
     }
 
     fn front_branches(cfg: &NetworkConfig) -> Vec<FluidFrontBranch<'_>> {
-        cfg.branches.iter().map(|b| FluidFrontBranch { from: &b.from, to: &b.to }).collect()
+        cfg.branches
+            .iter()
+            .map(|b| FluidFrontBranch {
+                from: &b.from,
+                to: &b.to,
+            })
+            .collect()
     }
 
     fn fraction<'a>(res: &'a TransientResult, id: &str) -> &'a [f64] {
@@ -869,23 +889,41 @@ mod network {
 
     /// Global tracer budget from the recorded series (right-rectangle,
     /// BE-consistent): Δinventory == ∫ boundary influx.
-    fn assert_budget_closes(cfg: &NetworkConfig, res: &TransientResult, internal: &[&str], vol_of: impl Fn(&str) -> f64) {
+    fn assert_budget_closes(
+        cfg: &NetworkConfig,
+        res: &TransientResult,
+        internal: &[&str],
+        vol_of: impl Fn(&str) -> f64,
+    ) {
         let branches = front_branches(cfg);
         let boundary: Map = [("f0".to_string(), 1.0)].into();
         let set: HashSet<String> = internal.iter().map(|s| s.to_string()).collect();
         let n_t = res.times.len();
         let inventory = |k: usize| -> f64 {
-            internal.iter().map(|id| res.nodes[*id].density[k] * vol_of(id) * fraction(res, id)[k]).sum()
+            internal
+                .iter()
+                .map(|id| res.nodes[*id].density[k] * vol_of(id) * fraction(res, id)[k])
+                .sum()
         };
         let mut influx = 0.0;
         for k in 0..n_t - 1 {
-            let mdots: Vec<f64> = cfg.branches.iter().map(|b| res.branches[&b.id].mdot[k + 1]).collect();
-            let a: Map = internal.iter().map(|id| (id.to_string(), fraction(res, id)[k + 1])).collect();
+            let mdots: Vec<f64> = cfg
+                .branches
+                .iter()
+                .map(|b| res.branches[&b.id].mdot[k + 1])
+                .collect();
+            let a: Map = internal
+                .iter()
+                .map(|id| (id.to_string(), fraction(res, id)[k + 1]))
+                .collect();
             influx += fluid_front_boundary_influx(&branches, &mdots, &a, &boundary, &set)
                 * (res.times[k + 1] - res.times[k]);
         }
         let d_inv = inventory(n_t - 1) - inventory(0);
-        assert!((d_inv - influx).abs() <= 1e-9 * js_max(1.0, d_inv.abs()), "{d_inv} vs {influx}");
+        assert!(
+            (d_inv - influx).abs() <= 1e-9 * js_max(1.0, d_inv.abs()),
+            "{d_inv} vs {influx}"
+        );
     }
 
     /// TS block "fluid-front network: fixed-step 3-segment gated LH2 line"
@@ -894,14 +932,24 @@ mod network {
     fn fixed_step_3_segment_gated_lh2_line_network() {
         const N: usize = 3;
         const VSCALE: f64 = 10.0;
-        let line = |ungated| FrontLine { n_seg: N, end_time: 12.0, dt: Some(0.25), vol_scale: Some(VSCALE), ungated, ..Default::default() };
+        let line = |ungated| FrontLine {
+            n_seg: N,
+            end_time: 12.0,
+            dt: Some(0.25),
+            vol_scale: Some(VSCALE),
+            ungated,
+            ..Default::default()
+        };
         reset_solver_diagnostics();
         let cfg = build_front_line(line(false));
         let res = transient(&cfg);
         let diag: SolverDiagnostics = get_solver_diagnostics();
         let ungated = transient(&build_front_line(line(true)));
         let vol_of = |id: &str| -> f64 {
-            serde_json::to_value(&cfg.nodes.iter().find(|n| n.id == id).unwrap().volume).unwrap().as_f64().unwrap()
+            serde_json::to_value(&cfg.nodes.iter().find(|n| n.id == id).unwrap().volume)
+                .unwrap()
+                .as_f64()
+                .unwrap()
         };
         let internal = ["f1", "f2", "f3"];
         let n_t = res.times.len();
@@ -930,10 +978,23 @@ mod network {
         let boundary: Map = [("f0".to_string(), 1.0)].into();
         let ids: Vec<String> = internal.iter().map(|s| s.to_string()).collect();
         for k in 0..n_t - 1 {
-            let mass_prev: Map = internal.iter().map(|id| (id.to_string(), res.nodes[*id].density[k] * vol_of(id))).collect();
-            let mass_next: Map = internal.iter().map(|id| (id.to_string(), res.nodes[*id].density[k + 1] * vol_of(id))).collect();
-            let a_prev: Map = internal.iter().map(|id| (id.to_string(), fraction(&res, id)[k])).collect();
-            let mdots: Vec<f64> = cfg.branches.iter().map(|b| res.branches[&b.id].mdot[k + 1]).collect();
+            let mass_prev: Map = internal
+                .iter()
+                .map(|id| (id.to_string(), res.nodes[*id].density[k] * vol_of(id)))
+                .collect();
+            let mass_next: Map = internal
+                .iter()
+                .map(|id| (id.to_string(), res.nodes[*id].density[k + 1] * vol_of(id)))
+                .collect();
+            let a_prev: Map = internal
+                .iter()
+                .map(|id| (id.to_string(), fraction(&res, id)[k]))
+                .collect();
+            let mdots: Vec<f64> = cfg
+                .branches
+                .iter()
+                .map(|b| res.branches[&b.id].mdot[k + 1])
+                .collect();
             let out = advect_fluid_front_upwind_be(&FluidFrontAdvectionInput {
                 node_ids: &ids,
                 branches: &branches,
@@ -957,13 +1018,23 @@ mod network {
         for id in internal {
             let h = fraction(&res, id);
             assert!(h.iter().all(|v| (0.0..=1.0).contains(v)));
-            assert!(first_crossing(&res.times, h, 0.9).is_some(), "{id} front never arrived");
+            assert!(
+                first_crossing(&res.times, h, 0.9).is_some(),
+                "{id} front never arrived"
+            );
         }
         for k in [1, 2] {
-            let (a1, a2, a3) = (fraction(&res, "f1")[k], fraction(&res, "f2")[k], fraction(&res, "f3")[k]);
+            let (a1, a2, a3) = (
+                fraction(&res, "f1")[k],
+                fraction(&res, "f2")[k],
+                fraction(&res, "f3")[k],
+            );
             assert!(a1 > a2 && a2 > a3);
         }
-        let t9: Vec<f64> = internal.iter().map(|id| first_crossing(&res.times, fraction(&res, id), 0.9).unwrap()).collect();
+        let t9: Vec<f64> = internal
+            .iter()
+            .map(|id| first_crossing(&res.times, fraction(&res, id), 0.9).unwrap())
+            .collect();
         assert!(t9[0] < t9[1]);
         assert!(t9[1] <= t9[2]);
         assert!(t9[2] > t9[0]);
@@ -972,8 +1043,14 @@ mod network {
         }
 
         // gate action: no wall cooling while closed; ungated twin cools
-        let (gc, uc) = (res.conductors.as_ref().unwrap(), ungated.conductors.as_ref().unwrap());
-        let (gs, us) = (res.solid_nodes.as_ref().unwrap(), ungated.solid_nodes.as_ref().unwrap());
+        let (gc, uc) = (
+            res.conductors.as_ref().unwrap(),
+            ungated.conductors.as_ref().unwrap(),
+        );
+        let (gs, us) = (
+            res.solid_nodes.as_ref().unwrap(),
+            ungated.solid_nodes.as_ref().unwrap(),
+        );
         for i in 1..=N {
             let c = format!("conv{i}");
             assert_eq!(gc[&c].heat_transfer_coeff.as_ref().unwrap()[0], 0.0);
@@ -993,7 +1070,11 @@ mod network {
             let a_hist = fraction(&res, &format!("f{i}"));
             let h = &tt[&format!("conv{i}")];
             let t_a = first_crossing(&res.times, a_hist, 0.5).unwrap();
-            let latch: Vec<f64> = h.rewet_latched.iter().map(|v| if *v { 1.0 } else { 0.0 }).collect();
+            let latch: Vec<f64> = h
+                .rewet_latched
+                .iter()
+                .map(|v| if *v { 1.0 } else { 0.0 })
+                .collect();
             let t_latch = first_crossing(&res.times, &latch, 0.5);
             let t_f = first_crossing(&res.times, &h.f_wet, 1e-9);
             assert!(t_a > 0.0);
@@ -1007,7 +1088,7 @@ mod network {
             // (quality 1) at some point before the front half-crossing.
             let q = res.nodes[&format!("f{i}")].quality.as_ref().unwrap();
             let k_a = a_hist.iter().position(|v| *v > 0.5).unwrap();
-            assert!(q[..k_a].iter().any(|v| *v == 1.0));
+            assert!(q[..k_a].contains(&1.0));
         }
     }
 
@@ -1016,7 +1097,12 @@ mod network {
     #[test]
     fn adaptive_run_with_rejected_trials_and_accepted_step_immutability() {
         reset_solver_diagnostics();
-        let cfg = build_front_line(FrontLine { n_seg: 3, end_time: 11.0, adaptive: Some((0.25, 0.05, 1.0, 1e-3)), ..Default::default() });
+        let cfg = build_front_line(FrontLine {
+            n_seg: 3,
+            end_time: 11.0,
+            adaptive: Some((0.25, 0.05, 1.0, 1e-3)),
+            ..Default::default()
+        });
         let res = transient(&cfg);
         let diag = get_solver_diagnostics();
         let stats = res.stats.as_ref().unwrap();
@@ -1034,17 +1120,26 @@ mod network {
 
         // Direct: solve_state_step (Newton + h-map refreshes) leaves the
         // accepted a frozen; only the commit advances it.
-        let cfg = build_front_line(FrontLine { n_seg: 2, end_time: 0.5, dt: Some(0.25), vol_scale: Some(10.0), ..Default::default() });
+        let cfg = build_front_line(FrontLine {
+            n_seg: 2,
+            end_time: 0.5,
+            dt: Some(0.25),
+            vol_scale: Some(10.0),
+            ..Default::default()
+        });
         let mut ctx = build_solver_context(&cfg).unwrap();
         let mut st = create_initial_state(&ctx, &cfg).unwrap();
         apply_boundary_conditions(&ctx, &mut st, 0.0).unwrap();
         update_fluid_front_states(&mut ctx, &st, None, None);
-        let a_of = |ctx: &openflume_core::solver::SolverContext| ctx.corr.fluid_front.as_ref().unwrap().a.clone();
+        let a_of = |ctx: &openflume_core::solver::SolverContext| {
+            ctx.corr.fluid_front.as_ref().unwrap().a.clone()
+        };
         assert_eq!(a_of(&ctx).values().copied().collect::<Vec<_>>(), [0.0, 0.0]);
         let prev = st.clone();
         apply_boundary_conditions(&ctx, &mut st, 0.25).unwrap();
         let frozen = a_of(&ctx);
-        let step = |ctx: &mut openflume_core::solver::SolverContext, s: &mut openflume_core::solver::StepState| {
+        let step = |ctx: &mut openflume_core::solver::SolverContext,
+                    s: &mut openflume_core::solver::StepState| {
             let mut o = SolveStepOptions::new(1e-6, 100, 0.8);
             o.dt = Some(0.25);
             o.t = Some(0.25);
@@ -1068,8 +1163,10 @@ mod network {
     #[test]
     fn flow_reversal_warm_vapor_line_pressure_swap_network() {
         reset_solver_diagnostics();
-        let pipe = |id: &str, f: &str, t: &str| json!({ "id": id, "from": f, "to": t,
-            "component": { "type": "pipe", "length": SEG_L, "diameter": D_TUBE, "roughness": 1.5e-6 } });
+        let pipe = |id: &str, f: &str, t: &str| {
+            json!({ "id": id, "from": f, "to": t,
+            "component": { "type": "pipe", "length": SEG_L, "diameter": D_TUBE, "roughness": 1.5e-6 } })
+        };
         // Warm 300 K vapor line: f0 drives forward at 2.5 bar for 5 s, then
         // the pressure ordering swaps.
         let cfg = decode(json!({
@@ -1117,12 +1214,24 @@ mod network {
     #[test]
     fn backward_compatibility_no_front_field_without_the_opt_in_flag() {
         // ttWf without the flag: no fluidFront field.
-        let r1 = transient(&build_front_line(FrontLine { n_seg: 1, end_time: 0.5, dt: Some(0.25), ungated: true, ..Default::default() }));
+        let r1 = transient(&build_front_line(FrontLine {
+            n_seg: 1,
+            end_time: 0.5,
+            dt: Some(0.25),
+            ungated: true,
+            ..Default::default()
+        }));
         assert!(r1.converged);
         assert!(r1.fluid_front.is_none());
         assert!(r1.tt_wf.is_some());
         // non-ttWf model: no fluidFront field
-        let r2 = transient(&build_front_line(FrontLine { n_seg: 1, end_time: 0.5, dt: Some(0.25), miropolskii: true, ..Default::default() }));
+        let r2 = transient(&build_front_line(FrontLine {
+            n_seg: 1,
+            end_time: 0.5,
+            dt: Some(0.25),
+            miropolskii: true,
+            ..Default::default()
+        }));
         assert!(r2.converged);
         assert!(r2.fluid_front.is_none());
         assert!(r2.tt_wf.is_none());

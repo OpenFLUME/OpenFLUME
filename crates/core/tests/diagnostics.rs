@@ -268,6 +268,9 @@ mod solver_diagnostics_counters {
         assert_eq!(diag.h_floor_clamp_count, 0);
         // safe_state_ph never leaves the primary path — in particular the
         // physically-wrong last-resort tier never fires.
-        assert_eq!(diag.state_ph_fallback_count, StatePhFallbackTiers::default());
+        assert_eq!(
+            diag.state_ph_fallback_count,
+            StatePhFallbackTiers::default()
+        );
     }
 }

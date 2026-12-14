@@ -357,13 +357,20 @@ mod time_table_specs_validation {
         let err = probe_thermal_subsystem(
             &ctx,
             &state,
-            ThermalOptions { dt: Some(1.0), prev_state: Some(&state), t: None },
+            ThermalOptions {
+                dt: Some(1.0),
+                prev_state: Some(&state),
+                t: None,
+            },
             None,
             None,
         )
         .unwrap_err()
         .to_string();
-        assert!(err.contains("timeTable requires a transient solve time"), "{err}");
+        assert!(
+            err.contains("timeTable requires a transient solve time"),
+            "{err}"
+        );
         // Steady solve bypassing validation, with ONLY a k time table
         // (constant cp): the conductance read errors, naming the conductor.
         let mut doc = time_table_network();
@@ -373,15 +380,19 @@ mod time_table_specs_validation {
             { "id": "amb", "type": "ambient", "x": 1, "y": 5, "temperature": 300 },
         ]);
         let steady = decode_network_config(&doc).unwrap();
-        let err = solve_steady(&steady, SteadyOptions::default()).unwrap_err().to_string();
-        assert!(err.contains("c1") && err.contains("timeTable requires a transient solve time"), "{err}");
+        let err = solve_steady(&steady, SteadyOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("c1") && err.contains("timeTable requires a transient solve time"),
+            "{err}"
+        );
     }
 }
 
 /* ============================================================================
  * Solver-dependent cases (pending)
  * ========================================================================== */
-
 
 fn cfg(doc: Value) -> openflume_core::schema::NetworkConfig {
     decode_network_config(&doc).unwrap()
@@ -454,11 +465,19 @@ mod expression_k_in_steady_solves {
         // PiecewiseLinearProperty path) → the solves must agree bitwise.
         let knots = sample("150 + 0.4 * T", [77.0, 400.0], K).knots().to_vec();
         assert_eq!(knots.len(), 2); // linear → endpoints only
-        let r_expr = solve_steady_doc(series_config(json!({ "expression": "150 + 0.4 * T", "tRange": [77, 400] })));
+        let r_expr = solve_steady_doc(series_config(
+            json!({ "expression": "150 + 0.4 * T", "tRange": [77, 400] }),
+        ));
         let r_table = solve_steady_doc(series_config(json!({ "table": knots })));
-        assert_eq!(r_expr.solid_nodes.as_ref().unwrap()["s1"].temperature, r_table.solid_nodes.as_ref().unwrap()["s1"].temperature);
+        assert_eq!(
+            r_expr.solid_nodes.as_ref().unwrap()["s1"].temperature,
+            r_table.solid_nodes.as_ref().unwrap()["s1"].temperature
+        );
         for c in ["cond1", "conv1"] {
-            assert_eq!(r_expr.conductors.as_ref().unwrap()[c].heat_rate, r_table.conductors.as_ref().unwrap()[c].heat_rate);
+            assert_eq!(
+                r_expr.conductors.as_ref().unwrap()[c].heat_rate,
+                r_table.conductors.as_ref().unwrap()[c].heat_rate
+            );
         }
     }
 
@@ -471,7 +490,9 @@ mod expression_k_in_steady_solves {
                 [t, f(t)]
             })
             .collect();
-        let r_expr = solve_steady_doc(series_config(json!({ "expression": "150 + 0.004 * T * T", "tRange": [4, 400] })));
+        let r_expr = solve_steady_doc(series_config(
+            json!({ "expression": "150 + 0.004 * T * T", "tRange": [4, 400] }),
+        ));
         let r_table = solve_steady_doc(series_config(json!({ "table": dense })));
         let q_e = r_expr.conductors.as_ref().unwrap()["cond1"].heat_rate;
         let q_t = r_table.conductors.as_ref().unwrap()["cond1"].heat_rate;
@@ -480,7 +501,9 @@ mod expression_k_in_steady_solves {
 
     #[test]
     fn a_constant_valued_expression_matches_the_legacy_constant_within_1e_9() {
-        let r_expr = solve_steady_doc(series_config(json!({ "expression": "10", "tRange": [4, 600] })));
+        let r_expr = solve_steady_doc(series_config(
+            json!({ "expression": "10", "tRange": [4, 600] }),
+        ));
         let r_const = solve_steady_doc(series_config(json!(10)));
         let (a, b) = (
             r_expr.solid_nodes.as_ref().unwrap()["s1"].temperature,
@@ -543,11 +566,22 @@ mod expression_cp_in_transient_solves {
 mod thermal_subsystem_jacobian_with_expression_derived_curves {
     use super::*;
     use openflume_core::solver::{
-        SolverContext, ThermalOptions, build_solver_context, create_initial_state, probe_thermal_subsystem,
+        SolverContext, ThermalOptions, build_solver_context, create_initial_state,
+        probe_thermal_subsystem,
     };
 
-    const PROBE_T: [(&str, f64); 4] = [("sA", 83.37), ("sB", 145.71), ("sC", 251.13), ("sD", 350.99)];
-    const PREV_T: [(&str, f64); 4] = [("sA", 95.13), ("sB", 140.53), ("sC", 240.27), ("sD", 320.41)];
+    const PROBE_T: [(&str, f64); 4] = [
+        ("sA", 83.37),
+        ("sB", 145.71),
+        ("sC", 251.13),
+        ("sD", 350.99),
+    ];
+    const PREV_T: [(&str, f64); 4] = [
+        ("sA", 95.13),
+        ("sB", 140.53),
+        ("sC", 240.27),
+        ("sD", 320.41),
+    ];
     const DT: f64 = 10.0;
     const FD_DELTA: f64 = 2e-3;
 
@@ -581,7 +615,11 @@ mod thermal_subsystem_jacobian_with_expression_derived_curves {
         cfg(d)
     }
 
-    fn set_solids(ctx: &SolverContext, st: &mut openflume_core::solver::StepState, vals: &[(&str, f64)]) {
+    fn set_solids(
+        ctx: &SolverContext,
+        st: &mut openflume_core::solver::StepState,
+        vals: &[(&str, f64)],
+    ) {
         for (id, v) in vals {
             st.solid_t[ctx.solid_node_index[*id]] = *v;
         }
@@ -605,8 +643,14 @@ mod thermal_subsystem_jacobian_with_expression_derived_curves {
         probes.push((t("sA") + t("sB")) / 2.0);
         probes.push((t("sC") + t("sD")) / 2.0);
         for tp in probes {
-            let d = knots.iter().map(|k| (k - tp).abs()).fold(f64::INFINITY, f64::min);
-            assert!(d > 0.02, "probe temperature {tp} too close to a knot ({d} K)");
+            let d = knots
+                .iter()
+                .map(|k| (k - tp).abs())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                d > 0.02,
+                "probe temperature {tp} too close to a knot ({d} K)"
+            );
         }
     }
 
@@ -615,7 +659,14 @@ mod thermal_subsystem_jacobian_with_expression_derived_curves {
         let config = config();
         let ctx = build_solver_context(&config).unwrap();
         // The expression specs must have resolved to curves at context build.
-        assert!(ctx.conductors.iter().find(|c| c.id == "cAB").unwrap().k_curve.is_some());
+        assert!(
+            ctx.conductors
+                .iter()
+                .find(|c| c.id == "cAB")
+                .unwrap()
+                .k_curve
+                .is_some()
+        );
         for id in ["sA", "sD"] {
             assert!(ctx.solid_cp_curves[ctx.solid_node_index[id]].is_some());
         }
@@ -623,28 +674,49 @@ mod thermal_subsystem_jacobian_with_expression_derived_curves {
         set_solids(&ctx, &mut state, &PROBE_T);
         let mut prev = create_initial_state(&ctx, &config).unwrap();
         set_solids(&ctx, &mut prev, &PREV_T);
-        let opts = || ThermalOptions { dt: Some(DT), prev_state: Some(&prev), t: None };
+        let opts = || ThermalOptions {
+            dt: Some(DT),
+            prev_state: Some(&prev),
+            t: None,
+        };
 
         let probe = probe_thermal_subsystem(&ctx, &state, opts(), None, None).unwrap();
         let n = ctx.n_solid;
-        let t0: Vec<f64> = ctx.solid_ids.iter().map(|id| PROBE_T.iter().find(|(i, _)| i == id).unwrap().1).collect();
+        let t0: Vec<f64> = ctx
+            .solid_ids
+            .iter()
+            .map(|id| PROBE_T.iter().find(|(i, _)| i == id).unwrap().1)
+            .collect();
         let mut jfd = vec![vec![0.0; n]; n];
         for k in 0..n {
             let (mut tp, mut tm) = (t0.clone(), t0.clone());
             tp[k] += FD_DELTA;
             tm[k] -= FD_DELTA;
-            let fp = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tp)).unwrap().f;
-            let fm = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tm)).unwrap().f;
+            let fp = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tp))
+                .unwrap()
+                .f;
+            let fm = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tm))
+                .unwrap()
+                .f;
             for i in 0..n {
                 jfd[i][k] = (fp[i] - fm[i]) / (2.0 * FD_DELTA);
             }
         }
         for i in 0..n {
-            let row_scale = (0..n).map(|k| probe.j[i][k].abs().max(jfd[i][k].abs())).fold(0.0, f64::max);
+            let row_scale = (0..n)
+                .map(|k| probe.j[i][k].abs().max(jfd[i][k].abs()))
+                .fold(0.0, f64::max);
             for k in 0..n {
                 let tol = (1e-9 * row_scale).max(1e-5 * probe.j[i][k].abs().max(jfd[i][k].abs()));
                 let mm = (probe.j[i][k] - jfd[i][k]).abs() / tol;
-                assert!(mm < 1.0, "J[{}][{}]: analytic={} fd={} (margin {mm})", probe.ids[i], probe.ids[k], probe.j[i][k], jfd[i][k]);
+                assert!(
+                    mm < 1.0,
+                    "J[{}][{}]: analytic={} fd={} (margin {mm})",
+                    probe.ids[i],
+                    probe.ids[k],
+                    probe.j[i][k],
+                    jfd[i][k]
+                );
             }
         }
     }
@@ -667,7 +739,9 @@ mod time_table_cadence {
         let (m, q, dt, steps) = (2.0, 1000.0, 1.0, 15usize);
         // cp(t) = 100 + 20·t for t ≤ 10 s, clamped to 300 after.
         let cp_of = |t: f64| if t <= 10.0 { 100.0 + 20.0 * t } else { 300.0 };
-        let trace = solve_transient_doc(cp_config()).solid_nodes.unwrap()["mass"].temperature.clone();
+        let trace = solve_transient_doc(cp_config()).solid_nodes.unwrap()["mass"]
+            .temperature
+            .clone();
         assert_eq!(trace.len(), steps + 1);
         // T_n = T_{n−1} + Q·dt/(m·cp(t_n)): the END-of-step value (backward
         // Euler); step 1 uses cp(1) = 120, NOT cp(0) = 100.
@@ -675,7 +749,9 @@ mod time_table_cadence {
         for n in 1..=steps {
             reference.push(reference[n - 1] + (q * dt) / (m * cp_of(n as f64 * dt)));
         }
-        let worst = (1..=steps).map(|n| (trace[n] - reference[n]).abs()).fold(0.0, f64::max);
+        let worst = (1..=steps)
+            .map(|n| (trace[n] - reference[n]).abs())
+            .fold(0.0, f64::max);
         assert!(worst < 1e-6, "{worst:e}");
         assert_close(trace[1], 300.0 + (q * dt) / (m * 120.0), 6);
     }
@@ -712,13 +788,10 @@ mod time_table_cadence {
             )
         };
         let res = solve_transient_doc(doc(json!({ "timeTable": [[0, 10], [10, 1010]] })));
-        let curve = resolve_solid_time_property(
-            &time_table(&[[0.0, 10.0], [10.0, 1010.0]]),
-            K,
-            "cd",
-        )
-        .unwrap()
-        .unwrap();
+        let curve =
+            resolve_solid_time_property(&time_table(&[[0.0, 10.0], [10.0, 1010.0]]), K, "cd")
+                .unwrap()
+                .unwrap();
         let heat = &res.conductors.as_ref().unwrap()["cd"].heat_rate;
         assert_eq!(heat.len(), res.times.len());
         for (i, t) in res.times.iter().enumerate() {
@@ -762,7 +835,13 @@ mod time_table_cadence {
     fn adaptive_rejected_trials_leave_no_trace() {
         let res = solve_transient_doc(adaptive_config());
         assert!(res.stats.as_ref().unwrap().rejected_steps > 0); // vacuous otherwise
-        let cp_of = |t: f64| if t <= 0.7 { 200.0 + (200.0 / 0.7) * t } else { 400.0 };
+        let cp_of = |t: f64| {
+            if t <= 0.7 {
+                200.0 + (200.0 / 0.7) * t
+            } else {
+                400.0
+            }
+        };
         let q = 800.0;
         // The accepted step is the step-doubling pair: TWO half-steps, cp
         // frozen at t+dt/2 and t+dt respectively.
@@ -774,7 +853,9 @@ mod time_table_cadence {
             let t_half = reference[i - 1] + (q * (dt / 2.0)) / cp_of(t_mid);
             reference.push(t_half + (q * (dt / 2.0)) / cp_of(res.times[i]));
         }
-        let worst = (1..res.times.len()).map(|i| (trace[i] - reference[i]).abs()).fold(0.0, f64::max);
+        let worst = (1..res.times.len())
+            .map(|i| (trace[i] - reference[i]).abs())
+            .fold(0.0, f64::max);
         assert!(worst < 1e-8, "{worst:e}");
     }
 }

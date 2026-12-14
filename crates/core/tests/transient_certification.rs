@@ -47,7 +47,13 @@ fn does_not_certify_a_step_whose_momentum_rows_cannot_be_balanced() {
 fn certifies_the_same_network_once_its_initial_condition_is_consistent() {
     let res = transient_json(closed_valve_column(Some(0.0)));
     assert!(res.converged);
-    assert!(res.step_residuals_scaled.as_ref().unwrap().iter().all(|v| *v < SCALED_BAR));
+    assert!(
+        res.step_residuals_scaled
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|v| *v < SCALED_BAR)
+    );
     for m in &res.branches["line"].mdot {
         assert!(m.abs() < 1e-3);
     }

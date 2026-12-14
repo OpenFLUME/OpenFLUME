@@ -66,10 +66,14 @@ fn db_hand_calc(fluid: &SharedFluid, p: f64, h_node: f64, gnode: f64, d: f64) ->
     (nu * k) / d
 }
 
-
 /// Water wall-heated pipe: flowSource 0.5 kg/s → mid → pipe (L 2, D 0.03) →
 /// out, wall solid with 5 kW heat input, `conv1` mid → wall.
-fn water_pipe_config(d: f64, correlation: serde_json::Value, fluid_name: &str, t: f64) -> serde_json::Value {
+fn water_pipe_config(
+    d: f64,
+    correlation: serde_json::Value,
+    fluid_name: &str,
+    t: f64,
+) -> serde_json::Value {
     use serde_json::json;
     json!({
         "meta": { "name": "db-test", "version": 2 },
@@ -92,14 +96,19 @@ fn water_pipe_config(d: f64, correlation: serde_json::Value, fluid_name: &str, t
 
 fn solve_ok(doc: serde_json::Value) -> openflume_core::schema::SteadyResult {
     let c = support::solve::cfg(doc);
-    assert_eq!(openflume_core::validate::validate_network(&c), Vec::<String>::new());
+    assert_eq!(
+        openflume_core::validate::validate_network(&c),
+        Vec::<String>::new()
+    );
     let r = support::solve::steady(&c);
     assert!(r.converged);
     r
 }
 
 fn conv_h(r: &openflume_core::schema::SteadyResult) -> f64 {
-    r.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff.unwrap()
+    r.conductors.as_ref().unwrap()["conv1"]
+        .heat_transfer_coeff
+        .unwrap()
 }
 
 /* =============================================================================
@@ -204,7 +213,8 @@ mod dittus_boelter_correlation {
         let h_reported = conv_h(&res);
         assert!((h_reported - h_calc).abs() / h_calc < 0.01);
         let q = res.conductors.as_ref().unwrap()["conv1"].heat_rate;
-        let d_t = res.nodes["mid"].temperature - res.solid_nodes.as_ref().unwrap()["wall"].temperature;
+        let d_t =
+            res.nodes["mid"].temperature - res.solid_nodes.as_ref().unwrap()["wall"].temperature;
         assert!((q - h_reported * 0.01 * d_t).abs() < 0.5e-9);
     }
 }
@@ -262,7 +272,12 @@ mod custom_correlation_model_dittus_boelter_equivalence {
         use serde_json::json;
         let d = 0.03;
         let a_flow = flow_area(d);
-        let builtin = solve_ok(water_pipe_config(d, json!({ "model": "dittusBoelter", "diameter": d, "flowArea": a_flow }), "Water", 350.0));
+        let builtin = solve_ok(water_pipe_config(
+            d,
+            json!({ "model": "dittusBoelter", "diameter": d, "flowArea": a_flow }),
+            "Water",
+            350.0,
+        ));
         let custom = solve_ok(water_pipe_config(
             d,
             json!({ "model": "custom", "expression": DB_EXPR, "diameter": d, "flowArea": a_flow }),
@@ -352,7 +367,8 @@ mod miropolskii_correlation {
     }
 
     #[test]
-    fn two_phase_solve_reported_h_matches_hand_calc_within_1_percent_and_h_increases_with_mass_flux() {
+    fn two_phase_solve_reported_h_matches_hand_calc_within_1_percent_and_h_increases_with_mass_flux()
+     {
         use serde_json::json;
         let build = |mdot: f64| {
             json!({
@@ -421,8 +437,14 @@ mod miropolskii_single_phase_fallback {
         use serde_json::json;
         let (p, t, d, mdot) = (2e5, 350.0, 0.03, 0.5);
         let a = flow_area(d);
-        let mut doc = water_pipe_config(d, json!({ "model": "miropolskii", "diameter": d, "flowArea": a }), "Water", t);
-        doc["solidNodes"][0] = json!({ "id": "wall", "type": "solid", "x": 1, "y": 1, "temperature": 400 });
+        let mut doc = water_pipe_config(
+            d,
+            json!({ "model": "miropolskii", "diameter": d, "flowArea": a }),
+            "Water",
+            t,
+        );
+        doc["solidNodes"][0] =
+            json!({ "id": "wall", "type": "solid", "x": 1, "y": 1, "temperature": 400 });
         let _ = p;
         let res = solve_ok(doc);
         assert_eq!(res.nodes["mid"].phase.as_deref(), Some("liquid"));
@@ -516,16 +538,30 @@ mod mini_chilldown_sanity {
         use serde_json::json;
         let (p, mdot) = (101325.0, 0.1);
         // Vary diameter per segment so G and h vary along the line.
-        let segs = [("n1", "w1", 0.025_f64), ("n2", "w2", 0.02), ("n3", "w3", 0.015)];
-        let mut nodes = vec![json!({ "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": p, "quality": 0.2 })];
-        let mut branches = vec![json!({ "id": "b0", "from": "in", "to": "n1", "component": { "type": "flowSource", "massFlow": mdot } })];
+        let segs = [
+            ("n1", "w1", 0.025_f64),
+            ("n2", "w2", 0.02),
+            ("n3", "w3", 0.015),
+        ];
+        let mut nodes = vec![
+            json!({ "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": p, "quality": 0.2 }),
+        ];
+        let mut branches = vec![
+            json!({ "id": "b0", "from": "in", "to": "n1", "component": { "type": "flowSource", "massFlow": mdot } }),
+        ];
         let (mut solids, mut conductors) = (Vec::new(), Vec::new());
         for (i, (id, wall, d)) in segs.iter().enumerate() {
             nodes.push(json!({ "id": id, "type": "internal", "pressure": p, "quality": 0.2, "volume": 1e-4 }));
-            let to = if i == segs.len() - 1 { "out" } else { segs[i + 1].0 };
+            let to = if i == segs.len() - 1 {
+                "out"
+            } else {
+                segs[i + 1].0
+            };
             branches.push(json!({ "id": format!("b{}", i + 1), "from": id, "to": to,
                 "component": { "type": "pipe", "length": 0.1, "diameter": d, "roughness": 1e-5 } }));
-            solids.push(json!({ "id": wall, "type": "solid", "temperature": 300, "mass": 0.05, "cp": 800 }));
+            solids.push(
+                json!({ "id": wall, "type": "solid", "temperature": 300, "mass": 0.05, "cp": 800 }),
+            );
             conductors.push(json!({ "id": format!("c{}", &id[1..]), "from": id, "to": wall, "type": { "kind": "convection",
                 "area": 0.005, "correlation": { "model": "miropolskii", "diameter": d, "flowArea": flow_area(*d) } } }));
         }
@@ -536,7 +572,10 @@ mod mini_chilldown_sanity {
             "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
             "nodes": nodes, "branches": branches, "solidNodes": solids, "conductors": conductors
         }));
-        assert_eq!(openflume_core::validate::validate_network(&c), Vec::<String>::new());
+        assert_eq!(
+            openflume_core::validate::validate_network(&c),
+            Vec::<String>::new()
+        );
         let res = support::solve::transient(&c);
         assert!(res.converged);
         // No NaN in wall temperatures; walls cool monotonically.
@@ -550,9 +589,17 @@ mod mini_chilldown_sanity {
         // Effective h varies along the line at the final step.
         let hs: Vec<f64> = segs
             .iter()
-            .map(|(id, _, _)| *res.conductors.as_ref().unwrap()[&format!("c{}", &id[1..])].heat_transfer_coeff.as_ref().unwrap().last().unwrap())
+            .map(|(id, _, _)| {
+                *res.conductors.as_ref().unwrap()[&format!("c{}", &id[1..])]
+                    .heat_transfer_coeff
+                    .as_ref()
+                    .unwrap()
+                    .last()
+                    .unwrap()
+            })
             .collect();
-        let range = hs.iter().copied().fold(f64::NEG_INFINITY, f64::max) - hs.iter().copied().fold(f64::INFINITY, f64::min);
+        let range = hs.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            - hs.iter().copied().fold(f64::INFINITY, f64::min);
         assert!(range > 0.0);
     }
 }

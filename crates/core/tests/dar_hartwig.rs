@@ -1185,10 +1185,14 @@ mod bit_identity_of_existing_models {
     fn miropolskii_two_phase_transient_reproduces_exact_pre_change_digits() {
         let dd = 0.015875_f64;
         let afl2 = (std::f64::consts::PI / 4.0) * dd * dd;
-        let conv = |id: &str, from: &str, to: &str| json!({ "id": id, "from": from, "to": to,
-            "type": { "kind": "convection", "area": 0.005, "correlation": { "model": "miropolskii", "diameter": dd, "flowArea": afl2 } } });
-        let pipe = |id: &str, from: &str, to: &str| json!({ "id": id, "from": from, "to": to,
-            "component": { "type": "pipe", "length": 0.5, "diameter": dd, "roughness": 1.5e-6 } });
+        let conv = |id: &str, from: &str, to: &str| {
+            json!({ "id": id, "from": from, "to": to,
+            "type": { "kind": "convection", "area": 0.005, "correlation": { "model": "miropolskii", "diameter": dd, "flowArea": afl2 } } })
+        };
+        let pipe = |id: &str, from: &str, to: &str| {
+            json!({ "id": id, "from": from, "to": to,
+            "component": { "type": "pipe", "length": 0.5, "diameter": dd, "roughness": 1.5e-6 } })
+        };
         let rt = transient(&cfg(json!({
             "meta": { "name": "dh-bitid", "version": 2 },
             "settings": { "mode": "transient", "dt": 0.5, "endTime": 2, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.5 },
@@ -1223,21 +1227,84 @@ mod bit_identity_of_existing_models {
         let solids = rt.solid_nodes.as_ref().unwrap();
         let c1 = &rt.conductors.as_ref().unwrap()["c1"];
         let m1 = &rt.nodes["m1"];
-        expect_golden_trace(&solids["w1"].temperature,
-            &[250.0, 248.1318359054469, 246.33683079985227, 244.5593191303614, 242.8010865507715], GOLDEN_REL_TOL);
-        expect_golden_trace(&solids["w2"].temperature,
-            &[250.0, 247.99023628332407, 246.1577345960308, 244.3407590130666, 242.54303566789494], GOLDEN_REL_TOL);
-        expect_golden_trace(c1.heat_transfer_coeff.as_ref().unwrap(),
-            &[90.81838218567584, 92.17931277821674, 89.5339986169411, 89.6813103226151, 89.68273020710521], tol);
-        expect_golden_trace(&c1.heat_rate,
-            &[-72.81023458383926, -74.72448511738017, -71.78493495728279, -71.10624165100933, -70.31899654982645], tol);
-        expect_golden_trace(&m1.pressure,
-            &[350000.0, 251814.08179956267, 251368.52937083866, 251355.5656651236, 251353.21261500122], tol);
-        expect_golden_trace(&m1.temperature,
-            &[89.65749481205114, 86.00329997859065, 85.98448182367225, 85.98393392420137, 85.98383447238784], tol);
+        expect_golden_trace(
+            &solids["w1"].temperature,
+            &[
+                250.0,
+                248.1318359054469,
+                246.33683079985227,
+                244.5593191303614,
+                242.8010865507715,
+            ],
+            GOLDEN_REL_TOL,
+        );
+        expect_golden_trace(
+            &solids["w2"].temperature,
+            &[
+                250.0,
+                247.99023628332407,
+                246.1577345960308,
+                244.3407590130666,
+                242.54303566789494,
+            ],
+            GOLDEN_REL_TOL,
+        );
+        expect_golden_trace(
+            c1.heat_transfer_coeff.as_ref().unwrap(),
+            &[
+                90.81838218567584,
+                92.17931277821674,
+                89.5339986169411,
+                89.6813103226151,
+                89.68273020710521,
+            ],
+            tol,
+        );
+        expect_golden_trace(
+            &c1.heat_rate,
+            &[
+                -72.81023458383926,
+                -74.72448511738017,
+                -71.78493495728279,
+                -71.10624165100933,
+                -70.31899654982645,
+            ],
+            tol,
+        );
+        expect_golden_trace(
+            &m1.pressure,
+            &[
+                350000.0,
+                251814.08179956267,
+                251368.52937083866,
+                251355.5656651236,
+                251353.21261500122,
+            ],
+            tol,
+        );
+        expect_golden_trace(
+            &m1.temperature,
+            &[
+                89.65749481205114,
+                86.00329997859065,
+                85.98448182367225,
+                85.98393392420137,
+                85.98383447238784,
+            ],
+            tol,
+        );
         let q = m1.quality.as_ref().unwrap();
-        expect_golden_trace(&q,
-            &[0.09999999999999992, 0.15408101982052433, 0.159404205479823, 0.1600913986723134, 0.16014107939023123], tol);
+        expect_golden_trace(
+            q,
+            &[
+                0.09999999999999992,
+                0.15408101982052433,
+                0.159404205479823,
+                0.1600913986723134,
+                0.16014107939023123,
+            ],
+            tol,
+        );
     }
 }
 
@@ -1292,7 +1359,11 @@ mod lh2_chilldown_smoke_darr_hartwig_selected {
         assert!(tw[n - 1] < 250.0);
         // Wall never below its local fluid temperature (physical asymptote).
         assert!(tw[n - 1] > res.nodes["f1"].temperature[n - 1] - 0.5);
-        for h in res.conductors.as_ref().unwrap()["c1"].heat_transfer_coeff.as_ref().unwrap() {
+        for h in res.conductors.as_ref().unwrap()["c1"]
+            .heat_transfer_coeff
+            .as_ref()
+            .unwrap()
+        {
             assert!(h.is_finite() && *h > 0.0 && *h < 5e4, "{h}");
         }
         let diag = get_solver_diagnostics();
@@ -1314,18 +1385,21 @@ mod lh2_chilldown_smoke_darr_hartwig_selected {
         let (b0m, b1m) = (&res.branches["b0"].mdot, &res.branches["b1"].mdot);
         let f1n = &res.nodes["f1"];
         let sweep_at = |i: usize| {
-            darr_hartwig_heat_flux(real, &DarrHartwigHeatFluxArgs {
-                p: f1n.pressure[i],
-                h_node: f1n.properties.enthalpy.as_ref().unwrap()[i],
-                t_node: f1n.temperature[i],
-                tw: tw[i],
-                // massFluxAtNode: ½·Σ|ṁ| over attached branches / flowArea
-                g: (0.5 * (b0m[i].abs() + b1m[i].abs())) / afl3,
-                d: dd,
-                l: seg_l,
-                inlet_liquid_reynolds: None,
-                latched: false,
-            })
+            darr_hartwig_heat_flux(
+                real,
+                &DarrHartwigHeatFluxArgs {
+                    p: f1n.pressure[i],
+                    h_node: f1n.properties.enthalpy.as_ref().unwrap()[i],
+                    t_node: f1n.temperature[i],
+                    tw: tw[i],
+                    // massFluxAtNode: ½·Σ|ṁ| over attached branches / flowArea
+                    g: (0.5 * (b0m[i].abs() + b1m[i].abs())) / afl3,
+                    d: dd,
+                    l: seg_l,
+                    inlet_liquid_reynolds: None,
+                    latched: false,
+                },
+            )
         };
         let r0 = sweep_at(0).unwrap();
         assert!(r0.clamps.contains(&DhClampKind::Relin));

@@ -9,14 +9,14 @@
 
 mod support;
 
-use openflume_core::schema::NetworkConfig;
-use openflume_core::validate::validate_network;
-use serde_json::json;
-use support::solve::{cfg, steady};
 use openflume_core::components::{
     AreaChange, BranchComponent as _, BranchEnd, DropContext, kinetic_end_area,
 };
 use openflume_core::dual::{Dual, variable};
+use openflume_core::schema::NetworkConfig;
+use openflume_core::validate::validate_network;
+use serde_json::json;
+use support::solve::{cfg, steady};
 
 const A_SMALL: f64 = 1e-3;
 const A_LARGE: f64 = 2.5e-3;
@@ -79,7 +79,12 @@ const P_LO: f64 = 2e5;
 
 /// hi (boundary) → flowSource → mid → areaChange → lo (boundary).
 /// `reversed` declares the area change lo → mid with its areas swapped.
-fn network(area_in: f64, area_out: f64, reversed: bool, momentum_flux: Option<bool>) -> NetworkConfig {
+fn network(
+    area_in: f64,
+    area_out: f64,
+    reversed: bool,
+    momentum_flux: Option<bool>,
+) -> NetworkConfig {
     let mut settings = json!({ "mode": "steady", "tolerance": 1e-10, "maxIterations": 200 });
     if let Some(m) = momentum_flux {
         settings["momentumFlux"] = json!(m);
@@ -103,7 +108,6 @@ fn network(area_in: f64, area_out: f64, reversed: bool, momentum_flux: Option<bo
         ]
     }))
 }
-
 
 #[test]
 fn declared_either_way_in_a_network_gives_the_antisymmetric_dp() {
@@ -143,7 +147,10 @@ fn incompressible_dp_is_unchanged_by_momentum_flux() {
             assert!(off.converged && on.converged, "{label} {reversed}");
             let dp_off = off.nodes["mid"].pressure - P_LO;
             let dp_on = on.nodes["mid"].pressure - P_LO;
-            assert!((dp_on - dp_off).abs() < 1e-9 * dp_off.abs() + 1e-6, "{label} {reversed}");
+            assert!(
+                (dp_on - dp_off).abs() < 1e-9 * dp_off.abs() + 1e-6,
+                "{label} {reversed}"
+            );
         }
     }
 }

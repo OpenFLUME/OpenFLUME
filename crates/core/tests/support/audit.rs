@@ -18,27 +18,37 @@ pub fn audit_chilldown_json() -> Value {
     let mass_solid = rho_cu * a_metal * seg_l;
     let conv_area = std::f64::consts::PI * d * seg_l;
 
-    let mut nodes = vec![json!({ "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": p_in, "quality": 0 })];
-    let solid = |i: usize, x: f64| json!({ "id": format!("s{i}"), "type": "solid", "x": x, "y": 1,
-        "temperature": t_out, "mass": mass_solid, "cp": cp_cu });
+    let mut nodes = vec![
+        json!({ "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": p_in, "quality": 0 }),
+    ];
+    let solid = |i: usize, x: f64| {
+        json!({ "id": format!("s{i}"), "type": "solid", "x": x, "y": 1,
+        "temperature": t_out, "mass": mass_solid, "cp": cp_cu })
+    };
     let mut solids = vec![solid(0, 0.0)];
     for i in 1..n {
         let x = i as f64 * seg_l;
         let p0 = p_in - (p_in - p_out) * (i as f64 / n as f64);
-        nodes.push(json!({ "id": format!("f{i}"), "type": "internal", "x": x, "y": 0, "pressure": p0,
-            "temperature": t_out, "volume": vol }));
+        nodes.push(
+            json!({ "id": format!("f{i}"), "type": "internal", "x": x, "y": 0, "pressure": p0,
+            "temperature": t_out, "volume": vol }),
+        );
         solids.push(solid(i, x));
     }
     nodes.push(json!({ "id": format!("f{n}"), "type": "boundary", "x": l, "y": 0, "pressure": p_out, "temperature": t_out }));
     solids.push(solid(n, l));
 
     let mut conductors: Vec<Value> = (0..=n)
-        .map(|i| json!({ "id": format!("conv{i}"), "from": format!("f{i}"), "to": format!("s{i}"),
+        .map(|i| {
+            json!({ "id": format!("conv{i}"), "from": format!("f{i}"), "to": format!("s{i}"),
             "type": { "kind": "convection", "area": conv_area,
-                "correlation": { "model": "miropolskii", "diameter": d, "flowArea": a_fluid } } }))
+                "correlation": { "model": "miropolskii", "diameter": d, "flowArea": a_fluid } } })
+        })
         .collect();
-    conductors.extend((0..n).map(|i| json!({ "id": format!("cond{i}"), "from": format!("s{i}"), "to": format!("s{}", i + 1),
-        "type": { "kind": "conduction", "k": k_cu, "area": a_metal, "length": seg_l } })));
+    conductors.extend((0..n).map(|i| {
+        json!({ "id": format!("cond{i}"), "from": format!("s{i}"), "to": format!("s{}", i + 1),
+        "type": { "kind": "conduction", "k": k_cu, "area": a_metal, "length": seg_l } })
+    }));
     let branches: Vec<Value> = (0..n)
         .map(|i| json!({ "id": format!("pipe{i}"), "from": format!("f{i}"), "to": format!("f{}", i + 1),
             "component": { "type": "pipe", "length": seg_l, "diameter": d, "roughness": roughness } }))

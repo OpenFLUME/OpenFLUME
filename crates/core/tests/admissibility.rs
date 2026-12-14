@@ -55,7 +55,11 @@ fn make_state(p_m: f64, t_m: f64) -> StepState {
 #[test]
 fn passes_a_friction_consistent_state_entropy_rises_downstream() {
     let ctx = build_solver_context(&cfg(config(resistances()))).unwrap();
-    assert!(audit_second_law(&ctx, &make_state(1.5e5, 300.0)).unwrap().is_empty());
+    assert!(
+        audit_second_law(&ctx, &make_state(1.5e5, 300.0))
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(violation_score(&[]), 0.0);
 }
 
@@ -115,7 +119,11 @@ fn flags_the_crossing_in_a_constant_area_chain_even_though_ds_is_positive() {
     assert!(v[0].delta_s > 0.0);
     assert!(v[0].mach_donor < 1.0);
     assert!(v[0].mach_downwind > 1.0);
-    assert_close!(v[0].defect, R_AIR * (v[0].mach_downwind / v[0].mach_donor).ln(), 9);
+    assert_close!(
+        v[0].defect,
+        R_AIR * (v[0].mach_downwind / v[0].mach_donor).ln(),
+        9
+    );
     assert_close!(violation_score(&v), v[0].defect, 9);
 }
 
@@ -128,5 +136,9 @@ fn allows_the_crossing_at_a_strict_area_minimum_a_throat() {
         { "id": "b2", "from": "M", "to": "B", "component": { "type": "pipe", "length": 0.1, "diameter": dt, "diameterOut": d1, "roughness": 0 } }
     ]))))
     .unwrap();
-    assert!(audit_second_law(&ctx, &make_state(2e4, 300.0)).unwrap().is_empty());
+    assert!(
+        audit_second_law(&ctx, &make_state(2e4, 300.0))
+            .unwrap()
+            .is_empty()
+    );
 }

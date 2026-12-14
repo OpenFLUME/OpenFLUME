@@ -676,7 +676,10 @@ mod end_to_end_plumbing_real_fluid_transient {
     }
 
     fn same(a: &TransientResult, b: &TransientResult) {
-        assert_eq!(serde_json::to_string(a).unwrap(), serde_json::to_string(b).unwrap());
+        assert_eq!(
+            serde_json::to_string(a).unwrap(),
+            serde_json::to_string(b).unwrap()
+        );
     }
 
     #[test]
@@ -721,12 +724,16 @@ mod end_to_end_plumbing_real_fluid_transient {
             }
             c
         };
-        let via_scale = run(mk(json!({ "material": "ofhc-copper" }), Some(json!({ "solidCpScale": 1.1 }))));
+        let via_scale = run(mk(
+            json!({ "material": "ofhc-copper" }),
+            Some(json!({ "solidCpScale": 1.1 })),
+        ));
         let table: Vec<[f64; 2]> = get_solid_material_table("ofhc-copper", SolidProperty::Cp)
             .unwrap()
             .into_iter()
             .map(|p| {
-                let [t, v]: [f64; 2] = serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
+                let [t, v]: [f64; 2] =
+                    serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
                 [t, v * 1.1]
             })
             .collect();
@@ -741,7 +748,10 @@ mod end_to_end_plumbing_real_fluid_transient {
         let cfg: NetworkConfig = support::solve::cfg(v);
         let ctx = openflume_core::solver::build_solver_context(&cfg).unwrap();
         assert_eq!(ctx.closure_params.miropolskii.leading_coefficient, 0.03);
-        assert_eq!(ctx.closure_params.dittus_boelter, DEFAULT_CLOSURE_PARAMS.dittus_boelter);
+        assert_eq!(
+            ctx.closure_params.dittus_boelter,
+            DEFAULT_CLOSURE_PARAMS.dittus_boelter
+        );
         let pipe = ctx.branches[0].component.as_pipe().unwrap();
         assert_eq!(pipe.friction_params, DEFAULT_CLOSURE_PARAMS.swamee_jain);
     }

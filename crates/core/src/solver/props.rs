@@ -34,7 +34,9 @@ pub fn fabricate_next_last_resort_pending() -> bool {
 #[inline]
 pub fn safe_state_ph(fluid: &dyn FluidModel, p: f64, h: f64) -> SolverResult<PHState> {
     if FABRICATE_NEXT_LAST_RESORT.with(|c| c.replace(false)) {
-        crate::diagnostics::record_state_ph_fallback(crate::diagnostics::StatePhFallbackTier::LastResort);
+        crate::diagnostics::record_state_ph_fallback(
+            crate::diagnostics::StatePhFallbackTier::LastResort,
+        );
         return Ok(PHState {
             t: 300.0,
             rho: 100.0,

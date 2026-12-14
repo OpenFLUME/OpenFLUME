@@ -286,21 +286,31 @@ mod network {
 
     fn solve(doc: &Value) -> openflume_core::schema::SteadyResult {
         let c = decode_network_config(doc).unwrap();
-        assert_eq!(openflume_core::validate::validate_network(&c), Vec::<String>::new());
+        assert_eq!(
+            openflume_core::validate::validate_network(&c),
+            Vec::<String>::new()
+        );
         openflume_core::solver::solve_steady(&c, Default::default()).unwrap()
     }
 
     #[test]
     fn reports_d_h_based_re_and_converges_quickly() {
         let (w, h, l, d_p) = (100e-6, 50e-6, 0.01, 1e4);
-        let r = solve(&network(&[("a", P0 + d_p, false), ("b", P0, false)], &[("c", "a", "b", rect(w, h, l))]));
+        let r = solve(&network(
+            &[("a", P0 + d_p, false), ("b", P0, false)],
+            &[("c", "a", "b", rect(w, h, l))],
+        ));
         assert!(r.converged);
         let q = r.branches["c"].mdot / RHO;
         let qx = d_p / rect_laminar_resistance(w, h, l, MU);
         assert!((q - qx).abs() / qx < 1e-10);
         let v = qx / (w * h);
         close(r.branches["c"].velocity, v, 10);
-        close(r.branches["c"].reynolds, (RHO * v * rect_hydraulic_diameter(w, h)) / MU, 8);
+        close(
+            r.branches["c"].reynolds,
+            (RHO * v * rect_hydraulic_diameter(w, h)) / MU,
+            8,
+        );
         // Converges quickly from the component's laminar warm start.
         assert!(r.iterations < 10, "{}", r.iterations);
     }
@@ -315,11 +325,25 @@ mod network {
             ("e4", "A", "B", 50e-6, 50e-6, 0.004),
         ];
         let p_in = P0 + 5000.0;
-        let branches: Vec<(&str, &str, &str, Value)> = geo.iter().map(|(id, f, t, w, h, l)| (*id, *f, *t, rect(*w, *h, *l))).collect();
-        let r = solve(&network(&[("in", p_in, false), ("A", P0, true), ("B", P0, true), ("out", P0, false)], &branches));
+        let branches: Vec<(&str, &str, &str, Value)> = geo
+            .iter()
+            .map(|(id, f, t, w, h, l)| (*id, *f, *t, rect(*w, *h, *l)))
+            .collect();
+        let r = solve(&network(
+            &[
+                ("in", p_in, false),
+                ("A", P0, true),
+                ("B", P0, true),
+                ("out", P0, false),
+            ],
+            &branches,
+        ));
         assert!(r.converged);
         // Reference: 2×2 nodal conductance system.
-        let g: Vec<f64> = geo.iter().map(|(_, _, _, w, h, l)| 1.0 / rect_laminar_resistance(*w, *h, *l, MU)).collect();
+        let g: Vec<f64> = geo
+            .iter()
+            .map(|(_, _, _, w, h, l)| 1.0 / rect_laminar_resistance(*w, *h, *l, MU))
+            .collect();
         let (a11, a12, a22) = (g[0] + g[2] + g[4], -g[4], g[1] + g[3] + g[4]);
         let (b1, b2) = (g[0] * p_in + g[2] * P0, g[1] * p_in + g[3] * P0);
         let det = a11 * a22 - a12 * a12;
@@ -341,7 +365,10 @@ mod network {
     #[test]
     fn solves_formula_bound_geometry() {
         let c = json!({ "type": "rectChannel", "width": { "expr": "2 * 50e-6" }, "height": 50e-6, "length": 0.01 });
-        let r = solve(&network(&[("a", P0 + 1000.0, false), ("b", P0, false)], &[("c", "a", "b", c)]));
+        let r = solve(&network(
+            &[("a", P0 + 1000.0, false), ("b", P0, false)],
+            &[("c", "a", "b", c)],
+        ));
         let q = r.branches["c"].mdot / RHO;
         let expected = 1000.0 / rect_laminar_resistance(100e-6, 50e-6, 0.01, MU);
         // toBeCloseTo(…, 18) on a ~1e-9 m³/s quantity: relative ~1e-9.

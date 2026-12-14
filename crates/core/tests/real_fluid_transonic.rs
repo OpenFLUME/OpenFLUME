@@ -82,7 +82,10 @@ fn mach_from_area_ratio_supersonic(ar: f64) -> f64 {
 }
 
 fn mdot_choked() -> f64 {
-    area_of(D_TH) * P0 * (GAMMA / (R_GAS * T0)).sqrt() * (2.0 / (GAMMA + 1.0)).powf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
+    area_of(D_TH)
+        * P0
+        * (GAMMA / (R_GAS * T0)).sqrt()
+        * (2.0 / (GAMMA + 1.0)).powf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
 }
 
 fn exit_state() -> (f64, f64) {
@@ -168,7 +171,10 @@ fn solve(fluid: Value, flat: bool) -> SteadyResult {
 #[test]
 fn validates_converges_and_matches_the_ideal_gas_twin_on_mass_flow() {
     let rf_cfg = build_nozzle(rf_spec(), false);
-    assert_eq!(openflume_core::validate::validate_network(&rf_cfg), Vec::<String>::new());
+    assert_eq!(
+        openflume_core::validate::validate_network(&rf_cfg),
+        Vec::<String>::new()
+    );
     let rf = support::solve::steady(&rf_cfg);
     let ig = solve(ig_spec(), false);
     assert!(rf.converged && ig.converged);
@@ -187,7 +193,10 @@ fn chokes_within_the_upwind_schemes_documented_margin_monotone_to_a_supersonic_e
     assert!(ratio > 1.0 && ratio < 1.1, "{ratio}");
     // Static pressure falls monotonically chamber → exit.
     for i in 1..ZS.len() {
-        assert!(res.nodes[&station_id(i)].pressure < res.nodes[&station_id(i - 1)].pressure, "{i}");
+        assert!(
+            res.nodes[&station_id(i)].pressure < res.nodes[&station_id(i - 1)].pressure,
+            "{i}"
+        );
     }
     let n2 = RealFluid::new("Nitrogen").unwrap();
     let mdot = res.branches["seg1"].mdot;
@@ -212,7 +221,10 @@ fn reaches_the_same_choked_root_from_a_flat_adversarial_seed() {
     let (mf, mr) = (flat.branches["seg1"].mdot, ramp.branches["seg1"].mdot);
     assert!((mf - mr).abs() / mr < 1e-3, "{mf} vs {mr}");
     for i in 1..ZS.len() {
-        assert!(flat.nodes[&station_id(i)].pressure < flat.nodes[&station_id(i - 1)].pressure, "{i}");
+        assert!(
+            flat.nodes[&station_id(i)].pressure < flat.nodes[&station_id(i - 1)].pressure,
+            "{i}"
+        );
     }
 }
 

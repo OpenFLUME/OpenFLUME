@@ -80,7 +80,10 @@ mod two_isolated_incompressible_continua_coupled_by_a_wall {
         let fa = &ctx.fluid_assignment;
         assert!(Arc::ptr_eq(fa.node("w_j").unwrap(), &ctx.fluid));
         assert!(!Arc::ptr_eq(fa.node("o_j").unwrap(), &ctx.fluid));
-        assert!(Arc::ptr_eq(fa.branch("o1").unwrap(), fa.node("o_in").unwrap()));
+        assert!(Arc::ptr_eq(
+            fa.branch("o1").unwrap(),
+            fa.node("o_in").unwrap()
+        ));
         assert!(Arc::ptr_eq(fa.branch("w1").unwrap(), &ctx.fluid));
         let state = create_initial_state(&ctx, &config).unwrap();
         let rho = |id: &str| state.node_rho[ctx.node_idx(id).unwrap()];

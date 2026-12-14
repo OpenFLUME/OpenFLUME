@@ -5,13 +5,15 @@
 mod support;
 
 use openflume_core::components::{
-    AreaChange, Bend, BranchComponent, CheckValve, DropContext, DynamicCheckValve, FlowResistance, Orifice, Pipe,
-    Valve,
+    AreaChange, Bend, BranchComponent, CheckValve, DropContext, DynamicCheckValve, FlowResistance,
+    Orifice, Pipe, Valve,
 };
 use openflume_core::dual::{Dual, derivative, variable};
 use openflume_core::fluids::{ExpandableLiquid, FluidModel, IdealGas};
 use openflume_core::schema::{NetworkConfig, SteadyResult};
-use openflume_core::solver::{ProbeOptions, build_solver_context, create_initial_state, probe_jacobians};
+use openflume_core::solver::{
+    ProbeOptions, build_solver_context, create_initial_state, probe_jacobians,
+};
 use serde_json::{Value, json};
 use support::solve::cfg;
 
@@ -31,9 +33,16 @@ const MU: f64 = 1e-3;
 
 fn check(c: &dyn BranchComponent, mdot: f64, rel_tol: f64) {
     let ctx = DropContext::default();
-    let d_p = derivative(c.pressure_drop_dual(variable(mdot), Dual::from(RHO), Dual::from(MU), &ctx).unwrap());
+    let d_p = derivative(
+        c.pressure_drop_dual(variable(mdot), Dual::from(RHO), Dual::from(MU), &ctx)
+            .unwrap(),
+    );
     let d_p_fd = fd_derivative(|m| c.pressure_drop(m, RHO, MU, &ctx).unwrap(), mdot);
-    assert!(agree(d_p, d_p_fd, rel_tol), "{} at {mdot}: AD {d_p} vs FD {d_p_fd}", c.type_name());
+    assert!(
+        agree(d_p, d_p_fd, rel_tol),
+        "{} at {mdot}: AD {d_p} vs FD {d_p_fd}",
+        c.type_name()
+    );
 }
 
 mod component_dual_vs_fd_derivatives {
@@ -98,7 +107,11 @@ mod component_dual_vs_fd_derivatives {
 
     #[test]
     fn dynamic_check_valve_half_open() {
-        check(&DynamicCheckValve::new(0.001, 0.6, 0.05, 5000.0, 50.0, 5.0, 0.005, None, 0.5), 0.3, 1e-5);
+        check(
+            &DynamicCheckValve::new(0.001, 0.6, 0.05, 5000.0, 50.0, 5.0, 0.005, None, 0.5),
+            0.3,
+            1e-5,
+        );
     }
 }
 
@@ -117,7 +130,10 @@ mod fluid_dual_vs_fd_derivatives {
     #[test]
     fn expandable_liquid_density_is_constant_wrt_p() {
         let liq = ExpandableLiquid::water_expandable();
-        assert_eq!(derivative(liq.density_dual(variable(100000.0), 300.0).unwrap()), 0.0);
+        assert_eq!(
+            derivative(liq.density_dual(variable(100000.0), 300.0).unwrap()),
+            0.0
+        );
     }
 }
 
@@ -156,15 +172,30 @@ mod network_solve_consistency_hybrid_vs_pure_fd {
     #[test]
     fn three_pipe_junction() {
         let doc = make_config(
-            json!([bnd("in", 300000.0), int("j", 250000.0), bnd("out1", 200000.0), bnd("out2", 150000.0)]),
-            json!([pipe("b1", "in", "j", 2.0, 0.03, 1e-5), pipe("b2", "j", "out1", 3.0, 0.02, 1e-5), pipe("b3", "j", "out2", 4.0, 0.015, 1e-5)]),
+            json!([
+                bnd("in", 300000.0),
+                int("j", 250000.0),
+                bnd("out1", 200000.0),
+                bnd("out2", 150000.0)
+            ]),
+            json!([
+                pipe("b1", "in", "j", 2.0, 0.03, 1e-5),
+                pipe("b2", "j", "out1", 3.0, 0.02, 1e-5),
+                pipe("b3", "j", "out2", 4.0, 0.015, 1e-5)
+            ]),
         );
         let (h, f) = (solve_with(&doc, "hybrid"), solve_with(&doc, "fd"));
         for id in ["in", "j", "out1", "out2"] {
-            assert!((h.nodes[id].pressure - f.nodes[id].pressure).abs() < 1e-6, "{id}");
+            assert!(
+                (h.nodes[id].pressure - f.nodes[id].pressure).abs() < 1e-6,
+                "{id}"
+            );
         }
         for id in ["b1", "b2", "b3"] {
-            assert!((h.branches[id].mdot - f.branches[id].mdot).abs() < 1e-9, "{id}");
+            assert!(
+                (h.branches[id].mdot - f.branches[id].mdot).abs() < 1e-9,
+                "{id}"
+            );
         }
     }
 
@@ -192,14 +223,20 @@ mod network_solve_consistency_hybrid_vs_pure_fd {
 
     #[test]
     fn pipe_friction_laminar() {
-        let doc = make_config(json!([bnd("A", 200000.0), bnd("B", 200000.0 - 5000.0)]), json!([pipe("p1", "A", "B", 10.0, 0.01, 0.0)]));
+        let doc = make_config(
+            json!([bnd("A", 200000.0), bnd("B", 200000.0 - 5000.0)]),
+            json!([pipe("p1", "A", "B", 10.0, 0.01, 0.0)]),
+        );
         let (h, f) = (solve_with(&doc, "hybrid"), solve_with(&doc, "fd"));
         assert!((h.branches["p1"].mdot - f.branches["p1"].mdot).abs() < 1e-10);
     }
 
     #[test]
     fn pipe_friction_turbulent() {
-        let doc = make_config(json!([bnd("A", 300000.0), bnd("B", 300000.0 - 20000.0)]), json!([pipe("p1", "A", "B", 10.0, 0.05, 1e-5)]));
+        let doc = make_config(
+            json!([bnd("A", 300000.0), bnd("B", 300000.0 - 20000.0)]),
+            json!([pipe("p1", "A", "B", 10.0, 0.05, 1e-5)]),
+        );
         let (h, f) = (solve_with(&doc, "hybrid"), solve_with(&doc, "fd"));
         assert!((h.branches["p1"].mdot - f.branches["p1"].mdot).abs() < 1e-10);
     }
@@ -207,7 +244,10 @@ mod network_solve_consistency_hybrid_vs_pure_fd {
     #[test]
     fn elevation_change_pipe_natural_circulation() {
         let doc = make_config(
-            json!([bnd("bot", 300000.0), bnd("top", 300000.0 - 998.0 * 9.80665 * 10.0)]),
+            json!([
+                bnd("bot", 300000.0),
+                bnd("top", 300000.0 - 998.0 * 9.80665 * 10.0)
+            ]),
             json!([{ "id": "p1", "from": "bot", "to": "top",
                 "component": { "type": "pipe", "length": 10, "diameter": 0.02, "roughness": 0, "elevationChange": 10 } }]),
         );
@@ -275,7 +315,10 @@ mod orifice_ideal_gas_closure_momentum_row_carries_its_enthalpy_coupling {
             // Patched entries come from the same FD column on the same base
             // residual in both builders, so they agree to round-off.
             let scale = f64::max(1e-12, f64::max(a.abs(), b.abs()));
-            assert!((a - b).abs() / scale < 1e-6, "mom:oc / h:{id}: hybrid={a} fd={b}");
+            assert!(
+                (a - b).abs() / scale < 1e-6,
+                "mom:oc / h:{id}: hybrid={a} fd={b}"
+            );
         }
         // The upstream enthalpy genuinely moves the row (ṁ_choked ∝ P/√T and
         // T = T(h)), so the fixed entry is nonzero.
@@ -289,8 +332,14 @@ mod orifice_ideal_gas_closure_momentum_row_carries_its_enthalpy_coupling {
         let (h, f) = (solve_with(&doc, "hybrid"), solve_with(&doc, "fd"));
         assert!((h.branches["oc"].mdot - f.branches["oc"].mdot).abs() < 1e-9);
         for id in ["m1", "m2"] {
-            assert!((h.nodes[id].pressure - f.nodes[id].pressure).abs() < 1e-4, "{id}");
-            assert!((h.nodes[id].temperature - f.nodes[id].temperature).abs() < 1e-6, "{id}");
+            assert!(
+                (h.nodes[id].pressure - f.nodes[id].pressure).abs() < 1e-4,
+                "{id}"
+            );
+            assert!(
+                (h.nodes[id].temperature - f.nodes[id].temperature).abs() < 1e-6,
+                "{id}"
+            );
         }
     }
 }

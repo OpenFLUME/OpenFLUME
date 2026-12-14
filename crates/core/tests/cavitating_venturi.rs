@@ -317,11 +317,17 @@ mod network_nitrous_oxide {
     use super::{CD, P_IN, T_IN, a_throat};
 
     fn p_v() -> f64 {
-        RealFluid::new("NitrousOxide").unwrap().saturation_pressure(T_IN).unwrap()
+        RealFluid::new("NitrousOxide")
+            .unwrap()
+            .saturation_pressure(T_IN)
+            .unwrap()
     }
 
     fn rho_f() -> f64 {
-        RealFluid::new("NitrousOxide").unwrap().density(P_IN, T_IN).unwrap()
+        RealFluid::new("NitrousOxide")
+            .unwrap()
+            .density(P_IN, T_IN)
+            .unwrap()
     }
 
     fn solve_mdot(p_out: f64) -> f64 {
@@ -350,7 +356,10 @@ mod network_nitrous_oxide {
 
     #[test]
     fn network_downstream_independence_with_nitrous_oxide() {
-        let mdots: Vec<f64> = [1.0e6, 0.8e6, 0.5e6].iter().map(|p| solve_mdot(*p)).collect();
+        let mdots: Vec<f64> = [1.0e6, 0.8e6, 0.5e6]
+            .iter()
+            .map(|p| solve_mdot(*p))
+            .collect();
         let max = mdots.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let min = mdots.iter().copied().fold(f64::INFINITY, f64::min);
         assert!((max - min).abs() / max.abs() < 0.005);

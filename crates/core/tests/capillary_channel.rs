@@ -267,8 +267,8 @@ mod dynamic_network_cases {
         ProbeOptions, build_solver_context, create_initial_state, probe_jacobians, solve_steady,
     };
     use openflume_core::transient::{
-        TransientOptions, advance_stateful_components, restore_stateful_components, snapshot_stateful_components,
-        solve_transient,
+        TransientOptions, advance_stateful_components, restore_stateful_components,
+        snapshot_stateful_components, solve_transient,
     };
     use openflume_core::validate::validate_network;
     use serde_json::{Value, json};
@@ -299,11 +299,20 @@ mod dynamic_network_cases {
     }
 
     fn nd(internal: bool, p: Option<f64>, wet: Option<bool>) -> Nd {
-        Nd { internal, p, wet, schedule: None }
+        Nd {
+            internal,
+            p,
+            wet,
+            schedule: None,
+        }
     }
 
     /// `net(nodes, branches, settings)`.
-    fn net(nodes: &[(&str, Nd)], branches: &[(&str, &str, &str, Value)], settings: Value) -> NetworkConfig {
+    fn net(
+        nodes: &[(&str, Nd)],
+        branches: &[(&str, &str, &str, Value)],
+        settings: Value,
+    ) -> NetworkConfig {
         let mut st = json!({ "mode": "transient", "tolerance": 1e-9, "maxIterations": 200, "dt": 1e-3, "endTime": 0.1 });
         for (k, v) in settings.as_object().unwrap() {
             st[k] = v.clone();
@@ -332,8 +341,17 @@ mod dynamic_network_cases {
         r
     }
 
-    fn events<'a>(r: &'a TransientResult, kind: Option<CapillaryEventKind>) -> Vec<&'a openflume_core::schema::CapillaryEvent> {
-        r.capillary.as_ref().unwrap().events.iter().filter(|e| kind.is_none_or(|k| e.kind == k)).collect()
+    fn events(
+        r: &TransientResult,
+        kind: Option<CapillaryEventKind>,
+    ) -> Vec<&openflume_core::schema::CapillaryEvent> {
+        r.capillary
+            .as_ref()
+            .unwrap()
+            .events
+            .iter()
+            .filter(|e| kind.is_none_or(|k| e.kind == k))
+            .collect()
     }
 
     fn pc30() -> f64 {
@@ -360,7 +378,10 @@ mod dynamic_network_cases {
         let fill = fill_of(r, id);
         for (i, t) in r.times.iter().enumerate() {
             if fill[i] > 0.0 && fill[i] < 1.0 {
-                assert!((t - washburn_t(fill[i] * l, l, pc30(), ru, dp)).abs() / scale < 1e-6, "i={i}");
+                assert!(
+                    (t - washburn_t(fill[i] * l, l, pc30(), ru, dp)).abs() / scale < 1e-6,
+                    "i={i}"
+                );
             }
         }
     }
@@ -374,8 +395,15 @@ mod dynamic_network_cases {
     fn washburn_net(dt: f64, flip: bool) -> NetworkConfig {
         let c = cap(json!({ "length": L }));
         net(
-            &[("in", nd(false, None, Some(true))), ("out", nd(false, None, None))],
-            &[if flip { ("c", "out", "in", c) } else { ("c", "in", "out", c) }],
+            &[
+                ("in", nd(false, None, Some(true))),
+                ("out", nd(false, None, None)),
+            ],
+            &[if flip {
+                ("c", "out", "in", c)
+            } else {
+                ("c", "in", "out", c)
+            }],
             json!({ "dt": dt, "endTime": t_fill() * 1.2 }),
         )
     }
@@ -392,7 +420,12 @@ mod dynamic_network_cases {
             assert!((arrival[0].time - tf).abs() / tf < 1e-4);
             let cb = &r.capillary.as_ref().unwrap().branches["c"];
             assert_eq!(*cb.status.last().unwrap(), CapillaryChannelStatus::Full);
-            assert!(*r.capillary.as_ref().unwrap().nodes["out"].wet.last().unwrap());
+            assert!(
+                *r.capillary.as_ref().unwrap().nodes["out"]
+                    .wet
+                    .last()
+                    .unwrap()
+            );
         }
     }
 
@@ -414,15 +447,26 @@ mod dynamic_network_cases {
         let dp = 500.0;
         let t_end = washburn_t(L, L, pc30(), ru, dp);
         let r = solve(&net(
-            &[("res", nd(false, Some(P0 + dp), None)), ("J", nd(true, None, None)), ("vent", nd(false, None, None))],
             &[
-                ("feed", "res", "J", json!({ "type": "rectChannel", "width": 50e-6, "height": 20e-6, "length": lf })),
+                ("res", nd(false, Some(P0 + dp), None)),
+                ("J", nd(true, None, None)),
+                ("vent", nd(false, None, None)),
+            ],
+            &[
+                (
+                    "feed",
+                    "res",
+                    "J",
+                    json!({ "type": "rectChannel", "width": 50e-6, "height": 20e-6, "length": lf }),
+                ),
                 ("c", "J", "vent", cap(json!({ "length": L }))),
             ],
             json!({ "dt": t_end / 25.0, "endTime": t_end * 1.1 }),
         ));
         assert_washburn_track(&r, "c", L, t_end, ru, dp);
-        assert!((events(&r, Some(CapillaryEventKind::NodeWetted))[0].time - t_end).abs() / t_end < 1e-4);
+        assert!(
+            (events(&r, Some(CapillaryEventKind::NodeWetted))[0].time - t_end).abs() / t_end < 1e-4
+        );
     }
 
     #[test]
@@ -430,9 +474,18 @@ mod dynamic_network_cases {
         let q = 1e-9 / 60.0; // 1 µL/min
         for theta in [60.0, 100.0] {
             let r = solve(&net(
-                &[("src", nd(false, None, Some(true))), ("in", nd(true, None, Some(true))), ("out", nd(false, None, None))],
                 &[
-                    ("pump", "src", "in", json!({ "type": "flowSource", "massFlow": q * RHO })),
+                    ("src", nd(false, None, Some(true))),
+                    ("in", nd(true, None, Some(true))),
+                    ("out", nd(false, None, None)),
+                ],
+                &[
+                    (
+                        "pump",
+                        "src",
+                        "in",
+                        json!({ "type": "flowSource", "massFlow": q * RHO }),
+                    ),
                     ("c", "in", "out", cap(json!({ "contactAngle": theta }))),
                 ],
                 json!({ "dt": 0.02, "endTime": 1.6 }),
@@ -440,7 +493,10 @@ mod dynamic_network_cases {
             let fill = fill_of(&r, "c");
             for (i, t) in r.times.iter().enumerate() {
                 if fill[i] < 1.0 {
-                    assert!((fill[i] - (q * t) / (A * 5e-3)).abs() < 1e-6, "theta {theta} i={i}");
+                    assert!(
+                        (fill[i] - (q * t) / (A * 5e-3)).abs() < 1e-6,
+                        "theta {theta} i={i}"
+                    );
                 }
             }
             let t0 = events(&r, Some(CapillaryEventKind::NodeWetted))[0].time;
@@ -454,10 +510,23 @@ mod dynamic_network_cases {
         // speed depends on the other's through the junction pressure.
         let dp = 3000.0;
         let ru = rect_laminar_resistance(60e-6, 30e-6, 0.01, MU);
-        struct Ch { a: f64, l: f64, rl: f64, rg: f64, pc: f64, w: f64, h: f64 }
+        struct Ch {
+            a: f64,
+            l: f64,
+            rl: f64,
+            rg: f64,
+            pc: f64,
+            w: f64,
+            h: f64,
+        }
         let mk = |w: f64, h: f64, l: f64| Ch {
-            a: w * h, l, rl: rect_laminar_resistance(w, h, 1.0, MU), rg: rect_laminar_resistance(w, h, 1.0, MU_G),
-            pc: rect_capillary_pressure(w, h, GAMMA, 30.0, 30.0, 30.0), w, h,
+            a: w * h,
+            l,
+            rl: rect_laminar_resistance(w, h, 1.0, MU),
+            rg: rect_laminar_resistance(w, h, 1.0, MU_G),
+            pc: rect_capillary_pressure(w, h, GAMMA, 30.0, 30.0, 30.0),
+            w,
+            h,
         };
         let (ca, cb) = (mk(100e-6, 50e-6, 8e-3), mk(60e-6, 50e-6, 6e-3));
         let rate = |sa: f64, sb: f64| -> (f64, f64) {
@@ -488,11 +557,35 @@ mod dynamic_network_cases {
         let worst = |n: usize| -> f64 {
             let t_end = 0.18; // before either front reaches its vent
             let r = solve(&net(
-                &[("res", nd(false, Some(P0 + dp), None)), ("J", nd(true, None, None)), ("va", nd(false, None, None)), ("vb", nd(false, None, None))],
                 &[
-                    ("feed", "res", "J", json!({ "type": "rectChannel", "width": 60e-6, "height": 30e-6, "length": 0.01 })),
-                    ("a", "J", "va", cap(json!({ "width": ca.w, "height": ca.h, "length": ca.l, "initialFill": 0.3 }))),
-                    ("b", "J", "vb", cap(json!({ "width": cb.w, "height": cb.h, "length": cb.l, "initialFill": 0.3 }))),
+                    ("res", nd(false, Some(P0 + dp), None)),
+                    ("J", nd(true, None, None)),
+                    ("va", nd(false, None, None)),
+                    ("vb", nd(false, None, None)),
+                ],
+                &[
+                    (
+                        "feed",
+                        "res",
+                        "J",
+                        json!({ "type": "rectChannel", "width": 60e-6, "height": 30e-6, "length": 0.01 }),
+                    ),
+                    (
+                        "a",
+                        "J",
+                        "va",
+                        cap(
+                            json!({ "width": ca.w, "height": ca.h, "length": ca.l, "initialFill": 0.3 }),
+                        ),
+                    ),
+                    (
+                        "b",
+                        "J",
+                        "vb",
+                        cap(
+                            json!({ "width": cb.w, "height": cb.h, "length": cb.l, "initialFill": 0.3 }),
+                        ),
+                    ),
                 ],
                 json!({ "dt": t_end / n as f64, "endTime": t_end }),
             ));
@@ -500,7 +593,10 @@ mod dynamic_network_cases {
             let rf = reference(&r.times);
             let (fa, fb) = (fill_of(&r, "a"), fill_of(&r, "b"));
             (0..r.times.len())
-                .map(|i| ((fa[i] * ca.l - rf[i].0).abs() / ca.l).max((fb[i] * cb.l - rf[i].1).abs() / cb.l))
+                .map(|i| {
+                    ((fa[i] * ca.l - rf[i].0).abs() / ca.l)
+                        .max((fb[i] * cb.l - rf[i].1).abs() / cb.l)
+                })
                 .fold(0.0, f64::max)
         };
         let (coarse, fine) = (worst(20), worst(80));
@@ -514,8 +610,16 @@ mod dynamic_network_cases {
         let pc = rect_capillary_pressure(w, w, GAMMA, 30.0, 30.0, 30.0);
         let h_eq = pc / (RHO * 9.80665);
         let r = solve(&net(
-            &[("pool", nd(false, None, Some(true))), ("top", nd(false, None, None))],
-            &[("c", "pool", "top", cap(json!({ "width": w, "height": w, "length": 0.1, "elevationChange": 0.1 })))],
+            &[
+                ("pool", nd(false, None, Some(true))),
+                ("top", nd(false, None, None)),
+            ],
+            &[(
+                "c",
+                "pool",
+                "top",
+                cap(json!({ "width": w, "height": w, "length": 0.1, "elevationChange": 0.1 })),
+            )],
             json!({ "dt": 0.5, "endTime": 120.0 }),
         ));
         let rise: Vec<f64> = fill_of(&r, "c").iter().map(|f| f * 0.1).collect();
@@ -529,7 +633,12 @@ mod dynamic_network_cases {
     #[test]
     fn splits_symmetrically_at_a_t_junction() {
         let r = solve(&net(
-            &[("in", nd(false, None, Some(true))), ("J", nd(true, None, None)), ("v1", nd(false, None, None)), ("v2", nd(false, None, None))],
+            &[
+                ("in", nd(false, None, Some(true))),
+                ("J", nd(true, None, None)),
+                ("v1", nd(false, None, None)),
+                ("v2", nd(false, None, None)),
+            ],
             &[
                 ("feed", "in", "J", cap(json!({ "length": 3e-3 }))),
                 ("a", "J", "v1", cap(json!({}))),
@@ -542,9 +651,18 @@ mod dynamic_network_cases {
             assert!((fa[i] - fb[i]).abs() < 0.5e-12, "i={i}");
         }
         let wetted = events(&r, Some(CapillaryEventKind::NodeWetted));
-        assert_eq!(wetted.iter().map(|e| e.node.as_str()).collect::<Vec<_>>(), ["J", "v1", "v2"]);
+        assert_eq!(
+            wetted.iter().map(|e| e.node.as_str()).collect::<Vec<_>>(),
+            ["J", "v1", "v2"]
+        );
         assert!((wetted[1].time - wetted[2].time).abs() < 0.5e-12);
-        assert_eq!(*r.capillary.as_ref().unwrap().branches["a"].status.last().unwrap(), CapillaryChannelStatus::Full);
+        assert_eq!(
+            *r.capillary.as_ref().unwrap().branches["a"]
+                .status
+                .last()
+                .unwrap(),
+            CapillaryChannelStatus::Full
+        );
     }
 
     #[test]
@@ -562,7 +680,11 @@ mod dynamic_network_cases {
         assert_eq!(events(&r, Some(CapillaryEventKind::Pinned))[0].time, 0.0);
         assert_eq!(released.len(), 1);
         // Ramp crosses −P_cap at t = 0.5; detected at the end of that step.
-        assert!(released[0].time >= 0.5 && released[0].time <= 0.5 + 2e-3, "{}", released[0].time);
+        assert!(
+            released[0].time >= 0.5 && released[0].time <= 0.5 + 2e-3,
+            "{}",
+            released[0].time
+        );
         // While pinned, the closed channel passes only the ~1e-6 leak of the
         // open channel at the same ΔP.
         let i = r.times.iter().position(|t| *t >= 0.25).unwrap();
@@ -579,7 +701,12 @@ mod dynamic_network_cases {
         inlet.schedule = Some(json!([[0, P0], [0.2, P0], [1.2, P0 + 2.0 * pb]]));
         let r = solve(&net(
             &[("in", inlet), ("out", nd(false, None, None))],
-            &[("c", "in", "out", cap(json!({ "contactAngle": 80, "stopValve": {} })))],
+            &[(
+                "c",
+                "in",
+                "out",
+                cap(json!({ "contactAngle": 80, "stopValve": {} })),
+            )],
             json!({ "dt": 1e-3, "endTime": 1.2 }),
         ));
         let pinned = events(&r, Some(CapillaryEventKind::Pinned));
@@ -587,10 +714,17 @@ mod dynamic_network_cases {
         assert_eq!(pinned[0].node, "out");
         let burst = events(&r, Some(CapillaryEventKind::Burst));
         assert_eq!(burst.len(), 1);
-        assert!(burst[0].time >= 0.7 && burst[0].time <= 0.7 + 2e-3, "{}", burst[0].time);
+        assert!(
+            burst[0].time >= 0.7 && burst[0].time <= 0.7 + 2e-3,
+            "{}",
+            burst[0].time
+        );
         let before = r.times.iter().position(|t| *t >= 0.6).unwrap();
         let cap_r = r.capillary.as_ref().unwrap();
-        assert_eq!(cap_r.branches["c"].status[before], CapillaryChannelStatus::PinnedOutlet);
+        assert_eq!(
+            cap_r.branches["c"].status[before],
+            CapillaryChannelStatus::PinnedOutlet
+        );
         assert!(!cap_r.nodes["out"].wet[before]);
         assert!(*cap_r.nodes["out"].wet.last().unwrap());
     }
@@ -598,18 +732,38 @@ mod dynamic_network_cases {
     #[test]
     fn releases_a_stop_valve_when_liquid_reaches_its_exit_trigger_valve() {
         let r = solve(&net(
-            &[("in", nd(false, None, Some(true))), ("J", nd(true, None, None)), ("vent", nd(false, None, None))],
             &[
-                ("A", "in", "J", cap(json!({ "length": 3e-3, "contactAngle": 80, "stopValve": { "end": "to" } }))),
+                ("in", nd(false, None, Some(true))),
+                ("J", nd(true, None, None)),
+                ("vent", nd(false, None, None)),
+            ],
+            &[
+                (
+                    "A",
+                    "in",
+                    "J",
+                    cap(
+                        json!({ "length": 3e-3, "contactAngle": 80, "stopValve": { "end": "to" } }),
+                    ),
+                ),
                 ("B", "in", "J", cap(json!({ "length": 8e-3 }))),
                 ("out", "J", "vent", cap(json!({}))),
             ],
             json!({ "dt": 5e-4, "endTime": 0.4 }),
         ));
-        let seq: Vec<_> = events(&r, None).into_iter().filter(|e| e.kind != CapillaryEventKind::Released).collect();
-        let pin_a = seq.iter().position(|e| e.kind == CapillaryEventKind::Pinned && e.branch == "A" && e.node == "J");
-        let wet_j = seq.iter().position(|e| e.kind == CapillaryEventKind::NodeWetted && e.node == "J");
-        let trig = seq.iter().position(|e| e.kind == CapillaryEventKind::Triggered);
+        let seq: Vec<_> = events(&r, None)
+            .into_iter()
+            .filter(|e| e.kind != CapillaryEventKind::Released)
+            .collect();
+        let pin_a = seq
+            .iter()
+            .position(|e| e.kind == CapillaryEventKind::Pinned && e.branch == "A" && e.node == "J");
+        let wet_j = seq
+            .iter()
+            .position(|e| e.kind == CapillaryEventKind::NodeWetted && e.node == "J");
+        let trig = seq
+            .iter()
+            .position(|e| e.kind == CapillaryEventKind::Triggered);
         let (pin_a, wet_j, trig) = (pin_a.unwrap(), wet_j.unwrap(), trig.unwrap());
         assert!(wet_j > pin_a);
         assert_eq!(seq[wet_j].branch, "B");
@@ -618,14 +772,22 @@ mod dynamic_network_cases {
         assert!(events(&r, Some(CapillaryEventKind::AirTrapped)).is_empty());
         let caps = &r.capillary.as_ref().unwrap().branches;
         for id in ["A", "B", "out"] {
-            assert_eq!(*caps[id].status.last().unwrap(), CapillaryChannelStatus::Full, "{id}");
+            assert_eq!(
+                *caps[id].status.last().unwrap(),
+                CapillaryChannelStatus::Full,
+                "{id}"
+            );
         }
     }
 
     #[test]
     fn detects_gas_trapped_when_two_fronts_close_a_loop() {
         let r = solve(&net(
-            &[("in", nd(false, None, Some(true))), ("J", nd(true, None, None)), ("vent", nd(false, None, None))],
+            &[
+                ("in", nd(false, None, Some(true))),
+                ("J", nd(true, None, None)),
+                ("vent", nd(false, None, None)),
+            ],
             &[
                 ("short", "in", "J", cap(json!({ "length": 3e-3 }))),
                 ("long", "in", "J", cap(json!({ "length": 8e-3 }))),
@@ -635,22 +797,43 @@ mod dynamic_network_cases {
         ));
         let trapped = events(&r, Some(CapillaryEventKind::AirTrapped));
         assert_eq!(trapped.len(), 1);
-        assert_eq!((trapped[0].branch.as_str(), trapped[0].node.as_str()), ("long", "J"));
+        assert_eq!(
+            (trapped[0].branch.as_str(), trapped[0].node.as_str()),
+            ("long", "J")
+        );
         let long = &r.capillary.as_ref().unwrap().branches["long"];
-        assert_eq!(*long.status.last().unwrap(), CapillaryChannelStatus::Trapped);
+        assert_eq!(
+            *long.status.last().unwrap(),
+            CapillaryChannelStatus::Trapped
+        );
         let f_trapped = *long.fill.last().unwrap();
         assert!(f_trapped > 0.1 && f_trapped < 0.9);
         // A blocked channel: no further filling, ~1e-6 of the open flow.
-        assert!(r.branches["long"].mdot.last().unwrap().abs() < 1e-5 * r.branches["short"].mdot[5].abs());
-        assert!(long.fill[long.fill.len() - 20..].iter().all(|f| *f == f_trapped));
+        assert!(
+            r.branches["long"].mdot.last().unwrap().abs()
+                < 1e-5 * r.branches["short"].mdot[5].abs()
+        );
+        assert!(
+            long.fill[long.fill.len() - 20..]
+                .iter()
+                .all(|f| *f == f_trapped)
+        );
     }
 
     #[test]
     fn steady_solve_reports_the_instantaneous_flow_at_the_initial_fill_state() {
         let l = 0.01;
         let c = net(
-            &[("in", nd(false, Some(P0 + 300.0), Some(true))), ("out", nd(false, None, None))],
-            &[("c", "in", "out", cap(json!({ "length": l, "initialFill": 0.4 })))],
+            &[
+                ("in", nd(false, Some(P0 + 300.0), Some(true))),
+                ("out", nd(false, None, None)),
+            ],
+            &[(
+                "c",
+                "in",
+                "out",
+                cap(json!({ "length": l, "initialFill": 0.4 })),
+            )],
             json!({ "mode": "steady" }),
         );
         assert_eq!(validate_network(&c), Vec::<String>::new());
@@ -661,7 +844,10 @@ mod dynamic_network_cases {
         assert!((r.branches["c"].mdot / RHO - q).abs() < 0.5e-18);
         let snap = r.capillary.as_ref().unwrap();
         let b = &snap.branches["c"];
-        assert_eq!((b.fill, b.status, b.fill_end), (0.4, CapillaryChannelStatus::Filling, Some(ChannelEnd::From)));
+        assert_eq!(
+            (b.fill, b.status, b.fill_end),
+            (0.4, CapillaryChannelStatus::Filling, Some(ChannelEnd::From))
+        );
         assert_eq!(snap.nodes.len(), 2);
         assert!(snap.nodes["in"].wet);
         assert!(!snap.nodes["out"].wet);
@@ -671,7 +857,10 @@ mod dynamic_network_cases {
     fn adaptive_stepping_agrees_with_the_washburn_reference() {
         let tf = t_fill();
         let r = solve(&net(
-            &[("in", nd(false, None, Some(true))), ("out", nd(false, None, None))],
+            &[
+                ("in", nd(false, None, Some(true))),
+                ("out", nd(false, None, None)),
+            ],
             &[("c", "in", "out", cap(json!({ "length": L })))],
             json!({ "dt": tf / 100.0, "endTime": tf * 1.5, "timeStepping": "adaptive",
                 "adaptive": { "dtMin": 1e-7, "dtMax": tf / 5.0, "relTol": 1e-3 } }),
@@ -684,7 +873,10 @@ mod dynamic_network_cases {
     #[test]
     fn is_transactional_across_adaptive_candidates() {
         let c = net(
-            &[("in", nd(false, None, Some(true))), ("out", nd(false, None, None))],
+            &[
+                ("in", nd(false, None, Some(true))),
+                ("out", nd(false, None, None)),
+            ],
             &[("c", "in", "out", cap(json!({ "length": 1e-4 })))],
             json!({}),
         );
@@ -692,18 +884,25 @@ mod dynamic_network_cases {
         let mut state = create_initial_state(&ctx, &c).unwrap();
         state.mdots[0] = 1e-6; // generous flow: the front reaches the outlet
         let snap = snapshot_stateful_components(&ctx);
-        let before = serde_json::to_string(&ctx.capillary.as_ref().unwrap().report(&ctx.branches)).unwrap();
+        let before =
+            serde_json::to_string(&ctx.capillary.as_ref().unwrap().report(&ctx.branches)).unwrap();
         advance_stateful_components(&mut ctx, &state, 1.0, 1.0);
         assert!(ctx.capillary.as_ref().unwrap().report(&ctx.branches).nodes["out"].wet);
         assert!(!ctx.capillary.as_ref().unwrap().events.is_empty());
         restore_stateful_components(&mut ctx, &snap);
-        assert_eq!(serde_json::to_string(&ctx.capillary.as_ref().unwrap().report(&ctx.branches)).unwrap(), before);
+        assert_eq!(
+            serde_json::to_string(&ctx.capillary.as_ref().unwrap().report(&ctx.branches)).unwrap(),
+            before
+        );
     }
 
     #[test]
     fn progress_snapshots_carry_capillary_histories_aligned_with_their_times() {
         let c = net(
-            &[("in", nd(false, None, Some(true))), ("out", nd(false, None, None))],
+            &[
+                ("in", nd(false, None, Some(true))),
+                ("out", nd(false, None, None)),
+            ],
             &[("c", "in", "out", cap(json!({})))],
             json!({ "dt": 1e-3, "endTime": 0.05 }),
         );
@@ -734,21 +933,49 @@ mod dynamic_network_cases {
         // stop valve and a dry vent channel: every capillary status that enters
         // a momentum row, at microfluidic flow magnitudes.
         let c = net(
-            &[("res", nd(false, Some(P0 + 800.0), None)), ("J", nd(true, None, None)), ("K", nd(true, None, None)), ("vent", nd(false, None, None))],
             &[
-                ("feed", "res", "J", json!({ "type": "rectChannel", "width": 60e-6, "height": 30e-6, "length": 0.01 })),
+                ("res", nd(false, Some(P0 + 800.0), None)),
+                ("J", nd(true, None, None)),
+                ("K", nd(true, None, None)),
+                ("vent", nd(false, None, None)),
+            ],
+            &[
+                (
+                    "feed",
+                    "res",
+                    "J",
+                    json!({ "type": "rectChannel", "width": 60e-6, "height": 30e-6, "length": 0.01 }),
+                ),
                 ("fill", "J", "K", cap(json!({ "initialFill": 0.4 }))),
-                ("valve", "J", "K", cap(json!({ "contactAngle": 80, "initialFill": 1, "stopValve": {} }))),
+                (
+                    "valve",
+                    "J",
+                    "K",
+                    cap(json!({ "contactAngle": 80, "initialFill": 1, "stopValve": {} })),
+                ),
                 ("gas", "K", "vent", cap(json!({}))),
             ],
             json!({}),
         );
         assert_eq!(validate_network(&c), Vec::<String>::new());
         let ctx = build_solver_context(&c).unwrap();
-        let caps = ctx.capillary.as_ref().unwrap().report(&ctx.branches).branches;
+        let caps = ctx
+            .capillary
+            .as_ref()
+            .unwrap()
+            .report(&ctx.branches)
+            .branches;
         assert_eq!(
-            [caps["fill"].status, caps["valve"].status, caps["gas"].status],
-            [CapillaryChannelStatus::Filling, CapillaryChannelStatus::PinnedOutlet, CapillaryChannelStatus::Dry]
+            [
+                caps["fill"].status,
+                caps["valve"].status,
+                caps["gas"].status
+            ],
+            [
+                CapillaryChannelStatus::Filling,
+                CapillaryChannelStatus::PinnedOutlet,
+                CapillaryChannelStatus::Dry
+            ]
         );
         let mut state = create_initial_state(&ctx, &c).unwrap();
         state.node_p[ctx.node_index["J"]] = P0 + 400.0;
@@ -756,9 +983,16 @@ mod dynamic_network_cases {
         state.mdots[..4].copy_from_slice(&[3e-9, 2e-9, 1e-15, 2e-9]);
         let p = probe_jacobians(&ctx, &state, ProbeOptions::default(), None).unwrap();
         for i in 0..p.hybrid.len() {
-            let scale = p.hybrid[i].iter().chain(p.fd[i].iter()).map(|v| v.abs()).fold(0.0, f64::max);
+            let scale = p.hybrid[i]
+                .iter()
+                .chain(p.fd[i].iter())
+                .map(|v| v.abs())
+                .fold(0.0, f64::max);
             for k in 0..p.hybrid.len() {
-                assert!((p.hybrid[i][k] - p.fd[i][k]).abs() <= 1e-6 * scale, "J[{i}][{k}]");
+                assert!(
+                    (p.hybrid[i][k] - p.fd[i][k]).abs() <= 1e-6 * scale,
+                    "J[{i}][{k}]"
+                );
             }
         }
     }

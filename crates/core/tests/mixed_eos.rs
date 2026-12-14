@@ -120,7 +120,9 @@ fn steady_coupled_h_system_kinetic_energy_carries_both_eos_classes() {
     let reference = steady_of(&gas_over_water_jacket());
     assert!((res.nodes["g"].temperature - reference.nodes["g"].temperature).abs() < 1.5);
     assert!((res.nodes["c"].temperature - reference.nodes["c"].temperature).abs() < 0.5);
-    let wall = |r: &openflume_core::schema::SteadyResult| r.solid_nodes.as_ref().unwrap()["wall"].temperature;
+    let wall = |r: &openflume_core::schema::SteadyResult| {
+        r.solid_nodes.as_ref().unwrap()["wall"].temperature
+    };
     assert!((wall(&res) - wall(&reference)).abs() < 1.0);
 }
 
@@ -139,9 +141,23 @@ fn transient_extended_system_marches_the_mixed_network_to_the_steady_state() {
     // at 3 s the march sits within ~1.3 K of the steady solve and still
     // approaching — a 1.5 K bar proves convergence to the right answer.
     let last = |v: &[f64]| *v.last().unwrap();
-    assert!((last(&res.solid_nodes.as_ref().unwrap()["wall"].temperature) - steady.solid_nodes.as_ref().unwrap()["wall"].temperature).abs() < 1.5);
+    assert!(
+        (last(&res.solid_nodes.as_ref().unwrap()["wall"].temperature)
+            - steady.solid_nodes.as_ref().unwrap()["wall"].temperature)
+            .abs()
+            < 1.5
+    );
     assert!((last(&res.nodes["g"].temperature) - steady.nodes["g"].temperature).abs() < 1.5);
     assert!((last(&res.nodes["c"].temperature) - steady.nodes["c"].temperature).abs() < 1.5);
     // The transient records real-fluid extras for the coolant node.
-    assert_eq!(res.nodes["c"].phase.as_ref().unwrap().last().unwrap().as_deref(), Some("liquid"));
+    assert_eq!(
+        res.nodes["c"]
+            .phase
+            .as_ref()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_deref(),
+        Some("liquid")
+    );
 }

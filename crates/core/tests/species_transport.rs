@@ -37,7 +37,11 @@ fn pure_mixing_junction_outlet_composition_is_flow_weighted_average_within_1e_6(
             { "id": "mix", "type": "internal", "pressure": p, "temperature": 300 },
             { "id": "out", "type": "boundary", "pressure": p - dp, "temperature": 300, "massFractions": { "N2": 0.5, "O2": 0.5 } }
         ]),
-        json!([orif("b1", "in1", "mix", a), orif("b2", "in2", "mix", a), orif("b3", "mix", "out", 2.0 * a)]),
+        json!([
+            orif("b1", "in1", "mix", a),
+            orif("b2", "in2", "mix", a),
+            orif("b3", "mix", "out", 2.0 * a)
+        ]),
     ));
     assert!(validate_network(&c).is_empty());
     let res = steady(&c);
@@ -49,7 +53,8 @@ fn pure_mixing_junction_outlet_composition_is_flow_weighted_average_within_1e_6(
 }
 
 #[test]
-fn transport_with_no_reaction_is_conservative_species_mass_flux_in_equals_out_within_1e_9_relative() {
+fn transport_with_no_reaction_is_conservative_species_mass_flux_in_equals_out_within_1e_9_relative()
+{
     let (p, dp, a) = (2e5, 1e4, 0.001);
     let res = steady(&cfg(steady_cfg(
         n2_o2(),
@@ -59,7 +64,11 @@ fn transport_with_no_reaction_is_conservative_species_mass_flux_in_equals_out_wi
             { "id": "m2", "type": "internal", "pressure": p - dp / 2.0, "temperature": 300 },
             { "id": "out", "type": "boundary", "pressure": p - dp, "temperature": 300, "massFractions": { "N2": 0.8, "O2": 0.2 } }
         ]),
-        json!([orif("b1", "in", "m1", a), orif("b2", "m1", "m2", a), orif("b3", "m2", "out", a)]),
+        json!([
+            orif("b1", "in", "m1", a),
+            orif("b2", "m1", "m2", a),
+            orif("b3", "m2", "out", a)
+        ]),
     )));
     assert!(res.converged);
     let (mi, mo) = (res.branches["b1"].mdot, res.branches["b3"].mdot);
@@ -113,7 +122,11 @@ fn mixture_density_responds_correctly_to_composition_change_n2_vs_he() {
     let n2 = single("N2", 0.028, 1040.0);
     let he = single("He", 0.004, 5193.0);
     assert!(n2.converged && he.converged);
-    assert_close!(n2.nodes["A"].density / he.nodes["A"].density, 0.028 / 0.004, 2);
+    assert_close!(
+        n2.nodes["A"].density / he.nodes["A"].density,
+        0.028 / 0.004,
+        2
+    );
 }
 
 #[test]
@@ -128,7 +141,11 @@ fn mixing_junction_energy_balance_uses_mixture_cp_not_the_carriers() {
             { "id": "mix", "type": "internal", "pressure": p, "temperature": t_cold },
             { "id": "out", "type": "boundary", "pressure": p - dp, "temperature": t_cold, "massFractions": { "HOT": 0.5, "COLD": 0.5 } }
         ]),
-        json!([orif("b1", "in1", "mix", a), orif("b2", "in2", "mix", a), orif("b3", "mix", "out", 2.0 * a)]),
+        json!([
+            orif("b1", "in1", "mix", a),
+            orif("b2", "in2", "mix", a),
+            orif("b3", "mix", "out", 2.0 * a)
+        ]),
     ));
     assert!(validate_network(&c).is_empty());
     let res = steady(&c);

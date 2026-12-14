@@ -13,7 +13,10 @@ use std::collections::HashMap;
 use openflume_core::components::Pipe;
 use openflume_core::config::decode_network_config;
 use openflume_core::schema::NetworkConfig;
-use openflume_core::solver::{SolveStepOptions, build_solver_context, component_pressure_drop, create_initial_state, solve_state_step};
+use openflume_core::solver::{
+    SolveStepOptions, build_solver_context, component_pressure_drop, create_initial_state,
+    solve_state_step,
+};
 use openflume_core::transient::apply_boundary_conditions;
 use openflume_core::validate::validate_network;
 use serde_json::{Value, json};
@@ -38,25 +41,47 @@ fn run_fixed_transient(config: &NetworkConfig, initial_mdots: Option<&[f64]>) ->
     let mut state = create_initial_state(&ctx, config).unwrap();
     apply_boundary_conditions(&ctx, &mut state, 0.0).unwrap();
     if let Some(m) = initial_mdots {
-        for j in 0..ctx.n_branch {
-            state.mdots[j] = m[j];
-        }
+        state.mdots[..ctx.n_branch].copy_from_slice(&m[..ctx.n_branch]);
     }
-    let node_p = |ctx: &openflume_core::solver::SolverContext, st: &openflume_core::solver::StepState, id: &str| st.node_p[ctx.node_index[id]];
+    let node_p = |ctx: &openflume_core::solver::SolverContext,
+                  st: &openflume_core::solver::StepState,
+                  id: &str| st.node_p[ctx.node_index[id]];
     let cushion = |n: &openflume_core::schema::FluidNode| {
-        n.gas_cushion.as_ref().map(|gc| (gc.initial_gas_volume.resolved(), gc.polytropic_index.resolved()))
+        n.gas_cushion.as_ref().map(|gc| {
+            (
+                gc.initial_gas_volume.resolved(),
+                gc.polytropic_index.resolved(),
+            )
+        })
     };
-    let gas_vol = |ctx: &openflume_core::solver::SolverContext, st: &openflume_core::solver::StepState, n: &openflume_core::schema::FluidNode| {
+    let gas_vol = |ctx: &openflume_core::solver::SolverContext,
+                   st: &openflume_core::solver::StepState,
+                   n: &openflume_core::schema::FluidNode| {
         cushion(n).map(|(vg0, poly)| {
-            let p0 = n.pressure.as_ref().map(|p| p.resolved()).unwrap_or_else(|| node_p(ctx, st, &n.id));
+            let p0 = n
+                .pressure
+                .as_ref()
+                .map(|p| p.resolved())
+                .unwrap_or_else(|| node_p(ctx, st, &n.id));
             let c = p0 * vg0.powf(poly);
             (c / node_p(ctx, st, &n.id)).powf(1.0 / poly)
         })
     };
-    let mut run = FixedRun { converged: true, times: vec![0.0], pressure: HashMap::new(), gas_volume: HashMap::new(), mdot: HashMap::new() };
-    let record = |run: &mut FixedRun, ctx: &openflume_core::solver::SolverContext, st: &openflume_core::solver::StepState| {
+    let mut run = FixedRun {
+        converged: true,
+        times: vec![0.0],
+        pressure: HashMap::new(),
+        gas_volume: HashMap::new(),
+        mdot: HashMap::new(),
+    };
+    let record = |run: &mut FixedRun,
+                  ctx: &openflume_core::solver::SolverContext,
+                  st: &openflume_core::solver::StepState| {
         for n in &config.nodes {
-            run.pressure.entry(n.id.clone()).or_default().push(node_p(ctx, st, &n.id));
+            run.pressure
+                .entry(n.id.clone())
+                .or_default()
+                .push(node_p(ctx, st, &n.id));
             if let Some(v) = gas_vol(ctx, st, n) {
                 run.gas_volume.entry(n.id.clone()).or_default().push(v);
             }
@@ -70,7 +95,11 @@ fn run_fixed_transient(config: &NetworkConfig, initial_mdots: Option<&[f64]>) ->
         let t = step as f64 * dt;
         let prev = state.clone();
         apply_boundary_conditions(&ctx, &mut state, t).unwrap();
-        let mut o = SolveStepOptions::new(config.settings.tolerance, config.settings.max_iterations as usize, config.settings.relaxation.unwrap_or(1.0));
+        let mut o = SolveStepOptions::new(
+            config.settings.tolerance,
+            config.settings.max_iterations as usize,
+            config.settings.relaxation.unwrap_or(1.0),
+        );
         o.dt = Some(dt);
         o.t = Some(t);
         o.prev_state = Some(&prev);
@@ -97,7 +126,10 @@ fn two_boundary_pipe(settings: Value, p_from: f64, p_to: f64, component: Value) 
 }
 
 fn find_peaks(arr: &[f64]) -> Vec<(usize, f64)> {
-    (1..arr.len() - 1).filter(|&i| arr[i] > arr[i - 1] && arr[i] > arr[i + 1] && arr[i] > 0.0).map(|i| (i, arr[i])).collect()
+    (1..arr.len() - 1)
+        .filter(|&i| arr[i] > arr[i - 1] && arr[i] > arr[i + 1] && arr[i] > 0.0)
+        .map(|i| (i, arr[i]))
+        .collect()
 }
 
 mod inertia_startup {
@@ -122,7 +154,8 @@ mod inertia_startup {
         }
         let config = two_boundary_pipe(
             json!({ "mode": "transient", "dt": dt, "endTime": end_time, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 }),
-            p_from, p_to,
+            p_from,
+            p_to,
             json!({ "type": "pipe", "length": l, "diameter": d, "roughness": roughness, "inertia": true }),
         );
         let res = run_fixed_transient(&config, Some(&[0.0]));
@@ -138,7 +171,8 @@ mod inertia_startup {
     fn without_inertia_flag_mdot_jumps_immediately_to_quasi_steady() {
         let config = two_boundary_pipe(
             json!({ "mode": "transient", "dt": 0.001, "endTime": 0.05, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 }),
-            2e5, 1e5,
+            2e5,
+            1e5,
             json!({ "type": "pipe", "length": 100, "diameter": 0.1, "roughness": 1e-6 }),
         );
         let mdot_steady = steady(&config).branches["p1"].mdot;
@@ -154,7 +188,8 @@ fn steady_unaffected_same_network_with_inertia_true_identical_to_false_1e_12() {
     let base = |inertia: bool| {
         two_boundary_pipe(
             json!({ "mode": "steady", "tolerance": 1e-9, "maxIterations": 200, "relaxation": 0.9 }),
-            3e5, 1e5,
+            3e5,
+            1e5,
             json!({ "type": "pipe", "length": 50, "diameter": 0.05, "roughness": 1e-4, "inertia": inertia }),
         )
     };
@@ -166,7 +201,8 @@ fn steady_unaffected_same_network_with_inertia_true_identical_to_false_1e_12() {
 
 #[test]
 fn gas_cushion_static_compression_quasi_static_pv_n_const_volume_sum_and_mass_conservation() {
-    let (mdot, v_total, vg0, n, p0, rho, dt, end_time): (f64, f64, f64, f64, f64, f64, f64, f64) = (1.0, 0.01, 0.005, 1.4, 1e5, 998.0, 0.01, 2.0);
+    let (mdot, v_total, vg0, n, p0, rho, dt, end_time): (f64, f64, f64, f64, f64, f64, f64, f64) =
+        (1.0, 0.01, 0.005, 1.4, 1e5, 998.0, 0.01, 2.0);
     let config = cfg(json!({
         "meta": { "name": "cushion", "version": 2 },
         "settings": { "mode": "transient", "dt": dt, "endTime": end_time, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
@@ -180,7 +216,8 @@ fn gas_cushion_static_compression_quasi_static_pv_n_const_volume_sum_and_mass_co
     }));
     let res = run_fixed_transient(&config, Some(&[mdot]));
     let c_const = p0 * vg0.powf(n);
-    let (mut total_injected, mut max_pv_dev, mut max_vol_sum_err): (f64, f64, f64) = (0.0, 0.0, 0.0);
+    let (mut total_injected, mut max_pv_dev, mut max_vol_sum_err): (f64, f64, f64) =
+        (0.0, 0.0, 0.0);
     for i in 0..res.times.len() {
         let p = res.pressure["C"][i];
         let vg = res.gas_volume["C"][i];
@@ -254,8 +291,14 @@ fn oscillator_nonlinear_mass_spring_matches_rk4_and_linearized_period() {
     let k_eff = (n * p_step * a * a) / vg_eq_new;
     let t_lin = 2.0 * std::f64::consts::PI * (m_eff / k_eff).sqrt();
     let mean_period = |peaks: &[(usize, f64)]| {
-        let p: Vec<f64> = (1..peaks.len()).map(|i| (peaks[i].0 - peaks[i - 1].0) as f64 * dt).collect();
-        if p.is_empty() { 0.0 } else { p.iter().sum::<f64>() / p.len() as f64 }
+        let p: Vec<f64> = (1..peaks.len())
+            .map(|i| (peaks[i].0 - peaks[i - 1].0) as f64 * dt)
+            .collect();
+        if p.is_empty() {
+            0.0
+        } else {
+            p.iter().sum::<f64>() / p.len() as f64
+        }
     };
     assert!((mean_period(&peaks_solver) - t_lin).abs() / t_lin < 0.15);
     assert!((mean_period(&peaks_rk4) - t_lin).abs() / t_lin < 0.15);
@@ -279,10 +322,14 @@ fn adaptive_compatibility_oscillator_resolves_oscillation_and_shrinks_dt_near_pe
     let peaks_fixed = find_peaks(&res_fixed.branches["p1"].mdot);
     let peaks_adaptive = find_peaks(&res_adaptive.branches["p1"].mdot);
     assert!(peaks_fixed.len() >= 3 && peaks_adaptive.len() >= 3);
-    let t_fixed = (1..peaks_fixed.len()).map(|i| (peaks_fixed[i].0 - peaks_fixed[i - 1].0) as f64 * 0.001).sum::<f64>()
+    let t_fixed = (1..peaks_fixed.len())
+        .map(|i| (peaks_fixed[i].0 - peaks_fixed[i - 1].0) as f64 * 0.001)
+        .sum::<f64>()
         / (peaks_fixed.len() - 1) as f64;
     let t_adaptive = (1..peaks_adaptive.len())
-        .map(|i| res_adaptive.times[peaks_adaptive[i].0] - res_adaptive.times[peaks_adaptive[i - 1].0])
+        .map(|i| {
+            res_adaptive.times[peaks_adaptive[i].0] - res_adaptive.times[peaks_adaptive[i - 1].0]
+        })
         .sum::<f64>()
         / (peaks_adaptive.len() - 1) as f64;
     assert!(t_fixed > 0.0);
@@ -305,16 +352,37 @@ fn validation_errors_gas_cushion_with_gas_fluid_steady_mode_bad_volumes() {
     let transient_s = json!({ "mode": "transient", "dt": 0.1, "endTime": 1.0, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 });
     let water = json!({ "model": "incompressible", "preset": "water" });
     let ok = json!({ "initialGasVolume": 0.005, "polytropicIndex": 1.4 });
-    let has = |errs: &[String], a: &str, b: &str| errs.iter().any(|e| e.contains(a) && e.contains(b));
-    let gas = base(json!({ "model": "idealGas", "preset": "air" }), transient_s.clone(), ok.clone());
+    let has =
+        |errs: &[String], a: &str, b: &str| errs.iter().any(|e| e.contains(a) && e.contains(b));
+    let gas = base(
+        json!({ "model": "idealGas", "preset": "air" }),
+        transient_s.clone(),
+        ok.clone(),
+    );
     assert!(has(&gas, "gasCushion", "incompressible"), "{gas:?}");
-    let real = base(json!({ "model": "realFluid", "params": { "fluidName": "Water" } }), transient_s.clone(), ok.clone());
+    let real = base(
+        json!({ "model": "realFluid", "params": { "fluidName": "Water" } }),
+        transient_s.clone(),
+        ok.clone(),
+    );
     assert!(has(&real, "gasCushion", "incompressible"), "{real:?}");
-    let steady_s = json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 });
+    let steady_s =
+        json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 });
     let st = base(water.clone(), steady_s, ok);
     assert!(has(&st, "gasCushion", "transient"), "{st:?}");
-    let too_big = base(water.clone(), transient_s.clone(), json!({ "initialGasVolume": 0.01, "polytropicIndex": 1.4 }));
-    assert!(has(&too_big, "initialGasVolume", "less than"), "{too_big:?}");
-    let not_pos = base(water, transient_s, json!({ "initialGasVolume": 0, "polytropicIndex": 1.4 }));
+    let too_big = base(
+        water.clone(),
+        transient_s.clone(),
+        json!({ "initialGasVolume": 0.01, "polytropicIndex": 1.4 }),
+    );
+    assert!(
+        has(&too_big, "initialGasVolume", "less than"),
+        "{too_big:?}"
+    );
+    let not_pos = base(
+        water,
+        transient_s,
+        json!({ "initialGasVolume": 0, "polytropicIndex": 1.4 }),
+    );
     assert!(has(&not_pos, "initialGasVolume", "positive"), "{not_pos:?}");
 }

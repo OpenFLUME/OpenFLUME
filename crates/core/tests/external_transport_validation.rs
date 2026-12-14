@@ -231,9 +231,16 @@ mod external_transport_fluids_solve {
     use openflume_core::schema::SteadyResult;
 
     fn solve_n(n: usize) -> SteadyResult {
-        let cfg = r21_tube(Opts { n_seg: n, ..Opts::default() });
+        let cfg = r21_tube(Opts {
+            n_seg: n,
+            ..Opts::default()
+        });
         assert_eq!(validate(&cfg), Vec::<String>::new());
-        let res = openflume_core::solver::solve_steady(&decode_network_config(&cfg).unwrap(), Default::default()).unwrap();
+        let res = openflume_core::solver::solve_steady(
+            &decode_network_config(&cfg).unwrap(),
+            Default::default(),
+        )
+        .unwrap();
         assert!(res.converged);
         res
     }
@@ -250,8 +257,14 @@ mod external_transport_fluids_solve {
             use openflume_core::fluids::create_fluid_model;
             use openflume_core::schema::{FluidModelKind, FluidParamValue};
             let mut params = indexmap::IndexMap::new();
-            params.insert("fluidName".to_string(), FluidParamValue::Text("R21".to_string()));
-            params.insert("transport".to_string(), FluidParamValue::Text("external".to_string()));
+            params.insert(
+                "fluidName".to_string(),
+                FluidParamValue::Text("R21".to_string()),
+            );
+            params.insert(
+                "transport".to_string(),
+                FluidParamValue::Text("external".to_string()),
+            );
             create_fluid_model(FluidModelKind::RealFluid, None, Some(&params)).unwrap()
         };
         let cp = |t: f64| {
@@ -277,8 +290,15 @@ mod external_transport_fluids_solve {
         assert!(e2 < 0.6 * e1, "{e1} {e2}");
         assert!((2.0 * t2 - t1 - t).abs() < 0.05);
         // Energy closure: heat from the wall equals the enthalpy rise.
-        let q_wall: f64 = r2.conductors.as_ref().unwrap().values().map(|c| -c.heat_rate).sum();
-        let dh = mdot * (fluid.enthalpy_pt(P0, t2).unwrap() - fluid.enthalpy_pt(P0, 300.0).unwrap());
+        let q_wall: f64 = r2
+            .conductors
+            .as_ref()
+            .unwrap()
+            .values()
+            .map(|c| -c.heat_rate)
+            .sum();
+        let dh =
+            mdot * (fluid.enthalpy_pt(P0, t2).unwrap() - fluid.enthalpy_pt(P0, 300.0).unwrap());
         assert!((q_wall - dh).abs() / dh < 1e-3);
     }
 }

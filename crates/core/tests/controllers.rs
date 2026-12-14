@@ -93,7 +93,11 @@ mod pid_controllers_valve_actuation {
         assert_close!(m[1], (1e5 / (valve_quad(0.3) + R2_QUAD)).sqrt(), 6);
         assert!(m[m.len() - 1] > m[1]);
         assert_eq!(out(&res, "vpc"), 1.0);
-        assert_close!(m[m.len() - 1], (1e5 / (valve_quad(1.0) + R2_QUAD)).sqrt(), 4);
+        assert_close!(
+            m[m.len() - 1],
+            (1e5 / (valve_quad(1.0) + R2_QUAD)).sqrt(),
+            4
+        );
     }
 
     #[test]
@@ -104,7 +108,11 @@ mod pid_controllers_valve_actuation {
         assert_close!(m[1], (1e5 / (valve_quad(0.8) + R2_QUAD)).sqrt(), 6);
         assert_eq!(out(&res, "vpc"), 0.1);
         assert!(m[m.len() - 1] < m[1]);
-        assert_close!(m[m.len() - 1], (1e5 / (valve_quad(0.1) + R2_QUAD)).sqrt(), 4);
+        assert_close!(
+            m[m.len() - 1],
+            (1e5 / (valve_quad(0.1) + R2_QUAD)).sqrt(),
+            4
+        );
     }
 }
 

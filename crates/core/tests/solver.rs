@@ -77,7 +77,9 @@ fn self_consistency_directly_inverted_darcy_weisbach() {
     let p = Pipe::new(l, d, 1e-5);
     let a = (PI / 4.0) * d * d;
     let mdot = rho * a * 2.0;
-    let dp = p.pressure_drop(mdot, rho, mu, &DropContext::default()).unwrap();
+    let dp = p
+        .pressure_drop(mdot, rho, mu, &DropContext::default())
+        .unwrap();
     let res = steady_json(make(
         json!([bnd("A", 300000.0, 300.0), bnd("B", 300000.0 - dp, 300.0)]),
         json!([pipe("p1", "A", "B", l, d, 1e-5)]),
@@ -107,7 +109,10 @@ fn series_pipes_intermediate_pressure_is_mean_for_identical_pipes() {
             int("M", 200000.0 - dp / 2.0, 300.0),
             bnd("B", 200000.0 - dp, 300.0)
         ]),
-        json!([pipe("p1", "A", "M", l, d, 1e-5), pipe("p2", "M", "B", l, d, 1e-5)]),
+        json!([
+            pipe("p1", "A", "M", l, d, 1e-5),
+            pipe("p2", "M", "B", l, d, 1e-5)
+        ]),
     ));
     assert!(res.converged);
     let mid = res.nodes["M"].pressure;
@@ -126,7 +131,10 @@ fn parallel_identical_branches_split_flow_equally() {
     let (d, l, dp) = (0.02, 5.0, 5000.0);
     let res = steady_json(make(
         json!([bnd("A", 200000.0, 300.0), bnd("B", 200000.0 - dp, 300.0)]),
-        json!([pipe("p1", "A", "B", l, d, 1e-5), pipe("p2", "A", "B", l, d, 1e-5)]),
+        json!([
+            pipe("p1", "A", "B", l, d, 1e-5),
+            pipe("p2", "A", "B", l, d, 1e-5)
+        ]),
     ));
     assert!(res.converged);
     let (m1, m2) = (res.branches["p1"].mdot, res.branches["p2"].mdot);
@@ -164,9 +172,7 @@ fn t_junction_net_mass_imbalance_below_1e9_of_throughput() {
 #[test]
 fn energy_mixing_outlet_temperature_is_enthalpy_weighted_average() {
     let (t1, t2, p, a, cd) = (350.0, 300.0, 200000.0, 0.001, 0.6);
-    let orif = |id: &str, f: &str, t: &str, area: f64| {
-        json!({ "id": id, "from": f, "to": t, "component": { "type": "orifice", "area": area, "cd": cd } })
-    };
+    let orif = |id: &str, f: &str, t: &str, area: f64| json!({ "id": id, "from": f, "to": t, "component": { "type": "orifice", "area": area, "cd": cd } });
     let res = steady_json(make(
         json!([
             bnd("in1", p + 10000.0, t1),
@@ -174,7 +180,11 @@ fn energy_mixing_outlet_temperature_is_enthalpy_weighted_average() {
             int("mix", p, 320.0),
             bnd("out", p - 10000.0, 300.0)
         ]),
-        json!([orif("b1", "in1", "mix", a), orif("b2", "in2", "mix", a), orif("b3", "mix", "out", a * 2.0)]),
+        json!([
+            orif("b1", "in1", "mix", a),
+            orif("b2", "in2", "mix", a),
+            orif("b3", "mix", "out", a * 2.0)
+        ]),
     ));
     assert!(res.converged);
     let (m1, m2) = (res.branches["b1"].mdot, res.branches["b2"].mdot);
@@ -187,7 +197,10 @@ fn elevation_static_column_pressure_difference_is_rho_g_h() {
     let (g, rho, h, d) = (9.80665, 998.0, 10.0, 0.02);
     let dp = rho * g * h;
     let res = steady_json(make(
-        json!([bnd("bot", 300000.0, 300.0), bnd("top", 300000.0 - dp, 300.0)]),
+        json!([
+            bnd("bot", 300000.0, 300.0),
+            bnd("top", 300000.0 - dp, 300.0)
+        ]),
         json!([{ "id": "p1", "from": "bot", "to": "top",
             "component": { "type": "pipe", "length": h, "diameter": d, "roughness": 0, "elevationChange": h } }]),
     ));
@@ -203,7 +216,10 @@ fn hooks_config() -> Value {
             { "id": "j", "type": "internal", "pressure": 250000, "temperature": 300, "heatInput": 50000 },
             bnd("out", 200000.0, 300.0)
         ]),
-        json!([pipe("b1", "in", "j", 2.0, 0.03, 1e-5), pipe("b2", "j", "out", 3.0, 0.02, 1e-5)]),
+        json!([
+            pipe("b1", "in", "j", 2.0, 0.03, 1e-5),
+            pipe("b2", "j", "out", 3.0, 0.02, 1e-5)
+        ]),
     )
 }
 

@@ -9,7 +9,8 @@ use openflume_core::fluids::{FluidModel, RealFluid};
 use serde_json::{Value, json};
 use support::solve::{cfg, steady};
 
-const NITROGEN: fn() -> Value = || json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } });
+const NITROGEN: fn() -> Value =
+    || json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } });
 
 fn settings() -> Value {
     json!({ "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 })
@@ -44,7 +45,10 @@ fn hem_pipe_dp_solver_branch_dp_matches_independent_darcy_weisbach_calc_within_1
     let f = darcy_friction_factor_default(re, roughness / d);
     let dp_hand = (f * (l / d) * (rho * v * v.abs())) / 2.0;
     let dp_solver = res.branches["p1"].d_p;
-    assert!((dp_solver - dp_hand).abs() / dp_hand.abs().max(1.0) < 0.01, "{dp_solver} vs {dp_hand}");
+    assert!(
+        (dp_solver - dp_hand).abs() / dp_hand.abs().max(1.0) < 0.01,
+        "{dp_solver} vs {dp_hand}"
+    );
 }
 
 #[test]

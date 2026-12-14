@@ -69,7 +69,11 @@ fn balance(res: &SteadyResult) -> Balance {
         + (res.branches["b2"].d_p - rho2 * G * H)
         + res.branches["b3"].d_p
         + (res.branches["b4"].d_p + rho4 * G * H);
-    Balance { mdot: res.branches["b1"].mdot, buoyancy, friction_total }
+    Balance {
+        mdot: res.branches["b1"].mdot,
+        buoyancy,
+        friction_total,
+    }
 }
 
 fn solve(q: f64) -> SteadyResult {
@@ -87,7 +91,12 @@ fn steady_flow_direction_is_correct_and_buoyancy_balances_friction_within_2_perc
     }
     assert!(res.nodes["N2"].temperature > res.nodes["N4"].temperature);
     let b = balance(&res);
-    assert!((b.friction_total - b.buoyancy).abs() / b.buoyancy < 0.02, "{} vs {}", b.friction_total, b.buoyancy);
+    assert!(
+        (b.friction_total - b.buoyancy).abs() / b.buoyancy < 0.02,
+        "{} vs {}",
+        b.friction_total,
+        b.buoyancy
+    );
 }
 
 #[test]

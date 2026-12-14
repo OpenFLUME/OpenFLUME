@@ -238,7 +238,17 @@ mod solver_context_cases {
         for n in ["A", "M"] {
             assert!(Arc::ptr_eq(fa.node(n).unwrap(), &ctx.fluid));
         }
-        assert!(fa.branch("ghost").unwrap_err().to_string().contains("unknown branch \"ghost\""));
-        assert!(fa.node("ghost").unwrap_err().to_string().contains("unknown node \"ghost\""));
+        assert!(
+            fa.branch("ghost")
+                .unwrap_err()
+                .to_string()
+                .contains("unknown branch \"ghost\"")
+        );
+        assert!(
+            fa.node("ghost")
+                .unwrap_err()
+                .to_string()
+                .contains("unknown node \"ghost\"")
+        );
     }
 }

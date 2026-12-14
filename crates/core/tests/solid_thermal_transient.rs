@@ -18,9 +18,12 @@ mod support;
 
 use openflume_core::schema::{NetworkConfig, TransientResult};
 use openflume_core::solid_properties::{
-    ResolvedSolidProperty, SolidProperty, get_solid_material_table, nist_ofhc_copper_cp_fit, resolve_solid_property,
+    ResolvedSolidProperty, SolidProperty, get_solid_material_table, nist_ofhc_copper_cp_fit,
+    resolve_solid_property,
 };
-use openflume_core::solver::{ThermalOptions, build_solver_context, create_initial_state, probe_thermal_subsystem};
+use openflume_core::solver::{
+    ThermalOptions, build_solver_context, create_initial_state, probe_thermal_subsystem,
+};
 use serde_json::{Value, json};
 use support::solve::{cfg, steady, transient};
 
@@ -51,7 +54,10 @@ fn expect_golden_trace(actual: &[f64], golden: &[f64]) {
     assert_eq!(actual.len(), golden.len());
     let tol = 16.0 * f64::EPSILON;
     for (a, g) in actual.iter().zip(golden) {
-        assert!((a - g).abs() <= g.abs().max(f64::MIN_POSITIVE) * tol, "{actual:?} vs {golden:?}");
+        assert!(
+            (a - g).abs() <= g.abs().max(f64::MIN_POSITIVE) * tol,
+            "{actual:?} vs {golden:?}"
+        );
     }
 }
 
@@ -60,8 +66,18 @@ fn expect_golden_trace(actual: &[f64], golden: &[f64]) {
 mod thermal_subsystem_jacobian_with_t_dependent_cp_k {
     use super::*;
 
-    const PROBE_T: [(&str, f64); 4] = [("sA", 83.37), ("sB", 145.71), ("sC", 251.13), ("sD", 350.99)];
-    const PREV_T: [(&str, f64); 4] = [("sA", 95.13), ("sB", 140.53), ("sC", 240.27), ("sD", 320.41)];
+    const PROBE_T: [(&str, f64); 4] = [
+        ("sA", 83.37),
+        ("sB", 145.71),
+        ("sC", 251.13),
+        ("sD", 350.99),
+    ];
+    const PREV_T: [(&str, f64); 4] = [
+        ("sA", 95.13),
+        ("sB", 140.53),
+        ("sC", 240.27),
+        ("sD", 320.41),
+    ];
     const DT: f64 = 10.0;
     const FD_DELTA: f64 = 2e-3;
 
@@ -99,7 +115,12 @@ mod thermal_subsystem_jacobian_with_t_dependent_cp_k {
     fn probe_temperatures_are_at_least_0_02_k_from_every_cp_k_knot() {
         let mut knots: Vec<f64> = Vec::new();
         for p in [SolidProperty::Cp, SolidProperty::K] {
-            knots.extend(get_solid_material_table("ofhc-copper", p).unwrap().iter().map(|k| k[0]));
+            knots.extend(
+                get_solid_material_table("ofhc-copper", p)
+                    .unwrap()
+                    .iter()
+                    .map(|k| k[0]),
+            );
         }
         knots.extend([4.0, 100.0, 300.0]); // sB custom table
         let t = |id: &str| PROBE_T.iter().find(|(i, _)| *i == id).unwrap().1;
@@ -107,8 +128,14 @@ mod thermal_subsystem_jacobian_with_t_dependent_cp_k {
         probes.push((t("sA") + t("sB")) / 2.0);
         probes.push((t("sC") + t("sD")) / 2.0);
         for tp in probes {
-            let d = knots.iter().map(|k| (k - tp).abs()).fold(f64::INFINITY, f64::min);
-            assert!(d > 0.02, "probe temperature {tp} too close to a knot ({d} K)");
+            let d = knots
+                .iter()
+                .map(|k| (k - tp).abs())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                d > 0.02,
+                "probe temperature {tp} too close to a knot ({d} K)"
+            );
         }
     }
 
@@ -124,35 +151,58 @@ mod thermal_subsystem_jacobian_with_t_dependent_cp_k {
         for (id, v) in PREV_T {
             prev.solid_t[ctx.solid_node_index[id]] = v;
         }
-        let opts = || ThermalOptions { dt: Some(DT), prev_state: Some(&prev), t: None };
+        let opts = || ThermalOptions {
+            dt: Some(DT),
+            prev_state: Some(&prev),
+            t: None,
+        };
         let probe = probe_thermal_subsystem(&ctx, &state, opts(), None, None).unwrap();
         let n = ctx.n_solid;
         assert_eq!(probe.ids, ctx.solid_ids);
         // Central FD of f via the t_override path (state never mutated).
-        let t0: Vec<f64> = ctx.solid_ids.iter().map(|id| PROBE_T.iter().find(|(i, _)| i == id).unwrap().1).collect();
+        let t0: Vec<f64> = ctx
+            .solid_ids
+            .iter()
+            .map(|id| PROBE_T.iter().find(|(i, _)| i == id).unwrap().1)
+            .collect();
         let mut jfd = vec![vec![0.0; n]; n];
         for k in 0..n {
             let (mut tp, mut tm) = (t0.clone(), t0.clone());
             tp[k] += FD_DELTA;
             tm[k] -= FD_DELTA;
-            let fp = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tp)).unwrap().f;
-            let fm = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tm)).unwrap().f;
+            let fp = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tp))
+                .unwrap()
+                .f;
+            let fm = probe_thermal_subsystem(&ctx, &state, opts(), None, Some(&tm))
+                .unwrap()
+                .f;
             for i in 0..n {
                 jfd[i][k] = (fp[i] - fm[i]) / (2.0 * FD_DELTA);
             }
         }
         for i in 0..n {
-            let row_scale = (0..n).map(|k| probe.j[i][k].abs().max(jfd[i][k].abs())).fold(0.0, f64::max);
+            let row_scale = (0..n)
+                .map(|k| probe.j[i][k].abs().max(jfd[i][k].abs()))
+                .fold(0.0, f64::max);
             for k in 0..n {
                 let tol = (1e-9 * row_scale).max(1e-5 * probe.j[i][k].abs().max(jfd[i][k].abs()));
                 let m = (probe.j[i][k] - jfd[i][k]).abs() / tol;
-                assert!(m < 1.0, "J[{}][{}]: analytic={} fd={} (margin {m})", probe.ids[i], probe.ids[k], probe.j[i][k], jfd[i][k]);
+                assert!(
+                    m < 1.0,
+                    "J[{}][{}]: analytic={} fd={} (margin {m})",
+                    probe.ids[i],
+                    probe.ids[k],
+                    probe.j[i][k],
+                    jfd[i][k]
+                );
             }
         }
         // Legacy constant-cp node keeps its exact legacy diagonal: −m·cp/dt plus
         // the constant conductances of its two links (cBC: k = 150; cCD: k
         // clamped at the 300 K end-knot value, slope 0 in the clamp region).
-        let ResolvedSolidProperty::Curve(k_curve) = resolve_solid_property(&spec(&ofhc()), SolidProperty::K, "cCD").unwrap() else {
+        let ResolvedSolidProperty::Curve(k_curve) =
+            resolve_solid_property(&spec(&ofhc()), SolidProperty::K, "cCD").unwrap()
+        else {
             panic!("curve expected");
         };
         let k_at_300 = k_curve.value(300.0);
@@ -178,10 +228,17 @@ impl FitEnthalpy {
     fn new() -> Self {
         const NPTS: usize = 20001;
         let (u0, u1) = (FIT_T0.ln(), FIT_T1.ln());
-        let grid: Vec<f64> = (0..NPTS).map(|i| (u0 + ((u1 - u0) * i as f64) / (NPTS - 1) as f64).exp()).collect();
+        let grid: Vec<f64> = (0..NPTS)
+            .map(|i| (u0 + ((u1 - u0) * i as f64) / (NPTS - 1) as f64).exp())
+            .collect();
         let mut hg = vec![0.0];
         for i in 1..NPTS {
-            hg.push(hg[i - 1] + 0.5 * (nist_ofhc_copper_cp_fit(grid[i - 1]) + nist_ofhc_copper_cp_fit(grid[i])) * (grid[i] - grid[i - 1]));
+            hg.push(
+                hg[i - 1]
+                    + 0.5
+                        * (nist_ofhc_copper_cp_fit(grid[i - 1]) + nist_ofhc_copper_cp_fit(grid[i]))
+                        * (grid[i] - grid[i - 1]),
+            );
         }
         FitEnthalpy { grid, hg }
     }
@@ -204,7 +261,9 @@ impl FitEnthalpy {
             }
         }
         let cp_lo = nist_ofhc_copper_cp_fit(self.grid[lo]);
-        let cp_t = cp_lo + (nist_ofhc_copper_cp_fit(self.grid[lo + 1]) - cp_lo) * ((t - self.grid[lo]) / (self.grid[lo + 1] - self.grid[lo]));
+        let cp_t = cp_lo
+            + (nist_ofhc_copper_cp_fit(self.grid[lo + 1]) - cp_lo)
+                * ((t - self.grid[lo]) / (self.grid[lo + 1] - self.grid[lo]));
         self.hg[lo] + 0.5 * (cp_lo + cp_t) * (t - self.grid[lo])
     }
 
@@ -225,7 +284,8 @@ impl FitEnthalpy {
 fn crossing_time(times: &[f64], trace: &[f64], thr: f64) -> f64 {
     let idx = trace.iter().position(|v| *v < thr).expect("crossing");
     assert!(idx > 0);
-    times[idx - 1] + ((times[idx] - times[idx - 1]) * (trace[idx - 1] - thr)) / (trace[idx - 1] - trace[idx])
+    times[idx - 1]
+        + ((times[idx] - times[idx - 1]) * (trace[idx - 1] - thr)) / (trace[idx - 1] - trace[idx])
 }
 
 fn mass_trace(r: &TransientResult) -> &Vec<f64> {
@@ -253,7 +313,9 @@ mod lumped_mass_cooling_with_cp_t {
     #[test]
     fn per_step_enthalpy_telescopes_exactly() {
         let res = transient(&config(ofhc()));
-        let ResolvedSolidProperty::Curve(curve) = resolve_solid_property(&spec(&ofhc()), SolidProperty::Cp, "mass").unwrap() else {
+        let ResolvedSolidProperty::Curve(curve) =
+            resolve_solid_property(&spec(&ofhc()), SolidProperty::Cp, "mass").unwrap()
+        else {
             panic!("curve expected");
         };
         let h0 = curve.integral(300.0);
@@ -275,9 +337,14 @@ mod lumped_mass_cooling_with_cp_t {
         let t_solver = crossing_time(&res.times, trace, thresh);
         // Reference: the same BE map T_n = H⁻¹(H(300) − n·Q·dt/m), same interpolation.
         let fit = FitEnthalpy::new();
-        let ref_trace: Vec<f64> = (0..=STEPS).map(|n| fit.hinv(fit.h(300.0) - (n as f64 * Q * DT) / M)).collect();
+        let ref_trace: Vec<f64> = (0..=STEPS)
+            .map(|n| fit.hinv(fit.h(300.0) - (n as f64 * Q * DT) / M))
+            .collect();
         let t_ref = crossing_time(&res.times, &ref_trace, thresh);
-        assert!((t_solver - t_ref).abs() / t_ref < 0.005, "{t_solver} vs {t_ref}");
+        assert!(
+            (t_solver - t_ref).abs() / t_ref < 0.005,
+            "{t_solver} vs {t_ref}"
+        );
     }
 
     #[test]
@@ -342,7 +409,10 @@ mod newton_cooling_with_cp_t {
             reference.push(0.5 * (lo + hi));
         }
         let t_ref = crossing_time(&res.times, &reference, 100.0);
-        assert!((t_solver - t_ref).abs() / t_ref < 0.005, "{t_solver} vs {t_ref}");
+        assert!(
+            (t_solver - t_ref).abs() / t_ref < 0.005,
+            "{t_solver} vs {t_ref}"
+        );
     }
 
     #[test]
@@ -393,14 +463,58 @@ mod golden_constant_cp_bit_identity {
     fn transient_traces_identical_to_the_pre_feature_solver_all_timesteps() {
         let res = transient(&cfg(config_json()));
         assert!(res.converged);
-        let g_a = [320.0, 319.6990034034584, 319.40757061762343, 319.12539217017655, 318.85216860557387, 318.58761016129154,
-            318.33143645450923, 318.08337617889595, 317.8431668111741, 317.6105543271476, 317.38529292688963];
-        let g_b = [280.0, 280.98602005912846, 281.9398986029289, 282.8626760032627, 283.7553590288973, 284.6189219275957,
-            285.45430747351134, 286.26242798099554, 287.04416628589007, 287.8003766953427, 288.53188590715104];
-        let cd_heat = [329.06666666666666, 318.47880964602086, 308.23404844088697, 298.32127833314445, 288.72975345079243,
-            279.4490752025378, 270.469181083676, 261.780333841394, 253.3731109880034, 245.23839465098158, 237.36736174904954];
-        let rd_heat = [2.9109331174906226, 2.9523907249148738, 2.9929144247457895, 3.0325102263217296, 3.0711852477272674,
-            3.1089476190487244, 3.1458063906624165, 3.1817714464419997, 3.216853421757848, 3.251063626130428, 3.284413970391067];
+        let g_a = [
+            320.0,
+            319.6990034034584,
+            319.40757061762343,
+            319.12539217017655,
+            318.85216860557387,
+            318.58761016129154,
+            318.33143645450923,
+            318.08337617889595,
+            317.8431668111741,
+            317.6105543271476,
+            317.38529292688963,
+        ];
+        let g_b = [
+            280.0,
+            280.98602005912846,
+            281.9398986029289,
+            282.8626760032627,
+            283.7553590288973,
+            284.6189219275957,
+            285.45430747351134,
+            286.26242798099554,
+            287.04416628589007,
+            287.8003766953427,
+            288.53188590715104,
+        ];
+        let cd_heat = [
+            329.06666666666666,
+            318.47880964602086,
+            308.23404844088697,
+            298.32127833314445,
+            288.72975345079243,
+            279.4490752025378,
+            270.469181083676,
+            261.780333841394,
+            253.3731109880034,
+            245.23839465098158,
+            237.36736174904954,
+        ];
+        let rd_heat = [
+            2.9109331174906226,
+            2.9523907249148738,
+            2.9929144247457895,
+            3.0325102263217296,
+            3.0711852477272674,
+            3.1089476190487244,
+            3.1458063906624165,
+            3.1817714464419997,
+            3.216853421757848,
+            3.251063626130428,
+            3.284413970391067,
+        ];
         let solids = res.solid_nodes.as_ref().unwrap();
         let conductors = res.conductors.as_ref().unwrap();
         expect_golden_trace(&solids["gA"].temperature, &g_a);
@@ -412,10 +526,14 @@ mod golden_constant_cp_bit_identity {
     #[test]
     fn steady_state_identical_to_the_pre_feature_solver() {
         let mut v = config_json();
-        v["settings"] = json!({ "mode": "steady", "tolerance": 1e-9, "maxIterations": 100, "relaxation": 0.9 });
+        v["settings"] =
+            json!({ "mode": "steady", "tolerance": 1e-9, "maxIterations": 100, "relaxation": 0.9 });
         let res = steady(&cfg(v));
         assert!(res.converged);
-        let (s, c) = (res.solid_nodes.as_ref().unwrap(), res.conductors.as_ref().unwrap());
+        let (s, c) = (
+            res.solid_nodes.as_ref().unwrap(),
+            res.conductors.as_ref().unwrap(),
+        );
         assert_eq!(s["gA"].temperature, 307.5575452147347);
         assert_eq!(s["gB"].temperature, 307.04497422695357);
         assert_eq!(c["cd"].heat_rate, 4.216750659479561);

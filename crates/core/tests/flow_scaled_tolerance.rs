@@ -102,8 +102,10 @@ fn converges_first_order_in_dt() {
 
 #[test]
 fn solves_a_microfluidic_flow_split_exactly_at_tol_1e6_in_steady_state() {
-    let ch = |id: &str, len: f64| json!({ "id": id, "from": "J", "to": if id == "c1" { "o1" } else { "o2" },
-        "component": { "type": "rectChannel", "width": W, "height": H, "length": len } });
+    let ch = |id: &str, len: f64| {
+        json!({ "id": id, "from": "J", "to": if id == "c1" { "o1" } else { "o2" },
+        "component": { "type": "rectChannel", "width": W, "height": H, "length": len } })
+    };
     let res = steady(&cfg(json!({
         "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 200 },
         "fluid": { "model": "incompressible", "preset": "water" },

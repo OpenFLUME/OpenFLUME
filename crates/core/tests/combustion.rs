@@ -433,8 +433,13 @@ mod lox_rp1_thruster_with_reacting_junction {
     const THROAT_AREA: f64 = std::f64::consts::PI * 0.02 * 0.02; // d = 0.04 m
 
     fn thruster_json() -> Value {
-        let path = format!("{}/../../examples/lox-rp-1-thruster-combustor.fn", env!("CARGO_MANIFEST_DIR"));
-        let cfg = openflume_core::text::parse_text(&std::fs::read_to_string(path).unwrap()).config.unwrap();
+        let path = format!(
+            "{}/../../examples/lox-rp-1-thruster-combustor.fn",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let cfg = openflume_core::text::parse_text(&std::fs::read_to_string(path).unwrap())
+            .config
+            .unwrap();
         serde_json::to_value(&cfg).unwrap()
     }
 
@@ -483,7 +488,11 @@ mod lox_rp1_thruster_with_reacting_junction {
     fn converges_from_strongly_perturbed_warm_start_mass_flows_x3() {
         let res = solve_thruster(|v| {
             for b in v["branches"].as_array_mut().unwrap() {
-                if let Some(m) = b["component"].get("initialMdot").and_then(Value::as_f64).or_else(|| b.get("initialMdot").and_then(Value::as_f64)) {
+                if let Some(m) = b["component"]
+                    .get("initialMdot")
+                    .and_then(Value::as_f64)
+                    .or_else(|| b.get("initialMdot").and_then(Value::as_f64))
+                {
                     if b.get("initialMdot").is_some() {
                         b["initialMdot"] = (m * 3.0).into();
                     } else {
@@ -502,15 +511,18 @@ mod lox_rp1_thruster_with_reacting_junction {
     fn converges_from_x1_5_pressures_with_solver_default_mass_flows() {
         let res = solve_thruster(|v| {
             for n in v["nodes"].as_array_mut().unwrap() {
-                if n["type"] == "internal" {
-                    if let Some(p) = n["pressure"].as_f64() {
-                        n["pressure"] = (p * 1.5).into();
-                    }
+                if n["type"] == "internal"
+                    && let Some(p) = n["pressure"].as_f64()
+                {
+                    n["pressure"] = (p * 1.5).into();
                 }
             }
             for b in v["branches"].as_array_mut().unwrap() {
                 b.as_object_mut().unwrap().remove("initialMdot");
-                b["component"].as_object_mut().unwrap().remove("initialMdot");
+                b["component"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("initialMdot");
             }
         });
         assert!(res.converged);
@@ -587,8 +599,13 @@ mod transient_reacting_junction {
         let jn = &res.junctions.as_ref().unwrap()["jn"];
         let n = res.times.len();
         for arr in [
-            &jn.pc, &jn.product_temperature, &jn.mdot_total, jn.of.as_ref().unwrap(),
-            &jn.gas.t0, &jn.gas.gamma, &jn.gas.cstar,
+            &jn.pc,
+            &jn.product_temperature,
+            &jn.mdot_total,
+            jn.of.as_ref().unwrap(),
+            &jn.gas.t0,
+            &jn.gas.gamma,
+            &jn.gas.cstar,
         ] {
             assert_eq!(arr.len(), n);
         }
@@ -602,13 +619,18 @@ mod transient_reacting_junction {
         // The junction's own pc/productTemperature track the chamber node.
         for i in 0..n {
             assert!((jn.pc[i] - res.nodes["chamber"].pressure[i]).abs() < 0.5e-6);
-            assert!((jn.product_temperature[i] - res.nodes["chamber"].temperature[i]).abs() < 0.5e-6);
+            assert!(
+                (jn.product_temperature[i] - res.nodes["chamber"].temperature[i]).abs() < 0.5e-6
+            );
         }
         assert!(!jn.clamped_pc.iter().any(|b| *b));
         assert!(!jn.clamped_of.iter().any(|b| *b));
         let last = n - 1;
         assert!((jn.pc[last] - steady_jn.pc).abs() / steady_jn.pc < 0.02);
         assert!((jn.gas.t0[last] - steady_jn.gas.t0).abs() / steady_jn.gas.t0 < 0.02);
-        assert!((jn.of.as_ref().unwrap()[last] - steady_jn.of.unwrap()).abs() / steady_jn.of.unwrap() < 0.02);
+        assert!(
+            (jn.of.as_ref().unwrap()[last] - steady_jn.of.unwrap()).abs() / steady_jn.of.unwrap()
+                < 0.02
+        );
     }
 }

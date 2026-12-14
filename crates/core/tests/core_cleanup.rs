@@ -22,7 +22,9 @@ use openflume_core::config::decode_network_config;
 use openflume_core::controller_runtime::ControllerRuntime;
 use openflume_core::fluids::{FluidModel, RealFluid};
 use openflume_core::schema::NetworkConfig;
-use openflume_core::solver::{SolverContext, build_solver_context, create_initial_state, solve_steady, SteadyOptions};
+use openflume_core::solver::{
+    SolverContext, SteadyOptions, build_solver_context, create_initial_state, solve_steady,
+};
 use openflume_core::transient::apply_boundary_conditions;
 use serde_json::{Value, json};
 use support::solve::cfg;
@@ -84,8 +86,14 @@ mod component_factory {
             json!([{ "id": "u1", "from": "A", "to": "B", "component": { "type": "userComponent", "component": "ghost" } }]),
             json!({}),
         );
-        let err = build_solver_context(&c).err().expect("unknown entry").to_string();
-        assert!(err.contains("unknown componentLibrary entry \"ghost\""), "{err}");
+        let err = build_solver_context(&c)
+            .map(|_| ())
+            .expect_err("unknown entry")
+            .to_string();
+        assert!(
+            err.contains("unknown componentLibrary entry \"ghost\""),
+            "{err}"
+        );
         // An unknown component `type` is a decode error in the typed schema.
         assert!(decode_network_config(&json!({
             "meta": { "name": "x", "version": 2 },
@@ -122,17 +130,27 @@ mod fluid_assignment {
     fn is_single_fluid_backed_every_lookup_returns_the_context_fluid_itself() {
         let ctx = simple_ctx();
         for id in ["r1", "r2"] {
-            assert!(std::sync::Arc::ptr_eq(&ctx.fluid_assignment.branch(id).unwrap(), &ctx.fluid));
+            assert!(std::sync::Arc::ptr_eq(
+                ctx.fluid_assignment.branch(id).unwrap(),
+                &ctx.fluid
+            ));
         }
         for id in ["A", "M"] {
-            assert!(std::sync::Arc::ptr_eq(&ctx.fluid_assignment.node(id).unwrap(), &ctx.fluid));
+            assert!(std::sync::Arc::ptr_eq(
+                ctx.fluid_assignment.node(id).unwrap(),
+                &ctx.fluid
+            ));
         }
     }
 
     #[test]
     fn fails_loudly_on_unknown_ids() {
         let ctx = simple_ctx();
-        let e = ctx.fluid_assignment.branch("ghost").unwrap_err().to_string();
+        let e = ctx
+            .fluid_assignment
+            .branch("ghost")
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("unknown branch \"ghost\""), "{e}");
         let e = ctx.fluid_assignment.node("ghost").unwrap_err().to_string();
         assert!(e.contains("unknown node \"ghost\""), "{e}");
@@ -171,7 +189,11 @@ fn user_branch_heat_passes_the_branch_fluid_and_upstream_pressure_to_the_heat_ca
     .unwrap();
     let res = solve_steady(&c, SteadyOptions::default()).unwrap();
     assert!(res.converged);
-    assert!((res.nodes["M"].temperature - 305.0).abs() < 0.5e-6, "{}", res.nodes["M"].temperature);
+    assert!(
+        (res.nodes["M"].temperature - 305.0).abs() < 0.5e-6,
+        "{}",
+        res.nodes["M"].temperature
+    );
 }
 
 mod apply_boundary_conditions_atomic_real_fluid_updates {
@@ -188,8 +210,11 @@ mod apply_boundary_conditions_atomic_real_fluid_updates {
 
     #[test]
     fn commits_the_full_p_t_h_rho_mu_phase_candidate_together_on_success() {
-        let c = boundary_config("Nitrogen", json!({ "id": "A", "type": "boundary", "pressure": 1e5, "temperature": 300,
-            "pressureSchedule": [[0, 1e5], [1, 2e5]] }));
+        let c = boundary_config(
+            "Nitrogen",
+            json!({ "id": "A", "type": "boundary", "pressure": 1e5, "temperature": 300,
+            "pressureSchedule": [[0, 1e5], [1, 2e5]] }),
+        );
         let ctx = build_solver_context(&c).unwrap();
         let mut st = create_initial_state(&ctx, &c).unwrap();
         apply_boundary_conditions(&ctx, &mut st, 1.0).unwrap();
@@ -209,28 +234,47 @@ mod apply_boundary_conditions_atomic_real_fluid_updates {
     fn throws_with_context_and_leaves_the_previous_state_untouched_on_failure() {
         // Water at exactly the saturation temperature of 1 atm: the EOS rejects
         // the PT flash ("Two-phase dome").
-        let c = boundary_config("Water", json!({ "id": "A", "type": "boundary", "pressure": 2e5, "temperature": 373.1243,
-            "pressureSchedule": [[0, 2e5], [1, 101325]] }));
+        let c = boundary_config(
+            "Water",
+            json!({ "id": "A", "type": "boundary", "pressure": 2e5, "temperature": 373.1243,
+            "pressureSchedule": [[0, 2e5], [1, 101325]] }),
+        );
         let ctx = build_solver_context(&c).unwrap();
         let mut st = create_initial_state(&ctx, &c).unwrap();
         let i = ctx.node_index["A"];
         let before = st.clone();
-        let err = apply_boundary_conditions(&ctx, &mut st, 1.0).unwrap_err().to_string();
-        assert!(err.contains("real-fluid update failed for boundary node \"A\" at t=1 (P=101325, T=373.1243)"), "{err}");
+        let err = apply_boundary_conditions(&ctx, &mut st, 1.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(
+                "real-fluid update failed for boundary node \"A\" at t=1 (P=101325, T=373.1243)"
+            ),
+            "{err}"
+        );
         assert!(err.contains("Two-phase dome"), "{err}");
         // No mixed state: every field still holds the previous consistent values.
         assert_eq!(st.node_p[i], before.node_p[i]);
         assert_eq!(st.node_t[i], before.node_t[i]);
-        assert_eq!(st.node_h.as_ref().unwrap()[i], before.node_h.as_ref().unwrap()[i]);
+        assert_eq!(
+            st.node_h.as_ref().unwrap()[i],
+            before.node_h.as_ref().unwrap()[i]
+        );
         assert_eq!(st.node_rho[i], before.node_rho[i]);
         assert_eq!(st.node_mu[i], before.node_mu[i]);
-        assert_eq!(st.node_phase.as_ref().unwrap()[i], before.node_phase.as_ref().unwrap()[i]);
+        assert_eq!(
+            st.node_phase.as_ref().unwrap()[i],
+            before.node_phase.as_ref().unwrap()[i]
+        );
     }
 
     #[test]
     fn uses_boundary_quality_when_pressure_changes_on_a_saturated_boundary() {
-        let c = boundary_config("Nitrogen", json!({ "id": "A", "type": "boundary", "pressure": 101325, "quality": 0.25,
-            "pressureSchedule": [[0, 101325], [1, 150000]] }));
+        let c = boundary_config(
+            "Nitrogen",
+            json!({ "id": "A", "type": "boundary", "pressure": 101325, "quality": 0.25,
+            "pressureSchedule": [[0, 101325], [1, 150000]] }),
+        );
         let ctx = build_solver_context(&c).unwrap();
         let mut st = create_initial_state(&ctx, &c).unwrap();
         apply_boundary_conditions(&ctx, &mut st, 1.0).unwrap();
@@ -262,7 +306,14 @@ mod controller_runtime {
         .unwrap()
     }
 
-    fn pid(id: &str, sense: Value, setpoint: f64, gains: Value, output: Value, limits: Option<Value>) -> Value {
+    fn pid(
+        id: &str,
+        sense: Value,
+        setpoint: f64,
+        gains: Value,
+        output: Value,
+        limits: Option<Value>,
+    ) -> Value {
         let mut c = json!({ "id": id, "type": "pid", "sense": sense, "setpoint": setpoint, "gains": gains, "output": output });
         if let Some(l) = limits {
             c["limits"] = l;
@@ -280,8 +331,14 @@ mod controller_runtime {
 
     #[test]
     fn conditional_integration_no_windup_while_saturated_immediate_recovery_on_error_reversal() {
-        let c = valve_config(json!([pid("c", mass_flow_sense(), 10.0, json!({ "kp": 0, "ki": 1, "kd": 0 }),
-            json!({ "kind": "valvePosition", "id": "v1" }), Some(json!({ "min": 0.1, "max": 1 })))]));
+        let c = valve_config(json!([pid(
+            "c",
+            mass_flow_sense(),
+            10.0,
+            json!({ "kp": 0, "ki": 1, "kd": 0 }),
+            json!({ "kind": "valvePosition", "id": "v1" }),
+            Some(json!({ "min": 0.1, "max": 1 }))
+        )]));
         let mut ctx = build_solver_context(&c).unwrap();
         let j = ctx.branch_index["v1"];
         let mut rt = ControllerRuntime::new(&c, &ctx).unwrap();
@@ -303,8 +360,14 @@ mod controller_runtime {
 
     #[test]
     fn clamps_a_valve_position_output_to_the_physical_range_even_without_configured_limits() {
-        let c = valve_config(json!([pid("c", mass_flow_sense(), 10.0, json!({ "kp": 1, "ki": 0, "kd": 0 }),
-            json!({ "kind": "valvePosition", "id": "v1" }), None)]));
+        let c = valve_config(json!([pid(
+            "c",
+            mass_flow_sense(),
+            10.0,
+            json!({ "kp": 1, "ki": 0, "kd": 0 }),
+            json!({ "kind": "valvePosition", "id": "v1" }),
+            None
+        )]));
         let mut ctx = build_solver_context(&c).unwrap();
         let j = ctx.branch_index["v1"];
         let mut rt = ControllerRuntime::new(&c, &ctx).unwrap();
@@ -312,7 +375,11 @@ mod controller_runtime {
         st.mdots[j] = 0.0; // error = +10 → raw output 10
         rt.execute_pid(&mut ctx, &st, 1.0).unwrap();
         assert_eq!(rt.final_outputs()["c"], 1.0);
-        let valve = ctx.branches[j].component.as_any().downcast_ref::<Valve>().unwrap();
+        let valve = ctx.branches[j]
+            .component
+            .as_any()
+            .downcast_ref::<Valve>()
+            .unwrap();
         assert_eq!(valve.position_override, Some(1.0));
         st.mdots[j] = 20.0; // error = −10 → raw −10 → clamped to 0
         rt.execute_pid(&mut ctx, &st, 1.0).unwrap();
@@ -321,8 +388,14 @@ mod controller_runtime {
 
     #[test]
     fn rejects_a_non_positive_boundary_pressure_output_at_runtime() {
-        let c = valve_config(json!([pid("c", json!({ "kind": "node", "id": "M", "quantity": "pressure" }), 100000.0,
-            json!({ "kp": 1, "ki": 0, "kd": 0 }), json!({ "kind": "boundaryPressure", "id": "A" }), None)]));
+        let c = valve_config(json!([pid(
+            "c",
+            json!({ "kind": "node", "id": "M", "quantity": "pressure" }),
+            100000.0,
+            json!({ "kp": 1, "ki": 0, "kd": 0 }),
+            json!({ "kind": "boundaryPressure", "id": "A" }),
+            None
+        )]));
         let mut ctx = build_solver_context(&c).unwrap();
         let mut rt = ControllerRuntime::new(&c, &ctx).unwrap();
         let st = create_initial_state(&ctx, &c).unwrap(); // sense reads 1.5e5 → error = −5e4
@@ -334,8 +407,14 @@ mod controller_runtime {
 
     #[test]
     fn throws_on_a_non_finite_output() {
-        let c = valve_config(json!([pid("c", mass_flow_sense(), 10.0, json!({ "kp": 1, "ki": 0, "kd": 0 }),
-            json!({ "kind": "valvePosition", "id": "v1" }), None)]));
+        let c = valve_config(json!([pid(
+            "c",
+            mass_flow_sense(),
+            10.0,
+            json!({ "kp": 1, "ki": 0, "kd": 0 }),
+            json!({ "kind": "valvePosition", "id": "v1" }),
+            None
+        )]));
         let mut ctx = build_solver_context(&c).unwrap();
         let j = ctx.branch_index["v1"];
         let mut rt = ControllerRuntime::new(&c, &ctx).unwrap();
@@ -347,12 +426,25 @@ mod controller_runtime {
 
     #[test]
     fn rejects_duplicate_actuation_targets_at_construction_naming_both_controllers() {
-        let ctrl = |id: &str| pid(id, json!({ "kind": "node", "id": "M", "quantity": "pressure" }), 1e5,
-            json!({ "kp": 1, "ki": 0, "kd": 0 }), json!({ "kind": "valvePosition", "id": "v1" }), None);
+        let ctrl = |id: &str| {
+            pid(
+                id,
+                json!({ "kind": "node", "id": "M", "quantity": "pressure" }),
+                1e5,
+                json!({ "kp": 1, "ki": 0, "kd": 0 }),
+                json!({ "kind": "valvePosition", "id": "v1" }),
+                None,
+            )
+        };
         let c = valve_config(json!([ctrl("c1"), ctrl("c2")]));
         let ctx = build_solver_context(&c).unwrap();
         let e = ControllerRuntime::new(&c, &ctx).unwrap_err().to_string();
-        assert!(e.contains("Controllers \"c1\" and \"c2\" both write output target \"valvePosition:v1\""), "{e}");
+        assert!(
+            e.contains(
+                "Controllers \"c1\" and \"c2\" both write output target \"valvePosition:v1\""
+            ),
+            "{e}"
+        );
     }
 
     #[test]

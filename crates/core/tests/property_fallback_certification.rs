@@ -16,8 +16,12 @@
 
 mod support;
 
-use openflume_core::solver::props::{fabricate_next_last_resort_pending, set_fabricate_next_last_resort};
-use openflume_core::solver::{SolveStepOptions, SolveStepResult, build_solver_context, create_initial_state, solve_state_step};
+use openflume_core::solver::props::{
+    fabricate_next_last_resort_pending, set_fabricate_next_last_resort,
+};
+use openflume_core::solver::{
+    SolveStepOptions, SolveStepResult, build_solver_context, create_initial_state, solve_state_step,
+};
 use serde_json::json;
 
 /// Warm nitrogen vapour, far from the dome: a benign transient step.
@@ -45,7 +49,11 @@ fn step(transient: bool, fabricate_first_evaluation: bool) -> SolveStepResult {
     // Armed only now: the initial state above also evaluates properties, and
     // those calls precede the step whose certification is under test.
     set_fabricate_next_last_resort(fabricate_first_evaluation);
-    let mut o = SolveStepOptions::new(cfg.settings.tolerance, cfg.settings.max_iterations as usize, cfg.settings.relaxation.unwrap_or(1.0));
+    let mut o = SolveStepOptions::new(
+        cfg.settings.tolerance,
+        cfg.settings.max_iterations as usize,
+        cfg.settings.relaxation.unwrap_or(1.0),
+    );
     if transient {
         o.dt = cfg.settings.dt;
         o.t = Some(0.0);

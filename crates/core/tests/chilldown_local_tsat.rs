@@ -72,7 +72,10 @@ fn interior_fluid_nodes_end_two_phase_and_pinned_at_local_tsat() {
         let (p_local, t_fluid) = (f.pressure[last], f.temperature[last]);
         assert!(q > 0.0 && q < 1.0, "f{i} quality {q}");
         // HEM two-phase node temperature must equal local saturation temperature.
-        assert!((t_fluid - tsat(p_local)).abs() < 0.1, "f{i} Tfluid vs Tsat(P_local)");
+        assert!(
+            (t_fluid - tsat(p_local)).abs() < 0.1,
+            "f{i} Tfluid vs Tsat(P_local)"
+        );
         assert!(p_local < 0.5169e6);
     }
     // The audit's s3 value: above local Tsat, not below inlet Tsat.

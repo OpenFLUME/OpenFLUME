@@ -31,8 +31,8 @@ use openflume_core::fluids::IncompressibleLiquid;
 use openflume_core::perf::{get_perf_snapshot, set_perf_enabled};
 use openflume_core::text::{parse_text, serialize_text};
 use openflume_core::usercode::expression::compile_expression;
-use serde_json::{Value, json};
 use openflume_core::validate::validate_network;
+use serde_json::{Value, json};
 use support::corr::{ctx_ab, state, with_solid};
 use support::solve::{cfg, steady, transient};
 
@@ -127,11 +127,16 @@ mod literal_equivalence {
     fn expression_100_reproduces_literal_h_100_heat_transfer_exactly() {
         let custom = cfg(series_config(json!({ "kind": "convection", "area": 0.01,
             "correlation": { "model": "custom", "expression": "100" } })));
-        let literal = cfg(series_config(json!({ "kind": "convection", "h": 100, "area": 0.01 })));
+        let literal = cfg(series_config(
+            json!({ "kind": "convection", "h": 100, "area": 0.01 }),
+        ));
         assert!(validate_network(&custom).is_empty());
         let (rc, rl) = (steady(&custom), steady(&literal));
         assert!(rc.converged && rl.converged);
-        let (cc, cl) = (&rc.conductors.as_ref().unwrap()["conv1"], &rl.conductors.as_ref().unwrap()["conv1"]);
+        let (cc, cl) = (
+            &rc.conductors.as_ref().unwrap()["conv1"],
+            &rl.conductors.as_ref().unwrap()["conv1"],
+        );
         // Bit-identical: h is exactly 100 at every refresh.
         assert_eq!(cc.heat_rate, cl.heat_rate);
         assert_eq!(
@@ -155,14 +160,18 @@ mod generic_scope_on_incompressible_fluid {
     #[test]
     fn validates_without_real_fluid_and_evaluates_g_d_flow_area_params() {
         let (d, flow_area, mdot) = (0.008, 5.0e-5, 0.25);
-        let config = cfg(flow_config(json!({ "model": "custom", "expression": "param('base') + params.slope * G * D",
-            "diameter": d, "flowArea": flow_area, "params": { "base": 50, "slope": 0.002 } })));
+        let config = cfg(flow_config(
+            json!({ "model": "custom", "expression": "param('base') + params.slope * G * D",
+            "diameter": d, "flowArea": flow_area, "params": { "base": 50, "slope": 0.002 } }),
+        ));
         assert!(validate_network(&config).is_empty());
         let res = steady(&config);
         assert!(res.converged);
         // G = ½·(|ṁ_b1| + |ṁ_b2|) / flowArea.
         let g = (0.5 * (f64::abs(mdot) + res.branches["b2"].mdot.abs())) / flow_area;
-        let h = res.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff.unwrap();
+        let h = res.conductors.as_ref().unwrap()["conv1"]
+            .heat_transfer_coeff
+            .unwrap();
         assert_close!(h, 50.0 + 0.002 * g * d, 9);
     }
 
@@ -471,7 +480,10 @@ mod runtime_safety {
         assert!(validate_network(&config).is_empty());
         let res = steady(&config);
         assert!(res.converged);
-        assert_eq!(res.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff, Some(42.0));
+        assert_eq!(
+            res.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff,
+            Some(42.0)
+        );
     }
 
     #[test]
@@ -553,8 +565,10 @@ mod runtime_safety {
 
     #[test]
     fn a_solve_with_a_failing_expression_converges_at_the_fallback_h() {
-        let config = cfg(series_config(json!({ "kind": "convection", "h": 25, "area": 0.01,
-            "correlation": { "model": "custom", "expression": "sqrt(-1)" } })));
+        let config = cfg(series_config(
+            json!({ "kind": "convection", "h": 25, "area": 0.01,
+            "correlation": { "model": "custom", "expression": "sqrt(-1)" } }),
+        ));
         assert!(validate_network(&config).is_empty());
         let res = steady(&config);
         assert!(res.converged);
@@ -650,8 +664,12 @@ mod cadence_under_relaxation_compilation {
 
     #[test]
     fn build_solver_context_compiles_each_custom_expression_exactly_once_and_reuses_it() {
-        use openflume_core::solver::{build_solver_context, compute_conductor_h_map, create_initial_state};
-        let config = cfg(flow_config(json!({ "model": "custom", "expression": "100 + G * 0" })));
+        use openflume_core::solver::{
+            build_solver_context, compute_conductor_h_map, create_initial_state,
+        };
+        let config = cfg(flow_config(
+            json!({ "model": "custom", "expression": "100 + G * 0" }),
+        ));
         let ctx = build_solver_context(&config).unwrap();
         let cache = ctx.corr.custom_expressions.as_ref().unwrap();
         assert_eq!(cache.len(), 1);
@@ -673,7 +691,10 @@ mod cadence_under_relaxation_compilation {
         let cache = ctx.corr.custom_expressions.as_ref().unwrap();
         assert_eq!(cache.len(), 2);
         // One immutable compiled form shared by reference.
-        assert!(Arc::ptr_eq(&cache.get("conv1b").unwrap(), &cache.get("conv1").unwrap()));
+        assert!(Arc::ptr_eq(
+            &cache.get("conv1b").unwrap(),
+            &cache.get("conv1").unwrap()
+        ));
     }
 
     #[test]
@@ -697,7 +718,10 @@ mod cadence_under_relaxation_compilation {
         assert!(validate_network(&config).is_empty());
         let res = transient(&config);
         assert!(res.converged);
-        let h = res.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff.as_ref().unwrap();
+        let h = res.conductors.as_ref().unwrap()["conv1"]
+            .heat_transfer_coeff
+            .as_ref()
+            .unwrap();
         assert_eq!(h.len(), res.times.len());
         for (hi, t) in h.iter().zip(&res.times) {
             assert_close!(*hi, 100.0 + t, 9);

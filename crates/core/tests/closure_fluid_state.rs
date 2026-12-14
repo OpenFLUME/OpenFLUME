@@ -26,22 +26,34 @@ fn taper_line(n: usize, expression: &str, end_time: f64, extra: Value) -> Value 
     let (l, d) = (7.0, 0.0102);
     let seg = l / n as f64;
     let flow_area = (std::f64::consts::PI / 4.0) * d * d;
-    let mut nodes = vec![json!({ "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": 373000, "temperature": 88.4 })];
+    let mut nodes = vec![
+        json!({ "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": 373000, "temperature": 88.4 }),
+    ];
     for i in 1..=n + 1 {
         let end = i == 1 || i == n + 1;
-        nodes.push(json!({ "id": format!("f{i}"), "type": "internal", "x": (i - 1) as f64 * seg, "y": 0,
+        nodes.push(
+            json!({ "id": format!("f{i}"), "type": "internal", "x": (i - 1) as f64 * seg, "y": 0,
             "pressure": 373000.0 - (i - 1) as f64 * 900.0, "temperature": 285,
-            "volume": flow_area * seg * if end { 0.5 } else { 1.0 } }));
+            "volume": flow_area * seg * if end { 0.5 } else { 1.0 } }),
+        );
     }
-    nodes.push(json!({ "id": format!("f{}", n + 2), "type": "boundary", "x": 0, "y": 0,
-        "pressure": 373000.0 - n as f64 * 900.0, "temperature": 300 }));
-    let mut branches = vec![json!({ "id": "in", "from": "f0", "to": "f1", "component": { "type": "flowSource", "massFlow": 0.0045 } })];
+    nodes.push(
+        json!({ "id": format!("f{}", n + 2), "type": "boundary", "x": 0, "y": 0,
+        "pressure": 373000.0 - n as f64 * 900.0, "temperature": 300 }),
+    );
+    let mut branches = vec![
+        json!({ "id": "in", "from": "f0", "to": "f1", "component": { "type": "flowSource", "massFlow": 0.0045 } }),
+    ];
     for i in 1..=n {
-        branches.push(json!({ "id": format!("pipe{i}"), "from": format!("f{i}"), "to": format!("f{}", i + 1),
-            "component": { "type": "pipe", "length": seg, "diameter": d, "roughness": 1.5e-6 } }));
+        branches.push(
+            json!({ "id": format!("pipe{i}"), "from": format!("f{i}"), "to": format!("f{}", i + 1),
+            "component": { "type": "pipe", "length": seg, "diameter": d, "roughness": 1.5e-6 } }),
+        );
     }
-    branches.push(json!({ "id": "out", "from": format!("f{}", n + 1), "to": format!("f{}", n + 2),
-        "component": { "type": "pipe", "length": 0.05, "diameter": d, "roughness": 1.5e-6 } }));
+    branches.push(
+        json!({ "id": "out", "from": format!("f{}", n + 1), "to": format!("f{}", n + 2),
+        "component": { "type": "pipe", "length": 0.05, "diameter": d, "roughness": 1.5e-6 } }),
+    );
     let (mut solids, mut conductors) = (Vec::new(), Vec::new());
     for i in 0..=n {
         let end = i == 0 || i == n;
@@ -72,9 +84,22 @@ mod settings_closure_fluid_state {
     fn lagged_fluid_state_removes_the_dry_out_outer_oscillation() {
         // Cap well below the default so the grinding step stays cheap.
         let cap = 150u32;
-        let current = transient(&cfg(taper_line(3, TAPER_H, 16.0, json!({ "maxOuterIterations": cap }))));
-        let lagged = transient(&cfg(taper_line(3, TAPER_H, 16.0, json!({ "maxOuterIterations": cap, "closureFluidState": "lagged" }))));
-        let (cur, lag) = (current.step_outer_iterations.as_ref().unwrap(), lagged.step_outer_iterations.as_ref().unwrap());
+        let current = transient(&cfg(taper_line(
+            3,
+            TAPER_H,
+            16.0,
+            json!({ "maxOuterIterations": cap }),
+        )));
+        let lagged = transient(&cfg(taper_line(
+            3,
+            TAPER_H,
+            16.0,
+            json!({ "maxOuterIterations": cap, "closureFluidState": "lagged" }),
+        )));
+        let (cur, lag) = (
+            current.step_outer_iterations.as_ref().unwrap(),
+            lagged.step_outer_iterations.as_ref().unwrap(),
+        );
         assert_eq!(cur.len(), 64);
         assert_eq!(lag.len(), 64);
         // Default: the dry-out step runs to the cap.
@@ -89,11 +114,24 @@ mod settings_closure_fluid_state {
     #[test]
     fn current_and_the_default_cap_are_the_omitted_settings_bit_for_bit() {
         let base = transient(&cfg(taper_line(3, TAPER_H, 1.0, json!({}))));
-        let explicit = transient(&cfg(taper_line(3, TAPER_H, 1.0,
-            json!({ "closureFluidState": "current", "maxOuterIterations": 1000 }))));
-        assert_eq!(serde_json::to_string(&explicit).unwrap(), serde_json::to_string(&base).unwrap());
+        let explicit = transient(&cfg(taper_line(
+            3,
+            TAPER_H,
+            1.0,
+            json!({ "closureFluidState": "current", "maxOuterIterations": 1000 }),
+        )));
+        assert_eq!(
+            serde_json::to_string(&explicit).unwrap(),
+            serde_json::to_string(&base).unwrap()
+        );
         assert_eq!(base.outer_cap_steps, Some(0));
-        assert!(base.step_outer_iterations.as_ref().unwrap().iter().all(|n| *n >= 1));
+        assert!(
+            base.step_outer_iterations
+                .as_ref()
+                .unwrap()
+                .iter()
+                .all(|n| *n >= 1)
+        );
     }
 
     #[test]
@@ -101,13 +139,24 @@ mod settings_closure_fluid_state {
         // h = 1000 + Tf + 1e-3·Tw: the recorded coefficient of step k is built
         // from the fluid temperature of step k−1 and the wall temperature of
         // step k (the recorder evaluates h without the outer-loop relaxation).
-        let r = transient(&cfg(taper_line(3, "1000 + Tf + 0.001*Tw", 1.0, json!({ "closureFluidState": "lagged" }))));
-        let h = r.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff.as_ref().unwrap();
+        let r = transient(&cfg(taper_line(
+            3,
+            "1000 + Tf + 0.001*Tw",
+            1.0,
+            json!({ "closureFluidState": "lagged" }),
+        )));
+        let h = r.conductors.as_ref().unwrap()["conv1"]
+            .heat_transfer_coeff
+            .as_ref()
+            .unwrap();
         let tf = &r.nodes["f2"].temperature;
         let tw = &r.solid_nodes.as_ref().unwrap()["s1"].temperature;
         assert!((h[0] - (1000.0 + tf[0] + 0.001 * tw[0])).abs() < 0.5e-9);
         for k in 1..h.len() {
-            assert!((h[k] - (1000.0 + tf[k - 1] + 0.001 * tw[k])).abs() < 0.5e-9, "k={k}");
+            assert!(
+                (h[k] - (1000.0 + tf[k - 1] + 0.001 * tw[k])).abs() < 0.5e-9,
+                "k={k}"
+            );
         }
         // The fluid did move, so this distinguishes lagged from current.
         assert!((tf[tf.len() - 1] - tf[0]).abs() > 1e-3);
@@ -129,27 +178,43 @@ mod settings_validation {
     #[test]
     fn accepts_the_documented_values() {
         assert_eq!(errors_with(json!({})), Vec::<String>::new());
-        assert_eq!(errors_with(json!({ "closureFluidState": "lagged", "maxOuterIterations": 1 })), Vec::<String>::new());
-        assert_eq!(errors_with(json!({ "closureFluidState": "current", "maxOuterIterations": 50 })), Vec::<String>::new());
+        assert_eq!(
+            errors_with(json!({ "closureFluidState": "lagged", "maxOuterIterations": 1 })),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            errors_with(json!({ "closureFluidState": "current", "maxOuterIterations": 50 })),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
     fn rejects_an_unknown_closure_fluid_state() {
         let errs = errors_with(json!({ "closureFluidState": "explicit" }));
-        assert!(errs.iter().any(|e| e.contains("closureFluidState")), "{errs:?}");
+        assert!(
+            errs.iter().any(|e| e.contains("closureFluidState")),
+            "{errs:?}"
+        );
     }
 
     #[test]
     fn rejects_non_positive_integer_max_outer_iterations() {
         for v in [json!(0), json!(-3), json!(2.5), json!("10")] {
             let errs = errors_with(json!({ "maxOuterIterations": v }));
-            assert!(errs.iter().any(|e| e.contains("maxOuterIterations")), "{v}: {errs:?}");
+            assert!(
+                errs.iter().any(|e| e.contains("maxOuterIterations")),
+                "{v}: {errs:?}"
+            );
         }
     }
 
     #[test]
     fn checks_the_values_in_steady_mode_too() {
         let errs = errors_with(json!({ "mode": "steady", "maxOuterIterations": 0 }));
-        assert!(errs.iter().any(|e| e.contains("settings.maxOuterIterations")), "{errs:?}");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("settings.maxOuterIterations")),
+            "{errs:?}"
+        );
     }
 }

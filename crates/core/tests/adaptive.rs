@@ -58,8 +58,18 @@ fn efficiency_valve_schedule_shrinks_dt_in_ramp_and_grows_in_plateau() {
     assert!(res.converged);
     let stats = res.stats.clone().unwrap();
     let dts: Vec<f64> = res.times.windows(2).map(|w| w[1] - w[0]).collect();
-    let ramp: Vec<f64> = dts.iter().enumerate().filter(|(i, _)| res.times[i + 1] <= 1.0).map(|(_, d)| *d).collect();
-    let plateau: Vec<f64> = dts.iter().enumerate().filter(|(i, _)| res.times[*i] >= 1.0).map(|(_, d)| *d).collect();
+    let ramp: Vec<f64> = dts
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| res.times[i + 1] <= 1.0)
+        .map(|(_, d)| *d)
+        .collect();
+    let plateau: Vec<f64> = dts
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| res.times[*i] >= 1.0)
+        .map(|(_, d)| *d)
+        .collect();
     let ramp_min = ramp.iter().cloned().fold(f64::INFINITY, f64::min);
     let plateau_max = plateau.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let mut sorted = dts.clone();

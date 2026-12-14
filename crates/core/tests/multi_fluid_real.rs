@@ -10,8 +10,10 @@ use serde_json::{Value, json};
 use support::solve::{cfg, steady};
 
 fn nitrogen_hydrogen_hx() -> Value {
-    let orifice = |id: &str, from: &str, to: &str| json!({ "id": id, "from": from, "to": to,
-        "component": { "type": "orifice", "area": 1e-4, "cd": 0.6 } });
+    let orifice = |id: &str, from: &str, to: &str| {
+        json!({ "id": id, "from": from, "to": to,
+        "component": { "type": "orifice", "area": 1e-4, "cd": 0.6 } })
+    };
     json!({
         "meta": { "name": "n2-h2-hx", "version": 2 },
         "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 500, "relaxation": 0.9 },
@@ -64,8 +66,12 @@ fn uses_per_node_state_ph_and_keeps_nitrogen_vs_hydrogen_densities_distinct() {
 
     let res = steady(&config);
     assert!(res.converged);
-    let n2_solved = n2.density(res.nodes["n2_j"].pressure, res.nodes["n2_j"].temperature).unwrap();
-    let h2_solved = h2.density(res.nodes["h2_j"].pressure, res.nodes["h2_j"].temperature).unwrap();
+    let n2_solved = n2
+        .density(res.nodes["n2_j"].pressure, res.nodes["n2_j"].temperature)
+        .unwrap();
+    let h2_solved = h2
+        .density(res.nodes["h2_j"].pressure, res.nodes["h2_j"].temperature)
+        .unwrap();
     close(res.nodes["n2_j"].density, n2_solved, 4);
     close(res.nodes["h2_j"].density, h2_solved, 4);
     assert!((res.nodes["n2_j"].density - res.nodes["h2_j"].density).abs() > 0.05);

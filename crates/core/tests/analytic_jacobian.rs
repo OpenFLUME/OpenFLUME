@@ -34,8 +34,8 @@ use openflume_core::components::{CavitatingVenturi, DropContext, SharedFluid};
 use openflume_core::fluids::FluidPhase;
 use openflume_core::schema::{JacobianKind, NetworkConfig};
 use openflume_core::solver::{
-    ProbeOptions, SolveStepOptions, SolverContext, StepState, build_solver_context, create_initial_state, probe_jacobians,
-    solve_state_step,
+    ProbeOptions, SolveStepOptions, SolverContext, StepState, build_solver_context,
+    create_initial_state, probe_jacobians, solve_state_step,
 };
 use serde_json::{Value, json};
 use support::solve::cfg;
@@ -76,15 +76,23 @@ fn build_n2o_venturi() -> NetworkConfig {
         ("ac_d7", "d6", "outlet", 1.2617e-4, 1.2674e-4),
     ];
     let internal = |id: &str, vol: f64| json!({ "id": id, "type": "internal", "pressure": 4.0e6, "temperature": 244.26, "volume": vol });
-    let mut nodes = vec![json!({ "id": "inlet", "type": "boundary", "x": 0, "y": 0, "pressure": 5.5158e6, "temperature": 244.26 })];
+    let mut nodes = vec![
+        json!({ "id": "inlet", "type": "boundary", "x": 0, "y": 0, "pressure": 5.5158e6, "temperature": 244.26 }),
+    ];
     nodes.extend(["c1", "c2", "c3"].iter().map(|id| internal(id, 1e-6)));
     nodes.push(json!({ "id": "throat", "type": "internal", "pressure": 1.365235e6, "quality": 0.001, "volume": 1e-5 }));
-    nodes.extend(["d1", "d2", "d3", "d4", "d5", "d6"].iter().map(|id| internal(id, 1e-6)));
+    nodes.extend(
+        ["d1", "d2", "d3", "d4", "d5", "d6"]
+            .iter()
+            .map(|id| internal(id, 1e-6)),
+    );
     nodes.push(json!({ "id": "outlet", "type": "boundary", "x": 1, "y": 0, "pressure": 3.4474e6, "temperature": 244.26 }));
     let branches: Vec<Value> = areas
         .iter()
-        .map(|(id, f, t, a_in, a_out)| json!({ "id": id, "from": f, "to": t,
-            "component": { "type": "areaChange", "areaIn": a_in, "areaOut": a_out } }))
+        .map(|(id, f, t, a_in, a_out)| {
+            json!({ "id": id, "from": f, "to": t,
+            "component": { "type": "areaChange", "areaIn": a_in, "areaOut": a_out } })
+        })
         .collect();
     cfg(json!({
         "meta": { "name": "N₂O cavitating venturi (Jacobian probe)", "version": 2 },
@@ -118,8 +126,10 @@ fn build_cv_patch() -> NetworkConfig {
 /// pipe → boundary.  nA MUST be two-phase: the boiling-model switch keys on
 /// the UPSTREAM node state.
 fn build_heated_pipe_patch() -> NetworkConfig {
-    let pipe = |id: &str, from: &str, to: &str| json!({ "id": id, "from": from, "to": to,
-        "component": { "type": "pipe", "length": 10, "diameter": 0.015875, "roughness": 1.5e-6 } });
+    let pipe = |id: &str, from: &str, to: &str| {
+        json!({ "id": id, "from": from, "to": to,
+        "component": { "type": "pipe", "length": 10, "diameter": 0.015875, "roughness": 1.5e-6 } })
+    };
     cfg(json!({
         "meta": { "name": "heatedPipe FD-patch probe", "version": 2 },
         "settings": { "mode": "transient", "dt": 10, "endTime": 10, "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.7 },
@@ -169,7 +179,12 @@ enum PhaseTarget {
 
 /// Retarget each internal node's (P, h) to a chosen phase region, keeping all
 /// derived state fields consistent with `state_ph`.
-fn set_internal_phases(ctx: &SolverContext, state: &mut StepState, targets: &[(&str, PhaseTarget)], mdot: f64) {
+fn set_internal_phases(
+    ctx: &SolverContext,
+    state: &mut StepState,
+    targets: &[(&str, PhaseTarget)],
+    mdot: f64,
+) {
     let real = ctx.fluid.as_real().unwrap();
     for (id, tg) in targets {
         let i = ctx.node_index[*id];
@@ -226,17 +241,28 @@ fn compute_mu_bounds(ctx: &SolverContext, x: &[f64]) -> Vec<Vec<f64>> {
     for (j, b) in ctx.branches.iter().enumerate() {
         let mdot = x[n_int + j];
         let up = if mdot >= 0.0 { &b.from } else { &b.to };
-        let Some(ui) = ctx.internal_index(up) else { continue };
+        let Some(ui) = ctx.internal_index(up) else {
+            continue;
+        };
         let (p, h) = (x[ui], x[n_int + n_branch + ui]);
         let ph = fluid.state_ph(p, h).unwrap();
         let d_mu = (ph.mu * 1e-4).max(1e-12);
-        let dd_dmu = (b.component.pressure_drop(mdot, ph.rho, ph.mu + d_mu, &dctx).unwrap()
-            - b.component.pressure_drop(mdot, ph.rho, ph.mu - d_mu, &dctx).unwrap())
+        let dd_dmu = (b
+            .component
+            .pressure_drop(mdot, ph.rho, ph.mu + d_mu, &dctx)
+            .unwrap()
+            - b.component
+                .pressure_drop(mdot, ph.rho, ph.mu - d_mu, &dctx)
+                .unwrap())
             / (2.0 * d_mu);
         let d_pp = (p * 1e-4).max(10.0);
-        let dmu_dp = (fluid.state_ph(p + d_pp, h).unwrap().mu - fluid.state_ph(p - d_pp, h).unwrap().mu) / (2.0 * d_pp);
+        let dmu_dp = (fluid.state_ph(p + d_pp, h).unwrap().mu
+            - fluid.state_ph(p - d_pp, h).unwrap().mu)
+            / (2.0 * d_pp);
         let d_h = (h.abs() * 1e-4).max(50.0);
-        let dmu_dh = (fluid.state_ph(p, h + d_h).unwrap().mu - fluid.state_ph(p, h - d_h).unwrap().mu) / (2.0 * d_h);
+        let dmu_dh = (fluid.state_ph(p, h + d_h).unwrap().mu
+            - fluid.state_ph(p, h - d_h).unwrap().mu)
+            / (2.0 * d_h);
         mu_b[n_int + j][ui] = (dd_dmu * dmu_dp).abs();
         mu_b[n_int + j][n_int + n_branch + ui] = (dd_dmu * dmu_dh).abs();
     }
@@ -253,8 +279,20 @@ struct ProbeOutcome {
 
 fn run_probe(ctx: &SolverContext, state: &StepState, dt: f64) -> ProbeOutcome {
     let prev = state.clone();
-    let p = probe_jacobians(ctx, state, ProbeOptions { dt: Some(dt), t: Some(dt), prev_state: Some(&prev) }, None).unwrap();
-    let r0 = p.r0.as_ref().expect("base residual evaluation failed at probe state");
+    let p = probe_jacobians(
+        ctx,
+        state,
+        ProbeOptions {
+            dt: Some(dt),
+            t: Some(dt),
+            prev_state: Some(&prev),
+        },
+        None,
+    )
+    .unwrap();
+    let r0 =
+        p.r0.as_ref()
+            .expect("base residual evaluation failed at probe state");
     let n = p.x.len();
     for i in 0..n {
         assert!(r0[i].is_finite(), "R0[{i}] not finite");
@@ -264,9 +302,21 @@ fn run_probe(ctx: &SolverContext, state: &StepState, dt: f64) -> ProbeOutcome {
             assert!(p.hybrid[i][k].is_finite(), "hybrid[{i}][{k}] not finite");
         }
     }
-    let row_scale: Vec<f64> = (0..n).map(|i| (0..n).map(|k| p.hybrid[i][k].abs().max(p.fd[i][k].abs())).fold(0.0, f64::max)).collect();
+    let row_scale: Vec<f64> = (0..n)
+        .map(|i| {
+            (0..n)
+                .map(|k| p.hybrid[i][k].abs().max(p.fd[i][k].abs()))
+                .fold(0.0, f64::max)
+        })
+        .collect();
     let mu_b = compute_mu_bounds(ctx, &p.x);
-    ProbeOutcome { x: p.x, hybrid: p.hybrid, fd: p.fd, row_scale, mu_b }
+    ProbeOutcome {
+        x: p.x,
+        hybrid: p.hybrid,
+        fd: p.fd,
+        row_scale,
+        mu_b,
+    }
 }
 
 /// Entry-by-entry comparison with the tolerance structure above; asserts zero
@@ -280,20 +330,34 @@ fn expect_jacobians_agree(label: &str, ctx: &SolverContext, probe: &ProbeOutcome
             let (a, b) = (probe.hybrid[i][k], probe.fd[i][k]);
             let is_h_col = k >= n_int + n_branch;
             let tol = f64::max(
-                f64::max(ABS_FLOOR * probe.row_scale[i], (if is_h_col { REL_H } else { REL_DEFAULT }) * a.abs().max(b.abs())),
+                f64::max(
+                    ABS_FLOOR * probe.row_scale[i],
+                    (if is_h_col { REL_H } else { REL_DEFAULT }) * a.abs().max(b.abs()),
+                ),
                 MU_MARGIN * probe.mu_b[i][k],
             );
             let m = (a - b).abs() / tol;
             if m > 1.0 {
                 violations.push(format!(
                     "{} / {}: hybrid={a:e} fd={b:e} |Δ|={:e} > tol={tol:e} (margin {m:.2})",
-                    row_label(ctx, i), col_label(ctx, k), (a - b).abs()
+                    row_label(ctx, i),
+                    col_label(ctx, k),
+                    (a - b).abs()
                 ));
             }
         }
     }
-    assert!(violations.is_empty(), "{label}: {} Jacobian entries disagree beyond tolerance:\n{}", violations.len(),
-        violations.iter().take(8).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(
+        violations.is_empty(),
+        "{label}: {} Jacobian entries disagree beyond tolerance:\n{}",
+        violations.len(),
+        violations
+            .iter()
+            .take(8)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
 }
 
 /// Mirror of the solver's fd-row marking for the two non-differentiable
@@ -303,14 +367,23 @@ fn expect_jacobians_agree(label: &str, ctx: &SolverContext, probe: &ProbeOutcome
 fn expected_patched_entries(ctx: &SolverContext, x: &[f64]) -> Vec<(usize, usize)> {
     let (n_int, n_branch) = (ctx.n_int, ctx.n_branch);
     let cols_for_node = |id: &str| -> Vec<usize> {
-        ctx.internal_index(id).map(|i| vec![i, n_int + n_branch + i]).unwrap_or_default()
+        ctx.internal_index(id)
+            .map(|i| vec![i, n_int + n_branch + i])
+            .unwrap_or_default()
     };
     let mut out = Vec::new();
     for (j, b) in ctx.branches.iter().enumerate() {
         let mdot = x[n_int + j];
-        if b.component.as_any().downcast_ref::<CavitatingVenturi>().is_some() {
+        if b.component
+            .as_any()
+            .downcast_ref::<CavitatingVenturi>()
+            .is_some()
+        {
             let row = n_int + j;
-            for c in std::iter::once(n_int + j).chain(cols_for_node(&b.from)).chain(cols_for_node(&b.to)) {
+            for c in std::iter::once(n_int + j)
+                .chain(cols_for_node(&b.from))
+                .chain(cols_for_node(&b.to))
+            {
                 out.push((row, c));
             }
         }
@@ -334,7 +407,12 @@ fn expect_patched_identical(ctx: &SolverContext, probe: &ProbeOutcome) {
     for (i, k) in patched {
         let (a, b) = (probe.hybrid[i][k], probe.fd[i][k]);
         let scale = 1.0_f64.max(a.abs()).max(b.abs());
-        assert!((a - b).abs() <= PATCH_TOL * scale, "patched {} / {}: hybrid={a:e} fd={b:e}", row_label(ctx, i), col_label(ctx, k));
+        assert!(
+            (a - b).abs() <= PATCH_TOL * scale,
+            "patched {} / {}: hybrid={a:e} fd={b:e}",
+            row_label(ctx, i),
+            col_label(ctx, k)
+        );
     }
 }
 
@@ -355,27 +433,42 @@ mod analytic_real_fluid_jacobian_vs_fd {
 
     #[test]
     fn ln2_single_phase_liquid_8_kj_kg_subcooled() {
-        probe_ln2_state("LN2 all-liquid", &[("f1", Liquid), ("f2", Liquid), ("f3", Liquid)]);
+        probe_ln2_state(
+            "LN2 all-liquid",
+            &[("f1", Liquid), ("f2", Liquid), ("f3", Liquid)],
+        );
     }
 
     #[test]
     fn ln2_single_phase_vapor_8_kj_kg_superheated() {
-        probe_ln2_state("LN2 all-vapor", &[("f1", Vapor), ("f2", Vapor), ("f3", Vapor)]);
+        probe_ln2_state(
+            "LN2 all-vapor",
+            &[("f1", Vapor), ("f2", Vapor), ("f3", Vapor)],
+        );
     }
 
     #[test]
     fn ln2_well_inside_the_two_phase_dome_q_0_5() {
-        probe_ln2_state("LN2 two-phase q=0.5", &[("f1", Dome(0.5)), ("f2", Dome(0.5)), ("f3", Dome(0.5))]);
+        probe_ln2_state(
+            "LN2 two-phase q=0.5",
+            &[("f1", Dome(0.5)), ("f2", Dome(0.5)), ("f3", Dome(0.5))],
+        );
     }
 
     #[test]
     fn ln2_dome_straddling_f1_liquid_f2_two_phase_f3_vapor() {
-        probe_ln2_state("LN2 dome-straddle", &[("f1", Liquid), ("f2", Dome(0.5)), ("f3", Vapor)]);
+        probe_ln2_state(
+            "LN2 dome-straddle",
+            &[("f1", Liquid), ("f2", Dome(0.5)), ("f3", Vapor)],
+        );
     }
 
     #[test]
     fn ln2_near_dome_edges_where_fd_is_worst() {
-        probe_ln2_state("LN2 near-dome q=0.01/0.99", &[("f1", Dome(0.01)), ("f2", Dome(0.99)), ("f3", Dome(0.5))]);
+        probe_ln2_state(
+            "LN2 near-dome q=0.01/0.99",
+            &[("f1", Dome(0.01)), ("f2", Dome(0.99)), ("f3", Dome(0.5))],
+        );
     }
 
     #[test]
@@ -418,7 +511,11 @@ mod analytic_real_fluid_jacobian_vs_fd {
         let h = state.node_h.as_ref().unwrap();
         for id in ["nA", "nB"] {
             let i = ctx.node_index[id];
-            assert_eq!(ctx.fluid.state_ph(state.node_p[i], h[i]).unwrap().phase, FluidPhase::TwoPhase, "{id}");
+            assert_eq!(
+                ctx.fluid.state_ph(state.node_p[i], h[i]).unwrap().phase,
+                FluidPhase::TwoPhase,
+                "{id}"
+            );
         }
         let probe = run_probe(&ctx, &state, 10.0);
         expect_patched_identical(&ctx, &probe);
@@ -432,12 +529,17 @@ mod analytic_real_fluid_jacobian_vs_fd {
         let mdot_hp = probe.x[ctx.n_int + 1];
         assert_eq!(mdot_hp, 0.05);
         let dev = (probe.hybrid[energy_b][h_a_col] - mdot_hp).abs();
-        assert!(dev > 2.0 * mdot_hp, "patch fired: |{} − {mdot_hp}| must exceed 2×mdot", probe.hybrid[energy_b][h_a_col]);
+        assert!(
+            dev > 2.0 * mdot_hp,
+            "patch fired: |{} − {mdot_hp}| must exceed 2×mdot",
+            probe.hybrid[energy_b][h_a_col]
+        );
         expect_jacobians_agree("LN2 heatedPipe FD-patch", &ctx, &probe);
     }
 
     #[test]
-    fn arbitration_analytic_h_column_entries_match_a_small_step_reference_fd_the_production_fd_is_the_inaccurate_side() {
+    fn arbitration_analytic_h_column_entries_match_a_small_step_reference_fd_the_production_fd_is_the_inaccurate_side()
+     {
         // Near-dome state (f1 at q = 0.01).  Reference: central FD of the base
         // residual at δ = 20 J/kg around the SAME x, a step that stays inside
         // the dome on both sides and is small enough that FD truncation is
@@ -446,9 +548,18 @@ mod analytic_real_fluid_jacobian_vs_fd {
         let config = build_ln2_chilldown();
         let ctx = build_solver_context(&config).unwrap();
         let mut state = create_initial_state(&ctx, &config).unwrap();
-        set_internal_phases(&ctx, &mut state, &[("f1", Dome(0.01)), ("f2", Dome(0.99)), ("f3", Dome(0.5))], 0.05);
+        set_internal_phases(
+            &ctx,
+            &mut state,
+            &[("f1", Dome(0.01)), ("f2", Dome(0.99)), ("f3", Dome(0.5))],
+            0.05,
+        );
         let prev = state.clone();
-        let opts = || ProbeOptions { dt: Some(10.0), t: Some(10.0), prev_state: Some(&prev) };
+        let opts = || ProbeOptions {
+            dt: Some(10.0),
+            t: Some(10.0),
+            prev_state: Some(&prev),
+        };
         let base = probe_jacobians(&ctx, &state, opts(), None).unwrap();
         assert!(base.r0.is_some());
         let (n_int, n_branch) = (ctx.n_int, ctx.n_branch);
@@ -459,8 +570,14 @@ mod analytic_real_fluid_jacobian_vs_fd {
         let (mut xp, mut xm) = (base.x.clone(), base.x.clone());
         xp[col_hf1] += delta;
         xm[col_hf1] -= delta;
-        let rp = probe_jacobians(&ctx, &state, opts(), Some(&xp)).unwrap().r0.unwrap();
-        let rm = probe_jacobians(&ctx, &state, opts(), Some(&xm)).unwrap().r0.unwrap();
+        let rp = probe_jacobians(&ctx, &state, opts(), Some(&xp))
+            .unwrap()
+            .r0
+            .unwrap();
+        let rm = probe_jacobians(&ctx, &state, opts(), Some(&xm))
+            .unwrap()
+            .r0
+            .unwrap();
         for i in [mass_f1, energy_f1] {
             let reference = (rp[i] - rm[i]) / (2.0 * delta);
             let (a, b) = (base.hybrid[i][col_hf1], base.fd[i][col_hf1]);
@@ -468,11 +585,19 @@ mod analytic_real_fluid_jacobian_vs_fd {
             let fd_err = (b - reference).abs() / reference.abs();
             // Analytic side agrees with the reference to FD's sweet-spot
             // accuracy (TS measured 1.1e-5 at δ = 20; 100× margin).
-            assert!(hybrid_err < 1e-4, "{} / h:f1: hybrid={a:e} ref={reference:e}", row_label(&ctx, i));
+            assert!(
+                hybrid_err < 1e-4,
+                "{} / h:f1: hybrid={a:e} ref={reference:e}",
+                row_label(&ctx, i)
+            );
             // …and the production FD is the outlier (~1.6e-2 measured).  If a
             // future change makes the FD Jacobian more accurate here, this
             // fails loudly — tighten REL_H at that point.
-            assert!(fd_err > 1e-3, "production fd unexpectedly accurate at {} / h:f1 ({fd_err:e})", row_label(&ctx, i));
+            assert!(
+                fd_err > 1e-3,
+                "production fd unexpectedly accurate at {} / h:f1 ({fd_err:e})",
+                row_label(&ctx, i)
+            );
         }
     }
 }
@@ -495,9 +620,16 @@ mod settings_jacobian_fd_escape_hatch {
             o.prev_state = Some(&prev);
             o.jacobian = Some(jacobian);
             let res = solve_state_step(&mut ctx, &mut state, &mut o).unwrap();
-            assert!(res.converged, "jacobian={jacobian:?} did not converge the smooth step");
+            assert!(
+                res.converged,
+                "jacobian={jacobian:?} did not converge the smooth step"
+            );
             let i = ctx.node_index["f1"];
-            results.push((state.node_p[i], state.node_h.as_ref().unwrap()[i], state.mdots.clone()));
+            results.push((
+                state.node_p[i],
+                state.node_h.as_ref().unwrap()[i],
+                state.mdots.clone(),
+            ));
         }
         let (hy, fd) = (&results[0], &results[1]);
         // Same discrete root (smooth single-phase system, same tol).
@@ -524,7 +656,10 @@ mod settings_jacobian_fd_escape_hatch {
                     "component": { "type": "cavitatingVenturi", "throatArea": 4.9087e-6, "cd": 0.84, "recoveryFactor": 0.55 } }]
             }));
             let res = solve_steady(&c, SteadyOptions::default()).unwrap();
-            assert!(res.converged, "jacobian={jacobian} steady solve did not converge");
+            assert!(
+                res.converged,
+                "jacobian={jacobian} steady solve did not converge"
+            );
             mdots.push(res.branches["cv"].mdot);
         }
         assert!((mdots[1] - mdots[0]).abs() / mdots[0] < 1e-6);

@@ -88,5 +88,8 @@ fn is_identically_zero_for_constant_density_flow() {
             "branches": [{ "id": "r", "from": "a", "to": "b", "component": { "type": "customResistance", "k": K, "area": AREA } }]
         }))
     };
-    assert_eq!(steady(&water(true)).branches["r"].mdot, steady(&water(false)).branches["r"].mdot);
+    assert_eq!(
+        steady(&water(true)).branches["r"].mdot,
+        steady(&water(false)).branches["r"].mdot
+    );
 }

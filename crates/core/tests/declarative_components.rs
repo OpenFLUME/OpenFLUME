@@ -585,11 +585,15 @@ mod solver_integration {
     #[test]
     fn solve_steady_propagates_user_code_errors_with_the_branch_source_id() {
         let cfg = make(
-            Some(json!({ "bad": { "code": "const metadata = #{ name: \"bad\" };\nfn pressure_drop(args) { args.mdot / 0.0 }" } })),
+            Some(
+                json!({ "bad": { "code": "const metadata = #{ name: \"bad\" };\nfn pressure_drop(args) { args.mdot / 0.0 }" } }),
+            ),
             json!({ "id": "u1", "from": "A", "to": "B",
                 "component": { "type": "userComponent", "component": "bad", "area": 0.01 } }),
         );
-        let err = solve_steady(&cfg, SteadyOptions::default()).unwrap_err().to_string();
+        let err = solve_steady(&cfg, SteadyOptions::default())
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("branch u1 (bad)"), "{err}");
     }
 }

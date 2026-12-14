@@ -647,8 +647,18 @@ mod solver_equivalence {
     fn solve_steady_on_a_bound_config_matches_the_equivalent_literal_config() {
         let literal = steady_base_json();
         let mut bound = steady_base_json();
-        bind_component(&mut bound, "seg1", "diameter", "circleDiameter(circleArea(0.05))");
-        bind_component(&mut bound, "seg1", "length", "cylinderVolume(2, 0.05) / circleArea(0.05)");
+        bind_component(
+            &mut bound,
+            "seg1",
+            "diameter",
+            "circleDiameter(circleArea(0.05))",
+        );
+        bind_component(
+            &mut bound,
+            "seg1",
+            "length",
+            "cylinderVolume(2, 0.05) / circleArea(0.05)",
+        );
         let r_lit = solve_steady(&decode(&literal), SteadyOptions::default()).unwrap();
         let r_bound = solve_steady(&decode(&bound), SteadyOptions::default()).unwrap();
         assert!(r_bound.converged);
@@ -661,7 +671,10 @@ mod solver_equivalence {
         let mut config = steady_base_json();
         bind_component(&mut config, "seg1", "length", "pipe('ghost').volume");
         let err = solve_steady(&decode(&config), SteadyOptions::default()).unwrap_err();
-        assert!(err.to_string().contains("invalid parameter bindings"), "{err}");
+        assert!(
+            err.to_string().contains("invalid parameter bindings"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -703,7 +716,10 @@ mod solver_equivalence {
         config["settings"] = json!({ "mode": "transient", "dt": 0.1, "endTime": 1, "tolerance": 1e-6, "maxIterations": 100 });
         bind_component(&mut config, "seg1", "length", "node('missing').pressure");
         let err = solve_transient(&decode(&config), TransientOptions::default()).unwrap_err();
-        assert!(err.to_string().contains("invalid parameter bindings"), "{err}");
+        assert!(
+            err.to_string().contains("invalid parameter bindings"),
+            "{err}"
+        );
     }
 }
 

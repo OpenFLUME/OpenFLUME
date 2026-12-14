@@ -28,7 +28,11 @@ fn branch_quantities_are_mutually_consistent_with_mass_flow_density_and_area() {
     assert_close!(b.velocity, b.mdot / (rho * area), 9);
     assert_close!(b.volumetric_flow.unwrap(), b.mdot / rho, 9);
     assert_close!(b.mass_flux.unwrap(), b.mdot / area, 6);
-    assert_close!(b.dynamic_pressure.unwrap(), 0.5 * rho * b.velocity.powi(2), 6);
+    assert_close!(
+        b.dynamic_pressure.unwrap(),
+        0.5 * rho * b.velocity.powi(2),
+        6
+    );
 }
 
 #[test]
@@ -57,7 +61,11 @@ fn reports_mach_against_the_upstream_sound_speed_for_a_gas() {
         .speed_of_sound(res.nodes["A"].pressure, res.nodes["A"].temperature)
         .unwrap();
     assert_close!(res.nodes["A"].properties.speed_of_sound.unwrap(), a, 6);
-    assert_close!(res.branches["p1"].mach.unwrap(), res.branches["p1"].velocity.abs() / a, 9);
+    assert_close!(
+        res.branches["p1"].mach.unwrap(),
+        res.branches["p1"].velocity.abs() / a,
+        9
+    );
 }
 
 #[test]
@@ -77,7 +85,8 @@ fn omits_mass_flux_and_dynamic_pressure_for_a_component_with_no_flow_area() {
     // The TS case drops `area` from a `resistance`; the typed schema requires
     // it (as for every built-in), so an inline user component — which
     // declares no flow area — stands in.
-    c["componentLibrary"] = json!({ "lin": { "format": "inline", "code": "return args.mdot * 1e6;" } });
+    c["componentLibrary"] =
+        json!({ "lin": { "format": "inline", "code": "return args.mdot * 1e6;" } });
     c["branches"] = json!([{ "id": "p1", "from": "A", "to": "B", "component": { "type": "userComponent", "component": "lin" } }]);
     let res = steady(&cfg(c));
     let b = &res.branches["p1"];
@@ -91,7 +100,11 @@ fn publishes_the_analytic_models_closures_and_omits_what_it_cannot_supply() {
     let res = steady(&cfg(gas_line()));
     let n = &res.nodes["A"];
     let air = IdealGas::air();
-    assert_close!(n.properties.enthalpy.unwrap(), air.enthalpy(n.pressure, n.temperature).unwrap(), 6);
+    assert_close!(
+        n.properties.enthalpy.unwrap(),
+        air.enthalpy(n.pressure, n.temperature).unwrap(),
+        6
+    );
     assert_close!(
         n.properties.internal_energy.unwrap(),
         air.internal_energy(n.pressure, n.temperature).unwrap(),
@@ -136,7 +149,9 @@ fn records_every_steady_branch_node_quantity_as_an_aligned_transient_series() {
     let n = t["times"].as_array().unwrap().len();
     for (table, id) in [("branches", "p1"), ("nodes", "A")] {
         for (field, series) in t[table][id].as_object().unwrap() {
-            let Some(arr) = series.as_array() else { continue };
+            let Some(arr) = series.as_array() else {
+                continue;
+            };
             if field == "quality" && arr.is_empty() {
                 continue;
             }

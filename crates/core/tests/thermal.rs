@@ -60,7 +60,10 @@ fn one_d_conduction_rod_steady_temperatures_linear_within_1e_9_heat_rate_exact()
         json!({ "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": t_hot }),
         json!({ "id": "a2", "type": "ambient", "x": 1, "y": 0, "temperature": t_cold }),
     ];
-    solids.extend((0..n_solids).map(|i| json!({ "id": format!("s{}", i + 1), "type": "solid", "temperature": 320 })));
+    solids.extend(
+        (0..n_solids)
+            .map(|i| json!({ "id": format!("s{}", i + 1), "type": "solid", "temperature": 320 })),
+    );
     let conductors: Vec<Value> = (0..n_conductors)
         .map(|i| {
             let from = if i == 0 { "a1".to_string() } else { format!("s{i}") };
@@ -71,10 +74,18 @@ fn one_d_conduction_rod_steady_temperatures_linear_within_1e_9_heat_rate_exact()
     let res = steady(&cfg(with_dummy_fluid(json!(solids), json!(conductors))));
     assert!(res.converged);
     let total_r = (n_conductors as f64 * l) / (k * a);
-    close(res.conductors.as_ref().unwrap()["c1"].heat_rate, (t_hot - t_cold) / total_r, 9);
+    close(
+        res.conductors.as_ref().unwrap()["c1"].heat_rate,
+        (t_hot - t_cold) / total_r,
+        9,
+    );
     for i in 0..n_solids {
         let expected = t_hot - ((i + 1) as f64 / (n_solids + 1) as f64) * (t_hot - t_cold);
-        close(res.solid_nodes.as_ref().unwrap()[&format!("s{}", i + 1)].temperature, expected, 9);
+        close(
+            res.solid_nodes.as_ref().unwrap()[&format!("s{}", i + 1)].temperature,
+            expected,
+            9,
+        );
     }
 }
 
@@ -99,7 +110,11 @@ fn series_resistance_network_total_q_matches_hand_calc_within_0_1_percent() {
     let expected_q = (t_amb - t_fluid) / (r_cond + r_conv);
     let actual_q = res.conductors.as_ref().unwrap()["cond1"].heat_rate;
     assert!((actual_q - expected_q).abs() / expected_q < 0.001);
-    close(res.solid_nodes.as_ref().unwrap()["s1"].temperature, t_amb - expected_q * r_cond, 6);
+    close(
+        res.solid_nodes.as_ref().unwrap()["s1"].temperature,
+        t_amb - expected_q * r_cond,
+        6,
+    );
 }
 
 /// Radiation equilibrium: T_eq = (Q/(σεAF) + T_amb⁴)^0.25.
@@ -159,7 +174,9 @@ fn lumped_capacitance_matches_exponential_within_1_percent_at_tau_and_3_tau_firs
     };
     let (dt1, dt2) = (tau / 50.0, tau / 100.0);
     let (res1, res2) = (run(dt1), run(dt2));
-    let s1 = |r: &openflume_core::schema::TransientResult, i: usize| r.solid_nodes.as_ref().unwrap()["s1"].temperature[i];
+    let s1 = |r: &openflume_core::schema::TransientResult, i: usize| {
+        r.solid_nodes.as_ref().unwrap()["s1"].temperature[i]
+    };
     let idx_tau1 = (tau / dt1).round() as usize;
     let idx_3tau1 = ((3.0 * tau) / dt1).round() as usize;
     let (t_tau1, t_3tau1) = (s1(&res1, idx_tau1), s1(&res1, idx_3tau1));
@@ -179,7 +196,10 @@ fn wall_heated_pipe(q: f64, mdot: f64, h: f64, a_conv: f64, wall_t: f64) -> Valu
         json!([bnd("in", 300.0), int("mid", 300.0), bnd("out", 300.0)]),
         json!([{ "id": "wall", "type": "solid", "temperature": wall_t, "heatInput": q }]),
         json!([{ "id": "conv1", "from": "wall", "to": "mid", "type": { "kind": "convection", "h": h, "area": a_conv } }]),
-        json!([source("b1", "in", "mid", mdot), source("b2", "mid", "out", mdot)]),
+        json!([
+            source("b1", "in", "mid", mdot),
+            source("b2", "mid", "out", mdot)
+        ]),
     )
 }
 
@@ -201,28 +221,53 @@ fn conjugate_pipe_wall_steady_outlet_t_rise_and_wall_t_match_hand_calc_within_0_
 /// Counterflow heat exchanger vs ε-NTU with equal capacity rates: ε = NTU/(1+NTU).
 fn build_hx(n: usize) -> Value {
     let (th_in, tc_in, mdot, h, a_seg) = (400.0, 300.0, 0.2, 500.0, 0.02);
-    let mut nodes = vec![bnd("h_in", th_in), bnd("h_out", th_in), bnd("c_in", tc_in), bnd("c_out", tc_in)];
+    let mut nodes = vec![
+        bnd("h_in", th_in),
+        bnd("h_out", th_in),
+        bnd("c_in", tc_in),
+        bnd("c_out", tc_in),
+    ];
     let (mut solids, mut conductors, mut branches) = (Vec::new(), Vec::new(), Vec::new());
     for i in 1..=n {
         nodes.push(int(&format!("h{i}"), th_in));
         nodes.push(int(&format!("c{i}"), tc_in));
-        solids.push(json!({ "id": format!("w{i}"), "type": "solid", "temperature": (th_in + tc_in) / 2.0 }));
+        solids.push(
+            json!({ "id": format!("w{i}"), "type": "solid", "temperature": (th_in + tc_in) / 2.0 }),
+        );
         conductors.push(json!({ "id": format!("hw{i}"), "from": format!("h{i}"), "to": format!("w{i}"), "type": { "kind": "convection", "h": h, "area": a_seg } }));
         conductors.push(json!({ "id": format!("cw{i}"), "from": format!("w{i}"), "to": format!("c{i}"), "type": { "kind": "convection", "h": h, "area": a_seg } }));
     }
     // Hot stream left → right.
     for i in 0..=n {
-        let from = if i == 0 { "h_in".to_string() } else { format!("h{i}") };
-        let to = if i == n { "h_out".to_string() } else { format!("h{}", i + 1) };
+        let from = if i == 0 {
+            "h_in".to_string()
+        } else {
+            format!("h{i}")
+        };
+        let to = if i == n {
+            "h_out".to_string()
+        } else {
+            format!("h{}", i + 1)
+        };
         branches.push(source(&format!("hb{}", i + 1), &from, &to, mdot));
     }
     // Cold stream right → left (counterflow).
     branches.push(source("cb1", "c_in", &format!("c{n}"), mdot));
     for i in (2..=n).rev() {
-        branches.push(source(&format!("cb{}", n - i + 2), &format!("c{i}"), &format!("c{}", i - 1), mdot));
+        branches.push(source(
+            &format!("cb{}", n - i + 2),
+            &format!("c{i}"),
+            &format!("c{}", i - 1),
+            mdot,
+        ));
     }
     branches.push(source(&format!("cb{}", n + 1), "c1", "c_out", mdot));
-    make_config(json!(nodes), json!(solids), json!(conductors), json!(branches))
+    make_config(
+        json!(nodes),
+        json!(solids),
+        json!(conductors),
+        json!(branches),
+    )
 }
 
 #[test]
@@ -241,7 +286,8 @@ fn counterflow_heat_exchanger_duty_within_5_percent_of_eps_ntu_and_increases_wit
         let expected = (ntu / (1.0 + ntu)) * c * (400.0 - 300.0);
         assert!((duty - expected).abs() / expected < 0.05, "nSeg {n_seg}");
     }
-    let duty = |n: usize| c * (400.0 - steady(&cfg(build_hx(n))).nodes[&format!("h{n}")].temperature);
+    let duty =
+        |n: usize| c * (400.0 - steady(&cfg(build_hx(n))).nodes[&format!("h{n}")].temperature);
     assert!(duty(3) > duty(1));
 }
 

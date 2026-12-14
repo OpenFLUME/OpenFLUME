@@ -81,12 +81,22 @@ macro_rules! assert_rel {
     ($a:expr, $e:expr, $tol:expr) => {{
         let (a, e, tol): (f64, f64, f64) = ($a, $e, $tol);
         let rel = (a - e).abs() / e.abs().max(1e-300);
-        assert!(rel <= tol, "{} = {a} vs {e}: rel {rel:e} > {tol:e}", stringify!($a));
+        assert!(
+            rel <= tol,
+            "{} = {a} vs {e}: rel {rel:e} > {tol:e}",
+            stringify!($a)
+        );
     }};
 }
 
 /// RK4 integrator for dy/dt = f(t, y) (the TS tests' `rk4Vec`).
-pub fn rk4_vec(f: impl Fn(f64, &[f64]) -> Vec<f64>, y0: &[f64], t0: f64, tf: f64, dt: f64) -> Vec<f64> {
+pub fn rk4_vec(
+    f: impl Fn(f64, &[f64]) -> Vec<f64>,
+    y0: &[f64],
+    t0: f64,
+    tf: f64,
+    dt: f64,
+) -> Vec<f64> {
     let mut y = y0.to_vec();
     let mut t = t0;
     let steps = ((tf - t0) / dt).ceil() as usize;

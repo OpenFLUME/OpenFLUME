@@ -261,8 +261,14 @@ fn on_progress_monotone_step_and_time_with_matching_array_lengths() {
     }
     let lastp = &calls.last().unwrap().partial;
     assert_eq!(lastp.times.len(), res.times.len());
-    assert_eq!(lastp.nodes["tank"].pressure.len(), res.nodes["tank"].pressure.len());
-    assert_eq!(lastp.branches["orifice"].mdot.len(), res.branches["orifice"].mdot.len());
+    assert_eq!(
+        lastp.nodes["tank"].pressure.len(),
+        res.nodes["tank"].pressure.len()
+    );
+    assert_eq!(
+        lastp.branches["orifice"].mdot.len(),
+        res.branches["orifice"].mdot.len()
+    );
 }
 
 #[test]

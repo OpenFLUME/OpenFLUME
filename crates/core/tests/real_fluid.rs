@@ -275,8 +275,14 @@ mod validation {
 
     #[test]
     fn requires_fluid_name_for_real_fluid() {
-        let errs = validate_doc(&two_node_pipe(serde_json::json!({ "model": "realFluid" }), 300.0));
-        assert!(errs.iter().any(|e| e.contains("fluid.params.fluidName")), "{errs:?}");
+        let errs = validate_doc(&two_node_pipe(
+            serde_json::json!({ "model": "realFluid" }),
+            300.0,
+        ));
+        assert!(
+            errs.iter().any(|e| e.contains("fluid.params.fluidName")),
+            "{errs:?}"
+        );
     }
 
     #[test]
@@ -288,7 +294,8 @@ mod validation {
             300.0,
         ));
         assert!(
-            errs.iter().any(|e| e.contains("Unobtanium") && e.contains("not a CoolProp HEOS fluid")),
+            errs.iter()
+                .any(|e| e.contains("Unobtanium") && e.contains("not a CoolProp HEOS fluid")),
             "{errs:?}"
         );
     }
@@ -483,12 +490,19 @@ mod solver_level {
 
     #[test]
     fn water_pipe_network_real_mdots_match_incompressible_within_1_percent() {
-        let inc = steady(&cfg(two_orifice_nodes(json!({ "model": "incompressible", "preset": "water" }))));
-        let real = steady(&cfg(two_orifice_nodes(json!({ "model": "realFluid", "params": { "fluidName": "Water" } }))));
+        let inc = steady(&cfg(two_orifice_nodes(
+            json!({ "model": "incompressible", "preset": "water" }),
+        )));
+        let real = steady(&cfg(two_orifice_nodes(
+            json!({ "model": "realFluid", "params": { "fluidName": "Water" } }),
+        )));
         assert!(inc.converged && real.converged);
         for id in ["o1", "o2"] {
             let (m_inc, m_real) = (inc.branches[id].mdot, real.branches[id].mdot);
-            assert!((m_real - m_inc).abs() / (m_inc + 1e-12).abs() < 0.01, "{id}");
+            assert!(
+                (m_real - m_inc).abs() / (m_inc + 1e-12).abs() < 0.01,
+                "{id}"
+            );
         }
     }
 
@@ -515,8 +529,14 @@ mod solver_level {
         let (p1, p2, t, a, cd, r) = (10e6, 5e6, 300.0, 1e-4, 0.6, 297.0);
         let fluid = RealFluid::new("Nitrogen").unwrap();
         let (rho_real, kappa_real) = n2_kappa(&fluid, p1, t);
-        let real = n2_orifice(json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } }), p2);
-        let ideal = n2_orifice(json!({ "model": "idealGas", "params": { "R": r, "gamma": 1.4, "mu": 1.8e-5, "cp": 1040 } }), p2);
+        let real = n2_orifice(
+            json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } }),
+            p2,
+        );
+        let ideal = n2_orifice(
+            json!({ "model": "idealGas", "params": { "R": r, "gamma": 1.4, "mu": 1.8e-5, "cp": 1040 } }),
+            p2,
+        );
         assert!(real.converged && ideal.converged);
         let oc = Orifice::new(a, cd);
         let expected_real = oc.mass_flow_from_state(p1, p2, rho_real, Some(kappa_real));
@@ -535,7 +555,10 @@ mod solver_level {
         let hi = n2_orifice(real.clone(), p1 * r_crit * 0.8);
         let lo = n2_orifice(real, p1 * r_crit * 0.3);
         assert!(hi.converged && lo.converged);
-        assert!((hi.branches["o1"].mdot - lo.branches["o1"].mdot).abs() / hi.branches["o1"].mdot < 0.002);
+        assert!(
+            (hi.branches["o1"].mdot - lo.branches["o1"].mdot).abs() / hi.branches["o1"].mdot
+                < 0.002
+        );
     }
 
     #[test]
@@ -572,7 +595,9 @@ mod solver_level {
         };
         let y_ref = support::solve::rk4_vec(ode, &[m0, u0], 0.0, end_time, 1e-3);
         let (m_ref, u_ref) = (y_ref[0], y_ref[1]);
-        let t_ref = fluid.temperature_from_internal_energy(p0, u_ref / m_ref).unwrap();
+        let t_ref = fluid
+            .temperature_from_internal_energy(p0, u_ref / m_ref)
+            .unwrap();
         let res = transient(&cfg(json!({
             "settings": { "mode": "transient", "dt": dt, "endTime": end_time, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
             "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },

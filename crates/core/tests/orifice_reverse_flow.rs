@@ -67,8 +67,14 @@ mod network {
 
     fn cases() -> [(&'static str, Value); 2] {
         [
-            ("ideal-gas air", json!({ "model": "idealGas", "preset": "air" })),
-            ("real-fluid nitrogen", json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } })),
+            (
+                "ideal-gas air",
+                json!({ "model": "idealGas", "preset": "air" }),
+            ),
+            (
+                "real-fluid nitrogen",
+                json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } }),
+            ),
         ]
     }
 
@@ -102,9 +108,17 @@ mod network {
             // Reversed declaration: same magnitude, opposite sign, both branches.
             for id in ["o1", "o2"] {
                 assert!(rev.branches[id].mdot < 0.0, "{label}");
-                assert!((rev.branches[id].mdot + fwd.branches[id].mdot).abs() / m_fwd < 1e-6, "{label}");
+                assert!(
+                    (rev.branches[id].mdot + fwd.branches[id].mdot).abs() / m_fwd < 1e-6,
+                    "{label}"
+                );
             }
-            assert!((rev.nodes["mid"].pressure - fwd.nodes["mid"].pressure).abs() / fwd.nodes["mid"].pressure < 1e-6, "{label}");
+            assert!(
+                (rev.nodes["mid"].pressure - fwd.nodes["mid"].pressure).abs()
+                    / fwd.nodes["mid"].pressure
+                    < 1e-6,
+                "{label}"
+            );
         }
     }
 
@@ -147,7 +161,10 @@ mod network {
                         "branches": [{ "id": "o1", "from": if reversed { "out" } else { "tank" }, "to": if reversed { "tank" } else { "out" },
                             "component": { "type": "orifice", "area": 1e-4, "cd": 0.6 } }]
                     })));
-                    let at = format!("{label}, {}, P0 = {p0}", if reversed { "reversed" } else { "forward" });
+                    let at = format!(
+                        "{label}, {}, P0 = {p0}",
+                        if reversed { "reversed" } else { "forward" }
+                    );
                     assert!(r.converged, "{at}");
                     assert!((r.nodes["tank"].pressure - 101325.0).abs() < 1e-3, "{at}");
                     assert!(r.branches["o1"].mdot.abs() < 1e-9, "{at}");
@@ -184,7 +201,10 @@ mod network {
         assert!(fwd.converged && rev.converged);
         let (m_f, m_r) = (&fwd.branches["o1"].mdot, &rev.branches["o1"].mdot);
         // Declared a → b while b is at higher pressure: flow is negative.
-        let peak = m_f[1..].iter().map(|m| -m).fold(f64::NEG_INFINITY, f64::max);
+        let peak = m_f[1..]
+            .iter()
+            .map(|m| -m)
+            .fold(f64::NEG_INFINITY, f64::max);
         assert!(peak > 1e-3);
         for i in 1..m_f.len() {
             assert!(m_f[i] <= 1e-9);

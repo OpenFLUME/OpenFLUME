@@ -156,7 +156,8 @@ mod solver_level_cases {
     use super::support::solve::transient_json;
 
     fn tank(k: f64, cp: f64, heat: Option<f64>) -> Value {
-        let mut rxn = json!({ "reactants": { "A": 1 }, "products": { "B": 1 }, "A": k, "b": 0, "Ea": 0 });
+        let mut rxn =
+            json!({ "reactants": { "A": 1 }, "products": { "B": 1 }, "A": k, "b": 0, "Ea": 0 });
         if let Some(h) = heat {
             rxn["heatOfReaction"] = json!(h);
         }

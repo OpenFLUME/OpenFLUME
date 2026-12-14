@@ -81,7 +81,13 @@ fn seeds_solid_node_temperatures_from_a_steady_result() {
     assert!(r.converged);
     let wall = r.solid_nodes.as_ref().unwrap()["wall"].temperature;
     let seeded = seed_config_from_result(&c, &SolveResult::Steady(Box::new(r)));
-    let s = seeded.solid_nodes.as_ref().unwrap().iter().find(|s| s.id == "wall").unwrap();
+    let s = seeded
+        .solid_nodes
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|s| s.id == "wall")
+        .unwrap();
     assert_eq!(s.temperature.resolved(), wall);
 }
 
@@ -97,7 +103,10 @@ fn build(p_out: f64, max_iter: u32) -> NetworkConfig {
         ],
         "branches": [pipe("p1", "in", "mid", 2.0), pipe("p2", "mid", "out", 2.0)]
     }));
-    c.meta.name = format!("pipe_{}", openflume_core::js_compat::js_number_to_string(p_out));
+    c.meta.name = format!(
+        "pipe_{}",
+        openflume_core::js_compat::js_number_to_string(p_out)
+    );
     c
 }
 

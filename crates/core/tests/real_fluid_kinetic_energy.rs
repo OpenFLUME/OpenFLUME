@@ -25,8 +25,10 @@ fn area_of(d: f64) -> f64 {
 /// toward a 4 bar exit.  Exit Mach ≈ 0.5 — strongly compressible, safely
 /// subsonic and far from the dome (Tsat(5 bar) ≈ 94 K).
 fn converging_duct() -> Value {
-    let pipe = |id: &str, from: &str, to: &str, d: f64| json!({ "id": id, "from": from, "to": to, "initialMdot": 0.8,
-        "component": { "type": "pipe", "length": 2, "diameter": d, "roughness": 1e-5 } });
+    let pipe = |id: &str, from: &str, to: &str, d: f64| {
+        json!({ "id": id, "from": from, "to": to, "initialMdot": 0.8,
+        "component": { "type": "pipe", "length": 2, "diameter": d, "roughness": 1e-5 } })
+    };
     json!({
         "meta": { "name": "n2 accelerating duct", "version": 2 },
         "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 300, "kineticEnergy": true, "momentumFlux": true },
@@ -54,7 +56,10 @@ fn steady_duct() -> SteadyResult {
 #[test]
 fn validates_and_converges_through_the_coupled_h_system() {
     let config = decode(&converging_duct());
-    assert_eq!(openflume_core::validate::validate_network(&config), Vec::<String>::new());
+    assert_eq!(
+        openflume_core::validate::validate_network(&config),
+        Vec::<String>::new()
+    );
     let res = support::solve::steady(&config);
     assert!(res.converged);
     assert!(res.branches["p2"].mdot > 0.3);
@@ -65,14 +70,21 @@ fn transports_stagnation_enthalpy_and_cools_the_static_state() {
     let res = steady_duct();
     let rf = RealFluid::new("Nitrogen").unwrap();
     let mdot = res.branches["p2"].mdot;
-    let h = |id: &str| rf.enthalpy_pt(res.nodes[id].pressure, res.nodes[id].temperature).unwrap();
+    let h = |id: &str| {
+        rf.enthalpy_pt(res.nodes[id].pressure, res.nodes[id].temperature)
+            .unwrap()
+    };
     // Stagnation enthalpy at each node, with the DOWNSTREAM branch's area
     // carrying the outflow flux (the energy rows' convention).
     let h0 = |id: &str, a_down: f64| {
         let v = mdot / (res.nodes[id].density * a_down);
         h(id) + 0.5 * v * v
     };
-    let (i0, i1, i2) = (h0("in", area_of(D1)), h0("n1", area_of(D2)), h0("n2", area_of(D3)));
+    let (i0, i1, i2) = (
+        h0("in", area_of(D1)),
+        h0("n1", area_of(D2)),
+        h0("n2", area_of(D3)),
+    );
     // The kinetic term at n2 is ~15 kJ/kg; conservation must hold to a small
     // fraction of that.
     assert!(i2 - h("n2") > 5e3);
@@ -80,7 +92,11 @@ fn transports_stagnation_enthalpy_and_cools_the_static_state() {
     assert!((i2 - i1).abs() < 200.0);
     // Static temperature falls monotonically as the gas trades enthalpy for
     // kinetic energy (adiabatic, no heat input anywhere).
-    let (t_in, t1, t2) = (res.nodes["in"].temperature, res.nodes["n1"].temperature, res.nodes["n2"].temperature);
+    let (t_in, t1, t2) = (
+        res.nodes["in"].temperature,
+        res.nodes["n1"].temperature,
+        res.nodes["n2"].temperature,
+    );
     assert!(t1 < t_in);
     assert!(t2 < t1);
     // ≥ 6 K of measurable static cooling (limited-upwind faces).
@@ -100,13 +116,21 @@ fn transient_extended_system_also_transports_stagnation_enthalpy() {
         }
     }
     let config = decode(&v);
-    assert_eq!(openflume_core::validate::validate_network(&config), Vec::<String>::new());
+    assert_eq!(
+        openflume_core::validate::validate_network(&config),
+        Vec::<String>::new()
+    );
     let res = support::solve::transient(&config);
     assert!(res.converged);
     let last = |xs: &[f64]| *xs.last().unwrap();
     let rf = RealFluid::new("Nitrogen").unwrap();
     let mdot = last(&res.branches["p2"].mdot);
-    let state = |id: &str| (last(&res.nodes[id].pressure), last(&res.nodes[id].temperature));
+    let state = |id: &str| {
+        (
+            last(&res.nodes[id].pressure),
+            last(&res.nodes[id].temperature),
+        )
+    };
     let h0 = |id: &str, a_down: f64| {
         let (p, t) = state(id);
         let rho = rf.density(p, t).unwrap();

@@ -56,7 +56,10 @@ fn does_not_attempt_a_1e16_s_step_when_accumulated_t_lands_ulps_short_of_end_tim
     let res = transient_json(inertia_ramp(Some(1e3)));
     assert!(res.converged);
     assert_close!(last(&res.times), 0.5, 10);
-    assert_eq!(res.stats.as_ref().unwrap().steps as usize, res.times.len() - 1);
+    assert_eq!(
+        res.stats.as_ref().unwrap().steps as usize,
+        res.times.len() - 1
+    );
 }
 
 fn valve() -> DynamicCheckValve {
@@ -120,12 +123,16 @@ fn adaptive_stepping_resolves_a_check_valves_opening_and_agrees_with_fixed_dt() 
     let fixed = transient_json(f);
     let mut a = base;
     a["settings"]["timeStepping"] = json!("adaptive");
-    a["settings"]["adaptive"] = json!({ "dtMin": 1e-5, "dtMax": 5e-3, "dtInitial": 1e-3, "relTol": 1e-3 });
+    a["settings"]["adaptive"] =
+        json!({ "dtMin": 1e-5, "dtMax": 5e-3, "dtInitial": 1e-3, "relTol": 1e-3 });
     let adaptive = transient_json(a);
     assert!(adaptive.converged);
     let m_end = last(&adaptive.branches["dcv"].mdot);
     assert!(m_end > 0.0);
     let mf = last(&fixed.branches["dcv"].mdot);
     assert!((m_end - mf).abs() / mf.abs() < 0.05);
-    assert_eq!(adaptive.stats.as_ref().unwrap().steps as usize, adaptive.times.len() - 1);
+    assert_eq!(
+        adaptive.stats.as_ref().unwrap().steps as usize,
+        adaptive.times.len() - 1
+    );
 }
