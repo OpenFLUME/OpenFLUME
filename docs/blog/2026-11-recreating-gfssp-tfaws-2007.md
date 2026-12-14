@@ -123,13 +123,13 @@ For ideal-gas flow with constant friction factor and uniform wall heat flux, Ope
 It does not establish:
 
 - **Point-by-point agreement with GFSSP.** I compared against the analytic solution, not digitized GFSSP output; hitting the same band against the same reference is weaker evidence than a direct match.
-- **Real-fluid behavior.** That is a separate test (`realFluidTransonic.test.ts`), where a CoolProp nitrogen choked C-D nozzle matches an analytic ideal-gas twin on mass flow to 0.17 %.
+- **Real-fluid behavior.** That is a separate test (`crates/core/tests/real_fluid_transonic.rs` (0.4.1: `realFluidTransonic.test.ts`)), where a CoolProp nitrogen choked C-D nozzle matches an analytic ideal-gas twin on mass flow to 0.17 %.
 - **Agreement with experiment.** This shows the equations are solved correctly, not that they describe particular hardware.
 - **Flow through shocks.** There is no shock capture or Rankine–Hugoniot jump, so over-expanded and separated nozzle flow, shock position, and thrust are out of scope. Supersonic exhaust is reachable only by smooth expansion.
 - **Friction or heat-transfer correlations.** Constant f was used to match the benchmark.
 
 ## Try it yourself
 
-Rerun the report from a clone with `npx tsx scripts/compressible-validation-report.ts`. A choked nozzle also appears in the shipped [LOX/RP-1 thruster (combustor)](https://openflume.github.io/OpenFLUME/#example=lox-rp-1-thruster-combustor) example, checked in the [combustion report](../validation/combustion-report.md).
+Rerun the report from a clone with `cargo run --release -p openflume-validation --bin openflume-report -- run compressible` (0.4.1: `npx tsx scripts/compressible-validation-report.ts`). A choked nozzle also appears in the shipped [LOX/RP-1 thruster (combustor)](https://openflume.github.io/OpenFLUME/#example=lox-rp-1-thruster-combustor) example, checked in the [combustion report](../validation/combustion-report.md).
 
 If you have a compressible-flow case where you expect OpenFLUME to fail, with a published reference and a tolerance, please [open an issue](https://github.com/OpenFLUME/OpenFLUME/issues/new/choose).

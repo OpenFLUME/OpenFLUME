@@ -21,8 +21,7 @@ at 75 psia enters a long copper transfer line that starts at room temperature.
 The liquid boils on the hot wall, and the wall chills station by station from
 inlet to outlet.
 
-From `sindaFluintCryoLineCooldown` in
-[`src/ui/examples.ts`](../../src/ui/examples.ts) and its header comment:
+From [`examples/cryogenic-line-cooldown.fn`](../../examples/cryogenic-line-cooldown.fn) and its canvas note (the 0.4.1 source also carried a longer header comment, quoted below where it is used):
 
 | Item            | Value                                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -82,12 +81,12 @@ for chilldown", citing Cross, Majumdar et al. (2002).
 
 ### Wall thermal mass
 
-Copper's specific heat drops steeply on cooling. The header comment quotes
-about 385 J/(kg·K) at 300 K, about 90 at 80 K, and order 1 near 20 K, so each
+Copper's specific heat drops steeply on cooling. The header comment of the 0.4.1 example source (not carried into the `.fn`
+file's notes) quotes about 385 J/(kg·K) at 300 K, about 90 at 80 K, and order 1 near 20 K, so each
 segment cools faster the colder it gets. The material catalogue and its validity ranges are in
 [solid-properties-results.md](../solid-properties-results.md).
 
-The comment also notes that for hydrogen most of the cooling comes from the
+That comment also notes that for hydrogen most of the cooling comes from the
 sensible heat of the cold vapor, at about 14:1 relative to latent heat.
 
 ## Run it and read the results
@@ -112,10 +111,12 @@ the trajectory, labelled as partial.
    line boils liquid into vapor, rising as the line chills and liquid reaches
    further downstream.
 
-`src/ui/tests/examples.test.ts` checks the shipped example: every wall ends
-below its 300 K start, wall 1 ends below 50 K, and wall 1 drops below 50 K
-before wall 20 does. These checks are **qualitative**; they confirm the front
-is sequential and the inlet reaches cryogenic temperature.
+The shipped example is solved against the TypeScript-era results in the golden
+tests (`crates/core/tests/examples_golden.rs`, a slow case). In a Rust run every
+wall ends below its 300 K start, wall 1 ends at 27.3 K, and wall 1 drops below
+50 K (at 13 s) before wall 20 does (at 62 s). These checks are **qualitative**;
+they confirm the front is sequential and the inlet reaches cryogenic
+temperature.
 
 ## Comparison with the experiment
 
@@ -137,32 +138,37 @@ is sequential and the inlet reaches cryogenic temperature.
     zero time). Every Table-6 row is solved and reported.
   - **Chilldown-time results** ([report](../validation/chilldown-report.md)).
     Over the eighteen rows at three segments the mean absolute error is
-    20.0 % against 7.6 % for GFSSP (10.2 % against 8.3 % over the thirteen
+    20.1 % against 7.6 % for GFSSP (10.2 % against 8.3 % over the thirteen
     rows other than subcooled nitrogen; no row is flagged); at GFSSP's 30
-    segments the four subset cases are at 25.5 % against 5.6 %. Saturated
+    segments the four subset cases are at 26.2 % against 5.6 %. Saturated
     nitrogen at 30 segments is +8.1 %, the hydrogen cases are 16–17 % early,
-    and subcooled nitrogen is +62 % with one stalled step. Subcooled nitrogen depends on the outlet pressure and on
-    GFSSP's unpublished exit restriction and is not quoted as a prediction. The knee
+    and subcooled nitrogen is +64 % with two stalled steps. Subcooled nitrogen depends on the outlet pressure,
+    on GFSSP's unpublished exit restriction, and on last-digit differences in the
+    equation of state (the 0.4.1 implementation gave +62 % with one stalled step
+    at 30 segments; manual §8.4), and is not quoted as a prediction. The knee
     uses one definition for model and data and each run starts from its
     measured initial wall temperature.
-  - **CI acceptance band:** computed chilldown time at the instrumented
-    station within a factor of 1.6 of experiment, with mean absolute error
-    under 25 % across the four-case slow suite. Two-phase chilldown energy and
-    enthalpy balances close within 10 % and 12 %.
+  - **Former acceptance band:** the 0.4.1 test suite gated the computed
+    chilldown time at the instrumented station to within a factor of 1.6 of
+    experiment, with mean absolute error under 25 % across a four-case slow
+    suite. Those solver-driven gates have not been ported to 0.5.0; the report
+    is checked for drift by `openflume-report check`, and the report lists the
+    energy closure of every row.
   - Single-phase chilldown surrogates reproduce the plateau-then-plunge shape
     but are **not** comparable on absolute times.
 - **Fluid choice brackets the data.** The example uses normal hydrogen. The
-  header comment cites a C&R Technologies validation note (May 2009): normal-H₂
+  0.4.1 source header comment cites a C&R Technologies validation note (May 2009): normal-H₂
   over-predicts and para-H₂ under-predicts by about 20 %, with the test data in
   between. The validation reports have not re-derived this.
 - **"Chilldown time" has no unique definition.** NBS 9264 defines it as the
   low-temperature knee of the wall-temperature curve 60.4 m from the supply
   dewar (quoted in
-  [`src/validation/nbsChilldown.ts`](../../src/validation/nbsChilldown.ts)).
+  [`crates/validation/src/nbs_chilldown.rs`](../../crates/validation/src/nbs_chilldown.rs)).
   In this model, wall 20 sits at x = 61 m and is the nearest station.
 
-Together these support a factor-of-1.6 engineering band on the nitrogen and
-hydrogen rows that converge, short of a precision prediction.
+Together these support a roughly factor-of-1.6 engineering band at three
+segments, with the subcooled-nitrogen rows at its edge and sensitive to inputs
+the experiment and GFSSP did not publish, short of a precision prediction.
 
 ## Things to try
 

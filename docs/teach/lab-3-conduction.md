@@ -53,7 +53,7 @@ About 45 minutes of pre-lab work and 2 hours in the lab.
 | Convection   | `Q = h A (T_solid − T_fluid)`, between exactly one fluid node and one thermal node                                         | **Area**, **h**                                                   |
 | Radiation    | `Q = ε σ A F (T_from⁴ − T_to⁴)`, between two thermal nodes                                                                 | **Emissivity**, **Area**, **View Factor**                         |
 
-`σ = 5.670374419×10⁻⁸ W/(m²·K⁴)` (`src/core/solver/thermal.ts`). A conductor's
+`σ = 5.670374419×10⁻⁸ W/(m²·K⁴)` (`STEFAN_BOLTZMANN` in `crates/core/src/solver/thermal.rs`). A conductor's
 heat rate is positive from its `from` end to its `to` end, and a **Heat Input**
 is positive into the node (manual §1.4).
 
@@ -276,8 +276,9 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
   `N = 2, 5, 10` with the analytic fin result `Q = sqrt(h P k A_c) θ_b tanh(mL)`.
   The **Repeat…** selection action (manual §3.13) can chain a unit cell, or
   you can place five cells by hand.
-- **Sweep.** In Part B, use the **Sweep** tab with the solid node's
-  **Heat Input** as the target, from 100 to 4000 W. Compare with Figure 4 of
+- **Sweep.** In Part B, use `openflume sweep` (or `openflume.sweep` in
+  Python) with the solid node's **Heat Input** as the parameter, from 100 to
+  4000 W. Compare with Figure 4 of
   the validation report.
 - **Heat exchanger.** Open the **Water-water counterflow heat exchanger**
   example. Section 7.9 of the user manual and case 5 of the validation report

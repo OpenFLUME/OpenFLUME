@@ -1,6 +1,6 @@
 ---
 title: Getting started
-description: Run your first OpenFLUME model in five minutes in the browser — an orifice hand-calc, a tank blowdown transient, saving, and local install.
+description: Run your first OpenFLUME model in five minutes in the browser — an orifice hand-calc, a tank blowdown transient, saving, and the desktop app, command line and Python.
 ---
 
 # Getting started
@@ -10,15 +10,17 @@ transient, then save your work. Local and Python installs are
 optional. The [user's manual](../user-manual.md) covers each step in depth, and
 its §2.3 (First Simulation) is this walkthrough in reference form.
 
-OpenFLUME is alpha software (version 0.4.1). The project's position is _check it rather than trust it_, and
+OpenFLUME is alpha software (version 0.5.0). The project's position is _check it rather than trust it_, and
 the first two steps let you do that.
 
 ## 1. Open the app
 
 Open **[openflume.github.io/OpenFLUME](https://openflume.github.io/OpenFLUME/)**.
-No install or account is needed. The solver runs in a Web Worker in your
-browser, real-fluid properties come from CoolProp compiled to WebAssembly, and
-your model never leaves your machine.
+No install or account is needed. The solver, compiled to WebAssembly, runs in a
+Web Worker in your browser, real-fluid properties come from a pure-Rust
+implementation of CoolProp's equations of state built into it, and your model
+never leaves your machine. (The same editor is also a native desktop app; see
+step 5.)
 
 The app opens with an empty canvas, or with the last model you had open (it
 autosaves to browser storage).
@@ -43,9 +45,9 @@ The model is two boundary nodes joined by one orifice branch:
 | Downstream boundary | 100 kPa, 300 K                                                      |
 | Orifice             | area A = 1×10⁻⁴ m², discharge coefficient Cd = 0.6                  |
 
-The values come from `sanityOrificeHandCalc` in
-[`src/ui/examples.ts`](../../src/ui/examples.ts); a canvas note states the
-expected answer.
+The values come from
+[`examples/sanity-orifice-hand-calc.fn`](../../examples/sanity-orifice-hand-calc.fn);
+a canvas note states the expected answer.
 
 1. Click **Run**. The status pill at the right of the toolbar should read
    **Converged**, with an iteration count and final residual.
@@ -104,38 +106,43 @@ parameter sweep.
   a `<model>.runs.json` sidecar next to it.
 - **Load** opens a `.fn` file or reattaches a `.runs.json` sidecar to the open
   model. A file that fails to parse never replaces the open model.
-- If a file contains embedded JavaScript components, the app asks whether you
-  trust that code before loading it. User code is trusted, not sandboxed, so
-  accept it only from sources you trust.
+- If a file contains embedded user components (Rhai scripts), the app asks
+  whether you trust that code before loading it. Components run in a sandbox
+  with no file or network access and bounded run time, but they decide the
+  physics they return, so accept them only from sources you trust.
 - The browser autosaves the current model and run history, so a reload loses
   nothing. Autosave is not a backup; save a file for anything you want to keep.
 
-## 5. Install locally (optional)
+## 5. Desktop app, command line and Python (optional)
 
-The hosted app and a local copy run the same code. Install locally to work
-offline, run the test suites, or keep user components on disk. You need
-Node.js 22 (pinned in `.nvmrc`) and npm 10.8 or newer:
+The hosted app, the desktop app, the command line and the Python package run
+the same Rust solver. Install locally to work offline, keep user components on
+disk, or script runs. You need a stable Rust toolchain (1.90 or newer,
+[rustup](https://rustup.rs)):
 
 ```bash
 git clone https://github.com/OpenFLUME/OpenFLUME.git
 cd OpenFLUME
-npm install
-npm run dev        # http://localhost:5173
+cargo run -p openflume-app --release     # the desktop editor
+cargo install --path crates/cli          # the `openflume` command line
+openflume solve example:sanity-orifice-hand-calc
 ```
 
-`npm run serve` builds the app and serves it with the optional companion
-server, which discovers user-component files under `library/components`
-(manual §2.4). OpenFLUME is **not** published to npm; to call the TypeScript
-core from your own scripts, import it from the source tree (manual §5.5).
+To serve the editor in a browser from your own machine instead,
+`cargo install trunk --locked`, `rustup target add wasm32-unknown-unknown`, and
+`cd crates/app && trunk serve` (http://127.0.0.1:8080). The command line is
+described in [Command line](../cli.md); the manual's §2.2 has the full
+installation notes. To call the solver from your own Rust program, depend on the
+`openflume-core` crate (manual §5.5).
 
-## 6. Use it from Python (optional)
+### Use it from Python
 
 ```bash
 pip install openflume
 ```
 
-The package bundles a Node.js runtime and runs the same `src/core` solver as
-the web app, so no JavaScript tooling is needed:
+The package is a native extension built from the same Rust crates, so it needs
+no other runtime:
 
 ```python
 import openflume as of
@@ -144,7 +151,7 @@ net = of.example("Sanity: orifice hand-calc")
 result = net.solve()
 print(result.converged, result.branch("o")["mdot"])   # ≈ 0.8485 kg/s
 
-net = of.load("my_model.fn")      # any model saved from the web app
+net = of.load("my_model.fn")      # any model saved from the app
 ```
 
 See [Python package](../python.md) for the full API, transient results as

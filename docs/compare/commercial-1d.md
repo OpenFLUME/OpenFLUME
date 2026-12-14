@@ -38,8 +38,8 @@ current features, licensing, and pricing.
 ## What OpenFLUME offers instead
 
 - **Zero install.** The [app](https://openflume.github.io/OpenFLUME/) runs
-  in a browser. No account, license server, or IT ticket.
-- **Local-first.** The solver runs in a Web Worker on your machine and model
+  in a browser (or as a native desktop program). No account, license server, or IT ticket.
+- **Local-first.** The solver runs on your machine (a Web Worker in the browser) and model
   data is not uploaded.
 - **Open source, MIT licensed.** The equations, closures, tolerances, and
   tests are public, so a reviewer can trace any result to the code that
@@ -86,7 +86,7 @@ current features, licensing, and pricing.
   where your organization requires a qualified, supported tool.
 - **Large libraries of vendor-specific components** (valves, fittings, HVAC,
   automotive, process plant). OpenFLUME has 19 branch types, plus user
-  JavaScript components you would have to write and validate yourself.
+  Rhai components you would have to write and validate yourself.
 
 The full list of structural limits is
 [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries).

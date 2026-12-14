@@ -168,7 +168,7 @@ branch "duct": "in" -> "out" pipe data: {"label":"Duct","length":81.462,"diamete
    value.
 5. Look under the plot for **Findings**. Any segment at Mach 0.8 or above is
    reported as **Near-sonic flow**, and at Mach 1 or above as **Sonic flow**
-   (`src/core/resultFindings.ts`).
+   (`crates/core/src/result_findings.rs`).
 
 ### Part C: Grid convergence
 

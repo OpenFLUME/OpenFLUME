@@ -9,6 +9,8 @@ author: John Rising
 
 _John Rising · 2026-11-01_
 
+> **Update for 0.5.0.** This post was written at version 0.3.1. OpenFLUME is now a Rust rewrite (0.5.0) that also runs as a native desktop app and a command line, with real-fluid properties from a pure-Rust implementation of CoolProp's equations of state rather than a WebAssembly sidecar, and custom components are sandboxed Rhai scripts instead of unsandboxed JavaScript. See the [changelog](https://github.com/OpenFLUME/OpenFLUME/blob/main/CHANGELOG.md).
+
 Over ten years ago at Virgin Galactic, I needed to model a fluid network, and I ended up writing my own basic solver to do it.
 
 Later, at Relativity Space, we needed one again. So I hired the engineer who had written the same kind of solver for SpaceX, and he wrote one for us. Eight years later, he's still maintaining it.
@@ -31,7 +33,7 @@ This year I finally got it far enough that I think it's better than GFSSP or SIN
 
 I wanted something an engineer could open on a locked-down corporate laptop without filing a ticket with IT. I also wanted students and researchers to be able to use it without waiting on a license or an approval.
 
-So the web app is just static files. The solver runs locally via your browser or Python, and real-fluid properties come from CoolProp, compiled to WebAssembly and shipped with it. Nothing you build gets uploaded anywhere.[¹](#notes)
+So the web app is just static files. The solver runs locally via your browser or Python, and real-fluid properties come from CoolProp's equations of state, shipped with it (compiled to WebAssembly in 0.3.1; a pure-Rust implementation since 0.5.0). Nothing you build gets uploaded anywhere.[¹](#notes)
 
 ## What it does
 
@@ -64,7 +66,7 @@ Read the full list in [§1.7](../user-manual.md#_1-7-scope-boundaries) before yo
 - No acoustic waves, so no water hammer
 - Cavitation only inside the cavitating-venturi model
 - Two-phase flow is homogeneous equilibrium only
-- Custom components run your JavaScript with no sandbox, so treat them like code
+- Custom components were unsandboxed JavaScript in 0.3.1; since 0.5.0 they are Rhai scripts in a restricted engine (no file or network access, bounded run time), but they still decide the physics they return, so treat them like code
 
 ## Try it, and tell me where it's wrong
 

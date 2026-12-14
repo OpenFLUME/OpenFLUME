@@ -36,7 +36,7 @@ below).
 | Solid-to-ambient convection                                      | **Conduction** conductor sized so kA/L = hA                                                 | A convection conductor needs a fluid endpoint, so an h·A film to an ambient node is written as an equivalent conduction tie. Manual §3.6 uses conductances like this to clamp walls.                                                                                                                               |
 | Radiation conductor                                              | **Radiation** conductor (ε, A, view factor)                                                 | Endpoints are solid or ambient nodes.                                                                                                                                                                                                                                                                              |
 | Fluid inertia option                                             | Pipe `inertia` (transient only)                                                             | Lumped (L/A)·dṁ/dt (§4.5.1). Trapped gas uses the internal node's `gasCushion` (§4.5.2).                                                                                                                                                                                                                           |
-| User subroutines                                                 | User components (JavaScript), registers, logic rules, PID controllers, custom-h expressions | [usercode.md](../usercode.md). Code is trusted, not sandboxed.                                                                                                                                                                                                                                                     |
+| User subroutines                                                 | User components (sandboxed Rhai scripts), registers, logic rules, PID controllers, custom-h expressions | [usercode.md](../usercode.md). Components run in a sandbox, but still decide the physics they return.                                                                                                                                                                                                                                                     |
 | Multiple fluids                                                  | Named fluids in `fluids` as **isolated continua**                                           | Unlike fluids never mix at a node. They couple only through solid walls (§3.9). The single exception is a CEA reacting junction (§3.9.2).                                                                                                                                                                          |
 
 ## Concept mapping: SINDA/FLUINT
@@ -80,22 +80,23 @@ below).
 
 ## What is different
 
-- **It runs locally in a browser.** The solver runs in a Web Worker, nothing
-  is uploaded, and there is no license server. The same core runs in Node.js
-  and from Python (`pip install openflume`; [python.md](../python.md)).
+- **It runs locally.** It is a native desktop app or, as WebAssembly, runs in a
+  browser Web Worker; nothing is uploaded, and there is no license server. The
+  same Rust core runs from a command line ([cli.md](../cli.md)) and from Python
+  (`pip install openflume`; [python.md](../python.md)).
 - **SI only in storage.** Models, `.fn` files, and the scripting API are SI
   with no unit metadata. The **Units ▾** presets (SI, Metric engineering, US
-  customary) affect only what property fields display and accept (§1.3); the
-  sweep workspace and Model Text always take SI.
+  customary) affect only what property fields display and accept (§1.3); Model Text and sweeps always take SI.
 - **Text model files.** `.fn` is a line-oriented, lossless text projection of
   the model (Appendix C) that can be diffed and kept in version control.
-- **Real fluids from CoolProp.** 124 HEOS fluids
+- **Real fluids from CoolProp's equations of state.** 124 HEOS fluids
   ([fluid-catalogue.md](../fluid-catalogue.md)) sit alongside incompressible,
   ideal-gas, and thermal-expansion liquid models. Different equation-of-state
   classes can coexist in one network when coupled only through a wall.
 - **Provenance.** Every run hashes the model that produced it, and results
   become **stale** as soon as the model changes (§8.7).
-- **Exploration tools.** Single-parameter sweeps (§6.9), named simulation
+- **Exploration tools.** Parallel parameter sweeps from the command line and
+  Python (§6.9; the editor's sweep tab is pending), named simulation
   variants in the model file (§6.12), and run overlays (§6.8).
 - **Open source (MIT).** You can read and change the closures; correlation
   constants are exposed in **Setup → Physics → Closure calibration**.
@@ -125,7 +126,7 @@ them against your model before rebuilding.
   in the LH₂ fill example, at some effort and with explicit coupling (lagged
   one step).
 - **Solid–fluid coupling at very high NTU per node.** The LH₂ example's
-  module header ([`src/ui/lh2StorageTank.ts`](../../src/ui/lh2StorageTank.ts))
+  canvas note ([`examples/lh2-tank-no-vent-fill.fn`](../../examples/lh2-tank-no-vent-fill.fn))
   documents heat-exchanger ducts at NTU ≈ 29 per node that the segregated
   solid–fluid coupling could not solve, which is why that example's
   vapor-cooled shield and internal heat exchanger are not resolved as flow
@@ -134,7 +135,7 @@ them against your model before rebuilding.
   or a transient run.
 - **No input-deck import** from either code.
 
-OpenFLUME is alpha software (0.4.1). Every validation report is regenerated from live solves.
+OpenFLUME is alpha software (0.5.0). Every validation report is regenerated from live solves.
 
 ## Rebuilding a model
 

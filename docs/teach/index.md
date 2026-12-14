@@ -11,7 +11,7 @@ hand, build or open the matching model, run it, and explain the difference.
 Each lab ends with an answer key you can strip out before handing it to
 students.
 
-OpenFLUME is alpha software (version 0.4.1). The labs follow the project's
+OpenFLUME is alpha software (version 0.5.0). The labs follow the project's
 motto, _check it rather than trust it_: the hand calculation comes
 first, and the solver result is something to verify.
 
@@ -23,8 +23,8 @@ first, and the solver result is something to verify.
   including on school-managed laptops and Chromebooks.
 - **No license server.** There are no seat counts and nothing expires at the
   end of the semester. The software is MIT-licensed.
-- **Nothing is uploaded.** The solver runs in a Web Worker on the student's
-  machine. Models autosave to browser storage and are saved as `.fn` files on
+- **Nothing is uploaded.** The solver runs on the student's machine (in a
+  Web Worker, in the browser). Models autosave to browser storage and are saved as `.fn` files on
   the student's disk.
 - **Inspectable.** **Text view** shows the entire model as plain text, the
   same text as a `.fn` file. Students can see every number the solver uses,
@@ -49,7 +49,8 @@ to these labs:
   is no separated-flow (Lockhart–Martinelli) correlation yet.
 - Cavitation is modelled only at venturi closure.
 - A steady closed ideal-gas loop needs a pressure anchor.
-- User-authored code is trusted, not sandboxed. Loading a file with embedded
+- User-authored code (Rhai scripts) runs in a sandbox with no file or network
+  access, but it decides the physics it returns. Loading a file with embedded
   code triggers a trust prompt. Tell students to accept code only from you.
 
 The complete list is in user manual §1.7.
@@ -123,7 +124,7 @@ they need to hand in.
   factor entered where the textbook value was Fanning. **Text view** and
   **Table view** show every value in SI.
 - **Watch the unit preset.** The **Units ▾** menu changes what the property
-  panel displays, but `.fn` files and the **Sweep** tab are always in SI.
+  panel displays, but `.fn` files and sweeps are always in SI.
   Having students set **Units ▾** to **SI** for these labs avoids most unit
   confusion.
 - **Grade the comparison as well as the number.** The useful skill is
