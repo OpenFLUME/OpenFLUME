@@ -3,12 +3,14 @@
 //! properties, the supported-fluid list, and the bounded exact-key caches.
 //!
 //! The network-level cases (steady/transient solves over real fluids, the
-//! `validateNetwork` cases) are `#[ignore]`d stubs naming the TypeScript case.
+//! `validate_network` cases) run the solvers and the validator.
 //!
 //! Tolerances are the TypeScript ones.  Where the TypeScript compared against
 //! a CoolProp/NIST literal at 0.5 %, the same literal and bar is used: they
 //! are physical sanity bars, independent of the EOS port's ~1e-12 agreement
 //! (see `real_fluid_golden.rs`).
+
+mod support;
 
 use openflume_core::fluids::{
     FluidError, FluidModel, FluidPhase, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY, RealFluid,
@@ -184,9 +186,19 @@ mod two_phase_guard {
     }
 
     #[test]
-    #[ignore = "pending: solver port (solveSteady propagates the two-phase error through initialization)"]
     fn propagates_two_phase_error_through_solver_initialization() {
-        unimplemented!("RealFluid two-phase guard › propagates through solver initialization");
+        let cfg = support::solve::cfg(serde_json::json!({
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "Water" } },
+            "nodes": [
+                { "id": "A", "type": "boundary", "pressure": 101325, "temperature": 373.1243 },
+                { "id": "B", "type": "boundary", "pressure": 101325, "temperature": 300 }
+            ],
+            "branches": [{ "id": "p1", "from": "A", "to": "B",
+                "component": { "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 } }]
+        }));
+        let err = support::solve::try_steady(&cfg).unwrap_err().to_string();
+        assert!(err.contains("Two-phase dome"), "{err}");
     }
 }
 
@@ -242,16 +254,43 @@ mod reporting_properties_ph {
 mod validation {
     use super::*;
 
-    #[test]
-    #[ignore = "pending: validate port (requires fluidName for realFluid)"]
-    fn requires_fluid_name_for_real_fluid() {
-        unimplemented!("RealFluid validation › requires fluidName for realFluid");
+    fn two_node_pipe(fluid: serde_json::Value, t: f64) -> serde_json::Value {
+        serde_json::json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": fluid,
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": t },
+                { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": t }
+            ],
+            "branches": [{ "id": "p1", "from": "A", "to": "B",
+                "component": { "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 } }]
+        })
+    }
+
+    fn validate_doc(doc: &serde_json::Value) -> Vec<String> {
+        let c = openflume_core::config::decode_network_config(doc).expect("decodes");
+        openflume_core::validate::validate_network(&c)
     }
 
     #[test]
-    #[ignore = "pending: validate port (rejects unsupported fluidName)"]
+    fn requires_fluid_name_for_real_fluid() {
+        let errs = validate_doc(&two_node_pipe(serde_json::json!({ "model": "realFluid" }), 300.0));
+        assert!(errs.iter().any(|e| e.contains("fluid.params.fluidName")), "{errs:?}");
+    }
+
+    #[test]
     fn rejects_unsupported_fluid_name_through_validate_network() {
-        unimplemented!("RealFluid validation › rejects unsupported fluidName");
+        // R134a was the historical "unsupported" probe — it is a valid HEOS
+        // fluid and is now ACCEPTED; use a name outside the catalogue.
+        let errs = validate_doc(&two_node_pipe(
+            serde_json::json!({ "model": "realFluid", "params": { "fluidName": "Unobtanium" } }),
+            300.0,
+        ));
+        assert!(
+            errs.iter().any(|e| e.contains("Unobtanium") && e.contains("not a CoolProp HEOS fluid")),
+            "{errs:?}"
+        );
     }
 
     #[test]
@@ -295,9 +334,12 @@ mod validation {
     }
 
     #[test]
-    #[ignore = "pending: validate port (ParaHydrogen validateNetwork == [])"]
     fn para_hydrogen_validates_clean() {
-        unimplemented!("RealFluid validation › supports ParaHydrogen: validateNetwork == []");
+        let errs = validate_doc(&two_node_pipe(
+            serde_json::json!({ "model": "realFluid", "params": { "fluidName": "ParaHydrogen" } }),
+            25.0,
+        ));
+        assert_eq!(errs, Vec::<String>::new());
     }
 
     #[test]
@@ -417,25 +459,160 @@ mod property_cache_bounding {
 }
 
 mod solver_level {
-    macro_rules! pending {
-        ($($name:ident: $why:literal => $what:literal,)*) => {$(
-            #[test]
-            #[ignore = $why]
-            fn $name() {
-                unimplemented!($what);
-            }
-        )*};
+    use super::*;
+    use openflume_core::components::Orifice;
+    use serde_json::{Value, json};
+    use support::solve::{cfg, steady, transient};
+
+    fn two_orifice_nodes(fluid: Value) -> Value {
+        let (p, dp) = (2e5, 50000.0);
+        json!({
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": fluid,
+            "nodes": [
+                { "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": p + dp, "temperature": 300 },
+                { "id": "tank", "type": "internal", "x": 1, "y": 0, "pressure": p, "temperature": 300, "volume": 0.01 },
+                { "id": "out", "type": "boundary", "x": 2, "y": 0, "pressure": p - dp, "temperature": 300 }
+            ],
+            "branches": [
+                { "id": "o1", "from": "in", "to": "tank", "component": { "type": "orifice", "area": 0.001, "cd": 0.6 } },
+                { "id": "o2", "from": "tank", "to": "out", "component": { "type": "orifice", "area": 0.001, "cd": 0.6 } }
+            ]
+        })
     }
-    pending! {
-        water_pipe_network_real_mdots_match_incompressible_within_1_percent:
-            "pending: solver port" => "RealFluid solver-level: water pipe network (steady)",
-        n2_high_pressure_orifice_real_mdot_differs_from_ideal_gas_in_direction_of_density_ratio:
-            "pending: solver port" => "RealFluid solver-level: N2 high-pressure orifice (steady)",
-        n2_orifice_chokes_mdot_independent_of_p_down_below_r_star:
-            "pending: solver port" => "RealFluid solver-level: N2 orifice chokes (steady)",
-        n2_tank_blowdown_matches_rk4_reference_on_the_eos_within_2_percent_and_shows_cooling:
-            "pending: transient port" => "RealFluid solver-level: N2 tank blowdown transient vs RK4",
-        co2_energy_mixing_outlet_enthalpy_equals_flow_weighted_mean_within_0_1_percent:
-            "pending: solver port" => "RealFluid solver-level: CO2 energy mixing (steady)",
+
+    #[test]
+    fn water_pipe_network_real_mdots_match_incompressible_within_1_percent() {
+        let inc = steady(&cfg(two_orifice_nodes(json!({ "model": "incompressible", "preset": "water" }))));
+        let real = steady(&cfg(two_orifice_nodes(json!({ "model": "realFluid", "params": { "fluidName": "Water" } }))));
+        assert!(inc.converged && real.converged);
+        for id in ["o1", "o2"] {
+            let (m_inc, m_real) = (inc.branches[id].mdot, real.branches[id].mdot);
+            assert!((m_real - m_inc).abs() / (m_inc + 1e-12).abs() < 0.01, "{id}");
+        }
+    }
+
+    fn n2_orifice(fluid: Value, p2: f64) -> openflume_core::schema::SteadyResult {
+        steady(&cfg(json!({
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": fluid,
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 10e6, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": p2, "temperature": 300 }
+            ],
+            "branches": [{ "id": "o1", "from": "A", "to": "B", "component": { "type": "orifice", "area": 1e-4, "cd": 0.6 } }]
+        })))
+    }
+
+    fn n2_kappa(fluid: &RealFluid, p: f64, t: f64) -> (f64, f64) {
+        let rho = fluid.density(p, t).unwrap();
+        let a = fluid.speed_of_sound(p, t).unwrap();
+        (rho, (a * a * rho) / p)
+    }
+
+    #[test]
+    fn n2_high_pressure_orifice_real_mdot_differs_from_ideal_gas_in_direction_of_density_ratio() {
+        let (p1, p2, t, a, cd, r) = (10e6, 5e6, 300.0, 1e-4, 0.6, 297.0);
+        let fluid = RealFluid::new("Nitrogen").unwrap();
+        let (rho_real, kappa_real) = n2_kappa(&fluid, p1, t);
+        let real = n2_orifice(json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } }), p2);
+        let ideal = n2_orifice(json!({ "model": "idealGas", "params": { "R": r, "gamma": 1.4, "mu": 1.8e-5, "cp": 1040 } }), p2);
+        assert!(real.converged && ideal.converged);
+        let oc = Orifice::new(a, cd);
+        let expected_real = oc.mass_flow_from_state(p1, p2, rho_real, Some(kappa_real));
+        let expected_ideal = oc.mass_flow(p1, p2, t, r, 1.4);
+        assert!((real.branches["o1"].mdot - expected_real).abs() / expected_real < 0.005);
+        assert!((ideal.branches["o1"].mdot - expected_ideal).abs() / expected_ideal < 0.005);
+    }
+
+    #[test]
+    fn n2_orifice_chokes_mdot_independent_of_p_down_below_r_star() {
+        let p1 = 10e6;
+        let fluid = RealFluid::new("Nitrogen").unwrap();
+        let (_, kappa) = n2_kappa(&fluid, p1, 300.0);
+        let r_crit = (2.0 / (kappa + 1.0)).powf(kappa / (kappa - 1.0));
+        let real = json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } });
+        let hi = n2_orifice(real.clone(), p1 * r_crit * 0.8);
+        let lo = n2_orifice(real, p1 * r_crit * 0.3);
+        assert!(hi.converged && lo.converged);
+        assert!((hi.branches["o1"].mdot - lo.branches["o1"].mdot).abs() / hi.branches["o1"].mdot < 0.002);
+    }
+
+    #[test]
+    fn n2_tank_blowdown_matches_rk4_reference_on_the_eos_within_2_percent_and_shows_cooling() {
+        let fluid = RealFluid::new("Nitrogen").unwrap();
+        let (p0, p_out, t0, v, a, cd, end_time, dt) = (1e6, 1e5, 300.0, 0.1, 1e-4, 0.6, 2.0, 0.1);
+        let m0 = fluid.density(p0, t0).unwrap() * v;
+        let u0 = m0 * fluid.internal_energy(p0, t0).unwrap();
+        let orifice = Orifice::new(a, cd);
+        // P from (ρ, T): the density is monotone in P at 300 K (supercritical).
+        let p_of = |rho: f64, t: f64| {
+            let (mut lo, mut hi) = (1e3, 5e7);
+            for _ in 0..80 {
+                let mid = 0.5 * (lo + hi);
+                if fluid.density(mid, t).unwrap() < rho {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            0.5 * (lo + hi)
+        };
+        let ode = |_t: f64, y: &[f64]| {
+            let (m, u) = (y[0], y[1]);
+            let rho = m / v;
+            let t = fluid.temperature_from_internal_energy(p0, u / m).unwrap();
+            let p = p_of(rho, t);
+            let rho_s = fluid.density(p, t).unwrap();
+            let sos = fluid.speed_of_sound(p, t).unwrap();
+            let kappa = (sos * sos * rho_s) / p;
+            let mdot = orifice.mass_flow_from_state(p, p_out, rho_s, Some(kappa));
+            let h = fluid.enthalpy_pt(p, t).unwrap();
+            vec![-mdot, -mdot * h]
+        };
+        let y_ref = support::solve::rk4_vec(ode, &[m0, u0], 0.0, end_time, 1e-3);
+        let (m_ref, u_ref) = (y_ref[0], y_ref[1]);
+        let t_ref = fluid.temperature_from_internal_energy(p0, u_ref / m_ref).unwrap();
+        let res = transient(&cfg(json!({
+            "settings": { "mode": "transient", "dt": dt, "endTime": end_time, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+            "nodes": [
+                { "id": "tank", "type": "internal", "x": 0, "y": 0, "pressure": p0, "temperature": t0, "volume": v },
+                { "id": "out", "type": "boundary", "x": 1, "y": 0, "pressure": p_out, "temperature": t0 }
+            ],
+            "branches": [{ "id": "o1", "from": "tank", "to": "out", "component": { "type": "orifice", "area": a, "cd": cd } }]
+        })));
+        let t_final = *res.nodes["tank"].temperature.last().unwrap();
+        let m_final = res.nodes["tank"].density.last().unwrap() * v;
+        assert!((t_final - t_ref).abs() / t0 < 0.02, "{t_final} vs {t_ref}");
+        assert!((m_final - m_ref).abs() / m0 < 0.02, "{m_final} vs {m_ref}");
+        assert!(t_final < 0.95 * t0);
+    }
+
+    #[test]
+    fn co2_energy_mixing_outlet_enthalpy_equals_flow_weighted_mean_within_0_1_percent() {
+        let fluid = RealFluid::new("CarbonDioxide").unwrap();
+        let (p, t_cold, t_hot, m_cold, m_hot) = (5e6, 300.0, 350.0, 0.5, 0.3);
+        let h_cold = fluid.enthalpy_pt(p, t_cold).unwrap();
+        let h_hot = fluid.enthalpy_pt(p, t_hot).unwrap();
+        let h_mix_expected = (m_cold * h_cold + m_hot * h_hot) / (m_cold + m_hot);
+        let res = steady(&cfg(json!({
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "CarbonDioxide" } },
+            "nodes": [
+                { "id": "cold", "type": "boundary", "x": 0, "y": 0, "pressure": p, "temperature": t_cold },
+                { "id": "hot", "type": "boundary", "x": 0, "y": 1, "pressure": p, "temperature": t_hot },
+                { "id": "mix", "type": "internal", "x": 1, "y": 0, "pressure": p, "temperature": 300 },
+                { "id": "out", "type": "boundary", "x": 2, "y": 0, "pressure": p - 1e3, "temperature": 300 }
+            ],
+            "branches": [
+                { "id": "b1", "from": "cold", "to": "mix", "component": { "type": "flowSource", "massFlow": m_cold } },
+                { "id": "b2", "from": "hot", "to": "mix", "component": { "type": "flowSource", "massFlow": m_hot } },
+                { "id": "b3", "from": "mix", "to": "out", "component": { "type": "orifice", "area": 0.001, "cd": 0.6 } }
+            ]
+        })));
+        assert!(res.converged);
+        let h_mix = fluid.enthalpy_pt(p, res.nodes["mix"].temperature).unwrap();
+        assert!((h_mix - h_mix_expected).abs() / (h_mix_expected + 1e-12).abs() < 0.001);
     }
 }
