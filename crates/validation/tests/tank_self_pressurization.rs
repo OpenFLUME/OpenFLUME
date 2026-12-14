@@ -4,9 +4,9 @@
 //! `tankSelfPressurization.test.ts`).  Defined once in
 //! `tank_self_pressurization` and rendered by the tank-pressurization report.
 //!
-//! The transient solves are `#[ignore]`d until the transient solver is ported;
-//! the geometry, the transcribed cases, the analytic (ρ, u)-flash reference
-//! and the network are checked now (and against the TypeScript values).
+//! The transient solves run the transient solver; the geometry, the
+//! transcribed cases, the analytic (ρ, u)-flash reference and the network are
+//! checked too (and against the TypeScript values).
 
 mod support;
 
@@ -40,7 +40,6 @@ fn transcribes_the_three_heat_flux_cases() {
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn every_solve_converges_and_the_closed_valve_carries_no_meaningful_flow() {
     let results = solved();
     assert_eq!(results.len(), 3);
@@ -51,7 +50,6 @@ fn every_solve_converges_and_the_closed_valve_carries_no_meaningful_flow() {
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn the_lumped_tank_reproduces_the_homogeneous_rise_rate_analytic_within_0_5_percent() {
     for r in solved() {
         assert!((r.model - r.analytic).abs() / r.analytic < 0.005);
@@ -59,7 +57,6 @@ fn the_lumped_tank_reproduces_the_homogeneous_rise_rate_analytic_within_0_5_perc
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn agrees_with_the_papers_homogeneous_model_within_7_percent() {
     for r in solved() {
         assert!((r.model - r.case.paper_homogeneous).abs() / r.case.paper_homogeneous < 0.07);
@@ -67,7 +64,6 @@ fn agrees_with_the_papers_homogeneous_model_within_7_percent() {
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn under_predicts_the_measured_stratified_rise_increasingly_with_heat_flux() {
     let results = solved();
     let ratios: Vec<f64> = results
@@ -176,7 +172,6 @@ fn the_network_equals_the_one_the_typescript_solve_received() {
 }
 
 #[test]
-#[ignore = "pending: transient port"]
 fn the_solve_equals_the_typescript_result() {
     let g = golden("builder_configs.json");
     for (r, case) in solved().iter().zip(g["tank"].as_array().unwrap()) {
