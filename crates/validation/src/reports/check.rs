@@ -1,0 +1,263 @@
+//! `--check` mode: compare a regenerated report with the committed one.
+//!
+//! A report is a document of prose, tables and pass/fail marks.  Everything
+//! that is not a number (prose, verdict words, marks, table structure) must
+//! be identical — a flipped gate is a text difference.  Numbers are compared
+//! pairwise within a tolerance that follows the printed precision:
+//!
+//! * `|a − b| ≤ max(rel·max(|a|,|b|), 1 unit of the last printed digit)`, and
+//! * numbers printed in scientific notation whose magnitudes are both below
+//!   `sci_noise_below` (solver-tolerance-level residuals such as
+//!   `3.2e-09 %`) agree when their decades differ by at most one: their last
+//!   digits are rounding noise of an iterative solve, not a result.
+//!
+//! `rel` defaults to 1e-6, far inside every tolerance the reports state.
+
+#[derive(Clone, Debug)]
+pub struct Tolerances {
+    pub rel: f64,
+    pub sci_noise_below: f64,
+}
+
+impl Default for Tolerances {
+    fn default() -> Self {
+        Tolerances {
+            rel: 1e-6,
+            sci_noise_below: 1e-6,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct NumberDeviation {
+    pub line: usize,
+    pub old: String,
+    pub new: String,
+    /// `|a − b| / max(|a|, |b|)`.
+    pub rel: f64,
+    pub within: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Comparison {
+    pub lines_old: usize,
+    pub lines_new: usize,
+    /// Lines whose non-numeric skeleton differs: (1-based line of the new
+    /// report, old text, new text).
+    pub text_diffs: Vec<(usize, String, String)>,
+    pub numbers_compared: usize,
+    pub deviations: Vec<NumberDeviation>,
+    pub max_rel: f64,
+}
+
+impl Comparison {
+    /// Numbers outside tolerance.
+    pub fn violations(&self) -> impl Iterator<Item = &NumberDeviation> {
+        self.deviations.iter().filter(|d| !d.within)
+    }
+    pub fn passed(&self) -> bool {
+        self.lines_old == self.lines_new
+            && self.text_diffs.is_empty()
+            && self.violations().next().is_none()
+    }
+    pub fn summary(&self) -> String {
+        format!(
+            "{} numbers compared, max relative deviation {:.2e}, {} outside tolerance, {} text differences, lines {}→{}",
+            self.numbers_compared,
+            self.max_rel,
+            self.violations().count(),
+            self.text_diffs.len(),
+            self.lines_old,
+            self.lines_new
+        )
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Num {
+    text: String,
+    value: f64,
+    /// Unit of the last printed digit.
+    ulp: f64,
+    sci: bool,
+}
+
+/// Split a line into its non-numeric skeleton and the numbers in it.
+fn tokenize(line: &str) -> (String, Vec<Num>) {
+    let chars: Vec<char> = line.chars().collect();
+    let mut skel = String::new();
+    let mut nums = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let prev_alpha = i > 0 && (chars[i - 1].is_alphabetic() || chars[i - 1] == '_');
+        let start_sign = (c == '-' || c == '−' || c == '+')
+            && i + 1 < chars.len()
+            && chars[i + 1].is_ascii_digit()
+            && !prev_alpha
+            && !(i > 0 && chars[i - 1].is_ascii_digit());
+        if (c.is_ascii_digit() && !prev_alpha) || start_sign {
+            let mut j = i;
+            let mut text = String::new();
+            if start_sign {
+                text.push(if c == '−' { '-' } else { c });
+                j += 1;
+            }
+            let ds = j;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                text.push(chars[j]);
+                j += 1;
+            }
+            let mut decimals = 0usize;
+            if j + 1 < chars.len() && chars[j] == '.' && chars[j + 1].is_ascii_digit() {
+                text.push('.');
+                j += 1;
+                while j < chars.len() && chars[j].is_ascii_digit() {
+                    text.push(chars[j]);
+                    decimals += 1;
+                    j += 1;
+                }
+            }
+            let mut sci = false;
+            let mut exp = 0i32;
+            if j < chars.len() && (chars[j] == 'e' || chars[j] == 'E') {
+                let mut k = j + 1;
+                let mut e = String::new();
+                if k < chars.len() && (chars[k] == '+' || chars[k] == '-' || chars[k] == '−') {
+                    e.push(if chars[k] == '−' { '-' } else { chars[k] });
+                    k += 1;
+                }
+                if k < chars.len() && chars[k].is_ascii_digit() {
+                    while k < chars.len() && chars[k].is_ascii_digit() {
+                        e.push(chars[k]);
+                        k += 1;
+                    }
+                    exp = e.parse().unwrap_or(0);
+                    text.push('e');
+                    text.push_str(&e);
+                    sci = true;
+                    j = k;
+                }
+            }
+            // A digit run glued to letters on the right (`2D`, `3rd`) is a
+            // label, not a quantity.
+            let glued = j < chars.len() && chars[j].is_alphabetic() && !sci && decimals == 0;
+            if j == ds || glued {
+                skel.extend(&chars[i..j]);
+                i = j.max(i + 1);
+                continue;
+            }
+            let value: f64 = text.parse().unwrap_or(f64::NAN);
+            let ulp = 10f64.powi(exp - decimals as i32);
+            nums.push(Num {
+                text,
+                value,
+                ulp,
+                sci,
+            });
+            skel.push('#');
+            i = j;
+        } else {
+            skel.push(c);
+            i += 1;
+        }
+    }
+    (skel, nums)
+}
+
+fn within(a: &Num, b: &Num, tol: &Tolerances) -> bool {
+    if a.value == b.value {
+        return true;
+    }
+    let (x, y) = (a.value.abs(), b.value.abs());
+    if a.sci && b.sci && x < tol.sci_noise_below && y < tol.sci_noise_below {
+        let (lx, ly) = (x.max(1e-300).log10(), y.max(1e-300).log10());
+        return (lx - ly).abs() <= 1.0;
+    }
+    let d = (a.value - b.value).abs();
+    d <= tol.rel * x.max(y) || d <= a.ulp.max(b.ulp) * 1.0000001
+}
+
+/// Compare two reports (see the module docs).
+pub fn compare_markdown(old: &str, new: &str, tol: &Tolerances) -> Comparison {
+    let lo: Vec<&str> = old.lines().collect();
+    let ln: Vec<&str> = new.lines().collect();
+    let mut cmp = Comparison {
+        lines_old: lo.len(),
+        lines_new: ln.len(),
+        ..Default::default()
+    };
+    for (idx, (a, b)) in lo.iter().zip(ln.iter()).enumerate() {
+        if a == b {
+            // Identical lines still count their numbers.
+            cmp.numbers_compared += tokenize(a).1.len();
+            continue;
+        }
+        let (sa, na) = tokenize(a);
+        let (sb, nb) = tokenize(b);
+        if sa != sb || na.len() != nb.len() {
+            cmp.text_diffs
+                .push((idx + 1, (*a).to_string(), (*b).to_string()));
+            continue;
+        }
+        for (x, y) in na.iter().zip(nb.iter()) {
+            cmp.numbers_compared += 1;
+            if x.text == y.text {
+                continue;
+            }
+            let rel = (x.value - y.value).abs() / x.value.abs().max(y.value.abs());
+            let rel = if rel.is_nan() { f64::INFINITY } else { rel };
+            let ok = within(x, y, tol);
+            if ok || rel.is_finite() {
+                cmp.max_rel = cmp.max_rel.max(rel);
+            }
+            cmp.deviations.push(NumberDeviation {
+                line: idx + 1,
+                old: x.text.clone(),
+                new: y.text.clone(),
+                rel,
+                within: ok,
+            });
+        }
+    }
+    cmp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_reports_pass() {
+        let r = "| a | 1.234 | 5.6e-9 % |\nPASS\n";
+        let c = compare_markdown(r, r, &Tolerances::default());
+        assert!(c.passed(), "{}", c.summary());
+        assert_eq!(c.numbers_compared, 2);
+    }
+
+    #[test]
+    fn last_digit_and_noise_are_tolerated() {
+        let a = "| x | 1.234 | 5.6e-9 % |";
+        let b = "| x | 1.235 | 1.1e-8 % |";
+        let c = compare_markdown(a, b, &Tolerances::default());
+        assert!(c.passed(), "{:?}", c.deviations);
+        assert_eq!(c.deviations.len(), 2);
+    }
+
+    #[test]
+    fn real_deviation_and_gate_flip_fail() {
+        let c = compare_markdown("| x | 1.234 |", "| x | 1.300 |", &Tolerances::default());
+        assert!(!c.passed());
+        assert_eq!(c.violations().count(), 1);
+        let c = compare_markdown("gate: PASS 1.0", "gate: FAIL 1.0", &Tolerances::default());
+        assert!(!c.passed());
+        assert_eq!(c.text_diffs.len(), 1);
+    }
+
+    #[test]
+    fn labels_with_digits_are_not_numbers() {
+        let (s, n) = tokenize("Table 6, N2 at 3D, x = −1.5e+3 K");
+        assert_eq!(n.iter().map(|x| x.value).collect::<Vec<_>>(), [6.0, -1500.0]);
+        assert!(s.contains("N2") && s.contains("3D"));
+    }
+}

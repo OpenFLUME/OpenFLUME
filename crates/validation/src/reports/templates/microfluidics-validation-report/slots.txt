@@ -1,0 +1,67 @@
+## t0  (TS line 879, 287 lines)
+0: pct(shahMax, 3)
+1: sci(Math.max(...wbErrors.map((e) => e.err)))
+2: sci(relErr(juFinal, juHeq))
+3: sci(Math.max(syErr, feedErr))
+4: vas.inletPressureA.toFixed(1)
+5: vp.inletPressureCOMSOL
+6: pct(Math.max(...olan.rbv.map((v) => relErr(v.solved, v.p))), 1)
+7: sci(Math.max(...leeRuns.map((l) => leeErr(l.r))))
+8: shahRows.map((r) => `| ${r.a} | ${r.po} | ${r.solved.toFixed(3)} | ${pct(relErr(r.solved, r.po), 3)} |`).join("\n")
+9: pct(Math.abs(1 - pipeOverRect), 0)
+10: pipeOverRect < 1 ? "less" : "more"
+11: fig(1, "Laminar f·Re of a rectangular duct against Shah & London's tabulated values.")
+12: WB.w * 1e6
+13: WB.h * 1e6
+14: WB.L * 1e3
+15: WB.theta
+16: GAMMA
+17: wbFill.toFixed(4)
+18: wbErrors.map((e) => `| ${e.steps} | ${sci(e.err)} | ${e.arrival.toFixed(4)} |`).join("\n")
+19: fig(2, "Front position against the exact law with displaced-air resistance and the classic (air-free) Washburn law; markers are a 20-step OpenFLUME run.")
+20: JU.w * 1e6
+21: JU.L * 1e3
+22: (juHeq * 1e3).toFixed(3)
+23: (juFinal * 1e3).toFixed(3)
+24: juMonotone ? "yes" : "NO"
+25: fig(3, "Capillary rise approaching the Jurin height.")
+26: sci(syErr)
+27: feedDp
+28: feedL * 1e3
+29: sci(feedErr)
+30: circuitEvents.map((e) => `| ${e.time.toFixed(4)} | ${e.kind} | ${e.branch} | ${e.node} |`).join("\n")
+31: vas.inletPressureB.toFixed(1)
+32: vas.ratio.toFixed(3)
+33: ((0.7 - vas.ratio) / 0.01).toFixed(0)
+34: tan.map((d) => `| ${d.id} | ${d.W1}/${d.L1}/${d.W2}/${d.L2}/${d.H} | ${d.ratio.toFixed(3)} | ${d.ratioPaper} | ${d.predictsTrapping ? "yes" : "no"} | ${d.trapped ? "every bead trapped" : "no bead trapped"} |`).join("\n")
+35: ladder.map((c) => `| ${c.ratio} | ${pct(c.r.endShare, 1)} | ${pct(c.r.spread, 2)} | ${c.endShare !== undefined ? `≈ ${pct(c.endShare, 0)}` : `spread ≤ ${pct(c.maxSpread!, 0)}`} |`).join("\n")
+36: sci(Math.max(...ladder.flatMap((c) => c.r.fractions.map((f, i) => Math.abs(f - c.r.reference[i])))))
+37: fig(4, "Branch-flow fractions of the 20-branch ladder for three resistance ratios.")
+38: (reisMeasured.solved * 1e9).toFixed(2)
+39: (reisLo.solved * 1e9).toFixed(2)
+40: (reisHi.solved * 1e9).toFixed(2)
+41: (reisFig2.solved * 1e9).toFixed(2)
+42: sci(relErr(reisMeasured.solved, reisMeasured.hagenPoiseuille))
+43: (reisDiameterFit * 1e6).toFixed(0)
+44: fig(5, "Siphon flow against head ratio with the diameter-uncertainty band and the two reported measurements.")
+45: olan.rbv.map((v) => `| ${v.w} × ${v.h} | ${v.p} | ${v.solved.toFixed(0)} | ${pct(relErr(v.solved, v.p), 1)} | ${v.solvedRbvTextAngle.toFixed(0)} | ${pct(relErr(v.solvedRbvTextAngle, v.p), 1)} |`).join("\n")
+46: olan.pump.solved.toFixed(0)
+47: pct(relErr(olan.pump.solved, olan.pump.p), 1)
+48: fig(6, "Retention burst valve pressures: paper Table 1 against OpenFLUME with both stated cover angles.")
+49: leeRuns.map(({ v, r }) => `| ${v} µL | 10⁻⁹ | ${sci(leeErr(r))} |`).join("\n")
+50: sci(leeErr(leeTol))
+51: leeConv.map((c) => sci(c.err)).join(" / ")
+52: sci(leeCollapse)
+53: fig(7, "Flow from syringe 1 (branch R₁) after the syringe step, in scaled time: three bubble volumes on one exact curve.")
+54: VASILAKIS_2019.citation
+55: VASILAKIS_2019.doi
+56: TAN_TAKEUCHI_2007.citation
+57: TAN_TAKEUCHI_2007.doi
+58: GUERMONPREZ_2015.citation
+59: GUERMONPREZ_2015.doi
+60: REIS_2021.citation
+61: REIS_2021.doi
+62: OLANREWAJU_2016.citation
+63: OLANREWAJU_2016.doi
+64: LEE_2012.citation
+65: LEE_2012.doi

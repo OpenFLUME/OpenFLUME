@@ -1,0 +1,134 @@
+## t0  (TS line 409, 25 lines)
+0: W
+1: H
+2: W / 2
+3: rowCaption(66, `(a) Cases 1–2 — startup (step ΔP = ${(DP1 / 1e5).toFixed(0)} bar) and decay (ΔP removed)`)
+4: reservoir(48, yA, [`P${sub("A")}`, `${(P_HI / 1e5).toFixed(0)} bar — case 1`, `${(P_LO / 1e5).toFixed(0)} bar — case 2`])
+5: pipeRect(136, 584, yA, `pipe, inertia: true · L = ${L1} m, D = ${D1 * 1000} mm, f = ${F1}`, `(L/A)·dṁ/dt + ΔP${sub("f")}${rs("(ṁ)")}`)
+6: flowArrow(166, yA, "ṁ(t)")
+7: reservoir(584, yA, [`P${sub("B")}`, `${(P_LO / 1e5).toFixed(0)} bar`, "(fixed)"])
+8: rowCaption(196, "(b) Case 3 — oscillator: reservoir pressure step against the gas spring")
+9: reservoir(48, yB, [`P${sub("R")}${rs("(t)")}`, `${(P_EQ / 1e5).toFixed(0)} → ${(P_STEP / 1e5).toFixed(0)} bar`, "step at t = 0"])
+10: pipeRect(136, 556, yB, `pipe, inertia: true · L = ${L3} m, D = ${D3 * 1000} mm, roughness 10⁻⁶ m`)
+11: flowArrow(166, yB, "ṁ(t) — oscillates", true)
+12: cushionTank(556, yB)
+13: rowCaption(336, "(c) Case 4 — quasi-static compression: constant flow source, no pipe inertia")
+14: reservoir(48, yC, [`P${sub("A")}`, `${(P_EQ / 1e5).toFixed(0)} bar`, "(boundary)"])
+15: yC
+16: 358
+17: 347
+18: yC - 5.5
+19: yC + 5.5
+20: yC - 30
+21: MDOT4.toFixed(1)
+22: cushionTank(556, yC)
+
+## t1  (TS line 1270, 378 lines)
+0: pct(Math.max(sf.rms, df.rms), 2)
+1: pct(oscS.periodErrVsLin)
+2: pct(oscS.periodErrVsRK4)
+3: pctSci(compMaxPVdev)
+4: fmt(tau1, 2)
+5: RHO
+6: (DP1 / 1e5).toFixed(0)
+7: (P_EQ / 1e5).toFixed(0)
+8: (P_STEP / 1e5).toFixed(0)
+9: MDOT4
+10: L1
+11: (D1 * 1000).toFixed(0)
+12: (A1 * 1e3).toFixed(3)
+13: F1
+14: L3
+15: (D3 * 1000).toFixed(0)
+16: V_TOT * 1000
+17: VG0 * 1000
+18: NPOLY
+19: fig(1, "The three network topologies: (a) inertial pipe between two pressure boundaries (cases 1–2); (b) reservoir pressure step driving the liquid column against the trapped-gas cushion (case 3); (c) constant flow source compressing the cushion quasi-statically (case 4).")
+20: fmt(mdotInf, 2)
+21: fmt(vInf, 2)
+22: fmt(tau1, 3)
+23: fmt(tauD, 3)
+24: fmt(M_EFF, 2)
+25: (VG_EQ_NEW * 1000).toFixed(3)
+26: fmt(K_EFF, 1)
+27: fmt(OMEGA_LIN, 3)
+28: fmt(T_LIN, 3)
+29: T_END4
+30: (compVg(T_END4) * 1000).toFixed(2)
+31: (compP(T_END4) / 1e3).toFixed(1)
+32: DT1_COARSE
+33: DT1_FINE
+34: (tau1 / DT1_COARSE).toFixed(0)
+35: (tau1 / DT1_FINE).toFixed(0)
+36: (tauD / DT1_COARSE).toFixed(0)
+37: (tauD / DT1_FINE).toFixed(0)
+38: DT3
+39: DT3_FINE
+40: (T_LIN / DT3).toFixed(0)
+41: (T_LIN / DT3_FINE).toFixed(0)
+42: DT4
+43: (T_END4 / DT4).toFixed(0)
+44: sc.converged
+45: pct(sc.finalErr, 2)
+46: pct(sc.tauErr, 2)
+47: pct(sc.rms, 2)
+48: sf.converged
+49: pct(sf.finalErr, 2)
+50: pct(sf.tauErr, 2)
+51: pct(sf.rms, 2)
+52: dc.converged
+53: pct(dc.finalErr, 2)
+54: pct(dc.tauErr, 2)
+55: pct(dc.rms, 2)
+56: df.converged
+57: pct(df.finalErr, 2)
+58: pct(df.tauErr, 2)
+59: pct(df.rms, 2)
+60: oscS.converged
+61: pct(oscS.firstPeakErr, 1)
+62: pct(oscS.periodErrVsRK4, 1)
+63: pct(oscS.periodErrVsLin, 1)
+64: pct(oscS.rms, 1)
+65: oscSF.converged
+66: pct(oscSF.firstPeakErr, 1)
+67: pct(oscSF.periodErrVsRK4, 1)
+68: pct(oscSF.periodErrVsLin, 1)
+69: pct(oscSF.rms, 1)
+70: compSol.converged
+71: pctSci(compFinalErr)
+72: pctSci(compRms)
+73: (sc.rms / sf.rms).toFixed(1)
+74: fmt(sc.tauMeasured, 3)
+75: sc.tauMeasured > tau1 ? "overestimates" : "underestimates"
+76: fmt(startNoInertia.branches.p1.mdot[1], 1)
+77: fig(2, "Flow startup under a step ΔP: analytic tanh law vs backward-Euler solves at two time steps, plus the quasi-steady jump without the inertia flag.")
+78: fig(3, "Flow decay after removal of the driving ΔP: analytic hyperbolic law vs numerical solution.")
+79: oscS.nPeaks
+80: T_END3
+81: oscR.nPeaks
+82: fmt(oscS.period, 3)
+83: fmt(oscR.period, 3)
+84: pct(Math.abs(oscR.period - T_LIN) / T_LIN, 1)
+85: fmt(oscS.firstPeak, 2)
+86: fmt(oscR.firstPeak, 2)
+87: fmt(oscR.peakRatio, 3)
+88: fmt(oscS.peakRatio, 3)
+89: fmt(OMEGA_LIN, 2)
+90: fmt(bePerPeriod(DT3), 3)
+91: fmt(bePerPeriod(DT3) * oscR.peakRatio, 3)
+92: fmt(bePerPeriod(DT3_FINE), 3)
+93: fmt(oscSF.peakRatio, 3)
+94: (T_LIN / DT3_FINE / 1000).toFixed(0)
+95: pct(oscPrms, 1)
+96: fmt(oscRRough.peakRatio, 3)
+97: fmt(oscSRough.peakRatio, 3)
+98: pct(oscSRough.rms, 1)
+99: fig(4, "Gas-cushion oscillator: mass-flow trace, nonlinear RK4 reference vs solver at two time steps.")
+100: fig(5, "First-period detail: both time steps track the RK4 trace closely; the coarse step loses a small amount of amplitude at the trough and second peak.")
+101: fig(6, "Cushion pressure P(t): solver vs RK4 reference.")
+102: (compSol.nodes.C.pressure[compSol.times.length - 1] / 1e3).toFixed(1)
+103: pctSci(compVgFinalErr)
+104: (compVg(T_END4) * 1000).toFixed(3)
+105: fig(7, "Quasi-static compression of the trapped-gas cushion: analytic polytropic law vs solver.")
+106: pct(Math.max(sc.rms, dc.rms), 1)
+107: pct(Math.max(oscS.periodErrVsRK4, 0.001), 1)

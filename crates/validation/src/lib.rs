@@ -34,6 +34,7 @@ pub mod nbs_chilldown;
 pub mod nbs_initial_temperature;
 pub mod nbs_trace_corpus;
 pub mod network;
+pub mod reports;
 pub mod schumann;
 pub mod schumann_conjugate;
 pub mod station_interp;

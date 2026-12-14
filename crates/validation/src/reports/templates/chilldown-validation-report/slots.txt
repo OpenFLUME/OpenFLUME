@@ -1,0 +1,136 @@
+## t0  (TS line 1245, 3 lines)
+0: nFlagged
+1: sU.n
+2: sU.mae.toFixed(1)
+3: gU.mae.toFixed(1)
+4: sNoSub.mae.toFixed(1)
+5: sNoSub.n
+6: gNoSub.mae.toFixed(1)
+
+## t1  (TS line 1555, 484 lines)
+0: s3.mae.toFixed(1)
+1: signedPct(s3.signed)
+2: s3.late
+3: g18.mae.toFixed(1)
+4: signedPct(g18.signed)
+5: g18.late
+6: flaggedAbstract
+7: range(sel(R.P3, isSubLN2).map((r) => r.err))
+8: subsetStat(3).mae.toFixed(1)
+9: subset30Cases
+10: PRIMARY_N
+11: flagged30Note
+12: s30.mae.toFixed(1)
+13: subsetG.mae.toFixed(1)
+14: NBS_CHILLDOWN_RIG.lengthM / 0.3048
+15: NBS_CHILLDOWN_RIG.lengthM
+16: NBS_CHILLDOWN_RIG.stations.map((s) => `${s.xFt} ft`).join(", ")
+17: NBS_CHILLDOWN_RIG.stations.map((s) => `${s.xM.toFixed(2)} m`).join(", ")
+18: CI_N
+19: fmt(CORPUS_INITIAL_WALL_TEMPERATURE.minK, 1)
+20: fmt(CORPUS_INITIAL_WALL_TEMPERATURE.maxK, 1)
+21: fmt(CORPUS_INITIAL_WALL_TEMPERATURE.meanK, 1)
+22: runInitRows
+23: corpusTraces
+24: NBS_TRACE_DATASET.totalSamples
+25: runRows
+26: NBS_TRUSTED_TRACE_RUNS.length
+27: trustedTraces
+28: coldTailUsable
+29: NBS_DIAGNOSTIC_TRACE_RUNS.length
+30: NBS_DIAGNOSTIC_TRACE_RUNS.map((r) => r.figure.replace("Fig. ", "")).join(", ")
+31: NBS_INLET_RESTRICTION_K
+32: K_SENS.join(" and ")
+33: NBS_OUTLET_PRESSURE_PA
+34: NBS_TIME_STEP_S.LN2
+35: NBS_TIME_STEP_S.LH2
+36: t6Rows
+37: STAT_HEAD
+38: groupStatRows(R.P3)
+39: nFlagged > 0
+    ? `Flagged rows (${flaggedNames(R.P3).join("; ")}) are excluded
+from the second and fourth lines.`
+    : "No row is flagged, so the second and fourth lines equal the first and third."
+40: trendFacts
+41: failedList.length === 0 && nonConvList.length === 0 ? "All solves of the report converged." : "Solves that failed or did not converge are listed at the end of this section."
+42: figLink(1, `Predicted against measured station-4 chilldown time for all eighteen Table-6 rows: GFSSP's published predictions and OpenFLUME (N = ${CI_N}; the four representative rows also at N = ${PRIMARY_N}).`)
+43: GRID_NS.join(", ")
+44: GRID_NS.map((N) => `N = ${N}`).join(" | ")
+45: GRID_NS.map(() => "---").join(" | ")
+46: gridTable
+47: subsetStatRows
+48: figLink(2, "Predicted over measured station-4 chilldown time of the four representative cases against the number of axial segments.")
+49: SOLVE_TIMEOUT_S - 30
+50: dtHead
+51: dtTable
+52: fmt(dtMaxResid(CI_N))
+53: fmt(dtMaxResid(PRIMARY_N))
+54: dtFailed.length ? `\n\nNot completed or not converged:\n\n${dtFailed.map((x) => `- ${x}`).join("\n")}` : ""
+55: inertiaRows
+56: machRows
+57: noiS3.mae.toFixed(1)
+58: noiS3x.mae.toFixed(1)
+59: pS3x.mae.toFixed(1)
+60: range(inertiaShift3, 1, signedSec)
+61: rowsAre(nFlaggedNoI)
+62: kOrder[0]
+63: kOrder[1]
+64: kOrder[2]
+65: kRows
+66: kSpread.map((k) => `${fmt(k.spread)} s (${fluidLabel(k.p)} ${k.p.inletCondition})`).join(", ")
+67: nFlaggedNoK === 0 && nFlagged === 0 ? `no row is flagged with or without the restriction` : `${rowsAre(nFlaggedNoK)} flagged without the restriction and ${nFlagged} with K = ${NBS_INLET_RESTRICTION_K}`
+68: nFlaggedNoK > nFlagged ? ", and the Newton iteration stalls" : nFlaggedNoK === 0 ? ". At N = " + CI_N + " this no longer leaves a stalled step on any row" : ""
+69: p83Rows
+70: p83Case.drivingPressure.psia
+71: poutRows
+72: p83Case.subcooledAtTemperature!.K
+73: fmt(fluidFor("Nitrogen").saturationPressure(p83Case.subcooledAtTemperature!.K) / 1000, 1)
+74: pout30
+75: figLink(FIG_POUT, `Subcooled LN₂ at ${p83Case.drivingPressure.psia} psia: station-4 wall temperature at N = ${CI_N} and N = ${PRIMARY_N} with the outlet at 101.325 kPa (solid) and 83.08 kPa (dashed), no exit restriction, against the digitized trace.`)
+76: dataKneeRows
+77: dkAvail.length
+78: dataKnees.length
+79: range(dkErr)
+80: kneeSensTable
+81: range(
+  kneeSens.map((k) => k.shift),
+  1,
+  signedSec,
+)
+82: range(shiftPcts)
+83: initRows
+84: initS300.mae.toFixed(1)
+85: signedPct(initS300.signed)
+86: range(initShiftS, 1, signedSec)
+87: bracketTable
+88: range(bracketSpread, 1, (x) => `${x.toFixed(1)} s`).replace(" to ", " to ")
+89: layoutRows
+90: layoutS3.mae.toFixed(1)
+91: signedPct(layoutS3.signed)
+92: GRID_NS.map((N) => `${cell(repRow(N, REPS[1]))} at N = ${N}`).join(", ")
+93: signedPct(gfsspErr(REPS[1]))
+94: diagRows
+95: figLink(FIG_END, `Subcooled LN₂ at 61.74 psia: station-4 wall temperature of the model at N = ${DIAG_NS.join(", ")} against the digitized Fig. 13 trace.`)
+96: dSub.length === 0
+    ? "No subcooled diagnostic solve converged."
+    : `On the converged subcooled solves (N = ${dSub.map((c) => c.N).join(", ")}) the outlet node's two-phase quality falls to
+   ${minMax(subMinQ, 3)} while the outlet wall is below 150 K (saturated case: ${minMax(satMinQ, 2)}). The Miropolskii coefficient
+   falls with quality (\`src/core/correlations/miropolskii.ts\`): its minimum is ${minMax(subMinH)} W/m²K on the subcooled
+   shelf against ${minMax(satMinH)} W/m²K in the saturated case. When the outlet node turns single-phase liquid the
+   conductor switches to Dittus–Boelter and h is ${minMax(subHLiq)} W/m²K at the first liquid step, which comes ${dSub.map((c) => `${signedSec((c.tKneeLiquid ?? NaN) - (c.knee ?? NaN), 0)} (N = ${c.N})`).join(", ")} relative to the station-4 knee of these solves; in the saturated case the outlet node never turns liquid.`
+97: dSubAll.map((c) => `${fmt(c.knee)} s${markOf(c.o)} (N = ${c.N})`).join(", ")
+98: dSat.map((c) => `${fmt(c.knee)} s${markOf(c.o)} (N = ${c.N})`).join(", ")
+99: dSub.map((c) => `${fmt(shelfInterval(c))} s (N = ${c.N})`).join(", ")
+100: dSat.map((c) => `${fmt(shelfInterval(c))} s`).join(", ")
+101: TRACE_N
+102: TS.n6.map(pooledRow).join("\n")
+103: traceStationRows(TS.n6)
+104: kRange(rmseOf(TS.n6, "saturated"))
+105: kRange(rmseOf(TS.n6, "subcooled"))
+106: traceFindings(TS.n6, `N = ${TRACE_N}, all trusted runs`)
+107: TS.n6.map((ts, k) => figLink(TRACE_FIG0 + k, `${ts.run.figure} of NBS 9264 (${ts.run.inletCondition} ${ts.run.fluid.replace("2", "₂")}, ${ts.run.drivingPressure.atm} atm): digitized wall temperature (markers) and the OpenFLUME solve (lines, N = ${ts.N}, Δt = ${ts.o.spec.dtS} s, T₀ = ${fmt(ts.o.spec.initialK, 1)} K) at the four stations.`)).join("\n\n")
+108: failedList.length || nonConvList.length ? `### Solves that failed or did not converge\n\n${[...failedList, ...nonConvList].join("\n")}\n` : ""
+109: nTrustedRows
+110: 18 - nTrustedRows
+111: nFlagged
+112: flaggedConclusion
