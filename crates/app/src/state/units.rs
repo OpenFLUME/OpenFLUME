@@ -122,6 +122,17 @@ impl UnitDef {
         }
     }
 
+    /// Display units per SI unit for a DIFFERENCE (offsets do not apply): the
+    /// exact `factor` a delta is multiplied by.
+    pub fn delta_factor(&self) -> f64 {
+        match self.conversion {
+            Conversion::Factor(f) => 1.0 / f,
+            Conversion::Celsius => 1.0,
+            Conversion::Fahrenheit | Conversion::Rankine => 9.0 / 5.0,
+            Conversion::Degrees => 180.0 / std::f64::consts::PI,
+        }
+    }
+
     pub fn from_si(&self, v: f64) -> f64 {
         match self.conversion {
             Conversion::Factor(f) => v / f,

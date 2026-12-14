@@ -81,6 +81,13 @@ fn download(file_name: &str, contents: &str) -> Result<(), String> {
 }
 
 impl Platform for WebPlatform {
+    fn solver_backend(
+        &self,
+        wake: super::Waker,
+    ) -> Box<dyn crate::state::solver_runner::SolveBackend> {
+        Box::new(super::solve_web::WorkerBackend::new(wake))
+    }
+
     fn storage(&self) -> Box<dyn Storage> {
         Box::new(LocalStorageBackend)
     }

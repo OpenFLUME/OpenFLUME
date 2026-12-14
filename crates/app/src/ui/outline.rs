@@ -42,7 +42,13 @@ fn status_icon(ui: &mut Ui, status: RowStatus, tip: Option<&str>) {
     }
 }
 
-pub fn show(ui: &mut Ui, store: &mut Store, st: &mut OutlineState, issues: &[String]) {
+pub fn show(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut OutlineState,
+    issues: &[String],
+) -> Vec<super::results::ResultsAction> {
+    let mut actions: Vec<super::results::ResultsAction> = Vec::new();
     variant_picker(ui, store, st);
     ui.add_space(4.0);
     ui.add(
@@ -383,12 +389,124 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut OutlineState, issues: &[Str
             if let Some((kind, from, to)) = request {
                 store.reorder_entity(kind, from, to);
             }
+            results_section(ui, store, st, &mut actions);
             ui.add_space(8.0);
             ui.label(
                 RichText::new("Press Ctrl+\\ to hide the panel")
                     .small()
                     .color(theme::TEXT_3),
             );
+        });
+    actions
+}
+
+/// Every recorded run, newest first (`<name> · <variant>`): pin a baseline with
+/// the star, discard with ×, write the `.runs.json` sidecar or discard all.
+fn results_section(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &OutlineState,
+    actions: &mut Vec<super::results::ResultsAction>,
+) {
+    use super::results::ResultsAction;
+    let history = store.results().run_history.clone();
+    let running = store.results().is_running();
+    let selected = store.results().selected_run_id.clone();
+    let baseline = store.results().baseline_run_id.clone();
+    let rows: Vec<_> = history
+        .iter()
+        .rev()
+        .filter(|r| {
+            let variant = r
+                .variant_id
+                .as_deref()
+                .and_then(|v| store.variant(v))
+                .map_or("Base".to_string(), |v| v.name.clone());
+            matches(&st.filter, &[&r.name, &variant])
+        })
+        .collect();
+    egui::CollapsingHeader::new(RichText::new(format!("Results ({})", rows.len())).strong())
+        .id_salt("outline-results")
+        .default_open(true)
+        .show(ui, |ui| {
+            if history.is_empty() {
+                ui.label(
+                    RichText::new("Run the model to record results.")
+                        .small()
+                        .color(theme::TEXT_3),
+                );
+                return;
+            }
+            ui.horizontal(|ui| {
+                let file = crate::state::runs_file::runs_file_name(store.base());
+                if ui
+                    .small_button("Save runs")
+                    .on_hover_text(format!("Write {file}"))
+                    .clicked()
+                {
+                    actions.push(ResultsAction::Export {
+                        name: file,
+                        text: crate::state::runs_file::serialize_runs_file(
+                            store.base(),
+                            &history,
+                            None,
+                        ),
+                        filter: "OpenFLUME results",
+                        ext: "json",
+                    });
+                }
+                if ui
+                    .add_enabled(!running, egui::Button::new("Discard all").small())
+                    .clicked()
+                {
+                    actions.push(ResultsAction::DiscardAll);
+                }
+            });
+            for r in rows {
+                ui.horizontal(|ui| {
+                    let variant = r
+                        .variant_id
+                        .as_deref()
+                        .and_then(|v| store.variant(v))
+                        .map_or("Base".to_string(), |v| v.name.clone());
+                    let (mark, color) = if r.converged {
+                        ("●", theme::OK)
+                    } else {
+                        ("●", theme::DANGER)
+                    };
+                    ui.label(RichText::new(mark).small().color(color));
+                    if ui
+                        .selectable_label(
+                            selected.as_ref() == Some(&r.id),
+                            format!("{} · {variant}", r.name),
+                        )
+                        .on_hover_text(&r.summary)
+                        .clicked()
+                    {
+                        store.select_run(Some(&r.id));
+                        store.set_active_tab(AppTab::Results);
+                    }
+                    let pinned = baseline.as_ref() == Some(&r.id);
+                    if ui
+                        .small_button(if pinned { "★" } else { "☆" })
+                        .on_hover_text(if pinned {
+                            "Unpin baseline"
+                        } else {
+                            "Pin as comparison baseline"
+                        })
+                        .clicked()
+                    {
+                        store.set_baseline_run_id(if pinned { None } else { Some(&r.id) });
+                    }
+                    if ui
+                        .add_enabled(!running, egui::Button::new("×").small())
+                        .on_hover_text(format!("Discard {}", r.name))
+                        .clicked()
+                    {
+                        actions.push(ResultsAction::DiscardRun(r.id.clone()));
+                    }
+                });
+            }
         });
 }
 

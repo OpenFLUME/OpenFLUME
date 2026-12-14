@@ -1,0 +1,75 @@
+//! Result values for the canvas selection (port of `selectionInspect.ts`):
+//! inspect mode and the "Selected properties" panel.
+
+use openflume_core::schema::NetworkConfig;
+
+use super::channels::{ChannelDescriptor, ChannelEntity, list_channels};
+use super::selection::Selection;
+use super::solve::SolveOutput;
+
+/// Inspect mode needs a converged run (a transient needs ≥ 2 samples).
+pub fn has_inspectable_result(result: Option<&SolveOutput>) -> bool {
+    match result {
+        Some(SolveOutput::Steady(r)) => r.converged,
+        Some(SolveOutput::Transient(r)) => r.converged && r.times.len() >= 2,
+        None => false,
+    }
+}
+
+fn inferred_items(config: &NetworkConfig, ids: &[String]) -> Vec<(ChannelEntity, String)> {
+    let mut items = Vec::new();
+    for id in ids {
+        if config.nodes.iter().any(|n| &n.id == id) {
+            items.push((ChannelEntity::Node, id.clone()));
+        }
+        if config.branches.iter().any(|b| &b.id == id) {
+            items.push((ChannelEntity::Branch, id.clone()));
+        }
+        if config.solid_nodes.iter().flatten().any(|n| &n.id == id) {
+            items.push((ChannelEntity::SolidNode, id.clone()));
+        }
+        if config.conductors.iter().flatten().any(|c| &c.id == id) {
+            items.push((ChannelEntity::Conductor, id.clone()));
+        }
+    }
+    items
+}
+
+/// All result channels belonging to the current selection.
+pub fn channels_for_selection(
+    config: &NetworkConfig,
+    result: Option<&SolveOutput>,
+    selection: &Selection,
+    canvas_selection: &[String],
+) -> Vec<ChannelDescriptor> {
+    if result.is_none() {
+        return Vec::new();
+    }
+    let items: Vec<(ChannelEntity, String)> = match selection {
+        Selection::Multi(items) => items
+            .iter()
+            .map(|i| {
+                use super::selection::MultiItem as M;
+                match i {
+                    M::Node(id) => (ChannelEntity::Node, id.clone()),
+                    M::Branch(id) => (ChannelEntity::Branch, id.clone()),
+                    M::SolidNode(id) => (ChannelEntity::SolidNode, id.clone()),
+                    M::Conductor(id) => (ChannelEntity::Conductor, id.clone()),
+                }
+            })
+            .collect(),
+        Selection::Node(id) => vec![(ChannelEntity::Node, id.clone())],
+        Selection::Branch(id) => vec![(ChannelEntity::Branch, id.clone())],
+        Selection::SolidNode(id) => vec![(ChannelEntity::SolidNode, id.clone())],
+        Selection::Conductor(id) => vec![(ChannelEntity::Conductor, id.clone())],
+        _ => inferred_items(config, canvas_selection),
+    };
+    list_channels(config, result)
+        .into_iter()
+        .filter(|d| {
+            items
+                .iter()
+                .any(|(e, id)| *e == d.channel.entity && *id == d.channel.id)
+        })
+        .collect()
+}

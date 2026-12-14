@@ -20,6 +20,10 @@
 mod library_fs;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod solve_native;
+#[cfg(target_arch = "wasm32")]
+pub mod solve_web;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -35,6 +39,10 @@ use crate::state::component_library::{
     scan_bundled_and_stored,
 };
 use crate::state::persistence::Storage;
+use crate::state::solver_runner::{InlineBackend, SolveBackend};
+
+/// Wakes the UI thread when a background event is ready.
+pub type Waker = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 /// A file the user opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +121,12 @@ pub trait Platform {
     /// location when one was chosen and saved.
     fn choose_library_dir(&self) -> Option<String> {
         None
+    }
+    /// Where solves execute.  `wake` is called (from any thread) whenever an
+    /// event is ready, so the UI repaints without user input.  The default
+    /// solves synchronously on the calling thread (tests, headless runs).
+    fn solver_backend(&self, _wake: Waker) -> Box<dyn SolveBackend> {
+        Box::new(InlineBackend::default())
     }
     /// Remove the startup link from the URL so a reload does not re-apply it
     /// (web only; a no-op natively).
