@@ -1,0 +1,437 @@
+//! The drawable scene derived from the config: positions, anchors, visibility
+//! and the subnetwork rules (collapsed containers on the main canvas, members
+//! plus ghost ports in a subnetwork tab).
+
+use std::collections::HashMap;
+
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
+use openflume_core::schema::{NetworkConfig, NodeKind, SolidKind};
+
+use super::view::p;
+use crate::state::canvas_geometry::*;
+use crate::state::connection_geometry::{ConnectionOrientation, Side, connection_orientation};
+use crate::state::persistence::CanvasVisibility;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeShape {
+    Internal,
+    Boundary,
+    Solid,
+    Ambient,
+}
+
+impl NodeShape {
+    pub fn size(self) -> f32 {
+        match self {
+            NodeShape::Internal => FLUID_INTERNAL_SIZE as f32,
+            NodeShape::Boundary => FLUID_BOUNDARY_SIZE as f32,
+            NodeShape::Solid | NodeShape::Ambient => SOLID_NODE_SIZE as f32,
+        }
+    }
+    pub fn is_thermal(self) -> bool {
+        matches!(self, NodeShape::Solid | NodeShape::Ambient)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SceneNode {
+    pub id: String,
+    pub shape: NodeShape,
+    /// Top-left, world.
+    pub pos: Pos2,
+    pub label: String,
+}
+
+impl SceneNode {
+    pub fn size(&self) -> f32 {
+        self.shape.size()
+    }
+    pub fn center(&self) -> Pos2 {
+        self.pos + vec2(self.size() / 2.0, self.size() / 2.0)
+    }
+    pub fn rect(&self) -> Rect {
+        Rect::from_min_size(self.pos, vec2(self.size(), self.size()))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SceneGroup {
+    pub id: String,
+    pub pos: Pos2,
+    pub label: String,
+    pub members: usize,
+}
+
+impl SceneGroup {
+    pub fn rect(&self) -> Rect {
+        Rect::from_min_size(self.pos, vec2(GROUP_WIDTH as f32, GROUP_HEIGHT as f32))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SceneNote {
+    pub id: String,
+    pub pos: Pos2,
+    pub text: String,
+    pub size: Vec2,
+}
+
+impl SceneNote {
+    pub fn rect(&self) -> Rect {
+        Rect::from_min_size(self.pos, self.size)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum EdgeKind {
+    /// Branch, with its component type name.
+    Branch(String),
+    Conductor(String),
+}
+
+/// One end of an edge: where it attaches and how big the body is.
+#[derive(Debug, Clone, Copy)]
+pub struct Anchor {
+    pub center: Pos2,
+    pub half: Vec2,
+}
+
+impl Anchor {
+    /// The point on the body's boundary facing `side`.
+    pub fn side_point(&self, side: Side) -> Pos2 {
+        let (dx, dy) = side.outward();
+        self.center + vec2(dx as f32 * self.half.x, dy as f32 * self.half.y)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SceneEdge {
+    pub id: String,
+    pub kind: EdgeKind,
+    pub a: Anchor,
+    pub b: Anchor,
+    pub label: String,
+}
+
+impl SceneEdge {
+    pub fn orientation(&self) -> ConnectionOrientation {
+        connection_orientation(
+            CanvasPoint::new(self.a.center.x as f64, self.a.center.y as f64),
+            CanvasPoint::new(self.b.center.x as f64, self.b.center.y as f64),
+        )
+    }
+
+    /// The straight run between the two attachment points.
+    pub fn run(&self) -> (Pos2, Pos2) {
+        let o = self.orientation();
+        (
+            self.a.side_point(o.source_side),
+            self.b.side_point(o.target_side),
+        )
+    }
+}
+
+/// A node of another subnetwork shown in a subnetwork tab as a port.
+#[derive(Debug, Clone)]
+pub struct Ghost {
+    /// The real node id.
+    pub id: String,
+    pub shape: NodeShape,
+    pub pos: Pos2,
+    pub label: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Scene {
+    pub nodes: Vec<SceneNode>,
+    pub groups: Vec<SceneGroup>,
+    pub notes: Vec<SceneNote>,
+    pub edges: Vec<SceneEdge>,
+    pub ghosts: Vec<Ghost>,
+}
+
+/// Overrides for elements being dragged (world top-left positions).
+pub type Moved = HashMap<String, Pos2>;
+
+fn note_pixel_size(text: &str, width: Option<f64>, height: Option<f64>) -> Vec2 {
+    let w = width.unwrap_or(NOTE_WIDTH) as f32;
+    match height {
+        Some(h) => vec2(w, h as f32),
+        None => {
+            // Fit-to-text estimate: ~7 px per char per wrapped line, 15 px per line.
+            let chars_per_line = ((w - 16.0) / 6.5).max(8.0) as usize;
+            let lines: usize = text
+                .split('\n')
+                .map(|l| l.chars().count().div_ceil(chars_per_line).max(1))
+                .sum();
+            vec2(w, (lines as f32 * 15.0 + 20.0).max(NOTE_MIN_HEIGHT as f32))
+        }
+    }
+}
+
+fn label_of(label: &Option<String>, id: &str) -> String {
+    label
+        .as_deref()
+        .filter(|l| !l.is_empty())
+        .unwrap_or(id)
+        .to_string()
+}
+
+impl Scene {
+    /// Build the scene for the main canvas (`group_tab = None`) or one
+    /// subnetwork tab.  `moved` overrides positions of dragged elements.
+    pub fn build(
+        cfg: &NetworkConfig,
+        group_tab: Option<&str>,
+        vis: &CanvasVisibility,
+        moved: &Moved,
+    ) -> Scene {
+        let mut scene = Scene::default();
+        let at = |id: &str, x: f64, y: f64| moved.get(id).copied().unwrap_or_else(|| p(x, y));
+        let in_scope = |g: &Option<String>| match group_tab {
+            None => g.is_none(),
+            Some(t) => g.as_deref() == Some(t),
+        };
+
+        // Group of every node (fluid + solid), for edge anchoring.
+        let mut group_of: HashMap<&str, &str> = HashMap::new();
+        for n in &cfg.nodes {
+            if let Some(g) = &n.group {
+                group_of.insert(n.id.as_str(), g.as_str());
+            }
+        }
+        for n in cfg.solid_nodes.iter().flatten() {
+            if let Some(g) = &n.group {
+                group_of.insert(n.id.as_str(), g.as_str());
+            }
+        }
+
+        if vis.fluid_nodes {
+            for n in cfg.nodes.iter().filter(|n| in_scope(&n.group)) {
+                let shape = match n.node_type {
+                    NodeKind::Internal => NodeShape::Internal,
+                    NodeKind::Boundary => NodeShape::Boundary,
+                };
+                scene.nodes.push(SceneNode {
+                    id: n.id.clone(),
+                    shape,
+                    pos: at(&n.id, n.x, n.y),
+                    label: label_of(&n.label, &n.id),
+                });
+            }
+        }
+        if vis.thermal_nodes {
+            for n in cfg
+                .solid_nodes
+                .iter()
+                .flatten()
+                .filter(|n| in_scope(&n.group))
+            {
+                let shape = if n.solid_type == SolidKind::Ambient {
+                    NodeShape::Ambient
+                } else {
+                    NodeShape::Solid
+                };
+                scene.nodes.push(SceneNode {
+                    id: n.id.clone(),
+                    shape,
+                    pos: at(&n.id, n.x, n.y),
+                    label: label_of(&n.label, &n.id),
+                });
+            }
+        }
+        if group_tab.is_none() {
+            for g in cfg.groups.iter().flatten() {
+                let members = group_of.values().filter(|gid| **gid == g.id).count();
+                scene.groups.push(SceneGroup {
+                    id: g.id.clone(),
+                    pos: at(&g.id, g.x, g.y),
+                    label: label_of(&Some(g.label.clone()), &g.id),
+                    members,
+                });
+            }
+        }
+        for n in cfg.notes.iter().flatten().filter(|n| in_scope(&n.group)) {
+            let size = note_pixel_size(&n.text, n.width, n.height);
+            scene.notes.push(SceneNote {
+                id: n.id.clone(),
+                pos: at(&n.id, n.x, n.y),
+                text: n.text.clone(),
+                size,
+            });
+        }
+
+        // Anchors for every endpoint id, honouring the subnetwork rules.
+        let node_by_id: HashMap<&str, &SceneNode> =
+            scene.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let group_by_id: HashMap<&str, &SceneGroup> =
+            scene.groups.iter().map(|g| (g.id.as_str(), g)).collect();
+        // Raw positions of out-of-scope nodes (for ghosts).
+        let raw_pos = |id: &str| -> Option<(NodeShape, Pos2, String)> {
+            if let Some(n) = cfg.nodes.iter().find(|n| n.id == id) {
+                let shape = if n.node_type == NodeKind::Boundary {
+                    NodeShape::Boundary
+                } else {
+                    NodeShape::Internal
+                };
+                return Some((shape, at(id, n.x, n.y), label_of(&n.label, id)));
+            }
+            let n = cfg.solid_nodes.iter().flatten().find(|n| n.id == id)?;
+            let shape = if n.solid_type == SolidKind::Ambient {
+                NodeShape::Ambient
+            } else {
+                NodeShape::Solid
+            };
+            Some((shape, at(id, n.x, n.y), label_of(&n.label, id)))
+        };
+
+        let mut ghosts: Vec<Ghost> = Vec::new();
+        let centroid = if scene.nodes.is_empty() {
+            pos2(f32::NAN, f32::NAN)
+        } else {
+            let sum = scene
+                .nodes
+                .iter()
+                .fold(Vec2::ZERO, |a, n| a + n.center().to_vec2());
+            (sum / scene.nodes.len() as f32).to_pos2()
+        };
+        let mut anchor_for = |id: &str| -> Option<Anchor> {
+            if let Some(n) = node_by_id.get(id) {
+                let half = n.size() / 2.0;
+                return Some(Anchor {
+                    center: n.center(),
+                    half: vec2(half, half),
+                });
+            }
+            match group_tab {
+                None => {
+                    // A grouped node attaches to its container.
+                    let g = group_by_id.get(group_of.get(id)?)?;
+                    Some(Anchor {
+                        center: g.rect().center(),
+                        half: vec2(GROUP_WIDTH as f32 / 2.0, GROUP_HEIGHT as f32 / 2.0),
+                    })
+                }
+                Some(_) => {
+                    // An external node becomes a ghost port beside the members.
+                    let (shape, raw, label) = raw_pos(id)?;
+                    let half = shape.size() / 2.0;
+                    // Park the port a bounded distance from the members, in the
+                    // direction of the external node, so it stays on screen.
+                    let pos = if centroid.is_finite() {
+                        let d = raw - centroid;
+                        let len = d.length();
+                        if len > 220.0 {
+                            centroid + d * (220.0 / len)
+                        } else {
+                            raw
+                        }
+                    } else {
+                        raw
+                    };
+                    if !ghosts.iter().any(|g| g.id == id) {
+                        ghosts.push(Ghost {
+                            id: id.to_string(),
+                            shape,
+                            pos,
+                            label,
+                        });
+                    }
+                    let g = ghosts.iter().find(|g| g.id == id)?;
+                    Some(Anchor {
+                        center: g.pos + vec2(half, half),
+                        half: vec2(half, half),
+                    })
+                }
+            }
+        };
+
+        let mut edges = Vec::new();
+        if vis.fluid_branches {
+            for b in &cfg.branches {
+                let (ga, gb) = (group_of.get(b.from.as_str()), group_of.get(b.to.as_str()));
+                let visible = match group_tab {
+                    None => !(ga.is_some() && ga == gb),
+                    Some(t) => ga == Some(&t) || gb == Some(&t),
+                };
+                if !visible {
+                    continue;
+                }
+                let (Some(a), Some(c)) = (anchor_for(&b.from), anchor_for(&b.to)) else {
+                    continue;
+                };
+                edges.push(SceneEdge {
+                    id: b.id.clone(),
+                    kind: EdgeKind::Branch(b.component.type_name().to_string()),
+                    a,
+                    b: c,
+                    label: label_of(&b.label, &b.id),
+                });
+            }
+        }
+        for k in cfg.conductors.iter().flatten() {
+            let shown = match k.spec.kind() {
+                "conduction" => vis.conduction,
+                "convection" => vis.convection,
+                _ => vis.radiation,
+            };
+            if !shown {
+                continue;
+            }
+            let (ga, gb) = (group_of.get(k.from.as_str()), group_of.get(k.to.as_str()));
+            let visible = match group_tab {
+                None => !(ga.is_some() && ga == gb),
+                Some(t) => ga == Some(&t) || gb == Some(&t),
+            };
+            if !visible {
+                continue;
+            }
+            let (Some(a), Some(c)) = (anchor_for(&k.from), anchor_for(&k.to)) else {
+                continue;
+            };
+            edges.push(SceneEdge {
+                id: k.id.clone(),
+                kind: EdgeKind::Conductor(k.spec.kind().to_string()),
+                a,
+                b: c,
+                label: label_of(&k.label, &k.id),
+            });
+        }
+        scene.edges = edges;
+        scene.ghosts = ghosts;
+        scene
+    }
+
+    /// World bounds of everything drawn (for fit-to-view and the minimap).
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut r: Option<Rect> = None;
+        let mut add = |rect: Rect| {
+            r = Some(r.map_or(rect, |r| r.union(rect)));
+        };
+        for n in &self.nodes {
+            add(n.rect());
+        }
+        for g in &self.groups {
+            add(g.rect());
+        }
+        for n in &self.notes {
+            add(n.rect());
+        }
+        for g in &self.ghosts {
+            add(Rect::from_min_size(
+                g.pos,
+                vec2(g.shape.size(), g.shape.size()),
+            ));
+        }
+        r
+    }
+
+    pub fn element_count(&self) -> usize {
+        self.nodes.len() + self.edges.len()
+    }
+}
+
+#[allow(dead_code)]
+pub fn origin_of(rect: Rect) -> Pos2 {
+    pos2(rect.min.x, rect.min.y)
+}

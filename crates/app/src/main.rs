@@ -1,0 +1,59 @@
+//! Entry point.
+//!
+//! * native: `cargo run -p openflume-app [-- --example <slug>]`
+//! * web: `trunk serve` / `trunk build --release` in `crates/app` (the same
+//!   `StudioApp` on a `<canvas>`, persistence in `localStorage`, `#example=<slug>`).
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() -> eframe::Result {
+    env_logger::init();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1360.0, 860.0])
+            .with_min_inner_size([760.0, 520.0])
+            .with_title("OpenFLUME"),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "OpenFLUME",
+        options,
+        Box::new(|_cc| {
+            Ok(Box::new(openflume_app::ui::StudioApp::new(
+                openflume_app::platform::current(),
+            )))
+        }),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use eframe::wasm_bindgen::JsCast as _;
+
+    eframe::WebLogger::init(log::LevelFilter::Info).ok();
+    let web_options = eframe::WebOptions::default();
+    wasm_bindgen_futures::spawn_local(async {
+        let document = web_sys::window()
+            .expect("no window")
+            .document()
+            .expect("no document");
+        let canvas = document
+            .get_element_by_id("openflume_canvas")
+            .expect("index.html must contain <canvas id=\"openflume_canvas\">")
+            .dyn_into::<web_sys::HtmlCanvasElement>()
+            .expect("#openflume_canvas is not a canvas");
+        let started = eframe::WebRunner::new()
+            .start(
+                canvas,
+                web_options,
+                Box::new(|_cc| {
+                    Ok(Box::new(openflume_app::ui::StudioApp::new(
+                        openflume_app::platform::current(),
+                    )))
+                }),
+            )
+            .await;
+        if let Err(e) = started {
+            log::error!("failed to start OpenFLUME: {e:?}");
+        }
+    });
+}

@@ -1,0 +1,597 @@
+//! The studio shell: owns the [`Store`], the platform, live validation and every
+//! piece of purely visual state, and lays the panels out.
+
+use egui::{Id, Key, Modifiers, RichText};
+
+use super::canvas::{self, CanvasRequest, CanvasState};
+use super::ctx::FieldCtx;
+use super::dialogs::{
+    self, Confirm, NewModelOutcome, NewModelState, PendingAction, RepeatDialogState,
+    SplitDialogState,
+};
+use super::model_views::{self, ModelView, TableState, TextViewState};
+use super::outline::{self, OutlineState};
+use super::palette::{self, PaletteOutcome, PaletteState};
+use super::{inspector, setup, theme};
+use crate::platform::{OpenedFile, Platform, SaveOutcome};
+use crate::state::example_link::{LinkAction, plan_link, resolve_example_link};
+use crate::state::examples::{example_by_name, example_by_slug, example_groups};
+use crate::state::formula_completion::build_formula_catalog;
+use crate::state::ids::model_file_name;
+use crate::state::persistence::Storage;
+use crate::state::problem_templates::{build_template_config, problem_templates};
+use crate::state::store::{Store, parse_model_file};
+use crate::state::units::{PRESET_NAMES, active_unit_preset};
+use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, health_pill};
+use crate::state::workspace::{AppTab, show_canvas_sidebars};
+
+pub struct StudioApp {
+    pub store: Store,
+    platform: Box<dyn Platform>,
+    validation: LiveValidation,
+    canvas: CanvasState,
+    outline: OutlineState,
+    palette: PaletteState,
+    outline_open: bool,
+    inspector_width: f32,
+    confirm: Option<Confirm>,
+    new_model: Option<NewModelState>,
+    repeat: Option<RepeatDialogState>,
+    split: Option<SplitDialogState>,
+    issues_open: bool,
+    model_view: Option<ModelView>,
+    text_view: TextViewState,
+    table_state: TableState,
+    name_edit: Option<String>,
+    /// Errors shown in a dismissible banner ("Failed to load file: …").
+    banner: Vec<String>,
+    startup_done: bool,
+    started: web_time::Instant,
+    /// Test hook: set to press the command-palette shortcut etc. is not needed;
+    /// kept public for the smoke tests that inspect the shell.
+    pub frames: u64,
+}
+
+impl StudioApp {
+    pub fn new(platform: Box<dyn Platform>) -> Self {
+        let storage: Box<dyn Storage> = platform.storage();
+        Self::with_store(platform, Store::boot(storage))
+    }
+
+    pub fn with_store(platform: Box<dyn Platform>, store: Store) -> Self {
+        StudioApp {
+            store,
+            platform,
+            validation: LiveValidation::default(),
+            canvas: CanvasState::default(),
+            outline: OutlineState::default(),
+            palette: PaletteState::default(),
+            outline_open: true,
+            inspector_width: 300.0,
+            confirm: None,
+            new_model: None,
+            repeat: None,
+            split: None,
+            issues_open: false,
+            model_view: None,
+            text_view: TextViewState::default(),
+            table_state: TableState::default(),
+            name_edit: None,
+            banner: Vec::new(),
+            startup_done: false,
+            started: web_time::Instant::now(),
+            frames: 0,
+        }
+    }
+
+    /// Test hook: open the Model Text (`true`) or Model Table (`false`) view.
+    pub fn request_model_view_for_tests(&mut self, text: bool) {
+        self.model_view = Some(if text {
+            ModelView::Text
+        } else {
+            ModelView::Table
+        });
+    }
+
+    fn now_ms(&self) -> f64 {
+        self.started.elapsed().as_secs_f64() * 1000.0
+    }
+
+    // ── actions that may need confirmation ──────────────────────────────
+
+    /// Run `action` now, or ask first when it would discard unsaved work.
+    pub fn request(&mut self, action: PendingAction) {
+        if self.store.would_discard_work() {
+            let (title, message, accept) = match &action {
+                PendingAction::NewBlank | PendingAction::NewTemplate(_) => (
+                    "New model".to_string(),
+                    "A new model replaces the current network, which has unsaved changes."
+                        .to_string(),
+                    "Create".to_string(),
+                ),
+                PendingAction::LoadExample(name) => (
+                    "Load example".to_string(),
+                    format!(
+                        "Load the example \"{name}\"? The current network has unsaved changes that will be replaced."
+                    ),
+                    "Load example".to_string(),
+                ),
+                PendingAction::OpenFile { name, .. } => (
+                    "Load file".to_string(),
+                    format!(
+                        "Loading \"{name}\" replaces the current network, which has unsaved changes."
+                    ),
+                    "Load file".to_string(),
+                ),
+            };
+            self.confirm = Some(Confirm {
+                title,
+                message,
+                accept,
+                action,
+            });
+        } else {
+            self.apply(action);
+        }
+    }
+
+    fn apply(&mut self, action: PendingAction) {
+        match action {
+            PendingAction::NewBlank => self.store.new_network(),
+            PendingAction::NewTemplate(id) => match problem_templates()
+                .into_iter()
+                .find(|t| t.id == id)
+                .map(|t| build_template_config(&t))
+            {
+                Some(Ok(cfg)) => self.store.new_network_from(cfg),
+                Some(Err(e)) => self.banner.push(e),
+                None => self.banner.push(format!("Unknown template \"{id}\"")),
+            },
+            PendingAction::LoadExample(name) => match example_by_name(&name).map(|e| e.load()) {
+                Some(Ok(cfg)) => self.store.load_example(cfg),
+                Some(Err(e)) => self.banner.push(format!("Failed to load example: {e}")),
+                None => self.banner.push(format!("Unknown example \"{name}\"")),
+            },
+            PendingAction::OpenFile { name, text } => match parse_model_file(&text) {
+                // An atomic load: any parse failure leaves the open model untouched.
+                Ok(cfg) => {
+                    self.store.load_file(cfg);
+                    self.banner.clear();
+                }
+                Err(e) => self.banner.push(format!("Failed to load file {name}: {e}")),
+            },
+        }
+        self.validation = LiveValidation::default();
+    }
+
+    fn save(&mut self) {
+        let snapshot = self.store.save_snapshot();
+        let name = model_file_name(&self.store.config().meta.name);
+        // The file is the whole base network with every variant, not just the
+        // resolved variant.
+        match self.platform.save_model(&name, self.store.model_text()) {
+            SaveOutcome::Saved(_) => self.store.mark_saved(snapshot),
+            SaveOutcome::Cancelled => {}
+            SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
+        }
+    }
+
+    /// Apply the startup link (`--example <slug>` / `#example=<slug>`) once.
+    fn startup(&mut self) {
+        self.startup_done = true;
+        let args = self.platform.startup_args();
+        let Some(slug) = args.example else { return };
+        self.platform.clear_startup_link();
+        let empty = self.store.base().nodes.is_empty();
+        match plan_link(&resolve_example_link(&slug), empty) {
+            LinkAction::Load(name) => self.apply(PendingAction::LoadExample(name)),
+            LinkAction::Confirm(name) => {
+                self.confirm = Some(Confirm {
+                    title: "Open example".into(),
+                    message: format!(
+                        "Open the example \"{name}\"? It replaces the network currently open. Save first if you want to keep it."
+                    ),
+                    accept: "Open".into(),
+                    action: PendingAction::LoadExample(name),
+                });
+            }
+            LinkAction::Report(msg) => self.banner.push(msg),
+        }
+        let _ = example_by_slug;
+    }
+
+    // ── shortcuts ───────────────────────────────────────────────────────
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        // Always-on: palette and outline toggle.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
+            let open = self.store.view.show_command_palette;
+            self.store.set_show_command_palette(!open);
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Backslash)) {
+            self.outline_open = !self.outline_open;
+        }
+        // Everything below is ignored while typing in a field.
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
+            self.store.redo();
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+            self.store.undo();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
+            self.store.duplicate_selection();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {
+            self.save();
+        }
+    }
+
+    // ── layout ──────────────────────────────────────────────────────────
+
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("OpenFLUME")
+                    .strong()
+                    .color(theme::ACCENT_HOVER),
+            );
+            ui.separator();
+            let name = self.store.config().meta.name.clone();
+            let mut buf = self.name_edit.clone().unwrap_or_else(|| name.clone());
+            let focused = ui.memory(|m| m.has_focus(Id::new("network-name")));
+            if !focused {
+                buf = name.clone();
+            }
+            let escape = ui.input(|i| i.key_pressed(Key::Escape));
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut buf)
+                    .id(Id::new("network-name"))
+                    .desired_width(170.0)
+                    .hint_text("Network name (used as the save-file name)"),
+            );
+            if r.has_focus() && escape {
+                buf = name.clone();
+                r.surrender_focus();
+            } else if r.lost_focus() {
+                let trimmed = buf.trim();
+                let next = if trimmed.is_empty() {
+                    "Untitled network"
+                } else {
+                    trimmed
+                };
+                self.store.update_meta_name(next);
+                buf = self.store.config().meta.name.clone();
+            }
+            self.name_edit = Some(buf);
+            if self.store.dirty() {
+                ui.label(RichText::new("●").color(theme::SELECT))
+                    .on_hover_text("Unsaved changes");
+            }
+            if let Some(v) = self
+                .store
+                .active_variant()
+                .and_then(|v| self.store.variant(v))
+            {
+                let text = format!("Variant: {}", v.name);
+                if ui
+                    .button(RichText::new(text).small().color(theme::INFO))
+                    .on_hover_text("Editing a simulation variant — Ctrl+K to switch")
+                    .clicked()
+                {
+                    self.store.set_show_command_palette(true);
+                }
+            }
+            ui.separator();
+            if ui.button("New").clicked() {
+                self.new_model = Some(NewModelState::default());
+            }
+            if ui
+                .button("Save")
+                .on_hover_text("Save model (.fn)")
+                .clicked()
+            {
+                self.save();
+            }
+            if ui
+                .button("Load")
+                .on_hover_text("Load model (.fn)")
+                .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                self.platform.request_open_model(&ctx);
+            }
+            ui.separator();
+            if ui
+                .add_enabled(self.store.can_undo(), egui::Button::new("Undo"))
+                .on_hover_text("Undo (Ctrl/Cmd+Z)")
+                .clicked()
+            {
+                self.store.undo();
+            }
+            if ui
+                .add_enabled(self.store.can_redo(), egui::Button::new("Redo"))
+                .on_hover_text("Redo (Ctrl/Cmd+Shift+Z)")
+                .clicked()
+            {
+                self.store.redo();
+            }
+            ui.menu_button("Examples ▾", |ui| {
+                for (group, list) in example_groups() {
+                    ui.label(RichText::new(group).small().color(theme::TEXT_3));
+                    for e in list {
+                        if ui.button(&e.name).clicked() {
+                            self.request(PendingAction::LoadExample(e.name.clone()));
+                            ui.close();
+                        }
+                    }
+                }
+            });
+            let preset = active_unit_preset(&self.store.prefs.units);
+            egui::ComboBox::from_id_salt("toolbar-unit-preset")
+                .selected_text(preset)
+                .show_ui(ui, |ui| {
+                    for p in PRESET_NAMES {
+                        if ui.selectable_label(preset == p, p).clicked() {
+                            self.store.set_unit_preset(p);
+                        }
+                    }
+                    if preset == "Custom" {
+                        ui.add_enabled(false, egui::Button::new("Custom"));
+                    }
+                });
+            if ui
+                .button("Commands")
+                .on_hover_text("Command palette (Cmd/Ctrl+K)")
+                .clicked()
+            {
+                self.store.set_show_command_palette(true);
+            }
+            if ui.button("Docs").clicked() {
+                ui.ctx()
+                    .open_url(egui::OpenUrl::new_tab("https://openflume.github.io/"));
+            }
+            ui.separator();
+            ui.add_enabled(false, egui::Button::new(RichText::new("Run").strong()))
+                .on_disabled_hover_text("Solving arrives with the solver phases of the Rust port");
+            let pill = health_pill(
+                self.validation.issues(),
+                RunState::Idle,
+                self.store.result_stale(),
+            );
+            let color = match pill.tone {
+                PillTone::Danger => theme::DANGER,
+                PillTone::Info => theme::INFO,
+                PillTone::Warn => theme::WARN,
+                PillTone::Ok => theme::OK,
+                PillTone::Muted => theme::TEXT_3,
+            };
+            let text = if pill.stale {
+                format!("{} · stale", pill.text)
+            } else {
+                pill.text.clone()
+            };
+            let r = ui.add(
+                egui::Button::new(RichText::new(text).small().color(color))
+                    .fill(theme::with_alpha(color, 30)),
+            );
+            if pill.opens_issues && r.clicked() {
+                self.issues_open = true;
+            }
+            if let Some(e) = self.store.persist_error() {
+                ui.label(
+                    RichText::new("autosave failed")
+                        .small()
+                        .color(theme::DANGER),
+                )
+                .on_hover_text(e);
+            }
+        });
+    }
+
+    fn tabs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let editor_active = self.store.view.active_tab == AppTab::Editor
+                && self.store.view.active_group_tab.is_none();
+            if ui.selectable_label(editor_active, "Model").clicked() {
+                self.store.set_active_tab(AppTab::Editor);
+            }
+            let tabs: Vec<String> = self.store.view.open_group_tabs.clone();
+            for gid in tabs {
+                let label = self
+                    .store
+                    .config()
+                    .groups
+                    .iter()
+                    .flatten()
+                    .find(|g| g.id == gid)
+                    .map_or(gid.clone(), |g| g.label.clone());
+                let active = self.store.view.active_tab == AppTab::Editor
+                    && self.store.view.active_group_tab.as_deref() == Some(gid.as_str());
+                if ui.selectable_label(active, &label).clicked() {
+                    self.store.set_active_group_tab(Some(gid.clone()));
+                    self.store.view.active_tab = AppTab::Editor;
+                }
+                if ui
+                    .small_button("×")
+                    .on_hover_text("Close subnetwork tab")
+                    .clicked()
+                {
+                    self.store.close_group_tab(&gid);
+                }
+            }
+            for tab in [AppTab::Config, AppTab::Sweep, AppTab::Results] {
+                if ui
+                    .selectable_label(self.store.view.active_tab == tab, tab.label())
+                    .clicked()
+                {
+                    self.store.set_active_tab(tab);
+                }
+            }
+        });
+    }
+
+    fn placeholder(ui: &mut egui::Ui, title: &str, text: &str) {
+        ui.vertical_centered(|ui| {
+            ui.add_space(80.0);
+            ui.heading(title);
+            ui.label(RichText::new(text).color(theme::TEXT_3));
+        });
+    }
+}
+
+impl eframe::App for StudioApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.frames += 1;
+        if self.frames == 1 {
+            theme::apply(ctx);
+        }
+        if !self.startup_done {
+            self.startup();
+        }
+        // A file picked in the previous frame (or by an async browser picker).
+        if let Some(result) = self.platform.take_opened() {
+            match result {
+                Ok(OpenedFile { name, text }) => {
+                    self.request(PendingAction::OpenFile { name, text })
+                }
+                Err(e) => self.banner.push(format!("Failed to load file: {e}")),
+            }
+        }
+
+        // Live validation (debounced 300 ms).
+        match self
+            .validation
+            .tick(self.now_ms(), self.store.revision(), self.store.config())
+        {
+            Poll::Pending(ms) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(ms.ceil() as u64 + 5))
+            }
+            Poll::Idle | Poll::Updated => {}
+        }
+        self.shortcuts(ctx);
+
+        let catalog = build_formula_catalog(self.store.config());
+        let config = self.store.config().clone();
+        let prefs = self.store.prefs.units.clone();
+        let issues: Vec<String> = self.validation.issues().to_vec();
+
+        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| self.toolbar(ui));
+
+        if !self.banner.is_empty() {
+            egui::TopBottomPanel::top("banner").show(ctx, |ui| {
+                let mut dismiss = false;
+                for msg in &self.banner {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(msg).color(theme::DANGER));
+                    });
+                }
+                if ui.small_button("Dismiss").clicked() {
+                    dismiss = true;
+                }
+                if dismiss {
+                    self.banner.clear();
+                }
+            });
+        }
+
+        let tab = self.store.view.active_tab;
+        if self.outline_open {
+            egui::SidePanel::left("outline")
+                .default_width(250.0)
+                .width_range(200.0..=420.0)
+                .show(ctx, |ui| {
+                    outline::show(ui, &mut self.store, &mut self.outline, &issues);
+                });
+        }
+        let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
+        if show_inspector {
+            egui::SidePanel::right("inspector")
+                .default_width(self.inspector_width)
+                .width_range(240.0..=560.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    self.inspector_width = ui.available_width();
+                    let fc = FieldCtx {
+                        config: &config,
+                        prefs: &prefs,
+                        catalog: &catalog,
+                    };
+                    inspector::show(ui, &mut self.store, &fc);
+                });
+        }
+
+        let mut requests: Vec<CanvasRequest> = Vec::new();
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG_0)).show(ctx, |ui| {
+            egui::TopBottomPanel::top("tabs").frame(egui::Frame::new().fill(theme::BG_1).inner_margin(4.0)).show_inside(ui, |ui| self.tabs(ui));
+            match self.store.view.active_tab {
+                AppTab::Editor => {
+                    let group = self.store.view.active_group_tab.clone();
+                    canvas::show(ui, &mut self.store, &mut self.canvas, group.as_deref(), &mut requests);
+                }
+                AppTab::Config => setup::show(ui, &mut self.store),
+                AppTab::Sweep => Self::placeholder(ui, "Sweep", "Parameter sweeps arrive with the solver phases of the Rust port."),
+                AppTab::Results => Self::placeholder(ui, "Results", "Run a simulation to see results. Solving arrives with the solver phases of the Rust port."),
+            }
+        });
+        for r in requests {
+            match r {
+                CanvasRequest::Repeat => self.repeat = Some(RepeatDialogState::open(&self.store)),
+                CanvasRequest::Split(id) => self.split = Some(SplitDialogState::open(&id)),
+                CanvasRequest::TextView => self.model_view = Some(ModelView::Text),
+                CanvasRequest::TableView => self.model_view = Some(ModelView::Table),
+            }
+        }
+
+        // Modal layers.
+        if let Some(c) = self.confirm.clone() {
+            match dialogs::confirm(ctx, &c) {
+                Some(true) => {
+                    self.confirm = None;
+                    self.apply(c.action);
+                }
+                Some(false) => self.confirm = None,
+                None => {}
+            }
+        }
+        if let Some(st) = &mut self.new_model {
+            match dialogs::new_model(ctx, st) {
+                NewModelOutcome::Open => {}
+                NewModelOutcome::Cancel => self.new_model = None,
+                NewModelOutcome::Accept(action) => {
+                    self.new_model = None;
+                    self.request(action);
+                }
+            }
+        }
+        if let Some(st) = &mut self.repeat
+            && !dialogs::repeat(ctx, &mut self.store, st)
+        {
+            self.repeat = None;
+        }
+        if let Some(st) = &mut self.split
+            && !dialogs::split(ctx, &mut self.store, st)
+        {
+            self.split = None;
+        }
+        if self.issues_open && dialogs::issues(ctx, &mut self.store, &issues) {
+            self.issues_open = false;
+        }
+        if let Some(view) = self.model_view
+            && !model_views::show(
+                ctx,
+                &mut self.store,
+                view,
+                &mut self.text_view,
+                &mut self.table_state,
+                self.platform.as_ref(),
+            )
+        {
+            self.model_view = None;
+        }
+        match palette::show(ctx, &mut self.store, &mut self.palette, false) {
+            PaletteOutcome::None | PaletteOutcome::Run | PaletteOutcome::CancelRun => {}
+        }
+    }
+}

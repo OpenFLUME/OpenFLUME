@@ -1,0 +1,324 @@
+//! Modal dialogs: confirm, New model, Repeat, Split and the issues popover.
+//! Escape cancels, Enter accepts (when no text field has focus), and the modal
+//! backdrop keeps Tab inside the dialog.
+
+use egui::{Id, Key, Modal, RichText, TextEdit, Ui};
+
+use crate::state::problem_templates::{ProblemTemplate, problem_templates};
+use crate::state::repeat_selection::*;
+use crate::state::selection::Selection;
+use crate::state::store::Store;
+use crate::state::validation::match_selection_from_error;
+use crate::ui::theme;
+
+/// What a confirmed action does (also what New / Load / Example ask first).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PendingAction {
+    NewBlank,
+    NewTemplate(String),
+    LoadExample(String),
+    OpenFile { name: String, text: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct Confirm {
+    pub title: String,
+    pub message: String,
+    pub accept: String,
+    pub action: PendingAction,
+}
+
+/// Show a confirm dialog; `Some(true)` = accepted, `Some(false)` = cancelled.
+pub fn confirm(ctx: &egui::Context, c: &Confirm) -> Option<bool> {
+    let mut result = None;
+    let m = Modal::new(Id::new("confirm-dialog")).show(ctx, |ui| {
+        ui.set_width(380.0);
+        ui.heading(&c.title);
+        ui.add_space(6.0);
+        ui.label(&c.message);
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if ui.button("Cancel").clicked() {
+                result = Some(false);
+            }
+            if ui
+                .add(egui::Button::new(&c.accept).fill(theme::ACCENT))
+                .clicked()
+                || ui.input(|i| i.key_pressed(Key::Enter))
+            {
+                result = Some(true);
+            }
+        });
+    });
+    if m.should_close() && result.is_none() {
+        result = Some(false);
+    }
+    result
+}
+
+/// The New-model dialog state: which starting point is chosen.
+#[derive(Default)]
+pub struct NewModelState {
+    pub choice: Option<String>,
+}
+
+pub enum NewModelOutcome {
+    Open,
+    Cancel,
+    Accept(PendingAction),
+}
+
+pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome {
+    let mut out = NewModelOutcome::Open;
+    let templates: Vec<ProblemTemplate> = problem_templates();
+    let m = Modal::new(Id::new("new-model-dialog")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.heading("New model");
+        ui.label(RichText::new("Starting point").small().color(theme::TEXT_3));
+        ui.add_space(4.0);
+        if ui
+            .selectable_label(st.choice.is_none(), RichText::new("Blank network").strong())
+            .clicked()
+        {
+            st.choice = None;
+        }
+        ui.label(
+            RichText::new("An empty canvas with default solver settings.")
+                .small()
+                .color(theme::TEXT_3),
+        );
+        ui.add_space(4.0);
+        for t in &templates {
+            let selected = st.choice.as_deref() == Some(t.id.as_str());
+            if ui
+                .selectable_label(selected, RichText::new(&t.label).strong())
+                .clicked()
+            {
+                st.choice = Some(t.id.clone());
+            }
+            ui.label(RichText::new(t.description).small().color(theme::TEXT_3));
+            if selected {
+                for s in t.seeds {
+                    ui.label(
+                        RichText::new(format!("   • {s}"))
+                            .small()
+                            .color(theme::TEXT_2),
+                    );
+                }
+            }
+            ui.add_space(2.0);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Cancel").clicked() {
+                out = NewModelOutcome::Cancel;
+            }
+            if ui
+                .add(egui::Button::new("Create").fill(theme::ACCENT))
+                .clicked()
+            {
+                out = NewModelOutcome::Accept(match &st.choice {
+                    None => PendingAction::NewBlank,
+                    Some(id) => PendingAction::NewTemplate(id.clone()),
+                });
+            }
+        });
+    });
+    if m.should_close() {
+        out = NewModelOutcome::Cancel;
+    }
+    out
+}
+
+/// Repeat dialog state (the fields stay text while typing).
+pub struct RepeatDialogState {
+    pub draft: RepeatDraft,
+    pub submit_error: Option<String>,
+}
+
+impl RepeatDialogState {
+    /// Seed from the current selection's derived spacing defaults.
+    pub fn open(store: &Store) -> RepeatDialogState {
+        let r =
+            analyze_repeat_selection(store.config(), store.selection(), store.canvas_selection());
+        let d = derive_repeat_defaults(store.config(), &r);
+        let f = |v: f64| crate::state::units::format_number(v);
+        RepeatDialogState {
+            draft: RepeatDraft {
+                count: REPEAT_COUNT_MIN.to_string(),
+                link_params: true,
+                canvas_x: f(d.canvas_offset.0),
+                canvas_y: f(d.canvas_offset.1),
+                phys_x: f(d.physical_offset.0),
+                phys_y: f(d.physical_offset.1),
+                phys_z: f(d.physical_offset.2),
+            },
+            submit_error: None,
+        }
+    }
+}
+
+/// Returns `true` while the dialog should stay open.
+pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState) -> bool {
+    let r = analyze_repeat_selection(store.config(), store.selection(), store.canvas_selection());
+    let parsed = build_repeat_args(&st.draft);
+    let mut keep = true;
+    let m = Modal::new(Id::new("repeat-dialog")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.heading("Repeat selection");
+        ui.label(RichText::new(format!("Chains the selected unit into N total instances (original included), {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}.")).small().color(theme::TEXT_3));
+        if let Some(reason) = &r.reason {
+            ui.label(RichText::new(reason).color(theme::DANGER));
+        }
+        egui::Grid::new("repeat-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label("Total instances");
+            ui.add(TextEdit::singleline(&mut st.draft.count).desired_width(80.0));
+            ui.end_row();
+            ui.label("Canvas offset X / Y (px)");
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut st.draft.canvas_x).desired_width(70.0));
+                ui.add(TextEdit::singleline(&mut st.draft.canvas_y).desired_width(70.0));
+            });
+            ui.end_row();
+            ui.label("Physical offset X / Y / Z (m)");
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut st.draft.phys_x).desired_width(54.0));
+                ui.add(TextEdit::singleline(&mut st.draft.phys_y).desired_width(54.0));
+                ui.add(TextEdit::singleline(&mut st.draft.phys_z).desired_width(54.0));
+            });
+            ui.end_row();
+        });
+        ui.checkbox(&mut st.draft.link_params, "Link parameters");
+        ui.label(RichText::new(if st.draft.link_params { "Copies follow instance 1: edit the first segment to retune them all." } else { "Copies are independent literals." }).small().color(theme::TEXT_3));
+        match &parsed {
+            Ok(args) => {
+                if let Some(per) = per_instance_repeat_counts(store.config(), &r) {
+                    ui.label(RichText::new(repeat_summary_text(args.count, &per)).color(theme::TEXT_2));
+                }
+            }
+            Err(e) => {
+                ui.label(RichText::new(e).color(theme::DANGER));
+            }
+        }
+        for w in repeat_uncloned_warnings(store.config(), &r) {
+            ui.label(RichText::new(w).small().color(theme::WARN));
+        }
+        if let Some(e) = &st.submit_error {
+            ui.label(RichText::new(e).color(theme::DANGER));
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Cancel").clicked() {
+                keep = false;
+            }
+            let enabled = r.can_repeat && parsed.is_ok();
+            let go = ui.add_enabled(enabled, egui::Button::new("Repeat").fill(theme::ACCENT)).clicked();
+            let enter = enabled && ui.input(|i| i.key_pressed(Key::Enter));
+            if (go || enter)
+                && let Ok(args) = &parsed
+            {
+                match store.repeat_selection(args.count, args.link_params, Some(args.canvas_offset), Some(args.physical_offset)) {
+                    Some(_) => keep = false,
+                    None => st.submit_error = Some(store.notice().to_string()),
+                }
+            }
+        });
+    });
+    keep && !m.should_close()
+}
+
+pub struct SplitDialogState {
+    pub branch: String,
+    pub draft: SplitDraft,
+}
+
+impl SplitDialogState {
+    pub fn open(branch: &str) -> Self {
+        SplitDialogState {
+            branch: branch.to_string(),
+            draft: SplitDraft {
+                segments: "2".into(),
+                link_params: true,
+            },
+        }
+    }
+}
+
+pub fn split(ctx: &egui::Context, store: &mut Store, st: &mut SplitDialogState) -> bool {
+    let parsed = build_split_args(&st.draft);
+    let length = resolved_branch_length(store.config(), &st.branch);
+    let mut keep = true;
+    let m = Modal::new(Id::new("split-dialog")).show(ctx, |ui| {
+        ui.set_width(400.0);
+        ui.heading(format!("Split {}", st.branch));
+        ui.label(RichText::new(format!("Divides the pipe into N equal series segments, {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}. Length, elevation change and UA are divided, not duplicated.")).small().color(theme::TEXT_3));
+        ui.horizontal(|ui| {
+            ui.label("Segments");
+            ui.add(TextEdit::singleline(&mut st.draft.segments).desired_width(80.0));
+        });
+        ui.checkbox(&mut st.draft.link_params, "Link parameters");
+        match &parsed {
+            Ok(a) => {
+                ui.label(RichText::new(split_summary_text(a.segments, length)).color(theme::TEXT_2));
+            }
+            Err(e) => {
+                ui.label(RichText::new(e).color(theme::DANGER));
+            }
+        }
+        for w in split_uncloned_warnings(store.config(), &st.branch) {
+            ui.label(RichText::new(w).small().color(theme::WARN));
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Cancel").clicked() {
+                keep = false;
+            }
+            let go = ui.add_enabled(parsed.is_ok(), egui::Button::new("Split").fill(theme::ACCENT)).clicked();
+            let enter = parsed.is_ok() && ui.input(|i| i.key_pressed(Key::Enter));
+            if (go || enter)
+                && let Ok(a) = &parsed
+                && store.split_branch(&st.branch, a.segments, a.link_params).is_some()
+            {
+                keep = false;
+            }
+        });
+    });
+    keep && !m.should_close()
+}
+
+/// The issues popover contents; returns true when closed.
+pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool {
+    let mut close = false;
+    let m = Modal::new(Id::new("issues-panel")).show(ctx, |ui| {
+        ui.set_width(520.0);
+        ui.heading(format!("Validation issues ({})", issues.len()));
+        egui::ScrollArea::vertical()
+            .max_height(360.0)
+            .show(ui, |ui| {
+                for issue in issues {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new(issue).color(theme::TEXT_1))
+                                .frame(false)
+                                .wrap(),
+                        )
+                        .clicked()
+                    {
+                        // Select the element the issue names and go to the canvas.
+                        if let Some(sel) = match_selection_from_error(issue, store.config()) {
+                            store.jump_to(sel);
+                            close = true;
+                        }
+                    }
+                }
+            });
+        ui.add_space(6.0);
+        if ui.button("Close").clicked() {
+            close = true;
+        }
+    });
+    close || m.should_close()
+}
+
+#[allow(dead_code)]
+fn unused(_: &mut Ui, _: Selection) {}
