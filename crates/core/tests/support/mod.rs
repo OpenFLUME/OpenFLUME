@@ -6,3 +6,4 @@ pub mod golden;
 pub mod lh2;
 pub mod recorded;
 pub mod solve;
+pub mod audit;

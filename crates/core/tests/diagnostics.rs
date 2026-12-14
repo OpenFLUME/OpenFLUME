@@ -11,9 +11,9 @@
 //!      silently corrupts results if it ever fires.
 //!
 //! The counter-API case runs now (counters are thread-local, so the parallel
-//! test threads cannot disturb each other). The two cases that drive real
-//! solves are `#[ignore]`d until the transient port lands; the h-floor case
-//! runs against recorded real-fluid properties (`support::recorded`).
+//! test threads cannot disturb each other). The baseline chilldown case
+//! drives a real transient solve; the h-floor case runs against recorded
+//! real-fluid properties (`support::recorded`) and live.
 
 mod support;
 
@@ -255,10 +255,19 @@ mod solver_diagnostics_counters {
     }
 
     #[test]
-    #[ignore = "slow: full N=4 audit chilldown (~125 s); pending: transient port"]
     fn baseline_standard_two_phase_chilldown_run_at_nominal_parameters_all_counters_zero() {
-        // TS (describeSlow, RUN_SLOW=1): solve_transient(buildAuditChilldownConfig())
-        // converges, h_floor_clamp_count == 0 and every state_ph_fallback tier == 0.
-        unimplemented!("re-enable when `transient` lands");
+        // TS runs this under RUN_SLOW (~125 s with the retry cascade); the Rust
+        // solver takes well under a second, so it runs in the normal tier.
+        // Counters are thread-local, so parallel test threads cannot disturb it.
+        reset_solver_diagnostics();
+        let res = support::solve::transient(&support::audit::audit_chilldown_config());
+        assert!(res.converged);
+        let diag = get_solver_diagnostics();
+        // The h-floor clamp never binds: Miropolskii/Dittus–Boelter h stays above
+        // FALLBACK_H_FLOOR for the whole run.
+        assert_eq!(diag.h_floor_clamp_count, 0);
+        // safe_state_ph never leaves the primary path — in particular the
+        // physically-wrong last-resort tier never fires.
+        assert_eq!(diag.state_ph_fallback_count, StatePhFallbackTiers::default());
     }
 }
