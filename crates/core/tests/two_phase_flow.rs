@@ -70,7 +70,10 @@ mod two_phase_boiling_pot_water_staircase {
         let res = run(1.0);
         assert!(res.converged);
         let q = res.nodes["tank"].quality.clone().unwrap_or_default();
-        assert!(q.iter().any(|x| *x > 0.0 && *x < 1.0), "never entered the dome");
+        assert!(
+            q.iter().any(|x| *x > 0.0 && *x < 1.0),
+            "never entered the dome"
+        );
         assert!(res.nodes["tank"].temperature.iter().all(|t| t.is_finite()));
         // NaN is this port's `undefined` marker for single-phase entries.
         assert!(q.iter().all(|x| !x.is_infinite()));
@@ -105,7 +108,9 @@ mod two_phase_boiling_pot_water_staircase {
         let q = quality_opt(&res, "tank");
         let tank = &res.nodes["tank"];
         let plateau: Vec<usize> = (0..res.times.len())
-            .filter(|&i| q[i].is_some_and(|x| x > 0.0 && x < 1.0) && (tank.temperature[i] - tsat).abs() < 2.0)
+            .filter(|&i| {
+                q[i].is_some_and(|x| x > 0.0 && x < 1.0) && (tank.temperature[i] - tsat).abs() < 2.0
+            })
             .collect();
         assert!(plateau.len() > 5);
         // d(m·u)/dt ≈ Q·dt − ṁ_out·h (the exact transient energy equation).
@@ -124,7 +129,10 @@ mod two_phase_boiling_pot_water_staircase {
                 net_heat -= mdot_out * h1 * dt_step;
             }
         }
-        assert!((d_u - net_heat).abs() / net_heat.abs().max(1.0) < 0.03, "{d_u} vs {net_heat}");
+        assert!(
+            (d_u - net_heat).abs() / net_heat.abs().max(1.0) < 0.03,
+            "{d_u} vs {net_heat}"
+        );
         assert!(tank.temperature.iter().all(|t| t.is_finite()));
     }
 }
@@ -190,7 +198,9 @@ mod two_phase_condensation_nitrogen_staircase {
         let q = q_opt(&res);
         let vap = &res.nodes["vap"];
         let plateau: Vec<usize> = (0..res.times.len())
-            .filter(|&i| q[i].is_some_and(|x| x > 0.0 && x < 1.0) && (vap.temperature[i] - tsat).abs() < 2.0)
+            .filter(|&i| {
+                q[i].is_some_and(|x| x > 0.0 && x < 1.0) && (vap.temperature[i] - tsat).abs() < 2.0
+            })
             .collect();
         assert!(plateau.len() > 5);
         // d(m·u)/dt ≈ −Q_conv·dt + ṁ_in·h_in for a node condensing while drawing
@@ -207,10 +217,14 @@ mod two_phase_condensation_nitrogen_staircase {
             net_heat -= res.conductors.as_ref().unwrap()["c1"].heat_rate[k] * dt_step; // negative (heat leaving)
             let mdot_in = (-res.branches["vent"].mdot[k]).max(0.0);
             if mdot_in > 0.0 {
-                net_heat += mdot_in * f.enthalpy_pt(P, res.nodes["out"].temperature[k]).unwrap() * dt_step;
+                net_heat +=
+                    mdot_in * f.enthalpy_pt(P, res.nodes["out"].temperature[k]).unwrap() * dt_step;
             }
         }
-        assert!((d_u - net_heat).abs() / net_heat.abs().max(1.0) < 0.03, "{d_u} vs {net_heat}");
+        assert!(
+            (d_u - net_heat).abs() / net_heat.abs().max(1.0) < 0.03,
+            "{d_u} vs {net_heat}"
+        );
     }
 }
 
@@ -236,7 +250,11 @@ fn saturated_blowdown_ln2_t_tracks_tsat_p_vs_rk4_within_3_percent_mass_conserved
     // T tracks Tsat(P(t)).
     for i in 1..res.times.len() {
         let p = res.nodes["tank"].pressure[i];
-        assert!((res.nodes["tank"].temperature[i] - fluid.saturation_temperature(p).unwrap()).abs() < 0.5, "i={i}");
+        assert!(
+            (res.nodes["tank"].temperature[i] - fluid.saturation_temperature(p).unwrap()).abs()
+                < 0.5,
+            "i={i}"
+        );
     }
     // Simple RK4 using the same orifice law and mixture density; P from the
     // (ρ, u) flash.
@@ -247,7 +265,9 @@ fn saturated_blowdown_ln2_t_tracks_tsat_p_vs_rk4_within_3_percent_mass_conserved
     for _ in 0..(end_time / h_step).round() as usize {
         let p_approx = *pressures.last().unwrap();
         let f = |y: [f64; 2]| -> [f64; 2] {
-            let h = fluid.enthalpy_from_internal_energy(p_approx, y[1] / y[0]).unwrap_or(h0);
+            let h = fluid
+                .enthalpy_from_internal_energy(p_approx, y[1] / y[0])
+                .unwrap_or(h0);
             let ph = fluid.state_ph(p_approx, h).unwrap();
             let d_p = f64::max(ph.rho * 9.81 * 0.0, p_approx - p_out); // ignore head
             let mdot = cd * a * (2.0 * ph.rho * d_p).sqrt();
@@ -273,14 +293,18 @@ fn saturated_blowdown_ln2_t_tracks_tsat_p_vs_rk4_within_3_percent_mass_conserved
     }
     assert!(max_p_err / (sum_p / res.times.len() as f64) < 0.03);
     // Mass conservation: discharged mass vs tank mass change.
-    let discharged: f64 = res.branches["o1"].mdot[1..].iter().map(|m| m.abs() * dt).sum();
+    let discharged: f64 = res.branches["o1"].mdot[1..]
+        .iter()
+        .map(|m| m.abs() * dt)
+        .sum();
     let m_final = res.nodes["tank"].density.last().unwrap() * v;
     let tank_change = m0 - m_final;
     assert!((discharged - tank_change).abs() / tank_change.max(1e-6) < 0.005);
 }
 
 #[test]
-fn flow_boiling_string_ln2_h_increases_by_q_over_mdot_per_node_quality_crosses_0_t_clamps_at_tsat() {
+fn flow_boiling_string_ln2_h_increases_by_q_over_mdot_per_node_quality_crosses_0_t_clamps_at_tsat()
+{
     let fluid = nitrogen();
     let (p, t_in, mdot, q_per_node, v) = (300e3, 75.0, 0.1, 5000.0, 1e-5);
     let tsat = fluid.saturation_temperature(p).unwrap();
@@ -289,7 +313,9 @@ fn flow_boiling_string_ln2_h_increases_by_q_over_mdot_per_node_quality_crosses_0
     let h_in = fluid.enthalpy_pt(p, t_in).unwrap();
     assert!(h_in < hf);
     let node_ids = ["n1", "n2", "n3", "n4"];
-    let mut nodes = vec![json!({ "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": p, "temperature": t_in })];
+    let mut nodes = vec![
+        json!({ "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": p, "temperature": t_in }),
+    ];
     nodes.extend(node_ids.iter().map(|id| json!({ "id": id, "type": "internal", "pressure": p, "temperature": t_in, "volume": v, "heatInput": q_per_node })));
     nodes.push(json!({ "id": "out", "type": "boundary", "x": 9, "y": 0, "pressure": p - 5000.0, "temperature": t_in }));
     let pipe = |id: &str, f: &str, t: &str| json!({ "id": id, "from": f, "to": t, "component": { "type": "pipe", "length": 0.1, "diameter": 0.01, "roughness": 1e-5 } });
@@ -317,10 +343,16 @@ fn flow_boiling_string_ln2_h_increases_by_q_over_mdot_per_node_quality_crosses_0
         .collect();
     let dh_expected = q_per_node / mdot;
     for i in 1..h_nodes.len() {
-        assert!(((h_nodes[i] - h_nodes[i - 1]) - dh_expected).abs() / dh_expected < 0.02, "i={i}");
+        assert!(
+            ((h_nodes[i] - h_nodes[i - 1]) - dh_expected).abs() / dh_expected < 0.02,
+            "i={i}"
+        );
     }
     // Quality crosses 0 and rises monotonically.
-    let qs: Vec<f64> = node_ids.iter().map(|id| res.nodes[*id].quality.unwrap_or(-1.0)).collect();
+    let qs: Vec<f64> = node_ids
+        .iter()
+        .map(|id| res.nodes[*id].quality.unwrap_or(-1.0))
+        .collect();
     let first_two_phase = qs.iter().position(|q| *q > 0.0).expect("quality crosses 0");
     for i in first_two_phase..qs.len() - 1 {
         assert!(qs[i + 1] >= qs[i]);
@@ -329,7 +361,9 @@ fn flow_boiling_string_ln2_h_increases_by_q_over_mdot_per_node_quality_crosses_0
     for (i, id) in node_ids.iter().enumerate() {
         if qs[i] > 0.0 && qs[i] < 1.0 {
             let n = &res.nodes[*id];
-            assert!((n.temperature - fluid.saturation_temperature(n.pressure).unwrap()).abs() < 0.5);
+            assert!(
+                (n.temperature - fluid.saturation_temperature(n.pressure).unwrap()).abs() < 0.5
+            );
         }
     }
     // Total energy balance: ΣQ ≈ ṁ·(h_out − h_in).
@@ -357,7 +391,10 @@ fn single_phase_regression_n2_blowdown_reproduces_pre_change_trajectory_within_0
     let tank = &res.nodes["tank"];
     assert!(*tank.temperature.last().unwrap() < 0.95 * t0);
     for i in 1..tank.density.len() {
-        assert!((tank.density[i] - tank.density[i - 1]).abs() / tank.density[i - 1] < 0.05, "i={i}");
+        assert!(
+            (tank.density[i] - tank.density[i - 1]).abs() / tank.density[i - 1] < 0.05,
+            "i={i}"
+        );
     }
     assert!(tank.temperature.iter().all(|t| t.is_finite()));
     assert!(tank.pressure.iter().all(|p| p.is_finite()));
@@ -427,7 +464,14 @@ mod validation_quality_init {
 
     #[test]
     fn rejects_quality_on_legacy_fluid() {
-        let e = errs(json!({ "model": "incompressible", "preset": "water" }), json!({ "temperature": 300, "quality": 0.5 }));
-        assert!(e.iter().any(|m| m.contains("quality is only supported for realFluid")), "{e:?}");
+        let e = errs(
+            json!({ "model": "incompressible", "preset": "water" }),
+            json!({ "temperature": 300, "quality": 0.5 }),
+        );
+        assert!(
+            e.iter()
+                .any(|m| m.contains("quality is only supported for realFluid")),
+            "{e:?}"
+        );
     }
 }

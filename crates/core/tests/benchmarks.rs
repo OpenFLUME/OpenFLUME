@@ -8,7 +8,7 @@
 
 mod support;
 
-use openflume_core::components::{DropContext, Orifice, Pipe, Pump, Valve, BranchComponent};
+use openflume_core::components::{BranchComponent, DropContext, Orifice, Pipe, Pump, Valve};
 use openflume_core::fluids::{FluidModel, IdealGas};
 use serde_json::{Value, json};
 use support::solve::{cfg, steady, transient};
@@ -16,7 +16,11 @@ use support::solve::{cfg, steady, transient};
 /// Dense linear solver (Gauss elimination with partial pivoting).
 fn solve_linear(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
     let n = b.len();
-    let mut m: Vec<Vec<f64>> = a.iter().enumerate().map(|(i, row)| row.iter().copied().chain([b[i]]).collect()).collect();
+    let mut m: Vec<Vec<f64>> = a
+        .iter()
+        .enumerate()
+        .map(|(i, row)| row.iter().copied().chain([b[i]]).collect())
+        .collect();
     for i in 0..n {
         let mut max_row = i;
         let mut max_val = m[i][i].abs();
@@ -100,10 +104,18 @@ fn steady_settings(tol: f64, max_it: u32, relax: f64) -> Value {
 
 /// (id, from, to, K) of the B1 network; every branch has A = 1e-3.
 const B1_BRANCHES: [(&str, &str, &str, f64); 12] = [
-    ("b1", "HP", "N1", 10.0), ("b2", "N1", "N2", 5.0), ("b3", "N2", "LP", 10.0),
-    ("b4", "HP", "N3", 8.0), ("b5", "N3", "N4", 6.0), ("b6", "N4", "LP", 8.0),
-    ("b7", "N3", "N5", 10.0), ("b8", "N5", "N6", 5.0), ("b9", "N6", "LP", 10.0),
-    ("b10", "N1", "N3", 2.0), ("b11", "N2", "N4", 2.0), ("b12", "N4", "N6", 2.0),
+    ("b1", "HP", "N1", 10.0),
+    ("b2", "N1", "N2", 5.0),
+    ("b3", "N2", "LP", 10.0),
+    ("b4", "HP", "N3", 8.0),
+    ("b5", "N3", "N4", 6.0),
+    ("b6", "N4", "LP", 8.0),
+    ("b7", "N3", "N5", 10.0),
+    ("b8", "N5", "N6", 5.0),
+    ("b9", "N6", "LP", 10.0),
+    ("b10", "N1", "N3", 2.0),
+    ("b11", "N2", "N4", 2.0),
+    ("b12", "N4", "N6", 2.0),
 ];
 
 fn b1_config() -> openflume_core::schema::NetworkConfig {
@@ -126,12 +138,16 @@ mod b1_multi_loop_water_network {
         let (hp, lp) = (500_000.0, 100_000.0);
         let internal = ["N1", "N2", "N3", "N4", "N5", "N6"];
         // Branch effective R = K/(2·ρ·A²).
-        let branches: Vec<(&str, &str, &str, f64)> = B1_BRANCHES.iter().map(|(id, f, t, k)| (*id, *f, *t, k / (2.0 * rho * 0.001 * 0.001))).collect();
+        let branches: Vec<(&str, &str, &str, f64)> = B1_BRANCHES
+            .iter()
+            .map(|(id, f, t, k)| (*id, *f, *t, k / (2.0 * rho * 0.001 * 0.001)))
+            .collect();
         let res = steady(&b1_config());
         assert!(res.converged);
 
         // Independent reference: nodal Newton on ΔP = R·q·|q|.
-        let mut pg: std::collections::HashMap<&str, f64> = internal.iter().map(|id| (*id, (hp + lp) / 2.0)).collect();
+        let mut pg: std::collections::HashMap<&str, f64> =
+            internal.iter().map(|id| (*id, (hp + lp) / 2.0)).collect();
         let pressure = |pg: &std::collections::HashMap<&str, f64>, id: &str| match id {
             "HP" => hp,
             "LP" => lp,
@@ -183,7 +199,10 @@ mod b1_multi_loop_water_network {
             assert!((s - r).abs() / r.abs().max(1e-12) < 0.005, "{id}");
         }
         // Mass imbalance at every internal node < 1e-9 relative.
-        let max_mdot = branches.iter().map(|b| res.branches[b.0].mdot.abs()).fold(0.0, f64::max);
+        let max_mdot = branches
+            .iter()
+            .map(|b| res.branches[b.0].mdot.abs())
+            .fold(0.0, f64::max);
         for nid in internal {
             let mut sum = 0.0;
             for (id, from, to, _) in &branches {
@@ -199,13 +218,20 @@ mod b1_multi_loop_water_network {
         // Loop pressure-drop sums < 1e-6 of the system ΔP.
         let sys_dp = hp - lp;
         let loops: [(&[&str], &[f64]); 4] = [
-            (&["b1", "b2", "b11", "b5", "b4"], &[1.0, 1.0, 1.0, -1.0, -1.0]), // HP→N1→N2→N4→N3→HP
-            (&["b10", "b5", "b11", "b2"], &[1.0, 1.0, -1.0, -1.0]),           // N1→N3→N4→N2→N1
-            (&["b7", "b8", "b12", "b5"], &[1.0, 1.0, -1.0, -1.0]),            // N3→N5→N6→N4→N3
-            (&["b3", "b6", "b11"], &[1.0, -1.0, -1.0]),                        // N2→LP→N4→N2
+            (
+                &["b1", "b2", "b11", "b5", "b4"],
+                &[1.0, 1.0, 1.0, -1.0, -1.0],
+            ), // HP→N1→N2→N4→N3→HP
+            (&["b10", "b5", "b11", "b2"], &[1.0, 1.0, -1.0, -1.0]), // N1→N3→N4→N2→N1
+            (&["b7", "b8", "b12", "b5"], &[1.0, 1.0, -1.0, -1.0]),  // N3→N5→N6→N4→N3
+            (&["b3", "b6", "b11"], &[1.0, -1.0, -1.0]),             // N2→LP→N4→N2
         ];
         for (ids, signs) in loops {
-            let sum: f64 = ids.iter().zip(signs).map(|(id, s)| s * res.branches[*id].d_p).sum();
+            let sum: f64 = ids
+                .iter()
+                .zip(signs)
+                .map(|(id, s)| s * res.branches[*id].d_p)
+                .sum();
             assert!(sum.abs() / sys_dp < 1e-6);
         }
     }
@@ -230,9 +256,16 @@ mod b2_pump_valve_pipe_system_curve {
     fn system_residual(mdot: f64, pos: f64) -> f64 {
         let (rho, mu, p_supply, p_disch) = (998.0, 1e-3, 100_000.0, 100_000.0);
         let ctx = DropContext::default();
-        let dp_pump = Pump::new(vec![[0.0, 200_000.0], [0.01, 150_000.0], [0.02, 50_000.0]]).pressure_drop(mdot, rho, mu, &ctx).unwrap();
-        let dp_pipe = Pipe::new(10.0, 0.05, 1e-5).with_elevation_change(5.0).pressure_drop(mdot, rho, mu, &ctx).unwrap();
-        let dp_valve = Valve::new(0.001, 0.6, pos, None).pressure_drop(mdot, rho, mu, &ctx).unwrap();
+        let dp_pump = Pump::new(vec![[0.0, 200_000.0], [0.01, 150_000.0], [0.02, 50_000.0]])
+            .pressure_drop(mdot, rho, mu, &ctx)
+            .unwrap();
+        let dp_pipe = Pipe::new(10.0, 0.05, 1e-5)
+            .with_elevation_change(5.0)
+            .pressure_drop(mdot, rho, mu, &ctx)
+            .unwrap();
+        let dp_valve = Valve::new(0.001, 0.6, pos, None)
+            .pressure_drop(mdot, rho, mu, &ctx)
+            .unwrap();
         -dp_pump - dp_pipe - dp_valve - (p_disch - p_supply)
     }
 
@@ -295,7 +328,11 @@ mod b3_ideal_gas_isothermal_series_pipes {
         assert!((mdot_ref - 3.6978287432393704).abs() / 3.6978287432393704 < 0.01);
         let res = steady(&b3_config());
         assert!(res.converged);
-        let mdots = [res.branches["p1"].mdot, res.branches["p2"].mdot, res.branches["p3"].mdot];
+        let mdots = [
+            res.branches["p1"].mdot,
+            res.branches["p2"].mdot,
+            res.branches["p3"].mdot,
+        ];
         let max_m = mdots.iter().map(|m| m.abs()).fold(0.0, f64::max);
         for m in mdots {
             assert!((m - mdots[0]).abs() / max_m < 1e-9);
@@ -310,7 +347,11 @@ mod b3_ideal_gas_isothermal_series_pipes {
             assert!((dp_calc - dp_solver).abs() / dp_solver.abs() < 1e-6, "{id}");
         }
         // Downstream velocity > upstream velocity.
-        let (v1, v2, v3) = (res.branches["p1"].velocity, res.branches["p2"].velocity, res.branches["p3"].velocity);
+        let (v1, v2, v3) = (
+            res.branches["p1"].velocity,
+            res.branches["p2"].velocity,
+            res.branches["p3"].velocity,
+        );
         assert!(v2 > v1 && v3 > v2);
     }
 }
@@ -371,8 +412,14 @@ fn b4_two_tank_transient_equalization_converges_and_matches_coupled_rk4_within_2
     })));
     assert!(res.converged);
     // Tiny valve flow must be negligible (skip the t = 0 initial guess).
-    let max_o = res.branches["o1"].mdot[1..].iter().map(|m| m.abs()).fold(0.0, f64::max);
-    let max_v = res.branches["v1"].mdot[1..].iter().map(|m| m.abs()).fold(0.0, f64::max);
+    let max_o = res.branches["o1"].mdot[1..]
+        .iter()
+        .map(|m| m.abs())
+        .fold(0.0, f64::max);
+    let max_v = res.branches["v1"].mdot[1..]
+        .iter()
+        .map(|m| m.abs())
+        .fold(0.0, f64::max);
     assert!(max_v / max_o < 1e-4);
     // Pressures converge to the analytical equilibrium within 0.5 %.
     let p_eq = (p1_0 * v1 + p2_0 * v2) / (v1 + v2);
@@ -392,7 +439,8 @@ fn b4_two_tank_transient_equalization_converges_and_matches_coupled_rk4_within_2
     let m0 = (p1_0 * v1) / (r * t0) + (p2_0 * v2) / (r * t0);
     let max_err = (0..res.times.len())
         .map(|i| {
-            let m = (p1[i] * v1) / (r * res.nodes["tank1"].temperature[i]) + (p2[i] * v2) / (r * res.nodes["tank2"].temperature[i]);
+            let m = (p1[i] * v1) / (r * res.nodes["tank1"].temperature[i])
+                + (p2[i] * v2) / (r * res.nodes["tank2"].temperature[i]);
             (m - m0).abs() / m0
         })
         .fold(0.0, f64::max);
@@ -400,7 +448,8 @@ fn b4_two_tank_transient_equalization_converges_and_matches_coupled_rk4_within_2
 }
 
 #[test]
-fn b5_heated_flow_string_node_temperatures_match_analytical_cumulative_heating_within_0_2_percent() {
+fn b5_heated_flow_string_node_temperatures_match_analytical_cumulative_heating_within_0_2_percent()
+{
     let (cp, t_in, a, cd) = (4182.0, 300.0, 0.001, 0.6);
     let q = [1000.0, 2000.0, 3000.0, 4000.0];
     let orifice = |id: &str, f: &str, t: &str| json!({ "id": id, "from": f, "to": t, "component": { "type": "orifice", "area": a, "cd": cd } });
@@ -428,7 +477,8 @@ fn b5_heated_flow_string_node_temperatures_match_analytical_cumulative_heating_w
 }
 
 #[test]
-fn b6_blowdown_through_valve_schedule_matches_coupled_rk4_within_2_percent_and_discharged_mass_within_0_5_percent() {
+fn b6_blowdown_through_valve_schedule_matches_coupled_rk4_within_2_percent_and_discharged_mass_within_0_5_percent()
+ {
     let (r, cp) = (287.0, 1005.0);
     let cv = cp - r;
     let (t0, v, p0, p_amb, cd, a_valve, a_orifice) = (300.0, 0.1, 5e5, 1e5, 0.6, 0.001, 0.001);
@@ -504,7 +554,10 @@ fn b6_blowdown_through_valve_schedule_matches_coupled_rk4_within_2_percent_and_d
     // Final pressure within 2 %.
     assert!((res.nodes["tank"].pressure.last().unwrap() - p_final_ref).abs() / p0 < 0.02);
     // Integrated discharged mass matches the tank mass loss within 0.5 %.
-    let discharged: f64 = res.branches["o1"].mdot[1..].iter().map(|m| m.abs() * dt_solver).sum();
+    let discharged: f64 = res.branches["o1"].mdot[1..]
+        .iter()
+        .map(|m| m.abs() * dt_solver)
+        .sum();
     let mass_loss = v * (p0 / (r * t0) - res.nodes["tank"].density.last().unwrap());
     assert!((discharged - mass_loss).abs() / mass_loss < 0.005);
     // Adiabatic cooling.
@@ -531,9 +584,17 @@ fn b7_scalability_ladder_network_30_internal_nodes_61_branches_converges_in_unde
     for (rail, prefix) in [("t", "T"), ("b", "B")] {
         branches.push((format!("{rail}0"), "HP".into(), format!("{prefix}1")));
         for i in 1..n_pairs {
-            branches.push((format!("{rail}{i}"), format!("{prefix}{i}"), format!("{prefix}{}", i + 1)));
+            branches.push((
+                format!("{rail}{i}"),
+                format!("{prefix}{i}"),
+                format!("{prefix}{}", i + 1),
+            ));
         }
-        branches.push((format!("{rail}{n_pairs}"), format!("{prefix}{n_pairs}"), "LP".into()));
+        branches.push((
+            format!("{rail}{n_pairs}"),
+            format!("{prefix}{n_pairs}"),
+            "LP".into(),
+        ));
     }
     for i in 1..=n_pairs {
         branches.push((format!("r{i}"), format!("T{i}"), format!("B{i}"))); // rungs
@@ -553,7 +614,10 @@ fn b7_scalability_ladder_network_30_internal_nodes_61_branches_converges_in_unde
     assert!(res.converged);
     assert_eq!(branches.len(), 61);
     // Mass balance everywhere < 1e-8 relative.
-    let max_mdot = branches.iter().map(|b| res.branches[&b.0].mdot.abs()).fold(0.0, f64::max);
+    let max_mdot = branches
+        .iter()
+        .map(|b| res.branches[&b.0].mdot.abs())
+        .fold(0.0, f64::max);
     for i in 1..=n_pairs {
         for nid in [format!("T{i}"), format!("B{i}")] {
             let mut sum = 0.0;
@@ -592,13 +656,26 @@ mod b8_regression_goldens {
         assert!(res.converged);
         // Golden values (relative 1e-6) — captured from the converged TS B1 run.
         let mdots = [
-            ("b1", 6.607217765337947), ("b2", 5.61067107328098), ("b3", 4.52159910376039), ("b4", 7.40387969753758),
-            ("b5", 5.128094096144156), ("b6", 5.0258883423937695), ("b7", 3.2723322934503907), ("b8", 3.2723322934503907),
-            ("b9", 4.4636100167213675), ("b10", 0.9965466920569666), ("b11", 1.0890719695205906), ("b12", 1.1912777232709766),
+            ("b1", 6.607217765337947),
+            ("b2", 5.61067107328098),
+            ("b3", 4.52159910376039),
+            ("b4", 7.40387969753758),
+            ("b5", 5.128094096144156),
+            ("b6", 5.0258883423937695),
+            ("b7", 3.2723322934503907),
+            ("b8", 3.2723322934503907),
+            ("b9", 4.4636100167213675),
+            ("b10", 0.9965466920569666),
+            ("b11", 1.0890719695205906),
+            ("b12", 1.1912777232709766),
         ];
         let pressures = [
-            ("N1", 281285.93888478295), ("N2", 202429.15057678721), ("N3", 280290.8433843324),
-            ("N4", 201240.69591266353), ("N5", 226642.75401179583), ("N6", 199818.70932552757),
+            ("N1", 281285.93888478295),
+            ("N2", 202429.15057678721),
+            ("N3", 280290.8433843324),
+            ("N4", 201240.69591266353),
+            ("N5", 226642.75401179583),
+            ("N6", 199818.70932552757),
         ];
         for (id, val) in mdots {
             assert!(rel(res.branches[id].mdot, val) < 1e-6, "{id}");

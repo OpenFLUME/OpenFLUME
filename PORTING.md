@@ -135,15 +135,14 @@ Status after the solver / transient / capillary / controller-runtime / continuat
 solver-dependent case that was an ignored stub is now a live test. What is still not ported or not
 live is listed here; remove a line when it lands.
 
-Not yet ported (TypeScript files with no Rust counterpart; all need only the ported solver, so they can be
-done mechanically):
+Not yet ported:
 
-- Scientific tier: `benchmarks.test.ts` (1738 lines), `twoPhaseFlow.test.ts` (1162), `ttWfNetwork.test.ts` (728; its
-  `evaluateTtWf` replay needs the `tt_wf` evaluator driven per accepted step).
 - `src/ui/tests/*` solver-driven suites (`chilldown*`, `examples`, `sanity-examples`, `gfssp-benchmarks`, `leeMartin`,
   `nureth`, `cavitatingVenturi`): the shipped examples are covered by `tests/examples_golden.rs` (every example,
   steady and transient, against TS results).
 - Report generators of `openflume-validation` (phase 2).
+- `usercodeIntegration.test.ts` logic-runtime lifecycle blocks driven through `solve_steady` / `solve_transient`
+  (the runtime semantics are covered directly by `tests/logic_runtime.rs`).
 
 Still ignored on purpose:
 

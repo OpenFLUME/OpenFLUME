@@ -105,3 +105,7 @@ required-features = ["scientific"]
 [[test]]
 name = "benchmarks"
 required-features = ["scientific"]
+
+[[test]]
+name = "tt_wf_network"
+required-features = ["scientific"]
