@@ -19,6 +19,9 @@ const ts = require(path.resolve(tsModule));
 
 const SUITE = new Set(["describe", "describeSlow", "suite"]);
 const CASE = new Set(["it", "test", "itSlow"]);
+// Modifiers that keep a call a case/suite; anything else (`test.beforeEach`,
+// `test.setTimeout`, `test.use`, `test.describe.configure`, ...) is a hook or option.
+const MODS_OK = new Set(["skip", "only", "todo", "concurrent", "sequential", "fails", "skipIf", "runIf", "each", "fixme", "slow", "fail", "describe", "parallel", "serial"]);
 
 // `it`, `it.skip`, `test.describe`, `it.each(table)`, `it.each\`...\``, `it.skipIf(c)` ...
 function baseOf(expr) {
@@ -136,7 +139,7 @@ for (const rel of files) {
 
     if (ts.isCallExpression(node)) {
       const b = baseOf(node.expression);
-      if (b && (SUITE.has(b.name) || CASE.has(b.name) || (b.name === "test" && b.mods[0] === "describe"))) {
+      if (b && b.mods.every((m) => MODS_OK.has(m)) && (SUITE.has(b.name) || CASE.has(b.name) || (b.name === "test" && b.mods[0] === "describe"))) {
         const mods = b.mods.filter((m) => m !== "each");
         const isDescribe = SUITE.has(b.name) || (b.name === "test" && mods[0] === "describe");
         const args = node.arguments;
@@ -161,6 +164,7 @@ for (const rel of files) {
           loopDesc: ctx.loopDesc ?? null,
           mult: ctx.mult,
           count,
+          body: isDescribe ? "" : (args.filter((a) => ts.isFunctionLike(a)).map((a) => a.getText(sf)).join("\n")).slice(0, 8000),
         };
         if (isDescribe) {
           suites.push(entry);
