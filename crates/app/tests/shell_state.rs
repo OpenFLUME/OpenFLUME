@@ -7,9 +7,11 @@ mod common;
 use common::*;
 use openflume_app::platform::FileStorage;
 use openflume_app::state::entity_summary::{GlyphSpec, summarize_entity};
-use openflume_app::state::persistence::{KEY_CONFIG, KEY_DOCUMENT, MemoryStorage, Storage};
+use openflume_app::state::persistence::{
+    KEY_CONFIG, KEY_DOCUMENT, MemoryStorage, Storage, StorageError,
+};
 use openflume_app::state::selection::{EntityKind, Selection};
-use openflume_app::state::store::{ClipPayload, Store};
+use openflume_app::state::store::{ClipPayload, KEY_CONFIG_UNREADABLE, Store};
 use openflume_app::state::validation::*;
 use serde_json::json;
 
@@ -348,6 +350,126 @@ fn booting_from_empty_or_corrupt_storage_gives_the_default_model() {
         storage.get(KEY_DOCUMENT).is_some(),
         "a fresh token is minted"
     );
+    assert!(s.autosave_recovery().is_some_and(|r| !r.recovered));
+    assert!(Store::in_memory().autosave_recovery().is_none());
+}
+
+/// A 0.2–0.4 (TypeScript) autosave of `cfg("Legacy")` with keys this build
+/// does not know, at the top level and inside a node.
+fn legacy_autosave_with_stray_keys() -> String {
+    let mut v = serde_json::to_value(cfg("Legacy")).unwrap();
+    v["uiScratch"] = json!({ "zoom": 2 });
+    v["nodes"][1]["legacyColor"] = json!("#ff0");
+    serde_json::to_string(&v).unwrap()
+}
+
+#[test]
+fn an_autosave_with_unknown_fields_opens_without_them_and_keeps_the_original() {
+    let storage = MemoryStorage::default();
+    let raw = legacy_autosave_with_stray_keys();
+    storage.set(KEY_CONFIG, &raw).unwrap();
+    let mut s = Store::boot(Box::new(storage.clone()));
+    assert_eq!(s.config().meta.name, "Legacy", "the user's model is open");
+    assert_eq!(s.config().nodes.len(), cfg("Legacy").nodes.len());
+    let r = s.autosave_recovery().expect("the banner is raised").clone();
+    assert!(r.recovered);
+    let mut dropped = r.dropped_fields.clone();
+    dropped.sort();
+    assert_eq!(dropped, vec!["nodes[1].legacyColor", "uiScratch"]);
+    assert_eq!(r.raw, raw);
+    assert_eq!(r.backup_key.as_deref(), Some(KEY_CONFIG_UNREADABLE));
+    assert_eq!(storage.get(KEY_CONFIG_UNREADABLE).as_deref(), Some(&*raw));
+    assert!(s.autosave_held());
+    assert!(
+        r.banner_lines(true).iter().any(|l| l.contains("uiScratch")),
+        "the banner names the dropped fields"
+    );
+    // The first edit is the user choosing the recovered model: autosave
+    // resumes, and the backup survives it.
+    assert!(s.update_meta_name("Edited"));
+    assert!(!s.autosave_held());
+    assert!(storage.get(KEY_CONFIG).unwrap().contains("Edited"));
+    assert_eq!(storage.get(KEY_CONFIG_UNREADABLE).as_deref(), Some(&*raw));
+}
+
+#[test]
+fn an_unreadable_autosave_is_backed_up_and_never_silently_overwritten() {
+    let storage = MemoryStorage::default();
+    // Not recoverable by dropping fields: a wrong type.
+    let mut v = serde_json::to_value(cfg("Broken")).unwrap();
+    v["settings"]["tolerance"] = json!("tight");
+    let raw = serde_json::to_string(&v).unwrap();
+    storage.set(KEY_CONFIG, &raw).unwrap();
+    let s = Store::boot(Box::new(storage.clone()));
+    assert!(s.config().nodes.is_empty(), "the default model is opened");
+    let r = s.autosave_recovery().expect("the banner is raised");
+    assert!(!r.recovered);
+    assert!(r.error.contains("settings.tolerance"), "{}", r.error);
+    assert_eq!(storage.get(KEY_CONFIG_UNREADABLE).as_deref(), Some(&*raw));
+    assert!(s.autosave_held());
+    assert_eq!(
+        storage.get(KEY_CONFIG).as_deref(),
+        Some(&*raw),
+        "booting writes nothing over the original"
+    );
+}
+
+#[test]
+fn a_second_unreadable_boot_keeps_the_first_backup() {
+    let storage = MemoryStorage::default();
+    storage.set(KEY_CONFIG_UNREADABLE, "older").unwrap();
+    storage.set(KEY_CONFIG, "{ not json").unwrap();
+    let s = Store::boot(Box::new(storage.clone()));
+    let key = s
+        .autosave_recovery()
+        .and_then(|r| r.backup_key.clone())
+        .unwrap();
+    assert!(
+        key.starts_with(&format!("{KEY_CONFIG_UNREADABLE}.")),
+        "{key}"
+    );
+    assert_eq!(storage.get(&key).as_deref(), Some("{ not json"));
+    assert_eq!(storage.get(KEY_CONFIG_UNREADABLE).as_deref(), Some("older"));
+    // The same text again does not pile up copies.
+    let again = Store::boot(Box::new(storage.clone()));
+    assert!(again.autosave_recovery().is_some());
+}
+
+/// Storage whose backup writes fail (a full `localStorage`).
+#[derive(Clone, Default)]
+struct BackupFails(MemoryStorage);
+
+impl Storage for BackupFails {
+    fn get(&self, key: &str) -> Option<String> {
+        self.0.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), StorageError> {
+        if key.starts_with(KEY_CONFIG_UNREADABLE) {
+            return Err(StorageError("quota exceeded".into()));
+        }
+        self.0.set(key, value)
+    }
+    fn remove(&self, key: &str) {
+        self.0.remove(key)
+    }
+}
+
+#[test]
+fn without_a_backup_only_dismissal_resumes_autosave() {
+    let storage = BackupFails::default();
+    let raw = legacy_autosave_with_stray_keys();
+    storage.set(KEY_CONFIG, &raw).unwrap();
+    let mut s = Store::boot(Box::new(storage.clone()));
+    let r = s.autosave_recovery().unwrap();
+    assert_eq!(r.backup_key, None);
+    assert_eq!(r.backup_error.as_deref(), Some("quota exceeded"));
+    assert!(s.update_meta_name("Edited"));
+    assert!(s.autosave_held(), "the original is the only copy");
+    assert_eq!(storage.get(KEY_CONFIG).as_deref(), Some(&*raw));
+    s.dismiss_autosave_recovery();
+    assert!(s.autosave_recovery().is_none());
+    assert!(s.update_meta_name("Edited again"));
+    assert!(storage.get(KEY_CONFIG).unwrap().contains("Edited again"));
 }
 
 #[test]

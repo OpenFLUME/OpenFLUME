@@ -784,6 +784,36 @@ impl StudioApp {
         });
     }
 
+    /// The unreadable-autosave notice: what happened, a download of the
+    /// original text, and the dismissal that resumes autosave.
+    fn autosave_recovery_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(recovery) = self.store.autosave_recovery() else {
+            return;
+        };
+        for line in recovery.banner_lines(self.store.autosave_held()) {
+            ui.horizontal_wrapped(|ui| {
+                icon_label(ui, Icon::Warning, &line, theme::WARN);
+            });
+        }
+        let raw = recovery.raw.clone();
+        ui.horizontal_wrapped(|ui| {
+            if icon_text_button(ui, Icon::Download, "Download original autosave").clicked() {
+                match self.platform.save_text(
+                    "openflume-unreadable-autosave.json",
+                    &raw,
+                    "JSON",
+                    "json",
+                ) {
+                    SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
+                    SaveOutcome::Saved(_) | SaveOutcome::Cancelled => {}
+                }
+            }
+            if icon_text_button(ui, Icon::Close, "Dismiss and resume autosave").clicked() {
+                self.store.dismiss_autosave_recovery();
+            }
+        });
+    }
+
     /// The health pill's run state from the results store.
     fn run_state(&self) -> RunState {
         let r = self.store.results();
@@ -1026,6 +1056,12 @@ impl eframe::App for StudioApp {
                         self.banner.clear();
                     }
                 });
+        }
+
+        if self.store.autosave_recovery().is_some() {
+            egui::TopBottomPanel::top("autosave-recovery")
+                .frame(theme::bar_frame(theme::with_alpha(theme::WARN, 30)))
+                .show(ctx, |ui| self.autosave_recovery_banner(ui));
         }
 
         let tab = self.store.view.active_tab;

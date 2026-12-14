@@ -467,3 +467,27 @@ mod save_embeds {
         assert_eq!(saved.borrow()[0].1, app.store.model_text());
     }
 }
+
+#[test]
+fn an_unreadable_autosave_raises_a_banner_with_download_and_dismiss() {
+    use egui_kittest::kittest::Queryable;
+    use openflume_app::state::persistence::{KEY_CONFIG, MemoryStorage, Storage};
+    let storage = MemoryStorage::default();
+    storage.set(KEY_CONFIG, "{ not json").unwrap();
+    let platform = TestPlatform::default();
+    let saved = platform.saved.clone();
+    let app = StudioApp::with_store(Box::new(platform), Store::boot(Box::new(storage)));
+    let mut h = harness(app);
+    h.run_steps(2);
+    h.get_by_label("Download original autosave").click();
+    h.run_steps(2);
+    assert_eq!(
+        saved.borrow().last().map(|(_, text)| text.as_str()),
+        Some("{ not json"),
+        "the download is the stored text, byte for byte"
+    );
+    h.get_by_label("Dismiss and resume autosave").click();
+    h.run_steps(2);
+    assert!(h.state().store.autosave_recovery().is_none());
+    assert!(h.query_by_label("Download original autosave").is_none());
+}
