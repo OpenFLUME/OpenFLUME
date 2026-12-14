@@ -7,7 +7,7 @@ name = "openflume"
 # The version is the Cargo workspace version (maturin reads it); there is one
 # number to bump for the CLI, the extension and the wheel.
 dynamic = ["version"]
-description = "Python API for the OpenFLUME thermal-fluid network solver (steady and transient, real fluids via CoolProp)."
+description = "Python API for the OpenFLUME thermal-fluid network solver (steady and transient; real-fluid properties from a pure-Rust port of the CoolProp Helmholtz EOS)."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

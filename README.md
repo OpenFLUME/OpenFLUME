@@ -86,7 +86,7 @@ result = of.load("feed_system.fn").solve()   # a model saved from the app
 print(result.converged, result.node("tank")["pressure"])
 ```
 
-See [Python package](docs/python.md) for the API, parallel sweeps, and the trust model.
+See [Python package](docs/python.md) for the API, parallel sweeps, and the trust model. Wheels cover Linux (glibc and musl, x86_64 and aarch64), macOS and Windows x86_64; on other platforms pip falls back to the old 0.4.1 package, so require `openflume>=0.5` there (see [Other platforms](docs/python.md#how-it-works)).
 
 ### Running tests
 
