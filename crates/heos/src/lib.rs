@@ -2,11 +2,14 @@
 //! pseudo-pure fluids: multiparameter equations of state, superancillary
 //! saturation curves, flash routines and transport-property models.
 //!
-//! The port follows CoolProp (git `a3c74302`, the source of the
-//! `coolprop-wasm` build OpenFLUME used before) term by term, including its
-//! solver chains, phase logic and error behaviour, and is verified against
-//! reference tables generated with `coolprop-wasm`
+//! The port follows CoolProp git `a3c74302` (7.2.1dev) term by term,
+//! including its solver chains, phase logic and error behaviour.  It is
+//! verified against reference tables generated with `coolprop-wasm` 6.6.0,
+//! the build OpenFLUME used before
 //! (`tools/typescript-reference/overlay/scripts/rust-port/heos-reference.mjs` → `tests/reference/`).
+//! That build reports itself as `7.2.1dev 45cb09d9`, its npm `gitHead`, a
+//! commit outside CoolProp's public history; `a3c74302` was CoolProp's
+//! `master` head when it was published (see `data/README.md`).
 //! Mixtures, the cubic/PC-SAFT backends and tabular interpolation are out of
 //! scope.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
 //! binary (`data/fluids.bin`, packed by `tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`).
