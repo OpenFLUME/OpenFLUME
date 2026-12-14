@@ -1,5 +1,14 @@
 name: CI
 
+# Rust workspace gate. Tiers (AGENTS.md "Tests"):
+#   * every PR/push: format, lints (native + wasm32), the fast test tier on
+#     Linux/macOS/Windows, rustdoc, the CEA-table drift check, the web build,
+#     the docs site, the Python wheel;
+#   * main pushes, weekly, manual: the scientific tier (`--features scientific`);
+#   * weekly and manual (opt-in): the scientific tier with the slow sweeps and
+#     convergence studies (`-- --include-ignored`).
+# The validation reports have their own workflow (validation-reports.yml).
+
 on:
   pull_request:
   push:
@@ -7,6 +16,11 @@ on:
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
+    inputs:
+      include-ignored:
+        description: "Scientific tier: also run the slow #[ignore] cases"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,28 +31,119 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  # Lint, format, typecheck (inside `build`), fast tests, and the one
-  # production build every other job consumes.
-  check:
+  # Formatting and lints. The wasm32 clippy covers the code the native build
+  # never compiles (the web `cfg`s of the app, core and heos).
+  lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: 22.13.0
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm test
-      - run: npm run build
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: lint
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p openflume-app -p openflume-core -p openflume-heos --target wasm32-unknown-unknown -- -D warnings
+
+  # The fast tier on every platform. `--workspace` includes the app (headless
+  # egui_kittest; no GPU adapter is needed), the CLI/server integration tests
+  # and the Python extension crate's Rust tests (the wheel itself is installed
+  # and tested by the `python` job).
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test-${{ matrix.os }}
+      - run: cargo test --workspace
+
+  # The scientific/benchmark/real-fluid suites (the old "test:all"). Skipped on
+  # pull requests to keep review turnaround short; the quick validation
+  # reports still run on PRs that touch the solver (validation-reports.yml).
+  scientific:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: scientific
+      - name: Scientific tier
+        run: cargo test --workspace --features scientific
+      - name: Slow sweeps and convergence studies
+        if: github.event_name == 'schedule' || inputs.include-ignored
+        run: cargo test --workspace --features scientific -- --include-ignored
+
+  # Rustdoc must build warning-free (broken intra-doc links, bare URLs, ...).
+  # Libraries only: the binaries' doc comments are clap help text, not API docs.
+  doc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: doc
+      - run: cargo doc --workspace --lib --no-deps
+
+  # cea_tables.rs is generated from NASA CEA by tools/build-cea-tables.py.
+  # `--check` byte-compares the regenerated file with the committed one. The
+  # CEA version is pinned to the one recorded in the file (CEA_VERSION): a
+  # newer release must be adopted deliberately, with the regenerated tables.
+  cea-tables:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install "cea==3.3.2" numpy
+      - run: python tools/build-cea-tables.py --check
+
+  # The wasm32 web build of the editor (trunk, release profile), uploaded as
+  # an artifact so a PR can be tried without a local toolchain.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+      - run: trunk build --release
+        working-directory: crates/app
       - uses: actions/upload-artifact@v7
         with:
-          name: dist
-          path: dist/
-          retention-days: 1
+          name: web-dist
+          path: crates/app/dist/
+          retention-days: 7
 
   # Documentation site: VitePress fails the build on dead internal links, so
   # this catches a broken docs link before it reaches the published site.
@@ -57,88 +162,7 @@ jobs:
       - run: npm run build
         working-directory: site
 
-  # Every Vitest file on every PR (expensive `describeSlow` blocks skipped),
-  # plus the generated-catalogue drift check so a coolprop-wasm bump cannot
-  # ship a stale fluid list. The RUN_SLOW sweeps and convergence studies run
-  # on main and on the weekly schedule.
-  scientific-validation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22.13.0
-          cache: npm
-      - run: npm ci
-      - run: npm run check:fluid-catalogue
-      - run: npm run test:all
-        env:
-          RUN_SLOW: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-
   # The pip-installable `openflume` package: build the native extension wheel
   # with maturin and test the installed wheel on Linux/macOS/Windows.
   python:
     uses: ./.github/workflows/python-package.yml
-
-  # The `openflume` command-line binary and its library layer: formatting,
-  # lints, and the integration tests (every example, sweeps, the local server)
-  # on Linux/macOS/Windows.
-  cli:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    env:
-      CARGO_TERM_COLOR: always
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt -p openflume-cli -p openflume-python -- --check
-      - run: cargo clippy -p openflume-cli -p openflume-python --all-targets -- -D warnings
-      - run: cargo test -p openflume-cli
-
-  e2e-full:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: check
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22.13.0
-          cache: npm
-      - run: npm ci
-      - name: Resolve Playwright version
-        id: pw
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: pw-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
-      - run: npx playwright install-deps chromium
-      # Test the artefact `check` built rather than building four more.
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist
-          path: dist/
-      - run: npx playwright test --shard=${{ matrix.shard }}/4
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: playwright-results-${{ matrix.shard }}
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 7
