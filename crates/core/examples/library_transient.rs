@@ -1,23 +1,19 @@
 //! Transient solve with progress reporting and cooperative cancellation
 //! (user manual §5.5).
 //!
-//! `cargo run --release -p openflume-core --example library_transient -- [model.fn]`
+//! `cargo run --release -p openflume-core --example library_transient -- MODEL.fn`
 //!
-//! Without an argument it solves `examples/tank-blowdown.fn` twice: to
-//! completion, then cancelled half way through.
+//! The model is solved twice: to completion, then cancelled half way through
+//! (try `examples/tank-blowdown.fn`).
 use openflume_core::solver::CancelToken;
 use openflume_core::text::parse_text;
 use openflume_core::transient::{TransientOptions, solve_transient};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let path = std::env::args().nth(1).unwrap_or_else(|| {
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../examples/tank-blowdown.fn"
-        )
-        .to_string()
-    });
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: library_transient MODEL.fn");
     let text = std::fs::read_to_string(&path).expect("model file is readable");
     let Some(config) = parse_text(&text).config else {
         eprintln!("{path} is not a valid model");

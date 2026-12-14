@@ -1,21 +1,17 @@
 //! Steady solve of a `.fn` model through the library API (user manual §5.5).
 //!
-//! `cargo run --release -p openflume-core --example library_steady -- [model.fn]`
+//! `cargo run --release -p openflume-core --example library_steady -- MODEL.fn`
 //!
-//! Without an argument it solves `examples/sanity-orifice-hand-calc.fn`, whose
-//! closed-form answer is 0.6·1e-4·√(2·1000·1e5) ≈ 0.849 kg/s.
+//! With `examples/sanity-orifice-hand-calc.fn` the closed-form answer is
+//! 0.6·1e-4·√(2·1000·1e5) ≈ 0.849 kg/s.
 use openflume_core::solver::{SteadyOptions, solve_steady};
 use openflume_core::text::parse_text;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let path = std::env::args().nth(1).unwrap_or_else(|| {
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../examples/sanity-orifice-hand-calc.fn"
-        )
-        .to_string()
-    });
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: library_steady MODEL.fn");
     let text = std::fs::read_to_string(&path).expect("model file is readable");
 
     // Syntax, structural decoding and semantic validation in one call.
