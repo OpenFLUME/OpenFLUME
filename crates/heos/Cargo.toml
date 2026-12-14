@@ -21,12 +21,14 @@ include = [
 
 [features]
 default = []
-# Enables the exhaustive all-fluid comparison against the CoolProp reference
-# tables (tests/reference_all.rs).
+# Enables the exhaustive all-fluid comparisons against the CoolProp reference
+# tables (tests/reference_all.rs, tests/incomp_reference.rs).
 scientific = []
 
 [dependencies]
 thiserror = { workspace = true }
+# Platform-independent exp/ln/pow for the incompressible backend (src/incomp/math.rs).
+libm = "0.2"
 
 [dev-dependencies]
 approx = { workspace = true }
@@ -35,6 +37,10 @@ flate2 = "1"
 
 [[test]]
 name = "reference_all"
+required-features = ["scientific"]
+
+[[test]]
+name = "incomp_reference"
 required-features = ["scientific"]
 
 [[example]]
