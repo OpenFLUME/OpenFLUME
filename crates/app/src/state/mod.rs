@@ -8,6 +8,7 @@ pub mod channel_explorer;
 pub mod channel_export;
 pub mod channel_views;
 pub mod channels;
+pub mod color_data;
 pub mod component_authoring;
 pub mod component_library;
 pub mod component_registry;
