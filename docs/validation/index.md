@@ -31,58 +31,70 @@ says so and gives no agreement figure for it
 
 ## How the reports are generated
 
-Each of the thirteen reports below is written by a script in
-[`scripts/`](../../scripts/), which builds the cases, runs the current
-solver, computes the reference solutions, and writes the Markdown and SVG
-figures. None of the numbers are typed in by hand.
+Each of the thirteen reports below is written by a report generator in the
+[`openflume-validation`](../../crates/validation/) crate
+(`crates/validation/src/reports/`), which builds the cases, re-solves them with
+the current solvers, computes the reference solutions, and writes the Markdown
+and SVG figures. None of the numbers are typed in by hand; the prose,
+tolerances, units and trust-level text of each report are carried over from the
+TypeScript generators (as templates) and filled with the computed values.
 
-| Report | Generator | CI gate tests named in the report |
+| Report | Generator (`openflume-report run …`) | Related tests (Rust) |
 | ------ | --------- | --------------------------------- |
-| [Compressible flow](compressible-report.md) | `scripts/compressible-validation-report.ts` | `src/core/__tests__/compressibleDuctFlow.test.ts` |
-| [Incompressible hydraulics](incompressible-hydraulics-report.md) | `scripts/hydraulics-validation-report.ts` | `solver.test.ts`, `benchmarks.test.ts` |
-| [Thermal network](thermal-network-report.md) | `scripts/thermal-validation-report.ts` | `thermal.test.ts`, `solidThermalTransient.test.ts`, `src/validation/__tests__/schumann.test.ts`, `src/validation/__tests__/schumannConjugate.test.ts` |
-| [Fluid transient](fluid-transient-report.md) | `scripts/fluid-transient-validation-report.ts` | `fluidTransient.test.ts` |
-| [Tank transient](tank-transient-report.md) | `scripts/tank-transient-validation-report.ts` | `transient.test.ts`, `benchmarks.test.ts` |
-| [Combustion](combustion-report.md) | `scripts/combustion-validation-report.ts` | `reactingJunction.test.ts` and the examples suite |
-| [Microfluidics](microfluidics-report.md) | `scripts/microfluidics-validation-report.ts` | `src/validation/__tests__/microfluidics.test.ts`, plus `rectChannel`, `capillaryChannel` and `flowScaledTolerance` tests |
-| [Cryogenic chilldown](chilldown-report.md) | `scripts/chilldown-validation-report.ts` | `src/ui/tests/chilldownBaseline.test.ts` (slow tier), `nbsTraceCorpus.test.ts`, `traceBaseline.test.ts` |
-| [Choked flow and cavitation](choked-flow-report.md) | `scripts/choked-flow-validation-report.ts` | `src/validation/__tests__/chokedFlow.test.ts`, `cavitationHord.test.ts`, `experimentalData.test.ts` |
-| [Tank self-pressurization](tank-self-pressurization-report.md) | `scripts/tank-pressurization-validation-report.ts` | `src/validation/__tests__/tankSelfPressurization.test.ts` |
-| [Shuttle Modular Radiator System](mrs-report.md) | `scripts/mrs-validation-report.ts` (solves run by `scripts/mrs-validation-run.ts`) | `src/validation/__tests__/mrsRadiator.test.ts`, `externalTransport.test.ts` |
-| [A-1 engine balance](engine-balance-report.md) | `scripts/engine-balance-report.ts` | `src/validation/__tests__/a1Engine.test.ts` |
-| [Code-to-code benchmarks](benchmarks-report.md) | `scripts/benchmarks-report.ts` | `src/ui/tests/gfssp-benchmarks.test.ts`, `leeMartin.test.ts`, `lh2StorageTank.test.ts`, `nureth.test.ts` |
+| [Compressible flow](compressible-report.md) | `compressible` | `crates/core/tests/compressible_duct_flow.rs` |
+| [Incompressible hydraulics](incompressible-hydraulics-report.md) | `hydraulics` | `solver.rs`, `benchmarks.rs` (core) |
+| [Thermal network](thermal-network-report.md) | `thermal` | `thermal.rs`, `solid_thermal_transient.rs` (core), `schumann.rs`, `schumann_conjugate.rs` (validation) |
+| [Fluid transient](fluid-transient-report.md) | `fluid-transient` | `fluid_transient.rs` (core) |
+| [Tank transient](tank-transient-report.md) | `tank-transient` | `transient.rs`, `benchmarks.rs` (core) |
+| [Combustion](combustion-report.md) | `combustion` (slow) | `combustion.rs` and the example goldens (core) |
+| [Microfluidics](microfluidics-report.md) | `microfluidics` | `microfluidics.rs` (validation), plus the `rect_channel`, `capillary_channel` and `flow_scaled_tolerance` tests (core) |
+| [Cryogenic chilldown](chilldown-report.md) | `chilldown` (slow) | `nbs_chilldown.rs`, `nbs_trace_corpus.rs`, `trace_baseline.rs`, `chilldown_two_phase.rs` (validation) |
+| [Choked flow and cavitation](choked-flow-report.md) | `choked-flow` | `choked_flow.rs`, `cavitation_hord.rs`, `experimental_data.rs` (validation) |
+| [Tank self-pressurization](tank-self-pressurization-report.md) | `tank-pressurization` | `tank_self_pressurization.rs` (validation) |
+| [Shuttle Modular Radiator System](mrs-report.md) | `mrs` (slow) | `mrs_radiator.rs` (validation), `external_transport.rs` (core) |
+| [A-1 engine balance](engine-balance-report.md) | `engine-balance` | `a1_engine.rs` (validation) |
+| [Code-to-code benchmarks](benchmarks-report.md) | `benchmarks` | the `gfssp-*`, `lee-martin-*`, `lh2-tank-no-vent-fill` and `gfr-*` cases of `examples_golden.rs` (core) |
 
-To regenerate a report from a clone:
+To regenerate a report from a clone (output goes to `docs/validation`; `--out DIR`
+writes elsewhere), or to check that the committed reports still match what the
+solvers produce:
 
 ```bash
-npx tsx scripts/compressible-validation-report.ts
+cargo run --release -p openflume-validation --bin openflume-report -- list
+cargo run --release -p openflume-validation --bin openflume-report -- run compressible
+cargo run --release -p openflume-validation --bin openflume-report -- check --quick
 ```
 
-The scripts are run by hand. CI does not rewrite the reports. A report
-therefore shows the solver as it was when the report was last regenerated,
-while the gate tests named in its header recheck the same physics in CI (the
-slow suites on pushes to `main` and weekly).
+The reports are not rewritten by CI. `openflume-report check` regenerates each
+report into a scratch directory and compares it with the committed one:
+everything that is not a number (prose, verdicts, table structure) must be
+identical, and numbers must agree within a relative tolerance of 1e-6 or one
+unit of the last printed digit (scientific-notation numbers below 1e-6 agree
+within one decade; lines that state a wall-clock time are skipped). A report
+therefore shows the solver as it was when it was last regenerated, and the
+check recomputes it.
+
+Some report headers still name the TypeScript-era gate tests (`src/…`,
+`*.test.ts`), because their prose was carried over verbatim; the Rust tests
+above are their counterparts. The solver-driven chilldown baseline gate (factor
+of 1.6 of experiment) and the dedicated LH₂ tank, GFSSP benchmark and NURETH
+test files of 0.4.1 were not ported as separate asserting tests.
 
 ## CI cadence
 
-From [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml):
+From [`.github/workflows/validation-reports.yml`](../../.github/workflows/validation-reports.yml):
 
-- **Every pull request and every push to `main`:** lint, format check, the
-  fast test tier (`npm test`), and a production build. A
-  `scientific-validation` job runs every Vitest file (`npm run test:all`) and
-  the fluid-catalogue drift check.
-- **Push to `main`, weekly schedule (Mondays 03:17 UTC), and manual dispatch:**
-  the same `scientific-validation` job runs with `RUN_SLOW=1`, which turns on
-  the expensive opt-in sweeps and convergence studies. On pull requests these
-  slow blocks are skipped.
-- **Python package:** the wheel is built and the installed wheel is tested on
-  Linux, macOS, and Windows.
-- **End-to-end:** the Playwright suite runs in four shards against the
-  production build.
+- **Pull requests that touch `crates/validation`, `crates/core`,
+  `crates/heos` or `docs/validation`:** `openflume-report check --quick`
+  (every report except combustion, MRS and chilldown, which take minutes).
+- **Weekly (Mondays 03:43 UTC) and on manual dispatch:** the full
+  `openflume-report check`, then the ignored report tests
+  (`cargo test --release -p openflume-validation --features scientific --test reports -- --include-ignored`).
 
-The test tiers are described in
-[§8.6](../user-manual.md#_8-6-test-tiers) and
-[`testing-slow.md`](../testing-slow.md).
+The Rust unit, solver and scientific test tiers (`cargo test`, `cargo test
+--workspace --features scientific`, `-- --include-ignored`) are described in
+[§8.6](../user-manual.md#_8-6-test-tiers) and [`testing-slow.md`](../testing-slow.md);
+see `.github/workflows/` for which of them each workflow runs.
 
 ## The thirteen reports
 
@@ -97,9 +109,9 @@ stations behind its figures. Read those before quoting a number.
 | [Thermal network](thermal-network-report.md) | 6 cases | Series resistance, radiation–convection balance, lumped capacitance, heated-pipe exponential, ε–NTU, Anzelius–Schumann transient chilldown | Composite wall 6.9e-14 %. Lumped cooldown within 0.18 % of span at dt = τ/100 (error ratio 4.01 for a 4× step refinement). 20-segment heat exchanger: effectiveness within 2.62 %, outlets within 1.730 K. The error shrinks as segmentation is refined. Anzelius–Schumann chilldown of a tube (wall temperature at three stations, N × Δt study): 3.0e-3 and 1.0e-2 of the initial wall–inlet difference at N = 40, Δt = 0.03125 s for b = 0.94 and 4 1/m, with first-order convergence (observed order 0.94 to 0.99) |
 | [Fluid transient](fluid-transient-report.md) | 4 cases | Exact tanh/hyperbolic rigid-column laws, RK4 gas-spring oscillator, polytropic law | Startup/decay within 0.05 % RMS at the refined step. Oscillator period within 0.2 % (linearized) and 0.1 % (RK4). Method-of-characteristics water hammer is explicitly out of scope |
 | [Tank transient](tank-transient-report.md) | 5 cases (including a 4-level dt study) | RK4 of the lumped ODEs, choked blowdown closed form, equalization equilibrium, fill-heating limit | Every pressure and temperature trace within 1.5 % at dt = 0.05 s; the scheduled-valve flow trace within 5.6 % of its peak. Mass conserved to 0.001 % or better. First-order convergence in dt confirmed |
-| [Combustion](combustion-report.md): CEA reacting junction and LOX/RP-1 thruster | 5 groups of checks | CEA identities, choked-flow/orifice closed forms, RK4 quasi-1-D nozzle ODE, exact wall-resistance network | Local nozzle profile error 3.16 % (subsonic) and 4.87 % (supersonic). Mass flow biased 3.01 % by the sonic cell. Wall temperatures 3.4e-13 K. Startup ramp vs. quasi-static reference 7.8e-5 % |
+| [Combustion](combustion-report.md): CEA reacting junction and LOX/RP-1 thruster | 5 groups of checks | CEA identities, choked-flow/orifice closed forms, RK4 quasi-1-D nozzle ODE, exact wall-resistance network | Local nozzle profile error 3.16 % (subsonic) and 4.87 % (supersonic). Mass flow biased 3.01 % by the sonic cell. Wall temperatures 2.3e-13 K. Startup ramp vs. quasi-static reference 7.8e-5 % |
 | [Microfluidics](microfluidics-report.md) | 5 closed-form cases (Part A) + 6 published networks (Part B) | Shah & London, Washburn, Jurin; papers' COMSOL values, design values and measurements | Duct friction constant 0.002 %. Serial diluter inlet pressure 85.1 Pa vs. 85.2 Pa (COMSOL). Capillaric valve pressures within 1.3 %. Siphon flow 2.87 µL/s at nominal diameter vs. 3.63 ± 0.07 µL/s measured. The measurement lies inside the ±27 % flow band set by the stated diameter uncertainty |
-| [Cryogenic chilldown](chilldown-report.md): NBS Report 9264 | All 18 Table-6 cases (LN₂ and LH₂, saturated and subcooled; 14 trusted, 4 diagnostic by record QC), four-case refinement N = 3–30 and time-step study, 7 trusted trace runs | Measured chilldown times and digitized wall traces; GFSSP's published predictions | Mean absolute error over the 18 rows 19.3 % (N = 3; signed mean +6.3 %, 6 late) against 7.6 % for GFSSP (+7.3 %, 16 late); correlation of errors −0.07. Without the 3 flagged (unconverged) rows 19.7 %, and without the subcooled LN₂ rows as well 10.1 % over 11 rows (GFSSP 8.7 %). Subset at N = 30 (GFSSP's resolution): 13.5 % over the 3 cases that reach the knee against 4.6 %; saturated LN₂ +8.1 % (GFSSP +7.7 %). Subcooled LN₂ (+29 % to +57 % at N = 3) depends on the outlet pressure and on GFSSP's unpublished exit restriction (not quoted). Trace RMSE 23–72 K (N = 6); the modeled front is 3–4 times broader than measured |
+| [Cryogenic chilldown](chilldown-report.md): NBS Report 9264 | All 18 Table-6 cases (LN₂ and LH₂, saturated and subcooled; 14 trusted, 4 diagnostic by record QC), four-case refinement N = 3–30 and time-step study, 7 trusted trace runs | Measured chilldown times and digitized wall traces; GFSSP's published predictions | Mean absolute error over the 18 rows 20.1 % (N = 3; signed mean +5.4 %, 5 late) against 7.6 % for GFSSP (+7.3 %, 16 late); correlation of errors −0.04. No row flagged; without the subcooled LN₂ rows 10.2 % over 13 rows (GFSSP 8.3 %). Subset at N = 30 (GFSSP's resolution): 26.2 % over the four cases (the subcooled LN₂ case with stalled steps) against 5.6 %; saturated LN₂ +8.1 % (GFSSP +7.7 %). Subcooled LN₂ (+29 % to +57 % at N = 3) depends on the outlet pressure, on GFSSP's unpublished exit restriction and on last-digit differences in the equation of state (not quoted; see [manual §8.4](../user-manual.md#_8-4-validation-against-experiment)). Trace RMSE 23–69 K (N = 6); the modeled front is 3–5.5 times broader than measured |
 | [Choked flow and cavitation](choked-flow-report.md): NASA TP-1484, TM X-71760, CR-2054 | 326 nozzle and 26 orifice points (N₂, CH₄), 32 LH₂ venturi cavities | Measured maximum mass flux; measured cavity pressures; HEM as a reference model | Subcooled-liquid nozzle inlets: median +4.5 % (−3.4 % to +17.1 %). Gas: −5.6 % to +4.7 %. Near-saturated liquid under-predicted (down to 0.15×); supercritical over-predicted (median +30 %) by the frozen-κ expansibility closure. Sharp-edged orifice at measured back pressure, C_d = 0.61: −6.1 % to +1.3 % (subcooled). Venturi leading-edge cavity pressure 6–55 % below P_v(T₀) |
 | [Tank self-pressurization](tank-self-pressurization-report.md): NASA TM-103804 | 3 heat fluxes, 4.89 m³ LH₂ tank | Measured rise rates; the paper's homogeneous model; analytic homogeneous reference | Lumped tank equals the analytic homogeneous rate to 0.15 % and the paper's model to −3.9 % to +5.6 %. Measured rise 1.07, 2.47 and 3.05 times faster (stratification, not represented) |
 | [Shuttle Modular Radiator System](mrs-report.md): LTV T169-28, NASA CR-140269 | 2 measured test points (TP1A and TP54, 16 panel outlets), a high-level system test of the thermal network | Measured panel outlet temperatures; the 1973 model's tabulated predictions; an independent first-principles hand calculation | Panel outlet error against the test, N = 8 segments per tube, over 16 outlets: RMS 5.21 F, max 7.71 F, bias +4.97 F (1973 model RMS 3.77 F, hand calculation 3.47 F). Agreement with the hand calculation 2.61 F RMS at N = 8, with a first-order discretization error removed by extrapolation. A 5 % change of the absorbed flux moves the TP1A outlets by about 5 F, the size of the offset to the test. Thermal network only, flows imposed, no hydraulic claim |
@@ -160,7 +172,8 @@ From [§8.4](../user-manual.md#_8-4-validation-against-experiment):
 - **NBS Report 9264 cryogenic chilldown** (Brennan et al., 1966). Table 6 of
   the GFSSP Version 6 paper (AIAA 2015-3850) tabulates eighteen chilldown
   times from the report for saturated and subcooled LH₂ and LN₂. Eleven digitized oscillograph figures provide forty-four station traces
-  (10 195 samples), rebuilt from source CSVs by `npm run gen:trace-corpus`.
+  (10 195 samples), loaded from the source CSVs in [`validation/data/digitized/`](../../validation/data/digitized/)
+  (`openflume_validation::data::nbs_trace`, source hash pinned by a test).
   - **Trust levels come from the experimental record alone**, not from the
     model's error. Four subcooled hydrogen runs (Figs. 3, 4, 6, 7) are
     **diagnostic only**: their cold tails overlap so that they cannot be
@@ -177,25 +190,30 @@ From [§8.4](../user-manual.md#_8-4-validation-against-experiment):
     outlet node turning liquid, which depends on the outlet pressure and on
     GFSSP's exit restriction (coefficient not published); at the documented
     12.05 psia the outlet node stays two-phase and the 61.74 psia knee moves
-    from +49 % to +102 % (N = 3). Three subcooled solves at N = 3 accepted
-    unconverged steps and are flagged and excluded from the statistics.
-  - **CI baseline:** computed chilldown time at the instrumented station must
-    stay within a factor of 1.6 of experiment, with mean absolute error under
-    25 % across the four-case slow suite. Two-phase chilldown energy and
-    enthalpy balances close within 10 % and 12 %.
+    from +49 % to +107 % (N = 3). The rows also depend on the equation-of-state
+    implementation: the 0.4.1 TypeScript solver gave +49 % and +174 %, and the
+    30-segment case +62 % (one stalled step) against +64 % (two) now. Treat
+    them as sensitive, not as point values; a sensitivity study is in progress.
+    No N = 3 row accepted unconverged steps.
+  - **Former CI baseline:** the 0.4.1 test suite required the computed
+    chilldown time at the instrumented station to stay within a factor of 1.6
+    of experiment, with mean absolute error under 25 % across a four-case slow
+    suite. That gate was not ported; the report lists the energy closure of
+    every row and is checked for drift by `openflume-report check`.
   - Single-phase chilldown surrogates match the plateau-then-plunge shape only.
     They are not comparable on absolute times and are asserted as trends.
 
-A factor-of-1.6 band is a regression guard, not a precision claim. Cryogenic
+The factor-of-1.6 band was a regression guard, not a precision claim. Cryogenic
 chilldown is the least mature area of the code.
 
 Three further experimental comparisons have their own reports (above):
 critical flow of nitrogen and methane through nozzles and a sharp-edged
 orifice (NASA TP-1484, TM X-71760), Hord's liquid-hydrogen venturi
 cavitation (NASA CR-2054), and the self-pressurization of a liquid-hydrogen
-tank (NASA TM-103804). Their datasets are transcribed into
-`src/validation/generated/experimentalData.ts` by
-`npm run gen:experimental-data`, with a source hash checked in CI.
+tank (NASA TM-103804). Their datasets are loaded by
+the validation crate from the CSVs under `validation/data/digitized/`
+(`openflume_validation::data::experimental`, embedded at build time), with a
+source hash pinned by `tests/experimental_data.rs`.
 
 The repository carries further digitized datasets under
 [`validation/data/digitized/`](../../validation/data/digitized/) that no
