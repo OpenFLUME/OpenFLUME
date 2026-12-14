@@ -4,6 +4,7 @@
 
 pub mod canvas_geometry;
 pub mod canvas_layout;
+pub mod channel_export;
 pub mod channels;
 pub mod component_authoring;
 pub mod component_library;
@@ -12,6 +13,7 @@ pub mod component_trust;
 pub mod connection_geometry;
 pub mod connection_rules;
 pub mod convergence_diary;
+pub mod csv;
 pub mod diary_presentation;
 pub mod entity_summary;
 pub mod example_link;
