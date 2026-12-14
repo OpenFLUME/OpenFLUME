@@ -20,6 +20,7 @@ pub mod js_fmt;
 pub mod palette;
 pub mod persistence;
 pub mod problem_templates;
+pub mod provenance;
 pub mod repeat_selection;
 pub mod schedule_parse;
 pub mod selection;
