@@ -546,8 +546,11 @@ fn run_adaptive(
     let progress_interval = options
         .progress_interval
         .unwrap_or_else(|| ((end_time / (current_dt * 200.0)).floor() as usize).max(1));
-    // `t` accumulates the accepted dts and can sit a few ulps short of
-    // endTime after the final step; that residue is not one more step.
+    // `t` accumulates the accepted dts, so after the step that lands on
+    // endTime it can sit a few ulps short of it (0.49999999999999994 for 0.5).
+    // Treating that residue as "one more step" would attempt a ~1e-16 s step,
+    // which a stiff momentum row (fluid inertia: (L/A)·Δṁ/dt) cannot converge
+    // — and the run would be reported unconverged at its own end time.
     let t_eps = 1e-12 * js_max(end_time, 1.0);
     let reached_end = |t: f64| end_time - t <= t_eps;
 
@@ -670,7 +673,10 @@ fn run_adaptive(
             advance_stateful_components(&mut run.ctx, &s2, dt / 2.0, t + dt);
             let components2 = stateful_component_state(&run.ctx);
 
-            // Error estimate: weighted RMS over every DYNAMIC state.
+            // Error estimate: weighted RMS over every DYNAMIC state — internal-node
+            // P and T (or h for enthalpy-state fluids), solid T, the mass flow of
+            // branches with fluid inertia (an ODE state, not an algebraic result),
+            // and the components' own integrated state.
             let ctx = &run.ctx;
             let mut sum_sq = 0.0;
             let mut n_vars = 0usize;
@@ -777,6 +783,13 @@ fn run_adaptive(
 
         t += dt;
         stats.accepted += 1;
+        // darrHartwig + ttWf: the step was ACCEPTED (state = s2) — commit the
+        // accepted-step correlation states exactly once per accepted step, with
+        // the accepted dt.  Rejected trial steps (the candidate loop above)
+        // never reach this call, so their proposals never touch the committed
+        // state.  The fluid-front commit receives the accepted HALF-step state
+        // as well: its two-substep update follows the accepted trajectory
+        // (update_fluid_front_states has the rationale).
         if certified_accepted {
             let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
             run.history.record_tt_wf(s);

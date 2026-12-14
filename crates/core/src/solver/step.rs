@@ -56,13 +56,22 @@ use crate::stiff_ode::{Bdf1Options, integrate_bdf1};
 /// Settle bar for the reacting-junction product-gas property lag: an outer
 /// iterate may certify only when the largest relative change any junction's
 /// lag update applied to its product fluid's (R, γ, μ, cp) this iteration is
-/// below this.
+/// below this.  The gas properties are weak functions of (Pc, O/F) — the
+/// lag's loop gain is ≪ 1 — so this settles alongside (not after) the state
+/// itself; the bar exists so a certified result is never reported against
+/// properties that materially moved after its residual was measured.
 const JUNCTION_PARAM_SETTLE_REL: f64 = 1e-6;
 
 // ──────────────────────────────────────────────────────────────────────────
-// Calibrated thresholds of the step solver.  The measured calibration
-// rationale stays at the use site — only the numbers and their relationships
-// live here.
+// Calibrated thresholds of the step solver.
+//
+// These used to sit as bare literals at their use sites, which hid the two
+// things that actually matter about them: which ones are the SAME quantity
+// (the certifying row floors are reused by the Newton row scaling; the
+// two-phase, real and analytic settling bars are one family separated by
+// cp-magnitude) and which ones are independent knobs.  The measured
+// calibration rationale stays at the use site — only the numbers and their
+// relationships live here.
 // ──────────────────────────────────────────────────────────────────────────
 
 /// Row floors of the CERTIFYING scaled residual: mass rows in kg/s, every
@@ -80,27 +89,45 @@ const SETTLE_FACTOR_REAL: f64 = 1e7;
 const SETTLE_FACTOR_ANALYTIC: f64 = 1e3;
 /// Flow-scaled mass rows.  `tol` bounds a residual vector that mixes mass
 /// rows \[kg/s\] with momentum \[Pa\] and energy rows, so as an absolute bar it
-/// judges a mass imbalance against ~1 kg/s.  Below MASS_ROW_REF_FLOW the mass
-/// rows are weighted by MASS_ROW_REF_FLOW / F (F = largest |ṁ| of the warm
-/// start, weight capped at MASS_ROW_WEIGHT_MAX) in both the stopping test and
-/// the line-search merit.  At or above MASS_ROW_REF_FLOW the weight is exactly
-/// 1 and every code path is the legacy one, bit for bit.
+/// judges a mass imbalance against ~1 kg/s.  In a network whose flows are
+/// tiny (microfluidics: 1e-14…1e-8 kg/s) every mass imbalance is already
+/// below it: a storage-driven transient (gas cushion, compliance) then
+/// "converges" at the warm start with zero Newton iterations and freezes.
+/// Below MASS_ROW_REF_FLOW the mass rows are therefore weighted by
+/// MASS_ROW_REF_FLOW / F (F = largest |ṁ| of the warm start, weight capped at
+/// MASS_ROW_WEIGHT_MAX) in both the stopping test and the line-search merit,
+/// so a mass imbalance is judged relative to the flows actually present.  At
+/// or above MASS_ROW_REF_FLOW the weight is exactly 1 and every code path is
+/// the legacy one, bit for bit.
 const MASS_ROW_REF_FLOW: f64 = 1e-3;
 const MASS_ROW_WEIGHT_MAX: f64 = 1e9;
 /// Floating-point guard for the weighted bar: once the RAW norm meets `tol`,
 /// at most this many further iterations are spent trying to meet the
-/// weighted bar before the step is accepted on the raw criterion.
+/// weighted bar before the step is accepted on the raw (legacy) criterion —
+/// e.g. a network at rest whose mass rows sit at round-off of large storage
+/// terms.  A laminar network meets the weighted bar in one iteration.
 const MASS_ROW_REFINE_ITERS: usize = 3;
-/// cp-magnitude \[J·kg⁻¹·K⁻¹\] mapping a ΔT bar onto the Δh bar.
+/// cp-magnitude \[J·kg⁻¹·K⁻¹\] mapping a ΔT bar onto the Δh bar, which is
+/// what lets one fluidTol judge both energy deltas of a mixed-EOS network.
 const T_TO_H_SCALE: f64 = 1e4;
 /// "Still far from the bar" gate shared by the inner-loop bail-outs, as a
-/// multiple of `tol`.
+/// multiple of `tol`: a near-converged grind is left to finish.
 const INNER_BAIL_BAR_FACTOR: f64 = 100.0;
 /// Inner-loop no-progress bail: this many consecutive iterations whose
 /// relative improvement stayed below the bar.
 const INNER_REL_IMPROVE_BAR: f64 = 1e-4;
 const INNER_NO_PROGRESS_LIMIT: usize = 10;
-/// Round-off floor exit (transient only; docs/solver-convergence.md §3.2).
+/// Round-off floor exit (transient only; docs/solver-convergence.md §3.2):
+/// after this many consecutive inner iterations without a relative
+/// improvement of INNER_REL_IMPROVE_BAR, with the raw norm inside the
+/// near-converged band [tol, tol·INNER_BAIL_BAR_FACTOR) and the CERTIFYING
+/// scaled residual at the best iterate below tol itself (1000× under the
+/// certification bar), the raw norm has reached its floating-point floor just
+/// above tol.  Newton cannot improve it, the no-progress bail above is gated
+/// off in this band, and without this exit the loop ran to maxIterations on
+/// every outer iteration of every step (issue #54: Anzelius–Schumann at
+/// N ≥ 60, tol 1e-10, 500 Jacobian builds per step) and then certified the
+/// step on the scaled residual anyway.
 const INNER_FLOOR_STALL_ITERS: usize = 2;
 /// Hopeless inner grind: from `HOPELESS_INNER_MIN_ITER` on, an improvement of
 /// less than 10 % over the last `HOPELESS_INNER_WINDOW` iterations.
@@ -109,28 +136,50 @@ const HOPELESS_INNER_MIN_ITER: usize = 35;
 const HOPELESS_INNER_IMPROVE_FACTOR: f64 = 0.9;
 /// No-progress patience (outer iterations without a > 2 % improvement of the
 /// best certifying scaled residual) before an above-bar extended-system step
-/// is declared hopeless (docs/solver-convergence.md §3: the subcooled
-/// chilldown t = 90 s step pauses through a 12-outer bump before certifying;
-/// 14 gives ~20 % margin).
+/// is declared hopeless.  Measured calibration (docs/solver-convergence.md
+/// §3): the subcooled-chilldown t = 90 s step descends to ~668 W, pauses
+/// through a 12-outer +4 % regime-flip bump, then plunges 40× and certifies
+/// (15.9 W) — so the patience must exceed 12; 14 gives ~20 % margin over
+/// that measurement.  A limit cycle trips the SAME test ~14 outers after its
+/// envelope minimum stops improving (a period-p cycle's minimum is visited
+/// once and never improved afterwards — envelope stagnation IS the cycle
+/// signature; a separate amplitude-based fast bail was prototyped and
+/// rejected: it false-fired on the t = 120 s regime-flip bounce, 246 W →
+/// 2.1 kW → converged 3 outers later).
 const OUTER_PROGRESS_PATIENCE: usize = 14;
+/// Relative improvement of the certifying scaled residual that counts as
+/// outer progress.
 const OUTER_PROGRESS_IMPROVE_FACTOR: f64 = 0.98;
 /// Steady Newton: largest fractional DROP, per iteration, of the pressure of a
-/// gas node on a compressible-orifice branch.  A steady mass row has no
+/// gas node on a compressible-orifice branch (the 20 % the compressible
+/// kineticEnergy mode allows every pressure step).  A steady mass row has no
 /// storage term, so nothing in the linear model bounds a pressure step, and
-/// the orifice row's Newton target can lie far below zero.  Bounding the
-/// decrease keeps the pressure positive by damping rather than by clamping.
+/// the orifice row's Newton target can lie far below zero: on its choked
+/// branch it linearises as ṁ ∝ P_up (zero flow only at P_up = 0), and the
+/// ṁ|ṁ| tangent of a flow guess that must reverse overshoots by
+/// ṁ₀²/(2ρ(C_dA)²), ~1 MPa for a gas.  The 1 Pa positivity clamp then puts
+/// the node where the orifice chokes INTO it and no residual depends on its
+/// pressure.  Bounding the decrease keeps the pressure positive by damping
+/// rather than by clamping (in a transient the storage term ∝ ∂ρ/∂P/dt does
+/// so implicitly); increases are left free — they approach no boundary.
 /// Pure damping: the root is unchanged.
 const STEADY_ORIFICE_MAX_P_DROP: f64 = 0.2;
-/// Default cap on the outer (Picard) coupling iterations of one attempt.
+/// Default cap on the outer (Picard) coupling iterations of one step
+/// attempt; `settings.maxOuterIterations` overrides it in transient solves.
 pub const MAX_OUTER_DEFAULT: usize = 1000;
-/// Fraction of the latent heat by which the dome-exit restart places a node
-/// outside the dome.
+/// Fraction of the latent heat h_g − h_f by which the dome-exit restart
+/// places a node outside the dome: far enough that the first Jacobian is the
+/// single-phase one (the FD columns of a node within a few J/kg of the edge
+/// straddle the kink), close enough to stay in the basin of a solution just
+/// past the edge.
 const DOME_EXIT_MARGIN: f64 = 0.05;
-/// Nodes above this fraction of the critical pressure are left alone.
+/// Nodes above this fraction of the critical pressure are left alone: the
+/// dome closes there and the two edges are no longer distinct branches.
 const DOME_EXIT_MAX_P_RATIO: f64 = 0.95;
 
 /// Cooperative cancellation: a shared flag checked once per Newton iteration
-/// and once per outer iteration / time step.
+/// and once per outer iteration / time step, and by user scripts while they
+/// run inside a solve (`usercode::sandbox`, "Fluid calls and cancellation").
 #[derive(Debug, Clone, Default)]
 pub struct CancelToken(Arc<std::sync::atomic::AtomicBool>);
 
@@ -306,8 +355,11 @@ pub fn solve_state_step(
             cascade_hit_cap = true;
         }
     };
-    // Adaptive tier ordering: the step control that converged the previous
-    // hard step is tried first.
+    // Adaptive tier ordering: hard dome-edge steps cluster within a run, and
+    // the step-control that converged the previous hard step is likely to
+    // converge the next one.  Try it first; on success, keep it first.  On
+    // failure, the full tier set is still attempted (order is the only thing
+    // that changes — the candidate solvers are identical).
     let last_good = ctx.last_good_cascade_tier.unwrap_or(0);
     let mut order: Vec<usize> = (0..unique.len()).collect();
     match order.iter().position(|&i| i == last_good) {
@@ -322,7 +374,11 @@ pub fn solve_state_step(
     order.insert(0, last_good);
     for tier_idx in order {
         state.copy_from(&entry);
-        // Retry tiers run with a capped budget.
+        // Retry tiers run with a capped budget: a step that converges under a
+        // different step-control does so quickly (observed ~20–40 inner
+        // iterations, < 5 outer iterations), while a hopeless step burns the
+        // full configured budget per tier (the emergent-venturi no-root case
+        // costs ~10–30 s per uncapped tier).
         let mut ov = AttemptOverrides::default();
         let budget_outer = if tier_idx == 0 {
             options.max_outer.unwrap_or(MAX_OUTER_DEFAULT)
@@ -360,10 +416,18 @@ pub fn solve_state_step(
             best_state = Some(state.clone());
         }
     }
-    // Dome-exit restart: start every node the best attempt left inside the
-    // dome just outside its nearer saturation edge (the tiers share the
-    // predictor's basin, which can hold a spurious local minimum of ‖R‖ at a
-    // dome edge).
+    // Dome-exit restart.  The tiers above differ only in step control and all
+    // start from the same predictor, so they share its basin of attraction.
+    // At a dome edge that basin can hold a spurious local minimum of the
+    // residual norm: ρ(P, h) has a kink at the saturation line (∂ρ/∂h|_P jumps
+    // by orders of magnitude), and a node whose step solution lies just
+    // OUTSIDE the dome (a quench front sweeping a low-quality node back to
+    // liquid) is held inside it by the steep mixture branch — Newton, line
+    // search, trust region and Levenberg–Marquardt all stall there with the
+    // gradient of ‖R‖ at zero and R ≠ 0, while a start on the other side of
+    // the edge converges quadratically.  One more attempt therefore starts
+    // every node the best attempt left inside the dome just outside its
+    // nearer saturation edge.
     let flip = dome_exit_warm_start(ctx, best_state.as_ref().unwrap())?;
     if !flip.is_empty() {
         state.copy_from(&entry);
@@ -599,9 +663,11 @@ fn update_segregated_real_fluid_node(
             let ph = safe_state_ph(fluid, p_curr, h_test)?;
             let m_test = ph.rho * v_total;
             let u_test = safe_internal_energy_ph(fluid, p_curr, h_test)?;
-            // For nodes with no inflow the outflow must satisfy the mass
-            // balance: sumOut = (mPrev − mTest)/dt (keep inflow fixed, adjust
-            // only the net outflow side).
+            // For nodes with no inflow, the outflow must satisfy the mass balance:
+            //   sum_out = (m_prev - m_test) / dt.
+            // Using the inner-loop mdot would make the energy equation inconsistent
+            // when density collapses across the dome.  We keep the inflow fixed
+            // (from the inner loop) and adjust only the net outflow side.
             let sum_out_test = js_max(0.0, (m_prev - m_test) / dt);
             Ok(m_test * u_test + dt * sum_out_test * h_test - rhs)
         };
@@ -682,8 +748,13 @@ fn update_segregated_real_fluid_node(
 
 /// Mixture-aware property access for the legacy energy update.  In a species
 /// network a node's assigned fluid is the CARRIER continuum, whose
-/// cp/cv/h/u/ρ are NOT the mixture's; with no species each accessor is exactly
-/// the carrier call it replaces.
+/// cp/cv/h/u/ρ are NOT the mixture's: reading them mixes substances inside
+/// one energy balance (transported enthalpy from the carrier, stored internal
+/// energy from the carrier, but the balance's own denominators and the
+/// residual kernel's densities from the mixture).  Every property is routed
+/// through the mixture rules when a composition exists.  With no species each
+/// accessor is exactly the carrier call it replaces, so non-species solves
+/// are bit-identical.
 struct LegacyProps<'a> {
     ctx: &'a SolverContext,
     mix: Option<&'a crate::fluids::IdealGasMixture>,
@@ -743,8 +814,12 @@ impl LegacyProps<'_> {
     }
 }
 
-/// Specific kinetic energy V²/2 carried by branch j at a node's state, with
-/// V = ṁ/(ρA) and the branch's own end flow area (settings.kineticEnergy).
+/// settings.kineticEnergy: specific kinetic energy V²/2 carried by branch j
+/// at a node's state, with V = ṁ/(ρA) and the branch's own flow area —
+/// stagnation-enthalpy transport for the quasi-1-D compressible
+/// formulation.  ρ at the upstream endpoint comes from the current state
+/// (Picard-lagged, exact at convergence); ρ at this node uses rhoCurr
+/// computed below at the inner Newton's fresh pressure.
 fn kinetic_energy_at(ctx: &SolverContext, j: usize, end: BranchEnd, mdot: f64, rho: f64) -> f64 {
     if !ctx.kinetic_energy {
         return 0.0;
@@ -942,8 +1017,12 @@ fn update_legacy_node(
         }
     }
     let q = ctx.heat_input_of_node(node);
-    // No enthalpy enters the node at all — no inflow, no heat, no convection
-    // — so the steady balance does not determine its T: hold it.
+    // No enthalpy enters the node at all — no inflow, no heat, no
+    // convection — so the steady balance does not determine its T: with only
+    // an outflow it returns h = −keOut/ṁ_out ≤ 0, i.e. T ≈ 0 K.  That is what
+    // a dead end at its zero-flow root sees once a round-off ṁ ~ 1e-14 kg/s
+    // happens to leave it (the next outer then evaluates ρ(P, 0 K) = ∞).
+    // Hold T instead.
     if sum_in == 0.0 && q == 0.0 && !branch_heat_in && conv_coeff == 0.0 {
         return Ok(0.0);
     }
@@ -951,9 +1030,12 @@ fn update_legacy_node(
     if denom > 1e-12 {
         let mut h_node = (h_sum + q + conv_rhs - ke_out) / (sum_out + conv_coeff / cp);
         if ctx.kinetic_energy && ke_out != 0.0 {
-            // The outflow kinetic energy depends on this node's own
-            // temperature (through ρ): solve the scalar energy balance
-            // self-consistently (contractive for subsonic flow).
+            // The outflow kinetic energy depends on this node's own temperature
+            // (through ρ), so solve the scalar energy balance self-consistently
+            // instead of lagging KE one outer iteration — at high subsonic Mach
+            // the lag destabilises the T-Picard loop.  The fixed point is
+            // contractive for subsonic flow (|d(KE)/dh| = (γ−1)M² < 1 for an
+            // ideal gas), so a few iterations settle it.
             for _ in 0..60 {
                 let t_try = props.temperature_from_enthalpy(state, node, p_curr, h_node)?;
                 let rho_try = props.density(state, node, p_curr, t_try)?;
@@ -979,8 +1061,13 @@ fn update_legacy_node(
         }
         let mut new_t = props.temperature_from_enthalpy(state, node, p_curr, h_node)?;
         if ctx.kinetic_energy {
-            // Damp the outer T-Picard ADAPTIVELY per node: a sign flip of the
-            // raw update halves the relaxation, steady progress lets it
+            // Damp the outer T-Picard.  The stagnation-enthalpy coupling closes a
+            // T → ρ → V → T feedback loop through the momentum solve which
+            // limit-cycles undamped near choking (per-outer |ΔT| plateaus above
+            // the settle bar and the solve never certifies).  The damping is
+            // ADAPTIVE per node: a sign flip of the raw update means the local
+            // Picard slope is < −1, so the relaxation is halved until the damped
+            // map contracts (λ < 2/(1+|slope|)); steady same-sign progress lets it
             // recover.  The fixed point is unchanged.
             let raw_delta = new_t - old_t;
             let mut relax_t = 0.5;
@@ -1231,6 +1318,14 @@ fn attempt(
     options: &mut SolveStepOptions<'_>,
     ov: &AttemptOverrides,
 ) -> SolverResult<SolveStepResult> {
+    // Property-evaluation failure guard.  safe_state_ph's final fallback tier
+    // returns a physically wrong but finite state purely to keep the solver
+    // alive (diagnostics `last_resort`).  Any residual, Jacobian or node
+    // update built on such a value is fiction, and the iteration cannot tell
+    // which of its evaluations were affected, so a step during which the tier
+    // fired at all is not certifiable.  The counter is thread-local and the
+    // solver is single-threaded, so the delta across this attempt is exactly
+    // this attempt's count.
     let at_entry = get_solver_diagnostics().state_ph_fallback_count.last_resort;
     let mut result = attempt_inner(ctx, state, options, ov)?;
     let fallbacks = get_solver_diagnostics().state_ph_fallback_count.last_resort - at_entry;
@@ -1296,10 +1391,19 @@ impl Newton<'_> {
         let dof = &self.kernel.dof;
         let n_var = dof.n_var;
         let mut jsc: Option<Vec<Vec<f64>>> = None;
-        // Genuine PTC: add 1/Δτ to scaled diagonals that are structurally
-        // small (|diag| < 1).  Sign: a mass row's missing storage enters its P
-        // diagonal NEGATIVELY (pseudo-time sign: net inflow raises P); the
-        // other rows keep the historical +1/Δτ.
+        // Genuine PTC: add 1/Δτ to scaled diagonals that are
+        // structurally small or zero (pressure mass-balance rows and any
+        // stiff momentum rows).  Well-conditioned rows (|diag| >= 1) are
+        // left untouched so easy problems keep their fast Newton path.
+        // The shift goes into a COPY: `jscaled` is reused by the next retry, and
+        // the threshold is judged on the UNSHIFTED diagonal.
+        //
+        // Sign: a mass row is Σṁ_in − d(ρV)/dt, so the storage it lacks in a
+        // steady solve enters its P diagonal NEGATIVELY (−V ∂ρ/∂P / Δτ).  That
+        // is the pseudo-time sign for the mass rows: net inflow raises the
+        // node pressure.  A positive shift there runs pseudo-time backwards —
+        // net inflow LOWERS P — and drives a node fed by a choked orifice to
+        // the pressure floor.  The other rows keep the historical +1/Δτ.
         if let Some(tau) = ptc_tau
             && tau > 0.0
         {
@@ -1315,9 +1419,16 @@ impl Newton<'_> {
             }
             jsc = Some(m);
         }
-        // A pressure column with no entry at all (a node every incident
-        // branch of which is a compressible orifice choked INTO it): give the
-        // mass row a unit pseudo-storage of the physical sign.
+        // A pressure column with no entry at all: no residual depends on this
+        // node's pressure (a node whose every incident branch is a compressible
+        // orifice choked INTO it — downstream pressure has no effect on choked
+        // flow).  The steady Jacobian is then exactly singular, and the dense
+        // solver's 1e-14 pivot fixes the step's direction by the sign of
+        // round-off; with a positive pivot it is the backwards-pseudo-time
+        // direction above.  Give the mass row a unit pseudo-storage of the
+        // physical sign instead, so the node pressure moves with its net
+        // inflow (by at most ~one column scale per iteration).  Only a column
+        // the solver would hit as a zero pivot anyway is touched.
         for k in 0..n_var {
             if dof.kind_of(k) != DofKind::P {
                 continue;
@@ -1391,11 +1502,14 @@ impl Newton<'_> {
             for k in 0..n {
                 let mut step = 1.0 * self.relax * dx_try[k];
                 if self.kinetic_energy {
-                    // Compressible mode: limit each iteration to a 20 %
-                    // pressure move, a bounded ṁ move and a 20 % temperature
-                    // move — pure damping (the discrete equations of a
-                    // near-choked duct admit spurious mixed sub/supersonic
-                    // roots).
+                    // Compressible mode: the discrete equations of a near-choked
+                    // duct admit spurious mixed subsonic/supersonic roots.  An
+                    // unclamped Newton step can throw an interior node's pressure
+                    // across the sonic transition into the wrong root's basin (and
+                    // the residual there is just as small, so it certifies).  Limit
+                    // each iteration to a 20 % pressure move, a bounded ṁ move and
+                    // a 20 % temperature move — pure damping, the converged
+                    // solution is unchanged.
                     let kind = self.kernel.dof.kind_of(k);
                     if kind == DofKind::P {
                         let max_step = 0.2 * js_max(self.x[k].abs(), 1e3);
@@ -1469,12 +1583,21 @@ impl Newton<'_> {
                     let max_step = js_min(js_max(self.x[k].abs(), 0.1) * 0.5, 10.0);
                     step = js_max(-max_step, js_min(max_step, step));
                 } else if !self.use_extended_system {
+                    // For extended-system h variables (the branch below) the
+                    // backtracking line search controls the step size rather
+                    // than this small fixed bound: the h equation can be stiff
+                    // (dh ~1e5 J/kg needed), and clamping to 5e3 forces
+                    // hundreds of iterations.  The bounds check below and the
+                    // line search backtrack provide the necessary safeguards.
                     let max_step = js_min(self.x[k].abs() * 0.05, 5000.0);
                     step = js_max(-max_step, js_min(max_step, step));
                 } else {
-                    // Extended system: clamp the h-step to avoid overshooting
-                    // across the dome, with a floor so a near-zero h can
-                    // still escape the clamped region.
+                    // Extended system: clamp h-step to avoid overshooting
+                    // across the dome, but allow larger steps than the
+                    // segregated path.  Use a floor so that when h is near
+                    // zero the solver can still escape the clamped region
+                    // (e.g. crossing from positive h to negative h in the
+                    // two-phase dome).
                     let max_step = js_min(js_max(self.x[k].abs(), 1000.0) * 0.5, 50000.0);
                     step = js_max(-max_step, js_min(max_step, step));
                 }
@@ -1649,23 +1772,57 @@ fn attempt_inner(
         .max_outer
         .or(options.max_outer)
         .unwrap_or(MAX_OUTER_DEFAULT);
-    // Lagged closure fluid state: the h correlations read the fluid state of
-    // the start of this (sub)step and the CURRENT wall temperature.
+    // Lagged closure fluid state (settings.closure_fluid_state = "lagged"):
+    // the h correlations read the fluid state of the start of this (sub)step
+    // — prev_state, the accepted state the step's storage terms are taken
+    // from (the initial state on the first step; the start of the half step
+    // under adaptive step-doubling; the same state for every retry tier) —
+    // and the CURRENT wall temperature.  Within the step h then depends only
+    // on the wall iterate.  h stays frozen inside each inner Newton solve
+    // either way (no h derivative enters the Jacobian), so nothing else
+    // changes.  Steady solves (no dt / prev_state) are unaffected.
     let lagged = if options.closure_fluid_state == Some(ClosureFluidState::Lagged) && dt.is_some() {
         prev_state
     } else {
         None
     };
+    // Extended system: for real-fluid transient single-phase, solve [P, mdot, h]
+    // simultaneously.  The 3×3 Jacobian is ill-conditioned in the two-phase dome
+    // because density collapses and the FD derivatives become noisy, so we fall
+    // back to the segregated (Picard-like) outer loop for dome nodes.
+    // Assigned (with h_relax) at the top of every outer iteration for
+    // real-fluid transient solves; false otherwise.
     let mut any_node_two_phase = false;
-    // For steady real-fluid h-updates, full relaxation is stable (the energy
-    // balance is linear in h when P/ṁ are frozen).  Transient real-fluid
-    // solves reassign it every outer iteration.
+    // For steady real-fluid h-updates, full relaxation is stable because the
+    // energy balance is linear in h when P/ṁ are frozen.  Under-relaxation was
+    // causing 40+ outer iterations to hit the 1e-7 tolerance.  For transient
+    // real-fluid solves the value is reassigned at the top of every outer
+    // iteration (heavy under-relaxation, 0.1, only while a node is in the
+    // two-phase dome) — see the any_two_phase_node refresh in the outer loop
+    // below.
     let mut h_relax = 1.0;
     let use_extended_system = ctx.is_real_fluid && dt.is_some();
     let use_coupled_h = use_coupled_h_mode(ctx, dt);
-    // Either coupled Newton system running IN TRANSIENT (the grind-detection
-    // bails apply to both).
+    // Either coupled Newton system running IN TRANSIENT: the real-fluid
+    // extended system, or use_coupled_h's now-transient-capable analytic path
+    // (a reacting junction's closure row, in particular — see the doc comment
+    // at use_coupled_h_mode). Both are large, expensive-per-iteration systems
+    // (every node carries an energy column) that a hopeless step can grind on
+    // for the full max_iterations/max_outer budget with no other guard: the
+    // three grind-detection bails below were written when only the real-fluid
+    // extended system could reach this loop with dt defined, so they gated on
+    // ctx.isRealFluid/useExtendedSystem specifically. A steady coupled-h solve
+    // doesn't need this — a hopeless STEADY solve just returns non-converged
+    // once — but a hopeless TRANSIENT step left ungated burns the entire
+    // budget every single timestep of a run.
     let transient_coupled_system = use_extended_system || (use_coupled_h && dt.is_some());
+    // certify_after_coupling (EXPERIMENTAL, opt-in): when on, the certifying
+    // scaled residual is re-measured AFTER the correlation h-map update and
+    // wall re-solve of each outer iteration, and the best-outer / hopeless-step
+    // bookkeeping tracks that post-coupling value (the pre-coupling inner-Newton
+    // residual converges against the PREVIOUS outer's coupling and would
+    // falsely certify — the energy-certification finding).  Only meaningful
+    // for the extended system (real-fluid transient).
     let check_after_coupling = options.certify_after_coupling && use_extended_system;
     let dof = DofMap::uniform(ctx, use_extended_system, use_coupled_h);
     let n_var = dof.n_var;
@@ -1746,6 +1903,9 @@ fn attempt_inner(
     if use_extended_system {
         // Explicit enthalpy predictor for each internal node: keep the
         // previous enthalpy plus the Pv work term, and let Newton correct it.
+        // For high-pressure real fluids h and u differ significantly
+        // (h = u + P/ρ), so using RHS/m_prev (= u) as the h guess would place
+        // the initial iterate far from the physical solution.
         for &node in &dof.energy_nodes {
             let n = &ctx.nodes[node];
             let fluid = &ctx.node_fluid[node];
@@ -1764,9 +1924,15 @@ fn attempt_inner(
                 clamp_to_valid_ph_for(&**fluid, x[dof.pressure_col(node).unwrap()], h_guess);
             x[dof.energy_col(node).unwrap()] = ch;
         }
-        // The ṁ variables keep the previous iterate (a mass-balance
-        // predictor can set ṁ → 0 for orifices, making the Jacobian
-        // singular).
+        // For the extended system we keep the previous mdot as the warm-start
+        // rather than overwriting it with the mass-balance predictor.  The
+        // mass-balance predictor can set mdot→0 for orifices (where the flow is
+        // driven by ΔP, not by density changes), making the 3×3 Jacobian singular
+        // at mdot=0 because d(dP)/dmdot=0 for incompressible orifices.  Keeping
+        // the previous iterate avoids this singular start and lets the Newton
+        // method correct mdot from the momentum balance directly.
+        // (The mdot variables were already initialised from state.mdots at the
+        // warm-start above, so no further action is needed here.)
         if let Some(ws) = &ov.energy_warm_start {
             for &(node, h) in ws {
                 let Some(col) = dof.energy_col(node) else {
@@ -1801,6 +1967,11 @@ fn attempt_inner(
         start_t[node] = prev_state.map_or(state.node_t[node], |p| p.node_t[node]);
     }
 
+    // Row floors for the CERTIFYING scaled residual: mass rows in kg/s, every
+    // other row (momentum in Pa, extended-system energy in W) on the coarse
+    // floor.  Deliberately separate from the Newton row scaling sr above —
+    // that exists to condition the linear solve and leaves the exact step
+    // invariant, whereas this judges whether a step may be called converged.
     let certifying_row_floor = |dof: &DofMap, row: usize| -> f64 {
         if dof.kind_of(row) == DofKind::P {
             CERTIFY_FLOOR_MASS
@@ -1827,17 +1998,44 @@ fn attempt_inner(
         }
         acc.sqrt()
     };
+    // Row-floor-scaled residual norm achieved by the MOST RECENT inner loop.
+    // Unlike final_residual (which is only updated when the inner loop meets
+    // tol and otherwise stays at the 1e99 sentinel), this always reflects the
+    // true convergence of the current iterate on a dimensionless, physically
+    // meaningful scale, and it gates the transient real-fluid convergence
+    // flag below (residual-certification fix for the chilldown parked-state
+    // bug, where steps with ~1e4 W energy residuals were certified as
+    // converged).
     let mut last_inner_best_res_scaled = 1e99;
     let mut return_residual = 1e99;
+    // Consecutive settled outer iterations without inner-Newton convergence
+    // (legacy state-motion stall test, NON-extended paths only — the extended
+    // system uses the residual-trend detector at the bottom of the outer
+    // loop).  Used to break out instead of grinding to max_outer.
     let mut stalled_outers = 0usize;
+    // Hopeless-step detection: best scaled residual seen so far and the outer
+    // index it was last improved on (by > 2 %).  A step that cannot converge
+    // (e.g. the emergent-venturi no-root discretisation) crawls at < 2 % per
+    // outer without ever reaching the convergence bar; break out after a few
+    // outers of no improvement instead of burning the full max_outer budget.
     let mut scaled_best_ever = 1e99;
     let mut scaled_best_outer = 0usize;
+    // Most-converged outer iterate (scaled residual of the inner Newton's
+    // best point).  Restored on a non-converged exit so the returned state is
+    // the best discrete solution found, and its scaled value gates the
+    // converged flag.
     let mut best_outer_scaled = 1e99;
     let mut best_outer_raw = 1e99;
     let mut best_outer_state: Option<StepState> = None;
     let mut best_outer_pending = false;
 
-    // PTC (pseudo-transient continuation) for steady real-fluid solves.
+    // PTC (pseudo-transient continuation) state for steady real-fluid solves.
+    // Adds 1/Δτ directly to each scaled diagonal to regularize stiff/choked-
+    // flow cases.  Global Δτ ensures pressure variables (structural zero
+    // diagonal, zero residual by mass conservation) grow alongside the
+    // momentum variables, rather than staying pinned at the initial small
+    // value.  Δτ grows via SER as the residual drops, recovering exact Newton
+    // at Δτ → ∞.
     let ptc_active = dt.is_none()
         && ctx.is_real_fluid
         && options.steady_solver.unwrap_or(SteadySolverKind::Ptc) != SteadySolverKind::Direct;
@@ -1875,8 +2073,12 @@ fn attempt_inner(
         }
     }
 
-    // Exact limit-cycle detection: restricted to configurations whose
-    // outer-to-outer carried state is fully captured by the snapshot.
+    // Exact limit-cycle detection (outer_cycle).  Restricted to the
+    // configurations whose outer-to-outer carried state is fully captured by
+    // snapshot_outer_carry below: the transient real-fluid extended system with
+    // no species transport, no reacting junctions (their product-gas swap
+    // mutates ctx), no per-outer progress callback (it would be called fewer
+    // times) and the default pre-coupling certification bookkeeping.
     let mut cycle_detector = if outer_cycle_short_circuit_enabled()
         && use_extended_system
         && dt.is_some()
@@ -1940,6 +2142,18 @@ fn attempt_inner(
             state,
             prev_state,
         };
+        // ── Inner Newton loop over x = [P, ṁ (, h)] ─────────────────────────
+        //
+        // `best_res_norm` is the RAW ‖R‖₂, which sums rows in different units
+        // (mass kg/s, momentum Pa, energy W).  It is therefore not a physically
+        // meaningful measure of convergence — the momentum and energy rows
+        // dominate it by their own magnitudes — and `best_res_norm < tol` is used
+        // only as an inner-loop STOPPING rule, where a value that small means
+        // every row is small in every unit and stopping is certainly safe.  What
+        // certifies a step is the row-floor-scaled norm computed below
+        // (`last_inner_best_res_scaled`, floors from certifyingRowFloor); the raw tol
+        // is unreachable for stiff real-fluid steps, which is exactly why the
+        // scaled bar exists.
         let mut best_res_norm = 1e99;
         let mut best_x = nw.x.clone();
         let mut best_raw_norm = 1e99;
@@ -1947,6 +2161,12 @@ fn attempt_inner(
         let mut accepted_on_raw_norm = false;
         let mut consecutive_no_progress = 0usize;
         let mut best_history: Vec<f64> = Vec::new();
+        // Residual at the accepted trial point.  The trial evaluation already
+        // computed R(xtrial) and X then BECOMES xtrial, so this is the next
+        // iteration's base residual; recomputing it would spend a full residual
+        // evaluation (and, for a real fluid, a round of property flashes) per
+        // inner iteration on a bit-identical result.  Left None whenever X
+        // moves by any route that did not evaluate its residual.
         let mut pending_r: Option<Vec<f64>> = None;
 
         let mut accept_on_raw = |nw: &mut Newton<'_>,
@@ -2042,8 +2262,13 @@ fn attempt_inner(
                 res?;
             }
 
-            // Column scaling by what the column HOLDS, row scaling by the
-            // conservation law the row expresses.
+            // Scaling factors depend on X and R, which are fixed during a single
+            // inner-loop iteration.  Compute them once so the PTC retry loop can
+            // reuse them with different Jacobians.
+            // Column scaling by what the column HOLDS, and row scaling by the
+            // conservation law the row expresses — rows share the column layout
+            // (mass rows sit opposite P columns, momentum rows opposite ṁ, energy
+            // rows opposite the energy block), so one kind lookup serves both.
             let dof = &nw.kernel.dof;
             nw.sx = vec![1.0; n_var];
             nw.sr = vec![1.0; n_var];
@@ -2060,7 +2285,10 @@ fn attempt_inner(
                 nw.sr[i] = match dof.kind_of(i) {
                     // Mass rows [kg/s].
                     DofKind::P => js_max(js_max(1e-6, nw.r[i].abs()), CERTIFY_FLOOR_MASS),
-                    // Coupled energy rows arrive dimensionless.
+                    // Coupled-compressible energy rows are already divided by the
+                    // node's stagnation-enthalpy throughput in the kernel, so they
+                    // arrive dimensionless and O(1).  The 1e4 floor the momentum
+                    // rows need would flatten them against every other row.
                     DofKind::T => js_max(1.0, nw.r[i].abs()),
                     DofKind::H => {
                         if use_coupled_h {
@@ -2122,7 +2350,12 @@ fn attempt_inner(
                     let (dx, _, _) = nw.scale_and_solve(None);
                     let result = nw.try_step(&io, &dx)?;
                     if result.threw {
-                        // The trial's residual could not be evaluated: reject.
+                        // The trial's residual could not be evaluated, so its norm is
+                        // unknown.  Accepting it would move X to a point nothing has
+                        // measured and record the CURRENT norm as that point's — the
+                        // iteration then either grinds on a worse iterate or fails at the
+                        // top of the next one and reverts to best_x anyway.  Rejecting
+                        // lands on that same best_x one iteration earlier.
                         step_accepted = false;
                     } else {
                         trial_norm = result.trial_norm;
@@ -2181,7 +2414,16 @@ fn attempt_inner(
                 nw.x.copy_from_slice(&xtrial);
                 let mut bail = false;
                 if trial_norm < best_res_norm {
-                    // Count only SIGNIFICANT improvement as progress.
+                    // Count only SIGNIFICANT improvement as progress: a stuck
+                    // iteration can otherwise reset the no-progress counter
+                    // forever with ~1e-5-relative crawl steps (the
+                    // emergent-venturi no-root grind: 100+ iterations of
+                    // 7e-5-relative improvements after the descent is done).
+                    // The threshold is far below what a converging Newton
+                    // iteration produces (orders of magnitude), and the
+                    // still-far-from-the-bar gate below protects
+                    // near-converged grinds, so convergence paths are
+                    // unaffected.
                     let rel_improve = (best_res_norm - trial_norm) / js_max(best_res_norm, 1e-300);
                     best_res_norm = trial_norm;
                     best_x.copy_from_slice(&nw.x);
@@ -2248,7 +2490,23 @@ fn attempt_inner(
                 nw.x.copy_from_slice(&best_x);
                 break;
             }
-            // Hopeless inner grind (sliding window, §3.1).
+            // Hopeless inner grind: far from convergence and not improving
+            // (< 10 % over the last HOPELESS_INNER_WINDOW iterations).
+            // Converging Newton sequences descend many orders of magnitude
+            // faster than this once they engage, so the break can only fire on
+            // steps that are not going to converge this outer — stopping the
+            // grind just makes the retry cascade cheaper (it bounds the
+            // emergent-venturi no-root case, which otherwise burns the full
+            // max_iterations budget per outer).
+            //
+            // The reference is the best norm from HOPELESS_INNER_WINDOW
+            // iterations ago, so the window SLIDES (docs/solver-convergence.md
+            // §3.1).  A single anchored mark (the earlier form, captured once at
+            // iteration 15) is a 20-iteration window only on its first
+            // evaluation: by iteration 100 it compares against 85 iterations of
+            // history, and any early descent it recorded keeps excusing an
+            // arbitrarily long flat grind afterwards.  At the first evaluation
+            // the two forms agree exactly.
             if best_history.len() <= iter {
                 best_history.resize(iter + 1, f64::NAN);
             }
@@ -2273,8 +2531,14 @@ fn attempt_inner(
         } else {
             best_res_norm
         };
-        // Row-floor-scaled residual of the inner loop's best point, computed
-        // FRESH at the restored best X.
+        // Row-floor-scaled residual norm of the inner loop's best point, for the
+        // transient convergence flag below.  Computed FRESH at the
+        // restored best_x because best_res_norm can also improve via the
+        // accepted-step update inside the inner loop (where the trial's
+        // residual vector is not retained), so a cached scaled value can go
+        // stale.  One extra residual evaluation per outer iteration (the inner
+        // loop performs hundreds).  Coupling settling between Picard outer
+        // iterations is governed separately by the maxDeltaT < fluid_tol check.
         if dt.is_some() && best_res_norm < 1e99 {
             let mut rb = Vec::new();
             last_inner_best_res_scaled = match nw.kernel.compute_residual(&io, &nw.x, &mut rb) {
@@ -2373,7 +2637,14 @@ fn attempt_inner(
             state.node_p[ctx.internal_nodes[i]] = x[i];
         }
 
-        // ── Reacting-junction product-gas property lag (Picard) ─────────
+        // ── Reacting-junction product-gas property lag (Picard) ─────────────
+        // T0 itself is coupled inside the Newton residual (kernel.ts); only the
+        // weakly-sensitive property closure (R, γ, μ, cp) of each junction's
+        // product continuum is refreshed here, from the model at the
+        // just-published (Pc, per-role ṁ).  The swap goes through the LIVE
+        // named-fluid map backing fluidAssignment, so the property refresh
+        // below and the next inner Newton read the updated gas.  The largest
+        // relative parameter change gates certification (settle criterion).
         let mut max_junction_param_delta = 0.0;
         let mut swapped: Vec<String> = Vec::new();
         if !ctx.junctions.is_empty() && ctx.has_named_fluids {
@@ -2422,8 +2693,11 @@ fn attempt_inner(
         }
 
         refresh_node_properties(ctx, state)?;
-        // A product-fluid swap re-interprets h = cp·T: the persistent unknown
-        // vector must follow the re-derived state.nodeH.
+        // A product-fluid swap re-interprets h = cp·T.  refresh_node_properties
+        // above re-derived state.node_h from the (continuous) temperature under
+        // the NEW cp; the inner Newton's persistent unknown vector must follow,
+        // or the next outer warm-starts from enthalpies that decode to
+        // (cp_old/cp_new)-scaled temperatures and can strand the Newton.
         if !swapped.is_empty() && use_coupled_h {
             for &node in &kernel.dof.energy_nodes {
                 let named = ctx.nodes[node].config.fluid.as_deref();
@@ -2451,8 +2725,15 @@ fn attempt_inner(
             max_delta_solid_t = res.max_delta_t;
         }
 
-        // certifyAfterCoupling (opt-in): re-measure the scaled residual at the
-        // POST-wall-solve / POST-h-map state.
+        // certify_after_coupling (opt-in): re-measure the scaled residual at the
+        // POST-wall-solve / POST-h-map state.  X still holds the inner Newton's
+        // best point; state.solid_t and kernel.conductor_h_map now reflect this
+        // outer's coupling, so compute_residual(X) measures the residual at the
+        // actual candidate-certified state.  This replaces the pre-coupling
+        // metric for certification, best-outer tracking, and hopeless-step
+        // detection (the pre-coupling value converges against the previous
+        // outer's coupling and would falsely certify — the certification-lag
+        // finding).
         if check_after_coupling {
             let io = KernelIo {
                 ctx,
@@ -2493,10 +2774,14 @@ fn attempt_inner(
             best_outer_state = Some(state.clone());
         }
 
-        // ── Convergence certification and stall detection ────────────────
-        // The two per-node energy deltas live in different units and are
-        // judged against ONE fluidTol: ΔT is mapped through T_TO_H_SCALE in a
-        // real-fluid network.
+        // ── Convergence certification and stall detection ────────────────────
+        // The two per-node energy deltas live in different units (Δh in J/kg,
+        // ΔT in K) and are judged against ONE fluid_tol below.  In a real-fluid
+        // network fluid_tol is tol·1e7 (h-scale) and in an analytic network
+        // tol·1e3 (T-scale) — a 1e4 J·kg⁻¹·K⁻¹ factor, cp-magnitude, so mapping
+        // ΔT through it preserves BOTH historical bars exactly: pure networks
+        // see one term and the identical test, mixed networks require each
+        // class to meet its own bar.
         let max_delta_fluid = if ctx.is_real_fluid {
             js_max(max_delta_fluid_h, max_delta_fluid_t * T_TO_H_SCALE)
         } else {
@@ -2532,26 +2817,68 @@ fn attempt_inner(
         } else {
             tol * SETTLE_FACTOR_ANALYTIC
         };
-        // Every TRANSIENT step certifies on the row-floor scaled residual of
-        // its best inner iterate (< tol·1e3); steady solves insist on the raw
-        // tol (legacy steady: the CURRENT outer's inner residual, not the
-        // sticky final residual).
+        // Every TRANSIENT step, whatever the EOS, certifies on the row-floor
+        // scaled residual of its best inner iterate: scaled norm < tol*1e3,
+        // the scaled-norm analogue of the state-settling fluid_tol used
+        // below.  The raw-norm tol is unreachable for stiff steps (it would
+        // require sub-µW energy residuals), which is why the legacy code
+        // bypassed the residual check for transient entirely — and thereby
+        // hid the subcooled-chilldown parked-state bug, where a stalled inner
+        // Newton with ~2.5e4 W of energy imbalance (scaled norm ~1.3) was
+        // certified as converged.  Genuinely converged steps sit at the
+        // FD-Newton noise floor (scaled ~1e-5…1e-4, i.e. ~1 W energy
+        // imbalance); stalled steps sit at scaled ~0.1…10 — a ~1000×
+        // separation, so the bar is robust to its exact placement.
+        // Non-real-fluid transients kept the bypass for a while longer on the
+        // argument that a small dt keeps the state near the previous
+        // solution; that argument bounds the ERROR of an unconverged step,
+        // not the claim that it converged, so it too now certifies on the
+        // scaled residual.  Steady solves (dt = None) insist on the raw tol,
+        // to avoid garbage temperature updates from unconverged
+        // mass/momentum residuals.
         let inner_converged = if dt.is_some() {
             last_inner_best_res_scaled < tol * CERTIFY_SCALED_BAR_FACTOR
         } else if ctx.is_real_fluid {
             final_residual < tol
         } else {
+            // Legacy steady: judge by the CURRENT outer's inner residual, not
+            // the sticky final_residual — an inner loop that converged at an
+            // early outer iteration must not certify a later outer whose
+            // Newton drifted (observed as a certified supersonic "shock
+            // train" in the compressible duct validation).
             return_residual < tol
         };
+        // Reacting junctions: the product-gas property lag must have settled
+        // — a residual measured against properties that materially moved
+        // this outer iteration must not certify (see
+        // JUNCTION_PARAM_SETTLE_REL).
         let junctions_settled = max_junction_param_delta < JUNCTION_PARAM_SETTLE_REL;
         if max_delta_t < fluid_tol && inner_converged && junctions_settled {
             outer_converged = true;
             break;
         }
         // ── Outer-loop non-convergence detection ────────────────────────
-        // Extended system: ONE residual-trend trigger, above-bar only: the
-        // best certifying scaled residual has not improved by > 2 % for
-        // OUTER_PROGRESS_PATIENCE outers.  Non-extended paths keep the legacy
+        // Extended system (transient real-fluid): judge by the RESIDUAL TREND
+        // of the certifying scaled residual, never by state motion.
+        // Rationale (measured, docs/solver-convergence.md): near the
+        // saturated-liquid dome edge a converging coupled Picard iteration
+        // legitimately moves the state by less than fluid_tol per outer while
+        // the residual descends geometrically (~0.83/outer, no floor,
+        // certifying around outer ~19–25 on the subcooled-chilldown trailing
+        // steps); the legacy state-motion stall test killed those at outer
+        // ~9–25, ~0.5 kW short of the bar, and the 5-outer hopeless rule
+        // killed the converging t = 90 s step mid-bump.
+        //
+        // The detector has ONE trigger, above-bar only: the best certifying
+        // scaled residual has not improved by > 2 % for
+        // OUTER_PROGRESS_PATIENCE outer iterations (scaled_best_outer records
+        // the last material improvement).  Any descent faster than ~2 % per
+        // 14 outers resets the clock every window and is never cut off — the
+        // iteration grinds as long as it is converging.  A flat no-root grind
+        // trips it; a limit cycle trips it ~14 outers after its envelope
+        // minimum is first visited (a cycle's minimum never improves
+        // afterwards — envelope stagnation IS the cycle signature).
+        // Iteration caps are unchanged.  Non-extended paths keep the legacy
         // state-motion stall test.
         if use_extended_system {
             if last_inner_best_res_scaled > tol * CERTIFY_SCALED_BAR_FACTOR
@@ -2561,6 +2888,11 @@ fn attempt_inner(
                 break;
             }
         } else if max_delta_t < fluid_tol && junctions_settled {
+            // Legacy stalled-step test (non-extended paths): the state
+            // stopped moving but the inner Newton did not meet tolerance.  A
+            // still-moving junction property lag is NOT a stall — the
+            // properties keep the residual moving, so let the iteration
+            // continue.
             stalled_outers += 1;
             if stalled_outers >= 3 {
                 outer_converged = false;
@@ -2569,8 +2901,14 @@ fn attempt_inner(
         } else {
             stalled_outers = 0;
         }
-        // Soft convergence for real-fluid single-phase (current outer's
-        // residual, not the sticky one).
+        // Soft convergence for real-fluid single-phase: if the inner loop is
+        // well-converged and the outer loop change is within a reasonable
+        // bound, accept it to avoid limit cycles caused by strong P-T-h
+        // coupling.  Skip for two-phase where h_relax is already very tight
+        // and accuracy matters more.  Uses the CURRENT outer's residual
+        // (return_residual), not the sticky final_residual — a residual met
+        // at an early outer iteration must not certify a later outer whose
+        // inner loop drifted far from convergence.
         if ctx.is_real_fluid
             && !any_node_two_phase
             && outer >= 5
@@ -2610,10 +2948,23 @@ fn attempt_inner(
                 t_picard_damp.as_ref(),
             );
             if let Some(j) = det.record(outer, snap) {
-                // The end-state of `outer` equals that of outer j: replay is
-                // provably outcome-neutral when the orbit starts at j+1 ≥ 5,
-                // stays at or below the bar and recorded no last-resort
-                // fallback.
+                // The end-state of `outer` equals that of outer j: outers
+                // outer+1, outer+2, … would replay j+1 … outer verbatim until
+                // max_outer.  Short-circuit only when that replay provably cannot
+                // change the outcome, i.e. when the orbit
+                //   • starts at j+1 ≥ 5, so the outer ≥ 5 soft-convergence test has
+                //     already been evaluated (and failed) on every orbit member;
+                //   • stays at or below the certifying bar throughout, so the
+                //     above-bar residual-trend detector (the only outer-index-
+                //     dependent exit) can never fire;
+                //   • recorded no last-resort property fallback (that global count
+                //     is reported per attempt as propertyFallbacks).
+                // The convergence test failed on every member, and no member can
+                // improve the best-outer bookkeeping again (strict <), so running on
+                // would end at max_outer with the state restored from bestOuterState
+                // — exactly what the post-loop code below does after this break.
+                // Only the per-outer counters of the skipped replay remain; they are
+                // accumulated here so the reported values are identical too.
                 let period = outer - j;
                 let mut replayable = j + 1 >= 5 && best_outer_state.is_some();
                 let mut m = j + 1;
@@ -2646,8 +2997,13 @@ fn attempt_inner(
 
     let hit_outer_cap = !outer_converged && outers_run >= max_outer;
 
-    // Non-converged exit: restore the most-converged outer iterate found and
-    // judge the converged flag by the same bar.
+    // Non-converged exit (stalled / hopeless / max_outer): restore the
+    // most-converged outer iterate found (its residual is measured against
+    // its own final coupling), and judge the converged flag by the same bar.
+    // For the limit-cycling dome-edge steps this rescues a fully-converged
+    // Picard iterate that the oscillating later outers would have buried;
+    // for unsolvable steps (no root within reach) the best iterate
+    // is still far above the bar and the flag stays false.
     if !outer_converged && let Some(best) = &best_outer_state {
         state.copy_from(best);
         return_residual = best_outer_raw;
