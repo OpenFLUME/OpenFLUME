@@ -27,7 +27,7 @@ impl Default for Tolerances {
         Tolerances {
             rel: 1e-6,
             sci_noise_below: 1e-6,
-            volatile: vec!["takes about".into(), "wall time of".into()],
+            volatile: vec!["takes about".into(), "wall time of".into(), "of solver time".into()],
         }
     }
 }
