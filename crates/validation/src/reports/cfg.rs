@@ -61,3 +61,9 @@ pub fn run_steady(config: &NetworkConfig) -> Result<SteadyResult> {
     }
     Ok(res)
 }
+
+/// Solve without requiring convergence (the compressible report records the
+/// `converged` flag in its table instead of aborting).
+pub fn run_steady_unchecked_converged(config: &NetworkConfig) -> Result<SteadyResult> {
+    solve_steady(config)
+}
