@@ -31,7 +31,12 @@ fn row_config(id: &str, inertia: bool, restriction: f64, end_time: f64) -> Netwo
         driving_pressure: Some(p.driving_pressure.pa),
         outlet_pressure: Some(101325.0),
         fluid_name: Some(
-            if p.fluid == ChilldownFluid::Lh2 { "ParaHydrogen" } else { "Nitrogen" }.into(),
+            if p.fluid == ChilldownFluid::Lh2 {
+                "ParaHydrogen"
+            } else {
+                "Nitrogen"
+            }
+            .into(),
         ),
         inlet_temperature: p.subcooled_at_temperature.as_ref().map(|t| t.k),
         end_node_layout: Some(w.end_node_layout),
@@ -40,7 +45,11 @@ fn row_config(id: &str, inertia: bool, restriction: f64, end_time: f64) -> Netwo
         longitudinal_inertia: Some(inertia),
         inlet_restriction_k: Some(restriction),
         initial_temperature: Some(initial_wall_temperature_for_point(p).k),
-        dt: Some(if p.fluid == ChilldownFluid::Lh2 { NBS_TIME_STEP_S.lh2 } else { NBS_TIME_STEP_S.ln2 }),
+        dt: Some(if p.fluid == ChilldownFluid::Lh2 {
+            NBS_TIME_STEP_S.lh2
+        } else {
+            NBS_TIME_STEP_S.ln2
+        }),
         end_time: Some(end_time),
         time_stepping: Some("fixed"),
         ..Default::default()
@@ -49,7 +58,13 @@ fn row_config(id: &str, inertia: bool, restriction: f64, end_time: f64) -> Netwo
 }
 
 fn solve(id: &str, inertia: bool, end_time: f64) -> TransientResult {
-    solve_transient(&row_config(id, inertia, NBS_LINE_FLOW_MODEL.inlet_restriction_k, end_time)).unwrap()
+    solve_transient(&row_config(
+        id,
+        inertia,
+        NBS_LINE_FLOW_MODEL.inlet_restriction_k,
+        end_time,
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -59,7 +74,7 @@ fn the_inlet_restrictions_pressure_drop_is_k_mdot_abs_mdot_over_2_rho_a_squared(
     let m = &res.branches["pipe0"].mdot;
     let mut checked = 0;
     for k in 1..m.len() {
-        if !(m[k] > 1e-3) {
+        if m[k].is_nan() || m[k] <= 1e-3 {
             continue;
         }
         let dp = res.nodes["f0"].pressure[k] - res.nodes["f1"].pressure[k];
@@ -91,7 +106,12 @@ fn longitudinal_inertia_changes_the_solution_and_converges() {
 fn subcooled_ln2_61_74_psia_no_stalled_step_with_the_inlet_restriction() {
     let res = solve("subLN2-P61.74", true, 60.0);
     assert!(res.converged);
-    let stalled = res.step_residuals_scaled.iter().flatten().filter(|&&x| x > 0.01).count();
+    let stalled = res
+        .step_residuals_scaled
+        .iter()
+        .flatten()
+        .filter(|&&x| x > 0.01)
+        .count();
     assert_eq!(stalled, 0);
 }
 
@@ -99,6 +119,11 @@ fn subcooled_ln2_61_74_psia_no_stalled_step_with_the_inlet_restriction() {
 fn subcooled_ln2_74_97_psia_the_dome_edge_step_at_t_85_s_converges() {
     let res = solve("subLN2-P74.97", true, 100.0);
     assert!(res.converged);
-    let stalled = res.step_residuals_scaled.iter().flatten().filter(|&&x| x > 0.01).count();
+    let stalled = res
+        .step_residuals_scaled
+        .iter()
+        .flatten()
+        .filter(|&&x| x > 0.01)
+        .count();
     assert_eq!(stalled, 0);
 }

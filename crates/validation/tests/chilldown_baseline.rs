@@ -16,15 +16,18 @@ use std::sync::OnceLock;
 use openflume_core::fluids::{FluidModel, RealFluid};
 use openflume_core::schema::{NetworkConfig, TransientResult};
 use openflume_validation::chilldown_metric::{
-    ChilldownMetricInput, ChilldownMetricResult, predicted_chilldown_time, predicted_chilldown_time_sweep,
+    ChilldownMetricInput, ChilldownMetricResult, predicted_chilldown_time,
+    predicted_chilldown_time_sweep,
 };
 use openflume_validation::chilldown_two_phase::{ChilldownOptions, build_chilldown_two_phase};
+use openflume_validation::data::LiquidState;
 use openflume_validation::nbs_chilldown::*;
 use openflume_validation::nbs_initial_temperature::initial_wall_temperature_for_point;
-use openflume_validation::data::LiquidState;
 use openflume_validation::nbs_trace_corpus::nbs_trusted_trace_runs;
 use openflume_validation::station_interp::interpolate_trace_to_station;
-use openflume_validation::trace_baseline::{CompareRunOptions, ModelWallHistory, compare_run_traces, solve_spec_for_run};
+use openflume_validation::trace_baseline::{
+    CompareRunOptions, ModelWallHistory, compare_run_traces, solve_spec_for_run,
+};
 use serde_json::Value;
 use support::{solve_transient, to_json};
 
@@ -79,18 +82,33 @@ fn assert_no_nan(res: &TransientResult) {
 }
 
 fn pos_x(v: &Value) -> f64 {
-    v["position"]["x"].as_f64().unwrap_or_else(|| v["x"].as_f64().unwrap())
+    v["position"]["x"]
+        .as_f64()
+        .unwrap_or_else(|| v["x"].as_f64().unwrap())
 }
 
-fn wall_and_fluid(cfg: &NetworkConfig, res: &TransientResult) -> (Vec<f64>, Vec<Vec<f64>>, Vec<f64>, Vec<Vec<f64>>) {
+/// (wall x, wall traces, fluid x, fluid pressure traces)
+type WallFluidGrid = (Vec<f64>, Vec<Vec<f64>>, Vec<f64>, Vec<Vec<f64>>);
+
+fn wall_and_fluid(cfg: &NetworkConfig, res: &TransientResult) -> WallFluidGrid {
     let v = to_json(cfg);
     let solids = v["solidNodes"].as_array().unwrap();
     let nodes = v["nodes"].as_array().unwrap();
     (
         solids.iter().map(pos_x).collect(),
-        solids.iter().map(|s| res.solid_nodes.as_ref().unwrap()[s["id"].as_str().unwrap()].temperature.clone()).collect(),
+        solids
+            .iter()
+            .map(|s| {
+                res.solid_nodes.as_ref().unwrap()[s["id"].as_str().unwrap()]
+                    .temperature
+                    .clone()
+            })
+            .collect(),
         nodes.iter().map(pos_x).collect(),
-        nodes.iter().map(|n| res.nodes[n["id"].as_str().unwrap()].pressure.clone()).collect(),
+        nodes
+            .iter()
+            .map(|n| res.nodes[n["id"].as_str().unwrap()].pressure.clone())
+            .collect(),
     )
 }
 
@@ -103,7 +121,11 @@ fn run_case(point: &'static ChilldownDataPoint) -> (Case, TransientResult) {
         length: Some(NBS_CHILLDOWN_RIG.length_m),
         driving_pressure: Some(point.driving_pressure.pa),
         outlet_pressure: Some(101325.0),
-        inlet_temperature: if subcooled { point.subcooled_at_temperature.as_ref().map(|t| t.k) } else { None },
+        inlet_temperature: if subcooled {
+            point.subcooled_at_temperature.as_ref().map(|t| t.k)
+        } else {
+            None
+        },
         end_node_layout: Some(w.end_node_layout),
         end_wall_lumping: Some(w.end_wall_lumping),
         wall_material: Some(w.wall_material),
@@ -112,7 +134,11 @@ fn run_case(point: &'static ChilldownDataPoint) -> (Case, TransientResult) {
         // The report's configuration: measured initial wall temperature of the
         // run, the fluid's fixed step, a horizon of three measured chilldown times.
         initial_temperature: Some(initial_wall_temperature_for_point(point).k),
-        dt: Some(if point.fluid == ChilldownFluid::Lh2 { NBS_TIME_STEP_S.lh2 } else { NBS_TIME_STEP_S.ln2 }),
+        dt: Some(if point.fluid == ChilldownFluid::Lh2 {
+            NBS_TIME_STEP_S.lh2
+        } else {
+            NBS_TIME_STEP_S.ln2
+        }),
         end_time: Some(chilldown_horizon_s(point.experimental_chilldown_time_s)),
         time_stepping: Some("fixed"),
         ..Default::default()
@@ -123,34 +149,61 @@ fn run_case(point: &'static ChilldownDataPoint) -> (Case, TransientResult) {
     let inlet_liquid_k = if subcooled {
         point.subcooled_at_temperature.as_ref().unwrap().k
     } else {
-        nitrogen().saturation_temperature(point.driving_pressure.pa).unwrap()
+        nitrogen()
+            .saturation_temperature(point.driving_pressure.pa)
+            .unwrap()
     };
-    let case = Case { point, times: res.times.clone(), wall_x, wall_traces, fluid_x, pressure_traces, inlet_liquid_k };
+    let case = Case {
+        point,
+        times: res.times.clone(),
+        wall_x,
+        wall_traces,
+        fluid_x,
+        pressure_traces,
+        inlet_liquid_k,
+    };
     (case, res)
 }
 
 fn point(fluid: ChilldownFluid, cond: InletCondition, id: &str) -> &'static ChilldownDataPoint {
-    get_chilldown_points(fluid, cond).into_iter().find(|p| p.id == id).unwrap_or_else(|| panic!("{id}"))
+    get_chilldown_points(fluid, cond)
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap_or_else(|| panic!("{id}"))
 }
 
 fn ci_case() -> &'static (Case, TransientResult) {
     static C: OnceLock<(Case, TransientResult)> = OnceLock::new();
-    C.get_or_init(|| run_case(point(ChilldownFluid::Ln2, InletCondition::Saturated, "satLN2-P74.97")))
+    C.get_or_init(|| {
+        run_case(point(
+            ChilldownFluid::Ln2,
+            InletCondition::Saturated,
+            "satLN2-P74.97",
+        ))
+    })
 }
 
 /// 3 saturated (61.74 / 74.97 / 86.73 psia) + the matched subcooled 74.97 case.
 fn full_suite() -> &'static Vec<(Case, TransientResult)> {
     static C: OnceLock<Vec<(Case, TransientResult)>> = OnceLock::new();
     C.get_or_init(|| {
-        let mut pts: Vec<&'static ChilldownDataPoint> = get_chilldown_points(ChilldownFluid::Ln2, InletCondition::Saturated);
-        pts.push(point(ChilldownFluid::Ln2, InletCondition::Subcooled, "subLN2-P74.97"));
+        let mut pts: Vec<&'static ChilldownDataPoint> =
+            get_chilldown_points(ChilldownFluid::Ln2, InletCondition::Saturated);
+        pts.push(point(
+            ChilldownFluid::Ln2,
+            InletCondition::Subcooled,
+            "subLN2-P74.97",
+        ));
         pts.into_iter().map(run_case).collect()
     })
 }
 
 fn bracket_check(c: &Case, m: &ChilldownMetricResult) {
     let trace = interpolate_trace_to_station(&c.wall_x, &c.wall_traces, m.station_x_m).unwrap();
-    let naive = trace.iter().position(|&v| v < m.threshold_k).expect("naive crossing");
+    let naive = trace
+        .iter()
+        .position(|&v| v < m.threshold_k)
+        .expect("naive crossing");
     assert!(naive > 0);
     let t = m.time_s.unwrap();
     assert!(t > c.times[naive - 1]);
@@ -221,7 +274,10 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
             let exp = c.point.experimental_chilldown_time_s;
             let our_err = (t - exp) / exp * 100.0;
             errs.push(our_err.abs());
-            println!("  P={} psia | exp={exp}s | ours={t:.1}s ({our_err:+.1}%) | thresh={:.1}K", c.point.driving_pressure.psia, m.threshold_k);
+            println!(
+                "  P={} psia | exp={exp}s | ours={t:.1}s ({our_err:+.1}%) | thresh={:.1}K",
+                c.point.driving_pressure.psia, m.threshold_k
+            );
             // Wide band per case (gross regressions only).
             assert!(t > exp * 0.5);
             assert!(t < exp * 1.6);
@@ -235,7 +291,10 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
     #[test]
     #[ignore = "slow: TS describeSlow (RUN_SLOW=1)"]
     fn physics_chilldown_time_strictly_decreases_with_driving_pressure() {
-        let times: Vec<f64> = full_suite()[..3].iter().map(|(c, _)| c.metric(&DEFAULT_CHILLDOWN_TIME_DEFINITION).time_s.unwrap()).collect();
+        let times: Vec<f64> = full_suite()[..3]
+            .iter()
+            .map(|(c, _)| c.metric(&DEFAULT_CHILLDOWN_TIME_DEFINITION).time_s.unwrap())
+            .collect();
         for i in 1..times.len() {
             assert!(times[i] < times[i - 1], "{times:?}");
         }
@@ -243,12 +302,24 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
 
     #[test]
     #[ignore = "slow: TS describeSlow (RUN_SLOW=1)"]
-    fn subcooled_74_97_psia_finite_inside_the_wide_band_the_measured_ordering_is_a_known_deficiency() {
+    fn subcooled_74_97_psia_finite_inside_the_wide_band_the_measured_ordering_is_a_known_deficiency()
+     {
         // cases: [sat 61.74, sat 74.97, sat 86.73, sub 74.97] — matched pair is 1 vs 3.
         let cases = full_suite();
-        let sat = cases[1].0.metric(&DEFAULT_CHILLDOWN_TIME_DEFINITION).time_s.unwrap();
-        let sub = cases[3].0.metric(&DEFAULT_CHILLDOWN_TIME_DEFINITION).time_s.unwrap();
-        assert_eq!(cases[1].0.point.driving_pressure.psia, cases[3].0.point.driving_pressure.psia);
+        let sat = cases[1]
+            .0
+            .metric(&DEFAULT_CHILLDOWN_TIME_DEFINITION)
+            .time_s
+            .unwrap();
+        let sub = cases[3]
+            .0
+            .metric(&DEFAULT_CHILLDOWN_TIME_DEFINITION)
+            .time_s
+            .unwrap();
+        assert_eq!(
+            cases[1].0.point.driving_pressure.psia,
+            cases[3].0.point.driving_pressure.psia
+        );
         println!("74.97 psia: saturated={sat:.1}s subcooled={sub:.1}s");
         // The measurement is sub 100 s < sat 150 s; this N = 3 model's subcooled
         // time is LONGER than its saturated one (a documented deficiency: the
@@ -269,11 +340,26 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
     #[ignore = "slow: TS describeSlow (RUN_SLOW=1)"]
     fn definitional_sensitivity_is_computed_and_reported_not_hidden() {
         let defs = [
-            ChilldownTimeDefinition { station: Station::S4, threshold: ChilldownThreshold::AboveLocalTsat { margin_k: 15.0 } },
-            ChilldownTimeDefinition { station: Station::S4, threshold: ChilldownThreshold::AboveLocalTsat { margin_k: 30.0 } },
-            ChilldownTimeDefinition { station: Station::S4, threshold: ChilldownThreshold::AboveInletLiquid { margin_k: 15.0 } },
-            ChilldownTimeDefinition { station: Station::S4, threshold: ChilldownThreshold::Fixed { value_k: 100.0 } },
-            ChilldownTimeDefinition { station: Station::S3, threshold: ChilldownThreshold::AboveLocalTsat { margin_k: 15.0 } },
+            ChilldownTimeDefinition {
+                station: Station::S4,
+                threshold: ChilldownThreshold::AboveLocalTsat { margin_k: 15.0 },
+            },
+            ChilldownTimeDefinition {
+                station: Station::S4,
+                threshold: ChilldownThreshold::AboveLocalTsat { margin_k: 30.0 },
+            },
+            ChilldownTimeDefinition {
+                station: Station::S4,
+                threshold: ChilldownThreshold::AboveInletLiquid { margin_k: 15.0 },
+            },
+            ChilldownTimeDefinition {
+                station: Station::S4,
+                threshold: ChilldownThreshold::Fixed { value_k: 100.0 },
+            },
+            ChilldownTimeDefinition {
+                station: Station::S3,
+                threshold: ChilldownThreshold::AboveLocalTsat { margin_k: 15.0 },
+            },
         ];
         for (c, _) in &full_suite()[..3] {
             let sat = |p: f64| nitrogen().saturation_temperature(p).unwrap();
@@ -290,7 +376,11 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
                 &defs,
             )
             .unwrap();
-            println!("P={}: {:?}", c.point.driving_pressure.psia, r.iter().map(|x| x.time_s).collect::<Vec<_>>());
+            println!(
+                "P={}: {:?}",
+                c.point.driving_pressure.psia,
+                r.iter().map(|x| x.time_s).collect::<Vec<_>>()
+            );
             for x in r {
                 if let Some(t) = x.time_s {
                     assert!(t > 0.0);
@@ -322,7 +412,11 @@ mod nbs_9264_trusted_trace_runs_planned_solves {
                 driving_pressure: Some(run.driving_pressure.pa),
                 outlet_pressure: Some(101325.0),
                 fluid_name: Some(spec.fluid_name.into()),
-                inlet_temperature: if run.inlet_condition == LiquidState::Subcooled { Some(run.inlet_liquid_temp_k) } else { None },
+                inlet_temperature: if run.inlet_condition == LiquidState::Subcooled {
+                    Some(run.inlet_liquid_temp_k)
+                } else {
+                    None
+                },
                 end_node_layout: Some(w.end_node_layout),
                 end_wall_lumping: Some(w.end_wall_lumping),
                 wall_material: Some(w.wall_material),
@@ -348,7 +442,11 @@ mod nbs_9264_trusted_trace_runs_planned_solves {
             let cmp = compare_run_traces(run, &model, &CompareRunOptions::default()).unwrap();
             for s in &cmp.stations {
                 assert!(s.metrics.n_samples > 0, "{}", run.run_id);
-                assert!(s.metrics.rmse_k.is_some_and(|r| r.is_finite()), "{}", run.run_id);
+                assert!(
+                    s.metrics.rmse_k.is_some_and(|r| r.is_finite()),
+                    "{}",
+                    run.run_id
+                );
             }
         }
     }

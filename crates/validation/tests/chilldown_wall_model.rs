@@ -66,19 +66,27 @@ fn arr<'a>(c: &'a Value, k: &str) -> &'a Vec<Value> {
     c[k].as_array().unwrap_or_else(|| panic!("{k}"))
 }
 fn convections(c: &Value) -> Vec<&Value> {
-    arr(c, "conductors").iter().filter(|x| x["type"]["kind"] == "convection").collect()
+    arr(c, "conductors")
+        .iter()
+        .filter(|x| x["type"]["kind"] == "convection")
+        .collect()
 }
 fn px(n: &Value) -> f64 {
     n["position"]["x"].as_f64().unwrap_or(f64::NAN)
 }
 fn find<'a>(c: &'a Value, k: &str, id: &str) -> &'a Value {
-    arr(c, k).iter().find(|x| x["id"] == id).unwrap_or_else(|| panic!("{k}/{id}"))
+    arr(c, k)
+        .iter()
+        .find(|x| x["id"] == id)
+        .unwrap_or_else(|| panic!("{k}/{id}"))
 }
 fn close(a: f64, e: f64, digits: i32) {
     assert!((a - e).abs() < 10f64.powi(-digits) / 2.0, "{a} vs {e}");
 }
 fn comp_len(c: &Value, id: &str) -> f64 {
-    find(c, "branches", id)["component"]["length"].as_f64().unwrap()
+    find(c, "branches", id)["component"]["length"]
+        .as_f64()
+        .unwrap()
 }
 
 mod nbs_line_wall_model_gfssp_layout {
@@ -91,13 +99,20 @@ mod nbs_line_wall_model_gfssp_layout {
             let conv = convections(&c);
             assert_eq!(conv.len(), n + 1, "N = {n}");
             let nodes = arr(&c, "nodes");
-            assert_eq!(nodes.iter().filter(|x| x["type"] == "internal").count(), n + 1);
+            assert_eq!(
+                nodes.iter().filter(|x| x["type"] == "internal").count(),
+                n + 1
+            );
             assert_eq!(nodes.iter().filter(|x| x["type"] == "boundary").count(), 2);
             assert_eq!(arr(&c, "branches").len(), n + 2);
             for cv in conv {
                 let f = find(&c, "nodes", cv["from"].as_str().unwrap());
                 assert_eq!(f["type"], "internal");
-                close(px(f), px(find(&c, "solidNodes", cv["to"].as_str().unwrap())), 9);
+                close(
+                    px(f),
+                    px(find(&c, "solidNodes", cv["to"].as_str().unwrap())),
+                    9,
+                );
             }
             close(px(find(&c, "solidNodes", "s0")), 0.0, 12);
             close(px(find(&c, "solidNodes", &format!("s{n}"))), length(), 9);
@@ -108,15 +123,31 @@ mod nbs_line_wall_model_gfssp_layout {
     fn n_total_wall_mass_wetted_area_and_fluid_volume_equal_the_lines() {
         for n in [3usize, 6, 12, 30] {
             let c = build(n, Wall::Nbs);
-            let mass: f64 = arr(&c, "solidNodes").iter().map(|s| s["mass"].as_f64().unwrap_or(0.0)).sum();
-            let area: f64 = convections(&c).iter().map(|x| x["type"]["area"].as_f64().unwrap()).sum();
+            let mass: f64 = arr(&c, "solidNodes")
+                .iter()
+                .map(|s| s["mass"].as_f64().unwrap_or(0.0))
+                .sum();
+            let area: f64 = convections(&c)
+                .iter()
+                .map(|x| x["type"]["area"].as_f64().unwrap())
+                .sum();
             let vol: f64 = arr(&c, "nodes")
                 .iter()
-                .map(|x| if x["type"] == "internal" { x["volume"].as_f64().unwrap() } else { 0.0 })
+                .map(|x| {
+                    if x["type"] == "internal" {
+                        x["volume"].as_f64().unwrap()
+                    } else {
+                        0.0
+                    }
+                })
                 .sum();
             close(mass / line_mass(), 1.0, 12);
             close(area / line_area(), 1.0, 12);
-            close(vol / (std::f64::consts::PI / 4.0 * D * D * length()), 1.0, 12);
+            close(
+                vol / (std::f64::consts::PI / 4.0 * D * D * length()),
+                1.0,
+                12,
+            );
             let s = arr(&c, "solidNodes");
             let ratio = s[0]["mass"].as_f64().unwrap() / s[1 % s.len()]["mass"].as_f64().unwrap();
             close(ratio, if n > 1 { 0.5 } else { 1.0 }, 12);
@@ -145,7 +176,10 @@ mod legacy_line_wall_model_end_walls_borrow_a_neighbour {
             let conv = convections(&c);
             assert_eq!(conv.len(), n + 1);
             for cv in &conv {
-                assert_eq!(find(&c, "nodes", cv["from"].as_str().unwrap())["type"], "internal");
+                assert_eq!(
+                    find(&c, "nodes", cv["from"].as_str().unwrap())["type"],
+                    "internal"
+                );
             }
             let from_of = |to: &str| conv.iter().find(|x| x["to"] == to).unwrap()["from"].clone();
             assert_eq!(from_of("s0"), "f1");
@@ -161,7 +195,10 @@ mod legacy_line_wall_model_end_walls_borrow_a_neighbour {
         let from_of = |to: &str| conv.iter().find(|x| x["to"] == to).unwrap()["from"].clone();
         assert_eq!(from_of("s0"), "f0");
         assert_eq!(from_of(&format!("s{n}")), format!("f{n}"));
-        let mass: f64 = arr(&c, "solidNodes").iter().map(|s| s["mass"].as_f64().unwrap_or(0.0)).sum();
+        let mass: f64 = arr(&c, "solidNodes")
+            .iter()
+            .map(|s| s["mass"].as_f64().unwrap_or(0.0))
+            .sum();
         close(mass / line_mass(), (n as f64 + 1.0) / n as f64, 12);
     }
 
@@ -198,10 +235,14 @@ mod nbs_line_flow_model_inertia_inlet_restriction {
         )
     }
 
+    #[allow(clippy::assertions_on_constants)] // the constants are the subject under test
     #[test]
     fn is_gfssps_formulation_inertia_on_a_k_factor_inlet_restriction_of_k_2() {
         assert!(NBS_LINE_FLOW_MODEL.longitudinal_inertia);
-        assert_eq!(NBS_LINE_FLOW_MODEL.inlet_restriction_k, NBS_INLET_RESTRICTION_K);
+        assert_eq!(
+            NBS_LINE_FLOW_MODEL.inlet_restriction_k,
+            NBS_INLET_RESTRICTION_K
+        );
         assert_eq!(NBS_INLET_RESTRICTION_K, 2.0);
         // The sensitivity brackets the nominal value.
         assert!(NBS_INLET_RESTRICTION_K_SENSITIVITY[0] < NBS_INLET_RESTRICTION_K);
@@ -224,12 +265,21 @@ mod nbs_line_flow_model_inertia_inlet_restriction {
             assert_eq!(b["from"], "f0");
             assert_eq!(b["to"], "f1");
             assert_eq!(b["component"]["type"], "resistance");
-            assert_eq!(b["component"]["k"].as_f64().unwrap(), NBS_INLET_RESTRICTION_K);
+            assert_eq!(
+                b["component"]["k"].as_f64().unwrap(),
+                NBS_INLET_RESTRICTION_K
+            );
             assert_eq!(b["component"]["area"].as_f64().unwrap(), a);
             // The outlet branch and the line segments are unchanged pipes.
-            assert_eq!(find(&c, "branches", &format!("pipe{}", n + 1))["component"]["type"], "pipe");
+            assert_eq!(
+                find(&c, "branches", &format!("pipe{}", n + 1))["component"]["type"],
+                "pipe"
+            );
             for j in 1..=n {
-                assert_eq!(find(&c, "branches", &format!("pipe{j}"))["component"]["type"], "pipe");
+                assert_eq!(
+                    find(&c, "branches", &format!("pipe{j}"))["component"]["type"],
+                    "pipe"
+                );
             }
         }
     }

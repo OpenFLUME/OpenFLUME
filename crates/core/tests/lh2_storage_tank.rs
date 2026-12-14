@@ -57,11 +57,21 @@ fn matches_the_deck_fill_table_at_15_min() {
     let pct = |a: f64, b: f64| format!("{:.2} %", (a - b) / b * 100.0);
     println!(
         "Sample F at 15 min: fill {:.3} vs {} ({}); P {:.2} vs {:.3} psia ({}); T_V {:.2} vs {:.3} R ({}); T_L {:.2} vs {:.3} R ({}); TVS {:.4} vs {:.4} lbm/hr ({})",
-        g["fillFrac"], FILL_FRACTION, pct(g["fillFrac"], FILL_FRACTION),
-        g["Ptank"] / PSI, PRESSURE / PSI, pct(g["Ptank"], PRESSURE),
-        g["TV"] / RANK, VAPOR_TEMP / RANK, pct(g["TV"], VAPOR_TEMP),
-        g["TL"] / RANK, LIQUID_TEMP / RANK, pct(g["TL"], LIQUID_TEMP),
-        g["mdotTvs"] / LBM_HR, TVS_FLOW / LBM_HR, pct(g["mdotTvs"], TVS_FLOW),
+        g["fillFrac"],
+        FILL_FRACTION,
+        pct(g["fillFrac"], FILL_FRACTION),
+        g["Ptank"] / PSI,
+        PRESSURE / PSI,
+        pct(g["Ptank"], PRESSURE),
+        g["TV"] / RANK,
+        VAPOR_TEMP / RANK,
+        pct(g["TV"], VAPOR_TEMP),
+        g["TL"] / RANK,
+        LIQUID_TEMP / RANK,
+        pct(g["TL"], LIQUID_TEMP),
+        g["mdotTvs"] / LBM_HR,
+        TVS_FLOW / LBM_HR,
+        pct(g["mdotTvs"], TVS_FLOW),
     );
     assert!(close(g["fillFrac"] / FILL_FRACTION, 1.0, 1));
     assert!(close(g["Ptank"] / PRESSURE, 1.0, 2));

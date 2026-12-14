@@ -96,7 +96,12 @@ fn node_enthalpy(p: f64, t: f64, q: Option<f64>) -> f64 {
 
 /// TS `quality` is `undefined` outside the dome; the Rust series carry NaN.
 fn q_at(r: &TransientResult, id: &str, k: usize) -> Option<f64> {
-    r.nodes[id].quality.as_ref().and_then(|q| q.get(k)).copied().filter(|q| !q.is_nan())
+    r.nodes[id]
+        .quality
+        .as_ref()
+        .and_then(|q| q.get(k))
+        .copied()
+        .filter(|q| !q.is_nan())
 }
 
 mod two_phase_chilldown_validation_gfssp_fig_14 {
@@ -115,7 +120,12 @@ mod two_phase_chilldown_validation_gfssp_fig_14 {
             .iter()
             .map(|s| {
                 let temps = solid(res, s);
-                let at = |f: f64| res.times[temps.iter().position(|&t| t < T_INIT - f * total_drop).unwrap()];
+                let at = |f: f64| {
+                    res.times[temps
+                        .iter()
+                        .position(|&t| t < T_INIT - f * total_drop)
+                        .unwrap()]
+                };
                 at(0.25) / at(0.75)
             })
             .collect();
@@ -141,14 +151,19 @@ mod two_phase_chilldown_validation_gfssp_fig_14 {
         // (c) Contracting completion gaps (sequential + non-increasing gaps)
         let t_comp: Vec<f64> = stations
             .iter()
-            .map(|s| chilldown_time(solid(res, s), &res.times, T_INIT - 0.9 * total_drop).expect("completes"))
+            .map(|s| {
+                chilldown_time(solid(res, s), &res.times, T_INIT - 0.9 * total_drop)
+                    .expect("completes")
+            })
             .collect();
         println!("Station completion times (90% drop): {t_comp:?}");
         for i in 0..t_comp.len() - 1 {
             // Coarse N may map two paper stations to the same node (equal time).
             assert!(t_comp[i] <= t_comp[i + 1]);
         }
-        let gaps: Vec<f64> = (1..t_comp.len()).map(|i| t_comp[i] - t_comp[i - 1]).collect();
+        let gaps: Vec<f64> = (1..t_comp.len())
+            .map(|i| t_comp[i] - t_comp[i - 1])
+            .collect();
         println!("Gaps: {gaps:?}");
         for i in 0..gaps.len() - 1 {
             assert!(gaps[i] >= gaps[i + 1]);
@@ -156,7 +171,10 @@ mod two_phase_chilldown_validation_gfssp_fig_14 {
 
         // (d) Common asymptote — final wall temperatures approach Tsat
         // (coarse dt = 15: the slow tail is not fully resolved, wide band).
-        let finals: Vec<f64> = stations.iter().map(|s| *solid(res, s).last().unwrap()).collect();
+        let finals: Vec<f64> = stations
+            .iter()
+            .map(|s| *solid(res, s).last().unwrap())
+            .collect();
         println!("Final wall temperatures: {finals:?}");
         for f in &finals {
             assert!((f - t_inlet()).abs() < 10.0, "{f}");
@@ -232,7 +250,12 @@ mod two_phase_chilldown_validation_gfssp_fig_14 {
             q_flux += 0.5 * (in_prev - out_prev + (in_curr - out_curr)) * dt;
         }
         let margin = (d_e_wall - q_flux).abs() / d_e_wall.abs().max(q_flux.abs()).max(1.0);
-        println!("Energy balance: dE_wall={:.1} kJ Q_flux={:.1} kJ margin={:.2}%", d_e_wall / 1e3, q_flux / 1e3, margin * 100.0);
+        println!(
+            "Energy balance: dE_wall={:.1} kJ Q_flux={:.1} kJ margin={:.2}%",
+            d_e_wall / 1e3,
+            q_flux / 1e3,
+            margin * 100.0
+        );
         assert!(margin < 0.1, "{margin}");
     }
 
@@ -243,7 +266,9 @@ mod two_phase_chilldown_validation_gfssp_fig_14 {
         assert_no_nan(res);
         // Mid-chilldown: at least one internal node is two-phase
         let mid = res.times.len() / 2;
-        let two_phase = (1..N).filter(|i| q_at(res, &format!("f{i}"), mid).is_some_and(|q| q > 0.0 && q < 1.0)).count();
+        let two_phase = (1..N)
+            .filter(|i| q_at(res, &format!("f{i}"), mid).is_some_and(|q| q > 0.0 && q < 1.0))
+            .count();
         println!("Two-phase nodes at mid-chilldown: {two_phase}");
         assert!(two_phase >= 1);
 
@@ -297,7 +322,10 @@ mod darr_hartwig_lh2_pressure_trend_regression_n_3_2_solves {
             // station analog s2 (x = 40.64 m), fixed 100 K threshold at every pressure
             times.push(chilldown_time(solid(&res, "s2"), &res.times, 100.0).expect("crossing"));
         }
-        println!("D-H LH2 trend: 74.97 psia -> {:.1} s | 111.72 psia -> {:.1} s", times[0], times[1]);
+        println!(
+            "D-H LH2 trend: 74.97 psia -> {:.1} s | 111.72 psia -> {:.1} s",
+            times[0], times[1]
+        );
         // THE regression: pre-fix code gives times[1] ≫ times[0] (or no crossing)
         assert!(times[1] < times[0]);
     }
@@ -307,7 +335,12 @@ mod build_chilldown_two_phase_correlation_model_tt_wf_plumbing {
     use super::*;
 
     fn conv_list(c: &Value) -> Vec<&Value> {
-        c["conductors"].as_array().unwrap().iter().filter(|x| x["type"]["kind"] == "convection").collect()
+        c["conductors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["type"]["kind"] == "convection")
+            .collect()
     }
 
     #[test]
@@ -376,7 +409,8 @@ mod build_chilldown_two_phase_correlation_model_tt_wf_plumbing {
 
     #[test]
     fn a_short_tt_wf_solve_converges_and_records_accepted_step_aligned_histories() {
-        let res = solve_transient(&build_chilldown_two_phase(&short_options(false)).unwrap()).unwrap();
+        let res =
+            solve_transient(&build_chilldown_two_phase(&short_options(false)).unwrap()).unwrap();
         assert!(res.converged);
         assert_no_nan(&res);
         let tt = res.tt_wf.as_ref().expect("ttWf histories");
@@ -430,15 +464,25 @@ mod build_chilldown_two_phase_correlation_model_tt_wf_plumbing {
 
     #[test]
     fn tt_wf_only_guard_fluid_front_on_a_non_tt_wf_model_errors_at_build_time() {
-        let e = build_chilldown_two_phase(&ChilldownOptions { fluid_front: Some(true), ..Default::default() }).unwrap_err();
-        assert!(e.to_string().contains("requires correlationModel 'ttWf'"), "{e}");
+        let e = build_chilldown_two_phase(&ChilldownOptions {
+            fluid_front: Some(true),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert!(
+            e.to_string().contains("requires correlationModel 'ttWf'"),
+            "{e}"
+        );
         let e = build_chilldown_two_phase(&ChilldownOptions {
             correlation_model: Some("darrHartwig"),
             fluid_front: Some(true),
             ..Default::default()
         })
         .unwrap_err();
-        assert!(e.to_string().contains("requires correlationModel 'ttWf'"), "{e}");
+        assert!(
+            e.to_string().contains("requires correlationModel 'ttWf'"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -460,8 +504,10 @@ mod build_chilldown_two_phase_correlation_model_tt_wf_plumbing {
     }
 
     #[test]
-    fn a_short_gated_solve_converges_and_records_1_1_aligned_front_histories_for_the_internal_nodes() {
-        let res = solve_transient(&build_chilldown_two_phase(&short_options(true)).unwrap()).unwrap();
+    fn a_short_gated_solve_converges_and_records_1_1_aligned_front_histories_for_the_internal_nodes()
+     {
+        let res =
+            solve_transient(&build_chilldown_two_phase(&short_options(true)).unwrap()).unwrap();
         assert!(res.converged);
         assert_no_nan(&res);
         // Front histories exist for the INTERNAL fluid nodes only (f1 of N = 2).
@@ -516,7 +562,13 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
 
         // (a) per-step residual certification (pre-fix parked steps: scaled ~1.3)
         let tol = cfg.settings.tolerance;
-        let worst_scaled = res.step_residuals_scaled.as_ref().unwrap().iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let worst_scaled = res
+            .step_residuals_scaled
+            .as_ref()
+            .unwrap()
+            .iter()
+            .cloned()
+            .fold(f64::NEG_INFINITY, f64::max);
         assert!(worst_scaled < tol * 1e3, "{worst_scaled}");
 
         // (b) global energy balance over the last 10 steps with the solver's own
@@ -526,26 +578,56 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
         let vol = std::f64::consts::PI / 4.0 * 0.015875f64.powi(2) * seg_l;
         let dt = 10.0;
         let v = to_json(&cfg);
-        let internal: Vec<String> = v["nodes"].as_array().unwrap().iter().filter(|x| x["type"] == "internal").map(|x| x["id"].as_str().unwrap().to_string()).collect();
+        let internal: Vec<String> = v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["type"] == "internal")
+            .map(|x| x["id"].as_str().unwrap().to_string())
+            .collect();
         // Wall heat enters the fluid CV only through conductors attached to an
         // INTERNAL fluid node (conv0 heats the fixed-state inlet boundary).
-        let cv_conds: Vec<String> = v["conductors"].as_array().unwrap().iter()
-            .filter(|c| c["id"].as_str().unwrap().starts_with("conv") && (internal.contains(&c["from"].as_str().unwrap().to_string()) || internal.contains(&c["to"].as_str().unwrap().to_string())))
+        let cv_conds: Vec<String> = v["conductors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c["id"].as_str().unwrap().starts_with("conv")
+                    && (internal.contains(&c["from"].as_str().unwrap().to_string())
+                        || internal.contains(&c["to"].as_str().unwrap().to_string()))
+            })
             .map(|c| c["id"].as_str().unwrap().to_string())
             .collect();
         let h = |id: &str, k: usize| res.nodes[id].properties.enthalpy.as_ref().unwrap()[k];
-        let u = |id: &str, k: usize| h(id, k) - res.nodes[id].pressure[k] / res.nodes[id].density[k];
+        let u =
+            |id: &str, k: usize| h(id, k) - res.nodes[id].pressure[k] / res.nodes[id].density[k];
 
         let (mut worst_rel, mut worst_k, mut imb, mut thru) = (0.0f64, 0usize, 0.0f64, 0.0f64);
         for k in steps - 10..steps {
             let m_in = res.branches["pipe0"].mdot[k];
             let m_out = res.branches[&format!("pipe{}", n_sub - 1)].mdot[k];
-            let in_flux = if m_in >= 0.0 { m_in * h("f0", k) } else { m_in * h("f1", k) };
-            let out_flux = if m_out >= 0.0 { m_out * h(&format!("f{}", n_sub - 1), k) } else { m_out * h(&format!("f{n_sub}"), k) };
-            let wall_heat: f64 = cv_conds.iter().map(|c| res.conductors.as_ref().unwrap()[c].heat_rate[k]).sum();
-            let storage: f64 = internal.iter().map(|id| {
-                (res.nodes[id].density[k] * vol * u(id, k) - res.nodes[id].density[k - 1] * vol * u(id, k - 1)) / dt
-            }).sum();
+            let in_flux = if m_in >= 0.0 {
+                m_in * h("f0", k)
+            } else {
+                m_in * h("f1", k)
+            };
+            let out_flux = if m_out >= 0.0 {
+                m_out * h(&format!("f{}", n_sub - 1), k)
+            } else {
+                m_out * h(&format!("f{n_sub}"), k)
+            };
+            let wall_heat: f64 = cv_conds
+                .iter()
+                .map(|c| res.conductors.as_ref().unwrap()[c].heat_rate[k])
+                .sum();
+            let storage: f64 = internal
+                .iter()
+                .map(|id| {
+                    (res.nodes[id].density[k] * vol * u(id, k)
+                        - res.nodes[id].density[k - 1] * vol * u(id, k - 1))
+                        / dt
+                })
+                .sum();
             // heatRate = G·(T_fluid − T_solid) ⇒ heat INTO the fluid CV is −wallHeat.
             let resid = in_flux - out_flux - wall_heat - storage;
             let rel = resid.abs() / in_flux.abs().max(1.0);
@@ -558,14 +640,18 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
         }
         println!(
             "subcooled energy closure: worst per-step non-closure = {:.2}% of inlet flux (t={}s); energy-integrated = {:.2}%",
-            worst_rel * 100.0, res.times[worst_k], imb.abs() / thru.max(1.0) * 100.0
+            worst_rel * 100.0,
+            res.times[worst_k],
+            imb.abs() / thru.max(1.0) * 100.0
         );
         assert!(worst_rel < 0.12, "{worst_rel}");
 
         // The parked state also never crossed the chilldown threshold: the
         // downstream wall must actually chill (physics, not bookkeeping).
         let fin = steps - 1;
-        let t_sat_local = nitrogen().saturation_temperature(res.nodes[&format!("f{}", n_sub - 1)].pressure[fin]).unwrap();
+        let t_sat_local = nitrogen()
+            .saturation_temperature(res.nodes[&format!("f{}", n_sub - 1)].pressure[fin])
+            .unwrap();
         assert!(solid(&res, &format!("s{n_sub}"))[fin] < t_sat_local + 15.0);
     }
 }

@@ -65,7 +65,10 @@ fn assert_steadiness(trace: &[f64], label: &str) {
     let max = slice.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let avg = slice.iter().sum::<f64>() / slice.len() as f64;
     let variation = (max - min).abs() / avg;
-    assert!(variation < 0.005, "{label} did not reach steady state ({variation})"); // < 0.5 %
+    assert!(
+        variation < 0.005,
+        "{label} did not reach steady state ({variation})"
+    ); // < 0.5 %
 }
 
 fn assert_monotone_increase(trace: &[f64]) {
@@ -90,7 +93,8 @@ mod benchmark_a {
     }
 
     fn runs() -> &'static (TransientResult, openflume_core::schema::SteadyResult) {
-        static R: OnceLock<(TransientResult, openflume_core::schema::SteadyResult)> = OnceLock::new();
+        static R: OnceLock<(TransientResult, openflume_core::schema::SteadyResult)> =
+            OnceLock::new();
         R.get_or_init(|| {
             let c = builder("gfssp-ex13-conduction-rod");
             (transient(&c), steady(&steady_config(&c)))
@@ -140,7 +144,11 @@ mod benchmark_a {
         let q_hot = last(&cond["c_s4_hot"].heat_rate);
         let err_cold = (-q_cold - q_cold_ana.abs()).abs() / q_cold_ana.abs();
         let err_hot = (-q_hot - q_hot_ana.abs()).abs() / q_hot_ana.abs();
-        println!("Benchmark A: end heat flows vs analytic: cold {:.2} %, hot {:.2} %", err_cold * 100.0, err_hot * 100.0);
+        println!(
+            "Benchmark A: end heat flows vs analytic: cold {:.2} %, hot {:.2} %",
+            err_cold * 100.0,
+            err_hot * 100.0
+        );
         assert!(err_cold < 0.07);
         assert!(err_hot < 0.07);
     }
@@ -151,9 +159,14 @@ mod benchmark_a {
         let cond = res.conductors.as_ref().unwrap();
         let q_cold = -last(&cond["c_cold_s0"].heat_rate);
         let q_hot = -last(&cond["c_s4_hot"].heat_rate);
-        let q_conv: f64 = (0..5).map(|i| last(&cond[&format!("c_s{i}_air")].heat_rate)).sum();
+        let q_conv: f64 = (0..5)
+            .map(|i| last(&cond[&format!("c_s{i}_air")].heat_rate))
+            .sum();
         let imbalance = (q_hot - (q_cold + q_conv)).abs() / q_hot;
-        println!("Benchmark A: global energy imbalance {:.2e} %", imbalance * 100.0);
+        println!(
+            "Benchmark A: global energy imbalance {:.2e} %",
+            imbalance * 100.0
+        );
         assert!(imbalance < 0.005);
     }
 
@@ -178,7 +191,8 @@ mod benchmark_a {
     }
 
     #[test]
-    fn cross_check_transient_end_state_matches_steady_mode_solve_within_0_5_percent_on_solid_temperatures() {
+    fn cross_check_transient_end_state_matches_steady_mode_solve_within_0_5_percent_on_solid_temperatures()
+     {
         let (res, st) = runs();
         for i in 0..5 {
             let id = format!("s{i}");
@@ -195,7 +209,8 @@ mod benchmark_b {
     use std::sync::OnceLock;
 
     fn runs() -> &'static (TransientResult, openflume_core::schema::SteadyResult) {
-        static R: OnceLock<(TransientResult, openflume_core::schema::SteadyResult)> = OnceLock::new();
+        static R: OnceLock<(TransientResult, openflume_core::schema::SteadyResult)> =
+            OnceLock::new();
         R.get_or_init(|| {
             let c = builder("gfssp-n2-n2-counterflow-hx");
             (transient(&c), steady(&steady_config(&c)))
@@ -228,7 +243,10 @@ mod benchmark_b {
         let eps = (1.0 - (-ntu * (1.0 - c_r)).exp()) / (1.0 - c_r * (-ntu * (1.0 - c_r)).exp());
         let q_ntu = eps * c_min * (th_in - tc_in);
         let gap = (q_solver - q_ntu).abs() / q_ntu;
-        println!("Benchmark B: Q_solver={q_solver:.1} W, Q_ntu={q_ntu:.1} W, gap={:.2}%", gap * 100.0);
+        println!(
+            "Benchmark B: Q_solver={q_solver:.1} W, Q_ntu={q_ntu:.1} W, gap={:.2}%",
+            gap * 100.0
+        );
         assert!(gap < 0.05);
     }
 
@@ -237,7 +255,9 @@ mod benchmark_b {
         let res = &runs().0;
         let th = last(&res.nodes["h5"].temperature);
         let tc = last(&res.nodes["c1"].temperature);
-        println!("Benchmark B: Th_out={th:.2} K (GFSSP 390.3), Tc_out={tc:.2} K (GFSSP 298.2); gate 2.5 K");
+        println!(
+            "Benchmark B: Th_out={th:.2} K (GFSSP 390.3), Tc_out={tc:.2} K (GFSSP 298.2); gate 2.5 K"
+        );
         assert!((th - 390.3).abs() < 2.5);
         assert!((tc - 298.2).abs() < 2.5);
     }
@@ -249,7 +269,10 @@ mod benchmark_b {
         let q_h = 1.175 * cp * (394.26 - last(&res.nodes["h5"].temperature));
         let q_c = 1.193 * cp * (last(&res.nodes["c1"].temperature) - 294.26);
         let imbalance = (q_h - q_c).abs() / f64::max(q_h.abs(), q_c.abs());
-        println!("Benchmark B: hot/cold duty imbalance {:.3} %", imbalance * 100.0);
+        println!(
+            "Benchmark B: hot/cold duty imbalance {:.3} %",
+            imbalance * 100.0
+        );
         assert!(imbalance < 0.01);
     }
 
@@ -285,11 +308,15 @@ mod benchmark_b {
     }
 
     #[test]
-    fn cross_check_transient_end_state_matches_steady_mode_solve_within_0_5_percent_on_key_temperatures() {
+    fn cross_check_transient_end_state_matches_steady_mode_solve_within_0_5_percent_on_key_temperatures()
+     {
         let (res, st) = runs();
         for id in ["h5", "c1", "w1", "w2", "w3", "w4", "w5"] {
             let (tt, ts) = if id.starts_with('w') {
-                (last(solid_t(res, id)), st.solid_nodes.as_ref().unwrap()[id].temperature)
+                (
+                    last(solid_t(res, id)),
+                    st.solid_nodes.as_ref().unwrap()[id].temperature,
+                )
             } else {
                 (last(&res.nodes[id].temperature), st.nodes[id].temperature)
             };
@@ -307,15 +334,9 @@ mod benchmark_c {
         let (ua_total, mdot_h, mdot_c, th_in, tc_in) = (2094.0, 0.4014, 2.454, 310.93, 288.71);
         let g_side = 2.0 * ua_total / n_seg as f64;
         let span = (n_seg as f64 + 1.0) * 70.0;
-        let node = |id: &str, ty: &str, x: f64, y: f64, t: f64| {
-            json!({ "id": id, "type": ty, "x": x, "y": y, "pressure": 2e5, "temperature": t })
-        };
-        let fs = |id: &str, from: &str, to: &str, m: f64| {
-            json!({ "id": id, "from": from, "to": to, "component": { "type": "flowSource", "massFlow": m } })
-        };
-        let conv = |id: &str, from: &str, to: &str| {
-            json!({ "id": id, "from": from, "to": to, "type": { "kind": "convection", "h": g_side, "area": 1 } })
-        };
+        let node = |id: &str, ty: &str, x: f64, y: f64, t: f64| json!({ "id": id, "type": ty, "x": x, "y": y, "pressure": 2e5, "temperature": t });
+        let fs = |id: &str, from: &str, to: &str, m: f64| json!({ "id": id, "from": from, "to": to, "component": { "type": "flowSource", "massFlow": m } });
+        let conv = |id: &str, from: &str, to: &str| json!({ "id": id, "from": from, "to": to, "type": { "kind": "convection", "h": g_side, "area": 1 } });
         let mut nodes: Vec<Value> = vec![
             node("h_in", "boundary", 0.0, 0.0, th_in),
             node("h_out", "boundary", span, 0.0, th_in),
@@ -333,12 +354,27 @@ mod benchmark_c {
         }
         branches.push(fs("hb0", "h_in", "h1", mdot_h));
         for i in 1..n_seg {
-            branches.push(fs(&format!("hb{i}"), &format!("h{i}"), &format!("h{}", i + 1), mdot_h));
+            branches.push(fs(
+                &format!("hb{i}"),
+                &format!("h{i}"),
+                &format!("h{}", i + 1),
+                mdot_h,
+            ));
         }
-        branches.push(fs(&format!("hb{n_seg}"), &format!("h{n_seg}"), "h_out", mdot_h));
+        branches.push(fs(
+            &format!("hb{n_seg}"),
+            &format!("h{n_seg}"),
+            "h_out",
+            mdot_h,
+        ));
         branches.push(fs("cb0", "c_in", &format!("c{n_seg}"), mdot_c));
         for i in (2..=n_seg).rev() {
-            branches.push(fs(&format!("cb{}", n_seg - i + 1), &format!("c{i}"), &format!("c{}", i - 1), mdot_c));
+            branches.push(fs(
+                &format!("cb{}", n_seg - i + 1),
+                &format!("c{i}"),
+                &format!("c{}", i - 1),
+                mdot_c,
+            ));
         }
         branches.push(fs(&format!("cb{n_seg}"), "c1", "c_out", mdot_c));
         cfg(json!({
@@ -350,7 +386,8 @@ mod benchmark_c {
     }
 
     fn runs() -> &'static (TransientResult, openflume_core::schema::SteadyResult) {
-        static R: OnceLock<(TransientResult, openflume_core::schema::SteadyResult)> = OnceLock::new();
+        static R: OnceLock<(TransientResult, openflume_core::schema::SteadyResult)> =
+            OnceLock::new();
         R.get_or_init(|| {
             // The shipped Ex.5 example runs in steady mode; the transient
             // variant provides the end state the transient assertions check.
@@ -382,7 +419,10 @@ mod benchmark_c {
     #[test]
     fn duty_end_state_about_25_6_kw_within_3_percent() {
         let q = 0.4014 * 4182.0 * (310.93 - last(&runs().0.nodes["h12"].temperature));
-        println!("Benchmark C N=12: Q={:.2} kW (GFSSP 25.6 kW; gate 3 %)", q / 1000.0);
+        println!(
+            "Benchmark C N=12: Q={:.2} kW (GFSSP 25.6 kW; gate 3 %)",
+            q / 1000.0
+        );
         assert!((q - 25600.0).abs() / 25600.0 < 0.03);
     }
 
@@ -411,13 +451,17 @@ mod benchmark_c {
     }
 
     #[test]
-    fn cross_check_transient_end_state_matches_steady_mode_solve_within_0_5_percent_on_key_temperatures() {
+    fn cross_check_transient_end_state_matches_steady_mode_solve_within_0_5_percent_on_key_temperatures()
+     {
         let (res, st) = runs();
         let mut ids: Vec<String> = vec!["h12".into(), "c1".into()];
         ids.extend((1..=12).map(|i| format!("w{i}")));
         for id in ids {
             let (tt, ts) = if id.starts_with('w') {
-                (last(solid_t(res, &id)), st.solid_nodes.as_ref().unwrap()[&id].temperature)
+                (
+                    last(solid_t(res, &id)),
+                    st.solid_nodes.as_ref().unwrap()[&id].temperature,
+                )
             } else {
                 (last(&res.nodes[&id].temperature), st.nodes[&id].temperature)
             };
@@ -429,10 +473,22 @@ mod benchmark_c {
     // transient-specific insight); only the spatial discretisation trend is checked.
     #[test]
     fn grid_convergence_increasing_segments_4_8_12_moves_outlets_toward_published_values() {
-        let (r4, r8, r12) = (steady(&build_hx(4)), steady(&build_hx(8)), steady(&build_hx(12)));
+        let (r4, r8, r12) = (
+            steady(&build_hx(4)),
+            steady(&build_hx(8)),
+            steady(&build_hx(12)),
+        );
         assert!(r4.converged && r8.converged && r12.converged);
-        let (th4, th8, th12) = (r4.nodes["h4"].temperature, r8.nodes["h8"].temperature, r12.nodes["h12"].temperature);
-        let (tc4, tc8, tc12) = (r4.nodes["c1"].temperature, r8.nodes["c1"].temperature, r12.nodes["c1"].temperature);
+        let (th4, th8, th12) = (
+            r4.nodes["h4"].temperature,
+            r8.nodes["h8"].temperature,
+            r12.nodes["h12"].temperature,
+        );
+        let (tc4, tc8, tc12) = (
+            r4.nodes["c1"].temperature,
+            r8.nodes["c1"].temperature,
+            r12.nodes["c1"].temperature,
+        );
         // Hot outlet should decrease toward 295.67 K
         assert!(th8 < th4);
         assert!(th12 < th8);

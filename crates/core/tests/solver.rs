@@ -289,7 +289,10 @@ mod fluid_models {
     #[test]
     fn air_preset_matches_constants() {
         let air = IdealGas::air();
-        close6(air.density(101325.0, 300.0).unwrap(), 101325.0 / (287.0 * 300.0));
+        close6(
+            air.density(101325.0, 300.0).unwrap(),
+            101325.0 / (287.0 * 300.0),
+        );
         close6(air.viscosity(101325.0, 300.0).unwrap(), 1.8e-5);
         close6(air.cp(101325.0, 300.0).unwrap(), 1005.0);
         close6(air.enthalpy(101325.0, 300.0).unwrap(), 1005.0 * 300.0);
@@ -298,8 +301,14 @@ mod fluid_models {
     #[test]
     fn ideal_gas_law_spot_checks() {
         let gas = IdealGas::new(287.0, 1.4, 1.8e-5, 1005.0);
-        close6(gas.density(200000.0, 400.0).unwrap(), 200000.0 / (287.0 * 400.0));
-        close6(gas.density(50000.0, 250.0).unwrap(), 50000.0 / (287.0 * 250.0));
+        close6(
+            gas.density(200000.0, 400.0).unwrap(),
+            200000.0 / (287.0 * 400.0),
+        );
+        close6(
+            gas.density(50000.0, 250.0).unwrap(),
+            50000.0 / (287.0 * 250.0),
+        );
     }
 
     #[test]
@@ -312,10 +321,17 @@ mod fluid_models {
 
     #[test]
     fn create_fluid_model_presets() {
-        let w = create_fluid_model(FluidModelKind::Incompressible, Some(FluidPreset::Water), None)
-            .unwrap();
+        let w = create_fluid_model(
+            FluidModelKind::Incompressible,
+            Some(FluidPreset::Water),
+            None,
+        )
+        .unwrap();
         assert_eq!(w.density(1e5, 300.0).unwrap(), 998.0);
         let a = create_fluid_model(FluidModelKind::IdealGas, Some(FluidPreset::Air), None).unwrap();
-        close6(a.density(101325.0, 300.0).unwrap(), 101325.0 / (287.0 * 300.0));
+        close6(
+            a.density(101325.0, 300.0).unwrap(),
+            101325.0 / (287.0 * 300.0),
+        );
     }
 }

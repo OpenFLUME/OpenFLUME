@@ -16,7 +16,9 @@ use support::solve::{steady, transient};
 const CP_CO2: f64 = 819.0;
 
 fn core_heat(res: &SteadyResult, cp: f64) -> f64 {
-    res.branches["core"].mdot * cp * (res.nodes["RISER_BOT"].temperature - res.nodes["CORE"].temperature)
+    res.branches["core"].mdot
+        * cp
+        * (res.nodes["RISER_BOT"].temperature - res.nodes["CORE"].temperature)
 }
 
 fn hx_heat(res: &SteadyResult, cp: f64) -> f64 {
@@ -24,7 +26,10 @@ fn hx_heat(res: &SteadyResult, cp: f64) -> f64 {
 }
 
 fn max_re(res: &SteadyResult) -> f64 {
-    res.branches.values().map(|b| b.reynolds).fold(f64::NEG_INFINITY, f64::max)
+    res.branches
+        .values()
+        .map(|b| b.reynolds)
+        .fold(f64::NEG_INFINITY, f64::max)
 }
 
 fn exponent(q1: f64, q2: f64) -> f64 {
@@ -45,7 +50,10 @@ fn nureth_1_natural_circulation_establishes_transient() {
 
     // Growth: the peak in the first half of the trace exceeds the initial guess
     let half = (mdots.len() as f64 * 0.5).floor() as usize;
-    let first_half_peak = mdots[..half].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let first_half_peak = mdots[..half]
+        .iter()
+        .cloned()
+        .fold(f64::NEG_INFINITY, f64::max);
     assert!(first_half_peak > first);
 
     // Last 10 % vary < 1 %

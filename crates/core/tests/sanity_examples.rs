@@ -39,7 +39,8 @@ fn sanity_hydrostatic_column_node_pressures_follow_100_kpa_plus_rho_g_depth_with
 }
 
 #[test]
-fn sanity_50_50_flow_split_each_identical_parallel_pipe_carries_exactly_half_the_flow_source_rate() {
+fn sanity_50_50_flow_split_each_identical_parallel_pipe_carries_exactly_half_the_flow_source_rate()
+{
     let cfg = builder("sanity-flow-split");
     assert_eq!(validate_network(&cfg), Vec::<String>::new());
     let res = steady(&cfg);
@@ -82,7 +83,10 @@ fn sanity_orifice_hand_calc_mdot_matches_cd_a_sqrt_2_rho_dp_within_0_5_percent()
     let p_out = num(&by_id(&c["nodes"], "out")["pressure"]);
     let expected = cd * area * (2.0 * rho * (p_in - p_out)).sqrt();
     let actual = res.branches[ob["id"].as_str().unwrap()].mdot;
-    assert!((actual - expected).abs() / expected < 0.005, "{actual} vs {expected}");
+    assert!(
+        (actual - expected).abs() / expected < 0.005,
+        "{actual} vs {expected}"
+    );
 }
 
 #[test]
@@ -125,7 +129,10 @@ fn sanity_tank_equalization_both_tanks_converge_to_volume_weighted_mean_pressure
     let r = fluid_of(&cfg).gas_constant().expect("ideal gas R");
     let t0 = num(&t1["temperature"]);
     let m0 = (p1_0 * v1 + p2_0 * v2) / (r * t0);
-    let (tt1, tt2) = (&res.nodes["tank1"].temperature, &res.nodes["tank2"].temperature);
+    let (tt1, tt2) = (
+        &res.nodes["tank1"].temperature,
+        &res.nodes["tank2"].temperature,
+    );
     let mut max_err = 0.0f64;
     for i in 0..res.times.len() {
         let m = p1[i] * v1 / (r * tt1[i]) + p2[i] * v2 / (r * tt2[i]);
@@ -153,7 +160,10 @@ fn sanity_conduction_ladder_lumped_cooldown_interior_solids_reach_exact_linear_i
     for (i, id) in ladder.iter().enumerate() {
         let expected = amb_cold + ((i + 1) as f64 / n_seg) * (amb_hot - amb_cold);
         let actual = *solids[*id].temperature.last().unwrap();
-        assert!((actual - expected).abs() < 0.01, "{id}: {actual} vs {expected}");
+        assert!(
+            (actual - expected).abs() < 0.01,
+            "{id}: {actual} vs {expected}"
+        );
     }
 
     // (b) lumped-capacitance cooldown
@@ -171,6 +181,9 @@ fn sanity_conduction_ladder_lumped_cooldown_interior_solids_reach_exact_linear_i
             .unwrap_or_else(|| panic!("time {t} not on the grid"));
         let expected = t_f + (t_0 - t_f) * (-t / tau).exp();
         let actual = solids["solid_cool"].temperature[idx];
-        assert!((actual - expected).abs() / expected < 0.01, "t={t}: {actual} vs {expected}");
+        assert!(
+            (actual - expected).abs() / expected < 0.01,
+            "t={t}: {actual} vs {expected}"
+        );
     }
 }

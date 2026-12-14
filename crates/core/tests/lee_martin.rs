@@ -52,7 +52,10 @@ fn paper_targets() {
     let p_r = num(&by_id(&c["nodes"], "1")["pressure"]) / 1e6;
     let last = &p[p.len().saturating_sub(101)..];
     let late_mean = last.iter().sum::<f64>() / last.len() as f64 / 1e6;
-    assert!(late_mean >= p_r * 0.9 && late_mean <= p_r * 1.1, "{late_mean} vs {p_r}");
+    assert!(
+        late_mean >= p_r * 0.9 && late_mean <= p_r * 1.1,
+        "{late_mean} vs {p_r}"
+    );
 }
 
 #[test]
@@ -82,16 +85,7 @@ fn independent_rk4_reference_matches_within_8_percent() {
     // (ṁ = 0) at position 0, avoiding the 1e-9 m² floor that makes the
     // explicit RK4 impossibly stiff.
     let pipe = Pipe::new(l_total, d, 1.5e-6);
-    let valve = Valve::new(
-        a,
-        0.6,
-        0.0,
-        Some(vec![
-            [0.0, 0.0],
-            [0.15, 0.0],
-            [0.4, 1.0],
-        ]),
-    );
+    let valve = Valve::new(a, 0.6, 0.0, Some(vec![[0.0, 0.0], [0.15, 0.0], [0.4, 1.0]]));
     let ode = |t: f64, y: &[f64]| {
         let (mdot, vw) = (y[0], y[1]);
         if valve.get_position(Some(t)) <= 0.0 {
@@ -105,7 +99,10 @@ fn independent_rk4_reference_matches_within_8_percent() {
         };
         let dp_pipe = component_pressure_drop(mdot, rho, mu, &pipe, &ctx).unwrap();
         let dp_valve = component_pressure_drop(mdot, rho, mu, &valve, &ctx).unwrap();
-        vec![(a / l_total) * (p_r - dp_pipe - dp_valve - p_gas), mdot / rho]
+        vec![
+            (a / l_total) * (p_r - dp_pipe - dp_valve - p_gas),
+            mdot / rho,
+        ]
     };
     let steps = (end_time / rk4_dt).round() as usize;
     let mut p_rk4 = vec![p0];
@@ -124,14 +121,23 @@ fn independent_rk4_reference_matches_within_8_percent() {
 
     // first-peak amplitude within 8 %
     let (amp_s, amp_r) = (peaks_solver[0].1, peaks_rk4[0].1);
-    assert!((amp_s - amp_r).abs() / amp_r.max(1e-6) < 0.08, "{amp_s} vs {amp_r}");
+    assert!(
+        (amp_s - amp_r).abs() / amp_r.max(1e-6) < 0.08,
+        "{amp_s} vs {amp_r}"
+    );
     // first-peak time within 8 %
-    let (t_s, t_r) = (peaks_solver[0].0 as f64 * solver_dt, peaks_rk4[0].0 as f64 * rk4_dt);
+    let (t_s, t_r) = (
+        peaks_solver[0].0 as f64 * solver_dt,
+        peaks_rk4[0].0 as f64 * rk4_dt,
+    );
     assert!((t_s - t_r).abs() / t_r.max(1e-6) < 0.08, "{t_s} vs {t_r}");
     // period within 8 %
     let per_s = (peaks_solver[1].0 - peaks_solver[0].0) as f64 * solver_dt;
     let per_r = (peaks_rk4[1].0 - peaks_rk4[0].0) as f64 * rk4_dt;
-    assert!((per_s - per_r).abs() / per_r.max(1e-6) < 0.08, "{per_s} vs {per_r}");
+    assert!(
+        (per_s - per_r).abs() / per_r.max(1e-6) < 0.08,
+        "{per_s} vs {per_r}"
+    );
 }
 
 #[test]
@@ -157,7 +163,10 @@ fn physics_invariants() {
     assert!(max_pv_dev < 0.01, "{max_pv_dev}");
 
     // total cavity volume conserved
-    let max_vol_err = vg.iter().map(|v| ((v_total - v) + v - v_total).abs()).fold(0.0, f64::max);
+    let max_vol_err = vg
+        .iter()
+        .map(|v| ((v_total - v) + v - v_total).abs())
+        .fold(0.0, f64::max);
     assert!(max_vol_err < 1e-9);
 
     // no NaN
@@ -170,7 +179,9 @@ fn physics_invariants() {
     // mass conservation: ∫ṁ dt vs accumulated water volume
     let rho = 998.0;
     let mdot = &res.branches["valve"].mdot;
-    let total_in: f64 = (1..mdot.len()).map(|i| 0.5 * (mdot[i] + mdot[i - 1]) * dt).sum();
+    let total_in: f64 = (1..mdot.len())
+        .map(|i| 0.5 * (mdot[i] + mdot[i - 1]) * dt)
+        .sum();
     let mass_expected = rho * ((v_total - vg.last().unwrap()) - (v_total - vg0));
     assert!(
         (total_in - mass_expected).abs() / mass_expected < 0.005,

@@ -20,7 +20,10 @@ use openflume_core::usercode::sandbox::{UserComponentDefinition, compile_user_co
 use openflume_core::validate::validate_network;
 
 fn load(name: &str) -> UserComponentDefinition {
-    let path = format!("{}/../../library/components/{name}.component.rhai", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../../library/components/{name}.component.rhai",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let src = std::fs::read_to_string(&path).unwrap();
     compile_user_component(&src, &format!("library/{name}")).unwrap()
 }
@@ -31,28 +34,53 @@ fn params(kv: &[(&str, f64)]) -> IndexMap<String, f64> {
 
 /// Default parameter values mirror the metadata defaults in each source.
 fn dome_params() -> IndexMap<String, f64> {
-    params(&[("P_dome", 200000.0), ("CdA_max", 1e-4), ("band", 50000.0), ("eps", 1000.0)])
+    params(&[
+        ("P_dome", 200000.0),
+        ("CdA_max", 1e-4),
+        ("band", 50000.0),
+        ("eps", 1000.0),
+    ])
 }
 
 fn dome_dp(p_to: Option<f64>) -> f64 {
     let c = UserDefinedComponent::new(load("dome-regulator"), Some(&dome_params()), None, None);
-    let ctx = DropContext { t: Some(0.0), p_to, ..DropContext::default() };
+    let ctx = DropContext {
+        t: Some(0.0),
+        p_to,
+        ..DropContext::default()
+    };
     c.pressure_drop(0.1, 1000.0, 1e-3, &ctx).unwrap()
 }
 
 fn rek_dp(mdot: f64) -> f64 {
     let p = params(&[("diameter", 0.02), ("area", 3.14e-4)]);
     let c = UserDefinedComponent::new(load("re-k-factor"), Some(&p), Some(3.14e-4), None);
-    c.pressure_drop(mdot, 1000.0, 1e-3, &DropContext { t: Some(0.0), ..DropContext::default() }).unwrap()
+    c.pressure_drop(
+        mdot,
+        1000.0,
+        1e-3,
+        &DropContext {
+            t: Some(0.0),
+            ..DropContext::default()
+        },
+    )
+    .unwrap()
 }
 
 fn heated(wall_temp: f64) -> UserDefinedComponent {
-    let p = params(&[("K", 2.0), ("area", 1e-4), ("ua", 10.0), ("wallTemp", wall_temp)]);
+    let p = params(&[
+        ("K", 2.0),
+        ("area", 1e-4),
+        ("ua", 10.0),
+        ("wallTemp", wall_temp),
+    ]);
     UserDefinedComponent::new(load("heated-resistance"), Some(&p), Some(1e-4), None)
 }
 
 fn heat(mdot: f64, wall_temp: f64) -> f64 {
-    heated(wall_temp).branch_heat(mdot, 280.0, 4180.0, None, None, None).unwrap()
+    heated(wall_temp)
+        .branch_heat(mdot, 280.0, 4180.0, None, None, None)
+        .unwrap()
 }
 
 mod dome_regulator_component {
@@ -150,8 +178,13 @@ mod heated_resistance_component {
 
     #[test]
     fn returns_a_finite_dp_for_typical_args() {
-        let ctx = DropContext { t: Some(0.0), ..DropContext::default() };
-        let dp = heated(350.0).pressure_drop(0.01, 1000.0, 1e-3, &ctx).unwrap();
+        let ctx = DropContext {
+            t: Some(0.0),
+            ..DropContext::default()
+        };
+        let dp = heated(350.0)
+            .pressure_drop(0.01, 1000.0, 1e-3, &ctx)
+            .unwrap();
         assert!(dp.is_finite());
         assert!(dp > 0.0);
     }
@@ -183,7 +216,10 @@ mod advanced_component_example_networks {
 
     #[test]
     fn extension_advanced_example_validates_with_no_errors() {
-        let path = format!("{}/../../examples/extension-cryo-tank-vent-control-transient.fn", env!("CARGO_MANIFEST_DIR"));
+        let path = format!(
+            "{}/../../examples/extension-cryo-tank-vent-control-transient.fn",
+            env!("CARGO_MANIFEST_DIR")
+        );
         let parsed = parse_text(&std::fs::read_to_string(path).unwrap());
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
         let cfg = parsed.config.unwrap();

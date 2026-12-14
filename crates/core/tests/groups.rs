@@ -48,19 +48,32 @@ mod groups_schema_validation {
         let c = cfg(base(
             vec![bnd("A", 0.0, 101325.0), bnd("B", 100.0, 100000.0)],
             vec![pipe("b1", "A", "B")],
-            Some(json!([{ "id": "G1", "label": "Dup", "x": 0, "y": 0 }, { "id": "G1", "label": "Dup", "x": 0, "y": 0 }])),
+            Some(
+                json!([{ "id": "G1", "label": "Dup", "x": 0, "y": 0 }, { "id": "G1", "label": "Dup", "x": 0, "y": 0 }]),
+            ),
         ));
-        assert!(validate_network(&c).iter().any(|e| e.contains("Duplicate group id")));
+        assert!(
+            validate_network(&c)
+                .iter()
+                .any(|e| e.contains("Duplicate group id"))
+        );
     }
 
     #[test]
     fn flags_node_referencing_unknown_group() {
         let c = cfg(base(
-            vec![with_group(bnd("A", 0.0, 101325.0), "missing"), bnd("B", 100.0, 100000.0)],
+            vec![
+                with_group(bnd("A", 0.0, 101325.0), "missing"),
+                bnd("B", 100.0, 100000.0),
+            ],
             vec![pipe("b1", "A", "B")],
             None,
         ));
-        assert!(validate_network(&c).iter().any(|e| e.contains("unknown group")));
+        assert!(
+            validate_network(&c)
+                .iter()
+                .any(|e| e.contains("unknown group"))
+        );
     }
 
     #[test]
@@ -85,11 +98,16 @@ mod groups_solver_equivalence {
     fn grouped_network_produces_identical_results_to_flat_network() {
         let internal = json!({ "id": "j", "type": "internal", "x": 100, "y": 0, "pressure": 150000, "temperature": 293, "volume": 0.1 });
         let mut flat = base(
-            vec![bnd("in", 0.0, 200000.0), internal, bnd("out", 200.0, 100000.0)],
+            vec![
+                bnd("in", 0.0, 200000.0),
+                internal,
+                bnd("out", 200.0, 100000.0),
+            ],
             vec![pipe("b1", "in", "j"), pipe("b2", "j", "out")],
             None,
         );
-        flat["settings"] = json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 });
+        flat["settings"] =
+            json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 });
         let mut grouped = flat.clone();
         grouped["groups"] = json!([{ "id": "G1", "label": "Subgroup", "x": 50, "y": 50 }]);
         grouped["nodes"][0]["group"] = "G1".into();
@@ -98,7 +116,8 @@ mod groups_solver_equivalence {
         let (f, g) = (steady(&cfg(flat)), steady(&cfg(grouped)));
         assert!(g.converged);
         assert!(f.converged);
-        let close = |a: f64, b: f64, what: &str| assert!((a - b).abs() < 5e-13, "{what}: {a} vs {b}");
+        let close =
+            |a: f64, b: f64, what: &str| assert!((a - b).abs() < 5e-13, "{what}: {a} vs {b}");
 
         let mut fn_ids: Vec<&String> = f.nodes.keys().collect();
         let mut gn_ids: Vec<&String> = g.nodes.keys().collect();
@@ -130,7 +149,10 @@ mod groups_persistence_round_trip {
     #[test]
     fn save_load_preserves_groups_and_node_memberships() {
         let config = base(
-            vec![with_group(bnd("A", 0.0, 101325.0), "G1"), bnd("B", 100.0, 100000.0)],
+            vec![
+                with_group(bnd("A", 0.0, 101325.0), "G1"),
+                bnd("B", 100.0, 100000.0),
+            ],
             vec![pipe("b1", "A", "B")],
             Some(json!([{ "id": "G1", "label": "Sub", "x": 50, "y": 50 }])),
         );

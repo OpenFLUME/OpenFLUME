@@ -99,7 +99,9 @@ fn chilldown_1_fig_15_structure_sequential_contracting_gaps_plateau_common_asymp
     }
 
     // (b) Contracting gaps — successive differences shrink monotonically.
-    let gaps: Vec<f64> = (1..t_comp.len()).map(|i| t_comp[i] - t_comp[i - 1]).collect();
+    let gaps: Vec<f64> = (1..t_comp.len())
+        .map(|i| t_comp[i] - t_comp[i - 1])
+        .collect();
     println!("Gaps: {gaps:?}");
     for i in 0..gaps.len() - 1 {
         assert!(gaps[i] > gaps[i + 1], "gap {i}");
@@ -111,7 +113,10 @@ fn chilldown_1_fig_15_structure_sequential_contracting_gaps_plateau_common_asymp
         .map(|s| {
             let temps = solid(res, s);
             let at = |frac: f64| {
-                let i = temps.iter().position(|&t| t < T_INIT - frac * TOTAL_DROP).unwrap();
+                let i = temps
+                    .iter()
+                    .position(|&t| t < T_INIT - frac * TOTAL_DROP)
+                    .unwrap();
                 res.times[i]
             };
             at(0.25) / at(0.75)
@@ -124,7 +129,10 @@ fn chilldown_1_fig_15_structure_sequential_contracting_gaps_plateau_common_asymp
     }
 
     // (d) Common asymptote — final wall temperatures near the inlet fluid temperature and each other.
-    let finals: Vec<f64> = stations.iter().map(|s| *solid(res, s).last().unwrap()).collect();
+    let finals: Vec<f64> = stations
+        .iter()
+        .map(|s| *solid(res, s).last().unwrap())
+        .collect();
     println!("Final wall temperatures: {finals:?}");
     for f in &finals {
         assert!((f - T_INLET).abs() < 5.0, "{f}");
@@ -166,7 +174,12 @@ fn chilldown_2_thermal_front_propagation_sanity_check() {
     for (i, s) in stations.iter().enumerate() {
         let idx: f64 = s[1..].parse().unwrap();
         let v_actual = idx * seg_l / t290[i];
-        println!("Station {} dist={:.1}m tArr={:.1}s vActual={v_actual:.4}m/s", i + 1, idx * seg_l, t290[i]);
+        println!(
+            "Station {} dist={:.1}m tArr={:.1}s vActual={v_actual:.4}m/s",
+            i + 1,
+            idx * seg_l,
+            t290[i]
+        );
         assert!(v_actual > v_est / 5.0, "{v_actual} vs {v_est}");
         assert!(v_actual < v_est * 5.0, "{v_actual} vs {v_est}");
     }
@@ -180,10 +193,10 @@ fn with_inlet_pressure(c: &NetworkConfig, p_in: f64, p_out: f64) -> NetworkConfi
         let id = n["id"].as_str().unwrap().to_string();
         if id == "f0" {
             n["pressure"] = p_in.into();
-        } else if let Some(i) = id.strip_prefix('f').and_then(|s| s.parse::<usize>().ok()) {
-            if i < N {
-                n["pressure"] = (p_in - (p_in - p_out) * i as f64 / N as f64).into();
-            }
+        } else if let Some(i) = id.strip_prefix('f').and_then(|s| s.parse::<usize>().ok())
+            && i < N
+        {
+            n["pressure"] = (p_in - (p_in - p_out) * i as f64 / N as f64).into();
         }
     }
     cfg(v)
@@ -208,7 +221,10 @@ fn chilldown_3_table_6_trend_chilldown_time_decreases_with_driving_pressure() {
     }
     println!("Pressure trend: {results:?}");
     for i in 0..results.len() - 1 {
-        assert!(results[i + 1].0 < results[i].0, "time150 not strictly decreasing");
+        assert!(
+            results[i + 1].0 < results[i].0,
+            "time150 not strictly decreasing"
+        );
         assert!(results[i + 1].1 > results[i].1, "mdot not increasing");
     }
 }
@@ -240,7 +256,10 @@ fn chilldown_4_energy_conservation_within_8_percent() {
     for i in 1..N {
         let nd = &res.nodes[&format!("f{i}")];
         let (p0, t0) = (nd.pressure[0], nd.temperature[0]);
-        let (pf, tf) = (*nd.pressure.last().unwrap(), *nd.temperature.last().unwrap());
+        let (pf, tf) = (
+            *nd.pressure.last().unwrap(),
+            *nd.temperature.last().unwrap(),
+        );
         let (rho0, rhof) = (p0 / (r * t0), pf / (r * tf));
         d_e_fluid += vol * (rhof * cv * tf - rho0 * cv * t0);
     }
@@ -263,7 +282,10 @@ fn chilldown_4_energy_conservation_within_8_percent() {
     let margin = (d_e_total - q_fluid).abs() / f64::max(d_e_total.abs(), q_fluid.abs());
     println!(
         "Energy balance: dE_wall={:.1} kJ dE_fluid={:.1} kJ Q_fluid={:.1} kJ margin={:.2}%",
-        d_e_wall / 1e3, d_e_fluid / 1e3, q_fluid / 1e3, margin * 100.0
+        d_e_wall / 1e3,
+        d_e_fluid / 1e3,
+        q_fluid / 1e3,
+        margin * 100.0
     );
     assert!(margin < 0.08, "{margin}");
 }
@@ -277,13 +299,17 @@ fn chilldown_5_robustness_no_dome_error_no_nan_final_temps_near_steady_profile()
     // With h = 3500 the thermal subsystem is very stiff; tolerance 1e-6 gives a
     // robust converged flag while temperatures stay within the 5 K margin.
     let mut v = to_json(&builder("chilldown-n15-dt1-end300"));
-    v["settings"] = json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 500, "relaxation": 0.9 });
+    v["settings"] =
+        json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 500, "relaxation": 0.9 });
     let st = steady(&cfg(v));
     assert!(st.converged);
     for sid in station_solid_ids(N) {
         let tt = *solid(res, &sid).last().unwrap();
         let ts = st.solid_nodes.as_ref().unwrap()[&sid].temperature;
-        println!("{sid} transient={tt:.2}K steady={ts:.2}K diff={:.2}K", (tt - ts).abs());
+        println!(
+            "{sid} transient={tt:.2}K steady={ts:.2}K diff={:.2}K",
+            (tt - ts).abs()
+        );
         assert!((tt - ts).abs() < 5.0, "{sid}");
     }
 }
@@ -302,7 +328,11 @@ fn chilldown_6_adaptive_vs_fixed_cross_check() {
         let t_fixed = chilldown_time(solid(&fixed, s), &fixed.times, threshold).unwrap();
         let t_adapt = chilldown_time(solid(&adaptive, s), &adaptive.times, threshold).unwrap();
         let diff = (t_fixed - t_adapt).abs() / f64::max(t_fixed, 1.0);
-        println!("Station {} fixed={t_fixed:.1}s adaptive={t_adapt:.1}s relDiff={:.1}%", i + 1, diff * 100.0);
+        println!(
+            "Station {} fixed={t_fixed:.1}s adaptive={t_adapt:.1}s relDiff={:.1}%",
+            i + 1,
+            diff * 100.0
+        );
         assert!(diff < 0.1, "station {}", i + 1);
     }
 }
