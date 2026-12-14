@@ -10,15 +10,19 @@
 //! binary (`openflume-worker`, `trunk` `data-type="worker"`); it receives the
 //! preflighted config as JSON and posts back [`WorkerMessage`]s as JSON.
 //!
-//! Tradeoffs: the wasm module (solver, EOS tables) is downloaded and
-//! instantiated a second time, a solve pays one JSON round trip of the config
-//! and result, and cancellation cannot be cooperative (no shared memory without
+//! Tradeoffs: the worker is a second wasm module to download and instantiate
+//! (it carries the solver and the 3.2 MB HEOS fluid data, which the page's
+//! own module does not link: the linker drops it there), a solve pays one
+//! JSON round trip of the config and result, and cancellation cannot be cooperative (no shared memory without
 //! cross-origin isolation), so Cancel **terminates the worker** — as the
 //! TypeScript app did — and the partial data is the last live progress report.
-//! A worker is created per page, reused between jobs, and replaced after a
-//! cancel or a crash.
+//! A worker is created per page (pre-warmed after the first frame, so the
+//! first Run does not wait for the second wasm download), reused between jobs,
+//! and replaced only after a cancel or a crash.  An ordinary solver error
+//! (non-convergence, a rejected fluid state) is a normal reply from a healthy
+//! worker and keeps it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -55,6 +59,9 @@ pub struct WorkerBackend {
     /// Keeps the `onmessage` / `onerror` closures alive.
     _handlers: Vec<Closure<dyn FnMut(MessageEvent)>>,
     current: Rc<RefCell<Option<u64>>>,
+    /// The worker failed to load, trapped, or could not be posted to: it is
+    /// replaced before the next job.
+    crashed: Rc<Cell<bool>>,
 }
 
 impl WorkerBackend {
@@ -66,10 +73,14 @@ impl WorkerBackend {
             handshake: Rc::default(),
             _handlers: Vec::new(),
             current: Rc::default(),
+            crashed: Rc::default(),
         }
     }
 
     fn ensure_worker(&mut self) -> Result<&Worker, String> {
+        if self.crashed.get() {
+            self.discard_worker();
+        }
         if self.worker.is_none() {
             let worker = Worker::new(WORKER_URL)
                 .map_err(|e| format!("could not start the solver worker: {e:?}"))?;
@@ -78,22 +89,23 @@ impl WorkerBackend {
             let wake = self.wake.clone();
             let handshake = self.handshake.clone();
             *handshake.borrow_mut() = Handshake::default();
+            let crashed = self.crashed.clone();
             let post_to = worker.clone();
             let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |ev: MessageEvent| {
                 let Some(text) = ev.data().as_string() else {
                     return;
                 };
-                let Some(job) = *current.borrow() else {
-                    return;
-                };
-                let event = match serde_json::from_str::<WorkerMessage>(&text) {
-                    Ok(WorkerMessage::Ready) => {
-                        let mut h = handshake.borrow_mut();
-                        h.ready = true;
-                        if let Some(request) = h.pending.take()
-                            && let Err(e) =
-                                post_to.post_message(&wasm_bindgen::JsValue::from_str(&request))
-                        {
+                let message = serde_json::from_str::<WorkerMessage>(&text);
+                // `Ready` arrives with no job when the worker was pre-warmed.
+                if let Ok(WorkerMessage::Ready) = message {
+                    let mut h = handshake.borrow_mut();
+                    h.ready = true;
+                    if let Some(request) = h.pending.take()
+                        && let Err(e) =
+                            post_to.post_message(&wasm_bindgen::JsValue::from_str(&request))
+                    {
+                        crashed.set(true);
+                        if let Some(job) = *current.borrow() {
                             inbox.borrow_mut().push_back(JobEvent {
                                 job,
                                 event: RunEvent::Error(format!(
@@ -102,12 +114,23 @@ impl WorkerBackend {
                             });
                             wake();
                         }
-                        return;
                     }
+                    return;
+                }
+                let Some(job) = *current.borrow() else {
+                    return;
+                };
+                let event = match message {
+                    Ok(WorkerMessage::Ready) => return,
                     Ok(WorkerMessage::Progress { payload }) => RunEvent::Progress(payload),
                     Ok(WorkerMessage::Done { result }) => RunEvent::Done(result),
+                    // A solver error is the worker's normal reply to a model
+                    // that does not solve; the worker stays.
                     Ok(WorkerMessage::Error { message }) => RunEvent::Error(message),
-                    Err(e) => RunEvent::Error(format!("malformed solver message: {e}")),
+                    Err(e) => {
+                        crashed.set(true);
+                        RunEvent::Error(format!("malformed solver message: {e}"))
+                    }
                 };
                 inbox.borrow_mut().push_back(JobEvent { job, event });
                 wake();
@@ -116,7 +139,9 @@ impl WorkerBackend {
             let inbox = self.inbox.clone();
             let current = self.current.clone();
             let wake = self.wake.clone();
+            let crashed = self.crashed.clone();
             let on_error = Closure::<dyn FnMut(MessageEvent)>::new(move |_ev: MessageEvent| {
+                crashed.set(true);
                 if let Some(job) = *current.borrow() {
                     inbox.borrow_mut().push_back(JobEvent {
                         job,
@@ -142,6 +167,7 @@ impl WorkerBackend {
         }
         self._handlers.clear();
         *self.handshake.borrow_mut() = Handshake::default();
+        self.crashed.set(false);
     }
 }
 
@@ -158,7 +184,10 @@ impl SolveBackend for WorkerBackend {
         if h.ready {
             worker
                 .post_message(&wasm_bindgen::JsValue::from_str(&request))
-                .map_err(|e| format!("could not post to the solver worker: {e:?}"))
+                .map_err(|e| {
+                    self.crashed.set(true);
+                    format!("could not post to the solver worker: {e:?}")
+                })
         } else {
             h.pending = Some(request);
             Ok(())
@@ -167,14 +196,16 @@ impl SolveBackend for WorkerBackend {
 
     fn poll(&mut self) -> Vec<JobEvent> {
         let events: Vec<JobEvent> = self.inbox.borrow_mut().drain(..).collect();
-        if events
-            .iter()
-            .any(|e| matches!(e.event, RunEvent::Error(_)) && !matches!(e.event, RunEvent::Done(_)))
-        {
-            // A worker that reported an error may be wedged; start fresh.
+        if self.crashed.get() {
+            // A worker that failed to load or trapped may be wedged.
             self.discard_worker();
         }
         events
+    }
+
+    fn prewarm(&mut self) {
+        // A failure here resurfaces, with its message, on the first Run.
+        let _ = self.ensure_worker();
     }
 
     fn cancel(&mut self, job: u64) {

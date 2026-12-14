@@ -79,6 +79,8 @@ pub struct StudioApp {
     /// Errors shown in a dismissible banner ("Failed to load file: …").
     banner: Vec<String>,
     startup_done: bool,
+    /// The solver backend has been asked to warm up (see `update`).
+    solver_prewarmed: bool,
     started: web_time::Instant,
     /// Test hook: set to press the command-palette shortcut etc. is not needed;
     /// kept public for the smoke tests that inspect the shell.
@@ -121,6 +123,7 @@ impl StudioApp {
             sweep_ui: SweepUi::default(),
             banner: Vec::new(),
             startup_done: false,
+            solver_prewarmed: false,
             started: web_time::Instant::now(),
             frames: 0,
         }
@@ -991,6 +994,14 @@ impl eframe::App for StudioApp {
             self.start_run(ctx);
         }
         self.ensure_controller(ctx);
+        // After the first frame has painted, so the page shows before the
+        // worker's wasm download competes with it.
+        if !self.solver_prewarmed && self.frames >= 2 {
+            self.solver_prewarmed = true;
+            if let Some(run) = self.run.as_ref() {
+                run.prewarm();
+            }
+        }
         if let Some(run) = self.run.as_mut() {
             run.poll(&mut self.store);
         }

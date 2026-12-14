@@ -94,6 +94,12 @@ impl RunController {
         RunController::new(SolverRunner::inline())
     }
 
+    /// Warm the solver backend up before the first run (see
+    /// [`super::solver_runner::SolveBackend::prewarm`]).
+    pub fn prewarm(&self) {
+        self.runner.borrow_mut().prewarm();
+    }
+
     pub fn is_running(&self) -> bool {
         self.active.is_some()
     }
