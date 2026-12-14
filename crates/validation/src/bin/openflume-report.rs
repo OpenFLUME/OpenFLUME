@@ -109,6 +109,12 @@ fn main() -> ExitCode {
                                 d.line, d.old, d.new, d.rel
                             );
                         }
+                        for b in c.band_failures() {
+                            println!(
+                                "  ensemble band {}: committed {:?}, regenerated {:?}, allowed [{:.2}, {:.2}]",
+                                b.label, b.old, b.new, b.lo, b.hi
+                            );
+                        }
                         failed |= !c.passed();
                     }
                     Err(e) => {

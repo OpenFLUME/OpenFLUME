@@ -25,10 +25,11 @@ fn check(name: &str) {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         cmp.passed(),
-        "{name}: {}\nfirst text differences: {:?}\nfirst violations: {:?}",
+        "{name}: {}\nfirst text differences: {:?}\nfirst violations: {:?}\nensemble band failures: {:?}",
         cmp.summary(),
         cmp.text_diffs.iter().take(5).collect::<Vec<_>>(),
-        cmp.violations().take(10).collect::<Vec<_>>()
+        cmp.violations().take(10).collect::<Vec<_>>(),
+        cmp.band_failures().collect::<Vec<_>>()
     );
 }
 
