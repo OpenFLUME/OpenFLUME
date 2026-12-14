@@ -14,9 +14,7 @@
 //! param('name') / params.name; the expression builtins.
 //!
 //! CoolProp-free (incompressible / hand-built contexts only), so it runs in
-//! the fast tier.  The cases that need the solver (`solve_steady`,
-//! `solve_transient`, `build_solver_context`) are
-//! `#[ignore]`d stubs naming the TS case (listed in PORTING.md).
+//! the fast tier; the solver cases run `solve_steady` / `solve_transient`.
 
 mod support;
 
@@ -34,11 +32,35 @@ use openflume_core::perf::{get_perf_snapshot, set_perf_enabled};
 use openflume_core::text::{parse_text, serialize_text};
 use openflume_core::usercode::expression::compile_expression;
 use serde_json::{Value, json};
+use openflume_core::validate::validate_network;
 use support::corr::{ctx_ab, state, with_solid};
+use support::solve::{cfg, steady, transient};
 
 /* ------------------------------------------------------------------ */
 /* Shared fixtures                                                     */
 /* ------------------------------------------------------------------ */
+
+/// Series config: ambient 400 K –cond→ solid –conv→ fluid boundary 300 K.
+fn series_config(conv_type: Value) -> Value {
+    json!({
+        "meta": { "name": "custom-series", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+            { "id": "f2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ],
+        "solidNodes": [
+            { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": 400 },
+            { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
+        ],
+        "conductors": [
+            { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": 10, "area": 0.01, "length": 0.1 } },
+            { "id": "conv1", "from": "s1", "to": "f1", "type": conv_type }
+        ],
+        "branches": [{ "id": "dummy", "from": "f1", "to": "f2", "component": { "type": "flowSource", "massFlow": 0 } }]
+    })
+}
 
 /// Flow config: boundary → flowSource → internal → pipe → boundary.
 fn flow_config(correlation: Value) -> Value {
@@ -99,14 +121,27 @@ fn eval(c: &CorrelationConductor, ctx: &CorrelationCtx, s: &CorrelationState) ->
 /* ------------------------------------------------------------------ */
 
 mod literal_equivalence {
+    use super::*;
+
     #[test]
-    #[ignore = "pending: solver port"]
     fn expression_100_reproduces_literal_h_100_heat_transfer_exactly() {
-        // TS: series config ambient 400 K –cond→ solid –conv→ fluid boundary
-        // 300 K; custom {expression:'100'} vs literal h = 100: bit-identical
-        // heatRate and solid temperature, heatTransferCoeff exactly 100, and
-        // heatRate ≈ (400−300)/(Rcond + Rconv) to 9 digits.
-        unimplemented!("re-enable when `solver` lands");
+        let custom = cfg(series_config(json!({ "kind": "convection", "area": 0.01,
+            "correlation": { "model": "custom", "expression": "100" } })));
+        let literal = cfg(series_config(json!({ "kind": "convection", "h": 100, "area": 0.01 })));
+        assert!(validate_network(&custom).is_empty());
+        let (rc, rl) = (steady(&custom), steady(&literal));
+        assert!(rc.converged && rl.converged);
+        let (cc, cl) = (&rc.conductors.as_ref().unwrap()["conv1"], &rl.conductors.as_ref().unwrap()["conv1"]);
+        // Bit-identical: h is exactly 100 at every refresh.
+        assert_eq!(cc.heat_rate, cl.heat_rate);
+        assert_eq!(
+            rc.solid_nodes.as_ref().unwrap()["s1"].temperature,
+            rl.solid_nodes.as_ref().unwrap()["s1"].temperature
+        );
+        assert_eq!(cc.heat_transfer_coeff, Some(100.0));
+        let r_cond = 0.1 / (10.0 * 0.01);
+        let r_conv = 1.0 / (100.0 * 0.01);
+        assert_close!(cc.heat_rate, (400.0 - 300.0) / (r_cond + r_conv), 9);
     }
 }
 
@@ -118,14 +153,17 @@ mod generic_scope_on_incompressible_fluid {
     use super::*;
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn validates_without_real_fluid_and_evaluates_g_d_flow_area_params() {
-        // TS: flowConfig custom "param('base') + params.slope * G * D",
-        // D = 0.008, flowArea = 5e-5, params {base: 50, slope: 0.002}:
-        // validate_network == [], steady solve converges, reported h ==
-        // 50 + 0.002·G·D to 9 digits with G = ½(|ṁ_b1|+|ṁ_b2|)/flowArea.
-        let _ = flow_config(json!({}));
-        unimplemented!("re-enable when `solver` lands");
+        let (d, flow_area, mdot) = (0.008, 5.0e-5, 0.25);
+        let config = cfg(flow_config(json!({ "model": "custom", "expression": "param('base') + params.slope * G * D",
+            "diameter": d, "flowArea": flow_area, "params": { "base": 50, "slope": 0.002 } })));
+        assert!(validate_network(&config).is_empty());
+        let res = steady(&config);
+        assert!(res.converged);
+        // G = ½·(|ṁ_b1| + |ṁ_b2|) / flowArea.
+        let g = (0.5 * (f64::abs(mdot) + res.branches["b2"].mdot.abs())) / flow_area;
+        let h = res.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff.unwrap();
+        assert_close!(h, 50.0 + 0.002 * g * d, 9);
     }
 
     #[test]
@@ -424,11 +462,16 @@ mod runtime_safety {
     use super::*;
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn unknown_identifier_in_a_solve_falls_back_to_the_literal_h_without_crashing() {
-        // TS: flowConfig custom "bogusIdentifier * 2" with literal h = 42:
-        // validate == [], steady solve converges, conv1 heatTransferCoeff == 42.
-        unimplemented!("re-enable when `solver` lands");
+        // Unknown identifiers parse fine but fail at evaluation → the literal-h
+        // fallback applies.
+        let mut v = flow_config(json!({ "model": "custom", "expression": "bogusIdentifier * 2" }));
+        v["conductors"][0]["type"]["h"] = json!(42);
+        let config = cfg(v);
+        assert!(validate_network(&config).is_empty());
+        let res = steady(&config);
+        assert!(res.converged);
+        assert_eq!(res.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff, Some(42.0));
     }
 
     #[test]
@@ -509,12 +552,17 @@ mod runtime_safety {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn a_solve_with_a_failing_expression_converges_at_the_fallback_h() {
-        // TS: series config, literal h = 25 + custom "sqrt(-1)": validate == [],
-        // steady converges, heatTransferCoeff == 25, heatRate ≈
-        // (400−300)/(Rcond + 1/(25·0.01)) to 9 digits.
-        unimplemented!("re-enable when `solver` lands");
+        let config = cfg(series_config(json!({ "kind": "convection", "h": 25, "area": 0.01,
+            "correlation": { "model": "custom", "expression": "sqrt(-1)" } })));
+        assert!(validate_network(&config).is_empty());
+        let res = steady(&config);
+        assert!(res.converged);
+        let c = &res.conductors.as_ref().unwrap()["conv1"];
+        assert_eq!(c.heat_transfer_coeff, Some(25.0));
+        let r_cond = 0.1 / (10.0 * 0.01);
+        let r_conv = 1.0 / (25.0 * 0.01);
+        assert_close!(c.heat_rate, (400.0 - 300.0) / (r_cond + r_conv), 9);
     }
 }
 
@@ -601,28 +649,59 @@ mod cadence_under_relaxation_compilation {
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn build_solver_context_compiles_each_custom_expression_exactly_once_and_reuses_it() {
-        // TS: flowConfig custom "100 + G * 0": ctx.customExpressions.size == 1,
-        // the same compiled object across two compute_conductor_h_map refreshes.
-        unimplemented!("re-enable when `solver` lands");
+        use openflume_core::solver::{build_solver_context, compute_conductor_h_map, create_initial_state};
+        let config = cfg(flow_config(json!({ "model": "custom", "expression": "100 + G * 0" })));
+        let ctx = build_solver_context(&config).unwrap();
+        let cache = ctx.corr.custom_expressions.as_ref().unwrap();
+        assert_eq!(cache.len(), 1);
+        let compiled = cache.get("conv1").unwrap();
+        let state = create_initial_state(&ctx, &config).unwrap();
+        compute_conductor_h_map(&ctx, &state, None, None, None).unwrap();
+        compute_conductor_h_map(&ctx, &state, None, None, None).unwrap();
+        // Same compiled object across refreshes — no recompilation in the loop.
+        assert!(Arc::ptr_eq(&cache.get("conv1").unwrap(), &compiled));
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn build_solver_context_parses_a_source_shared_by_several_conductors_once() {
-        // TS: two conductors with the same source ⇒ size 2, SAME compiled
-        // object (a ~1 MB generated correlation repeated per segment is parsed
-        // once).  Use `Arc::ptr_eq` on the cache entries.
-        unimplemented!("re-enable when `solver` lands");
+        let mut v = flow_config(json!({ "model": "custom", "expression": "100 + G * 0" }));
+        let mut twin = v["conductors"][0].clone();
+        twin["id"] = json!("conv1b");
+        v["conductors"].as_array_mut().unwrap().push(twin);
+        let ctx = openflume_core::solver::build_solver_context(&cfg(v)).unwrap();
+        let cache = ctx.corr.custom_expressions.as_ref().unwrap();
+        assert_eq!(cache.len(), 2);
+        // One immutable compiled form shared by reference.
+        assert!(Arc::ptr_eq(&cache.get("conv1b").unwrap(), &cache.get("conv1").unwrap()));
     }
 
     #[test]
-    #[ignore = "pending: transient port"]
     fn transient_recorded_h_tracks_the_step_time_t_reporting_path_is_unrelaxed() {
-        // TS: transient incompressible network, custom "100 + t": recorded
-        // heatTransferCoeff[i] ≈ 100 + times[i] to 9 digits.
-        unimplemented!("re-enable when `transient` lands");
+        let config = cfg(json!({
+            "settings": { "mode": "transient", "dt": 0.1, "endTime": 0.3, "tolerance": 1e-8, "maxIterations": 200, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "in", "type": "boundary", "pressure": 2e5, "temperature": 350 },
+                { "id": "mid", "type": "internal", "pressure": 2e5, "temperature": 350, "volume": 1e-3 },
+                { "id": "out", "type": "boundary", "pressure": 1e5, "temperature": 350 }
+            ],
+            "branches": [
+                { "id": "b1", "from": "in", "to": "mid", "component": { "type": "flowSource", "massFlow": 0.1 } },
+                { "id": "b2", "from": "mid", "to": "out", "component": { "type": "pipe", "length": 1, "diameter": 0.03, "roughness": 1e-5 } }
+            ],
+            "solidNodes": [{ "id": "wall", "type": "solid", "temperature": 400, "mass": 0.5, "cp": 500 }],
+            "conductors": [{ "id": "conv1", "from": "mid", "to": "wall",
+                "type": { "kind": "convection", "area": 0.01, "correlation": { "model": "custom", "expression": "100 + t" } } }]
+        }));
+        assert!(validate_network(&config).is_empty());
+        let res = transient(&config);
+        assert!(res.converged);
+        let h = res.conductors.as_ref().unwrap()["conv1"].heat_transfer_coeff.as_ref().unwrap();
+        assert_eq!(h.len(), res.times.len());
+        for (hi, t) in h.iter().zip(&res.times) {
+            assert_close!(*hi, 100.0 + t, 9);
+        }
     }
 }
 
