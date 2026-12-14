@@ -15,8 +15,10 @@
 //!
 //! * removes the *chaotic units* (table rows, paragraphs, list items that
 //!   quote a subcooled-LN₂ solve, see [`is_chaotic`]) from the digit-by-digit
-//!   comparison; every other unit, including every saturated-LN₂ and LH₂ row
-//!   and the statistics that exclude subcooled LN₂, is still compared exactly
+//!   comparison, together with the representative-subset row of subcooled
+//!   LH₂ 86.73 psia, whose N = 6 knee is branch-sensitive as well; every other
+//!   unit, including every saturated-LN₂ and LH₂ row, the other subcooled-LH₂
+//!   rows and the statistics that exclude subcooled LN₂, is still compared exactly
 //!   (`check::Tolerances`), and
 //! * checks the N = 3 Table-6 knee of each subcooled-LN₂ row, in the committed
 //!   and in the regenerated report, against the envelope (min … max) of the
@@ -109,6 +111,11 @@ const CHAOTIC_ROW_PREFIXES: &[&str] = &[
     "| Subcooled LN₂ |",
     "| OpenFLUME, N = ",
     "| Rows with stalled steps",
+    // Representative-subset row of subcooled LH₂ 86.73 psia: its N = 6 knee
+    // is branch-sensitive (10⁻¹⁵ perturbations give 50.5–53.7 s;
+    // docs/validation/chilldown-port-changes.md).  Its N = 3 value is still
+    // compared exactly in Table 6.
+    "| LH₂ subcooled | 86.73 | 62 | 60 (−3.2 %) |",
     // Outlet-pressure table of the subcooled 61.74 psia case.
     "| 3 | 101.325 |",
     "| 3 | 83.08 ",
