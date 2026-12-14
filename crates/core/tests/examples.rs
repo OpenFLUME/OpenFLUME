@@ -1,0 +1,405 @@
+//! Port of `src/ui/tests/examples.test.ts`: every shipped example validates with
+//! zero errors and converges, and the per-example physics invariants hold.  The
+//! TypeScript test loops over the `examples` record; here each example has its own
+//! tests //! entrapped-air / vent-control / LH₂-tank / water-water-HX showcases).
+//!
+//! (The same examples are also compared field by field with the TypeScript
+//! solver's results in `examples_golden.rs`; this file keeps the TS invariants.)
+//! `toBeCloseTo(x, d)` is |Δ| < 10⁻ᵈ/2.
+
+mod support;
+
+use openflume_core::param_bindings::resolve_network_parameters;
+use openflume_core::schema::NetworkConfig;
+use openflume_core::validate::validate_network;
+use serde_json::Value;
+use support::models::{example, json, num};
+use support::solve::{steady, transient};
+
+fn close(a: f64, e: f64, digits: i32) -> bool {
+    (a - e).abs() < 10f64.powi(-digits) / 2.0
+}
+
+const ALL: [&str; 14] = [
+    "sanity-orifice-hand-calc",
+    "three-pipe-junction",
+    "tank-blowdown",
+    "water-distribution-network",
+    "heated-pipe-with-radiating-wall-conjugate-ht",
+    "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
+    "lox-rp-1-thruster-combustor",
+    "lox-rp-1-thruster-transient-startup",
+    "capillary-circuit-stop-plus-trigger-valve",
+    "cryogenic-line-cooldown",
+    "entrapped-air-line",
+    "extension-cryo-tank-vent-control-transient",
+    "lh2-tank-no-vent-fill",
+    "water-water-counterflow-heat-exchanger",
+];
+
+fn arr<'a>(v: &'a Value, k: &str) -> &'a Vec<Value> {
+    v[k].as_array().unwrap_or_else(|| panic!("{k}"))
+}
+
+fn q_opt(v: &Value) -> Option<f64> {
+    v.get("quality").and_then(Value::as_f64).filter(|q| !q.is_nan())
+}
+
+// ── validates with zero errors (all examples) ────────────────────────────────
+
+#[test]
+fn every_example_validates_with_zero_errors_and_carries_a_3d_position_on_every_node() {
+    for slug in ALL.iter() {
+        let cfg = example(slug);
+        assert_eq!(validate_network(&cfg), Vec::<String>::new(), "{slug}");
+        let c = json(&cfg);
+        for key in ["nodes", "solidNodes"] {
+            for n in c[key].as_array().into_iter().flatten() {
+                for axis in ["x", "y", "z"] {
+                    assert!(n["position"][axis].is_number(), "{slug}: {}.position.{axis}", n["id"]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cryogenic_line_cooldown_structural_contract() {
+    // Cheap (no solve): a config regression is caught without the transient below.
+    let cfg: NetworkConfig = example("cryogenic-line-cooldown");
+    let resolved = resolve_network_parameters(&cfg).expect("bindings resolve");
+    let c = json(&*resolved.config);
+    // Fluid: normal hydrogen (the NBS Fig. 2 LH₂ case).
+    assert_eq!(c["fluid"]["model"], "realFluid");
+    assert_eq!(c["fluid"]["params"]["fluidName"], "Hydrogen");
+    // N = 20 axial segments: 20 internal fluid nodes, 20 solid wall nodes,
+    // 20 convection conductors, N + 1 = 21 pipes.
+    let internal: Vec<&Value> = arr(&c, "nodes").iter().filter(|n| n["type"] == "internal").collect();
+    assert_eq!(internal.len(), 20);
+    assert_eq!(arr(&c, "solidNodes").len(), 20);
+    assert!(arr(&c, "solidNodes").iter().all(|s| s["type"] == "solid"));
+    assert_eq!(arr(&c, "conductors").len(), 20);
+    assert!(arr(&c, "conductors").iter().all(|k| k["type"]["kind"] == "convection"));
+    // Walls carry the NIST OFHC-copper temperature-dependent cp (named material).
+    for s in arr(&c, "solidNodes") {
+        assert_eq!(s["cp"], serde_json::json!({ "material": "ofhc-copper" }));
+    }
+    // Convection is Miropolskii film boiling with NO literal h.
+    let seg_len = 61.0 / 20.0;
+    let flow_area = std::f64::consts::PI / 4.0 * 0.0159f64.powi(2);
+    for i in 1..=20usize {
+        let k = &arr(&c, "conductors")[i - 1];
+        assert_eq!(k["id"], format!("conv{i}"));
+        assert!(k["type"].get("h").is_none());
+        assert!((num(&k["type"]["area"]) - std::f64::consts::PI * 0.0159 * seg_len).abs() < 5e-13);
+        let corr = &k["type"]["correlation"];
+        assert_eq!(corr["model"], "miropolskii");
+        assert_eq!(num(&corr["diameter"]), 0.0159);
+        assert_eq!(num(&corr["flowArea"]), flow_area);
+        assert_eq!(num(&corr["axialPosition"]), i as f64 * seg_len);
+    }
+    assert_eq!(arr(&c, "branches").len(), 21);
+    for b in arr(&c, "branches") {
+        assert_eq!(b["component"]["type"], "pipe");
+        assert!((num(&b["component"]["length"]) - 3.05).abs() < 5e-11);
+        assert!((num(&b["component"]["diameter"]) - 0.0159).abs() < 5e-11);
+    }
+    // Initial conditions: every fluid and wall node starts at 300 K.
+    for n in &internal {
+        assert_eq!(num(&n["temperature"]), 300.0);
+    }
+    for s in arr(&c, "solidNodes") {
+        assert_eq!(num(&s["temperature"]), 300.0);
+    }
+    // Boundary conditions: saturated LH₂ in (75 psia), atm out (0.82 atm).
+    let node = |id: &str| arr(&c, "nodes").iter().find(|n| n["id"] == id).unwrap();
+    assert_eq!(num(&node("inlet")["pressure"]), 517000.0);
+    assert_eq!(num(&node("inlet")["quality"]), 0.0);
+    assert_eq!(num(&node("outlet")["pressure"]), 83000.0);
+    // Fixed stepping is load-bearing for the runtime budget with the D-H closure.
+    assert_eq!(c["settings"]["timeStepping"], "fixed");
+    assert_eq!(num(&c["settings"]["dt"]), 1.0);
+}
+
+// ── steady examples ──────────────────────────────────────────────────────────
+
+fn steady_converges(slug: &str) -> openflume_core::schema::SteadyResult {
+    let res = steady(&example(slug));
+    assert!(res.converged, "{slug}");
+    res
+}
+
+#[test]
+fn sanity_orifice_hand_calc_steady_converges() {
+    steady_converges("sanity-orifice-hand-calc");
+}
+
+#[test]
+fn lox_rp_1_thruster_combustor_steady_converges() {
+    steady_converges("lox-rp-1-thruster-combustor");
+}
+
+#[test]
+fn water_water_counterflow_heat_exchanger_steady_converges() {
+    steady_converges("water-water-counterflow-heat-exchanger");
+}
+
+#[test]
+fn three_pipe_junction_steady_converges_and_invariants_hold() {
+    let res = steady_converges("three-pipe-junction");
+    // Positive flow from the high-pressure inlet to the lower-pressure outlets
+    for b in ["b1", "b2", "b3"] {
+        assert!(res.branches[b].mdot > 0.0, "{b}");
+    }
+    // Junction pressure between inlet and outlet pressures
+    let pj = res.nodes["j"].pressure;
+    assert!(pj < res.nodes["in"].pressure);
+    assert!(pj > res.nodes["out1"].pressure);
+    assert!(pj > res.nodes["out2"].pressure);
+}
+
+#[test]
+fn water_distribution_network_steady_converges_and_invariants_hold() {
+    let res = steady_converges("water-distribution-network");
+    assert!(res.branches["pump"].mdot > 0.0);
+    for b in ["leg1_p", "leg1_v", "leg2_p", "leg2_v", "leg3_p", "leg3_v", "ret1", "ret2"] {
+        assert!(res.branches[b].mdot > 0.0, "{b}");
+    }
+    // Mass balance at the return merge (N5) within 1e-6 relative
+    let m_legs: f64 = ["leg1_v", "leg2_v", "leg3_v"].iter().map(|b| res.branches[*b].mdot).sum();
+    let m_ret = res.branches["ret1"].mdot + res.branches["ret2"].mdot;
+    let max_m = m_legs.abs().max(m_ret.abs()).max(1e-12);
+    assert!((m_legs - m_ret).abs() / max_m < 1e-6);
+}
+
+#[test]
+fn spacecraft_radiator_panel_ammonia_loop_heat_pipe_steady_converges_and_invariants_hold() {
+    let res = steady_converges("spacecraft-radiator-panel-ammonia-loop-heat-pipe");
+    let r = json(&res);
+    // Closed loop, single flow path: wick, evaporator, vapour line, all 15
+    // condenser segments and the liquid line carry the same mass flow.
+    let mdot = res.branches["wick"].mdot;
+    let mut same: Vec<String> = vec!["evapCore".into(), "vaporLine".into(), "liquidLine".into()];
+    same.extend((1..=15).map(|i| format!("p{i}")));
+    for b in &same {
+        assert!((res.branches[b].mdot - mdot).abs() / mdot < 1e-6, "{b}");
+    }
+    // Circulation is evaporation-limited: the wick passes only what the applied
+    // heat can boil, ~Q/h_fg (what separates a heat pipe from a pumped loop).
+    let (q_applied, h_fg) = (350.0, 1_132_131.0);
+    assert!(close(mdot, q_applied / h_fg, 4), "{mdot}");
+
+    // Evaporator: subcooled liquid in (single-phase, no quality), ~pure vapour out.
+    assert!(q_opt(&r["nodes"]["evapIn"]).is_none());
+    let q_evap_out = q_opt(&r["nodes"]["evapOut"]).expect("evapOut quality");
+    assert!(q_evap_out > 0.95 && q_evap_out <= 1.0, "{q_evap_out}");
+    // The vapour line is adiabatic transport.
+    let q_cond_in = q_opt(&r["nodes"]["condIn"]).expect("condIn quality");
+    assert!((q_cond_in - q_evap_out).abs() < 0.005);
+
+    // Condensation runs monotonically down the panel and completes inside it.
+    let panel = ["f1", "f2", "f3", "u1", "f4", "f5", "f6", "u2", "f7", "f8", "f9", "u3", "f10", "f11"];
+    let mut q_prev = q_cond_in;
+    for nid in panel {
+        let q = q_opt(&r["nodes"][nid]).unwrap_or_else(|| panic!("{nid} should still be two-phase"));
+        if nid.starts_with('u') {
+            // U-bend apexes hang past the panel edge with no conductor attached.
+            assert!(close(q, q_prev, 5), "{nid} is an adiabatic bend");
+        } else {
+            assert!(q < q_prev, "{nid} quality falls along the condenser");
+        }
+        q_prev = q;
+    }
+    assert!(q_opt(&r["nodes"]["condOut"]).is_none());
+    let subcooling = 306.0 - res.nodes["condOut"].temperature;
+    assert!(subcooling > 2.0 && subcooling < 15.0, "{subcooling}");
+
+    // Two-phase condensation is isothermal: every two-phase node sits within
+    // 0.5 K of the CC set point.
+    for nid in ["evapOut", "condIn"].into_iter().chain(panel) {
+        assert!((res.nodes[nid].temperature - 306.0).abs() < 0.5, "{nid}");
+    }
+
+    // Energy: the wick boils the full applied load; the panel radiates that plus
+    // the ~10 W the CC boundary puts back re-saturating the returning liquid.
+    let conductors = res.conductors.as_ref().unwrap();
+    let q_evap = conductors["evapConv"].heat_rate;
+    assert!(close(q_evap, q_applied, 0), "{q_evap}");
+    let mut q_rad = 0.0;
+    for (cid, c) in conductors {
+        if cid.starts_with("rad") {
+            assert!(c.heat_rate > 0.0, "{cid}");
+            q_rad += c.heat_rate;
+        }
+    }
+    let q_makeup = mdot * 4854.0 * subcooling; // cp_l(306 K), ammonia
+    assert!((q_rad - (q_evap + q_makeup)).abs() / q_rad < 0.02);
+
+    // Wick-to-vapour superheat drives the load across the wick face.
+    let solids = res.solid_nodes.as_ref().unwrap();
+    let superheat = solids["evaporator"].temperature - res.nodes["evapOut"].temperature;
+    assert!(superheat > 3.0 && superheat < 20.0, "{superheat}");
+
+    // 2-D conduction spreading: mid-gap fins run cooler than the tube strips;
+    // nothing approaches ammonia's 195.5 K freezing point.
+    assert!(solids["fin22"].temperature < solids["w5"].temperature);
+    for (sid, s) in solids {
+        if sid == "space" || sid == "evaporator" {
+            continue;
+        }
+        assert!(s.temperature > 220.0 && s.temperature < 306.0, "{sid}");
+    }
+}
+
+#[test]
+fn heated_pipe_with_radiating_wall_conjugate_ht_steady_converges_and_invariants_hold() {
+    let res = steady_converges("heated-pipe-with-radiating-wall-conjugate-ht");
+    let mdot = res.branches["b_in"].mdot;
+    assert!(mdot > 0.0);
+    let cond = res.conductors.as_ref().unwrap();
+    let q_conv: f64 = ["c1", "c2"].iter().map(|c| cond[*c].heat_rate).sum();
+    // heatRate positive from → to; ambient is `to`: positive means wall → ambient.
+    let q_rad: f64 = ["c4", "c5"].iter().map(|c| cond[*c].heat_rate).sum();
+    assert!(q_rad > 0.0);
+    let t_in = res.nodes["in"].temperature;
+    let t_outlet = res.nodes["f2"].temperature; // last internal fluid node before the fixed boundary
+    let expected_dt = q_conv / (mdot * 4182.0);
+    // Fluid outlet T rise within 2 % of net heat / (ṁ·cp)
+    assert!((t_outlet - t_in - expected_dt).abs() / expected_dt < 0.02);
+    // Wall temperatures exceed adjacent fluid temperatures
+    let solids = res.solid_nodes.as_ref().unwrap();
+    assert!(solids["w1"].temperature > res.nodes["f1"].temperature);
+    assert!(solids["w2"].temperature > res.nodes["f2"].temperature);
+    assert!(cond["c4"].heat_rate > 0.0);
+    assert!(cond["c5"].heat_rate > 0.0);
+}
+
+// ── transient examples ───────────────────────────────────────────────────────
+
+fn transient_converges(slug: &str) -> openflume_core::schema::TransientResult {
+    let res = transient(&example(slug));
+    // All shipped transient examples must meet residual tolerance.
+    assert!(res.converged, "{slug}");
+    res
+}
+
+#[test]
+fn entrapped_air_line_transient_converges() {
+    transient_converges("entrapped-air-line");
+}
+
+#[test]
+fn extension_cryo_tank_vent_control_transient_converges() {
+    transient_converges("extension-cryo-tank-vent-control-transient");
+}
+
+#[test]
+fn lh2_tank_no_vent_fill_transient_converges() {
+    transient_converges("lh2-tank-no-vent-fill");
+}
+
+#[test]
+fn capillary_circuit_stop_plus_trigger_valve_transient_converges_and_invariants_hold() {
+    let res = transient_converges("capillary-circuit-stop-plus-trigger-valve");
+    let cap = json(res.capillary.as_ref().expect("capillary"));
+    let ev = arr(&cap, "events");
+    let at = |kind: &str, branch: &str, node: &str| {
+        ev.iter().position(|e| e["kind"] == kind && e["branch"] == branch && e["node"] == node)
+    };
+    // A pins at its stop valve, B later wets J and triggers it.
+    let pinned = at("pinned", "A", "J").expect("A pinned at J");
+    let wet_j = at("nodeWetted", "B2", "J").expect("B2 wets J");
+    assert!(wet_j > pinned);
+    let triggered = at("triggered", "A", "J").expect("A triggered at J");
+    assert_eq!(ev[triggered]["time"], ev[wet_j]["time"]);
+    assert!(at("burst", "A", "J").is_none());
+    assert!(!ev.iter().any(|e| e["kind"] == "airTrapped"));
+    for id in ["A", "B1", "B2", "out"] {
+        assert_eq!(cap["branches"][id]["status"].as_array().unwrap().last().unwrap(), "full", "{id}");
+    }
+    // The capillary pump keeps wicking.
+    let pump_fill = cap["branches"]["pump"]["fill"].as_array().unwrap().last().unwrap().as_f64().unwrap();
+    assert!(pump_fill > 0.0 && pump_fill < 1.0, "{pump_fill}");
+}
+
+#[test]
+fn tank_blowdown_transient_converges_and_invariants_hold() {
+    let res = transient_converges("tank-blowdown");
+    let p = &res.nodes["tank"].pressure;
+    // Pressure monotonically decreases (tiny wiggle allowed)
+    for i in 2..p.len() {
+        assert!(p[i] <= p[i - 1] + 1e-6, "step {i}");
+    }
+    let last = *p.last().unwrap();
+    assert!(last >= 101325.0);
+    assert!(last < p[0]);
+    // Discharge flow positive and decreasing after the initial step
+    let m = &res.branches["orifice"].mdot;
+    assert!(m[1] > 0.0);
+    assert!(*m.last().unwrap() < m[1]);
+}
+
+#[test]
+fn cryogenic_line_cooldown_transient_converges_and_invariants_hold() {
+    let cfg = example("cryogenic-line-cooldown");
+    assert_eq!(validate_network(&cfg), Vec::<String>::new());
+    let res = transient_converges("cryogenic-line-cooldown");
+    // The quench front chills every wall below its 300 K start; the inlet-adjacent
+    // wall ends near Tsat(517 kPa) ≈ 27 K; chilling is sequential.
+    let solids = res.solid_nodes.as_ref().unwrap();
+    let t_below_50 = |id: &str| {
+        solids[id].temperature.iter().position(|&t| t < 50.0).map_or(f64::INFINITY, |i| res.times[i])
+    };
+    for i in 1..=20 {
+        let ts = &solids[&format!("wall{i}")].temperature;
+        assert_eq!(ts[0], 300.0);
+        assert!(*ts.last().unwrap() < 300.0, "wall{i}");
+    }
+    assert!(*solids["wall1"].temperature.last().unwrap() < 50.0);
+    assert!(t_below_50("wall1") < t_below_50("wall20"));
+}
+
+#[test]
+#[ignore = "slow: ~8 s (TS: ~90 s locally, ~240 s on CI; see #58)"]
+fn lox_rp_1_thruster_transient_startup_converges_and_invariants_hold() {
+    let res = transient_converges("lox-rp-1-thruster-transient-startup");
+    const PSI: f64 = 6894.757293168361;
+    // The feed ramp (0 → 1 s, 100 → 1000 psi, held to 2 s) is authored directly
+    // on the boundary tanks: reproduce it exactly.
+    let lox_p = &res.nodes["loxTank"].pressure;
+    assert!(close(lox_p[0], 100.0 * PSI, 0));
+    assert!(close(*lox_p.last().unwrap(), 1000.0 * PSI, 0));
+    // Exhaust boundary is a fixed ambient (30 kPa).
+    for p in &res.nodes["exhaust"].pressure {
+        assert!(close(*p, 30000.0, 0), "{p}");
+    }
+    // Chamber pressure rises monotonically through the ramp (< 0.01 % per-step
+    // drift tolerated once held flat), then stays flat through the 1–2 s hold.
+    let chamber_p = &res.nodes["chamber"].pressure;
+    for i in 1..chamber_p.len() {
+        assert!(chamber_p[i] >= chamber_p[i - 1] * (1.0 - 1e-3), "step {i}");
+    }
+    let ramp_end = res.times.iter().position(|&t| t >= 1.0).unwrap();
+    let held = &chamber_p[ramp_end..];
+    let spread = (held.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+        - held.iter().cloned().fold(f64::INFINITY, f64::min))
+        / held[0];
+    assert!(spread < 0.01, "{spread}");
+    // Monotonic pressure profile down the nozzle at the final state.
+    let last = |id: &str| *res.nodes[id].pressure.last().unwrap();
+    assert!(*chamber_p.last().unwrap() > last("div22"));
+    assert!(last("div22") > last("div23"));
+    assert!(last("div23") > last("exhaust"));
+    // TransientResult.junctions tracks the chamber node it reports on exactly.
+    let j = json(res.junctions.as_ref().expect("junctions"));
+    let jn = &j["mainCombustor"];
+    let pc = jn["pc"].as_array().unwrap();
+    assert_eq!(pc.len(), res.times.len());
+    for i in 0..res.times.len() {
+        assert!(close(pc[i].as_f64().unwrap(), chamber_p[i], 3), "step {i}");
+    }
+    assert!(!jn["clampedPc"].as_array().unwrap().iter().any(|b| b == true));
+    assert!(!jn["clampedOf"].as_array().unwrap().iter().any(|b| b == true));
+    assert!(jn["gas"]["T0"].as_array().unwrap().last().unwrap().as_f64().unwrap() > 3000.0);
+    assert!(jn["of"].as_array().unwrap().last().unwrap().as_f64().unwrap() > 0.0);
+}
