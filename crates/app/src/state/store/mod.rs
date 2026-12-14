@@ -29,6 +29,7 @@
 
 mod clipboard;
 mod edit;
+mod library;
 mod place;
 mod session;
 mod structural;
@@ -159,6 +160,8 @@ pub struct Store {
 
     pub view: ViewState,
     pub prefs: Prefs,
+    /// The local component library snapshot (scanned by the platform layer).
+    library: super::component_library::ComponentLibrary,
 }
 
 impl Store {
@@ -215,6 +218,7 @@ impl Store {
             persist_error: None,
             view: ViewState::default(),
             prefs,
+            library: Default::default(),
         }
     }
 

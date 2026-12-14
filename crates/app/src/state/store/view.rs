@@ -90,7 +90,16 @@ impl Store {
 
     /// Arm / disarm a branch component tool.  Clears the pending source.
     pub fn set_branch_tool(&mut self, tool: Option<String>) {
-        self.view.branch_tool = tool;
+        // A library tool whose component is no longer in the library cannot be
+        // armed.
+        let stale = matches!(
+            crate::state::component_library::resolve_branch_tool(
+                tool.as_deref(),
+                &self.library().components
+            ),
+            crate::state::component_library::ResolvedTool::StaleLocal(_)
+        );
+        self.view.branch_tool = if stale { None } else { tool };
         self.view.pending_source_node_id = None;
     }
 

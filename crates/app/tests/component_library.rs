@@ -935,3 +935,135 @@ fn a_stored_component_can_be_removed_but_a_bundled_one_cannot() {
     ));
     assert!(is_bundled_path("example-resistance.component.rhai"));
 }
+
+// ── store integration ──────────────────────────────────────────────────
+
+fn store_with_library(files: &[(&str, &str)]) -> openflume_app::state::store::Store {
+    let mut s = store();
+    s.set_library(library(files));
+    s
+}
+
+#[test]
+fn connecting_with_a_library_tool_creates_and_embeds_in_one_undo_step() {
+    let mut s = store_with_library(&[("needle.component.rhai", NEEDLE)]);
+    let depth = s.undo_depth();
+    let id = s
+        .connect_branch_with_tool("A", "B", "userComponent:needle")
+        .unwrap();
+    ok(&s);
+    assert_eq!(s.undo_depth(), depth + 1);
+    let b = s.config().branches.iter().find(|b| b.id == id).unwrap();
+    let BranchComponent::UserComponent {
+        component, params, ..
+    } = &b.component
+    else {
+        panic!("user component");
+    };
+    assert_eq!(component, "needle");
+    assert_eq!(params.as_ref().unwrap()["K"], 2.0);
+    assert_eq!(
+        s.config().component_library.as_ref().unwrap()["needle"].code,
+        NEEDLE
+    );
+    s.undo();
+    assert!(s.config().component_library.is_none());
+    assert_eq!(s.config().branches.len(), 1);
+}
+
+#[test]
+fn a_stale_library_tool_cannot_create_a_branch_and_is_disarmed() {
+    let mut s = store_with_library(&[("needle.component.rhai", NEEDLE)]);
+    s.set_branch_tool(Some("userComponent:needle".into()));
+    assert_eq!(s.view.branch_tool.as_deref(), Some("userComponent:needle"));
+    s.set_branch_tool(Some("userComponent:gone".into()));
+    assert_eq!(s.view.branch_tool, None, "arming a stale tool is refused");
+    s.set_branch_tool(Some("userComponent:needle".into()));
+    s.set_library(ComponentLibrary::default());
+    assert_eq!(
+        s.view.branch_tool, None,
+        "losing the component disarms the tool"
+    );
+    let e = s
+        .connect_branch_with_tool("A", "B", "userComponent:needle")
+        .unwrap_err();
+    assert!(e.contains("no longer available"), "{e}");
+    assert_eq!(s.config().branches.len(), 1);
+}
+
+#[test]
+fn builtin_tools_pass_through_connect_with_tool() {
+    let mut s = store_with_library(&[]);
+    let id = s.connect_branch_with_tool("A", "B", "valve").unwrap();
+    assert_eq!(
+        s.config()
+            .branches
+            .iter()
+            .find(|b| b.id == id)
+            .unwrap()
+            .component
+            .type_name(),
+        "valve"
+    );
+    assert!(s.connect_branch_with_tool("A", "A", "valve").is_err());
+}
+
+#[test]
+fn updating_from_local_re_embeds_and_keeps_existing_parameter_values() {
+    let mut s = store_with_library(&[("needle.component.rhai", NEEDLE)]);
+    let id = s
+        .connect_branch_with_tool("A", "B", "userComponent:needle")
+        .unwrap();
+    s.update_branch(&id, |b| {
+        if let BranchComponent::UserComponent { params, .. } = &mut b.component {
+            params.as_mut().unwrap().insert("K".into(), 9.0);
+        }
+    });
+    // The library copy gains a parameter and a new default.
+    let v2 = NEEDLE.replace(
+        "params: [#{ name: \"K\", \"default\": 2.0 }]",
+        "params: [#{ name: \"K\", \"default\": 3.0 }, #{ name: \"L\", \"default\": 4.0 }]",
+    );
+    s.set_library(library(&[("needle.component.rhai", &v2)]));
+    assert!(s.update_embedded_component_from_local("needle"));
+    ok(&s);
+    let BranchComponent::UserComponent { params, .. } = &s
+        .config()
+        .branches
+        .iter()
+        .find(|b| b.id == id)
+        .unwrap()
+        .component
+    else {
+        panic!()
+    };
+    let p = params.as_ref().unwrap();
+    assert_eq!(p["K"], 9.0, "an edited value survives");
+    assert_eq!(p["L"], 4.0, "a new parameter gets its default");
+    assert_eq!(
+        s.config().component_library.as_ref().unwrap()["needle"].code,
+        v2
+    );
+    assert!(!s.update_embedded_component_from_local("missing"));
+}
+
+#[test]
+fn use_local_component_switches_a_branch_and_embeds_its_source() {
+    let mut s = store_with_library(&[("needle.component.rhai", NEEDLE)]);
+    let depth = s.undo_depth();
+    assert!(s.use_local_component("b1", "needle"));
+    ok(&s);
+    assert_eq!(s.undo_depth(), depth + 1);
+    let b = &s.config().branches[0];
+    assert!(
+        matches!(&b.component, BranchComponent::UserComponent { component, .. } if component == "needle")
+    );
+    assert!(
+        s.config()
+            .component_library
+            .as_ref()
+            .unwrap()
+            .contains_key("needle")
+    );
+    assert!(!s.use_local_component("b1", "missing"));
+}
