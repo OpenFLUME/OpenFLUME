@@ -92,3 +92,37 @@ fn render_screens() {
     h.state_mut().request_model_view_for_tests(false);
     shot(&mut h, &dir, "table-view");
 }
+
+#[test]
+fn render_library_and_3d() {
+    let Some(dir) = std::env::var_os("OPENFLUME_RENDER_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut store = Store::in_memory();
+    let ex =
+        openflume_app::state::examples::example_by_slug("water-water-counterflow-heat-exchanger")
+            .unwrap();
+    store.load_example(ex.load().unwrap());
+    store.set_canvas_view(openflume_app::state::store::CanvasView::Physical);
+    let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1360.0, 860.0))
+        .build_state(
+            |ctx, app: &mut StudioApp| {
+                let mut frame = eframe::Frame::_new_kittest();
+                eframe::App::update(app, ctx, &mut frame);
+            },
+            app,
+        );
+    shot(&mut h, &dir, "3d-iso");
+    h.state_mut()
+        .store
+        .set_camera3d(openflume_app::state::projection3d::ViewPreset::Top.camera());
+    shot(&mut h, &dir, "3d-top");
+    h.state_mut().open_library_window_for_tests();
+    shot(&mut h, &dir, "library-window");
+    h.state_mut().open_component_editor_for_tests();
+    shot(&mut h, &dir, "component-editor");
+}

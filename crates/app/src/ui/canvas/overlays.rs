@@ -18,7 +18,7 @@ use crate::state::connection_rules::{
 };
 use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_selection};
 use crate::state::selection::{EntityKind, Selection};
-use crate::state::store::{Placement, Store};
+use crate::state::store::{CanvasView, Placement, Store};
 use crate::ui::theme;
 
 /// Things the canvas asks the app shell to open.
@@ -514,6 +514,22 @@ fn rail(
                         .min_size(vec2(88.0, 22.0)),
                 )
                 .on_disabled_hover_text("Needs a converged run");
+                let physical = store.view.canvas_view == CanvasView::Physical;
+                if rail_button(
+                    ui,
+                    if physical { "Schematic view" } else { "3D view" },
+                    physical,
+                    "Project the same model onto its physical positions (metres), or back to the schematic",
+                )
+                .clicked()
+                {
+                    store.set_canvas_view(if physical {
+                        CanvasView::Schematic
+                    } else {
+                        CanvasView::Physical
+                    });
+                    st.refit = true;
+                }
                 let labels = store.prefs.show_labels;
                 if rail_button(
                     ui,
@@ -953,6 +969,12 @@ pub fn show_overlays(
     rail(ui, store, st, group_tab, rect, requests);
     selection_menu(ui, store, st, group_tab, rect, requests);
     chooser_popup(ui, store, st, requests);
+    if store.view.canvas_view == CanvasView::Physical
+        && let Some(preset) = super::physical::controls(ui, rect, store.view.camera3d)
+    {
+        store.set_camera3d(preset.camera());
+        st.refit = true;
+    }
     banners(ui, store, st, rect);
     minimap(ui, store, st, scene, group_tab, rect);
 }

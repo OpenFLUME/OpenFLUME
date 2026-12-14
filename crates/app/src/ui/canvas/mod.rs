@@ -6,6 +6,7 @@
 mod glyphs;
 mod overlays;
 mod paint;
+mod physical;
 mod scene;
 mod view;
 
@@ -23,7 +24,7 @@ use view::p;
 use crate::state::canvas_geometry::*;
 use crate::state::connection_rules::{ConductorKind, can_start_conductor, can_start_fluid_branch};
 use crate::state::selection::{EntityKind, MultiItem, Selection};
-use crate::state::store::{Placement, Store};
+use crate::state::store::{CanvasView, Placement, Store};
 use crate::ui::theme;
 
 /// Pointer tool of the rail.
@@ -53,6 +54,8 @@ enum Drag {
     Marquee {
         start: Pos2,
     },
+    /// Spinning the 3D camera (a primary drag in the physical view).
+    Orbit,
     ResizeNote {
         id: String,
         start_size: Vec2,
@@ -63,7 +66,11 @@ enum Drag {
 /// Per-canvas transient state (one instance per app; views are per tab).
 pub struct CanvasState {
     views: HashMap<Option<String>, View>,
-    fitted_epoch: HashMap<Option<String>, u64>,
+    /// `(epoch, physical)` each tab was last fitted for: a wholesale
+    /// replacement and entering / leaving the 3D view both refit.
+    fitted_epoch: HashMap<Option<String>, (u64, bool)>,
+    /// A camera preset or view toggle asked for a refit.
+    pub refit: bool,
     drag: Option<Drag>,
     hover: Option<Hit>,
     pub tool: CanvasTool,
@@ -81,6 +88,7 @@ impl Default for CanvasState {
         CanvasState {
             views: HashMap::new(),
             fitted_epoch: HashMap::new(),
+            refit: false,
             drag: None,
             hover: None,
             tool: CanvasTool::default(),
@@ -304,18 +312,31 @@ pub fn show(
     let key = tab_key(group_tab);
     let epoch = store.config_epoch();
 
-    // Moved overrides for live drag preview.
-    let moved: HashMap<String, Pos2> = match &st.drag {
-        Some(Drag::Move { current, .. }) => current.clone(),
+    // The 3D view re-places every node by its physical position.
+    let physical = store.view.canvas_view == CanvasView::Physical;
+    let projected = physical.then(|| physical::project_config(store.config(), store.view.camera3d));
+    // Moved overrides: the projected placements, or a live drag preview.
+    let moved: HashMap<String, Pos2> = match (&projected, &st.drag) {
+        (Some(p), _) => p.tops.clone(),
+        (None, Some(Drag::Move { current, .. })) => current.clone(),
         _ => HashMap::new(),
     };
     let vis = store.prefs.canvas_visibility;
-    let scene = Scene::build(store.config(), group_tab, &vis, &moved);
+    let scene = Scene::build(
+        store.config(),
+        group_tab,
+        &vis,
+        &moved,
+        projected.as_ref().map(|p| &p.depth),
+    );
 
     // Fit once per epoch and tab (a wholesale replacement or variant switch),
-    // never on incremental edits.
-    if st.fitted_epoch.get(&key) != Some(&epoch) {
-        st.fitted_epoch.insert(key.clone(), epoch);
+    // never on incremental edits; and again when the 3D view is entered or left
+    // or a camera preset is picked.  Orbiting deliberately does NOT refit:
+    // doing so on every drag frame would pull the model around under the pointer.
+    let refit = std::mem::take(&mut st.refit);
+    if refit || st.fitted_epoch.get(&key) != Some(&(epoch, physical)) {
+        st.fitted_epoch.insert(key.clone(), (epoch, physical));
         let v = scene
             .bounds()
             .map(|b| View::fit(b, rect.size()))
@@ -419,6 +440,9 @@ pub fn show(
         });
         if let Some((from, from_center)) = handle_hit {
             st.drag = Some(Drag::Connect { from, from_center });
+        } else if physical {
+            // Selection drag is disabled in 3D: a primary drag orbits.
+            st.drag = Some(Drag::Orbit);
         } else {
             let resize = scene.notes.iter().find(|n| {
                 store.selection().contains(EntityKind::Note, &n.id)
@@ -464,6 +488,10 @@ pub fn show(
     // Pan by dragging the empty canvas with the pan tool.
     if response.dragged_by(PointerButton::Primary) && st.drag.is_none() {
         view.pan += response.drag_delta();
+    }
+    if response.dragged_by(PointerButton::Primary) && matches!(st.drag, Some(Drag::Orbit)) {
+        let d = response.drag_delta();
+        store.orbit_camera(d.x as f64, d.y as f64);
     }
 
     if response.dragged_by(PointerButton::Primary)

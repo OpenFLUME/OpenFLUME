@@ -301,3 +301,35 @@ mod library_ui {
         assert_eq!(app.store.config().branches.len(), 1);
     }
 }
+
+mod physical_view {
+    use super::*;
+    use openflume_app::state::projection3d::ViewPreset;
+    use openflume_app::state::store::CanvasView;
+
+    #[test]
+    fn every_example_renders_in_the_3d_view_at_every_preset() {
+        for ex in examples() {
+            let mut store = Store::in_memory();
+            store.load_example(ex.load().unwrap());
+            store.set_canvas_view(CanvasView::Physical);
+            let mut h = harness(app_with(store));
+            h.run_steps(2);
+            for preset in [
+                ViewPreset::Front,
+                ViewPreset::Top,
+                ViewPreset::Side,
+                ViewPreset::Iso,
+            ] {
+                h.state_mut().store.set_camera3d(preset.camera());
+                h.run_steps(2);
+            }
+            // A subnetwork tab is projected too.
+            if let Some(g) = h.state().store.config().groups.iter().flatten().next() {
+                let gid = g.id.clone();
+                h.state_mut().store.open_group_tab(&gid);
+                h.run_steps(2);
+            }
+        }
+    }
+}

@@ -100,6 +100,15 @@ fn label(painter: &Painter, at: Pos2, text: &str, color: Color32) {
     );
 }
 
+/// The painter at `opacity` (the 3D view's depth fade).
+fn faded_painter(painter: &egui::Painter, opacity: f32) -> egui::Painter {
+    let mut p = painter.clone();
+    if opacity < 1.0 {
+        p.multiply_opacity(opacity);
+    }
+    p
+}
+
 pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
     let zoom = c.view.zoom;
     let dense = scene.element_count() >= crate::state::zoom_tiers::DENSE_ELEMENT_COUNT;
@@ -155,6 +164,8 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
     for e in ordered {
         let (a, b) = e.run();
         let (sa, sb) = (c.s(a), c.s(b));
+        let faded = faded_painter(painter, scene.edge_opacity(e));
+        let painter = &faded;
         let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) if h == &e.id);
         match &e.kind {
             EdgeKind::Branch(component) => {
@@ -199,7 +210,15 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
         }
     }
 
-    for n in &scene.nodes {
+    // Painter's algorithm in the 3D view: `scene.nodes` is nearest first.
+    let nodes: Vec<&super::scene::SceneNode> = if scene.is_physical() {
+        scene.nodes.iter().rev().collect()
+    } else {
+        scene.nodes.iter().collect()
+    };
+    for n in nodes {
+        let faded = faded_painter(painter, scene.node_opacity(&n.id));
+        let painter = &faded;
         let ctr = c.s(n.center());
         let kind = if n.shape.is_thermal() {
             EntityKind::SolidNode

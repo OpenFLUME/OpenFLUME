@@ -48,7 +48,7 @@ pub use clipboard::{CLIP_FORMAT, ClipPayload};
 pub use place::{Placement, blank_fluid_node, blank_solid_node};
 pub use session::{ModelFileError, parse_model_file};
 pub use structural::{DuplicateCounts, Reorderable};
-pub use view::{CanvasFocusRequest, PendingTool, ViewState};
+pub use view::{CanvasFocusRequest, CanvasView, PendingTool, ViewState};
 
 use super::persistence::{KEY_CONFIG, KEY_DOCUMENT, Prefs, Storage, StorageError};
 use super::selection::Selection;

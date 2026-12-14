@@ -499,3 +499,62 @@ fn handles_an_empty_canvas_without_producing_nan() {
     assert!(layout.pivot.x.is_finite());
     assert!(project_layout(&layout, ViewPreset::Iso.camera()).is_empty());
 }
+
+// ── store: the session-only 3D view state ──────────────────────────────
+
+mod store_view {
+    use super::*;
+    use openflume_app::state::store::{CanvasView, Store};
+
+    #[test]
+    fn toggling_the_view_and_orbiting_never_dirties_the_model() {
+        let mut s = Store::in_memory();
+        let (rev, depth) = (s.revision(), s.undo_depth());
+        assert_eq!(s.view.canvas_view, CanvasView::Schematic);
+        assert_eq!(s.view.camera3d, DEFAULT_CAMERA);
+        s.set_canvas_view(CanvasView::Physical);
+        s.orbit_camera(100.0, 50.0);
+        s.set_camera3d(ViewPreset::Top.camera());
+        assert_eq!(s.view.canvas_view, CanvasView::Physical);
+        assert_eq!(s.view.camera3d, ViewPreset::Top.camera());
+        assert!(!s.dirty());
+        assert_eq!((s.revision(), s.undo_depth()), (rev, depth));
+        s.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn the_camera_is_normalised_on_the_way_in() {
+        let mut s = Store::in_memory();
+        s.set_camera3d(Camera3D {
+            yaw: 725.0,
+            pitch: -200.0,
+        });
+        assert_eq!(
+            s.view.camera3d,
+            Camera3D {
+                yaw: 5.0,
+                pitch: -90.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_new_document_resets_the_camera_but_keeps_the_view_mode() {
+        let mut s = Store::in_memory();
+        s.set_canvas_view(CanvasView::Physical);
+        s.set_camera3d(Camera3D {
+            yaw: 120.0,
+            pitch: 80.0,
+        });
+        s.new_network();
+        assert_eq!(
+            s.view.camera3d, DEFAULT_CAMERA,
+            "a steep orbit must not carry into a new model"
+        );
+        assert_eq!(
+            s.view.canvas_view,
+            CanvasView::Physical,
+            "toggling is session-only and survives"
+        );
+    }
+}

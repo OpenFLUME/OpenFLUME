@@ -88,7 +88,7 @@ pub trait Platform {
     fn startup_args(&self) -> StartupArgs;
     /// Where the component library comes from, for display.
     fn library_location(&self) -> String {
-        "bundled components and imported files".into()
+        "this browser (bundled components and stored imports)".into()
     }
     /// Scan the component library.  The default is the web library: the bundled
     /// components plus the user's stored imports.

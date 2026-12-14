@@ -11,6 +11,7 @@ use super::view::p;
 use crate::state::canvas_geometry::*;
 use crate::state::connection_geometry::{ConnectionOrientation, Side, connection_orientation};
 use crate::state::persistence::CanvasVisibility;
+use crate::state::projection3d::depth_opacity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeShape {
@@ -108,6 +109,9 @@ impl Anchor {
 pub struct SceneEdge {
     pub id: String,
     pub kind: EdgeKind,
+    /// Endpoint node (or group) ids.
+    pub from: String,
+    pub to: String,
     pub a: Anchor,
     pub b: Anchor,
     pub label: String,
@@ -143,11 +147,18 @@ pub struct Ghost {
 
 #[derive(Debug, Default)]
 pub struct Scene {
+    /// Normalised depth (0 nearest … 1 farthest) per node id in the 3D view;
+    /// empty in the schematic.  Drives the depth fade and stacking order.
+    pub depth: HashMap<String, f32>,
     pub nodes: Vec<SceneNode>,
     pub groups: Vec<SceneGroup>,
     pub notes: Vec<SceneNote>,
     pub edges: Vec<SceneEdge>,
     pub ghosts: Vec<Ghost>,
+}
+
+fn depth_of(depth: &HashMap<String, f32>, id: &str) -> f32 {
+    depth.get(id).copied().unwrap_or(0.0)
 }
 
 /// Overrides for elements being dragged (world top-left positions).
@@ -180,16 +191,23 @@ fn label_of(label: &Option<String>, id: &str) -> String {
 impl Scene {
     /// Build the scene for the main canvas (`group_tab = None`) or one
     /// subnetwork tab.  `moved` overrides positions of dragged elements.
+    ///
+    /// `depth` is `Some` in the 3D view: positions in `moved` are then the
+    /// projected placements.  Physical space has no collapsed-subnetwork box,
+    /// so the main canvas places every node by its own position and drops the
+    /// containers and notes (both schematic-only constructs).
     pub fn build(
         cfg: &NetworkConfig,
         group_tab: Option<&str>,
         vis: &CanvasVisibility,
         moved: &Moved,
+        depth: Option<&HashMap<String, f32>>,
     ) -> Scene {
+        let physical = depth.is_some();
         let mut scene = Scene::default();
         let at = |id: &str, x: f64, y: f64| moved.get(id).copied().unwrap_or_else(|| p(x, y));
         let in_scope = |g: &Option<String>| match group_tab {
-            None => g.is_none(),
+            None => physical || g.is_none(),
             Some(t) => g.as_deref() == Some(t),
         };
 
@@ -240,7 +258,7 @@ impl Scene {
                 });
             }
         }
-        if group_tab.is_none() {
+        if group_tab.is_none() && !physical {
             for g in cfg.groups.iter().flatten() {
                 let members = group_of.values().filter(|gid| **gid == g.id).count();
                 scene.groups.push(SceneGroup {
@@ -251,7 +269,12 @@ impl Scene {
                 });
             }
         }
-        for n in cfg.notes.iter().flatten().filter(|n| in_scope(&n.group)) {
+        for n in cfg
+            .notes
+            .iter()
+            .flatten()
+            .filter(|n| !physical && in_scope(&n.group))
+        {
             let size = note_pixel_size(&n.text, n.width, n.height);
             scene.notes.push(SceneNote {
                 id: n.id.clone(),
@@ -351,7 +374,7 @@ impl Scene {
             for b in &cfg.branches {
                 let (ga, gb) = (group_of.get(b.from.as_str()), group_of.get(b.to.as_str()));
                 let visible = match group_tab {
-                    None => !(ga.is_some() && ga == gb),
+                    None => physical || !(ga.is_some() && ga == gb),
                     Some(t) => ga == Some(&t) || gb == Some(&t),
                 };
                 if !visible {
@@ -363,6 +386,8 @@ impl Scene {
                 edges.push(SceneEdge {
                     id: b.id.clone(),
                     kind: EdgeKind::Branch(b.component.type_name().to_string()),
+                    from: b.from.clone(),
+                    to: b.to.clone(),
                     a,
                     b: c,
                     label: label_of(&b.label, &b.id),
@@ -380,7 +405,7 @@ impl Scene {
             }
             let (ga, gb) = (group_of.get(k.from.as_str()), group_of.get(k.to.as_str()));
             let visible = match group_tab {
-                None => !(ga.is_some() && ga == gb),
+                None => physical || !(ga.is_some() && ga == gb),
                 Some(t) => ga == Some(&t) || gb == Some(&t),
             };
             if !visible {
@@ -392,6 +417,8 @@ impl Scene {
             edges.push(SceneEdge {
                 id: k.id.clone(),
                 kind: EdgeKind::Conductor(k.spec.kind().to_string()),
+                from: k.from.clone(),
+                to: k.to.clone(),
                 a,
                 b: c,
                 label: label_of(&k.label, &k.id),
@@ -399,7 +426,37 @@ impl Scene {
         }
         scene.edges = edges;
         scene.ghosts = ghosts;
+        if let Some(depth) = depth {
+            scene.depth = depth.clone();
+            // Nearest first: hit testing takes the first match, painting walks
+            // the list backwards (painter's algorithm).
+            scene.nodes.sort_by(|a, b| {
+                let (ta, tb) = (depth_of(depth, &a.id), depth_of(depth, &b.id));
+                ta.total_cmp(&tb)
+            });
+        }
         scene
+    }
+
+    pub fn is_physical(&self) -> bool {
+        !self.depth.is_empty()
+    }
+
+    /// Opacity of a node in the 3D view (1 in the schematic).
+    pub fn node_opacity(&self, id: &str) -> f32 {
+        if self.depth.is_empty() {
+            return 1.0;
+        }
+        depth_opacity(depth_of(&self.depth, id) as f64) as f32
+    }
+
+    /// Opacity of an edge: the mean of its endpoints' (1 in the schematic).
+    pub fn edge_opacity(&self, e: &SceneEdge) -> f32 {
+        if self.depth.is_empty() {
+            return 1.0;
+        }
+        let t = (depth_of(&self.depth, &e.from) + depth_of(&self.depth, &e.to)) / 2.0;
+        depth_opacity(t as f64) as f32
     }
 
     /// World bounds of everything drawn (for fit-to-view and the minimap).

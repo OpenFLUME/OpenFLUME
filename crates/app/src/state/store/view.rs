@@ -4,6 +4,7 @@
 
 use super::Store;
 use crate::state::persistence::CanvasVisibility;
+use crate::state::projection3d::{Camera3D, DEFAULT_CAMERA, normalize_camera, orbit};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::units::{QuantityKind, UnitPreferences, preset_by_name};
 use crate::state::workspace::{AppTab, SettingsTab};
@@ -24,7 +25,15 @@ pub struct CanvasFocusRequest {
     pub nonce: u64,
 }
 
-#[derive(Debug, Clone, Default)]
+/// Schematic pixels (the P&ID) vs projected physical metres (the 3D view).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CanvasView {
+    #[default]
+    Schematic,
+    Physical,
+}
+
+#[derive(Debug, Clone)]
 pub struct ViewState {
     pub active_tab: AppTab,
     pub settings_tab: SettingsTab,
@@ -40,6 +49,29 @@ pub struct ViewState {
     pub open_group_tabs: Vec<String>,
     pub active_group_tab: Option<String>,
     pub canvas_focus_request: Option<CanvasFocusRequest>,
+    /// The 3D view is a projection of the SAME model, not a second model, and
+    /// is session-only: toggling it, or orbiting, never dirties the document.
+    pub canvas_view: CanvasView,
+    pub camera3d: Camera3D,
+}
+
+impl Default for ViewState {
+    fn default() -> Self {
+        ViewState {
+            active_tab: AppTab::default(),
+            settings_tab: SettingsTab::default(),
+            show_command_palette: false,
+            branch_tool: None,
+            conductor_tool: None,
+            pending_source_node_id: None,
+            pending_conductor_source_id: None,
+            open_group_tabs: Vec::new(),
+            active_group_tab: None,
+            canvas_focus_request: None,
+            canvas_view: CanvasView::default(),
+            camera3d: DEFAULT_CAMERA,
+        }
+    }
 }
 
 impl ViewState {
@@ -53,6 +85,10 @@ impl ViewState {
         self.pending_source_node_id = None;
         self.pending_conductor_source_id = None;
         self.canvas_focus_request = None;
+        // A camera is only meaningful for the model it was framed against: a
+        // steep orbit carried into a freshly loaded model can open the 3D view
+        // edge-on.  (Toggling the view, by contrast, keeps the orbit.)
+        self.camera3d = DEFAULT_CAMERA;
     }
 }
 
@@ -82,6 +118,21 @@ impl Store {
 
     pub fn set_settings_tab(&mut self, tab: SettingsTab) {
         self.view.settings_tab = tab;
+    }
+
+    pub fn set_canvas_view(&mut self, view: CanvasView) {
+        self.view.canvas_view = view;
+    }
+
+    /// Yaw is wrapped and pitch clamped on the way in, so callers can pass raw
+    /// accumulated drag deltas.
+    pub fn set_camera3d(&mut self, camera: Camera3D) {
+        self.view.camera3d = normalize_camera(camera);
+    }
+
+    /// Orbit by a drag of `(dx, dy)` pixels.
+    pub fn orbit_camera(&mut self, dx: f64, dy: f64) {
+        self.view.camera3d = orbit(self.view.camera3d, dx, dy);
     }
 
     pub fn set_show_command_palette(&mut self, show: bool) {
