@@ -255,6 +255,10 @@ pub fn solve_state_step(
     state: &mut StepState,
     options: &mut SolveStepOptions<'_>,
 ) -> SolverResult<SolveStepResult> {
+    // User scripts (Rhai components) observe this solve's cancel token while
+    // they run inside it; see `usercode::sandbox` "Fluid calls and
+    // cancellation".
+    let _cancel_scope = crate::usercode::sandbox::enter_cancel_scope(options.cancel);
     let cascade_eligible =
         ctx.is_real_fluid && options.dt.is_some() && options.steady_solver.is_none();
     if !cascade_eligible {
