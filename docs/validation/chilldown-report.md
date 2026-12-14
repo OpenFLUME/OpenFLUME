@@ -38,7 +38,8 @@ that did not converge; without the subcooled LN₂ rows the mean absolute error 
 until the outlet node turns liquid, and that node's phase depends on the
 outlet pressure and on an exit restriction that GFSSP's model has and whose
 coefficient is not published, so they are reported as sensitive to that
-input rather than as point values. A representative subset (saturated and subcooled LN₂ and LH₂) is
+input rather than as point values; they are also numerically ill-conditioned (see
+"Outlet pressure and the exit restriction"). A representative subset (saturated and subcooled LN₂ and LH₂) is
 also solved at GFSSP's 30 segments: its mean absolute error is
 22.7 % at N = 3 and, over all 4 cases at
 N = 30 (LN₂ subcooled 61.74 psia with stalled steps), 26.2 % against 5.6 % for GFSSP.
@@ -392,6 +393,28 @@ subcooled-LN₂ times are finite at 12.05 psia, which is consistent with a restr
 keeps that node liquid, but its coefficient is not published and this is not established
 here. At N = 30, with the outlet at 101.325 kPa station 4 reaches the knee at 212.1 s (+64.4 %), with 2 stalled steps (energy closure 14 %); with the outlet at 83.08 kPa station 4 reaches the knee at 295.7 s (+129.2 %), with 2 stalled steps (energy closure 12 %). The subcooled LN₂ rows therefore depend on an unpublished input of GFSSP's model and
 are not quoted as point values.
+
+**Numerical reproducibility of the subcooled-LN₂ rows.** These rows are also
+ill-conditioned numerically, independently of the modelling question above. The
+outlet node sits at near-zero quality on the saturated-liquid edge of the
+two-phase dome, where the convection coefficient is discontinuous (about
+70 W/m²K just inside the dome, about 6400 W/m²K just outside it), and the outer
+iteration of a step does not settle: the step returns, out of six unsettled outer
+iterates, the one with the smallest residual, a choice that is decided at the
+round-off level of that residual. Perturbing the initial wall temperature by a
+relative 10⁻¹⁵ to 10⁻⁵ (a few units in the last place up to 3 mK) moves the
+station-4 knee by whole seconds. At 61.74 psia, N = 3, the knee spreads over
+145–216 s (median 185 s, 10th–90th percentile 178–206 s) for perturbations of
+10⁻¹³ and above, and two builds of the solver with different floating-point
+libraries give statistically indistinguishable spreads. The other four
+subcooled-LN₂ rows spread by a standard deviation of 6–19 s over the same
+perturbations (the 36.75 psia row is unchanged below a relative 10⁻¹⁰, the others
+move at 10⁻¹⁵). The sign of the error is robust, since every perturbed solve of
+every subcooled-LN₂ row is late (+12 % to +109 %), but its size is not: the
+unperturbed values in the table are one draw from that spread. Differences of this
+size between builds, platforms or compilers are not meaningful, and the
+subcooled-LN₂ rows should be read from the statistics that exclude them or as
+bands, not as point values.
 
 ![Figure 11](figures/chilldown/fig11-outlet-pressure.svg)
 
