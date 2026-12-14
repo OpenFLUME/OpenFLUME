@@ -1,36 +1,24 @@
 # Component Library (local-first)
 
 This directory holds **user component definitions** discovered by the
-local companion server (`scripts/serve.ts`) and loaded by the app at
+local companion server (`openflume serve`) and loaded by the app at
 runtime. It is the extension point for project-specific hardware models
-that don't belong in the built-in component set (`src/core/components/`).
+that don't belong in the built-in component set
+(`crates/core/src/components/`).
 
 ## Running
 
-There are two ways to use the component library:
+Build the web app once, then launch the companion server, which serves the
+app and the library API from the same process (no proxy involved):
 
-1. **Production mode (recommended, same-origin):**
+```bash
+cd crates/app && trunk build --release && cd ../..   # static site in crates/app/dist
+cargo run --release -p openflume-cli -- serve --dir crates/app/dist
+```
 
-   ```bash
-   npm run serve        # build the app, then launch the companion server
-   npm run serve:dist   # launch without rebuilding (serves existing dist/)
-   ```
-
-   Then open the printed URL (default <http://127.0.0.1:4174/>). The app and
-   the API are served by the same process, so no proxy is involved.
-
-2. **Dev mode (HMR):** run the companion server in one terminal and the Vite
-   dev server in another:
-
-   ```bash
-   npx tsx scripts/serve.ts   # terminal 1: API + component library on :4174
-   npm run dev                # terminal 2: Vite dev server with HMR
-   ```
-
-   Then open <http://localhost:5173/>. `vite.config.ts` proxies `/api` to
-   `http://127.0.0.1:4174`, so the library works as long as the companion
-   server is running; without it, `/api/library` would fall through to the
-   SPA fallback and return HTML.
+Then open the printed URL (default <http://127.0.0.1:4174/>). For editing the
+app itself, run `trunk serve` in `crates/app` instead; the native desktop app
+reads this directory directly and needs no server.
 
 Either way, the app calls `GET /api/library`, which returns:
 
@@ -38,7 +26,7 @@ Either way, the app calls `GET /api/library`, which returns:
 {
   "components": [
     {
-      "path": "example-resistance.component.js",
+      "path": "example-resistance.component.rhai",
       "source": "...",
       "modifiedAt": "2026-08-09T..."
     }
@@ -66,10 +54,10 @@ The server also exposes one constrained write endpoint for local tooling:
 POST /api/library/components
 Content-Type: application/json
 
-{ "fileName": "my-pump", "source": "defineComponent({ ... });\n" }
+{ "fileName": "my-pump", "source": "let metadata = #{ name: \"my-pump\" };\n..." }
 ```
 
-This writes `my-pump.component.js` **directly under the library root** and
+This writes `my-pump.component.rhai` **directly under the library root** and
 returns `201` with the component record (`{ path, source, modifiedAt }`).
 
 Constraints (enforced, not conventions):
@@ -95,17 +83,16 @@ Constraints (enforced, not conventions):
 | --------------------- | --------------------------- | ----------------------------------------------------------------- |
 | `PORT`                | `4174`                      | Listening port                                                    |
 | `HOST`                | `127.0.0.1`                 | Bind address (localhost only!)                                    |
-| `DIST_DIR`            | `<repo>/dist`               | Static build directory                                            |
-| `LIBRARY_DIR`         | `<repo>/library/components` | Component library root                                            |
+| `DIST_DIR`            | `dist`                      | Static build directory (`--dir`)                                  |
+| `LIBRARY_DIR`         | `library/components`        | Component library root (`--library`)                              |
 | `ALLOW_REMOTE_WRITES` | _(unset)_                   | Set `1` to re-enable the creation endpoint on a non-loopback bind |
 
-Example: `PORT=8080 LIBRARY_DIR=~/my-components npm run serve:dist`
+Example: `PORT=8080 LIBRARY_DIR=~/my-components openflume serve --dir crates/app/dist`
 
 ## File format
 
 - Files must live under `library/components/` (or `$LIBRARY_DIR`) and end in
-  **`.component.rhai`** (Rust port; the TypeScript server still scans the
-  legacy `.component.js` twins until it is removed). Subdirectories are
+  **`.component.rhai`**. Subdirectories are
   scanned recursively; every other file is ignored.
 - Each file is a self-contained [Rhai](https://rhai.rs) script with **no
   imports and no exports**. It declares a `metadata` map
@@ -137,7 +124,7 @@ local library triggers a consent prompt remembered by source hash.
 Therefore:
 
 - **Only place files here that you would run as code.** Treat
-  `library/components/` exactly like `src/`. Never copy component files from
+  `library/components/` exactly like source code. Never copy component files from
   untrusted sources without reading them line by line — including files you
   `POST` to the creation endpoint.
 - The companion server binds **localhost only** by default. Its single write
