@@ -85,7 +85,7 @@ fn exp_parts(ax: f64, d: usize) -> (String, i32) {
     let mut exp: i32 = e.parse().unwrap();
     // Tie: the exact value is a mantissa of d+2 digits ending in 5.
     let probe = format!("{:.*e}", d + 1, ax);
-    let (pm, _) = probe.split_once('e').unwrap();
+    let (pm, pe) = probe.split_once('e').unwrap();
     if pm.ends_with('5') {
         let exact = format!("{:.*e}", d + 1 + 1100, ax);
         let (em, _) = exact.split_once('e').unwrap();
@@ -95,6 +95,7 @@ fn exp_parts(ax: f64, d: usize) -> (String, i32) {
                 trunc.pop();
             }
             mant = bump_last_digit(&trunc);
+            exp = pe.parse().unwrap();
             if mant.starts_with("10") {
                 mant = if d == 0 {
                     "1".into()
