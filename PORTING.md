@@ -385,6 +385,50 @@ All 18 modules of `src/validation/` are ported (`a1_engine`, `cavitation_hord`, 
 
 All 34 solver / transient cases formerly ignored there are enabled and pass against the Rust solvers.
 
+### Validation port, phase 2 (`openflume_validation::reports`)
+
+The report generators of `scripts/*-report.ts` are Rust modules (`crates/validation/src/reports/`) that re-solve their
+cases with the Rust solvers and write `docs/validation/<report>.md` and the SVG figures. Library API:
+`reports::{list, run, check_report}`; binary `openflume-report` (`list | run [--out DIR] [--quick] [NAME…] |
+check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `choked-flow`, `combustion`, `compressible`,
+`engine-balance`, `fluid-transient`, `hydraulics`, `microfluidics`, `mrs`, `tank-pressurization`, `tank-transient`,
+`thermal` (+ `chilldown`, see below).
+
+- **Prose is carried over, not retyped.** `scripts/rust-port/extract-report-templates.mjs` (TypeScript compiler API)
+  extracts every multi-line template literal of a script into `reports/templates/<script>/tN.tmpl` with `${expr}` →
+  `{{k}}` (identical expressions share a slot), plus `slots.txt` (the TS expression of each slot) and `code.ts.txt` (the
+  script with the templates and the chart renderers cut out). A Rust module computes the same quantities as the script and
+  fills the slots (`reports::render`). The reference, tolerance, units and trust-level text of every report is therefore
+  the TypeScript text.
+- **JS number formatting**: `reports::jsfmt` (`toFixed`, `toExponential`, `toPrecision`, `String(number)`; Rust rounds exact
+  decimal ties to even, JS up — ties are detected on the exact expansion and rounded up).
+- **Charts**: `reports::charts` is `scripts/lib/report-charts.ts` plus the older per-report copies (`ChartStyle::{Shared,
+  Local, LocalStripTags}`: legend width rounded up or not, tags stripped in the legend width, bar legend side). Coordinates
+  are printed with JS `String(number)`, so a figure regenerated from the same data is byte-identical.
+- **Models**: `reports::models` loads the example / builder configurations the scripts import from `src/ui/examples.ts`
+  from `examples/*.fn` and `crates/core/tests/golden/builders/*.fn` (the TS builders' option sets used by the reports).
+- **Comparison with the TypeScript output** (`scripts/rust-port/diff-report.sh`, `svg-diff.mjs`; fresh TS run vs Rust run,
+  same machine): eleven reports are **byte-identical markdown** except for (a) residuals at the solver's round-off floor
+  that are printed in scientific notation (`4.7e-14 %` vs `5.9e-14 %`, `2.51e-13` vs `1.29e-13`, `1.8e-14 %` vs `3.6e-14 %`:
+  different last-digit rounding of an iterative solve; the gates they belong to are 1e-6…1e-3) and (b) one wall-clock
+  sentence (thermal: sweep "about 26 s" → "5 s"). No gate flipped, no number outside its stated tolerance. Figures: markup
+  identical, coordinates within 7e-11 px (worst 2.3e-5 px for the solver-noise-limited ones). Findings: **none**
+  (no Rust port bug or heos/EOS difference surfaced by the report cases; the choked-flow, Hord, MRS-free real-fluid cases
+  agree to every printed digit).
+- **`--check` mode** (`reports::check`): regenerate to a scratch directory and compare with the committed report. Everything
+  that is not a number (prose, verdicts, table structure) must be identical; numbers compare within
+  `max(rel·|x|, one unit of the last printed digit)` (`rel` = 1e-6 by default), and scientific-notation numbers below 1e-6
+  agree when within one decade (round-off-floor residuals); lines that state a wall-clock time are skipped.
+  `.github/workflows/validation-reports.yml`: `check --quick` on PRs touching the validation/core/heos crates, the full
+  `check` + the ignored slow tests weekly. Tests: `tests/reports.rs` (scientific tier; `combustion`, `mrs` `#[ignore]`d).
+- **Runtimes** (release, one machine; TS in parentheses): benchmarks 0.6 s (5), choked-flow 2.3 s (8), compressible 0.3 s (2),
+  engine-balance 6.4 s (79), fluid-transient 0.2 s (1), hydraulics <0.1 s (0), microfluidics 0.2 s (1), tank-pressurization
+  <0.1 s (2), tank-transient <0.1 s (1), thermal 5 s (32), combustion 47 s (456).
+- **Other ported tools**: `compare_transient::compare_transient_results` (+ tests, example `compare_transient`),
+  example `transient_perf` (`scripts/transient-perf-harness.ts` with the `openflume_core::perf` counters).
+- Not ported: `scripts/real-fluid-performance.ts` (it regenerates `docs/real-fluid-performance.md`, a WASM-vs-native /
+  hybrid-vs-FD Jacobian study of the TypeScript architecture; `transient_perf` gives the per-step attribution for any model).
+
 ## Shared schema types
 
 `crates/core/src/schema/` owns every persisted type. Modules that port a
