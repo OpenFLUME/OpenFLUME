@@ -17,6 +17,9 @@
 pub struct Tolerances {
     pub rel: f64,
     pub sci_noise_below: f64,
+    /// Lines containing one of these phrases state a wall-clock time; their
+    /// numbers are not compared (the text around them still is).
+    pub volatile: Vec<String>,
 }
 
 impl Default for Tolerances {
@@ -24,6 +27,7 @@ impl Default for Tolerances {
         Tolerances {
             rel: 1e-6,
             sci_noise_below: 1e-6,
+            volatile: vec!["takes about".into(), "wall time of".into()],
         }
     }
 }
@@ -198,6 +202,9 @@ pub fn compare_markdown(old: &str, new: &str, tol: &Tolerances) -> Comparison {
         if sa != sb || na.len() != nb.len() {
             cmp.text_diffs
                 .push((idx + 1, (*a).to_string(), (*b).to_string()));
+            continue;
+        }
+        if tol.volatile.iter().any(|v| a.contains(v.as_str()) || b.contains(v.as_str())) {
             continue;
         }
         for (x, y) in na.iter().zip(nb.iter()) {
