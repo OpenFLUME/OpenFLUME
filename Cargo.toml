@@ -27,7 +27,6 @@ authors = ["OpenFLUME contributors"]
 [workspace.dependencies]
 openflume-heos = { path = "crates/heos", version = "0.5.0" }
 openflume-core = { path = "crates/core", version = "0.5.0" }
-openflume-validation = { path = "crates/validation", version = "0.5.0" }
 openflume-cli = { path = "crates/cli", version = "0.5.0" }
 
 serde = { version = "1", features = ["derive"] }
