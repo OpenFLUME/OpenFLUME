@@ -10,8 +10,13 @@ import openflume as of
 
 def test_examples_listed():
     names = of.examples()
+    assert len(names) == 14
     assert "Tank blowdown" in names
     assert "Sanity: orifice hand-calc" in names
+
+
+def test_examples_are_addressable_by_slug():
+    assert of.example("tank-blowdown").name == "Tank blowdown"
 
 
 def test_unknown_example():
@@ -119,14 +124,17 @@ def test_editing_live_config_changes_result():
     assert net.solve().branch("o")["mdot"] == pytest.approx(2 * base, rel=1e-6)
 
 
-def test_nonfinite_numbers_survive_round_trip():
-    # A NaN in the config must reach the core as NaN — and be rejected by the
-    # decoder as a non-finite number — not silently become null or 0.
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_numbers_are_rejected_not_silently_nulled(bad):
+    # A non-finite float in the config is a decode error that names its path
+    # and value; it must not become null or 0.
     net = of.example("Sanity: orifice hand-calc")
-    net.branch("o")["component"]["area"] = float("nan")
+    net.branch("o")["component"]["area"] = bad
     with pytest.raises(of.ConfigDecodeError) as info:
         net.validate()
     assert info.value.path == "branches[0].component.area"
+    assert info.value.code == "invalid-type"
+    assert "finite" in str(info.value)
 
 
 def test_transient_solver_settings_pass_through():
@@ -144,8 +152,13 @@ def test_transient_solver_settings_pass_through():
     assert all(1 <= n <= 50 for n in outers)
     assert result["outerCapSteps"] == 0
 
+    # An out-of-range number is a validation error ...
     net.settings["maxOuterIterations"] = 0
-    net.settings["closureFluidState"] = "sometimes"
     errors = net.validate()
     assert any("settings.maxOuterIterations" in e for e in errors)
-    assert any("settings.closureFluidState" in e for e in errors)
+    # ... and an unknown enum value is rejected by the typed decoder, with its path.
+    net.settings["maxOuterIterations"] = 50
+    net.settings["closureFluidState"] = "sometimes"
+    with pytest.raises(of.ConfigDecodeError) as info:
+        net.validate()
+    assert info.value.path == "settings.closureFluidState"

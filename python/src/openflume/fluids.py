@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._bridge import Session, default_session
+from . import _openflume as _native
 
 _ArrayLike = Any
 
@@ -76,40 +76,34 @@ class Fluid:
         *,
         preset: str | None = None,
         params: dict[str, float | str] | None = None,
-        session: Session | None = None,
     ) -> None:
         self.model = model
         self.preset = preset
         self.params = dict(params or {})
-        self._session = session
 
     # constructors -------------------------------------------------------------
     @classmethod
-    def real(cls, name: str, *, session: Session | None = None) -> Fluid:
+    def real(cls, name: str) -> Fluid:
         """A CoolProp HEOS real fluid (two-phase capable), e.g. ``"Oxygen"``, ``"Hydrogen"``."""
-        return cls("realFluid", params={"fluidName": name}, session=session)
+        return cls("realFluid", params={"fluidName": name})
 
     @classmethod
-    def ideal_gas(
-        cls, *, R: float = 287.0, gamma: float = 1.4, mu: float = 1.8e-5, session: Session | None = None
-    ) -> Fluid:
+    def ideal_gas(cls, *, R: float = 287.0, gamma: float = 1.4, mu: float = 1.8e-5) -> Fluid:
         """Calorically perfect gas: gas constant R [J/(kg·K)], gamma, viscosity mu [Pa·s]."""
-        return cls("idealGas", params={"R": R, "gamma": gamma, "mu": mu}, session=session)
+        return cls("idealGas", params={"R": R, "gamma": gamma, "mu": mu})
 
     @classmethod
-    def air(cls, *, session: Session | None = None) -> Fluid:
-        return cls("idealGas", preset="air", session=session)
+    def air(cls) -> Fluid:
+        return cls("idealGas", preset="air")
 
     @classmethod
-    def incompressible(
-        cls, *, rho: float = 1000.0, mu: float = 1e-3, cp: float = 4182.0, session: Session | None = None
-    ) -> Fluid:
+    def incompressible(cls, *, rho: float = 1000.0, mu: float = 1e-3, cp: float = 4182.0) -> Fluid:
         """Constant-property liquid: rho [kg/m³], mu [Pa·s], cp [J/(kg·K)]."""
-        return cls("incompressible", params={"rho": rho, "mu": mu, "cp": cp}, session=session)
+        return cls("incompressible", params={"rho": rho, "mu": mu, "cp": cp})
 
     @classmethod
-    def water(cls, *, session: Session | None = None) -> Fluid:
-        return cls("incompressible", preset="water", session=session)
+    def water(cls) -> Fluid:
+        return cls("incompressible", preset="water")
 
     @property
     def spec(self) -> dict[str, Any]:
@@ -124,9 +118,7 @@ class Fluid:
     # evaluation ---------------------------------------------------------------
     def _call(self, method: str, *args: _ArrayLike) -> Any:
         rows, shape, scalar = _broadcast(args) if args else ([[]], None, True)
-        values = (self._session or default_session()).call(
-            "fluidProperty", {"fluid": self.spec, "method": method, "args": rows}
-        )
+        values = _native.fluid_property(self.spec, method, rows)
         if scalar:
             return values[0]
         return _shape_output(values, shape)
@@ -207,12 +199,12 @@ class Fluid:
         return f"Fluid({self.model!r}, preset={self.preset!r}, params={self.params!r})"
 
 
-def fluids(*, curated: bool = False, session: Session | None = None) -> list[dict[str, Any]]:
-    """The CoolProp HEOS fluid catalogue (name, aliases, CAS, limits, transport flags).
+def fluids(*, curated: bool = False) -> list[dict[str, Any]]:
+    """The CoolProp HEOS fluid catalogue: ``name``, ``aliases``, ``cas``, ``pure`` and ``transport`` flags.
 
-    ``curated=True`` restricts it to the short list the web app offers first.
+    ``curated=True`` restricts it to the short list the app offers first.
     """
-    data = (session or default_session()).call("fluidCatalogue")
+    data = _native.fluid_catalogue()
     entries = list(data["fluids"])
     if curated:
         wanted = set(data["curated"])
@@ -220,15 +212,15 @@ def fluids(*, curated: bool = False, session: Session | None = None) -> list[dic
     return entries
 
 
-def combustion_propellants(*, session: Session | None = None) -> list[dict[str, Any]]:
+def combustion_propellants() -> list[dict[str, Any]]:
     """Tabulated propellant pairs and their (Pc, O/F) table bounds."""
-    return list((session or default_session()).call("combustionPropellants"))
+    return list(_native.combustion_propellants())
 
 
-def combustion_gas(propellants: str, pc: float, of: float, *, session: Session | None = None) -> dict[str, Any]:
+def combustion_gas(propellants: str, pc: float, of: float) -> dict[str, Any]:
     """Equilibrium chamber gas state from the bundled NASA CEA tables.
 
     ``pc`` is chamber pressure [Pa], ``of`` the oxidizer/fuel mass ratio.
     The result flags ``clampedPc`` / ``clampedOf`` when the request was outside the table.
     """
-    return (session or default_session()).call("combustionGas", {"propellants": propellants, "pc": pc, "of": of})
+    return _native.combustion_gas(propellants, pc, of)

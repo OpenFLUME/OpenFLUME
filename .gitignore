@@ -95,10 +95,10 @@ validation/data/digitized/chilldown/*/fast_extract/**/.preprocess_time.json
 validation/data/digitized/chilldown/*/fast_extract/**/diagnostics.png
 validation/data/digitized/chilldown/*/fast_extract/**/overlay.png
 
-# Python package (python/): bundled JS core + license copy are build
-# artifacts of `npm run build:python`; wheels/sdists of `python -m build`.
-python/src/openflume/_js/
-python/LICENSE
+# Python package (python/): the native extension that `maturin develop` drops
+# next to the sources, and wheels/sdists of `maturin build`.
+python/src/openflume/*.so
+python/src/openflume/*.pyd
 python/dist/
 python/build/
 .venv/

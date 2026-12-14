@@ -9,10 +9,6 @@ class OpenFLUMEError(Exception):
     """Base class for all openflume errors."""
 
 
-class BridgeError(OpenFLUMEError, RuntimeError):
-    """The Node.js runtime could not be found, started, or died mid-request."""
-
-
 class ConfigDecodeError(OpenFLUMEError, ValueError):
     """The model is structurally malformed (missing/wrongly-typed field, bad schema version).
 
@@ -54,17 +50,15 @@ class ParseError(OpenFLUMEError, ValueError):
 
 
 class CoreError(OpenFLUMEError):
-    """An error thrown inside the solver core.
+    """An error raised inside the solver core (a failed property evaluation, a solver failure, ...).
 
     Attributes:
-        js_type: The JavaScript error name (e.g. ``"Error"``, ``"UserCodeError"``).
-        js_stack: The JavaScript stack trace, when available.
+        kind: The core's error category, e.g. ``"FluidError"``, ``"SolverError"``, ``"ComponentError"``.
     """
 
-    def __init__(self, message: str, *, js_type: str = "Error", js_stack: str | None = None) -> None:
+    def __init__(self, message: str, *, kind: str = "Error") -> None:
         super().__init__(message)
-        self.js_type = js_type
-        self.js_stack = js_stack
+        self.kind = kind
 
 
 class UnknownExampleError(OpenFLUMEError, KeyError):
@@ -87,7 +81,7 @@ class UnsupportedPropertyError(OpenFLUMEError, NotImplementedError):
 
 
 def from_payload(payload: dict[str, Any]) -> OpenFLUMEError:
-    """Map a bridge error payload to the matching Python exception."""
+    """Map an error payload from the native extension to the matching Python exception."""
     kind = payload.get("type", "Error")
     message = payload.get("message", "unknown error")
     if kind == "ConfigDecodeError":
@@ -100,4 +94,4 @@ def from_payload(payload: dict[str, Any]) -> OpenFLUMEError:
         return InvalidRequestError(message)
     if kind == "NotImplementedError":
         return UnsupportedPropertyError(message)
-    return CoreError(message, js_type=kind, js_stack=payload.get("stack"))
+    return CoreError(message, kind=kind)

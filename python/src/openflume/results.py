@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from . import _openflume as _native
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -109,7 +111,7 @@ class _Result(Mapping[str, Any]):
         """
         if self.network is None:
             raise ValueError("assess() needs the Network this result was solved from")
-        return self.network._session_call("assessResult", {"config": self.network.config, "result": self.raw})
+        return _native.assess_result(self.network.config, self.raw)
 
 
 class SteadyResult(_Result):

@@ -996,7 +996,8 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
     }
 
     let text = if args.json {
-        let mut s = serde_json::to_string_pretty(&outcome.to_json()).expect("serialises");
+        let mut s =
+            serde_json::to_string_pretty(&outcome.to_json(args.keep_results)).expect("serialises");
         s.push('\n');
         s
     } else {

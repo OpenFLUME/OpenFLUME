@@ -442,7 +442,9 @@ impl SweepOutcome {
         out
     }
 
-    pub fn to_json(&self) -> Value {
+    /// The table as JSON. With `include_results`, each row carries the full
+    /// result of its case (when it was kept).
+    pub fn to_json(&self, include_results: bool) -> Value {
         let rows: Vec<Value> = self
             .rows
             .iter()
@@ -472,7 +474,7 @@ impl SweepOutcome {
                 if let Some(x) = r.residual {
                     obj.insert("residual".into(), json!(x));
                 }
-                if let Some(s) = &r.solution {
+                if let Some(s) = r.solution.as_ref().filter(|_| include_results) {
                     obj.insert("result".into(), s.to_value());
                 }
                 row
