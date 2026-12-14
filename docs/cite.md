@@ -14,7 +14,7 @@ button reads.
 
 **APA**
 
-> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (Version 0.4.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.22051608
+> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (Version 0.5.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.22051608
 
 **BibTeX**
 
@@ -23,7 +23,7 @@ button reads.
   author    = {Rising, John},
   title     = "{OpenFLUME}: Open {FLUid} Model Environment",
   year      = {2026},
-  version   = {0.4.1},
+  version   = {0.5.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.22051608},
   url       = {https://doi.org/10.5281/zenodo.22051608},
@@ -38,7 +38,7 @@ change the entry type to `@misc` and keep the fields.
 ## Citing a specific version
 
 Results depend on the solver version, so cite the version you ran. The
-citation above is for 0.4.1. Zenodo archives each release, and the
+citation above is for 0.5.0. Zenodo archives each release, and the
 [Zenodo record](https://doi.org/10.5281/zenodo.22051608) lists the versions
 and their DOIs. For reproducible work, also record:
 
@@ -62,8 +62,11 @@ added here and to `CITATION.cff`; until then, cite the software DOI above.
 
 ### CoolProp (real-fluid properties)
 
-Cite CoolProp for any model that uses the real-fluid equation of state (the
-CoolProp catalogue):
+Cite CoolProp for any model that uses the real-fluid equation of state.
+OpenFLUME's `openflume-heos` crate is an independent, pure-Rust implementation
+of CoolProp's Helmholtz-energy (HEOS) backend that loads CoolProp's fluid data
+and is verified against CoolProp, so the equations of state, fluid data and
+transport models are CoolProp's work:
 
 > Bell, I. H., Wronski, J., Quoilin, S., & Lemort, V. (2014). Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp. _Industrial & Engineering Chemistry Research_, 53(6), 2498–2508. https://doi.org/10.1021/ie4033999
 
