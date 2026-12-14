@@ -150,3 +150,40 @@ fn dual_operations_match_dual_ts() {
     }
     assert!(checked > 2000);
 }
+
+/// The trust-region dogleg clamps τ with `f64::clamp(0, 1)`, standing in for
+/// the TS `if (tau < 0) tau = 0; if (tau > 1) tau = 1;`.  Bit-equal on every
+/// special operand, unlike `js_clamp` (`Math.max(-0, 0)` is +0).
+#[test]
+fn f64_clamp_matches_the_ts_if_chain_clamp_bit_for_bit() {
+    let ts = |mut t: f64| {
+        if t < 0.0 {
+            t = 0.0;
+        }
+        if t > 1.0 {
+            t = 1.0;
+        }
+        t
+    };
+    for x in [
+        f64::NAN,
+        -0.0,
+        0.0,
+        -1.0,
+        0.25,
+        1.0,
+        2.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        let (got, want) = (x.clamp(0.0, 1.0), ts(x));
+        assert!(
+            got.to_bits() == want.to_bits() || (got.is_nan() && want.is_nan()),
+            "{x}: {got} vs {want}"
+        );
+    }
+    assert_eq!(
+        openflume_core::js_compat::js_clamp(-0.0, 0.0, 1.0).to_bits(),
+        0.0f64.to_bits()
+    );
+}
