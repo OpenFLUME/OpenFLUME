@@ -318,8 +318,13 @@ round-off level of that residual. Perturbing the initial wall temperature by a
 relative 10⁻¹⁵ to 10⁻⁵ (a few units in the last place up to 3 mK) moves the
 station-4 knee by whole seconds. At 61.74 psia, N = 3, the knee spreads over
 145–216 s (median 185 s, 10th–90th percentile 178–206 s) for perturbations of
-10⁻¹³ and above, and two builds of the solver with different floating-point
-libraries give statistically indistinguishable spreads. The other four
+10⁻¹³ and above. The TypeScript (v0.4.1) and Rust solvers show no
+detectable difference between their spreads (two-sample Kolmogorov–Smirnov,
+n = 57–111 solves per solver and row, D = 0.06–0.11, p ≥ 0.89; at these n
+the test only detects D above about 0.18–0.25), but equivalence is not
+shown: a paired TOST on the knee time with a ±0.8 s margin (the TypeScript
+solver's own response to a 10⁻¹⁵ perturbation) fails in every row, and
+would need ±1.5 s to ±3.7 s. The other four
 subcooled-LN₂ rows spread by a standard deviation of 6–19 s over the same
 perturbations (the 36.75 psia row is unchanged below a relative 10⁻¹⁰, the others
 move at 10⁻¹⁵). The sign of the error is robust, since every perturbed solve of

@@ -76,9 +76,23 @@ check recomputes it.
 
 Some report headers still name the TypeScript-era gate tests (`src/…`,
 `*.test.ts`), because their prose was carried over verbatim; the Rust tests
-above are their counterparts. The solver-driven chilldown baseline gate (factor
-of 1.6 of experiment) and the dedicated LH₂ tank, GFSSP benchmark and NURETH
-test files of 0.4.1 were not ported as separate asserting tests.
+above are their counterparts. The solver-driven gates of 0.4.1 are ported as
+asserting tests: the chilldown baseline (`crates/validation/tests/chilldown_baseline.rs`,
+wide band 0.5–1.6 × experiment; the subcooled-LN₂ 74.97 psia case is gated as an
+ensemble, see [Chilldown changes in the Rust port](chilldown-port-changes.md)),
+the LH₂ storage tank (`crates/core/tests/lh2_storage_tank.rs`), the GFSSP
+benchmarks (`crates/core/tests/gfssp_benchmarks.rs`) and NURETH
+(`crates/core/tests/nureth.rs`).
+
+The chilldown report's subcooled-LN₂ rows are numerically chaotic (the report's
+section "Numerical reproducibility of the subcooled-LN₂ rows"). Its check
+therefore leaves out of the digit-by-digit comparison the table rows,
+paragraphs and list items that quote those solves, or a statistic over them.
+Instead it checks each row's N = 3 knee against the min–max envelope of the
+checked-in perturbation ensemble of that row, widened by 1 s
+(`crates/validation/src/reports/chilldown_check.rs`). Every other row,
+including the saturated-LN₂ and LH₂ rows and the statistics that exclude
+subcooled LN₂, is compared exactly.
 
 ## CI cadence
 
