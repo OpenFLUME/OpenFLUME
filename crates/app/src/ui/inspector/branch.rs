@@ -360,46 +360,125 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         }
         BranchComponent::UserComponent {
             component, params, ..
-        } => {
-            labelled(ui, "Local Component", |ui| {
-                if let Some(text) = widgets::text_commit(
-                    ui,
-                    Id::new((&salt, "ucomp")),
-                    component,
-                    190.0,
-                    "library key",
-                ) {
-                    set_json(store, id, "component", Some(json!(text)));
-                }
-            });
-            let known = ctx
-                .config
-                .component_library
-                .as_ref()
-                .is_some_and(|l| l.contains_key(component));
-            if !component.is_empty() && !known {
-                widgets::error_line(
-                    ui,
-                    "This component is not embedded in the model's component library.",
-                );
-            }
-            for (name, value) in params.clone().unwrap_or_default() {
-                if let Some(Some(v)) = plain_number(
-                    ui,
-                    Id::new((&salt, "uparam", &name)),
-                    &name,
-                    Some(value),
-                    "",
-                ) {
-                    let mut next = params.clone().unwrap_or_default();
-                    next.insert(name, v);
-                    set_json(store, id, "params", Some(json!(next)));
-                }
-            }
-        }
+        } => user_component(ui, store, ctx, id, &salt, component, params.as_ref()),
         _ => {}
     }
     let _ = ParamChange::Clear;
+}
+
+/// The "Local Component" editor: pick from the library, see drift against the
+/// embedded copy, edit the declared parameters.  Reads the stored descriptor and
+/// never executes embedded source.
+fn user_component(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    id: &str,
+    salt: &str,
+    component: &str,
+    params: Option<&indexmap::IndexMap<String, f64>>,
+) {
+    use crate::state::component_library::{LibraryStatus, resolve_user_component_descriptor};
+    let library = store.library().clone();
+    let descriptor = resolve_user_component_descriptor(
+        component,
+        ctx.config.component_library.as_ref(),
+        &library.components,
+    );
+
+    let mut options: Vec<(String, &str)> = vec![(String::new(), "Select a local component")];
+    options.extend(
+        library
+            .components
+            .iter()
+            .map(|c| (c.key.clone(), c.display_label())),
+    );
+    // A key the library does not have (embedded only) stays selectable so the
+    // select shows what the branch references.
+    let embedded_only = !component.is_empty() && !library.has_key(component);
+    if embedded_only {
+        options.push((component.to_string(), component));
+    }
+    if let Some(key) = select(
+        ui,
+        Id::new((salt, "ucomp")),
+        "Local Component",
+        &component.to_string(),
+        &options,
+    ) && !key.is_empty()
+    {
+        store.use_local_component(id, &key);
+    }
+    if library.status == LibraryStatus::Unavailable {
+        widgets::hint(ui, "Local component library unavailable.");
+    }
+    if component.is_empty() {
+        // Nothing chosen yet.
+    } else if descriptor.source == crate::state::component_library::DescriptorSource::Missing {
+        widgets::error_line(
+            ui,
+            "This component is not embedded in the model and is not in the local library.",
+        );
+    }
+    if descriptor.drift && descriptor.local.is_some() {
+        widgets::hint(
+            ui,
+            "Embedded component differs from the local library. Existing parameters use the \
+             embedded source.",
+        );
+        if ui.button("Update to local source").clicked() {
+            store.update_embedded_component_from_local(component);
+        }
+    }
+    if let Some(error) = &descriptor.error {
+        widgets::error_line(
+            ui,
+            &format!("Embedded component metadata could not be read: {error}"),
+        );
+    }
+    for spec in descriptor
+        .metadata
+        .iter()
+        .flat_map(|m| m.params.iter().flatten())
+    {
+        let current = params
+            .and_then(|p| p.get(&spec.name))
+            .copied()
+            .unwrap_or(spec.default);
+        let label = spec
+            .label
+            .as_deref()
+            .filter(|l| !l.is_empty())
+            .unwrap_or(&spec.name);
+        let hint = spec.unit.as_deref().unwrap_or("");
+        if let Some(change) = plain_number(
+            ui,
+            Id::new((salt, "uparam", &spec.name)),
+            label,
+            Some(current),
+            hint,
+        ) {
+            // Blank resets to the declared default; bounds clamp like the
+            // TypeScript number field's min / max.
+            let mut v = change.unwrap_or(spec.default);
+            if let Some(lo) = spec.min {
+                v = v.max(lo);
+            }
+            if let Some(hi) = spec.max {
+                v = v.min(hi);
+            }
+            let mut next = params.cloned().unwrap_or_default();
+            next.insert(spec.name.clone(), v);
+            set_json(store, id, "params", Some(json!(next)));
+        }
+    }
+    if let Some(unit_note) = descriptor
+        .metadata
+        .as_ref()
+        .and_then(|m| m.description.as_deref())
+    {
+        widgets::hint(ui, unit_note);
+    }
 }
 
 fn from_to_same(a: &str, b: &str) -> bool {

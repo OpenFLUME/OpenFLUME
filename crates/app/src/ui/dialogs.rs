@@ -17,7 +17,17 @@ pub enum PendingAction {
     NewBlank,
     NewTemplate(String),
     LoadExample(String),
-    OpenFile { name: String, text: String },
+    OpenFile {
+        name: String,
+        text: String,
+    },
+    /// Load a file whose embedded component code the user has just approved:
+    /// remember the approvals (SHA-256 hashes), then load.
+    TrustAndOpen {
+        name: String,
+        text: String,
+        hashes: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone)]

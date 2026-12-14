@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use super::{
-    OpenedFile, Platform, SaveOutcome, StartupArgs, create_library_component_in,
+    OpenedFile, PickedFiles, Platform, SaveOutcome, StartupArgs, create_library_component_in,
     resolve_library_dir, scan_library_dir,
 };
 use crate::state::component_library::{
@@ -84,7 +84,7 @@ pub struct NativePlatform {
     storage_dir: PathBuf,
     args: StartupArgs,
     opened: RefCell<Option<Result<OpenedFile, String>>>,
-    imported: RefCell<Option<Vec<Result<OpenedFile, String>>>>,
+    imported: RefCell<Option<PickedFiles>>,
 }
 
 impl NativePlatform {
@@ -206,7 +206,7 @@ impl Platform for NativePlatform {
         ctx.request_repaint();
     }
 
-    fn take_imported(&self) -> Option<Vec<Result<OpenedFile, String>>> {
+    fn take_imported(&self) -> Option<PickedFiles> {
         self.imported.borrow_mut().take()
     }
 

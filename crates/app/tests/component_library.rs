@@ -1067,3 +1067,27 @@ fn use_local_component_switches_a_branch_and_embeds_its_source() {
     );
     assert!(!s.use_local_component("b1", "missing"));
 }
+
+// ── import ─────────────────────────────────────────────────────────────
+
+#[test]
+fn import_checks_the_file_name_source_and_key_before_creating() {
+    let lib = library(&[("needle.component.rhai", NEEDLE)]);
+    let other = NEEDLE.replace("needle", "other");
+    assert_eq!(
+        prepare_import("My Part.component.rhai", &other, &lib).as_deref(),
+        Ok("my-part")
+    );
+    assert_eq!(
+        prepare_import("plain.rhai", &other, &lib).as_deref(),
+        Ok("plain")
+    );
+    let e = prepare_import("notes.txt", &other, &lib).unwrap_err();
+    assert!(e.contains("ends in .component.rhai"), "{e}");
+    let e = prepare_import("x.component.rhai", "fn pressure_drop(", &lib).unwrap_err();
+    assert!(e.contains("x.component.rhai"), "{e}");
+    let e = prepare_import("dup.component.rhai", NEEDLE, &lib).unwrap_err();
+    assert!(e.contains("already used by needle.component.rhai"), "{e}");
+    let e = prepare_import("needle.component.rhai", &other, &lib).unwrap_err();
+    assert!(e.contains("already exists"), "{e}");
+}

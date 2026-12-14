@@ -6,7 +6,7 @@ use std::rc::Rc;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use super::{OpenedFile, Platform, SaveOutcome, StartupArgs};
+use super::{OpenedFile, PickedFiles, Platform, SaveOutcome, StartupArgs};
 use crate::state::persistence::{Storage, StorageError};
 
 fn window() -> Option<web_sys::Window> {
@@ -47,7 +47,7 @@ impl Storage for LocalStorageBackend {
 #[derive(Default)]
 pub struct WebPlatform {
     opened: Rc<RefCell<Option<Result<OpenedFile, String>>>>,
-    imported: Rc<RefCell<Option<Vec<Result<OpenedFile, String>>>>>,
+    imported: Rc<RefCell<Option<PickedFiles>>>,
 }
 
 impl WebPlatform {
@@ -182,7 +182,7 @@ impl Platform for WebPlatform {
         input.click();
     }
 
-    fn take_imported(&self) -> Option<Vec<Result<OpenedFile, String>>> {
+    fn take_imported(&self) -> Option<PickedFiles> {
         self.imported.borrow_mut().take()
     }
 

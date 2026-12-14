@@ -571,3 +571,33 @@ pub fn remove_stored_component(storage: &dyn Storage, path: &str) -> bool {
 pub fn is_bundled_path(path: &str) -> bool {
     bundled_sources().iter().any(|(n, _)| *n == path)
 }
+
+/// Check a file the user picked for import and choose its library file stem.
+/// The source must parse as a component (so a broken file never enters the
+/// library) and its key must not be taken: an import never replaces a
+/// component.  Returns the stem to create.
+pub fn prepare_import(
+    file_name: &str,
+    source: &str,
+    library: &ComponentLibrary,
+) -> Result<String, String> {
+    let base = file_name
+        .strip_suffix(COMPONENT_SUFFIX)
+        .or_else(|| file_name.strip_suffix(".rhai"))
+        .ok_or_else(|| format!("{file_name}: a component file ends in {COMPONENT_SUFFIX}"))?;
+    let stem = super::component_authoring::suggested_component_file_stem(base);
+    check_new_component(&stem, source).map_err(|e| format!("{file_name}: {e}"))?;
+    let component = parse_local_component(file_name, source, None)?;
+    if let Some(existing) = library.find(&component.key) {
+        return Err(format!(
+            "{file_name}: the key \"{}\" is already used by {}.",
+            component.key, existing.path
+        ));
+    }
+    if library.has_path(&format!("{stem}{COMPONENT_SUFFIX}")) {
+        return Err(format!(
+            "{file_name}: \"{stem}{COMPONENT_SUFFIX}\" already exists in the library."
+        ));
+    }
+    Ok(stem)
+}

@@ -9,11 +9,18 @@ use super::dialogs::{
     self, Confirm, NewModelOutcome, NewModelState, PendingAction, RepeatDialogState,
     SplitDialogState,
 };
+use super::library::{self, ComponentEditorState, EditorOutcome, LibraryAction};
 use super::model_views::{self, ModelView, TableState, TextViewState};
 use super::outline::{self, OutlineState};
 use super::palette::{self, PaletteOutcome, PaletteState};
 use super::{inspector, setup, theme};
 use crate::platform::{OpenedFile, Platform, SaveOutcome};
+use crate::state::component_library::{
+    ComponentLibrary, local_component_tool_id, prepare_import, remove_stored_component,
+};
+use crate::state::component_trust::{
+    remember_component_source_trust, trust_prompt_message, untrusted_embedded_components,
+};
 use crate::state::example_link::{LinkAction, plan_link, resolve_example_link};
 use crate::state::examples::{example_by_name, example_by_slug, example_groups};
 use crate::state::formula_completion::build_formula_catalog;
@@ -39,6 +46,10 @@ pub struct StudioApp {
     repeat: Option<RepeatDialogState>,
     split: Option<SplitDialogState>,
     issues_open: bool,
+    component_editor: Option<ComponentEditorState>,
+    library_open: bool,
+    library_notice: Option<String>,
+    library_loaded: bool,
     model_view: Option<ModelView>,
     text_view: TextViewState,
     table_state: TableState,
@@ -73,6 +84,10 @@ impl StudioApp {
             repeat: None,
             split: None,
             issues_open: false,
+            component_editor: None,
+            library_open: false,
+            library_notice: None,
+            library_loaded: false,
             model_view: None,
             text_view: TextViewState::default(),
             table_state: TableState::default(),
@@ -91,6 +106,35 @@ impl StudioApp {
         } else {
             ModelView::Table
         });
+    }
+
+    /// The title of the open confirm dialog, if any.
+    pub fn confirm_title(&self) -> Option<&str> {
+        self.confirm.as_ref().map(|c| c.title.as_str())
+    }
+
+    /// Answer the open confirm dialog (accepting runs the action it guards).
+    pub fn resolve_confirm(&mut self, accepted: bool) {
+        if let Some(c) = self.confirm.take()
+            && accepted
+        {
+            self.apply(c.action);
+        }
+    }
+
+    /// Test hook: open the New-component dialog.
+    pub fn open_component_editor_for_tests(&mut self) {
+        self.component_editor = Some(ComponentEditorState::new(None));
+    }
+
+    /// Test hook: open the component library window.
+    pub fn open_library_window_for_tests(&mut self) {
+        self.library_open = true;
+    }
+
+    /// Test hook: the number of banner errors.
+    pub fn banner_len(&self) -> usize {
+        self.banner.len()
     }
 
     fn now_ms(&self) -> f64 {
@@ -116,13 +160,15 @@ impl StudioApp {
                     ),
                     "Load example".to_string(),
                 ),
-                PendingAction::OpenFile { name, .. } => (
-                    "Load file".to_string(),
-                    format!(
-                        "Loading \"{name}\" replaces the current network, which has unsaved changes."
-                    ),
-                    "Load file".to_string(),
-                ),
+                PendingAction::OpenFile { name, .. } | PendingAction::TrustAndOpen { name, .. } => {
+                    (
+                        "Load file".to_string(),
+                        format!(
+                            "Loading \"{name}\" replaces the current network, which has unsaved changes."
+                        ),
+                        "Load file".to_string(),
+                    )
+                }
             };
             self.confirm = Some(Confirm {
                 title,
@@ -155,6 +201,37 @@ impl StudioApp {
             PendingAction::OpenFile { name, text } => match parse_model_file(&text) {
                 // An atomic load: any parse failure leaves the open model untouched.
                 Ok(cfg) => {
+                    // Embedded component code runs during a solve: ask before
+                    // accepting code that is neither in the library, bundled
+                    // nor already approved.
+                    self.refresh_library();
+                    let untrusted = untrusted_embedded_components(
+                        &cfg,
+                        self.store.library(),
+                        self.store.storage(),
+                    );
+                    if untrusted.is_empty() {
+                        self.store.load_file(cfg);
+                        self.banner.clear();
+                    } else {
+                        self.confirm = Some(Confirm {
+                            title: "Trust embedded component code?".into(),
+                            message: trust_prompt_message(&untrusted),
+                            accept: "Trust and load".into(),
+                            action: PendingAction::TrustAndOpen {
+                                name,
+                                text,
+                                hashes: untrusted.into_iter().map(|u| u.embedded_hash).collect(),
+                            },
+                        });
+                        return;
+                    }
+                }
+                Err(e) => self.banner.push(format!("Failed to load file {name}: {e}")),
+            },
+            PendingAction::TrustAndOpen { name, text, hashes } => match parse_model_file(&text) {
+                Ok(cfg) => {
+                    remember_component_source_trust(self.store.storage(), hashes);
                     self.store.load_file(cfg);
                     self.banner.clear();
                 }
@@ -162,6 +239,88 @@ impl StudioApp {
             },
         }
         self.validation = LiveValidation::default();
+    }
+
+    // ── component library ───────────────────────────────────────────────
+
+    /// Rescan the library through the platform; a failed scan keeps the last
+    /// listing.
+    pub fn refresh_library(&mut self) {
+        self.library_loaded = true;
+        let location = self.platform.library_location();
+        let library = match self.platform.scan_library() {
+            Ok(scan) => ComponentLibrary::from_scan(scan, location),
+            Err(e) => {
+                let mut previous = self.store.library().unavailable(e);
+                previous.location = location;
+                previous
+            }
+        };
+        self.store.set_library(library);
+    }
+
+    /// Create a component from the authoring dialog and place it.
+    fn create_component(
+        &mut self,
+        stem: &str,
+        key: &str,
+        source: &str,
+        connection: Option<(String, String)>,
+    ) -> Result<(), String> {
+        self.platform
+            .create_library_component(stem, source)
+            .map_err(|e| e.to_string())?;
+        self.refresh_library();
+        let tool = local_component_tool_id(key);
+        match connection {
+            Some((from, to)) => {
+                self.store
+                    .connect_branch_with_tool(&from, &to, &tool)
+                    .map(|_| ())?;
+            }
+            // Newly created components appear as named palette tools and are
+            // armed immediately.
+            None => {
+                self.store.set_conductor_tool(None);
+                self.store.set_branch_tool(Some(tool));
+            }
+        }
+        Ok(())
+    }
+
+    fn import_components(&mut self, files: Vec<Result<OpenedFile, String>>) {
+        self.refresh_library();
+        let mut imported = 0;
+        let mut problems = Vec::new();
+        for file in files {
+            let file = match file {
+                Ok(f) => f,
+                Err(e) => {
+                    problems.push(e);
+                    continue;
+                }
+            };
+            let result =
+                prepare_import(&file.name, &file.text, self.store.library()).and_then(|stem| {
+                    self.platform
+                        .create_library_component(&stem, &file.text)
+                        .map_err(|e| format!("{}: {e}", file.name))
+                });
+            match result {
+                Ok(_) => {
+                    imported += 1;
+                    self.refresh_library();
+                }
+                Err(e) => problems.push(e),
+            }
+        }
+        let mut notice = format!("Imported {imported} component(s).");
+        for p in problems {
+            notice.push('\n');
+            notice.push_str(&p);
+        }
+        self.library_notice = Some(notice);
+        self.library_open = true;
     }
 
     fn save(&mut self) {
@@ -447,8 +606,14 @@ impl eframe::App for StudioApp {
         if self.frames == 1 {
             theme::apply(ctx);
         }
+        if !self.library_loaded {
+            self.refresh_library();
+        }
         if !self.startup_done {
             self.startup();
+        }
+        if let Some(files) = self.platform.take_imported() {
+            self.import_components(files);
         }
         // A file picked in the previous frame (or by an async browser picker).
         if let Some(result) = self.platform.take_opened() {
@@ -541,19 +706,19 @@ impl eframe::App for StudioApp {
                 CanvasRequest::Split(id) => self.split = Some(SplitDialogState::open(&id)),
                 CanvasRequest::TextView => self.model_view = Some(ModelView::Text),
                 CanvasRequest::TableView => self.model_view = Some(ModelView::Table),
+                CanvasRequest::NewComponent(connection) => {
+                    self.component_editor = Some(ComponentEditorState::new(connection))
+                }
+                CanvasRequest::RefreshLibrary => self.refresh_library(),
+                CanvasRequest::LibraryWindow => self.library_open = true,
             }
         }
 
         // Modal layers.
-        if let Some(c) = self.confirm.clone() {
-            match dialogs::confirm(ctx, &c) {
-                Some(true) => {
-                    self.confirm = None;
-                    self.apply(c.action);
-                }
-                Some(false) => self.confirm = None,
-                None => {}
-            }
+        if let Some(c) = self.confirm.clone()
+            && let Some(accepted) = dialogs::confirm(ctx, &c)
+        {
+            self.resolve_confirm(accepted);
         }
         if let Some(st) = &mut self.new_model {
             match dialogs::new_model(ctx, st) {
@@ -574,6 +739,47 @@ impl eframe::App for StudioApp {
             && !dialogs::split(ctx, &mut self.store, st)
         {
             self.split = None;
+        }
+        if let Some(mut st) = self.component_editor.take() {
+            match library::component_editor(ctx, &mut st, self.store.library()) {
+                EditorOutcome::Open => self.component_editor = Some(st),
+                EditorOutcome::Cancel => {}
+                EditorOutcome::Create { stem, key, source } => {
+                    match self.create_component(&stem, &key, &source, st.connection.clone()) {
+                        Ok(()) => {}
+                        Err(e) => {
+                            st.save_error = Some(e);
+                            self.component_editor = Some(st);
+                        }
+                    }
+                }
+            }
+        }
+        if self.library_open {
+            let mut open = true;
+            let notice = self.library_notice.clone();
+            match library::library_window(ctx, &mut open, self.store.library(), notice.as_deref()) {
+                Some(LibraryAction::Refresh) => {
+                    self.library_notice = None;
+                    self.refresh_library();
+                }
+                Some(LibraryAction::Import) => self.platform.request_import_components(ctx),
+                Some(LibraryAction::New) => {
+                    self.component_editor = Some(ComponentEditorState::new(None))
+                }
+                Some(LibraryAction::ChooseFolder) => {
+                    if self.platform.choose_library_dir().is_some() {
+                        self.library_notice = None;
+                        self.refresh_library();
+                    }
+                }
+                Some(LibraryAction::Remove(path)) => {
+                    remove_stored_component(self.store.storage(), &path);
+                    self.refresh_library();
+                }
+                None => {}
+            }
+            self.library_open = open;
         }
         if self.issues_open && dialogs::issues(ctx, &mut self.store, &issues) {
             self.issues_open = false;

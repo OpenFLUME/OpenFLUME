@@ -180,3 +180,124 @@ fn an_unknown_example_slug_leaves_the_model_alone() {
     h.run_steps(2);
     assert_eq!(h.state().store.config().meta.name, "Test");
 }
+
+// ── component library ──────────────────────────────────────────────────
+
+mod library_ui {
+    use super::*;
+    use openflume_app::ui::StudioApp;
+    use openflume_core::schema::BranchComponent;
+
+    #[test]
+    fn the_library_window_and_new_component_dialog_render() {
+        let mut app = app_with(store());
+        app.open_library_window_for_tests();
+        app.open_component_editor_for_tests();
+        let mut h = harness(app);
+        h.run_steps(4);
+        assert!(h.state().frames >= 4);
+        // The bundled library was scanned on the first frame.
+        assert_eq!(h.state().store.library().components.len(), 4);
+    }
+
+    #[test]
+    fn a_branch_using_a_library_component_renders_in_the_inspector() {
+        let mut s = store();
+        s.set_library(
+            openflume_app::state::component_library::ComponentLibrary::from_scan(
+                openflume_app::state::component_library::scan_bundled_and_stored(
+                    &openflume_app::state::persistence::MemoryStorage::default(),
+                ),
+                "bundled",
+            ),
+        );
+        assert!(s.use_local_component("b1", "heated-resistance"));
+        s.set_selection(Selection::Branch("b1".into()));
+        let mut h = harness(app_with(s));
+        h.run_steps(4);
+        let BranchComponent::UserComponent { params, .. } =
+            &h.state().store.config().branches[0].component
+        else {
+            panic!("user component");
+        };
+        assert_eq!(params.as_ref().unwrap().len(), 4);
+    }
+
+    fn model_with_component(code: &str) -> String {
+        let mut c = cfg("Imported");
+        c.branches[0].component = BranchComponent::UserComponent {
+            component: "needle".into(),
+            params: Some(Default::default()),
+            area: None,
+        };
+        c.component_library = Some(
+            serde_json::from_value(serde_json::json!({
+                "needle": { "code": code, "format": "defineComponent" }
+            }))
+            .unwrap(),
+        );
+        openflume_core::text::serialize_text(&c)
+    }
+
+    const UNTRUSTED: &str =
+        "const metadata = #{ name: \"needle\" };\nfn pressure_drop(args) { 123.0 }\n";
+
+    #[test]
+    fn loading_a_file_with_untrusted_embedded_code_asks_first_and_remembers_approval() {
+        use openflume_app::state::component_trust::{
+            component_source_trust_hash, is_component_source_trusted,
+        };
+        let platform = TestPlatform::default();
+        let storage = platform.storage.clone();
+        let store = Store::boot(Box::new(storage.clone()));
+        let mut app: StudioApp = StudioApp::with_store(Box::new(platform), store);
+        let text = model_with_component(UNTRUSTED);
+        app.request(openflume_app::ui::dialogs::PendingAction::OpenFile {
+            name: "m.fn".into(),
+            text: text.clone(),
+        });
+        assert_eq!(app.confirm_title(), Some("Trust embedded component code?"));
+        assert_eq!(app.store.config().branches.len(), 0, "nothing loaded yet");
+
+        // Declining loads nothing and remembers nothing.
+        app.resolve_confirm(false);
+        assert_eq!(app.store.config().branches.len(), 0);
+        assert!(!is_component_source_trusted(
+            &storage,
+            &component_source_trust_hash(UNTRUSTED)
+        ));
+
+        // Accepting loads the model and remembers the SHA-256 of the source.
+        app.request(openflume_app::ui::dialogs::PendingAction::OpenFile {
+            name: "m.fn".into(),
+            text: text.clone(),
+        });
+        app.resolve_confirm(true);
+        assert_eq!(app.store.config().branches.len(), 1);
+        assert!(is_component_source_trusted(
+            &storage,
+            &component_source_trust_hash(UNTRUSTED)
+        ));
+
+        // The same file now loads without a prompt.
+        app.request(openflume_app::ui::dialogs::PendingAction::OpenFile {
+            name: "m.fn".into(),
+            text,
+        });
+        assert_eq!(app.confirm_title(), None);
+        assert_eq!(app.store.config().branches.len(), 1);
+    }
+
+    #[test]
+    fn a_file_embedding_a_bundled_component_loads_without_a_prompt() {
+        use openflume_app::state::component_library::bundled_sources;
+        let (_, source) = bundled_sources()[1];
+        let mut app = app_with(Store::in_memory());
+        app.request(openflume_app::ui::dialogs::PendingAction::OpenFile {
+            name: "m.fn".into(),
+            text: model_with_component(source),
+        });
+        assert_eq!(app.confirm_title(), None);
+        assert_eq!(app.store.config().branches.len(), 1);
+    }
+}

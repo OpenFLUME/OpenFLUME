@@ -8,6 +8,7 @@ use openflume_core::schema::{NodeKind, SolidKind};
 
 use super::scene::{Scene, SceneNode};
 use super::{CanvasState, CanvasTool};
+use crate::state::component_library::{ResolvedTool, local_component_tool_id, resolve_branch_tool};
 use crate::state::component_registry::{
     BRANCH_COMPONENTS, CONDUCTORS, ComponentCategory, component_label, conductor_label,
 };
@@ -27,6 +28,13 @@ pub enum CanvasRequest {
     Split(String),
     TextView,
     TableView,
+    /// Open the component authoring dialog; with a connection, the new
+    /// component is placed on it when created.
+    NewComponent(Option<(String, String)>),
+    /// Rescan the component library.
+    RefreshLibrary,
+    /// Open the component library window.
+    LibraryWindow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +97,30 @@ fn armed(store: &Store) -> Option<ArmedTool> {
     store.view.branch_tool.clone().map(ArmedTool::Branch)
 }
 
+/// What the user calls an armed branch tool: a built-in label or the library
+/// component's label.
+fn branch_tool_label(store: &Store, tool: &str) -> String {
+    match resolve_branch_tool(Some(tool), &store.library().components) {
+        ResolvedTool::Local(c) => c.display_label().to_string(),
+        ResolvedTool::StaleLocal(key) => key.unwrap_or_else(|| tool.to_string()),
+        _ => component_label(tool).to_string(),
+    }
+}
+
+/// One button per library component; returns the clicked component's tool id.
+fn library_buttons(ui: &mut Ui, store: &Store) -> Option<String> {
+    let mut picked = None;
+    for c in &store.library().components {
+        let r = ui
+            .button(c.display_label())
+            .on_hover_text(format!("{} — {}", c.key, c.path));
+        if r.clicked() {
+            picked = Some(local_component_tool_id(&c.key));
+        }
+    }
+    picked
+}
+
 /// Members of a group a connection could land on.
 pub fn group_members(store: &Store, gid: &str) -> Vec<String> {
     store
@@ -140,7 +172,7 @@ pub fn eligible_targets(store: &Store, scene: &Scene) -> Option<HashSet<String>>
 
 fn create(store: &mut Store, st: &mut CanvasState, from: &str, to: &str, tool: &ArmedTool) {
     let result = match tool {
-        ArmedTool::Branch(component) => store.connect_branch(from, to, component),
+        ArmedTool::Branch(component) => store.connect_branch_with_tool(from, to, component),
         ArmedTool::Conductor(kind) => store.connect_conductor(from, to, *kind),
     };
     if let Err(e) = result {
@@ -306,7 +338,12 @@ fn open_connect_chooser(store: &Store, st: &mut CanvasState, from: &str, to: &st
     });
 }
 
-fn chooser_popup(ui: &mut Ui, store: &mut Store, st: &mut CanvasState) {
+fn chooser_popup(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut CanvasState,
+    requests: &mut Vec<CanvasRequest>,
+) {
     let Some(chooser) = st.chooser.clone() else {
         return;
     };
@@ -347,7 +384,29 @@ fn chooser_popup(ui: &mut Ui, store: &mut Store, st: &mut CanvasState) {
                                         close = true;
                                     }
                                 }
+                                if cat == ComponentCategory::Custom
+                                    && let Some(tool) = library_buttons(ui, store)
+                                {
+                                    create(store, st, from, to, &ArmedTool::Branch(tool));
+                                    close = true;
+                                }
                             }
+                            ui.horizontal(|ui| {
+                                if ui.button("+ Create custom component").clicked() {
+                                    requests.push(CanvasRequest::NewComponent(Some((
+                                        from.clone(),
+                                        to.clone(),
+                                    ))));
+                                    close = true;
+                                }
+                                if ui
+                                    .small_button("↻")
+                                    .on_hover_text("Refresh local components")
+                                    .clicked()
+                                {
+                                    requests.push(CanvasRequest::RefreshLibrary);
+                                }
+                            });
                         }
                         let ties = compatible_conductor_kinds(&cfg, from, to);
                         if !ties.is_empty() {
@@ -485,7 +544,9 @@ fn rail(
                 });
                 ui.menu_button(
                     RichText::new(match armed(store) {
-                        Some(ArmedTool::Branch(c)) => format!("Connect: {} ▾", component_label(&c)),
+                        Some(ArmedTool::Branch(c)) => {
+                            format!("Connect: {} ▾", branch_tool_label(store, &c))
+                        }
                         Some(ArmedTool::Conductor(k)) => {
                             format!("Connect: {} ▾", conductor_label(k.as_str()))
                         }
@@ -518,6 +579,23 @@ fn rail(
                                     store.set_branch_tool(Some(def.id.to_string()));
                                     ui.close();
                                 }
+                            }
+                            if cat == ComponentCategory::Custom {
+                                if let Some(tool) = library_buttons(ui, store) {
+                                    store.set_conductor_tool(None);
+                                    store.set_branch_tool(Some(tool));
+                                    ui.close();
+                                }
+                                ui.horizontal(|ui| {
+                                    if ui.small_button("+ New component…").clicked() {
+                                        requests.push(CanvasRequest::NewComponent(None));
+                                        ui.close();
+                                    }
+                                    if ui.small_button("Library…").clicked() {
+                                        requests.push(CanvasRequest::LibraryWindow);
+                                        ui.close();
+                                    }
+                                });
                             }
                         }
                         ui.label(RichText::new("Thermal ties").small().color(theme::TEXT_3));
@@ -744,7 +822,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
             });
     } else if let Some(tool) = armed(store) {
         let name = match &tool {
-            ArmedTool::Branch(c) => component_label(c).to_string(),
+            ArmedTool::Branch(c) => branch_tool_label(store, c),
             ArmedTool::Conductor(k) => conductor_label(k.as_str()).to_string(),
         };
         let pending = store.view.pending_source_node_id.is_some()
@@ -874,7 +952,7 @@ pub fn show_overlays(
 ) {
     rail(ui, store, st, group_tab, rect, requests);
     selection_menu(ui, store, st, group_tab, rect, requests);
-    chooser_popup(ui, store, st);
+    chooser_popup(ui, store, st, requests);
     banners(ui, store, st, rect);
     minimap(ui, store, st, scene, group_tab, rect);
 }

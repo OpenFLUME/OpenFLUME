@@ -43,6 +43,9 @@ pub struct OpenedFile {
     pub text: String,
 }
 
+/// The files of a multi-file pick (a read failure is an `Err` entry).
+pub type PickedFiles = Vec<Result<OpenedFile, String>>;
+
 /// How a save ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveOutcome {
@@ -103,7 +106,7 @@ pub trait Platform {
     /// Start the multi-file picker for `.component.rhai` imports; the files
     /// arrive through [`take_imported`](Self::take_imported).
     fn request_import_components(&self, _ctx: &egui::Context) {}
-    fn take_imported(&self) -> Option<Vec<Result<OpenedFile, String>>> {
+    fn take_imported(&self) -> Option<PickedFiles> {
         None
     }
     /// Let the user pick the library folder (native only).  Returns the new
