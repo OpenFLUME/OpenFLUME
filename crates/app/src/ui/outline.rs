@@ -12,6 +12,7 @@ use crate::state::entity_summary::{GlyphSpec, summarize_entity};
 use crate::state::fluids_ui::fluid_spec_label;
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::store::{Reorderable, Store};
+use crate::state::sweep::{SolveJob, SolveJobStatus};
 use crate::state::units::active_unit_preset;
 use crate::state::validation::{RowStatus, element_status, flagged_elements};
 use crate::state::workspace::{AppTab, SettingsTab};
@@ -42,11 +43,32 @@ fn status_icon(ui: &mut Ui, status: RowStatus, tip: Option<&str>) {
     }
 }
 
+/// One session sweep job as the outline lists it.
+#[derive(Debug, Clone)]
+pub struct SweepRow {
+    pub id: String,
+    pub label: String,
+    pub status: SolveJobStatus,
+    pub summary: Option<String>,
+}
+
+impl SweepRow {
+    pub fn of(job: &SolveJob) -> SweepRow {
+        SweepRow {
+            id: job.id.clone(),
+            label: job.target_label.clone(),
+            status: job.status,
+            summary: job.summary.clone(),
+        }
+    }
+}
+
 pub fn show(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut OutlineState,
     issues: &[String],
+    sweeps: &[SweepRow],
 ) -> Vec<super::results::ResultsAction> {
     let mut actions: Vec<super::results::ResultsAction> = Vec::new();
     variant_picker(ui, store, st);
@@ -390,6 +412,7 @@ pub fn show(
                 store.reorder_entity(kind, from, to);
             }
             results_section(ui, store, st, &mut actions);
+            sweeps_section(ui, store, st, sweeps, &mut actions);
             ui.add_space(8.0);
             ui.label(
                 RichText::new("Press Ctrl+\\ to hide the panel")
@@ -504,6 +527,56 @@ fn results_section(
                         .clicked()
                     {
                         actions.push(ResultsAction::DiscardRun(r.id.clone()));
+                    }
+                });
+            }
+        });
+}
+
+/// The session's parameter sweeps, newest first: a click opens the job's table
+/// in the Sweep tab.  Session-only, like the jobs themselves.
+fn sweeps_section(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &OutlineState,
+    sweeps: &[SweepRow],
+    actions: &mut Vec<super::results::ResultsAction>,
+) {
+    use super::results::ResultsAction;
+    let rows: Vec<&SweepRow> = sweeps
+        .iter()
+        .rev()
+        .filter(|r| matches(&st.filter, &[&r.label]))
+        .collect();
+    egui::CollapsingHeader::new(RichText::new(format!("Sweeps ({})", rows.len())).strong())
+        .id_salt("outline-sweeps")
+        .default_open(true)
+        .show(ui, |ui| {
+            if sweeps.is_empty() {
+                ui.label(
+                    RichText::new("Define a parameter sweep in the Sweep tab.")
+                        .small()
+                        .color(theme::TEXT_3),
+                );
+                return;
+            }
+            for r in rows {
+                ui.horizontal(|ui| {
+                    let color = match r.status {
+                        SolveJobStatus::Completed => theme::OK,
+                        SolveJobStatus::Failed => theme::DANGER,
+                        SolveJobStatus::Cancelled => theme::WARN,
+                        SolveJobStatus::Running => theme::INFO,
+                        SolveJobStatus::Pending => theme::TEXT_3,
+                    };
+                    ui.label(RichText::new("●").small().color(color));
+                    let tip = match &r.summary {
+                        Some(s) => format!("{} — {s}", r.status.as_str()),
+                        None => r.status.as_str().to_string(),
+                    };
+                    if ui.selectable_label(false, &r.label).on_hover_text(tip).clicked() {
+                        store.set_active_tab(AppTab::Sweep);
+                        actions.push(ResultsAction::OpenSweepJob(r.id.clone()));
                     }
                 });
             }

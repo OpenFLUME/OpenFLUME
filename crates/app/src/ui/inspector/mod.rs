@@ -6,6 +6,7 @@
 
 mod branch;
 mod conductor;
+mod junction;
 mod misc;
 mod multi;
 mod node;

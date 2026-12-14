@@ -15,6 +15,7 @@ pub mod outline;
 pub mod palette;
 pub mod results;
 pub mod setup;
+pub mod sweep;
 pub mod theme;
 
 pub use app::StudioApp;

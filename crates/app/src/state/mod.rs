@@ -35,6 +35,7 @@ pub mod formula_chip_edit;
 pub mod formula_completion;
 pub mod ids;
 pub mod js_fmt;
+pub mod junction_ui;
 pub mod library_scan;
 pub mod palette;
 pub mod persistence;

@@ -14,6 +14,7 @@ use super::model_views::{self, ModelView, TableState, TextViewState};
 use super::outline::{self, OutlineState};
 use super::palette::{self, PaletteOutcome, PaletteState};
 use super::results::{self, ResultsAction, ResultsUi};
+use super::sweep::{self, SweepUi};
 use super::{inspector, setup, theme};
 use crate::platform::{OpenedFile, Platform, SaveOutcome};
 use crate::state::component_library::{
@@ -30,6 +31,7 @@ use crate::state::ids::model_file_name;
 use crate::state::persistence::Storage;
 use crate::state::problem_templates::{build_template_config, problem_templates};
 use crate::state::run_controller::{RunController, StartOutcome};
+use crate::state::sweep::SweepStore;
 use crate::state::run_discard::{confirm_discard_all_runs, confirm_discard_run};
 use crate::state::runs_file::{
     RunsFile, is_runs_file_text, parse_runs_file, runs_file_name, serialize_runs_file,
@@ -66,7 +68,10 @@ pub struct StudioApp {
     /// The solver job queue; created on the first frame (the web backend needs
     /// the egui context to wake the UI).
     run: Option<RunController>,
+    /// The parameter-sweep job store; shares the runner with `run`.
+    sweep: Option<SweepStore>,
     results_ui: ResultsUi,
+    sweep_ui: SweepUi,
     /// Errors shown in a dismissible banner ("Failed to load file: …").
     banner: Vec<String>,
     startup_done: bool,
@@ -107,7 +112,9 @@ impl StudioApp {
             name_edit: None,
             run_requested_for_tests: false,
             run: None,
+            sweep: None,
             results_ui: ResultsUi::default(),
+            sweep_ui: SweepUi::default(),
             banner: Vec::new(),
             startup_done: false,
             started: web_time::Instant::now(),
@@ -158,9 +165,16 @@ impl StudioApp {
         if self.run.is_none() {
             let ctx = ctx.clone();
             let wake: crate::platform::Waker = std::sync::Arc::new(move || ctx.request_repaint());
-            self.run = Some(RunController::new(
+            // One solver for both: a sweep and a manual run share the runner and
+            // lock each other out.
+            let runner = std::rc::Rc::new(std::cell::RefCell::new(
                 crate::state::solver_runner::SolverRunner::new(self.platform.solver_backend(wake)),
             ));
+            let sweep = SweepStore::new(runner.clone());
+            let mut run = RunController::with_shared(runner);
+            run.set_lock(sweep.lock());
+            self.run = Some(run);
+            self.sweep = Some(sweep);
         }
     }
 
@@ -227,11 +241,28 @@ impl StudioApp {
         }
     }
 
-    /// Cancel the in-flight run (no-op when idle).
+    /// Cancel the in-flight run, or the running sweep (no-op when idle).
     pub fn cancel_run(&mut self) {
+        if let Some(sw) = self.sweep.as_mut()
+            && let Some(id) = sw.active_job_id().map(str::to_string)
+        {
+            let _ = sw.cancel_job(&id);
+            return;
+        }
         if let Some(r) = self.run.as_mut() {
             r.cancel();
         }
+    }
+
+    fn sweep_is_running(&self) -> bool {
+        self.sweep.as_ref().is_some_and(|s| s.is_running())
+    }
+
+    /// Test hook: the sweep store and the Sweep tab's state (created on the first
+    /// frame).
+    pub fn sweep_parts_for_tests(&mut self) -> Option<(&mut Store, &mut SweepStore, &mut SweepUi)> {
+        let sweep = self.sweep.as_mut()?;
+        Some((&mut self.store, sweep, &mut self.sweep_ui))
     }
 
     fn run_is_busy(&self) -> bool {
@@ -812,6 +843,12 @@ impl StudioApp {
                 }
                 None => {}
             }
+        } else if self.sweep_is_running() {
+            // A running sweep holds the shared solver: manual Run is locked out.
+            ui.add_enabled(false, egui::Button::new(RichText::new("Run").strong()))
+                .on_disabled_hover_text(
+                    "A parameter sweep is running — manual Run is paused (see the Sweep tab)",
+                );
         } else if ui
             .add(egui::Button::new(RichText::new("Run").strong()).fill(theme::ACCENT))
             .on_hover_text("Solve the model (steady or transient, per Setup)")
@@ -878,16 +915,13 @@ impl StudioApp {
             ResultsAction::Locate(sel) => self.store.jump_to(sel),
             ResultsAction::DiscardRun(id) => self.request(PendingAction::DiscardRun(id)),
             ResultsAction::DiscardAll => self.request(PendingAction::DiscardAllRuns),
+            ResultsAction::OpenSweepJob(id) => {
+                self.sweep_ui.select_job(&id);
+                self.store.set_active_tab(AppTab::Sweep);
+            }
         }
     }
 
-    fn placeholder(ui: &mut egui::Ui, title: &str, text: &str) {
-        ui.vertical_centered(|ui| {
-            ui.add_space(80.0);
-            ui.heading(title);
-            ui.label(RichText::new(text).color(theme::TEXT_3));
-        });
-    }
 }
 
 impl eframe::App for StudioApp {
@@ -909,7 +943,10 @@ impl eframe::App for StudioApp {
         if let Some(run) = self.run.as_mut() {
             run.poll(&mut self.store);
         }
-        if self.run_is_busy() {
+        if let Some(sweep) = self.sweep.as_mut() {
+            sweep.poll();
+        }
+        if self.run_is_busy() || self.sweep_is_running() {
             // The backend wakes the UI on every event; this is the safety net.
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
@@ -973,8 +1010,13 @@ impl eframe::App for StudioApp {
                 .default_width(250.0)
                 .width_range(200.0..=420.0)
                 .show(ctx, |ui| {
+                    let sweeps: Vec<outline::SweepRow> = self
+                        .sweep
+                        .as_ref()
+                        .map(|s| s.jobs().iter().map(outline::SweepRow::of).collect())
+                        .unwrap_or_default();
                     outline_actions =
-                        outline::show(ui, &mut self.store, &mut self.outline, &issues);
+                        outline::show(ui, &mut self.store, &mut self.outline, &issues, &sweeps);
                 });
         }
         let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
@@ -1014,11 +1056,18 @@ impl eframe::App for StudioApp {
                         );
                     }
                     AppTab::Config => setup::show(ui, &mut self.store),
-                    AppTab::Sweep => Self::placeholder(
-                        ui,
-                        "Sweep",
-                        "Parameter sweeps arrive with the solver phases of the Rust port.",
-                    ),
+                    AppTab::Sweep => {
+                        if let Some(sw) = self.sweep.as_mut() {
+                            let manual_busy = self.store.results().run_status == RunStatus::Running;
+                            results_actions = sweep::show(
+                                ui,
+                                &mut self.store,
+                                sw,
+                                &mut self.sweep_ui,
+                                manual_busy,
+                            );
+                        }
+                    }
                     AppTab::Results => {
                         results_actions = results::show(ui, &mut self.store, &mut self.results_ui)
                     }
@@ -1123,7 +1172,7 @@ impl eframe::App for StudioApp {
         {
             self.model_view = None;
         }
-        let busy = self.run_is_busy();
+        let busy = self.run_is_busy() || self.sweep_is_running();
         match palette::show(ctx, &mut self.store, &mut self.palette, busy) {
             PaletteOutcome::None => {}
             PaletteOutcome::Run => self.start_run(ctx),
