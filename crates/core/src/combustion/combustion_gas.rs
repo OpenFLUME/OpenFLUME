@@ -27,7 +27,7 @@ use std::sync::OnceLock;
 
 use super::cea_tables::{self, CeaChamberTable, N_OF, N_PC};
 use crate::dual::Dual;
-use crate::js_compat::js_number_to_string;
+use crate::js_compat::{js_log, js_number_to_string};
 use crate::scalar::Scalar;
 
 pub use crate::constants::R_UNIVERSAL;
@@ -104,7 +104,7 @@ pub fn lookup_combustion_gas(
         return Err(CombustionError::InvalidMixtureRatio(of));
     }
 
-    let pc_b = bracket(ln_pc_grid_of(propellants), pc_pa.ln());
+    let pc_b = bracket(ln_pc_grid_of(propellants), js_log(pc_pa));
     let of_b = bracket(&table.of_grid, of);
 
     let mw = bilerp(&table.mw, &pc_b, &of_b);
@@ -147,13 +147,13 @@ pub fn lookup_combustion_gas(
 pub fn lookup_chamber_t0<S: Scalar>(propellants: CombustionPropellants, pc_pa: S, of: S) -> S {
     let table = require_table(propellants);
     let ln_pc_grid = ln_pc_grid_of(propellants);
-    let pc_b = bracket(ln_pc_grid, pc_pa.value().ln());
+    let pc_b = bracket(ln_pc_grid, js_log(pc_pa.value()));
     let of_b = bracket(&table.of_grid, of.value());
 
     let pc_t: S = if pc_b.clamped {
         S::constant(pc_b.t)
     } else {
-        div_by_span(pc_pa.ln(), ln_pc_grid[pc_b.i0], ln_pc_grid[pc_b.i1])
+        div_by_span(js_ln(pc_pa), ln_pc_grid[pc_b.i0], ln_pc_grid[pc_b.i1])
     };
     let of_t: S = if of_b.clamped {
         S::constant(of_b.t)
@@ -174,6 +174,18 @@ pub fn lookup_chamber_t0<S: Scalar>(propellants: CombustionPropellants, pc_pa: S
 /// [`lookup_chamber_t0`] on [`Dual`] numbers (`lookupChamberT0Dual`).
 pub fn lookup_chamber_t0_dual(propellants: CombustionPropellants, pc_pa: Dual, of: Dual) -> Dual {
     lookup_chamber_t0(propellants, pc_pa, of)
+}
+
+/// `log(x)` (`dual.ts: log`) with the primal on [`js_log`], so the dual
+/// fraction's value stays bit-identical to the scalar lookup's bracket; the
+/// derivative 1/x is unchanged (the shift is a constant of at most 1 ulp,
+/// added exactly).
+fn js_ln<S: Scalar>(x: S) -> S {
+    let ln = x.ln();
+    if !(x.value() > 0.0) {
+        return ln;
+    }
+    ln + (js_log(x.value()) - ln.value())
 }
 
 /// Interpolation fraction t = (x − lo)/(hi − lo) as a scalar in x.
@@ -203,7 +215,7 @@ fn ln_pc_grid_of(propellants: CombustionPropellants) -> &'static [f64; N_PC] {
         CombustionPropellants::LoxRp1 => &LOX_RP1,
         CombustionPropellants::LoxCh4 => &LOX_CH4,
     };
-    cell.get_or_init(|| require_table(propellants).pc_grid_pa.map(f64::ln))
+    cell.get_or_init(|| require_table(propellants).pc_grid_pa.map(js_log))
 }
 
 #[derive(Debug, Clone, Copy)]
