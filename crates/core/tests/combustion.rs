@@ -2,8 +2,7 @@
 //! ("createCombustionModel (ceaTable)" and "lookupChamberT0Dual
 //! derivatives") of `src/ui/tests/reactingJunction.test.ts`, plus table
 //! integrity checks. The junction validation and the thruster / transient
-//! integration blocks belong to the `validate` / `solver` / `transient` ports
-//! (listed in PORTING.md).
+//! integration blocks (steady thruster, transient ramp) run the solvers.
 
 use indexmap::IndexMap;
 use openflume_core::combustion::cea_tables::{LOX_CH4, LOX_RP1, N_OF, N_PC};
@@ -257,7 +256,7 @@ mod junction_validation {
     /// meeting at a chamber (the junction), one product branch to an exhaust
     /// boundary.  The lox/fuel inlets connect unlike fluids to the gas node —
     /// legal ONLY because they are declared junction inlets.
-    fn mini_junction_network() -> Value {
+    pub(super) fn mini_junction_network() -> Value {
         let gas = json!({ "model": "idealGas", "params": { "R": 363.6, "gamma": 1.127, "mu": 0.000106, "cp": 3236 } });
         json!({
             "meta": { "name": "mini junction", "version": 2 },
@@ -413,12 +412,203 @@ mod junction_validation {
     }
 }
 
-mod pending_blocks {
+/* ==========================================================================
+ * 3 + 4. Integration and robustness — LOX/RP-1 thruster example
+ * ==========================================================================
+ * Formula-coupled twin reference (basic-lox-rp1-thruster.fn): Pc = 986633 Pa,
+ * mdot_ox = 0.547247, mdot_fuel = 0.21048, mdot_gas = 0.757727 kg/s.  The
+ * junction formulation replaces the fixed gamma = 1.2 gas with the CEA state
+ * at the solved (Pc, O/F), so a few percent shift is physics, not error.
+ */
+mod lox_rp1_thruster_with_reacting_junction {
+    use openflume_core::config::decode_and_validate_network;
+    use openflume_core::schema::{JunctionSummary, SteadyResult};
+    use openflume_core::solver::solve_steady;
+    use serde_json::Value;
+
+    const TWIN_PC: f64 = 986633.0;
+    const TWIN_OX: f64 = 0.547247;
+    const TWIN_FUEL: f64 = 0.21048;
+    const TWIN_GAS: f64 = 0.757727;
+    const THROAT_AREA: f64 = std::f64::consts::PI * 0.02 * 0.02; // d = 0.04 m
+
+    fn thruster_json() -> Value {
+        let path = format!("{}/../../examples/lox-rp-1-thruster-combustor.fn", env!("CARGO_MANIFEST_DIR"));
+        let cfg = openflume_core::text::parse_text(&std::fs::read_to_string(path).unwrap()).config.unwrap();
+        serde_json::to_value(&cfg).unwrap()
+    }
+
+    fn solve_thruster(mutate: impl FnOnce(&mut Value)) -> SteadyResult {
+        let mut v = thruster_json();
+        mutate(&mut v);
+        let d = decode_and_validate_network(&v).unwrap();
+        assert_eq!(d.errors, Vec::<String>::new());
+        solve_steady(&d.config, Default::default()).unwrap()
+    }
+
+    fn junction(res: &SteadyResult) -> &JunctionSummary {
+        &res.junctions.as_ref().unwrap()["mainCombustor"]
+    }
+
     #[test]
-    #[ignore = "pending: solver + transient + fluids port"]
-    fn lox_rp1_thruster_and_transient_reacting_junction_blocks() {
-        // TS "LOX/RP-1 thruster with reacting junction" (3 cases) and
-        // "Transient reacting junction" (2 cases) of reactingJunction.test.ts.
-        unimplemented!("re-enable when `solver` lands");
+    fn solves_from_the_authored_warm_start_and_matches_the_formula_twin() {
+        let res = solve_thruster(|_| {});
+        assert!(res.converged);
+        let jn = junction(&res);
+        let rel = |a: f64, b: f64| (a - b).abs() / b;
+        assert!(rel(jn.pc, TWIN_PC) < 0.02);
+        assert!(rel(jn.mdot_by_role["oxidizer"], TWIN_OX) < 0.05);
+        assert!(rel(jn.mdot_by_role["fuel"], TWIN_FUEL) < 0.05);
+        assert!(rel(jn.mdot_total, TWIN_GAS) < 0.05);
+        // Junction summary self-consistency.
+        assert!(!jn.clamped_pc);
+        assert!(!jn.clamped_of);
+        let of = jn.of.unwrap();
+        assert!(of > 2.4 && of < 2.8);
+        // Constant-cp ideal gas: h = eta·h(T0) ⇒ T = eta·T0 exactly.
+        assert!((jn.product_temperature / jn.gas.t0 - 0.9409).abs() < 0.5e-4);
+        // The chamber node state IS the junction state.
+        assert!((res.nodes["chamber"].pressure - jn.pc).abs() < 0.5e-6);
+        assert!((res.nodes["chamber"].temperature - jn.product_temperature).abs() < 0.5e-6);
+        // Mass balance: both inlets plus nothing else feed the gas path.
+        assert!((res.branches["seg1"].mdot - jn.mdot_total).abs() < 0.5e-8);
+        // Emergent c* = Pc·At/ṁ against the CEA reference with the c*
+        // efficiency (0.97).  10 % is the TS bar (observed ~4 %).
+        let cstar = (jn.pc * THROAT_AREA) / jn.mdot_total;
+        let cstar_ref = 0.97 * jn.gas.cstar;
+        assert!(rel(cstar, cstar_ref) < 0.1, "{cstar} vs {cstar_ref}");
+    }
+
+    #[test]
+    fn converges_from_strongly_perturbed_warm_start_mass_flows_x3() {
+        let res = solve_thruster(|v| {
+            for b in v["branches"].as_array_mut().unwrap() {
+                if let Some(m) = b["component"].get("initialMdot").and_then(Value::as_f64).or_else(|| b.get("initialMdot").and_then(Value::as_f64)) {
+                    if b.get("initialMdot").is_some() {
+                        b["initialMdot"] = (m * 3.0).into();
+                    } else {
+                        b["component"]["initialMdot"] = (m * 3.0).into();
+                    }
+                }
+            }
+        });
+        assert!(res.converged);
+        let jn = junction(&res);
+        assert!((jn.pc - TWIN_PC).abs() / TWIN_PC < 0.02);
+        assert!(jn.of.unwrap() > 2.4 && jn.of.unwrap() < 2.8);
+    }
+
+    #[test]
+    fn converges_from_x1_5_pressures_with_solver_default_mass_flows() {
+        let res = solve_thruster(|v| {
+            for n in v["nodes"].as_array_mut().unwrap() {
+                if n["type"] == "internal" {
+                    if let Some(p) = n["pressure"].as_f64() {
+                        n["pressure"] = (p * 1.5).into();
+                    }
+                }
+            }
+            for b in v["branches"].as_array_mut().unwrap() {
+                b.as_object_mut().unwrap().remove("initialMdot");
+                b["component"].as_object_mut().unwrap().remove("initialMdot");
+            }
+        });
+        assert!(res.converged);
+        let jn = junction(&res);
+        assert!((jn.pc - TWIN_PC).abs() / TWIN_PC < 0.02);
+        assert!(jn.of.unwrap() > 2.4 && jn.of.unwrap() < 2.8);
+    }
+}
+
+/* ==========================================================================
+ * 5. Transient reacting junction (quasi-static feed-pressure ramp)
+ * ========================================================================== */
+mod transient_reacting_junction {
+    use super::junction_validation::mini_junction_network;
+    use openflume_core::config::decode_and_validate_network;
+    use openflume_core::schema::{SteadyResult, TransientResult};
+    use openflume_core::solver::solve_steady;
+    use openflume_core::transient::solve_transient;
+    use serde_json::{Value, json};
+
+    fn decode(v: &Value) -> openflume_core::schema::NetworkConfig {
+        let d = decode_and_validate_network(v).unwrap();
+        assert_eq!(d.errors, Vec::<String>::new());
+        d.config
+    }
+
+    fn steady_ref() -> SteadyResult {
+        let r = solve_steady(&decode(&mini_junction_network()), Default::default()).unwrap();
+        assert!(r.converged);
+        r
+    }
+
+    /// Both tanks ramp from 80 % of the mini network's feed pressure up to it
+    /// over 20 ms, then hold for 20 ms.
+    fn run_ramp() -> TransientResult {
+        let mut cfg = mini_junction_network();
+        cfg["settings"]["mode"] = json!("transient");
+        cfg["settings"]["dt"] = json!(0.005);
+        cfg["settings"]["endTime"] = json!(0.04);
+        let feed_p = 1.3e6;
+        for n in cfg["nodes"].as_array_mut().unwrap() {
+            if n["id"] == "chamber" {
+                n["volume"] = json!(1e-4);
+            }
+            if n["id"] == "loxTank" || n["id"] == "fuelTank" {
+                n["pressure"] = json!(0.8 * feed_p);
+                n["pressureSchedule"] = json!([[0, 0.8 * feed_p], [0.02, feed_p], [0.04, feed_p]]);
+            }
+        }
+        let r = solve_transient(&decode(&cfg), Default::default()).unwrap();
+        assert!(r.converged);
+        r
+    }
+
+    #[test]
+    fn tracks_a_feed_pressure_ramp_quasi_statically_to_the_steady_solution() {
+        let steady = steady_ref();
+        let res = run_ramp();
+        // Monotonic over every SOLVED step (index 0 is the raw warm start).
+        let p = &res.nodes["chamber"].pressure;
+        for i in 2..p.len() {
+            assert!(p[i] >= p[i - 1], "{i}");
+        }
+        let final_p = *p.last().unwrap();
+        let ref_p = steady.nodes["chamber"].pressure;
+        assert!((final_p - ref_p).abs() / ref_p < 0.02);
+    }
+
+    #[test]
+    fn reports_a_per_step_junction_summary_trajectory() {
+        let steady = steady_ref();
+        let steady_jn = &steady.junctions.as_ref().unwrap()["jn"];
+        let res = run_ramp();
+        let jn = &res.junctions.as_ref().unwrap()["jn"];
+        let n = res.times.len();
+        for arr in [
+            &jn.pc, &jn.product_temperature, &jn.mdot_total, jn.of.as_ref().unwrap(),
+            &jn.gas.t0, &jn.gas.gamma, &jn.gas.cstar,
+        ] {
+            assert_eq!(arr.len(), n);
+        }
+        assert_eq!(jn.clamped_pc.len(), n);
+        assert_eq!(jn.clamped_of.len(), n);
+        let mut roles: Vec<&String> = jn.mdot_by_role.keys().collect();
+        roles.sort();
+        assert_eq!(roles, ["fuel", "oxidizer"]);
+        assert_eq!(jn.mdot_by_role["oxidizer"].len(), n);
+        assert_eq!(jn.mdot_by_role["fuel"].len(), n);
+        // The junction's own pc/productTemperature track the chamber node.
+        for i in 0..n {
+            assert!((jn.pc[i] - res.nodes["chamber"].pressure[i]).abs() < 0.5e-6);
+            assert!((jn.product_temperature[i] - res.nodes["chamber"].temperature[i]).abs() < 0.5e-6);
+        }
+        assert!(!jn.clamped_pc.iter().any(|b| *b));
+        assert!(!jn.clamped_of.iter().any(|b| *b));
+        let last = n - 1;
+        assert!((jn.pc[last] - steady_jn.pc).abs() / steady_jn.pc < 0.02);
+        assert!((jn.gas.t0[last] - steady_jn.gas.t0).abs() / steady_jn.gas.t0 < 0.02);
+        assert!((jn.of.as_ref().unwrap()[last] - steady_jn.of.unwrap()).abs() / steady_jn.of.unwrap() < 0.02);
     }
 }

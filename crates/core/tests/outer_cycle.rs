@@ -2,9 +2,8 @@
 //! short-circuit of the transient outer loop (solver/outer_cycle.rs, wired in
 //! solver/step.rs).
 //!
-//! The snapshot/detector unit case runs now; the end-to-end case needs the
-//! transient solver, real fluids and perf wiring and is `#[ignore]`d until
-//! those land (listed in PORTING.md).
+//! The snapshot/detector unit case and the end-to-end periodic-orbit case
+//! (transient solver, real fluid, perf counters) both run.
 
 mod support;
 

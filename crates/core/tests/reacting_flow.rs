@@ -1,11 +1,12 @@
 //! Reacting flow (transient only) — port of
 //! `src/core/__tests__/reactingFlow.test.ts`.
 //!
-//! The TypeScript cases drive `solveTransient` on a well-mixed tank; those two
-//! are `#[ignore]`d until the `transient` port lands. The chemistry model they
-//! exercise — `chemistry::make_chemistry_rhs` integrated by the production BDF1
-//! stepper over the same tank conditions — runs here: exponential decay of
-//! Y_A and the heat-release temperature rise, with the same tolerances.
+//! The TypeScript cases drive `solveTransient` on a well-mixed tank
+//! (`solver_level_cases`).  The chemistry model they exercise —
+//! `chemistry::make_chemistry_rhs` integrated by the production BDF1 stepper
+//! over the same tank conditions — is also checked directly: exponential
+//! decay of Y_A and the heat-release temperature rise, with the same
+//! tolerances.
 
 mod support;
 

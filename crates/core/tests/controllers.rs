@@ -1,9 +1,8 @@
 //! Port of `src/core/__tests__/controllers.test.ts` — the PID controller layer.
 //!
-//! The validation block runs now; the actuation cases are transient solves
-//! (`controller_runtime` + `transient`) and stay `#[ignore]`d stubs, with the
-//! `validate_network(cfg) == []` assertion embedded in each of them ported as
-//! a live test of the same network.
+//! The validation block and the actuation cases (transient solves through
+//! `controller_runtime`), each with its embedded `validate_network(cfg) == []`
+//! assertion, all run.
 //!
 //! Type-level rejections of the TS validation table (`type: "bangbang"`,
 //! `on: "stepStart"` on a PID controller, `quantity: "enthalpy"`, a node

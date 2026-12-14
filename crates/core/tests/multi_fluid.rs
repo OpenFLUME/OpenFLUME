@@ -1,9 +1,8 @@
 //! Port of the validation half of `src/core/__tests__/multiFluid.test.ts`.
 //!
 //! The "FluidAssignment identity" cases are in `fluid_assignment.rs` (the
-//! `build_solver_context` ones stay pending there with the solver port); the
-//! solve of the two-loop heat exchanger is a solver case and stays an
-//! `#[ignore]`d stub next to its `validate_network == []` assertion.
+//! `build_solver_context` ones run there); the two-loop heat exchanger solve
+//! runs next to its `validate_network == []` assertion.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::validate::validate_network;

@@ -3,8 +3,8 @@
 //! validation/solve entry against the static model scope.
 //!
 //! Port of `src/core/__tests__/paramBindings.test.ts`. Configs are built as
-//! JSON and decoded, exactly as a file would be. Solver-dependent cases are
-//! `#[ignore]`d until the solver/transient/validate ports land.
+//! JSON and decoded, exactly as a file would be. Solver-dependent cases run
+//! `solve_steady` / `solve_transient`.
 
 use openflume_core::config::{ConfigDecodeError, decode_network_config};
 use openflume_core::param_bindings::{
