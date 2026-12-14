@@ -76,7 +76,9 @@ python-source = "src"
 module-name = "openflume._openflume"
 features = ["extension-module"]
 strip = true
-include = [{ path = "LICENSE", format = "sdist" }]
+# No sdist is published: the CLI crate embeds ../examples with include_str!, and
+# maturin's sdist cannot carry files outside the python/ project root. Build from
+# a repository checkout (`pip install ./python`, `maturin develop`) or install a wheel.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

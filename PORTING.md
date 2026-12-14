@@ -385,6 +385,41 @@ All 18 modules of `src/validation/` are ported (`a1_engine`, `cavitation_hord`, 
 
 All 34 solver / transient cases formerly ignored there are enabled and pass against the Rust solvers.
 
+## CLI and Python notes
+
+Decisions and deviations of `openflume-cli` / `openflume-python`:
+
+- **One library layer.** `openflume_cli` (the lib target of `crates/cli`) holds model loading,
+  `--set` path assignments, validate-then-solve, sweeps, property evaluation by name, the example
+  registry and the HTTP server. The binary is a clap front end; `crates/python` depends on the same
+  library, so the CLI and Python cannot drift. Dependency direction stays `core` ← `cli` ← `python`.
+- **`serve` is not on `tiny_http`.** The old Node server bounded slow clients (header, whole-request
+  and body-read deadlines, 408 on a stalled body). `tiny_http` exposes the request body as a blocking
+  reader with no timeout, so a stalled upload would pin a worker thread. `serve` is ~600 lines on
+  `std::net` + `httparse` (thread per connection, one request each, `Connection: close`). All of
+  `scripts/__tests__/serve.test.ts` is ported (`crates/cli/tests/serve.rs`); the library files are
+  `*.component.rhai` now. Chunked request bodies are refused with 411.
+- **`--set` / sweep paths** address the persisted JSON config (`branches[o].component.cd`), then go
+  through the structural decoder, so a mistyped field is an error with its path. The Rust decoder
+  is typed: an unknown enum value (`closureFluidState: "sometimes"`) is now a `ConfigDecodeError`
+  at decode time instead of a `validate()` message (one Python test adapted).
+- **Non-finite floats** cross natively in results (`pythonize`); a non-finite float in a *model* is
+  a `ConfigDecodeError` with its path (the decoder rejects `null`, and JSON cannot carry it). CLI
+  JSON output writes non-finite numbers as `null`, CSV as `nan`.
+- **Exit codes**: 0 ok, 1 not converged / solver failure, 2 invalid input (including failed
+  validation, unlike the old Python CLI where validation failure was 1), 130 interrupted.
+- **Python surface changes** forced by dropping Node: `Session`, `default_session`, `shutdown`,
+  `find_node`, `BridgeError`, the `session=` keywords and `CoreError.js_type/js_stack` are gone
+  (`CoreError.kind` replaces `js_type`); `of.sweep` / `Network.sweep` / `Network.assign` are new.
+  `Network.example`/`of.example` also accept the example slug.
+- **Interrupts**: a solve runs on a worker thread; the calling thread releases the GIL, polls every
+  50 ms (`check_signals`) and delivers progress callbacks. Ctrl-C triggers the core `CancelToken`.
+- **No sdist.** The wheel build embeds `examples/` (outside `python/`) with `include_str!`; maturin's
+  sdist cannot carry files outside the project root. Wheels are built per platform (CI + publish
+  workflow); source builds need a checkout. Revisit if the examples move under `crates/`.
+- **Version**: the wheel version is the Cargo workspace version (`dynamic = ["version"]`); the
+  `package.json` equality check of the old publish workflow is dropped.
+
 ## Shared schema types
 
 `crates/core/src/schema/` owns every persisted type. Modules that port a
@@ -467,6 +502,6 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | -------------------------- | ---------------------------------------- | ------ |
 | `examples/*.fn`            | `src/ui/examples.ts` + builders          | exported (+ TS goldens in `crates/core/tests/golden/`) |
 | `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| wip — phase 1 done (all modules, tests, goldens) and solver-dependent tests live; phase 2: report generators |
-| `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | todo |
-| `openflume-python`         | `python/`                                | todo   |
+| `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | done — `solve`, `validate`, `convert`, `examples`, `fluids`, `sweep`, `serve` (docs/cli.md); library layer shared with `openflume-python`. TODO: an `openflume report` subcommand over the `openflume-validation` report generators once their library API lands |
+| `openflume-python`         | `python/`                                | done — PyO3 extension `openflume._openflume` (maturin, abi3), Python API kept, native sweeps; `bridge/`, `_bridge.py`, `hatch_build.py` and the Node dependency removed (docs/python.md). No sdist (see below) |
 | `openflume-app`            | `src/ui`, `src/App.tsx`                  | wip: phases A + C done (state, platform, model editor, Setup, text/table views, native + web builds; component library + trust + authoring, 3D view, formula parity, provenance hash); solve, results, sweeps, run history pending. See `crates/app/README.md` |

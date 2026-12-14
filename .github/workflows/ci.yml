@@ -76,10 +76,32 @@ jobs:
         env:
           RUN_SLOW: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
-  # The pip-installable `openflume` package: bundle the core, build the
-  # wheel/sdist, and test the installed wheel on Linux/macOS/Windows.
+  # The pip-installable `openflume` package: build the native extension wheel
+  # with maturin and test the installed wheel on Linux/macOS/Windows.
   python:
     uses: ./.github/workflows/python-package.yml
+
+  # The `openflume` command-line binary and its library layer: formatting,
+  # lints, and the integration tests (every example, sweeps, the local server)
+  # on Linux/macOS/Windows.
+  cli:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt -p openflume-cli -p openflume-python -- --check
+      - run: cargo clippy -p openflume-cli -p openflume-python --all-targets -- -D warnings
+      - run: cargo test -p openflume-cli
 
   e2e-full:
     runs-on: ubuntu-latest

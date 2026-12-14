@@ -3,8 +3,8 @@
 `openflume` is a pip-installable Python API for the OpenFLUME core. It exists
 so propulsion and thermal-fluids engineers can drive the solver from their
 existing Python workflows (sweeps, optimizers, notebooks, post-processing
-with numpy/pandas/matplotlib, CI checks on models) without touching
-TypeScript.
+with numpy/pandas/matplotlib, CI checks on models) without writing
+any Rust.
 
 ```bash
 pip install openflume                 # add [numpy,pandas] for array/DataFrame output
@@ -13,7 +13,7 @@ pip install openflume                 # add [numpy,pandas] for array/DataFrame o
 ```python
 import openflume as of
 
-net = of.load("feed_system.fn")       # a model saved from the web app
+net = of.load("feed_system.fn")       # a model saved from the app
 assert net.validate() == []
 result = net.solve()
 print(result.converged, result.node("tank")["pressure"])   # Pa
@@ -21,46 +21,44 @@ print(result.converged, result.node("tank")["pressure"])   # Pa
 
 ## How it works
 
-The package does **not** reimplement the solver. It runs the same
-`src/core` code as the web app on Node's V8 engine, so results match the
-TypeScript library exactly and the browser to floating-point rounding (JS
-engines may differ in the last bit of `Math.*` functions). Every verification
-and validation result in the user manual applies unchanged.
+The package does **not** reimplement the solver and needs no other runtime.
+The same Rust core (`openflume-core`) that powers the app and the
+[command line](cli.md) is compiled into a native extension module,
+`openflume._openflume`, built with [PyO3](https://pyo3.rs) and
+[maturin](https://www.maturin.rs). Results match the app and the CLI bit for
+bit, and every verification and validation result in the user manual applies
+unchanged.
 
 ```
-Python (openflume)  ── NDJSON over stdin/stdout ──▶  node openflume-bridge.mjs
-  Network / results / Fluid                             src/core + .fn parser + examples
-                                                        coolprop.wasm (real fluids)
+Python (openflume)  ── direct calls ──▶  openflume._openflume (native, abi3)
+  Network / results / Fluid / sweep          openflume-core: solvers, .fn parser,
+                                             real-fluid EOS, examples, Rhai sandbox
 ```
 
-- **Bundle.** `npm run build:python` bundles `python/bridge/server.ts` (which
-  imports the core barrel `src/core/index.ts`, the `.fn` parser
-  `src/substrate/textProjection.ts`, and the built-in examples) into one
-  self-contained ESM file. `coolprop.wasm` is copied next to it, into
-  `python/src/openflume/_js/`. Both files are build artifacts: they are
-  gitignored and shipped in the wheel and sdist.
-- **Runtime.** Node.js comes from the
-  [`nodejs-wheel-binaries`](https://pypi.org/project/nodejs-wheel-binaries/)
-  dependency, so `pip install` needs nothing else. Lookup order is
-  `$OPENFLUME_NODE`, then the wheel's Node, then `node` on `PATH`. Node 22 or
-  newer is required.
-- **Wheel.** The wheel is pure Python (`py3-none-any`) because the platform
-  binary lives in the Node dependency. It is about 4.6 MB, most of which is
-  CoolProp.
-- **Session.** A `Session` is one long-lived Node process, started on first
-  use and stopped at interpreter exit. Module-level functions share a default
-  session. Requests are serialized because the solvers are synchronous. Use
-  one session per process for parallelism.
-- **Protocol.** The header of `python/bridge/server.ts` documents the protocol.
-  Non-finite floats travel as `{"$num": "NaN" | "Infinity" | "-Infinity"}` in
-  both directions, so NaN and ±inf survive intact (JSON would otherwise turn
-  them into `null`). Console output from the core and from user components is
-  redirected to stderr and forwarded to the `openflume.node` logger, so it
-  cannot corrupt the protocol.
-- **Interrupts.** Ctrl-C during a solve kills the Node process (the solve
-  cannot be cancelled cooperatively) and raises `KeyboardInterrupt`. The
-  session restarts on its next call. Node runs in its own process group so a
-  terminal Ctrl-C reaches Python first.
+- **Wheel.** One `abi3` wheel per platform (Linux, macOS, Windows) covers every
+  CPython from 3.10. It is about 5 MB (most of it the fluid data) and has no
+  dependencies; numpy and pandas are optional extras.
+- **Version.** The wheel version is the Cargo workspace version (`openflume.__version__`
+  equals `openflume._openflume.version()`), so the CLI, the extension and the
+  wheel always agree.
+- **Models cross as dicts.** Python dicts become the core's typed config
+  through its structural decoder, which rejects unknown fields and wrong types
+  with a path (`ConfigDecodeError`). Results come back as dicts built directly
+  from the solver's typed result, so NaN and ±inf arrive as ordinary Python
+  floats: nothing is encoded in between. A non-finite number _in a model_ is an
+  error that names its path (`branches[0].component.area: expected a finite
+number, got NaN`), never a silent `null`.
+- **Threads and the GIL.** Solves, sweeps and property evaluations release the
+  GIL, so other Python threads keep running and several threads can solve at
+  once. Each solve runs on its own worker thread while the calling thread waits
+  and delivers progress callbacks (so your callback always runs on the thread
+  that called `solve`).
+- **Interrupts.** Ctrl-C cancels a running solve through the core's cooperative
+  cancel token within about 50 ms and raises `KeyboardInterrupt`; nothing is
+  left in a bad state, and the next call works normally. An exception raised
+  by a `progress` callback also cancels the solve and propagates.
+- **Parallel sweeps** run on native threads inside one process (see below);
+  there is no need for `multiprocessing`.
 
 ## API
 
@@ -68,35 +66,37 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 
 ### Models: `Network`
 
-| Call                                                             | Purpose                                                                                                       |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `of.load(path)`                                                  | Load `.fn` text (what the web app saves) or `.json`                                                           |
-| `of.example(name)`, `of.examples()`                              | The built-in examples (14)                                                                                    |
-| `Network.from_dict(d)`, `.from_json(s)`, `.from_text(s)`         | Construct from a `NetworkConfig` dict, JSON, or `.fn` text                                                    |
-| `net.config`                                                     | The live `NetworkConfig` dict (schema v2, `src/core/schema.ts`). Edit it freely; it is re-sent on every call. |
-| `net.node(id)`, `net.branch(id)`, `net.settings`                 | Live sub-dicts of `config`                                                                                    |
-| `net.validate()`                                                 | List of semantic errors (`[]` means runnable). Raises `ConfigDecodeError` for structural problems.            |
-| `net.readiness()`                                                | Model-advisor pre-run checks                                                                                  |
-| `net.solve(mode=None, progress=None)`                            | Validate then solve; `mode` defaults to `settings.mode`                                                       |
-| `net.solve_steady()`, `net.solve_transient()`                    | Typed shortcuts                                                                                               |
-| `net.to_text()`, `net.to_json()`, `net.save(path)`, `net.copy()` | Serialize; `.fn` round-trips losslessly with the web app                                                      |
-| `of.solve(model)`, `of.validate(model)`                          | Accept a `Network`, a dict, or a path                                                                         |
+| Call                                                             | Purpose                                                                                                           |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `of.load(path)`                                                  | Load `.fn` text (what the app saves) or `.json`                                                                   |
+| `of.example(name)`, `of.examples()`                              | The built-in examples (14), by display name or slug                                                               |
+| `Network.from_dict(d)`, `.from_json(s)`, `.from_text(s)`         | Construct from a `NetworkConfig` dict, JSON, or `.fn` text                                                        |
+| `net.config`                                                     | The live `NetworkConfig` dict (schema v2, `docs/user-manual.md` §3). Edit it freely; it is decoded on every call. |
+| `net.node(id)`, `net.branch(id)`, `net.settings`                 | Live sub-dicts of `config`                                                                                        |
+| `net.validate()`                                                 | List of semantic errors (`[]` means runnable). Raises `ConfigDecodeError` for structural problems.                |
+| `net.readiness()`                                                | Model-advisor pre-run checks                                                                                      |
+| `net.solve(mode=None, progress=None)`                            | Validate then solve; `mode` defaults to `settings.mode`                                                           |
+| `net.solve_steady()`, `net.solve_transient()`                    | Typed shortcuts                                                                                                   |
+| `net.to_text()`, `net.to_json()`, `net.save(path)`, `net.copy()` | Serialize; `.fn` round-trips losslessly with the app                                                              |
+| `net.assign({path: value})`                                      | A copy with paths applied (`"branches[o].component.cd"`), like the CLI's `--set`; typos raise with their path     |
+| `net.sweep(...)`, `of.sweep(model, ...)`                         | [Parallel parameter sweep](#parallel-sweeps)                                                                      |
+| `of.solve(model)`, `of.validate(model)`                          | Accept a `Network`, a dict, or a path                                                                             |
 
-`progress` is called at most about 10 times a second with
+`progress` is called at most about 10 times a second, on the calling thread, with
 `{"kind": "steady", "iteration", "residual"}` or
 `{"kind": "transient", "step", "time", "endTime", "dt", "totalSteps"}`.
 
 ### Results
 
 `SteadyResult` and `TransientResult` are read-only mappings over the core's
-raw result object (`result.raw`, field names exactly as in
-`src/core/schema.ts`), with accessors on top:
+raw result object (`result.raw`, field names exactly as in the
+schema, `crates/core/src/schema/results.rs`), with accessors on top:
 
 - **Both:**
   - Status: `converged`, `aborted`, `warnings`.
   - Entity results: `nodes`, `branches`, `solid_nodes`, `conductors`, `junctions`, `final_registers`.
   - `node(id)` and `branch(id)`.
-  - `assess()`, the post-solve findings from `assessResult`.
+  - `assess()`, the post-solve findings (dominant losses, choking, imbalances, ...).
 - **Steady:**
   - `iterations` and `residual`.
   - `nodes_frame()` and `branches_frame()` return pandas DataFrames.
@@ -132,94 +132,126 @@ number.
 
 All errors derive from `OpenFLUMEError`:
 
-| Exception                  | Raised when                                                             | Also a              |
-| -------------------------- | ----------------------------------------------------------------------- | ------------------- |
-| `ConfigDecodeError`        | The model is malformed; carries `.code` and `.path`                     | ValueError          |
-| `ValidationError`          | The model fails semantic validation during `solve()`; carries `.errors` | ValueError          |
-| `ParseError`               | `.fn` text has syntax errors; `.errors` lists them with line numbers    | ValueError          |
-| `CoreError`                | Anything thrown inside the core; carries `.js_type` and `.js_stack`     | —                   |
-| `UnknownExampleError`      | Unknown example name                                                    | KeyError            |
-| `InvalidRequestError`      | A bad argument, such as an unknown solve mode                           | ValueError          |
-| `UnsupportedPropertyError` | The fluid model lacks the requested property                            | NotImplementedError |
-| `BridgeError`              | Node.js is missing, too old, or died                                    | RuntimeError        |
+| Exception                  | Raised when                                                                           | Also a              |
+| -------------------------- | ------------------------------------------------------------------------------------- | ------------------- |
+| `ConfigDecodeError`        | The model is malformed; carries `.code` and `.path`                                   | ValueError          |
+| `ValidationError`          | The model fails semantic validation during `solve()`; carries `.errors`               | ValueError          |
+| `ParseError`               | `.fn` text has syntax errors; `.errors` lists them with line numbers                  | ValueError          |
+| `CoreError`                | A failure inside the core (a rejected fluid state, a solver failure); carries `.kind` | —                   |
+| `UnknownExampleError`      | Unknown example name or slug; carries `.available`                                    | KeyError            |
+| `InvalidRequestError`      | A bad argument, such as an unknown solve mode                                         | ValueError          |
+| `UnsupportedPropertyError` | The fluid model lacks the requested property                                          | NotImplementedError |
 
 ### Command line
 
 ```bash
-openflume info                         # package, core, and Node versions
-openflume validate model.fn            # exit 1 if invalid
+openflume info                         # package and core versions
+openflume validate model.fn            # exit 2 if invalid
 openflume solve model.fn -o out.json   # raw JSON result; exit 1 if not converged
 ```
 
-`python -m openflume ...` does the same.
+`python -m openflume ...` does the same. This is the small command line the
+package installs. The full `openflume` binary (`convert`, `sweep`, `fluids`,
+`examples`, `serve`, `--set`) is a separate build of the same core:
+see [cli.md](cli.md). The two use the same exit codes: 0 success, 1 not
+converged, 2 invalid input.
 
 ## Parallel sweeps
 
-Each process gets its own default session, so a process pool parallelizes
-directly:
+`of.sweep` (also `net.sweep`) solves a model over parameter values on native
+threads in one process, with the GIL released. A parameter is a path into the
+config (the same addressing as `net.assign` and the CLI's `--set`) and the
+values it takes:
 
 ```python
-from concurrent.futures import ProcessPoolExecutor
 import openflume as of
 
-def run(cd: float) -> float:
-    net = of.example("Sanity: orifice hand-calc")
-    net.branch("o")["component"]["cd"] = cd
-    return net.solve().branch("o")["mdot"]
-
-with ProcessPoolExecutor() as pool:
-    flows = list(pool.map(run, [0.55, 0.60, 0.65, 0.70]))
+net = of.example("Sanity: orifice hand-calc")
+sweep = of.sweep(
+    net,
+    {
+        "branches[o].component.cd": [0.55, 0.60, 0.65, 0.70],
+        "nodes[in].pressure": {"start": 1.5e5, "stop": 4e5, "num": 6},   # or a list / numpy array
+    },
+    outputs=["branches.o.mdot"],      # default: every node pressure and branch mdot
+)
+sweep.all_converged                   # True
+sweep.column("branches.o.mdot")       # list of floats in case order (nan where missing)
+sweep.to_frame()                      # pandas: parameters, status, iterations, residual, seconds, outputs
+sweep[0]["params"], sweep[0]["status"], sweep[0]["outputs"]
 ```
 
-Threads within one process share the default session and run one request at
-a time. For thread-level parallelism, give each thread its own
-`of.Session()`.
+- `combine="product"` (default) runs every combination, the first parameter
+  varying slowest; `combine="zip"` pairs the i-th values (equal lengths).
+  A range is `{"start", "stop", "num", "scale": "linear" | "log"}`.
+- `outputs` are `"table.id.quantity[:reduce]"` selectors such as
+  `"nodes.tank.pressure:min"`; a transient history reduces with `final`
+  (default), `first`, `min`, `max` or `mean`.
+- `threads` defaults to the number of cores; the numbers do not depend on it.
+- A case that fails validation or does not converge is reported in its row
+  (`status` is `invalid`, `failed`, `not-converged` or `aborted`, with a
+  `message` where there is one); only a malformed sweep raises.
+- `keep_results=True` keeps each case's full `SteadyResult`/`TransientResult`
+  in `sweep.results`.
+- `progress(done, total)` is called on the calling thread about 10 times a
+  second; Ctrl-C cancels the whole sweep.
+
+The mechanism is the same as the CLI's [`openflume sweep`](cli.md#sweep).
+For anything the sweep spec cannot express, ordinary Python still works: loop
+over `net.copy()`, or run solves from a `ThreadPoolExecutor` (they run in
+parallel because the GIL is released).
 
 ## Trust model
 
-Models can embed JavaScript user components (`componentLibrary`;
-see [usercode.md](usercode.md)). The Python package runs them exactly as the
-TypeScript core does: inside the Node process, with the privileges of the
-Python user, and with no isolation. That is the same posture as importing an
-untrusted Python module. Only solve models you trust. Expressions
-(`{...}` formula bindings, logic rules, controllers) use the core's own
-parser and never evaluate code.
+Models can embed user components (`componentLibrary`; see
+[usercode.md](usercode.md)). They are [Rhai](https://rhai.rs) scripts that run
+in the core's sandbox: no file-system, network or module access, no clock, and
+bounded operations, recursion and sizes. A component can only return a number,
+but it can still change your physics, so review a model you did not write.
+Expressions (`{...}` formula bindings, logic rules, controllers) use the
+core's own parser and never evaluate code.
 
 ## Development
 
-From a clone (Node 22, npm, and Python ≥ 3.10):
+From a clone (a stable Rust toolchain, and Python ≥ 3.10):
 
 ```bash
-npm ci
-npm run build:python                  # bundle core → python/src/openflume/_js/
-cd python
 python -m venv .venv && . .venv/bin/activate
-pip install -e '.[test,numpy,pandas]'
+pip install maturin pytest numpy pandas ruff
+cd python
+maturin develop --release             # builds the extension into src/openflume/
 pytest
 ruff check . && ruff format --check .
 ```
 
-Re-run `npm run build:python` after any change under `src/` or
-`python/bridge/`. The editable install picks up the new bundle without
-reinstalling. `python -m build python` (or `uv build python`) produces the
-wheel and sdist. The build refuses to run without the bundle.
+Re-run `maturin develop --release` after any change under `crates/`; editing
+the Python files needs no rebuild. (A debug build, `maturin develop`, works
+but the solver is much slower.) `pip install ./python` builds and installs a
+wheel the same way, and `maturin build --release -o dist` (in `python/`)
+produces the wheel. There is no sdist: the extension embeds `examples/` from the
+repository root, which maturin cannot carry in a source distribution, so source
+builds need a checkout.
+
+The Rust side is `crates/python` (the thin PyO3 layer) over `crates/cli`
+(model loading, `--set` assignments, solve, sweep, property evaluation: the
+code the command-line binary uses too) over `crates/core`.
 
 CI (`.github/workflows/python-package.yml`, called from `ci.yml`) builds the
-wheel and sdist once, checks that a wheel builds from the sdist alone, then
-installs the built wheel and runs `python/tests` on Linux, macOS, and Windows
-with Python 3.10 and 3.13. One extra job runs without numpy or pandas.
+wheel on Linux, macOS and Windows, then installs the built wheel (never the
+source tree) and runs `python/tests` on each OS with Python 3.10 and 3.13. One
+extra job runs without numpy or pandas.
 
 ### Releasing
 
-`python/pyproject.toml` `version` must equal `package.json` `version`. A test
-enforces this, and so does the publish workflow. Bump both in the release
-commit together with the other version strings.
+The wheel version is the Cargo workspace version (`version` under
+`[workspace.package]` in the root `Cargo.toml`); there is nothing else to bump
+for Python. The `python-publish.yml` workflow checks that the tag equals it.
 
 Pushing the tag `vX.Y.Z` runs `.github/workflows/python-publish.yml`. It checks
-that the versions agree, runs the full build and test matrix, and then
-publishes to PyPI with trusted publishing (OIDC, no stored token). Running the
-workflow manually is a dry run: it runs the checks and the build/test matrix
-but uploads nothing.
+the version, runs the full build and test matrix (adding the Linux aarch64 and
+macOS x86_64 wheels), and then publishes the wheels to PyPI with trusted
+publishing (OIDC, no stored token). Running the workflow manually is a dry
+run: it runs the checks and the build/test matrix but uploads nothing.
 
 One-time setup before the first release:
 

@@ -1,8 +1,8 @@
 name: Publish Python package
 
 # Publishes `openflume` to PyPI with trusted publishing (OIDC, no API token)
-# when a release tag vX.Y.Z is pushed. The tag must equal both
-# package.json "version" and python/pyproject.toml "version".
+# when a release tag vX.Y.Z is pushed. The tag must equal the Cargo workspace
+# version, which is also the wheel version (python/pyproject.toml reads it).
 #
 # Manual runs (workflow_dispatch) are a dry run: they run the version check
 # and the full build/test matrix but upload nothing.
@@ -30,19 +30,20 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: Tag, package.json and pyproject.toml versions agree
+      - name: Tag and the Cargo workspace version agree
         run: |
-          npm_version=$(node -p "require('./package.json').version")
-          py_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' python/pyproject.toml)
-          echo "package.json=$npm_version pyproject.toml=$py_version ref=$GITHUB_REF_NAME"
-          test "$npm_version" = "$py_version"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          echo "Cargo.toml=$version ref=$GITHUB_REF_NAME"
+          test -n "$version"
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            test "$GITHUB_REF_NAME" = "v$py_version"
+            test "$GITHUB_REF_NAME" = "v$version"
           fi
 
   package:
     needs: check-version
     uses: ./.github/workflows/python-package.yml
+    with:
+      all-targets: true
 
   publish-pypi:
     if: github.ref_type == 'tag'
@@ -57,6 +58,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: python-dist
+          pattern: python-dist-*
+          merge-multiple: true
           path: dist/
+      - run: ls -l dist/
       - uses: pypa/gh-action-pypi-publish@v1.14.3

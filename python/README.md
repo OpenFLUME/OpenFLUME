@@ -9,10 +9,10 @@ CoolProp.
 pip install openflume            # add [numpy,pandas] for array/DataFrame output
 ```
 
-No other installation is needed. The solver core is the same TypeScript code as the
-web app, bundled into the package and run on a Node.js runtime that pip installs as
-a dependency (`nodejs-wheel-binaries`). It is the same solver, with the same
-verification record, not a port.
+No other installation is needed: the wheel contains the solver core (Rust, the same
+code as the app and the command-line tool) as a native extension, with no runtime
+dependencies. Wheels are published for Linux, macOS and Windows and work with every
+CPython from 3.10.
 
 ## Quick start
 
@@ -38,14 +38,12 @@ t, p = tr.times, tr.series("tank", "pressure")  # numpy arrays if numpy is insta
 df = tr.frame()  # pandas: index time, columns (id, quantity)
 ```
 
-Parameter sweeps are ordinary Python:
+Parameter sweeps run in parallel on native threads (the GIL is released):
 
 ```python
 base = of.example("Sanity: orifice hand-calc")
-for cd in (0.55, 0.60, 0.65):
-    net = base.copy()
-    net.branch("o")["component"]["cd"] = cd
-    print(cd, net.solve().branch("o")["mdot"])
+sweep = of.sweep(base, {"branches[o].component.cd": [0.55, 0.60, 0.65]}, outputs=["branches.o.mdot"])
+print(sweep.column("branches.o.mdot"))      # sweep.to_frame() gives a pandas DataFrame
 ```
 
 Fluid properties use the same EOS models as the solver:
@@ -58,7 +56,8 @@ of.fluids(curated=True)  # CoolProp HEOS catalogue
 of.combustion_gas("lox-rp1", pc=7e6, of=2.6)  # NASA CEA equilibrium tables
 ```
 
-Command line:
+Command line (the full `openflume` binary, with `convert`, `sweep`, `fluids` and `serve`,
+is documented in [docs/cli.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/cli.md)):
 
 ```bash
 openflume validate model.fn
@@ -70,16 +69,17 @@ openflume info
 
 - **Units** are SI throughout: Pa, K, kg/s, m, m², J/kg.
 - **Always check `result.converged`.** The solver returns its best state either way.
-- **Model format.** `Network.config` is the `NetworkConfig` dict (schema v2) defined in
-  `src/core/schema.ts` and documented in the user manual. `.fn` files round-trip
-  losslessly with the web app.
-- **User code.** Models can embed JavaScript user components (`componentLibrary`). That
-  code runs in the Node process with your user's privileges, so only solve models you
-  trust.
-- **Runtime.** One Node process per `Session` is started on first use and stopped at
-  exit. Set `OPENFLUME_NODE` to use a specific Node.js 22+ executable. For parallel
-  sweeps, use one process (and therefore one session) per worker, e.g. with
-  `concurrent.futures.ProcessPoolExecutor`. Ctrl-C interrupts a running solve.
+- **Model format.** `Network.config` is the `NetworkConfig` dict (schema v2) documented in
+  the user manual (§3). `.fn` files round-trip losslessly with the app. Unknown fields and
+  wrongly typed values are rejected with their path, and a NaN or infinity anywhere in a
+  model is an error rather than a silent `null`.
+- **User code.** Models can embed user components (`componentLibrary`). They are Rhai
+  scripts that run in the core's sandbox: no file or network access, bounded work.
+- **Threads and interrupts.** Solves and sweeps release the GIL, so threads run in
+  parallel. Ctrl-C cancels a running solve within about 50 ms and raises
+  `KeyboardInterrupt`.
+- **Building from source** needs a Rust toolchain and a repository checkout:
+  `pip install ./python` or `maturin develop --release` from `python/`.
 
 Full documentation: [docs/python.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/python.md).
 License: MIT.
