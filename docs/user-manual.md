@@ -506,7 +506,10 @@ cd crates/app && trunk serve                  # http://127.0.0.1:8080
 (`trunk build --release` writes a static site to `crates/app/dist`.) For the
 command line, `cargo install --path crates/cli` installs the `openflume` binary
 ([Command line](cli.md)), and `pip install openflume` installs the Python
-package ([Python package](python.md)).
+package ([Python package](python.md)). Wheels are published for Linux
+x86_64/aarch64 (glibc and musl), macOS arm64/x86_64 and Windows x86_64. On
+other platforms pip resolves to the old 0.4.1 package; require
+`openflume>=0.5`.
 
 The application loads with an empty canvas, or with your most recent network
 restored from autosave. `cargo run -p openflume-app --release -- --example
@@ -569,13 +572,17 @@ it (`openflume solve model.fn`, [Command line](cli.md)). `openflume serve` serve
 a built web build and exposes a component-library directory on the same origin:
 
 ```bash
-openflume serve                              # dist/ and library/components on http://127.0.0.1:4174
-openflume serve --dir dist --library ~/my-components --port 8080
+openflume serve                              # crates/app/dist and library/components on http://127.0.0.1:4174
+openflume serve --dir crates/app/dist --library ~/my-components --port 8080
 ```
 
-Relevant environment variables are `PORT`, `HOST`, `DIST_DIR`, `LIBRARY_DIR`
-(default `library/components`), and `ALLOW_REMOTE_WRITES`. Component creation
-over HTTP is restricted to localhost and refuses to overwrite existing files.
+Relevant environment variables are `PORT`, `OPENFLUME_HOST`, `DIST_DIR`,
+`LIBRARY_DIR` (default `library/components`), and `ALLOW_REMOTE_WRITES`. The
+`HOST` variable is ignored. On a loopback bind, requests whose `Host` header is
+not `localhost`, 127.0.0.0/8 or `[::1]` get 403 (DNS-rebinding protection).
+Without `--dir`, the server uses `crates/app/dist` of the enclosing checkout.
+Component creation over HTTP is restricted to localhost and refuses to
+overwrite existing files.
 The desktop editor reads its component directory itself (section 5.6).
 
 ## 2.5 Files Read and Written
@@ -2499,7 +2506,8 @@ models in four groups. **Units ▾** selects the display preset — **SI**, **Me
 engineering**, or **US customary** — and shows a disabled **Custom** entry when
 preferences match no preset. **Commands** (or `Cmd`/`Ctrl`+`K`) opens the
 command palette, which can run the model, place elements, switch views, and
-jump to any element by id.
+jump to any element by id. The **Info** button opens the About box with the
+version, licence and credits.
 
 When a simulation variant other than **Base** is active, its name appears as a
 pill beside the network name — so the variant you are editing stays visible
