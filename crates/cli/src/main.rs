@@ -21,6 +21,7 @@ use openflume_cli::run::{Progress, SolveOptions, mode_name, parse_mode, solve};
 use openflume_cli::serve::{self, Server, ServerConfig};
 use openflume_cli::sweep::{Combine, SweepOptions, SweepParam, SweepSpec, run_sweep};
 use openflume_core::fluids::{FluidModel, create_fluid_model};
+use openflume_core::model_advisor::transport_model_warnings;
 use openflume_core::schema::{NetworkConfig, SolveMode};
 use openflume_core::solver::CancelToken;
 use openflume_core::validate::validate_network;
@@ -420,6 +421,15 @@ fn prepare(args: &ModelArgs) -> Result<(NetworkConfig, Vec<String>), Failure> {
     Ok((config, issues))
 }
 
+/// Advisory model warnings (`model_advisor::transport_model_warnings`): the
+/// model is runnable, but part of the answer rests on a fallback.
+fn model_warnings(config: &NetworkConfig) -> Vec<String> {
+    transport_model_warnings(config)
+        .into_iter()
+        .map(|w| w.message)
+        .collect()
+}
+
 fn print_issues(issues: &[String]) {
     eprintln!(
         "error: the model failed validation ({} error{}):",
@@ -504,6 +514,11 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
         print_issues(&issues);
         return Ok(exit::INVALID_INPUT);
     }
+    if !args.quiet {
+        for w in model_warnings(&config) {
+            eprintln!("warning: {w}");
+        }
+    }
     let cancel = CancelToken::new();
     install_ctrlc(&cancel);
     if !args.quiet {
@@ -572,8 +587,12 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
 
 fn cmd_validate(args: ValidateArgs) -> Outcome {
     let (config, issues) = prepare(&args.model)?;
+    let warnings = model_warnings(&config);
     if args.json {
-        let body = json!({ "valid": issues.is_empty(), "errors": issues });
+        let mut body = json!({ "valid": issues.is_empty(), "errors": issues });
+        if !warnings.is_empty() {
+            body["warnings"] = json!(warnings);
+        }
         write_output(None, &format!("{body}\n"))?;
     } else if issues.is_empty() {
         println!(
@@ -583,6 +602,9 @@ fn cmd_validate(args: ValidateArgs) -> Outcome {
             config.branches.len(),
             mode_name(config.settings.mode)
         );
+        for w in &warnings {
+            eprintln!("warning: {w}");
+        }
     } else {
         print_issues(&issues);
     }

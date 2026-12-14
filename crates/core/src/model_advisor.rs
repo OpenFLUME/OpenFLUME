@@ -12,6 +12,10 @@
 //!   `validate_network`: validation says "this is illegal", readiness says "you
 //!   probably have not finished setting this up yet".
 //!
+//! * [`transport_model_warnings`] (Rust-side addition) flags real fluids that
+//!   the solver will run with a zero transport fallback; it feeds a readiness
+//!   check and the CLI's `warning:` lines.
+//!
 //! Both are heuristics: they must never claim physics the solver does not have
 //! (no shock capture, no acoustics) and must stay cheap enough to run on every
 //! config edit.
@@ -20,12 +24,17 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::fluid_assignment::resolve_fluid_spec;
+use crate::fluid_assignment::{each_fluid_spec, resolve_fluid_spec};
+use crate::fluids::{
+    canonicalize_fluid_name, fluid_has_conductivity_model, fluid_has_viscosity_model,
+    is_curated_real_fluid,
+};
 use crate::js_compat::{js_max, js_number_to_string};
 use crate::schema::{
-    AdaptiveSettings, BranchComponent, FluidModelKind, FluidParamValue, FluidPreset, NetworkConfig,
-    NodeKind, Pair, Settings, SolveMode, TimeStepping,
+    AdaptiveSettings, BranchComponent, ConductorType, FluidModelKind, FluidParamValue, FluidPreset,
+    FluidSpec, NetworkConfig, NodeKind, Pair, Settings, SolveMode, TimeStepping,
 };
+use crate::validate::external_transport::EXTERNAL_TRANSPORT;
 
 /// `Partial<Settings>`: the fields a suggestion can change. `None` = leave
 /// unchanged.
@@ -609,6 +618,32 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
         ));
     }
 
+    // 4b. (Rust-side addition) Transport models.  Pushed ONLY when there is
+    // something to report, so the checklist of every other model is
+    // unchanged from the TypeScript advisor.
+    let transport = transport_model_warnings(config);
+    if !transport.is_empty() {
+        let mut targets: Vec<ReadinessTarget> = Vec::new();
+        for w in &transport {
+            for t in &w.targets {
+                if !targets.contains(t) {
+                    targets.push(t.clone());
+                }
+            }
+        }
+        checks.push(check(
+            "transport",
+            "Check fluid transport properties",
+            ReadinessStatus::Warning,
+            transport
+                .iter()
+                .map(|w| w.message.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            Some(targets),
+        ));
+    }
+
     // 5. Solve settings complete for the chosen mode.
     {
         let s = &config.settings;
@@ -665,4 +700,148 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
     }
 
     checks
+}
+
+// ---------------------------------------------------------------------------
+// Transport-model warnings
+// ---------------------------------------------------------------------------
+
+/// One real fluid the solver will run with a zero transport fallback.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransportWarning {
+    pub message: String,
+    /// The fluid nodes, branches and conductors that are affected.
+    pub targets: Vec<ReadinessTarget>,
+}
+
+/// Real fluids in use that lack a confirmed viscosity or thermal-conductivity
+/// model in the shipped HEOS build.
+///
+/// The solver keeps the TypeScript fallback for such fluids (`safeViscosity`
+/// returns μ = 0, the inviscid limit; a missing k reads as 0 in the convection
+/// correlations), so results stay identical to the TypeScript, but the
+/// fallback is not physics and was silent.  `validate_network` already
+/// REJECTS a fluid without viscosity unless it is on the curated list or
+/// declares `params.transport = "external"`; this reports the cases it lets
+/// through:
+///
+/// * a curated fluid without viscosity (NitrousOxide in the current build),
+///   whenever a fluid node uses it;
+/// * a fluid without thermal conductivity, when a convection conductor that
+///   evaluates a correlation touches one of its nodes (fixed-`h` convection
+///   and conduction/radiation never read k).
+///
+/// Fluids declaring `params.transport = "external"` are skipped: the user has
+/// said the transport comes from their own expressions, and
+/// `validate::external_transport` rejects the components that would need it.
+/// Unused fluid specs produce nothing.
+pub fn transport_model_warnings(config: &NetworkConfig) -> Vec<TransportWarning> {
+    let mut out = Vec::new();
+    let conductors = config.conductors.as_deref().unwrap_or(&[]);
+    for (named, spec) in each_fluid_spec(config) {
+        let Some(canonical) = transport_checked_fluid(spec) else {
+            continue;
+        };
+        let has_mu = fluid_has_viscosity_model(canonical);
+        if !has_mu && !is_curated_real_fluid(canonical) {
+            // A validation error already names this fluid.
+            continue;
+        }
+        let node_ids: Vec<&str> = config
+            .nodes
+            .iter()
+            .filter(|n| std::ptr::eq(resolve_fluid_spec(config, n), spec))
+            .map(|n| n.id.as_str())
+            .collect();
+        if node_ids.is_empty() {
+            continue;
+        }
+        let used_by = match named {
+            None => format!("Real fluid \"{canonical}\""),
+            Some(n) => format!("Named fluid \"{n}\" (real fluid \"{canonical}\")"),
+        };
+        if !has_mu {
+            let mut targets: Vec<ReadinessTarget> = node_ids
+                .iter()
+                .map(|id| ReadinessTarget {
+                    kind: ReadinessTargetKind::Node,
+                    id: (*id).to_string(),
+                })
+                .collect();
+            targets.extend(
+                config
+                    .branches
+                    .iter()
+                    .filter(|b| node_ids.contains(&b.from.as_str()))
+                    .map(|b| ReadinessTarget {
+                        kind: ReadinessTargetKind::Branch,
+                        id: b.id.clone(),
+                    }),
+            );
+            let n = node_ids.len();
+            out.push(TransportWarning {
+                message: format!(
+                    "{used_by} has no viscosity model in the shipped HEOS build, so the solver \
+                     uses μ = 0 (the inviscid limit) at {n} node{}: viscous friction and \
+                     Reynolds-number correlations are not physical there.",
+                    plural(n, "", "s")
+                ),
+                targets,
+            });
+        }
+        if !fluid_has_conductivity_model(canonical) {
+            let convective: Vec<&str> = conductors
+                .iter()
+                .filter(|c| {
+                    matches!(
+                        c.spec,
+                        ConductorType::Convection {
+                            correlation: Some(_),
+                            ..
+                        }
+                    ) && (node_ids.contains(&c.from.as_str()) || node_ids.contains(&c.to.as_str()))
+                })
+                .map(|c| c.id.as_str())
+                .collect();
+            if !convective.is_empty() {
+                let n = convective.len();
+                out.push(TransportWarning {
+                    message: format!(
+                        "{used_by} has no thermal-conductivity model in the shipped HEOS build, \
+                         so {n} convection correlation{} on {} evaluate{} with k = 0 and the \
+                         heat-transfer coefficient is not physical.",
+                        plural(n, "", "s"),
+                        convective.join(", "),
+                        plural(n, "s", ""),
+                    ),
+                    targets: convective
+                        .iter()
+                        .map(|id| ReadinessTarget {
+                            kind: ReadinessTargetKind::Conductor,
+                            id: (*id).to_string(),
+                        })
+                        .collect(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The canonical HEOS name of a real-fluid spec whose transport the solver
+/// takes from HEOS, or `None` (not a real fluid, a name validation rejects,
+/// or `params.transport = "external"`).
+fn transport_checked_fluid(spec: &FluidSpec) -> Option<&'static str> {
+    if spec.model != FluidModelKind::RealFluid {
+        return None;
+    }
+    let params = spec.params.as_ref()?;
+    if matches!(params.get("transport"), Some(FluidParamValue::Text(t)) if t == EXTERNAL_TRANSPORT)
+    {
+        return None;
+    }
+    match params.get("fluidName") {
+        Some(FluidParamValue::Text(name)) => canonicalize_fluid_name(name),
+        _ => None,
+    }
 }

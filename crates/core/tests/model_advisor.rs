@@ -390,3 +390,92 @@ mod typescript_golden {
         );
     }
 }
+
+/// Rust-side addition: real fluids that run on a zero-transport fallback are
+/// flagged (review of PR #70: "missing transport models fall back silently").
+mod transport_model_warnings_tests {
+    use super::*;
+    use openflume_core::model_advisor::transport_model_warnings;
+    use openflume_core::validate::validate_network;
+
+    fn real(fluid: &str) -> Value {
+        let mut raw = base_json();
+        raw["fluid"] = json!({ "model": "realFluid", "params": { "fluidName": fluid } });
+        raw
+    }
+
+    fn with_correlation_conductor(mut raw: Value) -> Value {
+        raw["solidNodes"] = json!([{ "id": "w", "type": "solid", "x": 0, "y": 1, "temperature": 300, "mass": 1, "cp": 500 }]);
+        raw["conductors"] = json!([{ "id": "conv", "from": "a", "to": "w",
+            "type": { "kind": "convection", "area": 0.01,
+                "correlation": { "model": "miropolskii", "diameter": 0.02, "flowArea": 3e-4 } } }]);
+        raw
+    }
+
+    #[test]
+    fn a_curated_fluid_without_viscosity_validates_but_warns() {
+        let config = cfg(&real("NitrousOxide"));
+        assert!(validate_network(&config).is_empty());
+        let w = transport_model_warnings(&config);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].message.contains("no viscosity model"),
+            "{}",
+            w[0].message
+        );
+        assert!(w[0].message.contains("μ = 0"));
+        assert!(w[0].targets.contains(&ReadinessTarget {
+            kind: ReadinessTargetKind::Branch,
+            id: "p1".into()
+        }));
+        let check = assess_model_readiness(&config)
+            .into_iter()
+            .find(|c| c.id == "transport")
+            .expect("a transport readiness check");
+        assert_eq!(check.status, ReadinessStatus::Warning);
+    }
+
+    #[test]
+    fn fluids_with_transport_models_produce_no_warning_or_check() {
+        let config = cfg(&with_correlation_conductor(real("Nitrogen")));
+        assert!(transport_model_warnings(&config).is_empty());
+        assert!(
+            assess_model_readiness(&config)
+                .iter()
+                .all(|c| c.id != "transport")
+        );
+    }
+
+    #[test]
+    fn missing_conductivity_warns_only_where_a_correlation_reads_it() {
+        // HydrogenSulfide: viscosity model, no thermal-conductivity model.
+        let plain = cfg(&real("HydrogenSulfide"));
+        assert!(transport_model_warnings(&plain).is_empty());
+        let w =
+            transport_model_warnings(&cfg(&with_correlation_conductor(real("HydrogenSulfide"))));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].message.contains("thermal-conductivity"),
+            "{}",
+            w[0].message
+        );
+        assert_eq!(
+            w[0].targets,
+            [ReadinessTarget {
+                kind: ReadinessTargetKind::Conductor,
+                id: "conv".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn external_transport_and_rejected_fluids_are_not_double_reported() {
+        let mut raw = real("NitrousOxide");
+        raw["fluid"]["params"]["transport"] = json!("external");
+        assert!(transport_model_warnings(&cfg(&raw)).is_empty());
+        // CarbonMonoxide (non-curated, no viscosity) is a validation error.
+        let co = cfg(&real("CarbonMonoxide"));
+        assert!(!validate_network(&co).is_empty());
+        assert!(transport_model_warnings(&co).is_empty());
+    }
+}
