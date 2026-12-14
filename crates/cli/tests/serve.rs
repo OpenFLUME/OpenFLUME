@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use openflume_cli::serve::{
     CreateError, MAX_COMPONENT_BODY_BYTES, MAX_COMPONENT_FILE_BYTES, ScanLimits, Server,
-    ServerConfig, ServerHandle, create_library_component, is_loopback_host,
-    is_valid_component_file_name, mime_type_for, resolve_static_path, scan_library,
+    ServerConfig, ServerHandle, create_library_component, default_dist_dir, default_library_dir,
+    host_header_allowed, is_loopback_host, is_valid_component_file_name, mime_type_for,
+    resolve_static_path, scan_library,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -958,7 +959,7 @@ fn chunked_bodies_are_refused_with_411() {
     let f = create_fixture();
     let raw = raw_exchange(
         f.server.addr,
-        b"POST /api/library/components HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n\
+        b"POST /api/library/components HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\
           Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
         |_| {},
     );
@@ -1147,4 +1148,116 @@ fn shutdown_stops_the_accept_loop() {
     let addr = server.addr;
     drop(server);
     assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err());
+}
+
+// ── DNS rebinding ──────────────────────────────────────────────────────
+
+#[test]
+fn loopback_binds_accept_only_loopback_host_headers() {
+    for host in ["127.0.0.1", "localhost", "::1"] {
+        for ok in [
+            "localhost",
+            "localhost:4174",
+            "LOCALHOST.:4174",
+            "127.0.0.1",
+            "127.0.0.1:4174",
+            "127.1.2.3:80",
+            "[::1]",
+            "[::1]:4174",
+        ] {
+            assert!(host_header_allowed(host, Some(ok)), "{host} / {ok}");
+        }
+        for bad in [
+            "attacker.example",
+            "attacker.example:4174",
+            "localhost.attacker.example",
+            "127.0.0.1.nip.io",
+            "192.168.1.10:4174",
+            "0.0.0.0:4174",
+            "",
+        ] {
+            assert!(!host_header_allowed(host, Some(bad)), "{host} / {bad}");
+        }
+        assert!(
+            !host_header_allowed(host, None),
+            "a missing Host is refused"
+        );
+    }
+}
+
+#[test]
+fn non_loopback_binds_accept_any_host_header() {
+    for host in ["0.0.0.0", "::", "192.168.1.10"] {
+        assert!(host_header_allowed(host, Some("my-pc.local:4174")));
+        assert!(host_header_allowed(host, None));
+    }
+}
+
+#[test]
+fn a_rebound_host_header_is_403_on_every_route() {
+    let (_tmp, dist, library) = fixture();
+    let server = TestServer::start(config(&dist, &library));
+    let files_before = fs::read_dir(&library).unwrap().count();
+    for path in ["/", "/api/library", "/index.html"] {
+        let raw = raw_exchange(
+            server.addr,
+            format!("GET {path} HTTP/1.1\r\nHost: attacker.example:4174\r\n\r\n").as_bytes(),
+            |_| {},
+        );
+        let res = parse_response(&raw);
+        assert_eq!(res.status, 403, "{path}");
+        assert!(res.text().contains("DNS rebinding"), "{}", res.text());
+    }
+    let raw = raw_exchange(
+        server.addr,
+        b"POST /api/library/components HTTP/1.1\r\nHost: attacker.example\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+        |_| {},
+    );
+    assert_eq!(parse_response(&raw).status, 403);
+    assert_eq!(
+        fs::read_dir(&library).unwrap().count(),
+        files_before,
+        "a rebound POST writes nothing"
+    );
+    let raw = raw_exchange(server.addr, b"GET / HTTP/1.1\r\n\r\n", |_| {});
+    assert_eq!(parse_response(&raw).status, 403, "no Host header");
+    let raw = raw_exchange(
+        server.addr,
+        b"GET / HTTP/1.1\r\nHost: localhost\r\nHost: attacker.example\r\n\r\n",
+        |_| {},
+    );
+    assert_eq!(parse_response(&raw).status, 400, "duplicate Host header");
+    assert_eq!(get(server.addr, "/api/library").status, 200);
+}
+
+// ── default directories ────────────────────────────────────────────────
+
+#[test]
+fn default_directories_resolve_against_the_enclosing_checkout() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("crates/app")).unwrap();
+    fs::write(root.join("crates/app/Cargo.toml"), "").unwrap();
+    fs::create_dir_all(root.join("docs/guides")).unwrap();
+    for cwd in [root.to_path_buf(), root.join("docs/guides")] {
+        assert_eq!(default_dist_dir(&cwd), root.join("crates/app/dist"));
+        assert_eq!(default_library_dir(&cwd), root.join("library/components"));
+    }
+    // Inside crates/app, a finished trunk build in ./dist is that same dir;
+    // a ./dist with a build wins anywhere.
+    let app = root.join("crates/app");
+    assert_eq!(default_dist_dir(&app), root.join("crates/app/dist"));
+    fs::create_dir_all(root.join("docs/dist")).unwrap();
+    fs::write(root.join("docs/dist/index.html"), "").unwrap();
+    assert_eq!(default_dist_dir(&root.join("docs")), root.join("docs/dist"));
+}
+
+#[test]
+fn default_directories_outside_a_checkout_are_relative_to_the_cwd() {
+    let tmp = TempDir::new().unwrap();
+    assert_eq!(default_dist_dir(tmp.path()), tmp.path().join("dist"));
+    assert_eq!(
+        default_library_dir(tmp.path()),
+        tmp.path().join("library/components")
+    );
 }

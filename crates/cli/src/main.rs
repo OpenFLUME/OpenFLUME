@@ -238,20 +238,18 @@ struct SweepArgs {
 
 #[derive(Args)]
 struct ServeArgs {
-    /// Directory to serve (the wasm web build)
-    #[arg(long, env = "DIST_DIR", default_value = "dist", value_name = "DIR")]
-    dir: PathBuf,
-    /// Component library root (*.component.rhai files)
-    #[arg(
-        long,
-        env = "LIBRARY_DIR",
-        default_value = "library/components",
-        value_name = "DIR"
-    )]
-    library: PathBuf,
+    /// Directory to serve (the wasm web build) [default: ./dist if it holds a
+    /// build, else crates/app/dist of the enclosing checkout]
+    #[arg(long, env = "DIST_DIR", value_name = "DIR")]
+    dir: Option<PathBuf>,
+    /// Component library root (*.component.rhai files) [default:
+    /// library/components of the enclosing checkout, else of the current directory]
+    #[arg(long, env = "LIBRARY_DIR", value_name = "DIR")]
+    library: Option<PathBuf>,
     /// Bind address. Anything but loopback disables component creation
-    /// unless --allow-remote-writes is also given.
-    #[arg(long, env = "HOST", default_value = serve::DEFAULT_HOST)]
+    /// unless --allow-remote-writes is also given. (Not read from `HOST`,
+    /// which containers and shells often set for other purposes.)
+    #[arg(long, env = "OPENFLUME_HOST", default_value = serve::DEFAULT_HOST)]
     host: String,
     #[arg(
         long,
@@ -1045,7 +1043,13 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
 // ── serve ──────────────────────────────────────────────────────────────────
 
 fn cmd_serve(args: ServeArgs) -> Outcome {
-    let mut config = ServerConfig::new(args.dir, args.library);
+    let cwd = std::env::current_dir()
+        .map_err(|e| Failure::invalid(format!("cannot read the current directory: {e}")))?;
+    let mut config = ServerConfig::new(
+        args.dir.unwrap_or_else(|| serve::default_dist_dir(&cwd)),
+        args.library
+            .unwrap_or_else(|| serve::default_library_dir(&cwd)),
+    );
     config.host = args.host.trim().to_string();
     if config.host.is_empty() {
         config.host = serve::DEFAULT_HOST.to_string();
@@ -1061,7 +1065,9 @@ fn cmd_serve(args: ServeArgs) -> Outcome {
 
     if !dist_dir.join("index.html").exists() {
         eprintln!(
-            "[serve] warning: {} does not exist — build the web app first (see docs/building.md).",
+            "[serve] warning: {} does not exist — build the web app first \
+             (`cd crates/app && trunk build --release`, see crates/app/README.md) \
+             or pass --dir.",
             dist_dir.join("index.html").display()
         );
     }

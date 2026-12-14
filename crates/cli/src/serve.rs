@@ -31,6 +31,9 @@
 //!   endpoint; everything else gets 405 with an `Allow` header.
 //! * Path traversal is blocked for static files, library symlinks and
 //!   component creation (slug-only file names, containment re-checked).
+//! * On a loopback bind, a request whose `Host` header does not name a
+//!   loopback host is refused with 403 (DNS rebinding; see
+//!   [`host_header_allowed`]).
 //!
 //! # Why not an HTTP crate
 //!
@@ -113,6 +116,75 @@ pub fn is_loopback_host(host: &str) -> bool {
         })
         .collect();
     matches!(parsed, Some(p) if p[0] == 127 && p.iter().all(|&o| o <= 255))
+}
+
+/// The host name of a `Host` header value: the port and IPv6 brackets
+/// removed (`localhost:4174` → `localhost`, `[::1]:4174` → `::1`).
+fn host_header_name(value: &str) -> &str {
+    let value = value.trim();
+    if let Some(rest) = value.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or("");
+    }
+    match value.rsplit_once(':') {
+        // One colon: `name:port`. More than one is a bare IPv6 literal.
+        Some((name, port)) if !name.contains(':') && port.bytes().all(|b| b.is_ascii_digit()) => {
+            name
+        }
+        _ => value,
+    }
+}
+
+/// DNS-rebinding guard: whether a request carrying this `Host` header may be
+/// served by a server bound to `bind_host`.
+///
+/// A page on `http://attacker.example` whose name is re-pointed at 127.0.0.1
+/// can make the browser send it requests to a loopback server; the only trace
+/// is that `Host` still names the attacker. So on a loopback bind the header
+/// must name a loopback host (`localhost`, 127.0.0.0/8, `[::1]`), and a
+/// request without one is refused. A non-loopback bind is reachable from the
+/// network anyway, under names the server cannot know, so it accepts any
+/// `Host` (component creation there is already off unless explicitly
+/// allowed).
+pub fn host_header_allowed(bind_host: &str, header: Option<&str>) -> bool {
+    if !is_loopback_host(bind_host) {
+        return true;
+    }
+    header.is_some_and(|h| is_loopback_host(host_header_name(h)))
+}
+
+// ---------------------------------------------------------------------------
+// Default directories
+// ---------------------------------------------------------------------------
+
+/// The nearest ancestor of `cwd` that is an OpenFLUME checkout.
+fn find_repo_root(cwd: &Path) -> Option<&Path> {
+    cwd.ancestors()
+        .find(|dir| dir.join("crates/app/Cargo.toml").is_file())
+}
+
+/// `openflume serve`'s static root when `--dir` is not given: `./dist` if it
+/// holds a build (run from `crates/app`, or next to an unpacked web build),
+/// else the trunk output `crates/app/dist` of the checkout containing `cwd`,
+/// else `./dist`. The old Node server resolved its defaults against the
+/// repository root the same way.
+pub fn default_dist_dir(cwd: &Path) -> PathBuf {
+    let local = cwd.join("dist");
+    if local.join("index.html").is_file() {
+        return local;
+    }
+    match find_repo_root(cwd) {
+        Some(root) => root.join("crates/app/dist"),
+        None => local,
+    }
+}
+
+/// `openflume serve`'s component library when `--library` is not given:
+/// `library/components` of the checkout containing `cwd`, else
+/// `./library/components`.
+pub fn default_library_dir(cwd: &Path) -> PathBuf {
+    find_repo_root(cwd)
+        .unwrap_or(cwd)
+        .join("library/components")
 }
 
 // ---------------------------------------------------------------------------
@@ -734,6 +806,7 @@ fn write_text(
 struct RequestHead {
     method: String,
     target: String,
+    host: Option<String>,
     content_length: Option<usize>,
     content_type: Option<String>,
     expect_continue: bool,
@@ -799,6 +872,7 @@ fn interpret_head(req: &httparse::Request<'_, '_>) -> Result<RequestHead, HeadEr
     };
     let mut content_length: Option<usize> = None;
     let mut content_type = None;
+    let mut host = None;
     let mut expect_continue = false;
     let mut chunked = false;
     for h in req.headers.iter() {
@@ -815,6 +889,12 @@ fn interpret_head(req: &httparse::Request<'_, '_>) -> Result<RequestHead, HeadEr
                 content_length = Some(n);
             }
             "content-type" => content_type = Some(value),
+            "host" => {
+                if host.is_some() {
+                    return Err(HeadError::Reply(400, "Duplicate Host header.\n"));
+                }
+                host = Some(value);
+            }
             "expect" => expect_continue = value.eq_ignore_ascii_case("100-continue"),
             "transfer-encoding" => chunked = true,
             _ => {}
@@ -823,6 +903,7 @@ fn interpret_head(req: &httparse::Request<'_, '_>) -> Result<RequestHead, HeadEr
     Ok(RequestHead {
         method: method.to_string(),
         target: target.to_string(),
+        host,
         content_length,
         content_type,
         expect_continue,
@@ -876,6 +957,16 @@ fn route(
     let target = head.target.as_str();
     if !target.starts_with('/') {
         return write_text(stream, 400, "Bad Request\n", None, false);
+    }
+    if !host_header_allowed(&shared.config.host, head.host.as_deref()) {
+        return write_text(
+            stream,
+            403,
+            "Forbidden: this server only answers requests addressed to localhost \
+             (Host header check against DNS rebinding).\n",
+            None,
+            false,
+        );
     }
     let pathname = target.split(['?', '#']).next().unwrap_or("/");
     let method = head.method.as_str();
