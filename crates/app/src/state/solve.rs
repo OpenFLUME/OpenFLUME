@@ -110,7 +110,10 @@ pub struct RunJob {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum WorkerRequest {
-    Run { config: Box<NetworkConfig>, mode: RunMode },
+    Run {
+        config: Box<NetworkConfig>,
+        mode: RunMode,
+    },
 }
 
 /// Worker → page message (web backend).

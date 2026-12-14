@@ -152,3 +152,74 @@ pub mod results {
         .expect("transient result fixture")
     }
 }
+
+/// The `channels.test.ts` fixture: two fluid nodes, a pipe, a solid and a
+/// conducting wall, with a rich steady and transient result.
+pub mod channel_fixture {
+    use openflume_core::schema::NetworkConfig;
+    use openflume_app::state::solve::SolveOutput;
+    use serde_json::{Value, json};
+
+    pub fn config() -> NetworkConfig {
+        super::decode(json!({
+            "meta": { "name": "channels-fixture", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 60 },
+            "fluid": { "model": "incompressible", "params": { "rho": 1000 } },
+            "nodes": [
+                { "id": "n1", "label": "Feed Tank", "type": "boundary", "x": 0, "y": 0, "pressure": 101325, "temperature": 300 },
+                { "id": "n2", "type": "internal", "x": 100, "y": 0, "volume": 0.01 }
+            ],
+            "branches": [
+                { "id": "b1", "label": "Main Pipe", "from": "n1", "to": "n2",
+                  "component": { "type": "pipe", "length": 2, "diameter": 0.05, "roughness": 1e-5 } }
+            ],
+            "solidNodes": [ { "id": "s1", "label": "Wall", "type": "solid", "x": 50, "y": 60, "temperature": 300 } ],
+            "conductors": [ { "id": "c1", "from": "n2", "to": "s1",
+                "type": { "kind": "conduction", "k": 400, "area": 0.5, "length": 0.005 } } ]
+        }))
+    }
+
+    pub fn steady_json() -> Value {
+        json!({
+            "converged": true, "iterations": 5, "residual": 1e-9,
+            "nodes": {
+                "n1": { "pressure": 101325, "temperature": 300, "density": 1000 },
+                "n2": { "pressure": 100000, "temperature": 299, "density": 1001, "quality": 0.5,
+                        "enthalpy": 125e3, "internalEnergy": 124e3, "entropy": 430, "specificHeat": 4182,
+                        "viscosity": 8.5e-4, "thermalConductivity": 0.6, "speedOfSound": 1500 }
+            },
+            "branches": { "b1": { "mdot": 0.5, "velocity": 0.06, "dP": 1325, "reynolds": 6000, "mach": 4e-5,
+                "volumetricFlow": 5e-4, "massFlux": 255, "dynamicPressure": 1.8 } },
+            "solidNodes": { "s1": { "temperature": 310 } },
+            "conductors": { "c1": { "heatRate": 42, "heatTransferCoeff": 120, "heatFlux": 84 } }
+        })
+    }
+
+    pub fn steady() -> SolveOutput {
+        SolveOutput::Steady(Box::new(serde_json::from_value(steady_json()).unwrap()))
+    }
+
+    pub fn transient_json() -> Value {
+        json!({
+            "converged": true, "times": [0, 0.5, 1],
+            "nodes": {
+                "n1": { "pressure": [101325, 101300, 101250], "temperature": [300, 301, 302],
+                        "density": [1000, 999, 998], "gasVolume": [0.1, 0.2, 0.3],
+                        "enthalpy": [100e3, 101e3, 102e3], "viscosity": [9e-4, 8.8e-4, 8.6e-4] },
+                "n2": { "pressure": [100000, 100100, 100200], "temperature": [299, 299.5, 300],
+                        "density": [1001, 1002, 1003], "quality": [0, 0.5, 1] }
+            },
+            "branches": { "b1": { "mdot": [0.1, 0.2, 0.3], "velocity": [0.01, 0.02, 0.03],
+                                  "dP": [100, 200, 300], "reynolds": [1000, 2000, 3000] } },
+            "solidNodes": { "s1": { "temperature": [300, 305, 310] } },
+            "conductors": { "c1": { "heatRate": [10, 20, 30], "heatTransferCoeff": [100, 110, 120],
+                                    "heatFlux": [20, 40, 60] } },
+            "ttWf": { "c1": { "fWet": [0, 0.5, 1], "rewetLatched": [false, false, true], "regime": ["FB", "NB", "NB"] } },
+            "fluidFront": { "n2": { "fraction": [0, 0.4, 0.8] } }
+        })
+    }
+
+    pub fn transient() -> SolveOutput {
+        SolveOutput::Transient(Box::new(serde_json::from_value(transient_json()).unwrap()))
+    }
+}

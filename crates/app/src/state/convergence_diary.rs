@@ -193,7 +193,11 @@ pub struct DiarySummary {
     pub progress_updates: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "ser_opt_count")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "ser_opt_count"
+    )]
     pub iterations: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub residual: Option<f64>,
@@ -201,17 +205,33 @@ pub struct DiarySummary {
     pub ptc_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ptc_final_delta_tau: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "ser_opt_count")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "ser_opt_count"
+    )]
     pub ptc_shrinks: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "ser_opt_count")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "ser_opt_count"
+    )]
     pub steps: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "ser_opt_count")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "ser_opt_count"
+    )]
     pub rejected_steps: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_dt: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_dt: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "ser_opt_count")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "ser_opt_count"
+    )]
     pub dt_at_min_count: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accuracy_limited: Option<bool>,
@@ -466,7 +486,12 @@ struct EventSpec {
 }
 
 fn data(entries: Vec<(&str, Value)>) -> Option<DiaryEventData> {
-    Some(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    Some(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    )
 }
 
 /* ---------------- collector ---------------- */
@@ -631,12 +656,7 @@ impl DiaryCollector {
             return;
         }
         let incoming_tier = tier_of(self.events.last().expect("non-empty"));
-        let min_tier = self
-            .events
-            .iter()
-            .map(tier_of)
-            .filter(|t| *t < 3)
-            .min();
+        let min_tier = self.events.iter().map(tier_of).filter(|t| *t < 3).min();
         // Only lifecycle anchors left, or the incoming event is the least
         // important one present: refuse it.
         let Some(min_tier) = min_tier.filter(|m| incoming_tier >= *m) else {
@@ -728,12 +748,22 @@ impl DiaryCollector {
                 end_time,
                 dt,
                 ..
-            } => self.on_transient(*step as f64, total_steps.map(|t| t as f64), *time, *end_time, *dt),
+            } => self.on_transient(
+                *step as f64,
+                total_steps.map(|t| t as f64),
+                *time,
+                *end_time,
+                *dt,
+            ),
         }
     }
 
     fn on_steady(&mut self, iteration: f64, r: f64) {
-        let iteration = if iteration.is_finite() { iteration } else { 0.0 };
+        let iteration = if iteration.is_finite() {
+            iteration
+        } else {
+            0.0
+        };
         let at = DiaryCoordinate::Steady { iteration };
         self.last_at = Some(at);
         self.progress_updates += 1;
@@ -924,7 +954,10 @@ impl DiaryCollector {
             self.last_dt = Some(dt);
             self.dt_samples += 1;
             if self.dt_changed {
-                let (lo, hi) = (self.dt_min_seen.unwrap_or(dt), self.dt_max_seen.unwrap_or(dt));
+                let (lo, hi) = (
+                    self.dt_min_seen.unwrap_or(dt),
+                    self.dt_max_seen.unwrap_or(dt),
+                );
                 let mut message = format!(
                     "dt range {}…{}s over {} samples",
                     fmt(lo),
@@ -1072,14 +1105,23 @@ impl DiaryCollector {
         };
         let stats = result.stats.as_ref();
 
-        let steps = finite(stats.map(|s| f64::from(s.steps))).unwrap_or(if result.times.is_empty() {
-            0.0
-        } else {
-            (result.times.len() - 1) as f64
-        });
+        let steps =
+            finite(stats.map(|s| f64::from(s.steps))).unwrap_or(if result.times.is_empty() {
+                0.0
+            } else {
+                (result.times.len() - 1) as f64
+            });
         let rejected = finite(stats.map(|s| f64::from(s.rejected_steps)));
-        let seen_min = if self.dt_changed { self.dt_min_seen } else { None };
-        let seen_max = if self.dt_changed { self.dt_max_seen } else { None };
+        let seen_min = if self.dt_changed {
+            self.dt_min_seen
+        } else {
+            None
+        };
+        let seen_max = if self.dt_changed {
+            self.dt_max_seen
+        } else {
+            None
+        };
         let min_dt = finite(stats.map(|s| s.min_dt)).or(seen_min);
         let max_dt = finite(stats.map(|s| s.max_dt)).or(seen_max);
         let dt_at_min = finite(stats.and_then(|s| s.dt_at_min_count.map(f64::from)));
@@ -1149,7 +1191,11 @@ impl DiaryCollector {
             });
         }
         // Fixed-stepping residual check (present only for fixed stepping).
-        if let Some(scaled) = result.step_residuals_scaled.as_ref().filter(|s| !s.is_empty()) {
+        if let Some(scaled) = result
+            .step_residuals_scaled
+            .as_ref()
+            .filter(|s| !s.is_empty())
+        {
             let mut high = 0usize;
             let mut total = 0usize;
             let mut worst: Option<f64> = None;
@@ -1187,7 +1233,10 @@ impl DiaryCollector {
             }
         }
 
-        let mut parts = vec![outcome_label(outcome).to_string(), format!("{} steps", n(steps))];
+        let mut parts = vec![
+            outcome_label(outcome).to_string(),
+            format!("{} steps", n(steps)),
+        ];
         if let Some(r) = rejected.filter(|r| *r > 0.0) {
             parts.push(format!("{} rejected", n(r)));
         }

@@ -1,0 +1,1095 @@
+//! The channel data core (port of `channels.ts`): one numeric quantity of one
+//! network element as it appears in a solver result — the pressure series of
+//! node `n1` in a transient run, the scalar `mdot` of branch `b1` in a steady
+//! one.  This is the single source of truth for plotting, canvas colouring,
+//! tables and CSV export.
+//!
+//! * [`ChannelId`] is `(entity, id, field)`.  Non-numeric fields (phase,
+//!   regime, mass fractions, step residuals, stats) are deliberately not
+//!   channels.
+//! * [`channel_key`] / [`parse_channel_key`] are a reversible, collision-free
+//!   string encoding (`ch1.` + base64url of the JSON `[entity, id, field]`):
+//!   element ids are arbitrary user text, so the payload is never split on
+//!   separators.  The keys are shared with the TypeScript app, so saved plots
+//!   keep working.
+//! * [`list_channels`] inventories the channels actually present in a result
+//!   (absent optional fields are skipped); [`resolve_channel`] /
+//!   [`resolve_channel_at`] never panic and apply one non-finite policy:
+//!   series pairs with a non-finite member are dropped, a non-finite steady
+//!   scalar resolves to `None`.
+//!
+//! Signing: quantities that encode a direction (mdot, velocity, volumetric
+//! flow, mass flux, dP, heat rate, heat flux) are `signed`; dynamic pressure,
+//! Reynolds and Mach are magnitudes.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
+use serde_json::json;
+
+use super::selection::Selection;
+use super::solve::SolveOutput;
+use super::units::QuantityKind;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChannelEntity {
+    Node,
+    Branch,
+    SolidNode,
+    Conductor,
+}
+
+pub const ENTITY_KINDS: [ChannelEntity; 4] = [
+    ChannelEntity::Node,
+    ChannelEntity::Branch,
+    ChannelEntity::SolidNode,
+    ChannelEntity::Conductor,
+];
+
+impl ChannelEntity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChannelEntity::Node => "node",
+            ChannelEntity::Branch => "branch",
+            ChannelEntity::SolidNode => "solidNode",
+            ChannelEntity::Conductor => "conductor",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<ChannelEntity> {
+        ENTITY_KINDS.into_iter().find(|e| e.as_str() == s)
+    }
+
+    /// The canonical primary field of the entity.
+    pub fn primary_field(self) -> ChannelField {
+        match self {
+            ChannelEntity::Node => ChannelField::Pressure,
+            ChannelEntity::Branch => ChannelField::Mdot,
+            ChannelEntity::SolidNode => ChannelField::Temperature,
+            ChannelEntity::Conductor => ChannelField::HeatRate,
+        }
+    }
+
+    /// Human group name ("Fluid nodes", …).
+    pub fn group_label(self) -> &'static str {
+        match self {
+            ChannelEntity::Node => "Fluid nodes",
+            ChannelEntity::Branch => "Branches",
+            ChannelEntity::SolidNode => "Solid nodes",
+            ChannelEntity::Conductor => "Conductors",
+        }
+    }
+
+    pub fn selection(self, id: &str) -> Selection {
+        match self {
+            ChannelEntity::Node => Selection::Node(id.to_string()),
+            ChannelEntity::Branch => Selection::Branch(id.to_string()),
+            ChannelEntity::SolidNode => Selection::SolidNode(id.to_string()),
+            ChannelEntity::Conductor => Selection::Conductor(id.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChannelField {
+    // nodes
+    Pressure,
+    Temperature,
+    Density,
+    Enthalpy,
+    InternalEnergy,
+    Entropy,
+    SpecificHeat,
+    Viscosity,
+    ThermalConductivity,
+    SpeedOfSound,
+    GasVolume,
+    Quality,
+    FluidFront,
+    CapillaryWet,
+    // branches
+    Mdot,
+    DP,
+    Velocity,
+    VolumetricFlow,
+    MassFlux,
+    DynamicPressure,
+    Reynolds,
+    Mach,
+    CapillaryFill,
+    // conductors
+    HeatRate,
+    HeatFlux,
+    HeatTransferCoeff,
+    FWet,
+}
+
+impl ChannelField {
+    /// The camelCase name used in keys, files and the TypeScript app.
+    pub fn as_str(self) -> &'static str {
+        use ChannelField::*;
+        match self {
+            Pressure => "pressure",
+            Temperature => "temperature",
+            Density => "density",
+            Enthalpy => "enthalpy",
+            InternalEnergy => "internalEnergy",
+            Entropy => "entropy",
+            SpecificHeat => "specificHeat",
+            Viscosity => "viscosity",
+            ThermalConductivity => "thermalConductivity",
+            SpeedOfSound => "speedOfSound",
+            GasVolume => "gasVolume",
+            Quality => "quality",
+            FluidFront => "fluidFront",
+            CapillaryWet => "capillaryWet",
+            Mdot => "mdot",
+            DP => "dP",
+            Velocity => "velocity",
+            VolumetricFlow => "volumetricFlow",
+            MassFlux => "massFlux",
+            DynamicPressure => "dynamicPressure",
+            Reynolds => "reynolds",
+            Mach => "mach",
+            CapillaryFill => "capillaryFill",
+            HeatRate => "heatRate",
+            HeatFlux => "heatFlux",
+            HeatTransferCoeff => "heatTransferCoeff",
+            FWet => "fWet",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<ChannelField> {
+        ALL_FIELDS.iter().copied().find(|f| f.as_str() == s)
+    }
+}
+
+use ChannelField as F;
+
+const ALL_FIELDS: [ChannelField; 27] = [
+    F::Pressure,
+    F::Temperature,
+    F::Density,
+    F::Enthalpy,
+    F::InternalEnergy,
+    F::Entropy,
+    F::SpecificHeat,
+    F::Viscosity,
+    F::ThermalConductivity,
+    F::SpeedOfSound,
+    F::GasVolume,
+    F::Quality,
+    F::FluidFront,
+    F::CapillaryWet,
+    F::Mdot,
+    F::DP,
+    F::Velocity,
+    F::VolumetricFlow,
+    F::MassFlux,
+    F::DynamicPressure,
+    F::Reynolds,
+    F::Mach,
+    F::CapillaryFill,
+    F::HeatRate,
+    F::HeatFlux,
+    F::HeatTransferCoeff,
+    F::FWet,
+];
+
+/// Which result mode(s) can carry the channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelAvailability {
+    Steady,
+    Transient,
+    Both,
+}
+
+/// Per-field metadata: the single source of truth for listing and labels.
+#[derive(Debug, Clone, Copy)]
+pub struct FieldMeta {
+    pub label: &'static str,
+    pub quantity: QuantityKind,
+    pub availability: ChannelAvailability,
+    pub signed: bool,
+}
+
+const fn meta(
+    label: &'static str,
+    quantity: QuantityKind,
+    availability: ChannelAvailability,
+    signed: bool,
+) -> FieldMeta {
+    FieldMeta {
+        label,
+        quantity,
+        availability,
+        signed,
+    }
+}
+
+use ChannelAvailability::{Both, Transient};
+use QuantityKind as Q;
+
+/// Per-entity field declaration order = the canonical listing order.
+const NODE_FIELDS: [(ChannelField, FieldMeta); 14] = [
+    (F::Pressure, meta("Pressure", Q::Pressure, Both, false)),
+    (
+        F::Temperature,
+        meta("Temperature", Q::Temperature, Both, false),
+    ),
+    (F::Density, meta("Density", Q::Density, Both, false)),
+    (
+        F::Enthalpy,
+        meta("Enthalpy", Q::SpecificEnergy, Both, false),
+    ),
+    (
+        F::InternalEnergy,
+        meta("Internal energy", Q::SpecificEnergy, Both, false),
+    ),
+    (F::Entropy, meta("Entropy", Q::SpecificEntropy, Both, false)),
+    (
+        F::SpecificHeat,
+        meta("Specific heat", Q::SpecificHeat, Both, false),
+    ),
+    (F::Viscosity, meta("Viscosity", Q::Viscosity, Both, false)),
+    (
+        F::ThermalConductivity,
+        meta("Thermal conductivity", Q::ThermalConductivity, Both, false),
+    ),
+    (
+        F::SpeedOfSound,
+        meta("Speed of sound", Q::Velocity, Both, false),
+    ),
+    (
+        F::GasVolume,
+        meta("Gas volume", Q::Volume, Transient, false),
+    ),
+    (F::Quality, meta("Quality", Q::Dimensionless, Both, false)),
+    (
+        F::FluidFront,
+        meta("Front fraction", Q::Dimensionless, Transient, false),
+    ),
+    (
+        F::CapillaryWet,
+        meta("Wetted (0/1)", Q::Dimensionless, Both, false),
+    ),
+];
+
+const BRANCH_FIELDS: [(ChannelField, FieldMeta); 9] = [
+    (F::Mdot, meta("Mass flow", Q::MassFlow, Both, true)),
+    (F::DP, meta("Pressure drop", Q::Pressure, Both, true)),
+    (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
+    (
+        F::VolumetricFlow,
+        meta("Volumetric flow", Q::VolumetricFlow, Both, true),
+    ),
+    (F::MassFlux, meta("Mass flux", Q::MassFlux, Both, true)),
+    (
+        F::DynamicPressure,
+        meta("Dynamic pressure", Q::Pressure, Both, false),
+    ),
+    (F::Reynolds, meta("Reynolds", Q::Dimensionless, Both, false)),
+    (F::Mach, meta("Mach", Q::Dimensionless, Both, false)),
+    (
+        F::CapillaryFill,
+        meta("Liquid fill", Q::Dimensionless, Both, false),
+    ),
+];
+
+const SOLID_FIELDS: [(ChannelField, FieldMeta); 1] = [(
+    F::Temperature,
+    meta("Temperature", Q::Temperature, Both, false),
+)];
+
+const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 4] = [
+    (F::HeatRate, meta("Heat rate", Q::Power, Both, true)),
+    (F::HeatFlux, meta("Heat flux", Q::HeatFlux, Both, true)),
+    (
+        F::HeatTransferCoeff,
+        meta("Heat transfer coeff", Q::HeatTransferCoeff, Both, false),
+    ),
+    (
+        F::FWet,
+        meta("Wetted fraction", Q::Dimensionless, Transient, false),
+    ),
+];
+
+/// The declared fields of an entity, in canonical order.
+pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMeta)] {
+    match entity {
+        ChannelEntity::Node => &NODE_FIELDS,
+        ChannelEntity::Branch => &BRANCH_FIELDS,
+        ChannelEntity::SolidNode => &SOLID_FIELDS,
+        ChannelEntity::Conductor => &CONDUCTOR_FIELDS,
+    }
+}
+
+pub fn field_meta(entity: ChannelEntity, field: ChannelField) -> Option<FieldMeta> {
+    entity_fields(entity)
+        .iter()
+        .find(|(f, _)| *f == field)
+        .map(|(_, m)| *m)
+}
+
+/// One publishable quantity, independent of which element carries it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelFieldInfo {
+    pub field: ChannelField,
+    pub label: &'static str,
+    pub quantity: QuantityKind,
+    pub availability: ChannelAvailability,
+    pub signed: bool,
+    pub entities: Vec<ChannelEntity>,
+}
+
+/// Every distinct field across all entity kinds (entity order, then declared
+/// order).  `temperature` is shared by fluid and solid nodes.
+pub fn list_channel_fields() -> Vec<ChannelFieldInfo> {
+    let mut out: Vec<ChannelFieldInfo> = Vec::new();
+    for entity in ENTITY_KINDS {
+        for (field, m) in entity_fields(entity) {
+            if let Some(existing) = out.iter_mut().find(|i| i.field == *field) {
+                existing.entities.push(entity);
+            } else {
+                out.push(ChannelFieldInfo {
+                    field: *field,
+                    label: m.label,
+                    quantity: m.quantity,
+                    availability: m.availability,
+                    signed: m.signed,
+                    entities: vec![entity],
+                });
+            }
+        }
+    }
+    out
+}
+
+pub fn channel_field_info(field: &str) -> Option<ChannelFieldInfo> {
+    list_channel_fields()
+        .into_iter()
+        .find(|f| f.field.as_str() == field)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ChannelId {
+    pub entity: ChannelEntity,
+    pub id: String,
+    pub field: ChannelField,
+}
+
+/// Validated factory: `None` when the field is not valid for the entity.
+pub fn make_channel_id(entity: ChannelEntity, id: &str, field: &str) -> Option<ChannelId> {
+    let field = ChannelField::parse(field)?;
+    field_meta(entity, field)?;
+    Some(ChannelId {
+        entity,
+        id: id.to_string(),
+        field,
+    })
+}
+
+impl ChannelId {
+    pub fn new(entity: ChannelEntity, id: &str, field: ChannelField) -> ChannelId {
+        ChannelId {
+            entity,
+            id: id.to_string(),
+            field,
+        }
+    }
+
+    pub fn meta(&self) -> FieldMeta {
+        field_meta(self.entity, self.field).expect("a ChannelId is always valid for its entity")
+    }
+
+    pub fn key(&self) -> String {
+        channel_key(self)
+    }
+}
+
+/* ---------------- keys ---------------- */
+
+const KEY_PREFIX: &str = "ch1.";
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+fn b64url_encode(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        if chunk.len() > 1 {
+            out.push(B64[(n >> 6) as usize & 63] as char);
+        }
+        if chunk.len() > 2 {
+            out.push(B64[n as usize & 63] as char);
+        }
+    }
+    out
+}
+
+fn b64url_decode(text: &str) -> Option<Vec<u8>> {
+    let mut vals = Vec::with_capacity(text.len());
+    for c in text.bytes() {
+        vals.push(B64.iter().position(|b| *b == c)? as u32);
+    }
+    if vals.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for chunk in vals.chunks(4) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |acc, (i, v)| acc | (v << (18 - 6 * i as u32)));
+        out.push((n >> 16) as u8);
+        if chunk.len() > 2 {
+            out.push((n >> 8) as u8);
+        }
+        if chunk.len() > 3 {
+            out.push(n as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Encode a [`ChannelId`] as a reversible, URL-safe key; supports arbitrary
+/// element ids (punctuation, whitespace, unicode, empty strings).
+pub fn channel_key(channel: &ChannelId) -> String {
+    let payload = json!([channel.entity.as_str(), channel.id, channel.field.as_str()]).to_string();
+    format!("{KEY_PREFIX}{}", b64url_encode(payload.as_bytes()))
+}
+
+/// Inverse of [`channel_key`]; `None` (never a panic) for any malformed key.
+pub fn parse_channel_key(key: &str) -> Option<ChannelId> {
+    let body = key.strip_prefix(KEY_PREFIX)?;
+    let bytes = b64url_decode(body)?;
+    let text = String::from_utf8(bytes).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let arr = parsed.as_array().filter(|a| a.len() == 3)?;
+    let entity = ChannelEntity::parse(arr[0].as_str()?)?;
+    make_channel_id(entity, arr[1].as_str()?, arr[2].as_str()?)
+}
+
+/* ---------------- descriptors and listing ---------------- */
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelDescriptor {
+    pub channel: ChannelId,
+    pub key: String,
+    /// `"<element> · <field>"`.
+    pub label: String,
+    pub element_label: String,
+    pub quantity: QuantityKind,
+    pub availability: ChannelAvailability,
+    pub signed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultMode {
+    Steady,
+    Transient,
+}
+
+pub fn result_mode(result: &SolveOutput) -> ResultMode {
+    match result {
+        SolveOutput::Steady(_) => ResultMode::Steady,
+        SolveOutput::Transient(_) => ResultMode::Transient,
+    }
+}
+
+/// The raw values of a channel: a steady scalar or a transient series.
+enum Source<'a> {
+    Scalar(Option<f64>),
+    Series(Option<Cow<'a, [f64]>>),
+}
+
+fn steady_source(
+    r: &SteadyResult,
+    entity: ChannelEntity,
+    id: &str,
+    field: ChannelField,
+) -> Option<f64> {
+    if field == F::CapillaryFill {
+        return (entity == ChannelEntity::Branch)
+            .then(|| r.capillary.as_ref()?.branches.get(id).map(|b| b.fill))
+            .flatten();
+    }
+    if field == F::CapillaryWet {
+        return (entity == ChannelEntity::Node)
+            .then(|| {
+                r.capillary
+                    .as_ref()?
+                    .nodes
+                    .get(id)
+                    .map(|n| if n.wet { 1.0 } else { 0.0 })
+            })
+            .flatten();
+    }
+    match entity {
+        ChannelEntity::Node => {
+            let n = r.nodes.get(id)?;
+            let p = &n.properties;
+            match field {
+                F::Pressure => Some(n.pressure),
+                F::Temperature => Some(n.temperature),
+                F::Density => Some(n.density),
+                F::Enthalpy => p.enthalpy,
+                F::InternalEnergy => p.internal_energy,
+                F::Entropy => p.entropy,
+                F::SpecificHeat => p.specific_heat,
+                F::Viscosity => p.viscosity,
+                F::ThermalConductivity => p.thermal_conductivity,
+                F::SpeedOfSound => p.speed_of_sound,
+                F::Quality => n.quality,
+                _ => None,
+            }
+        }
+        ChannelEntity::Branch => {
+            let b = r.branches.get(id)?;
+            match field {
+                F::Mdot => Some(b.mdot),
+                F::DP => Some(b.d_p),
+                F::Velocity => Some(b.velocity),
+                F::Reynolds => Some(b.reynolds),
+                F::VolumetricFlow => b.volumetric_flow,
+                F::MassFlux => b.mass_flux,
+                F::DynamicPressure => b.dynamic_pressure,
+                F::Mach => b.mach,
+                _ => None,
+            }
+        }
+        ChannelEntity::SolidNode => match field {
+            F::Temperature => r.solid_nodes.as_ref()?.get(id).map(|s| s.temperature),
+            _ => None,
+        },
+        ChannelEntity::Conductor => {
+            let c = r.conductors.as_ref()?.get(id)?;
+            match field {
+                F::HeatRate => Some(c.heat_rate),
+                F::HeatFlux => c.heat_flux,
+                F::HeatTransferCoeff => c.heat_transfer_coeff,
+                _ => None,
+            }
+        }
+    }
+}
+
+fn some_slice(v: &Option<Vec<f64>>) -> Option<Cow<'_, [f64]>> {
+    v.as_deref().map(Cow::Borrowed)
+}
+
+fn transient_source<'a>(
+    r: &'a TransientResult,
+    entity: ChannelEntity,
+    id: &str,
+    field: ChannelField,
+) -> Option<Cow<'a, [f64]>> {
+    if field == F::FluidFront {
+        return (entity == ChannelEntity::Node)
+            .then(|| {
+                r.fluid_front
+                    .as_ref()?
+                    .get(id)
+                    .map(|f| Cow::Borrowed(f.fraction.as_slice()))
+            })
+            .flatten();
+    }
+    if field == F::FWet {
+        return (entity == ChannelEntity::Conductor)
+            .then(|| {
+                r.tt_wf
+                    .as_ref()?
+                    .get(id)
+                    .map(|f| Cow::Borrowed(f.f_wet.as_slice()))
+            })
+            .flatten();
+    }
+    if field == F::CapillaryFill {
+        return (entity == ChannelEntity::Branch)
+            .then(|| {
+                r.capillary
+                    .as_ref()?
+                    .branches
+                    .get(id)
+                    .map(|b| Cow::Borrowed(b.fill.as_slice()))
+            })
+            .flatten();
+    }
+    if field == F::CapillaryWet {
+        return (entity == ChannelEntity::Node)
+            .then(|| {
+                r.capillary.as_ref()?.nodes.get(id).map(|n| {
+                    Cow::Owned(
+                        n.wet
+                            .iter()
+                            .map(|w| if *w { 1.0 } else { 0.0 })
+                            .collect::<Vec<f64>>(),
+                    )
+                })
+            })
+            .flatten();
+    }
+    match entity {
+        ChannelEntity::Node => {
+            let n = r.nodes.get(id)?;
+            let p = &n.properties;
+            match field {
+                F::Pressure => Some(Cow::Borrowed(n.pressure.as_slice())),
+                F::Temperature => Some(Cow::Borrowed(n.temperature.as_slice())),
+                F::Density => Some(Cow::Borrowed(n.density.as_slice())),
+                F::Enthalpy => some_slice(&p.enthalpy),
+                F::InternalEnergy => some_slice(&p.internal_energy),
+                F::Entropy => some_slice(&p.entropy),
+                F::SpecificHeat => some_slice(&p.specific_heat),
+                F::Viscosity => some_slice(&p.viscosity),
+                F::ThermalConductivity => some_slice(&p.thermal_conductivity),
+                F::SpeedOfSound => some_slice(&p.speed_of_sound),
+                F::GasVolume => some_slice(&n.gas_volume),
+                F::Quality => some_slice(&n.quality),
+                _ => None,
+            }
+        }
+        ChannelEntity::Branch => {
+            let b = r.branches.get(id)?;
+            match field {
+                F::Mdot => Some(Cow::Borrowed(b.mdot.as_slice())),
+                F::DP => some_slice(&b.flow.d_p),
+                F::Velocity => some_slice(&b.flow.velocity),
+                F::Reynolds => some_slice(&b.flow.reynolds),
+                F::VolumetricFlow => some_slice(&b.flow.volumetric_flow),
+                F::MassFlux => some_slice(&b.flow.mass_flux),
+                F::DynamicPressure => some_slice(&b.flow.dynamic_pressure),
+                F::Mach => some_slice(&b.flow.mach),
+                _ => None,
+            }
+        }
+        ChannelEntity::SolidNode => match field {
+            F::Temperature => r
+                .solid_nodes
+                .as_ref()?
+                .get(id)
+                .map(|s| Cow::Borrowed(s.temperature.as_slice())),
+            _ => None,
+        },
+        ChannelEntity::Conductor => {
+            let c = r.conductors.as_ref()?.get(id)?;
+            match field {
+                F::HeatRate => Some(Cow::Borrowed(c.heat_rate.as_slice())),
+                F::HeatFlux => some_slice(&c.heat_flux),
+                F::HeatTransferCoeff => some_slice(&c.heat_transfer_coeff),
+                _ => None,
+            }
+        }
+    }
+}
+
+fn source_value<'a>(
+    result: &'a SolveOutput,
+    entity: ChannelEntity,
+    id: &str,
+    field: ChannelField,
+) -> Source<'a> {
+    match result {
+        SolveOutput::Steady(r) => Source::Scalar(steady_source(r, entity, id, field)),
+        SolveOutput::Transient(r) => Source::Series(transient_source(r, entity, id, field)),
+    }
+}
+
+fn element_ids(config: &NetworkConfig) -> Vec<(ChannelEntity, String)> {
+    let mut out = Vec::new();
+    out.extend(
+        config
+            .nodes
+            .iter()
+            .map(|n| (ChannelEntity::Node, n.id.clone())),
+    );
+    out.extend(
+        config
+            .branches
+            .iter()
+            .map(|b| (ChannelEntity::Branch, b.id.clone())),
+    );
+    out.extend(
+        config
+            .solid_nodes
+            .iter()
+            .flatten()
+            .map(|s| (ChannelEntity::SolidNode, s.id.clone())),
+    );
+    out.extend(
+        config
+            .conductors
+            .iter()
+            .flatten()
+            .map(|c| (ChannelEntity::Conductor, c.id.clone())),
+    );
+    out
+}
+
+/// Element labels by `(entity, id)`: a non-empty label, else the id.
+pub fn build_label_map(
+    config: &NetworkConfig,
+) -> std::collections::HashMap<(ChannelEntity, String), String> {
+    let mut map = std::collections::HashMap::new();
+    let mut put = |e: ChannelEntity, id: &str, label: Option<&str>| {
+        map.insert(
+            (e, id.to_string()),
+            label.filter(|l| !l.is_empty()).unwrap_or(id).to_string(),
+        );
+    };
+    for n in &config.nodes {
+        put(ChannelEntity::Node, &n.id, n.label.as_deref());
+    }
+    for b in &config.branches {
+        put(ChannelEntity::Branch, &b.id, b.label.as_deref());
+    }
+    for s in config.solid_nodes.iter().flatten() {
+        put(ChannelEntity::SolidNode, &s.id, s.label.as_deref());
+    }
+    for c in config.conductors.iter().flatten() {
+        put(ChannelEntity::Conductor, &c.id, c.label.as_deref());
+    }
+    map
+}
+
+fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
+    let mut out = Vec::new();
+    match result {
+        SolveOutput::Steady(r) => {
+            out.extend(r.nodes.keys().map(|k| (ChannelEntity::Node, k.clone())));
+            out.extend(
+                r.branches
+                    .keys()
+                    .map(|k| (ChannelEntity::Branch, k.clone())),
+            );
+            out.extend(
+                r.solid_nodes
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::SolidNode, k.clone())),
+            );
+            out.extend(
+                r.conductors
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Conductor, k.clone())),
+            );
+        }
+        SolveOutput::Transient(r) => {
+            out.extend(r.nodes.keys().map(|k| (ChannelEntity::Node, k.clone())));
+            out.extend(
+                r.fluid_front
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Node, k.clone())),
+            );
+            out.extend(
+                r.branches
+                    .keys()
+                    .map(|k| (ChannelEntity::Branch, k.clone())),
+            );
+            out.extend(
+                r.solid_nodes
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::SolidNode, k.clone())),
+            );
+            out.extend(
+                r.conductors
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Conductor, k.clone())),
+            );
+            out.extend(
+                r.tt_wf
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Conductor, k.clone())),
+            );
+        }
+    }
+    out
+}
+
+fn descriptor(
+    labels: &std::collections::HashMap<(ChannelEntity, String), String>,
+    channel: ChannelId,
+    m: FieldMeta,
+) -> ChannelDescriptor {
+    let element_label = labels
+        .get(&(channel.entity, channel.id.clone()))
+        .cloned()
+        .unwrap_or_else(|| channel.id.clone());
+    ChannelDescriptor {
+        key: channel_key(&channel),
+        label: format!("{element_label} · {}", m.label),
+        element_label,
+        quantity: m.quantity,
+        availability: m.availability,
+        signed: m.signed,
+        channel,
+    }
+}
+
+/// Deterministic inventory of the numeric channels actually present in
+/// `result`: config order (nodes, branches, solid nodes, conductors), then
+/// unknown result elements sorted by entity and id, canonical field order per
+/// element.  Absent optional fields, fields that do not apply to the mode, and
+/// empty transient series are skipped.
+pub fn list_channels(
+    config: &NetworkConfig,
+    result: Option<&SolveOutput>,
+) -> Vec<ChannelDescriptor> {
+    let Some(result) = result else {
+        return Vec::new();
+    };
+    let mode = result_mode(result);
+    let labels = build_label_map(config);
+    let mut out = Vec::new();
+    let emitted: std::cell::RefCell<HashSet<(ChannelEntity, String)>> = Default::default();
+
+    let emit = |entity: ChannelEntity, id: &str, out: &mut Vec<ChannelDescriptor>| {
+        if emitted.borrow().contains(&(entity, id.to_string())) {
+            return;
+        }
+        let fields: Vec<(ChannelField, FieldMeta)> = entity_fields(entity)
+            .iter()
+            .filter(|(field, m)| {
+                let ok_mode = match (m.availability, mode) {
+                    (ChannelAvailability::Both, _) => true,
+                    (ChannelAvailability::Steady, ResultMode::Steady) => true,
+                    (ChannelAvailability::Transient, ResultMode::Transient) => true,
+                    _ => false,
+                };
+                ok_mode
+                    && match source_value(result, entity, id, *field) {
+                        Source::Scalar(v) => v.is_some(),
+                        // An empty array is not a channel (the solver may pack
+                        // `quality: []` for non-real-fluid runs).
+                        Source::Series(v) => v.is_some_and(|s| !s.is_empty()),
+                    }
+            })
+            .copied()
+            .collect();
+        if fields.is_empty() {
+            return;
+        }
+        emitted.borrow_mut().insert((entity, id.to_string()));
+        for (field, m) in fields {
+            out.push(descriptor(&labels, ChannelId::new(entity, id, field), m));
+        }
+    };
+
+    for (entity, id) in element_ids(config) {
+        emit(entity, &id, &mut out);
+    }
+    let mut extras: Vec<(ChannelEntity, String)> = result_elements(result)
+        .into_iter()
+        .filter(|(e, id)| !emitted.borrow().contains(&(*e, id.clone())))
+        .collect();
+    extras.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    for (entity, id) in extras {
+        emit(entity, &id, &mut out);
+    }
+    out
+}
+
+/* ---------------- resolution ---------------- */
+
+/// Resolved channel data.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChannelData {
+    Scalar(f64),
+    Series { times: Vec<f64>, values: Vec<f64> },
+}
+
+/// Resolve a channel against a result.  `None` when the channel is absent, does
+/// not apply to the mode, or a steady scalar is non-finite.  A transient
+/// channel that is present resolves to a (possibly empty) series with every
+/// pair containing a non-finite member dropped.
+pub fn resolve_channel(result: Option<&SolveOutput>, channel: &ChannelId) -> Option<ChannelData> {
+    let result = result?;
+    match source_value(result, channel.entity, &channel.id, channel.field) {
+        Source::Scalar(v) => v.filter(|x| x.is_finite()).map(ChannelData::Scalar),
+        Source::Series(v) => {
+            let SolveOutput::Transient(t) = result else {
+                return None;
+            };
+            let v = v?;
+            let n = t.times.len().min(v.len());
+            let mut times = Vec::new();
+            let mut values = Vec::new();
+            for i in 0..n {
+                if t.times[i].is_finite() && v[i].is_finite() {
+                    times.push(t.times[i]);
+                    values.push(v[i]);
+                }
+            }
+            Some(ChannelData::Series { times, values })
+        }
+    }
+}
+
+/// Resolve to one value at `time_index`.  Indexing applies to the raw series
+/// truncated to the aligned length BEFORE non-finite filtering, so indices
+/// match the result's own sample indexing; `None` selects the last sample and
+/// the index is clamped.  Steady scalars ignore the index.
+pub fn resolve_channel_at(
+    result: Option<&SolveOutput>,
+    channel: &ChannelId,
+    time_index: Option<usize>,
+) -> Option<f64> {
+    let result = result?;
+    match source_value(result, channel.entity, &channel.id, channel.field) {
+        Source::Scalar(v) => v.filter(|x| x.is_finite()),
+        Source::Series(v) => {
+            let SolveOutput::Transient(t) = result else {
+                return None;
+            };
+            let v = v?;
+            let n = t.times.len().min(v.len());
+            if n == 0 {
+                return None;
+            }
+            let idx = time_index.map_or(n - 1, |i| i.min(n - 1));
+            Some(v[idx]).filter(|x| x.is_finite())
+        }
+    }
+}
+
+/* ---------------- filtering / grouping / defaults ---------------- */
+
+/// AND-combined criteria; each criterion matches any of its values.
+#[derive(Debug, Clone, Default)]
+pub struct ChannelFilter {
+    pub entity: Option<Vec<ChannelEntity>>,
+    pub id: Option<Vec<String>>,
+    pub field: Option<Vec<ChannelField>>,
+    pub quantity: Option<Vec<QuantityKind>>,
+    pub availability: Option<Vec<ChannelAvailability>>,
+    pub signed: Option<bool>,
+}
+
+pub fn filter_channels<'a>(
+    channels: &'a [ChannelDescriptor],
+    filter: &ChannelFilter,
+) -> Vec<&'a ChannelDescriptor> {
+    channels
+        .iter()
+        .filter(|c| {
+            filter
+                .entity
+                .as_ref()
+                .is_none_or(|v| v.contains(&c.channel.entity))
+                && filter.id.as_ref().is_none_or(|v| v.contains(&c.channel.id))
+                && filter
+                    .field
+                    .as_ref()
+                    .is_none_or(|v| v.contains(&c.channel.field))
+                && filter
+                    .quantity
+                    .as_ref()
+                    .is_none_or(|v| v.contains(&c.quantity))
+                && filter
+                    .availability
+                    .as_ref()
+                    .is_none_or(|v| v.contains(&c.availability))
+                && filter.signed.is_none_or(|s| s == c.signed)
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelQuantityGroup<'a> {
+    pub quantity: QuantityKind,
+    pub channels: Vec<&'a ChannelDescriptor>,
+}
+
+/// Group by quantity, preserving the order each quantity first appears.
+pub fn group_channels_by_quantity(channels: &[ChannelDescriptor]) -> Vec<ChannelQuantityGroup<'_>> {
+    let mut groups: Vec<ChannelQuantityGroup> = Vec::new();
+    for c in channels {
+        match groups.iter_mut().find(|g| g.quantity == c.quantity) {
+            Some(g) => g.channels.push(c),
+            None => groups.push(ChannelQuantityGroup {
+                quantity: c.quantity,
+                channels: vec![c],
+            }),
+        }
+    }
+    groups
+}
+
+pub const DEFAULT_CHANNEL_LIMIT: usize = 8;
+
+fn selection_entity_id(selection: &Selection) -> Option<(ChannelEntity, &str)> {
+    match selection {
+        Selection::Node(id) => Some((ChannelEntity::Node, id)),
+        Selection::Branch(id) => Some((ChannelEntity::Branch, id)),
+        Selection::SolidNode(id) => Some((ChannelEntity::SolidNode, id)),
+        Selection::Conductor(id) => Some((ChannelEntity::Conductor, id)),
+        _ => None,
+    }
+}
+
+fn selection_matches(selection: &Selection, c: &ChannelDescriptor) -> bool {
+    selection_entity_id(selection)
+        .is_some_and(|(e, id)| e == c.channel.entity && id == c.channel.id)
+}
+
+/// The primary channel of the selected element: the entity's primary field
+/// when present, else the element's first channel.  `None` for non-element
+/// selections and for elements without channels.
+pub fn primary_channel_for_selection<'a>(
+    channels: &'a [ChannelDescriptor],
+    selection: &Selection,
+) -> Option<&'a ChannelDescriptor> {
+    let (entity, id) = selection_entity_id(selection)?;
+    let mine: Vec<&ChannelDescriptor> = channels
+        .iter()
+        .filter(|c| c.channel.entity == entity && c.channel.id == id)
+        .collect();
+    let primary = entity.primary_field();
+    mine.iter()
+        .find(|c| c.channel.field == primary)
+        .or(mine.first())
+        .copied()
+}
+
+/// Deterministic default pick: the first `limit` channels, or — with an element
+/// selection that has channels — that element's primary channel first, then its
+/// remaining channels, then all others.
+pub fn default_channels<'a>(
+    channels: &'a [ChannelDescriptor],
+    selection: Option<&Selection>,
+    limit: Option<usize>,
+) -> Vec<&'a ChannelDescriptor> {
+    let cap = limit.unwrap_or(DEFAULT_CHANNEL_LIMIT);
+    if cap == 0 {
+        return Vec::new();
+    }
+    let primary = selection.and_then(|s| primary_channel_for_selection(channels, s));
+    let (Some(sel), Some(primary)) = (selection, primary) else {
+        return channels.iter().take(cap).collect();
+    };
+    let selected_rest = channels
+        .iter()
+        .filter(|c| !std::ptr::eq(*c, primary) && selection_matches(sel, c));
+    let others = channels
+        .iter()
+        .filter(|c| !std::ptr::eq(*c, primary) && !selection_matches(sel, c));
+    std::iter::once(primary)
+        .chain(selected_rest)
+        .chain(others)
+        .take(cap)
+        .collect()
+}
+
+/// UI selection for a channel's element.
+pub fn selection_for_channel(channel: &ChannelId) -> Selection {
+    channel.entity.selection(&channel.id)
+}

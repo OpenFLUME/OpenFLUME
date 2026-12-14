@@ -110,7 +110,10 @@ impl Platform for NativePlatform {
         Box::new(FileStorage::new(self.storage_dir.clone()))
     }
 
-    fn solver_backend(&self, wake: super::Waker) -> Box<dyn crate::state::solver_runner::SolveBackend> {
+    fn solver_backend(
+        &self,
+        wake: super::Waker,
+    ) -> Box<dyn crate::state::solver_runner::SolveBackend> {
         Box::new(super::solve_native::ThreadBackend::new(wake))
     }
 

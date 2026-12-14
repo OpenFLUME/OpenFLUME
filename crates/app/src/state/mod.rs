@@ -4,13 +4,14 @@
 
 pub mod canvas_geometry;
 pub mod canvas_layout;
+pub mod channels;
 pub mod component_authoring;
 pub mod component_library;
 pub mod component_registry;
 pub mod component_trust;
 pub mod connection_geometry;
-pub mod convergence_diary;
 pub mod connection_rules;
+pub mod convergence_diary;
 pub mod diary_presentation;
 pub mod entity_summary;
 pub mod example_link;
@@ -34,9 +35,9 @@ pub mod provenance;
 pub mod repeat_selection;
 pub mod schedule_parse;
 pub mod selection;
+pub mod settings_json;
 pub mod solve;
 pub mod solver_runner;
-pub mod settings_json;
 pub mod store;
 pub mod text_sync;
 pub mod units;

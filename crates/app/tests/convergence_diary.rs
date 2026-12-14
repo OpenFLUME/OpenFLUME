@@ -90,7 +90,9 @@ fn identical_progress_streams_yield_identical_diaries() {
     let run = || {
         let mut c = new("steady");
         feed(&mut c, &residuals);
-        c.finalize_from_result(&steady(json!({ "iterations": residuals.len(), "residual": 1e-9 })))
+        c.finalize_from_result(&steady(
+            json!({ "iterations": residuals.len(), "residual": 1e-9 }),
+        ))
     };
     assert_eq!(json_text(&run()), json_text(&run()));
 }
@@ -161,7 +163,8 @@ fn non_finite_residuals_are_a_warning_and_never_leak_into_json() {
 
 #[test]
 fn converged_outcome_with_iterations_and_residual() {
-    let d = new("steady").finalize_from_result(&steady(json!({ "iterations": 42, "residual": 3.2e-9 })));
+    let d = new("steady")
+        .finalize_from_result(&steady(json!({ "iterations": 42, "residual": 3.2e-9 })));
     assert_eq!(d.summary.outcome, DiaryOutcome::Converged);
     assert_eq!(d.summary.iterations, Some(42.0));
     assert_eq!(d.summary.residual, Some(3.2e-9));
@@ -179,7 +182,10 @@ fn not_converged_outcome_is_a_warning() {
         json!({ "converged": false, "iterations": 100, "residual": 4e-3 }),
     ));
     assert_eq!(d.summary.outcome, DiaryOutcome::NotConverged);
-    assert_eq!(find(&d, DiaryEventKind::RunFinish).unwrap().severity, DiarySeverity::Warning);
+    assert_eq!(
+        find(&d, DiaryEventKind::RunFinish).unwrap().severity,
+        DiarySeverity::Warning
+    );
     assert_eq!(d.summary.warning_count, 1);
     assert!(d.summary.digest.contains("NOT converged"));
 }
@@ -194,7 +200,8 @@ fn reports_ptc_activity() {
     assert_eq!(d.summary.ptc_shrinks, Some(2.0));
     assert!(d.summary.digest.contains("PTC"));
     assert!(d.summary.digest.contains("2 shrinks"));
-    let d2 = new("steady").finalize_from_result(&steady(json!({ "ptcDeltaTau": 0.05, "ptcShrinks": 0 })));
+    let d2 = new("steady")
+        .finalize_from_result(&steady(json!({ "ptcDeltaTau": 0.05, "ptcShrinks": 0 })));
     assert_eq!(d2.summary.ptc_final_delta_tau, Some(0.05));
 }
 
@@ -214,9 +221,13 @@ fn user_terminated_takes_precedence_and_carries_the_sanitised_reason() {
 
 #[test]
 fn aborted_outcome() {
-    let d = new("steady").finalize_from_result(&steady(json!({ "converged": false, "aborted": true })));
+    let d =
+        new("steady").finalize_from_result(&steady(json!({ "converged": false, "aborted": true })));
     assert_eq!(d.summary.outcome, DiaryOutcome::Aborted);
-    assert_eq!(find(&d, DiaryEventKind::RunFinish).unwrap().severity, DiarySeverity::Warning);
+    assert_eq!(
+        find(&d, DiaryEventKind::RunFinish).unwrap().severity,
+        DiarySeverity::Warning
+    );
 }
 
 // ── transient ───────────────────────────────────────────────────────────
@@ -299,7 +310,10 @@ fn adaptive_stats_rejected_dtmin_and_accuracy_limited() {
     let hit = find(&d, DiaryEventKind::DtMinHits).unwrap();
     assert_eq!(hit.severity, DiarySeverity::Warning);
     assert!(hit.message.contains("3 steps"));
-    assert_eq!(find(&d, DiaryEventKind::AccuracyLimited).unwrap().severity, DiarySeverity::Warning);
+    assert_eq!(
+        find(&d, DiaryEventKind::AccuracyLimited).unwrap().severity,
+        DiarySeverity::Warning
+    );
     assert_eq!(d.summary.warning_count, 2);
     assert!(d.summary.digest.contains("2 warnings"));
     expect_accounting(&d);
@@ -317,7 +331,8 @@ fn fixed_stepping_warns_on_high_scaled_step_residuals_only() {
     assert_eq!(data_f64(w, "total"), 4.0);
     assert_eq!(data_f64(w, "max"), 0.5);
     assert_eq!(data_f64(w, "threshold"), STEP_RESIDUAL_SCALED_WARN);
-    let clean = new("transient").finalize_from_result(&transient(json!({ "stepResidualsScaled": [1e-5, 1e-4] })));
+    let clean = new("transient")
+        .finalize_from_result(&transient(json!({ "stepResidualsScaled": [1e-5, 1e-4] })));
     assert!(find(&clean, DiaryEventKind::StepResidualHigh).is_none());
 }
 
@@ -339,7 +354,12 @@ fn transient_user_terminated_precedes_stopped_short() {
         json!({ "userTerminated": true, "terminationReason": "level low", "times": [0, 10] }),
     ));
     assert_eq!(d.summary.outcome, DiaryOutcome::UserTerminated);
-    assert!(find(&d, DiaryEventKind::RunFinish).unwrap().message.contains("level low"));
+    assert!(
+        find(&d, DiaryEventKind::RunFinish)
+            .unwrap()
+            .message
+            .contains("level low")
+    );
 }
 
 #[test]
@@ -373,7 +393,10 @@ fn cancelled_with_no_progress_uses_the_origin_coordinate() {
     assert_eq!(d.summary.outcome, DiaryOutcome::Cancelled);
     assert_eq!(
         find(&d, DiaryEventKind::RunFinish).unwrap().at,
-        DiaryCoordinate::Transient { time: 0.0, step: 0.0 }
+        DiaryCoordinate::Transient {
+            time: 0.0,
+            step: 0.0
+        }
     );
 }
 
@@ -388,7 +411,13 @@ fn error_is_sanitised_warning_and_partial() {
     assert_eq!(f.severity, DiarySeverity::Warning);
     assert!(f.message.contains("solver blew up at row 7"));
     assert!(!f.message.contains('\n') && !f.message.contains('\u{0}'));
-    assert_eq!(f.at, DiaryCoordinate::Transient { time: 3.0, step: 3.0 });
+    assert_eq!(
+        f.at,
+        DiaryCoordinate::Transient {
+            time: 3.0,
+            step: 3.0
+        }
+    );
 }
 
 #[test]
@@ -405,7 +434,13 @@ fn first_finalize_wins_and_later_progress_is_ignored() {
 
 #[test]
 fn cap_keeps_anchors_and_accounts_every_drop() {
-    let mut c = DiaryCollector::new(&diary_config("steady"), DiaryExtras { cap: Some(10), ..Default::default() });
+    let mut c = DiaryCollector::new(
+        &diary_config("steady"),
+        DiaryExtras {
+            cap: Some(10),
+            ..Default::default()
+        },
+    );
     let mut residuals = vec![1e-1];
     for k in 0..15 {
         residuals.push(1.0);
@@ -422,7 +457,13 @@ fn cap_keeps_anchors_and_accounts_every_drop() {
 
 #[test]
 fn warnings_survive_while_routine_info_is_evicted() {
-    let mut c = DiaryCollector::new(&diary_config("steady"), DiaryExtras { cap: Some(6), ..Default::default() });
+    let mut c = DiaryCollector::new(
+        &diary_config("steady"),
+        DiaryExtras {
+            cap: Some(6),
+            ..Default::default()
+        },
+    );
     feed(&mut c, &vec![1e-2; STALL_SAMPLE_THRESHOLD + 1]);
     let mut flood = Vec::new();
     for k in 0..12 {
@@ -439,7 +480,13 @@ fn warnings_survive_while_routine_info_is_evicted() {
 
 #[test]
 fn routine_event_is_refused_when_the_buffer_holds_higher_tiers() {
-    let mut c = DiaryCollector::new(&diary_config("steady"), DiaryExtras { cap: Some(4), ..Default::default() });
+    let mut c = DiaryCollector::new(
+        &diary_config("steady"),
+        DiaryExtras {
+            cap: Some(4),
+            ..Default::default()
+        },
+    );
     feed(&mut c, &vec![5e-3; STALL_SAMPLE_THRESHOLD + 1]);
     feed(&mut c, &[1.0, 1e-9]);
     let d = c.finalize_from_result(&steady(json!({ "converged": false })));
@@ -459,7 +506,10 @@ fn consecutive_dt_observations_coalesce_and_count() {
         c.on_progress(&tp(i, i as f64, 1000.0, Some(*dt), None));
     }
     let d = c.finalize_from_result(&transient(json!({})));
-    assert_eq!(find(&d, DiaryEventKind::DtObservation).unwrap().count, Some(3));
+    assert_eq!(
+        find(&d, DiaryEventKind::DtObservation).unwrap().count,
+        Some(3)
+    );
     assert!(d.accounting.coalesced >= 2);
     expect_accounting(&d);
 }
@@ -486,7 +536,12 @@ fn nan_steady_result_never_emits_nan() {
     assert_eq!(d.summary.residual, None);
     let text = json_text(&d);
     assert!(!text.contains("NaN") && !text.contains("Infinity"));
-    assert!(!find(&d, DiaryEventKind::RunFinish).unwrap().message.contains("NaN"));
+    assert!(
+        !find(&d, DiaryEventKind::RunFinish)
+            .unwrap()
+            .message
+            .contains("NaN")
+    );
 }
 
 #[test]
@@ -572,7 +627,10 @@ fn caller_supplied_sha256_is_attached() {
     let d = build_diary_from_result(
         &diary_config("steady"),
         &steady(json!({})),
-        DiaryExtras { config_sha256: Some(sha.clone()), ..Default::default() },
+        DiaryExtras {
+            config_sha256: Some(sha.clone()),
+            ..Default::default()
+        },
     );
     assert_eq!(d.provenance.config_sha256.as_deref(), Some(sha.as_str()));
     assert!(diary_to_text(&d).contains("sha256="));
@@ -589,15 +647,29 @@ fn json_payload_has_a_stable_shape() {
     assert_eq!(json.mode, DiaryMode::Steady);
     assert_eq!(json.outcome, DiaryOutcome::Converged);
     assert_eq!(json.warning_count, 0);
-    assert!(json.provenance.config_hash.len() == 16 && json.provenance.config_hash.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(
+        json.provenance.config_hash.len() == 16
+            && json
+                .provenance
+                .config_hash
+                .chars()
+                .all(|c| c.is_ascii_hexdigit())
+    );
     assert_eq!(
         json.events.iter().map(|e| e.kind).collect::<Vec<_>>(),
-        [DiaryEventKind::RunStart, DiaryEventKind::ResidualDecade, DiaryEventKind::RunFinish]
+        [
+            DiaryEventKind::RunStart,
+            DiaryEventKind::ResidualDecade,
+            DiaryEventKind::RunFinish
+        ]
     );
     assert_eq!(json.accounting.cap, DIARY_EVENT_CAP);
     let v = serde_json::to_value(&json).unwrap();
     assert_eq!(v["events"][0]["kind"], "runStart");
-    assert_eq!(v["events"][2]["at"], json!({ "kind": "steady", "iteration": 2 }));
+    assert_eq!(
+        v["events"][2]["at"],
+        json!({ "kind": "steady", "iteration": 2 })
+    );
 }
 
 #[test]
@@ -621,7 +693,11 @@ fn text_rendering_has_header_events_digest_and_accounting() {
         assert!(text.contains(needle), "missing {needle:?} in\n{text}");
     }
     assert!(!text.contains("T0") || !text.contains("-12-")); // no ISO timestamps
-    let raw = json_text(&build_diary_from_result(&diary_config("steady"), &steady(json!({})), DiaryExtras::default()));
+    let raw = json_text(&build_diary_from_result(
+        &diary_config("steady"),
+        &steady(json!({})),
+        DiaryExtras::default(),
+    ));
     assert!(!raw.contains("timestamp"));
 }
 
@@ -648,14 +724,22 @@ fn decade_diary(decades: usize) -> RunDiary {
     for k in 1..=decades {
         c.on_progress(&sp(k, 10f64.powi(-(k as i32))));
     }
-    c.finalize_from_result(&steady(json!({ "iterations": decades, "residual": 10f64.powi(-(decades as i32)) })))
+    c.finalize_from_result(&steady(
+        json!({ "iterations": decades, "residual": 10f64.powi(-(decades as i32)) }),
+    ))
 }
 
 #[test]
 fn coordinate_labels() {
-    assert_eq!(diary_coordinate_label(&DiaryCoordinate::Steady { iteration: 7.0 }), "iter 7");
     assert_eq!(
-        diary_coordinate_label(&DiaryCoordinate::Transient { time: 12.5, step: 3.0 }),
+        diary_coordinate_label(&DiaryCoordinate::Steady { iteration: 7.0 }),
+        "iter 7"
+    );
+    assert_eq!(
+        diary_coordinate_label(&DiaryCoordinate::Transient {
+            time: 12.5,
+            step: 3.0
+        }),
         "t = 12.5s · step 3"
     );
 }
@@ -677,13 +761,35 @@ fn timeline_collapses_to_the_first_events() {
 
 #[test]
 fn outcome_text_and_tone() {
-    assert_eq!(diary_outcome_text(DiaryOutcome::NotConverged), "NOT converged");
-    assert_eq!(diary_outcome_text(DiaryOutcome::UserTerminated), "user-terminated");
-    assert_eq!(diary_outcome_tone(DiaryOutcome::Converged), DiaryOutcomeTone::Ok);
-    assert_eq!(diary_outcome_tone(DiaryOutcome::Running), DiaryOutcomeTone::Info);
-    assert_eq!(diary_outcome_tone(DiaryOutcome::Cancelled), DiaryOutcomeTone::Muted);
-    assert_eq!(diary_outcome_tone(DiaryOutcome::Error), DiaryOutcomeTone::Danger);
-    for o in [DiaryOutcome::NotConverged, DiaryOutcome::Aborted, DiaryOutcome::StoppedShort] {
+    assert_eq!(
+        diary_outcome_text(DiaryOutcome::NotConverged),
+        "NOT converged"
+    );
+    assert_eq!(
+        diary_outcome_text(DiaryOutcome::UserTerminated),
+        "user-terminated"
+    );
+    assert_eq!(
+        diary_outcome_tone(DiaryOutcome::Converged),
+        DiaryOutcomeTone::Ok
+    );
+    assert_eq!(
+        diary_outcome_tone(DiaryOutcome::Running),
+        DiaryOutcomeTone::Info
+    );
+    assert_eq!(
+        diary_outcome_tone(DiaryOutcome::Cancelled),
+        DiaryOutcomeTone::Muted
+    );
+    assert_eq!(
+        diary_outcome_tone(DiaryOutcome::Error),
+        DiaryOutcomeTone::Danger
+    );
+    for o in [
+        DiaryOutcome::NotConverged,
+        DiaryOutcome::Aborted,
+        DiaryOutcome::StoppedShort,
+    ] {
         assert_eq!(diary_outcome_tone(o), DiaryOutcomeTone::Warn);
     }
 }
@@ -699,7 +805,11 @@ fn severity_counts_meta_and_indicator_text() {
     assert!(meta.starts_with("3 events · 2 warnings"), "{meta}");
     assert!(meta.ends_with("11 progress updates"), "{meta}");
     assert_eq!(diary_indicator_text(&d), "3 events · 2 warnings");
-    let offline = build_diary_from_result(&diary_config("steady"), &steady(json!({})), DiaryExtras::default());
+    let offline = build_diary_from_result(
+        &diary_config("steady"),
+        &steady(json!({})),
+        DiaryExtras::default(),
+    );
     assert!(!diary_meta_text(&offline).contains("progress update"));
     assert_eq!(diary_indicator_text(&decade_diary(1)), "3 events");
     assert!(diary_indicator(&d).digest.contains("NOT converged"));
@@ -708,7 +818,13 @@ fn severity_counts_meta_and_indicator_text() {
 #[test]
 fn accounting_text_names_drops_and_folds() {
     assert_eq!(diary_accounting_text(&decade_diary(2)), None);
-    let mut c = DiaryCollector::new(&diary_config("steady"), DiaryExtras { cap: Some(4), ..Default::default() });
+    let mut c = DiaryCollector::new(
+        &diary_config("steady"),
+        DiaryExtras {
+            cap: Some(4),
+            ..Default::default()
+        },
+    );
     feed(&mut c, &vec![5e-3; STALL_SAMPLE_THRESHOLD * 3]);
     let mut flood = Vec::new();
     for k in 0..6 {
@@ -725,22 +841,35 @@ fn accounting_text_names_drops_and_folds() {
 #[test]
 fn export_payload_and_text_carry_run_context() {
     let d = decade_diary(2);
-    let ctx = DiaryExportContext { run_id: Some("run-1".into()), run_name: Some("Baseline\nrun".into()) };
+    let ctx = DiaryExportContext {
+        run_id: Some("run-1".into()),
+        run_name: Some("Baseline\nrun".into()),
+    };
     let j = build_diary_json_export(&d, &ctx);
     let run = j.run.as_ref().unwrap();
     assert_eq!(run.name.as_deref(), Some("Baseline run"));
     assert_eq!(run.id.as_deref(), Some("run-1"));
-    assert!(build_diary_json_export(&d, &DiaryExportContext::default()).run.is_none());
+    assert!(
+        build_diary_json_export(&d, &DiaryExportContext::default())
+            .run
+            .is_none()
+    );
     let t = build_diary_text_export(&d, &ctx);
     assert!(t.starts_with("run=Baseline run (run-1)\nconvergence diary v1"));
-    assert_eq!(build_diary_text_export(&d, &DiaryExportContext::default()), diary_to_text(&d));
+    assert_eq!(
+        build_diary_text_export(&d, &DiaryExportContext::default()),
+        diary_to_text(&d)
+    );
 }
 
 #[test]
 fn export_filenames_use_run_name_then_model_name() {
     let d = decade_diary(1);
     let hash8 = &d.provenance.config_hash[..8];
-    let ctx = DiaryExportContext { run_id: None, run_name: Some("My run / 2".into()) };
+    let ctx = DiaryExportContext {
+        run_id: None,
+        run_name: Some("My run / 2".into()),
+    };
     assert_eq!(
         diary_export_filename(&d, DiaryExportFormat::Json, &ctx),
         format!("My_run_2-diary-{hash8}.json")

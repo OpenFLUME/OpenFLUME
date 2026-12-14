@@ -89,7 +89,9 @@ impl WorkerBackend {
                 if let Some(job) = *current.borrow() {
                     inbox.borrow_mut().push_back(JobEvent {
                         job,
-                        event: RunEvent::Error("the solver worker failed to load or crashed".into()),
+                        event: RunEvent::Error(
+                            "the solver worker failed to load or crashed".into(),
+                        ),
                     });
                     wake();
                 }
@@ -127,9 +129,10 @@ impl SolveBackend for WorkerBackend {
 
     fn poll(&mut self) -> Vec<JobEvent> {
         let events: Vec<JobEvent> = self.inbox.borrow_mut().drain(..).collect();
-        if events.iter().any(|e| {
-            matches!(e.event, RunEvent::Error(_)) && !matches!(e.event, RunEvent::Done(_))
-        }) {
+        if events
+            .iter()
+            .any(|e| matches!(e.event, RunEvent::Error(_)) && !matches!(e.event, RunEvent::Done(_)))
+        {
             // A worker that reported an error may be wedged; start fresh.
             self.discard_worker();
         }

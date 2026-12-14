@@ -18,7 +18,10 @@ pub const DIARY_COLLAPSED_COUNT: usize = 5;
 pub fn diary_coordinate_label(at: &DiaryCoordinate) -> String {
     match at {
         DiaryCoordinate::Steady { iteration } => {
-            format!("iter {}", openflume_core::js_compat::js_number_to_string(*iteration))
+            format!(
+                "iter {}",
+                openflume_core::js_compat::js_number_to_string(*iteration)
+            )
         }
         DiaryCoordinate::Transient { time, step } => format!(
             "t = {}s · step {}",
@@ -161,7 +164,11 @@ pub fn diary_indicator(diary: &RunDiary) -> DiaryIndicatorInfo {
 pub fn diary_indicator_text(diary: &RunDiary) -> String {
     let i = diary_indicator(diary);
     if i.warnings > 0 {
-        format!("{} · {}", plural(i.events, "event"), plural(i.warnings, "warning"))
+        format!(
+            "{} · {}",
+            plural(i.events, "event"),
+            plural(i.warnings, "warning")
+        )
     } else {
         plural(i.events, "event")
     }
