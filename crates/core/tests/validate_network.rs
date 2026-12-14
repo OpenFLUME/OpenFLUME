@@ -384,3 +384,99 @@ mod closure_fluid_state_settings_validation {
         assert!(any(&errs, "settings.maxOuterIterations"));
     }
 }
+
+/// Rust-side guard (not in the TypeScript): a fixed step count
+/// `round(endTime / dt)` that is non-finite or above `MAX_TRANSIENT_STEPS`
+/// is a validation error, not a failed allocation (review of PR #70, B2).
+mod transient_step_count_validation {
+    use super::*;
+    use openflume_core::solver::types::SolverError;
+    use openflume_core::transient::{
+        MAX_TRANSIENT_STEPS, TransientOptions, TransientStepCountError, fixed_step_count,
+        solve_transient,
+    };
+
+    fn fixed(dt: f64, end: f64) -> Value {
+        with_volume(
+            json!({ "mode": "transient", "dt": dt, "endTime": end, "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.9 }),
+        )
+    }
+
+    fn with_volume(settings: Value) -> Value {
+        make_config(
+            settings,
+            json!([
+                { "id": "A", "type": "internal", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300, "volume": 0.1 },
+                boundary("B", 1.0),
+            ]),
+            json!([branch(
+                "o",
+                "A",
+                "B",
+                json!({ "type": "orifice", "area": 0.001, "cd": 0.6 })
+            )]),
+        )
+    }
+
+    #[test]
+    fn rejects_a_step_count_above_the_limit() {
+        // The review's reproduction: 1e12 s / 1e-6 s = 1e18 steps.
+        let errs = validate(&fixed(1e-6, 1e12));
+        assert!(any(&errs, "more than the limit of 10000000"), "{errs:?}");
+    }
+
+    #[test]
+    fn accepts_exactly_the_limit_and_rejects_one_more() {
+        assert!(validate(&fixed(1.0, MAX_TRANSIENT_STEPS as f64)).is_empty());
+        assert!(any(
+            &validate(&fixed(1.0, MAX_TRANSIENT_STEPS as f64 + 1.0)),
+            "more than the limit"
+        ));
+    }
+
+    #[test]
+    fn non_finite_and_overflowing_ratios_are_rejected() {
+        assert_eq!(fixed_step_count(5.0, 0.01), Ok(500));
+        // endTime / dt overflows f64 → +inf.
+        assert!(matches!(
+            fixed_step_count(1e300, 1e-300),
+            Err(TransientStepCountError::NonFinite { .. })
+        ));
+        assert!(matches!(
+            fixed_step_count(f64::NAN, 0.1),
+            Err(TransientStepCountError::NonFinite { .. })
+        ));
+        assert!(matches!(
+            fixed_step_count(1.0, f64::INFINITY),
+            Err(TransientStepCountError::NonFinite { .. })
+        ));
+        // Finite but far beyond usize::MAX on any platform.
+        assert!(matches!(
+            fixed_step_count(1e30, 1.0),
+            Err(TransientStepCountError::TooMany { .. })
+        ));
+    }
+
+    #[test]
+    fn adaptive_stepping_has_no_step_count_limit() {
+        let cfg = with_volume(json!({
+            "mode": "transient", "timeStepping": "adaptive", "endTime": 1e12,
+            "adaptive": { "dtMin": 1e-9, "dtMax": 1.0, "relTol": 1e-3 },
+            "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.9
+        }));
+        assert!(validate(&cfg).is_empty(), "{:?}", validate(&cfg));
+    }
+
+    #[test]
+    fn the_solver_returns_a_typed_error_when_validation_is_bypassed() {
+        let cfg = decode_network_config(&fixed(1e-6, 1e12)).unwrap();
+        let err = solve_transient(&cfg, TransientOptions::default()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                SolverError::TransientSteps(TransientStepCountError::TooMany { .. })
+            ),
+            "{err}"
+        );
+    }
+}

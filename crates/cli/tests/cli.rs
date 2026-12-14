@@ -233,6 +233,29 @@ fn solve_refuses_an_invalid_model_with_exit_2() {
     assert!(out.stdout.is_empty());
 }
 
+/// A huge `endTime / dt` used to abort the process on a failed allocation
+/// ("memory allocation of 8000000000000000000 bytes failed"); it is now a
+/// validation error.
+#[test]
+fn an_excessive_transient_step_count_is_a_validation_error_with_exit_2() {
+    let out = run(&[
+        "solve",
+        "example:tank-blowdown",
+        "--set",
+        "settings.endTime=1e12",
+        "--set",
+        "settings.dt=1e-6",
+        "-q",
+    ]);
+    assert_eq!(out.code, 2, "stderr: {}", out.stderr);
+    assert!(out.stdout.is_empty());
+    assert!(
+        out.stderr.contains("more than the limit of 10000000"),
+        "stderr: {}",
+        out.stderr
+    );
+}
+
 #[test]
 fn unreadable_and_unparsable_input_exit_2() {
     assert_eq!(run(&["solve", "/definitely/not/here.fn"]).code, 2);

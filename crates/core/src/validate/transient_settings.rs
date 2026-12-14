@@ -4,8 +4,16 @@
 //! `maxOuterIterations` (checked in every mode so a typo is reported even
 //! when the model is solved steady).  `closureFluidState` is a closed enum
 //! here, so the TypeScript membership check has no counterpart.
+//!
+//! Rust-side addition: a non-finite `endTime`/`dt`, or a fixed step count
+//! `round(endTime / dt)` above [`MAX_TRANSIENT_STEPS`], is rejected here so
+//! it reaches the user as a normal validation message instead of a failed
+//! allocation (the TypeScript let a JS array grow until the tab hung).
 
 use crate::schema::{ResolvedNetworkConfig, SolveMode, TimeStepping};
+#[cfg(doc)]
+use crate::transient::MAX_TRANSIENT_STEPS;
+use crate::transient::fixed_step_count;
 
 pub fn validate_transient_settings(config: &ResolvedNetworkConfig) -> Vec<String> {
     let mut errors: Vec<String> = Vec::new();
@@ -55,6 +63,19 @@ pub fn validate_transient_settings(config: &ResolvedNetworkConfig) -> Vec<String
         None => errors.push("Transient mode requires settings.endTime".to_string()),
         Some(t) if t <= 0.0 => errors.push("settings.endTime must be positive".to_string()),
         Some(_) => {}
+    }
+    if settings.time_stepping == Some(TimeStepping::Adaptive) {
+        if let Some(t) = settings.end_time
+            && !t.is_finite()
+        {
+            errors.push(format!("settings.endTime must be finite (got {t})"));
+        }
+    } else if let (Some(dt), Some(t)) = (settings.dt, settings.end_time)
+        && !(dt <= 0.0)
+        && !(t <= 0.0)
+        && let Err(e) = fixed_step_count(t, dt)
+    {
+        errors.push(e.to_string());
     }
 
     errors
