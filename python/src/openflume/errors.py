@@ -60,6 +60,18 @@ class CoreError(OpenFLUMEError):
         super().__init__(message)
         self.kind = kind
 
+    @property
+    def js_type(self) -> str:
+        """Deprecated 0.4 name of :attr:`kind`; removed in 0.6."""
+        import warnings
+
+        warnings.warn(
+            "CoreError.js_type is deprecated, use CoreError.kind; it will be removed in openflume 0.6",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.kind
+
 
 class UnknownExampleError(OpenFLUMEError, KeyError):
     """No bundled example has the requested name."""
