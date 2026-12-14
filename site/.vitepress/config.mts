@@ -46,7 +46,8 @@ export default defineConfig({
   // Blog posts dated in the future, or marked `draft: true`, are left out of
   // the build. The site repository rebuilds hourly, so a post goes live on
   // its date without a manual push.
-  srcExclude: ["**/node_modules/**", ...unpublishedPosts()],
+  // docs/dev holds contributor-only specifications (not site pages).
+  srcExclude: ["**/node_modules/**", "dev/**", ...unpublishedPosts()],
   sitemap: { hostname: `${SITE}/` },
   ignoreDeadLinks: [/^https?:\/\/localhost/],
 
@@ -105,6 +106,8 @@ export default defineConfig({
 
   markdown: {
     math: true,
+    // Rhai (user components) is Rust-like; there is no Shiki grammar for it.
+    languageAlias: { rhai: "rust" },
     config(md) {
       // Rewrite relative links that escape docs/ into GitHub URLs.
       const defaultRender =
@@ -147,6 +150,7 @@ export default defineConfig({
         text: "More",
         items: [
           { text: "Examples gallery", link: "/examples" },
+          { text: "Command line", link: "/cli" },
           { text: "Python package", link: "/python" },
           { text: "Teaching with OpenFLUME", link: "/teach/" },
           { text: "Compare to GFSSP / SINDA", link: "/compare/" },
@@ -178,6 +182,7 @@ export default defineConfig({
           text: "Reference",
           items: [
             { text: "User's manual", link: "/user-manual" },
+            { text: "Command line", link: "/cli" },
             { text: "Python package", link: "/python" },
             { text: "Architecture", link: "/architecture" },
             { text: "Combustion", link: "/combustion" },
