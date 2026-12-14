@@ -15,7 +15,7 @@ use serde_json::Value;
 use super::super::persistence::{KEY_CONFIG, Storage};
 
 /// Where the unreadable autosave text is kept.  A second failure never
-/// overwrites an earlier backup (see [`backup_raw`]).
+/// overwrites an earlier backup.
 pub const KEY_CONFIG_UNREADABLE: &str = "fluids-network-config-v1.unreadable";
 
 /// The lenient decode gives up after this many dropped fields: a document that
