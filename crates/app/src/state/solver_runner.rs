@@ -53,6 +53,9 @@ pub trait SolveBackend {
     fn poll(&mut self) -> Vec<JobEvent>;
     /// Ask `job` to stop.  The job still ends with a terminal event.
     fn cancel(&mut self, job: u64);
+    /// Get ready for a first job ahead of time (the web worker downloads and
+    /// instantiates its own copy of the wasm).  Default: nothing to do.
+    fn prewarm(&mut self) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -81,6 +84,11 @@ impl SolverRunner {
     /// A runner that solves synchronously inside `submit`.
     pub fn inline() -> Self {
         SolverRunner::new(Box::new(InlineBackend::default()))
+    }
+
+    /// See [`SolveBackend::prewarm`].
+    pub fn prewarm(&mut self) {
+        self.backend.prewarm();
     }
 
     pub fn is_busy(&self) -> bool {

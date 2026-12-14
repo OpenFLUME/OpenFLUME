@@ -32,6 +32,7 @@ mod clipboard;
 mod edit;
 mod library;
 mod place;
+mod recovery;
 mod results;
 mod session;
 mod structural;
@@ -48,6 +49,7 @@ use openflume_core::variants::{apply_variant, diff_variant};
 
 pub use clipboard::{CLIP_FORMAT, ClipPayload};
 pub use place::{Placement, blank_fluid_node, blank_solid_node};
+pub use recovery::{AutosaveRecovery, KEY_CONFIG_UNREADABLE};
 pub use results::{ResultsState, RunStatus, RunToFile};
 pub use session::{ModelFileError, parse_model_file};
 pub use structural::{DuplicateCounts, Reorderable};
@@ -160,6 +162,12 @@ pub struct Store {
     /// Screen-reader / status line of the last structural action.
     notice: String,
     persist_error: Option<String>,
+    /// Set at boot when the stored autosave did not decode (see
+    /// [`recovery`]); cleared by [`Store::dismiss_autosave_recovery`].
+    autosave_recovery: Option<AutosaveRecovery>,
+    /// Autosave is suspended so the unreadable autosave is not overwritten
+    /// before the user has acted on the recovery banner.
+    autosave_held: bool,
 
     pub view: ViewState,
     pub prefs: Prefs,
@@ -173,10 +181,9 @@ impl Store {
     /// and layout-normalised), else the empty default.
     pub fn boot(storage: Box<dyn Storage>) -> Store {
         let prefs = Prefs::load(storage.as_ref());
-        let persisted = storage
-            .get(KEY_CONFIG)
-            .and_then(|raw| openflume_core::config::decode_network_config_str(&raw).ok())
-            .map(|cfg| super::canvas_layout::normalize_canvas_layout(&cfg).into_owned());
+        let (persisted, recovery) = recovery::read_autosave(storage.as_ref(), now_millis());
+        let persisted =
+            persisted.map(|cfg| super::canvas_layout::normalize_canvas_layout(&cfg).into_owned());
         let had_persisted = persisted.is_some();
         let base = persisted.unwrap_or_else(default_config);
         let token = had_persisted
@@ -187,7 +194,10 @@ impl Store {
                 let _ = storage.set(KEY_DOCUMENT, &token);
                 token
             });
-        Store::with_document(storage, prefs, base, token)
+        let mut store = Store::with_document(storage, prefs, base, token);
+        store.autosave_held = recovery.is_some();
+        store.autosave_recovery = recovery;
+        store
     }
 
     /// A store holding `base` exactly as given (no layout normalisation, no
@@ -220,6 +230,8 @@ impl Store {
             document_token: token,
             notice: String::new(),
             persist_error: None,
+            autosave_recovery: None,
+            autosave_held: false,
             view: ViewState::default(),
             prefs,
             results: Default::default(),
@@ -300,6 +312,20 @@ impl Store {
     pub fn persist_error(&self) -> Option<&str> {
         self.persist_error.as_deref()
     }
+    /// The unreadable-autosave record from boot, until dismissed.
+    pub fn autosave_recovery(&self) -> Option<&AutosaveRecovery> {
+        self.autosave_recovery.as_ref()
+    }
+    /// True while autosave is suspended to protect an unreadable autosave.
+    pub fn autosave_held(&self) -> bool {
+        self.autosave_held
+    }
+    /// The user acted on the recovery banner: forget it and resume autosave
+    /// (the next commit overwrites the original key; the backup key stays).
+    pub fn dismiss_autosave_recovery(&mut self) {
+        self.autosave_recovery = None;
+        self.autosave_held = false;
+    }
     pub fn can_undo(&self) -> bool {
         !self.past.is_empty()
     }
@@ -378,6 +404,10 @@ impl Store {
     /// Write the file through the injected storage (see the autosave policy in
     /// [`super::persistence`]).
     fn autosave(&mut self) {
+        self.release_autosave_hold_on_user_action();
+        if self.autosave_held {
+            return;
+        }
         let result = serde_json::to_string(&self.base)
             .map_err(|e| StorageError(e.to_string()))
             .and_then(|json| self.storage.set(KEY_CONFIG, &json));
@@ -387,6 +417,21 @@ impl Store {
     /// Persist the current file now (explicit; every commit already does).
     pub fn persist(&mut self) {
         self.autosave();
+    }
+
+    /// Every autosave follows a user action (an edit, undo, New, Load, …): the
+    /// user choosing to work on the open model.  Once the unreadable autosave is safe under its backup
+    /// key, that choice resumes autosave; without a backup only an explicit
+    /// dismissal of the banner does (the original key is then the only copy).
+    fn release_autosave_hold_on_user_action(&mut self) {
+        if self.autosave_held
+            && self
+                .autosave_recovery
+                .as_ref()
+                .is_some_and(|r| r.backup_key.is_some())
+        {
+            self.autosave_held = false;
+        }
     }
 
     /// Common tail for every config mutation (see the module docs).  `cfg` is
@@ -497,13 +542,17 @@ fn resolve_active(
     apply_variant(base, Store::spec_of(base, id))
 }
 
+fn now_millis() -> u64 {
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn mint_document_token() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let millis = web_time::SystemTime::now()
-        .duration_since(web_time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+    let millis = now_millis();
     // Two tokens minted in the same millisecond still differ.
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     super::ids::new_document_token(

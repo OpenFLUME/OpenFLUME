@@ -2,8 +2,8 @@
 
 Python API for [OpenFLUME](https://github.com/OpenFLUME/OpenFLUME), an open-source
 thermal-fluid network solver for steady and transient analysis of propulsion feed
-systems, cryogenic lines, and tank pressurization, with real-fluid properties from
-CoolProp.
+systems, cryogenic lines, and tank pressurization, with real-fluid properties from a
+pure-Rust port of CoolProp's Helmholtz equations of state.
 
 ```bash
 pip install openflume            # add [numpy,pandas] for array/DataFrame output
@@ -11,8 +11,13 @@ pip install openflume            # add [numpy,pandas] for array/DataFrame output
 
 No other installation is needed: the wheel contains the solver core (Rust, the same
 code as the app and the command-line tool) as a native extension, with no runtime
-dependencies. Wheels are published for Linux, macOS and Windows and work with every
-CPython from 3.10.
+dependencies. Wheels are published for Linux x86_64/aarch64 (glibc and musl), macOS
+arm64/x86_64 and Windows x86_64, and work with every CPython from 3.10.
+
+On any other platform (Windows ARM64, ppc64le, Pyodide, ...) there is no 0.5 wheel and
+no sdist, so pip silently installs **0.4.1**, the old Node.js-based package with a
+different API. Require `openflume>=0.5` to get an error instead, or build from a
+checkout (below).
 
 ## Quick start
 
@@ -61,9 +66,18 @@ is documented in [docs/cli.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/
 
 ```bash
 openflume validate model.fn
-openflume solve model.fn -o result.json
+openflume solve model.fn --json -o result.json
 openflume info
 ```
+
+The binary also installs an `openflume` command. The shared subcommands accept the same
+options (`MODEL` may be `example:SLUG` or `-`; `solve -o/--out --json --compact --mode -q`,
+`validate --json`), so scripts work with either; pass `--json` to `solve`, since the
+binary prints a summary without it. `python -m openflume` always runs this one.
+
+Upgrading from 0.4: the `session=` keyword, `Session`, `default_session()`, `shutdown()`,
+`BridgeError` and `CoreError.js_type` still work for this release, with a
+`DeprecationWarning`, and are removed in 0.6.
 
 ## Notes
 

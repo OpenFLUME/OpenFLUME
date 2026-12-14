@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from . import _openflume as _native
+from ._compat import UNSET, ignore_session
 from .errors import ParseError
 from .results import SteadyResult, TransientResult, make_result
 from .sweep import SweepResult, make_sweep_result
@@ -30,32 +31,37 @@ class Network:
     :meth:`from_json` or :func:`openflume.example`.
     """
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: dict[str, Any], *, session: Any = UNSET) -> None:
+        ignore_session(session, "Network")
         if not isinstance(config, dict):
             raise TypeError(f"config must be a dict, got {type(config).__name__}")
         self.config = config
 
     # construction -----------------------------------------------------------
     @classmethod
-    def from_dict(cls, config: dict[str, Any]) -> Network:
+    def from_dict(cls, config: dict[str, Any], *, session: Any = UNSET) -> Network:
         """Wrap a deep copy of ``config``."""
+        ignore_session(session, "Network.from_dict")
         return cls(copy.deepcopy(config))
 
     @classmethod
-    def from_json(cls, text: str) -> Network:
+    def from_json(cls, text: str, *, session: Any = UNSET) -> Network:
+        ignore_session(session, "Network.from_json")
         return cls(json.loads(text))
 
     @classmethod
-    def from_text(cls, text: str, *, source: str | None = None) -> Network:
+    def from_text(cls, text: str, *, source: str | None = None, session: Any = UNSET) -> Network:
         """Parse the ``.fn`` text format (what the app's Save writes)."""
+        ignore_session(session, "Network.from_text")
         res = _native.parse_text(text)
         if res["config"] is None or res["errors"]:
             raise ParseError(res["errors"], source)
         return cls(res["config"])
 
     @classmethod
-    def load(cls, path: PathLike) -> Network:
+    def load(cls, path: PathLike, *, session: Any = UNSET) -> Network:
         """Load a ``.fn`` text model or a ``.json`` config from disk."""
+        ignore_session(session, "Network.load")
         p = Path(path)
         text = p.read_text(encoding="utf-8")
         if p.suffix.lower() == ".json" or (p.suffix.lower() != ".fn" and text.lstrip().startswith("{")):
@@ -223,18 +229,21 @@ def _sweep_parameters(parameters: Mapping[str, Any] | Sequence[tuple[str, Any]])
     return out
 
 
-def load(path: PathLike) -> Network:
+def load(path: PathLike, *, session: Any = UNSET) -> Network:
     """Load a ``.fn`` or ``.json`` model file."""
+    ignore_session(session, "load")
     return Network.load(path)
 
 
-def examples() -> list[str]:
+def examples(*, session: Any = UNSET) -> list[str]:
     """Names of the example models bundled with the package."""
+    ignore_session(session, "examples")
     return [e["name"] for e in _native.examples()]
 
 
-def example(name: str) -> Network:
+def example(name: str, *, session: Any = UNSET) -> Network:
     """One of the bundled example models, by name (``"Tank blowdown"``) or slug (``"tank-blowdown"``)."""
+    ignore_session(session, "example")
     return Network(_native.example(name))
 
 
@@ -251,13 +260,16 @@ def solve(
     mode: SolveMode | None = None,
     *,
     progress: ProgressCallback | None = None,
+    session: Any = UNSET,
 ) -> SteadyResult | TransientResult:
     """Solve a :class:`Network`, a config dict, or a model file path."""
+    ignore_session(session, "solve")
     return _as_network(model).solve(mode, progress=progress)
 
 
-def validate(model: Network | dict[str, Any] | PathLike) -> list[str]:
+def validate(model: Network | dict[str, Any] | PathLike, *, session: Any = UNSET) -> list[str]:
     """Validation errors for a :class:`Network`, config dict, or model file path."""
+    ignore_session(session, "validate")
     return _as_network(model).validate()
 
 

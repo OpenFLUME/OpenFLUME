@@ -222,12 +222,12 @@ operation as [`openflume.sweep`](python.md#parallel-sweeps).
 ## serve
 
 ```bash
-openflume serve                              # dist/ and library/components on http://127.0.0.1:4174
+openflume serve                              # crates/app/dist and library/components on http://127.0.0.1:4174
 openflume serve --dir dist --library ~/my-components --port 8080
 ```
 
 `serve` is a small local server for the **web build** (the wasm app that
-`cd crates/app && trunk build --release` writes to `dist/`) that also exposes a
+`cd crates/app && trunk build --release` writes to `crates/app/dist/`) that also exposes a
 component-library directory over a JSON API. It replaces `scripts/serve.ts`.
 The editor does not need it: the desktop app reads the library directory
 itself, and the web build currently uses its four bundled components plus the
@@ -236,11 +236,19 @@ rather than calling `/api/library`. The API is for other clients and scripts.
 
 | Option                  | Env                   | Default              |                                                 |
 | ----------------------- | --------------------- | -------------------- | ----------------------------------------------- |
-| `--dir DIR`             | `DIST_DIR`            | `dist`               | Static directory (the web build)                |
-| `--library DIR`         | `LIBRARY_DIR`         | `library/components` | Component library root (`*.component.rhai`)     |
-| `--host ADDR`           | `HOST`                | `127.0.0.1`          | Bind address                                    |
+| `--dir DIR`             | `DIST_DIR`            | see below            | Static directory (the web build)                |
+| `--library DIR`         | `LIBRARY_DIR`         | see below            | Component library root (`*.component.rhai`)     |
+| `--host ADDR`           | `OPENFLUME_HOST`      | `127.0.0.1`          | Bind address                                    |
 | `--port N`              | `PORT`                | `4174`               | 1–65535                                         |
 | `--allow-remote-writes` | `ALLOW_REMOTE_WRITES` | off                  | Allow component creation on a non-loopback bind |
+
+Without `--dir`, the static root is `./dist` if it contains an `index.html`,
+else `crates/app/dist` of the OpenFLUME checkout that contains the current
+directory, else `./dist`. Without `--library`, the library is
+`library/components` of that checkout, else of the current directory. So
+`openflume serve` works from anywhere inside a checkout once the web build
+exists. The bind address is not read from the generic `HOST` variable, which
+shells and containers often set to the machine name.
 
 **Static files.** GET/HEAD. Extension-less paths fall back to `index.html` (the
 single-page app shell). The real path of every served file, after resolving
@@ -282,7 +290,10 @@ address, a hostname) disables creation with 403 unless
 `--allow-remote-writes`/`ALLOW_REMOTE_WRITES=1` is given, because a component
 is code (sandboxed Rhai; see [usercode.md](usercode.md)) and anyone who can
 reach the port could add one. Discovery and static serving stay read-only
-either way. Unrecognised host spellings fail closed. Server errors are logged
+either way. Unrecognised host spellings fail closed. On a loopback bind, a
+request whose `Host` header does not name a loopback host (`localhost`,
+127.0.0.0/8, `[::1]`), or has no `Host`, is refused with 403 on every route;
+this stops a web page from reaching the server through DNS rebinding. Server errors are logged
 to the terminal and answered with a generic message; paths and OS error
 details never reach the client.
 

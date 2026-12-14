@@ -23,7 +23,9 @@ are Rhai scripts that run in the core's sandbox (no file or network access).
 
 from __future__ import annotations
 
-from . import _openflume
+from typing import Any
+
+from . import _compat, _openflume
 from .errors import (
     ConfigDecodeError,
     CoreError,
@@ -40,6 +42,13 @@ from .results import SteadyResult, TransientResult
 from .sweep import SweepResult
 
 __version__: str = _openflume.version()
+
+
+def __getattr__(name: str) -> Any:
+    # 0.4's Session / default_session / shutdown / BridgeError, with a
+    # DeprecationWarning, until 0.6 (see openflume._compat).
+    return _compat.deprecated_attribute(name)
+
 
 __all__ = [
     "__version__",

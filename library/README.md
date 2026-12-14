@@ -13,7 +13,7 @@ app and the library API from the same process (no proxy involved):
 
 ```bash
 cd crates/app && trunk build --release && cd ../..   # static site in crates/app/dist
-cargo run --release -p openflume-cli -- serve --dir crates/app/dist
+cargo run --release -p openflume-cli -- serve      # finds crates/app/dist itself
 ```
 
 Then open the printed URL (default <http://127.0.0.1:4174/>). For editing the
@@ -73,7 +73,7 @@ Constraints (enforced, not conventions):
 - Wrong `Content-Type` → `415`; malformed JSON or invalid fields → `400`;
   a body that stalls mid-upload → `408` (the read is time-limited).
 - The library directory is created automatically if it doesn't exist yet.
-- On a **non-loopback bind** (any `HOST` other than 127.0.0.0/8, `::1`, or
+- On a **non-loopback bind** (any `--host`/`OPENFLUME_HOST` other than 127.0.0.0/8, `::1`, or
   `localhost` — including `0.0.0.0`) this endpoint is **disabled** (`403`)
   unless `ALLOW_REMOTE_WRITES=1` is set; see the trust model below.
 
@@ -82,8 +82,8 @@ Constraints (enforced, not conventions):
 | Variable              | Default                     | Meaning                                                           |
 | --------------------- | --------------------------- | ----------------------------------------------------------------- |
 | `PORT`                | `4174`                      | Listening port                                                    |
-| `HOST`                | `127.0.0.1`                 | Bind address (localhost only!)                                    |
-| `DIST_DIR`            | `dist`                      | Static build directory (`--dir`)                                  |
+| `OPENFLUME_HOST`      | `127.0.0.1`                 | Bind address (localhost only!)                                    |
+| `DIST_DIR`            | `crates/app/dist`           | Static build directory (`--dir`; see docs/cli.md)                 |
 | `LIBRARY_DIR`         | `library/components`        | Component library root (`--library`)                              |
 | `ALLOW_REMOTE_WRITES` | _(unset)_                   | Set `1` to re-enable the creation endpoint on a non-loopback bind |
 

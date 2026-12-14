@@ -60,6 +60,7 @@ pub struct StudioApp {
     repeat: Option<RepeatDialogState>,
     split: Option<SplitDialogState>,
     issues_open: bool,
+    about_open: bool,
     component_editor: Option<ComponentEditorState>,
     library_open: bool,
     library_notice: Option<String>,
@@ -79,6 +80,8 @@ pub struct StudioApp {
     /// Errors shown in a dismissible banner ("Failed to load file: …").
     banner: Vec<String>,
     startup_done: bool,
+    /// The solver backend has been asked to warm up (see `update`).
+    solver_prewarmed: bool,
     started: web_time::Instant,
     /// Test hook: set to press the command-palette shortcut etc. is not needed;
     /// kept public for the smoke tests that inspect the shell.
@@ -106,6 +109,7 @@ impl StudioApp {
             repeat: None,
             split: None,
             issues_open: false,
+            about_open: false,
             component_editor: None,
             library_open: false,
             library_notice: None,
@@ -121,6 +125,7 @@ impl StudioApp {
             sweep_ui: SweepUi::default(),
             banner: Vec::new(),
             startup_done: false,
+            solver_prewarmed: false,
             started: web_time::Instant::now(),
             frames: 0,
         }
@@ -747,6 +752,15 @@ impl StudioApp {
                 ui.ctx()
                     .open_url(egui::OpenUrl::new_tab("https://openflume.github.io/"));
             }
+            if icon_button(
+                ui,
+                Icon::Info,
+                "About OpenFLUME — version, licence and credits",
+            )
+            .clicked()
+            {
+                self.about_open = true;
+            }
             ui.separator();
             self.run_controls(ui);
             let pill = health_pill(
@@ -780,6 +794,36 @@ impl StudioApp {
                         .color(theme::DANGER),
                 )
                 .on_hover_text(e);
+            }
+        });
+    }
+
+    /// The unreadable-autosave notice: what happened, a download of the
+    /// original text, and the dismissal that resumes autosave.
+    fn autosave_recovery_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(recovery) = self.store.autosave_recovery() else {
+            return;
+        };
+        for line in recovery.banner_lines(self.store.autosave_held()) {
+            ui.horizontal_wrapped(|ui| {
+                icon_label(ui, Icon::Warning, &line, theme::WARN);
+            });
+        }
+        let raw = recovery.raw.clone();
+        ui.horizontal_wrapped(|ui| {
+            if icon_text_button(ui, Icon::Download, "Download original autosave").clicked() {
+                match self.platform.save_text(
+                    "openflume-unreadable-autosave.json",
+                    &raw,
+                    "JSON",
+                    "json",
+                ) {
+                    SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
+                    SaveOutcome::Saved(_) | SaveOutcome::Cancelled => {}
+                }
+            }
+            if icon_text_button(ui, Icon::Close, "Dismiss and resume autosave").clicked() {
+                self.store.dismiss_autosave_recovery();
             }
         });
     }
@@ -961,6 +1005,14 @@ impl eframe::App for StudioApp {
             self.start_run(ctx);
         }
         self.ensure_controller(ctx);
+        // After the first frame has painted, so the page shows before the
+        // worker's wasm download competes with it.
+        if !self.solver_prewarmed && self.frames >= 2 {
+            self.solver_prewarmed = true;
+            if let Some(run) = self.run.as_ref() {
+                run.prewarm();
+            }
+        }
         if let Some(run) = self.run.as_mut() {
             run.poll(&mut self.store);
         }
@@ -1026,6 +1078,12 @@ impl eframe::App for StudioApp {
                         self.banner.clear();
                     }
                 });
+        }
+
+        if self.store.autosave_recovery().is_some() {
+            egui::TopBottomPanel::top("autosave-recovery")
+                .frame(theme::bar_frame(theme::with_alpha(theme::WARN, 30)))
+                .show(ctx, |ui| self.autosave_recovery_banner(ui));
         }
 
         let tab = self.store.view.active_tab;
@@ -1192,6 +1250,9 @@ impl eframe::App for StudioApp {
         }
         if self.issues_open && dialogs::issues(ctx, &mut self.store, &issues) {
             self.issues_open = false;
+        }
+        if self.about_open && dialogs::about(ctx) {
+            self.about_open = false;
         }
         if let Some(view) = self.model_view
             && !model_views::show(

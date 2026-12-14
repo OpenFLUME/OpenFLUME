@@ -35,9 +35,19 @@ Python (openflume)  ── direct calls ──▶  openflume._openflume (native,
                                              real-fluid EOS, examples, Rhai sandbox
 ```
 
-- **Wheel.** One `abi3` wheel per platform (Linux, macOS, Windows) covers every
-  CPython from 3.10. It is about 5 MB (most of it the fluid data) and has no
-  dependencies; numpy and pandas are optional extras.
+- **Wheel.** One `abi3` wheel per platform covers every CPython from 3.10. It
+  is about 5 MB (most of it the fluid data) and has no dependencies; numpy and
+  pandas are optional extras. Wheels are published for Linux x86_64 and
+  aarch64 (manylinux and musllinux, so Alpine too), macOS arm64 and x86_64, and
+  Windows x86_64.
+- **Other platforms.** There is no source distribution, so on a platform
+  without a wheel (Windows ARM64, ppc64le, s390x, 32-bit, Pyodide, ...)
+  `pip install openflume` cannot install 0.5 and instead quietly resolves to
+  **0.4.1**, the last pure-Python release, which drives the old TypeScript
+  core through Node.js and has a different API. Check with
+  `python -c "import openflume; print(openflume.__version__)"`, pin
+  `openflume>=0.5` to make pip fail loudly instead, or build from a checkout
+  (see [Development](#development)).
 - **Version.** The wheel version is the Cargo workspace version (`openflume.__version__`
   equals `openflume._openflume.version()`), so the CLI, the extension and the
   wheel always agree.
@@ -155,6 +165,30 @@ package installs. The full `openflume` binary (`convert`, `sweep`, `fluids`,
 `examples`, `serve`, `--set`) is a separate build of the same core:
 see [cli.md](cli.md). The two use the same exit codes: 0 success, 1 not
 converged, 2 invalid input.
+
+Both install a command called `openflume`, and whichever comes first on
+`PATH` wins. The shared subcommands accept the same spellings, so a script
+written against that subset works with either: `MODEL` may be a file, `-`
+(stdin) or `example:SLUG`; `solve` takes `-o/--out`, `--json`, `--compact`,
+`--mode` and `-q`; `validate` takes `--json`. The one difference is `solve`
+without `--json`: the Python command prints the JSON result, the binary a
+summary, so pass `--json` in scripts. `python -m openflume` always runs the
+Python command, and `openflume --version` tells them apart (the binary's
+`--help` lists `convert`, `sweep` and `serve`).
+
+### Upgrading from 0.4
+
+0.4 ran the TypeScript core in a Node.js subprocess. For one release, 0.5
+keeps the old names working with a `DeprecationWarning`; they are removed in
+0.6:
+
+- the `session=` keyword is accepted and ignored by every function and
+  constructor that took it;
+- `Session`, `default_session()` and `shutdown()` are no-ops;
+- `BridgeError` exists but is never raised;
+- `CoreError.js_type` returns `CoreError.kind`.
+
+`find_node()` and the Node.js runtime are gone.
 
 ## Parallel sweeps
 

@@ -467,3 +467,116 @@ mod save_embeds {
         assert_eq!(saved.borrow()[0].1, app.store.model_text());
     }
 }
+
+#[test]
+fn an_unreadable_autosave_raises_a_banner_with_download_and_dismiss() {
+    use egui_kittest::kittest::Queryable;
+    use openflume_app::state::persistence::{KEY_CONFIG, MemoryStorage, Storage};
+    let storage = MemoryStorage::default();
+    storage.set(KEY_CONFIG, "{ not json").unwrap();
+    let platform = TestPlatform::default();
+    let saved = platform.saved.clone();
+    let app = StudioApp::with_store(Box::new(platform), Store::boot(Box::new(storage)));
+    let mut h = harness(app);
+    h.run_steps(2);
+    h.get_by_label("Download original autosave").click();
+    h.run_steps(2);
+    assert_eq!(
+        saved.borrow().last().map(|(_, text)| text.as_str()),
+        Some("{ not json"),
+        "the download is the stored text, byte for byte"
+    );
+    h.get_by_label("Dismiss and resume autosave").click();
+    h.run_steps(2);
+    assert!(h.state().store.autosave_recovery().is_none());
+    assert!(h.query_by_label("Download original autosave").is_none());
+}
+
+/// Counts `prewarm` calls; otherwise the inline solver.
+struct CountingBackend(
+    openflume_app::state::solver_runner::InlineBackend,
+    std::rc::Rc<std::cell::Cell<u32>>,
+);
+
+impl openflume_app::state::solver_runner::SolveBackend for CountingBackend {
+    fn spawn(&mut self, job: openflume_app::state::solve::RunJob) -> Result<(), String> {
+        self.0.spawn(job)
+    }
+    fn poll(&mut self) -> Vec<openflume_app::state::solver_runner::JobEvent> {
+        self.0.poll()
+    }
+    fn cancel(&mut self, job: u64) {
+        self.0.cancel(job)
+    }
+    fn prewarm(&mut self) {
+        self.1.set(self.1.get() + 1);
+    }
+}
+
+struct PrewarmPlatform(TestPlatform, std::rc::Rc<std::cell::Cell<u32>>);
+
+impl openflume_app::platform::Platform for PrewarmPlatform {
+    fn storage(&self) -> Box<dyn openflume_app::state::persistence::Storage> {
+        self.0.storage()
+    }
+    fn save_text(
+        &self,
+        n: &str,
+        c: &str,
+        f: &str,
+        e: &str,
+    ) -> openflume_app::platform::SaveOutcome {
+        self.0.save_text(n, c, f, e)
+    }
+    fn request_open_model(&self, ctx: &egui::Context) {
+        self.0.request_open_model(ctx)
+    }
+    fn take_opened(&self) -> Option<Result<openflume_app::platform::OpenedFile, String>> {
+        self.0.take_opened()
+    }
+    fn startup_args(&self) -> openflume_app::platform::StartupArgs {
+        self.0.startup_args()
+    }
+    fn solver_backend(
+        &self,
+        _wake: openflume_app::platform::Waker,
+    ) -> Box<dyn openflume_app::state::solver_runner::SolveBackend> {
+        Box::new(CountingBackend(Default::default(), self.1.clone()))
+    }
+}
+
+#[test]
+fn the_solver_backend_is_prewarmed_once_after_the_first_frame() {
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let platform = PrewarmPlatform(TestPlatform::default(), count.clone());
+    let mut h = harness(StudioApp::with_store(
+        Box::new(platform),
+        Store::in_memory(),
+    ));
+    h.run_steps(5);
+    assert_eq!(count.get(), 1, "once, without a Run");
+}
+
+#[test]
+fn the_about_box_credits_coolprop() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(app_with(Store::in_memory()));
+    h.run_steps(2);
+    h.get_by_label("About OpenFLUME").click();
+    h.run_steps(2);
+    for line in openflume_app::ui::dialogs::ABOUT_CREDITS {
+        h.get_by_label(line);
+    }
+    assert!(
+        openflume_app::ui::dialogs::ABOUT_CREDITS
+            .iter()
+            .any(|l| l.contains("CoolProp") && l.contains("Bell et al."))
+    );
+    h.get_by_label(&format!("OpenFLUME {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label(&format!("OpenFLUME {}", env!("CARGO_PKG_VERSION")))
+            .is_none()
+    );
+}

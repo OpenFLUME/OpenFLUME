@@ -4,7 +4,9 @@ name: Deploy demo
 # wasm32) to GitHub Pages at https://openflume.github.io/OpenFLUME/, the same
 # address as the TypeScript demo. Deploys only after CI has passed on main:
 # a red main must never reach the published demo; `workflow_dispatch` remains
-# for a deliberate manual push.
+# for a deliberate manual push. CI holds the lint, fast-test, web and package
+# jobs only; the hours-long scientific tier is its own workflow
+# (scientific.yml) and does not delay a deploy.
 #
 # `#example=<slug>` deep links need no server support: the app reads the URL
 # fragment itself. The base path comes from `--public-url`; the worker and

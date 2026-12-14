@@ -12,7 +12,8 @@
 //! Native storage writes atomically (temp file + rename) so a crash mid-write
 //! cannot corrupt the autosave.  A failed write is not fatal: it is recorded
 //! (`Store::persist_error`) and surfaced by the UI, and the in-memory model is
-//! unaffected.
+//! unaffected.  An autosave that does not decode at boot is backed up and
+//! never silently overwritten (see `store::recovery`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;

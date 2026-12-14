@@ -869,7 +869,7 @@ fn http_get(port: u16, path: &str) -> String {
     s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     write!(
         s,
-        "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
     )
     .unwrap();
     let mut out = String::new();
@@ -915,6 +915,114 @@ fn serve_starts_serves_and_stops() {
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
     assert!(page.contains("<title>hello</title>"));
     assert!(list.contains("p.component.rhai"), "{list}");
+}
+
+/// Spawn `openflume serve` on a free port; `None` if it never listened.
+fn spawn_serve(dir: &std::path::Path, envs: &[(&str, &str)]) -> (std::process::Child, u16, bool) {
+    let port = free_port();
+    let bin = assert_cmd::cargo::cargo_bin!("openflume");
+    let mut cmd = StdCommand::new(bin);
+    cmd.args(["serve", "--port", &port.to_string()])
+        .current_dir(dir)
+        .env_remove("OPENFLUME_HOST")
+        .env_remove("DIST_DIR")
+        .env_remove("LIBRARY_DIR")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().unwrap();
+    let mut up = false;
+    for _ in 0..100 {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            up = true;
+            break;
+        }
+        if let Ok(Some(_)) = child.try_wait() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    (child, port, up)
+}
+
+#[test]
+fn serve_ignores_the_generic_host_variable() {
+    let tmp = TempDir::new().unwrap();
+    // Containers export HOST as a machine name; binding to it would fail
+    // or expose the server.
+    let (mut child, _, up) = spawn_serve(tmp.path(), &[("HOST", "no-such-host.invalid")]);
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(up, "serve must bind 127.0.0.1 regardless of HOST");
+}
+
+#[test]
+fn serve_reads_openflume_host() {
+    let tmp = TempDir::new().unwrap();
+    let (mut child, _, up) = spawn_serve(tmp.path(), &[("OPENFLUME_HOST", "no-such-host.invalid")]);
+    let status = child.wait().unwrap();
+    assert!(!up);
+    assert_eq!(status.code(), Some(2));
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert!(
+        err.contains("cannot listen on no-such-host.invalid"),
+        "{err}"
+    );
+}
+
+#[test]
+fn serve_finds_the_trunk_build_from_the_repository_root() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("crates/app/dist")).unwrap();
+    std::fs::write(root.join("crates/app/Cargo.toml"), "").unwrap();
+    std::fs::write(
+        root.join("crates/app/dist/index.html"),
+        "<title>trunk</title>",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("library/components")).unwrap();
+    std::fs::write(root.join("library/components/q.component.rhai"), "// q\n").unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    // From the root and from a subdirectory of the checkout.
+    for cwd in [root.to_path_buf(), root.join("docs")] {
+        let (mut child, port, up) = spawn_serve(&cwd, &[]);
+        let page = up.then(|| http_get(port, "/"));
+        let list = up.then(|| http_get(port, "/api/library"));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(up, "server did not start in {}", cwd.display());
+        assert!(page.unwrap().contains("<title>trunk</title>"));
+        assert!(list.unwrap().contains("q.component.rhai"));
+    }
+}
+
+#[test]
+fn serve_without_a_build_warns_with_an_existing_doc() {
+    let tmp = TempDir::new().unwrap();
+    let (mut child, _, up) = spawn_serve(tmp.path(), &[]);
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(up);
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert!(err.contains("trunk build --release"), "{err}");
+    assert!(err.contains("crates/app/README.md"), "{err}");
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(repo.join("crates/app/README.md").is_file());
 }
 
 #[test]

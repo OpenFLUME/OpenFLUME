@@ -224,7 +224,7 @@ pub fn icon_button_colored(
 }
 
 /// An icon button that can be switched off without a nested `Ui` (see
-/// [`compact`]): when `enabled` is false it is dimmed and never reports a click.
+/// `compact`): when `enabled` is false it is dimmed and never reports a click.
 pub fn icon_button_state(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
     let color = if enabled {
         theme::TEXT_1
@@ -290,7 +290,7 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
 }
 
 /// A button with a leading icon and a text label.  The accessible label is just
-/// `text`, so tests and screen readers see "Save", not "<glyph>  Save".
+/// `text`, so tests and screen readers see "Save", not "`<glyph>  Save`".
 pub fn icon_text_button(ui: &mut Ui, icon: Icon, text: &str) -> Response {
     icon_text_button_with(ui, icon, text, None, None)
 }

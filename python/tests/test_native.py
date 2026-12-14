@@ -44,7 +44,8 @@ def test_license_copy_matches_the_repository_license():
 
 
 def test_no_node_runtime_is_involved():
-    assert not hasattr(of, "Session")
+    # `Session` survives only as a deprecated no-op (test_compat.py).
+    assert "Session" not in of.__all__
     assert not (Path(of.__file__).parent / "_js").exists()
 
 
