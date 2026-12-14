@@ -131,99 +131,149 @@ Read `AGENTS.md` first. Then:
 
 ## Pending tests
 
-Ported tests that are ignored until a dependency lands (remove the line when
-re-enabled):
+Status after the solver / transient / capillary / controller-runtime / continuation port: every
+solver-dependent case that was an ignored stub is now a live test. What is still not ported or not
+live is listed here; remove a line when it lands.
 
-- `tests/closure_params.rs` — 4 Swamee–Jain plumbing cases (pending `components`: `darcy_friction_factor`, `Pipe`, `Bend`);
-  4 end-to-end cases (pending `transient`, `solver::build_solver_context`; `solid_properties` is ported).
-  `structural_exclusion…` now asserts smuggled keys are rejected at decode (the persisted `schema::ClosureParams` is
-  `deny_unknown_fields`; the TypeScript resolver dropped them silently).
-  (The 4 convection plumbing cases run against recorded real-fluid properties, with `*_live` twins
-  `#[ignore = "pending: heos adapter"]`; the `H_RELAX`/`FALLBACK_H_FLOOR` assertions are in the
-  structural-exclusion case.)
-- `tests/outer_cycle.rs` — `fires_on_a_periodic_outer_orbit_and_leaves_the_result_bit_identical`: pending `transient`.
-- `tests/diagnostics.rs` — slow chilldown baseline (pending `transient`; stays `#[ignore = "slow: …"]`).
-  (`h_floor_clamp_counter_fires_when_the_clamp_binds…` runs on recorded properties + a `_live` twin.)
-- The `defineComponent compiler` block of `usercode.test.ts` is ported (rewritten for Rhai) in
-  `tests/usercode_sandbox.rs`.
+Not yet ported (TypeScript files with no Rust counterpart; all need only the ported solver, so they can be
+done mechanically):
 
-- `tests/param_bindings.rs` — solver/transient: 4 cases of `solver_equivalence`.
-- `tests/solid_property_time_varying.rs` — 13 stubs: solver (`probe_thermal_subsystem`/`solve_steady` time-table defence,
-  expression k in steady solves, thermal-subsystem Jacobian vs FD) and transient (expression cp enthalpy telescoping,
-  time-table cp/k cadence, adaptive time-table landing / rejected trials). The validate cases are live.
-- `tests/split_pipe.rs` — 3 solver stubs (10-way physics equivalence, elevation split mdot, heatedPipe outlet
-  temperature). Its `validate_network(got) == []` assertions (and those of `repeat.rs`, geometry, advisor) are live.
-- `tests/result_findings.rs` — `shipped_examples_stay_quiet` pending the steady solver.
-- `tests/fluid_assignment.rs` — `solver_context_cases` pending `solver::build_solver_context` (the `ctx.fluidAssignment`
-  cases of `coreCleanup.test.ts` / `multiFluid.test.ts`).
+- Scientific tier: `benchmarks.test.ts` (1738 lines), `twoPhaseFlow.test.ts` (1162), `ttWfNetwork.test.ts` (728; its
+  `evaluateTtWf` replay needs the `tt_wf` evaluator driven per accepted step).
+- `src/ui/tests/*` solver-driven suites (`chilldown*`, `examples`, `sanity-examples`, `gfssp-benchmarks`, `leeMartin`,
+  `nureth`, `cavitatingVenturi`): the shipped examples are covered by `tests/examples_golden.rs` (every example,
+  steady and transient, against TS results).
+- Report generators of `openflume-validation` (phase 2).
 
-- Physics models (`dar_hartwig`, `tt_wf`, `fluid_front`, `combustion`, `chemistry`) — the pure
-  correlations are tested now (`tests/dar_hartwig.rs`, `tt_wf.rs`, `fluid_front.rs`,
-  `combustion.rs`, `reacting_flow.rs`, plus the TS cross-check `tests/physics_golden.rs`).
-  The para-hydrogen inputs that the TS tests take from `RealFluid` are recorded in
-  `tests/golden/lh2_properties.json` (`gen_lh2_properties.ts`; vapor lookup tabulated and
-  linearly interpolated, `tests/support/lh2.rs`). `RealFluid` has landed, so the
-  `evaluate_*` tests could switch to live properties; the recorded numbers stay valid as
-  goldens. Still ignored:
-  - `tests/dar_hartwig.rs` — the 2 `bit_identity_of_existing_models`
-    cases (pending `solver` / `transient`); the LH2 chilldown smoke (pending `transient`). (The latch
-    state machine and the 3 `conductor_plumbing` cases run on recorded LH2 properties.)
-  - `tests/tt_wf.rs` — none (schema validation is live; the 2 `evaluate_convection_h` cases run on recorded LH2
-    properties).
-  - `tests/fluid_front.rs` — 4 placeholder blocks: fixed-step, adaptive, reversal network runs and the
-    no-`fluidFront`-field backward-compatibility solve (pending `transient`); schema validation is live. (The 6 local heat-gate cases run on
-    recorded LH2 properties.)
-  - `tests/combustion.rs` — thruster / transient junction (pending `solver`, `transient`); junction
-    validation is live.
-  - `tests/reacting_flow.rs`, `species_transport.rs`, `chemistry_sub_step_failure.rs` (pending
-    `transient`/`solver`): the TS cases are solver-level; the chemistry model-level equivalents run in
-    `reacting_flow.rs`. `species_validation.rs` and `validate_reactions.rs` are live.
+Still ignored on purpose:
 
-### Pending: real fluids (`RealFluid` port)
+- `tests/examples_golden.rs` — two `slow:` cases (`cryogenic-line-cooldown` 2.7 s release,
+  `lox-rp-1-thruster-transient-startup` 8 s release; both pass with `--include-ignored`).
+- `tests/real_fluid_golden.rs::exactly_at_the_critical_pressure_agrees_with_typescript` (a finding in `crates/heos`):
+  at a pressure bit-equal to `p_critical()` the HmassP flash refuses (Nitrogen, ParaHydrogen, Methane …) or silently
+  returns `T = Tc` for a hotter state (Water); one ulp above it is exact again. Re-enable when heos handles
+  `p == p_critical`.
 
-- `tests/real_fluid.rs` (scientific) — 5 network cases (water pipe network, N₂ orifice ×2, N₂ tank blowdown vs RK4,
-  CO₂ energy mixing: `solver`/`transient`), the two-phase error through solver init (`solver`), 3 `validate` cases.
-- `tests/real_fluid_kinetic_energy.rs` (3) and `tests/real_fluid_transonic.rs` (4): whole-network solves — `validate`,
-  `solver`, `transient`. `tests/property_fallback_certification.rs` (3): `solveStateStep` certification — `solver`
-  (the cascade itself is `tests/safe_props.rs`).
-- `tests/real_fluid_golden.rs::exactly_at_the_critical_pressure_agrees_with_typescript` (ignored, a finding in
-  `crates/heos`): at a pressure bit-equal to `p_critical()` the HmassP flash refuses (Nitrogen, ParaHydrogen, Methane …)
-  or silently returns `T = Tc` for a hotter state (Water); one ulp above it is exact again. Re-enable when heos
-  handles `p == p_critical` (the adapter routes `P >= Pc` to the same flash the TypeScript used).
-- The `evaluate_*` cases of `dar_hartwig.rs` / `tt_wf.rs` could now switch from the recorded LH2 tables to live
-  `RealFluid("ParaHydrogen")` properties (the tables stay valid as goldens); `closure_params.rs`'s HeatedPipe case still
-  waits for `correlations`.
+Notes on the re-enabled cases:
 
-### Pending: fluids / components / user components (this port)
+- The `*_live` real-fluid twins (`tests/correlations.rs`, `closure_params.rs`, `diagnostics.rs`) run on the live
+  `openflume-heos` model; the recorded-fluid goldens stay valid as TS goldens.
+- `tests/dar_hartwig.rs::miropolskii_two_phase_transient_reproduces_exact_pre_change_digits`: the water/wall traces
+  keep the TS 16-ulp bar; the heat-transfer / pressure / quality traces use 1e-12 relative because CoolProp's exact
+  floating-point path is not bit-reproducible by `openflume-heos` (measured worst 3.4e-14 relative).
+- `tests/diagnostics.rs` baseline chilldown (TS `RUN_SLOW`, ~125 s) is a normal-tier test here (< 1 s).
+- `tests/core_cleanup.rs`: the closure-isolation case of `coreCleanup.test.ts` relies on JS closures over a mutable
+  `let`; Rhai functions cannot capture mutable state, so it holds by construction and is not ported. The
+  fluid-stub boundary-update cases use real EOS states (a two-phase-dome failure for the atomicity case).
+- `tests/property_fallback_certification.rs` replaces the TS `vi.mock` of `safeStatePH` with the thread-local hook
+  `solver::props::set_fabricate_next_last_resort`; `chemistry_sub_step_failure.rs` uses
+  `solver::step::set_force_chemistry_failure` the same way.
+- `tests/derived_properties.rs`: the TS "no flow area" case drops `area` from a `resistance`; the typed schema requires
+  it, so an inline user component stands in.
+- Not ported (unrepresentable): TS "throws on an unknown component type" — the typed schema rejects `type: "banana"`
+  at decode time.
+- Validation crate: `tests/support/mod.rs` now points the solver seam at `openflume_core::solver::solve_steady` /
+  `transient::solve_transient`; all 34 formerly ignored V&V solve cases pass unchanged.
+- `HeatedPipe` seam: `components::heated_pipe::MiropolskiiPipeH`; `ConstructEnv::new` passes
+  `correlations::miropolskii_pipe_h` (the failing `miropolskii_pipe_h_stub` remains for component tests that must
+  not need a fluid).
 
-Network-level cases stay as `#[ignore]` stubs naming the TS case; port their bodies when the
-dependency lands.
+### Solver port (`solver`, `transient`, `capillary`, `controller_runtime`, `continuation`)
 
-- `tests/mixed_eos.rs` (3 solves): pending `solver`, `transient`; the unlike-EOS validation cases are live.
-  (`clamp_to_valid_ph.rs` and `fluid_capabilities.rs` are live on `RealFluid`.)
-- `tests/components.rs::pending` (13): `components.test.ts`/`components2.test.ts` network cases
-  (Bend/AreaChange/FlowSource/Regulator/gas-orifice/HeatedPipe networks): pending `solver`/`transient`.
-  Their single-branch analogues are active, solved by bisection on the component's own momentum
-  balance.
-- `tests/dynamic_check_valve.rs` (2): transient network cases — pending `transient`.
-- `tests/area_change_reversal.rs` (2), `tests/orifice_reverse_flow.rs` (5): pending `solver`/
-  `transient` (the `realFluid` variants need `RealFluid`, now available).
-- `tests/rect_channel.rs` (4): Wheatstone bridge, single-channel results (`velocity`/`reynolds`),
-  zero-flow-secant bypass, the formula-bound-geometry solve — `solver`.
-- `tests/capillary_channel.rs` (16): all dynamic cases (`capillary::CapillaryNetwork`, `transient`),
-  steady/Jacobian probes (`solver`). Validation and text format are live. `capillary.rs` holds only
-  `initial_node_wetness` so far (needed by validation); the dynamic `CapillaryNetwork` (meniscus events,
-  fill-state advance, `commit`/`onNodeWetted`) lands with the solver/transient port.
-- `tests/cavitating_venturi.rs` (scientific; 4): the three N₂O network cases (`solver`); validation
-  is live; the N₂O transition-smoothness case runs on `RealFluid`. The component cases run against an analytic stand-in `RealFluidApi`.
-- `tests/declarative_components.rs::pending` (4): `usercodeIntegration` solver cases (the validation block,
-  and `logic validation additions`, are live).
-- `HeatedPipe` seam: `components::heated_pipe::MiropolskiiPipeH`; `ConstructEnv::new` now passes
-  `correlations::miropolskii_pipe_h` (the failing `miropolskii_pipe_h_stub` remains for component
-  tests that must not need a fluid). `heated_pipe_miropolskii_branch_honours_…` is enabled in
-  `tests/closure_params.rs`.
-- Not ported (unrepresentable): TS "throws on an unknown component type" — the typed schema rejects
-  `type: "banana"` at decode time.
+**API.** `solver::{solve_steady(&NetworkConfig, SteadyOptions) -> SolverResult<SteadyResult>, solve_state_step,
+SolveStepOptions, SolveStepResult, CancelToken, build_solver_context, create_initial_state, build_logic_scope,
+probe_jacobians, probe_thermal_subsystem, component_pressure_drop}`;
+`transient::{solve_transient(&cfg, TransientOptions { on_progress, progress_interval, should_abort, cancel }),
+apply_boundary_conditions, advance/snapshot/restore_stateful_components}`;
+`continuation::{solve_with_continuation, seed_config_from_result}`;
+`controller_runtime::{ControllerRuntime, create_controller_runtime, controller_result_fields}`;
+`capillary::CapillaryNetwork`. Cancellation is cooperative: the cancel token is checked per Newton iteration and per
+time step; progress callbacks carry the partial trajectory. `StepState` is index-based (node index = `config.nodes`
+order); the residual is written once, generic over `Scalar` (`f64` / `Dual`), with the few genuine scalar/dual
+differences preserved (`Scalar::HAS_DERIVATIVE`); instanceof cases are `MomentumClosure` classifications made once at
+context build.
+
+**Golden comparison** (`tests/examples_golden.rs`, per-array scale floor `scale·1e-6`; steady/real-fluid noise-branch
+and residual fields are reported, not asserted; analytic cases assert iteration counts). All 52 fast cases pass at
+their tolerance; 2 are `slow:`-ignored and pass with `--include-ignored`. Release build, one core:
+
+| example | max rel err | at | iteration counts | Rust ms | TS ms |
+|---|---|---|---|---|---|
+| `capillary-circuit-stop-plus-trigger-valve` | 1.042e-14 | .branches.B1.dP[205] | match | 14.0 | 80.5 |
+| `chilldown-default` | 2.567e-9 | .conductors.cond8.heatRate[32] | match | 456.9 | 2354.0 |
+| `chilldown-n10-adaptive-end200` | 9.351e-10 | .conductors.conv6.heatFlux[32] | match | 192.4 | 960.3 |
+| `chilldown-n10-fixed-dt1-end200` | 2.440e-9 | .conductors.cond5.heatRate[172] | match | 143.5 | 735.7 |
+| `chilldown-n15-dt1-end300` | 3.263e-9 | .conductors.cond12.heatRate[242] | match | 334.9 | 1564.8 |
+| `chilldown-n15-p3e6-dt2-end200` | 2.017e-9 | .conductors.conv5.heatFlux[91] | match | 441.9 | 2555.1 |
+| `chilldown2p-default` | 1.164e-12 | .conductors.conv2.heatFlux[185] | match | 201.5 | 436.0 |
+| `chilldown2p-n2-l6-ttwf-dt2.5-end5` | 3.949e-12 | .conductors.cond1.heatRate[2] | match | 19.0 | 34.3 |
+| `chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5` | 5.199e-14 | .nodes.f1.quality[1] | match | 10.8 | 17.6 |
+| `chilldown2p-n3-l60.96-p0.4257e6-dt10-end300` | 1.933e-13 | .nodes.f1.quality[21] | match | 350.2 | 581.8 |
+| `chilldown2p-n3-lh2-darr-hartwig-p74.97psia-dt5-end150` | 6.504e-8 | .conductors.cond2.heatFlux[18] | match | 273.9 | 1789.2 |
+| `chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200` | 8.167e-8 | .conductors.cond2.heatRate[19] | match | 118.7 | 291.8 |
+| `chilldown2p-n4-l60.96-p0.5169e6-dt15-end300` | 2.625e-12 | .conductors.cond1.heatFlux[8] | match | 367.4 | 661.5 |
+| `chilldown2p-nbs-satLN2-P86.73-flow-n3-end60` | 6.549e-14 | .branches.pipe0.dynamicPressure[12] | match | 191.7 | 577.5 |
+| `chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60` | 4.541e-13 | .nodes.f1.enthalpy[7] | match | 196.1 | 539.0 |
+| `chilldown2p-nbs-subLN2-P61.74-flow-n3-end60` | 6.963e-13 | .nodes.f1.enthalpy[8] | match | 407.4 | 977.8 |
+| `chilldown2p-nbs-subLN2-P74.97-flow-n3-end100` | 6.906e-8 | .nodes.f2.enthalpy[15] | 1 differ | 605.9 | 1332.4 |
+| `cryogenic-line-chilldown-two-phase` | 1.164e-12 | .conductors.conv2.heatFlux[185] | match | 167.8 | 451.1 |
+| `cryogenic-line-cooldown` | 2.129e-10 | .conductors.conv12.heatRate[3] | match | 2675.6 | 16680.0 |
+| `entrapped-air-line` | 2.020e-15 | .branches.valve.dynamicPressure[146] | match | 91.3 | 635.0 |
+| `extension-cryo-tank-vent-control-transient` | 5.345e-11 | .branches.vent.dynamicPressure[32] | 6 differ | 28.2 | 69.2 |
+| `gfr-steady-default` | 5.695e-16 | .branches.riser.dynamicPressure | match | 2.9 | 10.0 |
+| `gfr-steady-helium` | 0.000e0 | — | match | 2.5 | 6.6 |
+| `gfr-steady-p1.05e4-d0.05-segregated` | 9.908e-16 | .nodes.HX_OUT.internalEnergy | match | 0.7 | 1.6 |
+| `gfr-steady-p1.5e5-d0.05` | 0.000e0 | — | match | 0.9 | 2.3 |
+| `gfr-steady-p2.1e4-d0.05-segregated` | 6.025e-13 | .branches.conn_bot.dynamicPressure | match | 0.6 | 1.6 |
+| `gfr-steady-p3e5-d0.05` | 4.306e-16 | .branches.riser.dynamicPressure | match | 0.9 | 4.9 |
+| `gfr-transient-default` | 1.201e-14 | .branches.conn_bot.dynamicPressure[98] | match | 80.0 | 553.5 |
+| `gfssp-ex13-conduction-rod` | 0.000e0 | — | match | 6.6 | 12.4 |
+| `gfssp-ex5-water-water-hx` | 0.000e0 | — | match | 3.4 | 8.6 |
+| `gfssp-n2-n2-counterflow-hx` | 0.000e0 | — | match | 8.8 | 32.7 |
+| `heated-pipe-with-radiating-wall-conjugate-ht` | 0.000e0 | — | match | 0.4 | 1.3 |
+| `lee-martin-alpha0.55-dt0.01-end4` | 5.849e-16 | .branches.p1.dP[43] | match | 81.9 | 567.1 |
+| `lee-martin-default` | 2.020e-15 | .branches.valve.dynamicPressure[146] | match | 86.0 | 595.2 |
+| `lee-martin-dt0.003-end4` | 6.307e-16 | .branches.p1.dP[194] | match | 263.5 | 1929.2 |
+| `lee-martin-dt0.01-end4` | 2.020e-15 | .branches.valve.dynamicPressure[146] | match | 91.0 | 568.2 |
+| `lee-martin-pr3.5-dt0.01-end4` | 6.052e-16 | .branches.p1.dP[101] | match | 97.8 | 576.4 |
+| `lh2-tank-no-vent-fill` | 9.620e-8 | .conductors.wallCond2.heatRate[10] | match | 229.0 | 500.7 |
+| `lox-rp-1-thruster-combustor` | 0.000e0 | — | match | 653.7 | 4767.7 |
+| `lox-rp-1-thruster-transient-startup` | 2.620e-4 | .branches.seg1.dP[1] | match | 7917.3 | 64137.5 |
+| `nitrous-oxide-cavitating-venturi-steady` | 4.673e-16 | .nodes.outlet.entropy | match | 0.2 | 2.3 |
+| `nitrous-oxide-cavitating-venturi` | 2.258e-12 | .nodes.c3.quality[1] | match | 10.2 | 31.8 |
+| `pump-startup` | 1.468e-16 | .branches.pipe1.dP[24] | match | 9.7 | 38.3 |
+| `sanity-conduction-ladder-cooldown` | 1.663e-16 | .branches.dummy_pipe.massFlux[1] | match | 4.1 | 10.4 |
+| `sanity-equal-t-mixing` | 0.000e0 | — | match | 0.1 | 0.2 |
+| `sanity-flow-split` | 4.497e-16 | .branches.p1.dP | match | 0.1 | 0.4 |
+| `sanity-hydrostatic-column` | 0.000e0 | — | match | 0.1 | 0.4 |
+| `sanity-orifice-hand-calc` | 0.000e0 | — | match | 0.1 | 3.5 |
+| `sanity-tank-equalization` | 0.000e0 | — | match | 18.3 | 76.3 |
+| `spacecraft-radiator-panel-ammonia-loop-heat-pipe` | 8.611e-10 | .conductors.ax2.heatFlux | match | 9.4 | 1023.0 |
+| `tank-blowdown` | 0.000e0 | — | match | 15.0 | 56.2 |
+| `three-pipe-junction` | 1.734e-16 | .branches.b2.dP | match | 0.2 | 1.6 |
+| `water-distribution-network` | 0.000e0 | — | match | 1.6 | 7.0 |
+| `water-water-counterflow-heat-exchanger` | 0.000e0 | — | match | 3.6 | 8.7 |
+
+Tolerances: analytic cases 1e-9 relative (many are bit-exact); real-fluid cases 1e-7…1e-9 (CoolProp vs `openflume-heos`
+1-ulp differences amplified by the Newton solves). Documented exceptions (each lives next to its assertion):
+
+- `chilldown-*` analytic-correlation cases use 1e-8 (libm vs V8 `pow`/`log10` ulp differences from step 2 on).
+- `lox-rp-1-thruster-transient-startup` uses 1e-3 (the transient is tolerance-limited; components' dual Jacobians
+  differ by 1 ulp; iteration counts match) and is `slow:`-ignored.
+- `chilldown2p-n3-lh2-darr-hartwig…` allows extra f0 `cp/k/a/mach` differences (`enthalpy_pq` 1-ulp dome-edge finding).
+- `chilldown2p-nbs-subLN2-P74.97…` compares only the first 16 samples: a dome-edge bifurcation at t = 75→80 s
+  (finding: the two EOS implementations take different branches at a saturation-edge state).
+- `extension-cryo-tank-vent-control-transient` reports (does not assert) the per-step Newton counts: 6 steps differ by ±1
+  (real fluid); `chilldown2p-nbs-subLN2-P74.97…` has 1 differing count after the bifurcation noted above.
+
+**Deviations from the TypeScript** (all deliberate): errors are typed (`SolverError`), not thrown strings (messages
+verbatim where tests match them); test hooks replace `vi.mock` (`solver::step::set_force_chemistry_failure`,
+`solver::props::set_fabricate_next_last_resort`); `FN_DEBUG_OUTER` env var mirrors the TS debug print; additive schema
+fields (`NodeStateProperties.cv`, `TransientNodeResult.phase`) and `fluid_assignment::{named, set_named}`.
+
+**Performance** (table above, wall time of the solve): the Rust solvers are 1.6×–109× faster than the TS
+`wallTimeMs` (median ≈ 3.9×; e.g. `lox-rp-1-thruster-combustor` 651 ms vs 4768 ms, `cryogenic-line-cooldown`
+2.7 s vs 16.7 s, `lox-rp-1-thruster-transient-startup` 7.9 s vs 64.1 s).
 
 ### Validation port (`validate`, `logic_runtime`)
 
@@ -276,22 +326,9 @@ N₂ Miropolskii two-phase + single-phase + closure reach + `miropolskii_pipe_h`
 plumbing + latch machine, TT-WF plumbing + accepted-step lifecycle + counters, fluid-front gate sweep,
 R21 external-transport custom h).
 
-- Live twins, all `#[ignore = "pending: heos adapter"]` (use `support::corr::live`, i.e.
-  `create_fluid_model(RealFluid, …)`; they run unchanged once the adapter is wired into
-  `fluids::create_real_fluid`): `tests/correlations.rs` (k spot checks ×2, DB hand calc, custom≡DB,
-  Miropolskii hand calc ×2, single-phase fallback), `tests/closure_params.rs` (`*_live` ×4),
-  `tests/diagnostics.rs` (`h_floor_…_live`). When the adapter lands, also regenerate nothing: the
-  recordings stay valid as TS goldens.
-- `tests/correlations.rs` (scientific) — pending `solver`: DB steady solve, custom≡DB solve, two-phase
-  Miropolskii solve, liquid-phase Miropolskii solve, constant-h series solve; pending `transient`:
-  mini chilldown.
-- `tests/custom_correlation.rs` — validation cases are live; pending `solver`: literal-h
-  equivalence, generic-scope solve, unknown-identifier solve, failing-expression solve,
-  `build_solver_context` compile-once ×2 (use `Arc::ptr_eq` on `CustomExpressionCache` entries);
-  pending `transient`: `t`-tracking transient. The compile-cache memoisation itself is tested directly.
-- `tests/external_transport.rs` — pending `solver` + heos adapter: the R21 wall-heated-tube solve (the 9
-  validation cases are live in `tests/external_transport_validation.rs`). (The correlation-level promise runs on recorded R21.)
-- `tests/chilldown_local_tsat.rs` (scientific) — 3 cases pending `transient` + heos adapter.
+- The live twins (`support::corr::live`) and the solver / transient cases of `tests/correlations.rs`,
+  `custom_correlation.rs`, `external_transport_validation.rs` (R21 wall-heated tube) and
+  `chilldown_local_tsat.rs` all run.
 - Seams for the solver port: `correlations::NodeFluidLookup` (per-node fluid; implement it for
   `fluid_assignment::FluidAssignment<SharedFluid>` as `self.node(id).ok()`), `CorrelationCtx`
   (owned by the solver context; `update_darr_hartwig_latches` / `update_tt_wf_states` take
@@ -336,8 +373,7 @@ All 18 modules of `src/validation/` are ported (`a1_engine`, `cavitation_hord`, 
   `lee_2012_from_result`, `hasan_result_from_result`, `predict_from_result`, …) and the combined function
   (`run_schumann_case`, `solve_a1`, `balance_a1`, `solve_mrs_panel`/`solve_mrs_leg_chained`, `vasilakis_2019`,
   `lee_2012`, `solve_hasan`, `evaluate_hord`, `predict`). To enable the pending tests, point `tests/support/mod.rs`
-  `solve_steady` / `solve_transient` (currently `Err("pending: solver port")`) at `openflume_core::solver` /
-  `transient`; then remove the `#[ignore]`s.
+  `solve_steady` / `solve_transient` at `openflume_core::solver` / `transient` (done).
 - **Deviations from TS** (all intentional): `NBS_TRACE_DATASET.generator` names the Rust loader; `read_registry` rejects a
   `set` outside primary/secondary/excluded (TS casts the string); `interpolate_trace_to_station` errors on a trace shorter
   than the first (TS reads `undefined`); `Feature`/`onsetThresholdK` is always present; `observed_orders` takes
@@ -349,15 +385,7 @@ All 18 modules of `src/validation/` are ported (`a1_engine`, `cavitation_hord`, 
   Hagen–Poiseuille brackets the measurement; Hasan analytic vs paper within 7.5 % (follows from the TS 0.5 % + 7 % bands);
   Lee time-grid collapse identity; artifact (`ttwf-trace-case@1`, `ttwf-fluid-front-trace-case@1`) JSON round trips.
 
-Pending (ignored `pending: solver port` / `pending: transient port`; 34 cases, bodies complete):
-
-- `tests/a1_engine.rs` — 2: baseline + balanced engine (`solve_a1`, `balance_a1`).
-- `tests/mrs_radiator.rs` — 3: panel/leg solves (heat/mass closure, hand-calc agreement, tolerance ladder, TP1A chain).
-- `tests/schumann_conjugate.rs` — 4 (transient): fast configuration, first-order convergence ×2, N ≥ 60 round-off-floor exit.
-- `tests/cavitation_hord.rs` (scientific) — 3: closure solves (+ a comparison with the TS solve in the golden).
-- `tests/choked_flow.rs` (scientific) — 7: nozzle regimes ×5, orifice ×2 (`predict`).
-- `tests/microfluidics.rs` (scientific) — 10: Vasilakis ×2, Tan–Takeuchi, Guermonprez, Reis ×3 (steady); Lee ×3 (transient).
-- `tests/tank_self_pressurization.rs` (scientific) — 5 (transient; one compares with the TS solve in the golden).
+All 34 solver / transient cases formerly ignored there are enabled and pass against the Rust solvers.
 
 ## Shared schema types
 
@@ -419,28 +447,28 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | `js_compat` (new)          | JS `Math.*`/`%`/`String(n)` semantics    | done   |
 | `fluids`                   | `fluids/*` (analytic models, mixtures, catalogue, clamps, `RealFluid` on `openflume-heos`) | done   |
 | `components`               | `components/*`, `componentFactory.ts`    | done (HeatedPipe boiling via seam, see below) |
-| `correlations`             | `correlations/*`, `correlations.ts`      | done (solver/validate/transient-level tests pending, see below) |
-| `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | done (model); correlation-wrapper/solver-level tests pending |
-| `combustion`, `chemistry`, `constants` | `combustion/*`, `chemistry.ts`, `constants.ts` | done (model); junction/solver-level tests pending |
-| `solid_properties`         | `solidProperties.ts`                     | done (solver-dependent tests pending) |
+| `correlations`             | `correlations/*`, `correlations.ts`      | done   |
+| `dar_hartwig`, `tt_wf`, `fluid_front` | same names                    | done   |
+| `combustion`, `chemistry`, `constants` | `combustion/*`, `chemistry.ts`, `constants.ts` | done   |
+| `solid_properties`         | `solidProperties.ts`                     | done   |
 | `fluid_assignment`         | `fluidAssignment.ts` (generic over the model type) | done   |
-| `param_bindings`, `formula_fields`, `geometry` | same names       | done (solver tests pending) |
-| `repeat`                   | `repeat.ts`                              | done (solver tests pending) |
+| `param_bindings`, `formula_fields`, `geometry` | same names       | done   |
+| `repeat`                   | `repeat.ts`                              | done   |
 | `validate`                 | `validate.ts`, `validate/*`              | done   |
-| `capillary`                | `capillary.ts`                           | wip (`initial_node_wetness` only; `CapillaryNetwork` with solver/transient) |
-| `logic_runtime`            | `logicRuntime.ts`                        | done (solver-driven lifecycle cases pending) |
-| `controller_runtime`       | `controllerRuntime.ts`                   | todo   |
-| `solver`                   | `solver.ts`, `solver/*`                  | todo   |
-| `transient`                | `transient.ts`, `transient/*`            | todo   |
-| `continuation`             | `continuation.ts`                        | todo   |
-| `model_advisor`, `result_findings` | same names                       | done (solver example tests pending) |
+| `capillary`                | `capillary.ts`                           | done (`CapillaryNetwork` + `initial_node_wetness`) |
+| `logic_runtime`            | `logicRuntime.ts`                        | done   |
+| `controller_runtime`       | `controllerRuntime.ts`                   | done   |
+| `solver`                   | `solver.ts`, `solver/*`                  | done (see "Solver port") |
+| `transient`                | `transient.ts`, `transient/*`            | done (see "Solver port") |
+| `continuation`             | `continuation.ts`                        | done   |
+| `model_advisor`, `result_findings` | same names                       | done   |
 
 ### Other crates
 
 | Rust                       | TypeScript                               | Status |
 | -------------------------- | ---------------------------------------- | ------ |
 | `examples/*.fn`            | `src/ui/examples.ts` + builders          | exported (+ TS goldens in `crates/core/tests/golden/`) |
-| `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| wip — phase 1 done (all modules, solver-free logic, tests, goldens); phase 2: report generators + solver-dependent tests |
+| `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| wip — phase 1 done (all modules, tests, goldens) and solver-dependent tests live; phase 2: report generators |
 | `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | todo |
 | `openflume-python`         | `python/`                                | todo   |
 | `openflume-app`            | `src/ui`, `src/App.tsx`                  | wip: phase A done (state, platform, model editor, Setup, text/table views, native + web builds); solve, results, sweeps, run history, 3D, component authoring pending. See `crates/app/README.md` |
