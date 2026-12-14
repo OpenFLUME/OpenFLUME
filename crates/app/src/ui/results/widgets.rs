@@ -4,6 +4,7 @@ use egui::{Color32, RichText, Ui};
 
 use crate::state::analysis_shell::RunStripTone;
 use crate::state::diary_presentation::DiaryOutcomeTone;
+use crate::ui::icons::{Icon, relabel};
 use crate::ui::theme;
 
 pub fn tone_color(tone: RunStripTone) -> Color32 {
@@ -63,30 +64,32 @@ pub fn disclosure<R>(
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     let mut out = None;
-    egui::Frame::new()
-        .stroke(theme::stroke(1.0, theme::LINE_1))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::same(6))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let arrow = if *open { "▾" } else { "▸" };
-                let r = ui.add(
-                    egui::Label::new(RichText::new(format!("{arrow} {title}")).strong())
-                        .sense(egui::Sense::click()),
-                );
-                if r.clicked() {
-                    *open = !*open;
-                }
-                if let Some((b, c)) = badge {
-                    pill(ui, b, c);
-                }
-            });
-            if *open {
-                ui.add_space(6.0);
-                out = Some(content(ui));
+    theme::card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let arrow = if *open {
+                Icon::CaretDown
+            } else {
+                Icon::CaretRight
+            };
+            let r = ui.add(
+                egui::Label::new(RichText::new(arrow.with(title)).strong())
+                    .sense(egui::Sense::click()),
+            );
+            relabel(&r, egui::WidgetType::CollapsingHeader, title, Some(*open));
+            if r.clicked() {
+                *open = !*open;
+            }
+            if let Some((b, c)) = badge {
+                pill(ui, b, c);
             }
         });
-    ui.add_space(8.0);
+        if *open {
+            ui.add_space(theme::SPACE_MD);
+            out = Some(content(ui));
+        }
+    });
+    ui.add_space(theme::SPACE_MD);
     out
 }
 

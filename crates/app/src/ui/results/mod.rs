@@ -33,6 +33,7 @@ use crate::state::selection::Selection;
 use crate::state::solve::{ProgressPayload, SolveOutput};
 use crate::state::store::{RunStatus, Store};
 use crate::state::units::QuantityKind;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 /// What the shell must do on the Results tab's behalf.
@@ -272,8 +273,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
         run_summary(ui, store, &shown, &display_config);
         if let SolveOutput::Transient(_) = &*shown
             && final_result.is_some()
-            && ui
-                .button("Download complete time series (CSV)")
+            && icon_text_button(ui, Icon::Download, "Download complete time series (CSV)")
                 .on_hover_text("Download t + every node pressure/temperature + every branch mass flow as one CSV (displayed units, captured-config provenance)")
                 .clicked()
             && let Some(text) = time_series_csv(&display_config, &shown, &store.prefs.units, &iso_now())
@@ -483,11 +483,10 @@ fn explorer_header(
         if is_live && running {
             pill(ui, "live", theme::INFO);
         }
-    });
-    ui.horizontal_wrapped(|ui| {
+        ui.add_space(theme::SPACE_SM);
+        ui.separator();
         let drawn = st_drawn(store, st, inventory);
-        if ui
-            .button("Export CSV")
+        if icon_text_button(ui, Icon::Csv, "Export CSV")
             .on_hover_text("This plot's channels, with provenance")
             .clicked()
         {
@@ -515,8 +514,7 @@ fn explorer_header(
                 ext: "csv",
             });
         }
-        if ui
-            .button("Export all")
+        if icon_text_button(ui, Icon::Download, "Export all")
             .on_hover_text("Every result channel, with provenance")
             .clicked()
         {
@@ -549,7 +547,7 @@ fn explorer_header(
             );
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(theme::SPACE_MD);
 }
 
 /// The active plot's drawn channels (what "Export CSV" writes).

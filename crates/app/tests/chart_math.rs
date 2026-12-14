@@ -99,3 +99,87 @@ fn chart_svg_is_self_contained_and_respects_hidden_series_and_theme() {
     // a NaN breaks the line instead of drawing to zero
     assert!(!svg.contains("NaN"));
 }
+
+#[test]
+fn axis_label_units_split_off_the_trailing_parenthesis() {
+    assert_eq!(split_unit("Pressure (kPa)"), ("Pressure", Some("kPa")));
+    assert_eq!(
+        split_unit("Distance along path (m)"),
+        ("Distance along path", Some("m"))
+    );
+    assert_eq!(split_unit("Element order"), ("Element order", None));
+    assert_eq!(split_unit("Heat (rate) (W)"), ("Heat (rate)", Some("W")));
+}
+
+#[test]
+fn log_axes_need_positive_data_and_gaps_replace_non_positive_samples() {
+    let ok: [&[f64]; 2] = [&[1.0, 10.0, 100.0], &[2.0, f64::NAN]];
+    assert!(log_scale_allowed(ok));
+    let signed: [&[f64]; 1] = [&[1.0, -1.0]];
+    assert!(!log_scale_allowed(signed));
+    let zeros: [&[f64]; 1] = [&[0.0, 0.0]];
+    assert!(!log_scale_allowed(zeros));
+    let l = log10_values(&[1.0, 100.0, 0.0, -5.0, f64::NAN]);
+    assert_eq!(l[0], 0.0);
+    assert!((l[1] - 2.0).abs() < 1e-12);
+    assert!(l[2].is_nan() && l[3].is_nan() && l[4].is_nan());
+}
+
+#[test]
+fn log_grid_has_decades_and_sub_decade_steps_only_on_a_short_span() {
+    let short = log_grid_marks(0.0, 2.0);
+    assert!(
+        short.contains(&(0.0, true))
+            && short.contains(&(1.0, true))
+            && short.contains(&(2.0, true))
+    );
+    assert!(
+        short
+            .iter()
+            .any(|(v, d)| !*d && (v - 2f64.log10()).abs() < 1e-12)
+    );
+    let long = log_grid_marks(-1.0, 6.0);
+    assert!(
+        long.iter().all(|(_, d)| *d),
+        "more than three decades: decades only"
+    );
+    assert_eq!(long.len(), 8);
+    assert!(log_grid_marks(3.0, 1.0).is_empty());
+}
+
+#[test]
+fn nice_steps_are_one_two_five_and_ticks_carry_enough_decimals() {
+    assert_eq!(nice_step_at_least(0.9), 1.0);
+    assert_eq!(nice_step_at_least(1.0), 1.0);
+    assert_eq!(nice_step_at_least(1.1), 2.0);
+    assert_eq!(nice_step_at_least(2.1), 5.0);
+    assert_eq!(nice_step_at_least(5.1), 10.0);
+    assert!((nice_step_at_least(0.03) - 0.05).abs() < 1e-15);
+    assert_eq!(tick_decimals(5.0), 0);
+    assert_eq!(tick_decimals(0.5), 1);
+    assert_eq!(tick_decimals(0.2), 1);
+    assert_eq!(tick_decimals(0.05), 2);
+}
+
+#[test]
+fn a_short_axis_gets_labelled_marks_every_five_kelvin_and_lighter_lines_between() {
+    // 14–27 K over ~13 base steps of 8 px: the old power-of-ten spacer labelled only 20.
+    let marks = nice_grid_marks(14.0, 27.0, 0.5, 6.0);
+    let major: Vec<f64> = marks
+        .iter()
+        .filter(|(_, s)| *s == 5.0)
+        .map(|(v, _)| *v)
+        .collect();
+    assert_eq!(major, vec![15.0, 20.0, 25.0]);
+    assert!(marks.iter().any(|(v, s)| *v == 16.0 && *s == 1.0));
+    assert!(nice_grid_marks(1.0, 1.0, 0.5, 6.0).is_empty());
+}
+
+#[test]
+fn plot_height_fills_about_sixty_percent_of_the_window_within_bounds() {
+    assert_eq!(default_plot_height(900.0, 2), 270.0);
+    assert_eq!(default_plot_height(400.0, 3), 150.0);
+    assert_eq!(default_plot_height(2000.0, 2), 280.0);
+    assert_eq!(default_plot_height(900.0, 1), 380.0f32.min(540.0));
+    assert_eq!(default_plot_height(900.0, 0), 380.0f32.min(540.0));
+}

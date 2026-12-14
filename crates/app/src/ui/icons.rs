@@ -141,6 +141,18 @@ impl Icon {
 
 /// Edge of the square icon-only buttons.
 pub const BUTTON_SIZE: f32 = 24.0;
+/// Edge of the small inline icon buttons (row actions).
+pub const SMALL_BUTTON_SIZE: f32 = 20.0;
+
+/// Run `add` with the tight padding icon buttons need (the default button
+/// padding would make a glyph button wider than its square).
+fn compact<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = egui::vec2(3.0, 3.0);
+        add(ui)
+    })
+    .inner
+}
 
 fn icon_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
@@ -181,26 +193,30 @@ pub fn icon_button_colored(
     if let Some(c) = color {
         text = text.color(c);
     }
-    let r = ui.add(
-        egui::Button::new(text)
-            .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
-            .frame_when_inactive(false),
-    );
+    let r = compact(ui, |ui| {
+        ui.add(
+            egui::Button::new(text)
+                .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
+                .frame_when_inactive(false),
+        )
+    });
     relabel(&r, WidgetType::Button, tooltip, None);
     tip(r, tooltip)
 }
 
 /// A small inline icon button for rows (remove, locate, rename).
 pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
-    let r = ui.add(
-        egui::Button::new(
-            RichText::new(icon.glyph())
-                .font(icon_font(13.0))
-                .color(theme::TEXT_2),
+    let r = compact(ui, |ui| {
+        ui.add(
+            egui::Button::new(
+                RichText::new(icon.glyph())
+                    .font(icon_font(13.0))
+                    .color(theme::TEXT_2),
+            )
+            .min_size(egui::vec2(SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE))
+            .frame_when_inactive(false),
         )
-        .min_size(egui::vec2(BUTTON_SIZE - 6.0, BUTTON_SIZE - 6.0))
-        .frame_when_inactive(false),
-    );
+    });
     relabel(&r, WidgetType::Button, tooltip, None);
     tip(r, tooltip)
 }
@@ -221,7 +237,7 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
             .fill(theme::with_alpha(theme::ACCENT, 110))
             .stroke(theme::stroke(1.0, theme::LINE_FOCUS));
     }
-    let r = ui.add(b);
+    let r = compact(ui, |ui| ui.add(b));
     relabel(&r, WidgetType::Button, tooltip, Some(on));
     tip(r, tooltip)
 }
@@ -277,5 +293,72 @@ pub fn paint(ui: &Ui, rect: egui::Rect, icon: Icon, size: f32, color: Color32) {
 pub fn icon_selectable(ui: &mut Ui, icon: Icon, selected: bool, text: &str) -> Response {
     let r = ui.selectable_label(selected, icon.with(text));
     relabel(&r, WidgetType::SelectableLabel, text, Some(selected));
+    r
+}
+
+/// An icon button that opens a menu or popover.  `keep_open` keeps the popup
+/// open while the user clicks inside it (sliders, check lists); otherwise a
+/// click on an entry closes it like a normal menu.
+pub fn icon_menu<R>(
+    ui: &mut Ui,
+    icon: Icon,
+    tooltip: &str,
+    keep_open: bool,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Response {
+    use egui::PopupCloseBehavior;
+    use egui::containers::menu::{MenuButton, MenuConfig};
+    let mut config = MenuConfig::new();
+    if keep_open {
+        config = config.close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    }
+    let button = egui::Button::new(
+        RichText::new(icon.glyph())
+            .font(icon_font(15.0))
+            .color(theme::TEXT_1),
+    )
+    .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
+    .frame_when_inactive(false);
+    let (r, _) = compact(ui, |ui| {
+        MenuButton::from_button(button)
+            .config(config)
+            .ui(ui, add_contents)
+    });
+    relabel(&r, WidgetType::Button, tooltip, None);
+    tip(r, tooltip)
+}
+
+/// A text menu button with a leading icon (`Examples`, `Export`).
+pub fn icon_text_menu<R>(
+    ui: &mut Ui,
+    icon: Icon,
+    text: &str,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Response {
+    let r = ui.menu_button(icon.with(text), add_contents).response;
+    relabel(&r, WidgetType::Button, text, None);
+    r
+}
+
+/// A series swatch: a short solid or dashed line (a hollow dash when the
+/// series is hidden).  Returns the allocated response.
+pub fn swatch(ui: &mut Ui, color: Color32, dashed: bool, hidden: bool) -> Response {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(20.0, 12.0), egui::Sense::hover());
+    let y = rect.center().y;
+    let (x0, x1) = (rect.left() + 1.0, rect.right() - 1.0);
+    let color = if hidden { theme::TEXT_3 } else { color };
+    let stroke = egui::Stroke::new(if hidden { 1.2_f32 } else { 2.6_f32 }, color);
+    if dashed {
+        let n = 3;
+        let seg = (x1 - x0) / (n as f32 * 2.0 - 1.0);
+        for i in 0..n {
+            let a = x0 + seg * (2 * i) as f32;
+            ui.painter()
+                .line_segment([egui::pos2(a, y), egui::pos2(a + seg, y)], stroke);
+        }
+    } else {
+        ui.painter()
+            .line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], stroke);
+    }
     r
 }
