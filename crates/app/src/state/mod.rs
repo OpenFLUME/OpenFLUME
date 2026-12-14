@@ -4,7 +4,10 @@
 
 pub mod canvas_geometry;
 pub mod canvas_layout;
+pub mod component_authoring;
+pub mod component_library;
 pub mod component_registry;
+pub mod component_trust;
 pub mod connection_geometry;
 pub mod connection_rules;
 pub mod entity_summary;
@@ -17,6 +20,7 @@ pub mod formula_binding;
 pub mod formula_completion;
 pub mod ids;
 pub mod js_fmt;
+pub mod library_scan;
 pub mod palette;
 pub mod persistence;
 pub mod problem_templates;

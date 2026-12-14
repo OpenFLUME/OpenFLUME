@@ -46,7 +46,10 @@ fn stable_stringify_canonicalises_negative_zero_and_prints_js_numbers() {
     // undefined (absent optionals are skipped by serde), so only -0 applies.
     assert_eq!(stable_stringify(&json!({ "b": -0.0 })), r#"{"b":0}"#);
     // JSON.stringify(1e-7) === "1e-7", JSON.stringify(2.0) === "2".
-    assert_eq!(stable_stringify(&json!([1e-7, 2.0, 1.5e21])), "[1e-7,2,1.5e+21]");
+    assert_eq!(
+        stable_stringify(&json!([1e-7, 2.0, 1.5e21])),
+        "[1e-7,2,1.5e+21]"
+    );
 }
 
 #[test]
@@ -202,7 +205,11 @@ fn example_hashes_equal_the_typescript_goldens() {
         );
         checked += 1;
     }
-    assert_eq!(checked, golden.as_object().unwrap().len(), "every golden entry is compared");
+    assert_eq!(
+        checked,
+        golden.as_object().unwrap().len(),
+        "every golden entry is compared"
+    );
 }
 
 /// The example's file name (`<slug>.fn`; slugs are the file stems).
