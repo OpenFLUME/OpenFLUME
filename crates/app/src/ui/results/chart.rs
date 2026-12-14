@@ -35,7 +35,8 @@ use crate::state::chart_math::{
 use crate::state::ids::safe_filename;
 use crate::state::selection::Selection;
 use crate::ui::icons::{
-    self, Icon, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle, relabel,
+    self, Icon, icon_button, icon_button_small, icon_button_state, icon_menu, icon_text_button,
+    icon_toggle, relabel,
 };
 use crate::ui::theme;
 
@@ -325,22 +326,45 @@ pub fn data_tools(
     {
         group_gap(ui);
         let last = c.count.saturating_sub(1);
-        ui.add_enabled_ui(c.index > 0, |ui| {
-            if icon_button(ui, Icon::StepBack, "Cursor to the first sample (Home)").clicked() {
-                out.cursor_move = Some(CursorMove::Home);
-            }
-            if icon_button(ui, Icon::CaretLeft, "Cursor one sample back (←)").clicked() {
-                out.cursor_move = Some(CursorMove::Left);
-            }
-        });
-        ui.add_enabled_ui(c.index < last, |ui| {
-            if icon_button(ui, Icon::CaretRight, "Cursor one sample forward (→)").clicked() {
-                out.cursor_move = Some(CursorMove::Right);
-            }
-            if icon_button(ui, Icon::StepForward, "Cursor to the last sample (End)").clicked() {
-                out.cursor_move = Some(CursorMove::End);
-            }
-        });
+        let (can_back, can_forward) = (c.index > 0, c.index < last);
+        if icon_button_state(
+            ui,
+            Icon::StepBack,
+            "Cursor to the first sample (Home)",
+            can_back,
+        )
+        .clicked()
+            && can_back
+        {
+            out.cursor_move = Some(CursorMove::Home);
+        }
+        if icon_button_state(ui, Icon::CaretLeft, "Cursor one sample back (←)", can_back).clicked()
+            && can_back
+        {
+            out.cursor_move = Some(CursorMove::Left);
+        }
+        if icon_button_state(
+            ui,
+            Icon::CaretRight,
+            "Cursor one sample forward (→)",
+            can_forward,
+        )
+        .clicked()
+            && can_forward
+        {
+            out.cursor_move = Some(CursorMove::Right);
+        }
+        if icon_button_state(
+            ui,
+            Icon::StepForward,
+            "Cursor to the last sample (End)",
+            can_forward,
+        )
+        .clicked()
+            && can_forward
+        {
+            out.cursor_move = Some(CursorMove::End);
+        }
         ui.label(
             RichText::new(&c.text)
                 .small()

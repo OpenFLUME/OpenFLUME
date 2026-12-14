@@ -147,13 +147,15 @@ pub const BUTTON_SIZE: f32 = 24.0;
 pub const SMALL_BUTTON_SIZE: f32 = 20.0;
 
 /// Run `add` with the tight padding icon buttons need (the default button
-/// padding would make a glyph button wider than its square).
+/// padding would make a glyph button wider than its square).  The padding is
+/// swapped in place rather than through `Ui::scope`: a nested `Ui` cannot wrap,
+/// and the toolbars of the Results tab are `horizontal_wrapped`.
 fn compact<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.scope(|ui| {
-        ui.spacing_mut().button_padding = egui::vec2(3.0, 3.0);
-        add(ui)
-    })
-    .inner
+    let old = ui.spacing().button_padding;
+    ui.spacing_mut().button_padding = egui::vec2(3.0, 3.0);
+    let r = add(ui);
+    ui.spacing_mut().button_padding = old;
+    r
 }
 
 fn icon_font(size: f32) -> FontId {
@@ -219,6 +221,34 @@ pub fn icon_button_colored(
     });
     relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
     tip(r, tooltip)
+}
+
+/// An icon button that can be switched off without a nested `Ui` (see
+/// [`compact`]): when `enabled` is false it is dimmed and never reports a click.
+pub fn icon_button_state(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
+    let color = if enabled {
+        theme::TEXT_1
+    } else {
+        theme::TEXT_3
+    };
+    let r = compact(ui, |ui| {
+        ui.add(
+            egui::Button::new(
+                RichText::new(icon.glyph())
+                    .font(icon_font(15.0))
+                    .color(color),
+            )
+            .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
+            .frame_when_inactive(false)
+            .sense(if enabled {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            }),
+        )
+    });
+    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
+    r.on_hover_text(tooltip)
 }
 
 /// A small inline icon button for rows (remove, locate, rename).

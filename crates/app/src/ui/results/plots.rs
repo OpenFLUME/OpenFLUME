@@ -33,9 +33,11 @@ use crate::ui::icons::{
 use crate::ui::{canvas_glyph, theme};
 
 /// Below this panel width the channel list folds above the plot.
-const NARROW_WIDTH: f32 = 760.0;
+const NARROW_WIDTH: f32 = 620.0;
 /// Width of the channel panel beside the plot.
 const PANEL_WIDTH: f32 = 320.0;
+/// The channel panel never gets narrower than this beside the plot.
+const PANEL_MIN_WIDTH: f32 = 240.0;
 /// Height of a row of the channel list.
 const ROW_HEIGHT: f32 = 22.0;
 
@@ -209,7 +211,7 @@ pub fn show(
         ui.add_space(theme::SPACE_SM);
         plot_column(ui, store, st, &fr, out);
     } else if st.panel_open {
-        let panel_w = PANEL_WIDTH.min(total_w * 0.4);
+        let panel_w = (total_w * 0.38).clamp(PANEL_MIN_WIDTH, PANEL_WIDTH);
         let gap = theme::SPACE_LG;
         let plot_w = total_w - panel_w - gap;
         ui.horizontal_top(|ui| {

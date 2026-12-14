@@ -1031,11 +1031,16 @@ impl eframe::App for StudioApp {
         let tab = self.store.view.active_tab;
         let mut outline_actions: Vec<ResultsAction> = Vec::new();
         if self.outline_open {
+            // A fifth of the window on small screens, never more than 250 px
+            // by default (the user's own resize is remembered by egui).
+            let outline_width = (ctx.content_rect().width() * 0.2).clamp(200.0, 250.0);
             egui::SidePanel::left("outline")
                 .frame(theme::dock_frame())
-                .default_width(250.0)
+                .default_width(outline_width)
                 .width_range(200.0..=420.0)
                 .show(ctx, |ui| {
+                    // Long names truncate instead of widening the dock.
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                     let sweeps: Vec<outline::SweepRow> = self
                         .sweep
                         .as_ref()
@@ -1053,6 +1058,7 @@ impl eframe::App for StudioApp {
                 .width_range(240.0..=560.0)
                 .resizable(true)
                 .show(ctx, |ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                     self.inspector_width = ui.available_width();
                     let fc = FieldCtx {
                         config: &config,

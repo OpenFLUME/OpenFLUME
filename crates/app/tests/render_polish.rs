@@ -86,23 +86,26 @@ fn render_polish() {
         h.state_mut().seed_plot_for_tests();
         shot(&mut h, &dir, &format!("{short}-results"));
     }
-    // A narrow window: the outline and inspector must not squeeze the content.
-    let mut store = Store::in_memory();
-    store.load_example(example_by_slug("tank-blowdown").unwrap().load().unwrap());
-    let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
-    let mut h = harness(app, 820.0, 700.0);
-    h.run_steps(3);
-    h.get_by_label("Run").click();
-    h.run_steps(8);
-    for (tab, name) in [
-        (AppTab::Config, "setup"),
-        (AppTab::Sweep, "sweep"),
-        (AppTab::Results, "results"),
-    ] {
-        h.state_mut().store.set_active_tab(tab);
-        if tab == AppTab::Results {
-            h.state_mut().seed_plot_for_tests();
+    // Narrow and mid-width windows: the outline and inspector must not squeeze
+    // the content, and the plot toolbar must wrap rather than overflow.
+    for (w, h, tag) in [(820.0, 700.0, "narrow"), (1000.0, 700.0, "mid")] {
+        let mut store = Store::in_memory();
+        store.load_example(example_by_slug("tank-blowdown").unwrap().load().unwrap());
+        let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+        let mut h = harness(app, w, h);
+        h.run_steps(3);
+        h.get_by_label("Run").click();
+        h.run_steps(8);
+        for (tab, name) in [
+            (AppTab::Config, "setup"),
+            (AppTab::Sweep, "sweep"),
+            (AppTab::Results, "results"),
+        ] {
+            h.state_mut().store.set_active_tab(tab);
+            if tab == AppTab::Results {
+                h.state_mut().seed_plot_for_tests();
+            }
+            shot(&mut h, &dir, &format!("{tag}-{name}"));
         }
-        shot(&mut h, &dir, &format!("narrow-{name}"));
     }
 }
