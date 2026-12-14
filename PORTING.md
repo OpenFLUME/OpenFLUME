@@ -153,8 +153,8 @@ Not yet ported:
 
 Still ignored on purpose:
 
-- `tests/examples_golden.rs` — two `slow:` cases (`cryogenic-line-cooldown` 2.7 s release,
-  `lox-rp-1-thruster-transient-startup` 8 s release; both pass with `--include-ignored`).
+- `tests/examples_golden.rs` — one `slow:` case (`cryogenic-line-cooldown` 2.7 s release; passes with
+  `--include-ignored`); `lox-rp-1-thruster-transient-startup` (8 s) runs in the scientific tier.
 - `tests/real_fluid_golden.rs::exactly_at_the_critical_pressure_agrees_with_typescript` (a finding in `crates/heos`):
   at a pressure bit-equal to `p_critical()` the HmassP flash refuses (Nitrogen, ParaHydrogen, Methane …) or silently
   returns `T = Tc` for a hotter state (Water); one ulp above it is exact again. Re-enable when heos handles
@@ -200,77 +200,107 @@ differences preserved (`Scalar::HAS_DERIVATIVE`); instanceof cases are `Momentum
 context build.
 
 **Golden comparison** (`tests/examples_golden.rs`, per-array scale floor `scale·1e-6`; steady/real-fluid noise-branch
-and residual fields are reported, not asserted; analytic cases assert iteration counts). All 52 fast cases pass at
-their tolerance; 2 are `slow:`-ignored and pass with `--include-ignored`. Release build, one core:
+and residual fields are reported, not asserted; iteration counts are asserted for every case, with the exemptions below;
+non-finite values must match by class — the TS dumper spells `"NaN"`, `"Infinity"`, `"-Infinity"` and keeps `null` for
+`undefined`, and `tests/support/js_value.rs` encodes the Rust result the same way). 52 cases run in the fast tier,
+`cryogenic-line-cooldown` is `slow:`-ignored (passes with `--include-ignored`) and `lox-rp-1-thruster-transient-startup`
+runs in the scientific tier. "asserted" is the per-case bar; max rel err / at / counts are measured on macOS arm64 (test
+profile, after the three port fixes listed below); Rust/TS ms are from the original release-build, one-core measurement:
 
-| example | max rel err | at | iteration counts | Rust ms | TS ms |
-|---|---|---|---|---|---|
-| `capillary-circuit-stop-plus-trigger-valve` | 1.042e-14 | .branches.B1.dP[205] | match | 14.0 | 80.5 |
-| `chilldown-default` | 2.567e-9 | .conductors.cond8.heatRate[32] | match | 456.9 | 2354.0 |
-| `chilldown-n10-adaptive-end200` | 9.351e-10 | .conductors.conv6.heatFlux[32] | match | 192.4 | 960.3 |
-| `chilldown-n10-fixed-dt1-end200` | 2.440e-9 | .conductors.cond5.heatRate[172] | match | 143.5 | 735.7 |
-| `chilldown-n15-dt1-end300` | 3.263e-9 | .conductors.cond12.heatRate[242] | match | 334.9 | 1564.8 |
-| `chilldown-n15-p3e6-dt2-end200` | 2.017e-9 | .conductors.conv5.heatFlux[91] | match | 441.9 | 2555.1 |
-| `chilldown2p-default` | 1.164e-12 | .conductors.conv2.heatFlux[185] | match | 201.5 | 436.0 |
-| `chilldown2p-n2-l6-ttwf-dt2.5-end5` | 3.949e-12 | .conductors.cond1.heatRate[2] | match | 19.0 | 34.3 |
-| `chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5` | 5.199e-14 | .nodes.f1.quality[1] | match | 10.8 | 17.6 |
-| `chilldown2p-n3-l60.96-p0.4257e6-dt10-end300` | 1.933e-13 | .nodes.f1.quality[21] | match | 350.2 | 581.8 |
-| `chilldown2p-n3-lh2-darr-hartwig-p74.97psia-dt5-end150` | 6.504e-8 | .conductors.cond2.heatFlux[18] | match | 273.9 | 1789.2 |
-| `chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200` | 8.167e-8 | .conductors.cond2.heatRate[19] | match | 118.7 | 291.8 |
-| `chilldown2p-n4-l60.96-p0.5169e6-dt15-end300` | 2.625e-12 | .conductors.cond1.heatFlux[8] | match | 367.4 | 661.5 |
-| `chilldown2p-nbs-satLN2-P86.73-flow-n3-end60` | 6.549e-14 | .branches.pipe0.dynamicPressure[12] | match | 191.7 | 577.5 |
-| `chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60` | 4.541e-13 | .nodes.f1.enthalpy[7] | match | 196.1 | 539.0 |
-| `chilldown2p-nbs-subLN2-P61.74-flow-n3-end60` | 6.963e-13 | .nodes.f1.enthalpy[8] | match | 407.4 | 977.8 |
-| `chilldown2p-nbs-subLN2-P74.97-flow-n3-end100` | 6.906e-8 | .nodes.f2.enthalpy[15] | 1 differ | 605.9 | 1332.4 |
-| `cryogenic-line-chilldown-two-phase` | 1.164e-12 | .conductors.conv2.heatFlux[185] | match | 167.8 | 451.1 |
-| `cryogenic-line-cooldown` | 2.129e-10 | .conductors.conv12.heatRate[3] | match | 2675.6 | 16680.0 |
-| `entrapped-air-line` | 2.020e-15 | .branches.valve.dynamicPressure[146] | match | 91.3 | 635.0 |
-| `extension-cryo-tank-vent-control-transient` | 5.345e-11 | .branches.vent.dynamicPressure[32] | 6 differ | 28.2 | 69.2 |
-| `gfr-steady-default` | 5.695e-16 | .branches.riser.dynamicPressure | match | 2.9 | 10.0 |
-| `gfr-steady-helium` | 0.000e0 | — | match | 2.5 | 6.6 |
-| `gfr-steady-p1.05e4-d0.05-segregated` | 9.908e-16 | .nodes.HX_OUT.internalEnergy | match | 0.7 | 1.6 |
-| `gfr-steady-p1.5e5-d0.05` | 0.000e0 | — | match | 0.9 | 2.3 |
-| `gfr-steady-p2.1e4-d0.05-segregated` | 6.025e-13 | .branches.conn_bot.dynamicPressure | match | 0.6 | 1.6 |
-| `gfr-steady-p3e5-d0.05` | 4.306e-16 | .branches.riser.dynamicPressure | match | 0.9 | 4.9 |
-| `gfr-transient-default` | 1.201e-14 | .branches.conn_bot.dynamicPressure[98] | match | 80.0 | 553.5 |
-| `gfssp-ex13-conduction-rod` | 0.000e0 | — | match | 6.6 | 12.4 |
-| `gfssp-ex5-water-water-hx` | 0.000e0 | — | match | 3.4 | 8.6 |
-| `gfssp-n2-n2-counterflow-hx` | 0.000e0 | — | match | 8.8 | 32.7 |
-| `heated-pipe-with-radiating-wall-conjugate-ht` | 0.000e0 | — | match | 0.4 | 1.3 |
-| `lee-martin-alpha0.55-dt0.01-end4` | 5.849e-16 | .branches.p1.dP[43] | match | 81.9 | 567.1 |
-| `lee-martin-default` | 2.020e-15 | .branches.valve.dynamicPressure[146] | match | 86.0 | 595.2 |
-| `lee-martin-dt0.003-end4` | 6.307e-16 | .branches.p1.dP[194] | match | 263.5 | 1929.2 |
-| `lee-martin-dt0.01-end4` | 2.020e-15 | .branches.valve.dynamicPressure[146] | match | 91.0 | 568.2 |
-| `lee-martin-pr3.5-dt0.01-end4` | 6.052e-16 | .branches.p1.dP[101] | match | 97.8 | 576.4 |
-| `lh2-tank-no-vent-fill` | 9.620e-8 | .conductors.wallCond2.heatRate[10] | match | 229.0 | 500.7 |
-| `lox-rp-1-thruster-combustor` | 0.000e0 | — | match | 653.7 | 4767.7 |
-| `lox-rp-1-thruster-transient-startup` | 2.620e-4 | .branches.seg1.dP[1] | match | 7917.3 | 64137.5 |
-| `nitrous-oxide-cavitating-venturi-steady` | 4.673e-16 | .nodes.outlet.entropy | match | 0.2 | 2.3 |
-| `nitrous-oxide-cavitating-venturi` | 2.258e-12 | .nodes.c3.quality[1] | match | 10.2 | 31.8 |
-| `pump-startup` | 1.468e-16 | .branches.pipe1.dP[24] | match | 9.7 | 38.3 |
-| `sanity-conduction-ladder-cooldown` | 1.663e-16 | .branches.dummy_pipe.massFlux[1] | match | 4.1 | 10.4 |
-| `sanity-equal-t-mixing` | 0.000e0 | — | match | 0.1 | 0.2 |
-| `sanity-flow-split` | 4.497e-16 | .branches.p1.dP | match | 0.1 | 0.4 |
-| `sanity-hydrostatic-column` | 0.000e0 | — | match | 0.1 | 0.4 |
-| `sanity-orifice-hand-calc` | 0.000e0 | — | match | 0.1 | 3.5 |
-| `sanity-tank-equalization` | 0.000e0 | — | match | 18.3 | 76.3 |
-| `spacecraft-radiator-panel-ammonia-loop-heat-pipe` | 8.611e-10 | .conductors.ax2.heatFlux | match | 9.4 | 1023.0 |
-| `tank-blowdown` | 0.000e0 | — | match | 15.0 | 56.2 |
-| `three-pipe-junction` | 1.734e-16 | .branches.b2.dP | match | 0.2 | 1.6 |
-| `water-distribution-network` | 0.000e0 | — | match | 1.6 | 7.0 |
-| `water-water-counterflow-heat-exchanger` | 0.000e0 | — | match | 3.6 | 8.7 |
+| example | asserted | max rel err | at | iteration counts | Rust ms | TS ms |
+|---|---|---|---|---|---|---|
+| `capillary-circuit-stop-plus-trigger-valve` | 1e-9 | 1.042e-14 | .branches.B1.dP[205] | match | 14.0 | 80.5 |
+| `chilldown-default` | 1e-8 | 2.567e-9 | .conductors.cond8.heatRate[32] | match | 456.9 | 2354.0 |
+| `chilldown-n10-adaptive-end200` | 1e-8 | 9.351e-10 | .conductors.conv6.heatFlux[32] | match | 192.4 | 960.3 |
+| `chilldown-n10-fixed-dt1-end200` | 1e-8 | 2.440e-9 | .conductors.cond5.heatRate[172] | match | 143.5 | 735.7 |
+| `chilldown-n15-dt1-end300` | 1e-8 | 3.263e-9 | .conductors.cond12.heatRate[242] | match | 334.9 | 1564.8 |
+| `chilldown-n15-p3e6-dt2-end200` | 1e-8 | 2.017e-9 | .conductors.conv5.heatFlux[91] | match | 441.9 | 2555.1 |
+| `chilldown2p-default` | 1e-10 | 1.514e-12 | .conductors.conv2.heatFlux[173] | match | 201.5 | 436.0 |
+| `chilldown2p-n2-l6-ttwf-dt2.5-end5` | 1e-10 | 3.949e-12 | .conductors.cond1.heatRate[2] | match | 19.0 | 34.3 |
+| `chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5` | 1e-10 | 4.997e-14 | .nodes.f1.quality[1] | match | 10.8 | 17.6 |
+| `chilldown2p-n3-l60.96-p0.4257e6-dt10-end300` | 1e-10 | 2.369e-13 | .nodes.f1.quality[29] | match | 350.2 | 581.8 |
+| `chilldown2p-n3-lh2-darr-hartwig-p74.97psia-dt5-end150` | 2e-7 | 6.504e-8 | .conductors.cond2.heatFlux[18] | match | 273.9 | 1789.2 |
+| `chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200` | 2e-7 | 5.737e-8 | .conductors.cond2.heatFlux[17] | match | 118.7 | 291.8 |
+| `chilldown2p-n4-l60.96-p0.5169e6-dt15-end300` | 1e-10 | 3.580e-12 | .conductors.cond1.heatRate[8] | match | 367.4 | 661.5 |
+| `chilldown2p-nbs-satLN2-P86.73-flow-n3-end60` | 1e-10 | 6.549e-14 | .branches.pipe0.dynamicPressure[12] | match | 191.7 | 577.5 |
+| `chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60` | 1e-10 | 4.541e-13 | .nodes.f1.enthalpy[7] | match | 196.1 | 539.0 |
+| `chilldown2p-nbs-subLN2-P61.74-flow-n3-end60` | 1e-10 | 6.881e-13 | .nodes.f1.enthalpy[8] | match | 407.4 | 977.8 |
+| `chilldown2p-nbs-subLN2-P74.97-flow-n3-end100` | 2e-7 | 6.816e-8 | .nodes.f2.enthalpy[15] | 1 differ (allowed) | 605.9 | 1332.4 |
+| `cryogenic-line-chilldown-two-phase` | 1e-10 | 1.514e-12 | .conductors.conv2.heatFlux[173] | match | 167.8 | 451.1 |
+| `cryogenic-line-cooldown` | 5e-10 | 1.179e-10 | .conductors.conv16.heatFlux[9] | match | 2675.6 | 16680.0 |
+| `entrapped-air-line` | 1e-9 | 3.936e-16 | .branches.p1.dP[133] | match | 91.3 | 635.0 |
+| `extension-cryo-tank-vent-control-transient` | 2e-10 | 5.345e-11 | .branches.vent.dynamicPressure[32] | 6 differ (allowed) | 28.2 | 69.2 |
+| `gfr-steady-default` | 1e-9 | 5.695e-16 | .branches.riser.dynamicPressure | match | 2.9 | 10.0 |
+| `gfr-steady-helium` | 1e-9 | 0.000e0 | — | match | 2.5 | 6.6 |
+| `gfr-steady-p1.05e4-d0.05-segregated` | 1e-9 | 0.000e0 | — | match | 0.7 | 1.6 |
+| `gfr-steady-p1.5e5-d0.05` | 1e-9 | 0.000e0 | — | match | 0.9 | 2.3 |
+| `gfr-steady-p2.1e4-d0.05-segregated` | 1e-9 | 0.000e0 | — | match | 0.6 | 1.6 |
+| `gfr-steady-p3e5-d0.05` | 1e-9 | 1.429e-15 | .branches.conn_bot.dynamicPressure | match | 0.9 | 4.9 |
+| `gfr-transient-default` | 1e-9 | 1.067e-14 | .branches.conn_bot.dP[102] | match | 80.0 | 553.5 |
+| `gfssp-ex13-conduction-rod` | 1e-9 | 0.000e0 | — | match | 6.6 | 12.4 |
+| `gfssp-ex5-water-water-hx` | 1e-9 | 0.000e0 | — | match | 3.4 | 8.6 |
+| `gfssp-n2-n2-counterflow-hx` | 1e-9 | 0.000e0 | — | match | 8.8 | 32.7 |
+| `heated-pipe-with-radiating-wall-conjugate-ht` | 1e-9 | 0.000e0 | — | match | 0.4 | 1.3 |
+| `lee-martin-alpha0.55-dt0.01-end4` | 1e-9 | 5.849e-16 | .branches.p1.dP[43] | match | 81.9 | 567.1 |
+| `lee-martin-default` | 1e-9 | 3.936e-16 | .branches.p1.dP[133] | match | 86.0 | 595.2 |
+| `lee-martin-dt0.003-end4` | 1e-9 | 6.307e-16 | .branches.p1.dP[194] | match | 263.5 | 1929.2 |
+| `lee-martin-dt0.01-end4` | 1e-9 | 3.936e-16 | .branches.p1.dP[133] | match | 91.0 | 568.2 |
+| `lee-martin-pr3.5-dt0.01-end4` | 1e-9 | 6.052e-16 | .branches.p1.dP[101] | match | 97.8 | 576.4 |
+| `lh2-tank-no-vent-fill` | 2e-7 | 9.620e-8 | .conductors.wallCond2.heatRate[10] | match | 229.0 | 500.7 |
+| `lox-rp-1-thruster-combustor` | 1e-9 | 0.000e0 | — | match | 653.7 | 4767.7 |
+| `lox-rp-1-thruster-transient-startup` | 1e-9 | 8.593e-13 | .branches.seg1.dP[8] | match | 7917.3 | 64137.5 |
+| `nitrous-oxide-cavitating-venturi-steady` | 1e-10 | 4.673e-16 | .nodes.outlet.entropy | match | 0.2 | 2.3 |
+| `nitrous-oxide-cavitating-venturi` | 1e-10 | 2.258e-12 | .nodes.c3.quality[1] | match | 10.2 | 31.8 |
+| `pump-startup` | 1e-9 | 1.468e-16 | .branches.pipe1.dP[24] | match | 9.7 | 38.3 |
+| `sanity-conduction-ladder-cooldown` | 1e-9 | 0.000e0 | — | match | 4.1 | 10.4 |
+| `sanity-equal-t-mixing` | 1e-9 | 0.000e0 | — | match | 0.1 | 0.2 |
+| `sanity-flow-split` | 1e-9 | 0.000e0 | — | match | 0.1 | 0.4 |
+| `sanity-hydrostatic-column` | 1e-9 | 0.000e0 | — | match | 0.1 | 0.4 |
+| `sanity-orifice-hand-calc` | 1e-9 | 0.000e0 | — | match | 0.1 | 3.5 |
+| `sanity-tank-equalization` | 1e-9 | 0.000e0 | — | match | 18.3 | 76.3 |
+| `spacecraft-radiator-panel-ammonia-loop-heat-pipe` | 2e-9 | 8.611e-10 | .conductors.ax2.heatFlux | match | 9.4 | 1023.0 |
+| `tank-blowdown` | 1e-9 | 0.000e0 | — | match | 15.0 | 56.2 |
+| `three-pipe-junction` | 1e-9 | 1.734e-16 | .branches.b2.dP | match | 0.2 | 1.6 |
+| `water-distribution-network` | 1e-9 | 0.000e0 | — | match | 1.6 | 7.0 |
+| `water-water-counterflow-heat-exchanger` | 1e-9 | 0.000e0 | — | match | 3.6 | 8.7 |
 
-Tolerances: analytic cases 1e-9 relative (many are bit-exact); real-fluid cases 1e-7…1e-9 (CoolProp vs `openflume-heos`
-1-ulp differences amplified by the Newton solves). Documented exceptions (each lives next to its assertion):
+Tolerances: analytic cases 1e-9 relative (many are bit-exact). Real-fluid cases (CoolProp vs `openflume-heos` 1-ulp
+differences amplified by the Newton solves) are asserted per case at about 2× the measured maximum, rounded up to
+1/2/5 × 10ⁿ, never below `REAL_TOL_FLOOR` = 1e-10: 2e-7 for `lh2-tank-no-vent-fill` (measured 9.6e-8) and the
+subcooled, LH₂ Darr–Hartwig and NBS-74.97 chilldowns (5.7e-8 … 6.8e-8); 2e-9 spacecraft radiator (8.6e-10); 5e-10
+`cryogenic-line-cooldown` (1.2e-10); 2e-10 vent control (5.3e-11); 1e-10 for the eleven cases measured at 5e-16 … 4e-12.
+The floor exists because those values are at the HEOS-vs-CoolProp ulp level and the platform libm under HEOS on Linux and
+Windows has not been measured. Documented exceptions (each lives next to its assertion):
 
 - `chilldown-*` analytic-correlation cases use 1e-8 (libm vs V8 `pow`/`log10` ulp differences from step 2 on).
-- `lox-rp-1-thruster-transient-startup` uses 1e-3 (the transient is tolerance-limited; components' dual Jacobians
-  differ by 1 ulp; iteration counts match) and is `slow:`-ignored.
-- `chilldown2p-n3-lh2-darr-hartwig…` allows extra f0 `cp/k/a/mach` differences (`enthalpy_pq` 1-ulp dome-edge finding).
+- `lox-rp-1-thruster-transient-startup` is held to the analytic 1e-9 (measured 8.6e-13 in `seg1.dP`, a ~200 Pa difference
+  of MPa pressures; every count matches). It was held to 1e-3 (measured 2.6e-4) until a Newton-iterate-by-iterate
+  comparison with the TS run found three port differences, all fixed: `Pipe::drop_generic` used the scalar association
+  on the dual path (TS `pressureDropDual` associates Re, friction and elevation products differently; 2 entries of the
+  first Jacobian were 1 ulp off), the CEA lookup took `ln(Pc)` from the platform libm (one ulp from V8's fdlibm `Math.log`
+  at a near-tie; now `js_compat::js_log`), and the kernel memoized `u_prev` across the reacting junction's product-gas swap
+  (TS re-evaluates it from the live fluid; up to 6 % in the gas-node energy residuals after the first outer). All 230
+  Newton iterates of step 1 now match TS bit for bit.
+- `chilldown2p-n3-lh2-darr-hartwig…` allows extra f0 `cp/k/a/mach` (finding below).
 - `chilldown2p-nbs-subLN2-P74.97…` compares only the first 16 samples: a dome-edge bifurcation at t = 75→80 s
-  (finding: the two EOS implementations take different branches at a saturation-edge state).
-- `extension-cryo-tank-vent-control-transient` reports (does not assert) the per-step Newton counts: 6 steps differ by ±1
-  (real fluid); `chilldown2p-nbs-subLN2-P74.97…` has 1 differing count after the bifurcation noted above.
+  (finding: the two EOS implementations take different branches at a saturation-edge state). Inside the prefix one count
+  differs and is exempted alone: the hard t = 70→75 s step takes 387 Newton iterations in Rust vs 448 in TS (24 outers in
+  both; bound 90). After the prefix the Rust trajectory is checked on its own (`assert_physical_trajectory`): converged,
+  P/T/ρ finite and positive, 0 ≤ quality ≤ 1, global mass balance per step to 1e-8 of the boundary flow (measured
+  1.1e-10). Energy is not asserted (the reported wall heat rates lag the certified energy rows by one outer iterate).
+- `extension-cryo-tank-vent-control-transient`: 6 per-step Newton counts differ by ±1 (real fluid, relief valve near its
+  switching point); exempted for `stepNewtonIterations` only, ±1, at most 6 steps.
+- Non-finite values: TS `undefined` in a node quality series (golden `null`) is accepted against the Rust NaN sentinel
+  of the `Vec<f64>` series — the only cross-class pair in all 54 cases (3210 entries); NaN, ±∞ and `null` elsewhere must
+  match exactly.
+
+Golden findings (differences kept, not fixed):
+
+- **Saturation-line phase classification (1 ulp).** `chilldown2p-n3-lh2-darr-hartwig…`: the inlet boundary sits at
+  quality 0 exactly; `enthalpy_pq(P, 0)` lands 1 ulp above CoolProp (90821.36816701712 vs …709), so the reporting bundle
+  classifies the state as single-phase liquid and publishes cp / k / sound speed / Mach where TS, 1 ulp inside the dome,
+  omits them. Every solved value agrees (6.5e-8).
+- **Dome-edge bifurcation** in `chilldown2p-nbs-subLN2-P74.97…` (above).
 
 **Deviations from the TypeScript** (all deliberate): errors are typed (`SolverError`), not thrown strings (messages
 verbatim where tests match them); test hooks replace `vi.mock` (`solver::step::set_force_chemistry_failure`,
