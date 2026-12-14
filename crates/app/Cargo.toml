@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+default-run = "openflume-app"
 
 [lib]
 name = "openflume_app"

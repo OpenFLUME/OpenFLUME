@@ -472,6 +472,109 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   unpublished inputs. Reproduce with `examples/transient_perf` (`--out`) on the TS-dumped config and `examples/compare_transient`
   (`--steps N` locates the divergence). Not fixed: the differing last digits come from libm/CoolProp-vs-heos rounding, which the
   reports' stated tolerances (≥ 1e-6) are far above; making the shelf robust would be a solver change (out of scope).
+- **FINDING 1, follow-up — the sensitivity is in the TypeScript solver itself (proof by TS-only perturbation ladder).**
+  Reproduce: `cargo build -p openflume-validation --release --example chill_sensitivity`, then
+  `python3 scripts/rust-port/chill_sensitivity.py --row subLN2-P61.74 --out <dir>` (TS half
+  `scripts/rust-port/chill-sensitivity.ts`, Rust half `examples/chill_sensitivity.rs`; identical protocol: the report's "P"
+  configuration, every solid node's initial temperature T0·(1 + ε), fluid untouched, fixed Δt = 5 s, N = 3, the report's knee
+  definition). Raw results: `scripts/rust-port/chill-sensitivity-results/`. The ladder is ε = 0, the four requested values
+  1e-15, 1e-13, 1e-11, 1e-9, plus seeded random ε (random sign, mantissa in [1, 10)) in every decade 1e-15 … 1e-4 (12 per decade for
+  61.74 psia, 6 per decade for the other rows); 1e-15 relative is ≈ 5 ulp of 290.7 K (3e-13 K).
+  1. **TS alone** (`subLN2-P61.74`, station-4 knee [s]; 12 values per decade; unperturbed TS 192.06, Rust 192.40, Δ = 0.34 s):
+
+     | \|ε\| decade | TS mean ± sd [min, max] | Rust mean ± sd [min, max] |
+     | --- | --- | --- | 
+     | 1e-15 | 192.44 ± 0.37 [191.48, 192.83] | 192.38 ± 0.29 [192.01, 192.79] |
+     | 1e-14 | 193.44 ± 3.35 [191.66, 204.47] | 192.63 ± 4.73 [179.74, 200.03] |
+     | 1e-13 | 198.27 ± 11.91 [178.00, 215.68] | 197.86 ± 11.41 [178.03, 215.68] |
+     | 1e-12 | 181.41 ± 12.80 [144.60, 203.93] | 184.34 ± 15.82 [144.60, 208.54] |
+     | 1e-11 | 192.37 ± 10.00 [178.04, 212.11] | 189.62 ± 6.31 [182.64, 201.49] |
+     | 1e-10 | 190.50 ± 11.04 [178.28, 207.22] | 193.67 ± 11.63 [179.12, 208.86] |
+     | 1e-9 | 181.81 ± 16.15 [150.45, 207.17] | 183.67 ± 14.66 [157.14, 211.72] |
+     | 1e-8 | 186.57 ± 7.44 [178.76, 199.87] | 185.74 ± 7.89 [177.99, 200.07] |
+     | 1e-7 | 192.73 ± 8.72 [183.29, 206.32] | 188.06 ± 7.51 [179.19, 200.82] |
+     | 1e-6 | 183.13 ± 10.90 [164.13, 201.00] | 187.80 ± 10.54 [172.78, 206.40] |
+     | 1e-5 | 189.38 ± 15.09 [174.75, 213.58] | 184.54 ± 11.28 [174.75, 214.20] |
+
+     The sensitivity is established **without any Rust**: |ε| ≤ 1e-14 already moves the TS knee by up to 0.8 s (one ε at 1e-14
+     by 12 s), |ε| ≥ 1e-13 by a median 9–11 s (p90 14–19 s, max 47 s), and the response then **saturates** (no further growth from
+     1e-13 to 1e-5): the knee is a draw from a fixed multimodal distribution (clusters near 178–180, 184.5, 192–193, 195, 200–201,
+     207 s; extremes 144.6 and 215.68 s). The explicitly requested ladder values: TS 192.363 (1e-15), 192.786 (1e-13), 184.800 (1e-11);
+     Rust 192.136, 192.585, 184.800 (the 1e-11 pair agrees to 1e-13 s: same branch).
+  2. **Rust vs TS**: pooled over |ε| ≥ 1e-13 (111 solves each) TS 188.52 ± 13.08 s [144.60, 215.68], Rust 188.42 ± 12.08 s
+     [144.60, 215.68], quantiles (0/10/25/50/75/90/100 %) TS 144.6/178.0/179.3/184.7/200.0/206.3/215.7, Rust
+     144.6/178.3/179.4/184.7/195.3/206.4/215.7; two-sample Kolmogorov–Smirnov D = 0.063 (n = 111 + 111; the 5 % critical value is
+     0.18): indistinguishable. At **equal** ε the two solvers agree to < 0.01 s in only 0–50 % of the cases per decade (they
+     agree to 1e-10 s when both stay on a branch, e.g. ε = 1e-11), and differ by up to 30 s otherwise. The unperturbed TS−Rust
+     difference of 0.34 s is inside the ±0.8 s spread that a 1e-15 perturbation causes in TS alone. Rust: one of the 137
+     perturbed solves accepted a stalled step (TS: none); no solve failed to find a knee.
+  3. **Mechanism** (all references to `src/core/solver/step.ts`, same structure in `crates/core/src/solver/step.rs`; found with
+     a temporary trace patch, saved as `scripts/rust-port/chill-instrumentation.patch`, *not* applied to the tree):
+     - *Closure* (`correlations/miropolskii.ts`): the outlet convection coefficient is a **hard step in (P, h)** at the saturated-liquid
+       edge of the dome: `scripts/rust-port/chill-closure-probe.ts` gives, at 244 kPa, ṁ = 0.5 kg/s, h_conv = 6420.5 W/m²K at
+       h_f − 1 J/kg (liquid, Dittus–Boelter) and 72.09 W/m²K at h_f (two-phase, Miropolskii with the quality clamped at 0.01, flat
+       to x = 0.01): a factor 89, no smoothing, no latch, no hysteresis (the closure is a pure function of the iterate; the
+       Darr–Hartwig latch is not used by these runs). In `subLN2-P61.74` the wall node s2 drops to the saturation temperature at
+       t ≈ 145–150 s, conv2's h jumps 70 → 6313 W/m²K and f3 turns liquid (the two-phase/liquid handoff; f4 turns liquid
+       later); the node pressures also oscillate (f3: 302, 243, 299, 251, 244 kPa at 130…150 s).
+     - *Step controller*: from t = 40–50 s on, tier 0 of the retry cascade fails (`conv: false`, scaled residual 0.2 at t = 50) and
+       every later step is accepted from **tier 1 (undamped line search), whose outer budget is capped at 6 outers** and which
+       is tried first through `ctx.lastGoodCascadeTier` (a latch carried across steps). The 6 outer Picard iterates never settle
+       (hRelax = 0.1 while a node is two-phase; at t = 160 the f3 pressure moves 0.4 % per outer, 242 965 → 232 720 Pa), so the
+       attempt ends at the cap and **restores `bestOuterState`: the outer iterate with the smallest scaled certifying
+       residual** (strict `<`), certified if that residual is under the bar. All six are at 1e-12…1e-10 (scaled), far under the
+       bar, and the ordering among them is decided by round-off: at t = 160, TS ε = 0 has residuals … 1.18e-12 (outer 4),
+       1.29e-12 (outer 5) and returns outer 4 (P_f3 = 233 620 Pa); ε = 1e-15 has 1.56e-12 and 6.81e-13 and returns outer 5
+       (232 720 Pa, which is also what Rust returns at ε = 0). A relative difference of ≤ 1e-9 in the state thus becomes a 0.4 %
+       jump (f1 pressure 1e-4) in one step: that is the first O(1) divergence in every pair (TS ε = 0 vs 1e-15, 1e-13; TS vs Rust).
+       Before that the difference grows smoothly 1e-12 (t = 40–95) → 1e-9 (t = 155).
+     - Hard discontinuity, not stiff-but-smooth: argmin over six iterates and the pass/fail of the certification bar (which picks the tier)
+       are piecewise-constant selectors; the only memory is `lastGoodCascadeTier`.
+     - *Counterfactuals* (TS, temporary patches in the same patch file; ε ladder as above, one run per ε): (a) restore the **last**
+       outer instead of the best (no argmin): the knee is a smooth function of ε inside a branch (178.788476 at ε = 0, 1e-15,
+       1e-13 to 1.6e-8 s and 2.3e-6 s) but jumps between branches (178.79, 186.97, 191.09, 194.25 s, …) already at ε = −1.2e-15:
+       there the tier-1 attempt at t = 100 s is rejected (last-outer residual above the bar), tier 0 takes over and stays the
+       first tier; per-decade sd 3.7–9.7 s. (b) raise the retry tier's outer budget to 30 or 100 (the Picard iteration then
+       settles): ε = 0, 1e-15, 1e-13 agree to ≤ 3e-11 s (183.84263 / 184.60961 s), then branch at 1e-11 (179.58 / 178.52 s)
+       and 1e-9 (182.25, 179.39 s). So the argmin-of-round-off selector is the amplifier that turns 1e-15 into seconds in the
+       as-shipped solver; removing it moves the onset of branching up by 2 decades, but the problem keeps genuine
+       discrete branches (a latched tier order, the certification pass/fail, the discontinuous closure) – it is a bifurcation of the
+       discretised problem, not of the experiment.
+  4. **All five subcooled-LN₂ rows** (N = 3, Δt = 5 s, 6 random ε per decade 1e-15…1e-4 + the 4 ladder values; 57 solves per solver
+     per row, 111 for 61.74; unperturbed knees; pooled over |ε| ≥ 1e-13):
+
+     | Row (psia) | exp [s] | TS ε = 0 | Rust ε = 0 | \|TS−Rust\| | TS spread sd / Rust sd | ensemble knee p10 / median / p90 [s] (TS+Rust) | error range over all perturbed solves | KS D |
+     | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+     | 36.75 | 222 | 320.473 | 320.473 | 1e-12 | 18.9 / 21.6 | 320.4 / 320.5 / 353.6 | +20 … +69 % | 0.09 |
+     | 49.97 | 170 | 220.040 | 220.040 | 6e-9 | 14.2 / 15.1 | 219.2 / 220.2 / 252.7 | +26 … +53 % | 0.11 |
+     | 61.74 | 129 | 192.059 | 192.402 | 0.343 | 13.1 / 12.1 | 178.0 / 184.7 / 206.4 | +12 … +67 % | 0.06 |
+     | 74.97 | 100 | 149.434 | 149.599 | 0.165 | 10.9 / 8.4 | 148.5 / 149.1 / 171.3 | +45 … +88 % | 0.09 |
+     | 86.73 | 85 | 133.215 | 133.249 | 0.034 | 6.2 / 9.5 | 131.1 / 133.3 / 134.3 | +38 … +109 % | 0.09 |
+
+     (the 5 % critical KS value is 0.25 at n = 57.) Onset of sensitivity differs: 36.75 psia is unchanged (≤ 0.001 s) up to
+     ε = 1e-10 in both solvers and then splits at 1e-9 (sd 25 s); the 49.97 row moves by 32 s already at ε = 1e-15 (its ε = 0 solve sits on an
+     isolated 220.04 s branch; most perturbed solves land on 252.7 s); 74.97 and 86.73 psia behave like 61.74 (a ≈ ±1 s noise plateau, then
+     branches; 86.73 mostly stays within ±1 s of 133.2 s with occasional excursions to 165–177 s). In **every** row the TS−Rust
+     difference at ε = 0 (≤ 0.34 s) lies inside the TS-only spread caused by a 1e-15 perturbation, the two ensembles are
+     statistically indistinguishable, and the **sign** of the error is robust (all perturbed solves late). Not covered:
+     the N = 30 and Δt-halved rows of the report's refinement tables (a TS N = 30 solve takes several minutes; they share the
+     same mechanism, and the report already flags their stalled steps).
+  5. **Proposed report wording / statistics.** Conclusion: PROOF that the TypeScript solver alone is that sensitive (item 1:
+     relative 1e-15 → ±0.8 s, ≥ 1e-13 → median 9–11 s, saturating; item 3 identifies the selector), and that the Rust-vs-TS
+     differences are inside its noise floor (items 2, 4). Numerical reproducibility band for a subcooled-LN₂ N = 3 row:
+     ≈ ±1 s (1e-15 perturbation noise) at best and a spread of sd 6–19 s (p10–p90 ≈ −6 … +25 s about the median; full range up to
+     ±45 s) once the perturbation exceeds ~1e-13 relative. The sign of the error (late by 12–109 %) is reproducible, the size of an
+     individual row is not. Recommended statistics: keep the subcooled-LN₂ rows in the table but quote the "except subcooled LN₂"
+     lines (already in the report: 10.2 % over 13 rows) as the accuracy figure; quote subcooled LN₂ as a band (ensemble medians
+     +44 %, +30 %, +43 %, +49 %, +57 %, MAE of the medians 44.6 % vs 45.9 % for the unperturbed values) with the note that
+     differences below that band between builds are not meaningful. The "mean absolute error 20.1 % over the eighteen rows"
+     headline is therefore ± several points on this basis alone (the five rows contribute 45.9 · 5/18 = 12.8 points). The
+     paragraph proposed below was added (wording only, no number changed) to the chilldown report template
+     (`templates/chilldown-validation-report/t1.tmpl`, section "Outlet pressure and the exit restriction", plus one
+     cross-reference sentence in the abstract) and to `docs/validation/chilldown-report.md` at the same place; the chilldown
+     regeneration test (`cargo test -p openflume-validation --release --features scientific --test reports chilldown -- --include-ignored`,
+     281 s) passes with it, i.e. the regenerated report equals the committed one. The numbers in the paragraph are static text
+     from this study (they do not regenerate).
 - **FINDING 2 — none for the other twelve reports.** No Rust port bug or heos/EOS difference surfaced (real-fluid cases —
   choked-flow, Hord, LH₂ tank, MRS R21 — agree to every printed digit).
 - **`--check` mode** (`reports::check`): regenerate to a scratch directory and compare with the committed report. Everything
