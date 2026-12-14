@@ -474,10 +474,10 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   reports' stated tolerances (≥ 1e-6) are far above; making the shelf robust would be a solver change (out of scope).
 - **FINDING 1, follow-up — the sensitivity is in the TypeScript solver itself (proof by TS-only perturbation ladder).**
   Reproduce: `cargo build -p openflume-validation --release --example chill_sensitivity`, then
-  `python3 scripts/rust-port/chill_sensitivity.py --row subLN2-P61.74 --out <dir>` (TS half
-  `scripts/rust-port/chill-sensitivity.ts`, Rust half `examples/chill_sensitivity.rs`; identical protocol: the report's "P"
+  `python3 tools/typescript-reference/overlay/scripts/rust-port/chill_sensitivity.py --row subLN2-P61.74 --out <dir>` (TS half
+  `tools/typescript-reference/overlay/scripts/rust-port/chill-sensitivity.ts`, Rust half `examples/chill_sensitivity.rs`; identical protocol: the report's "P"
   configuration, every solid node's initial temperature T0·(1 + ε), fluid untouched, fixed Δt = 5 s, N = 3, the report's knee
-  definition). Raw results: `scripts/rust-port/chill-sensitivity-results/`. The ladder is ε = 0, the four requested values
+  definition). Raw results: `tools/typescript-reference/overlay/scripts/rust-port/chill-sensitivity-results/`. The ladder is ε = 0, the four requested values
   1e-15, 1e-13, 1e-11, 1e-9, plus seeded random ε (random sign, mantissa in [1, 10)) in every decade 1e-15 … 1e-4 (12 per decade for
   61.74 psia, 6 per decade for the other rows); 1e-15 relative is ≈ 5 ulp of 290.7 K (3e-13 K).
   1. **TS alone** (`subLN2-P61.74`, station-4 knee [s]; 12 values per decade; unperturbed TS 192.06, Rust 192.40, Δ = 0.34 s):
@@ -509,9 +509,9 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
      difference of 0.34 s is inside the ±0.8 s spread that a 1e-15 perturbation causes in TS alone. Rust: one of the 137
      perturbed solves accepted a stalled step (TS: none); no solve failed to find a knee.
   3. **Mechanism** (all references to `src/core/solver/step.ts`, same structure in `crates/core/src/solver/step.rs`; found with
-     a temporary trace patch, saved as `scripts/rust-port/chill-instrumentation.patch`, *not* applied to the tree):
+     a temporary trace patch, saved as `tools/typescript-reference/overlay/scripts/rust-port/chill-instrumentation.patch`, *not* applied to the tree):
      - *Closure* (`correlations/miropolskii.ts`): the outlet convection coefficient is a **hard step in (P, h)** at the saturated-liquid
-       edge of the dome: `scripts/rust-port/chill-closure-probe.ts` gives, at 244 kPa, ṁ = 0.5 kg/s, h_conv = 6420.5 W/m²K at
+       edge of the dome: `tools/typescript-reference/overlay/scripts/rust-port/chill-closure-probe.ts` gives, at 244 kPa, ṁ = 0.5 kg/s, h_conv = 6420.5 W/m²K at
        h_f − 1 J/kg (liquid, Dittus–Boelter) and 72.09 W/m²K at h_f (two-phase, Miropolskii with the quality clamped at 0.01, flat
        to x = 0.01): a factor 89, no smoothing, no latch, no hysteresis (the closure is a pure function of the iterate; the
        Darr–Hartwig latch is not used by these runs). In `subLN2-P61.74` the wall node s2 drops to the saturation temperature at
