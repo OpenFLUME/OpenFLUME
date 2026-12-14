@@ -25,6 +25,19 @@
 //! | viscosity, conductivity, surface tension   | 1e-8      |
 //!
 //! Documented exceptions are listed in [`exception`].
+//!
+//! # MethylOleate: native CoolProp spot checks instead of coolprop-wasm
+//!
+//! coolprop-wasm cannot produce a reference table for MethylOleate: inside
+//! the wasm module one operation spins forever (137 CPU-minutes at a single
+//! `update`), others run out of memory or abort, and the generator in
+//! `scripts/rust-port/heos-reference.mjs` never finishes.  MethylOleate is
+//! therefore verified against native CoolProp (commit a3c74302, the same
+//! source the port follows) with `scripts/rust-port/heos-native-spot.sh`
+//! → `tests/reference_native/MethylOleate.json.gz`: the same tables
+//! (saturation, pt, flash, helmholtz, ~480 rows, ~8k cells) compared with the
+//! same code and tolerances (`tests/reference_native.rs`).  It is excluded
+//! from `tests/reference/` and the all-fluid wasm comparison.
 
 #![allow(dead_code)]
 
@@ -60,7 +73,16 @@ pub fn reference_dir() -> PathBuf {
 }
 
 pub fn load(fluid: &str) -> Value {
-    let path = reference_dir().join(format!("{fluid}.json.gz"));
+    load_from(&reference_dir(), fluid)
+}
+
+/// Spot-check tables from native CoolProp (see the module docs).
+pub fn native_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/reference_native")
+}
+
+pub fn load_from(dir: &std::path::Path, fluid: &str) -> Value {
+    let path = dir.join(format!("{fluid}.json.gz"));
     let f = std::fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut s = String::new();
     GzDecoder::new(f).read_to_string(&mut s).expect("gunzip");
@@ -72,7 +94,10 @@ pub fn reference_fluids() -> Vec<String> {
         .expect("reference dir")
         .filter_map(|e| {
             let n = e.ok()?.file_name().into_string().ok()?;
-            n.strip_suffix(".json.gz").map(str::to_owned)
+            // critical_edge.json.gz is a separate table (tests/critical_edge.rs).
+            n.strip_suffix(".json.gz")
+                .filter(|n| *n != "critical_edge")
+                .map(str::to_owned)
         })
         .collect();
     v.sort();
@@ -234,7 +259,10 @@ pub fn exception(c: &Ctx) -> Option<f64> {
         // same rows agree to the flash tolerance.
         // (MethylLinolenate PT(5.58e-5 Pa, 285.6 K) liquid: Δp = 5e-8 Pa
         // ≙ Δρ/ρ = 5e-17.)
-        ("flash" | "pt", "P", "PT" | "HmassP" | "PSmass" | "PUmass") => {
+        // (DmassT: p = p(ρ, T) at the specified density; MethylOleate
+        // DmassT(883.57 kg/m³, 279.9 K), p = 6.9e-5 Pa, differs from native
+        // CoolProp by 1.2e-7 Pa ≙ Δρ/ρ = 1e-16.)
+        ("flash" | "pt", "P", "PT" | "HmassP" | "PSmass" | "PUmass" | "DmassT") => {
             Some(1e-12 * c.rho_dpdrho.abs() / c.p.abs())
         }
         // (ρ, u) flashes report p = p(T, ρ) at the iterated temperature; for
@@ -292,6 +320,23 @@ pub const WASM_ONLY_FAILURES: &[(&str, &str, f64, &str, f64)] = &[
     ),
 ];
 
+/// Rows where CoolProp throws a solver-convergence error but the port returns
+/// the state the input was generated from.  `(fluid, pair, v1, source T)`;
+/// the port's T must equal the source T to 1e-8.
+///
+/// MethylOleate DmassUmass(883.57 kg/m³, −882668 J/kg): the state is a
+/// liquid at 279.9 K and p = 6.9e-5 Pa.  `saturation_D_pure` (native
+/// CoolProp a3c74302) stops with "abs error on p [0.963] > limit [0.001]":
+/// at pressures this low the relative pressure difference of the two
+/// saturation densities is dominated by rounding in its Newton iterates, so
+/// whether the check passes depends on the ulp-level path of the solver.
+pub const COOLPROP_ONLY_SOLVER_FAILURES: &[(&str, &str, f64, f64)] = &[(
+    "MethylOleate",
+    "DmassUmass",
+    8.835683589013132e2,
+    2.798965066602738e2,
+)];
+
 /// Outcome of comparing one fluid.
 #[derive(Debug, Default)]
 pub struct Report {
@@ -329,7 +374,15 @@ fn fmt_ref(c: &Cell) -> String {
 }
 
 pub fn compare_fluid(fluid: &str) -> Report {
-    let doc = load(fluid);
+    compare_doc(fluid, &load(fluid))
+}
+
+/// Compare against a native-CoolProp spot-check table.
+pub fn compare_native(fluid: &str) -> Report {
+    compare_doc(fluid, &load_from(&native_dir(), fluid))
+}
+
+pub fn compare_doc(fluid: &str, doc: &Value) -> Report {
     let mut rep = Report {
         fluid: fluid.to_owned(),
         ..Default::default()
@@ -465,6 +518,10 @@ pub fn compare_fluid(fluid: &str) -> Report {
                 match (cell(&row[3]), &upd) {
                     (Cell::Abort, _) => rep.skipped += 1,
                     (Cell::Err(_), Err(_)) => {}
+                    (Cell::Err(_), Ok(()))
+                        if COOLPROP_ONLY_SOLVER_FAILURES.iter().any(|w| {
+                            w.0 == fluid && w.1 == p && w.2 == v1 && rel_diff(s.t(), w.3) < 1e-8
+                        }) => {}
                     (Cell::Err(m), Ok(())) => rep.fail(format!(
                         "{ctx}: CoolProp threw `{m}`, port succeeded (T={:e}, rho={:e})",
                         s.t(),
@@ -535,6 +592,10 @@ pub fn compare_fluid(fluid: &str) -> Report {
 /// purely relatively.
 fn crosses_zero(table: &str, col: &str) -> bool {
     table == "helmholtz" || matches!(col, "Hmass" | "Smass" | "Umass" | "Q") || col.starts_with('d')
+}
+
+fn rel_diff(a: f64, b: f64) -> f64 {
+    (a - b).abs() / b.abs()
 }
 
 fn scaled(got: f64, r: f64, floor: f64) -> f64 {

@@ -454,6 +454,16 @@ fluids in the fast tier (`tests/reference_key.rs`), all fluids under
 `--features scientific` (`tests/reference_all.rs`). Accepted deviations from
 coolprop-wasm are listed with their evidence in
 `crates/heos/tests/common/mod.rs` (`exception`, `WASM_ONLY_FAILURES`).
+MethylOleate is excluded from the coolprop-wasm reference tables: wasm hangs
+(one `update` spins forever), runs out of memory or aborts on it, so the
+generator never finishes. It is verified against native CoolProp a3c74302
+spot checks (`scripts/rust-port/heos-native-spot.sh` →
+`crates/heos/tests/reference_native/MethylOleate.json.gz`, ~8k cells, same
+tables, comparison code and tolerances; `tests/reference_native.rs`).
+Deliberate deviation: a pressure bit-equal to `p_critical()` takes the
+supercritical branch of the (H|S|U, p) flashes (CoolProp decides it from a
+rounding-dependent 0/0 quality); checked by `tests/critical_edge.rs`
+(`scripts/rust-port/heos-critical-edge.mjs`).
 Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 
 ### crates/core
