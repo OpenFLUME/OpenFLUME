@@ -101,3 +101,7 @@ required-features = ["scientific"]
 [[test]]
 name = "two_phase_flow"
 required-features = ["scientific"]
+
+[[test]]
+name = "benchmarks"
+required-features = ["scientific"]
