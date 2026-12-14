@@ -67,6 +67,7 @@ pub fn parse_path(path: &str) -> Result<Vec<String>, AssignError> {
     let mut cur = String::new();
     let mut in_bracket = false;
     let mut have_segment = false;
+    let mut after_dot = false;
     let mut chars = path.chars();
     while let Some(c) = chars.next() {
         match c {
@@ -76,6 +77,7 @@ pub fn parse_path(path: &str) -> Result<Vec<String>, AssignError> {
                 };
                 cur.push(next);
                 have_segment = true;
+                after_dot = false;
             }
             '.' if !in_bracket => {
                 if !have_segment {
@@ -83,6 +85,7 @@ pub fn parse_path(path: &str) -> Result<Vec<String>, AssignError> {
                 }
                 segments.push(std::mem::take(&mut cur));
                 have_segment = false;
+                after_dot = true;
             }
             '[' if !in_bracket => {
                 if have_segment {
@@ -107,8 +110,12 @@ pub fn parse_path(path: &str) -> Result<Vec<String>, AssignError> {
             c => {
                 cur.push(c);
                 have_segment = true;
+                after_dot = false;
             }
         }
+    }
+    if after_dot {
+        return Err(AssignError(format!("path \"{path}\" ends in a dot")));
     }
     if in_bracket {
         return Err(AssignError(format!("path \"{path}\" has an unclosed [")));

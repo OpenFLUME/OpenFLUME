@@ -587,7 +587,13 @@ impl Server {
             .to_socket_addrs()?
             .next()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "cannot resolve host"))?;
-        let listener = TcpListener::bind(addr)?;
+        Server::with_listener(config, TcpListener::bind(addr)?)
+    }
+
+    /// Serve on an already-bound listener. The write gate still keys off
+    /// `config.host`, so tests can exercise a non-loopback configuration
+    /// without listening on a non-loopback interface.
+    pub fn with_listener(config: ServerConfig, listener: TcpListener) -> io::Result<Server> {
         let writes_enabled = config.writes_enabled();
         Ok(Server {
             listener,

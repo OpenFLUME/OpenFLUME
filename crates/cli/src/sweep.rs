@@ -334,7 +334,11 @@ impl Selector {
             .get(&self.quantity)?;
         let series: Vec<f64> = match v {
             Value::Number(n) => return n.as_f64().filter(|x| x.is_finite()),
-            Value::Array(items) => items.iter().filter_map(Value::as_f64).collect(),
+            // A null is a non-finite number in the result.
+            Value::Array(items) => items
+                .iter()
+                .map(|x| x.as_f64().unwrap_or(f64::NAN))
+                .collect(),
             _ => return None,
         };
         let finite = series.iter().copied().filter(|x| x.is_finite());
