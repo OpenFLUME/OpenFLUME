@@ -1,0 +1,43 @@
+name: Validation reports
+
+# Regenerates the docs/validation reports from live Rust solves and compares
+# them with the committed ones (gates and numbers within their stated
+# tolerances: `openflume-report check`).  Quick reports on every change to the
+# validation or core crates; the slow ones (combustion, MRS, chilldown — minutes
+# each) weekly and on demand.
+
+on:
+  pull_request:
+    paths:
+      - "crates/validation/**"
+      - "crates/core/**"
+      - "crates/heos/**"
+      - "docs/validation/**"
+  schedule:
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- check --quick
+
+  full:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- check
+      - run: cargo test --release -p openflume-validation --features scientific --test reports -- --include-ignored

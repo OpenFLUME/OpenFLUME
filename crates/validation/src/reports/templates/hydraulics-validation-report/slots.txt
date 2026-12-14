@@ -1,0 +1,71 @@
+## t0  (TS line 1431, 332 lines)
+0: nCompared
+1: pctE(maxErrAll)
+2: maxErrAll.toExponential(1)
+3: RHO
+4: MU
+5: lamReMin.toFixed(0)
+6: lamReMax.toFixed(0)
+7: fig(1, "Topology of the multi-loop water network (case 4): two pressure boundaries at 500 kPa and 100 kPa, six internal nodes, twelve square-law resistance branches forming four independent loops.")
+8: refIterations
+9: G
+10: lamPoints.length
+11: pctE(lamMaxErr)
+12: turbPoints.length
+13: pctE(turbMaxErr)
+14: PAR.pipes.length
+15: pctE(parMaxErr)
+16: pctE(parTotalErr)
+17: LOOP_BRANCHES.length
+18: pctE(loopMaxFlowErr)
+19: loopInternalIds.length
+20: pctE(loopMaxPErr)
+21: COL.nSeg - 1
+22: pctE(colMaxDevRel)
+23: pctE(riserErr)
+24: pctE(pumpMdotErr)
+25: pctE(pumpRiseErr)
+26: (LAM.D * 1000).toFixed(0)
+27: LAM.L
+28: sweepTable(lamPoints)
+29: fig(2, "Laminar pipe flow: solved mass flow rate vs pressure drop against the exact Hagen–Poiseuille line.")
+30: (TURB.D * 1000).toFixed(0)
+31: TURB.L
+32: TURB.f
+33: (turbPoints[0].dP / KPA).toFixed(0)
+34: (turbPoints[turbPoints.length - 1].dP / KPA).toFixed(0)
+35: turbReMin.toExponential(1)
+36: Math.max(...turbPoints.map((p) => p.Re)).toExponential(1)
+37: sweepTable(turbPoints)
+38: fig(3, "Turbulent pipe flow with fixed friction factor: solved mass flow rate vs pressure drop against the exact Darcy–Weisbach inversion.")
+39: (parDP / KPA).toFixed(0)
+40: parallelTable
+41: fig(4, "Parallel-pipe flow split: analytic vs numerical branch flows for three unequal pipes at common ΔP.")
+42: loopMaxClosure.toExponential(1)
+43: loopFlowTable
+44: loopPressureTable
+45: fig(5, "Multi-loop network: parity of solver branch flows against the independent Newton reference — all 12 branches on the y = x line.")
+46: colH
+47: COL.nSeg
+48: (COL.P0 / KPA).toFixed(0)
+49: (colTopP / KPA).toFixed(2)
+50: colMaxDev.toExponential(2)
+51: (colSpan / KPA).toFixed(1)
+52: colMaxMdot.toExponential(2)
+53: RISER.L
+54: RISER.dz
+55: ((RHO * G * RISER.dz) / KPA).toFixed(2)
+56: (RISER.dPfric / KPA).toFixed(0)
+57: fmt(riserMdot, 6)
+58: fmt(riserMdotAn, 6)
+59: fig(6, "Static water column: solved nodal pressures vs the analytic hydrostatic line P = P₀ − ρgz.")
+60: PUMP_CURVE.map(([q, p]) => `${(p / KPA).toFixed(0)} kPa at ${q} m³/s`).join(", ")
+61: (PSYS.D * 1000).toFixed(0)
+62: PSYS.L
+63: PSYS.dz
+64: fmt(pumpMdotRef, 6)
+65: (pumpRiseRef / KPA).toFixed(3)
+66: fmt(pumpMdotNum, 6)
+67: (pumpRiseNum / KPA).toFixed(3)
+68: fig(7, "Pump operating point: pump curve, system curve, and the solver's converged operating point at their intersection.")
+69: pctE(Math.max(lamMaxErr, turbMaxErr, parMaxErr, loopMaxFlowErr, loopMaxPErr, colMaxDevRel, riserErr, pumpMdotErr, pumpRiseErr))

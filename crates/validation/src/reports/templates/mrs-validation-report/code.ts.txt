@@ -1,0 +1,632 @@
+/**
+ * mrs-validation-report.ts — generates the Modular Radiator System (MRS)
+ * system-level validation report (docs/validation/mrs-report.md) and its
+ * figures (docs/validation/figures/mrs/).
+ *
+ * The case is a high-level system test of the tool, not a research campaign.
+ * Two measured traces (test points 1A and 54, fixed in
+ * docs/validation/mrs-protocol.md before any run) are recreated with the
+ * a-priori model of src/validation/mrsRadiator.ts and compared with the test,
+ * the tabulated 1973 model and the first-principles hand calculation of
+ * scripts/reference/mrs_hand_calc.py.
+ *
+ *   npx tsx scripts/mrs-validation-report.ts [--runs DIR]
+ *
+ * The solves are done by scripts/mrs-validation-run.ts, one process per run
+ * and at most three at a time.  Run files already present in DIR are reused
+ * (default os.tmpdir()/openflume-mrs-runs), so an interrupted report resumes.
+ * Delete DIR to recompute everything.  A full recompute takes about five
+ * minutes.  Every number in the report comes from those run files, the
+ * committed data files and the committed hand calculation output.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { initRealFluids } from "../src/core/fluids/coolprop";
+import { RealFluid } from "../src/core/fluids/realFluid";
+import {
+  MRS_CHOICES,
+  MRS_GEOMETRY,
+  MRS_PRESSURE,
+  MRS_VARIANTS,
+  f2k,
+  type MrsPanelRun,
+} from "../src/validation/mrsRadiator";
+import {
+  errorStats,
+  parseCsvRecords,
+  pointMetrics,
+  readPanelOutlets,
+  readRegistry,
+  readSystemOutlets,
+  type ErrorStats,
+  type MrsRegistryEntry,
+} from "../src/validation/mrsData";
+import { C, lineChart, type Series } from "./lib/report-charts";
+
+const argv = process.argv.slice(2);
+const runsDir =
+  argv[argv.indexOf("--runs") + 1] && argv.includes("--runs")
+    ? argv[argv.indexOf("--runs") + 1]
+    : join(tmpdir(), "openflume-mrs-runs");
+const DATA = join("validation", "data", "digitized", "mrs");
+const FIG_DIR = join("docs", "validation", "figures", "mrs");
+const REPORT = join("docs", "validation", "mrs-report.md");
+
+/** The two primary traces (docs/validation/mrs-protocol.md). */
+const POINTS = ["1A", "54"];
+/** The cheapest point carries the 16 segment check and the sensitivity block. */
+const CHEAP = "1A";
+const SENS = [
+  "muPlus",
+  "muMinus",
+  "kPlus",
+  "kMinus",
+  "fluxPlus",
+  "fluxMinus",
+  "epsPlus",
+  "epsMinus",
+];
+
+/* ------------------------------------------------------------------ */
+/* Runs                                                                */
+/* ------------------------------------------------------------------ */
+
+interface RunSpec {
+  name: string;
+  variant: string;
+  segments: number;
+  points: string[];
+}
+const RUNS: RunSpec[] = [
+  { name: "base_8", variant: "base", segments: 8, points: POINTS },
+  { name: "base_4", variant: "base", segments: 4, points: POINTS },
+  { name: "base_16", variant: "base", segments: 16, points: [CHEAP] },
+  ...SENS.map((v) => ({
+    name: `${v}_4`,
+    variant: v,
+    segments: 4,
+    points: [CHEAP],
+  })),
+];
+
+mkdirSync(runsDir, { recursive: true });
+const file = (r: RunSpec): string => join(runsDir, `${r.name}.json`);
+const todo = RUNS.filter((r) => !existsSync(`${file(r)}.done`));
+
+async function runAll(): Promise<void> {
+  const queue = [...todo];
+  const worker = async (): Promise<void> => {
+    for (let r = queue.shift(); r; r = queue.shift()) {
+      await new Promise<void>((resolve, reject) => {
+        const p = spawn(
+          "npx",
+          [
+            "tsx",
+            "scripts/mrs-validation-run.ts",
+            "--variant",
+            r.variant,
+            "--segments",
+            String(r.segments),
+            "--points",
+            r.points.join(","),
+            "--out",
+            file(r),
+          ],
+          { stdio: "inherit" },
+        );
+        p.on("exit", (code) => {
+          if (code === 0) {
+            writeFileSync(`${file(r)}.done`, "");
+            resolve();
+          } else reject(new Error(`run ${r.name} failed with code ${code}`));
+        });
+      });
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+}
+if (todo.length > 0) {
+  console.log(`running ${todo.length} solve files into ${runsDir}`);
+  await runAll();
+}
+
+type Row = MrsPanelRun & { variant: string; testPoint: string; leg: string };
+const load = (name: string): Row[] =>
+  JSON.parse(readFileSync(join(runsDir, `${name}.json`), "utf8")) as Row[];
+const base8 = load("base_8");
+const base4 = load("base_4");
+const base16 = load("base_16");
+
+/* ------------------------------------------------------------------ */
+/* Data                                                                */
+/* ------------------------------------------------------------------ */
+
+const registry = readRegistry(
+  readFileSync(join(DATA, "mrs_test_point_registry.csv"), "utf8"),
+);
+const outlets = readPanelOutlets(
+  readFileSync(join(DATA, "mrs_panel_outlets_figs15_33.csv"), "utf8"),
+);
+const system = readSystemOutlets(
+  readFileSync(join(DATA, "mrs_system_outlets_figs15_33.csv"), "utf8"),
+);
+const handRows = parseCsvRecords(
+  readFileSync(join(DATA, "mrs_hand_calc_results.csv"), "utf8"),
+);
+const handOf = (tp: string): Record<number, number> => {
+  const m: Record<number, number> = {};
+  for (const r of handRows)
+    if (r.test_point === tp && r.panel)
+      m[Number(r.panel)] = Number(r.Tout_calc_F);
+  return m;
+};
+
+await initRealFluids();
+const fluid = new RealFluid("R21");
+const h = (tF: number): number => fluid.enthalpyPT(MRS_PRESSURE, f2k(tF));
+const tInv = (hh: number): number => {
+  let lo = -150;
+  let hi = 250;
+  for (let i = 0; i < 60; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (h(mid) < hh) lo = mid;
+    else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+};
+
+const toutMap = (rows: Row[], tp: string): Record<number, number> => {
+  const m: Record<number, number> = {};
+  for (const r of rows) if (r.testPoint === tp) m[r.panel] = r.toutF;
+  return m;
+};
+const entryOf = (tp: string): MrsRegistryEntry => {
+  const e = registry.find((r) => r.testPoint === tp);
+  if (!e) throw new Error(`test point ${tp} not in the registry`);
+  return e;
+};
+
+/* ------------------------------------------------------------------ */
+/* Formatting                                                          */
+/* ------------------------------------------------------------------ */
+
+const f0 = (x: number): string => x.toFixed(0);
+const f1 = (x: number): string => x.toFixed(1);
+const f2 = (x: number): string => x.toFixed(2);
+const s1 = (x: number): string => (x >= 0 ? "+" : "-") + Math.abs(x).toFixed(1);
+const s2 = (x: number): string => (x >= 0 ? "+" : "-") + Math.abs(x).toFixed(2);
+const sci = (x: number): string => x.toExponential(1);
+const statLine = (s: ErrorStats): string =>
+  `RMS ${f2(s.rms)}, max ${f2(s.maxAbs)}, bias ${s2(s.bias)}`;
+const table = (head: string[], rows: string[][]): string =>
+  [
+    `| ${head.join(" | ")} |`,
+    `| ${head.map(() => "---").join(" | ")} |`,
+    ...rows.map((r) => `| ${r.join(" | ")} |`),
+  ].join("\n");
+
+/* ------------------------------------------------------------------ */
+/* Per point results                                                    */
+/* ------------------------------------------------------------------ */
+
+interface PanelLine {
+  leg: string;
+  position: number;
+  panel: number;
+  tin: number;
+  test: number;
+  m73: number;
+  hand: number;
+  of8: number;
+  of4: number;
+  of16?: number;
+}
+
+interface PointResult {
+  tp: string;
+  entry: MrsRegistryEntry;
+  lines: PanelLine[];
+  eOf: ErrorStats;
+  e73: ErrorStats;
+  eHand: ErrorStats;
+  eOfHand: ErrorStats;
+  eOfRich: ErrorStats;
+  metOf: ReturnType<typeof pointMetrics>;
+  metHand: ReturnType<typeof pointMetrics>;
+  closureMax: number;
+  massMax: number;
+  pOffsetMax: number;
+  qRej: number;
+  qFlu: number;
+  seconds: number;
+  nPanels: number;
+}
+
+function analyse(tp: string): PointResult {
+  const entry = entryOf(tp);
+  const o8 = toutMap(base8, tp);
+  const o4 = toutMap(base4, tp);
+  const o16 = toutMap(base16, tp);
+  const hand = handOf(tp);
+  const lines: PanelLine[] = [];
+  for (const leg of entry.legs) {
+    leg.forEach((panel, i) => {
+      const o = outlets[tp][panel];
+      if (o?.testF === undefined || o.model1973F === undefined)
+        throw new Error(`missing outlet data for TP${tp} panel ${panel}`);
+      lines.push({
+        leg: leg.join("-"),
+        position: i + 1,
+        panel,
+        tin: i === 0 ? entry.tinF : o8[leg[i - 1]],
+        test: o.testF,
+        m73: o.model1973F,
+        hand: hand[panel],
+        of8: o8[panel],
+        of4: o4[panel],
+        of16: o16[panel],
+      });
+    });
+  }
+  const rows = base8.filter((r) => r.testPoint === tp);
+  const err = (f: (l: PanelLine) => number): ErrorStats =>
+    errorStats(lines.map((l) => f(l) - l.test));
+  const metOf = pointMetrics(entry, o8, outlets[tp], system[tp], h, tInv);
+  const metHand = pointMetrics(entry, hand, outlets[tp], system[tp], h, tInv);
+  return {
+    tp,
+    entry,
+    lines,
+    eOf: err((l) => l.of8),
+    e73: err((l) => l.m73),
+    eHand: err((l) => l.hand),
+    eOfHand: errorStats(lines.map((l) => l.of8 - l.hand)),
+    eOfRich: err((l) => 2 * l.of8 - l.of4),
+    metOf,
+    metHand,
+    closureMax: Math.max(...rows.map((r) => r.energyClosure)),
+    massMax: Math.max(...rows.map((r) => r.massClosure)),
+    pOffsetMax: Math.max(...rows.map((r) => r.maxPressureOffset)),
+    qRej: rows.reduce((s, r) => s + r.qRejected, 0),
+    qFlu: rows.reduce((s, r) => s + r.qFluid, 0),
+    seconds: rows.reduce((s, r) => s + r.wallSeconds, 0),
+    nPanels: rows.length,
+  };
+}
+
+const results = POINTS.map(analyse);
+const R = (tp: string): PointResult =>
+  results.find((r) => r.tp === tp) as PointResult;
+const pooled = (f: (r: PointResult) => number[]): ErrorStats =>
+  errorStats(results.flatMap(f));
+const allOf = pooled((r) => r.lines.map((l) => l.of8 - l.test));
+const all73 = pooled((r) => r.lines.map((l) => l.m73 - l.test));
+const allHand = pooled((r) => r.lines.map((l) => l.hand - l.test));
+const allOfHand = pooled((r) => r.lines.map((l) => l.of8 - l.hand));
+const allRich = pooled((r) => r.lines.map((l) => 2 * l.of8 - l.of4 - l.test));
+const pct = (calc?: number, test?: number): number =>
+  calc !== undefined && test ? 100 * (calc / test - 1) : NaN;
+
+/* ------------------------------------------------------------------ */
+/* Figures                                                              */
+/* ------------------------------------------------------------------ */
+
+function chainFigure(r: PointResult, title: string): string {
+  const series: Series[] = [];
+  const legs = r.entry.legs.map((l) => l.join("-"));
+  type Getter = (l: PanelLine) => number | undefined;
+  const add = (
+    label: string,
+    get: Getter,
+    color: string,
+    mode: "line" | "both" | "markers",
+    marker: Series["marker"],
+    dash?: string,
+    firstLegOnly = false,
+  ): void => {
+    legs.forEach((leg, li) => {
+      if (firstLegOnly && li > 0) return;
+      const pts: Array<[number, number]> = [];
+      if (mode !== "markers") pts.push([0, r.entry.tinF]);
+      for (const l of r.lines.filter((x) => x.leg === leg)) {
+        const v = get(l);
+        if (v !== undefined) pts.push([l.position, v]);
+      }
+      if (pts.length > 1 || (mode === "markers" && pts.length > 0))
+        series.push({
+          label: li === 0 ? label : "",
+          pts,
+          color,
+          mode: li === 0 || mode === "markers" ? mode : "markers",
+          marker,
+          dash,
+        });
+    });
+  };
+  add("OpenFLUME N=4", (l) => l.of4, "#9db8d8", "line", "circle", "4 3", true);
+  if (r.lines.some((l) => l.of16 !== undefined))
+    add(
+      "OpenFLUME N=16",
+      (l) => l.of16,
+      "#5b88c0",
+      "line",
+      "circle",
+      "2 3",
+      true,
+    );
+  add("OpenFLUME N=8", (l) => l.of8, C.blue, "both", "circle");
+  add("Hand calculation", (l) => l.hand, C.green, "both", "triangle");
+  add("1973 model", (l) => l.m73, C.orange, "both", "square", "6 3");
+  add("Test", (l) => l.test, C.ref, "markers", "diamond");
+  const n = Math.max(...r.lines.map((l) => l.position));
+  return lineChart({
+    title,
+    xLabel: "Panels from the chain inlet (0 is the main inlet)",
+    yLabel: "Panel main outlet temperature [F]",
+    series,
+    xRange: [0, n],
+    legend: "top-right",
+  });
+}
+
+mkdirSync(FIG_DIR, { recursive: true });
+const figName = (tp: string): string =>
+  `fig0${POINTS.indexOf(tp) + 1}-tp${tp.toLowerCase()}-chain.svg`;
+for (const tp of POINTS) {
+  const r = R(tp);
+  const chainLen = Math.max(...r.lines.map((l) => l.position));
+  const what =
+    r.entry.legs.length === 1 ? "one chain" : `${r.entry.legs.length} chains`;
+  writeFileSync(
+    join(FIG_DIR, figName(tp)),
+    chainFigure(
+      r,
+      `MRS test point ${tp}, outlet temperature along ${what} of ${chainLen} panels`,
+    ),
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Sensitivity                                                          */
+/* ------------------------------------------------------------------ */
+
+const o4 = toutMap(base4, CHEAP);
+const metBase4 = pointMetrics(
+  entryOf(CHEAP),
+  o4,
+  outlets[CHEAP],
+  system[CHEAP],
+  h,
+  tInv,
+);
+const sensRows = SENS.map((v) => {
+  const rows = load(`${v}_4`);
+  const m = toutMap(rows, CHEAP);
+  const met = pointMetrics(
+    entryOf(CHEAP),
+    m,
+    outlets[CHEAP],
+    system[CHEAP],
+    h,
+    tInv,
+  );
+  const d = (p: number): number => m[p] - o4[p];
+  const entry = entryOf(CHEAP);
+  const ends = entry.legs.map((l) => l[l.length - 1]);
+  const all = Object.keys(o4).map((p) => d(Number(p)));
+  const rmsErr = errorStats(
+    entry.legs.flat().map((p) => m[p] - (outlets[CHEAP][p].testF as number)),
+  ).rms;
+  return {
+    v,
+    desc: MRS_VARIANTS[v].description,
+    first: d(entry.legs[0][0]),
+    end: ends.map(d).reduce((s, x) => s + x, 0) / ends.length,
+    max: Math.max(...all.map(Math.abs)),
+    tmix: (met.tmix.calc as number) - (metBase4.tmix.calc as number),
+    q: pct(met.qBank.calc, metBase4.qBank.calc),
+    rmsErr,
+    converged: rows.every((r) => r.converged),
+  };
+});
+const rmsBase4 = errorStats(
+  entryOf(CHEAP)
+    .legs.flat()
+    .map((p) => o4[p] - (outlets[CHEAP][p].testF as number)),
+).rms;
+
+/* ------------------------------------------------------------------ */
+/* Report text                                                          */
+/* ------------------------------------------------------------------ */
+
+const entry1A = entryOf("1A");
+const entry54 = entryOf("54");
+const r1A = R("1A");
+const r54 = R("54");
+const allRows = [...base8];
+const maxEnergy = Math.max(...allRows.map((r) => r.energyClosure));
+const maxMass = Math.max(...allRows.map((r) => r.massClosure));
+const maxP = Math.max(...allRows.map((r) => r.maxPressureOffset));
+const secTotal = allRows.reduce((s, r) => s + r.wallSeconds, 0);
+const nSolid = base8[0].nSolid;
+const nFluid = base8[0].nFluid;
+const allConverged = allRows.every((r) => r.converged);
+const fluxRange = (e: MrsRegistryEntry): string => {
+  const v = Object.values(e.flux);
+  return `${Math.min(...v)} to ${Math.max(...v)}`;
+};
+
+function panelTable(r: PointResult): string {
+  const body = r.lines.map((l) => [
+    l.leg,
+    String(l.panel),
+    f1(l.tin),
+    f1(l.test),
+    f1(l.m73),
+    f1(l.hand),
+    f1(l.of8),
+    s1(l.m73 - l.test),
+    s1(l.hand - l.test),
+    s1(l.of8 - l.test),
+    s1(l.of8 - l.hand),
+  ]);
+  const stat = (name: string, f: (s: ErrorStats) => string): string[] => [
+    name,
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    f(r.e73),
+    f(r.eHand),
+    f(r.eOf),
+    f(r.eOfHand),
+  ];
+  return table(
+    [
+      "Chain",
+      "Panel",
+      "Inlet (OpenFLUME)",
+      "Test",
+      "1973 model",
+      "Hand calc",
+      "OpenFLUME N=8",
+      "1973 - test",
+      "Hand - test",
+      "OpenFLUME - test",
+      "OpenFLUME - hand",
+    ],
+    [
+      ...body,
+      stat("RMS", (s) => f2(s.rms)),
+      stat("Max abs", (s) => f2(s.maxAbs)),
+      stat("Bias", (s) => s2(s.bias)),
+    ],
+  );
+}
+
+function pointTable(): string {
+  const rows = results.map((r) => {
+    const t = r.metOf;
+    const hd = r.metHand;
+    return [
+      `TP${r.tp}`,
+      f1(t.tmixPrinted.test as number),
+      s1((t.tmixPrinted.model1973 as number) - (t.tmixPrinted.test as number)),
+      s1((hd.tmix.calc as number) - (t.tmixPrinted.test as number)),
+      s1((t.tmix.calc as number) - (t.tmixPrinted.test as number)),
+      f1(t.tmix.test as number),
+      f1(t.qBank.test as number),
+      s1(pct(t.qBank.model1973, t.qBank.test)),
+      s1(pct(hd.qBank.calc, t.qBank.test)),
+      s1(pct(t.qBank.calc, t.qBank.test)),
+    ];
+  });
+  return table(
+    [
+      "Point",
+      "Printed test main outlet [F]",
+      "1973 error [F]",
+      "Hand error [F]",
+      "OpenFLUME error [F]",
+      "Mixture of test leg ends [F]",
+      "Test bank heat [Btu/hr]",
+      "1973 heat error [%]",
+      "Hand heat error [%]",
+      "OpenFLUME heat error [%]",
+    ],
+    rows,
+  );
+}
+
+function closureTable(): string {
+  return table(
+    [
+      "Point",
+      "Panel solves",
+      "All converged",
+      "Max energy imbalance of a panel",
+      "Heat rejected less absorbed [W]",
+      "Fluid enthalpy drop [W]",
+      "Max mass imbalance",
+      "Max pressure offset [Pa]",
+      "Solve time [s]",
+    ],
+    results.map((r) => [
+      `TP${r.tp}`,
+      String(r.nPanels),
+      base8.filter((x) => x.testPoint === r.tp).every((x) => x.converged)
+        ? "yes"
+        : "no",
+      sci(r.closureMax),
+      f1(r.qRej),
+      f1(r.qFlu),
+      sci(r.massMax),
+      f1(r.pOffsetMax),
+      f1(r.seconds),
+    ]),
+  );
+}
+
+function discTable(r: PointResult): string {
+  const has16 = r.lines.some((l) => l.of16 !== undefined);
+  const head = [
+    "Panel",
+    "Hand calc",
+    "N=4",
+    "N=8",
+    ...(has16 ? ["N=16"] : []),
+    "Extrapolated 4 and 8",
+    ...(has16 ? ["Extrapolated 8 and 16"] : []),
+    "N=8 - hand",
+    ...(has16 ? ["N=16 - hand"] : []),
+  ];
+  const rows = r.lines.map((l) => [
+    String(l.panel),
+    f2(l.hand),
+    f2(l.of4),
+    f2(l.of8),
+    ...(has16 ? [f2(l.of16 as number)] : []),
+    f2(2 * l.of8 - l.of4),
+    ...(has16 ? [f2(2 * (l.of16 as number) - l.of8)] : []),
+    s2(l.of8 - l.hand),
+    ...(has16 ? [s2((l.of16 as number) - l.hand)] : []),
+  ]);
+  return table(head, rows);
+}
+
+const rich16 = r1A.lines.every((l) => l.of16 !== undefined)
+  ? errorStats(r1A.lines.map((l) => 2 * (l.of16 as number) - l.of8 - l.hand))
+  : undefined;
+const of16Hand = r1A.lines.every((l) => l.of16 !== undefined)
+  ? errorStats(r1A.lines.map((l) => (l.of16 as number) - l.hand))
+  : undefined;
+const allRichHand = pooled((r) =>
+  r.lines.map((l) => 2 * l.of8 - l.of4 - l.hand),
+);
+const richHand = (r: PointResult): ErrorStats =>
+  errorStats(r.lines.map((l) => 2 * l.of8 - l.of4 - l.hand));
+const drops = (r: PointResult): { min: number; max: number } => {
+  const d = r.entry.legs.map((leg) => {
+    const last = r.lines.find((l) => l.panel === leg[leg.length - 1]);
+    return r.entry.tinF - (last as PanelLine).of8;
+  });
+  return { min: Math.min(...d), max: Math.max(...d) };
+};
+const range = (d: { min: number; max: number }): string =>
+  f0(d.min) === f0(d.max) ? f0(d.min) : `${f0(d.min)} to ${f0(d.max)}`;
+const drop1A = drops(r1A);
+const drop54 = drops(r54);
+const tol16 = Math.max(...base16.map((r) => r.tolerance));
+const close16 = Math.max(...base16.map((r) => r.energyClosure));
+const worstSens = [...sensRows].sort((a, b) => b.max - a.max)[0];
+const sensByName = (n: string) =>
+  sensRows.find((s) => s.v === n) as (typeof sensRows)[number];
+
+const report = __TEMPLATE_t0__;
+
+writeFileSync(REPORT, report);
+console.log(`wrote ${REPORT} and ${POINTS.length} figures`);

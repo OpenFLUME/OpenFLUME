@@ -1,0 +1,544 @@
+/**
+ * engine-balance-report.ts — generates the SP-125 A-1 stage engine balance
+ * report (docs/validation/engine-balance-report.md) and its figures
+ * (docs/validation/figures/engine-balance/).  The comparison choices are
+ * fixed in docs/validation/engine-balance-protocol.md before any run.
+ *
+ *   npx tsx scripts/engine-balance-report.ts
+ *
+ * Every number in the report comes from live solves of the network of
+ * src/validation/a1Engine.ts and from arithmetic on the printed book values
+ * in that file.  The run takes about thirty seconds.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  A1,
+  BOOK,
+  LB,
+  FT,
+  balanceA1,
+  solveA1,
+  a1Metrics,
+  turbinePowerHp,
+} from "../src/validation/a1Engine";
+import { C, groupedBarChart, lineChart } from "./lib/report-charts";
+
+const REPORT = join("docs", "validation", "engine-balance-report.md");
+const FIG_DIR = join("docs", "validation", "figures", "engine-balance");
+mkdirSync(FIG_DIR, { recursive: true });
+
+const f = (x: number, d = 1): string => x.toFixed(d);
+const pct = (model: number, book: number, d = 2): string => {
+  const v = 100 * (model / book - 1);
+  return `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
+};
+const sci = (x: number): string => x.toExponential(1);
+
+/* ------------------------------------------------------------------ */
+/* Solves                                                              */
+/* ------------------------------------------------------------------ */
+
+console.log("Baseline solve at 7000 rpm...");
+const basePt = solveA1();
+const base = a1Metrics(basePt);
+
+console.log("Balance on shaft speed...");
+const bal = balanceA1("speed");
+const balM = bal.metrics;
+
+console.log("Cross-check balance on the gas generator orifice scale...");
+const alt = balanceA1("ggOrificeScale");
+const altM = alt.metrics;
+
+console.log("Sensitivities...");
+const sens: Array<{ label: string; b: ReturnType<typeof balanceA1> }> = [
+  { label: "Pump shut-off ratio 1.1", b: balanceA1("speed", { shutoff: 1.1 }) },
+  { label: "Pump shut-off ratio 1.3", b: balanceA1("speed", { shutoff: 1.3 }) },
+  {
+    label: "Turbine R from cp and gamma (56.0 against the printed 53.6)",
+    b: balanceA1("speed", {
+      turbineR: (A1.turbineCp * (A1.turbineGamma - 1)) / A1.turbineGamma,
+    }),
+  },
+  {
+    label: "Combustor drop scaled with the gas generator flow squared",
+    b: balanceA1("speed", { scaleCombustorDrop: true }),
+  },
+];
+
+/* ------------------------------------------------------------------ */
+/* Book internal consistency (arithmetic on the printed values)        */
+/* ------------------------------------------------------------------ */
+
+const rhoLoxFt = 71.38;
+const rhoFuelFt = 50.45;
+const budgets = {
+  lox: 1505 - 25 - 35 - 150 - 200,
+  fuel: 1720 - 10 - 15 - 110 - 290 - 200,
+  ggLox: 1505 - 25 - 25 - 615 - 10 - 120,
+  ggFuel: 1720 - 25 - 25 - 800 - 20 - 140,
+};
+const headLoxFromP = ((1505 - 55) * 144) / rhoLoxFt;
+const headFuelFromP = ((1720 - 45) * 144) / rhoFuelFt;
+const hpLoxFromP =
+  ((1971 / rhoLoxFt) * (1505 - 55) * 144) / 550 / A1.etaLoxPump;
+const hpFuelFromP =
+  ((892 / rhoFuelFt) * (1720 - 45) * 144) / 550 / A1.etaFuelPump;
+const turbHpBook = turbinePowerHp(92 * LB, 640 / 27);
+const turbHpTorque = (BOOK.torque * 2 * Math.PI * 7000) / 33000;
+const cpFromR = ((1.124 / 0.124) * 53.6) / 778.17;
+const rFromCp = (0.653 * 0.124 * 778.17) / 1.124;
+
+/* ------------------------------------------------------------------ */
+/* Comparison tables                                                   */
+/* ------------------------------------------------------------------ */
+
+interface Row {
+  name: string;
+  unit: string;
+  book: number;
+  base: number;
+  bal: number;
+  tolPct: number;
+  basis: string;
+  digits?: number;
+}
+
+const rows: Row[] = [];
+const add = (
+  name: string,
+  unit: string,
+  book: number,
+  b: number,
+  l: number,
+  tolPct: number,
+  basis: string,
+  digits = 1,
+): void => {
+  rows.push({ name, unit, book, base: b, bal: l, tolPct, basis, digits });
+};
+
+add(
+  "Chamber oxidizer flow",
+  "lb/s",
+  BOOK.mdotOx,
+  base.mdotOx,
+  balM.mdotOx,
+  2,
+  "solved",
+);
+add(
+  "Chamber fuel flow",
+  "lb/s",
+  BOOK.mdotFuel,
+  base.mdotFuel,
+  balM.mdotFuel,
+  2,
+  "solved",
+);
+add("Chamber O/F", "", BOOK.of, base.of, balM.of, 2, "solved", 3);
+add(
+  "Gas generator oxidizer flow",
+  "lb/s",
+  BOOK.ggOx,
+  base.ggOx,
+  balM.ggOx,
+  2,
+  "sized, shifted by the solve",
+  2,
+);
+add(
+  "Gas generator fuel flow",
+  "lb/s",
+  BOOK.ggFuel,
+  base.ggFuel,
+  balM.ggFuel,
+  2,
+  "sized, shifted by the solve",
+  2,
+);
+add(
+  "Gas generator O/F",
+  "",
+  BOOK.ggOf,
+  base.ggOf,
+  balM.ggOf,
+  2,
+  "sized, shifted by the solve",
+  3,
+);
+add(
+  "Turbine flow",
+  "lb/s",
+  BOOK.turbineMdot,
+  base.turbineMdot,
+  balM.turbineMdot,
+  2,
+  "sized, shifted by the solve",
+  2,
+);
+add(
+  "LOX pump flow",
+  "lb/s",
+  BOOK.loxPumpMdot,
+  base.loxPumpMdot,
+  balM.loxPumpMdot,
+  2,
+  "solved",
+);
+add(
+  "Fuel pump flow",
+  "lb/s",
+  BOOK.fuelPumpMdot,
+  base.fuelPumpMdot,
+  balM.fuelPumpMdot,
+  2,
+  "solved",
+);
+
+const stations: Row[] = [];
+const addSt = (
+  name: string,
+  book: number,
+  b: number,
+  l: number,
+  basis = "solved",
+): void => {
+  stations.push({
+    name,
+    unit: "psia",
+    book,
+    base: b,
+    bal: l,
+    tolPct: 1,
+    basis,
+  });
+};
+addSt("LOX pump discharge", 1505, base.lox.pump, balM.lox.pump);
+addSt("LOX after line", 1480, base.lox.line, balM.lox.line);
+addSt("LOX after main valve", 1445, base.lox.valve, balM.lox.valve);
+addSt("LOX after torus dome", 1295, base.lox.dome, balM.lox.dome);
+addSt("Fuel pump discharge", 1720, base.fuel.pump, balM.fuel.pump);
+addSt("Fuel after line", 1710, base.fuel.line, balM.fuel.line);
+addSt("Fuel after main valve", 1695, base.fuel.valve, balM.fuel.valve);
+addSt(
+  "Fuel after calibration orifice",
+  1585,
+  base.fuel.calibration,
+  balM.fuel.calibration,
+);
+addSt(
+  "Fuel after jacket and manifold",
+  1295,
+  base.fuel.jacket,
+  balM.fuel.jacket,
+);
+addSt(
+  "Injector end (both sides)",
+  BOOK.injectorEnd,
+  base.injectorEnd,
+  balM.injectorEnd,
+);
+addSt(
+  "Gas generator injector end",
+  BOOK.ggInjectorEnd,
+  base.ggInjectorEnd,
+  balM.ggInjectorEnd,
+);
+addSt("Turbine inlet", BOOK.turbineInlet, base.turbineInlet, balM.turbineInlet);
+
+const chamber: Row[] = [
+  {
+    name: "Nozzle stagnation pressure Pc",
+    unit: "psia",
+    book: BOOK.pc,
+    base: base.pc,
+    bal: balM.pc,
+    tolPct: 3,
+    basis: "solved (CEA table)",
+  },
+  {
+    name: "c*",
+    unit: "ft/s",
+    book: BOOK.cstar,
+    base: base.cstar,
+    bal: balM.cstar,
+    tolPct: 3,
+    basis: "solved (CEA table)",
+    digits: 0,
+  },
+  {
+    name: "Turbine pressure ratio",
+    unit: "",
+    book: BOOK.turbinePr,
+    base: base.turbinePr,
+    bal: balM.turbinePr,
+    tolPct: 2,
+    basis: "post-processed",
+    digits: 2,
+  },
+  {
+    name: "LOX pump head",
+    unit: "ft",
+    book: BOOK.loxHead,
+    base: base.loxHead,
+    bal: balM.loxHead,
+    tolPct: 3,
+    basis: "post-processed",
+    digits: 0,
+  },
+  {
+    name: "Fuel pump head",
+    unit: "ft",
+    book: BOOK.fuelHead,
+    base: base.fuelHead,
+    bal: balM.fuelHead,
+    tolPct: 3,
+    basis: "post-processed",
+    digits: 0,
+  },
+];
+
+const power: Row[] = [
+  {
+    name: "LOX pump power",
+    unit: "bhp",
+    book: BOOK.loxHp,
+    base: base.loxHp,
+    bal: balM.loxHp,
+    tolPct: 3,
+    basis: "post-processed",
+    digits: 0,
+  },
+  {
+    name: "Fuel pump power",
+    unit: "bhp",
+    book: BOOK.fuelHp,
+    base: base.fuelHp,
+    bal: balM.fuelHp,
+    tolPct: 3,
+    basis: "post-processed",
+    digits: 0,
+  },
+  {
+    name: "Auxiliary drive",
+    unit: "bhp",
+    book: BOOK.auxHp,
+    base: A1.auxHp,
+    bal: A1.auxHp,
+    tolPct: 3,
+    basis: "imposed",
+    digits: 0,
+  },
+  {
+    name: "Turbine power",
+    unit: "bhp",
+    book: BOOK.turbineHp,
+    base: base.turbineHp,
+    bal: balM.turbineHp,
+    tolPct: 5,
+    basis: "post-processed",
+    digits: 0,
+  },
+  {
+    name: "Turbine torque",
+    unit: "ft lbf",
+    book: BOOK.torque,
+    base: base.torque,
+    bal: balM.torque,
+    tolPct: 5,
+    basis: "post-processed",
+    digits: 0,
+  },
+  {
+    name: "Shaft speed",
+    unit: "rpm",
+    book: BOOK.rpm,
+    base: base.rpm,
+    bal: balM.rpm,
+    tolPct: 3,
+    basis: "free parameter, solved by the outer balance",
+    digits: 0,
+  },
+];
+
+function table(list: Row[], withTol = true): string {
+  const head = withTol
+    ? "| Quantity | Unit | Book | At 7000 rpm | % | Balanced | % | Expected tolerance % | Within | Basis |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    : "| Quantity | Unit | Book | At 7000 rpm | % | Balanced | % | Basis |\n| --- | --- | --- | --- | --- | --- | --- | --- |";
+  const body = list.map((r) => {
+    const d = r.digits ?? 1;
+    const pb = 100 * Math.abs(r.base / r.book - 1);
+    const pl = 100 * Math.abs(r.bal / r.book - 1);
+    const within = pl <= r.tolPct && pb <= r.tolPct ? "yes" : "no";
+    const common = `| ${r.name} | ${r.unit} | ${f(r.book, d)} | ${f(r.base, d)} | ${pct(r.base, r.book)} | ${f(r.bal, d)} | ${pct(r.bal, r.book)} |`;
+    return withTol
+      ? `${common} ${r.tolPct} | ${within} | ${r.basis} |`
+      : `${common} ${r.basis} |`;
+  });
+  return `${head}\n${body.join("\n")}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Figures                                                             */
+/* ------------------------------------------------------------------ */
+
+const powerFig = groupedBarChart({
+  title: "Power balance, book and model",
+  xLabel: "Shaft power item",
+  yLabel: "Shaft power [bhp]",
+  categories: ["Fuel pump", "LOX pump", "Auxiliary", "Pumps + aux", "Turbine"],
+  series: [
+    {
+      label: "SP-125 Table 3-2",
+      values: [
+        BOOK.fuelHp,
+        BOOK.loxHp,
+        BOOK.auxHp,
+        BOOK.fuelHp + BOOK.loxHp + BOOK.auxHp,
+        BOOK.turbineHp,
+      ],
+      color: C.ref,
+    },
+    {
+      label: "Model at 7000 rpm",
+      values: [
+        base.fuelHp,
+        base.loxHp,
+        A1.auxHp,
+        base.fuelHp + base.loxHp + A1.auxHp,
+        base.turbineHp,
+      ],
+      color: C.blue,
+    },
+    {
+      label: "Model balanced",
+      values: [
+        balM.fuelHp,
+        balM.loxHp,
+        A1.auxHp,
+        balM.fuelHp + balM.loxHp + A1.auxHp,
+        balM.turbineHp,
+      ],
+      color: C.red,
+    },
+  ],
+  headroom: 1.3,
+});
+writeFileSync(join(FIG_DIR, "fig02-power-balance.svg"), powerFig);
+
+const stationX = (n: number) => n;
+const pressureFig = lineChart({
+  title: "Pressure budget from pump discharge to injector end",
+  xLabel: "Station along the feed line (0 is the pump discharge)",
+  yLabel: "Pressure [psia]",
+  legend: "bottom-left",
+  series: [
+    {
+      label: "LOX, book",
+      color: C.ref,
+      mode: "line",
+      pts: [1505, 1480, 1445, 1295, 1095].map((p, i) => [stationX(i), p]),
+    },
+    {
+      label: "LOX, model at 7000 rpm",
+      color: C.blue,
+      mode: "markers",
+      marker: "circle",
+      pts: [
+        base.lox.pump,
+        base.lox.line,
+        base.lox.valve,
+        base.lox.dome,
+        base.lox.injector,
+      ].map((p, i) => [stationX(i), p]),
+    },
+    {
+      label: "Fuel, book",
+      color: C.grey,
+      mode: "line",
+      dash: "5 3",
+      pts: [1720, 1710, 1695, 1585, 1295, 1095].map((p, i) => [stationX(i), p]),
+    },
+    {
+      label: "Fuel, model at 7000 rpm",
+      color: C.red,
+      mode: "markers",
+      marker: "square",
+      pts: [
+        base.fuel.pump,
+        base.fuel.line,
+        base.fuel.valve,
+        base.fuel.calibration,
+        base.fuel.jacket,
+        base.fuel.injector,
+      ].map((p, i) => [stationX(i), p]),
+    },
+  ],
+});
+writeFileSync(join(FIG_DIR, "fig01-pressure-budget.svg"), pressureFig);
+
+/* ------------------------------------------------------------------ */
+/* Helpers for prose                                                   */
+/* ------------------------------------------------------------------ */
+
+const scored = [...rows, ...stations, ...chamber, ...power].filter(
+  (r) => r.basis !== "imposed",
+);
+const outBase = scored.filter(
+  (r) => 100 * Math.abs(r.base / r.book - 1) > r.tolPct,
+);
+const outBal = scored.filter(
+  (r) => 100 * Math.abs(r.bal / r.book - 1) > r.tolPct,
+);
+const names = (l: Row[]): string =>
+  l.map((r) => r.name.toLowerCase()).join(", ");
+const outsideText =
+  outBase.length === 0 && outBal.length === 0
+    ? "Every compared quantity is inside its expected tolerance."
+    : `At 7000 rpm ${outBase.length} compared ${outBase.length === 1 ? "quantity is" : "quantities are"} outside the tolerance set in the protocol${outBase.length ? ` (${names(outBase)})` : ""}. At the balanced shaft speed ${outBal.length} ${outBal.length === 1 ? "is" : "are"} outside it${outBal.length ? ` (${names(outBal)})` : ""}. They are discussed below and nothing was adjusted.`;
+
+const cstarIdealFt = base.oxStar.cstarCea / FT;
+const cstarBookIdeal = BOOK.cstar / A1.cstarEff;
+const totalFlowBook = BOOK.mdotOx + BOOK.mdotFuel;
+
+const histTable = (
+  h: Array<{ x: number; residualHp: number }>,
+  xName: string,
+) =>
+  `| Iteration | ${xName} | Residual [bhp] |\n| --- | --- | --- |\n` +
+  h
+    .map((e, i) => `| ${i} | ${f(e.x, 6)} | ${e.residualHp.toFixed(3)} |`)
+    .join("\n");
+
+const sensTable =
+  "| Case | Shaft speed [rpm] | Turbine power [bhp] | Pc [psia] | Residual at 7000 rpm [bhp] |\n| --- | --- | --- | --- | --- |\n" +
+  [
+    {
+      label: "Baseline (shut-off ratio 1.2)",
+      b: bal,
+    },
+    ...sens,
+  ]
+    .map((s) => {
+      const m = s.b.metrics;
+      const r0 = s.b.history[0].residualHp;
+      return `| ${s.label} | ${f(m.rpm, 0)} | ${f(m.turbineHp, 0)} | ${f(m.pc, 1)} | ${f(r0, 1)} |`;
+    })
+    .join("\n");
+
+const innerSolveCount =
+  bal.solves +
+  alt.solves +
+  sens.reduce((a, s) => a + s.b.solves, 0) +
+  basePt.innerSolves;
+
+/* ------------------------------------------------------------------ */
+/* Report                                                              */
+/* ------------------------------------------------------------------ */
+
+const report = __TEMPLATE_t0__;
+
+writeFileSync(REPORT, report);
+console.log(`wrote ${REPORT} and 2 figures`);

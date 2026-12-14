@@ -207,7 +207,7 @@ hydrostatic head H over length L (water, μ = 1.002 mPa·s, ρ = 998.2 kg/m³).
 | Q at H/L = 0.69, D_h = 204 ∓ 13.8 µm | 2.17 – 3.72 µL/s | (measurement inside band) |
 | Q for H = 40 mm, L = 70 mm | 2.37 µL/s | ≈ 2.5 µL/s |
 
-The solver equals Hagen–Poiseuille to 2.51e-13. Flow scales
+The solver equals Hagen–Poiseuille to 1.29e-13. Flow scales
 with D⁴, so the stated ±6.8 % diameter spread is a ±27 % flow band; a mean
 diameter of 216 µm (within the SD) reproduces the measurement.
 

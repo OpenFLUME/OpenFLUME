@@ -1,0 +1,1086 @@
+/**
+ * fluid-transient-validation-report.ts — generates the rigid-column fluid
+ * transient validation report (docs/validation/fluid-transient-report.md) and
+ * its SVG figures (docs/validation/figures/fluid-transient/).
+ *
+ * Validates the solver's opt-in lumped fluid-inertia term — (L/A)·dṁ/dt in
+ * the branch momentum equation — and the trapped-gas-cushion node model
+ * against classical rigid-column (incompressible-column) transient theory:
+ *
+ *   1. flow startup under a step ΔP        →  ṁ(t) = ṁ∞ tanh(t/τ)
+ *   2. flow decay after removal of ΔP      →  ṁ(t) = ṁ₀ / (1 + t/τ_d)
+ *   3. liquid column on a trapped-gas spring → nonlinear RK4 + linearized ω
+ *   4. quasi-static gas-cushion compression →  P·V_g^n = const
+ *
+ * All numbers and figures come from live solves — rerun after solver changes:
+ *
+ *   npx tsx scripts/fluid-transient-validation-report.ts
+ *
+ * The physics/setup mirrors src/core/__tests__/fluidTransient.test.ts
+ * (which is the CI gate; this script is the human-readable artifact).
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  solveTransient,
+  validateNetwork,
+  componentPressureDrop,
+  Pipe,
+} from "../src/core";
+import type { NetworkConfig, TransientResult } from "../src/core";
+
+/* ==========================================================================
+ * Constants (SI) — water as incompressible liquid (the 'water' preset)
+ * ========================================================================== */
+
+const RHO = 998; // kg/m³  (IncompressibleLiquid.WATER)
+const MU = 1e-3; // Pa·s
+
+/* ==========================================================================
+ * ODE reference: classical RK4 for systems dy/dt = f(t, y)
+ * ========================================================================== */
+
+function rk4Vec(
+  f: (t: number, y: number[]) => number[],
+  y0: number[],
+  t0: number,
+  tf: number,
+  dt: number,
+): number[] {
+  let y = [...y0];
+  let t = t0;
+  const steps = Math.ceil((tf - t0) / dt);
+  const h = (tf - t0) / steps;
+  for (let i = 0; i < steps; i++) {
+    const k1 = f(t, y);
+    const k2 = f(
+      t + h / 2,
+      y.map((v, j) => v + (h * k1[j]) / 2),
+    );
+    const k3 = f(
+      t + h / 2,
+      y.map((v, j) => v + (h * k2[j]) / 2),
+    );
+    const k4 = f(
+      t + h,
+      y.map((v, j) => v + h * k3[j]),
+    );
+    y = y.map((v, j) => v + (h / 6) * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]));
+    t += h;
+  }
+  return y;
+}
+
+/* ==========================================================================
+ * Solve helper and statistics
+ * ========================================================================== */
+
+function runTransient(config: NetworkConfig): TransientResult {
+  const errors = validateNetwork(config);
+  if (errors.length) throw new Error(`invalid network: ${errors.join("; ")}`);
+  return solveTransient(config);
+}
+
+/** Normalized RMS deviation between two aligned traces. */
+function rmsRel(sol: number[], ref: number[], scale: number): number {
+  let sum = 0;
+  const n = Math.min(sol.length, ref.length);
+  for (let i = 0; i < n; i++) {
+    const d = (sol[i] - ref[i]) / scale;
+    sum += d * d;
+  }
+  return Math.sqrt(sum / n);
+}
+
+/** First time the trace crosses `target`, linearly interpolated. */
+function crossTime(
+  times: number[],
+  ys: number[],
+  target: number,
+  rising: boolean,
+): number {
+  for (let i = 1; i < ys.length; i++) {
+    const before = rising ? ys[i - 1] < target : ys[i - 1] > target;
+    const after = rising ? ys[i] >= target : ys[i] <= target;
+    if (before && after) {
+      const frac = (target - ys[i - 1]) / (ys[i] - ys[i - 1]);
+      return times[i - 1] + frac * (times[i] - times[i - 1]);
+    }
+  }
+  return NaN;
+}
+
+function findPeaks(arr: number[]): Array<{ idx: number; value: number }> {
+  const peaks: Array<{ idx: number; value: number }> = [];
+  for (let i = 1; i < arr.length - 1; i++) {
+    if (arr[i] > arr[i - 1] && arr[i] > arr[i + 1] && arr[i] > 0) {
+      peaks.push({ idx: i, value: arr[i] });
+    }
+  }
+  return peaks;
+}
+
+function meanPeakSpacing(
+  peaks: Array<{ idx: number }>,
+  times: number[],
+): number {
+  if (peaks.length < 2) return NaN;
+  let sum = 0;
+  for (let i = 1; i < peaks.length; i++) {
+    sum += times[peaks[i].idx] - times[peaks[i - 1].idx];
+  }
+  return sum / (peaks.length - 1);
+}
+
+const pct = (x: number, digits = 1) => `${(x * 100).toFixed(digits)} %`;
+/** Percentage in scientific notation, for near-machine-zero deviations. */
+const pctSci = (x: number) => `${(x * 100).toExponential(1)} %`;
+const fmt = (x: number, digits = 3) => x.toFixed(digits);
+
+/** Every n-th point of a series (always keeps the last point). */
+function every<T>(arr: T[], n: number): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr[i]);
+  if (arr.length > 0 && (arr.length - 1) % n !== 0)
+    out.push(arr[arr.length - 1]);
+  return out;
+}/* chart renderer item MarkerShape omitted *//* chart renderer item Series omitted *//* chart renderer item niceStep omitted *//* chart renderer item fmtTick omitted *//* chart renderer item markerSvg omitted *//* chart renderer item lineChart omitted */
+
+/* ==========================================================================
+ * Schematic figure
+ * ========================================================================== */
+
+/** Three-panel schematic: one row per network topology. Called after the
+ *  case constants are defined so the panels carry the real parameters. */
+function fig1Schematic(): string {
+  const W = 720;
+  const H = 470;
+  // Subscript helpers: drop the baseline, then restore it for trailing text.
+  const sub = (s: string) => `<tspan font-size="9" dy="3">${s}</tspan>`;
+  const rs = (s: string) => `<tspan dy="-3">${s}</tspan>`;
+
+  const reservoir = (x: number, yc: number, lines: string[]): string => {
+    const w = 88;
+    const h = 76;
+    const y0 = yc - ((lines.length - 1) / 2) * 16 + 4;
+    return [
+      `<rect x="${x}" y="${yc - h / 2}" width="${w}" height="${h}" fill="#eef4fb" stroke="#333" stroke-width="1.6"/>`,
+      ...lines.map(
+        (l, i) =>
+          `<text x="${x + w / 2}" y="${y0 + i * 16}" text-anchor="middle" font-size="11">${l}</text>`,
+      ),
+    ].join("\n");
+  };
+
+  const pipeRect = (
+    x1: number,
+    x2: number,
+    yc: number,
+    inner: string,
+    above?: string,
+  ): string => {
+    const ph = 24;
+    const parts = [
+      `<rect x="${x1}" y="${yc - ph / 2}" width="${x2 - x1}" height="${ph}" fill="#f5f0e6" stroke="#333" stroke-width="1.6"/>`,
+      `<text x="${(x1 + x2) / 2}" y="${yc + 4}" text-anchor="middle" font-size="11">${inner}</text>`,
+    ];
+    if (above) {
+      parts.push(
+        `<text x="${(x1 + x2) / 2}" y="${yc - ph / 2 - 8}" text-anchor="middle" font-size="11.5">${above}</text>`,
+      );
+    }
+    return parts.join("\n");
+  };
+
+  const flowArrow = (
+    x: number,
+    yc: number,
+    label: string,
+    double = false,
+  ): string => {
+    const y = yc + 26;
+    const parts = [
+      `<line x1="${x}" y1="${y}" x2="${x + 56}" y2="${y}" stroke="#1f5fa8" stroke-width="2.2"/>`,
+      `<polygon points="${x + 56},${y} ${x + 45},${y - 5.5} ${x + 45},${y + 5.5}" fill="#1f5fa8"/>`,
+    ];
+    if (double) {
+      parts.push(
+        `<polygon points="${x},${y} ${x + 11},${y - 5.5} ${x + 11},${y + 5.5}" fill="#1f5fa8"/>`,
+      );
+    }
+    parts.push(
+      `<text x="${x + 64}" y="${y + 4}" font-size="11.5">${label}</text>`,
+    );
+    return parts.join("\n");
+  };
+
+  const cushionTank = (x: number, yc: number): string => {
+    const w = 116;
+    const h = 100;
+    // Gas/liquid interface above the tank's mid-height so the pipe (which
+    // meets the tank at yc) visibly enters the liquid region.
+    const gasFrac = 0.44;
+    const yTop = yc - h / 2;
+    const yGas = yTop + h * gasFrac;
+    return [
+      `<text x="${x + w / 2}" y="${yTop - 8}" text-anchor="middle" font-size="11.5">gasCushion node</text>`,
+      `<rect x="${x + 1}" y="${yTop + 1}" width="${w - 2}" height="${h * gasFrac - 1}" fill="#fdeaea"/>`,
+      `<rect x="${x + 1}" y="${yGas}" width="${w - 2}" height="${h * (1 - gasFrac) - 1}" fill="#eef4fb"/>`,
+      `<line x1="${x + 1}" y1="${yGas}" x2="${x + w - 1}" y2="${yGas}" stroke="#666" stroke-width="1" stroke-dasharray="5 3"/>`,
+      `<rect x="${x}" y="${yTop}" width="${w}" height="${h}" fill="none" stroke="#333" stroke-width="1.6"/>`,
+      `<text x="${x + w / 2}" y="${yTop + 12}" text-anchor="middle" font-size="10.5">trapped gas</text>`,
+      `<text x="${x + w / 2}" y="${yTop + 24.5}" text-anchor="middle" font-size="10.5">P·V${sub("g")}${rs("&#8319; = C")}</text>`,
+      `<text x="${x + w / 2}" y="${yTop + 37}" text-anchor="middle" font-size="10.5">V${sub("g0")}${rs(` = ${VG0 * 1000} L, n = ${NPOLY}`)}</text>`,
+      `<text x="${x + w / 2}" y="${yGas + 26}" text-anchor="middle" font-size="10.5">liquid</text>`,
+      `<text x="${x + w / 2}" y="${yGas + 42}" text-anchor="middle" font-size="10.5">V${sub("tot")}${rs(` = ${V_TOT * 1000} L`)}</text>`,
+    ].join("\n");
+  };
+
+  const rowCaption = (y: number, text: string): string =>
+    `<text x="48" y="${y}" font-size="12" font-weight="bold">${text}</text>`;
+
+  const yA = 126;
+  const yB = 256;
+  const yC = 396;
+
+  return __TEMPLATE_t0__;
+}
+
+/* ==========================================================================
+ * Colors / marker assignments
+ * ========================================================================== */
+
+const C = {
+  analytic: "#000000",
+  blue: "#1f5fa8",
+  red: "#c0392b",
+  green: "#1e8449",
+  orange: "#d68910",
+};
+
+/* ==========================================================================
+ * Output plumbing
+ * ========================================================================== */
+
+const outDir = join(process.cwd(), "docs", "validation");
+const figDir = join(outDir, "figures", "fluid-transient");
+mkdirSync(figDir, { recursive: true });
+
+const figures: string[] = [];
+function writeFig(n: number, name: string, svg: string): string {
+  const file = `fig${String(n).padStart(2, "0")}-${name}.svg`;
+  writeFileSync(join(figDir, file), svg);
+  figures[n] = file;
+  console.log(`  wrote figures/fluid-transient/${file}`);
+  return file;
+}
+
+console.log("Generating rigid-column fluid transient validation report…");
+
+/* ==========================================================================
+ * Case 1 — flow startup in a single pipe under a step ΔP
+ *
+ * Solver momentum form with inertia:  (L/A)·dṁ/dt = ΔP − ΔP_f(ṁ).
+ * With a fixed Darcy friction factor f, ΔP_f = K·ṁ² with
+ * K = f·L / (2·ρ·D·A²), so the exact solution is the tanh law
+ *   ṁ(t) = ṁ∞·tanh(t/τ),  ṁ∞ = √(ΔP/K),  τ = (L/A)·ṁ∞/ΔP.
+ * ========================================================================== */
+
+console.log("Case 1 — flow startup (tanh law)");
+
+const L1 = 100; // m
+const D1 = 0.1; // m
+const A1 = (Math.PI / 4) * D1 * D1;
+const F1 = 0.02; // fixed Darcy friction factor
+const P_HI = 2e5;
+const P_LO = 1e5;
+const DP1 = P_HI - P_LO;
+
+const K1 = (F1 * L1) / (2 * RHO * D1 * A1 * A1);
+const mdotInf = Math.sqrt(DP1 / K1);
+const tau1 = ((L1 / A1) * mdotInf) / DP1;
+const vInf = mdotInf / (RHO * A1);
+
+const startupAnalytic = (t: number) => mdotInf * Math.tanh(t / tau1);
+
+// RK4 cross-check of the closed form against the solver's own friction law
+// (Pipe with fixedFrictionFactor), like the template cross-checks Fanno.
+const pipe1 = new Pipe(L1, D1, 0, 0, undefined, F1);
+{
+  const ode = (_t: number, y: number[]) => [
+    (A1 / L1) * (DP1 - componentPressureDrop(y[0], RHO, MU, pipe1)),
+  ];
+  const yEnd = rk4Vec(ode, [0], 0, 4 * tau1, tau1 / 2000);
+  const dev = Math.abs(yEnd[0] - startupAnalytic(4 * tau1)) / mdotInf;
+  console.log(
+    `  tanh law vs RK4 of solver friction law: ${(dev * 100).toExponential(2)} % at t = 4τ`,
+  );
+}
+
+const T_END1 = 12; // s ≈ 3.8 τ
+const DT1_COARSE = 0.05;
+const DT1_FINE = 0.0125;
+
+function startupConfig(dt: number, inertia: boolean): NetworkConfig {
+  return {
+    meta: { name: "startup", version: 2 },
+    settings: {
+      mode: "transient",
+      dt,
+      endTime: T_END1,
+      tolerance: 1e-6,
+      maxIterations: 200,
+      relaxation: 0.9,
+    },
+    fluid: { model: "incompressible", preset: "water" },
+    nodes: [
+      {
+        id: "A",
+        type: "boundary",
+        x: 0,
+        y: 0,
+        pressure: P_HI,
+        temperature: 300,
+      },
+      {
+        id: "B",
+        type: "boundary",
+        x: 1,
+        y: 0,
+        pressure: P_LO,
+        temperature: 300,
+      },
+    ],
+    branches: [
+      {
+        id: "p1",
+        from: "A",
+        to: "B",
+        initialMdot: 0,
+        component: {
+          type: "pipe",
+          length: L1,
+          diameter: D1,
+          roughness: 0,
+          frictionFactor: F1,
+          ...(inertia ? { inertia: true } : {}),
+        },
+      },
+    ],
+  };
+}
+
+interface TraceStats {
+  converged: boolean;
+  finalErr: number; // vs analytic at endTime
+  tauErr: number; // measured τ (63.2%… no: tanh(1) crossing) vs analytic τ
+  tauMeasured: number;
+  rms: number;
+}
+
+function startupStats(res: TransientResult): TraceStats {
+  const times = res.times;
+  const sol = res.branches.p1.mdot;
+  const ref = times.map(startupAnalytic);
+  const target = mdotInf * Math.tanh(1); // ṁ(τ) = ṁ∞·tanh(1)
+  const tauMeasured = crossTime(times, sol, target, true);
+  return {
+    converged: res.converged,
+    finalErr: Math.abs(sol[sol.length - 1] - ref[ref.length - 1]) / mdotInf,
+    tauErr: Math.abs(tauMeasured - tau1) / tau1,
+    tauMeasured,
+    rms: rmsRel(sol, ref, mdotInf),
+  };
+}
+
+const startCoarse = runTransient(startupConfig(DT1_COARSE, true));
+const startFine = runTransient(startupConfig(DT1_FINE, true));
+const startNoInertia = runTransient(startupConfig(DT1_COARSE, false));
+const sc = startupStats(startCoarse);
+const sf = startupStats(startFine);
+console.log(
+  `  dt=${DT1_COARSE}: converged=${sc.converged} finalErr=${pct(sc.finalErr, 3)} tauErr=${pct(sc.tauErr, 2)} rms=${pct(sc.rms, 2)}`,
+);
+console.log(
+  `  dt=${DT1_FINE}: converged=${sf.converged} finalErr=${pct(sf.finalErr, 3)} tauErr=${pct(sf.tauErr, 2)} rms=${pct(sf.rms, 2)}`,
+);
+console.log(
+  `  rms ratio coarse/fine = ${(sc.rms / sf.rms).toFixed(2)} (first-order expectation ≈ ${(DT1_COARSE / DT1_FINE).toFixed(0)})`,
+);
+console.log(
+  `  no-inertia contrast: ṁ after first step = ${startNoInertia.branches.p1.mdot[1].toFixed(2)} kg/s (quasi-steady jump)`,
+);
+
+const denseStartup: Array<[number, number]> = [];
+for (let i = 0; i <= 300; i++) {
+  const t = (T_END1 * i) / 300;
+  denseStartup.push([t, startupAnalytic(t)]);
+}
+
+writeFig(
+  2,
+  "startup-mdot",
+  lineChart({
+    title: "Flow startup: ṁ(t) under a step ΔP = 1 bar (tanh law)",
+    xLabel: "Time t [s]",
+    yLabel: "Mass flow rate ṁ [kg/s]",
+    legend: "bottom-right",
+    series: [
+      {
+        label: "Analytical tanh law",
+        pts: denseStartup,
+        color: C.analytic,
+        mode: "line",
+      },
+      {
+        label: `Numerical, dt = ${DT1_COARSE} s`,
+        pts: every(
+          startCoarse.times.map((t, i): [number, number] => [
+            t,
+            startCoarse.branches.p1.mdot[i],
+          ]),
+          8,
+        ),
+        color: C.blue,
+        mode: "markers",
+        marker: "circle",
+      },
+      {
+        label: `Numerical, dt = ${DT1_FINE} s`,
+        pts: every(
+          startFine.times.map((t, i): [number, number] => [
+            t,
+            startFine.branches.p1.mdot[i],
+          ]),
+          48,
+        ),
+        color: C.green,
+        mode: "markers",
+        marker: "triangle",
+      },
+      {
+        label: "Without inertia flag",
+        pts: startNoInertia.times.map((t, i): [number, number] => [
+          t,
+          startNoInertia.branches.p1.mdot[i],
+        ]),
+        color: C.orange,
+        mode: "line",
+        dash: "4 4",
+      },
+    ],
+  }),
+);
+
+/* ==========================================================================
+ * Case 2 — flow decay after removal of the driving ΔP (valve slam analog)
+ *
+ * (L/A)·dṁ/dt = −K·ṁ²  ⇒  ṁ(t) = ṁ₀ / (1 + t/τ_d),  τ_d = (L/A)/(K·ṁ₀).
+ * ========================================================================== */
+
+console.log("Case 2 — flow decay (hyperbolic law)");
+
+const mdot0 = mdotInf; // start from the case-1 steady state
+const tauD = L1 / A1 / (K1 * mdot0);
+const decayAnalytic = (t: number) => mdot0 / (1 + t / tauD);
+
+function decayConfig(dt: number): NetworkConfig {
+  return {
+    meta: { name: "decay", version: 2 },
+    settings: {
+      mode: "transient",
+      dt,
+      endTime: T_END1,
+      tolerance: 1e-6,
+      maxIterations: 200,
+      relaxation: 0.9,
+    },
+    fluid: { model: "incompressible", preset: "water" },
+    nodes: [
+      {
+        id: "A",
+        type: "boundary",
+        x: 0,
+        y: 0,
+        pressure: P_LO,
+        temperature: 300,
+      },
+      {
+        id: "B",
+        type: "boundary",
+        x: 1,
+        y: 0,
+        pressure: P_LO,
+        temperature: 300,
+      },
+    ],
+    branches: [
+      {
+        id: "p1",
+        from: "A",
+        to: "B",
+        initialMdot: mdot0,
+        component: {
+          type: "pipe",
+          length: L1,
+          diameter: D1,
+          roughness: 0,
+          frictionFactor: F1,
+          inertia: true,
+        },
+      },
+    ],
+  };
+}
+
+function decayStats(res: TransientResult): TraceStats {
+  const times = res.times;
+  const sol = res.branches.p1.mdot;
+  const ref = times.map(decayAnalytic);
+  const tauMeasured = crossTime(times, sol, mdot0 / 2, false); // ṁ(τ_d) = ṁ₀/2
+  return {
+    converged: res.converged,
+    finalErr: Math.abs(sol[sol.length - 1] - ref[ref.length - 1]) / mdot0,
+    tauErr: Math.abs(tauMeasured - tauD) / tauD,
+    tauMeasured,
+    rms: rmsRel(sol, ref, mdot0),
+  };
+}
+
+const decayCoarse = runTransient(decayConfig(DT1_COARSE));
+const decayFine = runTransient(decayConfig(DT1_FINE));
+const dc = decayStats(decayCoarse);
+const df = decayStats(decayFine);
+console.log(
+  `  dt=${DT1_COARSE}: converged=${dc.converged} finalErr=${pct(dc.finalErr, 3)} tauErr=${pct(dc.tauErr, 2)} rms=${pct(dc.rms, 2)}`,
+);
+console.log(
+  `  dt=${DT1_FINE}: converged=${df.converged} finalErr=${pct(df.finalErr, 3)} tauErr=${pct(df.tauErr, 2)} rms=${pct(df.rms, 2)}`,
+);
+
+const denseDecay: Array<[number, number]> = [];
+for (let i = 0; i <= 300; i++) {
+  const t = (T_END1 * i) / 300;
+  denseDecay.push([t, decayAnalytic(t)]);
+}
+
+writeFig(
+  3,
+  "decay-mdot",
+  lineChart({
+    title: `Flow decay after ΔP removal: ṁ(t) = ṁ₀/(1 + t/τ<tspan font-size="11" dy="4">d</tspan><tspan dy="-4">)</tspan>`,
+    xLabel: "Time t [s]",
+    yLabel: "Mass flow rate ṁ [kg/s]",
+    series: [
+      {
+        label: "Analytical hyperbolic law",
+        pts: denseDecay,
+        color: C.analytic,
+        mode: "line",
+      },
+      {
+        label: `Numerical, dt = ${DT1_COARSE} s`,
+        pts: every(
+          decayCoarse.times.map((t, i): [number, number] => [
+            t,
+            decayCoarse.branches.p1.mdot[i],
+          ]),
+          8,
+        ),
+        color: C.blue,
+        mode: "markers",
+        marker: "circle",
+      },
+      {
+        label: `Numerical, dt = ${DT1_FINE} s`,
+        pts: every(
+          decayFine.times.map((t, i): [number, number] => [
+            t,
+            decayFine.branches.p1.mdot[i],
+          ]),
+          48,
+        ),
+        color: C.green,
+        mode: "markers",
+        marker: "triangle",
+      },
+    ],
+  }),
+);
+
+/* ==========================================================================
+ * Case 3 — gas-cushion oscillator (liquid column on a trapped-gas spring)
+ *
+ * Mirrors the oscillator in fluidTransient.test.ts: reservoir stepped from
+ * P_eq to P_step drives an inertial water column against a polytropic gas
+ * cushion. Nonlinear reference: RK4 of
+ *   (L/A)·dṁ/dt = P_step − ΔP_f(ṁ) − P_gas(V_w),  dV_w/dt = ṁ/ρ,
+ *   P_gas = P_eq·V_g0^n / (V_tot − V_w)^n,
+ * with ΔP_f the solver's own componentPressureDrop (Colebrook friction).
+ * Linearized frequency about the new equilibrium:
+ *   ω = √(k_eff/m_eff),  k_eff = n·P_step·A²/V_g,eq,  m_eff = ρ·L·A.
+ * ========================================================================== */
+
+console.log("Case 3 — gas-cushion oscillator");
+
+const L3 = 10;
+const D3 = 0.05;
+const A3 = (Math.PI / 4) * D3 * D3;
+const ROUGH3 = 1e-6;
+const V_TOT = 0.01;
+const VG0 = 0.005;
+const NPOLY = 1.4;
+const P_EQ = 1e5;
+const P_STEP = 2e5;
+const DT3 = 0.002;
+const DT3_FINE = 0.0005;
+const T_END3 = 5.0;
+
+const pipe3 = new Pipe(L3, D3, ROUGH3, 0);
+const VW_EQ = V_TOT - VG0;
+const C_GAS = P_EQ * Math.pow(VG0, NPOLY);
+
+/** RK4 trace of [ṁ, V_w] on a uniform grid; also records gas pressure. */
+function oscillatorRK4(dt: number, endTime: number, pipe: Pipe) {
+  const ode = (_t: number, y: number[]) => {
+    const mdot = y[0];
+    const Vg = V_TOT - y[1];
+    const P_gas = C_GAS / Math.pow(Vg, NPOLY);
+    const dP_f = componentPressureDrop(mdot, RHO, MU, pipe);
+    return [(A3 / L3) * (P_STEP - dP_f - P_gas), mdot / RHO];
+  };
+  const times: number[] = [0];
+  const mdots: number[] = [0];
+  const pGas: number[] = [C_GAS / Math.pow(VG0, NPOLY)];
+  let y = [0, VW_EQ];
+  const steps = Math.round(endTime / dt);
+  for (let step = 1; step <= steps; step++) {
+    y = rk4Vec(ode, y, (step - 1) * dt, step * dt, dt / 4);
+    times.push(step * dt);
+    mdots.push(y[0]);
+    pGas.push(C_GAS / Math.pow(V_TOT - y[1], NPOLY));
+  }
+  return { times, mdots, pGas };
+}
+
+function oscillatorConfig(dt: number, roughness: number): NetworkConfig {
+  return {
+    meta: { name: "osc", version: 2 },
+    settings: {
+      mode: "transient",
+      dt,
+      endTime: T_END3,
+      tolerance: 1e-6,
+      maxIterations: 200,
+      relaxation: 0.9,
+    },
+    fluid: { model: "incompressible", preset: "water" },
+    nodes: [
+      {
+        id: "R",
+        type: "boundary",
+        x: 0,
+        y: 0,
+        pressure: P_EQ,
+        temperature: 300,
+        pressureSchedule: [
+          [0, P_STEP],
+          [T_END3, P_STEP],
+        ],
+      },
+      {
+        id: "C",
+        type: "internal",
+        x: 1,
+        y: 0,
+        pressure: P_EQ,
+        temperature: 300,
+        volume: V_TOT,
+        gasCushion: { initialGasVolume: VG0, polytropicIndex: NPOLY },
+      },
+    ],
+    branches: [
+      {
+        id: "p1",
+        from: "R",
+        to: "C",
+        initialMdot: 0,
+        component: {
+          type: "pipe",
+          length: L3,
+          diameter: D3,
+          roughness,
+          inertia: true,
+        },
+      },
+    ],
+  };
+}
+
+// Linearized natural period about the stepped equilibrium
+const VG_EQ_NEW = VG0 * Math.pow(P_EQ / P_STEP, 1 / NPOLY);
+const M_EFF = RHO * L3 * A3;
+const K_EFF = (NPOLY * P_STEP * A3 * A3) / VG_EQ_NEW;
+const OMEGA_LIN = Math.sqrt(K_EFF / M_EFF);
+const T_LIN = (2 * Math.PI) / OMEGA_LIN;
+
+const oscRK4 = oscillatorRK4(DT3, T_END3, pipe3);
+const oscRK4Fine = oscillatorRK4(DT3_FINE, T_END3, pipe3);
+const oscSol = runTransient(oscillatorConfig(DT3, ROUGH3));
+const oscSolFine = runTransient(oscillatorConfig(DT3_FINE, ROUGH3));
+
+interface OscStats {
+  converged: boolean;
+  period: number;
+  periodErrVsLin: number;
+  periodErrVsRK4: number;
+  firstPeak: number;
+  firstPeakErr: number; // vs RK4 first peak
+  peakRatio: number; // mean successive-peak amplitude ratio
+  nPeaks: number;
+  rms: number; // vs RK4 trace, normalized by RK4 first peak
+}
+
+function oscStats(
+  times: number[],
+  mdots: number[],
+  refMdots: number[],
+  converged: boolean,
+): OscStats {
+  const peaks = findPeaks(mdots);
+  const refPeaks = findPeaks(refMdots);
+  const period = meanPeakSpacing(peaks, times);
+  const refPeriod = meanPeakSpacing(refPeaks, times);
+  let ratioSum = 0;
+  for (let i = 1; i < peaks.length; i++)
+    ratioSum += peaks[i].value / peaks[i - 1].value;
+  return {
+    converged,
+    period,
+    periodErrVsLin: Math.abs(period - T_LIN) / T_LIN,
+    periodErrVsRK4: Math.abs(period - refPeriod) / refPeriod,
+    firstPeak: peaks[0]?.value ?? NaN,
+    firstPeakErr:
+      Math.abs((peaks[0]?.value ?? NaN) - refPeaks[0].value) /
+      refPeaks[0].value,
+    peakRatio: peaks.length > 1 ? ratioSum / (peaks.length - 1) : NaN,
+    nPeaks: peaks.length,
+    rms: rmsRel(mdots, refMdots, refPeaks[0].value),
+  };
+}
+
+function rk4OwnStats(times: number[], mdots: number[]) {
+  const peaks = findPeaks(mdots);
+  let ratioSum = 0;
+  for (let i = 1; i < peaks.length; i++)
+    ratioSum += peaks[i].value / peaks[i - 1].value;
+  return {
+    period: meanPeakSpacing(peaks, times),
+    firstPeak: peaks[0].value,
+    peakRatio: peaks.length > 1 ? ratioSum / (peaks.length - 1) : NaN,
+    nPeaks: peaks.length,
+  };
+}
+
+const oscS = oscStats(
+  oscSol.times,
+  oscSol.branches.p1.mdot,
+  oscRK4.mdots,
+  oscSol.converged,
+);
+const oscSF = oscStats(
+  oscSolFine.times,
+  oscSolFine.branches.p1.mdot,
+  oscRK4Fine.mdots,
+  oscSolFine.converged,
+);
+const oscR = rk4OwnStats(oscRK4.times, oscRK4.mdots);
+
+// Backward-Euler per-period amplitude prediction for a linear oscillator:
+// each step multiplies amplitude by 1/√(1+(ω·dt)²) ⇒ per period ≈ exp(−π·ω·dt).
+const bePerPeriod = (dt: number) => Math.exp(-Math.PI * OMEGA_LIN * dt);
+
+console.log(
+  `  T_lin=${fmt(T_LIN)} s  T_rk4=${fmt(oscR.period)} s  T_solver(dt=${DT3})=${fmt(oscS.period)} s (${pct(oscS.periodErrVsLin)} vs lin, ${pct(oscS.periodErrVsRK4)} vs RK4)`,
+);
+console.log(
+  `  first peak: solver=${fmt(oscS.firstPeak)} rk4=${fmt(oscR.firstPeak)} (${pct(oscS.firstPeakErr)});  trace rms=${pct(oscS.rms)}`,
+);
+console.log(
+  `  peak decay per period: solver=${fmt(oscS.peakRatio)} rk4=${fmt(oscR.peakRatio)} BE-prediction=${fmt(bePerPeriod(DT3) * oscR.peakRatio)}`,
+);
+console.log(
+  `  dt=${DT3_FINE}: T=${fmt(oscSF.period)} s (${pct(oscSF.periodErrVsRK4)} vs RK4) firstPeakErr=${pct(oscSF.firstPeakErr)} peakRatio=${fmt(oscSF.peakRatio)} rms=${pct(oscSF.rms)}`,
+);
+
+// Friction-dominated variant (roughness 1e-4), as in the CI test's decay check
+const oscSolRough = runTransient(oscillatorConfig(DT3, 1e-4));
+const oscRK4Rough = oscillatorRK4(DT3, T_END3, new Pipe(L3, D3, 1e-4, 0));
+const oscSRough = oscStats(
+  oscSolRough.times,
+  oscSolRough.branches.p1.mdot,
+  oscRK4Rough.mdots,
+  oscSolRough.converged,
+);
+const oscRRough = rk4OwnStats(oscRK4Rough.times, oscRK4Rough.mdots);
+console.log(
+  `  rough pipe (1e-4): solver peakRatio=${fmt(oscSRough.peakRatio)} rk4 peakRatio=${fmt(oscRRough.peakRatio)} rms=${pct(oscSRough.rms)}`,
+);
+
+writeFig(
+  4,
+  "oscillator-mdot",
+  lineChart({
+    title: "Gas-cushion oscillator: ṁ(t), solver vs nonlinear RK4",
+    xLabel: "Time t [s]",
+    yLabel: "Mass flow rate ṁ [kg/s]",
+    series: [
+      {
+        label: "Nonlinear RK4 reference",
+        pts: oscRK4.times.map((t, i): [number, number] => [t, oscRK4.mdots[i]]),
+        color: C.analytic,
+        mode: "line",
+      },
+      {
+        label: `Numerical, dt = ${DT3} s`,
+        pts: every(
+          oscSol.times.map((t, i): [number, number] => [
+            t,
+            oscSol.branches.p1.mdot[i],
+          ]),
+          25,
+        ),
+        color: C.blue,
+        mode: "markers",
+        marker: "circle",
+      },
+      {
+        label: `Numerical, dt = ${DT3_FINE} s`,
+        pts: oscSolFine.times.map((t, i): [number, number] => [
+          t,
+          oscSolFine.branches.p1.mdot[i],
+        ]),
+        color: C.red,
+        mode: "line",
+        dash: "6 4",
+      },
+    ],
+  }),
+);
+
+const zoomEnd = 1.4 * T_LIN;
+writeFig(
+  5,
+  "oscillator-first-period",
+  lineChart({
+    title: "Gas-cushion oscillator: first period detail",
+    xLabel: "Time t [s]",
+    yLabel: "Mass flow rate ṁ [kg/s]",
+    legend: "bottom-left",
+    series: [
+      {
+        label: "Nonlinear RK4 reference",
+        pts: oscRK4Fine.times
+          .map((t, i): [number, number] => [t, oscRK4Fine.mdots[i]])
+          .filter(([t]) => t <= zoomEnd),
+        color: C.analytic,
+        mode: "line",
+      },
+      {
+        label: `Numerical, dt = ${DT3} s`,
+        pts: every(
+          oscSol.times
+            .map((t, i): [number, number] => [t, oscSol.branches.p1.mdot[i]])
+            .filter(([t]) => t <= zoomEnd),
+          20,
+        ),
+        color: C.blue,
+        mode: "markers",
+        marker: "circle",
+      },
+      {
+        label: `Numerical, dt = ${DT3_FINE} s`,
+        pts: every(
+          oscSolFine.times
+            .map((t, i): [number, number] => [
+              t,
+              oscSolFine.branches.p1.mdot[i],
+            ])
+            .filter(([t]) => t <= zoomEnd),
+          80,
+        ),
+        color: C.green,
+        mode: "markers",
+        marker: "triangle",
+      },
+    ],
+  }),
+);
+
+writeFig(
+  6,
+  "oscillator-pressure",
+  lineChart({
+    title: "Gas-cushion oscillator: cushion pressure P(t)",
+    xLabel: "Time t [s]",
+    yLabel: "Cushion pressure [kPa]",
+    series: [
+      {
+        label: "Nonlinear RK4 reference",
+        pts: oscRK4.times.map((t, i): [number, number] => [
+          t,
+          oscRK4.pGas[i] / 1e3,
+        ]),
+        color: C.analytic,
+        mode: "line",
+      },
+      {
+        label: `Numerical, dt = ${DT3} s`,
+        pts: every(
+          oscSol.times.map((t, i): [number, number] => [
+            t,
+            oscSol.nodes.C.pressure[i] / 1e3,
+          ]),
+          25,
+        ),
+        color: C.blue,
+        mode: "markers",
+        marker: "circle",
+      },
+    ],
+  }),
+);
+
+const oscPrms = rmsRel(
+  oscSol.nodes.C.pressure,
+  oscRK4.pGas,
+  Math.max(...oscRK4.pGas) - P_EQ,
+);
+
+/* ==========================================================================
+ * Case 4 — quasi-static gas-cushion compression (monotonic)
+ *
+ * Constant ṁ into the cushion node: V_g(t) = V_g0 − (ṁ/ρ)·t and
+ * P(t) = P₀·(V_g0/V_g(t))^n exactly (polytropic P·V^n = const).
+ * ========================================================================== */
+
+console.log("Case 4 — gas-cushion compression");
+
+const MDOT4 = 1.0;
+const DT4 = 0.01;
+const T_END4 = 2.0;
+
+const compressionConfig: NetworkConfig = {
+  meta: { name: "cushion", version: 2 },
+  settings: {
+    mode: "transient",
+    dt: DT4,
+    endTime: T_END4,
+    tolerance: 1e-6,
+    maxIterations: 200,
+    relaxation: 0.9,
+  },
+  fluid: { model: "incompressible", preset: "water" },
+  nodes: [
+    { id: "A", type: "boundary", x: 0, y: 0, pressure: P_EQ, temperature: 300 },
+    {
+      id: "C",
+      type: "internal",
+      x: 1,
+      y: 0,
+      pressure: P_EQ,
+      temperature: 300,
+      volume: V_TOT,
+      gasCushion: { initialGasVolume: VG0, polytropicIndex: NPOLY },
+    },
+  ],
+  branches: [
+    {
+      id: "fs1",
+      from: "A",
+      to: "C",
+      initialMdot: MDOT4,
+      component: { type: "flowSource", massFlow: MDOT4 },
+    },
+  ],
+};
+
+const compVg = (t: number) => VG0 - (MDOT4 / RHO) * t;
+const compP = (t: number) => P_EQ * Math.pow(VG0 / compVg(t), NPOLY);
+
+const compSol = runTransient(compressionConfig);
+let compMaxPVdev = 0;
+for (let i = 0; i < compSol.times.length; i++) {
+  const P = compSol.nodes.C.pressure[i];
+  const Vg = compSol.nodes.C.gasVolume![i];
+  compMaxPVdev = Math.max(
+    compMaxPVdev,
+    Math.abs(P * Math.pow(Vg, NPOLY) - C_GAS) / C_GAS,
+  );
+}
+const compRefP = compSol.times.map(compP);
+const compFinalErr =
+  Math.abs(compSol.nodes.C.pressure[compSol.times.length - 1] - compP(T_END4)) /
+  compP(T_END4);
+const compRms = rmsRel(compSol.nodes.C.pressure, compRefP, compP(T_END4));
+const compVgFinalErr =
+  Math.abs(
+    compSol.nodes.C.gasVolume![compSol.times.length - 1] - compVg(T_END4),
+  ) / compVg(T_END4);
+console.log(
+  `  converged=${compSol.converged} maxPV^n dev=${pct(compMaxPVdev, 3)} finalP err=${pct(compFinalErr, 3)} finalVg err=${pct(compVgFinalErr, 3)} rms=${pct(compRms, 3)}`,
+);
+
+const denseComp: Array<[number, number]> = [];
+for (let i = 0; i <= 300; i++) {
+  const t = (T_END4 * i) / 300;
+  denseComp.push([t, compP(t) / 1e3]);
+}
+
+writeFig(
+  7,
+  "cushion-compression",
+  lineChart({
+    title: "Quasi-static cushion compression: P(t) under constant inflow",
+    xLabel: "Time t [s]",
+    yLabel: "Cushion pressure [kPa]",
+    legend: "top-left",
+    series: [
+      {
+        label: "Analytical polytropic law",
+        pts: denseComp,
+        color: C.analytic,
+        mode: "line",
+      },
+      {
+        label: `Numerical, dt = ${DT4} s`,
+        pts: every(
+          compSol.times.map((t, i): [number, number] => [
+            t,
+            compSol.nodes.C.pressure[i] / 1e3,
+          ]),
+          8,
+        ),
+        color: C.blue,
+        mode: "markers",
+        marker: "circle",
+      },
+    ],
+  }),
+);
+
+/* Schematic drawn last so it can carry the real case parameters. */
+writeFig(1, "schematic", fig1Schematic());
+
+/* ==========================================================================
+ * Report markdown
+ * ========================================================================== */
+
+const fig = (n: number, caption: string) =>
+  `![Figure ${n}](figures/fluid-transient/${figures[n]})\n\n*Figure ${n}. ${caption}*`;
+
+const report = __TEMPLATE_t1__;
+
+writeFileSync(join(outDir, "fluid-transient-report.md"), report);
+console.log(`\nwrote docs/validation/fluid-transient-report.md`);

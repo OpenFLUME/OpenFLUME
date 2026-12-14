@@ -1,0 +1,632 @@
+/**
+ * microfluidics-validation-report.ts — generates the microfluidic network
+ * validation report (docs/validation/microfluidics-report.md) and its SVG
+ * figures (docs/validation/figures/microfluidics/), following the repo's
+ * report pattern (scripts/hydraulics-validation-report.ts).
+ *
+ * Part A verifies the microfluidic closures against exact solutions
+ * (rectangular-duct laminar law, Washburn filling with displaced-air
+ * resistance, Jurin rise, flow-driven and resistance-coupled filling).
+ * Part B rebuilds published microfluidic networks from their open-access
+ * papers and compares with the published numbers; those cases are defined
+ * once in src/validation/microfluidics.ts and gated in CI by
+ * src/validation/__tests__/microfluidics.test.ts.
+ *
+ * All numbers and figures come from live solves — rerun after solver changes:
+ *
+ *   npx tsx scripts/microfluidics-validation-report.ts
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { solveTransient, validateNetwork } from "../src/core";
+import type { NetworkConfig, TransientResult } from "../src/core";
+import {
+  rectCapillaryPressure,
+  rectHydraulicDiameter,
+  rectLaminarResistance,
+  rectPoiseuilleNumber,
+} from "../src/core/components";
+import {
+  GUERMONPREZ_2015,
+  LEE_2012,
+  OLANREWAJU_2016,
+  REIS_2021,
+  TAN_TAKEUCHI_2007,
+  VASILAKIS_2019,
+  guermonprezLadder,
+  lee2012,
+  olanrewaju2016,
+  reis2021Flow,
+  tanTakeuchi2007,
+  vasilakis2019,
+} from "../src/validation/microfluidics";
+import { capillaryCircuit } from "../src/ui/examples";
+
+const P0 = 101325;
+const RHO = 998;
+const MU = 1e-3;
+const MU_G = 1.81e-5;
+const G = 9.80665;
+const GAMMA = 0.072;
+
+const pct = (x: number, d = 2) => `${(x * 100).toFixed(d)} %`;
+const sci = (x: number, d = 2) => x.toExponential(d);
+const relErr = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);/* chart renderer item MarkerShape omitted *//* chart renderer item Series omitted *//* chart renderer item niceStep omitted *//* chart renderer item fmtTick omitted *//* chart renderer item markerSvg omitted *//* chart renderer item lineChart omitted *//* chart renderer item groupedBarChart omitted */
+
+const C = {
+  ref: "#000000",
+  blue: "#1f5fa8",
+  red: "#c0392b",
+  green: "#1e8449",
+  orange: "#d68910",
+  grey: "#7f8c8d",
+};
+
+/* ==========================================================================
+ * Output
+ * ========================================================================== */
+
+const outDir = join(process.cwd(), "docs", "validation");
+const figDir = join(outDir, "figures", "microfluidics");
+mkdirSync(figDir, { recursive: true });
+const figures: string[] = [];
+function writeFig(n: number, name: string, svg: string): void {
+  const file = `fig${String(n).padStart(2, "0")}-${name}.svg`;
+  writeFileSync(join(figDir, file), svg);
+  figures[n] = file;
+  console.log(`  wrote figures/microfluidics/${file}`);
+}
+const fig = (n: number, caption: string) =>
+  `![Figure ${n}](figures/microfluidics/${figures[n]})\n\n*Figure ${n}. ${caption}*`;
+
+/* ==========================================================================
+ * Shared capillary-network helpers (Part A)
+ * ========================================================================== */
+
+type Comp = NetworkConfig["branches"][number]["component"];
+
+function capNetwork(
+  nodes: Array<{
+    id: string;
+    internal?: boolean;
+    p?: number;
+    wet?: boolean;
+  }>,
+  branches: Array<{ id: string; from: string; to: string; c: Comp }>,
+  dt: number,
+  endTime: number,
+): NetworkConfig {
+  return {
+    meta: { name: "microfluidics report", version: 2 },
+    settings: {
+      mode: "transient",
+      tolerance: 1e-9,
+      maxIterations: 200,
+      dt,
+      endTime,
+    },
+    fluid: { model: "incompressible", preset: "water" },
+    nodes: nodes.map((n) => ({
+      id: n.id,
+      type: n.internal ? "internal" : "boundary",
+      x: 0,
+      y: 0,
+      pressure: n.p ?? P0,
+      temperature: 293,
+      ...(n.internal ? { volume: 1e-12 } : {}),
+      ...(n.wet !== undefined ? { initiallyWet: n.wet } : {}),
+    })),
+    branches: branches.map((b) => ({
+      id: b.id,
+      from: b.from,
+      to: b.to,
+      component: b.c,
+    })),
+  } as NetworkConfig;
+}
+
+function run(cfg: NetworkConfig): TransientResult {
+  const errors = validateNetwork(cfg);
+  if (errors.length) throw new Error(errors.join("; "));
+  const r = solveTransient(cfg);
+  if (!r.converged) throw new Error(`${cfg.meta.name}: did not converge`);
+  return r;
+}
+
+const cap = (extra: Record<string, unknown>): Comp =>
+  ({ type: "capillaryChannel", contactAngle: 30, ...extra }) as Comp;
+
+/* ==========================================================================
+ * A1. Rectangular-duct laminar law
+ * ========================================================================== */
+
+console.log("A1 rectangular duct");
+const SHAH_LONDON: Array<[number, number]> = [
+  [1, 56.908],
+  [0.5, 62.192],
+  [0.25, 72.932],
+  [0.125, 82.34],
+];
+const shahRows = SHAH_LONDON.map(([a, po]) => ({
+  a,
+  po,
+  solved: rectPoiseuilleNumber(1, a),
+}));
+const shahMax = Math.max(...shahRows.map((r) => relErr(r.solved, r.po)));
+const poCurve: Array<[number, number]> = [];
+for (let k = 0; k <= 60; k++) {
+  const a = Math.pow(10, -2 + (2 * k) / 60);
+  poCurve.push([a, rectPoiseuilleNumber(1, a)]);
+}
+// What a circular pipe at D_h would predict for a 2:1 channel.
+const w21 = 100e-6;
+const h21 = 50e-6;
+const dh21 = rectHydraulicDiameter(w21, h21);
+const pipeOverRect =
+  rectLaminarResistance(w21, h21, 1, MU) / ((128 * MU) / (Math.PI * dh21 ** 4));
+writeFig(
+  1,
+  "rect-poiseuille",
+  lineChart({
+    title: "Rectangular duct: laminar f·Re vs aspect ratio",
+    xLabel: "aspect ratio α = h/w (log scale, 10^x)",
+    yLabel: "Darcy f · Re (hydraulic diameter)",
+    series: [
+      {
+        label: "OpenFLUME rectChannel (exact series)",
+        pts: poCurve.map(([a, p]) => [Math.log10(a), p]),
+        color: C.blue,
+        mode: "line",
+      },
+      {
+        label: "Shah &amp; London (1978) Table 41",
+        pts: SHAH_LONDON.map(([a, p]) => [Math.log10(a), p]),
+        color: C.ref,
+        mode: "markers",
+        marker: "square",
+      },
+      {
+        label: "circular pipe (64)",
+        pts: [
+          [-2, 64],
+          [0, 64],
+        ],
+        color: C.grey,
+        mode: "line",
+        dash: "5 4",
+      },
+    ],
+  }),
+);
+
+/* ==========================================================================
+ * A2. Washburn filling with displaced-air resistance
+ * ========================================================================== */
+
+console.log("A2 Washburn");
+const WB = { w: 100e-6, h: 50e-6, L: 0.01, theta: 30 };
+const wbA = WB.w * WB.h;
+const wbPc = rectCapillaryPressure(WB.w, WB.h, GAMMA, 30, 30, 30);
+const wbRl = rectLaminarResistance(WB.w, WB.h, 1, MU);
+const wbRg = rectLaminarResistance(WB.w, WB.h, 1, MU_G);
+const washburnT = (s: number, Ru = 0, dP = 0) =>
+  (wbA * ((Ru + wbRg * WB.L) * s + ((wbRl - wbRg) * s * s) / 2)) / (dP + wbPc);
+const classicT = (s: number) => (wbA * wbRl * s * s) / (2 * wbPc);
+const wbFill = washburnT(WB.L);
+const wbRun = (steps: number) =>
+  run(
+    capNetwork(
+      [{ id: "in", wet: true }, { id: "out" }],
+      [
+        {
+          id: "c",
+          from: "in",
+          to: "out",
+          c: cap({ width: WB.w, height: WB.h, length: WB.L }),
+        },
+      ],
+      wbFill / steps,
+      wbFill * 1.2,
+    ),
+  );
+const wbErrors = [5, 50, 500].map((steps) => {
+  const r = wbRun(steps);
+  const f = r.capillary!.branches.c.fill;
+  let err = 0;
+  r.times.forEach((t, i) => {
+    if (f[i] > 0 && f[i] < 1)
+      err = Math.max(err, Math.abs(t - washburnT(f[i] * WB.L)) / wbFill);
+  });
+  const arrival = r.capillary!.events.find((e) => e.kind === "nodeWetted")!;
+  return { steps, err, arrival: arrival.time };
+});
+const wbCoarse = wbRun(20);
+const wbPts = wbCoarse.times
+  .map((t, i) => [t, wbCoarse.capillary!.branches.c.fill[i] * WB.L * 1e3])
+  .filter(([, x]) => x > 0) as Array<[number, number]>;
+const wbCurve: Array<[number, number]> = [];
+const wbClassic: Array<[number, number]> = [];
+for (let k = 0; k <= 80; k++) {
+  const s = (k / 80) * WB.L;
+  wbCurve.push([washburnT(s), s * 1e3]);
+  if (classicT(s) <= wbFill * 1.2) wbClassic.push([classicT(s), s * 1e3]);
+}
+writeFig(
+  2,
+  "washburn",
+  lineChart({
+    title: "Capillary filling of a 100 × 50 µm channel (θ = 30°)",
+    xLabel: "time [s]",
+    yLabel: "meniscus position [mm]",
+    legend: "bottom-right",
+    series: [
+      {
+        label: "exact, with displaced-air resistance",
+        pts: wbCurve,
+        color: C.ref,
+        mode: "line",
+      },
+      {
+        label: "classic Washburn (air neglected)",
+        pts: wbClassic,
+        color: C.grey,
+        mode: "line",
+        dash: "5 4",
+      },
+      {
+        label: "OpenFLUME, 20 time steps",
+        pts: wbPts,
+        color: C.blue,
+        mode: "markers",
+      },
+    ],
+  }),
+);
+
+/* ==========================================================================
+ * A3. Jurin rise
+ * ========================================================================== */
+
+console.log("A3 Jurin");
+const JU = { w: 500e-6, L: 0.1 };
+const juPc = rectCapillaryPressure(JU.w, JU.w, GAMMA, 30, 30, 30);
+const juHeq = juPc / (RHO * G);
+const juRun = run(
+  capNetwork(
+    [{ id: "pool", wet: true }, { id: "top" }],
+    [
+      {
+        id: "c",
+        from: "pool",
+        to: "top",
+        c: cap({
+          width: JU.w,
+          height: JU.w,
+          length: JU.L,
+          elevationChange: JU.L,
+        }),
+      },
+    ],
+    0.05,
+    120,
+  ),
+);
+const juRise = juRun.capillary!.branches.c.fill.map((f) => f * JU.L);
+const juFinal = juRise[juRise.length - 1];
+let juMonotone = true;
+for (let i = 1; i < juRise.length; i++)
+  if (juRise[i] < juRise[i - 1] - 1e-15 || juRise[i] > juHeq * (1 + 1e-9))
+    juMonotone = false;
+writeFig(
+  3,
+  "jurin",
+  lineChart({
+    title: "Capillary rise in a vertical 500 µm square channel",
+    xLabel: "time [s]",
+    yLabel: "liquid height [mm]",
+    legend: "bottom-right",
+    series: [
+      {
+        label: "Jurin height Pcap/(ρg)",
+        pts: [
+          [0, juHeq * 1e3],
+          [8, juHeq * 1e3],
+        ],
+        color: C.ref,
+        mode: "line",
+        dash: "5 4",
+      },
+      {
+        label: "OpenFLUME",
+        pts: juRun.times
+          .map((t, i) => [t, juRise[i] * 1e3] as [number, number])
+          .filter(([t]) => t <= 8),
+        color: C.blue,
+        mode: "line",
+      },
+    ],
+  }),
+);
+
+/* ==========================================================================
+ * A4. Flow-driven and resistance-coupled filling
+ * ========================================================================== */
+
+console.log("A4 coupling");
+const SY_Q = 1e-9 / 60;
+const syL = 5e-3;
+const syRun = run({
+  ...capNetwork(
+    [
+      { id: "src", wet: true },
+      { id: "in", internal: true, wet: true },
+      { id: "out" },
+    ],
+    [
+      {
+        id: "pump",
+        from: "src",
+        to: "in",
+        c: { type: "flowSource", massFlow: SY_Q * RHO },
+      },
+      {
+        id: "c",
+        from: "in",
+        to: "out",
+        c: cap({ width: WB.w, height: WB.h, length: syL, contactAngle: 100 }),
+      },
+    ],
+    0.02,
+    1.6,
+  ),
+});
+let syErr = 0;
+syRun.times.forEach((t, i) => {
+  const f = syRun.capillary!.branches.c.fill[i];
+  if (f < 1) syErr = Math.max(syErr, Math.abs(f - (SY_Q * t) / (wbA * syL)));
+});
+const feedL = 0.02;
+const feedR = rectLaminarResistance(50e-6, 20e-6, feedL, MU);
+const feedDp = 500;
+const feedT = washburnT(WB.L, feedR, feedDp);
+const feedRun = run(
+  capNetwork(
+    [
+      { id: "res", p: P0 + feedDp },
+      { id: "J", internal: true },
+      { id: "vent" },
+    ],
+    [
+      {
+        id: "feed",
+        from: "res",
+        to: "J",
+        c: { type: "rectChannel", width: 50e-6, height: 20e-6, length: feedL },
+      },
+      {
+        id: "c",
+        from: "J",
+        to: "vent",
+        c: cap({ width: WB.w, height: WB.h, length: WB.L }),
+      },
+    ],
+    feedT / 25,
+    feedT * 1.1,
+  ),
+);
+let feedErr = 0;
+feedRun.times.forEach((t, i) => {
+  const f = feedRun.capillary!.branches.c.fill[i];
+  if (f > 0 && f < 1)
+    feedErr = Math.max(
+      feedErr,
+      Math.abs(t - washburnT(f * WB.L, feedR, feedDp)) / feedT,
+    );
+});
+
+/* A5. The shipped capillary-circuit example */
+console.log("A5 capillary circuit");
+const circuit = run(capillaryCircuit);
+const circuitEvents = circuit.capillary!.events.filter(
+  (e) => e.kind !== "released",
+);
+
+/* ==========================================================================
+ * Part B — published cases
+ * ========================================================================== */
+
+console.log("B1 Vasilakis");
+const vas = vasilakis2019();
+console.log("B2 Tan & Takeuchi");
+const tan = tanTakeuchi2007();
+console.log("B3 Guermonprez");
+const ladder = GUERMONPREZ_2015.cases.map((c) => ({
+  ...c,
+  r: guermonprezLadder(GUERMONPREZ_2015.branches, c.ratio),
+}));
+console.log("B4 Reis");
+const reisMeasured = reis2021Flow(REIS_2021.measured.hOverL);
+const reisLo = reis2021Flow(
+  REIS_2021.measured.hOverL,
+  REIS_2021.diameter - REIS_2021.diameterSd,
+);
+const reisHi = reis2021Flow(
+  REIS_2021.measured.hOverL,
+  REIS_2021.diameter + REIS_2021.diameterSd,
+);
+const reisFig2 = reis2021Flow(REIS_2021.fig2.H / REIS_2021.fig2.L);
+const reisDiameterFit =
+  REIS_2021.diameter *
+  Math.pow(REIS_2021.measured.flow / reisMeasured.solved, 0.25);
+const reisCurve = (d: number) =>
+  [0.15, 0.3, 0.45, 0.6, 0.75, 0.85].map(
+    (x) => [x, reis2021Flow(x, d).solved * 1e9] as [number, number],
+  );
+console.log("B5 Olanrewaju");
+const olan = olanrewaju2016();
+console.log("B6 Lee");
+const leeRuns = LEE_2012.bubbles.map((v) => ({ v, r: lee2012(v) }));
+const leeTol = lee2012(5, 1e-6);
+const leeErr = (r: ReturnType<typeof lee2012>) => {
+  let e = 0;
+  let s = 0;
+  r.q1.forEach((q, i) => {
+    e = Math.max(e, Math.abs(q - r.reference[i]));
+    s = Math.max(s, Math.abs(r.reference[i]));
+  });
+  return e / s;
+};
+const leeConv = [100, 200, 800].map((n) => ({
+  n,
+  err: leeErr(lee2012(5, 1e-6, n)),
+}));
+let leeCollapse = 0;
+leeRuns[0].r.q1.forEach((q, i) => {
+  leeCollapse = Math.max(
+    leeCollapse,
+    Math.abs(q - leeRuns[2].r.q1[i]) / leeRuns[0].r.q1[0],
+  );
+});
+
+/* Figures for Part B */
+writeFig(
+  4,
+  "ladder",
+  lineChart({
+    title: "20-branch ladder manifold: branch-flow distribution",
+    xLabel: "branch index",
+    yLabel: "fraction of total flow",
+    legend: "top-left",
+    series: ladder.flatMap((c, k) => [
+      {
+        label: `OpenFLUME R/Rb = ${c.ratio}`,
+        pts: c.r.fractions.map((f, i) => [i + 1, f] as [number, number]),
+        color: [C.red, C.blue, C.green][k],
+        mode: "markers" as const,
+        marker: (["circle", "square", "triangle"] as const)[k],
+      },
+      {
+        label: `exact nodal solve R/Rb = ${c.ratio}`,
+        pts: c.r.reference.map((f, i) => [i + 1, f] as [number, number]),
+        color: [C.red, C.blue, C.green][k],
+        mode: "line" as const,
+      },
+    ]),
+  }),
+);
+writeFig(
+  5,
+  "siphon",
+  lineChart({
+    title: "Gravity siphon, 10 bores: flow vs head ratio",
+    xLabel: "H / L",
+    yLabel: "flow rate [µL/s]",
+    legend: "top-left",
+    series: [
+      {
+        label: "OpenFLUME, Dh = 204 µm",
+        pts: reisCurve(REIS_2021.diameter),
+        color: C.blue,
+        mode: "line",
+      },
+      {
+        label: "Dh + 13.8 µm (stated SD)",
+        pts: reisCurve(REIS_2021.diameter + REIS_2021.diameterSd),
+        color: C.blue,
+        mode: "line",
+        dash: "4 4",
+      },
+      {
+        label: "Dh − 13.8 µm (stated SD)",
+        pts: reisCurve(REIS_2021.diameter - REIS_2021.diameterSd),
+        color: C.blue,
+        mode: "line",
+        dash: "4 4",
+      },
+      {
+        label: "measured 3.63 ± 0.07 µL/s",
+        pts: [[REIS_2021.measured.hOverL, REIS_2021.measured.flow * 1e9]],
+        color: C.red,
+        mode: "markers",
+        marker: "square",
+      },
+      {
+        label: "reported ≈2.5 µL/s (Fig. 2 devices)",
+        pts: [[REIS_2021.fig2.H / REIS_2021.fig2.L, REIS_2021.fig2.flow * 1e9]],
+        color: C.orange,
+        mode: "markers",
+        marker: "diamond",
+      },
+    ],
+  }),
+);
+writeFig(
+  6,
+  "rbv-pressures",
+  groupedBarChart({
+    title: "Retention burst valve pressures (Olanrewaju 2016, Table 1)",
+    xLabel: "valve width × height [µm]",
+    yLabel: "|capillary pressure| [Pa]",
+    categories: olan.rbv.map((v) => `${v.w}×${v.h}`),
+    series: [
+      {
+        label: "paper, Table 1",
+        values: olan.rbv.map((v) => -v.p),
+        color: C.ref,
+      },
+      {
+        label: "OpenFLUME, cover 89°",
+        values: olan.rbv.map((v) => -v.solved),
+        color: C.blue,
+      },
+      {
+        label: "OpenFLUME, cover 95° (stated)",
+        values: olan.rbv.map((v) => -v.solvedRbvTextAngle),
+        color: C.orange,
+      },
+    ],
+  }),
+);
+const sub = <T>(xs: T[], every: number) => xs.filter((_, i) => i % every === 0);
+writeFig(
+  7,
+  "bubble-damping",
+  lineChart({
+    title: "Bubble-damped syringe step (Lee 2012 network)",
+    xLabel:
+      "scaled time t / t₀,  t₀ = bubble volume × outlet resistance / pressure",
+    yLabel: "flow from syringe 1 [µL/min]",
+    legend: "bottom-right",
+    series: [
+      {
+        label: "exact isothermal-bubble ODE",
+        pts: leeRuns[1].r.scaledTime.map(
+          (t, i) => [t, leeRuns[1].r.reference[i] * 6e10] as [number, number],
+        ),
+        color: C.ref,
+        mode: "line",
+      },
+      ...leeRuns.map(({ v, r }, k) => ({
+        label: `OpenFLUME, ${v} µL bubble`,
+        pts: sub(
+          r.scaledTime.map((t, i) => [t, r.q1[i] * 6e10] as [number, number]),
+          41 + 13 * k,
+        ),
+        color: [C.red, C.blue, C.green][k],
+        mode: "markers" as const,
+        marker: (["circle", "square", "triangle"] as const)[k],
+      })),
+    ],
+  }),
+);
+
+/* ==========================================================================
+ * Report
+ * ========================================================================== */
+
+const vp = VASILAKIS_2019.published;
+const report = __TEMPLATE_t0__;
+
+writeFileSync(join(outDir, "microfluidics-report.md"), report);
+console.log("\nwrote docs/validation/microfluidics-report.md");

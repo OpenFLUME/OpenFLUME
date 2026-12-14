@@ -1,0 +1,129 @@
+//! `openflume-report` — regenerate the validation reports from live Rust
+//! solves (library: `openflume_validation::reports`).
+//!
+//! ```text
+//! openflume-report list
+//! openflume-report run [--out DIR] [--quick] [NAME…]   # default: all (--quick skips the slow reports)
+//! openflume-report check [--tol REL] [--docs DIR] [--quick] [NAME…]
+//! ```
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use openflume_validation::reports::{self, check::Tolerances};
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: openflume-report list | run [--out DIR] [--quick] [NAME…] | check [--docs DIR] [--tol REL] [--quick] [NAME…]"
+    );
+    ExitCode::from(2)
+}
+
+fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return usage();
+    }
+    let cmd = args.remove(0);
+    let mut out = PathBuf::from("docs/validation");
+    let mut docs = PathBuf::from("docs/validation");
+    let mut tol = Tolerances::default();
+    let mut quick = false;
+    let mut names: Vec<String> = Vec::new();
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--out" => out = PathBuf::from(it.next().unwrap_or_default()),
+            "--docs" => docs = PathBuf::from(it.next().unwrap_or_default()),
+            "--tol" => match it.next().and_then(|v| v.parse().ok()) {
+                Some(v) => tol.rel = v,
+                None => return usage(),
+            },
+            "--quick" => quick = true,
+            s if s.starts_with("--") => return usage(),
+            s => names.push(s.to_string()),
+        }
+    }
+    if names.is_empty() {
+        names = reports::list()
+            .iter()
+            .filter(|r| !(quick && r.slow))
+            .map(|r| r.name.to_string())
+            .collect();
+    }
+    match cmd.as_str() {
+        "list" => {
+            for r in reports::list() {
+                println!(
+                    "{:<20} {:<40} {}",
+                    r.name,
+                    r.output,
+                    if r.slow { "slow" } else { "" }
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        "run" => {
+            let opts = reports::Options::new(&out);
+            let mut failed = false;
+            for n in &names {
+                match reports::run(n, &opts) {
+                    Ok(s) => println!(
+                        "== {} done in {:.1} s ({} files)",
+                        s.name,
+                        s.seconds,
+                        s.files.len()
+                    ),
+                    Err(e) => {
+                        eprintln!("== {n} FAILED: {e}");
+                        failed = true;
+                    }
+                }
+            }
+            if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        "check" => {
+            let scratch =
+                std::env::temp_dir().join(format!("openflume-report-check-{}", std::process::id()));
+            let mut failed = false;
+            for n in &names {
+                let t0 = std::time::Instant::now();
+                match reports::check_report(n, &docs, &scratch, &tol) {
+                    Ok(c) => {
+                        println!(
+                            "{} {n}: {} ({:.1} s)",
+                            if c.passed() { "ok  " } else { "FAIL" },
+                            c.summary(),
+                            t0.elapsed().as_secs_f64()
+                        );
+                        for (l, a, b) in c.text_diffs.iter().take(10) {
+                            println!("  line {l}:\n    - {a}\n    + {b}");
+                        }
+                        for d in c.violations().take(20) {
+                            println!(
+                                "  line {}: {} → {} (rel {:.2e})",
+                                d.line, d.old, d.new, d.rel
+                            );
+                        }
+                        failed |= !c.passed();
+                    }
+                    Err(e) => {
+                        println!("FAIL {n}: {e}");
+                        failed = true;
+                    }
+                }
+            }
+            let _ = std::fs::remove_dir_all(&scratch);
+            if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        _ => usage(),
+    }
+}

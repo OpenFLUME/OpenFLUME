@@ -1,0 +1,172 @@
+## t0  (TS line 447, 20 lines)
+0: W
+1: H
+2: W / 2
+3: tx
+4: ty
+5: tw
+6: th
+7: tx + tw / 2
+8: yc - 12
+9: yc + 8
+10: yc + 28
+11: tx + tw
+12: yc
+13: ox - 22
+14: ox - 34
+15: yc - 6
+16: yc + 6
+17: ox - 18
+18: yc - 16
+19: ox
+20: yc + 16
+21: ox + 18
+22: yc - 26
+23: ox + 22
+24: bx - 30
+25: bx - 42
+26: bx
+27: yc - 2
+28: yc + 14
+29: ty + th + 34
+30: ty + th + 52
+31: ty + th + 70
+
+## t1  (TS line 480, 19 lines)
+0: W
+1: H
+2: W / 2
+3: t1x
+4: ty
+5: tw
+6: th
+7: t1x + tw / 2
+8: yc - 12
+9: yc + 6
+10: yc + 24
+11: t2x
+12: t2x + tw / 2
+13: t1x + tw
+14: yc
+15: ox - 22
+16: ox - 34
+17: yc - 6
+18: ox - 18
+19: yc - 16
+20: ox
+21: yc + 16
+22: ox + 18
+23: yc - 26
+24: ox + 22
+25: ty - 28
+26: t1x + tw / 2 + 8
+27: ty - 16
+
+## t2  (TS line 1537, 391 lines)
+0: pct(Math.max(bdFine.stats.maxP, bdFine.stats.maxT, ttStats.maxP, ttStats.maxT, flStats.maxP, flStats.maxT, vsStats.maxP, vsStats.maxT), 1)
+1: pct(vsMaxMdot, 1)
+2: pct(Math.max(bdFine.stats.cons, flStats.cons, vsStats.cons, ttStats.cons), 3)
+3: GAMMA
+4: R_AIR
+5: CP.toFixed(1)
+6: CV.toFixed(1)
+7: BD.V
+8: toBar(BD.P0).toFixed(0)
+9: BD_DTS.join(" / ")
+10: TT.V1
+11: toBar(TT.P1_0).toFixed(0)
+12: TT.V2
+13: toBar(TT.P2_0).toFixed(0)
+14: FL.V
+15: toBar(FL.P0).toFixed(0)
+16: toBar(FL.Psup).toFixed(0)
+17: VS.V
+18: toBar(VS.P0).toFixed(0)
+19: VS.rampEnd
+20: BD.Cd
+21: toBar(BD.Pout).toFixed(0)
+22: CRIT_PR.toFixed(4)
+23: BD.endTime
+24: toBar(bdRefP[bdRefP.length - 1]).toFixed(2)
+25: toBar(bdUnchokeP).toFixed(2)
+26: bdFinalPR.toFixed(3)
+27: CRIT_PR.toFixed(3)
+28: FL.Tsup
+29: FL.K
+30: FL.A
+31: fig(1, "Lumped tank connected to a pressure boundary through a flow component (cases 1, 2, 4, 5).")
+32: (TT.Cd * TT.A).toExponential(1)
+33: TT.T0
+34: ttLeakRatio.toExponential(1)
+35: fig(2, "Two-tank equalization layout (case 3).")
+36: (BD_HREF * 1000).toFixed(0)
+37: (TT_HREF * 1000).toFixed(1)
+38: (VS_HREF * 1000).toFixed(1)
+39: bdTau.toFixed(3)
+40: pctSmart(bdClosedFormDev)
+41: toBar(ttPeq).toFixed(2)
+42: flTfClosed.toFixed(1)
+43: (GAMMA * FL.Tsup).toFixed(0)
+44: FL.endTime
+45: BD_DTS.join(", ")
+46: bdRuns.map((r) => r.stats.steps).join(" / ")
+47: pct(bdRuns[0].stats.finalP)
+48: BD_DTS[0]
+49: pct(bdFine.stats.finalP)
+50: BD_DTS[3]
+51: bdOrders.map((o) => o.toFixed(2)).join(", ")
+52: pct(bdRuns[0].stats.maxP, 1)
+53: bdRuns
+  .map(
+    (r) =>
+      `| ${r.dt} | ${r.stats.steps} | ${pct(r.stats.maxP)} | ${pct(r.stats.maxT)} | ${pct(r.stats.finalP)} | ${pct(r.maxMdot)} |`,
+  )
+  .join("\n")
+54: fig(6, "Time-step study: blowdown pressure traces at dt = 0.4, 0.2, and 0.1 s against the RK4 reference.")
+55: fig(7, "Deviation from the RK4 reference versus time step: near-linear decay confirms first-order backward-Euler convergence.")
+56: statsRow("1 — Choked blowdown (dt = 0.05 s)", bdFine.stats)
+57: statsRow(`3 — Two-tank equalization (vs P_eq${ttStats.converged ? "" : ", not converged"})`, ttStats)
+58: statsRow("4 — Adiabatic fill", flStats)
+59: statsRow("5 — Scheduled valve", vsStats)
+60: BD.T0
+61: pct(1 - bdRef.states[bdRef.states.length - 1][0] / bdM0, 1)
+62: bdM0.toFixed(3)
+63: bdRefT[bdRefT.length - 1].toFixed(1)
+64: pct(bdFine.stats.maxP)
+65: pct(bdFine.stats.maxT)
+66: pct(bdFine.maxMdot)
+67: pctSmart(bdFine.stats.cons)
+68: fig(3, "Tank pressure during choked adiabatic blowdown: RK4 reference, choked closed form, and solver.")
+69: fig(4, "Tank temperature during choked adiabatic blowdown: the gas cools following T/T₀ = (m/m₀)^(γ−1).")
+70: fig(5, "Vent mass flow rate during choked blowdown.")
+71: toBar(ttFinalP1).toFixed(3)
+72: toBar(ttFinalP2).toFixed(3)
+73: pctSmart(Math.max(ttPeqErr1, ttPeqErr2))
+74: pct(ttStats.maxP)
+75: ttFinalT1.toFixed(1)
+76: ttFinalT2.toFixed(1)
+77: ttRefT1[ttRefT1.length - 1].toFixed(1)
+78: ttRefT2[ttRefT2.length - 1].toFixed(1)
+79: pctSmart(ttMassDrift)
+80: fig(8, "Two-tank equalization: both tank pressures converge to the closed-form equilibrium (P₁V₁+P₂V₂)/(V₁+V₂).")
+81: fig(9, "Two-tank equalization: the discharging tank cools, the receiving tank heats.")
+82: flFinalT.toFixed(1)
+83: pctSmart(flTfClosedErr)
+84: toBar(flFinalP).toFixed(3)
+85: pct(flStats.maxP)
+86: pct(flStats.maxT)
+87: pctSmart(flStats.cons)
+88: fig(10, "Tank pressure during adiabatic charging from a constant-pressure supply.")
+89: fig(11, "Tank temperature during adiabatic charging: fill heating carries the contents above the supply temperature toward the γT_s limit.")
+90: toBar(VS.Pamb).toFixed(0)
+91: toBar(vsFinalP).toFixed(3)
+92: toBar(vsRefP[vsRefP.length - 1]).toFixed(3)
+93: vsFinalT.toFixed(1)
+94: vsRefT[vsRefT.length - 1].toFixed(1)
+95: vsPeakMdot.toFixed(3)
+96: pct(vsStats.maxP)
+97: pct(vsMaxMdot)
+98: pctSmart(vsStats.cons)
+99: fig(12, "Tank pressure during blowdown through a valve following a linear opening schedule.")
+100: fig(13, "Vent mass flow during the scheduled-valve blowdown: the flow follows the valve ramp, peaks, and collapses as the tank empties.")
+101: pctSmart(ttStats.finalP)

@@ -24,7 +24,9 @@
 pub mod a1_engine;
 pub mod cavitation_hord;
 pub mod chilldown_metric;
+pub mod chilldown_two_phase;
 pub mod choked_flow;
+pub mod compare_transient;
 pub mod data;
 pub mod error;
 pub mod microfluidics;
@@ -34,6 +36,7 @@ pub mod nbs_chilldown;
 pub mod nbs_initial_temperature;
 pub mod nbs_trace_corpus;
 pub mod network;
+pub mod reports;
 pub mod schumann;
 pub mod schumann_conjugate;
 pub mod station_interp;
