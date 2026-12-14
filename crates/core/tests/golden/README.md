@@ -2,7 +2,7 @@
 
 Reference results produced by the **TypeScript solver** (`src/core`) before the
 TypeScript tree was removed. The Rust port is verified against them (see
-`PORTING.md`, "Verification strategy"). They are regression evidence: do not
+`docs/dev/porting-record.md`, "Verification strategy"). They are regression evidence: do not
 regenerate them from Rust, and do not edit them by hand. The TypeScript
 generator can only be re-run from the commit recorded in each file's
 `provenance.gitCommit` (or the port branch that contains `scripts/rust-port/`).

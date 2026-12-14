@@ -23,7 +23,7 @@
 //! are unrepresentable with a signed-integer `count`.
 //!
 //! `validate_network` assertions run against the stub until the `validate`
-//! port lands (see PORTING.md).
+//! port lands (see docs/dev/porting-record.md).
 
 use std::collections::HashSet;
 

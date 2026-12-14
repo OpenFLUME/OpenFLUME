@@ -1,7 +1,7 @@
 /**
  * chill-closure-probe.ts — the Miropolskii closure h(P, h_node) of the NBS
  * chilldown model across the saturated-liquid edge of the dome
- * (PORTING.md, "FINDING 1 follow-up", mechanism).  Pure property/closure
+ * (docs/dev/porting-record.md, "FINDING 1 follow-up", mechanism).  Pure property/closure
  * evaluation, no solve: a fluid node at P = 244 kPa, ṁ = 0.50 kg/s (the f3
  * node of subLN2-P61.74 near t = 150 s), enthalpy swept through
  * h_f(P) ± 3 kJ/kg.

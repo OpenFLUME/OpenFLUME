@@ -1,8 +1,8 @@
 # Working on OpenFLUME (Rust)
 
 This file is the maintainer and contributor brief for the Rust code base. Read
-it before changing code. `PORTING.md` tracks the TypeScript → Rust port while
-it is in progress.
+it before changing code. `docs/dev/porting-record.md` records the TypeScript → Rust port
+(findings, verification evidence and decisions).
 
 ## Layout
 

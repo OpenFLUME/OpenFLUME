@@ -15,11 +15,11 @@ What it does
   2. extracts every `#[test]` of the Rust tree (name, file, `#[ignore]`, feature gate,
      the comment above it);
   3. maps each TS file to its Rust pool (POOLS below: the default is camelCase ->
-     snake_case, the table records PORTING.md / crates/app/README.md decisions) and
+     snake_case, the table records docs/dev/porting-record.md / crates/app/README.md decisions) and
      matches each TS case title to a Rust test: exact snake_cased name, verbatim title
      citation, or token overlap of the title (+ describe path) with the test name and
      the comment above it;
-  4. applies the recorded dispositions (INTENTIONAL: reasons from PORTING.md and
+  4. applies the recorded dispositions (INTENTIONAL: reasons from docs/dev/porting-record.md and
      crates/app/README.md; E2E: the Playwright -> egui_kittest/state-test mapping) to
      the cases that stay unmatched, and writes the matrix.
 
@@ -506,8 +506,8 @@ INTENTIONAL: list[tuple[str, str, str]] = [
     ("solver", r"^$", ""),
     ("serve", r"resolveConfig", "serve configuration moved to CLI flags with env fallbacks (crates/cli/src/main.rs, clap): invalid ports are tested in crates/cli/tests/cli.rs::serve_rejects_invalid_ports; the env-literal rule for ALLOW_REMOTE_WRITES is clap's bool parsing"),
     ("textProjection", r"^$", ""),
-    ("coreCleanup", r"closure", "PORTING.md: the closure-isolation case relies on JS closures over a mutable `let`; Rhai functions cannot capture mutable state, so it holds by construction"),
-    ("derivedProperties", r"unknown component type", "PORTING.md: the typed schema rejects type: \"banana\" at decode time (unrepresentable)"),
+    ("coreCleanup", r"closure", "docs/dev/porting-record.md: the closure-isolation case relies on JS closures over a mutable `let`; Rhai functions cannot capture mutable state, so it holds by construction"),
+    ("derivedProperties", r"unknown component type", "docs/dev/porting-record.md: the typed schema rejects type: \"banana\" at decode time (unrepresentable)"),
 ]
 for _b in ["convectionModel", "convergenceDiarySection", "formulaExpressionEditor", "formulaUnitInput", "kTablePanel",
            "multiPropertyPanel", "namedFluidsUi", "propertyPanelGaps", "repeatDialog", "settingsFluidPicker", "settingsPhysics",
@@ -673,8 +673,8 @@ E2E_NETWORK = {
 # --------------------------------------------------------------------------- python
 PYTHON: dict[str, tuple[str, str]] = {
     "test_fluids": ("python/tests/test_fluids.py", "ported 1:1 (10 cases, same names)"),
-    "test_network": ("python/tests/test_network.py", "ported (13 of 13 + 1 new: slug addressing); test_nonfinite_numbers_survive_round_trip became test_nonfinite_numbers_are_rejected_not_silently_nulled (PORTING.md: a non-finite float in a model is a ConfigDecodeError)"),
-    "test_runtime": ("python/tests/test_native.py", "Node-bridge tests intentionally not ported (no Node: bundle installed, handshake versions, versions in sync with package.json, session isolation/restart, explicit session, bad node override, console output vs protocol — PORTING.md 'CLI and Python notes'); ported: codec_round_trips_nonfinite -> test_nonfinite_floats_cross_natively_in_both_directions, test_cli -> test_cli; new: native-only tests (GIL release, Ctrl-C, callbacks, threads)"),
+    "test_network": ("python/tests/test_network.py", "ported (13 of 13 + 1 new: slug addressing); test_nonfinite_numbers_survive_round_trip became test_nonfinite_numbers_are_rejected_not_silently_nulled (docs/dev/porting-record.md: a non-finite float in a model is a ConfigDecodeError)"),
+    "test_runtime": ("python/tests/test_native.py", "Node-bridge tests intentionally not ported (no Node: bundle installed, handshake versions, versions in sync with package.json, session isolation/restart, explicit session, bad node override, console output vs protocol — docs/dev/porting-record.md 'CLI and Python notes'); ported: codec_round_trips_nonfinite -> test_nonfinite_floats_cross_natively_in_both_directions, test_cli -> test_cli; new: native-only tests (GIL release, Ctrl-C, callbacks, threads)"),
     "conftest": ("python/tests/conftest.py", "fixtures for the Node session: intentionally not ported (no sessions)"),
 }
 

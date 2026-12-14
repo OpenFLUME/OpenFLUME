@@ -25,7 +25,7 @@ until the outlet node reaches the saturated-liquid edge of the dome. After that
 a round-off-level choice between unsettled outer iterates sends them onto
 different branches. A relative perturbation of 1e-15 to 1e-4 of the initial
 wall temperature spreads the N = 3 knee by a standard deviation of 6–19 s in
-either solver (PORTING.md, FINDING 1 and its follow-up; the report's section
+either solver (docs/dev/porting-record.md, FINDING 1 and its follow-up; the report's section
 "Numerical reproducibility of the subcooled-LN₂ rows").
 
 The TypeScript and Rust ensembles show no detectable difference (two-sample

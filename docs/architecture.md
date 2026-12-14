@@ -387,7 +387,7 @@ Version 0.5.0 replaced the TypeScript implementation with the Rust code base
 described above. Because OpenFLUME's value is its verification record, the port
 was a faithful one: algorithms, constants, tolerances, iteration orders and
 fallbacks were preserved, and the evidence that the record carries over is
-itself part of the repository. `PORTING.md` is the working log (module map,
+itself part of the repository. `docs/dev/porting-record.md` is the working log (module map,
 deviations, findings); this section is the summary.
 
 - **Real-fluid properties.** `openflume-heos` is a pure-Rust port of CoolProp's

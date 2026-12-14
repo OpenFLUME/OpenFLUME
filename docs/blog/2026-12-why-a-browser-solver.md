@@ -57,7 +57,7 @@ The 0.4.1 study found real-fluid solves dominated by first-visit CoolProp flashe
 | Same, from the study's `coolprop-wasm` build     | 119 µs per cached-state flash (a different machine, so indicative only) |
 | Threads sharing one `RealFluid`, cache-miss path | 72 k, 142 k, 278 k, 490 k calls/s at 1, 2, 4, 8 threads |
 
-And whole solves, Rust against the TypeScript solver, from the golden comparison in `PORTING.md` (release build, one core):
+And whole solves, Rust against the TypeScript solver, from the golden comparison in `docs/dev/porting-record.md` (release build, one core):
 
 | Example                                    | Rust    | TypeScript |
 | ------------------------------------------ | ------- | ---------- |

@@ -406,8 +406,8 @@ The Playwright suite drove the React app in a browser. The egui app has `egui_ki
 | TS-era file | cases | Rust-era file | disposition |
 |---|---:|---|---|
 | `python/tests/test_fluids.py` | 10 | `python/tests/test_fluids.py` | ported 1:1 (10 cases, same names) |
-| `python/tests/test_network.py` | 13 | `python/tests/test_network.py` | ported (13 of 13 + 1 new: slug addressing); test_nonfinite_numbers_survive_round_trip became test_nonfinite_numbers_are_rejected_not_silently_nulled (PORTING.md: a non-finite float in a model is a ConfigDecodeError) |
-| `python/tests/test_runtime.py` | 9 | `python/tests/test_native.py` | Node-bridge tests intentionally not ported (no Node: bundle installed, handshake versions, versions in sync with package.json, session isolation/restart, explicit session, bad node override, console output vs protocol — PORTING.md 'CLI and Python notes'); ported: codec_round_trips_nonfinite -> test_nonfinite_floats_cross_natively_in_both_directions, test_cli -> test_cli; new: native-only tests (GIL release, Ctrl-C, callbacks, threads) |
+| `python/tests/test_network.py` | 13 | `python/tests/test_network.py` | ported (13 of 13 + 1 new: slug addressing); test_nonfinite_numbers_survive_round_trip became test_nonfinite_numbers_are_rejected_not_silently_nulled (docs/dev/porting-record.md: a non-finite float in a model is a ConfigDecodeError) |
+| `python/tests/test_runtime.py` | 9 | `python/tests/test_native.py` | Node-bridge tests intentionally not ported (no Node: bundle installed, handshake versions, versions in sync with package.json, session isolation/restart, explicit session, bad node override, console output vs protocol — docs/dev/porting-record.md 'CLI and Python notes'); ported: codec_round_trips_nonfinite -> test_nonfinite_floats_cross_natively_in_both_directions, test_cli -> test_cli; new: native-only tests (GIL release, Ctrl-C, callbacks, threads) |
 | `python/tests/conftest.py` | 0 | `python/tests/conftest.py` | fixtures for the Node session: intentionally not ported (no sessions) |
 
 (`python/tests` is not run by `cargo test`; it needs `maturin develop` — CI job `python`. This audit compares case lists only.)

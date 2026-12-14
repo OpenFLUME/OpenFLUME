@@ -4,7 +4,7 @@
 //! station-4 knee of these solves is a draw from a multimodal distribution
 //! whose spread (standard deviation 6–19 s at N = 3) is reached by a relative
 //! perturbation of 1e-13 of the initial wall temperature, and the TypeScript
-//! solver shows the same spread on its own (PORTING.md, FINDING 1; report
+//! solver shows the same spread on its own (docs/dev/porting-record.md, FINDING 1; report
 //! section "Numerical reproducibility of the subcooled-LN₂ rows").  The last
 //! ulp of a libm function differs between platforms, so the digits of these
 //! rows, and of every statistic and sentence that includes them, are not

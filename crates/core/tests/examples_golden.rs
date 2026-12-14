@@ -439,7 +439,7 @@ golden!(
     "chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
     real(2e-7)
 );
-/// Finding (saturation-line phase classification, listed in PORTING.md's
+/// Finding (saturation-line phase classification, listed in docs/dev/porting-record.md's
 /// golden findings): the inlet boundary sits at quality 0 exactly.
 /// `enthalpy_pq(P, 0)` lands 1 ulp above the CoolProp value
 /// (90821.36816701712 vs …709), and the adapter's reporting bundle then

@@ -1,6 +1,6 @@
 /**
  * chill-sensitivity.ts — sensitivity of the NBS 9264 chilldown solve to a
- * relative perturbation of the initial WALL temperature (PORTING.md,
+ * relative perturbation of the initial WALL temperature (docs/dev/porting-record.md,
  * "FINDING 1 follow-up").  TypeScript half; `crates/validation/examples/
  * chill_sensitivity.rs` is the Rust half with the identical protocol.
  *

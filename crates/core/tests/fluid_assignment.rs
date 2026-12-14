@@ -4,7 +4,7 @@
 //! factory rejects unknown ids too") and `multiFluid.test.ts` ("standalone
 //! factory without maps is identity-backed"); the cases that go through the
 //! solver context (`ctx.fluidAssignment…`, `buildSolverContext`) stay with the
-//! solver port (see PORTING.md). The spec helpers (`resolve_fluid_spec`, …)
+//! solver port (see docs/dev/porting-record.md). The spec helpers (`resolve_fluid_spec`, …)
 //! have no dedicated TypeScript test (they are exercised by the validators);
 //! they are pinned here directly.
 

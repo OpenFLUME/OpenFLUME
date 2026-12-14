@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Driver of the chilldown sensitivity study (PORTING.md, "FINDING 1 follow-up").
+"""Driver of the chilldown sensitivity study (docs/dev/porting-record.md, "FINDING 1 follow-up").
 
 Runs `scripts/rust-port/chill-sensitivity.ts` (TypeScript solver) and the
 `chill_sensitivity` example (Rust solver) over the same seeded ladder of

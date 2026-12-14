@@ -1,5 +1,5 @@
 //! Sensitivity of an NBS 9264 chilldown solve to a relative perturbation of
-//! the initial wall temperature (PORTING.md, "FINDING 1 follow-up").  Rust
+//! the initial wall temperature (docs/dev/porting-record.md, "FINDING 1 follow-up").  Rust
 //! half of `scripts/rust-port/chill-sensitivity.ts`, same protocol: build the
 //! report's "P" configuration of a Table-6 row, set every solid node's initial
 //! temperature to T0·(1 + eps), solve, evaluate the report's knee definition
