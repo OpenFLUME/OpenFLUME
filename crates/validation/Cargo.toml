@@ -49,3 +49,9 @@ required-features = ["scientific"]
 [[test]]
 name = "reports"
 required-features = ["scientific"]
+
+# Statistics of the checked-in subcooled-LN₂ perturbation study (KS, paired
+# TOST) and the ensemble envelopes of the chilldown report check.
+[[test]]
+name = "chill_sensitivity_ensemble"
+required-features = ["scientific"]
