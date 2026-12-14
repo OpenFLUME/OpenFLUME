@@ -41,3 +41,9 @@ required-features = ["scientific"]
 [[test]]
 name = "tank_self_pressurization"
 required-features = ["scientific"]
+
+# Regenerates every report and compares it with docs/validation (scientific
+# tier; the slow reports inside are #[ignore]d).
+[[test]]
+name = "reports"
+required-features = ["scientific"]
