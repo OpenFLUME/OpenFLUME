@@ -537,8 +537,12 @@ pub fn compare_doc(fluid: &str, doc: &Value) -> Report {
         rep.fail(format!("aliases {got_aliases:?} vs {ref_aliases:?}"));
     }
 
-    // Melting line.
+    // Melting line (absent from the near-critical tables).
     let melt = &doc["melting"];
+    if melt.is_null() {
+        compare_tables(&mut rep, fluid, &f, doc);
+        return rep;
+    }
     let ml = f.melting_line();
     for (k, got) in [
         ("pmin", ml.map(|m| m.pmin)),
@@ -576,7 +580,16 @@ pub fn compare_doc(fluid: &str, doc: &Value) -> Report {
         );
     }
 
-    // State tables.
+    compare_tables(&mut rep, fluid, &f, doc);
+    rep
+}
+
+fn compare_tables(
+    rep: &mut Report,
+    fluid: &str,
+    f: &std::sync::Arc<openflume_heos::Fluid>,
+    doc: &Value,
+) {
     for (tname, table) in doc["tables"].as_object().unwrap() {
         let cols: Vec<&str> = table["cols"]
             .as_array()
@@ -660,7 +673,7 @@ pub fn compare_doc(fluid: &str, doc: &Value) -> Report {
                             .unwrap_or(f64::NAN);
                 }
                 let ctx_e = Ctx {
-                    fluid: &f,
+                    fluid: f,
                     table: tname,
                     col,
                     pair: p,
@@ -684,7 +697,7 @@ pub fn compare_doc(fluid: &str, doc: &Value) -> Report {
                     native_substitute = true;
                 }
                 compare_cell(
-                    &mut rep,
+                    rep,
                     tname,
                     col,
                     &ctx,
@@ -702,7 +715,6 @@ pub fn compare_doc(fluid: &str, doc: &Value) -> Report {
             }
         }
     }
-    rep
 }
 
 /// Columns compared on the scale of the column (`floor = 1e-6·max|column|`)
