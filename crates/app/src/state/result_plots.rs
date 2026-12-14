@@ -113,6 +113,7 @@ pub fn derive_plot_name(x_axis: PlotXAxis, channels: &[&ChannelDescriptor]) -> S
 }
 
 /// Monotonic id source; ids are never user-visible.
+#[derive(Debug)]
 pub struct PlotIds(u64);
 
 impl PlotIds {

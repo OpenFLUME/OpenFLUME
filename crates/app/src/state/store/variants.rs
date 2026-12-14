@@ -60,7 +60,7 @@ impl Store {
         self.active_variant = id.map(str::to_string);
         self.config = config;
         // The displayed result belongs to whichever variant produced it.
-        self.result_stale = false;
+        self.clear_displayed_result();
         if !self.selection.exists_in(&self.config) {
             self.selection = crate::state::selection::Selection::None;
         }
@@ -92,7 +92,7 @@ impl Store {
                 patch,
             });
         self.commit_file(next, Some(id.clone()));
-        self.result_stale = false;
+        self.clear_displayed_result();
         id
     }
 
@@ -133,7 +133,7 @@ impl Store {
                 patch: source.and_then(|s| s.patch),
             });
         self.commit_file(next, Some(new_id.clone()));
-        self.result_stale = false;
+        self.clear_displayed_result();
         new_id
     }
 
@@ -156,6 +156,7 @@ impl Store {
             self.active_variant.clone()
         };
         self.commit_file(next, active);
+        self.drop_runs_of_variant(id, was_active);
         if was_active {
             self.result_stale = false;
         }

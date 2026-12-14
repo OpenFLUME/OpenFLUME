@@ -31,6 +31,7 @@ mod clipboard;
 mod edit;
 mod library;
 mod place;
+mod results;
 mod session;
 mod structural;
 mod variants;
@@ -46,6 +47,7 @@ use openflume_core::variants::{apply_variant, diff_variant};
 
 pub use clipboard::{CLIP_FORMAT, ClipPayload};
 pub use place::{Placement, blank_fluid_node, blank_solid_node};
+pub use results::{ResultsState, RunStatus, RunToFile};
 pub use session::{ModelFileError, parse_model_file};
 pub use structural::{DuplicateCounts, Reorderable};
 pub use view::{CanvasFocusRequest, CanvasView, PendingTool, ViewState};
@@ -160,6 +162,7 @@ pub struct Store {
 
     pub view: ViewState,
     pub prefs: Prefs,
+    results: results::ResultsState,
     /// The local component library snapshot (scanned by the platform layer).
     library: super::component_library::ComponentLibrary,
 }
@@ -196,7 +199,7 @@ impl Store {
     ) -> Store {
         let config = resolve_active(&base, None).expect("Base always resolves");
         let (model_text, line_map) = serialize_text_with_line_map(&base);
-        Store {
+        let mut store = Store {
             storage,
             base,
             active_variant: None,
@@ -218,8 +221,12 @@ impl Store {
             persist_error: None,
             view: ViewState::default(),
             prefs,
+            results: Default::default(),
             library: Default::default(),
-        }
+        };
+        // A reload lands where the last solve left off.
+        store.restore_runs();
+        store
     }
 
     /// A store over throwaway in-memory storage.
@@ -460,8 +467,8 @@ impl Store {
         self.selection = Selection::None;
         self.canvas_selection.clear();
         self.view.reset_for_new_document();
-        self.result_stale = false;
         self.dirty = false;
+        self.clear_results_session();
     }
 
     /// All fluid- and solid-node ids (one id namespace).
