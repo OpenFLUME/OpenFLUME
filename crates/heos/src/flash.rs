@@ -1383,8 +1383,20 @@ fn nd_newton_2d(
             return Ok(());
         }
         error = (f0[0] * f0[0] + f0[1] * f0[1]).sqrt();
+        // Deliberate deviation from CoolProp a3c74302, which records "reached
+        // maximum number of iterations", sets T = _HUGE and keeps looping:
+        // termination then relies on the next residual evaluation at T = ∞
+        // failing (here, as in CoolProp, `post_update` rejects the
+        // non-finite pressure with "p is not a valid number") or turning the
+        // iterate into NaN (`|NaN| > tol` is false).  Whether the loop ends
+        // thus hinges on how the EOS behaves at T = ∞; stop here instead,
+        // with a typed error.  The flash fails either way through the same
+        // `HSU_P_flash_singlephase_Brent` error cascade; only the inner
+        // message differs (no reference row reaches this path).
         if iter > maxiter {
-            x[0] = HUGE;
+            return Err(HeosError::Solution(format!(
+                "2D Newton method reached the maximum number of iterations ({maxiter}) in HSU_P_flash_singlephase_Brent"
+            )));
         }
         iter += 1;
     }
@@ -1423,6 +1435,29 @@ fn fmt_g(x: f64, prec: usize) -> String {
             s.trim_end_matches('0').trim_end_matches('.').to_string()
         } else {
             s
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 2-D Newton run that does not converge within `maxiter` (Nitrogen
+    /// liquid branch at 0.95·pc, h = 0 J/mol, started at 0.8·Tc, 0.2·ρc) must
+    /// stop with a typed error instead of iterating on.
+    #[test]
+    fn nd_newton_2d_stops_with_an_error_after_maxiter() {
+        let f = crate::Fluid::by_name("Nitrogen").unwrap();
+        let (pc, tc, rhoc) = (f.p_critical(), f.t_critical(), f.rhomolar_critical());
+        let mut st = HeosState::new(f);
+        st.core.specify_phase(Phase::Liquid);
+        let r = nd_newton_2d(&mut st, 0.95 * pc, 0.0, Param::Hmolar, 0.8 * tc, 0.2 * rhoc);
+        match r {
+            Err(HeosError::Solution(m)) => {
+                assert!(m.contains("maximum number of iterations"), "{m}")
+            }
+            other => panic!("expected a Solution error, got {other:?}"),
         }
     }
 }
