@@ -477,32 +477,120 @@ mod factory {
     // (`config::decode_network_config`, covered by tests/config.rs).
 }
 
-/// Network-level cases that need `solve_steady` / `validate_network`.
-mod pending {
+/// Network-level cases of `usercodeIntegration.test.ts`
+/// (`buildSolverContext declarative components`).
+mod solver_integration {
+    use openflume_core::config::decode_network_config;
+    use openflume_core::schema::NetworkConfig;
+    use openflume_core::solver::{SteadyOptions, solve_steady};
+    use serde_json::{Value, json};
+
+    const K_CODE: &str = r#"
+        const metadata = #{ name: "kRes", params: [#{ name: "K", "default": 8, min: 0 }] };
+        fn pressure_drop(args) {
+            args.params.K * args.mdot * abs(args.mdot) / (2.0 * args.rho * args.area * args.area)
+        }
+    "#;
+
+    fn make(library: Option<Value>, branch: Value) -> NetworkConfig {
+        let mut c = json!({
+            "meta": { "name": "test", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 200000, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": 100000, "temperature": 300 },
+            ],
+            "branches": [branch],
+        });
+        if let Some(l) = library {
+            c["componentLibrary"] = l;
+        }
+        decode_network_config(&c).unwrap()
+    }
+
+    fn mdot(cfg: &NetworkConfig, id: &str) -> f64 {
+        let r = solve_steady(cfg, SteadyOptions::default()).unwrap();
+        assert!(r.converged);
+        r.branches[id].mdot
+    }
+
+    /// ΔP = K·ṁ²/(2ρA²) → ṁ = sqrt(2·998·0.01²·1e5/8).
+    fn expected() -> f64 {
+        ((2.0 * 998.0 * 0.01 * 0.01 * 1e5) / 8.0_f64).sqrt()
+    }
+
+    fn close6(a: f64, b: f64) {
+        assert!((a - b).abs() < 0.5e-6, "{a} vs {b}");
+    }
+
     #[test]
-    #[ignore = "pending: solver port"]
     fn solves_a_full_network_with_a_define_component_user_component() {
-        unimplemented!(
-            "usercodeIntegration: buildSolverContext declarative components (solve with user K=8, area 0.01 vs built-in resistance)"
+        let user = mdot(
+            &make(
+                Some(json!({ "kRes": { "code": K_CODE } })),
+                json!({ "id": "u1", "from": "A", "to": "B",
+                    "component": { "type": "userComponent", "component": "kRes", "params": { "K": 8 }, "area": 0.01 } }),
+            ),
+            "u1",
         );
+        let builtin = mdot(
+            &make(
+                None,
+                json!({ "id": "r1", "from": "A", "to": "B", "component": { "type": "resistance", "k": 8, "area": 0.01 } }),
+            ),
+            "r1",
+        );
+        close6(user, expected());
+        // The user component must land on the same solution as the built-in.
+        close6(user, builtin);
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solves_a_network_with_an_inline_format_user_component() {
-        unimplemented!("usercodeIntegration");
+        let m = mdot(
+            &make(
+                Some(json!({ "kInline": { "format": "inline",
+                    "code": "return args.params.K * args.mdot * abs(args.mdot) / (2.0 * args.rho * args.area * args.area);" } })),
+                json!({ "id": "u1", "from": "A", "to": "B",
+                    "component": { "type": "userComponent", "component": "kInline", "params": { "K": 8 }, "area": 0.01 } }),
+            ),
+            "u1",
+        );
+        close6(m, expected());
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solves_networks_with_dp_table_and_custom_resistance_branches() {
-        unimplemented!("usercodeIntegration");
+        // Linear table through the origin: ΔP = 2000·ṁ → at ΔP = 1e5, ṁ = 50.
+        let t = mdot(
+            &make(
+                None,
+                json!({ "id": "t1", "from": "A", "to": "B",
+                    "component": { "type": "dpTable", "points": [[0, 0], [50, 1e5]], "extrapolate": "linear" } }),
+            ),
+            "t1",
+        );
+        close6(t, 50.0);
+        let c = mdot(
+            &make(
+                None,
+                json!({ "id": "c1", "from": "A", "to": "B", "component": { "type": "customResistance", "k": 8, "area": 0.01 } }),
+            ),
+            "c1",
+        );
+        close6(c, expected());
     }
 
     #[test]
-    #[ignore = "pending: solver port"]
     fn solve_steady_propagates_user_code_errors_with_the_branch_source_id() {
-        unimplemented!("usercodeIntegration: solveSteady(cfg) throws /branch u1 \\(bad\\)/");
+        let cfg = make(
+            Some(json!({ "bad": { "code": "const metadata = #{ name: \"bad\" };\nfn pressure_drop(args) { args.mdot / 0.0 }" } })),
+            json!({ "id": "u1", "from": "A", "to": "B",
+                "component": { "type": "userComponent", "component": "bad", "area": 0.01 } }),
+        );
+        let err = solve_steady(&cfg, SteadyOptions::default()).unwrap_err().to_string();
+        assert!(err.contains("branch u1 (bad)"), "{err}");
     }
 }
 
