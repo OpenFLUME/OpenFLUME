@@ -1,4 +1,13 @@
-//! Placeholder; see PORTING.md.
+//! OpenFLUME core: a finite-volume thermo-fluid network simulator.
+//!
+//! The crate owns the persisted model (`schema`, `config`, the `.fn` `text`
+//! format, `variants`), semantic `validate`ion, the fluid models (`fluids`,
+//! backed by `openflume-heos` for real fluids), branch `components`, heat
+//! transfer `correlations`, the steady and transient `solver`s, and the
+//! sandboxed (Rhai) `usercode` extension points. See `docs/architecture.md`.
+//!
+//! The solver entry points are [`solver::solve_steady`] and
+//! [`transient::solve_transient`]; both accept a cooperative cancel token.
 
 pub mod capillary;
 pub mod chemistry;

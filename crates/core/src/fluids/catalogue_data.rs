@@ -1,7 +1,8 @@
 //! GENERATED FILE — do not edit by hand.
-//! Regenerate with `npx tsx scripts/rust-port/gen-fluid-catalogue.ts`
-//! (source: src/core/fluids/generated/fluidCatalogue.ts, CoolProp 7.2.1dev
-//! `fluids_list` of the shipped coolprop-wasm build).
+//! Derived from the TypeScript-era generated catalogue (CoolProp 7.2.1dev
+//! `fluids_list` of the coolprop-wasm build); two comma-containing alias
+//! lists the old generator split are corrected by hand. The test
+//! `catalogue_matches_heos` keeps this table in step with `openflume-heos`.
 
 use super::catalogue::{CatalogueEntry, Transport};
 
@@ -147,13 +148,7 @@ pub static FLUID_CATALOGUE: [CatalogueEntry; 124] = [
         name: "Dichloroethane",
         cas: "107-06-2",
         pure: true,
-        aliases: &[
-            "DICHLOROETHANE",
-            "1",
-            "2-dichloroethane",
-            "1",
-            "2-DICHLOROETHANE",
-        ],
+        aliases: &["DICHLOROETHANE", "1,2-dichloroethane", "1,2-DICHLOROETHANE"],
         viscosity: Transport::No,
         conductivity: Transport::No,
     },
@@ -646,27 +641,12 @@ pub static FLUID_CATALOGUE: [CatalogueEntry; 124] = [
         cas: "66711-86-2",
         pure: true,
         aliases: &[
-            "(E)-1",
-            "1",
-            "1",
-            "4",
-            "4",
-            "4-HEXAFLUORO-2-BUTENE",
+            "(E)-1,1,1,4,4,4-HEXAFLUORO-2-BUTENE",
             "r1336mzz(e)",
             "R1336mzz(E)",
-            "(E)-1",
-            "1",
-            "1",
-            "4",
-            "4",
-            "4-Hexafluoro-2-butene",
+            "(E)-1,1,1,4,4,4-Hexafluoro-2-butene",
             "R1336MZZ(E)",
-            "(e)-1",
-            "1",
-            "1",
-            "4",
-            "4",
-            "4-hexafluoro-2-butene",
+            "(e)-1,1,1,4,4,4-hexafluoro-2-butene",
             "R1336MZZE",
         ],
         viscosity: Transport::No,
