@@ -391,18 +391,25 @@ itself part of the repository. `PORTING.md` is the working log (module map,
 deviations, findings); this section is the summary.
 
 - **Real-fluid properties.** `openflume-heos` is a pure-Rust port of CoolProp's
-  Helmholtz-energy (HEOS) backend for pure and pseudo-pure fluids (CoolProp git
-  `a3c74302`, the 7.2.x source behind `coolprop-wasm` 6.6.0, which the
-  TypeScript implementation used). It loads CoolProp's MIT-licensed fluid data,
-  embedded in the binary. It is verified against reference tables generated from
-  CoolProp for every catalogue fluid (`crates/heos/tests/reference`; the key
-  fluids in the fast tier, all in the scientific tier), cell by cell, with
-  relative tolerances of 1e-9 for single-phase states and Helmholtz derivatives
-  and 1e-8 for saturation, flashes and transport, and the same phase flag and
-  error behaviour; accepted deviations are listed with their evidence next to
+  Helmholtz-energy (HEOS) backend for pure and pseudo-pure fluids, translated
+  from CoolProp's C++ term by term (CoolProp git `a3c74302`, 7.2.1dev). It
+  embeds CoolProp's MIT-licensed fluid data from the same revision
+  (`crates/heos/data/README.md`; CoolProp's notice is in
+  `crates/heos/LICENSE-CoolProp`). It is verified against reference tables
+  generated with `coolprop-wasm` 6.6.0, the build the TypeScript
+  implementation used, for every catalogue fluid. That build reports itself as
+  `7.2.1dev 45cb09d9`, a commit outside CoolProp's public history;
+  `a3c74302` was CoolProp's `master` head when it was published. The
+  comparison (`crates/heos/tests/reference`; the key fluids in the fast tier,
+  all in the scientific tier) is cell by cell, with relative tolerances of 1e-9
+  for single-phase states and Helmholtz derivatives and 1e-8 for saturation,
+  flashes and transport, and requires the same phase flag and error behaviour;
+  accepted deviations are listed with their evidence next to
   the tolerances (`crates/heos/tests/common/mod.rs`). MethylOleate, for which
   the WebAssembly build cannot produce a table, is verified against native
-  CoolProp spot checks with the same comparison code. The `RealFluid` adapter of
+  CoolProp spot checks with the same comparison code, and so are near-critical
+  PT and HmassP flashes (p/pc and T/Tc between 0.99 and 1.01) for 14 fluids
+  (`crates/heos/tests/reference_near_critical`). The `RealFluid` adapter of
   the core agrees with the TypeScript one to about 1e-12 relative (bars 1e-9,
   derivatives 1e-8, near-critical 1e-7). One deliberate deviation: a pressure
   bit-equal to a fluid's critical pressure takes the supercritical branch of the

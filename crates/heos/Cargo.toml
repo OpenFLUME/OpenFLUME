@@ -8,6 +8,16 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
+# The crate is a port of CoolProp's HEOS backend and embeds CoolProp's fluid
+# data (data/fluids.bin); CoolProp's MIT notice must ship with every copy.
+include = [
+    "/Cargo.toml",
+    "/LICENSE-CoolProp",
+    "/src/**",
+    "/data/**",
+    "/examples/**",
+    "/tests/**",
+]
 
 [features]
 default = []

@@ -63,10 +63,11 @@ added here and to `CITATION.cff`; until then, cite the software DOI above.
 ### CoolProp (real-fluid properties)
 
 Cite CoolProp for any model that uses the real-fluid equation of state.
-OpenFLUME's `openflume-heos` crate is an independent, pure-Rust implementation
-of CoolProp's Helmholtz-energy (HEOS) backend that loads CoolProp's fluid data
-and is verified against CoolProp, so the equations of state, fluid data and
-transport models are CoolProp's work:
+OpenFLUME's `openflume-heos` crate is a pure-Rust port of CoolProp's
+Helmholtz-energy (HEOS) backend, translated from CoolProp's C++ source term by
+term, that embeds CoolProp's fluid data and is verified against CoolProp, so
+the equations of state, fluid data, transport models and algorithms are
+CoolProp's work (MIT License; notice in `crates/heos/LICENSE-CoolProp`):
 
 > Bell, I. H., Wronski, J., Quoilin, S., & Lemort, V. (2014). Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp. _Industrial & Engineering Chemistry Research_, 53(6), 2498–2508. https://doi.org/10.1021/ie4033999
 
