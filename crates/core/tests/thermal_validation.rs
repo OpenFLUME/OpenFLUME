@@ -2,7 +2,7 @@
 //! `src/core/__tests__/thermal.test.ts`.  The other blocks of that file are
 //! steady/transient solves (conduction rod, series resistance, radiation
 //! equilibrium, lumped capacitance, conjugate pipe wall, ε-NTU counterflow
-//! exchanger, solid+fluid coupling) and port with the solver.
+//! exchanger, solid+fluid coupling) and live in `thermal.rs`.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::validate::validate_network;
