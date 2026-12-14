@@ -7,6 +7,10 @@ authors:
   - family-names: Rising
     given-names: John
 version: 0.5.0
+# Concept DOI (all versions; resolves to the latest release). Verified with
+# https://zenodo.org/api/records/22051608: conceptdoi 10.5281/zenodo.22051608;
+# the 0.4.1 version DOI is 10.5281/zenodo.24150072. Add the 0.5.0 version DOI
+# under `identifiers:` once Zenodo has minted it for the tag.
 doi: 10.5281/zenodo.22051608
 date-released: "2026-12-13"
 license: MIT

@@ -38,9 +38,12 @@ change the entry type to `@misc` and keep the fields.
 ## Citing a specific version
 
 Results depend on the solver version, so cite the version you ran. The
-citation above is for 0.5.0. Zenodo archives each release, and the
+citation above is for 0.5.0. Its DOI, 10.5281/zenodo.22051608, is the
+concept DOI. It covers all versions and resolves to the latest release.
+Zenodo archives each release under its own version DOI (0.4.1, for example,
+is 10.5281/zenodo.24150072), and the
 [Zenodo record](https://doi.org/10.5281/zenodo.22051608) lists the versions
-and their DOIs. For reproducible work, also record:
+and their DOIs. To pin the exact release, cite its version DOI. For reproducible work, also record:
 
 - the release tag or commit hash (`git rev-parse HEAD`), or the `openflume`
   Python package version;

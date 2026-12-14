@@ -35,7 +35,7 @@ The catalogue is therefore data, not a runtime probe:
   count of 124, the sort order, the landmark fluids, the alias rules and the
   curated favourites).
 - The generated file is committed; the generator
-  (`scripts/rust-port/gen-fluid-catalogue.ts`) read the catalogue of the
+  (`tools/typescript-reference/overlay/scripts/rust-port/gen-fluid-catalogue.ts`) read the catalogue of the
   TypeScript implementation. It is a one-way provenance record, not a build
   step. If the fluid set ever changes (a CoolProp update of
   `crates/heos/data/fluids.bin`), regenerate the data from

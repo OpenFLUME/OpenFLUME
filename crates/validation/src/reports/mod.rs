@@ -40,6 +40,7 @@ pub mod models;
 
 pub mod benchmarks;
 pub mod chilldown;
+pub mod chilldown_check;
 pub mod chilldown_solves;
 pub mod choked_flow;
 pub mod combustion;
@@ -296,7 +297,12 @@ pub fn check_report(
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
     let new = std::fs::read_to_string(scratch.join(info.output))
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
-    Ok(check::compare_markdown(&old, &new, tol))
+    Ok(if info.name == "chilldown" {
+        // The subcooled-LN₂ rows are numerically chaotic (see chilldown_check).
+        chilldown_check::compare(&old, &new, tol)
+    } else {
+        check::compare_markdown(&old, &new, tol)
+    })
 }
 
 /// Fill the `{{k}}` slots of a template extracted from a TypeScript report.

@@ -76,7 +76,7 @@ CEA-coupled reacting junctions (steady or transient) support LOX/RP-1 and
 LOX/methane combustors, while the separate species-transport path supports
 transient ideal-gas chemistry.
 
-The steady-state solver uses a coupled Newton–Raphson method to simultaneously resolve mass and momentum residuals. In challenging convergence scenarios, it leverages an analytic Jacobian (computed via forward-mode automatic differentiation), trust-region dogleg globalization, and pseudo-transient continuation. Transient simulations use a fully implicit backward-Euler scheme, supporting both fixed and variable time steps. Advanced optional capabilities include lumped fluid inertia, trapped-gas cushions, multi-species advection with stiff Arrhenius kinetics, declarative logic registers, transient PID control, and parameter sweeps (from the command line and Python; the editor's Sweep tab is not yet ported to the 0.5.0 editor).
+The steady-state solver uses a coupled Newton–Raphson method to simultaneously resolve mass and momentum residuals. In challenging convergence scenarios, it leverages an analytic Jacobian (computed via forward-mode automatic differentiation), trust-region dogleg globalization, and pseudo-transient continuation. Transient simulations use a fully implicit backward-Euler scheme, supporting both fixed and variable time steps. Advanced optional capabilities include lumped fluid inertia, trapped-gas cushions, multi-species advection with stiff Arrhenius kinetics, declarative logic registers, transient PID control, and parameter sweeps (in the editor's Sweep tab, from the command line and from Python).
 
 Fourteen example problems ship with the program, spanning hand-checkable sanity
 cases, engineering applications, and published benchmarks.
@@ -352,7 +352,7 @@ convective heat arriving from a wall is positive.
 | Control and logic       | Registers, declarative logic rules, stop rules, transient PID controllers                                               |
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
-| Exploration             | Command line and Python parallel parameter sweeps (any number of parameters); editor sweep tab pending                   |
+| Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
 | Persistence             | `.fn` text save/load, autosave (local configuration directory or browser storage), 14 shipped examples                  |
 
 ## 1.6 Program Structure
@@ -506,7 +506,10 @@ cd crates/app && trunk serve                  # http://127.0.0.1:8080
 (`trunk build --release` writes a static site to `crates/app/dist`.) For the
 command line, `cargo install --path crates/cli` installs the `openflume` binary
 ([Command line](cli.md)), and `pip install openflume` installs the Python
-package ([Python package](python.md)).
+package ([Python package](python.md)). Wheels are published for Linux
+x86_64/aarch64 (glibc and musl), macOS arm64/x86_64 and Windows x86_64. On
+other platforms pip resolves to the old 0.4.1 package; require
+`openflume>=0.5`.
 
 The application loads with an empty canvas, or with your most recent network
 restored from autosave. `cargo run -p openflume-app --release -- --example
@@ -569,13 +572,17 @@ it (`openflume solve model.fn`, [Command line](cli.md)). `openflume serve` serve
 a built web build and exposes a component-library directory on the same origin:
 
 ```bash
-openflume serve                              # dist/ and library/components on http://127.0.0.1:4174
-openflume serve --dir dist --library ~/my-components --port 8080
+openflume serve                              # crates/app/dist and library/components on http://127.0.0.1:4174
+openflume serve --dir crates/app/dist --library ~/my-components --port 8080
 ```
 
-Relevant environment variables are `PORT`, `HOST`, `DIST_DIR`, `LIBRARY_DIR`
-(default `library/components`), and `ALLOW_REMOTE_WRITES`. Component creation
-over HTTP is restricted to localhost and refuses to overwrite existing files.
+Relevant environment variables are `PORT`, `OPENFLUME_HOST`, `DIST_DIR`,
+`LIBRARY_DIR` (default `library/components`), and `ALLOW_REMOTE_WRITES`. The
+`HOST` variable is ignored. On a loopback bind, requests whose `Host` header is
+not `localhost`, 127.0.0.0/8 or `[::1]` get 403 (DNS-rebinding protection).
+Without `--dir`, the server uses `crates/app/dist` of the enclosing checkout.
+Component creation over HTTP is restricted to localhost and refuses to
+overwrite existing files.
 The desktop editor reads its component directory itself (section 5.6).
 
 ## 2.5 Files Read and Written
@@ -2060,6 +2067,10 @@ Marching from $t = 0$ to `endTime` in uniform steps of `dt`, each step:
    iterations themselves (section 4.4.1). Unlike adaptive stepping,
    fixed stepping never retries with a smaller $\Delta t$.
 
+Fixed stepping allows at most 10,000,000 steps (`endTime / dt`). Validation
+rejects a model that needs more, and a non-finite `endTime` or `dt`. Use
+adaptive stepping (section 4.6.3) for longer runs.
+
 ### 4.6.3 Transient — Adaptive Step
 
 Adaptive stepping uses step doubling for local error control. Each candidate step
@@ -2188,6 +2199,15 @@ Everything else — validation, all analytic EOS models, both solvers, and the
 `.fn` format — is plain Rust with no external runtime. A real-fluid instance is
 `Send + Sync`: its bounded caches are per instance and a pool of property states
 serves concurrent flashes, so several threads can share one fluid.
+
+Not every catalogue fluid has transport models. A real fluid without a
+viscosity model runs frictionless (μ = 0). Without a conductivity model, its
+convection correlations use k = 0, so h is not physical. The command line and
+the readiness checklist show a warning for such a fluid (NitrousOxide, for
+example). A network can declare `fluid.params.transport = "external"` and
+supply its own transport through a custom convection expression; it then
+needs imposed flows, because components that read viscosity are rejected
+(the Shuttle radiator case of section 8.4 does this).
 
 ## 5.5 Using the Core as a Library
 
@@ -2424,7 +2444,9 @@ not match a previously approved hash requires explicit consent.
 general-purpose runtime: no file-system, network or module access (`import` and
 `eval` are disabled), no clock or random source, `print` output discarded, and
 every call is bounded (1,000,000 operations, call depth 32, strings of 4 KiB,
-source of 256 KiB). Rhai functions cannot see global variables, so a component
+source of 256 KiB, and at most 10,000 fluid-property calls per script call, so
+hoist repeated property calls out of loops). A script stops promptly when the
+solve is cancelled. Rhai functions cannot see global variables, so a component
 cannot keep state between calls. A component therefore cannot harm the machine,
 but it decides the pressure drop it returns, so it still has to be reviewed like
 any other model input; consent is by SHA-256 of the exact source. The complete
@@ -2499,7 +2521,8 @@ models in four groups. **Units ▾** selects the display preset — **SI**, **Me
 engineering**, or **US customary** — and shows a disabled **Custom** entry when
 preferences match no preset. **Commands** (or `Cmd`/`Ctrl`+`K`) opens the
 command palette, which can run the model, place elements, switch views, and
-jump to any element by id.
+jump to any element by id. The **Info** button opens the About box with the
+version, licence and credits.
 
 When a simulation variant other than **Base** is active, its name appears as a
 pill beside the network name — so the variant you are editing stays visible
@@ -2927,8 +2950,8 @@ all** writes every result channel. A transient export is a plottable table —
 time is the first column, each channel is its own column headed by its label
 and unit, and a channel with no finite sample at some instant leaves that cell
 blank rather than shifting the column. A steady export, having no time axis, is
-one row per channel. Every chart also exports itself as PNG, SVG, or CSV with
-the run's provenance in the footer.
+one row per channel. Every chart also exports itself as SVG or CSV with the
+run's provenance in the footer (PNG export is not available in 0.5.0).
 
 ## 6.9 Parameter Sweeps
 
@@ -3432,9 +3455,10 @@ superheat, and a condensing film on each subcooled dry wall segment sets the
 condensation rate.
 
 **Check.** At 15 minutes the model reproduces the reference deck within about
-1 %: fill fraction 73.4 % against 73.9, pressure 59.63 psia against 59.72, vapor
-temperature 47.8 R against 47.4, and thermodynamic-vent flow 0.0518 lbm/hr
-against 0.0522.
+2 %: fill fraction 73.3 % against 73.9, pressure 59.52 psia against 59.72, vapor
+temperature 47.8 R against 47.4, liquid temperature 38.9 R against 38.1, and
+thermodynamic-vent flow 0.0512 lbm/hr against 0.0522
+(`crates/core/tests/lh2_storage_tank.rs` prints and gates these).
 
 **Caveat.** The vapor-cooled shield and internal heat exchanger are carried as
 solid thermal mass but are not resolved as flow paths — their ducts run at

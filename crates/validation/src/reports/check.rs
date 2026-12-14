@@ -12,6 +12,11 @@
 //!   digits are rounding noise of an iterative solve, not a result.
 //!
 //! `rel` defaults to 1e-6, far inside every tolerance the reports state.
+//!
+//! A report whose rows include numerically chaotic solves (the chilldown
+//! report's subcooled-LN₂ rows) uses [`compare_markdown_excluding`]: those
+//! units are removed from the digit-by-digit comparison and checked against a
+//! documented ensemble band instead (`chilldown_check`).
 
 #[derive(Clone, Debug)]
 pub struct Tolerances {
@@ -46,6 +51,26 @@ pub struct NumberDeviation {
     pub within: bool,
 }
 
+/// A value of a numerically chaotic row checked against the envelope of a
+/// documented perturbation ensemble instead of the committed digits.
+#[derive(Clone, Debug)]
+pub struct BandCheck {
+    pub label: String,
+    /// The value in the committed report (`None`: row not found).
+    pub old: Option<f64>,
+    /// The value in the regenerated report (`None`: row not found).
+    pub new: Option<f64>,
+    pub lo: f64,
+    pub hi: f64,
+}
+
+impl BandCheck {
+    pub fn passed(&self) -> bool {
+        let inside = |v: Option<f64>| v.is_some_and(|x| x >= self.lo && x <= self.hi);
+        inside(self.old) && inside(self.new)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Comparison {
     pub lines_old: usize,
@@ -56,6 +81,11 @@ pub struct Comparison {
     pub numbers_compared: usize,
     pub deviations: Vec<NumberDeviation>,
     pub max_rel: f64,
+    /// Units (table rows, paragraphs, list items) of the regenerated report
+    /// that depend on a numerically chaotic solve and are therefore not
+    /// compared digit by digit (see `chilldown_check`).
+    pub chaotic_units_skipped: usize,
+    pub band_checks: Vec<BandCheck>,
 }
 
 impl Comparison {
@@ -63,13 +93,17 @@ impl Comparison {
     pub fn violations(&self) -> impl Iterator<Item = &NumberDeviation> {
         self.deviations.iter().filter(|d| !d.within)
     }
+    pub fn band_failures(&self) -> impl Iterator<Item = &BandCheck> {
+        self.band_checks.iter().filter(|b| !b.passed())
+    }
     pub fn passed(&self) -> bool {
         self.lines_old == self.lines_new
             && self.text_diffs.is_empty()
             && self.violations().next().is_none()
+            && self.band_failures().next().is_none()
     }
     pub fn summary(&self) -> String {
-        format!(
+        let mut s = format!(
             "{} numbers compared, max relative deviation {:.2e}, {} outside tolerance, {} text differences, lines {}→{}",
             self.numbers_compared,
             self.max_rel,
@@ -77,7 +111,16 @@ impl Comparison {
             self.text_diffs.len(),
             self.lines_old,
             self.lines_new
-        )
+        );
+        if self.chaotic_units_skipped > 0 || !self.band_checks.is_empty() {
+            s.push_str(&format!(
+                "; {} chaotic units not compared digit by digit, {} of {} ensemble band checks failed",
+                self.chaotic_units_skipped,
+                self.band_failures().count(),
+                self.band_checks.len()
+            ));
+        }
+        s
     }
 }
 
@@ -227,14 +270,80 @@ fn mask_time_columns(text: &str) -> String {
 /// Compare two reports (see the module docs).
 pub fn compare_markdown(old: &str, new: &str, tol: &Tolerances) -> Comparison {
     let (old, new) = (mask_time_columns(old), mask_time_columns(new));
-    let lo: Vec<&str> = old.lines().collect();
-    let ln: Vec<&str> = new.lines().collect();
+    let lo: Vec<(usize, &str)> = old.lines().enumerate().collect();
+    let ln: Vec<(usize, &str)> = new.lines().enumerate().collect();
+    compare_lines(&lo, &ln, tol)
+}
+
+/// Split a markdown document into units: every table row and heading is a
+/// unit, every list item (`- `, `1. `) with its continuation lines is one,
+/// every other paragraph is one.  Blank lines belong to no unit.  Each unit
+/// is a list of (0-based line index, text).
+fn units(text: &str) -> Vec<Vec<(usize, &str)>> {
+    let mut out: Vec<Vec<(usize, &str)>> = Vec::new();
+    let mut open = false;
+    for (i, line) in text.lines().enumerate() {
+        let t = line.trim_start();
+        if line.trim().is_empty() {
+            open = false;
+            continue;
+        }
+        let single = line.starts_with('|') || line.starts_with('#');
+        let item = t.starts_with("- ")
+            || t.split_once(". ")
+                .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        if single || item || !open {
+            out.push(vec![(i, line)]);
+            open = !single;
+        } else {
+            out.last_mut().expect("open unit").push((i, line));
+        }
+    }
+    out
+}
+
+/// Like [`compare_markdown`], but units (see [`units`]) for which `chaotic`
+/// returns true are removed from both reports before the line-by-line
+/// comparison, and blank lines are ignored (a chaotic list that becomes empty
+/// removes its section).  The caller checks the chaotic values another way.
+pub fn compare_markdown_excluding(
+    old: &str,
+    new: &str,
+    tol: &Tolerances,
+    chaotic: &dyn Fn(&str) -> bool,
+) -> Comparison {
+    let (old, new) = (mask_time_columns(old), mask_time_columns(new));
+    let keep = |text: &'_ str| -> (Vec<(usize, String)>, usize) {
+        let mut kept = Vec::new();
+        let mut skipped = 0;
+        for u in units(text) {
+            let joined = u.iter().map(|(_, l)| *l).collect::<Vec<_>>().join("\n");
+            if chaotic(&joined) {
+                skipped += 1;
+            } else {
+                kept.extend(u.into_iter().map(|(i, l)| (i, l.to_string())));
+            }
+        }
+        (kept, skipped)
+    };
+    let (ko, _) = keep(&old);
+    let (kn, skipped) = keep(&new);
+    let lo: Vec<(usize, &str)> = ko.iter().map(|(i, l)| (*i, l.as_str())).collect();
+    let ln: Vec<(usize, &str)> = kn.iter().map(|(i, l)| (*i, l.as_str())).collect();
+    let mut cmp = compare_lines(&lo, &ln, tol);
+    cmp.chaotic_units_skipped = skipped;
+    cmp
+}
+
+/// Pairwise comparison of two line sequences; line numbers reported are the
+/// 1-based lines of the new report.
+fn compare_lines(lo: &[(usize, &str)], ln: &[(usize, &str)], tol: &Tolerances) -> Comparison {
     let mut cmp = Comparison {
         lines_old: lo.len(),
         lines_new: ln.len(),
         ..Default::default()
     };
-    for (idx, (a, b)) in lo.iter().zip(ln.iter()).enumerate() {
+    for (&(_, a), &(idx, b)) in lo.iter().zip(ln.iter()) {
         if a == b {
             // Identical lines still count their numbers.
             cmp.numbers_compared += tokenize(a).1.len();
@@ -243,8 +352,7 @@ pub fn compare_markdown(old: &str, new: &str, tol: &Tolerances) -> Comparison {
         let (sa, na) = tokenize(a);
         let (sb, nb) = tokenize(b);
         if sa != sb || na.len() != nb.len() {
-            cmp.text_diffs
-                .push((idx + 1, (*a).to_string(), (*b).to_string()));
+            cmp.text_diffs.push((idx + 1, a.to_string(), b.to_string()));
             continue;
         }
         if tol
