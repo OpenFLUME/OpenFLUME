@@ -37,10 +37,21 @@ const WORKER_URL: &str = "./openflume-worker_loader.js";
 
 type Inbox = Rc<RefCell<VecDeque<JobEvent>>>;
 
+/// Handshake state shared with the worker's message handler.  A message posted
+/// to a worker before its `onmessage` handler exists is lost, and the worker
+/// installs it only after its wasm has instantiated, so a request waits for the
+/// worker's `Ready` message.
+#[derive(Default)]
+struct Handshake {
+    ready: bool,
+    pending: Option<String>,
+}
+
 pub struct WorkerBackend {
     wake: Waker,
     inbox: Inbox,
     worker: Option<Worker>,
+    handshake: Rc<RefCell<Handshake>>,
     /// Keeps the `onmessage` / `onerror` closures alive.
     _handlers: Vec<Closure<dyn FnMut(MessageEvent)>>,
     current: Rc<RefCell<Option<u64>>>,
@@ -52,6 +63,7 @@ impl WorkerBackend {
             wake,
             inbox: Rc::default(),
             worker: None,
+            handshake: Rc::default(),
             _handlers: Vec::new(),
             current: Rc::default(),
         }
@@ -64,6 +76,9 @@ impl WorkerBackend {
             let inbox = self.inbox.clone();
             let current = self.current.clone();
             let wake = self.wake.clone();
+            let handshake = self.handshake.clone();
+            *handshake.borrow_mut() = Handshake::default();
+            let post_to = worker.clone();
             let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |ev: MessageEvent| {
                 let Some(text) = ev.data().as_string() else {
                     return;
@@ -72,7 +87,23 @@ impl WorkerBackend {
                     return;
                 };
                 let event = match serde_json::from_str::<WorkerMessage>(&text) {
-                    Ok(WorkerMessage::Ready) => return,
+                    Ok(WorkerMessage::Ready) => {
+                        let mut h = handshake.borrow_mut();
+                        h.ready = true;
+                        if let Some(request) = h.pending.take()
+                            && let Err(e) =
+                                post_to.post_message(&wasm_bindgen::JsValue::from_str(&request))
+                        {
+                            inbox.borrow_mut().push_back(JobEvent {
+                                job,
+                                event: RunEvent::Error(format!(
+                                    "could not post to the solver worker: {e:?}"
+                                )),
+                            });
+                            wake();
+                        }
+                        return;
+                    }
                     Ok(WorkerMessage::Progress { payload }) => RunEvent::Progress(payload),
                     Ok(WorkerMessage::Done { result }) => RunEvent::Done(result),
                     Ok(WorkerMessage::Error { message }) => RunEvent::Error(message),
@@ -110,6 +141,7 @@ impl WorkerBackend {
             w.terminate();
         }
         self._handlers.clear();
+        *self.handshake.borrow_mut() = Handshake::default();
     }
 }
 
@@ -121,10 +153,16 @@ impl SolveBackend for WorkerBackend {
         })
         .map_err(|e| e.to_string())?;
         *self.current.borrow_mut() = Some(job.id);
-        let worker = self.ensure_worker()?;
-        worker
-            .post_message(&wasm_bindgen::JsValue::from_str(&request))
-            .map_err(|e| format!("could not post to the solver worker: {e:?}"))
+        let worker = self.ensure_worker()?.clone();
+        let mut h = self.handshake.borrow_mut();
+        if h.ready {
+            worker
+                .post_message(&wasm_bindgen::JsValue::from_str(&request))
+                .map_err(|e| format!("could not post to the solver worker: {e:?}"))
+        } else {
+            h.pending = Some(request);
+            Ok(())
+        }
     }
 
     fn poll(&mut self) -> Vec<JobEvent> {

@@ -511,3 +511,32 @@ fn plots_are_added_removed_and_the_active_tab_falls_to_a_neighbour() {
     s.set_active_result_plot("nope");
     assert_eq!(s.results().active_plot_id.as_deref(), Some(a.as_str()));
 }
+
+#[test]
+fn importing_a_sidecar_dedupes_by_id_orders_by_time_and_continues_the_numbering() {
+    use openflume_app::state::runs_file::{parse_runs_file, serialize_runs_file};
+    let mut a = example("three-pipe-junction");
+    let mut c = RunController::inline();
+    c.start(&mut a);
+    c.start(&mut a);
+    let text = serialize_runs_file(a.base(), &a.results().run_history.clone(), None);
+    let runs = parse_runs_file(&text).unwrap().runs;
+    // a different session of the same model receives them
+    let mut b = example("three-pipe-junction");
+    assert_eq!(b.import_runs(runs.clone()), 2);
+    assert_eq!(b.import_runs(runs), 0, "ids are deduplicated");
+    let names: Vec<_> = b
+        .results()
+        .run_history
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(names, ["Run 1", "Run 2"]);
+    assert_eq!(b.results().run_seq, 2);
+    // the next run continues the numbering and the imported runs stay selectable
+    c.start(&mut b);
+    assert_eq!(b.results().run_history.last().unwrap().name, "Run 3");
+    let id = b.results().run_history[0].id.clone();
+    b.select_run(Some(&id));
+    assert!(b.results().result.is_some());
+}

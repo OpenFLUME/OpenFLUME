@@ -967,12 +967,14 @@ impl eframe::App for StudioApp {
         }
 
         let tab = self.store.view.active_tab;
+        let mut outline_actions: Vec<ResultsAction> = Vec::new();
         if self.outline_open {
             egui::SidePanel::left("outline")
                 .default_width(250.0)
                 .width_range(200.0..=420.0)
                 .show(ctx, |ui| {
-                    outline::show(ui, &mut self.store, &mut self.outline, &issues);
+                    outline_actions =
+                        outline::show(ui, &mut self.store, &mut self.outline, &issues);
                 });
         }
         let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
@@ -1022,7 +1024,7 @@ impl eframe::App for StudioApp {
                     }
                 }
             });
-        for a in results_actions {
+        for a in outline_actions.into_iter().chain(results_actions) {
             self.results_action(a);
         }
         for r in requests {
