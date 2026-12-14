@@ -16,6 +16,10 @@ path = "src/lib.rs"
 name = "openflume-app"
 path = "src/main.rs"
 
+[[bin]]
+name = "openflume-worker"
+path = "src/worker_main.rs"
+
 [dependencies]
 openflume-core = { workspace = true }
 serde = { workspace = true }
@@ -26,6 +30,7 @@ web-time = "1"
 thiserror = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
+egui_plot = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = { workspace = true }

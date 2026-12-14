@@ -77,3 +77,78 @@ impl openflume_app::platform::Platform for TestPlatform {
         self.args.clone()
     }
 }
+
+/// Result fixtures shared by the results-phase tests (ports of the
+/// `steadyResult` / `transientResult` helpers in the TypeScript tests).
+pub mod results {
+    use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
+    use serde_json::{Value, json};
+
+    /// Two boundary nodes joined by one pipe, named "Diary".
+    pub fn diary_config(mode: &str) -> NetworkConfig {
+        let settings = if mode == "transient" {
+            json!({ "mode": "transient", "tolerance": 1e-6, "maxIterations": 100,
+                    "dt": 1, "endTime": 100, "timeStepping": "fixed" })
+        } else {
+            json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 })
+        };
+        super::decode(json!({
+            "meta": { "name": "Diary", "version": 2 },
+            "settings": settings,
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                { "id": "out", "type": "boundary", "x": 100, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ],
+            "branches": [
+                { "id": "b1", "from": "in", "to": "out",
+                  "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } }
+            ]
+        }))
+    }
+
+    pub fn adaptive_config() -> NetworkConfig {
+        let mut c = diary_config("transient");
+        c.settings.time_stepping = Some(openflume_core::schema::TimeStepping::Adaptive);
+        c
+    }
+
+    fn merge(mut base: Value, over: Value) -> Value {
+        if let (Some(b), Some(o)) = (base.as_object_mut(), over.as_object()) {
+            for (k, v) in o {
+                b.insert(k.clone(), v.clone());
+            }
+        }
+        base
+    }
+
+    pub fn steady_result(over: Value) -> SteadyResult {
+        serde_json::from_value(merge(
+            json!({
+                "converged": true, "iterations": 7, "residual": 1e-9,
+                "nodes": {
+                    "in": { "pressure": 2e5, "temperature": 300, "density": 1000 },
+                    "out": { "pressure": 1e5, "temperature": 300, "density": 1000 }
+                },
+                "branches": { "b1": { "mdot": 0.5, "velocity": 1, "dP": 1000, "reynolds": 10000 } }
+            }),
+            over,
+        ))
+        .expect("steady result fixture")
+    }
+
+    pub fn transient_result(over: Value) -> TransientResult {
+        serde_json::from_value(merge(
+            json!({
+                "converged": true, "times": [0, 50, 100],
+                "nodes": {
+                    "in": { "pressure": [2e5, 2e5, 2e5], "temperature": [300, 300, 300], "density": [1000, 1000, 1000] },
+                    "out": { "pressure": [1e5, 1e5, 1e5], "temperature": [300, 300, 300], "density": [1000, 1000, 1000] }
+                },
+                "branches": { "b1": { "mdot": [0.5, 0.5, 0.5] } }
+            }),
+            over,
+        ))
+        .expect("transient result fixture")
+    }
+}
