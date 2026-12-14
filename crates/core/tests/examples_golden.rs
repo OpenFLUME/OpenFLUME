@@ -27,6 +27,7 @@
 
 mod support;
 
+use openflume_core::schema::{NodeKind, Param};
 use serde_json::Value;
 use support::golden::{GoldenCase, compare, load_case, run_case, truncate_samples};
 
@@ -509,10 +510,11 @@ golden!(
 /// (scaled residual 8.5e-10 vs 3.3e-10).  The 7e-8 input difference (HEOS vs
 /// CoolProp) selects a different branch of the non-smooth dome-edge fixed
 /// point described in docs/solver-convergence.md §2.  Compared with
-/// TypeScript up to the bifurcation.
+/// TypeScript up to the bifurcation; the whole Rust trajectory is then checked
+/// on its own by [`assert_physical_trajectory`].
 #[test]
 fn chilldown2p_nbs_sub74() {
-    check_with(
+    let (case, rust) = check_with(
         "builders",
         "chilldown2p-nbs-subLN2-P74.97-flow-n3-end100",
         Expect {
@@ -525,8 +527,122 @@ fn chilldown2p_nbs_sub74() {
             ..real(2e-7)
         },
     );
+    assert_physical_trajectory(&case, &rust);
 }
 
+/// Checks on a Rust transient trajectory that need no reference solution:
+///
+/// * `converged` (every fixed step certified) and one sample per step up to
+///   `settings.endTime`;
+/// * pressure, temperature and density finite and positive, quality (where
+///   the node is two-phase; NaN outside the dome) within [0, 1];
+/// * global mass balance over the internal nodes, per step:
+///   Σ V·(ρⁿ⁺¹ − ρⁿ)/Δt = Σ ṁ into the internal set − Σ ṁ out of it, with
+///   the end-of-step flows.  That is the sum of the solver's backward-Euler
+///   mass rows (internal branch flows cancel), so it holds to the certified
+///   mass-row residual: asserted to 1e-8 of the larger boundary flow, measured
+///   1.1e-10 (the t = 75→80 s step; ≤ 9e-13 on every other step).
+///
+/// Energy is not asserted: the result's conductor heat rates are evaluated at
+/// the post-step wall state, while the certified fluid energy rows used the
+/// previous outer iterate's wall coupling, and the kinetic-energy terms need
+/// the branch end areas; the reported quantities close the fluid energy
+/// balance only to ~1e-3 of the gross enthalpy flux on smooth steps and to
+/// 29 % on the dome-crossing steps, so a balance assertion on them would test
+/// the reporting, not conservation.
+fn assert_physical_trajectory(case: &GoldenCase, r: &Value) {
+    let cfg = &case.config;
+    assert_eq!(r["converged"], Value::Bool(true), "{}: converged", case.id);
+    let times: Vec<f64> = r["times"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_f64().unwrap())
+        .collect();
+    let end = cfg.settings.end_time.unwrap();
+    assert!(
+        (times[times.len() - 1] - end).abs() <= 1e-9 * end,
+        "{}: trajectory ends at {} s, not {end} s",
+        case.id,
+        times[times.len() - 1]
+    );
+    let series = |v: &Value| -> Vec<f64> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| match x {
+                Value::Number(n) => n.as_f64().unwrap(),
+                _ => f64::NAN,
+            })
+            .collect()
+    };
+    for (id, n) in r["nodes"].as_object().unwrap() {
+        for key in ["pressure", "temperature", "density"] {
+            for (k, x) in series(&n[key]).iter().enumerate() {
+                assert!(
+                    x.is_finite() && *x > 0.0,
+                    "{}: {id}.{key}[{k}] = {x}",
+                    case.id
+                );
+            }
+        }
+        if let Some(q) = n.get("quality") {
+            for (k, x) in series(q).iter().enumerate() {
+                assert!(
+                    x.is_nan() || (0.0..=1.0).contains(x),
+                    "{}: {id}.quality[{k}] = {x}",
+                    case.id
+                );
+            }
+        }
+    }
+    let internal: Vec<(&str, f64)> = cfg
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.node_type, NodeKind::Internal))
+        .map(|n| match n.volume {
+            Some(Param::Value(v)) => (n.id.as_str(), v),
+            _ => panic!("{}: node {} has no numeric volume", case.id, n.id),
+        })
+        .collect();
+    let is_internal = |id: &str| internal.iter().any(|(n, _)| *n == id);
+    let rho: Vec<Vec<f64>> = internal
+        .iter()
+        .map(|(id, _)| series(&r["nodes"][*id]["density"]))
+        .collect();
+    let flows: Vec<(f64, Vec<f64>)> = cfg
+        .branches
+        .iter()
+        .filter_map(|b| {
+            let sign = match (is_internal(&b.from), is_internal(&b.to)) {
+                (false, true) => 1.0,
+                (true, false) => -1.0,
+                _ => return None,
+            };
+            Some((sign, series(&r["branches"][b.id.as_str()]["mdot"])))
+        })
+        .collect();
+    for n in 0..times.len() - 1 {
+        let dt = times[n + 1] - times[n];
+        let storage: f64 = internal
+            .iter()
+            .zip(&rho)
+            .map(|((_, v), rho)| v * (rho[n + 1] - rho[n]) / dt)
+            .sum();
+        let net: f64 = flows.iter().map(|(s, m)| s * m[n + 1]).sum();
+        let scale = flows
+            .iter()
+            .fold(0.0_f64, |a, (_, m)| a.max(m[n + 1].abs()));
+        let imbalance = (storage - net).abs() / scale;
+        assert!(
+            imbalance <= 1e-8,
+            "{}: mass imbalance {imbalance:e} of the boundary flow on step {n} (t = {} → {} s)",
+            case.id,
+            times[n],
+            times[n + 1]
+        );
+    }
+}
 golden!(
     sanity_hydrostatic_column,
     "builders",
