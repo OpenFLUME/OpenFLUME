@@ -16,6 +16,7 @@ use egui::{RichText, Ui};
 use openflume_core::result_findings::{ResultRef, assess_result};
 use openflume_core::schema::NetworkConfig;
 
+pub use self::chart::{ChartState, DragMode};
 use self::widgets::{banner, disclosure, fact, pill, tone_color};
 use crate::state::analysis_shell::{RunStripOutcome, RunStripState, run_strip_view};
 use crate::state::channel_export::{
@@ -33,6 +34,7 @@ use crate::state::selection::Selection;
 use crate::state::solve::{ProgressPayload, SolveOutput};
 use crate::state::store::{RunStatus, Store};
 use crate::state::units::QuantityKind;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 /// What the shell must do on the Results tab's behalf.
@@ -66,6 +68,19 @@ pub struct ResultsUi {
     show_diary: Option<String>,
 }
 
+impl ResultsUi {
+    /// Test hook: the chart state (zoom nonce, drag mode, toggles, hidden
+    /// series) of a plot, once it has been drawn.
+    pub fn chart_state(&self, plot_id: &str) -> Option<&ChartState> {
+        self.plots.charts.get(plot_id)
+    }
+
+    /// Test hook: whether the channel list beside the plot is open.
+    pub fn channel_panel_open(&self) -> bool {
+        self.plots.panel_open
+    }
+}
+
 const SUMMARY: usize = 0;
 const FINAL: usize = 1;
 const DIARY: usize = 2;
@@ -74,12 +89,7 @@ const RUNS: usize = 3;
 /// Paint the whole tab.
 pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAction> {
     let mut out = Vec::new();
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.add_space(6.0);
-            view(ui, store, st, &mut out);
-        });
+    theme::tab_page(ui, "results", None, |ui| view(ui, store, st, &mut out));
     if let Some(id) = st.show_diary.take() {
         let _ = id;
         st.open[DIARY] = true;
@@ -189,13 +199,14 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
             );
         }
         if diary.is_none() {
-            ui.label(
-                RichText::new(if has_history {
+            widgets::empty_state(
+                ui,
+                Icon::Play,
+                if has_history {
                     "Select a past run to review it, or run the model again."
                 } else {
                     "Run a simulation to see results"
-                })
-                .color(theme::TEXT_3),
+                },
             );
         }
         return;
@@ -277,8 +288,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
         run_summary(ui, store, &shown, &display_config);
         if let SolveOutput::Transient(_) = &*shown
             && final_result.is_some()
-            && ui
-                .button("Download complete time series (CSV)")
+            && icon_text_button(ui, Icon::Download, "Download complete time series (CSV)")
                 .on_hover_text("Download t + every node pressure/temperature + every branch mass flow as one CSV (displayed units, captured-config provenance)")
                 .clicked()
             && let Some(text) = time_series_csv(&display_config, &shown, &store.prefs.units, &iso_now())
@@ -488,11 +498,10 @@ fn explorer_header(
         if is_live && running {
             pill(ui, "live", theme::INFO);
         }
-    });
-    ui.horizontal_wrapped(|ui| {
+        ui.add_space(theme::SPACE_SM);
+        ui.separator();
         let drawn = st_drawn(store, st, inventory);
-        if ui
-            .button("Export CSV")
+        if icon_text_button(ui, Icon::Csv, "Export CSV")
             .on_hover_text("This plot's channels, with provenance")
             .clicked()
         {
@@ -520,8 +529,7 @@ fn explorer_header(
                 ext: "csv",
             });
         }
-        if ui
-            .button("Export all")
+        if icon_text_button(ui, Icon::Download, "Export all")
             .on_hover_text("Every result channel, with provenance")
             .clicked()
         {
@@ -554,7 +562,7 @@ fn explorer_header(
             );
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(theme::SPACE_MD);
 }
 
 /// The active plot's drawn channels (what "Export CSV" writes).

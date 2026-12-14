@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use egui::{Align2, Area, Color32, Frame, Id, Order, Pos2, Rect, RichText, Sense, Ui, vec2};
+use egui::{
+    Align2, Area, Color32, Frame, Id, Order, Pos2, Rect, RichText, Sense, Ui, WidgetType, vec2,
+};
 use openflume_core::schema::{NodeKind, SolidKind};
 
 use super::scene::{Scene, SceneNode};
@@ -19,6 +21,7 @@ use crate::state::connection_rules::{
 use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_selection};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::store::{CanvasView, Placement, Store};
+use crate::ui::icons::{Icon, icon_button_small, icon_text_button, icon_text_button_with, relabel};
 use crate::ui::theme;
 
 /// Things the canvas asks the app shell to open.
@@ -392,7 +395,9 @@ fn chooser_popup(
                                 }
                             }
                             ui.horizontal(|ui| {
-                                if ui.button("+ Create custom component").clicked() {
+                                if icon_text_button(ui, Icon::Add, "Create custom component")
+                                    .clicked()
+                                {
                                     requests.push(CanvasRequest::NewComponent(Some((
                                         from.clone(),
                                         to.clone(),
@@ -400,7 +405,7 @@ fn chooser_popup(
                                     close = true;
                                 }
                                 if ui
-                                    .small_button("↻")
+                                    .add(egui::Button::new(Icon::Refresh.glyph()))
                                     .on_hover_text("Refresh local components")
                                     .clicked()
                                 {
@@ -447,7 +452,7 @@ fn chooser_popup(
                     }
                 }
                 ui.separator();
-                if ui.button("Cancel").clicked() {
+                if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                     close = true;
                 }
             });
@@ -466,12 +471,16 @@ fn chooser_popup(
     }
 }
 
-fn rail_button(ui: &mut Ui, text: &str, selected: bool, tip: &str) -> egui::Response {
-    let b = egui::Button::new(RichText::new(text).size(11.5))
+fn rail_button(ui: &mut Ui, icon: Icon, text: &str, selected: bool, tip: &str) -> egui::Response {
+    let b = egui::Button::new(RichText::new(icon.with(text)).size(11.5))
         .selected(selected)
-        .min_size(vec2(88.0, 22.0));
-    ui.add(b).on_hover_text(tip)
+        .min_size(vec2(RAIL_BUTTON_WIDTH, 24.0));
+    let r = ui.add(b);
+    relabel(&r, WidgetType::Button, text, Some(selected));
+    r.on_hover_text(tip)
 }
+
+const RAIL_BUTTON_WIDTH: f32 = 112.0;
 
 fn rail(
     ui: &mut Ui,
@@ -490,6 +499,7 @@ fn rail(
                 ui.label(RichText::new("CANVAS TOOLS").size(9.5).color(theme::TEXT_3));
                 if rail_button(
                     ui,
+                    Icon::Pan,
                     "Pan",
                     st.tool == CanvasTool::Pan,
                     "Drag to move the canvas",
@@ -500,6 +510,7 @@ fn rail(
                 }
                 if rail_button(
                     ui,
+                    Icon::BoxZoom,
                     "Select",
                     st.tool == CanvasTool::Select,
                     "Drag a marquee to multi-select",
@@ -516,6 +527,7 @@ fn rail(
                 ui.add_enabled_ui(inspectable, |ui| {
                     if rail_button(
                         ui,
+                        Icon::Search,
                         "Inspect",
                         st.inspect,
                         "Read every result property of the selection",
@@ -530,6 +542,7 @@ fn rail(
                 let physical = store.view.canvas_view == CanvasView::Physical;
                 if rail_button(
                     ui,
+                    Icon::Cube,
                     if physical { "Schematic view" } else { "3D view" },
                     physical,
                     "Project the same model onto its physical positions (metres), or back to the schematic",
@@ -546,6 +559,7 @@ fn rail(
                 let labels = store.prefs.show_labels;
                 if rail_button(
                     ui,
+                    if labels { Icon::EyeOff } else { Icon::Eye },
                     if labels { "Hide labels" } else { "Show labels" },
                     false,
                     "Names and readouts on the canvas (a pure P&ID when off)",
@@ -554,7 +568,7 @@ fn rail(
                 {
                     store.set_show_labels(!labels);
                 }
-                ui.menu_button(RichText::new("View ▾").size(11.5), |ui| {
+                ui.menu_button(RichText::new(Icon::Sliders.with("View")).size(11.5), |ui| {
                     let mut v = store.prefs.canvas_visibility;
                     ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
                     ui.checkbox(&mut v.fluid_nodes, "Fluid nodes");
@@ -564,7 +578,7 @@ fn rail(
                     ui.checkbox(&mut v.conduction, "Conduction ties");
                     ui.checkbox(&mut v.convection, "Convection ties");
                     ui.checkbox(&mut v.radiation, "Radiation ties");
-                    if !v.all_shown() && ui.button("Reset").clicked() {
+                    if !v.all_shown() && icon_text_button(ui, Icon::Refresh, "Reset").clicked() {
                         v = Default::default();
                     }
                     if v != store.prefs.canvas_visibility {
@@ -574,12 +588,12 @@ fn rail(
                 ui.menu_button(
                     RichText::new(match armed(store) {
                         Some(ArmedTool::Branch(c)) => {
-                            format!("Connect: {} ▾", branch_tool_label(store, &c))
+                            Icon::Link.with(&format!("Connect: {}", branch_tool_label(store, &c)))
                         }
                         Some(ArmedTool::Conductor(k)) => {
-                            format!("Connect: {} ▾", conductor_label(k.as_str()))
+                            Icon::Link.with(&format!("Connect: {}", conductor_label(k.as_str())))
                         }
-                        None => "Connect ▾".to_string(),
+                        None => Icon::Link.with("Connect"),
                     })
                     .size(11.5),
                     |ui| {
@@ -616,11 +630,11 @@ fn rail(
                                     ui.close();
                                 }
                                 ui.horizontal(|ui| {
-                                    if ui.small_button("+ New component…").clicked() {
+                                    if icon_text_button(ui, Icon::Add, "New component…").clicked() {
                                         requests.push(CanvasRequest::NewComponent(None));
                                         ui.close();
                                     }
-                                    if ui.small_button("Library…").clicked() {
+                                    if icon_text_button(ui, Icon::Package, "Library…").clicked() {
                                         requests.push(CanvasRequest::LibraryWindow);
                                         ui.close();
                                     }
@@ -665,10 +679,10 @@ fn rail(
                 ui.label(RichText::new("ANNOTATIONS").size(9.5).color(theme::TEXT_3));
                 place_button(ui, store, st, group_tab, PlaceKind::Note, "Text note");
                 ui.label(RichText::new("MODEL VIEWS").size(9.5).color(theme::TEXT_3));
-                if rail_button(ui, "Text view", false, "The .fn source of the model").clicked() {
+                if rail_button(ui, Icon::Text, "Text view", false, "The .fn source of the model").clicked() {
                     requests.push(CanvasRequest::TextView);
                 }
-                if rail_button(ui, "Table view", false, "Every element in sortable tables")
+                if rail_button(ui, Icon::Table, "Table view", false, "Every element in sortable tables")
                     .clicked()
                 {
                     requests.push(CanvasRequest::TableView);
@@ -688,9 +702,9 @@ fn place_button(
     let r = ui
         .add(
             egui::Button::new(
-                RichText::new(format!("+ {}", kind.label().replace(" node", ""))).size(11.5),
+                RichText::new(Icon::Add.with(&kind.label().replace(" node", ""))).size(11.5),
             )
-            .min_size(vec2(88.0, 22.0))
+            .min_size(vec2(RAIL_BUTTON_WIDTH, 24.0))
             .sense(Sense::click_and_drag()),
         )
         .on_hover_text(format!(
@@ -786,11 +800,18 @@ fn selection_menu(
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).inner_margin(4.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button("Duplicate").on_hover_text("Ctrl/Cmd+D").clicked() {
+                    if icon_text_button(ui, Icon::Duplicate, "Duplicate")
+                        .on_hover_text("Ctrl/Cmd+D")
+                        .clicked()
+                    {
                         store.duplicate_selection();
                     }
                     if group_tab.is_none() {
-                        let r = ui.add_enabled(repeat.can_repeat, egui::Button::new("Repeat…"));
+                        let r = ui
+                            .add_enabled_ui(repeat.can_repeat, |ui| {
+                                icon_text_button(ui, Icon::Stack, "Repeat…")
+                            })
+                            .inner;
                         if repeat.can_repeat {
                             if r.clicked() {
                                 requests.push(CanvasRequest::Repeat);
@@ -800,15 +821,16 @@ fn selection_menu(
                         }
                     }
                     if let Some(branch) = &split.branch_id
-                        && ui.button("Split…").clicked()
+                        && icon_text_button(ui, Icon::Pipe, "Split…").clicked()
                     {
                         requests.push(CanvasRequest::Split(branch.clone()));
                     }
                     if group_tab.is_none() {
-                        let r = ui.add_enabled(
-                            eligible.len() >= 2,
-                            egui::Button::new("Create subnetwork"),
-                        );
+                        let r = ui
+                            .add_enabled_ui(eligible.len() >= 2, |ui| {
+                                icon_text_button(ui, Icon::Tree, "Create subnetwork")
+                            })
+                            .inner;
                         if eligible.len() >= 2 {
                             if r.clicked() {
                                 store.create_subnetwork();
@@ -817,10 +839,7 @@ fn selection_menu(
                             r.on_disabled_hover_text("Select at least two ungrouped nodes");
                         }
                     }
-                    if ui
-                        .add(egui::Button::new(
-                            RichText::new("Delete").color(theme::DANGER),
-                        ))
+                    if icon_text_button_with(ui, Icon::Delete, "Delete", None, Some(theme::DANGER))
                         .on_hover_text("Delete / Backspace")
                         .clicked()
                     {
@@ -882,7 +901,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
                 Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(notice).small().color(theme::TEXT_2));
-                        if ui.small_button("×").clicked() {
+                        if icon_button_small(ui, Icon::Close, "Dismiss").clicked() {
                             store.set_notice("");
                         }
                     });
@@ -909,7 +928,17 @@ fn minimap(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("GLOBAL MAP").size(9.5).color(theme::TEXT_3));
                     if ui
-                        .small_button(if open { "▾" } else { "▸" })
+                        .add(
+                            egui::Button::new(
+                                if open {
+                                    Icon::CaretDown
+                                } else {
+                                    Icon::CaretRight
+                                }
+                                .glyph(),
+                            )
+                            .frame(false),
+                        )
                         .on_hover_text(if open {
                             "Collapse global map"
                         } else {

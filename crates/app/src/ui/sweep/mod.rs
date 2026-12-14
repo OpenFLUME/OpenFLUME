@@ -32,6 +32,7 @@ use crate::state::sweep::{
     SweepValidation, SweepValue, list_sweep_targets, validate_sweep_definition,
 };
 use crate::state::units::format_number;
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
 
 pub use chart::Metric;
 
@@ -330,29 +331,26 @@ pub fn show(
     st.refresh_cache(store);
     st.preselect(store);
     let mut out = Vec::new();
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.add_space(6.0);
-            definition_card(ui, store, sweep, st, manual_busy);
-            let sweep_running = sweep.is_running();
-            let start_blocked = sweep_running || manual_busy;
-            if start_blocked {
-                banner(
-                    ui,
-                    if manual_busy {
-                        "A manual run is active — sweeps can be defined and created now, but starting is blocked until it finishes."
-                    } else {
-                        "A sweep is already running — cancel it or wait for completion before starting another."
-                    },
-                    theme::WARN,
-                );
-            }
-            if let Some(n) = st.notice.clone() {
-                banner(ui, &n, theme::DANGER);
-            }
-            jobs::show(ui, store, sweep, st, start_blocked, &mut out);
-        });
+    theme::tab_page(ui, "sweep", None, |ui| {
+        definition_card(ui, store, sweep, st, manual_busy);
+        let sweep_running = sweep.is_running();
+        let start_blocked = sweep_running || manual_busy;
+        if start_blocked {
+            banner(
+                ui,
+                if manual_busy {
+                    "A manual run is active — sweeps can be defined and created now, but starting is blocked until it finishes."
+                } else {
+                    "A sweep is already running — cancel it or wait for completion before starting another."
+                },
+                theme::WARN,
+            );
+        }
+        if let Some(n) = st.notice.clone() {
+            banner(ui, &n, theme::DANGER);
+        }
+        jobs::show(ui, store, sweep, st, start_blocked, &mut out);
+    });
     jobs::diary_window(ui.ctx(), sweep, st, &mut out);
     out
 }
@@ -372,108 +370,105 @@ fn definition_card(
          history.",
         theme::INFO,
     );
-    egui::Frame::new()
-        .stroke(theme::stroke(1.0, theme::LINE_1))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::same(10))
-        .show(ui, |ui| {
-            ui.label(RichText::new("Define a sweep").strong());
-            ui.add_space(4.0);
-            if st.cache.targets.is_empty() {
-                ui.label(
-                    RichText::new(
-                        "No sweepable fields yet — add nodes, branches, conductors, or transient \
+    theme::card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("Define a sweep").strong());
+        ui.add_space(4.0);
+        if st.cache.targets.is_empty() {
+            ui.label(
+                RichText::new(
+                    "No sweepable fields yet — add nodes, branches, conductors, or transient \
                          settings first.",
-                    )
-                    .color(theme::TEXT_3),
-                );
-                return;
-            }
-            target_picker(ui, store, st);
-            ui.add_space(4.0);
-            let descriptor = st
-                .cache
-                .targets
-                .iter()
-                .find(|d| target_key(d.target()) == st.selected_key)
-                .cloned();
-            match &descriptor {
-                Some(SweepTargetDescriptor::Options(d)) => option_picker(ui, store, st, d),
-                Some(SweepTargetDescriptor::Numeric(d)) => range_inputs(ui, st, &d.unit),
-                None => {}
-            }
-
-            // Advisory live validation (commit granularity, never per keystroke);
-            // the authoritative gate re-validates at creation time.
-            let definition = st.definition();
-            let validation = definition.as_ref().map(|def| {
-                if let Some((d, v)) = &st.cache.validation
-                    && d == def
-                {
-                    return v.clone();
-                }
-                let v = validate_sweep_definition(store.config(), def);
-                st.cache.validation = Some((def.clone(), v.clone()));
-                v
-            });
-            let incomplete = definition.is_none();
-            let (errors, invalid) = match &validation {
-                Some(SweepValidation::Err { errors }) => (errors.clone(), Vec::new()),
-                Some(SweepValidation::Ok { invalid_values, .. }) => {
-                    (Vec::new(), invalid_values.clone())
-                }
-                None => (Vec::new(), Vec::new()),
-            };
-            let can_submit = !incomplete && errors.is_empty() && invalid.is_empty();
-            let start_blocked = sweep.is_running() || manual_busy;
-
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let run = ui
-                    .add_enabled(
-                        can_submit && !start_blocked,
-                        egui::Button::new(RichText::new("Run Sweep").strong()).fill(theme::ACCENT),
-                    )
-                    .on_hover_text(if start_blocked {
-                        "Blocked while another run is active"
-                    } else if !can_submit {
-                        "Fix the definition errors below first"
-                    } else {
-                        "Create the sweep and run all variants sequentially"
-                    });
-                if run.clicked() {
-                    st.handle_create(store, sweep, true);
-                }
-                if ui
-                    .add_enabled(can_submit, egui::Button::new("Create"))
-                    .on_hover_text(if can_submit {
-                        "Create the sweep job without starting it"
-                    } else {
-                        "Fix the definition errors below first"
-                    })
-                    .clicked()
-                {
-                    st.handle_create(store, sweep, false);
-                }
-                if ui
-                    .button("New sweep")
-                    .on_hover_text("Reset the form to selection-based defaults")
-                    .clicked()
-                {
-                    st.handle_new_sweep(store);
-                }
-            });
-            ui.add_space(4.0);
-            hints(
-                ui,
-                st,
-                descriptor.as_ref(),
-                incomplete,
-                &errors,
-                &invalid,
-                &validation,
+                )
+                .color(theme::TEXT_3),
             );
+            return;
+        }
+        target_picker(ui, store, st);
+        ui.add_space(4.0);
+        let descriptor = st
+            .cache
+            .targets
+            .iter()
+            .find(|d| target_key(d.target()) == st.selected_key)
+            .cloned();
+        match &descriptor {
+            Some(SweepTargetDescriptor::Options(d)) => option_picker(ui, store, st, d),
+            Some(SweepTargetDescriptor::Numeric(d)) => range_inputs(ui, st, &d.unit),
+            None => {}
+        }
+
+        // Advisory live validation (commit granularity, never per keystroke);
+        // the authoritative gate re-validates at creation time.
+        let definition = st.definition();
+        let validation = definition.as_ref().map(|def| {
+            if let Some((d, v)) = &st.cache.validation
+                && d == def
+            {
+                return v.clone();
+            }
+            let v = validate_sweep_definition(store.config(), def);
+            st.cache.validation = Some((def.clone(), v.clone()));
+            v
         });
+        let incomplete = definition.is_none();
+        let (errors, invalid) = match &validation {
+            Some(SweepValidation::Err { errors }) => (errors.clone(), Vec::new()),
+            Some(SweepValidation::Ok { invalid_values, .. }) => {
+                (Vec::new(), invalid_values.clone())
+            }
+            None => (Vec::new(), Vec::new()),
+        };
+        let can_submit = !incomplete && errors.is_empty() && invalid.is_empty();
+        let start_blocked = sweep.is_running() || manual_busy;
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let run = ui
+                .add_enabled_ui(can_submit && !start_blocked, |ui| {
+                    icon_text_button_with(ui, Icon::Play, "Run Sweep", Some(theme::ACCENT), None)
+                })
+                .inner
+                .on_hover_text(if start_blocked {
+                    "Blocked while another run is active"
+                } else if !can_submit {
+                    "Fix the definition errors below first"
+                } else {
+                    "Create the sweep and run all variants sequentially"
+                });
+            if run.clicked() {
+                st.handle_create(store, sweep, true);
+            }
+            if ui
+                .add_enabled_ui(can_submit, |ui| icon_text_button(ui, Icon::Check, "Create"))
+                .inner
+                .on_hover_text(if can_submit {
+                    "Create the sweep job without starting it"
+                } else {
+                    "Fix the definition errors below first"
+                })
+                .clicked()
+            {
+                st.handle_create(store, sweep, false);
+            }
+            if icon_text_button(ui, Icon::Add, "New sweep")
+                .on_hover_text("Reset the form to selection-based defaults")
+                .clicked()
+            {
+                st.handle_new_sweep(store);
+            }
+        });
+        ui.add_space(4.0);
+        hints(
+            ui,
+            st,
+            descriptor.as_ref(),
+            incomplete,
+            &errors,
+            &invalid,
+            &validation,
+        );
+    });
     ui.add_space(8.0);
 }
 

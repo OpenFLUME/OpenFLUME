@@ -12,6 +12,7 @@ use crate::state::diary_presentation::{
     build_diary_text_export, diary_accounting_text, diary_coordinate_label, diary_export_filename,
     diary_meta_text, diary_outcome_text, diary_outcome_tone, diary_timeline_slice,
 };
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 /// Fold consecutive repeats are already coalesced into `count` by the collector.
@@ -93,7 +94,7 @@ pub fn show(
                 *expanded = !*expanded;
             }
         }
-        if ui.small_button("Download JSON").clicked()
+        if icon_text_button(ui, Icon::Download, "Download JSON").clicked()
             && let Ok(text) = serde_json::to_string_pretty(&build_diary_json_export(diary, context))
         {
             out.push(ResultsAction::Export {
@@ -103,7 +104,7 @@ pub fn show(
                 ext: "json",
             });
         }
-        if ui.small_button("Download text").clicked() {
+        if icon_text_button(ui, Icon::Download, "Download text").clicked() {
             out.push(ResultsAction::Export {
                 name: diary_export_filename(diary, DiaryExportFormat::Txt, context),
                 text: build_diary_text_export(diary, context),

@@ -15,6 +15,7 @@ use crate::state::format::{format_sig, resolve_scale};
 use crate::state::selection_inspect::{channels_for_selection, has_inspectable_result};
 use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
+use crate::ui::icons::{Icon, icon_button, icon_button_small, icon_text_button};
 use crate::ui::theme;
 
 /// Frames of the time scrubber per second of playback: a whole run plays in ~6 s.
@@ -155,7 +156,9 @@ fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
             let field = store.results().color_by;
             store.set_color_domain_override(field, Some(dom));
         }
-        if cd.domain_is_override && ui.small_button("Reset to automatic range").clicked() {
+        if cd.domain_is_override
+            && icon_text_button(ui, Icon::Refresh, "Reset to automatic range").clicked()
+        {
             let field = store.results().color_by;
             store.set_color_domain_override(field, None);
         }
@@ -210,9 +213,12 @@ pub fn scrubber(
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(if st.playing { "Pause" } else { "Play" })
-                        .clicked()
+                    if icon_button(
+                        ui,
+                        if st.playing { Icon::Pause } else { Icon::Play },
+                        if st.playing { "Pause" } else { "Play" },
+                    )
+                    .clicked()
                     {
                         if !st.playing && idx == n - 1 {
                             idx = 0;
@@ -220,7 +226,7 @@ pub fn scrubber(
                         st.playing = !st.playing;
                         st.play_accum = 0.0;
                     }
-                    if ui.button("<").on_hover_text("Step back").clicked() {
+                    if icon_button(ui, Icon::StepBack, "Step back").clicked() {
                         idx = idx.saturating_sub(1);
                         st.playing = false;
                     }
@@ -237,7 +243,7 @@ pub fn scrubber(
                         idx = f.round() as usize;
                         st.playing = false;
                     }
-                    if ui.button(">").on_hover_text("Step forward").clicked() {
+                    if icon_button(ui, Icon::StepForward, "Step forward").clicked() {
                         idx = (idx + 1).min(n - 1);
                         st.playing = false;
                     }
@@ -300,9 +306,7 @@ pub fn inspect_panel(
                 ui.set_max_width(300.0);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Selected properties").strong());
-                    if ui
-                        .small_button("×")
-                        .on_hover_text("Close selected properties plot")
+                    if icon_button_small(ui, Icon::Close, "Close selected properties plot")
                         .clicked()
                     {
                         st.inspect = false;

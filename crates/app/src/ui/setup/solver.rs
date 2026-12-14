@@ -5,6 +5,7 @@ use openflume_core::schema::{
 };
 
 use crate::state::store::Store;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::inspector::widgets::{self, plain_number, section, select};
 use crate::ui::theme;
 
@@ -31,7 +32,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Suggested for this model").strong());
-                    if ui.button("Apply all").clicked() {
+                    if icon_text_button(ui, Icon::Check, "Apply all").clicked() {
                         let patch = suggestion.patch.clone();
                         store.update_settings(|st| patch.apply_to(st));
                     }

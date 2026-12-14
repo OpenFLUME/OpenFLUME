@@ -18,6 +18,7 @@ use crate::state::sweep::ui_policy::{
 use crate::state::sweep::{RerunScope, SolveJob, SolveJobStatus, SweepDefinition, SweepStore};
 use crate::state::units::format_number;
 use crate::state::workspace::AppTab;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::results::{ResultsAction, widgets::pill};
 
 fn status_color(status: SolveJobStatus) -> egui::Color32 {
@@ -247,8 +248,7 @@ fn card(
                         {
                             actions.push(JobAction::Start(job.id.clone()));
                         }
-                        if ui
-                            .small_button("Discard")
+                        if icon_text_button(ui, Icon::Delete, "Discard")
                             .on_hover_text("Remove this sweep job from the session list")
                             .clicked()
                         {
@@ -267,7 +267,10 @@ fn card(
                     }
                     _ => {
                         if ui
-                            .add_enabled(!start_blocked, egui::Button::new("Rerun incomplete"))
+                            .add_enabled_ui(!start_blocked, |ui| {
+                                icon_text_button(ui, Icon::Rerun, "Rerun incomplete")
+                            })
+                            .inner
                             .on_hover_text(
                                 "Reset failed/cancelled/unsolved variants to pending and run them \
                                  (completed results are kept)",
@@ -277,7 +280,10 @@ fn card(
                             actions.push(JobAction::Rerun(job.id.clone(), RerunScope::Incomplete));
                         }
                         if ui
-                            .add_enabled(!start_blocked, egui::Button::new("Rerun all"))
+                            .add_enabled_ui(!start_blocked, |ui| {
+                                icon_text_button(ui, Icon::Rerun, "Rerun all")
+                            })
+                            .inner
                             .on_hover_text(
                                 "Reset every variant to pending and rerun the whole sweep",
                             )
@@ -285,8 +291,7 @@ fn card(
                         {
                             actions.push(JobAction::Rerun(job.id.clone(), RerunScope::All));
                         }
-                        if ui
-                            .small_button("Discard")
+                        if icon_text_button(ui, Icon::Delete, "Discard")
                             .on_hover_text("Remove this sweep job from the session list")
                             .clicked()
                         {
@@ -294,8 +299,7 @@ fn card(
                         }
                     }
                 }
-                if ui
-                    .small_button("Export JSON")
+                if icon_text_button(ui, Icon::Download, "Export JSON")
                     .on_hover_text(
                         "The same provenance and per-variant results as JSON (raw SI numbers)",
                     )
@@ -303,8 +307,7 @@ fn card(
                 {
                     actions.push(JobAction::ExportJson(job.id.clone()));
                 }
-                if ui
-                    .small_button("Export CSV")
+                if icon_text_button(ui, Icon::Csv, "Export CSV")
                     .on_hover_text(
                         "Download one-row-per-variant CSV with provenance (base hash, target, \
                          start/end/count)",
@@ -469,8 +472,7 @@ fn variants_table(
                         ui.label(&row.temperature);
                         ui.label(&row.duration);
                         if v.status == SolveJobStatus::Completed {
-                            if ui
-                                .small_button("Promote")
+                            if icon_text_button(ui, Icon::Upload, "Promote")
                                 .on_hover_text(
                                     "Save this point as a simulation variant carrying the swept \
                                      field, file its run under it, and show it",

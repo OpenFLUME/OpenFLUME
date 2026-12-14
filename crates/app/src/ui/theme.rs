@@ -5,7 +5,7 @@
 //! element belongs to (cyan fluid, copper thermal), never a magnitude (that is
 //! the colour-by ramp's job); and amber belongs to SELECTION alone.
 
-use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
+use egui::{Color32, CornerRadius, FontFamily, FontId, RichText, Stroke, TextStyle, Ui, Visuals};
 
 pub const BG_0: Color32 = Color32::from_rgb(0x17, 0x17, 0x17);
 pub const BG_1: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x1f);
@@ -55,14 +55,121 @@ pub fn with_alpha(c: Color32, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }
 
+// ── Spacing ─────────────────────────────────────────────────────────────
+//
+// One scale for every panel, so the docks, the workspace tabs and the dialogs
+// breathe the same.  Values are logical points.
+
+/// Gap between related widgets in a row or column.
+pub const SPACE_SM: f32 = 4.0;
+/// Gap between groups inside a card.
+pub const SPACE_MD: f32 = 8.0;
+/// Gap between cards / sections.
+pub const SPACE_LG: f32 = 12.0;
+/// Inner margin of a side dock (outline, inspector).
+pub const DOCK_MARGIN: i8 = 10;
+/// Inner margin of a workspace tab's page (Setup, Sweep, Results): the content
+/// never touches the panel edge.
+pub const PAGE_MARGIN_X: i8 = 20;
+pub const PAGE_MARGIN_Y: i8 = 14;
+/// Inner margin of a card.
+pub const CARD_MARGIN: i8 = 12;
+/// Corner radius of cards and banners.
+pub const CARD_RADIUS: u8 = 6;
+/// Setup forms stay readable on wide windows; plots and tables use the width.
+pub const FORM_MAX_WIDTH: f32 = 720.0;
+
+/// The frame of the toolbar and the tab strip: a little air above and below.
+pub fn bar_frame(fill: Color32) -> egui::Frame {
+    egui::Frame::new()
+        .fill(fill)
+        .inner_margin(egui::Margin::symmetric(10, 6))
+}
+
+/// The frame of a modal dialog: popup chrome with a roomy margin.
+pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::popup(&ctx.style()).inner_margin(egui::Margin::same(16))
+}
+
+/// The frame of a side dock: the same margin on all four sides.
+pub fn dock_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(BG_1)
+        .inner_margin(egui::Margin::same(DOCK_MARGIN))
+}
+
+/// The frame of a workspace tab's page.
+pub fn page_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(BG_0)
+        .inner_margin(egui::Margin::symmetric(PAGE_MARGIN_X, PAGE_MARGIN_Y))
+}
+
+/// A card: a bordered panel grouping one topic of a page.
+pub fn card_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(BG_1)
+        .stroke(Stroke::new(1.0_f32, LINE_1))
+        .corner_radius(CornerRadius::same(CARD_RADIUS))
+        .inner_margin(egui::Margin::same(CARD_MARGIN))
+}
+
+/// The shared page of the Setup, Sweep and Results tabs: a vertical scroll
+/// area (its bar at the panel edge) holding [`page_frame`] margins around the
+/// content, which is as wide as the panel allows.
+///
+/// `max_width` caps forms (see [`FORM_MAX_WIDTH`]); `None` uses the full width.
+pub fn tab_page<R>(
+    ui: &mut Ui,
+    id: &str,
+    max_width: Option<f32>,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    egui::ScrollArea::vertical()
+        .id_salt(("tab-page", id))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            page_frame()
+                .show(ui, |ui| {
+                    let w = ui.available_width();
+                    ui.set_width(max_width.map_or(w, |m| w.min(m)));
+                    content(ui)
+                })
+                .inner
+        })
+        .inner
+}
+
+/// A section header: a small-caps title with a hairline under it.
+pub fn section_header(ui: &mut Ui, title: &str) {
+    ui.add_space(SPACE_SM);
+    ui.label(
+        RichText::new(title.to_uppercase())
+            .small()
+            .strong()
+            .color(TEXT_3),
+    );
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, LINE_1);
+    ui.add_space(SPACE_SM);
+}
+
 /// Install the studio dark style and font fallbacks.
 ///
 /// egui's bundled proportional fonts lack the arrows and geometric shapes the UI
 /// uses (`→ ▲ ● ▾`); the monospace "Hack" font that ships with egui has them, so
-/// it is appended as a fallback.
+/// it is appended as a fallback.  The icon font (see [`super::icons`]) is
+/// registered right after the primary face in the proportional family, so an
+/// icon codepoint resolves to it before any fallback.
 pub fn apply(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        super::icons::FONT_NAME.to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(super::icons::FONT_BYTES)),
+    );
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
+        family.insert(1, super::icons::FONT_NAME.to_owned());
         family.push("Hack".to_owned());
     }
     ctx.set_fonts(fonts);

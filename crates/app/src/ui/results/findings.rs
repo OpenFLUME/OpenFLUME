@@ -5,6 +5,7 @@ use egui::{RichText, Ui};
 use openflume_core::result_findings::{FindingSeverity, FindingTargetKind, ResultFinding};
 
 use crate::state::selection::Selection;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 pub fn show(ui: &mut Ui, findings: &[ResultFinding]) -> Option<Selection> {
@@ -28,8 +29,7 @@ pub fn show(ui: &mut Ui, findings: &[ResultFinding]) -> Option<Selection> {
                     ui.label(RichText::new(&f.label).strong().color(color));
                     ui.label(RichText::new(&f.detail).color(theme::TEXT_2));
                     if let Some(t) = f.targets.first()
-                        && ui
-                            .small_button("Select")
+                        && icon_text_button(ui, Icon::Locate, "Select")
                             .on_hover_text(format!("Select {} on the diagram", t.id))
                             .clicked()
                     {

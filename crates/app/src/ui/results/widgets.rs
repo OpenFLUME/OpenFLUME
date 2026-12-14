@@ -4,6 +4,7 @@ use egui::{Color32, RichText, Ui};
 
 use crate::state::analysis_shell::RunStripTone;
 use crate::state::diary_presentation::DiaryOutcomeTone;
+use crate::ui::icons::{Icon, relabel};
 use crate::ui::theme;
 
 pub fn tone_color(tone: RunStripTone) -> Color32 {
@@ -44,12 +45,13 @@ pub fn banner(ui: &mut Ui, text: &str, color: Color32) {
     egui::Frame::new()
         .fill(theme::with_alpha(color, 28))
         .stroke(theme::stroke(1.0, theme::with_alpha(color, 120)))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::symmetric(10, 6))
+        .corner_radius(theme::CARD_RADIUS)
+        .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(RichText::new(text).color(theme::TEXT_1));
         });
-    ui.add_space(8.0);
+    ui.add_space(theme::SPACE_MD);
 }
 
 /// A titled, collapsible section with an optional badge.  Returns the content
@@ -62,30 +64,32 @@ pub fn disclosure<R>(
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     let mut out = None;
-    egui::Frame::new()
-        .stroke(theme::stroke(1.0, theme::LINE_1))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::same(6))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let arrow = if *open { "▾" } else { "▸" };
-                let r = ui.add(
-                    egui::Label::new(RichText::new(format!("{arrow} {title}")).strong())
-                        .sense(egui::Sense::click()),
-                );
-                if r.clicked() {
-                    *open = !*open;
-                }
-                if let Some((b, c)) = badge {
-                    pill(ui, b, c);
-                }
-            });
-            if *open {
-                ui.add_space(6.0);
-                out = Some(content(ui));
+    theme::card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let arrow = if *open {
+                Icon::CaretDown
+            } else {
+                Icon::CaretRight
+            };
+            let r = ui.add(
+                egui::Label::new(RichText::new(arrow.with(title)).strong())
+                    .sense(egui::Sense::click()),
+            );
+            relabel(&r, egui::WidgetType::CollapsingHeader, title, Some(*open));
+            if r.clicked() {
+                *open = !*open;
+            }
+            if let Some((b, c)) = badge {
+                pill(ui, b, c);
             }
         });
-    ui.add_space(8.0);
+        if *open {
+            ui.add_space(theme::SPACE_MD);
+            out = Some(content(ui));
+        }
+    });
+    ui.add_space(theme::SPACE_MD);
     out
 }
 
@@ -99,4 +103,14 @@ pub fn fact(ui: &mut Ui, label: &str, value: &str, color: Option<Color32>) {
         );
         ui.label(RichText::new(value).color(color.unwrap_or(theme::TEXT_1)));
     });
+}
+
+/// A centred placeholder: a large faint icon and one line of guidance.
+pub fn empty_state(ui: &mut Ui, icon: Icon, message: &str) {
+    ui.add_space(theme::SPACE_LG);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(icon.glyph()).size(34.0).color(theme::LINE_2));
+        ui.label(RichText::new(message).color(theme::TEXT_3));
+    });
+    ui.add_space(theme::SPACE_LG);
 }

@@ -17,6 +17,7 @@ use crate::state::units::active_unit_preset;
 use crate::state::validation::{RowStatus, element_status, flagged_elements};
 use crate::state::workspace::{AppTab, SettingsTab};
 use crate::ui::canvas_glyph;
+use crate::ui::icons::{Icon, icon_button_small, icon_text_button, icon_toggle};
 use crate::ui::theme;
 
 #[derive(Default)]
@@ -34,10 +35,10 @@ fn matches(query: &str, haystacks: &[&str]) -> bool {
 fn status_icon(ui: &mut Ui, status: RowStatus, tip: Option<&str>) {
     let (text, color) = match status {
         RowStatus::None => return,
-        RowStatus::Warn => ("▲", theme::WARN),
-        RowStatus::Error => ("●", theme::DANGER),
+        RowStatus::Warn => (Icon::Warning.glyph(), theme::WARN),
+        RowStatus::Error => (Icon::Error.glyph(), theme::DANGER),
     };
-    let r = ui.label(RichText::new(text).small().color(color));
+    let r = ui.label(RichText::new(text).color(color));
     if let Some(t) = tip {
         r.on_hover_text(t);
     }
@@ -72,13 +73,13 @@ pub fn show(
 ) -> Vec<super::results::ResultsAction> {
     let mut actions: Vec<super::results::ResultsAction> = Vec::new();
     variant_picker(ui, store, st);
-    ui.add_space(4.0);
+    ui.add_space(theme::SPACE_SM);
     ui.add(
         egui::TextEdit::singleline(&mut st.filter)
-            .hint_text("Filter the project outline")
+            .hint_text(Icon::Search.with("Filter the project outline"))
             .desired_width(f32::INFINITY),
     );
-    ui.add_space(4.0);
+    ui.add_space(theme::SPACE_SM);
     let filtering = !st.filter.trim().is_empty();
     let cfg = store.config().clone();
     let (errors, warns) = flagged_elements(&cfg, issues);
@@ -462,8 +463,7 @@ fn results_section(
             }
             ui.horizontal(|ui| {
                 let file = crate::state::runs_file::runs_file_name(store.base());
-                if ui
-                    .small_button("Save runs")
+                if icon_text_button(ui, Icon::Save, "Save runs")
                     .on_hover_text(format!("Write {file}"))
                     .clicked()
                 {
@@ -479,7 +479,10 @@ fn results_section(
                     });
                 }
                 if ui
-                    .add_enabled(!running, egui::Button::new("Discard all").small())
+                    .add_enabled_ui(!running, |ui| {
+                        icon_text_button(ui, Icon::Delete, "Discard all")
+                    })
+                    .inner
                     .clicked()
                 {
                     actions.push(ResultsAction::DiscardAll);
@@ -493,11 +496,16 @@ fn results_section(
                         .and_then(|v| store.variant(v))
                         .map_or("Base".to_string(), |v| v.name.clone());
                     let (mark, color) = if r.converged {
-                        ("●", theme::OK)
+                        (Icon::Ok, theme::OK)
                     } else {
-                        ("●", theme::DANGER)
+                        (Icon::Error, theme::DANGER)
                     };
-                    ui.label(RichText::new(mark).small().color(color));
+                    ui.label(RichText::new(mark.glyph()).color(color))
+                        .on_hover_text(if r.converged {
+                            "Converged"
+                        } else {
+                            "Did not converge"
+                        });
                     if ui
                         .selectable_label(
                             selected.as_ref() == Some(&r.id),
@@ -510,20 +518,25 @@ fn results_section(
                         store.set_active_tab(AppTab::Results);
                     }
                     let pinned = baseline.as_ref() == Some(&r.id);
-                    if ui
-                        .small_button(if pinned { "★" } else { "☆" })
-                        .on_hover_text(if pinned {
+                    if icon_toggle(
+                        ui,
+                        Icon::Pin,
+                        pinned,
+                        if pinned {
                             "Unpin baseline"
                         } else {
                             "Pin as comparison baseline"
-                        })
-                        .clicked()
+                        },
+                    )
+                    .clicked()
                     {
                         store.set_baseline_run_id(if pinned { None } else { Some(&r.id) });
                     }
                     if ui
-                        .add_enabled(!running, egui::Button::new("×").small())
-                        .on_hover_text(format!("Discard {}", r.name))
+                        .add_enabled_ui(!running, |ui| {
+                            icon_button_small(ui, Icon::Delete, &format!("Discard {}", r.name))
+                        })
+                        .inner
                         .clicked()
                     {
                         actions.push(ResultsAction::DiscardRun(r.id.clone()));
@@ -569,7 +582,7 @@ fn sweeps_section(
                         SolveJobStatus::Running => theme::INFO,
                         SolveJobStatus::Pending => theme::TEXT_3,
                     };
-                    ui.label(RichText::new("●").small().color(color));
+                    ui.label(RichText::new(Icon::ChartBars.glyph()).color(color));
                     let tip = match &r.summary {
                         Some(s) => format!("{} — {s}", r.status.as_str()),
                         None => r.status.as_str().to_string(),
@@ -682,83 +695,82 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
         .active_variant()
         .and_then(|v| store.variant(v))
         .map_or("Base".to_string(), |v| v.name.clone());
-    ui.menu_button(RichText::new(format!("Variant: {active_name} ▾")), |ui| {
-        ui.set_min_width(240.0);
-        ui.label(
-            RichText::new("Simulation variants")
-                .small()
-                .color(theme::TEXT_3),
-        );
-        let mut choices: Vec<(Option<String>, String)> = vec![(None, "Base".to_string())];
-        choices.extend(
-            store
-                .variants()
-                .iter()
-                .map(|v| (Some(v.id.clone()), v.name.clone())),
-        );
-        for (id, name) in choices {
-            ui.horizontal(|ui| {
-                let active = store.active_variant() == id.as_deref();
-                let changes = id
-                    .as_ref()
-                    .and_then(|i| store.variant(i))
-                    .map(count_variant_changes);
-                let label = match changes {
-                    Some(n) => format!("{name}  ({n} change{})", if n == 1 { "" } else { "s" }),
-                    None => name.clone(),
-                };
-                if let Some((rid, buf)) = &mut st.renaming
-                    && Some(rid.as_str()) == id.as_deref()
-                {
-                    let r = ui.add(egui::TextEdit::singleline(buf).desired_width(120.0));
-                    r.request_focus();
-                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        let (rid, buf) = (rid.clone(), buf.clone());
-                        store.rename_variant(&rid, &buf);
-                        st.renaming = None;
-                    } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        st.renaming = None;
-                    }
-                } else if ui.selectable_label(active, label).clicked() {
-                    store.set_active_variant(id.as_deref());
-                    ui.close();
-                }
-                if ui.small_button("Copy").on_hover_text("Duplicate").clicked() {
-                    store.duplicate_variant(id.as_deref());
-                    ui.close();
-                }
-                if let Some(vid) = &id {
-                    if ui.small_button("Edit").on_hover_text("Rename").clicked() {
-                        st.renaming = Some((vid.clone(), name.clone()));
-                    }
-                    if ui
-                        .small_button("×")
-                        .on_hover_text("Delete this variant")
-                        .clicked()
+    ui.menu_button(
+        RichText::new(Icon::Stack.with(&format!("Variant: {active_name}"))),
+        |ui| {
+            ui.set_min_width(240.0);
+            ui.label(
+                RichText::new("Simulation variants")
+                    .small()
+                    .color(theme::TEXT_3),
+            );
+            let mut choices: Vec<(Option<String>, String)> = vec![(None, "Base".to_string())];
+            choices.extend(
+                store
+                    .variants()
+                    .iter()
+                    .map(|v| (Some(v.id.clone()), v.name.clone())),
+            );
+            for (id, name) in choices {
+                ui.horizontal(|ui| {
+                    let active = store.active_variant() == id.as_deref();
+                    let changes = id
+                        .as_ref()
+                        .and_then(|i| store.variant(i))
+                        .map(count_variant_changes);
+                    let label = match changes {
+                        Some(n) => format!("{name}  ({n} change{})", if n == 1 { "" } else { "s" }),
+                        None => name.clone(),
+                    };
+                    if let Some((rid, buf)) = &mut st.renaming
+                        && Some(rid.as_str()) == id.as_deref()
                     {
-                        store.delete_variant(vid);
+                        let r = ui.add(egui::TextEdit::singleline(buf).desired_width(120.0));
+                        r.request_focus();
+                        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            let (rid, buf) = (rid.clone(), buf.clone());
+                            store.rename_variant(&rid, &buf);
+                            st.renaming = None;
+                        } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            st.renaming = None;
+                        }
+                    } else if ui.selectable_label(active, label).clicked() {
+                        store.set_active_variant(id.as_deref());
                         ui.close();
                     }
+                    if icon_button_small(ui, Icon::Duplicate, "Duplicate variant").clicked() {
+                        store.duplicate_variant(id.as_deref());
+                        ui.close();
+                    }
+                    if let Some(vid) = &id {
+                        if icon_button_small(ui, Icon::Rename, "Rename variant").clicked() {
+                            st.renaming = Some((vid.clone(), name.clone()));
+                        }
+                        if icon_button_small(ui, Icon::Delete, "Delete this variant").clicked() {
+                            store.delete_variant(vid);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut st.new_variant)
+                        .hint_text("New variant name")
+                        .desired_width(130.0),
+                );
+                let go = icon_text_button(ui, Icon::Add, "New variant from current").clicked()
+                    || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if go && !st.new_variant.trim().is_empty() {
+                    let name = st.new_variant.trim().to_string();
+                    store.create_variant(&name);
+                    st.new_variant.clear();
+                    ui.close();
                 }
             });
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut st.new_variant)
-                    .hint_text("New variant name")
-                    .desired_width(130.0),
-            );
-            let go = ui.button("New variant from current").clicked()
-                || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-            if go && !st.new_variant.trim().is_empty() {
-                let name = st.new_variant.trim().to_string();
-                store.create_variant(&name);
-                st.new_variant.clear();
-                ui.close();
-            }
-        });
-    });
+        },
+    );
     let _: Option<Color32> = None;
 }
 

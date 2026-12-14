@@ -2,6 +2,7 @@ use egui::{Id, RichText, Ui};
 use openflume_core::schema::{ArrheniusReaction, FluidModelKind, SpeciesConfig};
 
 use crate::state::store::Store;
+use crate::ui::icons::{Icon, icon_button_small, icon_text_button};
 use crate::ui::inspector::widgets::{self, plain_number, section, select, text_commit};
 use crate::ui::theme;
 
@@ -77,11 +78,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     next.molecular_weights[i] = v;
                     store.update_species(Some(next));
                 }
-                if ui
-                    .small_button("×")
-                    .on_hover_text(format!("Remove {name}"))
-                    .clicked()
-                {
+                if icon_button_small(ui, Icon::Delete, &format!("Remove {name}")).clicked() {
                     remove = Some(i);
                 }
                 ui.end_row();
@@ -106,7 +103,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         store.update_species(Some(next));
         return;
     }
-    if ui.small_button("+ add species").clicked() {
+    if icon_text_button(ui, Icon::Add, "Add species").clicked() {
         let mut next = sp.clone();
         next.names.push(format!("S{}", next.names.len() + 1));
         next.molecular_weights.push(0.028);
@@ -276,7 +273,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
             }
         });
     }
-    if ui.small_button("+ add reaction").clicked() {
+    if icon_text_button(ui, Icon::Add, "Add reaction").clicked() {
         let mut next = sp.clone();
         let first = sp.names.first().cloned().unwrap_or_default();
         next.reactions

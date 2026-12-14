@@ -8,6 +8,7 @@ use crate::state::component_authoring::{
     suggested_component_file_name, suggested_component_file_stem, validate_component_draft,
 };
 use crate::state::component_library::{ComponentLibrary, LibraryStatus};
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
 use crate::ui::theme;
 
 /// State of the open New-component dialog.
@@ -102,8 +103,7 @@ pub fn component_editor(
         ui.horizontal(|ui| {
             ui.heading("New local component");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button("Close")
+                if icon_text_button(ui, Icon::Close, "Close")
                     .on_hover_text("Close component editor")
                     .clicked()
                 {
@@ -188,12 +188,17 @@ pub fn component_editor(
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
+            if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                 out = EditorOutcome::Cancel;
             }
-            if ui
-                .add(egui::Button::new("Create component").fill(theme::ACCENT))
-                .clicked()
+            if icon_text_button_with(
+                ui,
+                Icon::Check,
+                "Create component",
+                Some(theme::ACCENT),
+                None,
+            )
+            .clicked()
             {
                 create_clicked = true;
             }
@@ -260,16 +265,18 @@ pub fn library_window(
                 ui.label(RichText::new(e).small().color(theme::DANGER));
             }
             ui.horizontal(|ui| {
-                if ui.button("Refresh").clicked() {
+                if icon_text_button(ui, Icon::Refresh, "Refresh").clicked() {
                     action = Some(LibraryAction::Refresh);
                 }
-                if ui.button("New component…").clicked() {
+                if icon_text_button(ui, Icon::Add, "New component…").clicked() {
                     action = Some(LibraryAction::New);
                 }
-                if ui.button("Import…").clicked() {
+                if icon_text_button(ui, Icon::Upload, "Import…").clicked() {
                     action = Some(LibraryAction::Import);
                 }
-                if cfg!(not(target_arch = "wasm32")) && ui.button("Choose folder…").clicked() {
+                if cfg!(not(target_arch = "wasm32"))
+                    && icon_text_button(ui, Icon::Open, "Choose folder…").clicked()
+                {
                     action = Some(LibraryAction::ChooseFolder);
                 }
             });
@@ -300,7 +307,7 @@ pub fn library_window(
                         });
                         if cfg!(target_arch = "wasm32")
                             && !crate::state::component_library::is_bundled_path(&c.path)
-                            && ui.small_button("Remove").clicked()
+                            && icon_text_button(ui, Icon::Delete, "Remove").clicked()
                         {
                             action = Some(LibraryAction::Remove(c.path.clone()));
                         }

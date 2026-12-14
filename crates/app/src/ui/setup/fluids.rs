@@ -10,6 +10,7 @@ use crate::state::fluids_ui::{
 };
 use crate::state::store::Store;
 use crate::state::units::format_number;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::inspector::widgets::{self, plain_number, section, select};
 use crate::ui::theme;
 
@@ -60,8 +61,7 @@ fn card(ui: &mut Ui, store: &mut Store, t: Target) {
                 {
                     store.rename_named_fluid(name, &next);
                 }
-                if ui
-                    .small_button("Delete")
+                if icon_text_button(ui, Icon::Delete, "Delete")
                     .on_hover_text(format!("Delete {name}"))
                     .clicked()
                 {
@@ -282,8 +282,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         card(ui, store, Target::Named(n));
     }
     ui.add_space(6.0);
-    if ui
-        .button("+ Add fluid")
+    if icon_text_button(ui, Icon::Add, "Add fluid")
         .on_hover_text("Append a named, isolated fluid continuum")
         .clicked()
     {
