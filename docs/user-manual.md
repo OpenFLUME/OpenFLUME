@@ -2441,9 +2441,11 @@ means the web build; the desktop build behaves the same unless noted. Its
 behavior follows the specification the 0.4.1 web application established, with
 these differences:
 
-- **Parameter sweeps** (section 6.9) are not yet in the editor: the **Sweep** tab
-  is a placeholder. Sweeps are available now from the command line
-  ([`openflume sweep`](cli.md#sweep)) and Python ([`openflume.sweep`](python.md#parallel-sweeps)).
+- **Parameter sweeps** (section 6.9) work as before in the **Sweep** tab, with linear
+  ranges and option lists only (no log spacing, as in 0.4.1) and JSON export in
+  addition to CSV. Sweeps from the command line ([`openflume sweep`](cli.md#sweep))
+  and Python ([`openflume.sweep`](python.md#parallel-sweeps)) are also available,
+  in parallel on all cores.
 - **Charts** pan with a primary-button drag (a plot widget must pan on it) and
   box-zoom with a **secondary**-button drag; Ctrl + scroll zooms, and double-click
   or **Reset zoom** returns to the full range. **PNG** chart export is not
@@ -2474,7 +2476,7 @@ Beneath the toolbar, a tab strip selects the workspace:
 | **Model**           | The P&ID canvas — the default view                                                                          |
 | _(subnetwork tabs)_ | One closable tab per opened group, showing only its members plus ghost ports for cross-boundary connections |
 | **Setup**           | Everything global about the model: solver, physics, fluids, species, units, extensibility                   |
-| **Sweep**           | Session-only parameter-sweep workspace (placeholder in 0.5.0; see section 6.9)                              |
+| **Sweep**           | Session-only parameter-sweep workspace (see section 6.9)                              |
 | **Results**         | Channels explorer, result tables, run history, solver diary                                                 |
 
 To the left, the **Project outline** lists the whole project — the active
@@ -2930,14 +2932,11 @@ the run's provenance in the footer.
 
 ## 6.9 Parameter Sweeps
 
-> **Status in 0.5.0.** The **Sweep** tab described in this section is the
-> specification carried over from the 0.4.1 web application; in the 0.5.0
-> editor the tab is a placeholder, and sweeps run from the command line
-> (`openflume sweep model.fn --param 'branches[o].component.cd=0.55,0.60,0.65'`, see
-> [Command line](cli.md#sweep)) or Python (`openflume.sweep`, see
-> [Python package](python.md#parallel-sweeps)), in parallel on all cores. Those
-> take any number of parameters, addressed by path into the model, rather than
-> one parameter up to 25 values.
+> **Status in 0.5.0.** The Sweep tab behaves as described below. For larger
+> studies, `openflume sweep model.fn --param 'branches[o].component.cd=0.55,0.60,0.65'`
+> (see [Command line](cli.md#sweep)) and Python (`openflume.sweep`, see
+> [Python package](python.md#parallel-sweeps)) run in parallel on all cores and
+> take any number of parameters addressed by path into the model.
 
 The **Sweep** tab explores one scalar parameter at a time and is deliberately
 session-only: jobs are never written to the model file or to browser storage.
