@@ -34,7 +34,7 @@ use super::check::{self, BandCheck, Comparison, Tolerances};
 /// Envelope of the perturbation study of one subcooled-LN₂ row: report
 /// configuration (N = 3, Δt = 5 s, measured T₀, K = 2, outlet 101.325 kPa),
 /// solid initial temperature T₀·(1 + ε) for ε = 0, ±1e-15 … ±1e-4; station-4
-/// knee [s], min and max over the TS and Rust solves, rounded outward to
+/// knee (s), min and max over the TS and Rust solves, rounded outward to
 /// 0.01 s (verified against the data by `tests/chill_sensitivity_ensemble.rs`).
 #[derive(Clone, Copy, Debug)]
 pub struct EnsembleBand {
@@ -86,7 +86,7 @@ pub const SUBCOOLED_LN2_N3_ENSEMBLE: [EnsembleBand; 5] = [
     },
 ];
 
-/// Widening of each envelope [s]: the ±0.8 s knee response of the TypeScript
+/// Widening of each envelope (s): the ±0.8 s knee response of the TypeScript
 /// solver to a 1e-15 relative perturbation (the noise plateau below which no
 /// branch change occurs), rounded up, plus the 0.05 s rounding of the
 /// printed value.  An envelope of 142 draws can be exceeded by a new draw;

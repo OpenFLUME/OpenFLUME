@@ -302,7 +302,7 @@ fn units(text: &str) -> Vec<Vec<(usize, &str)>> {
     out
 }
 
-/// Like [`compare_markdown`], but units (see [`units`]) for which `chaotic`
+/// Like [`compare_markdown`], but units (see `units`) for which `chaotic`
 /// returns true are removed from both reports before the line-by-line
 /// comparison, and blank lines are ignored (a chaotic list that becomes empty
 /// removes its section).  The caller checks the chaotic values another way.

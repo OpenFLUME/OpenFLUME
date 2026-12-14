@@ -109,7 +109,7 @@ pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 /// Fluid-property calls (`args.fluid.density(P, T)` …) a single script
 /// invocation may make.  A closed-form law makes a handful; a user-side
 /// march along a pipe with a few thousand sub-steps (bounded anyway by
-/// [`MAX_ARRAY_SIZE`] if it stores them) stays under it.  At ~10–100 µs per
+/// the 4096-element array limit if it stores them) stays under it.  At ~10–100 µs per
 /// uncached flash the cap bounds one invocation to roughly 0.1–1 s, where
 /// the operation limit alone allowed ~10⁶ flashes (minutes).
 pub const MAX_FLUID_CALLS: u32 = 10_000;
