@@ -1,0 +1,70 @@
+name: Scientific tier
+
+# The scientific/benchmark/real-fluid suites (`--features scientific`, the old
+# "test:all") and the slow sweeps and convergence studies
+# (`-- --include-ignored`, the old RUN_SLOW=1). AGENTS.md "Tests".
+#
+#   * pull requests that touch the physics, its data or the build: the
+#     scientific tier;
+#   * main pushes, weekly, manual opt-in: the scientific tier plus the slow
+#     cases (as the TypeScript CI did on main and on its schedule).
+#
+# A separate workflow rather than a job in ci.yml so the demo deployment
+# (deploy.yml, which waits for CI) is not held up by this tier's run time.
+
+on:
+  pull_request:
+    paths:
+      - "crates/core/**"
+      - "crates/heos/**"
+      - "crates/validation/**"
+      - "examples/**"
+      - "validation/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/scientific.yml"
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      include-ignored:
+        description: "Also run the slow #[ignore] cases"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scientific-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  scientific:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SLOW: ${{ github.event_name == 'push' || github.event_name == 'schedule' || inputs.include-ignored }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # `--workspace` builds the PyO3 extension crate (abi3-py310).
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: scientific
+      - name: Scientific tier
+        if: env.SLOW != 'true'
+        run: cargo test --workspace --features scientific
+      # One run: `--include-ignored` already includes everything above.
+      - name: Scientific tier with the slow sweeps and convergence studies
+        if: env.SLOW == 'true'
+        run: cargo test --workspace --features scientific -- --include-ignored

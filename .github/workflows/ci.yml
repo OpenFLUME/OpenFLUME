@@ -1,13 +1,16 @@
 name: CI
 
-# Rust workspace gate. Tiers (AGENTS.md "Tests"):
-#   * every PR/push: format, lints (native + wasm32), the fast test tier on
-#     Linux/macOS/Windows, rustdoc, the CEA-table drift check, the web build,
-#     the docs site, the Python wheel;
-#   * main pushes, weekly, manual: the scientific tier (`--features scientific`);
-#   * weekly and manual (opt-in): the scientific tier with the slow sweeps and
-#     convergence studies (`-- --include-ignored`).
-# The validation reports have their own workflow (validation-reports.yml).
+# Rust workspace gate, on every PR/push: format, lints (native + wasm32), the
+# fast test tier on Linux/macOS/Windows, rustdoc, the CEA-table drift check,
+# the web build, the docs site, the Python wheel. The demo deployment
+# (deploy.yml) waits for this workflow, so it holds only these jobs.
+#
+# The scientific tier and the slow cases run in scientific.yml; the
+# validation reports in validation-reports.yml (AGENTS.md "Tests").
+#
+# Every job that compiles the whole workspace sets up Python: crates/python
+# links PyO3 (abi3-py310), whose build script needs a CPython >= 3.10 and
+# otherwise picks up whatever the runner image happens to ship.
 
 on:
   pull_request:
@@ -16,11 +19,6 @@ on:
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
-    inputs:
-      include-ignored:
-        description: "Scientific tier: also run the slow #[ignore] cases"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -46,6 +44,9 @@ jobs:
         with:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: lint
@@ -56,7 +57,12 @@ jobs:
   # The fast tier on every platform. `--workspace` includes the app (headless
   # egui_kittest; no GPU adapter is needed), the CLI/server integration tests
   # and the Python extension crate's Rust tests (the wheel itself is installed
-  # and tested by the `python` job).
+  # and tested by the `python` job). No apt packages are needed on Linux:
+  # winit, wayland-sys (`dlopen`), xkbcommon-dl, glutin and wgpu load the
+  # windowing/GL/Vulkan libraries at run time, rfd uses the XDG portal (no
+  # GTK), and the headless harness never opens a window or a GPU adapter
+  # (render_png.rs, the only test that renders, is a no-op without
+  # OPENFLUME_RENDER_DIR).
   test:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -67,29 +73,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: test-${{ matrix.os }}
       - run: cargo test --workspace
-
-  # The scientific/benchmark/real-fluid suites (the old "test:all"). Skipped on
-  # pull requests to keep review turnaround short; the quick validation
-  # reports still run on PRs that touch the solver (validation-reports.yml).
-  scientific:
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: scientific
-      - name: Scientific tier
-        run: cargo test --workspace --features scientific
-      - name: Slow sweeps and convergence studies
-        if: github.event_name == 'schedule' || inputs.include-ignored
-        run: cargo test --workspace --features scientific -- --include-ignored
 
   # Rustdoc must build warning-free (broken intra-doc links, bare URLs, ...).
   # Libraries only: the binaries' doc comments are clap help text, not API docs.
@@ -101,6 +91,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: doc
