@@ -12,7 +12,8 @@
 //! absent transport fails over to the floor instead of inventing a value — is
 //! tested here against the recorded R21 properties (no `validate`/solver
 //! needed).  The validation cases are in `external_transport_validation.rs`;
-//! the network solve is an `#[ignore]`d stub.
+//! the network solve is in `external_transport_validation.rs`
+//! (`external_transport_fluids_solve`, next to the R21 tube builder).
 
 mod support;
 
@@ -64,16 +65,3 @@ mod external_transport_fluids_correlation_level {
 }
 
 // The validation block (9 cases) is ported in `external_transport_validation.rs`.
-
-mod external_transport_fluids_solve {
-    #[test]
-    #[ignore = "pending: solver port + heos adapter"]
-    fn solves_an_r21_wall_heated_tube_and_converges_to_the_marched_exponential_approach() {
-        // TS: r21Tube nSeg 50 and 100 (custom h = params.h0 = 500 W/m²K,
-        // mdot 0.02, wall 340 K ambient, 1.5 MPa): both converge; error vs the
-        // RK4-marched dT/dA = h(Tw−T)/(ṁ·cp(T)) halves with segment count
-        // (e2 < 0.6·e1); |2·T2 − T1 − T| < 0.05 K; wall heat vs enthalpy rise
-        // |Qwall − ΔH|/ΔH < 1e-3.
-        unimplemented!("re-enable when `solver` lands");
-    }
-}
