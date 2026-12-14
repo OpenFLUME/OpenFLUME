@@ -18,7 +18,7 @@ The solid-material registry (`SOLID_MATERIALS` in `crates/core/src/solid_propert
 
 Fit forms and stated accuracies are recorded per material in the registry
 `provenance` block (shown in the UI) and in the source-header comments of
-`solidProperties.ts`.
+`crates/core/src/solid_properties.rs`.
 
 ### NIST cryogenic fits (OFHC copper, 6061-T6, 304, 316, PTFE, G-10)
 
