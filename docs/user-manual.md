@@ -2067,6 +2067,10 @@ Marching from $t = 0$ to `endTime` in uniform steps of `dt`, each step:
    iterations themselves (section 4.4.1). Unlike adaptive stepping,
    fixed stepping never retries with a smaller $\Delta t$.
 
+Fixed stepping allows at most 10,000,000 steps (`endTime / dt`). Validation
+rejects a model that needs more, and a non-finite `endTime` or `dt`. Use
+adaptive stepping (section 4.6.3) for longer runs.
+
 ### 4.6.3 Transient — Adaptive Step
 
 Adaptive stepping uses step doubling for local error control. Each candidate step
@@ -2195,6 +2199,15 @@ Everything else — validation, all analytic EOS models, both solvers, and the
 `.fn` format — is plain Rust with no external runtime. A real-fluid instance is
 `Send + Sync`: its bounded caches are per instance and a pool of property states
 serves concurrent flashes, so several threads can share one fluid.
+
+Not every catalogue fluid has transport models. A real fluid without a
+viscosity model runs frictionless (μ = 0). Without a conductivity model, its
+convection correlations use k = 0, so h is not physical. The command line and
+the readiness checklist show a warning for such a fluid (NitrousOxide, for
+example). A network can declare `fluid.params.transport = "external"` and
+supply its own transport through a custom convection expression; it then
+needs imposed flows, because components that read viscosity are rejected
+(the Shuttle radiator case of section 8.4 does this).
 
 ## 5.5 Using the Core as a Library
 
@@ -2431,7 +2444,9 @@ not match a previously approved hash requires explicit consent.
 general-purpose runtime: no file-system, network or module access (`import` and
 `eval` are disabled), no clock or random source, `print` output discarded, and
 every call is bounded (1,000,000 operations, call depth 32, strings of 4 KiB,
-source of 256 KiB). Rhai functions cannot see global variables, so a component
+source of 256 KiB, and at most 10,000 fluid-property calls per script call, so
+hoist repeated property calls out of loops). A script stops promptly when the
+solve is cancelled. Rhai functions cannot see global variables, so a component
 cannot keep state between calls. A component therefore cannot harm the machine,
 but it decides the pressure drop it returns, so it still has to be reviewed like
 any other model input; consent is by SHA-256 of the exact source. The complete
