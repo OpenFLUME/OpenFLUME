@@ -4,6 +4,7 @@ use egui::{Id, RichText, Ui};
 
 use super::widgets::{self, labelled, section};
 use crate::state::store::Store;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
@@ -53,8 +54,7 @@ pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
     );
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if ui
-            .button("Open Tab")
+        if icon_text_button(ui, Icon::OpenTab, "Open Tab")
             .on_hover_text("Open the subnetwork in its own tab (or double-click it)")
             .clicked()
         {

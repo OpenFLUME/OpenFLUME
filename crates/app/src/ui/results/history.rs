@@ -13,6 +13,7 @@ use crate::state::run_comparison::comparison_csv;
 use crate::state::run_history::check_run_compatibility;
 use crate::state::runs_file::{runs_file_name, serialize_runs_file};
 use crate::state::store::Store;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 #[derive(Default)]
@@ -49,7 +50,7 @@ pub fn show(
         if let Some(b) = &baseline {
             pill(ui, &format!("Baseline: {}", b.name), theme::INFO)
                 .on_hover_text(format!("Baseline pinned: {}", b.name));
-            if ui.small_button("Clear baseline").clicked() {
+            if icon_text_button(ui, Icon::Close, "Clear baseline").clicked() {
                 store.set_baseline_run_id(None);
             }
         }
@@ -60,7 +61,8 @@ pub fn show(
             "Pin a baseline run to enable the comparison export"
         };
         if ui
-            .add_enabled(can, egui::Button::new("Comparison CSV"))
+            .add_enabled_ui(can, |ui| icon_text_button(ui, Icon::Csv, "Comparison CSV"))
+            .inner
             .on_hover_text(tip)
             .on_disabled_hover_text(tip)
             .clicked()
@@ -76,8 +78,7 @@ pub fn show(
                 ext: "csv",
             });
         }
-        if ui
-            .small_button("Save results")
+        if icon_text_button(ui, Icon::Save, "Save results")
             .on_hover_text("Write the recorded runs to <model>.runs.json (the portable sidecar)")
             .clicked()
         {
@@ -89,7 +90,10 @@ pub fn show(
             });
         }
         if ui
-            .add_enabled(!running, egui::Button::new("Discard all"))
+            .add_enabled_ui(!running, |ui| {
+                icon_text_button(ui, Icon::Delete, "Discard all")
+            })
+            .inner
             .clicked()
         {
             out.push(ResultsAction::DiscardAll);
@@ -216,7 +220,10 @@ pub fn show(
                         }
                     }
                     if ui
-                        .add_enabled(!running, egui::Button::new("Discard").small())
+                        .add_enabled_ui(!running, |ui| {
+                            icon_text_button(ui, Icon::Delete, "Discard")
+                        })
+                        .inner
                         .on_hover_text("Discard this run (records are immutable until discarded)")
                         .clicked()
                     {

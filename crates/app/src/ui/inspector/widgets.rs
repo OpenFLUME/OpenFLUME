@@ -27,6 +27,7 @@ use crate::state::schedule_parse::{
 };
 use crate::state::units::{QuantityKind, convert_from_si, convert_to_si, format_number};
 use crate::ui::ctx::FieldCtx;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 /// A labelled row: a small caption above the control (the inspector's grammar).
@@ -909,8 +910,7 @@ pub fn schedule_editor(
         }
         let paste_id = id.with("paste-open");
         let open: bool = ui.data_mut(|d| d.get_temp(paste_id)).unwrap_or(false);
-        if ui
-            .small_button("Paste…")
+        if icon_text_button(ui, Icon::Paste, "Paste…")
             .on_hover_text("Paste two-column TSV / CSV in the display units")
             .clicked()
         {

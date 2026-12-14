@@ -7,6 +7,7 @@ use openflume_core::schema::NetworkConfig;
 use super::ResultsAction;
 use crate::state::ids::safe_filename;
 use crate::state::result_tables::ResultTableData;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 pub type SortState = Option<(usize, bool)>;
@@ -27,16 +28,14 @@ pub fn show(
                 .small()
                 .color(theme::TEXT_3),
         );
-        if ui
-            .small_button("Copy CSV")
+        if icon_text_button(ui, Icon::Copy, "Copy CSV")
             .on_hover_text("Copy table as CSV with provenance header (displayed units)")
             .clicked()
         {
             ui.ctx()
                 .copy_text(table.csv_with_provenance(&order, config, now_iso));
         }
-        if ui
-            .small_button("Download CSV")
+        if icon_text_button(ui, Icon::Csv, "Download CSV")
             .on_hover_text("Download table as CSV with provenance header (displayed units)")
             .clicked()
         {

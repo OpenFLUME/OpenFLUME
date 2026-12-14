@@ -578,7 +578,7 @@ fn rail(
                     ui.checkbox(&mut v.conduction, "Conduction ties");
                     ui.checkbox(&mut v.convection, "Convection ties");
                     ui.checkbox(&mut v.radiation, "Radiation ties");
-                    if !v.all_shown() && ui.button("Reset").clicked() {
+                    if !v.all_shown() && icon_text_button(ui, Icon::Refresh, "Reset").clicked() {
                         v = Default::default();
                     }
                     if v != store.prefs.canvas_visibility {

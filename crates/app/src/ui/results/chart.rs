@@ -403,7 +403,7 @@ pub fn data_tools(
         if let Some(h) = &mut st.height {
             ui.add(egui::Slider::new(h, 120.0..=520.0).text("Height (px)"));
         }
-        if ui.button("Restore defaults").clicked() {
+        if icon_text_button(ui, Icon::Refresh, "Restore defaults").clicked() {
             let hidden = std::mem::take(&mut st.hidden);
             let nonce = st.reset_nonce + 1;
             *st = ChartState {
@@ -599,8 +599,13 @@ pub fn plots(
             });
         }
         plot = plot
+            .grid_spacing(30.0..=120.0)
+            .x_grid_spacer(|input| nice_marks(&input, 1.3))
             .custom_x_axes(vec![x_hints])
             .custom_y_axes(vec![y_hints]);
+        if !log {
+            plot = plot.y_grid_spacer(|input| nice_marks(&input, 1.3));
+        }
 
         let line_width = st.line_width;
         let hovered_series = st.hovered_series.clone();
@@ -730,6 +735,10 @@ pub fn plots(
     }
 }
 
+/// Grid marks in 1-2-5 steps.  `egui_plot` calls the spacer both for the grid
+/// lines (base step = its `grid_spacing` minimum, in data units) and for the
+/// axis labels (base step = the axis' `label_spacing` minimum); both minima are
+/// 24-36 px here, so `label_ratio` only keeps labelled marks clear of each other.
 fn nice_marks(input: &egui_plot::GridInput, label_ratio: f64) -> Vec<GridMark> {
     nice_grid_marks(
         input.bounds.0,

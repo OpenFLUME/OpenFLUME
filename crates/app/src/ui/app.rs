@@ -807,10 +807,11 @@ impl StudioApp {
     /// Run / Cancel and the progress readout.
     fn run_controls(&mut self, ui: &mut egui::Ui) {
         if self.run_is_busy() {
-            ui.add_enabled(
+            let r = ui.add_enabled(
                 false,
                 egui::Button::new(RichText::new(Icon::Clock.with("Running…")).strong()),
             );
+            relabel(&r, egui::WidgetType::Button, "Running…", None);
             if icon_text_button_with(ui, Icon::Stop, "Cancel", None, Some(theme::DANGER))
                 .on_hover_text("Stop the solve (partial results are kept)")
                 .clicked()

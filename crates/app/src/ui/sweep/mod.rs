@@ -32,6 +32,7 @@ use crate::state::sweep::{
     SweepValidation, SweepValue, list_sweep_targets, validate_sweep_definition,
 };
 use crate::state::units::format_number;
+use crate::ui::icons::{Icon, icon_text_button};
 
 pub use chart::Metric;
 
@@ -439,7 +440,8 @@ fn definition_card(
                 st.handle_create(store, sweep, true);
             }
             if ui
-                .add_enabled(can_submit, egui::Button::new("Create"))
+                .add_enabled_ui(can_submit, |ui| icon_text_button(ui, Icon::Check, "Create"))
+                .inner
                 .on_hover_text(if can_submit {
                     "Create the sweep job without starting it"
                 } else {
@@ -449,8 +451,7 @@ fn definition_card(
             {
                 st.handle_create(store, sweep, false);
             }
-            if ui
-                .button("New sweep")
+            if icon_text_button(ui, Icon::Add, "New sweep")
                 .on_hover_text("Reset the form to selection-based defaults")
                 .clicked()
             {

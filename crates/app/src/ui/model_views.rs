@@ -14,6 +14,7 @@ use crate::state::text_sync::{
     line_start_offsets, offset_for_line, selection_for_caret_line,
 };
 use crate::state::units::{QuantityKind, convert_from_si, format_number};
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -556,8 +557,7 @@ fn table_view(
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("{} ({})", t.title, t.rows.len())).strong());
-                    if ui
-                        .small_button("CSV")
+                    if icon_text_button(ui, Icon::Csv, "CSV")
                         .on_hover_text("Download table as CSV (displayed units)")
                         .clicked()
                     {
@@ -603,8 +603,7 @@ fn table_view(
                         }
                         ui.end_row();
                         for (id, cells) in rows {
-                            if ui
-                                .small_button("Open")
+                            if icon_text_button(ui, Icon::Open, "Open")
                                 .on_hover_text("Select and edit full properties in the inspector")
                                 .clicked()
                             {

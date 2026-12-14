@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::state::settings_json::{AdvancedSection, parse_advanced_config_json};
 use crate::state::store::Store;
+use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::inspector::widgets::{hint, section};
 use crate::ui::theme;
 
@@ -101,7 +102,7 @@ fn editor(ui: &mut Ui, store: &mut Store, sec: AdvancedSection, help: &str) {
                 Err(e) => ui.data_mut(|d| d.insert_temp(err_id, e)),
             }
         }
-        if dirty_flag && ui.small_button("Revert").clicked() {
+        if dirty_flag && icon_text_button(ui, Icon::Undo, "Revert").clicked() {
             draft = model.clone();
             ui.data_mut(|d| {
                 d.remove::<String>(err_id);

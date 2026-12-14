@@ -58,6 +58,8 @@ icons! {
     Copy => COPY,
     Table => TABLE,
     Text => FILE_TEXT,
+    Paste => CLIPBOARD_TEXT,
+    OpenTab => ARROW_SQUARE_OUT,
     // run
     Play => PLAY,
     Pause => PAUSE,
@@ -168,6 +170,21 @@ pub fn relabel(r: &Response, typ: WidgetType, label: &str, selected: Option<bool
     });
 }
 
+/// The accessible label of an icon control, from its tooltip: the part before
+/// a `": "` or `" — "` explanation, without a trailing `(shortcut)`.
+/// `"Reset zoom: back to the full range"` is found as "Reset zoom",
+/// `"Undo (Ctrl/Cmd+Z)"` as "Undo".
+pub fn accessible_label(tooltip: &str) -> &str {
+    let head = tooltip
+        .split_once(": ")
+        .or_else(|| tooltip.split_once(" — "))
+        .map_or(tooltip, |(h, _)| h);
+    match head.rfind(" (") {
+        Some(i) if head.ends_with(')') => &head[..i],
+        _ => head,
+    }
+}
+
 fn tip(r: Response, tooltip: &str) -> Response {
     if r.enabled() {
         r.on_hover_text(tooltip)
@@ -200,7 +217,7 @@ pub fn icon_button_colored(
                 .frame_when_inactive(false),
         )
     });
-    relabel(&r, WidgetType::Button, tooltip, None);
+    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
     tip(r, tooltip)
 }
 
@@ -217,7 +234,7 @@ pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
             .frame_when_inactive(false),
         )
     });
-    relabel(&r, WidgetType::Button, tooltip, None);
+    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
     tip(r, tooltip)
 }
 
@@ -238,7 +255,7 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
             .stroke(theme::stroke(1.0, theme::LINE_FOCUS));
     }
     let r = compact(ui, |ui| ui.add(b));
-    relabel(&r, WidgetType::Button, tooltip, Some(on));
+    relabel(&r, WidgetType::Button, accessible_label(tooltip), Some(on));
     tip(r, tooltip)
 }
 
@@ -324,7 +341,7 @@ pub fn icon_menu<R>(
             .config(config)
             .ui(ui, add_contents)
     });
-    relabel(&r, WidgetType::Button, tooltip, None);
+    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
     tip(r, tooltip)
 }
 
@@ -361,4 +378,28 @@ pub fn swatch(ui: &mut Ui, color: Color32, dashed: bool, hidden: bool) -> Respon
             .line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], stroke);
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accessible_label;
+
+    #[test]
+    fn labels_drop_the_explanation_and_the_shortcut() {
+        assert_eq!(
+            accessible_label("Reset zoom: back to the full range"),
+            "Reset zoom"
+        );
+        assert_eq!(accessible_label("Undo (Ctrl/Cmd+Z)"), "Undo");
+        assert_eq!(
+            accessible_label("Docs — open the documentation site"),
+            "Docs"
+        );
+        assert_eq!(accessible_label("Show all"), "Show all");
+        assert_eq!(accessible_label("Zoom in (x)"), "Zoom in");
+        assert_eq!(
+            accessible_label("Cursor to the first sample (Home)"),
+            "Cursor to the first sample"
+        );
+    }
 }
