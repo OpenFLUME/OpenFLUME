@@ -166,3 +166,46 @@ fn render_results() {
         shot(&mut h, &dir, name);
     }
 }
+
+#[test]
+fn render_sweep_screens() {
+    let Some(dir) = std::env::var_os("OPENFLUME_RENDER_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut store = Store::in_memory();
+    store.load_example(
+        openflume_app::state::examples::example_by_slug("three-pipe-junction")
+            .unwrap()
+            .load()
+            .unwrap(),
+    );
+    let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1360.0, 980.0))
+        .build_state(
+            |ctx, app: &mut StudioApp| {
+                let mut frame = eframe::Frame::_new_kittest();
+                eframe::App::update(app, ctx, &mut frame);
+            },
+            app,
+        );
+    h.run_steps(2);
+    h.state_mut().store.set_active_tab(AppTab::Sweep);
+    shot(&mut h, &dir, "sweep-form");
+    use egui_kittest::kittest::Queryable;
+    h.get_by_label("Run Sweep").click();
+    shot(&mut h, &dir, "sweep-done");
+    {
+        let (store, _, ui) = h.state_mut().sweep_parts_for_tests().unwrap();
+        let label = openflume_app::state::sweep::list_sweep_targets(store.config())
+            .into_iter()
+            .find(|d| !d.is_numeric())
+            .map(|d| d.label().to_string())
+            .unwrap();
+        assert!(ui.choose_target_for_tests(store, &label));
+    }
+    h.get_by_label("Run Sweep").click();
+    shot(&mut h, &dir, "sweep-options");
+}

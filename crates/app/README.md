@@ -5,14 +5,15 @@ browser (wasm via trunk). It is the Rust port of `src/ui` (the React app); the
 behavioural specification is `docs/dev/ui-inventory.md` (referred to as "§n"
 below).
 
-**Status: Phases A, B and C.** The architecture, the UI-agnostic state, the
-model editor, the custom component library (with trust, authoring and import),
-the 3D physical-layout view and formula-field parity (A, C) and now running
-solves and the whole results experience (B) are done: Run / Cancel with live
-progress, the Results tab (plots, charts, tables, findings, solver diary, run
-history), colour-by-result, the time scrubber, inspect mode and the
-`.runs.json` sidecar. Parameter sweeps are the remaining phase; the Sweep tab is
-a placeholder (the run infrastructure is generic so sweeps can reuse it).
+**Status: Phases A, B, C and D: the port is complete.** The architecture, the
+UI-agnostic state, the model editor, the custom component library (with trust,
+authoring and import), the 3D physical-layout view and formula-field parity
+(A, C), running solves and the whole results experience (B: Run / Cancel with
+live progress, the Results tab, colour-by-result, the time scrubber, inspect
+mode, the `.runs.json` sidecar) and now the Sweep workspace (D: session-only
+parameter sweeps over the shared solver) and the reacting-junction editor are
+done. What is intentionally not ported is listed, with reasons, under
+"Implemented and deferred, by inventory section".
 
 ```
 cargo run -p openflume-app                         # native
@@ -62,6 +63,8 @@ is valid) is unit-tested without a window.
 | `result_plots`, `plot_series`, `plot_view`, `flow_path`, `chart_math`, `chart_export` | The plot model, axis rules and overlays (`resultPlots.ts`, `plotSeries.ts`, the composition half of `ResultPlots.tsx`); flow paths and profiles (`flowPath.ts`); series colours (`chartMath.ts`); chart CSV / SVG. |
 | `color_data`, `canvas_readouts`, `selection_inspect`, `analysis_shell`, `result_tables` | Colour ramps, legend domains and result snapshots (`colorData.ts`); the values written under element names; inspect mode (`selectionInspect.ts`); the run strip (`analysisShell.ts`); the result tables and time-series CSV (`ResultsPanel.tsx`). |
 | `store/results` | The results half of `store.ts`: displayed result, ring buffer, selection, baseline, live trajectory, plots, colour-by, time index, the storage mirror. |
+| `sweep/` | Parameter sweeps (`src/ui/sweep/*`): `types`, `targets` (the catalogue: which fields are sweepable, bounds, units, option axes), `variants` (linspace, validation, materialisation, job creation), `summary`, `runner` (the sequential queue), `store` (the session-only job store and lifecycle), `ui_policy` (keys, grouping, defaults, row text, progress line, CSV / JSON). See "Parameter sweeps". |
+| `solid_property_ui`, `junction_ui` | Material names and the one-phrase property summary (`solidPropertyUi.ts`); the reacting-junction editor's decisions and the junction readout of a result (`JunctionSection` / `JunctionResultsSection`). |
 
 **One invariant ties the store together.** The store holds the *base* network
 (what is saved) and the active variant. `config` is the base with the active
@@ -115,6 +118,10 @@ buffers). It implements `eframe::App`.
   tabs, channel picker, axis / path / compare controls; `chart` the
   `egui_plot` charts; `tables`; `diary`; `history`; `findings`).
   `canvas/result_panels` is the colour legend, time scrubber and inspect panel.
+* `sweep/`: the Sweep tab (`mod` the definition card, `jobs` the job cards,
+  variants table and diary window, `chart` the summary chart and the sparkline).
+  The outline lists the session's sweeps under "Sweeps".
+* `inspector/junction`: the reacting-junction editor and its results readout.
 
 ## Running solves
 
@@ -149,8 +156,10 @@ the config snapshot, so a completion is filed under the variant it STARTED from
 replaced; Cancel finalises a partial CANCELLED diary and never files a record.
 Progress is throttled to 10 Hz inside `execute_solve`, and a transient report
 carries the trajectory so far for the live charts. The queue is generic (a
-config and a mode): the sweep phase submits its variant solves through the same
-`SolverRunner`.
+config and a mode): sweeps submit their variant solves through the same
+`SolverRunner`, which the `RunController` and the `SweepStore` share
+(`Rc<RefCell<SolverRunner>>`): there is one solver, one job at a time, and the
+two lock each other out (see "Parameter sweeps").
 
 ## Results
 
@@ -178,6 +187,90 @@ config and a mode): the sweep phase submits its variant solves through the same
   with the TypeScript app: the file format and the channel keys are identical).
   **PNG** chart export is not ported.
 
+## Parameter sweeps (§8)
+
+A sweep varies ONE field of the model along a numeric range (start / end /
+count, 1–25 variants, inclusive and linear) or over an explicit list of options
+(heat-transfer model, cp / k material, fluid inertia, boiling model,
+extrapolation, fluid-front gate), solving each variant in turn.  Everything
+decided here lives in `state::sweep` and is tested without a window; the Sweep
+tab only paints.
+
+* **Session-only.**  The `SweepStore` is separate from the document `Store`.  It
+  reads the document in three places (the config snapshot at job creation, the
+  preflight inputs at start, the manual-run gate) and writes it in one: Promote.
+  Nothing is persisted, so a sweep never touches the model text, undo, dirty
+  flag, displayed result or run history.  A job solves a frozen snapshot
+  (`Arc<NetworkConfig>` with its FNV hash); later edits only raise the stale
+  banner.  Sweeps survive New / Load, like the TypeScript jobs.
+* **Targets** (`targets.rs`): settings (dt, endTime, tolerance, relaxation, when
+  present), fluid-node pressure / temperature / volume / heatInput, solid-node
+  temperature / mass / heatInput / cp, every branch component's and conductor's
+  scalar fields, and the option axes above.  Only finite scalar numbers that
+  exist are offered; a union field (`k`, `cp`) only while it holds a plain
+  number; formula-bound fields are never targets (sweeping the literal a formula
+  *references* is fine: the binding re-resolves per variant); tables, schedules
+  and library names are out of reach.  Values are config-native SI whatever the
+  display preset (angles in degrees, raw fields in kg, N/m, W/K, … as labelled).
+  Applying a value goes through the config's JSON form and back through serde,
+  so a variant can never be a corrupt model.  An option may drop companion
+  fields the choice makes illegal (switching away from `custom` removes the
+  expression, away from `ttWf` the front gate).
+* **Execution.**  `SolveQueue` submits one unit at a time to the shared runner;
+  the next is submitted only after the previous one's terminal event is
+  consumed.  A variant failure is recorded and the sweep continues; a job with a
+  failed variant is `failed`.  `SweepStore::poll` (every frame; a synchronous
+  backend runs a whole sweep inside one call) folds events and starts the next
+  variant; `drain_events` is the same without starting one (tests observe the
+  instant between two variants).  The run preflight (`PreflightOptions::sweep()`:
+  trust, a referenced library component that is not embedded is an error
+  "Embed it from the component library before sweeping", validation) runs on the
+  frozen base before any variant is solved; a refusal fails the job and spends no
+  solver.
+* **Mutual exclusion, both ways.**  `start_job` refuses while a manual run is
+  active (`RunStatus::Running` or a busy runner) or another sweep is active; a
+  lock cell the sweep raises makes `RunController::start` return `Refused`, so
+  the toolbar Run is disabled ("A parameter sweep is running — manual Run is
+  paused") and the palette offers Cancel, which cancels the sweep.
+* **Cancellation is synchronous and generation-guarded.**  `cancel_job`
+  finalises the job at once (running and pending variants become `cancelled`,
+  finished ones keep results and diaries, the in-flight one gets a partial
+  CANCELLED diary, a never-started one none), drops its queue and calls
+  `SolverRunner::abandon`, which stops the solver and forgets the job: any late
+  settle (a worker's last words, a cooperative cancel returning a partial
+  result) is dropped by job id, so a cancelled job can never flip back to done
+  and a new solve may start immediately.
+* **Diaries.**  Every variant solve has its own `DiaryCollector` (created from the
+  variant config, fed by the live progress, finalised on done / failure / cancel).
+* **Rerun** resets failed / cancelled / pending variants (or all) and keeps
+  completed ones with their results and diaries; the frozen configs are
+  re-materialised from the base and hash-verified before solving.
+* **Promote** re-materialises the variant's config, creates a saved simulation
+  variant named `<target label> = <value>` whose patch is exactly the swept
+  field, files the run under it (with the variant's own diary), shows it and
+  switches to Results: one undoable edit, the base network untouched, the run not
+  stale.
+* **Export.**  CSV (one row per variant, provenance comments, one resolved unit
+  per envelope column, spreadsheet-injection guarded) as in the TypeScript app;
+  **JSON** (same provenance, raw SI) is an addition.
+* **The tab.**  Target picker (grouped, filterable, the selected target stays
+  visible), start / end / variants inputs that commit on blur / Enter with the
+  unit named, or the option checklist (current marked, a validation reason inline
+  on an unusable option, only the usable ones preselected), the values preview,
+  the structural / per-variant errors, Run Sweep / Create / New sweep.  Job cards:
+  status, summary, a sparkline, Start / Cancel / Rerun incomplete / Rerun all /
+  Discard / Export, the stale and error banners, the live progress line and bar,
+  the variants table (status, converged, detail, diary button, envelopes in the
+  user's units, duration, Promote), a metric picker and an `egui_plot` summary
+  chart (a line over the swept value, bars per option for an option sweep), and a
+  diary window.  The outline's "Sweeps" rows open a job.
+* **Differences from the web app.**  No log spacing: the definition accepts
+  `linear` and `options` only and any other spacing is a structural error (the
+  TypeScript test for it is ported).  The TypeScript store checked
+  `preparingOperation` (a Save in flight); Save is synchronous here, so there is
+  no such window.  A solver error on the web backend discards the worker, so the
+  next variant pays a fresh worker start.  `Peak |mdot|` replaces `ṁ` (font).
+
 ## Autosave policy (§16.7)
 
 Every committed edit writes the base network to storage immediately; there is
@@ -194,7 +287,7 @@ toolbar.
    reject the load atomically and leave the open model untouched.
 3. **Discard confirmations are kept.**
 4. **The run cap stays per variant** (10).
-5. Sweep locking: belongs to the sweep phase. 6. **Cooperative cancel**: native
+5. **Sweep locking**: both directions (see "Parameter sweeps"). 6. **Cooperative cancel**: native
    cancels through the solver's `CancelToken` and keeps the partial trajectory;
    the web build terminates its worker (see "Running solves").
 7. **Write-through autosave** (above).
@@ -290,18 +383,18 @@ does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
 
 | § | Area | Status |
 | --- | --- | --- |
-| 1 | Shell: toolbar, outline, workspace tabs, command palette, health pill | done. Run is a disabled placeholder; Docs opens the site |
+| 1 | Shell: toolbar, outline, workspace tabs, command palette, health pill | done: Run / Cancel (locked while a sweep runs), the outline's Sweeps rows, Docs opens the site |
 | 2.1–2.7, 2.9, 2.10, 2.14, 2.16 | Canvas: rail, node placement, branch / conductor connect, selection and marquee, duplicate / repeat / split, labels and zoom tiers, notes, grid and snapping, subnetworks, hints, view options | done. Ghost ports in subnetwork tabs are parked within 220 px of the member centroid |
 | 2.8 | 3D / physical layout view | done: toggle, presets, orbit, pan, triad, readout, depth fade |
 | 2.11–2.13 | Colour by result (picker, ramps, legend with min / max sliders and reset, initial-values note), time scrubber (play / pause / step / slider, `Slider` keys), inspect mode and the "Selected properties" panel, result readouts under element names | done |
-| 2.15 | P&ID glyphs | simple painted glyphs for each component family |
-| 3 | Property editing: every entity and component type, multi-selection, unit-aware and formula fields, schedules, solid property specs, convection model | done. Reacting junctions are a read-only summary plus Remove. The component authoring dialog (§3.10) is done (see above); formula fields: see "Other deliberate differences" |
+| 2.15 | P&ID glyphs | simple painted glyphs for each component family (deliberately not the `PidSymbol.tsx` artwork: a glyph set that is legible at every zoom tier is what the canvas needs, and the symbol geometry has no behavioural contract) |
+| 3 | Property editing: every entity and component type, multi-selection, unit-aware and formula fields, schedules, solid property specs, convection model | done, including the reacting-junction (combustor) editor (toggle, thermochemistry model, propellants, efficiency, product fluid, inlet roles) and its results readout (Pc, O/F, per-role mdot, CEA gas state, clamped / stale pills, read at the scrubber step). The component authoring dialog (§3.10) is done (see above); formula fields: see "Other deliberate differences" |
 | 4 | Model Text (bidirectional sync, line-attributed errors) and Model Table | done |
 | 5 | Setup: Solver, Physics, Fluids, Species, Units, Extensibility | done |
 | 6 | Running | done: toolbar Run / Cancel / progress, palette commands, preflight, thread and web-worker backends, ownership and document-token guard |
-| 7 | Results | done: explorer header with run selector, plots (tabs, rename, axis, path, compare overlays, channel picker with presets), interactive charts, findings, run details, result tables, solver diary, run history with baseline pinning, exports. Not ported: PNG chart export, the focus-context graph and path schematic of `channelContext.ts`, the aggregate chart / row composition of `channelViews.ts` (unused by the UI) |
-| 8 | Sweeps | deferred; placeholder (Analysis parts of §8 are the Results tab) |
-| 9 | Variants: create, switch, rename, duplicate, delete, override marks, edits routed to the patch | done, with per-variant runs (a variant switch clears the displayed result, deleting a variant drops its runs); sweeps deferred |
+| 7 | Results | done: explorer header with run selector, plots (tabs, rename, axis, path, compare overlays, channel picker with presets), interactive charts, findings, run details, result tables, solver diary, run history with baseline pinning, exports. **Intentionally not ported:** PNG chart export (a faithful 2x PNG needs a software rasteriser and a bundled font in both builds, megabytes of wasm for what the SVG export already carries: the same chart, legend and provenance footer, lossless; the web build's SVG opens in any browser or editor), and the focus-context graph / network graph / layout of `channelContext.ts` and the aggregate chart / row composition of `channelViews.ts` (nothing in the TypeScript UI calls them: they are exercised only by their own unit tests) |
+| 8 | Sweeps | done (see "Parameter sweeps"): target catalogue and policies, definition validation, sequential execution, cancel, rerun, discard, stale banner, diaries, promote, CSV / JSON export, the Sweep tab |
+| 9 | Variants: create, switch, rename, duplicate, delete, override marks, edits routed to the patch | done, with per-variant runs (a variant switch clears the displayed result, deleting a variant drops its runs) and Promote from a sweep |
 | 10 | Persistence, files, sessions | New / Load / Save `.fn`, autosave, document token, dirty tracking, the provenance hash and trusted-source storage; the results mirror, Save writing `<name>.runs.json` beside the model, Load sniffing a runs sidecar and importing it (no confirmation), results discard with confirmation |
 | 11 | Examples, templates, links | done (`--example`, `#example=`) |
 | 12 | Custom component library | done (see "Custom component library"); no companion server: the platform supplies the library |
@@ -341,5 +434,8 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `run_controller` | `runController.test.ts` (ownership, document guard) plus the cancel / error / progress paths, per-variant ring buffer, the storage mirror, import, and real end-to-end runs of `tank-blowdown` and `three-pipe-junction` through the runner |
 | `solver_runner` | the runner rules with the scripted fake; the native thread backend with real solves (done, error, cooperative cancel returning the aborted partial trajectory); the worker JSON protocol |
 | `plot_view`, `result_tables`, `chart_math` | the plot composition (inventory → resampled overlays → display units → colours), the tables and CSVs, series colours and chart exports, against real solves |
+| `sweep_targets`, `sweep_variants`, `sweep_summary`, `sweep_ui`, `sweep_store` | `sweepTargets`, `sweepVariants`, `sweepSummary`, `sweepUi`, `sweepStore`.test.ts: every case, with the same assertions (the store's fake `SolverWorkerClient` became a scripted `SolveBackend` with the same four behaviours; `Object.isFrozen` became "the base is untouched and variants share nothing", the `preparingOperation` gate has no Rust counterpart), plus the field-table / registry check that replaces the TypeScript compile-time exhaustiveness, the lock in both directions, a late event after cancel, the shared preflight and a real steady sweep on the synchronous backend |
+| `sweep_ui_smoke` | the Sweep tab through `egui_kittest`: a default sweep on an example run to completion by the buttons (synchronous backend), the table, CSV / JSON export, Promote, an option sweep, a blocked definition, a transient sweep, the diary window, and a scripted solver for lock-out, live progress and Cancel |
+| `junction_ui` | `junctionUi.test.tsx`: the store actions, the editor (through the inspector) and the junction results at a time step |
 | `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, scrubber, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

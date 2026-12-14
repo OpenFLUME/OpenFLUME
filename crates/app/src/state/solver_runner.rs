@@ -122,9 +122,22 @@ impl SolverRunner {
         out
     }
 
-    /// Request the active job to stop (no-op when idle).
+    /// Request the active job to stop (no-op when idle).  The job still ends
+    /// with a terminal event, which frees the runner.
     pub fn cancel(&mut self) {
         if let Some(job) = self.active {
+            self.backend.cancel(job);
+        }
+    }
+
+    /// Stop the active job AND forget it at once: the runner is free
+    /// immediately and any late event of the stopped job (a cooperative cancel
+    /// returning a partial result, a worker's last words) is dropped by `poll`
+    /// because its id is no longer the active one.  The sweep store cancels
+    /// through this: a cancelled sweep must never be flipped back by a settle
+    /// that lands afterwards.
+    pub fn abandon(&mut self) {
+        if let Some(job) = self.active.take() {
             self.backend.cancel(job);
         }
     }

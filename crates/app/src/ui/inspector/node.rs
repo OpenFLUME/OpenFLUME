@@ -344,21 +344,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         store.update_node(id, |n| n.initially_wet = choice);
     }
 
-    if let Some(j) = ctx.config.junctions.iter().flatten().find(|j| j.node == id) {
-        section(ui, "Reacting junction");
-        ui.label(
-            RichText::new(format!(
-                "Junction {} with {} inlet(s)",
-                j.id,
-                j.inlets.len()
-            ))
-            .small(),
-        );
-        ui.label(RichText::new("Editing reacting junctions is part of the solver phases; edit the .fn text for now.").small().color(theme::TEXT_3));
-        if ui.small_button("Remove junction").clicked() {
-            store.remove_junction(id);
-        }
+    // The reacting-junction (combustor) toggle is offered on internal nodes; a
+    // junction on any other node (an invalid file) can still be removed.
+    let has_junction = ctx.config.junctions.iter().flatten().any(|j| j.node == id);
+    if node.node_type == NodeKind::Internal || has_junction {
+        super::junction::editor(ui, store, ctx, &node);
     }
+    super::junction::results(ui, store, ctx, id);
 }
 
 /// Subnetwork membership select shared by fluid and solid nodes.

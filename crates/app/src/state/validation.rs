@@ -227,7 +227,7 @@ pub fn element_status(
     }
 }
 
-/// Run state shown by the health pill (the solver arrives in a later phase).
+/// Run state shown by the health pill.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RunState {
     Idle,

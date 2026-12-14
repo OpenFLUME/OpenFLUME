@@ -3,12 +3,12 @@
 //! result tables, solver diary, run history).
 
 mod chart;
-mod diary;
+pub(crate) mod diary;
 mod findings;
 mod history;
 mod plots;
 mod tables;
-mod widgets;
+pub(crate) mod widgets;
 
 use std::collections::HashMap;
 
@@ -49,6 +49,8 @@ pub enum ResultsAction {
     Locate(Selection),
     DiscardRun(String),
     DiscardAll,
+    /// Open a sweep job's table in the Sweep tab (the outline's Sweeps rows).
+    OpenSweepJob(String),
 }
 
 #[derive(Default)]
