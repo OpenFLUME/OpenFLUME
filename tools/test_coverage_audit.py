@@ -277,7 +277,7 @@ POOLS: dict[str, list[str]] = {
     "repeatGuardParity": ["core/repeat_guard_parity", "app/repeat_selection"],
     "resultFindings": ["core/result_findings"],
     # UI logic -> crates/app/tests
-    "advancedComponents": ["core/library_components", "app/component_library", "core/usercode_sandbox"],
+    "advancedComponents": ["core/advanced_components", "core/library_components", "app/component_library"],
     "analysisShell": ["app/run_records", "app/shell_state", "app/results_ui", "app/view_policy"],
     "canvasDnd": ["app/view_policy", "app/canvas_geometry"],
     "canvasGeometry": ["app/canvas_geometry"],
@@ -308,7 +308,7 @@ POOLS: dict[str, list[str]] = {
     "formulaCompletion": ["app/formula_completion"],
     "formulaExpressionEditor": ["app/formula_chips", "app/ui_smoke"],
     "formulaUnitInput": ["app/formula_completion", "app/formula_chips", "app/units"],
-    "groups": ["app/store_actions"],
+    "groups": ["core/groups", "app/store_actions"],
     "junctionUi": ["app/junction_ui"],
     "labelLayout": ["app/view_policy", "app/canvas_geometry"],
     "modelText": ["app/text_model"],
@@ -492,6 +492,9 @@ INTENTIONAL: list[tuple[str, str, str]] = [
     ("channelContext", r"^(focused|accepts a ChannelId|handles missing references|group selection|reads only the captured|never mutates the config|maps every point|centers degenerate|lays out a graph|identical coordinates)", "crates/app/README.md §7: the focus-context graph / network graph / layout of channelContext.ts is not called by anything in the TypeScript UI (only by its own tests) and was not ported"),
     ("channelViews", r"^(composes one axis|splits unit-unsafe|keeps a quantity-homogeneous|appends dashed|resamples|skips ragged|a steady current|handles empty/garbage|derives finite rows|adds baselineValue|omits baseline|is finite-only|yields no rows|preset view|custom view|honors the cap)", "crates/app/README.md §7: the aggregate chart / row composition of channelViews.ts is not called by the TypeScript UI and was not ported (the registry, presets and channel selection are ported)"),
     ("canvasDnd", r".", "HTML5 drag payload (DataTransfer MIME) of the React palette; egui drag-and-drop passes typed payloads in-process, so there is no serialisation contract to test"),
+    ("labelLayout", r".", "no Rust module: labelLayout.ts (greedy screen-space AABB culling + `Name ×N` aggregation, fed through a React context) is replaced by the density-tier label policy of crates/app/src/state/zoom_tiers.rs (tested in crates/app/tests/view_policy.rs: dense_graphs_escalate_the_full_and_names_thresholds, the_declutter_verdict_applies_at_the_names_tier_but_selection_outranks_it, sparse_keeps_only_pointed_at_and_pinned_names)"),
+    ("chartMath", r"niceTicks|clampDomain|formatValue|escalates precision|drops truly identical|leaves well-spread", "tick generation / axis domains are egui_plot's job (header of crates/app/tests/chart_math.rs); the series-colour half is ported"),
+    ("componentLibrary", r"creates a component and refreshes|falls back to an unavailable", "crates/app/README.md decision 11: the companion library server is replaced by the platform library (native directory / web localStorage); creation is exclusive-create in library_fs.rs"),
     ("errorBoundary", r".", "React error boundary: no Rust analogue (a Rust panic is not a render exception; the app has no per-component recovery boundary)"),
     ("moduleSmoke", r".", "React module-import smoke test: superseded by the egui_kittest smoke tests (ui_smoke.rs: the_empty_studio_renders)"),
     ("workerClient", r".", REASON_WORKER),
@@ -527,6 +530,14 @@ VERIFIED: list[tuple[str, str, str]] = [
     ("variants", r"explicit undefined|in-memory undefined", "core/variants.rs null-marker cases (JS undefined has no JSON form: a null marker)"),
     ("textProjection", r"zero named failures", "core/text_projection.rs::round_trips_exactly_with_zero_errors"),
     ("solver", r"Fluid models", "core/solver.rs::fluid_models (ported by this audit)"),
+    ("format", r"exponential notation only outside|respects the sigFigs|keeps real physical deltas|canonical \+0", "app/format.rs::format_sig_uses_exponential_notation_only_outside_the_plain_window, format_sig_respects_custom_sig_figs, clamp_display_delta_keeps_real_deltas_and_returns_positive_zero, format_sig_handles_zero_and_non_finite_values"),
+    ("chartMath", r"stable hash colors|matchColorOf", "app/chart_math.rs::stable_hash_colours_are_deterministic_and_distinct_within_a_chart, followers_take_their_primarys_colour"),
+    ("canvasLayout", r"readable canvas pitch|center-snaps already-readable|is idempotent", "app/canvas_geometry.rs::lays_a_physically_scaled_model_out_at_readable_canvas_pitch, normalisation_is_idempotent_and_borrowed_when_nothing_moves"),
+    ("csv", r"builds rows and strips", "app/channel_export.rs::rows_and_comment_values"),
+    ("entitySummary", r"returns null for an unknown id", "app/shell_state.rs::an_unknown_id_has_no_summary"),
+    ("workspaceLayout", r"hides both sidebars", "app/view_policy.rs::the_canvas_sidebars_show_on_the_model_tab_only"),
+    ("zoomTiers", r"falls back to shown when storage", "app/view_policy.rs::show_labels_defaults_to_shown_and_round_trips"),
+    ("units", r"preset names match", "app/units.rs (preset tables)"),
 ]
 
 # --------------------------------------------------------------------------- e2e (Playwright)

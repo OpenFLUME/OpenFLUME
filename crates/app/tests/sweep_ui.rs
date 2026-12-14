@@ -945,3 +945,8 @@ fn json_export_names_option_values_by_id_and_label() {
     assert_eq!(v["variants"][1]["value"], "ofhc-copper");
     assert_eq!(v["variants"][1]["valueLabel"], "OFHC copper");
 }
+
+#[test]
+fn returns_undefined_when_nothing_is_sweepable() {
+    assert!(preselect_target(&[], &Selection::None).is_none());
+}
