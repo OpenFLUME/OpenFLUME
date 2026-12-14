@@ -5,13 +5,14 @@ browser (wasm via trunk). It is the Rust port of `src/ui` (the React app); the
 behavioural specification is `docs/dev/ui-inventory.md` (referred to as "§n"
 below).
 
-**Status: Phases A and C.** The architecture, the UI-agnostic state, the model
-editor, the custom component library (with trust, authoring and import), the 3D
-physical-layout view and formula-field parity are done. Solving, results,
-charts, sweeps and run history are designed for (the store keeps the staleness
-and document-token hooks they need, and the run preflight and provenance hash
-are already in `state`) but not implemented: the Run button is disabled and the
-Sweep and Results tabs are placeholders.
+**Status: Phases A, B and C.** The architecture, the UI-agnostic state, the
+model editor, the custom component library (with trust, authoring and import),
+the 3D physical-layout view and formula-field parity (A, C) and now running
+solves and the whole results experience (B) are done: Run / Cancel with live
+progress, the Results tab (plots, charts, tables, findings, solver diary, run
+history), colour-by-result, the time scrubber, inspect mode and the
+`.runs.json` sidecar. Parameter sweeps are the remaining phase; the Sweep tab is
+a placeholder (the run infrastructure is generic so sweeps can reuse it).
 
 ```
 cargo run -p openflume-app                         # native
@@ -54,6 +55,13 @@ is valid) is unit-tested without a window.
 | `formula_chip_edit`, `formula_browser_layout` | Chip validity and atomic chip removal; the "Build a formula" popover placement (`FormulaExpressionEditor.tsx`, `formulaBrowserLayout.ts`). |
 | `examples`, `example_link`, `problem_templates` | Examples embedded with `include_str!` from `examples/*.fn` (indexed by `examples/index.json`), startup links, new-model templates. |
 | `persistence` | `Storage` trait, key names, `Prefs`. |
+| `solve`, `solver_runner`, `run_controller` | What crosses the solver boundary (`workerProtocol.ts`: jobs, throttled progress, results, JSON messages) and `execute_solve`; the job queue `SolverRunner` with its `SolveBackend`s (`workerClient.ts`); the run orchestration with variant ownership and the document-token guard (`runController.ts`). See "Running solves". |
+| `run_history`, `runs_file`, `run_diary_session`, `run_discard`, `run_comparison` | Run records and the per-variant ring buffer cap, baseline compatibility (`runHistory.ts`); the `.runs.json` sidecar and storage mirror (`runsFile.ts`); the diary lifecycle (`runDiarySession.ts`); discard copy; the comparison CSV. |
+| `convergence_diary`, `diary_presentation` | The bounded, deterministic convergence diary (`convergenceDiary.ts`) and its labels / exports (`diaryPresentation.ts`). |
+| `channels`, `channel_views`, `channel_explorer`, `channel_export`, `csv` | The channel registry, keys, inventory and resolution (`channels.ts`; keys are interchangeable with the TypeScript app's); the 13 aggregate presets (`channelViews.ts`); value formatting and search (`channelExplorer.ts`); channel CSV and filenames (`channelContext.ts`, `csv.ts`). |
+| `result_plots`, `plot_series`, `plot_view`, `flow_path`, `chart_math`, `chart_export` | The plot model, axis rules and overlays (`resultPlots.ts`, `plotSeries.ts`, the composition half of `ResultPlots.tsx`); flow paths and profiles (`flowPath.ts`); series colours (`chartMath.ts`); chart CSV / SVG. |
+| `color_data`, `canvas_readouts`, `selection_inspect`, `analysis_shell`, `result_tables` | Colour ramps, legend domains and result snapshots (`colorData.ts`); the values written under element names; inspect mode (`selectionInspect.ts`); the run strip (`analysisShell.ts`); the result tables and time-series CSV (`ResultsPanel.tsx`). |
+| `store/results` | The results half of `store.ts`: displayed result, ring buffer, selection, baseline, live trajectory, plots, colour-by, time index, the storage mirror. |
 
 **One invariant ties the store together.** The store holds the *base* network
 (what is saved) and the active variant. `config` is the base with the active
@@ -103,6 +111,72 @@ buffers). It implements `eframe::App`.
 * `setup/`: Solver, Physics, Fluids, Species, Units, Extensibility.
 * `palette`, `dialogs`, `model_views`: command palette (Ctrl/Cmd+K), confirm /
   new-model / repeat / split / issues dialogs, Model Text and Model Table.
+* `results/`: the Results tab (`mod` banners, run strip, disclosures; `plots`
+  tabs, channel picker, axis / path / compare controls; `chart` the
+  `egui_plot` charts; `tables`; `diary`; `history`; `findings`).
+  `canvas/result_panels` is the colour legend, time scrubber and inspect panel.
+
+## Running solves
+
+`StudioApp` owns a `RunController` over a `SolverRunner`; the platform supplies
+the `SolveBackend` (`Platform::solver_backend(wake)`), so the whole run path is
+UI-agnostic and tested with a synchronous or scripted backend.
+
+| backend | where the solve runs | cancel |
+| --- | --- | --- |
+| native `ThreadBackend` | one `std::thread` (64 MiB stack) per job; events through an `mpsc` channel, the UI is woken on every event | cooperative: the solver's `CancelToken` is checked once per Newton iteration, so a cancelled transient returns its **partial trajectory** (kept for the "Cancelled at t = …" banner) |
+| web `WorkerBackend` | a dedicated **Web Worker** running this crate's own wasm (`openflume-worker`, built by trunk with `data-type="worker"`); config and messages are JSON strings | hard stop: the worker is terminated and respawned on the next run, as the TypeScript app did; the partial data is the last live progress report |
+| `InlineBackend` | the calling thread, to completion inside `submit` | none; used by tests and the headless UI harness |
+
+**Why a worker on the web, and not time slices.** The solver is a blocking
+synchronous call: it cannot be suspended halfway and resumed from a `spawn_local`
+task, so "chunking" a solve on the page's thread would need the numerics rewritten
+as a resumable state machine. A second thread is the only way to keep the page
+responsive, and on the web that is a Worker. Tradeoffs: the wasm module (solver
+and EOS tables, ~10 MiB in a debug build) is downloaded and instantiated a second
+time; a solve pays one JSON round trip of config and result (`NaN` travels as
+`null` and reads back as `NaN`); and the worker is created lazily on the first
+Run, so the first solve of a page pays the instantiation (a request posted before
+the worker's `onmessage` exists is lost, hence the `Ready` handshake in
+`WorkerBackend`). Verified in a browser: Run → progress → results, and a second
+run on the reused worker.
+
+**Run rules** (`run_controller`, port of `runController.ts`): one run at a time;
+preflight (`prepare_run_config`: trust, local-component embedding, validation)
+before any diary exists; the owner (variant id, document token) is captured with
+the config snapshot, so a completion is filed under the variant it STARTED from
+(shown only when that variant is still active) and dropped when the document was
+replaced; Cancel finalises a partial CANCELLED diary and never files a record.
+Progress is throttled to 10 Hz inside `execute_solve`, and a transient report
+carries the trajectory so far for the live charts. The queue is generic (a
+config and a mode): the sweep phase submits its variant solves through the same
+`SolverRunner`.
+
+## Results
+
+* **Store** (`store/results`): the displayed result belongs to the variant that
+  produced it (a variant switch clears it); runs are a ring buffer capped at 10
+  **per variant**; a dropped baseline is cleared; every change to history is
+  mirrored to storage (`fluids-network-runs-v1`, removed when empty) and a reload
+  reattaches the runs of the same document token and lands on the newest.
+  Staleness of a selected run is judged against that run's own variant.
+* **Plots**: a plot is an x axis and channels. Time plots draw one series per
+  channel; spatial axes (station along a flow path, position X/Y/Z, element
+  order) draw one line per quantity across the network, one stacked chart per
+  quantity sharing the x axis. The pinned baseline and up to four compared runs
+  overlay dashed in the mirrored channel's colour, each resolved against its own
+  captured config and interpolated onto the primary grid (no extrapolation).
+* **Charts** are `egui_plot`: drag pans, Ctrl + scroll zooms, a **secondary**-
+  button drag box-zooms (the TypeScript chart box-zoomed on a primary drag; a
+  plot widget must pan on it), double-click or Reset zoom returns to the full
+  range, hover shows the nearest sample of every visible series, a click sets the
+  time cursor, ←/→/Home/End move it. The legend toggles series and locates the
+  element on the canvas.
+* **Exports**: channel CSV (this plot / all channels, display units, provenance),
+  chart CSV and **SVG** (dark and light), table CSV, the time-series CSV, the
+  comparison CSV, the diary as JSON / text, the `.runs.json` sidecar (shared
+  with the TypeScript app: the file format and the channel keys are identical).
+  **PNG** chart export is not ported.
 
 ## Autosave policy (§16.7)
 
@@ -119,8 +193,10 @@ toolbar.
    block it and show in the health pill. Syntax, decode and reference errors
    reject the load atomically and leave the open model untouched.
 3. **Discard confirmations are kept.**
-4. **The run cap stays per variant** (applies with the run phase).
-5. Sweep locking and 6. cooperative cancel: belong to the solver phases.
+4. **The run cap stays per variant** (10).
+5. Sweep locking: belongs to the sweep phase. 6. **Cooperative cancel**: native
+   cancels through the solver's `CancelToken` and keeps the partial trajectory;
+   the web build terminates its worker (see "Running solves").
 7. **Write-through autosave** (above).
 8. **Schedule paste**: a paste text box on the schedule editor instead of a
    direct clipboard read. Canvas copy/paste uses the egui clipboard.
@@ -129,8 +205,10 @@ toolbar.
     over existing work.
 11. **Companion component library: replaced by the platform library** (see
     "Custom component library" below).
-12. **Results mirror**: deferred to the results phase.
-13. **Load is an undo step** but does not restore runs (there are none yet).
+12. **Results mirror**: done (`store/results`, the storage mirror keyed on the
+    document token).
+13. **Load is an undo step** but does not restore runs: a new document starts
+    with no runs; the `.runs.json` sidecar is imported through Load.
 
 Other deliberate differences from the TypeScript app:
 
@@ -215,23 +293,24 @@ does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
 | 1 | Shell: toolbar, outline, workspace tabs, command palette, health pill | done. Run is a disabled placeholder; Docs opens the site |
 | 2.1–2.7, 2.9, 2.10, 2.14, 2.16 | Canvas: rail, node placement, branch / conductor connect, selection and marquee, duplicate / repeat / split, labels and zoom tiers, notes, grid and snapping, subnetworks, hints, view options | done. Ghost ports in subnetwork tabs are parked within 220 px of the member centroid |
 | 2.8 | 3D / physical layout view | done: toggle, presets, orbit, pan, triad, readout, depth fade |
-| 2.11–2.13 | Colour by result, time scrubber, inspect mode | deferred (need results) |
+| 2.11–2.13 | Colour by result (picker, ramps, legend with min / max sliders and reset, initial-values note), time scrubber (play / pause / step / slider, `Slider` keys), inspect mode and the "Selected properties" panel, result readouts under element names | done |
 | 2.15 | P&ID glyphs | simple painted glyphs for each component family |
 | 3 | Property editing: every entity and component type, multi-selection, unit-aware and formula fields, schedules, solid property specs, convection model | done. Reacting junctions are a read-only summary plus Remove. The component authoring dialog (§3.10) is done (see above); formula fields: see "Other deliberate differences" |
 | 4 | Model Text (bidirectional sync, line-attributed errors) and Model Table | done |
 | 5 | Setup: Solver, Physics, Fluids, Species, Units, Extensibility | done |
-| 6–8 | Running, Results, Sweeps | deferred; placeholders |
-| 9 | Variants: create, switch, rename, duplicate, delete, override marks, edits routed to the patch | done. Per-variant runs / sweeps are deferred |
-| 10 | Persistence, files, sessions | New / Load / Save `.fn`, autosave, document token, dirty tracking, the provenance hash and trusted-source storage. Results mirror and run files are deferred (need results) |
+| 6 | Running | done: toolbar Run / Cancel / progress, palette commands, preflight, thread and web-worker backends, ownership and document-token guard |
+| 7 | Results | done: explorer header with run selector, plots (tabs, rename, axis, path, compare overlays, channel picker with presets), interactive charts, findings, run details, result tables, solver diary, run history with baseline pinning, exports. Not ported: PNG chart export, the focus-context graph and path schematic of `channelContext.ts`, the aggregate chart / row composition of `channelViews.ts` (unused by the UI) |
+| 8 | Sweeps | deferred; placeholder (Analysis parts of §8 are the Results tab) |
+| 9 | Variants: create, switch, rename, duplicate, delete, override marks, edits routed to the patch | done, with per-variant runs (a variant switch clears the displayed result, deleting a variant drops its runs); sweeps deferred |
+| 10 | Persistence, files, sessions | New / Load / Save `.fn`, autosave, document token, dirty tracking, the provenance hash and trusted-source storage; the results mirror, Save writing `<name>.runs.json` beside the model, Load sniffing a runs sidecar and importing it (no confirmation), results discard with confirmation |
 | 11 | Examples, templates, links | done (`--example`, `#example=`) |
 | 12 | Custom component library | done (see "Custom component library"); no companion server: the platform supplies the library |
-| 13 | Shortcuts | Ctrl/Cmd+K, Z, Shift+Z, D, S, `\`, Delete, copy/paste on the canvas; Run / cancel shortcuts arrive with the solver |
+| 13 | Shortcuts | Ctrl/Cmd+K, Z, Shift+Z, D, S, `\`, Delete, copy/paste on the canvas; Run and Cancel through the palette (the TypeScript app has no Run shortcut); chart ←/→/Home/End; scrubber and legend sliders take the arrow keys |
 | 14, 15 | Invariants and constants | state tests; constants live next to the code that uses them |
 
-`core::validate::validate_network` is currently a stub that returns no
-issues, and `validate_references` does not check node → group references.
-The health pill and error → element matching are tested against synthetic
-issue strings; real validation findings will appear once core implements it.
+The run preflight now uses core's real `validate_network`: an empty model, or
+one without a boundary, is blocked with its validation errors (a "Run failed —
+…" banner on the Results tab, no diary).
 
 ## Tests
 
@@ -241,7 +320,7 @@ issue strings; real validation findings will appear once core implements it.
 | File | Ports |
 | --- | --- |
 | `format`, `units` | `format.test.ts`, `units.test.ts` |
-| `store_actions` | model-editing half of `storeActions.test.ts` (run-history cases belong to the results phase) |
+| `store_actions` | model-editing half of `storeActions.test.ts` |
 | `repeat_selection` | UI half of `repeatGuardParity`, pure parts of `repeatStore`, `repeatDialog`, `splitPipeDialog` |
 | `formula_completion` | `formulaCompletion.test.ts` |
 | `canvas_geometry` | `canvasGeometry`, `canvasLayout`, `connectionRules`, `connectionGeometry` |
@@ -254,4 +333,13 @@ issue strings; real validation findings will appear once core implements it.
 | `formula_chips` | `formulaBrowserLayout.test.ts`, `isFormulaChipValid` of `formulaExpressionEditor.test.tsx`, the atomic chip-removal rule |
 | `shell_state` | `entitySummary`, live validation, health pill, error matching, clipboard, autosave and boot, `FileStorage` |
 | `ui_smoke` | the whole shell run headless through `egui_kittest` (every example, every inspector kind, every Setup section, palette, subnetwork tab, startup links), the library window and authoring dialog, load-time trust prompt, Save embedding, every example in the 3D view at every preset, the formula field's atomic Backspace and browser |
+| `convergence_diary` | `convergenceDiary.test.ts` and `diaryPresentation.test.ts` (all cases) |
+| `channels`, `channel_export`, `channel_views` | `channels.test.ts` (inventory, keys incl. a TypeScript-compatible key, resolution, filtering, defaults, capillary side tables), `csv.test.ts` and the CSV / filename half of `channelContext.test.ts`, `channelViews.test.ts` (registry, availability, preset channels, display sets) and `channelExplorer.test.ts` |
+| `flow_plots` | `flowPath.test.ts` (incl. the shipped examples solved for real), `plotSeries.test.ts`, `resultPlots.test.ts` |
+| `color_data` | `colorData.test.ts` (resolution, ramps, legend slider math, overrides, snapshot) |
+| `run_records` | `runHistory.test.ts`, the pure half of `runsFile.test.ts`, `runDiarySession.test.ts`, `selectionInspect.test.ts`, `analysisShell.test.tsx` (the view-model half) |
+| `run_controller` | `runController.test.ts` (ownership, document guard) plus the cancel / error / progress paths, per-variant ring buffer, the storage mirror, import, and real end-to-end runs of `tank-blowdown` and `three-pipe-junction` through the runner |
+| `solver_runner` | the runner rules with the scripted fake; the native thread backend with real solves (done, error, cooperative cancel returning the aborted partial trajectory); the worker JSON protocol |
+| `plot_view`, `result_tables`, `chart_math` | the plot composition (inventory → resampled overlays → display units → colours), the tables and CSVs, series colours and chart exports, against real solves |
+| `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, scrubber, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |
