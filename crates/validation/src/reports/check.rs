@@ -199,14 +199,25 @@ fn mask_time_columns(text: &str) -> String {
         }
         let cells: Vec<&str> = line.split('|').collect();
         if cells.iter().any(|c| c.contains("Solve time")) {
-            cols = cells.iter().enumerate().filter(|(_, c)| c.contains("Solve time")).map(|(i, _)| i).collect();
+            cols = cells
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.contains("Solve time"))
+                .map(|(i, _)| i)
+                .collect();
             out.push(line.to_string());
             continue;
         }
         let masked: Vec<String> = cells
             .iter()
             .enumerate()
-            .map(|(i, c)| if cols.contains(&i) { " ~ ".to_string() } else { (*c).to_string() })
+            .map(|(i, c)| {
+                if cols.contains(&i) {
+                    " ~ ".to_string()
+                } else {
+                    (*c).to_string()
+                }
+            })
             .collect();
         out.push(masked.join("|"));
     }

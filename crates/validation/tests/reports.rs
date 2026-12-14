@@ -59,11 +59,11 @@ report_test!(tank_pressurization, "tank-pressurization");
 report_test!(tank_transient, "tank-transient");
 report_test!(thermal, "thermal");
 report_test!(combustion, "combustion", slow: "slow: ~50 s (reacting-junction twin Newton iteration, wall-stack and startup solves)");
+report_test!(chilldown, "chilldown", slow: "slow: ~6 min (about 170 NBS 9264 chilldown solves on a thread pool)");
 report_test!(mrs, "mrs", slow: "slow: minutes (eleven panel-chain solve sets)");
 
 #[test]
 fn every_registered_report_has_a_test_or_is_listed() {
-    // chilldown has its own (slow) test in chilldown_report.rs once ported.
     for r in reports::list() {
         assert!(
             matches!(
@@ -89,6 +89,6 @@ fn every_registered_report_has_a_test_or_is_listed() {
     assert!(
         reports::list()
             .iter()
-            .all(|r| docs().join(r.output).exists() || r.name == "chilldown")
+            .all(|r| docs().join(r.output).exists())
     );
 }

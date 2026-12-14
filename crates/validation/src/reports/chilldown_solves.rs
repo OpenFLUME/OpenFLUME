@@ -53,7 +53,13 @@ pub struct SolveSpec {
 
 impl SolveSpec {
     pub fn new(id: &str, n: usize, dt_s: f64, end_time_s: f64) -> Self {
-        SolveSpec { id: id.to_string(), n, dt_s, end_time_s, ..Default::default() }
+        SolveSpec {
+            id: id.to_string(),
+            n,
+            dt_s,
+            end_time_s,
+            ..Default::default()
+        }
     }
 }
 
@@ -119,7 +125,10 @@ pub struct Conditions {
 
 pub fn spec_conditions(spec: &SolveSpec) -> Result<Conditions> {
     if is_table6(&spec.id) {
-        let p = nbs_chilldown_data().iter().find(|x| x.id == spec.id).unwrap();
+        let p = nbs_chilldown_data()
+            .iter()
+            .find(|x| x.id == spec.id)
+            .unwrap();
         return Ok(Conditions {
             driving_pressure_pa: p.driving_pressure.pa,
             inlet_temperature_k: if p.inlet_condition == InletCondition::Subcooled {
@@ -127,14 +136,26 @@ pub fn spec_conditions(spec: &SolveSpec) -> Result<Conditions> {
             } else {
                 None
             },
-            fluid_name: if p.fluid == ChilldownFluid::Lh2 { PARA_H2 } else { "Nitrogen" },
+            fluid_name: if p.fluid == ChilldownFluid::Lh2 {
+                PARA_H2
+            } else {
+                "Nitrogen"
+            },
         });
     }
     let run = get_trace_run(&spec.id)?;
     Ok(Conditions {
         driving_pressure_pa: run.driving_pressure.pa,
-        inlet_temperature_k: if run.inlet_condition == LiquidState::Subcooled { Some(run.inlet_liquid_temp_k) } else { None },
-        fluid_name: if run.fluid == RunFluid::Lh2 { PARA_H2 } else { "Nitrogen" },
+        inlet_temperature_k: if run.inlet_condition == LiquidState::Subcooled {
+            Some(run.inlet_liquid_temp_k)
+        } else {
+            None
+        },
+        fluid_name: if run.fluid == RunFluid::Lh2 {
+            PARA_H2
+        } else {
+            "Nitrogen"
+        },
     })
 }
 
@@ -149,8 +170,15 @@ pub fn build_spec_config(spec: &SolveSpec) -> Result<NetworkConfig> {
         length: Some(NBS_CHILLDOWN_RIG.length_m),
         driving_pressure: Some(c.driving_pressure_pa),
         outlet_pressure: Some(spec.outlet_pa.unwrap_or(NBS_OUTLET_PRESSURE_PA)),
-        longitudinal_inertia: Some(spec.inertia.unwrap_or(NBS_LINE_FLOW_MODEL.longitudinal_inertia)),
-        fluid_name: Some(spec.fluid_name.clone().unwrap_or_else(|| c.fluid_name.to_string())),
+        longitudinal_inertia: Some(
+            spec.inertia
+                .unwrap_or(NBS_LINE_FLOW_MODEL.longitudinal_inertia),
+        ),
+        fluid_name: Some(
+            spec.fluid_name
+                .clone()
+                .unwrap_or_else(|| c.fluid_name.to_string()),
+        ),
         inlet_temperature: c.inlet_temperature_k,
         initial_temperature: spec.initial_k,
         correlation_model: spec.correlation,
@@ -196,22 +224,40 @@ fn diagnose(cfg: &NetworkConfig, res: &TransientResult) -> Result<SolveDiag> {
     let cv = serde_json::to_value(cfg).map_err(|e| Error::Network(e.to_string()))?;
     let t = &res.times;
     let n = t.len();
-    let conds_res = res.conductors.as_ref().ok_or_else(|| Error::Network("no conductor results".into()))?;
-    let solids_res = res.solid_nodes.as_ref().ok_or_else(|| Error::Network("no solid results".into()))?;
+    let conds_res = res
+        .conductors
+        .as_ref()
+        .ok_or_else(|| Error::Network("no conductor results".into()))?;
+    let solids_res = res
+        .solid_nodes
+        .as_ref()
+        .ok_or_else(|| Error::Network("no solid results".into()))?;
     let nodes_v = &cv["nodes"];
-    let convs: Vec<&Value> = cv["conductors"].as_array().unwrap().iter().filter(|c| c["id"].as_str().unwrap().starts_with("conv")).collect();
+    let convs: Vec<&Value> = cv["conductors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["id"].as_str().unwrap().starts_with("conv"))
+        .collect();
     let mut by_phase: BTreeMap<String, f64> = BTreeMap::new();
     for c in &convs {
         let hr = &conds_res[c["id"].as_str().unwrap()].heat_rate;
         let from = c["from"].as_str().unwrap();
-        let fluid_id = if find(nodes_v, from).is_some() { from } else { c["to"].as_str().unwrap() };
+        let fluid_id = if find(nodes_v, from).is_some() {
+            from
+        } else {
+            c["to"].as_str().unwrap()
+        };
         let phases = res.nodes[fluid_id].phase.as_ref();
         let boundary = find(nodes_v, fluid_id).unwrap()["type"] == "boundary";
         for k in 1..n {
             let cls = if boundary {
                 "boundary".to_string()
             } else {
-                phases.and_then(|p| p.get(k)).and_then(|p| p.clone()).unwrap_or_else(|| "unknown".into())
+                phases
+                    .and_then(|p| p.get(k))
+                    .and_then(|p| p.clone())
+                    .unwrap_or_else(|| "unknown".into())
             };
             *by_phase.entry(cls).or_insert(0.0) -= hr[k] * (t[k] - t[k - 1]);
         }
@@ -266,7 +312,11 @@ fn diagnose(cfg: &NetworkConfig, res: &TransientResult) -> Result<SolveDiag> {
             continue;
         }
         let h = &res.nodes[nd["id"].as_str().unwrap()];
-        let u = h.properties.internal_energy.as_ref().ok_or_else(|| Error::Network("no internal energy".into()))?;
+        let u = h
+            .properties
+            .internal_energy
+            .as_ref()
+            .ok_or_else(|| Error::Network("no internal energy".into()))?;
         let vol = nd["volume"].as_f64().unwrap();
         let uk = |k: usize| h.density[k] * u[k] * vol;
         d_u += uk(n - 1) - uk(0);
@@ -274,9 +324,15 @@ fn diagnose(cfg: &NetworkConfig, res: &TransientResult) -> Result<SolveDiag> {
     let last_wall = &walls[walls.len() - 1];
     let last_conv = convs.iter().find(|c| c["to"] == last_wall["id"]).unwrap();
     let from = last_conv["from"].as_str().unwrap();
-    let end_id = if find(nodes_v, from).is_some() { from } else { last_conv["to"].as_str().unwrap() };
+    let end_id = if find(nodes_v, from).is_some() {
+        from
+    } else {
+        last_conv["to"].as_str().unwrap()
+    };
     let nd = &res.nodes[end_id];
-    let x = find(nodes_v, end_id).unwrap()["position"]["x"].as_f64().unwrap_or(f64::NAN);
+    let x = find(nodes_v, end_id).unwrap()["position"]["x"]
+        .as_f64()
+        .unwrap_or(f64::NAN);
     let lc = &conds_res[last_conv["id"].as_str().unwrap()];
     Ok(SolveDiag {
         wall_heat_by_phase_j: by_phase,
@@ -290,11 +346,29 @@ fn diagnose(cfg: &NetworkConfig, res: &TransientResult) -> Result<SolveDiag> {
             id: end_id.to_string(),
             x_m: x,
             temperature_k: nd.temperature.clone(),
-            quality: nd.quality.clone().map(|q| q.into_iter().map(|v| if v.is_finite() { Some(v) } else { None }).collect()).unwrap_or_else(|| vec![None; n]),
-            phase: nd.phase.clone().map(|p| p.into_iter().map(|s| s.unwrap_or_else(|| "unknown".into())).collect()).unwrap_or_else(|| vec!["unknown".into(); n]),
+            quality: nd
+                .quality
+                .clone()
+                .map(|q| {
+                    q.into_iter()
+                        .map(|v| if v.is_finite() { Some(v) } else { None })
+                        .collect()
+                })
+                .unwrap_or_else(|| vec![None; n]),
+            phase: nd
+                .phase
+                .clone()
+                .map(|p| {
+                    p.into_iter()
+                        .map(|s| s.unwrap_or_else(|| "unknown".into()))
+                        .collect()
+                })
+                .unwrap_or_else(|| vec!["unknown".into(); n]),
             pressure_pa: nd.pressure.clone(),
             h_w_m_k: lc.heat_transfer_coeff.clone().unwrap_or_default(),
-            wall_temperature_k: solids_res[last_wall["id"].as_str().unwrap()].temperature.clone(),
+            wall_temperature_k: solids_res[last_wall["id"].as_str().unwrap()]
+                .temperature
+                .clone(),
             heat_rate_w: lc.heat_rate.clone(),
         },
     })
@@ -331,7 +405,9 @@ pub fn run_solve(spec: &SolveSpec, limit_s: Option<f64>) -> SolveOut {
         let res = solve_transient(
             &cfg,
             TransientOptions {
-                should_abort: limit_s.map(|l| Box::new(move || t0.elapsed().as_secs_f64() > l) as Box<dyn Fn() -> bool>),
+                should_abort: limit_s.map(|l| {
+                    Box::new(move || t0.elapsed().as_secs_f64() > l) as Box<dyn Fn() -> bool>
+                }),
                 ..Default::default()
             },
         )
@@ -344,16 +420,41 @@ pub fn run_solve(spec: &SolveSpec, limit_s: Option<f64>) -> SolveOut {
         Ok(SolveOut {
             spec: spec.clone(),
             converged: res.converged && !aborted,
-            stopped_at_s: if aborted { res.times.last().copied() } else { None },
-            stalled_steps: sr.iter().enumerate().filter(|(_, x)| **x > 0.01).map(|(i, _)| i).collect(),
+            stopped_at_s: if aborted {
+                res.times.last().copied()
+            } else {
+                None
+            },
+            stalled_steps: sr
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| **x > 0.01)
+                .map(|(i, _)| i)
+                .collect(),
             wall_s: t0.elapsed().as_secs_f64(),
             failed: None,
             times_s: res.times.clone(),
-            wall_x_m: wall_ids.iter().map(|s| pos_x(s).unwrap_or_else(|| s["x"].as_f64().unwrap())).collect(),
-            wall_traces_k: wall_ids.iter().map(|s| solids[s["id"].as_str().unwrap()].temperature.clone()).collect(),
-            fluid_x_m: node_ids.iter().map(|n| pos_x(n).unwrap_or_else(|| n["x"].as_f64().unwrap())).collect(),
-            pressure_traces_pa: node_ids.iter().map(|n| res.nodes[n["id"].as_str().unwrap()].pressure.clone()).collect(),
-            diag: if spec.diag { Some(diagnose(&cfg, &res)?) } else { None },
+            wall_x_m: wall_ids
+                .iter()
+                .map(|s| pos_x(s).unwrap_or_else(|| s["x"].as_f64().unwrap()))
+                .collect(),
+            wall_traces_k: wall_ids
+                .iter()
+                .map(|s| solids[s["id"].as_str().unwrap()].temperature.clone())
+                .collect(),
+            fluid_x_m: node_ids
+                .iter()
+                .map(|n| pos_x(n).unwrap_or_else(|| n["x"].as_f64().unwrap()))
+                .collect(),
+            pressure_traces_pa: node_ids
+                .iter()
+                .map(|n| res.nodes[n["id"].as_str().unwrap()].pressure.clone())
+                .collect(),
+            diag: if spec.diag {
+                Some(diagnose(&cfg, &res)?)
+            } else {
+                None
+            },
         })
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(go)) {
@@ -379,10 +480,24 @@ pub fn run_solve_jobs(
     log: &(dyn Fn(&str) + Sync),
 ) -> BTreeMap<String, SolveOut> {
     let weight = |s: &SolveSpec| {
-        (s.end_time_s / s.dt_s) * ((s.n + 1) as f64).powf(1.5) * if s.id.contains("LN2") || ["fig10", "fig11", "fig12", "fig13", "fig14"].iter().any(|f| s.id.contains(f)) { 1.5 } else { 1.0 }
+        (s.end_time_s / s.dt_s)
+            * ((s.n + 1) as f64).powf(1.5)
+            * if s.id.contains("LN2")
+                || ["fig10", "fig11", "fig12", "fig13", "fig14"]
+                    .iter()
+                    .any(|f| s.id.contains(f))
+            {
+                1.5
+            } else {
+                1.0
+            }
     };
     let mut order: Vec<&SolveJob> = jobs.iter().collect();
-    order.sort_by(|a, b| weight(&b.spec).partial_cmp(&weight(&a.spec)).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|a, b| {
+        weight(&b.spec)
+            .partial_cmp(&weight(&a.spec))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let queue = Mutex::new(order.into_iter().rev().collect::<Vec<_>>());
     let results = Mutex::new(BTreeMap::new());
     std::thread::scope(|s| {
@@ -395,11 +510,13 @@ pub fn run_solve_jobs(
                     log(&format!(
                         "  {}: {} ({:.0} s)",
                         job.key,
-                        out.failed.clone().unwrap_or_else(|| match out.stopped_at_s {
-                            Some(t) => format!("stopped at t = {t:.1} s"),
-                            None if out.converged => "ok".into(),
-                            None => "not converged".into(),
-                        }),
+                        out.failed
+                            .clone()
+                            .unwrap_or_else(|| match out.stopped_at_s {
+                                Some(t) => format!("stopped at t = {t:.1} s"),
+                                None if out.converged => "ok".into(),
+                                None => "not converged".into(),
+                            }),
                         out.wall_s
                     ));
                     results.lock().unwrap().insert(job.key.clone(), out);

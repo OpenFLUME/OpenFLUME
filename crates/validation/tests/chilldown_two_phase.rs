@@ -11,7 +11,8 @@ use openflume_validation::nbs_initial_temperature::initial_wall_temperature_for_
 use support::{assert_json_close, to_json};
 
 fn golden_cfg(id: &str) -> serde_json::Value {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../core/tests/golden/builders/{id}.fn"));
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../core/tests/golden/builders/{id}.fn"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let parsed = parse_text(&text);
     assert!(parsed.errors.is_empty(), "{id}: {:?}", parsed.errors);
@@ -28,11 +29,29 @@ fn default_and_plain_option_sets() {
     check("chilldown2p-default", ChilldownOptions::default());
     check(
         "chilldown2p-n3-l60.96-p0.4257e6-dt10-end300",
-        ChilldownOptions { segments: Some(3), length: Some(60.96), driving_pressure: Some(425700.0), outlet_pressure: Some(101325.0), dt: Some(10.0), end_time: Some(300.0), time_stepping: Some("fixed"), ..Default::default() },
+        ChilldownOptions {
+            segments: Some(3),
+            length: Some(60.96),
+            driving_pressure: Some(425700.0),
+            outlet_pressure: Some(101325.0),
+            dt: Some(10.0),
+            end_time: Some(300.0),
+            time_stepping: Some("fixed"),
+            ..Default::default()
+        },
     );
     check(
         "chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
-        ChilldownOptions { segments: Some(4), length: Some(60.96), driving_pressure: Some(516900.0), outlet_pressure: Some(101325.0), dt: Some(15.0), end_time: Some(300.0), time_stepping: Some("fixed"), ..Default::default() },
+        ChilldownOptions {
+            segments: Some(4),
+            length: Some(60.96),
+            driving_pressure: Some(516900.0),
+            outlet_pressure: Some(101325.0),
+            dt: Some(15.0),
+            end_time: Some(300.0),
+            time_stepping: Some("fixed"),
+            ..Default::default()
+        },
     );
 }
 
@@ -41,24 +60,54 @@ fn legacy_layout_subcooled_and_correlation_variants() {
     check(
         "chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
         ChilldownOptions {
-            segments: Some(3), length: Some(60.96), driving_pressure: Some(597982.27461), outlet_pressure: Some(101325.0),
-            outlet_temperature: Some(300.0), initial_temperature: Some(300.0), inlet_temperature: Some(76.0),
-            outlet_wall_coupling: Some("upwind"), dt: Some(10.0), end_time: Some(200.0), time_stepping: Some("fixed"),
+            segments: Some(3),
+            length: Some(60.96),
+            driving_pressure: Some(597982.27461),
+            outlet_pressure: Some(101325.0),
+            outlet_temperature: Some(300.0),
+            initial_temperature: Some(300.0),
+            inlet_temperature: Some(76.0),
+            outlet_wall_coupling: Some("upwind"),
+            dt: Some(10.0),
+            end_time: Some(200.0),
+            time_stepping: Some("fixed"),
             ..Default::default()
         },
     );
     let base = |fluid: &str, corr: &'static str| ChilldownOptions {
-        segments: Some(2), length: Some(6.0), driving_pressure: Some(516900.0), outlet_pressure: Some(101325.0),
-        outlet_temperature: Some(300.0), initial_temperature: Some(300.0), fluid_name: Some(fluid.into()),
-        outlet_wall_coupling: Some("upwind"), correlation_model: Some(corr), dt: Some(2.5), end_time: Some(5.0),
-        time_stepping: Some("fixed"), ..Default::default()
+        segments: Some(2),
+        length: Some(6.0),
+        driving_pressure: Some(516900.0),
+        outlet_pressure: Some(101325.0),
+        outlet_temperature: Some(300.0),
+        initial_temperature: Some(300.0),
+        fluid_name: Some(fluid.into()),
+        outlet_wall_coupling: Some("upwind"),
+        correlation_model: Some(corr),
+        dt: Some(2.5),
+        end_time: Some(5.0),
+        time_stepping: Some("fixed"),
+        ..Default::default()
     };
-    check("chilldown2p-n2-l6-ttwf-dt2.5-end5", base("Nitrogen", "ttWf"));
-    check("chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5", ChilldownOptions { fluid_front: Some(true), ..base("Nitrogen", "ttWf") });
+    check(
+        "chilldown2p-n2-l6-ttwf-dt2.5-end5",
+        base("Nitrogen", "ttWf"),
+    );
+    check(
+        "chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5",
+        ChilldownOptions {
+            fluid_front: Some(true),
+            ..base("Nitrogen", "ttWf")
+        },
+    );
     check(
         "chilldown2p-n3-lh2-darr-hartwig-p74.97psia-dt5-end150",
         ChilldownOptions {
-            segments: Some(3), length: Some(60.96), driving_pressure: Some(516899.9542688049), dt: Some(5.0), end_time: Some(150.0),
+            segments: Some(3),
+            length: Some(60.96),
+            driving_pressure: Some(516899.9542688049),
+            dt: Some(5.0),
+            end_time: Some(150.0),
             ..base("ParaHydrogen", "darrHartwig")
         },
     );
@@ -87,15 +136,46 @@ fn nbs_validation_layout_with_inlet_restriction_and_inertia() {
             ..Default::default()
         }
     };
-    check("chilldown2p-nbs-satLN2-P86.73-flow-n3-end60", nbs("satLN2-P86.73", true, 60.0));
-    check("chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60", nbs("satLN2-P86.73", false, 60.0));
-    check("chilldown2p-nbs-subLN2-P61.74-flow-n3-end60", nbs("subLN2-P61.74", true, 60.0));
-    check("chilldown2p-nbs-subLN2-P74.97-flow-n3-end100", nbs("subLN2-P74.97", true, 100.0));
+    check(
+        "chilldown2p-nbs-satLN2-P86.73-flow-n3-end60",
+        nbs("satLN2-P86.73", true, 60.0),
+    );
+    check(
+        "chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60",
+        nbs("satLN2-P86.73", false, 60.0),
+    );
+    check(
+        "chilldown2p-nbs-subLN2-P61.74-flow-n3-end60",
+        nbs("subLN2-P61.74", true, 60.0),
+    );
+    check(
+        "chilldown2p-nbs-subLN2-P74.97-flow-n3-end100",
+        nbs("subLN2-P74.97", true, 100.0),
+    );
 }
 
 #[test]
 fn invalid_options_are_errors() {
-    assert!(build_chilldown_two_phase(&ChilldownOptions { fluid_front: Some(true), ..Default::default() }).is_err());
-    assert!(build_chilldown_two_phase(&ChilldownOptions { inlet_restriction_k: Some(2.0), ..Default::default() }).is_err());
-    assert!(build_chilldown_two_phase(&ChilldownOptions { inlet_wall_coupling: Some("downwind"), segments: Some(1), ..Default::default() }).is_err());
+    assert!(
+        build_chilldown_two_phase(&ChilldownOptions {
+            fluid_front: Some(true),
+            ..Default::default()
+        })
+        .is_err()
+    );
+    assert!(
+        build_chilldown_two_phase(&ChilldownOptions {
+            inlet_restriction_k: Some(2.0),
+            ..Default::default()
+        })
+        .is_err()
+    );
+    assert!(
+        build_chilldown_two_phase(&ChilldownOptions {
+            inlet_wall_coupling: Some("downwind"),
+            segments: Some(1),
+            ..Default::default()
+        })
+        .is_err()
+    );
 }

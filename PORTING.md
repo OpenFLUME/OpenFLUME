@@ -408,13 +408,28 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
 - **Models**: `reports::models` loads the example / builder configurations the scripts import from `src/ui/examples.ts`
   from `examples/*.fn` and `crates/core/tests/golden/builders/*.fn` (the TS builders' option sets used by the reports).
 - **Comparison with the TypeScript output** (`scripts/rust-port/diff-report.sh`, `svg-diff.mjs`; fresh TS run vs Rust run,
-  same machine): eleven reports are **byte-identical markdown** except for (a) residuals at the solver's round-off floor
-  that are printed in scientific notation (`4.7e-14 %` vs `5.9e-14 %`, `2.51e-13` vs `1.29e-13`, `1.8e-14 %` vs `3.6e-14 %`:
-  different last-digit rounding of an iterative solve; the gates they belong to are 1e-6…1e-3) and (b) one wall-clock
-  sentence (thermal: sweep "about 26 s" → "5 s"). No gate flipped, no number outside its stated tolerance. Figures: markup
-  identical, coordinates within 7e-11 px (worst 2.3e-5 px for the solver-noise-limited ones). Findings: **none**
-  (no Rust port bug or heos/EOS difference surfaced by the report cases; the choked-flow, Hord, MRS-free real-fluid cases
-  agree to every printed digit).
+  same machine). **Twelve of the thirteen reports are byte-identical markdown** except for (a) residuals at the solver's
+  round-off floor printed in scientific notation (`4.7e-14 %` vs `5.9e-14 %`, `2.51e-13` vs `1.29e-13`, `1.8e-14 %` vs
+  `3.6e-14 %`: different last-digit rounding of an iterative solve; the gates they belong to are 1e-6…1e-3) and (b)
+  wall-clock statements (thermal sweep "about 26 s" → "5 s"; MRS solve-time column and "187.5 s of solver time" → 52.6 s).
+  No gate flipped, no number outside its stated tolerance. Figures: markup identical, coordinates within 7e-11 px (worst
+  2.3e-5 px). **Chilldown**: the 4 saturated-LN₂ and 5 LH₂ (saturated and subcooled) rows, the traces of the saturated and
+  LH₂ runs and every statistic that does not involve subcooled LN₂ agree to ≤ 0.1 percentage point (± one printed digit); the
+  **subcooled-LN₂ rows differ** (FINDING 1 below), which also changes a few summary sentences (mean absolute error of the
+  N = 30 subset 22.9 % → 26.2 %, no TS "timed out" solve, different stalled-step counts, "the converged solves" list). The
+  solver-driven test cases of the validation crate pass (the shelf rows are report content, not a CI gate).
+- **FINDING 1 — subcooled-LN₂ chilldown is a bifurcation, not a port bug (evidence, not proof).** For `subLN2-P61.74`, N = 3,
+  Δt = 5 s the TypeScript solver and the Rust solver, given the *identical* configuration (config JSON dumped from the TS
+  builder; also verified equal to the Rust builder's output), agree to 1e-14…1e-12 relative in every node/branch/solid field,
+  with identical Newton and outer-iteration counts, until t ≈ 150–180 s; there the outlet node crosses the two-phase/liquid
+  handoff on the film-boiling shelf, a 1e-12 difference is amplified to O(1) (pressure 113 198 vs 101 618 Pa at step 43) and the
+  trajectories continue on different branches (knee 192.06 s TS vs 192.40 s Rust; the knee moves by 7.6 s when the initial wall
+  temperature changes by 0.025 K). The report's own text already states that these rows sit on the shelf and depend on
+  unpublished inputs. Reproduce with `examples/transient_perf` (`--out`) on the TS-dumped config and `examples/compare_transient`
+  (`--steps N` locates the divergence). Not fixed: the differing last digits come from libm/CoolProp-vs-heos rounding, which the
+  reports' stated tolerances (≥ 1e-6) are far above; making the shelf robust would be a solver change (out of scope).
+- **FINDING 2 — none for the other twelve reports.** No Rust port bug or heos/EOS difference surfaced (real-fluid cases —
+  choked-flow, Hord, LH₂ tank, MRS R21 — agree to every printed digit).
 - **`--check` mode** (`reports::check`): regenerate to a scratch directory and compare with the committed report. Everything
   that is not a number (prose, verdicts, table structure) must be identical; numbers compare within
   `max(rel·|x|, one unit of the last printed digit)` (`rel` = 1e-6 by default), and scientific-notation numbers below 1e-6
@@ -423,7 +438,13 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   `check` + the ignored slow tests weekly. Tests: `tests/reports.rs` (scientific tier; `combustion`, `mrs` `#[ignore]`d).
 - **Runtimes** (release, one machine; TS in parentheses): benchmarks 0.6 s (5), choked-flow 2.3 s (8), compressible 0.3 s (2),
   engine-balance 6.4 s (79), fluid-transient 0.2 s (1), hydraulics <0.1 s (0), microfluidics 0.2 s (1), tank-pressurization
-  <0.1 s (2), tank-transient <0.1 s (1), thermal 5 s (32), combustion 47 s (456).
+  <0.1 s (2), tank-transient <0.1 s (1), thermal 5 s (32), combustion 47 s (456), MRS 486 s (1257; 3 threads), chilldown ≈ 6 min on
+  8 threads (1771).
+- **Chilldown**: `chilldown_two_phase` is the port of `buildChilldownTwoPhase` (tested against the TS builder's output for every
+  option set of `crates/core/tests/golden/builders/chilldown2p-*.fn`); `reports::chilldown_solves` is `scripts/lib/chilldown-solves.ts`
+  (thread pool instead of child processes: the wall-time limit stops a solve cooperatively and returns its partial histories; a
+  solver error or panic is a `failed` row). `CHILLDOWN_CACHE` is not ported. Example `chilldown_baseline` is
+  `scripts/chilldown-baseline.ts` (without the solver-diagnostic counter columns).
 - **Other ported tools**: `compare_transient::compare_transient_results` (+ tests, example `compare_transient`),
   example `transient_perf` (`scripts/transient-perf-harness.ts` with the `openflume_core::perf` counters).
 - Not ported: `scripts/real-fluid-performance.ts` (it regenerates `docs/real-fluid-performance.md`, a WASM-vs-native /

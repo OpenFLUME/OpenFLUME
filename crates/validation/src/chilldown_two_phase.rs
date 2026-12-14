@@ -64,7 +64,11 @@ pub fn build_chilldown_two_phase(o: &ChilldownOptions) -> Result<NetworkConfig> 
             "buildChilldownTwoPhase: inletWallCoupling 'downwind' needs at least 2 segments (an internal fluid node f1)".into(),
         ));
     }
-    let end_wall_fraction = if o.end_wall_lumping.unwrap_or("fullSegment") == "halfSegment" { 0.5 } else { 1.0 };
+    let end_wall_fraction = if o.end_wall_lumping.unwrap_or("fullSegment") == "halfSegment" {
+        0.5
+    } else {
+        1.0
+    };
     let t_init = o.initial_temperature.unwrap_or(t_out);
     let dt = o.dt.unwrap_or(0.5);
     let end_time = o.end_time.unwrap_or(100.0);
@@ -78,15 +82,25 @@ pub fn build_chilldown_two_phase(o: &ChilldownOptions) -> Result<NetworkConfig> 
         )));
     }
     let ofhc = o.wall_material == Some("ofhc-copper");
-    let cp_cu: Value = if ofhc { json!({ "material": "ofhc-copper" }) } else { json!(385) };
-    let k_cu: Value = if ofhc { json!({ "material": "ofhc-copper" }) } else { json!(400) };
+    let cp_cu: Value = if ofhc {
+        json!({ "material": "ofhc-copper" })
+    } else {
+        json!(385)
+    };
+    let k_cu: Value = if ofhc {
+        json!({ "material": "ofhc-copper" })
+    } else {
+        json!(400)
+    };
     let seg_l = l / n as f64;
     let a_fluid = (std::f64::consts::PI / 4.0) * D * D;
     let a_metal = (std::f64::consts::PI / 4.0) * (OD * OD - D * D);
     let vol = a_fluid * seg_l;
     let mass_solid = RHO_CU * a_metal * seg_l;
     let conv_area = std::f64::consts::PI * D * seg_l;
-    let at = |i: f64, y: f64, pos: f64| -> Value { json!({ "x": i * 170.0, "y": y, "position": pos_x(pos) }) };
+    let at = |i: f64, y: f64, pos: f64| -> Value {
+        json!({ "x": i * 170.0, "y": y, "position": pos_x(pos) })
+    };
     let corr_for = |i: usize| -> Value {
         match correlation_model {
             "darrHartwig" => json!({
@@ -160,7 +174,11 @@ pub fn build_chilldown_two_phase(o: &ChilldownOptions) -> Result<NetworkConfig> 
         }
         nodes.push(f0);
         for j in 0..=n {
-            let frac = if j == 0 || j == n { end_wall_fraction } else { 1.0 };
+            let frac = if j == 0 || j == n {
+                end_wall_fraction
+            } else {
+                1.0
+            };
             let p0 = p_in - (p_in - p_out) * (j as f64 / n as f64);
             let mut nd = at((j + 1) as f64, 0.0, j as f64 * seg_l);
             nd["id"] = json!(format!("f{}", j + 1));
@@ -176,7 +194,13 @@ pub fn build_chilldown_two_phase(o: &ChilldownOptions) -> Result<NetworkConfig> 
             w["temperature"] = json!(t_init);
             w["mass"] = json!(mass_solid * frac);
             w["cp"] = cp_cu.clone();
-            w["label"] = json!(if j == 0 { "Wall inlet".to_string() } else if j == n { "Wall outlet".to_string() } else { format!("Wall {j}") });
+            w["label"] = json!(if j == 0 {
+                "Wall inlet".to_string()
+            } else if j == n {
+                "Wall outlet".to_string()
+            } else {
+                format!("Wall {j}")
+            });
             walls.push(w);
             conds.push(json!({
                 "id": format!("conv{j}"), "from": format!("f{}", j + 1), "to": format!("s{j}"),
