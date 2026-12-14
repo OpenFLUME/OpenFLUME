@@ -29,8 +29,8 @@ alike to the model and to the digitized data; trust levels are assigned from
 the experimental record alone. The model includes the longitudinal inertia
 term of GFSSP's chilldown formulation (without it the outlet flow is
 supersonic) and an inlet restriction for the dewar valve and entrance. Over
-the eighteen rows the mean absolute error is 20.1 % for OpenFLUME (signed mean
-+5.4 %, 5 of 18 late) and 7.6 % for GFSSP's published 30-segment
+the eighteen rows the mean absolute error is 19.8 % for OpenFLUME (signed mean
++5.1 %, 5 of 18 late) and 7.6 % for GFSSP's published 30-segment
 predictions (signed mean +7.3 %, 16 of 18 late). No row accepted a step
 that did not converge; without the subcooled LN₂ rows the mean absolute error is
 10.2 % over 13 rows (GFSSP 8.3 %). The subcooled LN₂ rows are late by
@@ -41,8 +41,8 @@ coefficient is not published, so they are reported as sensitive to that
 input rather than as point values; they are also numerically ill-conditioned (see
 "Outlet pressure and the exit restriction"). A representative subset (saturated and subcooled LN₂ and LH₂) is
 also solved at GFSSP's 30 segments: its mean absolute error is
-22.7 % at N = 3 and, over all 4 cases at
-N = 30 (LN₂ subcooled 61.74 psia with stalled steps), 26.2 % against 5.6 % for GFSSP.
+22.6 % at N = 3 and, over all 4 cases at
+N = 30 (LN₂ subcooled 61.74 psia with stalled steps), 25.1 % against 5.6 % for GFSSP.
 Cryogenic chilldown is the least mature area of the code;
 the numbers below are the evidence for that statement.
 
@@ -234,8 +234,8 @@ to the fluid a segment length L/N upstream of it (20 m at N = 3).
 | LN₂ | saturated | 86.73 | 130 | 140 (+7.7 %) | 122.1 (−6.1 %) | 0 | +0.1 % | 140.6 (+8.1 %) | 307 | Fig. 12 | trusted |
 | LN₂ | subcooled | 36.75 | 222 | 250 (+12.6 %) | 320.5 (+44.4 %) | 0 | −0.5 % | — | 288ᵃ | not digitized | trusted |
 | LN₂ | subcooled | 49.97 | 170 | 175 (+2.9 %) | 220.0 (+29.4 %) | 0 | −2.2 % | — | 288ᵃ | not digitized | trusted |
-| LN₂ | subcooled | 61.74 | 129 | 140 (+8.5 %) | 192.4 (+49.1 %) | 0 | +7.5 % | 212.1 (+64.4 %)* | 291 | Fig. 13 | trusted |
-| LN₂ | subcooled | 74.97 | 100 | 100 (+0.0 %) | 149.6 (+49.6 %) | 0 | +0.3 % | — | 288ᵃ | not digitized | trusted |
+| LN₂ | subcooled | 61.74 | 129 | 140 (+8.5 %) | 191.9 (+48.8 %) | 0 | +7.9 % | 206.3 (+60.0 %)* | 291 | Fig. 13 | trusted |
+| LN₂ | subcooled | 74.97 | 100 | 100 (+0.0 %) | 144.5 (+44.5 %) | 0 | −2.0 % | — | 288ᵃ | not digitized | trusted |
 | LN₂ | subcooled | 86.73 | 85 | 90 (+5.9 %) | 133.2 (+56.8 %) | 0 | −0.6 % | — | 294 | Fig. 14 | trusted |
 
 OpenFLUME errors are relative to experiment. N = 3 for all eighteen rows; N = 30 only for the
@@ -246,19 +246,19 @@ Energy closure: fluid energy gain over wall energy removed, minus one, at N = 3.
 
 | Rows | n | OpenFLUME MAE | OpenFLUME signed mean | OpenFLUME late | GFSSP MAE | GFSSP signed mean | GFSSP late | Correlation of errors |
 | ---- | - | ------------- | --------------------- | -------------- | --------- | ----------------- | --------- | --------------------- |
-| All 18 rows | 18 | 20.1 % | +5.4 % | 5 | 7.6 % | +7.3 % | 16 | -0.04 |
-| 18 rows without a flagged step | 18 | 20.1 % | +5.4 % | 5 | 7.6 % | +7.3 % | 16 | -0.04 |
+| All 18 rows | 18 | 19.8 % | +5.1 % | 5 | 7.6 % | +7.3 % | 16 | -0.03 |
+| 18 rows without a flagged step | 18 | 19.8 % | +5.1 % | 5 | 7.6 % | +7.3 % | 16 | -0.03 |
 | All rows except subcooled LN₂ | 13 | 10.2 % | −10.2 % | 0 | 8.3 % | +7.8 % | 12 | 0.52 |
 | Rows without a flagged step, except subcooled LN₂ | 13 | 10.2 % | −10.2 % | 0 | 8.3 % | +7.8 % | 12 | 0.52 |
-| 14 trusted rows | 14 | 23.2 % | +9.6 % | 5 | 8.0 % | +7.6 % | 12 | -0.12 |
+| 14 trusted rows | 14 | 22.8 % | +9.2 % | 5 | 8.0 % | +7.6 % | 12 | -0.10 |
 | Saturated LN₂ | 3 | 7.8 % | −7.8 % | 0 | 8.8 % | +8.8 % | 3 | 0.81 |
-| Subcooled LN₂ | 5 | 45.9 % | +45.9 % | 5 | 6.0 % | +6.0 % | 4 | 0.12 |
+| Subcooled LN₂ | 5 | 44.8 % | +44.8 % | 5 | 6.0 % | +6.0 % | 4 | 0.28 |
 | Saturated LH₂ | 4 | 13.0 % | −13.0 % | 0 | 10.8 % | +10.8 % | 4 | 0.49 |
 | Subcooled LH₂ | 6 | 9.4 % | −9.4 % | 0 | 6.3 % | +5.2 % | 5 | 0.94 |
 
 OpenFLUME at N = 3. No row is flagged, so the second and fourth lines equal the first and third. The correlation is the Pearson correlation between OpenFLUME's
 and GFSSP's relative errors over the rows. "Late" counts rows whose predicted time exceeds the measured one.
-Chilldown time falls with driving pressure in 14 of 14 adjacent pairs of rows within a group. At matched pressure the subcooled time is shorter than the saturated one in none of the 5 pairs (LH₂ 86.73 psia: saturated 49.5 s, subcooled 51.1 s, measured 62 s and 62 s; LH₂ 111.72 psia: saturated 38.5 s, subcooled 40.0 s, measured 42 s and 41 s; LN₂ 61.74 psia: saturated 159.3 s, subcooled 192.4 s, measured 165 s and 129 s; LN₂ 74.97 psia: saturated 129.4 s, subcooled 149.6 s, measured 150 s and 100 s; LN₂ 86.73 psia: saturated 122.1 s, subcooled 133.2 s, measured 130 s and 85 s), where the measured subcooled time is the shorter in 4 of the 5 pairs and equal in 1. Solves that failed or did not converge are listed at the end of this section.
+Chilldown time falls with driving pressure in 14 of 14 adjacent pairs of rows within a group. At matched pressure the subcooled time is shorter than the saturated one in none of the 5 pairs (LH₂ 86.73 psia: saturated 49.5 s, subcooled 51.1 s, measured 62 s and 62 s; LH₂ 111.72 psia: saturated 38.5 s, subcooled 40.0 s, measured 42 s and 41 s; LN₂ 61.74 psia: saturated 159.3 s, subcooled 191.9 s, measured 165 s and 129 s; LN₂ 74.97 psia: saturated 129.4 s, subcooled 144.5 s, measured 150 s and 100 s; LN₂ 86.73 psia: saturated 122.1 s, subcooled 133.2 s, measured 130 s and 85 s), where the measured subcooled time is the shorter in 4 of the 5 pairs and equal in 1. Solves that failed or did not converge are listed at the end of this section.
 
 ![Figure 1](figures/chilldown/fig01-table6-parity.svg)
 
@@ -273,16 +273,16 @@ solved above N = 3.
 | Case | P_drive [psia] | Experiment [s] | GFSSP [s] | N = 3 | N = 6 | N = 12 | N = 30 |
 | ---- | -------------- | -------------- | --------- | --- | --- | --- | --- |
 | LN₂ saturated | 86.73 | 130 | 140 (+7.7 %) | 122.1 (−6.1 %) | 131.7 (+1.3 %) | 134.8 (+3.7 %) | 140.6 (+8.1 %) |
-| LN₂ subcooled | 61.74 | 129 | 140 (+8.5 %) | 192.4 (+49.1 %) | 176.8 (+37.1 %) | 187.9 (+45.7 %) | 212.1 (+64.4 %)* |
+| LN₂ subcooled | 61.74 | 129 | 140 (+8.5 %) | 191.9 (+48.8 %) | 179.1 (+38.8 %) | 201.7 (+56.3 %) | 206.3 (+60.0 %)* |
 | LH₂ saturated | 74.97 | 68 | 70 (+2.9 %) | 55.9 (−17.8 %) | 56.2 (−17.3 %) | 56.6 (−16.8 %) | 57.4 (−15.6 %) |
-| LH₂ subcooled | 86.73 | 62 | 60 (−3.2 %) | 51.1 (−17.6 %) | 51.8 (−16.4 %) | 51.0 (−17.7 %) | 51.6 (−16.7 %) |
+| LH₂ subcooled | 86.73 | 62 | 60 (−3.2 %) | 51.1 (−17.6 %) | 50.5 (−18.6 %) | 51.0 (−17.7 %) | 51.6 (−16.7 %) |
 
 | Four-row subset | n | MAE | Signed mean | Late | Range of errors |
 | --------------- | - | --- | ----------- | ---- | --------------- |
-| OpenFLUME, N = 3 | 4 | 22.7 % | +1.9 % | 1 | −17.8 % to +49.1 % |
-| OpenFLUME, N = 6 | 4 | 18.0 % | +1.2 % | 2 | −17.3 % to +37.1 % |
-| OpenFLUME, N = 12 | 4 | 21.0 % | +3.7 % | 2 | −17.7 % to +45.7 % |
-| OpenFLUME, N = 30 | 4 | 26.2 % | +10.1 % | 2 | −16.7 % to +64.4 % |
+| OpenFLUME, N = 3 | 4 | 22.6 % | +1.8 % | 1 | −17.8 % to +48.8 % |
+| OpenFLUME, N = 6 | 4 | 19.0 % | +1.1 % | 2 | −18.6 % to +38.8 % |
+| OpenFLUME, N = 12 | 4 | 23.6 % | +6.4 % | 2 | −17.7 % to +56.3 % |
+| OpenFLUME, N = 30 | 4 | 25.1 % | +9.0 % | 2 | −16.7 % to +60.0 % |
 | GFSSP (30 segments), published | 4 | 5.6 % | +4.0 % | 3 | −3.2 % to +8.5 % |
 
 ![Figure 2](figures/chilldown/fig02-grid-study.svg)
@@ -299,21 +299,21 @@ on the four representative cases at N = 3 (also quartered) and at N = 30
 | ---- | - | ------ | --------- | ------ | ------ | ------------- | --------------- |
 | LN₂ saturated 86.73 | 3 | 119.6 | 122.1 | 119.2 | 119.2 | 2.9 | 0.0 |
 | LN₂ saturated 86.73 | 30 | 141.7 | 140.6 | 137.4 | not run | 3.2 | — |
-| LN₂ subcooled 61.74 | 3 | 188.1 | 192.4 | 193.7 | 190.1 | 1.3 | 3.6 |
-| LN₂ subcooled 61.74 | 30 | 203.2 | 212.1* | 180.4* | not run | 31.7 | — |
+| LN₂ subcooled 61.74 | 3 | 196.6 | 191.9 | 193.7 | 186.9 | 1.8 | 6.7 |
+| LN₂ subcooled 61.74 | 30 | 203.4 | 206.3* | 189.2* | not run | 17.2 | — |
 | LH₂ saturated 74.97 | 3 | 57.3 | 55.9 | 54.9 | 54.6 | 1.0 | 0.2 |
 | LH₂ saturated 74.97 | 30 | 59.4 | 57.4 | 56.6 | not run | 0.8 | — |
 | LH₂ subcooled 86.73 | 3 | 55.0 | 51.1 | 48.3 | 48.0 | 2.7 | 0.3 |
 | LH₂ subcooled 86.73 | 30 | 54.7 | 51.6 | 53.6 | not run | 1.9 | — |
 
 (* : the solve accepted stalled steps; † : failed or stopped at the time limit.) Between Δt and Δt/2 the
-chilldown time moves by at most 2.9 s at N = 3 and 31.7 s at N = 30
+chilldown time moves by at most 2.9 s at N = 3 and 17.2 s at N = 30
 over the cases where both completed.
 
 Not completed or not converged:
 
-- LN₂ subcooled 61.74 psia, N = 30, Δt = 5.000 s: 2 stalled step(s)
-- LN₂ subcooled 61.74 psia, N = 30, Δt = 2.500 s: 4 stalled step(s)
+- LN₂ subcooled 61.74 psia, N = 30, Δt = 5.000 s: 1 stalled step(s)
+- LN₂ subcooled 61.74 psia, N = 30, Δt = 2.500 s: 7 stalled step(s)
 
 ### Longitudinal inertia
 
@@ -323,7 +323,7 @@ kinetic-energy terms (`longitudinalInertia`), at N = 3 and N = 30:
 | Case | P_drive [psia] | Experiment [s] | GFSSP [s] | No inertia, N = 3 | Inertia, N = 3 | No inertia, N = 30 | Inertia, N = 30 |
 | ---- | -------------- | -------------- | --------- | --------------- | ------------ | ---------------- | ------------- |
 | LN₂ saturated | 86.73 | 130 | 140 | 113.5 (−12.7 %) | 122.1 (−6.1 %) | 134.9 (+3.8 %) | 140.6 (+8.1 %) |
-| LN₂ subcooled | 61.74 | 129 | 140 | 176.6 (+36.9 %) | 192.4 (+49.1 %) | 193.1 (+49.7 %) | 212.1 (+64.4 %)* |
+| LN₂ subcooled | 61.74 | 129 | 140 | 168.0 (+30.2 %) | 191.9 (+48.8 %) | 187.0 (+45.0 %) | 206.3 (+60.0 %)* |
 | LH₂ saturated | 74.97 | 68 | 70 | 49.9 (−26.7 %) | 55.9 (−17.8 %) | 53.3 (−21.7 %) | 57.4 (−15.6 %) |
 | LH₂ subcooled | 86.73 | 62 | 60 | 45.0 (−27.5 %) | 51.1 (−17.6 %) | 47.7 (−23.1 %) | 51.6 (−16.7 %) |
 
@@ -332,13 +332,13 @@ Largest outlet-node Mach number at N = 30 (single-phase vapor steps):
 | Case | P_drive [psia] | No inertia | Inertia |
 | ---- | -------------- | ---------- | ------- |
 | LN₂ saturated | 86.73 | 1.62 (> 1 for t = 80–105 s) | 0.71 |
-| LN₂ subcooled | 61.74 | 1.20 (> 1 for t = 130–140 s) | 0.66 |
+| LN₂ subcooled | 61.74 | 1.30 (> 1 for t = 125–130 s) | 0.66 |
 | LH₂ saturated | 74.97 | 1.73 (> 1 for t = 44–51 s) | 0.70 |
 | LH₂ subcooled | 86.73 | 1.93 (> 1 for t = 34–45 s) | 0.72 |
 
-Over all eighteen rows at N = 3 the mean absolute error is 23.6 % without the inertia
-terms and 20.1 % with them (18.8 % and 10.2 % without the subcooled LN₂ rows); the
-terms move the predicted time by +2.5 s to +20.9 s. Without inertia no row is flagged.
+Over all eighteen rows at N = 3 the mean absolute error is 24.0 % without the inertia
+terms and 19.8 % with them (18.8 % and 10.2 % without the subcooled LN₂ rows); the
+terms move the predicted time by +2.5 s to +23.9 s. Without inertia no row is flagged.
 
 ### Inlet restriction
 
@@ -348,11 +348,11 @@ Chilldown time of the subset at N = 3 against the inlet loss coefficient K (none
 | Case | P_drive [psia] | Experiment [s] | No restriction | K = 1 | K = 2 (used) | K = 5 |
 | ---- | -------------- | -------------- | -------------- | ----- | ------------ | ----- |
 | LN₂ saturated | 86.73 | 130 | 121.8 (−6.3 %) | 121.9 (−6.2 %) | 122.1 (−6.1 %) | 122.4 (−5.8 %) |
-| LN₂ subcooled | 61.74 | 129 | 184.4 (+43.0 %) | 201.2 (+56.0 %) | 192.4 (+49.1 %) | 183.8 (+42.5 %) |
+| LN₂ subcooled | 61.74 | 129 | 184.4 (+43.0 %) | 201.2 (+56.0 %) | 191.9 (+48.8 %) | 183.8 (+42.5 %) |
 | LH₂ saturated | 74.97 | 68 | 55.8 (−17.9 %) | 55.8 (−17.9 %) | 55.9 (−17.8 %) | 55.9 (−17.8 %) |
-| LH₂ subcooled | 86.73 | 62 | 51.1 (−17.6 %) | 51.1 (−17.6 %) | 51.1 (−17.6 %) | 50.0 (−19.4 %) |
+| LH₂ subcooled | 86.73 | 62 | 51.1 (−17.6 %) | 51.1 (−17.6 %) | 51.1 (−17.6 %) | 51.6 (−16.8 %) |
 
-Between K = 1 and K = 5 the chilldown time moves by 0.5 s (LN₂ saturated), 17.5 s (LN₂ subcooled), 0.1 s (LH₂ saturated), 1.1 s (LH₂ subcooled).
+Between K = 1 and K = 5 the chilldown time moves by 0.5 s (LN₂ saturated), 17.4 s (LN₂ subcooled), 0.1 s (LH₂ saturated), 0.5 s (LH₂ subcooled).
 Over all eighteen rows at N = 3, no row is flagged with or without the restriction.
 Without it the first fluid node is held at the dewar pressure, where a subcooled inlet
 switches it between liquid and two-phase from one iteration to the next; the
@@ -369,7 +369,7 @@ TFAWS 2013), and GFSSP's model has an exit restriction (Fig. 14 of AIAA
 | Case | P_drive [psia] | Experiment [s] | GFSSP [s] | Outlet 101.325 kPa | Outlet 83.08 kPa |
 | ---- | -------------- | -------------- | --------- | ------------------ | ---------------- |
 | LN₂ saturated | 86.73 | 130 | 140 | 122.1 (−6.1 %) | 121.3 (−6.7 %) |
-| LN₂ subcooled | 61.74 | 129 | 140 | 192.4 (+49.1 %) | 266.6 (+106.7 %) |
+| LN₂ subcooled | 61.74 | 129 | 140 | 191.9 (+48.8 %) | 257.5 (+99.6 %) |
 | LH₂ saturated | 74.97 | 68 | 70 | 55.9 (−17.8 %) | 54.9 (−19.2 %) |
 | LH₂ subcooled | 86.73 | 62 | 60 | 51.1 (−17.6 %) | 50.0 (−19.4 %) |
 
@@ -378,10 +378,10 @@ fluid node (the node the outlet wall convects to) over the last 10 % of the solv
 
 | N | Outlet pressure [kPa] | Station-4 knee [s] | First liquid step at the outlet node [s] | Outlet node at the end |
 | - | --------------------- | ------------------ | ---------------------------------------- | ---------------------- |
-| 3 | 101.325 | 192.4 (+49.1 %) | 210.0 | liquid |
-| 3 | 83.08 (12.05 psia) | 266.6 (+106.7 %) | never | twoPhase, x = 0.001 |
-| 30 | 101.325 | 212.1 (+64.4 %)* | 220.0 | liquid |
-| 30 | 83.08 (12.05 psia) | 295.7 (+129.2 %)* | never | twoPhase, x = 0.001 |
+| 3 | 101.325 | 191.9 (+48.8 %) | 225.0 | liquid |
+| 3 | 83.08 (12.05 psia) | 257.5 (+99.6 %) | never | twoPhase, x = 0.001 |
+| 30 | 101.325 | 206.3 (+60.0 %)* | 215.0 | liquid |
+| 30 | 83.08 (12.05 psia) | 282.8 (+119.3 %) | never | twoPhase, x = 0.001 |
 
 The subcooled LN₂ inlet (76 K) is saturated at 86.1 kPa. Near the
 outlet the line pressure approaches the boundary pressure, so below that pressure the
@@ -391,7 +391,7 @@ instead of turning liquid (Dittus–Boelter, of order 10³ W/m²K). An exit rest
 raises the outlet node's pressure above the boundary's; GFSSP's model has one, and its
 subcooled-LN₂ times are finite at 12.05 psia, which is consistent with a restriction that
 keeps that node liquid, but its coefficient is not published and this is not established
-here. At N = 30, with the outlet at 101.325 kPa station 4 reaches the knee at 212.1 s (+64.4 %), with 2 stalled steps (energy closure 14 %); with the outlet at 83.08 kPa station 4 reaches the knee at 295.7 s (+129.2 %), with 2 stalled steps (energy closure 12 %). The subcooled LN₂ rows therefore depend on an unpublished input of GFSSP's model and
+here. At N = 30, with the outlet at 101.325 kPa station 4 reaches the knee at 206.3 s (+60.0 %), with 1 stalled step (energy closure 9 %); with the outlet at 83.08 kPa station 4 reaches the knee at 282.8 s (+119.3 %), without stalled steps (energy closure 12 %). The subcooled LN₂ rows therefore depend on an unpublished input of GFSSP's model and
 are not quoted as point values.
 
 **Numerical reproducibility of the subcooled-LN₂ rows.** These rows are also
@@ -442,7 +442,7 @@ temperature at the late-time pressure.
 | Fig. 6 | 111.72 | 41 | 35.5 | 39.0 (−4.9 %) | 40.0 (−2.5 %) | not reached |
 | Fig. 7 | 161.7 | 28 | 35.8 | 25.9 (−7.4 %) | 26.2 (−6.3 %) | 25.9 (−7.4 %) |
 | Fig. 12 | 86.73 | 130 | 100.2 | 119.5 (−8.0 %) | 122.1 (−6.1 %) | 118.8 (−8.6 %) |
-| Fig. 13 | 61.74 | 129 | 92.6 | 126.9 (−1.6 %) | 192.4 (+49.1 %) | 127.0 (−1.5 %) |
+| Fig. 13 | 61.74 | 129 | 92.6 | 126.9 (−1.6 %) | 191.9 (+48.8 %) | 127.0 (−1.5 %) |
 | Fig. 14 | 86.73 | 85 | 92.8 | 82.6 (−2.9 %) | 133.2 (+56.8 %) | 84.6 (−0.5 %) |
 
 The data's knee under the identical definition is available for 9 of 9 digitized rows
@@ -471,11 +471,11 @@ The margin above T_sat,local is varied on the N = 3 solves of all rows.
 | LN₂ saturated | 86.73 | 130 | 33.91 | 100.2 | 122.1 | 113.1 | +9.0 s |
 | LN₂ subcooled | 36.75 | 222 | 14.93 | 92.5 | 320.5 | 311.3 | +9.1 s |
 | LN₂ subcooled | 49.97 | 170 | 15.07 | 92.6 | 220.0 | 211.7 | +8.3 s |
-| LN₂ subcooled | 61.74 | 129 | 15.19 | 92.6 | 192.4 | 138.0 | +54.4 s |
-| LN₂ subcooled | 74.97 | 100 | 15.33 | 92.7 | 149.6 | 146.5 | +3.1 s |
+| LN₂ subcooled | 61.74 | 129 | 15.19 | 92.6 | 191.9 | 138.0 | +53.9 s |
+| LN₂ subcooled | 74.97 | 100 | 15.33 | 92.7 | 144.5 | 141.4 | +3.2 s |
 | LN₂ subcooled | 86.73 | 85 | 15.45 | 92.8 | 133.2 | 118.1 | +15.2 s |
 
-Raising the margin from 15 K to 30 K moves the predicted time by +0.4 s to +54.4 s (+0.8 % to +42.1 % of the measured time).
+Raising the margin from 15 K to 30 K moves the predicted time by +0.4 s to +53.9 s (+0.8 % to +41.8 % of the measured time).
 
 ### Initial wall temperature: sensitivity
 
@@ -485,7 +485,7 @@ Raising the margin from 15 K to 30 K moves the predicted time by +0.4 s to +54.4
 | LH₂ saturated | 86.73 | 287.6ᵃ | 51.1 (−17.5 %) | 49.5 (−20.2 %) | −1.6 s |
 | LH₂ saturated | 111.72 | 287.6ᵃ | 40.2 (−4.2 %) | 38.5 (−8.2 %) | −1.7 s |
 | LH₂ saturated | 161.72 | 287.6ᵃ | 29.4 (−2.2 %) | 28.2 (−5.9 %) | −1.1 s |
-| LH₂ subcooled | 36.75 | 270.8 | 134.7 (−9.0 %) | 120.9 (−18.3 %) | −13.7 s |
+| LH₂ subcooled | 36.75 | 270.8 | 134.8 (−8.9 %) | 120.9 (−18.3 %) | −13.9 s |
 | LH₂ subcooled | 61.74 | 276.7 | 74.8 (−0.3 %) | 67.8 (−9.6 %) | −7.0 s |
 | LH₂ subcooled | 86.73 | 296.5 | 51.2 (−17.4 %) | 51.1 (−17.6 %) | −0.1 s |
 | LH₂ subcooled | 111.72 | 296.3 | 40.4 (−1.4 %) | 40.0 (−2.5 %) | −0.4 s |
@@ -495,13 +495,13 @@ Raising the margin from 15 K to 30 K moves the predicted time by +0.4 s to +54.4
 | LN₂ saturated | 74.97 | 287.6ᵃ | 137.1 (−8.6 %) | 129.4 (−13.7 %) | −7.7 s |
 | LN₂ saturated | 86.73 | 306.8 | 115.6 (−11.1 %) | 122.1 (−6.1 %) | +6.5 s |
 | LN₂ subcooled | 36.75 | 287.6ᵃ | 340.8 (+53.5 %) | 320.5 (+44.4 %) | −20.3 s |
-| LN₂ subcooled | 49.97 | 287.6ᵃ | 229.4 (+34.9 %) | 220.0 (+29.4 %) | −9.3 s |
-| LN₂ subcooled | 61.74 | 290.7 | 189.7 (+47.1 %) | 192.4 (+49.1 %) | +2.7 s |
-| LN₂ subcooled | 74.97 | 287.6ᵃ | 176.2 (+76.2 %) | 149.6 (+49.6 %) | −26.6 s |
-| LN₂ subcooled | 86.73 | 294.1 | 134.0 (+57.7 %) | 133.2 (+56.8 %) | −0.8 s |
+| LN₂ subcooled | 49.97 | 287.6ᵃ | 261.8 (+54.0 %) | 220.0 (+29.4 %) | −41.7 s |
+| LN₂ subcooled | 61.74 | 290.7 | 189.6 (+47.0 %) | 191.9 (+48.8 %) | +2.4 s |
+| LN₂ subcooled | 74.97 | 287.6ᵃ | 153.7 (+53.7 %) | 144.5 (+44.5 %) | −9.1 s |
+| LN₂ subcooled | 86.73 | 294.1 | 139.1 (+63.6 %) | 133.2 (+56.8 %) | −5.8 s |
 
-With the 300 K start the mean absolute error at N = 3 is 20.0 % (signed mean +10.7 %); with the measured initial
-temperatures 20.1 % (+5.4 %). The shift in the predicted time is −26.6 s to +6.5 s.
+With the 300 K start the mean absolute error at N = 3 is 20.1 % (signed mean +10.8 %); with the measured initial
+temperatures 19.8 % (+5.1 %). The shift in the predicted time is −41.7 s to +6.5 s.
 For the nine rows without a digitized run, the lowest and highest initial temperature
 of the corpus bracket the prediction (N = 3):
 
@@ -513,11 +513,11 @@ of the corpus bracket the prediction (N = 3):
 | LH₂ subcooled | 136.72 | 29.9 | 31.2 | 33.7 | 3.8 |
 | LN₂ saturated | 61.74 | 146.7 | 159.3 | 174.8 | 28.1 |
 | LN₂ saturated | 74.97 | 119.0 | 129.4 | 140.4 | 21.5 |
-| LN₂ subcooled | 36.75 | 336.2 | 320.5 | 336.8 | 0.6 |
-| LN₂ subcooled | 49.97 | 209.1 | 220.0 | 234.9 | 25.8 |
-| LN₂ subcooled | 74.97 | 139.2 | 149.6 | 164.2 | 25.0 |
+| LN₂ subcooled | 36.75 | 326.8 | 320.5 | 336.8 | 10.0 |
+| LN₂ subcooled | 49.97 | 209.1 | 220.0 | 231.6 | 22.5 |
+| LN₂ subcooled | 74.97 | 139.2 | 144.5 | 164.2 | 25.0 |
 
-The bracket spans 0.6 s to 28.1 s for these rows.
+The bracket spans 2.9 s to 28.1 s for these rows.
 
 ### Layout
 
@@ -538,17 +538,17 @@ The bracket spans 0.6 s to 28.1 s for these rows.
 | LN₂ saturated | 86.73 | 130 | 160.6 (+23.5 %) | 122.1 (−6.1 %) |
 | LN₂ subcooled | 36.75 | 222 | 289.4 (+30.4 %) | 320.5 (+44.4 %) |
 | LN₂ subcooled | 49.97 | 170 | 194.6 (+14.5 %) | 220.0 (+29.4 %) |
-| LN₂ subcooled | 61.74 | 129 | 159.3 (+23.5 %) | 192.4 (+49.1 %) |
-| LN₂ subcooled | 74.97 | 100 | 127.6 (+27.6 %) | 149.6 (+49.6 %) |
+| LN₂ subcooled | 61.74 | 129 | 159.3 (+23.5 %) | 191.9 (+48.8 %) |
+| LN₂ subcooled | 74.97 | 100 | 127.6 (+27.6 %) | 144.5 (+44.5 %) |
 | LN₂ subcooled | 86.73 | 85 | 112.2 (+32.1 %) | 133.2 (+56.8 %) |
 
-With the legacy layout the N = 3 mean absolute error is 14.1 % (signed mean +5.2 %) against 20.1 % (+5.4 %) with GFSSP's layout.
+With the legacy layout the N = 3 mean absolute error is 14.1 % (signed mean +5.2 %) against 19.8 % (+5.1 %) with GFSSP's layout.
 The legacy layout has no inlet branch, so it carries no inlet restriction; both include longitudinal inertia.
 
 ### Subcooled liquid nitrogen
 
 The subcooled liquid-nitrogen case at 61.74 psia has the largest error of the
-representative subset (192.4 (+49.1 %) at N = 3, 176.8 (+37.1 %) at N = 6, 187.9 (+45.7 %) at N = 12, 212.1 (+64.4 %)* at N = 30; GFSSP +8.5 %). The
+representative subset (191.9 (+48.8 %) at N = 3, 179.1 (+38.8 %) at N = 6, 201.7 (+56.3 %) at N = 12, 206.3 (+60.0 %)* at N = 30; GFSSP +8.5 %). The
 diagnostics record the outlet fluid node (the one the outlet wall convects to),
 the heat the wall gives up by the phase of the fluid it is attached to, and the
 energy closure. The saturated case at 86.73 psia is the comparison. All solves
@@ -556,10 +556,10 @@ are at the step used (Δt = 5 s).
 
 | Case | N | Δt [s] | t(250 K) [s] | t(150 K) [s] | Knee [s] | First liquid at outlet node [s] | Minimum two-phase quality (wall < 150 K) | Minimum h, two-phase [W/m²K] | h at first liquid step [W/m²K] | Wall heat to vapor / two-phase / liquid [%] | Energy closure |
 | ---- | - | ----- | ------------ | ------------ | -------- | ------------------------------- | ---------------------------------------- | ---------------------------- | ------------------------------ | -------------------------------------------- | -------------- |
-| subLN2-P61.74 | 3 | 5 | 98.8 | 128.3 | 192.4 | 210.0 | 0.001 | 26 | 6620 | 79 / 10 / 12 | 7.5 % |
-| subLN2-P61.74 | 6 | 5 | 112.7 | 142.4 | 176.8 | 190.0 | 0.000 | 26 | 6706 | 73 / 7 / 20 | -4.6 % |
-| subLN2-P61.74 | 12 | 5 | 128.0 | 142.4 | 187.9 | 195.0 | 0.003 | 31 | 6649 | 62 / 16 / 22 | 3.0 % |
-| subLN2-P61.74 | 30* | 5 | 148.5 | 165.0 | 212.1 | 220.0 | 0.000 | 27 | 6733 | 53 / 24 / 23 | 13.7 % |
+| subLN2-P61.74 | 3 | 5 | 98.8 | 128.3 | 191.9 | 225.0 | 0.000 | 25 | 6621 | 80 / 10 / 11 | 7.9 % |
+| subLN2-P61.74 | 6 | 5 | 115.5 | 134.1 | 179.1 | 190.0 | 0.001 | 27 | 6607 | 73 / 8 / 19 | -1.6 % |
+| subLN2-P61.74 | 12 | 5 | 135.8 | 152.8 | 201.7 | 210.0 | 0.000 | 26 | 6690 | 65 / 12 / 23 | 14.0 % |
+| subLN2-P61.74 | 30* | 5 | 149.2 | 161.7 | 206.3 | 215.0 | 0.000 | 27 | 6734 | 50 / 26 / 25 | 9.4 % |
 | satLN2-P86.73 | 3 | 5 | 82.2 | 106.0 | 122.1 | never | 0.128 | 266 | — | 86 / 14 / 0 | 0.1 % |
 | satLN2-P86.73 | 6 | 5 | 94.7 | 112.8 | 131.7 | never | 0.138 | 250 | — | 81 / 19 / 0 | 0.1 % |
 | satLN2-P86.73 | 12 | 5 | 102.3 | 114.9 | 134.8 | never | 0.147 | 239 | — | 72 / 28 / 0 | 0.0 % |
@@ -573,16 +573,16 @@ What the diagnostics show (a * on N marks a solve with stalled steps, a † one 
 time limit; their numbers are listed but not used in the statements below):
 
 1. **Shelf and handoff.** On the converged subcooled solves (N = 3, 6, 12) the outlet node's two-phase quality falls to
-   0.000–0.003 while the outlet wall is below 150 K (saturated case: 0.13–0.16). The Miropolskii coefficient
-   falls with quality (`src/core/correlations/miropolskii.ts`): its minimum is 26–31 W/m²K on the subcooled
+   0.000–0.001 while the outlet wall is below 150 K (saturated case: 0.13–0.16). The Miropolskii coefficient
+   falls with quality (`src/core/correlations/miropolskii.ts`): its minimum is 25–27 W/m²K on the subcooled
    shelf against 226–266 W/m²K in the saturated case. When the outlet node turns single-phase liquid the
-   conductor switches to Dittus–Boelter and h is 6620–6706 W/m²K at the first liquid step, which comes +18 s (N = 3), +13 s (N = 6), +7 s (N = 12) relative to the station-4 knee of these solves.
+   conductor switches to Dittus–Boelter and h is 6607–6690 W/m²K at the first liquid step, which comes +33 s (N = 3), +11 s (N = 6), +8 s (N = 12) relative to the station-4 knee of these solves.
 2. **The correlation as implemented is the documented one.** Its coefficients (0.023, exponents 0.8 and 0.4, and the factor Y with
    0.1, 0.4, 0.4) are those of Eq. 7h of the GFSSP manual, with Dittus–Boelter (Eq. 7g) on single-phase states, so the
    switch at the liquid boundary is the formulation's. Quality is clamped to [0.01, 0.99] inside the correlation. No change to the
    correlation was made.
-3. **Refinement.** The chilldown time of this case is 192.4 s (N = 3), 176.8 s (N = 6), 187.9 s (N = 12), 212.1 s* (N = 30); in the saturated case 122.1 s (N = 3), 131.7 s (N = 6), 134.8 s (N = 12), 140.6 s (N = 30).
-   The interval from the outlet wall's 150 K arrival to the knee is 64.1 s (N = 3), 34.4 s (N = 6), 45.5 s (N = 12) for the subcooled case and 16.1 s, 18.9 s, 19.9 s, 21.5 s for the saturated one.
+3. **Refinement.** The chilldown time of this case is 191.9 s (N = 3), 179.1 s (N = 6), 201.7 s (N = 12), 206.3 s* (N = 30); in the saturated case 122.1 s (N = 3), 131.7 s (N = 6), 134.8 s (N = 12), 140.6 s (N = 30).
+   The interval from the outlet wall's 150 K arrival to the knee is 63.6 s (N = 3), 45.0 s (N = 6), 48.9 s (N = 12) for the subcooled case and 16.1 s, 18.9 s, 19.9 s, 21.5 s for the saturated one.
 4. **Outlet pressure.** The outlet node's phase, and with it the coefficient of the outlet wall, depends on the outlet
    pressure and on GFSSP's unpublished exit restriction ("Outlet pressure and the exit restriction"). The subcooled
    LN₂ times are therefore a sensitivity to that input, not point predictions.
@@ -598,12 +598,12 @@ gated.
 | Run | Condition | Model | Converged | Pooled RMSE [K] | Pooled MAE [K] |
 | --- | --------- | ----- | --------- | --------------- | -------------- |
 | Fig. 2 | saturated LH2, 5.1 atm | ParaHydrogen, N = 6, Δt = 1.25 s, T₀ = 280.3 K | yes | 68.0 | 47.0 |
-| Fig. 5 | subcooled LH2, 5.9 atm | ParaHydrogen, N = 6, Δt = 1.25 s, T₀ = 296.5 K | yes | 63.8 | 38.5 |
+| Fig. 5 | subcooled LH2, 5.9 atm | ParaHydrogen, N = 6, Δt = 1.25 s, T₀ = 296.5 K | yes | 63.1 | 38.2 |
 | Fig. 10 | saturated LN2, 2.5 atm | Nitrogen, N = 6, Δt = 5 s, T₀ = 275.5 K | yes | 30.2 | 22.0 |
 | Fig. 11 | saturated LN2, 3.4 atm | Nitrogen, N = 6, Δt = 5 s, T₀ = 296.6 K | yes | 34.9 | 27.8 |
 | Fig. 12 | saturated LN2, 5.9 atm | Nitrogen, N = 6, Δt = 5 s, T₀ = 306.8 K | yes | 23.0 | 16.2 |
 | Fig. 13 | subcooled LN2, 4.2 atm | Nitrogen, N = 6, Δt = 5 s, T₀ = 290.7 K | yes | 57.4 | 40.2 |
-| Fig. 14 | subcooled LN2, 5.9 atm | Nitrogen, N = 6, Δt = 5 s, T₀ = 294.1 K | yes | 69.1 | 50.1 |
+| Fig. 14 | subcooled LN2, 5.9 atm | Nitrogen, N = 6, Δt = 5 s, T₀ = 294.1 K | yes | 68.2 | 49.5 |
 
 | Run | Station | Knee threshold [K] | Data t(150 K) [s] | Model t(150 K) [s] | Data knee [s] | Model knee [s] | Knee lag | RMSE [K] |
 | --- | ------- | ------------------ | ----------------- | ------------------ | ------------- | -------------- | -------- | -------- |
@@ -613,8 +613,8 @@ gated.
 | Fig. 2 | 4 | 37.0 | 63.5 | 50.9 | 65.9 | 56.2 | −9.6 s | 128.1 |
 | Fig. 5 | 1 | 42.4 | 9.5 | 12.1 | 18.4 | 26.1 | +7.7 s | 24.2 |
 | Fig. 5 | 2 | 40.8 | 31.7 | 29.6 | 39.4 | 41.0 | +1.6 s | 35.2 |
-| Fig. 5 | 3 | 38.6 | 49.9 | 41.4 | 56.3 | 48.6 | −7.7 s | 91.1 |
-| Fig. 5 | 4 | 35.4 | 56.7 | 46.3 | 58.8 | 51.8 | −6.9 s | 153.4 |
+| Fig. 5 | 3 | 38.6 | 49.9 | 41.4 | 56.3 | 48.8 | −7.5 s | 90.7 |
+| Fig. 5 | 4 | 35.4 | 56.7 | 46.3 | 58.8 | 52.1 | −6.7 s | 150.7 |
 | Fig. 10 | 1 | 100.8 | 68.9 | 81.7 | 83.9 | 294.9 | +211.0 s | 25.6 |
 | Fig. 10 | 2 | 100.0 | 132.5 | 154.2 | 177.6 | 243.2 | +65.6 s | 33.8 |
 | Fig. 10 | 3 | 98.2 | 188.1 | 213.1 | 213.7 | 269.1 | +55.5 s | 34.5 |
@@ -631,20 +631,20 @@ gated.
 | Fig. 13 | 2 | 102.5 | 65.1 | 93.4 | — | 116.3 | — | 66.7 |
 | Fig. 13 | 3 | 98.3 | 96.8 | 130.5 | — | 148.5 | — | 60.5 |
 | Fig. 13 | 4 | 92.6 | 120.9 | 139.3 | 126.9 | 184.0 | +57.1 s | 44.6 |
-| Fig. 14 | 1 | 109.8 | 14.5 | 31.4 | — | 45.7 | — | 53.0 |
-| Fig. 14 | 2 | 105.9 | 34.9 | 65.7 | — | 83.0 | — | 93.0 |
-| Fig. 14 | 3 | 100.6 | 65.6 | 90.5 | 87.0 | 105.8 | +18.8 s | 70.6 |
-| Fig. 14 | 4 | 92.8 | 78.0 | 103.6 | 82.6 | 152.3 | +69.8 s | 53.3 |
+| Fig. 14 | 1 | 109.8 | 14.5 | 31.4 | — | 45.6 | — | 53.0 |
+| Fig. 14 | 2 | 105.9 | 34.9 | 65.8 | — | 77.9 | — | 93.0 |
+| Fig. 14 | 3 | 100.6 | 65.6 | 87.4 | 87.0 | 99.1 | +12.1 s | 68.6 |
+| Fig. 14 | 4 | 92.8 | 78.0 | 94.9 | 82.6 | 134.0 | +51.4 s | 51.8 |
 
 (N = 6; — : the feature is unavailable — the trace never reaches it inside the record, or the data trace's cold tail is QC-excluded.)
 
 Observations (computed from the tables; the figures overlay model and data). Pooled
-RMSE at N = 6 is 23.0–68.0 K for the saturated runs and 57.4–69.1 K for the subcooled ones.
+RMSE at N = 6 is 23.0–68.0 K for the saturated runs and 57.4–68.2 K for the subcooled ones.
 
 - **Station 1 (6.1 m, N = 6, all trusted runs).** The modeled wall reaches the unified knee threshold inside the record in 7 of 7 runs (the data trace does in 4). Where both knees exist the model's is +7.7 s to +211.0 s from the measured one (4 later, 0 earlier of 4). The 150 K arrival at station 1 differs by +2.5 s to +20.0 s; the first 30 K of cooling (the leading edge) by −1.1 s to +5.4 s.
-- **Station 4 (60.35 m).** Where both knees exist the model's is −9.6 s to +69.8 s from the measured one (4 later, 2 earlier of 6); the leading edge differs by −27.1 s to +8.2 s.
+- **Station 4 (60.35 m).** Where both knees exist the model's is −9.6 s to +57.1 s from the measured one (4 later, 2 earlier of 6); the leading edge differs by −27.1 s to +8.2 s.
 - **150 K arrivals at stations 2–4.** The modeled arrival is later than the measured one in 12 and earlier in 9 of 21 station pairs (range −12.6 s to +33.7 s). The model and the data order the stations' arrivals identically in 7 of 7 runs.
-- **Front width at station 4** (time from 250 K to the knee threshold): model 21.7, 17.4, —, 60.1, 36.9, 62.2, 69.8 s against data 7.2, 5.3, —, 14.1, 9.3, 19.8, 12.6 s (— : not available, the data trace's cold tail is QC-excluded or a threshold is not reached). Where both exist the model/data ratio is 3.0–5.5.
+- **Front width at station 4** (time from 250 K to the knee threshold): model 21.7, 17.6, —, 60.1, 36.9, 62.2, 53.4 s against data 7.2, 5.3, —, 14.1, 9.3, 19.8, 12.6 s (— : not available, the data trace's cold tail is QC-excluded or a threshold is not reached). Where both exist the model/data ratio is 3.0–4.3.
 
 
 ![Figure 3](figures/chilldown/fig03-trace-fig02.svg)
@@ -677,9 +677,8 @@ RMSE at N = 6 is 23.0–68.0 K for the saturated runs and 57.4–69.1 K for the 
 
 ### Solves that failed or did not converge
 
-- `dt|subLN2-P61.74|N30|P|dt2.5`: 4 stalled step(s)
-- `t6|subLN2-P61.74|N30|P`: 2 stalled step(s)
-- `t6|subLN2-P61.74|N30|P83`: 2 stalled step(s)
+- `dt|subLN2-P61.74|N30|P|dt2.5`: 7 stalled step(s)
+- `t6|subLN2-P61.74|N30|P`: 1 stalled step(s)
 
 ## Trust Levels
 
@@ -697,18 +696,18 @@ RMSE at N = 6 is 23.0–68.0 K for the saturated runs and 57.4–69.1 K for the 
 
 Over all eighteen NBS 9264 Table-6 chilldown times, OpenFLUME's untuned
 two-phase network model, with GFSSP's longitudinal inertia term and an inlet
-restriction, has a mean absolute error of 20.1 % at the CI
-configuration (signed mean +5.4 %, 5 of 18 late), against 7.6 % for GFSSP's published
+restriction, has a mean absolute error of 19.8 % at the CI
+configuration (signed mean +5.1 %, 5 of 18 late), against 7.6 % for GFSSP's published
 predictions (+7.3 %, 16 late). No row is flagged; without the subcooled LN₂ rows it is
 10.2 % over 13 rows (GFSSP 8.3 %).
 At GFSSP's resolution the mean absolute error over all 4 cases of the subset (LN₂ subcooled 61.74 psia with stalled steps) is
-26.2 % (GFSSP 5.6 %; the four cases at N = 3: 22.7 %). The subcooled liquid-nitrogen rows are late; their outlet wall
+25.1 % (GFSSP 5.6 %; the four cases at N = 3: 22.6 %). The subcooled liquid-nitrogen rows are late; their outlet wall
 waits on a near-zero-quality film-boiling shelf, and whether the outlet node turns liquid depends on the outlet pressure and
 on GFSSP's unpublished exit restriction. The remaining difference from GFSSP on the hydrogen rows is not explained here; GFSSP's
 unpublished inputs (the valve and exit-restriction coefficients, the wall roughness, the copper properties
 below 100 K) are candidates. The chilldown-time comparison also depends on the initial wall temperature
-(−26.6 s to +6.5 s between a 300 K and the measured start) and on the knee margin
-(+0.8 % to +42.1 % for 15 K against 30 K). Cryogenic chilldown remains the least
+(−41.7 s to +6.5 s between a 300 K and the measured start) and on the knee margin
+(+0.8 % to +41.8 % for 15 K against 30 K). Cryogenic chilldown remains the least
 mature capability of the code, and these results are a baseline for model improvement, not a calibration.
 
 ## References
