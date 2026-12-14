@@ -391,7 +391,7 @@ mod time_table_specs_validation {
 }
 
 /* ============================================================================
- * Solver-dependent cases (pending)
+ * Solver-dependent cases
  * ========================================================================== */
 
 fn cfg(doc: Value) -> openflume_core::schema::NetworkConfig {
