@@ -186,8 +186,36 @@ fn within(a: &Num, b: &Num, tol: &Tolerances) -> bool {
     d <= tol.rel * x.max(y) || d <= a.ulp.max(b.ulp) * 1.0000001
 }
 
+/// Blank the cells of table columns whose header names a wall-clock time
+/// (`Solve time [s]`), so they take no part in the comparison.
+fn mask_time_columns(text: &str) -> String {
+    let mut cols: Vec<usize> = Vec::new();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if !line.starts_with('|') {
+            cols.clear();
+            out.push(line.to_string());
+            continue;
+        }
+        let cells: Vec<&str> = line.split('|').collect();
+        if cells.iter().any(|c| c.contains("Solve time")) {
+            cols = cells.iter().enumerate().filter(|(_, c)| c.contains("Solve time")).map(|(i, _)| i).collect();
+            out.push(line.to_string());
+            continue;
+        }
+        let masked: Vec<String> = cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| if cols.contains(&i) { " ~ ".to_string() } else { (*c).to_string() })
+            .collect();
+        out.push(masked.join("|"));
+    }
+    out.join("\n")
+}
+
 /// Compare two reports (see the module docs).
 pub fn compare_markdown(old: &str, new: &str, tol: &Tolerances) -> Comparison {
+    let (old, new) = (mask_time_columns(old), mask_time_columns(new));
     let lo: Vec<&str> = old.lines().collect();
     let ln: Vec<&str> = new.lines().collect();
     let mut cmp = Comparison {
