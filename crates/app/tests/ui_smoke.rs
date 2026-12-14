@@ -333,3 +333,85 @@ mod physical_view {
         }
     }
 }
+
+mod formula_field {
+    use super::*;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use openflume_core::schema::{BranchComponent, Param};
+
+    /// A pipe whose length is `pipe('b1').diameter * 2` (a formula with one chip).
+    fn store_with_formula() -> Store {
+        let mut s = store();
+        s.update_branch("b1", |b| {
+            if let BranchComponent::Pipe { length, .. } = &mut b.component {
+                *length = Param::Expr {
+                    expr: "pipe('b1').diameter * 2".into(),
+                };
+            }
+        });
+        s.set_selection(Selection::Branch("b1".into()));
+        s
+    }
+
+    fn length_expr(h: &Harness<'static, StudioApp>) -> String {
+        match &h.state().store.config().branches[0].component {
+            BranchComponent::Pipe {
+                length: Param::Expr { expr },
+                ..
+            } => expr.clone(),
+            other => panic!("length is not a formula any more: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn backspace_after_a_reference_removes_the_whole_reference_atomically() {
+        let mut h = harness(app_with(store_with_formula()));
+        h.run_steps(4);
+        let field = h
+            .query_all_by_role(Role::TextInput)
+            .find(|n| n.value().as_deref() == Some("pipe('b1').diameter * 2"))
+            .expect("the length field shows the formula source");
+        field.click();
+        h.run_steps(3);
+        // Caret after the reference: Home, then over `pipe('b1').diameter`.
+        h.key_press(egui::Key::Home);
+        h.run_steps(2);
+        for _ in 0.."pipe('b1').diameter".len() {
+            h.key_press(egui::Key::ArrowRight);
+            h.run_steps(1);
+        }
+        h.key_press(egui::Key::Backspace);
+        h.run_steps(3);
+        let value = h
+            .query_all_by_role(Role::TextInput)
+            .find_map(|n| n.value().filter(|v| v.contains("* 2")))
+            .expect("field still shown");
+        assert_eq!(value, " * 2", "the whole reference went in one Backspace");
+        // Nothing is committed until the field is left.
+        assert_eq!(length_expr(&h), "pipe('b1').diameter * 2");
+    }
+
+    #[test]
+    fn the_formula_browser_opens_with_its_tabs_and_inserts_a_reference() {
+        let mut h = harness(app_with(store_with_formula()));
+        h.run_steps(4);
+        h.get_all_by_label("f(x)")
+            .next()
+            .expect("an f(x) button")
+            .click();
+        h.run_steps(4);
+        h.get_by_label("Model values");
+        h.get_by_label("Functions");
+        // A property button of the one pipe inserts its complete reference.
+        h.get_all_by_label_contains("diameter")
+            .find(|n| n.accesskit_node().role() == Role::Button)
+            .expect("a diameter value button")
+            .click();
+        h.run_steps(4);
+        assert!(
+            h.query_by_label("Model values").is_none(),
+            "the browser closes after an insert"
+        );
+    }
+}

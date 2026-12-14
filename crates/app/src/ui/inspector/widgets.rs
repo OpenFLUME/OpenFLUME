@@ -14,6 +14,10 @@ use crate::state::formula_binding::{
     FORMULA_SCOPE_HELP, FORMULA_SEMANTICS_HELP, FormulaInputParse, FormulaPreview,
     expression_parse_error, parse_formula_input, preview_bound_field,
 };
+use crate::state::formula_browser_layout::{
+    AnchorRect, BrowserPlacement, Viewport, accessor_label, anchored_placement,
+};
+use crate::state::formula_chip_edit::{DeleteKey, atomic_chip_delete, is_formula_chip_valid};
 use crate::state::formula_completion::{
     CompletionKind, FormulaAccessor, SuggestionKind, apply_formula_completion, completion_context,
     reference_source,
@@ -325,6 +329,37 @@ pub fn param_field(
                 set_caret(ui.ctx(), id, &buf, caret);
             }
 
+            // Atomic chip removal: Backspace / Delete next to a model reference
+            // removes the whole reference (consumed before the TextEdit sees the
+            // key, and only with an empty selection so range deletes stay normal).
+            if focused && selection_is_empty(ui.ctx(), id) {
+                let caret = caret_byte(ui.ctx(), id, &buf);
+                let key = ui.input_mut(|i| {
+                    if i.key_pressed(Key::Backspace)
+                        && atomic_chip_delete(&buf, caret, DeleteKey::Backspace).is_some()
+                    {
+                        i.consume_key(egui::Modifiers::NONE, Key::Backspace);
+                        Some(DeleteKey::Backspace)
+                    } else if i.key_pressed(Key::Delete)
+                        && atomic_chip_delete(&buf, caret, DeleteKey::Delete).is_some()
+                    {
+                        i.consume_key(egui::Modifiers::NONE, Key::Delete);
+                        Some(DeleteKey::Delete)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(removal) = key.and_then(|k| atomic_chip_delete(&buf, caret, k)) {
+                    buf = removal.removed.source;
+                    set_caret(ui.ctx(), id, &buf, removal.removed.caret);
+                    ui.data_mut(|d| {
+                        d.insert_temp(
+                            id.with("announce"),
+                            format!("Removed reference {}", removal.label),
+                        )
+                    });
+                }
+            }
             let escape = ui.input(|i| i.key_pressed(Key::Escape));
             let width = if matches!(value, Some(Param::Expr { .. })) || focused {
                 200.0
@@ -349,15 +384,25 @@ pub fn param_field(
             if !symbol.is_empty() && !matches!(value, Some(Param::Expr { .. })) {
                 ui.label(RichText::new(&symbol).small().color(theme::TEXT_3));
             }
-            if ui
-                .small_button("f(x)")
-                .on_hover_text(
-                    "Browse model values and functions; formula syntax is inserted automatically",
-                )
-                .clicked()
-            {
+            let fx = ui.small_button("f(x)").on_hover_text(
+                "Browse model values and functions; formula syntax is inserted automatically",
+            );
+            if fx.clicked() {
                 ui.data_mut(|d| {
-                    d.insert_temp(Id::new("formula-browser"), (id, def.label.to_string()))
+                    let nonce = d
+                        .get_temp::<u64>(Id::new("formula-browser-nonce"))
+                        .unwrap_or(0)
+                        + 1;
+                    d.insert_temp(Id::new("formula-browser-nonce"), nonce);
+                    d.insert_temp(
+                        Id::new("formula-browser"),
+                        BrowserOpen {
+                            field: id,
+                            label: def.label.to_string(),
+                            anchor: fx.rect,
+                            nonce,
+                        },
+                    )
                 });
             }
             if let Some((_, c)) = completion
@@ -389,8 +434,13 @@ pub fn param_field(
             parse_formula_input(&live_text),
             FormulaInputParse::Formula(_)
         );
+    if ui.memory(|m| m.has_focus(id))
+        && let Some(msg) = ui.data_mut(|d| d.get_temp::<String>(id.with("announce")))
+    {
+        hint(ui, &msg);
+    }
     if let Some(Param::Expr { expr }) = value {
-        chips_strip(ui, expr);
+        chips_strip(ui, expr, ctx);
         match preview_bound_field(ctx.config, path, Some(expr)) {
             FormulaPreview::Ok(v) => {
                 let (shown, shown_si) = if degrees {
@@ -464,7 +514,7 @@ fn commit_param_text(
 }
 
 /// Read-only chip strip: references of a formula rendered as pills.
-fn chips_strip(ui: &mut Ui, source: &str) {
+fn chips_strip(ui: &mut Ui, source: &str, ctx: &FieldCtx) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         for seg in segment_formula(source) {
@@ -476,13 +526,22 @@ fn chips_strip(ui: &mut Ui, source: &str) {
                     }
                 }
                 FormulaSegment::Chip { chip, .. } => {
+                    // A broken reference warns but keeps its source.
+                    let valid = is_formula_chip_valid(ctx.catalog, &chip);
                     ui.label(
                         RichText::new(chip.label.clone())
                             .small()
                             .color(theme::TEXT_1)
-                            .background_color(theme::with_alpha(theme::ACCENT, 70)),
+                            .background_color(theme::with_alpha(
+                                if valid { theme::ACCENT } else { theme::DANGER },
+                                70,
+                            )),
                     )
-                    .on_hover_text(source);
+                    .on_hover_text(if valid {
+                        source.to_string()
+                    } else {
+                        format!("{source}\nThis reference does not match the model.")
+                    });
                 }
             }
         }
@@ -497,6 +556,13 @@ fn caret_byte(ctx: &egui::Context, id: Id, buf: &str) -> usize {
     buf.char_indices()
         .nth(char_idx)
         .map_or(buf.len(), |(b, _)| b)
+}
+
+/// True when the field's text selection is just a caret.
+fn selection_is_empty(ctx: &egui::Context, id: Id) -> bool {
+    TextEdit::load_state(ctx, id)
+        .and_then(|s| s.cursor.char_range())
+        .is_none_or(|r| r.primary == r.secondary)
 }
 
 fn set_caret(ctx: &egui::Context, id: Id, buf: &str, byte: usize) {
@@ -554,137 +620,171 @@ fn suggestion_popup(
         });
 }
 
-/// The `f(x)` model browser.  Opened by [`param_field`]'s button through a
-/// context slot; clicking a row inserts a complete reference into that field.
+/// The open `f(x)` browser: which field it inserts into and where it anchors.
+#[derive(Debug, Clone)]
+struct BrowserOpen {
+    field: Id,
+    label: String,
+    anchor: egui::Rect,
+    /// A fresh window id per opening, so each opening is anchored again.
+    nonce: u64,
+}
+
+/// The `f(x)` model browser ("Build a formula").  Opened by [`param_field`]'s
+/// button through a context slot; clicking a value inserts a complete reference
+/// into that field and closes the browser.  Placed under its field (flipping
+/// above it when there is no room, see `formula_browser_layout`) and draggable;
+/// the "Model values" tab lists entities per accessor with their properties,
+/// the "Functions" tab the geometry helpers and math.
 pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
     let slot = Id::new("formula-browser");
-    let Some((field_id, label)): Option<(Id, String)> = ctx.data_mut(|d| d.get_temp(slot)) else {
+    let Some(open_state): Option<BrowserOpen> = ctx.data_mut(|d| d.get_temp(slot)) else {
         return;
     };
+    let screen = ctx.content_rect();
+    let placement: BrowserPlacement = anchored_placement(
+        AnchorRect {
+            top: open_state.anchor.top() as f64,
+            bottom: open_state.anchor.bottom() as f64,
+            right: open_state.anchor.right() as f64,
+        },
+        Viewport {
+            width: screen.width() as f64,
+            height: screen.height() as f64,
+        },
+    );
     let mut open = true;
     let mut picked: Option<String> = None;
-    egui::Window::new("Build a formula")
-        .id(Id::new("formula-browser-window"))
+    let mut window = egui::Window::new("Build a formula")
+        .id(Id::new(("formula-browser-window", open_state.nonce)))
         .open(&mut open)
-        .default_width(320.0)
-        .default_height(420.0)
-        .show(ctx, |ui| {
-            ui.label(
-                RichText::new(format!("Inserting into: {label}"))
-                    .small()
-                    .color(theme::TEXT_3),
-            );
-            ui.label(
-                RichText::new("Click a value to insert its complete reference.")
-                    .small()
-                    .color(theme::TEXT_3),
-            );
-            let search_id = Id::new("formula-browser-search");
-            let mut search: String = ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
-            ui.add(
-                TextEdit::singleline(&mut search)
-                    .hint_text("Filter…")
-                    .desired_width(f32::INFINITY),
-            );
-            ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
-            let q = search.to_lowercase();
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let groups = [
-                    ("Nodes", FormulaAccessor::Node),
-                    ("Branches", FormulaAccessor::Branch),
-                    ("Pipes", FormulaAccessor::Pipe),
-                    ("Heated pipes", FormulaAccessor::HeatedPipe),
-                    ("Bends", FormulaAccessor::Bend),
-                    ("Conductors", FormulaAccessor::Conductor),
-                    ("Solid nodes", FormulaAccessor::Solid),
-                    ("Registers", FormulaAccessor::Reg),
-                ];
-                for (title, accessor) in groups {
-                    let entities = fc.catalog.entities_of(accessor);
+        .default_width(placement.width as f32)
+        .max_height(placement.max_height as f32)
+        .constrain(true);
+    window = match (placement.top, placement.bottom) {
+        (Some(top), _) => window.default_pos(egui::pos2(placement.left as f32, top as f32)),
+        (None, Some(bottom)) => window
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .default_pos(egui::pos2(
+                placement.left as f32,
+                screen.height() - bottom as f32,
+            )),
+        _ => window,
+    };
+    window.show(ctx, |ui| {
+        ui.label(
+            RichText::new(format!(
+                "Inserting into: {}. Choose an option; the syntax is added for you.",
+                open_state.label
+            ))
+            .small()
+            .color(theme::TEXT_3),
+        );
+        let tab_id = Id::new("formula-browser-tab");
+        let mut functions: bool = ui.data_mut(|d| d.get_temp(tab_id)).unwrap_or(false);
+        ui.horizontal(|ui| {
+            if ui.selectable_label(!functions, "Model values").clicked() {
+                functions = false;
+            }
+            if ui.selectable_label(functions, "Functions").clicked() {
+                functions = true;
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(tab_id, functions));
+        ui.separator();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            if !functions {
+                for info in &fc.catalog.accessors {
+                    let Some(accessor) = ACCESSORS_BY_NAME.iter().find(|a| a.as_str() == info.name)
+                    else {
+                        continue;
+                    };
+                    let entities = fc.catalog.entities_of(*accessor);
                     if entities.is_empty() {
                         continue;
                     }
-                    egui::CollapsingHeader::new(format!("{title} ({})", entities.len()))
-                        .id_salt(("fb", title))
-                        .default_open(!q.is_empty())
-                        .show(ui, |ui| {
-                            for e in entities {
-                                if !q.is_empty()
-                                    && !e.id.to_lowercase().contains(&q)
-                                    && !title.to_lowercase().contains(&q)
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(accessor_label(*accessor)).strong());
+                        ui.label(
+                            RichText::new(&info.signature)
+                                .small()
+                                .monospace()
+                                .color(theme::TEXT_3),
+                        );
+                    });
+                    for e in entities {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(&e.id).monospace());
+                            ui.label(RichText::new(&e.detail).small().color(theme::TEXT_3));
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if e.properties.is_empty()
+                                && ui
+                                    .small_button("value")
+                                    .on_hover_text(reference_source(*accessor, &e.id, &[], '\''))
+                                    .clicked()
+                            {
+                                picked = Some(reference_source(*accessor, &e.id, &[], '\''));
+                            }
+                            for p in &e.properties {
+                                let path: Vec<&str> = p.path.iter().map(String::as_str).collect();
+                                let source = reference_source(*accessor, &e.id, &path, '\'');
+                                let shown = match p.value {
+                                    Some(v) => format!(
+                                        "{}  {}",
+                                        p.path.join("."),
+                                        format_sig(v, DEFAULT_SIG_FIGS)
+                                    ),
+                                    None => p.path.join("."),
+                                };
+                                if ui
+                                    .small_button(shown)
+                                    .on_hover_text(format!("{}\n{source}", p.detail))
+                                    .clicked()
                                 {
-                                    continue;
+                                    picked = Some(source);
                                 }
-                                if accessor == FormulaAccessor::Reg {
-                                    if ui
-                                        .button(format!("reg('{}')  {}", e.id, e.detail))
-                                        .clicked()
-                                    {
-                                        picked = Some(reference_source(accessor, &e.id, &[], '\''));
-                                    }
-                                    continue;
-                                }
-                                egui::CollapsingHeader::new(format!("{} — {}", e.id, e.detail))
-                                    .id_salt(("fbe", title, &e.id))
-                                    .show(ui, |ui| {
-                                        for p in &e.properties {
-                                            let value = p
-                                                .value
-                                                .map(|v| {
-                                                    format!("  {}", format_sig(v, DEFAULT_SIG_FIGS))
-                                                })
-                                                .unwrap_or_default();
-                                            if ui
-                                                .button(format!("{}{value}", p.path.join(".")))
-                                                .on_hover_text(&p.detail)
-                                                .clicked()
-                                            {
-                                                let path: Vec<&str> =
-                                                    p.path.iter().map(String::as_str).collect();
-                                                picked = Some(reference_source(
-                                                    accessor, &e.id, &path, '\'',
-                                                ));
-                                            }
-                                        }
-                                    });
                             }
                         });
+                        ui.add_space(2.0);
+                    }
+                    ui.separator();
                 }
-                egui::CollapsingHeader::new("Geometry helpers")
-                    .id_salt("fb-helpers")
-                    .show(ui, |ui| {
-                        for h in &fc.catalog.helpers {
-                            if ui.button(&h.signature).on_hover_text(&h.detail).clicked() {
-                                picked = Some(format!("{}()", h.name));
-                            }
-                        }
-                    });
-                egui::CollapsingHeader::new("Math")
-                    .id_salt("fb-math")
-                    .show(ui, |ui| {
-                        for b in &fc.catalog.builtins {
-                            if ui.button(&b.signature).on_hover_text(&b.detail).clicked() {
-                                picked = Some(if b.signature == b.name {
-                                    b.name.clone()
-                                } else {
-                                    format!("{}()", b.name)
-                                });
-                            }
-                        }
-                    });
-            });
-            ui.separator();
-            hint(ui, FORMULA_SEMANTICS_HELP);
-            ui.collapsing("Scope", |ui| hint(ui, FORMULA_SCOPE_HELP));
+            } else {
+                ui.label(RichText::new("Geometry helpers").strong());
+                for h in &fc.catalog.helpers {
+                    if ui.button(&h.signature).on_hover_text(&h.detail).clicked() {
+                        picked = Some(format!("{}()", h.name));
+                    }
+                }
+                ui.add_space(4.0);
+                ui.label(RichText::new("Math").strong());
+                for b in &fc.catalog.builtins {
+                    if ui.button(&b.signature).on_hover_text(&b.detail).clicked() {
+                        picked = Some(if b.signature == b.name {
+                            b.name.clone()
+                        } else {
+                            format!("{}()", b.name)
+                        });
+                    }
+                }
+            }
         });
+        ui.separator();
+        hint(ui, FORMULA_SEMANTICS_HELP);
+        ui.collapsing("Scope", |ui| hint(ui, FORMULA_SCOPE_HELP));
+    });
     if let Some(text) = picked {
-        ctx.data_mut(|d| d.insert_temp(Id::new("formula-insert"), (field_id, text)));
-        ctx.memory_mut(|m| m.request_focus(field_id));
+        ctx.data_mut(|d| d.insert_temp(Id::new("formula-insert"), (open_state.field, text)));
+        ctx.memory_mut(|m| m.request_focus(open_state.field));
+        open = false;
     }
     if !open || ctx.input(|i| i.key_pressed(Key::Escape)) {
-        ctx.data_mut(|d| d.remove::<(Id, String)>(slot));
+        ctx.data_mut(|d| d.remove::<BrowserOpen>(slot));
     }
 }
+
+const ACCESSORS_BY_NAME: [FormulaAccessor; 8] = crate::state::formula_completion::ACCESSOR_ORDER;
 
 /// A select over `options` (value, label); returns the picked value.
 pub fn select<T: Clone + PartialEq>(

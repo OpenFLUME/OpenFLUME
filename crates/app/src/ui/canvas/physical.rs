@@ -104,7 +104,7 @@ fn triad(ui: &mut Ui, camera: Camera3D) {
         // An axis pointing nearly at the camera projects to almost nothing; its
         // letter alone has to carry it, so skip the degenerate stub.
         if (tip - centre).length() >= 3.0 {
-            painter.line_segment([centre, tip], Stroke::new(1.6, color));
+            painter.line_segment([centre, tip], Stroke::new(1.6_f32, color));
         }
         painter.circle_filled(tip, 6.5, color);
         painter.text(

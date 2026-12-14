@@ -17,6 +17,8 @@ pub mod fields;
 pub mod fluids_ui;
 pub mod format;
 pub mod formula_binding;
+pub mod formula_browser_layout;
+pub mod formula_chip_edit;
 pub mod formula_completion;
 pub mod ids;
 pub mod js_fmt;
