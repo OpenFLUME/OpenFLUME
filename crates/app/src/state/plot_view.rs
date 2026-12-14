@@ -1,0 +1,319 @@
+//! One plot of the Results tab, resolved to drawable data (the composition half
+//! of `ResultPlots.tsx`): the plot's channels against the displayed run, every
+//! overlay run resampled onto the primary x grid, units converted to the user's
+//! display units, colours assigned, and the notes the panel shows ("N channels
+//! not on this axis", "No flow path to plot along…").
+//!
+//! Series sharing a quantity share a y axis (one stacked chart per quantity, all
+//! sharing the x axis).  An overlay (the pinned baseline, then each compared run
+//! up to [`PLOT_COMPARE_CAP`]) keeps the colour of the channel it mirrors and is
+//! drawn dashed; each resolves against its OWN captured config.
+
+use openflume_core::schema::NetworkConfig;
+
+use super::channel_views::{AGGREGATE_SERIES_CAP, presets_for_inventory};
+use super::channels::{ChannelDescriptor, ResultMode, list_channels};
+use super::chart_export::{ChartGroup, ChartSeries, ChartSpec};
+use super::chart_math::{SeriesColorInput, assign_series_colors};
+use super::flow_path::{FlowPath, list_flow_paths, resolve_flow_path};
+use super::format::{ScaleChoice, resolve_scale};
+use super::plot_series::{BuildPlotDataArgs, PlotData, build_plot_data, resample_onto};
+use super::result_plots::{
+    PLOT_CHANNEL_CAP, PLOT_COMPARE_CAP, PlotXAxis, ResultPlot, coerce_plot_axis, is_spatial_axis, plot_channels,
+};
+use super::selection::Selection;
+use super::solve::SolveOutput;
+use super::units::{QuantityKind, UnitPreferences};
+
+/// A run that can be overlaid (its captured config and result).
+#[derive(Debug, Clone)]
+pub struct ComparableRun<'a> {
+    pub id: String,
+    pub name: String,
+    pub config: &'a NetworkConfig,
+    pub result: &'a SolveOutput,
+}
+
+pub struct PlotViewInputs<'a> {
+    pub config: &'a NetworkConfig,
+    pub result: &'a SolveOutput,
+    pub plot: &'a ResultPlot,
+    pub inventory: &'a [ChannelDescriptor],
+    pub time_index: Option<usize>,
+    pub units: &'a UnitPreferences,
+    /// The pinned baseline, overlaid on every plot.
+    pub baseline: Option<ComparableRun<'a>>,
+    /// Other recorded runs offered as overlays.
+    pub comparable: &'a [ComparableRun<'a>],
+    /// Name of the displayed run (labels series only when overlays exist).
+    pub primary_run_name: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlotView {
+    /// The plot after coercing its axis to the result's mode.
+    pub plot: ResultPlot,
+    pub paths: Vec<FlowPath>,
+    pub path_id: Option<String>,
+    /// Channels actually drawn (plot order, capped).
+    pub drawn: Vec<ChannelDescriptor>,
+    pub chart: Option<ChartSpec>,
+    /// Shown instead of a chart: the plot is empty, or nothing resolves.
+    pub empty_message: Option<String>,
+    pub skipped_note: Option<String>,
+    pub cap_note: Option<String>,
+    pub ordinal_note: Option<String>,
+    /// Compared runs that landed nothing on this plot.
+    pub empty_overlays: Vec<String>,
+    pub mode: ResultMode,
+}
+
+fn result_mode(r: &SolveOutput) -> ResultMode {
+    match r {
+        SolveOutput::Steady(_) => ResultMode::Steady,
+        SolveOutput::Transient(_) => ResultMode::Transient,
+    }
+}
+
+fn scale_for(values: &[f64], kind: QuantityKind, units: &UnitPreferences) -> ScaleChoice {
+    resolve_scale(values, kind, Some(units.get(kind)))
+}
+
+fn unit_suffix(scale: &ScaleChoice) -> String {
+    if scale.unit_label() == "-" {
+        String::new()
+    } else {
+        format!(" ({})", scale.unit_label())
+    }
+}
+
+struct Overlay<'a> {
+    key: String,
+    name: String,
+    data: PlotData,
+    _run: &'a ComparableRun<'a>,
+}
+
+pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
+    let mode = result_mode(inp.result);
+    let plot = coerce_plot_axis(inp.plot, mode);
+    let all = plot_channels(&plot, inp.inventory);
+    let drawn: Vec<&ChannelDescriptor> = all.iter().copied().take(PLOT_CHANNEL_CAP).collect();
+    let cap_note = (all.len() > drawn.len())
+        .then(|| format!("Drawing the first {} of {} channels (cap {PLOT_CHANNEL_CAP}).", drawn.len(), all.len()));
+
+    let paths = if plot.x_axis == PlotXAxis::Station {
+        list_flow_paths(Some(inp.config), Some(inp.result), inp.time_index, None)
+    } else {
+        Vec::new()
+    };
+    let path = resolve_flow_path(&paths, plot.path_id.as_deref());
+    let mut view = PlotView {
+        path_id: path.map(|p| p.id.clone()),
+        drawn: drawn.iter().map(|d| (*d).clone()).collect(),
+        plot: plot.clone(),
+        paths: paths.clone(),
+        chart: None,
+        empty_message: None,
+        skipped_note: None,
+        cap_note,
+        ordinal_note: None,
+        empty_overlays: Vec::new(),
+        mode,
+    };
+    if drawn.is_empty() {
+        view.empty_message = Some("Pick channels on the left to plot them.".into());
+        return view;
+    }
+
+    let data = build_plot_data(&BuildPlotDataArgs {
+        channels: &drawn,
+        x_axis: plot.x_axis,
+        config: inp.config,
+        result: Some(inp.result),
+        path,
+        time_index: inp.time_index,
+    });
+    if data.axes.is_empty() {
+        view.empty_message = Some(
+            if plot.x_axis == PlotXAxis::Station && paths.is_empty() {
+                "No flow path to plot along: this result carries no mass flow. Choose another x axis."
+            } else {
+                "None of these channels resolve on this axis."
+            }
+            .into(),
+        );
+        return view;
+    }
+    if !data.skipped.is_empty() {
+        let names: Vec<&str> = data.skipped.iter().take(3).map(|d| d.label.as_str()).collect();
+        view.skipped_note = Some(format!(
+            "{} channel{} not on this axis: {}{}",
+            data.skipped.len(),
+            if data.skipped.len() == 1 { "" } else { "s" },
+            names.join(", "),
+            if data.skipped.len() > 3 { "…" } else { "" }
+        ));
+    }
+    if is_spatial_axis(plot.x_axis) && data.ordinal {
+        view.ordinal_note = Some("No distance available on this axis, so it is an index.".into());
+    }
+
+    // Overlays: the pinned baseline, then each compared run.
+    let compared: Vec<&ComparableRun> = plot
+        .compare_run_ids
+        .iter()
+        .take(PLOT_COMPARE_CAP)
+        .filter_map(|id| inp.comparable.iter().find(|r| &r.id == id))
+        .collect();
+    let mut runs: Vec<(String, &ComparableRun)> = Vec::new();
+    if let Some(b) = &inp.baseline {
+        runs.push(("baseline".into(), b));
+    }
+    runs.extend(compared.iter().map(|r| (format!("run:{}", r.id), *r)));
+    let overlays: Vec<Overlay> = runs
+        .iter()
+        .map(|(key, run)| Overlay {
+            key: key.clone(),
+            name: run.name.clone(),
+            data: build_plot_data(&BuildPlotDataArgs {
+                channels: &drawn,
+                x_axis: plot.x_axis,
+                config: run.config,
+                result: Some(run.result),
+                path,
+                time_index: inp.time_index,
+            }),
+            _run: run,
+        })
+        .collect();
+    view.empty_overlays = overlays
+        .iter()
+        .filter(|o| o.key != "baseline" && o.data.axes.is_empty())
+        .map(|o| o.name.clone())
+        .collect();
+
+    // x in display units.
+    let x_scale = match data.x_quantity {
+        QuantityKind::Dimensionless => None,
+        q => Some(scale_for(&data.x, q, inp.units)),
+    };
+    let x_disp: Vec<f64> = data
+        .x
+        .iter()
+        .map(|x| x_scale.as_ref().map_or(*x, |s| s.convert(*x)))
+        .collect();
+    let x_label = match &x_scale {
+        Some(s) => format!("{}{}", data.x_label, unit_suffix(s)),
+        None => data.x_label.clone(),
+    };
+
+    // Series colours are assigned across the whole chart set.
+    let mut color_inputs: Vec<(String, Option<String>)> = Vec::new();
+    for axis in &data.axes {
+        for s in &axis.series {
+            color_inputs.push((s.id.clone(), None));
+        }
+    }
+    let mut groups_raw: Vec<(QuantityKind, Vec<(ChartSeriesDraft, Vec<f64>)>)> = Vec::new();
+    for axis in &data.axes {
+        let mut series: Vec<(ChartSeriesDraft, Vec<f64>)> = Vec::new();
+        for s in &axis.series {
+            let label = if !overlays.is_empty() && inp.primary_run_name.is_some() {
+                format!("{} · {}", s.label, inp.primary_run_name.unwrap_or(""))
+            } else {
+                s.label.clone()
+            };
+            let locate = (s.channel_keys.len() == 1)
+                .then(|| drawn.iter().find(|d| d.key == s.channel_keys[0]))
+                .flatten()
+                .map(|d| d.channel.entity.selection(&d.channel.id));
+            series.push((
+                ChartSeriesDraft { id: s.id.clone(), label, step: s.step, dashed: false, mirrors: None, locate },
+                s.values.clone(),
+            ));
+        }
+        for o in &overlays {
+            let Some(group) = o.data.axes.iter().find(|a| a.quantity == axis.quantity) else {
+                continue;
+            };
+            for s in &group.series {
+                series.push((
+                    ChartSeriesDraft {
+                        id: format!("{}:{}", o.key, s.id),
+                        label: format!("{} · {}", s.label, o.name),
+                        step: s.step,
+                        dashed: true,
+                        mirrors: Some(s.id.clone()),
+                        locate: None,
+                    },
+                    resample_onto(&data.x, &o.data.x, &s.values, s.step),
+                ));
+            }
+        }
+        groups_raw.push((axis.quantity, series));
+    }
+    let colors = assign_series_colors(
+        &groups_raw
+            .iter()
+            .flat_map(|(_, s)| s.iter())
+            .map(|(d, _)| SeriesColorInput { id: &d.id, match_color_of: d.mirrors.as_deref() })
+            .collect::<Vec<_>>(),
+    );
+
+    let groups: Vec<ChartGroup> = groups_raw
+        .into_iter()
+        .map(|(q, series)| {
+            let all_values: Vec<f64> = series.iter().flat_map(|(_, v)| v.iter().copied()).collect();
+            let scale = scale_for(&all_values, q, inp.units);
+            ChartGroup {
+                y_label: format!("{}{}", q.label(), unit_suffix(&scale)),
+                series: series
+                    .into_iter()
+                    .map(|(d, v)| ChartSeries {
+                        color: colors.get(&d.id).map_or("#999999", |c| c).to_string(),
+                        id: d.id,
+                        label: d.label,
+                        dashed: d.dashed,
+                        step: d.step,
+                        values: v.iter().map(|x| scale.convert(*x)).collect(),
+                        locate: d.locate,
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    let title = plot.name.clone();
+    view.chart = Some(ChartSpec { title, x_label, x: x_disp, groups, x_is_time: plot.x_axis == PlotXAxis::Time });
+    view
+}
+
+struct ChartSeriesDraft {
+    id: String,
+    label: String,
+    step: bool,
+    dashed: bool,
+    mirrors: Option<String>,
+    locate: Option<Selection>,
+}
+
+/// The presets of the picker's "or plot a whole set…" menu for this inventory.
+pub fn inventory_for(config: &NetworkConfig, result: &SolveOutput) -> Vec<ChannelDescriptor> {
+    list_channels(config, Some(result))
+}
+
+/// Channel keys of a preset, capped like the aggregate views.
+pub fn preset_keys(inventory: &[ChannelDescriptor], preset: &super::channel_views::ChannelViewPreset) -> Vec<String> {
+    super::channel_views::preset_channels(inventory, preset, AGGREGATE_SERIES_CAP)
+        .channels
+        .iter()
+        .map(|c| c.key.clone())
+        .collect()
+}
+
+pub fn available_presets(
+    inventory: &[ChannelDescriptor],
+    mode: ResultMode,
+) -> Vec<&'static super::channel_views::ChannelViewPreset> {
+    presets_for_inventory(inventory, mode)
+}
