@@ -9,9 +9,8 @@
 //! backward-Euler recurrence, tracer conservation, bounds, reversal.
 //!
 //! The local heat-gate block runs against the recorded LH2 property calls
-//! (`support::recorded`); the network-level blocks need the solver, transient
-//! integrator and real fluids; they are `#[ignore]`d placeholders (listed in
-//! PORTING.md).
+//! (`support::recorded`); the network-level blocks run LH2 transients on the
+//! live real fluid.
 
 mod support;
 
@@ -760,43 +759,373 @@ mod tt_wf_dry_side_front_gate_local_hand_built_ctx {
 }
 
 /* =============================================================================
- * C'. Network-level histories, validation (need other ports)
+ * C'. Network-level histories (real-fluid LH2 transients)
  * ============================================================================= */
-mod pending_blocks {
+mod network {
+    use super::*;
+    use openflume_core::diagnostics::{
+        SolverDiagnostics, get_solver_diagnostics, reset_solver_diagnostics,
+    };
+    use openflume_core::schema::{NetworkConfig, TransientResult};
+    use openflume_core::solver::{
+        SolveStepOptions, build_solver_context, create_initial_state, solve_state_step,
+        update_fluid_front_states,
+    };
+    use openflume_core::transient::apply_boundary_conditions;
+    use openflume_core::validate::validate_network;
+    use serde_json::{Value, json};
+    use support::solve::{cfg as decode, transient};
+
+    const D_TUBE: f64 = 0.0102; // m, D-H tube ID
+    const OD: f64 = 0.0127;
+    const RHO_CU: f64 = 8960.0;
+    const CP_CU: f64 = 385.0;
+    const SEG_L: f64 = 1.0;
+    const P_IN: f64 = 2.5e5;
+    const P_OUT: f64 = 2e5;
+
+    fn a_fluid() -> f64 {
+        (std::f64::consts::PI / 4.0) * D_TUBE * D_TUBE
+    }
+    fn m_seg() -> f64 {
+        RHO_CU * (std::f64::consts::PI / 4.0) * (OD * OD - D_TUBE * D_TUBE) * SEG_L
+    }
+    fn vol() -> f64 {
+        a_fluid() * SEG_L
+    }
+
+    #[derive(Default)]
+    struct FrontLine {
+        n_seg: usize,
+        end_time: f64,
+        dt: Option<f64>,
+        /// (dtInitial, dtMin, dtMax, relTol)
+        adaptive: Option<(f64, f64, f64, f64)>,
+        ungated: bool,
+        miropolskii: bool,
+        /// Synthetic cell-volume multiplier so the front transit is resolved
+        /// over multiple steps at the chosen dt.
+        vol_scale: Option<f64>,
+    }
+
+    fn build_front_line(o: FrontLine) -> NetworkConfig {
+        let n = o.n_seg;
+        let v = vol() * o.vol_scale.unwrap_or(1.0);
+        let mut nodes = vec![json!({ "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN,
+            "quality": 0, "fluidFrontInlet": 1 })];
+        let mut solids = Vec::new();
+        let mut conductors = Vec::new();
+        for i in 1..=n {
+            let p0 = P_IN - ((P_IN - P_OUT) * i as f64) / (n + 1) as f64;
+            nodes.push(json!({ "id": format!("f{i}"), "type": "internal", "x": i as f64 * SEG_L, "y": 0,
+                "pressure": p0, "quality": 1, "volume": v }));
+            solids.push(json!({ "id": format!("s{i}"), "type": "solid", "x": i as f64 * SEG_L, "y": 1,
+                "temperature": 300, "mass": m_seg(), "cp": CP_CU }));
+            let corr = if o.miropolskii {
+                json!({ "model": "miropolskii", "diameter": D_TUBE, "axialPosition": i as f64 * SEG_L })
+            } else {
+                let mut c = json!({ "model": "ttWf", "diameter": D_TUBE, "axialPosition": i as f64 * SEG_L,
+                    "segmentLength": SEG_L });
+                if !o.ungated {
+                    c["fluidFront"] = json!(true);
+                }
+                c
+            };
+            conductors.push(json!({ "id": format!("conv{i}"), "from": format!("f{i}"), "to": format!("s{i}"),
+                "type": { "kind": "convection", "area": std::f64::consts::PI * D_TUBE * SEG_L, "correlation": corr } }));
+        }
+        nodes.push(json!({ "id": format!("f{}", n + 1), "type": "boundary", "x": (n + 1) as f64 * SEG_L, "y": 0,
+            "pressure": P_OUT, "temperature": 300 }));
+        let branches: Vec<Value> = (0..=n)
+            .map(|i| json!({ "id": format!("pipe{i}"), "from": format!("f{i}"), "to": format!("f{}", i + 1),
+                "component": { "type": "pipe", "length": SEG_L, "diameter": D_TUBE, "roughness": 1.5e-6 } }))
+            .collect();
+        let settings = match o.adaptive {
+            Some((dt_initial, dt_min, dt_max, rel_tol)) => json!({ "mode": "transient", "tolerance": 1e-6,
+                "maxIterations": 100, "relaxation": 0.8, "endTime": o.end_time, "timeStepping": "adaptive",
+                "adaptive": { "dtInitial": dt_initial, "dtMin": dt_min, "dtMax": dt_max, "relTol": rel_tol } }),
+            None => json!({ "mode": "transient", "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.8,
+                "endTime": o.end_time, "dt": o.dt.unwrap_or(0.25), "timeStepping": "fixed" }),
+        };
+        decode(json!({
+            "meta": { "name": format!("front-net-{n}"), "version": 2 },
+            "settings": settings,
+            "fluid": { "model": "realFluid", "params": { "fluidName": "ParaHydrogen" } },
+            "nodes": nodes, "solidNodes": solids, "conductors": conductors, "branches": branches
+        }))
+    }
+
+    fn first_crossing(times: &[f64], series: &[f64], threshold: f64) -> Option<f64> {
+        times.iter().zip(series).find(|(_, v)| **v >= threshold).map(|(t, _)| *t)
+    }
+
+    fn front_branches(cfg: &NetworkConfig) -> Vec<FluidFrontBranch<'_>> {
+        cfg.branches.iter().map(|b| FluidFrontBranch { from: &b.from, to: &b.to }).collect()
+    }
+
+    fn fraction<'a>(res: &'a TransientResult, id: &str) -> &'a [f64] {
+        &res.fluid_front.as_ref().unwrap()[id].fraction
+    }
+
+    /// Global tracer budget from the recorded series (right-rectangle,
+    /// BE-consistent): Δinventory == ∫ boundary influx.
+    fn assert_budget_closes(cfg: &NetworkConfig, res: &TransientResult, internal: &[&str], vol_of: impl Fn(&str) -> f64) {
+        let branches = front_branches(cfg);
+        let boundary: Map = [("f0".to_string(), 1.0)].into();
+        let set: HashSet<String> = internal.iter().map(|s| s.to_string()).collect();
+        let n_t = res.times.len();
+        let inventory = |k: usize| -> f64 {
+            internal.iter().map(|id| res.nodes[*id].density[k] * vol_of(id) * fraction(res, id)[k]).sum()
+        };
+        let mut influx = 0.0;
+        for k in 0..n_t - 1 {
+            let mdots: Vec<f64> = cfg.branches.iter().map(|b| res.branches[&b.id].mdot[k + 1]).collect();
+            let a: Map = internal.iter().map(|id| (id.to_string(), fraction(res, id)[k + 1])).collect();
+            influx += fluid_front_boundary_influx(&branches, &mdots, &a, &boundary, &set)
+                * (res.times[k + 1] - res.times[k]);
+        }
+        let d_inv = inventory(n_t - 1) - inventory(0);
+        assert!((d_inv - influx).abs() <= 1e-9 * js_max(1.0, d_inv.abs()), "{d_inv} vs {influx}");
+    }
+
+    /// TS block "fluid-front network: fixed-step 3-segment gated LH2 line"
+    /// (7 cases sharing one gated run and its ungated twin).
     #[test]
-    #[ignore = "pending: transient + solver + fluids port"]
     fn fixed_step_3_segment_gated_lh2_line_network() {
-        // TS block "fixed-step 3-segment gated LH2 line": converges with clean
-        // front diagnostics; histories aligned 1:1 with times, a(0)=0; every
-        // recorded fraction equals the one-step kernel replay; global tracer
-        // budget closes from the recorded series; bounds and ordered front;
-        // gated line shows no wall cooling before arrival while the ungated
-        // twin cools; a arrives independent of fWet/latch (7 cases).
-        unimplemented!("re-enable when `transient` lands");
+        const N: usize = 3;
+        const VSCALE: f64 = 10.0;
+        let line = |ungated| FrontLine { n_seg: N, end_time: 12.0, dt: Some(0.25), vol_scale: Some(VSCALE), ungated, ..Default::default() };
+        reset_solver_diagnostics();
+        let cfg = build_front_line(line(false));
+        let res = transient(&cfg);
+        let diag: SolverDiagnostics = get_solver_diagnostics();
+        let ungated = transient(&build_front_line(line(true)));
+        let vol_of = |id: &str| -> f64 {
+            serde_json::to_value(&cfg.nodes.iter().find(|n| n.id == id).unwrap().volume).unwrap().as_f64().unwrap()
+        };
+        let internal = ["f1", "f2", "f3"];
+        let n_t = res.times.len();
+
+        // converges with clean front diagnostics (one commit per step)
+        assert!(res.converged);
+        assert_eq!(diag.fluid_front.bounds_clamp_count, 0);
+        assert_eq!(diag.fluid_front.invalid_input_count, 0);
+        assert_eq!(diag.fluid_front.commit_count, (n_t - 1) as u64);
+        assert_eq!(diag.state_ph_fallback_count.last_resort, 0);
+        assert_eq!(diag.tt_wf.invalid_input_count, 0);
+
+        // records per-node front histories aligned 1:1 with times, a(t=0)=0
+        let ff = res.fluid_front.as_ref().unwrap();
+        let mut keys: Vec<&String> = ff.keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["f1", "f2", "f3"]);
+        for h in ff.values() {
+            assert_eq!(h.fraction.len(), n_t);
+            assert_eq!(h.fraction[0], 0.0); // warm-filled line
+        }
+
+        // every recorded fraction is the one-step kernel replay (no
+        // trial/Newton pollution); 1e-9 covers the fl(t+dt)−t ulp on dt.
+        let branches = front_branches(&cfg);
+        let boundary: Map = [("f0".to_string(), 1.0)].into();
+        let ids: Vec<String> = internal.iter().map(|s| s.to_string()).collect();
+        for k in 0..n_t - 1 {
+            let mass_prev: Map = internal.iter().map(|id| (id.to_string(), res.nodes[*id].density[k] * vol_of(id))).collect();
+            let mass_next: Map = internal.iter().map(|id| (id.to_string(), res.nodes[*id].density[k + 1] * vol_of(id))).collect();
+            let a_prev: Map = internal.iter().map(|id| (id.to_string(), fraction(&res, id)[k])).collect();
+            let mdots: Vec<f64> = cfg.branches.iter().map(|b| res.branches[&b.id].mdot[k + 1]).collect();
+            let out = advect_fluid_front_upwind_be(&FluidFrontAdvectionInput {
+                node_ids: &ids,
+                branches: &branches,
+                mdots: &mdots,
+                mass: &mass_next,
+                prev_mass: &mass_prev,
+                a_prev: &a_prev,
+                boundary: &boundary,
+                dt: res.times[k + 1] - res.times[k],
+            })
+            .unwrap();
+            for id in internal {
+                assert!((fraction(&res, id)[k + 1] - out.a_next[id]).abs() <= 1e-9);
+            }
+        }
+
+        // closes the global tracer budget
+        assert_budget_closes(&cfg, &res, &internal, vol_of);
+
+        // bounds: every a ∈ [0,1]; front ordered inlet → outlet while filling
+        for id in internal {
+            let h = fraction(&res, id);
+            assert!(h.iter().all(|v| (0.0..=1.0).contains(v)));
+            assert!(first_crossing(&res.times, h, 0.9).is_some(), "{id} front never arrived");
+        }
+        for k in [1, 2] {
+            let (a1, a2, a3) = (fraction(&res, "f1")[k], fraction(&res, "f2")[k], fraction(&res, "f3")[k]);
+            assert!(a1 > a2 && a2 > a3);
+        }
+        let t9: Vec<f64> = internal.iter().map(|id| first_crossing(&res.times, fraction(&res, id), 0.9).unwrap()).collect();
+        assert!(t9[0] < t9[1]);
+        assert!(t9[1] <= t9[2]);
+        assert!(t9[2] > t9[0]);
+        for id in internal {
+            assert!(*fraction(&res, id).last().unwrap() > 0.99);
+        }
+
+        // gate action: no wall cooling while closed; ungated twin cools
+        let (gc, uc) = (res.conductors.as_ref().unwrap(), ungated.conductors.as_ref().unwrap());
+        let (gs, us) = (res.solid_nodes.as_ref().unwrap(), ungated.solid_nodes.as_ref().unwrap());
+        for i in 1..=N {
+            let c = format!("conv{i}");
+            assert_eq!(gc[&c].heat_transfer_coeff.as_ref().unwrap()[0], 0.0);
+            assert_eq!(gc[&c].heat_rate[0].abs(), 0.0);
+            assert!(uc[&c].heat_transfer_coeff.as_ref().unwrap()[0] > 0.0);
+            let s = format!("s{i}");
+            // The gate is frozen within a step: walls are exactly 300 K at k = 1.
+            assert_eq!(gs[&s].temperature[1], 300.0);
+            assert!(us[&s].temperature[1] < 299.9);
+            // Once the front has arrived the gated line completes chilldown.
+            assert!(*gs[&s].temperature.last().unwrap() < 30.0);
+        }
+
+        // front/wetting distinction: a arrives before any fWet motion/latch
+        let tt = res.tt_wf.as_ref().unwrap();
+        for i in 1..=N {
+            let a_hist = fraction(&res, &format!("f{i}"));
+            let h = &tt[&format!("conv{i}")];
+            let t_a = first_crossing(&res.times, a_hist, 0.5).unwrap();
+            let latch: Vec<f64> = h.rewet_latched.iter().map(|v| if *v { 1.0 } else { 0.0 }).collect();
+            let t_latch = first_crossing(&res.times, &latch, 0.5);
+            let t_f = first_crossing(&res.times, &h.f_wet, 1e-9);
+            assert!(t_a > 0.0);
+            if let Some(t) = t_latch {
+                assert!(t > t_a);
+            }
+            if let Some(t) = t_f {
+                assert!(t > t_a);
+            }
+            // a is not the equilibrium quality: the node is still vapor
+            // (quality 1) at some point before the front half-crossing.
+            let q = res.nodes[&format!("f{i}")].quality.as_ref().unwrap();
+            let k_a = a_hist.iter().position(|v| *v > 0.5).unwrap();
+            assert!(q[..k_a].iter().any(|v| *v == 1.0));
+        }
     }
 
+    /// TS blocks "adaptive run with rejected trials" (2 cases) and "never
+    /// advanced inside a solve (direct)" (1 case).
     #[test]
-    #[ignore = "pending: transient + solver + fluids port"]
     fn adaptive_run_with_rejected_trials_and_accepted_step_immutability() {
-        // TS blocks "adaptive run with rejected trials" (2 cases) and
-        // "never advanced inside a solve (direct)" (1 case).
-        unimplemented!("re-enable when `transient` lands");
+        reset_solver_diagnostics();
+        let cfg = build_front_line(FrontLine { n_seg: 3, end_time: 11.0, adaptive: Some((0.25, 0.05, 1.0, 1e-3)), ..Default::default() });
+        let res = transient(&cfg);
+        let diag = get_solver_diagnostics();
+        let stats = res.stats.as_ref().unwrap();
+        assert!(res.converged);
+        assert!(stats.rejected_steps >= 1);
+        assert_eq!(diag.fluid_front.bounds_clamp_count, 0);
+        assert_eq!(diag.fluid_front.invalid_input_count, 0);
+        // Histories align 1:1 with accepted times; one commit per accepted step.
+        for id in ["f1", "f2", "f3"] {
+            let h = fraction(&res, id);
+            assert_eq!(h.len(), res.times.len());
+            assert!(h.iter().all(|v| (0.0..=1.0).contains(v)));
+        }
+        assert_eq!(diag.fluid_front.commit_count, stats.steps as u64);
+
+        // Direct: solve_state_step (Newton + h-map refreshes) leaves the
+        // accepted a frozen; only the commit advances it.
+        let cfg = build_front_line(FrontLine { n_seg: 2, end_time: 0.5, dt: Some(0.25), vol_scale: Some(10.0), ..Default::default() });
+        let mut ctx = build_solver_context(&cfg).unwrap();
+        let mut st = create_initial_state(&ctx, &cfg).unwrap();
+        apply_boundary_conditions(&ctx, &mut st, 0.0).unwrap();
+        update_fluid_front_states(&mut ctx, &st, None, None);
+        let a_of = |ctx: &openflume_core::solver::SolverContext| ctx.corr.fluid_front.as_ref().unwrap().a.clone();
+        assert_eq!(a_of(&ctx).values().copied().collect::<Vec<_>>(), [0.0, 0.0]);
+        let prev = st.clone();
+        apply_boundary_conditions(&ctx, &mut st, 0.25).unwrap();
+        let frozen = a_of(&ctx);
+        let step = |ctx: &mut openflume_core::solver::SolverContext, s: &mut openflume_core::solver::StepState| {
+            let mut o = SolveStepOptions::new(1e-6, 100, 0.8);
+            o.dt = Some(0.25);
+            o.t = Some(0.25);
+            o.prev_state = Some(&prev);
+            solve_state_step(ctx, s, &mut o).unwrap()
+        };
+        assert!(step(&mut ctx, &mut st).converged);
+        assert_eq!(a_of(&ctx), frozen);
+        // A discarded trial from a fresh clone likewise cannot touch it.
+        let mut trial = prev.clone();
+        apply_boundary_conditions(&ctx, &mut trial, 0.25).unwrap();
+        step(&mut ctx, &mut trial);
+        assert_eq!(a_of(&ctx), frozen);
+        // Only the accepted-step commit advances the state.
+        let snap = update_fluid_front_states(&mut ctx, &st, Some(0.25), None).unwrap();
+        assert!(snap["f1"] > 0.0 && snap["f1"] <= 1.0);
+        assert_eq!(a_of(&ctx)["f1"], snap["f1"]);
     }
 
+    /// TS block "flow reversal (warm-vapor line, pressure swap)".
     #[test]
-    #[ignore = "pending: transient + solver + fluids port"]
     fn flow_reversal_warm_vapor_line_pressure_swap_network() {
-        // TS block "flow reversal (warm-vapor line, pressure swap)".
-        unimplemented!("re-enable when `transient` lands");
+        reset_solver_diagnostics();
+        let pipe = |id: &str, f: &str, t: &str| json!({ "id": id, "from": f, "to": t,
+            "component": { "type": "pipe", "length": SEG_L, "diameter": D_TUBE, "roughness": 1.5e-6 } });
+        // Warm 300 K vapor line: f0 drives forward at 2.5 bar for 5 s, then
+        // the pressure ordering swaps.
+        let cfg = decode(json!({
+            "meta": { "name": "front-reversal", "version": 2 },
+            "settings": { "mode": "transient", "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.8,
+                "endTime": 12, "dt": 0.25, "timeStepping": "fixed" },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "ParaHydrogen" } },
+            "nodes": [
+                { "id": "f0", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN, "temperature": 300, "fluidFrontInlet": 1,
+                  "pressureSchedule": [[0, P_IN], [5, P_IN], [6, 1.9e5], [12, 1.9e5]] },
+                { "id": "f1", "type": "internal", "x": 1, "y": 0, "pressure": 2.25e5, "temperature": 300, "volume": vol() },
+                { "id": "f2", "type": "internal", "x": 2, "y": 0, "pressure": 2.1e5, "temperature": 300, "volume": vol() },
+                { "id": "f3", "type": "boundary", "x": 3, "y": 0, "pressure": P_OUT, "temperature": 300,
+                  "pressureSchedule": [[0, P_OUT], [5, P_OUT], [6, 2.4e5], [12, 2.4e5]] }
+            ],
+            "solidNodes": [{ "id": "s1", "type": "solid", "x": 1, "y": 1, "temperature": 300, "mass": m_seg(), "cp": CP_CU }],
+            "conductors": [{ "id": "conv1", "from": "f1", "to": "s1", "type": { "kind": "convection",
+                "area": std::f64::consts::PI * D_TUBE * SEG_L,
+                "correlation": { "model": "ttWf", "diameter": D_TUBE, "axialPosition": 1, "segmentLength": SEG_L, "fluidFront": true } } }],
+            "branches": [pipe("p0", "f0", "f1"), pipe("p1", "f1", "f2"), pipe("p2", "f2", "f3")]
+        }));
+        assert_eq!(validate_network(&cfg), Vec::<String>::new());
+        let r = transient(&cfg);
+        let d = get_solver_diagnostics();
+        assert!(r.converged);
+        assert_eq!(d.fluid_front.bounds_clamp_count, 0);
+        // flow reversed at least once
+        let m0 = &r.branches["p0"].mdot;
+        assert!(m0.iter().any(|v| *v > 0.0));
+        assert!(m0.iter().any(|v| *v < 0.0));
+        // conservation over the whole run (both flow directions)
+        assert_budget_closes(&cfg, &r, &["f1", "f2"], |_| vol());
+        // morphology: a rises during forward flow, then drains after reversal
+        let a1 = fraction(&r, "f1");
+        let max = a1.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let k_max = a1.iter().position(|v| *v == max).unwrap();
+        assert!(max > 0.5);
+        assert!(k_max > 0);
+        assert!(*a1.last().unwrap() < a1[k_max]);
+        for id in ["f1", "f2"] {
+            assert!(fraction(&r, id).iter().all(|v| (0.0..=1.0).contains(v)));
+        }
     }
 
     #[test]
-    #[ignore = "pending: transient + solver + fluids port"]
     fn backward_compatibility_no_front_field_without_the_opt_in_flag() {
-        // TS "backward compatibility: no front field without the opt-in flag":
-        // ttWf WITHOUT the flag and a non-ttWf (miropolskii) model both leave
-        // TransientResult.fluidFront undefined (and miropolskii also ttWf).
-        unimplemented!("re-enable when `transient` lands");
+        // ttWf without the flag: no fluidFront field.
+        let r1 = transient(&build_front_line(FrontLine { n_seg: 1, end_time: 0.5, dt: Some(0.25), ungated: true, ..Default::default() }));
+        assert!(r1.converged);
+        assert!(r1.fluid_front.is_none());
+        assert!(r1.tt_wf.is_some());
+        // non-ttWf model: no fluidFront field
+        let r2 = transient(&build_front_line(FrontLine { n_seg: 1, end_time: 0.5, dt: Some(0.25), miropolskii: true, ..Default::default() }));
+        assert!(r2.converged);
+        assert!(r2.fluid_front.is_none());
+        assert!(r2.tt_wf.is_none());
     }
 }
 
