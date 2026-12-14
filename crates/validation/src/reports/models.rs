@@ -54,6 +54,7 @@ example!(
     "three-pipe-junction",
     "water-distribution-network",
     "sanity-orifice-hand-calc",
+    "capillary-circuit-stop-plus-trigger-valve",
 );
 
 fn parse(id: &str, text: &str) -> Result<NetworkConfig> {

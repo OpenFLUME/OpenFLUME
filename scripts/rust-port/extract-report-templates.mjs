@@ -55,6 +55,12 @@ for (const file of process.argv.slice(2)) {
     ts.forEachChild(node, visit);
   };
   visit(sf);
+  const CHART_FNS = ["niceStep", "fmtTick", "markerSvg", "lineChart", "groupedBarChart"];
+  sf.forEachChild((n) => {
+    const name = ts.isFunctionDeclaration(n) ? n.name?.text : ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) ? n.name.text : ts.isVariableStatement(n) ? n.declarationList.declarations[0].name.getText(sf) : "";
+    if ((ts.isFunctionDeclaration(n) && CHART_FNS.includes(name)) || (ts.isInterfaceDeclaration(n) && name === "Series") || (ts.isTypeAliasDeclaration(n) && name === "MarkerShape"))
+      cuts.push([n.getFullStart(), n.getEnd(), `/* chart renderer item ${name} omitted */`]);
+  });
   writeFileSync(join(dir, "slots.txt"), listing.join("\n"));
   let code = src;
   for (const [a, b, r] of cuts.sort((x, y) => y[0] - x[0])) code = code.slice(0, a) + r + code.slice(b);
