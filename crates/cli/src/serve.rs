@@ -622,7 +622,7 @@ impl Server {
     }
 
     /// Serve until [`ServerHandle::shutdown`]. One thread per connection,
-    /// at most [`MAX_CONNECTIONS`] at once.
+    /// at most `MAX_CONNECTIONS` at once.
     pub fn run(self) -> io::Result<()> {
         for stream in self.listener.incoming() {
             if self.shared.shutdown.load(Ordering::SeqCst) {

@@ -34,11 +34,12 @@ fn fluid_is_shareable_across_threads() {
 }
 
 /// The catalogue reproduces OpenFLUME's generated TypeScript catalogue
-/// (`src/core/fluids/generated/fluidCatalogue.ts`, probed from
-/// coolprop-wasm): names, CAS numbers, purity, aliases and transport flags.
+/// (`reference/typescript_fluid_catalogue.ts.txt`, the `last-typescript` file
+/// `src/core/fluids/generated/fluidCatalogue.ts`, probed from coolprop-wasm):
+/// names, CAS numbers, purity, aliases and transport flags.
 #[test]
 fn catalogue_matches_typescript_catalogue() {
-    let ts = include_str!("../../../src/core/fluids/generated/fluidCatalogue.ts");
+    let ts = include_str!("reference/typescript_fluid_catalogue.ts.txt");
     let body = &ts[ts.find("export const FLUID_CATALOGUE").unwrap()..];
     let entries: Vec<&str> = body.split("    name: ").skip(1).collect();
     let cat = catalogue();

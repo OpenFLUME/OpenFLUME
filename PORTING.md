@@ -3,6 +3,15 @@
 Tracking document for the port of OpenFLUME from TypeScript to Rust. It is
 deleted when the port is complete and the TypeScript tree is removed.
 
+**Cutover done** (branch `port/cutover`): the TypeScript/Node tree is deleted;
+its last commit is tagged `last-typescript`. The golden/reference generators
+that only run against it are kept as provenance in
+`tools/typescript-reference/` (README there); `tools/build-cea-tables.py` and
+`tools/reference/` are the surviving Python tools. In the text below,
+`scripts/…`/`src/…` paths name files of the `last-typescript` tag, except the
+generators, which are quoted with their `tools/typescript-reference/overlay/`
+path.
+
 ## Decisions
 
 - **UI**: egui/eframe (`crates/app`), one code base for a native desktop app
@@ -32,7 +41,7 @@ deleted when the port is complete and the TypeScript tree is removed.
 
 1. Every TypeScript test file is ported to a Rust test target with the same
    cases and tolerances (`crates/*/tests/`).
-2. Goldens: before the TypeScript tree is removed, `scripts/rust-port/` dumps
+2. Goldens: before the TypeScript tree is removed, `tools/typescript-reference/overlay/scripts/rust-port/` dumps
    reference results from the TypeScript solver (every example, steady and
    transient) into `crates/core/tests/golden/`. The Rust suite compares against
    them.
@@ -84,10 +93,10 @@ Read `AGENTS.md` first. Then:
   `js_*` methods, domain-edge behaviour differs between `f64` and `Dual` exactly as in TS).
 - **Opt-in instrumentation** (`diagnostics`, `perf`, the outer-cycle test hook) is
   thread-local: record, snapshot and reset on the thread that runs the solve.
-- **Generated CEA tables**: `scripts/build-cea-tables.py` now emits
+- **Generated CEA tables**: `tools/build-cea-tables.py` now emits
   `crates/core/src/combustion/cea_tables.rs` (it needs the `cea` package only to generate;
   `--check` byte-compares the committed file). The committed file was produced from the TS
-  tables by `scripts/rust-port/cea_tables_from_ts.py` through the generator's emitter, and
+  tables by `tools/typescript-reference/overlay/scripts/rust-port/cea_tables_from_ts.py` through the generator's emitter, and
   verified bit-identical (all 6600 numbers). The file is `#[rustfmt::skip]`.
 - **Fluids and components** (`fluids`, `components`): `Arc<dyn FluidModel>` (`components::SharedFluid`),
   real-fluid-only API via `fluid.as_real() -> Option<&dyn RealFluidApi>` (no downcasting); fallible
@@ -110,7 +119,7 @@ Read `AGENTS.md` first. Then:
   `openflume-heos` error carries those words. Cross-check: `tests/real_fluid_golden.rs`
   (`golden/real_fluid_cases.json`, `gen_real_fluid_cases.ts`): agreement with the TS `RealFluid` ~1e-12 relative
   (bars 1e-9 / derivatives 1e-8 / near-critical 1e-7). Throughput: `cargo run --release -p openflume-core
-  --example bench_real_fluid` vs `npx tsx scripts/rust-port/bench-real-fluid-state-ph.ts`.
+  --example bench_real_fluid` vs `npx tsx tools/typescript-reference/overlay/scripts/rust-port/bench-real-fluid-state-ph.ts`.
 - Golden cross-checks against the TypeScript implementation for the leaves live in
   `crates/core/tests/golden/` (`gen_*.ts` regenerate them with `npx tsx`).
 
@@ -429,7 +438,7 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
 `engine-balance`, `fluid-transient`, `hydraulics`, `microfluidics`, `mrs`, `tank-pressurization`, `tank-transient`,
 `thermal` (+ `chilldown`, see below).
 
-- **Prose is carried over, not retyped.** `scripts/rust-port/extract-report-templates.mjs` (TypeScript compiler API)
+- **Prose is carried over, not retyped.** `tools/typescript-reference/overlay/scripts/rust-port/extract-report-templates.mjs` (TypeScript compiler API)
   extracts every multi-line template literal of a script into `reports/templates/<script>/tN.tmpl` with `${expr}` →
   `{{k}}` (identical expressions share a slot), plus `slots.txt` (the TS expression of each slot) and `code.ts.txt` (the
   script with the templates and the chart renderers cut out). A Rust module computes the same quantities as the script and
@@ -442,7 +451,7 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   are printed with JS `String(number)`, so a figure regenerated from the same data is byte-identical.
 - **Models**: `reports::models` loads the example / builder configurations the scripts import from `src/ui/examples.ts`
   from `examples/*.fn` and `crates/core/tests/golden/builders/*.fn` (the TS builders' option sets used by the reports).
-- **Comparison with the TypeScript output** (`scripts/rust-port/diff-report.sh`, `svg-diff.mjs`; fresh TS run vs Rust run,
+- **Comparison with the TypeScript output** (`tools/typescript-reference/overlay/scripts/rust-port/diff-report.sh`, `svg-diff.mjs`; fresh TS run vs Rust run,
   same machine). **Twelve of the thirteen reports are byte-identical markdown** except for (a) residuals at the solver's
   round-off floor printed in scientific notation (`4.7e-14 %` vs `5.9e-14 %`, `2.51e-13` vs `1.29e-13`, `1.8e-14 %` vs
   `3.6e-14 %`: different last-digit rounding of an iterative solve; the gates they belong to are 1e-6…1e-3) and (b)
@@ -513,8 +522,8 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 `openflume-heos` ports CoolProp `a3c74302` (pure and pseudo-pure fluids, PT,
 HmassP, PSmass, PUmass, DmassT, DmassUmass, PQ, QT inputs, transport,
 surface tension, melting lines). Fluid data: `crates/heos/data/fluids.bin`
-(`scripts/rust-port/heos-pack-fluids.mjs`). Reference tables:
-`scripts/rust-port/heos-reference.mjs` → `crates/heos/tests/reference/`; key
+(`tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`). Reference tables:
+`tools/typescript-reference/overlay/scripts/rust-port/heos-reference.mjs` → `crates/heos/tests/reference/`; key
 fluids in the fast tier (`tests/reference_key.rs`), all fluids under
 `--features scientific` (`tests/reference_all.rs`). Accepted deviations from
 coolprop-wasm are listed with their evidence in
@@ -522,13 +531,13 @@ coolprop-wasm are listed with their evidence in
 MethylOleate is excluded from the coolprop-wasm reference tables: wasm hangs
 (one `update` spins forever), runs out of memory or aborts on it, so the
 generator never finishes. It is verified against native CoolProp a3c74302
-spot checks (`scripts/rust-port/heos-native-spot.sh` →
+spot checks (`tools/typescript-reference/overlay/scripts/rust-port/heos-native-spot.sh` →
 `crates/heos/tests/reference_native/MethylOleate.json.gz`, ~8k cells, same
 tables, comparison code and tolerances; `tests/reference_native.rs`).
 Deliberate deviation: a pressure bit-equal to `p_critical()` takes the
 supercritical branch of the (H|S|U, p) flashes (CoolProp decides it from a
 rounding-dependent 0/0 quality); checked by `tests/critical_edge.rs`
-(`scripts/rust-port/heos-critical-edge.mjs`).
+(`tools/typescript-reference/overlay/scripts/rust-port/heos-critical-edge.mjs`).
 Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 
 ### crates/core

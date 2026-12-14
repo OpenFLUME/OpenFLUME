@@ -24,19 +24,19 @@
 //!
 //! The TypeScript carries a scalar `computeResidual` and a dual
 //! `computeResidualDual` (~750 lines each).  Here the rows are written once,
-//! generic over the evaluation [`Mode`]: `f64` reproduces the scalar path and
+//! generic over the evaluation `Mode`: `f64` reproduces the scalar path and
 //! [`Dual`] the dual path.  Where the two TS copies genuinely differ, both
 //! behaviours are kept and selected on `S::HAS_DERIVATIVE`:
 //!
 //! * **property source** — the scalar path calls `safeStatePH` at the iterate,
 //!   the dual path chains a per-build cache of `statePH` + `derivativesPH`
-//!   ([`Mode::ph`]); the scalar storage term uses `safeInternalEnergyPH`, the
-//!   dual one the identity u = h − P/ρ ([`Mode::u_curr`]);
+//!   (`Mode::ph`); the scalar storage term uses `safeInternalEnergyPH`, the
+//!   dual one the identity u = h − P/ρ (`Mode::u_curr`);
 //! * **value-only rows** — orifice (Y-factor), cavitating venturi, regulator,
 //!   components without a dual pressure drop, HeatedPipe branch heat and the
 //!   junction closure are evaluated as values on the scalar path; on the dual
 //!   path they contribute no derivative and their (row, column) entries are
-//!   recorded for the FD patch ([`Mode::mark_fd`]).  The dual path never
+//!   recorded for the FD patch (`Mode::mark_fd`).  The dual path never
 //!   needs their value (only `.d` of the dual residual is read), so it is not
 //!   computed;
 //! * **operation order** — the few products the TS dual code associates

@@ -7,7 +7,7 @@
 //! | [`recorder`] | trajectory accumulation, TT-WF / fluid-front / capillary histories, partial results |
 //!
 //! Both steppers solve ONE state per call via
-//! [`solve_state_step`](crate::solver::step::solve_state_step) with the options
+//! [`solve_state_step`] with the options
 //! `solver::step_controls` derives from `settings`.
 
 // `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN,

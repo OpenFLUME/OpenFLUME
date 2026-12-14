@@ -6,10 +6,10 @@
 //! `coolprop-wasm` build OpenFLUME used before) term by term, including its
 //! solver chains, phase logic and error behaviour, and is verified against
 //! reference tables generated with `coolprop-wasm`
-//! (`scripts/rust-port/heos-reference.mjs` → `tests/reference/`).
+//! (`tools/typescript-reference/overlay/scripts/rust-port/heos-reference.mjs` → `tests/reference/`).
 //! Mixtures, the cubic/PC-SAFT backends and tabular interpolation are out of
 //! scope.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
-//! binary (`data/fluids.bin`, packed by `scripts/rust-port/heos-pack-fluids.mjs`).
+//! binary (`data/fluids.bin`, packed by `tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`).
 //!
 //! # API
 //!

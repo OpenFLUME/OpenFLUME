@@ -1,20 +1,17 @@
-# Dependencies
-node_modules/
-.pnpm-store/
-
-# Build output
+# Build output (Rust: /target/; trunk: crates/app/dist; VitePress: dist/site)
 dist/
-*.tsbuildinfo
+/target/
+**/*.rs.bk
 
-# Test & coverage
-test-results/
-playwright-report/
-coverage/
-*.lcov
+# Docs-site (VitePress) dependencies and caches (a root node_modules is a
+# local symlink some worktrees keep for the TypeScript reference tooling)
+/node_modules
+site/node_modules/
+site/.vitepress/cache/
+site/.vitepress/.temp/
 
 # Logs
 *.log
-npm-debug.log*
 
 # OS
 .DS_Store
@@ -29,7 +26,7 @@ Thumbs.db
 # Local env
 .env
 
-# Python venv for scripts/build-cea-tables.py (offline table generator only —
+# Python venv for tools/build-cea-tables.py (offline table generator only —
 # never imported at runtime; see docs/combustion.md)
 .venv-cea/
 __pycache__/
@@ -37,26 +34,8 @@ __pycache__/
 
 # Misc
 *.tgz
-debug_*.ts
-debug-*.ts
-check_*.ts
-check-*.ts
-diag_*.ts
-diag-*.ts
-scratch_*.ts
-scratch-*.ts
-tmp_*.ts
-tmp-*.ts
-# Root-level scratch scripts named with suffixes (e.g. nh3_debug.ts, nh3_probe.mjs)
-/*_debug*.ts
-/*_debug*.mjs
-/*_probe*.ts
-/*_probe*.mjs
 # Preferred home for local scratch work
 /scratch/
-
-# Vite cache
-.vite/
 
 # Validation source documents — re-fetchable via URLs/DOIs in the CATALOG files
 validation/**/*.pdf
@@ -104,11 +83,3 @@ python/build/
 .venv/
 *.egg-info/
 .pytest_cache/
-
-# Docs-site (VitePress) caches
-site/.vitepress/cache/
-site/.vitepress/.temp/
-
-# Rust
-/target/
-**/*.rs.bk

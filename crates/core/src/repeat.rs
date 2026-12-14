@@ -167,7 +167,7 @@ pub struct RepeatOptions {
     /// Canvas-pixel offset applied per instance step (instance i: ×(i-1)).
     /// Defaults to `{ x: 0, y: 0 }` (copies land on the template).
     pub canvas_offset: Option<CanvasOffset>,
-    /// Physical-position offset [m] applied per instance step.
+    /// Physical-position offset \[m\] applied per instance step.
     pub physical_offset: Option<PhysicalOffset>,
     /// Ignored when `seam_branch` is `None` (Duplicate drops all crossings).
     pub crossing_conductors: CrossingConductors,

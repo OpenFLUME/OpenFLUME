@@ -28,7 +28,7 @@ Page references below use the printed page numbers of Volume III. The PDF page i
 | `mrs_heat_rejection_tables3_20_two_reads.csv` | Agreement of the two independent reads of Tables 3 to 20 for each number |
 | `mrs_table21_dp_errors_context.csv` | Volume III Table 21 (p. 37), pressure drop errors. Context only, no pressure drop claim is made |
 | `mrs_r21_transport_table.csv` | R21 density, specific heat, enthalpy, viscosity and conductivity from -95 to 220 F at 1.5 MPa. Computed, not measured |
-| `mrs_hand_calc_results.csv` and `mrs_hand_calc_results_system.csv` | Output of `scripts/reference/mrs_hand_calc.py`. Computed output, not test data |
+| `mrs_hand_calc_results.csv` and `mrs_hand_calc_results_system.csv` | Output of `tools/reference/mrs_hand_calc.py`. Computed output, not test data |
 
 Temperatures are in degrees Fahrenheit, flows in pound mass per hour, absorbed flux in Btu per hour square foot, and heat in Btu per hour, as printed.
 
@@ -100,7 +100,7 @@ TC1                  model for reference fluid thermal conductivity
 TK3                  critical enhancement (Olchowy and Sengers), not important in the liquid at these states
 ```
 
-`scripts/reference/mrs_r21_transport_table.py` maps these parameters onto the CoolProp ECS schema (the same machinery CoolProp uses for R22), registers a copy of the CoolProp R21 fluid with that transport block and writes `mrs_r21_transport_table.csv`. This reproduces the REFPROP model only to the extent that CoolProp implements the same ECS equations. It was not compared with REFPROP output because no REFPROP licence was available. Treat the values as a documented estimate with an uncertainty of about 5 percent plus the unquantified implementation difference.
+`tools/reference/mrs_r21_transport_table.py` maps these parameters onto the CoolProp ECS schema (the same machinery CoolProp uses for R22), registers a copy of the CoolProp R21 fluid with that transport block and writes `mrs_r21_transport_table.csv`. This reproduces the REFPROP model only to the extent that CoolProp implements the same ECS equations. It was not compared with REFPROP output because no REFPROP licence was available. Treat the values as a documented estimate with an uncertainty of about 5 percent plus the unquantified implementation difference.
 
 Selected values at 1.5 MPa.
 
@@ -126,4 +126,4 @@ The OpenFLUME results are not stored here. They are computed by `scripts/mrs-val
 
 ## Hand calculation
 
-`scripts/reference/mrs_hand_calc.py` is the independent first-principles comparator. It reads the registry, the panel outlet file and the transport table, uses CoolProp for R21 density, specific heat and enthalpy, and does not use OpenFLUME. Install with `pip install -r scripts/reference/requirements-mrs.txt` and run `python scripts/reference/mrs_hand_calc.py --set all --out validation/data/digitized/mrs/mrs_hand_calc_results.csv`. The run takes about 30 seconds. `mrs_hand_calc_results.csv` and `mrs_hand_calc_results_system.csv` are computed output and are labelled by the `set` column.
+`tools/reference/mrs_hand_calc.py` is the independent first-principles comparator. It reads the registry, the panel outlet file and the transport table, uses CoolProp for R21 density, specific heat and enthalpy, and does not use OpenFLUME. Install with `pip install -r tools/reference/requirements-mrs.txt` and run `python tools/reference/mrs_hand_calc.py --set all --out validation/data/digitized/mrs/mrs_hand_calc_results.csv`. The run takes about 30 seconds. `mrs_hand_calc_results.csv` and `mrs_hand_calc_results_system.csv` are computed output and are labelled by the `set` column.

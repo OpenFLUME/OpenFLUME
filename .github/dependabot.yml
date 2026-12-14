@@ -1,21 +1,36 @@
 version: 2
 updates:
-  - package-ecosystem: npm
+  - package-ecosystem: cargo
     directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # The Python package: maturin (build backend) and the test/lint extras.
+  - package-ecosystem: pip
+    directory: /python
+    schedule:
+      interval: weekly
+    groups:
+      pip:
+        patterns:
+          - "*"
+
+  # Only the VitePress docs site is a Node project now.
+  - package-ecosystem: npm
+    directory: /site
     schedule:
       interval: weekly
     groups:
       npm:
         patterns:
           - "*"
-    ignore:
-      # typescript-eslint supports TypeScript <6.1.0 only; a TypeScript 7 (or
-      # 6.1) bump makes `npm ci` fail with ERESOLVE and turns the whole group
-      # PR red. Remove once typescript-eslint supports the next release.
-      - dependency-name: typescript
-        update-types:
-          - version-update:semver-major
-          - version-update:semver-minor
 
   - package-ecosystem: github-actions
     directory: /

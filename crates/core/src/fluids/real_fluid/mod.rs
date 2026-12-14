@@ -8,7 +8,7 @@
 //!
 //! The TypeScript caches are module globals keyed by fluid name and one
 //! `AbstractState` per fluid is repositioned for every call.  Here each
-//! [`RealFluid`] owns its caches and a [`pool`] of [`HeosState`]s
+//! [`RealFluid`] owns its caches and a `pool` of [`HeosState`]s
 //! (`RealFluid: Send + Sync`).  Every cache is a small `Mutex<…>` that is held
 //! only for the lookup or the insert, never across a flash, so concurrent
 //! callers overlap their EOS work; the state a flash runs on is checked out of
@@ -27,7 +27,7 @@
 //!
 //! * The "abort / out of bounds" retries on a fresh `AbstractState` guard a
 //!   corrupted WASM heap, which does not exist here.  They are kept as
-//!   [`RealFluid::flash`] and friends (a retry on a replaced pooled state when
+//!   `RealFluid::flash` and friends (a retry on a replaced pooled state when
 //!   an error text matches), so they fire if an EOS error ever carries those
 //!   words, but `openflume-heos` never produces them.
 //! * CoolProp error TEXT inside messages is `openflume-heos`'s (close to

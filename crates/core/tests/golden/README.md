@@ -25,7 +25,7 @@ the menu (`sanity-*`, `gfssp-*`, `pump-startup`, the N₂O venturis,
 `builder` and `options` (the arguments), `usedBy` (the TS test/script) and the
 config file.
 
-Model-level cross-checks of the leaf modules live next to these (`gen_*.ts` → `*.json`); for the real-fluid
+Model-level cross-checks of the leaf modules live next to these (`gen_*.ts` → `*.json`, generators in `tools/typescript-reference/overlay/crates/core/tests/golden/`); for the real-fluid
 adapter, `gen_real_fluid_cases.ts` → `real_fluid_cases.json` records the TypeScript `RealFluid` (CoolProp via
 coolprop-wasm) on 8 fluids plus the limits of all 124 catalogue fluids, compared by `tests/real_fluid_golden.rs`.
 
@@ -125,7 +125,10 @@ listed with `"decimated": true` in `manifest.json`, no file needed this.
 
 ## Regenerating
 
-From a checkout that still contains the TypeScript tree (this branch's base):
+The generators (`scripts/rust-port/*`, `gen_*.ts`) need the TypeScript tree and
+no longer live in this directory: they are kept as provenance in
+`tools/typescript-reference/` (see its README for the `last-typescript`
+checkout and overlay). From a checkout of that tag with the overlay applied:
 
 ```sh
 npx tsx scripts/rust-port/export-examples.ts   # examples/*.fn + examples/index.json (round-trip checked)

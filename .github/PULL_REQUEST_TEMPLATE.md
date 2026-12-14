@@ -7,18 +7,27 @@ Linked issue: #<!-- issue number, if any -->
 
 ## Verification performed
 
-Per [CONTRIBUTING.md](../CONTRIBUTING.md), the minimum gate is:
+Per [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md), the
+minimum gate is:
 
-- [ ] `npm run check` passes (typecheck + fast tests + production build)
+- [ ] `cargo fmt --all --check`
+- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+- [ ] `cargo test` (fast tier)
 
 Broader tiers, required when the change affects numerical methods, real-fluid
-properties, validation, or browser workflows (see
+properties, validation, or the web/desktop app (see
 [Architecture — Test tiers](../docs/architecture.md#test-tiers)):
 
-- [ ] `npm run test:all` (all Vitest files)
-- [ ] `npm run test:slow` (expensive suites, `RUN_SLOW=1`)
-- [ ] `npm run test:e2e` (Playwright end-to-end; requires a one-time
-      `npx playwright install --with-deps chromium`)
+- [ ] `cargo test --workspace --features scientific` (scientific, benchmark and
+      real-fluid suites)
+- [ ] `cargo test --workspace --features scientific -- --include-ignored`
+      (slow sweeps and convergence studies)
+- [ ] `cargo run --release -p openflume-validation --bin openflume-report -- check --quick`
+      (validation reports, when results or validation data change)
+- [ ] `cargo build -p openflume-app --target wasm32-unknown-unknown` and
+      `trunk build --release` in `crates/app` (web build, when the app changes)
+- [ ] Python package tests (`python/README.md`), when `crates/python` or
+      `python/` changes
 
 List what you actually ran and the outcome. If a tier was skipped, say why.
 

@@ -2,7 +2,7 @@
 //! for `openflume fluids props` and the Python `Fluid` class.
 //!
 //! Method names are the camelCase names of the fluid-model interface; each
-//! takes SI inputs: pressure `P` [Pa], temperature `T` [K], enthalpy `h`
+//! takes SI inputs: pressure `P` \[Pa\], temperature `T` \[K\], enthalpy `h`
 //! [J/kg], internal energy `u` [J/kg], vapour quality `q` [-].
 
 use std::sync::Arc;

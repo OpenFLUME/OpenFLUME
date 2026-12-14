@@ -21,7 +21,7 @@
 //!
 //! # Commits
 //!
-//! Every config mutation goes through [`Store::commit_config`], which routes
+//! Every config mutation goes through `Store::commit_config`, which routes
 //! the edit to the base (Base active) or into the active variant's patch via
 //! `diff_variant` (the displayed config is then re-derived from the recorded
 //! patch, never trusted from the caller), then marks the file dirty, marks any
