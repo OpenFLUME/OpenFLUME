@@ -5,5 +5,6 @@ pub mod audit;
 pub mod corr;
 pub mod golden;
 pub mod lh2;
+pub mod models;
 pub mod recorded;
 pub mod solve;

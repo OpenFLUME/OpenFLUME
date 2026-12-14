@@ -1,5 +1,5 @@
-//! Port of the solver-level blocks of `solver.test.ts` (the fluid-model blocks
-//! live in the fluid tests, the `validateNetwork` block in
+//! Port of the solver-level blocks of `solver.test.ts` (the "Fluid models"
+//! block is the `fluid_models` module at the end, the `validateNetwork` block in
 //! `validate_network.rs`).  Plus the cooperative-cancellation contract of the
 //! Rust API.
 
@@ -265,4 +265,73 @@ fn a_cancelled_token_aborts_a_steady_solve() {
     let res = solve_steady(&cfg(hooks_config()), opts).unwrap();
     assert_eq!(res.aborted, Some(true));
     assert!(!res.converged);
+}
+
+// ── "Fluid models" block of solver.test.ts (toBeCloseTo(x, 6) ⇒ |Δ| < 5e-7) ──
+
+mod fluid_models {
+    use openflume_core::fluids::{FluidModel, IdealGas, IncompressibleLiquid, create_fluid_model};
+    use openflume_core::schema::{FluidModelKind, FluidPreset};
+
+    fn close6(a: f64, e: f64) {
+        assert!((a - e).abs() < 5e-7, "{a} vs {e}");
+    }
+
+    #[test]
+    fn water_preset_matches_constants() {
+        let water = IncompressibleLiquid::water();
+        close6(water.density(1e5, 300.0).unwrap(), 998.0);
+        close6(water.viscosity(1e5, 300.0).unwrap(), 1e-3);
+        close6(water.cp(1e5, 300.0).unwrap(), 4182.0);
+        close6(water.enthalpy(1e5, 300.0).unwrap(), 4182.0 * 300.0);
+    }
+
+    #[test]
+    fn air_preset_matches_constants() {
+        let air = IdealGas::air();
+        close6(
+            air.density(101325.0, 300.0).unwrap(),
+            101325.0 / (287.0 * 300.0),
+        );
+        close6(air.viscosity(101325.0, 300.0).unwrap(), 1.8e-5);
+        close6(air.cp(101325.0, 300.0).unwrap(), 1005.0);
+        close6(air.enthalpy(101325.0, 300.0).unwrap(), 1005.0 * 300.0);
+    }
+
+    #[test]
+    fn ideal_gas_law_spot_checks() {
+        let gas = IdealGas::new(287.0, 1.4, 1.8e-5, 1005.0);
+        close6(
+            gas.density(200000.0, 400.0).unwrap(),
+            200000.0 / (287.0 * 400.0),
+        );
+        close6(
+            gas.density(50000.0, 250.0).unwrap(),
+            50000.0 / (287.0 * 250.0),
+        );
+    }
+
+    #[test]
+    fn incompressible_params() {
+        let oil = IncompressibleLiquid::new(850.0, 0.05, 2000.0);
+        assert_eq!(oil.density(1e5, 350.0).unwrap(), 850.0);
+        assert_eq!(oil.viscosity(1e5, 350.0).unwrap(), 0.05);
+        assert_eq!(oil.cp(1e5, 350.0).unwrap(), 2000.0);
+    }
+
+    #[test]
+    fn create_fluid_model_presets() {
+        let w = create_fluid_model(
+            FluidModelKind::Incompressible,
+            Some(FluidPreset::Water),
+            None,
+        )
+        .unwrap();
+        assert_eq!(w.density(1e5, 300.0).unwrap(), 998.0);
+        let a = create_fluid_model(FluidModelKind::IdealGas, Some(FluidPreset::Air), None).unwrap();
+        close6(
+            a.density(101325.0, 300.0).unwrap(),
+            101325.0 / (287.0 * 300.0),
+        );
+    }
 }

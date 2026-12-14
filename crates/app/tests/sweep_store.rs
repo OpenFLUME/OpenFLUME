@@ -1280,3 +1280,11 @@ fn every_change_of_what_is_sweepable_bumps_the_store_revision() {
     s.new_network();
     bumped(&s, "a new network");
 }
+
+#[test]
+fn is_a_no_op_result_for_jobs_that_are_not_running() {
+    let mut r = rig(vec![]);
+    r.create("j1", &sweep3());
+    assert!(r.sweep.cancel_job("j1").is_err());
+    assert!(r.sweep.cancel_job("ghost").is_err());
+}
