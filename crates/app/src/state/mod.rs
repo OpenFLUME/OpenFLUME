@@ -2,6 +2,7 @@
 //! module: everything is plain data and pure transitions, unit-tested without
 //! a window.  See the crate README for the architecture.
 
+pub mod analysis_shell;
 pub mod canvas_geometry;
 pub mod canvas_layout;
 pub mod channel_explorer;
@@ -41,8 +42,13 @@ pub mod projection3d;
 pub mod provenance;
 pub mod repeat_selection;
 pub mod result_plots;
+pub mod run_diary_session;
+pub mod run_discard;
+pub mod run_history;
+pub mod runs_file;
 pub mod schedule_parse;
 pub mod selection;
+pub mod selection_inspect;
 pub mod settings_json;
 pub mod solve;
 pub mod solver_runner;

@@ -82,11 +82,39 @@ impl ProgressPayload {
 }
 
 /// A finished solve (converged or not; aborted ones included).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "mode", content = "result", rename_all = "camelCase")]
+///
+/// Serialised as the bare result object, exactly as the TypeScript app stores
+/// it (`.runs.json` interchange); the mode is recovered from the shape: only a
+/// transient result carries a `times` array.
+#[derive(Debug, Clone, PartialEq)]
 pub enum SolveOutput {
     Steady(Box<SteadyResult>),
     Transient(Box<TransientResult>),
+}
+
+impl Serialize for SolveOutput {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            SolveOutput::Steady(r) => r.serialize(s),
+            SolveOutput::Transient(r) => r.serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SolveOutput {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(d)?;
+        let transient = value.get("times").is_some_and(serde_json::Value::is_array);
+        if transient {
+            serde_json::from_value(value)
+                .map(|r| SolveOutput::Transient(Box::new(r)))
+                .map_err(serde::de::Error::custom)
+        } else {
+            serde_json::from_value(value)
+                .map(|r| SolveOutput::Steady(Box::new(r)))
+                .map_err(serde::de::Error::custom)
+        }
+    }
 }
 
 impl SolveOutput {

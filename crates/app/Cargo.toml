@@ -22,7 +22,7 @@ path = "src/worker_main.rs"
 
 [dependencies]
 openflume-core = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 indexmap = { version = "2", features = ["serde"] }
 sha2 = "0.11"
