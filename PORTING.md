@@ -155,10 +155,6 @@ Still ignored on purpose:
 
 - `tests/examples_golden.rs` — two `slow:` cases (`cryogenic-line-cooldown` 2.7 s release,
   `lox-rp-1-thruster-transient-startup` 8 s release; both pass with `--include-ignored`).
-- `tests/real_fluid_golden.rs::exactly_at_the_critical_pressure_agrees_with_typescript` (a finding in `crates/heos`):
-  at a pressure bit-equal to `p_critical()` the HmassP flash refuses (Nitrogen, ParaHydrogen, Methane …) or silently
-  returns `T = Tc` for a hotter state (Water); one ulp above it is exact again. Re-enable when heos handles
-  `p == p_critical`.
 
 Notes on the re-enabled cases:
 
@@ -622,11 +618,15 @@ Status: `todo` · `wip` · `done` (ported + tests ported and passing).
 | -------------------------- | ---------------------------------------- | ------ |
 | `openflume-heos`           | CoolProp HEOS (C++), via coolprop-wasm   | done   |
 
-`openflume-heos` ports CoolProp `a3c74302` (pure and pseudo-pure fluids, PT,
+`openflume-heos` ports CoolProp `a3c74302` (7.2.1dev; pure and pseudo-pure fluids, PT,
 HmassP, PSmass, PUmass, DmassT, DmassUmass, PQ, QT inputs, transport,
-surface tension, melting lines). Fluid data: `crates/heos/data/fluids.bin`
-(`tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`). Reference tables:
-`tools/typescript-reference/overlay/scripts/rust-port/heos-reference.mjs` → `crates/heos/tests/reference/`; key
+surface tension, melting lines). Fluid data: `crates/heos/data/fluids.bin`, CoolProp's `dev/fluids` at
+`a3c74302` (`tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`; format and provenance in
+`crates/heos/data/README.md`; CoolProp's MIT notice in `crates/heos/LICENSE-CoolProp`). Reference tables:
+`tools/typescript-reference/overlay/scripts/rust-port/heos-reference.mjs` with coolprop-wasm 6.6.0 →
+`crates/heos/tests/reference/`. The tables' header records `7.2.1dev 45cb09d9`: that is coolprop-wasm's self-reported
+revision (its npm `gitHead`), which is not in CoolProp's public history. `a3c74302` was CoolProp `master`'s head
+when coolprop-wasm 6.6.0 was published, and the native spot checks below were built from it. Key
 fluids in the fast tier (`tests/reference_key.rs`), all fluids under
 `--features scientific` (`tests/reference_all.rs`). Accepted deviations from
 coolprop-wasm are listed with their evidence in
@@ -637,6 +637,45 @@ generator never finishes. It is verified against native CoolProp a3c74302
 spot checks (`tools/typescript-reference/overlay/scripts/rust-port/heos-native-spot.sh` →
 `crates/heos/tests/reference_native/MethylOleate.json.gz`, ~8k cells, same
 tables, comparison code and tolerances; `tests/reference_native.rs`).
+Near-critical flashes (PT and HmassP at p/pc 0.99–1.01 × T/Tc 0.99–1.01 off the exact p = pc line, 14 fluids) are
+checked against the native CoolProp Python wheel 7.2.0 (`98b3523d`, five commits behind `a3c74302`; the one source
+change in between is a melting-line check that cannot fire there):
+`tools/typescript-reference/overlay/scripts/rust-port/heos-near-critical.py` →
+`crates/heos/tests/reference_near_critical/`, `tests/reference_near_critical.rs` (fast tier). 16,329 cells, 16,073
+compared, 0 failures, worst 4.5e-10 (Ammonia flash (∂cp/∂h)_p). **Finding:** CoolProp refuses 20 of the 919 rows
+(Oxygen 1, R21 10, Air 9) and the port refuses the same rows with the same messages. They are counted as "both threw"
+and carry no numeric evidence; the module docs list them.
+
+HEOS numbers (`cargo test -p openflume-heos --features scientific --test reference_all -- --nocapture`, 2026-12-14;
+the test prints this summary):
+
+| | cells |
+| --- | --- |
+| reference cells, 123 fluids (coolprop-wasm tables) | 1,046,093 |
+| no transport model (`NoModel`): taken from the TS catalogue flag; CoolProp was never queried, so these are not CoolProp numbers | 53,630 |
+| both sides threw, error kinds not compared (property getter 5,271; state update 706; melting line 500) | 6,477 |
+| coolprop-wasm aborted (skipped) | 196 |
+| **compared numerically** (headline count) | **985,790** |
+| … of which floor-dominated (denominator 1e-6·max\|column\| > \|ref\|; only h, s, u, Q, αr and its derivatives, α⁰, and derivative columns whose reference values change sign) | 58,123 |
+| … of which pass only because of the floor (all `flash.Q` with ref exactly 0) | 298 |
+| … of which under a documented exception (`exception` in `tests/common/mod.rs`) | 53,644 |
+
+The worst deviation over regular cells is 9.31e-9 (R124 flash conductivity; tolerance 1e-8). Including exempt cells it
+is 0.999 (SES36 PQ saturation derivatives at 0.999·pc, 15 cells accepted without a bound because both phases' density
+solves land on the same root, ρV = ρL, so the derivatives are rounding noise in either CoolProp build). Per
+exception, as cells / cells above the nominal tolerance / worst scaled error:
+
+- stale-iterate pressure (P after PT and (H|S|U, p) flashes): 42,244 / 173 / 2.8e-2;
+- DmassUmass pressure (Halley T tolerance): 7,380 / 7 / 1.6e-6;
+- PQ saturation derivatives near pc at 1e-6: 3,645 / 1 / 1.0e-7;
+- ECS viscosity at δ < 1e-4, at 1e-5: 359 / 14 / 2.0e-6;
+- SES36 PQ saturation derivatives near pc: 15 / 15 / 0.999;
+- native-CoolProp value substituted (`WASM_ONLY_FAILURES`): 1 / 0 / 4.1e-11.
+
+Before 2026-12-14 the floor applied to every column starting with `d` and to the whole Helmholtz table, so
+always-positive columns such as (∂T/∂p)_sat, (∂p/∂T)_sat, δ, and pt (∂ρ/∂p)_h were also checked on the column's
+scale (61,324 floor-dominated cells). Narrowing the floor to the columns listed above changed no outcome.
+
 Deliberate deviation: a pressure bit-equal to `p_critical()` takes the
 supercritical branch of the (H|S|U, p) flashes (CoolProp decides it from a
 rounding-dependent 0/0 quality); checked by `tests/critical_edge.rs`

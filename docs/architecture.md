@@ -407,7 +407,9 @@ deviations, findings); this section is the summary.
   accepted deviations are listed with their evidence next to
   the tolerances (`crates/heos/tests/common/mod.rs`). MethylOleate, for which
   the WebAssembly build cannot produce a table, is verified against native
-  CoolProp spot checks with the same comparison code. The `RealFluid` adapter of
+  CoolProp spot checks with the same comparison code, and so are near-critical
+  PT and HmassP flashes (p/pc and T/Tc between 0.99 and 1.01) for 14 fluids
+  (`crates/heos/tests/reference_near_critical`). The `RealFluid` adapter of
   the core agrees with the TypeScript one to about 1e-12 relative (bars 1e-9,
   derivatives 1e-8, near-critical 1e-7). One deliberate deviation: a pressure
   bit-equal to a fluid's critical pressure takes the supercritical branch of the
