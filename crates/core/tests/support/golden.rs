@@ -11,6 +11,8 @@ use openflume_core::text::parse_text;
 use openflume_core::transient::{TransientOptions, solve_transient};
 use serde_json::Value;
 
+use super::js_value::to_js_value;
+
 pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -40,18 +42,18 @@ pub fn load_case(kind: &str, id: &str) -> GoldenCase {
     }
 }
 
-/// Solve per `settings.mode`; returns the result as JSON and the wall time.
+/// Solve per `settings.mode`; returns the result as JSON (non-finite numbers
+/// encoded as the goldens encode them, [`to_js_value`]) and the wall time.
 pub fn run_case(case: &GoldenCase) -> (Value, f64) {
     let start = Instant::now();
     let v = match case.config.settings.mode {
         SolveMode::Steady => {
-            serde_json::to_value(solve_steady(&case.config, SteadyOptions::default()).unwrap())
+            to_js_value(&solve_steady(&case.config, SteadyOptions::default()).unwrap()).unwrap()
+        }
+        SolveMode::Transient => {
+            to_js_value(&solve_transient(&case.config, TransientOptions::default()).unwrap())
                 .unwrap()
         }
-        SolveMode::Transient => serde_json::to_value(
-            solve_transient(&case.config, TransientOptions::default()).unwrap(),
-        )
-        .unwrap(),
     };
     (v, start.elapsed().as_secs_f64() * 1e3)
 }
@@ -70,6 +72,9 @@ pub struct Report {
     pub structural: Vec<String>,
 }
 
+/// A golden number: JSON numbers, the dumper's `"NaN"`, `"Infinity"`,
+/// `"-Infinity"`, `"-0"` strings, and `null` (an `undefined` array element)
+/// as NaN.  The comparator tells `null` and NaN apart itself ([`same_class`]).
 fn decode(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
@@ -82,6 +87,30 @@ fn decode(v: &Value) -> Option<f64> {
         },
         Value::Null => Some(f64::NAN),
         _ => None,
+    }
+}
+
+/// Same non-finite class: both `null`, or both the same decoded non-finite
+/// value (NaN, +∞, −∞).
+///
+/// One representation difference is accepted, and only on the per-sample
+/// node quality series (`….quality[i]`): TypeScript stores `undefined`
+/// outside the two-phase dome (dumped as `null`), Rust's `Vec<f64>` stores
+/// the NaN sentinel (`schema::results`, `nan`).  A TypeScript NaN or ±∞
+/// there would still have to be matched exactly.
+fn same_class(path: &str, g: &Value, r: &Value) -> bool {
+    let quality_series = path
+        .rsplit('.')
+        .next()
+        .is_some_and(|last| last.starts_with("quality["));
+    match (g.is_null(), r.is_null()) {
+        (true, true) => true,
+        (true, false) if quality_series => decode(r).is_some_and(f64::is_nan),
+        (false, false) => match (decode(g), decode(r)) {
+            (Some(a), Some(b)) => (a.is_nan() && b.is_nan()) || a == b,
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -177,12 +206,13 @@ fn cmp(path: &str, g: &Value, r: &Value, scale: f64, rep: &mut Report) {
                 }
                 return;
             }
-            if a.is_nan() || b.is_nan() || a.is_infinite() || b.is_infinite() {
-                // serde_json writes every non-finite as null (decoded NaN).
-                let same = (a.is_nan() || a.is_infinite()) && (b.is_nan() || b.is_infinite());
-                if !same {
+            if !a.is_finite() || !b.is_finite() || g.is_null() || r.is_null() {
+                // Both sides spell their class (null / "NaN" / "Infinity" /
+                // "-Infinity"; `run_case` encodes the Rust result like the
+                // TypeScript dumper), so it must match exactly.
+                if !same_class(path, g, r) {
                     rep.structural
-                        .push(format!("non-finite {path}: golden {a} rust {b}"));
+                        .push(format!("non-finite {path}: golden {g} rust {r}"));
                 }
                 return;
             }

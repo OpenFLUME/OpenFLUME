@@ -10,25 +10,35 @@
 //!   same floating-point operations in the same order, so most fields agree to
 //!   the last few ulp; libm vs V8 `pow`/`exp`/`log` differences (≤ 1 ulp each)
 //!   are amplified by the Newton iterations, never beyond ~1e-12.
-//! * real-fluid cases: `REAL_TOL` (see its doc) — `openflume-heos` agrees with
-//!   CoolProp 7.2 (coolprop-wasm) to ~1e-12 relative on single-phase flashes
-//!   but iterative flashes converge to their own tolerance, and transient
-//!   chilldown trajectories amplify that through the dome edge.
+//! * real-fluid cases: a per-case tolerance, `real(tol)` at the call site,
+//!   about twice the measured maximum (macOS arm64, release-equivalent test
+//!   profile) rounded up to 1, 2 or 5 × 10ⁿ, never below `REAL_TOL_FLOOR`.
+//!   `openflume-heos` agrees with CoolProp 7.2 (coolprop-wasm) to ~1e-12
+//!   relative on single-phase flashes but iterative flashes converge to their
+//!   own tolerance, and transient chilldown trajectories amplify that through
+//!   the dome edge.
 //!
 //! Solver-noise fields (`residual`, `stepResiduals*`, `ptcDeltaTau`) are
 //! reported, not asserted: at convergence they are round-off.
-//! Iteration counters must match exactly unless listed in
-//! `ITERATION_EXCEPTIONS` (with the reason).
+//! Iteration counters must match exactly unless a case lists a `CountAllow`
+//! (with the reason).  Non-finite values must match by class (null, NaN, +∞,
+//! −∞): the TypeScript dumper spells each one, and the Rust result is encoded
+//! the same way (`support::js_value`).
 
 mod support;
 
-use support::golden::{compare, load_case, run_case, truncate_samples};
+use openflume_core::schema::{NodeKind, Param};
+use serde_json::Value;
+use support::golden::{GoldenCase, compare, load_case, run_case, truncate_samples};
 
 const ANALYTIC_TOL: f64 = 1e-9;
-/// HEOS vs CoolProp: single-phase states agree to ~1e-12, saturation and
-/// iterative inversions to ~1e-9 (crates/heos reference tables); a converged
-/// network amplifies that by its condition number.
-const REAL_TOL: f64 = 1e-6;
+/// Lowest per-case real-fluid tolerance.  Below it, the measured values
+/// (5e-14 … 4e-12) are HEOS-vs-CoolProp ulps; the platform libm under HEOS
+/// (`exp`/`ln`/`powf`) adds ulps of its own on Linux and Windows, which have
+/// not been measured, so a bar of 2× the macOS value there would test the
+/// platform rather than the port.  1e-10 is still 10× tighter than the
+/// analytic bar and ≥ 25× the largest such measurement.
+const REAL_TOL_FLOOR: f64 = 1e-10;
 /// Long analytic transients whose pipes evaluate Swamee–Jain friction
 /// (`log10`, `pow`): libm and V8 may round those 1 ulp apart, and over
 /// hundreds of coupled steps the ulp grows to ~3e-9 relative on the decaying
@@ -36,12 +46,22 @@ const REAL_TOL: f64 = 1e-6;
 /// appears at step 2).  Measured maximum 3.3e-9 (`chilldown-n15-dt1-end300`).
 const ANALYTIC_AMPLIFIED_TOL: f64 = 1e-8;
 
+/// Iteration counters allowed to differ: every counter whose path starts
+/// with `path`, by at most `max_diff`, in at most `max_entries` places.
+#[derive(Clone, Copy)]
+struct CountAllow {
+    path: &'static str,
+    max_diff: f64,
+    max_entries: usize,
+}
+
 /// Per-case expectations beyond the default tolerance.
 #[derive(Clone, Copy)]
 struct Expect {
     tol: f64,
-    /// Iteration counters must match (analytic cases).
-    counts: bool,
+    /// Iteration-counter differences accepted (with the reason at the call
+    /// site); every other counter must match exactly.
+    allowed_counts: &'static [CountAllow],
     /// Structural differences accepted, by path substring (with the reason at
     /// the call site).
     allowed_structural: &'static [&'static str],
@@ -51,31 +71,29 @@ struct Expect {
 
 const ANALYTIC: Expect = Expect {
     tol: ANALYTIC_TOL,
-    counts: true,
-    allowed_structural: &[],
-    prefix: None,
-};
-const REAL: Expect = Expect {
-    tol: REAL_TOL,
-    counts: false,
+    allowed_counts: &[],
     allowed_structural: &[],
     prefix: None,
 };
 
-fn check(kind: &str, id: &str, tol: f64) {
-    check_with(kind, id, if tol == ANALYTIC_TOL { ANALYTIC } else { REAL });
+/// A real-fluid case asserted at `tol` (see the module doc).
+const fn real(tol: f64) -> Expect {
+    assert!(tol >= REAL_TOL_FLOOR);
+    Expect { tol, ..ANALYTIC }
 }
 
-fn check_with(kind: &str, id: &str, e: Expect) {
+/// Compare one case; returns the case and the full (untruncated) Rust result.
+fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
     let case = load_case(kind, id);
-    let (mut rust, ms) = run_case(&case);
+    let (rust_full, ms) = run_case(&case);
     if let Ok(dir) = std::env::var("GOLDEN_DUMP") {
         std::fs::write(
             format!("{dir}/{id}.json"),
-            serde_json::to_string(&rust).unwrap(),
+            serde_json::to_string(&rust_full).unwrap(),
         )
         .unwrap();
     }
+    let mut rust = rust_full.clone();
     let mut golden_result = case.golden["result"].clone();
     if let Some(n) = e.prefix {
         truncate_samples(&mut golden_result, n);
@@ -115,39 +133,46 @@ fn check_with(kind: &str, id: &str, e: Expect) {
         rep.max_rel_path,
         e.tol
     );
-    if e.counts {
+    let mut used = vec![0usize; e.allowed_counts.len()];
+    for (p, g, r) in &rep.count_mismatches {
+        let allow = e
+            .allowed_counts
+            .iter()
+            .position(|a| p.starts_with(a.path) && (g - r).abs() <= a.max_diff);
+        let Some(k) = allow else {
+            panic!("{id}: iteration count {p} differs: golden {g} rust {r}");
+        };
+        used[k] += 1;
+    }
+    for (a, n) in e.allowed_counts.iter().zip(&used) {
         assert!(
-            rep.count_mismatches.is_empty(),
-            "{id}: iteration counts differ"
+            *n <= a.max_entries,
+            "{id}: {n} counters under {} differ (allowed {})",
+            a.path,
+            a.max_entries
         );
     }
+    (case, rust_full)
 }
 
 macro_rules! golden {
     ($name:ident, $kind:literal, $id:literal, analytic) => {
         #[test]
         fn $name() {
-            check($kind, $id, ANALYTIC_TOL);
+            check_with($kind, $id, ANALYTIC);
         }
     };
-    ($name:ident, $kind:literal, $id:literal, real) => {
+    ($name:ident, $kind:literal, $id:literal, real($tol:expr)) => {
         #[test]
         fn $name() {
-            check($kind, $id, REAL_TOL);
+            check_with($kind, $id, real($tol));
         }
     };
-    ($name:ident, $kind:literal, $id:literal, real, slow) => {
+    ($name:ident, $kind:literal, $id:literal, real($tol:expr), slow) => {
         #[test]
         #[ignore = "slow: long real-fluid transient"]
         fn $name() {
-            check($kind, $id, REAL_TOL);
-        }
-    };
-    ($name:ident, $kind:literal, $id:literal, analytic, slow) => {
-        #[test]
-        #[ignore = "slow: long transient"]
-        fn $name() {
-            check($kind, $id, ANALYTIC_TOL);
+            check_with($kind, $id, real($tol));
         }
     };
 }
@@ -204,49 +229,63 @@ golden!(
 );
 /// Tolerance-limited: the step solutions are determined only to the inner
 /// Newton's raw bar (tol = 1e-7, i.e. 1e-7 kg/s on the mass rows, relaxation
-/// 0.6).  Two Jacobian entries of the very first build differ by 1 ulp (the
-/// components' dual pressure drops associate one product differently from
-/// the TS dual code — see `components` in PORTING.md); the residual history
-/// then differs at 2e-13 and the certified iterates land a few 1e-7 apart,
-/// within that bar.  Every iteration count matches.  The largest relative
-/// difference is in `seg1.dP` = P_from − P_to, a ~200 Pa difference of MPa
-/// pressures (cancellation), hence 1e-3.
+/// 0.6), so any ulp difference in a residual or Jacobian entry moves the
+/// certified iterates by up to that bar.  It was held to 1e-3 (measured
+/// 2.6e-4 in `seg1.dP`, a ~200 Pa difference of MPa pressures) until three
+/// such sources were found by comparing every Newton iterate with the
+/// TypeScript run: the pipe's dual pressure drop association, the platform
+/// `ln` in the CEA table lookup (`js_compat::js_log`), and a u_prev memo that
+/// outlived the product-gas swap (`Kernel::invalidate_stag_t_cache`).  All 230
+/// Newton iterates of step 1 now reproduce TypeScript bit for bit; measured
+/// 8.6e-13 (`seg1.dP[8]`, the same cancellation) at the analytic bar, every
+/// iteration count matching.  Scientific tier: ~9 s in the test profile.
+#[cfg(feature = "scientific")]
 #[test]
-#[ignore = "slow: 8 s release, minutes in debug"]
 fn lox_rp1_thruster_transient() {
-    check_with(
-        "examples",
-        "lox-rp-1-thruster-transient-startup",
-        Expect {
-            tol: 1e-3,
-            ..ANALYTIC
-        },
-    );
+    check_with("examples", "lox-rp-1-thruster-transient-startup", ANALYTIC);
 }
+// Measured 8.6e-10 (.conductors.ax2.heatFlux).
 golden!(
     spacecraft_radiator,
     "examples",
     "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
-    real
+    real(2e-9)
 );
+// Measured 1.2e-10 (.conductors.conv16.heatFlux[9]).
 golden!(
     cryogenic_line_cooldown,
     "examples",
     "cryogenic-line-cooldown",
-    real,
+    real(5e-10),
     slow
 );
-golden!(
-    cryo_tank_vent_control,
-    "examples",
-    "extension-cryo-tank-vent-control-transient",
-    real
-);
+/// Measured 5.3e-11 (`.branches.vent.dynamicPressure[32]`).  Six per-step
+/// Newton counts differ from TypeScript by one iteration (steps 13, 24, 29,
+/// 44, 73, 87: 10↔9 and 12↔13) — the vent's relief state sits near its
+/// switching point, where the real-fluid ulps decide whether one more
+/// iteration is needed; the trajectory itself agrees to 5e-11.  Only that
+/// counter, only by ±1, at most six steps.
+#[test]
+fn cryo_tank_vent_control() {
+    check_with(
+        "examples",
+        "extension-cryo-tank-vent-control-transient",
+        Expect {
+            allowed_counts: &[CountAllow {
+                path: ".stepNewtonIterations[",
+                max_diff: 1.0,
+                max_entries: 6,
+            }],
+            ..real(2e-10)
+        },
+    );
+}
+// Measured 9.6e-8 (.conductors.wallCond2.heatRate[10]).
 golden!(
     lh2_tank_no_vent_fill,
     "examples",
     "lh2-tank-no-vent-fill",
-    real
+    real(2e-7)
 );
 
 // ── builders ────────────────────────────────────────────────────────────
@@ -372,30 +411,44 @@ fn chilldown_n10_adaptive() {
         },
     );
 }
-golden!(chilldown2p_default, "builders", "chilldown2p-default", real);
+// Measured 1.5e-12.
+golden!(
+    chilldown2p_default,
+    "builders",
+    "chilldown2p-default",
+    real(REAL_TOL_FLOOR)
+);
+// Measured 3.6e-12.
 golden!(
     chilldown2p_n4,
     "builders",
     "chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 2.4e-13.
 golden!(
     chilldown2p_n3,
     "builders",
     "chilldown2p-n3-l60.96-p0.4257e6-dt10-end300",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 5.7e-8 (.conductors.cond2.heatFlux[17]).
 golden!(
     chilldown2p_subcooled,
     "builders",
     "chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
-    real
+    real(2e-7)
 );
-/// Finding: the inlet boundary sits at quality 0 exactly.  `enthalpy_pq(P, 0)`
-/// lands 1 ulp above the CoolProp value (90821.36816701712 vs …709), and the
-/// adapter's reporting bundle then treats the state as single-phase liquid
-/// and publishes cp / k / sound speed (and so a Mach number) where
-/// TypeScript, 1 ulp inside the dome, omits them.  Every solved value agrees.
+/// Finding (saturation-line phase classification, listed in PORTING.md's
+/// golden findings): the inlet boundary sits at quality 0 exactly.
+/// `enthalpy_pq(P, 0)` lands 1 ulp above the CoolProp value
+/// (90821.36816701712 vs …709), and the adapter's reporting bundle then
+/// treats the state as single-phase liquid and publishes cp / k / sound speed
+/// (and so a Mach number) where TypeScript, 1 ulp inside the dome, omits
+/// them.  Every solved value agrees: measured 6.5e-8
+/// (`.conductors.cond2.heatFlux[18]`).  Not fixed: a 1-ulp difference of two
+/// EOS implementations at a phase boundary; the four reporting fields are the
+/// only accepted structural differences.
 #[test]
 fn chilldown2p_lh2_dh() {
     check_with(
@@ -408,58 +461,187 @@ fn chilldown2p_lh2_dh() {
                 "extra in rust: .nodes.f0.speedOfSound",
                 "extra in rust: .branches.pipe0.mach",
             ],
-            ..REAL
+            ..real(2e-7)
         },
     );
 }
+// Measured 3.9e-12.
 golden!(
     chilldown2p_ttwf,
     "builders",
     "chilldown2p-n2-l6-ttwf-dt2.5-end5",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 5.0e-14.
 golden!(
     chilldown2p_ttwf_front,
     "builders",
     "chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 6.9e-13.
 golden!(
     chilldown2p_nbs_sub61,
     "builders",
     "chilldown2p-nbs-subLN2-P61.74-flow-n3-end60",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 6.5e-14.
 golden!(
     chilldown2p_nbs_sat86,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-flow-n3-end60",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 4.5e-13.
 golden!(
     chilldown2p_nbs_sat86_noinertia,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60",
-    real
+    real(REAL_TOL_FLOOR)
 );
 /// Finding: a dome-edge bifurcation.  Through t = 75 s (sample 15) the
-/// trajectories agree to 7e-8 (after the hard t = 70→75 s step: 448 Newton
-/// iterations, 24 outers, matching TypeScript's counts exactly).  At
-/// t = 75→80 s node f2 (quality 0.43) quenches to 0.004 in TypeScript but stays
-/// at 0.38 in Rust; both runs certify the step (scaled residual 8.5e-10 vs
-/// 3.3e-10).  The 7e-8 input difference (HEOS vs CoolProp) selects a
-/// different branch of the non-smooth dome-edge fixed point described in
-/// docs/solver-convergence.md §2.  Compared up to the bifurcation.
+/// trajectories agree to 6.8e-8 (measured, `.nodes.f2.enthalpy[15]`).  The
+/// hard t = 70→75 s step takes 24 outer iterations in both solvers but 387
+/// Newton iterations in Rust against 448 in TypeScript (`stepNewtonIterations[14]`,
+/// the one counter exempted, by at most 90 = 20 % of 448); its end state is
+/// inside the 6.8e-8 above.  At t = 75→80 s node f2 (quality 0.43) quenches to
+/// 0.004 in TypeScript but stays at 0.38 in Rust; both runs certify the step
+/// (scaled residual 8.5e-10 vs 3.3e-10).  The 7e-8 input difference (HEOS vs
+/// CoolProp) selects a different branch of the non-smooth dome-edge fixed
+/// point described in docs/solver-convergence.md §2.  Compared with
+/// TypeScript up to the bifurcation; the whole Rust trajectory is then checked
+/// on its own by [`assert_physical_trajectory`].
 #[test]
 fn chilldown2p_nbs_sub74() {
-    check_with(
+    let (case, rust) = check_with(
         "builders",
         "chilldown2p-nbs-subLN2-P74.97-flow-n3-end100",
         Expect {
             prefix: Some(16),
-            ..REAL
+            allowed_counts: &[CountAllow {
+                path: ".stepNewtonIterations[14]",
+                max_diff: 90.0,
+                max_entries: 1,
+            }],
+            ..real(2e-7)
         },
     );
+    assert_physical_trajectory(&case, &rust);
+}
+
+/// Checks on a Rust transient trajectory that need no reference solution:
+///
+/// * `converged` (every fixed step certified) and one sample per step up to
+///   `settings.endTime`;
+/// * pressure, temperature and density finite and positive, quality (where
+///   the node is two-phase; NaN outside the dome) within [0, 1];
+/// * global mass balance over the internal nodes, per step:
+///   Σ V·(ρⁿ⁺¹ − ρⁿ)/Δt = Σ ṁ into the internal set − Σ ṁ out of it, with
+///   the end-of-step flows.  That is the sum of the solver's backward-Euler
+///   mass rows (internal branch flows cancel), so it holds to the certified
+///   mass-row residual: asserted to 1e-8 of the larger boundary flow, measured
+///   1.1e-10 (the t = 75→80 s step; ≤ 9e-13 on every other step).
+///
+/// Energy is not asserted: the result's conductor heat rates are evaluated at
+/// the post-step wall state, while the certified fluid energy rows used the
+/// previous outer iterate's wall coupling, and the kinetic-energy terms need
+/// the branch end areas; the reported quantities close the fluid energy
+/// balance only to ~1e-3 of the gross enthalpy flux on smooth steps and to
+/// 29 % on the dome-crossing steps, so a balance assertion on them would test
+/// the reporting, not conservation.
+fn assert_physical_trajectory(case: &GoldenCase, r: &Value) {
+    let cfg = &case.config;
+    assert_eq!(r["converged"], Value::Bool(true), "{}: converged", case.id);
+    let times: Vec<f64> = r["times"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_f64().unwrap())
+        .collect();
+    let end = cfg.settings.end_time.unwrap();
+    assert!(
+        (times[times.len() - 1] - end).abs() <= 1e-9 * end,
+        "{}: trajectory ends at {} s, not {end} s",
+        case.id,
+        times[times.len() - 1]
+    );
+    let series = |v: &Value| -> Vec<f64> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| match x {
+                Value::Number(n) => n.as_f64().unwrap(),
+                _ => f64::NAN,
+            })
+            .collect()
+    };
+    for (id, n) in r["nodes"].as_object().unwrap() {
+        for key in ["pressure", "temperature", "density"] {
+            for (k, x) in series(&n[key]).iter().enumerate() {
+                assert!(
+                    x.is_finite() && *x > 0.0,
+                    "{}: {id}.{key}[{k}] = {x}",
+                    case.id
+                );
+            }
+        }
+        if let Some(q) = n.get("quality") {
+            for (k, x) in series(q).iter().enumerate() {
+                assert!(
+                    x.is_nan() || (0.0..=1.0).contains(x),
+                    "{}: {id}.quality[{k}] = {x}",
+                    case.id
+                );
+            }
+        }
+    }
+    let internal: Vec<(&str, f64)> = cfg
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.node_type, NodeKind::Internal))
+        .map(|n| match n.volume {
+            Some(Param::Value(v)) => (n.id.as_str(), v),
+            _ => panic!("{}: node {} has no numeric volume", case.id, n.id),
+        })
+        .collect();
+    let is_internal = |id: &str| internal.iter().any(|(n, _)| *n == id);
+    let rho: Vec<Vec<f64>> = internal
+        .iter()
+        .map(|(id, _)| series(&r["nodes"][*id]["density"]))
+        .collect();
+    let flows: Vec<(f64, Vec<f64>)> = cfg
+        .branches
+        .iter()
+        .filter_map(|b| {
+            let sign = match (is_internal(&b.from), is_internal(&b.to)) {
+                (false, true) => 1.0,
+                (true, false) => -1.0,
+                _ => return None,
+            };
+            Some((sign, series(&r["branches"][b.id.as_str()]["mdot"])))
+        })
+        .collect();
+    for n in 0..times.len() - 1 {
+        let dt = times[n + 1] - times[n];
+        let storage: f64 = internal
+            .iter()
+            .zip(&rho)
+            .map(|((_, v), rho)| v * (rho[n + 1] - rho[n]) / dt)
+            .sum();
+        let net: f64 = flows.iter().map(|(s, m)| s * m[n + 1]).sum();
+        let scale = flows
+            .iter()
+            .fold(0.0_f64, |a, (_, m)| a.max(m[n + 1].abs()));
+        let imbalance = (storage - net).abs() / scale;
+        assert!(
+            imbalance <= 1e-8,
+            "{}: mass imbalance {imbalance:e} of the boundary flow on step {n} (t = {} → {} s)",
+            case.id,
+            times[n],
+            times[n + 1]
+        );
+    }
 }
 golden!(
     sanity_hydrostatic_column,
@@ -505,21 +687,65 @@ golden!(
     "gfssp-ex5-water-water-hx",
     analytic
 );
+// Measured 1.5e-12.
 golden!(
     cryogenic_line_chilldown_two_phase,
     "builders",
     "cryogenic-line-chilldown-two-phase",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 2.3e-12.
 golden!(
     n2o_venturi,
     "builders",
     "nitrous-oxide-cavitating-venturi",
-    real
+    real(REAL_TOL_FLOOR)
 );
+// Measured 4.7e-16.
 golden!(
     n2o_venturi_steady,
     "builders",
     "nitrous-oxide-cavitating-venturi-steady",
-    real
+    real(REAL_TOL_FLOOR)
 );
+
+/// The comparator tells null, NaN, +∞ and −∞ apart (the goldens spell each
+/// one; `support::js_value` encodes the Rust side the same way).  The only
+/// accepted cross-class pair is TypeScript `undefined` (null) against the
+/// Rust NaN sentinel in a node quality series.
+#[test]
+fn comparator_distinguishes_non_finite_classes() {
+    use serde_json::json;
+    use support::js_value::to_js_value;
+    assert_eq!(
+        to_js_value(&vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.5]).unwrap(),
+        json!(["NaN", "Infinity", "-Infinity", 1.5])
+    );
+    assert_eq!(to_js_value(&None::<f64>).unwrap(), Value::Null);
+    let structural = |g: Value, r: Value| compare(&g, &r).structural.len();
+    for (g, r) in [
+        (json!({"x": ["NaN"]}), json!({"x": ["Infinity"]})),
+        (json!({"x": ["Infinity"]}), json!({"x": ["-Infinity"]})),
+        (json!({"x": [null]}), json!({"x": ["NaN"]})),
+        (json!({"x": ["NaN"]}), json!({"x": [null]})),
+        (json!({"x": ["NaN"]}), json!({"x": [1.0]})),
+        (
+            json!({"n": {"quality": ["NaN"]}}),
+            json!({"n": {"quality": [null]}}),
+        ),
+    ] {
+        assert_eq!(structural(g.clone(), r.clone()), 1, "{g} vs {r}");
+    }
+    for (g, r) in [
+        (
+            json!({"x": ["NaN", "Infinity", null]}),
+            json!({"x": ["NaN", "Infinity", null]}),
+        ),
+        (
+            json!({"n": {"quality": [null, 0.5]}}),
+            json!({"n": {"quality": ["NaN", 0.5]}}),
+        ),
+    ] {
+        assert_eq!(structural(g.clone(), r.clone()), 0, "{g} vs {r}");
+    }
+}

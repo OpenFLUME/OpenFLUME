@@ -420,17 +420,21 @@ deviations, findings); this section is the summary.
   transient, and for the parameterized builders the tests use, were dumped to
   `crates/core/tests/golden/` (each file records the commit of the TypeScript
   tree that produced it). The Rust solver is compared against them
-  (`tests/examples_golden.rs`): all 52 fast cases pass at their stated
-  tolerance and the two slow ones pass with `--include-ignored`. Analytic cases
-  agree to 1e-9 relative or better (many bit for bit) with identical iteration
-  counts; real-fluid cases to 1e-7…1e-9, because the two EOS implementations
-  differ by an ulp that the Newton solves amplify. The documented exceptions are
-  the `chilldown-*` analytic-correlation cases (1e-8, libm against V8
-  `pow`/`log10`), the LOX/RP-1 transient startup (1e-3, a tolerance-limited
-  transient whose iteration counts match), and two real-fluid chilldown cases
-  with saturation-dome-edge differences (an extra tolerance on a few properties
-  in one, and a comparison of only the first 16 samples in the other, where
-  the two EOS implementations take different branches at a dome-edge state). Model-level utilities (validation messages,
+  (`tests/examples_golden.rs`): the fast cases pass at their stated
+  tolerance, the LOX/RP-1 transient startup runs in the scientific tier and one
+  slow case passes with `--include-ignored`. Analytic cases agree to 1e-9
+  relative or better (many bit for bit; the LOX/RP-1 startup to 8.6e-13) with
+  identical iteration counts. Real-fluid cases are asserted per case at about
+  twice the measured deviation (2e-7 for the worst four, 1e-10 for most), with
+  iteration counts, because the two EOS implementations differ by an ulp that
+  the Newton solves amplify. The documented exceptions are the `chilldown-*`
+  analytic-correlation cases (1e-8, libm against V8 `pow`/`log10`), vent
+  control (step Newton counts ±1 on at most 6 steps), and two real-fluid
+  chilldown cases with saturation-dome-edge differences (an extra tolerance on
+  a few properties in one; in the other, nbs-sub74, only the first 16 samples
+  are compared with TypeScript because the two EOS implementations take
+  different branches at a dome-edge state, and the rest of the trajectory is
+  checked for convergence, valid states and mass balance). Model-level utilities (validation messages,
   parameter bindings, solid-property tables, the model advisor, result findings,
   correlations) have their own goldens; validation messages, ordering and paths
   are byte-identical on about 950 cases.

@@ -28,6 +28,8 @@
 //! `pow`, `sin`, …) come from the platform libm in Rust and from V8's fdlibm
 //! port in the TypeScript run, so results can differ in the last ulp. Golden
 //! comparisons must use a tolerance for anything that passes through them.
+//! Where one such ulp was traced to a visible golden difference, the call
+//! site uses the fdlibm algorithm itself ([`js_log`]).
 
 /// `Math.max(a, b)`: `NaN` if either argument is `NaN`; `+0` beats `-0`.
 #[inline]
@@ -101,6 +103,19 @@ pub fn js_pow(x: f64, y: f64) -> f64 {
     } else {
         x.powf(y)
     }
+}
+
+/// `Math.log(x)` bit for bit: the FreeBSD/fdlibm `e_log.c` algorithm that
+/// V8's `ieee754::log` also ports (the `libm` crate), not the platform libm.
+/// macOS libm rounds `ln(1527941.3721883015)` one ulp above V8 (the exact
+/// value sits within 2e-17 of the midpoint); in the reacting-junction CEA
+/// lookup that ulp moved an FD Jacobian entry by 6e-10 relative and, through
+/// the tolerance-limited inner Newton, the `lox-rp-1-thruster-transient-startup`
+/// iteration counts.  Used only where such an ulp was traced to a golden
+/// difference; elsewhere `f64::ln` stays (see the module doc).
+#[inline]
+pub fn js_log(x: f64) -> f64 {
+    libm::log(x)
 }
 
 /// `Math.sign(x)`: `±0` and `NaN` map to themselves.

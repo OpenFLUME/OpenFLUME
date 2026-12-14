@@ -57,7 +57,8 @@ OpenFLUME is rewritten in Rust. The physics, tolerances, iteration limits and fa
 
 ### Known deviations and findings
 
-- The Rust and TypeScript solvers differ by up to 2.6e-4 relative on the `lox-rp-1-thruster-transient-startup` example (a tolerance-limited transient; iteration counts match) and by up to 1e-7 on a few real-fluid chilldown and tank examples (the two equation-of-state implementations differ by one unit in the last place near saturation edges, amplified by the Newton solves). Every other shipped example agrees to 3.3e-9 relative or better (most are bit-identical or within 1e-12).
+- The Rust and TypeScript solvers differ by up to 1e-7 relative on a few real-fluid chilldown and tank examples (measured worst 9.6e-8; the two equation-of-state implementations differ by one unit in the last place near saturation edges, amplified by the Newton solves). Every other shipped example agrees to 3.3e-9 relative or better (most are bit-identical or within 1e-12), including the `lox-rp-1-thruster-transient-startup` example (8.6e-13, every Newton iterate of step 1 bit-identical). Real-fluid goldens are asserted per case at about twice the measured deviation, with iteration counts; the golden comparator distinguishes NaN, ±∞ and null.
+- Fixed during the port review: a cached `u_prev` survived a reacting junction's product-gas swap, so gas-node energy storage residuals were up to 6 % off; the pipe's dual pressure drop now keeps the TypeScript operation order, and the CEA table lookup takes ln(Pc) with the fdlibm `log` that V8 uses (`libm` crate).
 - A pressure bit-equal to a fluid's critical pressure takes the supercritical branch of the (H|S|U, p) flashes in `openflume-heos` (CoolProp decides it from a rounding-dependent 0/0 quality).
 
 ## [0.4.1] - 2026-11-11

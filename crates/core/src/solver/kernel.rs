@@ -455,8 +455,14 @@ impl NewtonKernel {
 
     /// Drop the memoized per-node stagnation temperatures of the compressible
     /// closure.  Must be called whenever the frozen state maps change.
+    ///
+    /// Also drops the memoized u_prev: TypeScript re-evaluates it from the
+    /// LIVE node fluid on every residual, and a reacting junction's outer
+    /// update swaps the product gas (new cp), so a u_prev cached across outers
+    /// would keep the old gas's internal energy in the storage term.
     pub fn invalidate_stag_t_cache(&mut self) {
         self.stag_t_cache.fill(None);
+        self.u_prev = None;
     }
 
     /// Whether node `i` reads its properties through statePH.
