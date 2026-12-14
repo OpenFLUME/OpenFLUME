@@ -3,7 +3,14 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use super::{OpenedFile, Platform, SaveOutcome, StartupArgs};
+use super::{
+    OpenedFile, Platform, SaveOutcome, StartupArgs, create_library_component_in,
+    resolve_library_dir, scan_library_dir,
+};
+use crate::state::component_library::{
+    KEY_LIBRARY_DIR, LibraryCreateError, LibraryScan, LocalComponentSource,
+};
+use crate::state::library_scan::ScanLimits;
 use crate::state::persistence::{Storage, StorageError};
 
 /// Key/value storage backed by one file per key in a directory.
@@ -77,6 +84,7 @@ pub struct NativePlatform {
     storage_dir: PathBuf,
     args: StartupArgs,
     opened: RefCell<Option<Result<OpenedFile, String>>>,
+    imported: RefCell<Option<Vec<Result<OpenedFile, String>>>>,
 }
 
 impl NativePlatform {
@@ -85,6 +93,7 @@ impl NativePlatform {
             storage_dir,
             args,
             opened: RefCell::new(None),
+            imported: RefCell::new(None),
         }
     }
 
@@ -149,5 +158,66 @@ impl Platform for NativePlatform {
 
     fn startup_args(&self) -> StartupArgs {
         self.args.clone()
+    }
+
+    fn library_location(&self) -> String {
+        resolve_library_dir(&FileStorage::new(self.storage_dir.clone()))
+            .display()
+            .to_string()
+    }
+
+    fn scan_library(&self) -> Result<LibraryScan, String> {
+        let dir = resolve_library_dir(&FileStorage::new(self.storage_dir.clone()));
+        scan_library_dir(&dir, ScanLimits::default())
+    }
+
+    fn create_library_component(
+        &self,
+        stem: &str,
+        source: &str,
+    ) -> Result<LocalComponentSource, LibraryCreateError> {
+        let dir = resolve_library_dir(&FileStorage::new(self.storage_dir.clone()));
+        create_library_component_in(&dir, stem, source)
+    }
+
+    fn request_import_components(&self, ctx: &egui::Context) {
+        let Some(paths) = rfd::FileDialog::new()
+            .set_title("Import components")
+            .add_filter("OpenFLUME component", &["rhai"])
+            .pick_files()
+        else {
+            return;
+        };
+        let files = paths
+            .iter()
+            .map(|path| {
+                std::fs::read_to_string(path)
+                    .map(|text| OpenedFile {
+                        name: path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        text,
+                    })
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))
+            })
+            .collect();
+        *self.imported.borrow_mut() = Some(files);
+        ctx.request_repaint();
+    }
+
+    fn take_imported(&self) -> Option<Vec<Result<OpenedFile, String>>> {
+        self.imported.borrow_mut().take()
+    }
+
+    fn choose_library_dir(&self) -> Option<String> {
+        let dir = rfd::FileDialog::new()
+            .set_title("Component library folder")
+            .pick_folder()?;
+        let text = dir.display().to_string();
+        FileStorage::new(self.storage_dir.clone())
+            .set(KEY_LIBRARY_DIR, &text)
+            .ok()?;
+        Some(text)
     }
 }

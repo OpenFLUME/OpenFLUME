@@ -47,6 +47,7 @@ impl Storage for LocalStorageBackend {
 #[derive(Default)]
 pub struct WebPlatform {
     opened: Rc<RefCell<Option<Result<OpenedFile, String>>>>,
+    imported: Rc<RefCell<Option<Vec<Result<OpenedFile, String>>>>>,
 }
 
 impl WebPlatform {
@@ -135,6 +136,54 @@ impl Platform for WebPlatform {
 
     fn take_opened(&self) -> Option<Result<OpenedFile, String>> {
         self.opened.borrow_mut().take()
+    }
+
+    fn request_import_components(&self, ctx: &egui::Context) {
+        let Some(document) = window().and_then(|w| w.document()) else {
+            return;
+        };
+        let Ok(element) = document.create_element("input") else {
+            return;
+        };
+        let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() else {
+            return;
+        };
+        input.set_type("file");
+        input.set_accept(".rhai");
+        input.set_multiple(true);
+        let slot = self.imported.clone();
+        let ctx = ctx.clone();
+        let input_for_cb = input.clone();
+        let on_change = Closure::once_into_js(move || {
+            let Some(list) = input_for_cb.files() else {
+                return;
+            };
+            let files: Vec<web_sys::File> =
+                (0..list.length()).filter_map(|i| list.get(i)).collect();
+            wasm_bindgen_futures::spawn_local(async move {
+                let mut out = Vec::new();
+                for file in files {
+                    let name = file.name();
+                    out.push(
+                        match wasm_bindgen_futures::JsFuture::from(file.text()).await {
+                            Ok(text) => Ok(OpenedFile {
+                                name,
+                                text: text.as_string().unwrap_or_default(),
+                            }),
+                            Err(_) => Err(format!("cannot read {name}")),
+                        },
+                    );
+                }
+                *slot.borrow_mut() = Some(out);
+                ctx.request_repaint();
+            });
+        });
+        input.set_onchange(Some(on_change.unchecked_ref()));
+        input.click();
+    }
+
+    fn take_imported(&self) -> Option<Vec<Result<OpenedFile, String>>> {
+        self.imported.borrow_mut().take()
     }
 
     fn startup_args(&self) -> StartupArgs {

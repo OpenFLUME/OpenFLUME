@@ -17,15 +17,23 @@
 //! implementation simply completes the dialog inside the request.
 
 #[cfg(not(target_arch = "wasm32"))]
+mod library_fs;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub use library_fs::{create_library_component_in, resolve_library_dir, scan_library_dir};
+#[cfg(not(target_arch = "wasm32"))]
 pub use native::{FileStorage, NativePlatform};
 #[cfg(target_arch = "wasm32")]
 pub use web::{LocalStorageBackend, WebPlatform};
 
+use crate::state::component_library::{
+    LibraryCreateError, LibraryScan, LocalComponentSource, create_stored_component,
+    scan_bundled_and_stored,
+};
 use crate::state::persistence::Storage;
 
 /// A file the user opened.
@@ -75,6 +83,34 @@ pub trait Platform {
     fn take_opened(&self) -> Option<Result<OpenedFile, String>>;
     /// Command-line / URL arguments.
     fn startup_args(&self) -> StartupArgs;
+    /// Where the component library comes from, for display.
+    fn library_location(&self) -> String {
+        "bundled components and imported files".into()
+    }
+    /// Scan the component library.  The default is the web library: the bundled
+    /// components plus the user's stored imports.
+    fn scan_library(&self) -> Result<LibraryScan, String> {
+        Ok(scan_bundled_and_stored(self.storage().as_ref()))
+    }
+    /// Create `<stem>.component.rhai` in the library, never overwriting.
+    fn create_library_component(
+        &self,
+        stem: &str,
+        source: &str,
+    ) -> Result<LocalComponentSource, LibraryCreateError> {
+        create_stored_component(self.storage().as_ref(), stem, source)
+    }
+    /// Start the multi-file picker for `.component.rhai` imports; the files
+    /// arrive through [`take_imported`](Self::take_imported).
+    fn request_import_components(&self, _ctx: &egui::Context) {}
+    fn take_imported(&self) -> Option<Vec<Result<OpenedFile, String>>> {
+        None
+    }
+    /// Let the user pick the library folder (native only).  Returns the new
+    /// location when one was chosen and saved.
+    fn choose_library_dir(&self) -> Option<String> {
+        None
+    }
     /// Remove the startup link from the URL so a reload does not re-apply it
     /// (web only; a no-op natively).
     fn clear_startup_link(&self) {}
