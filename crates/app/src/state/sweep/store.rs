@@ -421,7 +421,8 @@ impl SweepStore {
             };
             j.finished_at = Some(finished);
             j.duration_ms = Some(duration_since(j.started_at, finished));
-            j.error = (c.failed > 0).then(|| format!("{} of {} variants failed", c.failed, c.total));
+            j.error =
+                (c.failed > 0).then(|| format!("{} of {} variants failed", c.failed, c.total));
             j.result = Some(SweepJobResult {
                 total: c.total,
                 completed: c.completed,
@@ -511,7 +512,8 @@ impl SweepStore {
                     Some((_, mut c)) => c.finalize_from_result(&result),
                     None => build_diary_from_result(&config, &result, DiaryExtras::default()),
                 };
-                let end_time = (config.settings.mode == openflume_core::schema::SolveMode::Transient)
+                let end_time = (config.settings.mode
+                    == openflume_core::schema::SolveMode::Transient)
                     .then_some(config.settings.end_time)
                     .flatten();
                 let summary = summarize_variant(&result, end_time);
@@ -603,7 +605,11 @@ impl SweepStore {
         let mut active = self.active.take();
         let running_index = self
             .get_job(id)
-            .and_then(|j| j.variants.iter().find(|v| v.status == SolveJobStatus::Running))
+            .and_then(|j| {
+                j.variants
+                    .iter()
+                    .find(|v| v.status == SolveJobStatus::Running)
+            })
             .map(|v| v.index);
         // The in-flight variant's live diary becomes a partial cancelled diary; a
         // pending variant never started and gets none.

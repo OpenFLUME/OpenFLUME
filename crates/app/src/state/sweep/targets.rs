@@ -583,7 +583,11 @@ struct OptionAxis {
 /// each model's validity envelope and its required companion fields, because
 /// those are exactly what decides whether a variant will validate.
 const CONVECTION_MODELS: [(&str, &str, &str); 5] = [
-    ("dittusBoelter", "Dittus–Boelter", "single-phase forced convection"),
+    (
+        "dittusBoelter",
+        "Dittus–Boelter",
+        "single-phase forced convection",
+    ),
     ("miropolskii", "Miropolskii", "film boiling"),
     (
         "darrHartwig",
@@ -688,7 +692,11 @@ fn toggle_axis(
     let (on_id, on_label, on_hint) = on;
     OptionAxis {
         label,
-        current_option_id: Some(if is_on { on_id.to_string() } else { "off".into() }),
+        current_option_id: Some(if is_on {
+            on_id.to_string()
+        } else {
+            "off".into()
+        }),
         holder,
         choices: vec![
             OptionChoice {
@@ -731,7 +739,7 @@ fn branch_option_axes(branch: &Value) -> Vec<(String, OptionAxis)> {
             toggle_axis(
                 "fluid inertia",
                 "inertia",
-                ("Quasi-steady", Some("no ρL/A dṁ/dt term")),
+                ("Quasi-steady", Some("no ρL/A · d(mdot)/dt term")),
                 (
                     "on",
                     "Fluid inertia",
@@ -1100,10 +1108,7 @@ fn resolve_json(root: &Value, target: &SweepTarget) -> Result<SweepTargetDescrip
                 return Err(format!("Unknown fluid node: {id}"));
             };
             let Some(spec) = lookup(FLUID_NODE_FIELDS, field) else {
-                return Err(format!(
-                    "Node {id} has no sweepable field {}",
-                    js(field)
-                ));
+                return Err(format!("Node {id} has no sweepable field {}", js(field)));
             };
             if let Some(expr) = expr_of(node.get(field)) {
                 return Err(formula_bound_error(
@@ -1112,7 +1117,9 @@ fn resolve_json(root: &Value, target: &SweepTarget) -> Result<SweepTargetDescrip
                 ));
             }
             let Some(v) = finite(node.get(field)) else {
-                return Err(format!("Node {id} field {field} is not set to a finite number"));
+                return Err(format!(
+                    "Node {id} field {field} is not set to a finite number"
+                ));
             };
             num(descriptor(
                 target.clone(),

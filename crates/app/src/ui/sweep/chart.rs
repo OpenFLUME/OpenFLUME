@@ -10,9 +10,7 @@ use egui::{Color32, Id, RichText, Ui};
 use egui_plot::{Bar, BarChart, Line, Plot, PlotPoints, Points};
 
 use crate::state::format::{ScaleChoice, format_sig, resolve_scale};
-use crate::state::sweep::{
-    SolveJob, SummaryMode, SweepValue, SweepVariantRecord, SolveJobStatus,
-};
+use crate::state::sweep::{SolveJob, SolveJobStatus, SummaryMode, SweepValue, SweepVariantRecord};
 use crate::state::units::{QuantityKind, UnitPreferences};
 use crate::ui::theme;
 

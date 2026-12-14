@@ -3,8 +3,8 @@
 //! row formatting, the progress line and the CSV export.
 mod common;
 
-use common::sweep_fixtures::thermal_config;
 use common::decode;
+use common::sweep_fixtures::thermal_config;
 use openflume_app::state::provenance::config_hash;
 use openflume_app::state::selection::Selection;
 use openflume_app::state::solve::ProgressPayload;
@@ -222,8 +222,14 @@ fn target_keys_are_the_canonical_json_with_a_fixed_key_order() {
 fn malformed_target_keys_parse_to_none() {
     assert_eq!(parse_target_key("not json"), None);
     assert_eq!(parse_target_key(r#"{"kind":"node"}"#), None); // missing field
-    assert_eq!(parse_target_key(r#"{"kind":"node","field":"pressure"}"#), None); // missing id
-    assert_eq!(parse_target_key(r#"{"kind":"weird","id":"x","field":"y"}"#), None);
+    assert_eq!(
+        parse_target_key(r#"{"kind":"node","field":"pressure"}"#),
+        None
+    ); // missing id
+    assert_eq!(
+        parse_target_key(r#"{"kind":"weird","id":"x","field":"y"}"#),
+        None
+    );
 }
 
 // ── preselection / grouping / filtering ────────────────────────────────────
@@ -295,7 +301,11 @@ fn filters_case_insensitively_on_the_human_label_and_passes_blank_queries() {
     assert_eq!(filter_sweep_targets(&d, "  ").len(), d.len());
     let pipes = filter_sweep_targets(&d, "pipe");
     assert!(!pipes.is_empty());
-    assert!(pipes.iter().all(|t| t.label().to_lowercase().contains("pipe")));
+    assert!(
+        pipes
+            .iter()
+            .all(|t| t.label().to_lowercase().contains("pipe"))
+    );
     assert_eq!(
         filter_sweep_targets(&d, "VALVE"),
         filter_sweep_targets(&d, "valve")
@@ -492,7 +502,10 @@ fn shows_the_error_as_the_detail_for_failed_variants_and_dashes_elsewhere() {
 #[test]
 fn marks_pending_and_running_rows() {
     let pending = record(0, 1.0, "x", SolveJobStatus::Pending, None, None, None);
-    assert_eq!(format_variant_row(&pending, RowFormat::default()).detail, "—");
+    assert_eq!(
+        format_variant_row(&pending, RowFormat::default()).detail,
+        "—"
+    );
     let running = SweepVariantRecord {
         status: SolveJobStatus::Running,
         ..pending
@@ -777,7 +790,13 @@ fn reports_the_model_validation_reason_for_an_option_that_cannot_be_used() {
     let darr = validity.iter().find(|v| v.id == "darrHartwig").unwrap();
     assert!(!darr.ok);
     assert!(darr.error.as_deref().unwrap().contains("axialPosition"));
-    assert!(validity.iter().find(|v| v.id == "dittusBoelter").unwrap().ok);
+    assert!(
+        validity
+            .iter()
+            .find(|v| v.id == "dittusBoelter")
+            .unwrap()
+            .ok
+    );
 
     // Only the usable ones are preselected, so the form runs as offered.
     assert_eq!(
@@ -808,7 +827,11 @@ fn toggles_membership_while_preserving_selection_order() {
 #[test]
 fn prefers_the_frozen_option_label_and_falls_back_to_formatted_numbers() {
     assert_eq!(
-        format_sweep_value(&SweepValue::Option("ofhc-copper".into()), Some("OFHC copper"), 4),
+        format_sweep_value(
+            &SweepValue::Option("ofhc-copper".into()),
+            Some("OFHC copper"),
+            4
+        ),
         "OFHC copper"
     );
     assert_eq!(
@@ -872,4 +895,53 @@ fn exports_the_option_id_with_its_label_and_the_selection_as_provenance() {
 #[test]
 fn names_the_swept_field_in_the_download_filename() {
     assert!(sweep_csv_filename(&fake_option_job()).contains("-sweep-cp.material-"));
+}
+
+// ── JSON export (an addition to the TypeScript app, which exports CSV only) ──
+
+#[test]
+fn json_export_carries_the_provenance_and_one_object_per_variant() {
+    let job = fake_job();
+    let text = build_sweep_json(&job, 1_700_000_000_000);
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["model"], "Sweep UI");
+    assert_eq!(v["generated"], "2023-11-14T22:13:20.000Z");
+    assert_eq!(v["baseConfigHash"], json!(job.base_config_hash));
+    assert_eq!(v["status"], "completed");
+    assert_eq!(
+        v["sweep"],
+        json!({
+            "spacing": "linear",
+            "target": { "kind": "branch", "id": "b2", "field": "diameter" },
+            "start": 0.01, "end": 0.03, "count": 3.0
+        })
+    );
+    let variants = v["variants"].as_array().unwrap();
+    assert_eq!(variants.len(), 3);
+    assert_eq!(variants[0]["value"], 0.01);
+    assert_eq!(variants[0]["converged"], true);
+    assert_eq!(variants[0]["pressure"], json!({ "min": 1e5, "max": 2e5 }));
+    assert_eq!(variants[1]["status"], "failed");
+    assert_eq!(variants[1]["error"], "solver exploded, badly");
+    assert!(variants[1]["converged"].is_null());
+    assert_eq!(variants[2]["converged"], false);
+    assert_eq!(
+        sweep_json_filename(&job),
+        format!(
+            "Sweep_UI-sweep-diameter-{}.json",
+            &job.base_config_hash[..8]
+        )
+    );
+}
+
+#[test]
+fn json_export_names_option_values_by_id_and_label() {
+    let v: serde_json::Value =
+        serde_json::from_str(&build_sweep_json(&fake_option_job(), 0)).unwrap();
+    assert_eq!(
+        v["sweep"]["optionIds"],
+        json!(["current", "ofhc-copper", "ptfe"])
+    );
+    assert_eq!(v["variants"][1]["value"], "ofhc-copper");
+    assert_eq!(v["variants"][1]["valueLabel"], "OFHC copper");
 }

@@ -600,7 +600,11 @@ fn number_input(
         let r = ui.add(
             egui::TextEdit::singleline(raw)
                 .desired_width(110.0)
-                .text_color(if invalid { theme::DANGER } else { theme::TEXT_1 }),
+                .text_color(if invalid {
+                    theme::DANGER
+                } else {
+                    theme::TEXT_1
+                }),
         );
         if r.changed() {
             *touched = true;

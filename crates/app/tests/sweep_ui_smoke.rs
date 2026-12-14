@@ -106,6 +106,15 @@ fn export_csv_writes_one_row_per_variant_and_promote_files_the_run() {
     h.get_by_label("Run Sweep").click();
     h.run_steps(4);
 
+    h.get_by_label("Export JSON").click();
+    h.run_steps(2);
+    {
+        let files = saved.borrow();
+        let (name, text) = files.last().expect("the JSON was handed to the platform");
+        assert!(name.ends_with(".json"), "{name}");
+        let v: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(v["variants"].as_array().unwrap().len(), 5);
+    }
     h.get_by_label("Export CSV").click();
     h.run_steps(2);
     {
@@ -276,4 +285,67 @@ fn a_running_sweep_locks_manual_run_and_cancel_keeps_the_finished_rows() {
     seen(&h, "1/5 completed");
     assert!(!h.get_by_label("Run").accesskit_node().is_disabled());
     h.get_by_label("Rerun incomplete");
+}
+
+#[test]
+fn a_variants_diary_opens_in_a_window_and_a_promoted_run_keeps_it() {
+    let mut h = harness(app_for("three-pipe-junction"));
+    h.run_steps(2);
+    h.state_mut().store.set_active_tab(AppTab::Sweep);
+    h.run_steps(3);
+    h.get_by_label("Run Sweep").click();
+    h.run_steps(4);
+
+    // The diary column: one button per completed variant ("N events").
+    assert_eq!(h.query_all_by_label_contains(" events").count(), 5);
+    h.get_all_by_label_contains(" events")
+        .next()
+        .unwrap()
+        .click();
+    h.run_steps(3);
+    seen(&h, "Solver diary — variant 1");
+    seen(&h, "converged");
+
+    // Promote: the run record carries the variant's own diary.
+    h.get_all_by_label("Promote").next().unwrap().click();
+    h.run_steps(4);
+    let s = &h.state().store;
+    let rec = s.results().run_history.last().unwrap();
+    assert!(rec.diary.is_some());
+    assert_eq!(s.results().result_diary.as_ref(), rec.diary.as_ref());
+}
+
+#[test]
+fn an_option_sweep_shows_the_checklist_and_names_the_options_in_the_table() {
+    let mut h = harness(app_for("three-pipe-junction"));
+    h.run_steps(2);
+    h.state_mut().store.set_active_tab(AppTab::Sweep);
+    h.run_steps(3);
+    let label = {
+        let (store, _, ui) = h.state_mut().sweep_parts_for_tests().unwrap();
+        let label = openflume_app::state::sweep::list_sweep_targets(store.config())
+            .into_iter()
+            .find(|d| !d.is_numeric())
+            .map(|d| d.label().to_string())
+            .expect("a pipe offers the fluid-inertia axis");
+        assert!(ui.choose_target_for_tests(store, &label));
+        label
+    };
+    h.run_steps(3);
+    // The checklist: one row per option, with the "Options" caption.
+    h.get_by_label("Options");
+    seen(&h, "Quasi-steady");
+    h.get_by_label("Run Sweep").click();
+    h.run_steps(4);
+    let (id, status) = {
+        let (_, sweep, _) = h.state_mut().sweep_parts_for_tests().unwrap();
+        (sweep.jobs()[0].id.clone(), sweep.jobs()[0].status)
+    };
+    assert!(
+        matches!(status, SolveJobStatus::Completed | SolveJobStatus::Failed),
+        "{label}: {status:?}"
+    );
+    // The first row is named by the option's label, not a number.
+    seen(&h, "Quasi-steady");
+    let _ = id;
 }

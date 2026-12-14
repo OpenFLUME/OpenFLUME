@@ -391,7 +391,8 @@ pub fn format_variant_row(record: &SweepVariantRecord, opts: RowFormat<'_>) -> V
     VariantRowText {
         value: format_sweep_value(&record.value, record.value_label.as_deref(), sig),
         status: record.status,
-        converged: s.map_or("—", |s| if s.converged { "yes" } else { "no" })
+        converged: s
+            .map_or("—", |s| if s.converged { "yes" } else { "no" })
             .to_string(),
         detail,
         peak_mdot: s
@@ -399,7 +400,12 @@ pub fn format_variant_row(record: &SweepVariantRecord, opts: RowFormat<'_>) -> V
             .map_or("—".into(), |p| {
                 format_with_unit(p, QuantityKind::MassFlow, prefs, sig)
             }),
-        pressure: envelope_text(s.and_then(|s| s.pressure), QuantityKind::Pressure, prefs, sig),
+        pressure: envelope_text(
+            s.and_then(|s| s.pressure),
+            QuantityKind::Pressure,
+            prefs,
+            sig,
+        ),
         temperature: envelope_text(
             s.and_then(|s| s.temperature),
             QuantityKind::Temperature,
@@ -553,10 +559,7 @@ pub fn build_sweep_csv(job: &SolveJob, opts: CsvOptions<'_>) -> String {
     );
 
     let mut comments = vec![
-        format!(
-            "# model={}",
-            csv_comment_value(&job.base_config.meta.name)
-        ),
+        format!("# model={}", csv_comment_value(&job.base_config.meta.name)),
         format!("# generated={}", iso_timestamp(opts.now)),
         format!(
             "# mode={}",
@@ -598,26 +601,24 @@ pub fn build_sweep_csv(job: &SolveJob, opts: CsvOptions<'_>) -> String {
     } else {
         header.push(format!("value ({value_unit})"));
     }
-    header.extend(
-        [
-            "status".to_string(),
-            "converged".into(),
-            "mode".into(),
-            "iterations".into(),
-            "residual".into(),
-            "steps".into(),
-            "rejected_steps".into(),
-            "end_time (s)".into(),
-            format!("peak_abs_mdot ({})", m_scale.unit_label()),
-            format!("pressure_min ({})", p_scale.unit_label()),
-            format!("pressure_max ({})", p_scale.unit_label()),
-            format!("temperature_min ({})", t_scale.unit_label()),
-            format!("temperature_max ({})", t_scale.unit_label()),
-            "duration_ms".into(),
-            "config_hash".into(),
-            "error".into(),
-        ],
-    );
+    header.extend([
+        "status".to_string(),
+        "converged".into(),
+        "mode".into(),
+        "iterations".into(),
+        "residual".into(),
+        "steps".into(),
+        "rejected_steps".into(),
+        "end_time (s)".into(),
+        format!("peak_abs_mdot ({})", m_scale.unit_label()),
+        format!("pressure_min ({})", p_scale.unit_label()),
+        format!("pressure_max ({})", p_scale.unit_label()),
+        format!("temperature_min ({})", t_scale.unit_label()),
+        format!("temperature_max ({})", t_scale.unit_label()),
+        "duration_ms".into(),
+        "config_hash".into(),
+        "error".into(),
+    ]);
 
     let rows = job.variants.iter().map(|v| {
         let s = v.summary.as_ref();
@@ -683,4 +684,75 @@ pub fn sweep_csv_filename(job: &SolveJob) -> String {
         safe_filename(&job.base_config.meta.name),
         &job.base_config_hash[..job.base_config_hash.len().min(8)]
     )
+}
+
+/// The job as JSON: the same provenance and one object per variant as the CSV,
+/// but with the raw (SI) numbers and the full summary.  Not part of the
+/// TypeScript app, which exports CSV only.
+pub fn build_sweep_json(job: &SolveJob, now: i64) -> String {
+    use serde_json::{Value, json};
+
+    let env = |e: Option<ValueEnvelope>| -> Value {
+        e.map_or(Value::Null, |e| json!({ "min": e.min, "max": e.max }))
+    };
+    let sweep = match &job.sweep {
+        SweepDefinition::Range(r) => json!({
+            "spacing": "linear", "target": r.target, "start": r.start, "end": r.end,
+            "count": r.count,
+        }),
+        SweepDefinition::Options(o) => json!({
+            "spacing": "options", "target": o.target, "optionIds": o.option_ids,
+        }),
+        SweepDefinition::Unsupported { target, spacing } => {
+            json!({ "spacing": spacing, "target": target })
+        }
+    };
+    let variants: Vec<Value> = job
+        .variants
+        .iter()
+        .map(|v| {
+            let s = v.summary.as_ref();
+            json!({
+                "index": v.index,
+                "value": match &v.value {
+                    SweepValue::Number(n) => json!(n),
+                    SweepValue::Option(id) => json!(id),
+                },
+                "valueLabel": v.value_label,
+                "status": v.status.as_str(),
+                "converged": s.map(|s| s.converged),
+                "mode": s.map(|s| s.mode.as_str()),
+                "iterations": s.and_then(|s| s.iterations),
+                "residual": s.and_then(|s| s.residual).filter(|r| r.is_finite()),
+                "steps": s.and_then(|s| s.steps),
+                "rejectedSteps": s.and_then(|s| s.rejected_steps),
+                "endTime": s.and_then(|s| s.end_time),
+                "peakAbsMassFlow": s.and_then(|s| s.peak_abs_mass_flow),
+                "pressure": env(s.and_then(|s| s.pressure)),
+                "temperature": env(s.and_then(|s| s.temperature)),
+                "durationMs": v.duration_ms,
+                "configHash": v.config_hash,
+                "error": v.error,
+            })
+        })
+        .collect();
+    let doc = json!({
+        "model": job.base_config.meta.name,
+        "generated": iso_timestamp(now),
+        "mode": job.base_config.settings.mode,
+        "targetLabel": job.target_label,
+        "sweep": sweep,
+        "baseConfigHash": job.base_config_hash,
+        "status": job.status.as_str(),
+        "summary": job.summary,
+        "note": "Session-only parameter sweep; values and envelopes are config-native SI.",
+        "variants": variants,
+    });
+    serde_json::to_string_pretty(&doc).expect("a JSON value serialises")
+}
+
+/// Download name of the JSON export (the CSV name with a `.json` extension).
+pub fn sweep_json_filename(job: &SolveJob) -> String {
+    let csv = sweep_csv_filename(job);
+    format!("{}.json", csv.trim_end_matches(".csv"))
 }

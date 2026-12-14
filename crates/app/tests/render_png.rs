@@ -194,12 +194,18 @@ fn render_sweep_screens() {
     h.run_steps(2);
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     shot(&mut h, &dir, "sweep-form");
-    {
-        let (store, sweep, ui) = h.state_mut().sweep_parts_for_tests().unwrap();
-        assert!(ui.choose_target_for_tests(store, "Fluid nodes").then_some(()).is_none() || true);
-        let _ = (store, sweep, ui);
-    }
     use egui_kittest::kittest::Queryable;
     h.get_by_label("Run Sweep").click();
     shot(&mut h, &dir, "sweep-done");
+    {
+        let (store, _, ui) = h.state_mut().sweep_parts_for_tests().unwrap();
+        let label = openflume_app::state::sweep::list_sweep_targets(store.config())
+            .into_iter()
+            .find(|d| !d.is_numeric())
+            .map(|d| d.label().to_string())
+            .unwrap();
+        assert!(ui.choose_target_for_tests(store, &label));
+    }
+    h.get_by_label("Run Sweep").click();
+    shot(&mut h, &dir, "sweep-options");
 }

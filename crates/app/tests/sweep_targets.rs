@@ -585,7 +585,8 @@ fn never_mutates_the_input_across_all_target_families() {
 #[test]
 fn isolates_subsequent_mutations_of_the_result_from_the_input() {
     let cfg = rich_config();
-    let mut next = apply_sweep_value(&cfg, &SweepTarget::node("n1", "pressure"), &num(9e5)).unwrap();
+    let mut next =
+        apply_sweep_value(&cfg, &SweepTarget::node("n1", "pressure"), &num(9e5)).unwrap();
     next.nodes[0].pressure = Some(Param::Value(-1.0));
     next.branches[0].component =
         serde_json::from_value(json!({ "type": "orifice", "area": 1, "cd": 1 })).unwrap();
@@ -598,8 +599,8 @@ fn errors_for_unresolvable_targets_and_non_finite_values() {
     let cfg = rich_config();
     let e = apply_sweep_value(&cfg, &SweepTarget::branch("nope", "x"), &num(1.0)).unwrap_err();
     assert!(e.contains("Unknown branch"), "{e}");
-    let e = apply_sweep_value(&cfg, &SweepTarget::node("n1", "pressure"), &num(f64::NAN))
-        .unwrap_err();
+    let e =
+        apply_sweep_value(&cfg, &SweepTarget::node("n1", "pressure"), &num(f64::NAN)).unwrap_err();
     assert!(e.contains("finite"), "{e}");
 }
 

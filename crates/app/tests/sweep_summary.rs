@@ -73,7 +73,10 @@ fn steady_captures_convergence_iterations_residual_envelopes_and_peak_mdot() {
 
 #[test]
 fn steady_surfaces_aborted_and_user_terminated_flags() {
-    let s = summarize_variant(&steady(json!({ "converged": false, "aborted": true })), None);
+    let s = summarize_variant(
+        &steady(json!({ "converged": false, "aborted": true })),
+        None,
+    );
     assert!(!s.converged);
     assert!(s.aborted);
     let u = summarize_variant(
@@ -114,7 +117,9 @@ fn derives_step_stats_from_the_time_grid_when_stats_are_absent_fixed_stepping() 
 #[test]
 fn prefers_transient_result_stats_for_step_stats_adaptive_stepping() {
     let s = summarize_variant(
-        &transient(json!({ "stats": { "steps": 17, "rejectedSteps": 3, "minDt": 0.01, "maxDt": 0.5 } })),
+        &transient(
+            json!({ "stats": { "steps": 17, "rejectedSteps": 3, "minDt": 0.01, "maxDt": 0.5 } }),
+        ),
         None,
     );
     assert_eq!(s.steps, Some(17));

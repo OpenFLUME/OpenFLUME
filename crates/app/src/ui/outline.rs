@@ -574,7 +574,11 @@ fn sweeps_section(
                         Some(s) => format!("{} — {s}", r.status.as_str()),
                         None => r.status.as_str().to_string(),
                     };
-                    if ui.selectable_label(false, &r.label).on_hover_text(tip).clicked() {
+                    if ui
+                        .selectable_label(false, &r.label)
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
                         store.set_active_tab(AppTab::Sweep);
                         actions.push(ResultsAction::OpenSweepJob(r.id.clone()));
                     }

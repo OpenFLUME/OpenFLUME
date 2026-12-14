@@ -212,7 +212,10 @@ pub enum SweepDefinition {
     Options(OptionSweepDefinition),
     /// A spacing this version does not implement (a hand-built or future
     /// definition).  Always reported as a structural error.
-    Unsupported { target: SweepTarget, spacing: String },
+    Unsupported {
+        target: SweepTarget,
+        spacing: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

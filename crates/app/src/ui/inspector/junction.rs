@@ -8,7 +8,7 @@
 //! chamber pressure, O/F, per-role flows and the CEA product-gas state.
 
 use egui::{Id, RichText, Ui};
-use openflume_core::schema::{JunctionConfig, JunctionModelConfig, FluidNode};
+use openflume_core::schema::{FluidNode, JunctionConfig, JunctionModelConfig};
 
 use super::widgets::{self, hint, labelled, plain_number, section, select};
 use crate::state::format::{format_sig, format_with_unit};
@@ -188,11 +188,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
 fn kv(ui: &mut Ui, key: &str, value: &str, stale: bool) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(key).small().color(theme::TEXT_3));
-        ui.label(RichText::new(value).color(if stale {
-            theme::TEXT_3
-        } else {
-            theme::TEXT_1
-        }));
+        ui.label(RichText::new(value).color(if stale { theme::TEXT_3 } else { theme::TEXT_1 }));
     });
 }
 

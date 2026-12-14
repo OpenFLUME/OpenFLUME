@@ -1,8 +1,9 @@
 //! The document store: the one source of truth for the model being edited.
 //!
-//! This is the Rust twin of `src/ui/store.ts` minus everything about solving
-//! (results, run history, sweeps arrive with the solver phases).  It is plain
-//! data with `&mut self` transitions: no egui, no interior mutability beyond
+//! This is the Rust twin of `src/ui/store.ts`: the model, the results of its
+//! runs (`results`), and the bridge Promote uses.  Sweep jobs are deliberately
+//! NOT here: they are session-only and live in [`crate::state::sweep`].  It is
+//! plain data with `&mut self` transitions: no egui, no interior mutability beyond
 //! the injected [`Storage`], so every rule is unit-tested without a window.
 //!
 //! # The file, the active variant and the resolved config

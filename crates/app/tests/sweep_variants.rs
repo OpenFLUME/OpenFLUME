@@ -41,7 +41,13 @@ fn opt(s: &str) -> SweepValue {
     SweepValue::Option(s.into())
 }
 
-fn ok(r: SweepValidation) -> (Vec<SweepValue>, Vec<openflume_app::state::sweep::variants::InvalidSweepValue>, String) {
+fn ok(
+    r: SweepValidation,
+) -> (
+    Vec<SweepValue>,
+    Vec<openflume_app::state::sweep::variants::InvalidSweepValue>,
+    String,
+) {
     match r {
         SweepValidation::Ok {
             values,
@@ -146,11 +152,20 @@ fn reports_per_value_validation_errors_instead_of_failing_the_whole_sweep() {
         &cfg,
         &sweep_on(SweepTarget::branch("b1", "position"), 0.0, 2.0, 5.0),
     ));
-    assert_eq!(values, vec![num(0.0), num(0.5), num(1.0), num(1.5), num(2.0)]);
-    assert_eq!(invalid.iter().map(|v| v.index).collect::<Vec<_>>(), vec![3, 4]);
+    assert_eq!(
+        values,
+        vec![num(0.0), num(0.5), num(1.0), num(1.5), num(2.0)]
+    );
+    assert_eq!(
+        invalid.iter().map(|v| v.index).collect::<Vec<_>>(),
+        vec![3, 4]
+    );
     assert_eq!(invalid[0].value, num(1.5));
     assert!(
-        invalid[0].errors.join(" ").contains("position must be in [0,1]"),
+        invalid[0]
+            .errors
+            .join(" ")
+            .contains("position must be in [0,1]"),
         "{:?}",
         invalid[0].errors
     );
@@ -197,7 +212,11 @@ fn validates_the_selected_option_list_in_the_order_chosen() {
     ));
     assert_eq!(
         values,
-        vec![opt("stainless-steel-304"), opt("current"), opt("ofhc-copper")]
+        vec![
+            opt("stainless-steel-304"),
+            opt("current"),
+            opt("ofhc-copper")
+        ]
     );
     assert!(invalid.is_empty());
     assert_eq!(label, "Solid node wall · cp material");
@@ -209,8 +228,14 @@ fn rejects_an_empty_over_long_duplicated_or_unknown_selection() {
     let too_many: Vec<String> = (0..=SWEEP_MAX_VARIANTS).map(|i| format!("m{i}")).collect();
     let too_many: Vec<&str> = too_many.iter().map(String::as_str).collect();
     let cases = vec![
-        (SweepDefinition::options(material_target(), &[]), "at least one"),
-        (SweepDefinition::options(material_target(), &too_many), "limited to"),
+        (
+            SweepDefinition::options(material_target(), &[]),
+            "at least one",
+        ),
+        (
+            SweepDefinition::options(material_target(), &too_many),
+            "limited to",
+        ),
         (
             SweepDefinition::options(material_target(), &["ofhc-copper", "ofhc-copper"]),
             "more than once",
@@ -238,7 +263,11 @@ fn rejects_an_axis_used_the_wrong_way_round() {
     else {
         panic!("a range over an option axis must fail");
     };
-    assert!(errors.join(" ").contains("choice between options, not a range"));
+    assert!(
+        errors
+            .join(" ")
+            .contains("choice between options, not a range")
+    );
 
     let SweepValidation::Err { errors } = validate_sweep_definition(
         &cfg,
@@ -246,7 +275,11 @@ fn rejects_an_axis_used_the_wrong_way_round() {
     ) else {
         panic!("an option list over a numeric axis must fail");
     };
-    assert!(errors.join(" ").contains("numeric range, not an option list"));
+    assert!(
+        errors
+            .join(" ")
+            .contains("numeric range, not an option list")
+    );
 }
 
 #[test]
@@ -289,7 +322,11 @@ fn materializes_one_variant_per_option_labelled_and_hashed() {
 
     assert_eq!(
         variants.iter().map(|v| v.value.clone()).collect::<Vec<_>>(),
-        vec![opt("current"), opt("ofhc-copper"), opt("stainless-steel-304")]
+        vec![
+            opt("current"),
+            opt("ofhc-copper"),
+            opt("stainless-steel-304")
+        ]
     );
     assert_eq!(
         variants
@@ -303,7 +340,10 @@ fn materializes_one_variant_per_option_labelled_and_hashed() {
         ]
     );
     assert_eq!(cp_of(&variants[0].config), json!(385.0));
-    assert_eq!(cp_of(&variants[1].config), json!({ "material": "ofhc-copper" }));
+    assert_eq!(
+        cp_of(&variants[1].config),
+        json!({ "material": "ofhc-copper" })
+    );
     assert_eq!(
         cp_of(&variants[2].config),
         json!({ "material": "stainless-steel-304" })
@@ -470,7 +510,10 @@ fn builds_a_pending_job_with_a_base_snapshot_and_variant_records() {
     // Variant record hashes match the materialized snapshots.
     let variants = materialize_sweep_variants(&cfg, &def).unwrap();
     assert_eq!(
-        job.variants.iter().map(|v| &v.config_hash).collect::<Vec<_>>(),
+        job.variants
+            .iter()
+            .map(|v| &v.config_hash)
+            .collect::<Vec<_>>(),
         variants.iter().map(|v| &v.config_hash).collect::<Vec<_>>()
     );
     // The job's sweep definition is a copy of the input.

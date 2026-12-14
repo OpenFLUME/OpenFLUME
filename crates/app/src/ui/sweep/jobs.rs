@@ -9,14 +9,13 @@ use super::chart;
 use super::{SweepUi, theme};
 use crate::state::convergence_diary::RunDiary;
 use crate::state::diary_presentation::{DiaryExportContext, diary_indicator_text};
-use crate::state::sweep::ui_policy::{
-    CsvOptions, RowFormat, build_sweep_csv, format_sweep_value, format_variant_row,
-    job_value_unit, sweep_csv_filename, sweep_progress_line,
-};
-use crate::state::sweep::{
-    RerunScope, SolveJob, SolveJobStatus, SweepDefinition, SweepStore,
-};
 use crate::state::store::Store;
+use crate::state::sweep::ui_policy::{
+    CsvOptions, RowFormat, build_sweep_csv, build_sweep_json, format_sweep_value,
+    format_variant_row, job_value_unit, sweep_csv_filename, sweep_json_filename,
+    sweep_progress_line,
+};
+use crate::state::sweep::{RerunScope, SolveJob, SolveJobStatus, SweepDefinition, SweepStore};
 use crate::state::units::format_number;
 use crate::state::workspace::AppTab;
 use crate::ui::results::{ResultsAction, widgets::pill};
@@ -38,6 +37,7 @@ enum JobAction {
     Rerun(String, RerunScope),
     Discard(String),
     Export(String),
+    ExportJson(String),
     Promote(String, usize),
     Diary(String, usize),
 }
@@ -153,6 +153,19 @@ fn apply(
                 });
             }
         }
+        JobAction::ExportJson(id) => {
+            if let Some(job) = sweep.get_job(&id) {
+                let now = web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as i64);
+                out.push(ResultsAction::Export {
+                    name: sweep_json_filename(job),
+                    text: build_sweep_json(job, now),
+                    filter: "JSON",
+                    ext: "json",
+                });
+            }
+        }
         JobAction::Promote(id, index) => match sweep.promote_variant(store, &id, index) {
             Ok(_) => store.set_active_tab(AppTab::Results),
             Err(reason) => st.notice = Some(reason),
@@ -265,7 +278,9 @@ fn card(
                         }
                         if ui
                             .add_enabled(!start_blocked, egui::Button::new("Rerun all"))
-                            .on_hover_text("Reset every variant to pending and rerun the whole sweep")
+                            .on_hover_text(
+                                "Reset every variant to pending and rerun the whole sweep",
+                            )
                             .clicked()
                         {
                             actions.push(JobAction::Rerun(job.id.clone(), RerunScope::All));
@@ -278,6 +293,15 @@ fn card(
                             actions.push(JobAction::Discard(job.id.clone()));
                         }
                     }
+                }
+                if ui
+                    .small_button("Export JSON")
+                    .on_hover_text(
+                        "The same provenance and per-variant results as JSON (raw SI numbers)",
+                    )
+                    .clicked()
+                {
+                    actions.push(JobAction::ExportJson(job.id.clone()));
                 }
                 if ui
                     .small_button("Export CSV")

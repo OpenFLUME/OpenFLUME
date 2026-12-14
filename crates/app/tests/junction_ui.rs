@@ -185,7 +185,10 @@ fn the_toggle_creates_a_junction_with_a_unique_id_the_node_fluid_and_no_inlets()
         node: "exhaust".into(),
         ..test_junction()
     }]);
-    assert_eq!(new_junction(&taken, "chamber").unwrap().id, "chamberCombustor2");
+    assert_eq!(
+        new_junction(&taken, "chamber").unwrap().id,
+        "chamberCombustor2"
+    );
 }
 
 #[test]
@@ -193,13 +196,21 @@ fn only_inbound_branches_are_role_candidates_and_a_role_can_be_cleared() {
     let c = with_junction();
     let inbound = inbound_branches(&c, "chamber");
     assert_eq!(
-        inbound.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+        inbound
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>(),
         vec!["oxIn", "fuelIn"]
     );
     let j = test_junction();
     let swapped = with_role(&j, "oxIn", Some("fuel"));
     assert_eq!(
-        swapped.inlets.iter().find(|i| i.branch == "oxIn").unwrap().role,
+        swapped
+            .inlets
+            .iter()
+            .find(|i| i.branch == "oxIn")
+            .unwrap()
+            .role,
         "fuel"
     );
     let cleared = with_role(&j, "oxIn", None);
@@ -231,7 +242,8 @@ fn the_toggle_is_offered_on_internal_nodes_only() {
     h.get_by_label("Reacting junction (combustor)");
     let h = harness(base_config(), "exhaust");
     assert_eq!(
-        h.query_all_by_label("Reacting junction (combustor)").count(),
+        h.query_all_by_label("Reacting junction (combustor)")
+            .count(),
         0
     );
 }
@@ -330,7 +342,10 @@ fn transient_with_junction() -> SolveOutput {
 
 #[test]
 fn reads_nothing_before_a_solve_for_a_non_junction_or_a_foreign_id() {
-    assert_eq!(junction_reading(&steady_with_junction(false), "nope", None), None);
+    assert_eq!(
+        junction_reading(&steady_with_junction(false), "nope", None),
+        None
+    );
     // A result without the junctions block (nothing solved with one).
     let plain = SolveOutput::Steady(Box::new(
         serde_json::from_value(json!({
@@ -377,9 +392,9 @@ fn the_inspector_shows_the_junction_summary_and_flags_a_clamped_result() {
     let mut h = harness(with_junction(), "chamber");
     // Nothing solved yet: no summary.
     assert_eq!(h.query_all_by_label_contains("JUNCTION SUMMARY").count(), 0);
-    h.state_mut().store.set_result(Some(std::sync::Arc::new(
-        steady_with_junction(false),
-    )));
+    h.state_mut()
+        .store
+        .set_result(Some(std::sync::Arc::new(steady_with_junction(false))));
     h.run_steps(3);
     h.get_by_label_contains("JUNCTION SUMMARY");
     h.get_by_label("Chamber pressure (Pc)");

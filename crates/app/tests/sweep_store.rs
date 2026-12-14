@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use common::sweep_fixtures::base_config;
 use common::{ok, store_with};
+use openflume_app::state::component_trust::PreflightResult;
 use openflume_app::state::convergence_diary::{
     DIARY_VERSION, DiaryCoordinate, DiaryEventKind, DiaryOutcome, DiarySeverity,
 };
@@ -28,7 +29,6 @@ use openflume_app::state::sweep::{
     CreateOptions, RerunScope, SolveJob, SolveJobStatus, SweepDefinition, SweepJobResult,
     SweepProgress, SweepStore, SweepTarget, SweepValue,
 };
-use openflume_app::state::component_trust::PreflightResult;
 use openflume_core::schema::NetworkConfig;
 use serde_json::{Value, json};
 
@@ -203,7 +203,9 @@ impl Rig {
     }
 
     fn job(&self, id: &str) -> &SolveJob {
-        self.sweep.get_job(id).unwrap_or_else(|| panic!("no job {id}"))
+        self.sweep
+            .get_job(id)
+            .unwrap_or_else(|| panic!("no job {id}"))
     }
 
     fn sweep_runner(&self) -> Rc<RefCell<SolverRunner>> {
@@ -234,13 +236,22 @@ fn creates_a_pending_job_with_a_base_snapshot_and_materialized_variant_records()
 
     assert_eq!(job.status, Pending);
     assert_eq!(job.created_at, 1000);
-    assert_eq!(job.progress, SweepProgress { completed: 0, total: 3 });
+    assert_eq!(
+        job.progress,
+        SweepProgress {
+            completed: 0,
+            total: 3
+        }
+    );
     assert_eq!(
         job.variants.iter().map(|v| v.status).collect::<Vec<_>>(),
         vec![Pending, Pending, Pending]
     );
     assert_eq!(
-        job.variants.iter().map(|v| v.value.clone()).collect::<Vec<_>>(),
+        job.variants
+            .iter()
+            .map(|v| v.value.clone())
+            .collect::<Vec<_>>(),
         vec![
             SweepValue::Number(0.1),
             SweepValue::Number(0.5),
@@ -279,10 +290,9 @@ fn rejects_a_structurally_invalid_definition_and_stores_nothing() {
 
 #[test]
 fn runs_variants_strictly_sequentially_with_one_solve_each() {
-    let mut r = rig_with(
-        vec![resolve(190e3), resolve(160e3), resolve(130e3)],
-        |s| s.with_clock(|| 1000),
-    );
+    let mut r = rig_with(vec![resolve(190e3), resolve(160e3), resolve(130e3)], |s| {
+        s.with_clock(|| 1000)
+    });
     r.create("j1", &sweep3());
     r.start("j1").unwrap();
     let job = r.job("j1").clone();
@@ -295,7 +305,12 @@ fn runs_variants_strictly_sequentially_with_one_solve_each() {
     assert_eq!(
         fake.log,
         vec![
-            "spawn 0", "settled 0", "spawn 1", "settled 1", "spawn 2", "settled 2"
+            "spawn 0",
+            "settled 0",
+            "spawn 1",
+            "settled 1",
+            "spawn 2",
+            "settled 2"
         ]
     );
     // Each solve received that variant's own config hash and mode.
@@ -304,7 +319,13 @@ fn runs_variants_strictly_sequentially_with_one_solve_each() {
         assert_eq!(config_hash(&spawned.config), job.variants[i].config_hash);
     }
     // Job-level rollup.
-    assert_eq!(job.progress, SweepProgress { completed: 3, total: 3 });
+    assert_eq!(
+        job.progress,
+        SweepProgress {
+            completed: 3,
+            total: 3
+        }
+    );
     assert_eq!(
         job.result,
         Some(SweepJobResult {
@@ -356,7 +377,13 @@ fn exposes_per_variant_progress_and_status_while_running() {
     r.sweep.poll();
     assert_eq!(r.job("j1").status, Completed);
     assert_eq!(r.sweep.active_progress(), None);
-    assert_eq!(r.job("j1").progress, SweepProgress { completed: 2, total: 2 });
+    assert_eq!(
+        r.job("j1").progress,
+        SweepProgress {
+            completed: 2,
+            total: 2
+        }
+    );
 }
 
 #[test]
@@ -391,7 +418,13 @@ fn records_a_variant_failure_and_continues_with_later_variants() {
         job.summary.as_deref(),
         Some("2/3 completed · 1 failed · 2 converged")
     );
-    assert_eq!(job.progress, SweepProgress { completed: 2, total: 3 });
+    assert_eq!(
+        job.progress,
+        SweepProgress {
+            completed: 2,
+            total: 3
+        }
+    );
     assert_eq!(r.fake.borrow().spawned.len(), 3);
 }
 
@@ -426,7 +459,11 @@ fn completed_variants_get_a_live_progress_diary_tied_to_the_variant_config() {
     };
     let d0 = v0.diary.as_ref().unwrap();
     assert_eq!(d0.summary.progress_updates, 2);
-    assert!(d0.events.iter().any(|e| e.kind == DiaryEventKind::ResidualDecade));
+    assert!(
+        d0.events
+            .iter()
+            .any(|e| e.kind == DiaryEventKind::ResidualDecade)
+    );
     assert_eq!(v1.diary.as_ref().unwrap().summary.progress_updates, 0);
     assert_eq!(v2.diary.as_ref().unwrap().summary.progress_updates, 0);
     assert!(
@@ -445,7 +482,11 @@ fn a_failed_variant_gets_a_partial_error_diary_carrying_the_sanitized_message() 
     r.create("j1", &sweep_n(2.0));
     r.start("j1").unwrap();
     feed_progress(&r.fake, 0, &[1e-2, 1e-3]);
-    push(&r.fake, 0, RunEvent::Error("solver exploded\nat row 7".into()));
+    push(
+        &r.fake,
+        0,
+        RunEvent::Error("solver exploded\nat row 7".into()),
+    );
     r.sweep.poll();
 
     let job = r.job("j1");
@@ -531,7 +572,10 @@ fn late_callbacks_after_cancel_are_ignored_the_cancelled_diary_never_flips() {
     assert_eq!(v.status, Cancelled);
     assert_eq!(v.diary.as_ref().unwrap(), &cancelled); // never touched
     assert_eq!(v.diary.as_ref().unwrap().summary.progress_updates, 1); // late progress not consumed
-    assert_eq!(v.diary.as_ref().unwrap().summary.outcome, DiaryOutcome::Cancelled);
+    assert_eq!(
+        v.diary.as_ref().unwrap().summary.outcome,
+        DiaryOutcome::Cancelled
+    );
 }
 
 #[test]
@@ -598,9 +642,18 @@ fn promote_variant_threads_the_exact_variant_diary_into_the_run_record_and_curre
     // The record carries the variant diary's exact content.
     assert_eq!(record.diary.as_ref(), Some(&variant_diary));
     // And it is the current displayed diary.
-    assert_eq!(r.store.results().result_diary.as_ref(), Some(&variant_diary));
     assert_eq!(
-        r.store.results().result_diary.as_ref().unwrap().summary.outcome,
+        r.store.results().result_diary.as_ref(),
+        Some(&variant_diary)
+    );
+    assert_eq!(
+        r.store
+            .results()
+            .result_diary
+            .as_ref()
+            .unwrap()
+            .summary
+            .outcome,
         DiaryOutcome::Converged
     );
 }
@@ -727,7 +780,13 @@ fn rerun_incomplete_keeps_completed_variants_and_resets_failed_and_cancelled() {
     assert!(job.variants[0].result.is_some()); // retained
     assert!(job.variants[1].result.is_none()); // cleared
     assert!(job.variants[1].error.is_none());
-    assert_eq!(job.progress, SweepProgress { completed: 2, total: 3 });
+    assert_eq!(
+        job.progress,
+        SweepProgress {
+            completed: 2,
+            total: 3
+        }
+    );
     assert_eq!(job.started_at, None);
     assert_eq!(job.finished_at, None);
     assert_eq!(job.result, None);
@@ -767,7 +826,13 @@ fn rerun_scope_all_resets_every_variant() {
         vec![Pending, Pending, Pending]
     );
     assert!(job.variants.iter().all(|v| v.result.is_none()));
-    assert_eq!(job.progress, SweepProgress { completed: 0, total: 3 });
+    assert_eq!(
+        job.progress,
+        SweepProgress {
+            completed: 0,
+            total: 3
+        }
+    );
 
     r.start("j1").unwrap();
     assert_eq!(r.fake.borrow().spawned.len(), 6); // all three re-solved
@@ -862,7 +927,9 @@ fn passes_the_frozen_base_and_not_the_live_document_config_to_the_preflight() {
     let seen2 = seen.clone();
     let mut r = rig_with(vec![resolve(1.0)], move |s| {
         s.with_prepare(move |config, _| {
-            seen2.borrow_mut().push(config as *const NetworkConfig as usize);
+            seen2
+                .borrow_mut()
+                .push(config as *const NetworkConfig as usize);
             PreflightResult::Ok(Box::new(config.clone()))
         })
     });
@@ -894,7 +961,10 @@ fn a_sweep_of_a_model_with_an_unembedded_user_component_fails_with_the_embed_hin
     let job = r.job("j1");
     assert_eq!(job.status, Failed);
     assert!(
-        job.error.as_deref().unwrap().contains("is not embedded in the model"),
+        job.error
+            .as_deref()
+            .unwrap()
+            .contains("is not embedded in the model"),
         "{:?}",
         job.error
     );
@@ -924,10 +994,7 @@ fn refuses_to_start_while_the_solver_is_busy_with_a_manual_job() {
     let runner = r.sweep_runner();
     runner
         .borrow_mut()
-        .submit(
-            base_config("x"),
-            openflume_core::schema::SolveMode::Steady,
-        )
+        .submit(base_config("x"), openflume_core::schema::SolveMode::Steady)
         .unwrap();
     assert!(r.start("j1").is_err());
 }
@@ -944,7 +1011,10 @@ fn allows_only_one_active_sweep_job_and_rejects_starting_the_same_job_twice() {
     assert!(again.contains("already running"), "{again}");
 
     let second = r.start("j2").unwrap_err();
-    assert!(second.to_lowercase().contains("another sweep job"), "{second}");
+    assert!(
+        second.to_lowercase().contains("another sweep job"),
+        "{second}"
+    );
     assert!(r.sweep.is_running());
 
     r.sweep.cancel_job("j1").unwrap();
@@ -1082,7 +1152,10 @@ fn promote_appends_and_selects_exactly_one_run_record_with_the_variant_snapshot(
     let s = &r.store;
     assert_eq!(s.results().run_history.len(), before_history + 1);
     assert_eq!(s.results().run_history.last().unwrap().id, record.id);
-    assert_eq!(s.results().selected_run_id.as_deref(), Some(record.id.as_str()));
+    assert_eq!(
+        s.results().selected_run_id.as_deref(),
+        Some(record.id.as_str())
+    );
     // The record carries the variant's immutable config and result.
     assert_eq!(record.config_hash, r.job("j1").variants[0].config_hash);
     assert_eq!(position_of(&record.config), json!(0.1));
@@ -1092,7 +1165,10 @@ fn promote_appends_and_selects_exactly_one_run_record_with_the_variant_snapshot(
         _ => panic!("steady"),
     }
     assert_eq!(record.name, "Valve b1 · position = 0.1");
-    assert!(Arc::ptr_eq(s.results().result.as_ref().unwrap(), &record.result));
+    assert!(Arc::ptr_eq(
+        s.results().result.as_ref().unwrap(),
+        &record.result
+    ));
     assert!(Arc::ptr_eq(
         s.results().result_config.as_ref().unwrap(),
         &record.config
@@ -1158,10 +1234,49 @@ fn a_real_steady_sweep_runs_to_completion_on_the_synchronous_backend() {
         .map(|v| v.summary.as_ref().unwrap().peak_abs_mass_flow.unwrap())
         .collect();
     assert!(flows[0] < flows[1] && flows[1] < flows[2], "{flows:?}");
-    assert!(job.variants.iter().all(|v| v.summary.as_ref().unwrap().converged));
+    assert!(
+        job.variants
+            .iter()
+            .all(|v| v.summary.as_ref().unwrap().converged)
+    );
     // Promote the last point and show it.
     let id = job.id.clone();
     let rec = sweep.promote_variant(&mut store, &id, 2).unwrap();
     assert_eq!(rec.name, "Valve b1 · position = 0.9");
     assert!(!store.result_stale());
+}
+
+// ── the Sweep tab's cache key ──────────────────────────────────────────────
+
+#[test]
+fn every_change_of_what_is_sweepable_bumps_the_store_revision() {
+    // The Sweep tab caches its target list (and the live hash used for the stale
+    // banner) per `(revision, active variant)`: a document change that kept the
+    // revision would leave the picker offering fields that no longer exist.
+    let mut s = make_store();
+    let mut last = s.revision();
+    let mut bumped = |s: &Store, what: &str| {
+        assert_ne!(s.revision(), last, "{what} must change the revision");
+        last = s.revision();
+    };
+    s.edit(|c| c.nodes[0].pressure = Some(openflume_core::schema::Param::Value(3e5)));
+    bumped(&s, "an edit");
+    s.undo();
+    bumped(&s, "undo");
+    s.redo();
+    bumped(&s, "redo");
+    let v = s.create_variant("v");
+    bumped(&s, "creating a variant");
+    s.set_active_variant(None);
+    bumped(&s, "switching variant");
+    let _ = v;
+    s.load_example(
+        openflume_app::state::examples::example_by_slug("tank-blowdown")
+            .unwrap()
+            .load()
+            .unwrap(),
+    );
+    bumped(&s, "loading an example");
+    s.new_network();
+    bumped(&s, "a new network");
 }

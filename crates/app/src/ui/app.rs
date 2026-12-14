@@ -31,13 +31,13 @@ use crate::state::ids::model_file_name;
 use crate::state::persistence::Storage;
 use crate::state::problem_templates::{build_template_config, problem_templates};
 use crate::state::run_controller::{RunController, StartOutcome};
-use crate::state::sweep::SweepStore;
 use crate::state::run_discard::{confirm_discard_all_runs, confirm_discard_run};
 use crate::state::runs_file::{
     RunsFile, is_runs_file_text, parse_runs_file, runs_file_name, serialize_runs_file,
 };
 use crate::state::solve::ProgressPayload;
 use crate::state::store::{RunStatus, Store, parse_model_file};
+use crate::state::sweep::SweepStore;
 use crate::state::units::{PRESET_NAMES, active_unit_preset};
 use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, health_pill};
 use crate::state::workspace::{AppTab, show_canvas_sidebars};
@@ -921,7 +921,6 @@ impl StudioApp {
             }
         }
     }
-
 }
 
 impl eframe::App for StudioApp {
