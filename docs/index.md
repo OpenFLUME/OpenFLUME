@@ -1,13 +1,13 @@
 ---
 layout: home
 title: OpenFLUME
-titleTemplate: Open-source thermo-fluid network solver in the browser
-description: GFSSP / SINDA-FLUINT-class thermo-fluid network solver that runs entirely in your browser. Steady and transient, real fluids, two-phase, conjugate heat transfer. Verified against NASA benchmarks.
+titleTemplate: Open-source thermo-fluid network solver
+description: GFSSP / SINDA-FLUINT-class thermo-fluid network solver written in Rust that runs on your desktop, entirely in your browser, from a command line, or from Python. Steady and transient, real fluids, two-phase, conjugate heat transfer. Verified against NASA benchmarks.
 
 hero:
   name: OpenFLUME
   text: An open-source thermo-fluid network solver.
-  tagline: Model rocket feed lines, spacecraft cooling loops, and other fluid systems as nodes and flow paths. MIT-licensed, runs in your browser or from Python, and validated against analytic solutions, other codes, and experiments.
+  tagline: Model rocket feed lines, spacecraft cooling loops, and other fluid systems as nodes and flow paths. MIT-licensed, runs on your desktop, in your browser, from a command line or from Python, and validated against analytic solutions, other codes, and experiments.
   actions:
     - theme: brand
       text: Launch the app
@@ -22,17 +22,17 @@ hero:
 
 features:
   - title: Zero install, local-first
-    details: The solver runs in a Web Worker in your browser, with real-fluid properties from CoolProp compiled to WebAssembly. Nothing is uploaded, so it works on locked-down machines and with sensitive models.
+    details: The browser build runs the whole solver, real-fluid properties included, as WebAssembly in a Web Worker, and the desktop build is one native binary. Nothing is uploaded, so it works on locked-down machines and with sensitive models.
   - title: Built for propulsion and thermal work
     details: Tanks, feed lines, orifices, valves, regulators, cavitating venturis, pumps, heated pipes, regenerative cooling, cryogenic chilldown, radiator loops, and CEA-coupled combustion junctions.
   - title: Steady and transient
     details: A Newton–Raphson steady solver and a backward-Euler transient solver with adaptive time steps. Fluid inertia, trapped-gas cushions, schedules, PID control, and stop conditions.
   - title: Real fluids, two-phase, compressible
-    details: A 124-fluid CoolProp HEOS catalogue and a homogeneous-equilibrium two-phase model. Opt-in quasi-1-D compressible flow with Fanno/Rayleigh choking and converging–diverging nozzles.
+    details: A 124-fluid CoolProp HEOS catalogue, served by a pure-Rust equation-of-state backend verified against CoolProp, and a homogeneous-equilibrium two-phase model. Opt-in quasi-1-D compressible flow with Fanno/Rayleigh choking and converging–diverging nozzles.
   - title: Generated verification reports
     details: Thirteen validation reports are generated from live solves, each labeled analytic, code-to-code, or experimental. CI reruns the full scientific suite weekly.
   - title: Scriptable from Python
-    details: pip install openflume drives the same solver core from Python, with sweeps, NumPy/pandas output, and a CLI. Save a model from the app and solve it in a notebook.
+    details: pip install openflume drives the same Rust solver core from Python, with parallel sweeps and NumPy/pandas output, and the openflume command line solves, validates, converts and sweeps models. Save a model from the app and solve it in a notebook.
   - title: MIT licensed and auditable
     details: Every equation, closure, and tolerance is documented in the user manual, and the source is on GitHub. Cite it with the Zenodo DOI.
 ---
@@ -56,6 +56,6 @@ All 14 built-in models are in the [examples gallery](./examples.md).
 
 ## Where it stands
 
-OpenFLUME is **alpha** software (v0.4.1): a lumped-parameter network code (not CFD) with no shock capture, no method-of-characteristics water hammer, and HEM-only two-phase flow. The [scope boundaries](./user-manual.md#_1-7-scope-boundaries) list every limitation. If it disagrees with a reference you trust, [open an issue](https://github.com/OpenFLUME/OpenFLUME/issues/new/choose) with the details; well-documented disagreements are the most useful contributions.
+OpenFLUME is **alpha** software (v0.5.0, a Rust rewrite of the earlier TypeScript implementation): a lumped-parameter network code (not CFD) with no shock capture, no method-of-characteristics water hammer, and HEM-only two-phase flow. The [scope boundaries](./user-manual.md#_1-7-scope-boundaries) list every limitation. If it disagrees with a reference you trust, [open an issue](https://github.com/OpenFLUME/OpenFLUME/issues/new/choose) with the details; well-documented disagreements are the most useful contributions.
 
 New here? Start with the [5-minute guide](./guides/getting-started.md). Coming from GFSSP or SINDA/FLUINT? Read [the migration notes](./guides/from-gfssp.md). Teaching a course? See the [educator kit](./teach/index.md).

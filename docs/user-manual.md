@@ -2,7 +2,7 @@
   <img src="../public/logo.svg" alt="OpenFLUME" width="320" />
 </p>
 
-# OpenFLUME, Version 0.4.1
+# OpenFLUME, Version 0.5.0
 
 _Open FLUid Model Environment_
 
@@ -12,11 +12,11 @@ John Rising
 
 ---
 
-**Document status:** This manual covers OpenFLUME v0.4.1 and is maintained within the repository. In the event of a conflict between this documentation and the source code, [`src/core/schema.ts`](../src/core/schema.ts) and [`src/core/validate.ts`](../src/core/validate.ts) serve as the authoritative source of truth.
+**Document status:** This manual covers OpenFLUME v0.5.0 (the Rust implementation) and is maintained within the repository. In the event of a conflict between this documentation and the source code, the persisted types in [`crates/core/src/schema/`](../crates/core/src/schema/) and the validator in [`crates/core/src/validate/`](../crates/core/src/validate/) serve as the authoritative source of truth. The interface screenshots in sections 2 and 6 were captured from the 0.4.1 web application; the editor in 0.5.0 has the same layout and behavior, with the differences listed at the start of section 6, and its look differs.
 
 **How to cite.** See [CITATION.cff](../CITATION.cff), or:
 
-> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (v0.4.1).
+> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (v0.5.0).
 > [https://github.com/OpenFLUME/OpenFLUME](https://github.com/OpenFLUME/OpenFLUME)
 
 ---
@@ -27,7 +27,7 @@ The aerospace industry has long needed an accessible, open-source tool for therm
 
 OpenFLUME aims to break this cycle. It solves this same class of problems using a proven finite-volume network formulation, provided entirely open-source.
 
-Although a browser interface is provided, the solver core is a plain library with no user-interface dependency so it can be integrated into a research pipeline. The tool is designed to be easily understood and clear, so simulations can be created programmatically.
+Although a visual editor is provided, the solver core is a plain Rust library with no user-interface dependency, also available as a command line and a Python package, so it can be integrated into a research pipeline. The tool is designed to be easily understood and clear, so simulations can be created programmatically.
 
 This manual is organized so that a new user can stop after section 2 and still
 run a useful model. Section 1 introduces the method and limitations. Section 2 installs the program and walks through a first simulation.
@@ -49,14 +49,19 @@ temperature, density, enthalpy, quality, and species composition are computed at
 nodes; mass flow rates are computed in branches and heat transfer rates in
 conductors.
 
-The program runs entirely in a web browser. A visual network editor
-is backed by a solver that executes in a dedicated worker thread so that long
-runs do not block the interface. Models are saved as `.fn` text files and autosaved to browser storage. Everything runs locally, and nothing is transmitted to a server.
+The program is written in Rust and runs entirely on your machine: as a native
+desktop application, or in a web browser as a WebAssembly build. A visual network
+editor is backed by a solver that executes on a separate thread (a Web Worker in
+the browser) so that long runs do not block the interface. Models are saved as
+`.fn` text files and autosaved locally (to a configuration directory, or to
+browser storage in the web build). Everything runs locally, and nothing is
+transmitted to a server. The same solver is available from a command line
+(`openflume`) and as a Python package.
 
 Four equation-of-state classes are supported: constant-density incompressible
 liquid, ideal gas with user-settable gas constants, thermal-expansion liquids (for
-buoyancy-driven circulation), and real fluid through a CoolProp WebAssembly
-sidecar.
+buoyancy-driven circulation), and real fluid through a pure-Rust implementation
+of CoolProp's Helmholtz-energy equations of state.
 Nineteen branch component
 types model momentum sources and sinks: pipe, orifice, cavitating venturi,
 generic resistance, valve, check valve, dynamic check valve, relief valve, pump,
@@ -71,7 +76,7 @@ CEA-coupled reacting junctions (steady or transient) support LOX/RP-1 and
 LOX/methane combustors, while the separate species-transport path supports
 transient ideal-gas chemistry.
 
-The steady-state solver uses a coupled Newton–Raphson method to simultaneously resolve mass and momentum residuals. In challenging convergence scenarios, it leverages an analytic Jacobian (computed via forward-mode automatic differentiation), trust-region dogleg globalization, and pseudo-transient continuation. Transient simulations use a fully implicit backward-Euler scheme, supporting both fixed and variable time steps. Advanced optional capabilities include lumped fluid inertia, trapped-gas cushions, multi-species advection with stiff Arrhenius kinetics, declarative logic registers, transient PID control, and built-in parameter sweeps.
+The steady-state solver uses a coupled Newton–Raphson method to simultaneously resolve mass and momentum residuals. In challenging convergence scenarios, it leverages an analytic Jacobian (computed via forward-mode automatic differentiation), trust-region dogleg globalization, and pseudo-transient continuation. Transient simulations use a fully implicit backward-Euler scheme, supporting both fixed and variable time steps. Advanced optional capabilities include lumped fluid inertia, trapped-gas cushions, multi-species advection with stiff Arrhenius kinetics, declarative logic registers, transient PID control, and parameter sweeps (from the command line and Python; the editor's Sweep tab is not yet ported to the 0.5.0 editor).
 
 Fourteen example problems ship with the program, spanning hand-checkable sanity
 cases, engineering applications, and published benchmarks.
@@ -334,7 +339,7 @@ convective heat arriving from a wall is positive.
 | Category                | Available                                                                                                               |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Solution modes          | Steady state; transient with fixed or adaptive time step                                                                |
-| Equations of state      | Incompressible liquid, ideal gas, thermal-expansion liquid, real fluid (CoolProp, 124-fluid catalogue)                  |
+| Equations of state      | Incompressible liquid, ideal gas, thermal-expansion liquid, real fluid (CoolProp HEOS data, 124-fluid catalogue)        |
 | Two-phase               | Transient homogeneous-equilibrium model for real fluids                                                                 |
 | Compressible duct flow  | Opt-in quasi-1-D (`momentumFlux` + `kineticEnergy`, any fluid model): Fanno/Rayleigh choking, seeded supersonic nozzles |
 | Branch components       | 19 types (Appendix A)                                                                                                   |
@@ -346,22 +351,26 @@ convective heat arriving from a wall is positive.
 | Combustion              | CEA-coupled reacting junctions (steady or transient + `kineticEnergy`; LOX/RP-1 and LOX/CH₄)                            |
 | Control and logic       | Registers, declarative logic rules, stop rules, transient PID controllers                                               |
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
-| Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored JavaScript components                                 |
-| Exploration             | Session-only single-parameter sweeps up to 25 variants                                                                  |
-| Persistence             | `.fn` text save/load, browser autosave, 14 shipped examples                                                             |
+| Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
+| Exploration             | Command line and Python parallel parameter sweeps (any number of parameters); editor sweep tab pending                   |
+| Persistence             | `.fn` text save/load, autosave (local configuration directory or browser storage), 14 shipped examples                  |
 
 ## 1.6 Program Structure
 
-The program has four parts. The **core** (`src/core`) is a platform-agnostic
-TypeScript library containing the schema, validation, equations of state,
-component relations, and both solvers; it has no browser dependency and runs
-unchanged in Node.js. The **substrate** (`src/substrate`) implements the `.fn`
-text projection. The **interface** (`src/ui`) is a React application that owns the
-canvas, panels, run history, and a solver **worker** that keeps long solves off
-the main thread. An optional companion server (`scripts/serve.ts`) serves the
-built application and discovers user-authored component files on disk. Real-fluid
-properties come from a lazily loaded CoolProp WebAssembly module. Section 5
-develops this in detail.
+The program is a Rust workspace with four kinds of part. The **core**
+(`crates/core`, the `openflume-core` library) contains the schema, validation,
+equations of state, component relations, the `.fn` text projection and both
+solvers; it has no user-interface dependency. The **real-fluid backend**
+(`crates/heos`, `openflume-heos`) is a pure-Rust implementation of CoolProp's
+Helmholtz-energy equations of state, with the fluid data embedded. The
+**editor** (`crates/app`) is one egui application that builds as a native
+desktop program and as a WebAssembly web build; it owns the canvas, panels, run
+history and a solver runner that keeps long solves off the interface thread (a
+worker thread natively, a Web Worker in the browser). The **command line**
+(`openflume`, `crates/cli`) solves, validates, converts and sweeps models, and
+can serve the web build and a component directory; the **Python package**
+(`crates/python`) is the same core as a native extension. Section 5 develops
+this in detail.
 
 ## 1.7 Scope Boundaries
 
@@ -451,9 +460,12 @@ mass row stores mass while its energy row stays quasi-steady), require
 downstream, and support only the committed LOX/RP-1 and LOX/CH₄ tables though more can be generated by the user; see
 [`combustion.md`](combustion.md).
 
-**User code is trusted, not sandboxed.** Embedded and local components execute
-JavaScript through `new Function`. This is not a security boundary; treat
-component files like source code.
+**User code is sandboxed, but it is still your physics.** Embedded and local
+components are [Rhai](https://rhai.rs) scripts run in a restricted engine: no
+file-system or network access, no clock, and every call bounded in operations,
+depth and size (section 5.6). A component cannot harm the machine, but it can
+return any pressure drop it likes, so review component files like any other
+model input.
 
 **Steady closed ideal-gas loops need a pressure anchor.** In a steady-state simulation, the solver finds a balance of flows. If a section of your network is completely sealed off (like a closed loop or a trapped section behind a closed valve), there is no fixed pressure boundary to tell the solver what the overall pressure inside that isolated section should be. For an ideal gas, this missing information makes the math unsolvable (a singular Jacobian). To fix this, connect a boundary node to the isolated section or run the model in transient mode (where the known initial pressure anchors the system over time).
 
@@ -467,22 +479,39 @@ As a new user, you should first read section 1.4 (sign conventions), work throug
 
 ## 2.1 Prerequisites
 
-Node.js 22 (the pinned version is in `.nvmrc`) and npm 10.8 or newer. A current
-Chromium-, Firefox-, or WebKit-based browser. No other services, licenses, or
-network access are required; real-fluid support is bundled, not fetched at run
-time.
+The editor runs as a native desktop program or in a browser. Building from source
+needs a stable Rust toolchain (1.90 or newer; [rustup](https://rustup.rs)). The
+web build additionally needs the `wasm32-unknown-unknown` target and
+[trunk](https://trunkrs.dev), and is used from a current Chromium-, Firefox-, or
+WebKit-based browser. For the Python package, `pip install openflume` needs
+Python 3.10 or newer and no toolchain. No other services, licenses, or network
+access are required; real-fluid support is built in, not fetched at run time.
 
 ## 2.2 Installation
 
 ```bash
 git clone https://github.com/OpenFLUME/OpenFLUME.git
 cd OpenFLUME
-npm install
-npm run dev
+cargo run -p openflume-app --release          # the desktop editor
 ```
 
-Open `http://localhost:5173`. The application loads with an empty canvas, or with
-your most recent network restored from browser storage.
+For the browser build:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+cd crates/app && trunk serve                  # http://127.0.0.1:8080
+```
+
+(`trunk build --release` writes a static site to `crates/app/dist`.) For the
+command line, `cargo install --path crates/cli` installs the `openflume` binary
+([Command line](cli.md)), and `pip install openflume` installs the Python
+package ([Python package](python.md)).
+
+The application loads with an empty canvas, or with your most recent network
+restored from autosave. `cargo run -p openflume-app --release -- --example
+tank-blowdown` opens a built-in example directly, and so does `#example=tank-blowdown`
+in the web address (a confirmation is asked if a model is already open).
 
 ## 2.3 First Simulation
 
@@ -533,51 +562,54 @@ canvas replays the run._
 
 If both cases converge, the installation is sound.
 
-## 2.4 Companion Server (Optional)
+## 2.4 Command Line and Local Server (Optional)
 
-The companion server is needed only for user-authored component files
-(section 5.6). It serves the built application and exposes the component library
-on the same origin:
+Neither is needed to use the editor. The `openflume` binary runs models without
+it (`openflume solve model.fn`, [Command line](cli.md)). `openflume serve` serves
+a built web build and exposes a component-library directory on the same origin:
 
 ```bash
-npm run serve        # build, then serve on http://localhost:4174
-npm run serve:dist   # serve an existing dist/ without rebuilding
+openflume serve                              # dist/ and library/components on http://127.0.0.1:4174
+openflume serve --dir dist --library ~/my-components --port 8080
 ```
 
 Relevant environment variables are `PORT`, `HOST`, `DIST_DIR`, `LIBRARY_DIR`
 (default `library/components`), and `ALLOW_REMOTE_WRITES`. Component creation
 over HTTP is restricted to localhost and refuses to overwrite existing files.
+The desktop editor reads its component directory itself (section 5.6).
 
 ## 2.5 Files Read and Written
 
-| Artifact                            | Direction                  | Notes                                                                               |
-| ----------------------------------- | -------------------------- | ----------------------------------------------------------------------------------- |
-| `.fn` model file                    | Save / Load                | Line-oriented lossless text projection (Appendix C)                                 |
-| Browser `localStorage`              | Autosave                   | Last network, unit preferences, and the session's run history; restored on reload   |
-| `library/components/*.component.js` | Read (and optional create) | User components; requires companion server                                          |
-| CSV exports                         | Write                      | Channel data, result tables, transient time series, sweep variants, run comparisons |
-| Solver diary JSON / text            | Write                      | Convergence record with config-hash provenance                                      |
+| Artifact                            | Direction                  | Notes                                                                                |
+| ----------------------------------- | -------------------------- | ------------------------------------------------------------------------------------ |
+| `.fn` model file                    | Save / Load                | Line-oriented lossless text projection (Appendix C)                                  |
+| Autosave                            | Write on every edit        | Desktop: a configuration directory (`$OPENFLUME_CONFIG_DIR` overrides it). Web: browser `localStorage`. Holds the last network, unit preferences, and the session's run history, restored on reload |
+| `library/components/*.component.rhai` | Read (and optional create) | User components; the desktop editor reads the directory, the web build uses bundled and imported components |
+| `<model>.runs.json`                 | Write / Load               | Optional run-history sidecar written beside a saved model                            |
+| CSV exports                         | Write                      | Channel data, result tables, transient time series, run comparisons                  |
+| Solver diary JSON / text            | Write                      | Convergence record with config-hash provenance                                       |
 
 ## 2.6 Running the Test Suites
 
 ```bash
-npm test          # fast pull-request tier
-npm run check     # production build plus fast tier
-npm run test:all  # every Vitest file
-npm run test:slow # adds opt-in slow scientific validation blocks
-npm run test:e2e  # builds and runs the Playwright end-to-end suite
+cargo test                                                          # fast tier (every pull request)
+cargo test --workspace --features scientific                        # adds scientific, benchmark and real-fluid suites
+cargo test --workspace --features scientific -- --include-ignored   # adds slow sweeps and convergence studies
+cargo run -p openflume-validation --bin openflume-report -- check   # regenerate every validation report and compare
 ```
 
-Tiers are described in [`docs/testing-slow.md`](testing-slow.md) and section 8.5.
+Tiers are described in [`docs/testing-slow.md`](testing-slow.md) and section 8.6.
 
 ---
 
 # 3. Data Structure
 
 A complete model is a single `NetworkConfig` object. This section describes each
-element and its properties. Exact TypeScript declarations live in
-[`src/core/schema.ts`](../src/core/schema.ts); the constraints quoted here are
-enforced by [`src/core/validate.ts`](../src/core/validate.ts) before any solve.
+element and its properties. The exact Rust declarations live in
+[`crates/core/src/schema/`](../crates/core/src/schema/) (persisted with the
+camelCase field names used below); the constraints quoted here are
+enforced by [`crates/core/src/validate/`](../crates/core/src/validate/) before
+any solve. Fields the types do not declare are rejected when a model is decoded.
 
 ## 3.0 A Complete Model
 
@@ -1076,7 +1108,7 @@ the JSON encoding used by the `.fn` file.
 
 An absent `patch` means the variant matches the base exactly. The solver never
 sees a variant: the active one is resolved against the base first
-(`src/core/variants.ts`), and variants are excluded from the provenance hash,
+(`openflume_core::variants`), and variants are excluded from the provenance hash,
 so adding one cannot stale another variant's results.
 
 ## 3.13 Repeating and Discretizing
@@ -1264,7 +1296,7 @@ when its density carries the Mach coupling) evaluate the term:
   violations in `SteadyResult.warnings`.
 
 See [combustion.md](combustion.md) and the derivations in
-`core/solver/kernel.ts` and `core/solver/admissibility.ts`.
+`crates/core/src/solver/kernel.rs` and `crates/core/src/solver/admissibility.rs`.
 
 > **Validity.** Without `kineticEnergy` these relations assume low-Mach flow;
 > with it they extend to compressible duct flow up to and through choking,
@@ -1340,12 +1372,12 @@ branch — as GFSSP itself does (section 4.1.2).
 The capability is verified against analytic solutions in a recreation of the
 NASA GFSSP compressible-flow verification paper (Bandyopadhyay & Majumdar,
 TFAWS 2007, NTRS 20070036728) in
-`src/core/__tests__/compressibleDuctFlow.test.ts`: all five cases (Fanno,
+`crates/core/tests/compressible_duct_flow.rs`: all five cases (Fanno,
 Rayleigh, combined, adiabatic nozzle, heated nozzle) match an RK4 integration
 of the generalized 1-D compressible-flow ODE within the paper's own 5 %
 agreement band; this is analytic verification, not a comparison with
 GFSSP output. Real-fluid transonic flow is verified in
-`src/core/__tests__/realFluidTransonic.test.ts`: a CoolProp nitrogen choked
+`crates/core/tests/real_fluid_transonic.rs`: a real-fluid (CoolProp HEOS) nitrogen choked
 CD nozzle matches an analytic ideal-gas twin (same grid, same scheme, N₂'s
 R and γ) on mass flow to 0.17 %, chokes within the upwind scheme's
 documented margin, and reaches the same root from a flat cold start.
@@ -1412,12 +1444,14 @@ short-circuits `params` entirely.
 preset — and it is resolved through the alias canonicalization described in
 [`docs/fluid-catalogue.md`](fluid-catalogue.md).
 
-The real-fluid path evaluates properties through a CoolProp WebAssembly sidecar
-of roughly 6.5 MB (4.3 MB compressed), lazily loaded when a real fluid is first
-selected so that the base application stays small. A generated 124-fluid HEOS
+The real-fluid path evaluates properties through `openflume-heos`, a pure-Rust
+implementation of CoolProp's Helmholtz-energy (HEOS) backend with CoolProp's fluid
+data embedded, verified against reference tables generated from CoolProp; there is
+nothing to load or initialise. A generated 124-fluid HEOS
 catalogue with alias canonicalization is documented in
-[`docs/fluid-catalogue.md`](fluid-catalogue.md); backend rationale, derivative
-semantics, and performance guidance are in
+[`docs/fluid-catalogue.md`](fluid-catalogue.md); derivative
+semantics and performance guidance (the TypeScript-era study and the current
+Rust numbers) are in
 [`docs/real-fluid-performance.md`](real-fluid-performance.md).
 
 **Two-phase (HEM).** Transient two-phase flow is supported for real fluids
@@ -1658,8 +1692,9 @@ slope. This is the standard way to enter vendor test data.
 
 ### 4.3.17 User Component
 
-Executes a user-authored `pressureDrop(args)` and optional `heat(args)` from an
-entry in `componentLibrary` or from the local component library on disk.
+Executes a user-authored `pressure_drop(args)` and optional `heat(args)` (sandboxed
+Rhai functions) from an entry in `componentLibrary` or from the local component
+library on disk.
 Callbacks receive scalar flow and state arguments plus a branch-scoped read-only
 fluid accessor. There is no global registry, register access, async API,
 persistent state, or dual-number derivative support, so these branches always
@@ -1945,18 +1980,18 @@ under constant inflow against the analytical polytropic law. From
    branch; real-fluid networks add nodal enthalpy.
 2. **Residuals** — mass conservation at each internal node and the momentum
    relation for each branch, assembled into one coupled system.
-3. **Jacobian** — by default **hybrid**. Where every contributing code path is
-   authored in TypeScript — the analytic EOS models and components with dual
-   implementations (`pipe`, `orifice`, `resistance`, `valve`, `bend`,
+3. **Jacobian** — by default **hybrid**. Where every contributing code path has
+   a dual-number implementation — the analytic EOS models and components that
+   support it (`pipe`, `orifice`, `resistance`, `valve`, `bend`,
    `areaChange`, `checkValve`, `dynamicCheckValve`, `rectChannel`,
    `capillaryChannel`) — derivatives are exact,
    computed by forward-mode dual numbers in a single residual evaluation per
    column. Note that `dynamicCheckValve`'s ODE state (`position`) is frozen for
-   the whole Newton solve, so its `pressureDropDual` is exact with respect to
+   the whole Newton solve, so its `pressure_drop_dual` is exact with respect to
    $\dot m$ exactly like `valve`'s fixed-position case. Real-fluid networks
    are also analytic: cached $\partial(\rho,T)/\partial(P,h)$ partials are
    evaluated once per node per Jacobian build and chained through every column,
-   so CoolProp calls scale with the number of nodes rather than nodes × columns.
+   so equation-of-state calls scale with the number of nodes rather than nodes × columns.
    Finite differences remain only where the residual is genuinely
    non-differentiable — `pump`, `regulator`, `reliefValve`,
    `orifice` (when $Y$ is active), `cavitatingVenturi`, and `heatedPipe` branch heat get
@@ -2052,7 +2087,7 @@ step so that every accepted step lands exactly on schedule breakpoints and on
 ### 4.6.4 Convergence Diagnostics
 
 Convergence is reported, never assumed. Each run records a bounded **solver
-diary** built only from evidence that crossed the worker boundary — the throttled
+diary** built only from evidence that crossed the solver boundary — the throttled
 progress stream and the final result — and classifies the outcome as converged,
 not converged, stopped short, user-terminated, cancelled, or errored. Diaries
 account explicitly for what was retained and what was dropped; a diary
@@ -2075,147 +2110,309 @@ and for a closed ideal-gas loop introduce a small leak (section 1.7).
 
 ## 5.1 Modules
 
-| Module             | Path                     | Responsibility                                                                            |
-| ------------------ | ------------------------ | ----------------------------------------------------------------------------------------- |
-| Core               | `src/core`               | Schema, decoding, validation, EOS, components, correlations, steady and transient solvers |
-| Substrate          | `src/substrate`          | `.fn` text projection: serialize, parse, line mapping                                     |
-| Interface          | `src/ui`                 | Canvas, panels, run history, sweeps, diary, worker client                                 |
-| Worker             | `src/ui/solverWorker.ts` | Off-main-thread solve execution                                                           |
-| Companion server   | `scripts/serve.ts`       | Serves the built app; discovers and creates component files                               |
-| Validation corpora | `src/validation`         | Published benchmark data and digitized traces                                             |
+OpenFLUME is a Rust workspace. The solver is a library; the editor, the command
+line and the Python package are front ends over it.
 
-The core has no DOM, React, or worker dependency. Module boundaries, public
-versus internal API, configuration lifecycle, and test tiers are described in
+| Module             | Path                                  | Responsibility                                                                                          |
+| ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Real-fluid backend | `crates/heos` (`openflume-heos`)      | Pure-Rust Helmholtz-energy equations of state and transport (CoolProp HEOS-compatible), fluid data embedded |
+| Core               | `crates/core` (`openflume-core`)      | Schema, decoding, validation, EOS models, components, correlations, steady and transient solvers, user-code sandbox, variants |
+| Text projection    | `crates/core/src/text`                | `.fn` text projection: serialize, parse, line mapping                                                   |
+| Interface          | `crates/app` (`openflume-app`)        | Canvas, panels, run history, diary, solver runner; native desktop window and WebAssembly web build     |
+| Solver runner      | `crates/app/src/state/solver_runner.rs` | Off-UI-thread solve execution: a worker thread natively, a Web Worker in the browser                  |
+| Command line       | `crates/cli` (`openflume-cli`)        | `openflume solve`, `validate`, `convert`, `sweep`, `fluids`, `serve`; the library layer shared with Python |
+| Python package     | `crates/python`, `python/`            | PyO3 extension `openflume._openflume` and the Python API                                                |
+| Validation         | `crates/validation`, `validation/data` | Digitized experimental data, comparison metrics, and the report generators                              |
+
+The core has no UI, CLI or Python dependency. Module boundaries, public versus
+internal API, configuration lifecycle, and test tiers are described in
 [`docs/architecture.md`](architecture.md).
 
 ## 5.2 Configuration Lifecycle
 
-Every solve, whether from the interface or a script, passes through the same
-pipeline:
+Every solve, whether from the interface, the command line, Python or a Rust
+program, passes through the same pipeline:
 
 ```
 untrusted input
-  → decodeNetworkConfig        structural decode; version 2 only
-  → resolveNetworkParameters   formula bindings resolved to numbers
-  → validateResolvedNetwork    fluid, nodes, solids, species, settings,
-                               branches, conductors, logic, controllers,
-                               component library, closure parameters
-  → solveSteady / solveTransient
+  → decode_network_config          structural decode; version 2 only; unknown fields rejected
+  → resolve_network_parameters     formula bindings resolved to numbers
+  → validate_resolved_network      fluid, nodes, solids, species, settings,
+                                   branches, conductors, logic, controllers,
+                                   component library, closure parameters
+  → solve_steady / solve_transient
 ```
 
 There is no path that reaches a solver without decoding and validation.
+Because the model is typed, structure that the types cannot represent (an
+unknown field, a missing required field, a wrongly typed value, an unknown
+component `type`) is a decode error that names the offending path, rather than
+a validation message.
 
-## 5.3 Solver Worker
+## 5.3 Solver Execution
 
-The solver runs in a dedicated Web Worker so that a long solve never blocks the
-interface. The main thread posts `{type:'run', config, mode}`; the worker replies
-with `ready`, `coolpropLoading`, `progress`, `done`, or `error`.
+A solve is a blocking call, so every front end runs it where blocking is
+acceptable and keeps the same cancel and progress contract.
 
-Progress payloads are cheap partial snapshots — arrays sliced to the current
-length, so each emission costs on the order of the number of tracked variables
-rather than the whole history — and are throttled to at most ten per second to
-bound structured-clone overhead. `solveTransient` emits every
-$\max(1, \lfloor \text{totalSteps}/200 \rfloor)$ steps by default.
+The desktop editor runs each solve on its own thread (64 MiB stack) and the UI
+is woken on every event. Cancellation is cooperative: the solver checks a shared
+cancel token once per Newton iteration and once per outer iteration or time step,
+so a cancelled transient returns the partial trajectory computed so far, which
+the interface labels as partial.
 
-Because the solve loop is synchronous, a posted cancel message cannot be observed
-mid-iteration without `SharedArrayBuffer`, which the application avoids since it
-would require cross-origin isolation headers. Cancellation therefore terminates
-the worker and respawns a fresh one on the next run. Cancelled runs keep whatever
-partial trajectory was already delivered, clearly labeled as partial.
+The web editor cannot suspend a solve either, so it runs the same solver
+(compiled to WebAssembly) in a dedicated Web Worker. The page and the worker
+exchange JSON messages (`NaN` crosses as `null` and reads back as `NaN`). The
+solve loop cannot observe a posted cancel message mid-iteration without
+`SharedArrayBuffer`, which the application avoids since it would require
+cross-origin isolation headers, so cancellation terminates the worker and a fresh
+one is created on the next run; the partial data is the last progress report the
+page received. The worker is created lazily on the first run, so the first solve
+of a page also pays the instantiation of the module.
 
-## 5.4 Real-Fluid Sidecar
+Progress payloads are throttled to at most ten per second. A transient report
+carries the trajectory so far, so the charts update live; `solve_transient`
+emits every $\max(1, \lfloor \text{totalSteps}/200 \rfloor)$ steps by default.
+The command line and the Python package call the solver directly; Ctrl-C trips
+the same cancel token, and Python releases the GIL while a solve runs.
 
-When any fluid spec is `realFluid`, the worker initializes CoolProp itself, once
-per worker rather than once per substance. The WebAssembly module is imported
-dynamically, so networks that never touch a real fluid never pay for it.
+## 5.4 Real-Fluid Backend
+
+When any fluid spec is `realFluid`, properties come from `openflume-heos`, a
+pure-Rust implementation of CoolProp's Helmholtz-energy (HEOS) backend that
+loads CoolProp's fluid data (embedded in the binary) and is verified against
+reference tables generated from CoolProp (see the provenance section of
+[`docs/architecture.md`](architecture.md)). There is no separate module to load
+or initialise and nothing is fetched at run time, in the web build included.
 Everything else — validation, all analytic EOS models, both solvers, and the
-`.fn` format — is pure TypeScript with no external dependency.
+`.fn` format — is plain Rust with no external runtime. A real-fluid instance is
+`Send + Sync`: its bounded caches are per instance and a pool of property states
+serves concurrent flashes, so several threads can share one fluid.
 
 ## 5.5 Using the Core as a Library
 
-From Python, `pip install openflume` provides the same core with no
-JavaScript toolchain. The equivalent of the steady snippet below is
-`openflume.load("network.json").solve()`. See [Python package](python.md).
-The rest of this section covers TypeScript use.
+From Python, `pip install openflume` provides the same core with no Rust
+toolchain: the equivalent of the steady example below is
+`openflume.load("network.fn").solve()` (see [Python package](python.md)). From a
+shell, `openflume solve network.fn` does the same (see [Command line](cli.md)).
+The rest of this section covers Rust.
 
-The supported export surface is [`src/core/index.ts`](../src/core/index.ts). The
-package is not yet published to npm, so import from the source tree as the tools
-under [`scripts/`](../scripts/) do. The snippets below are written that way and
-work as typed from a script beside `src/`; adjust the relative depth to match
-where you put the file. Once the package is published the same imports become
-`from "openflume/core"`, with nothing else changing.
-Run scripts with `npx tsx script.ts` on Node 22.9 or newer. The `DynamicCheckValve`
-constructor is currently exported from `src/core/components` rather than the
-supported core barrel; construct it through `NetworkConfig` like the other
-components.
+The library is the `openflume-core` crate in `crates/core`. Depend on it from
+this repository:
 
-Steady solve:
+```toml
+[dependencies]
+openflume-core = { git = "https://github.com/OpenFLUME/OpenFLUME" } # or path = "…/OpenFLUME/crates/core"
+serde_json = "1"
+```
 
-```typescript
-import { solveSteady, validateNetwork, decodeNetworkConfig } from "../src/core";
-import { readFileSync } from "node:fs";
+The snippets below are the files `crates/core/examples/library_steady.rs`,
+`library_transient.rs` and `library_json_real_fluid.rs`, compiled by `cargo test`
+(which builds every example) and run with
+`cargo run --release -p openflume-core --example <name> -- <model.fn>`, so they
+are checked rather than illustrative. The supported entry points are
+`openflume_core::{text, config, validate, solver, transient, schema, variants}`;
+the persisted types in `schema` serialize with camelCase field names (the
+contract of §3), so `serde_json::to_string(&result)` gives the JSON the command
+line prints.
 
-const config = decodeNetworkConfig(
-  JSON.parse(readFileSync("network.json", "utf8")),
-);
+Steady solve of a `.fn` file. `parse_text` runs syntax, structural decoding and
+semantic validation; `config` is present only when there are no errors. A
+`.json` model goes through `config::decode_and_validate_network` instead (third
+example):
 
-const errors = validateNetwork(config);
-if (errors.length > 0) {
-  console.error("Invalid network:", errors);
-  process.exit(1);
+```rust
+use openflume_core::solver::{SteadyOptions, solve_steady};
+use openflume_core::text::parse_text;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: library_steady MODEL.fn");
+    let text = std::fs::read_to_string(&path).expect("model file is readable");
+
+    // Syntax, structural decoding and semantic validation in one call.
+    // `config` is `Some` only when `errors` is empty.
+    let parsed = parse_text(&text);
+    let Some(config) = parsed.config else {
+        for e in &parsed.errors {
+            match e.line {
+                Some(line) => eprintln!("line {line}: {}", e.message),
+                None => eprintln!("{}", e.message),
+            }
+        }
+        return ExitCode::from(2);
+    };
+
+    let result = solve_steady(
+        &config,
+        SteadyOptions {
+            on_progress: Some(Box::new(|p| {
+                println!("iteration {}: residual = {:.3e}", p.iteration, p.residual)
+            })),
+            ..Default::default()
+        },
+    )
+    .expect("the solver accepts a validated network");
+
+    println!(
+        "converged: {} in {} iterations",
+        result.converged, result.iterations
+    );
+    for (id, b) in &result.branches {
+        println!(
+            "branch {id}: mdot = {:.6} kg/s, dP = {:.1} Pa",
+            b.mdot, b.d_p
+        );
+    }
+    if result.converged {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }
-
-const result = solveSteady(config, {
-  onProgress: ({ iteration, residual }) =>
-    console.log(`Iter ${iteration}: residual = ${residual.toExponential(3)}`),
-});
-
-console.log("Converged:", result.converged, "in", result.iterations, "iters");
 ```
 
-Transient solve:
+Transient solve with progress and cooperative cancellation. `solve_transient`
+returns a `TransientResult` whose `times` and per-node and per-branch vectors
+hold one entry per recorded step; a cancelled run keeps the trajectory recorded
+so far with `aborted: Some(true)`:
 
-```typescript
-import { solveTransient } from "../src/core";
+```rust
+use openflume_core::solver::CancelToken;
+use openflume_core::text::parse_text;
+use openflume_core::transient::{TransientOptions, solve_transient};
+use std::process::ExitCode;
 
-const result = solveTransient(config, {
-  onProgress: ({ time, endTime, dt }) =>
-    console.log(`t = ${time.toFixed(3)} / ${endTime} s (dt = ${dt} s)`),
-  shouldAbort: () => false,
-});
+fn main() -> ExitCode {
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: library_transient MODEL.fn");
+    let text = std::fs::read_to_string(&path).expect("model file is readable");
+    let Some(config) = parse_text(&text).config else {
+        eprintln!("{path} is not a valid model");
+        return ExitCode::from(2);
+    };
 
-console.log("Recorded steps:", result.times.length);
-console.log("Tank pressure trace:", result.nodes["tank"].pressure);
+    let full = solve_transient(
+        &config,
+        TransientOptions {
+            on_progress: Some(Box::new(|p| {
+                println!("t = {:.3} / {} s (step {})", p.time, p.end_time, p.step)
+            })),
+            ..Default::default()
+        },
+    )
+    .expect("the solver accepts a validated network");
+    println!(
+        "converged: {}, recorded steps: {}",
+        full.converged,
+        full.times.len()
+    );
+    if let Some(tank) = full.nodes.get("tank") {
+        println!("tank pressure at the end: {:?} Pa", tank.pressure.last());
+    }
+
+    // Cooperative cancellation: the token is checked once per Newton iteration
+    // and per time step. It can be tripped from any thread; here the progress
+    // callback does it. The result keeps the trajectory recorded so far and is
+    // flagged `aborted`, so a caller can tell a partial run from a finished one.
+    let cancel = CancelToken::new();
+    let trip = cancel.clone();
+    let half = config.settings.end_time.unwrap_or(1.0) / 2.0;
+    let partial = solve_transient(
+        &config,
+        TransientOptions {
+            on_progress: Some(Box::new(move |p| {
+                if p.time >= half {
+                    trip.cancel();
+                }
+            })),
+            cancel: Some(cancel),
+            ..Default::default()
+        },
+    )
+    .expect("the solver accepts a validated network");
+    println!(
+        "cancelled run: aborted = {:?}, last time = {:?} s",
+        partial.aborted,
+        partial.times.last()
+    );
+
+    if full.converged {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
 ```
 
-Real fluids must be initialized once before solving:
+A network built in code, with a real fluid. Real-fluid properties need no
+initialisation step. `decode_and_validate_network` rejects unknown fields and
+wrong types with a path (`Err`), and returns semantic problems as strings
+(`errors`, empty means runnable):
 
-```typescript
-import { initRealFluids, solveSteady } from "../src/core";
+```rust
+use openflume_core::config::decode_and_validate_network;
+use openflume_core::solver::{SteadyOptions, solve_steady};
+use serde_json::json;
 
-await initRealFluids();
-const result = solveSteady(realFluidConfig);
+fn main() {
+    let model = json!({
+        "meta": { "version": 2, "name": "N2 orifice" },
+        "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
+        "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+        "nodes": [
+            { "id": "in",  "type": "boundary", "x": 0, "y": 0, "pressure": 1.0e6, "temperature": 300.0 },
+            { "id": "out", "type": "boundary", "x": 200, "y": 0, "pressure": 0.8e6, "temperature": 300.0 }
+        ],
+        "branches": [
+            { "id": "o", "from": "in", "to": "out",
+              "component": { "type": "orifice", "area": 1.0e-4, "cd": 0.6 } }
+        ]
+    });
+
+    // Rejects unknown fields and wrong types with a path (`Err`); semantic
+    // problems come back as strings in `errors` (empty means runnable).
+    let decoded = decode_and_validate_network(&model).expect("structurally valid");
+    assert!(
+        decoded.errors.is_empty(),
+        "invalid network: {:?}",
+        decoded.errors
+    );
+
+    let result = solve_steady(&decoded.config, SteadyOptions::default()).expect("solves");
+    assert!(result.converged, "residual = {:e}", result.residual);
+    println!("mdot = {:.5} kg/s", result.branches["o"].mdot);
+    println!("density in = {:.3} kg/m3", result.nodes["in"].density);
+}
 ```
 
-Passing `shouldAbort` lets a caller stop a run early; the returned result carries
-the partial trajectory with `aborted: true`. Always check `result.converged`
-before using numbers — the solver returns its best state either way, and it is
-the caller's job to notice.
+Passing `should_abort` or `cancel` lets a caller stop a run early; the returned
+result carries the partial trajectory with `aborted`. Always check
+`result.converged` before using numbers — the solver returns its best state
+either way, and it is the caller's job to notice. Solver failures that are not
+"did not converge" (an invalid network, a user-code error) are `Err(SolverError)`.
 
 ## 5.6 User-Authored Components
 
 Two extension routes require no code at all: `dpTable` for tabulated pressure
 drop and `customResistance` for a constant or Reynolds-dependent loss
-coefficient. Beyond those, a component may be authored in JavaScript.
+coefficient. Beyond those, a component may be authored as a [Rhai](https://rhai.rs)
+script.
 
-Local component files live under `library/components/` as `*.component.js`, each
-calling `defineComponent({ metadata, pressureDrop, heat })` exactly once, with no
-imports or exports. With the companion server running, the application discovers
-them, lists them as named palette entries, and lets branches reference them by
-name with declared parameter defaults. The **+ Create custom component** entry in
-the connection chooser opens an authoring form that validates and previews the
-generated source and then asks the server to write the file; the server refuses
-to overwrite an existing one. Four worked templates ship in
+Local component files live under `library/components/` as `*.component.rhai`,
+each a self-contained script with no imports or exports that declares a
+`metadata` map and a `pressure_drop(args)` function (and optionally
+`heat(args)`). The desktop application discovers them in its library directory
+(`$LIBRARY_DIR`, the folder chosen in the library window, or
+`library/components`), lists them as named palette entries, and lets branches
+reference them by name with declared parameter defaults; the web build offers
+the four bundled components plus files you import. The **+ Create custom
+component** entry in the connection chooser opens an authoring form that
+validates and previews the generated source and then creates the file; the
+library never overwrites an existing one. Four worked templates ship in
 [`library/`](../library/).
 
 Alternatively, source may be embedded directly in the model under
@@ -2223,14 +2420,50 @@ Alternatively, source may be embedded directly in the model under
 executable code inside a data file. Loading a model with embedded code that does
 not match a previously approved hash requires explicit consent.
 
-**This is a trust model, not a sandbox.** Component code runs through
-`new Function` with full access to the page. Treat `library/components` exactly as
-you treat `src/`. The complete contract is in
-[`docs/usercode.md`](usercode.md).
+**The sandbox.** Component scripts run in a restricted Rhai engine, not in a
+general-purpose runtime: no file-system, network or module access (`import` and
+`eval` are disabled), no clock or random source, `print` output discarded, and
+every call is bounded (1,000,000 operations, call depth 32, strings of 4 KiB,
+source of 256 KiB). Rhai functions cannot see global variables, so a component
+cannot keep state between calls. A component therefore cannot harm the machine,
+but it decides the pressure drop it returns, so it still has to be reviewed like
+any other model input; consent is by SHA-256 of the exact source. The complete
+contract is in [`docs/usercode.md`](usercode.md) and the security statement in
+[`SECURITY.md`](../SECURITY.md).
 
 ---
 
 # 6. Graphical User Interface
+
+This section describes the editor, which is one egui application that runs as a
+native desktop program and in the browser. Where the text says "the browser" it
+means the web build; the desktop build behaves the same unless noted. Its
+behavior follows the specification the 0.4.1 web application established, with
+these differences:
+
+- **Parameter sweeps** (section 6.9) are not yet in the editor: the **Sweep** tab
+  is a placeholder. Sweeps are available now from the command line
+  ([`openflume sweep`](cli.md#sweep)) and Python ([`openflume.sweep`](python.md#parallel-sweeps)).
+- **Charts** pan with a primary-button drag (a plot widget must pan on it) and
+  box-zoom with a **secondary**-button drag; Ctrl + scroll zooms, and double-click
+  or **Reset zoom** returns to the full range. **PNG** chart export is not
+  available (CSV and SVG are).
+- **Formula fields** are a text edit with an autocomplete popup (Ctrl+Space,
+  Tab or Enter accepts), a read-only chip strip and an `f(x)` browser window;
+  there is no chip selection or chip-editing surface.
+- **Units** are chosen per quantity in the preferences; there is no per-field
+  unit select.
+- **Cancel** is cooperative on the desktop (a cancelled transient keeps its
+  partial trajectory) and terminates the worker in the browser (partial data is
+  the last progress report).
+- Some symbols the web application drew (`ṁ`, `✕`, `⧉`) are drawn as plain-text
+  equivalents because egui's bundled fonts lack them.
+- **Component library:** the desktop editor reads a directory of
+  `*.component.rhai` files and needs no server; the web build offers the four
+  bundled components plus files you import (section 5.6).
+
+The screenshots in this manual predate the egui editor (they were captured from
+the 0.4.1 web application) and will be replaced.
 
 ## 6.1 Workspace Tabs
 
@@ -2241,7 +2474,7 @@ Beneath the toolbar, a tab strip selects the workspace:
 | **Model**           | The P&ID canvas — the default view                                                                          |
 | _(subnetwork tabs)_ | One closable tab per opened group, showing only its members plus ghost ports for cross-boundary connections |
 | **Setup**           | Everything global about the model: solver, physics, fluids, species, units, extensibility                   |
-| **Sweep**           | Session-only parameter-sweep workspace                                                                      |
+| **Sweep**           | Session-only parameter-sweep workspace (placeholder in 0.5.0; see section 6.9)                              |
 | **Results**         | Channels explorer, result tables, run history, solver diary                                                 |
 
 To the left, the **Project outline** lists the whole project — the active
@@ -2276,8 +2509,7 @@ or `t = … s / … s · dt = … s` for transient.
 
 A status pill to the right reports the current health of the model and the last
 run: **Ready to solve**, **N issue(s) to fix**, **Solving…**, **Converged** or
-**Not converged** with iteration count or step count, **Cancelled**, or a
-separate **Fluid init failed** if CoolProp could not start. A **stale** suffix
+**Not converged** with iteration count or step count, or **Cancelled**. A **stale** suffix
 means the model has been edited since the displayed result was computed.
 
 ## 6.3 Canvas Tools
@@ -2523,7 +2755,7 @@ exposes the empirical constants of the Dittus–Boelter, Miropolskii, and
 Swamee–Jain correlations plus the `solidCpScale` material multiplier; each field
 shows its published default as a placeholder, and clearing a field returns the
 network to the published value rather than writing it in. Solver numerics are
-structurally unreachable from that surface (see `core/closureParams.ts`).
+structurally unreachable from that surface (see `crates/core/src/closure_params.rs`).
 
 **Fluids** is a single roster: the default fluid is the first card, and **+ Add
 fluid** appends named isolated continua. Every card — default and named alike —
@@ -2698,6 +2930,15 @@ the run's provenance in the footer.
 
 ## 6.9 Parameter Sweeps
 
+> **Status in 0.5.0.** The **Sweep** tab described in this section is the
+> specification carried over from the 0.4.1 web application; in the 0.5.0
+> editor the tab is a placeholder, and sweeps run from the command line
+> (`openflume sweep model.fn --param 'branches[o].component.cd=0.55,0.60,0.65'`, see
+> [Command line](cli.md#sweep)) or Python (`openflume.sweep`, see
+> [Python package](python.md#parallel-sweeps)), in parallel on all cores. Those
+> take any number of parameters, addressed by path into the model, rather than
+> one parameter up to 25 values.
+
 The **Sweep** tab explores one scalar parameter at a time and is deliberately
 session-only: jobs are never written to the model file or to browser storage.
 
@@ -2708,7 +2949,7 @@ inclusive linear spacing). Values are entered in config-native SI units
 regardless of display preset. **Run Sweep** creates and starts the job;
 **Create** defines it without running; **New sweep** resets the form.
 
-Variants solve strictly sequentially in the solver worker. A failed variant is
+Variants solve strictly sequentially, one solve at a time, on the editor's solver runner. A failed variant is
 recorded and the sweep continues. Each job solves a frozen, hashed snapshot of
 the model, so later edits raise a staleness banner rather than silently changing
 what is being compared, and a sweep never touches the model, the text buffer,
@@ -2856,9 +3097,9 @@ Validation runs continuously, debounced, on every model change, and again before
 any solve. Issues surface in four places: the toolbar status pill, whose popover
 lists each issue and selects the offending element when clicked; the **Model
 Table** summary pill; line-level diagnostics in **Model Text**; and transient red
-banners on the canvas for rejected connection attempts. CoolProp start-up failure
-is reported separately as **Fluid init failed**, since it is an environment
-problem rather than a model defect.
+banners on the canvas for rejected connection attempts. A solver failure that is
+not a model defect (for example a user component that raises an error) is
+reported as the run's error with the solver's message.
 
 ---
 
@@ -3199,8 +3440,10 @@ against 0.0522.
 **Caveat.** The vapor-cooled shield and internal heat exchanger are carried as
 solid thermal mass but are not resolved as flow paths — their ducts run at
 NTU ≈ 29 per node, beyond what the segregated solid-fluid coupling can solve. The
-module header of [`src/ui/lh2StorageTank.ts`](../src/ui/lh2StorageTank.ts) gives
-the full accounting. Read that before treating this example as a template.
+note on the example's canvas (`examples/lh2-tank-no-vent-fill.fn`) records the
+accounting: both are worth about 1 % of the fill energy budget over 900 s, and the
+thermodynamic vent is retained as a sized orifice. Read it before treating this
+example as a template.
 
 ## 7.14 Capillary Circuit (Stop + Trigger Valve)
 
@@ -3230,14 +3473,16 @@ artefact.
 
 ## 7.15 Additional Configurations
 
-Further networks are exported from the source tree but deliberately kept out of
-the menu, because they exist to be asserted on rather than explored: additional
+Further networks are kept as test fixtures and golden configurations
+(`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and are
+deliberately kept out of the menu, because they exist to be asserted on rather
+than explored: additional
 hand-checkable sanity cases (hydrostatic column, 50/50 flow split, equal-temperature
 mixing, tank equalization, conduction ladder with lumped cooldown), a pump-startup
 transient, a passive gas-cooled reactor loop, further GFSSP benchmark cases,
 single-phase and two-phase chilldown builders, and a nitrous-oxide cavitating
 venturi in steady and transient form. They are consumed by the validation suites
-in section 8 and by the research scripts under [`scripts/`](../scripts/).
+in section 8 and by the research examples under [`crates/validation/examples/`](../crates/validation/examples/).
 
 ---
 
@@ -3272,16 +3517,16 @@ agreement figure.
 | Pump-valve operating point              | Bisection on the intersection                                                                                                                                                                                                                                                                                                | 0.5 %                                                                                                                                                                                                                                                                                                         |
 | Coupled tank equalization               | Runge–Kutta mass and energy integration                                                                                                                                                                                                                                                                                      | 0.5 % pressure; 2 % trajectory                                                                                                                                                                                                                                                                                |
 | Heated-pipe temperature rise            | Analytical cumulative heating                                                                                                                                                                                                                                                                                                | 0.2 %                                                                                                                                                                                                                                                                                                         |
-| Transient conjugate chilldown of a tube | Anzelius–Schumann closed form $\theta_w = J(\tau, \zeta)$ for constant $h$ and constant mass flow, Cross et al. 2002 tube geometry, wall temperature at three stations (case 6 of [`docs/validation/thermal-network-report.md`](validation/thermal-network-report.md); `src/validation/__tests__/schumannConjugate.test.ts`) | At $N = 20$, $\Delta t = 0.25$ s: error within 1.07e-2 ($b = 0.94$ 1/m) and 3.2e-2 ($b = 4$ 1/m) of the initial wall–inlet difference (1.5 times the measured 7.1e-3 and 2.1e-2); observed order 0.8 to 1.2 under joint refinement; closed form held to $10^{-10}$ relative against an independent evaluation |
+| Transient conjugate chilldown of a tube | Anzelius–Schumann closed form $\theta_w = J(\tau, \zeta)$ for constant $h$ and constant mass flow, Cross et al. 2002 tube geometry, wall temperature at three stations (case 6 of [`docs/validation/thermal-network-report.md`](validation/thermal-network-report.md); `crates/validation/tests/schumann_conjugate.rs`) | At $N = 20$, $\Delta t = 0.25$ s: error within 1.07e-2 ($b = 0.94$ 1/m) and 3.2e-2 ($b = 4$ 1/m) of the initial wall–inlet difference (1.5 times the measured 7.1e-3 and 2.1e-2); observed order 0.8 to 1.2 under joint refinement; closed form held to $10^{-10}$ relative against an independent evaluation |
 | Tank blowdown                           | Runge–Kutta reference                                                                                                                                                                                                                                                                                                        | 2 % final pressure; 0.5 % discharged mass                                                                                                                                                                                                                                                                     |
 | Isentropic blowdown                     | $T/T_0 = (m/m_0)^{\gamma-1}$                                                                                                                                                                                                                                                                                                 | 1 %                                                                                                                                                                                                                                                                                                           |
 | Choked orifice                          | Analytical choked mass flux                                                                                                                                                                                                                                                                                                  | 0.5 %                                                                                                                                                                                                                                                                                                         |
 | Species decay                           | Exponential analytical solution                                                                                                                                                                                                                                                                                              | 1 %                                                                                                                                                                                                                                                                                                           |
 | Adaptive stepping                       | Runge–Kutta reference on blowdown                                                                                                                                                                                                                                                                                            | 2 %                                                                                                                                                                                                                                                                                                           |
 | Compressible duct flow, 5 cases         | GFSSP TFAWS-2007 paper (NTRS 20070036728): Runge–Kutta integration of the generalized 1-D ODE; Fanno/Rayleigh closed forms. Full report with the paper's sixteen figures: [`docs/validation/compressible-report.md`](validation/compressible-report.md)                                                                      | Mass flow within 1 % (`central` scheme) / 0.4–3.5 % (default `upwind`); P, T, Mach profiles within 2–6 % (the paper's own 5 % band)                                                                                                                                                                           |
-| Real-fluid transonic CD nozzle          | Analytic ideal-gas twin (same grid and scheme, N₂'s R and γ) plus the ideal choking relation; CoolProp nitrogen at 5 bar / 300 K (`src/core/__tests__/realFluidTransonic.test.ts`)                                                                                                                                           | Mass flow within 0.17 % of the twin; chokes within the upwind margin; same root from a flat cold start                                                                                                                                                                                                        |
+| Real-fluid transonic CD nozzle          | Analytic ideal-gas twin (same grid and scheme, N₂'s R and γ) plus the ideal choking relation; CoolProp nitrogen at 5 bar / 300 K (`crates/core/tests/real_fluid_transonic.rs`)                                                                                                                                           | Mass flow within 0.17 % of the twin; chokes within the upwind margin; same root from a flat cold start                                                                                                                                                                                                        |
 | Reacting-junction LOX/RP-1 thruster     | CEA identities; chamber and injector closed forms; quasi-1-D RK4 nozzle ODE; exact wall resistance network. Full report: [`docs/validation/combustion-report.md`](validation/combustion-report.md)                                                                                                                           | Chamber closure to machine precision; injector error ≤0.18 %; local nozzle profile error ≤4.87 %; wall temperatures to machine precision                                                                                                                                                                      |
-| Two-phase HEM path                      | Nitrogen boiling and condensation staircases across the dome, and saturated LN₂ blowdown against a Runge–Kutta reference (`src/core/__tests__/twoPhaseFlow.test.ts`); the experimental leg is the NBS/GFSSP two-phase chilldown benchmark (section 8.4)                                                                      | $T$ tracks $T_\text{sat}(P(t))$ within 0.5 K; pressure within 3 %; mass conserved to 0.5 %; latent-heat and flow-boiling energy balances within 1 %                                                                                                                                                           |
+| Two-phase HEM path                      | Nitrogen boiling and condensation staircases across the dome, and saturated LN₂ blowdown against a Runge–Kutta reference (`crates/core/tests/two_phase_flow.rs`); the experimental leg is the NBS/GFSSP two-phase chilldown benchmark (section 8.4)                                                                      | $T$ tracks $T_\text{sat}(P(t))$ within 0.5 K; pressure within 3 %; mass conserved to 0.5 %; latent-heat and flow-boiling energy balances within 1 %                                                                                                                                                           |
 
 ![Mach number along the converging-diverging nozzle, friction-only and friction-plus-heat cases against the analytical reference](validation/figures/compressible/fig14-nozzle-mach.svg)
 
@@ -3311,7 +3556,7 @@ closure, because the film coefficient is a constant.
 ## 8.3 Code-to-Code Benchmarks
 
 The [benchmarks report](validation/benchmarks-report.md) is generated from
-live solves (`scripts/benchmarks-report.ts`) and gives, for every gated
+live solves (`openflume-report run benchmarks`) and gives, for every gated
 quantity, the reference, its type, the error achieved by the current solver,
 and the CI gate. The gates are pass bands; the achieved values are the
 agreement. Not every reference is another code's output:
@@ -3330,7 +3575,7 @@ published first peak and period at the default step, so its GFSSP-figure rows
 are partly calibrated; the Runge–Kutta rows are not. Sample F is reproduced
 only through an emulation of FLUINT's twinned tanks and moveable ties built
 from registers, logic rules, and boundary-node controllers
-(`src/ui/lh2StorageTank.ts` lists what is emulated); it does not show that
+(the example's canvas note lists what is emulated); it does not show that
 the core formulation represents a non-equilibrium no-vent fill (section 8.4).
 
 ## 8.4 Validation Against Experiment
@@ -3340,7 +3585,7 @@ GFSSP Version 6 paper (Majumdar et al., AIAA 2015-3850) tabulates eighteen
 chilldown times from that report for saturated and subcooled liquid hydrogen
 and nitrogen, with GFSSP's predictions alongside, and eleven digitized
 oscillograph figures of the report supply forty-four station traces totaling
-10 195 samples, rebuilt from source CSVs by `npm run gen:trace-corpus`.
+10 195 samples, loaded from the source CSVs in `validation/data/digitized` (`openflume_validation::data::nbs_trace`, with a source hash pinned by `tests/nbs_trace_corpus.rs`).
 
 Trust levels are assigned from the experimental record alone, never from the
 model's error. A digitized run is **diagnostic only** when its record is
@@ -3352,11 +3597,13 @@ zero time. That applies to four subcooled hydrogen runs (Figs. 3, 4, 6 and
 oscillatory segment) restrict which features of a trusted trace may be
 compared. A Table-6 row inherits the trust level of the digitized run of the
 same test, which makes fourteen rows trusted and four diagnostic only. Every
-row is solved and reported. The continuous-integration chilldown baseline
-requires the computed chilldown time at the instrumented station to stay
-within a factor of 1.6 of experiment, with mean absolute error under 25 %
-across the full four-case slow suite. Two-phase chilldown energy and enthalpy
-balances close within 10 % and 12 % respectively.
+row is solved and reported, with its energy closure. The 0.4.1 test suite also
+gated the computed chilldown time at the instrumented station to within a factor
+of 1.6 of experiment, with a mean absolute error under 25 % across a four-case
+slow suite; those solver-driven gates have not been ported to 0.5.0. What now
+guards the chilldown numbers against drift is `openflume-report check`, which
+regenerates the report and compares it with the committed text, number by number,
+within a stated tolerance; that is a regression check, not an agreement criterion.
 
 Single-phase chilldown surrogates reproduce the qualitative
 plateau-then-plunge structure of the published figures but are **not** comparable
@@ -3376,30 +3623,47 @@ with the same threshold applied to the digitized trace of the run. Each solve
 starts from the measured initial wall temperature of its run (the first samples
 of the digitized traces, 271–307 K, mean 288 K), not 300 K.
 
-All eighteen rows are solved at the 3-segment CI configuration, with the
+All eighteen rows are solved at the 3-segment configuration, with the
 longitudinal inertia term of GFSSP's chilldown formulation (Cross et al. 2002,
 Eq. 17; without it the outlet flow is supersonic) and a K = 2 inlet restriction
 for the dewar valve and entrance (GFSSP's coefficient is not published; K = 1
-and 5 are the sensitivity). The mean absolute error is 20.0 % for OpenFLUME
+and 5 are the sensitivity). The mean absolute error is 20.1 % for OpenFLUME
 (signed mean +5.4 %, 5 of 18 late) against 7.6 % for GFSSP (+7.3 %, 16 late);
-the correlation of the two sets of errors is −0.05. Saturated nitrogen is early
+the correlation of the two sets of errors is −0.04. Saturated nitrogen is early
 by 4–14 %, saturated hydrogen early by 6–20 %, subcooled hydrogen early by
-2–18 %, and subcooled nitrogen late by 29–57 %; no row accepted unconverged
+2–18 %, and subcooled nitrogen late by 29–57 % (see the caveat below); no row accepted unconverged
 steps, so none is flagged. Without the subcooled nitrogen rows the mean absolute
 error is 10.2 % over 13 rows (GFSSP 8.3 %). The subcooled nitrogen time depends
 on when the outlet node turns liquid, which depends on the outlet pressure and
 on GFSSP's exit restriction, whose coefficient is not published; the outlet is
 at 101 325 Pa, and at the documented 12.05 psia the outlet node stays two-phase
-and the 61.74 psia knee moves from +49 % to +174 %. A representative subset
+and the 61.74 psia knee moves from +49 % to +107 %. A representative subset
 (saturated and subcooled LN₂ at 86.73 and 61.74 psia, saturated LH₂ at 74.97
 psia and subcooled LH₂ at 86.73 psia) is also solved at 6, 12 and 30 segments:
-its mean absolute error is 22.5 % at 3 segments and 25.5 % over the four cases
+its mean absolute error is 22.7 % at 3 segments and 26.2 % over the four cases
 at 30, against 5.6 % for GFSSP; saturated nitrogen at 30 segments is +8.1 %
 (GFSSP +7.7 %) and the hydrogen cases are 16–17 % early. The subcooled nitrogen
-solve at 30 segments is +61.6 % late (GFSSP +8.5 %) and accepts one stalled
-step, so it is flagged. The digitized traces of the seven trusted runs show the
-station-4 knee 10 s early to 79 s late where both knees exist (6 segments) and
-the model's quench front 3–6 times broader than the measured one.
+solve at 30 segments is +64.4 % late (GFSSP +8.5 %) and accepts two stalled
+steps, so it is flagged. The digitized traces of the seven trusted runs show the
+station-4 knee 10 s early to 70 s late where both knees exist (6 segments) and
+the model's quench front 3–5.5 times broader than the measured one.
+
+**Caveat on the subcooled liquid-nitrogen rows.** Treat these rows as
+sensitive, not as point values, and do not read them as agreement. They depend
+on the unpublished exit restriction described above, and they also depend on the
+last digits of the equation of state: the outlet wall sits on a film-boiling
+shelf at near-zero quality until the outlet node turns liquid, a handoff at which
+a difference of order 10⁻¹² between two property implementations is amplified to
+order one. The 0.4.1 TypeScript implementation (with `coolprop-wasm`) reported
++48.6 % at 3 segments, +61.6 % at 30 segments (one stalled step) and +174 % at the
+12.05 psia outlet; the Rust implementation reports +49.1 %, +64.4 % (two stalled
+steps) and +107 %. Given an identical configuration, the two solvers agree to
+10⁻¹⁴–10⁻¹² relative with identical Newton counts until about 150–180 s, after
+which they follow different branches (the knee of the 3-segment, 5 s case is at
+192.06 s in one and 192.40 s in the other, and it moves by 7.6 s when the initial
+wall temperature changes by 0.025 K). Saturated nitrogen and all hydrogen rows
+agree between the two to within 0.1 percentage point. The report's own text on
+these rows may change when the planned sensitivity study of the shelf is added.
 
 The [choked-flow report](validation/choked-flow-report.md) compares the
 restriction closures with 326 nozzle and 26 sharp-edged-orifice measurements of
@@ -3462,13 +3726,12 @@ CEA tables do not reach its mixture ratio) or any measured engine behavior.
 
 ## 8.6 Test Tiers
 
-| Command             | Scope                                                        |
-| ------------------- | ------------------------------------------------------------ |
-| `npm test`          | Fast pull-request tier; excludes expensive scientific suites |
-| `npm run check`     | Production build plus the fast tier                          |
-| `npm run test:all`  | Every Vitest file, with opt-in slow blocks still skipped     |
-| `npm run test:slow` | Adds the opt-in slow scientific validation blocks            |
-| `npm run test:e2e`  | Playwright suite against a production preview build          |
+| Command                                                                 | Scope                                                                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `cargo test`                                                            | Fast pull-request tier; excludes expensive scientific suites                               |
+| `cargo test --workspace --features scientific`                          | Adds the scientific, benchmark and real-fluid suites                                       |
+| `cargo test --workspace --features scientific -- --include-ignored`     | Adds the slow sweeps and convergence studies                                               |
+| `cargo run -p openflume-validation --bin openflume-report -- check`     | Regenerates every validation report from live solves and compares it with `docs/validation` (`--quick` skips the slow ones) |
 
 Tier composition and the rationale for each opt-in block are documented in
 [`docs/testing-slow.md`](testing-slow.md).
@@ -3559,11 +3822,11 @@ the Newton mass-flow warm start that central-scheme near-choked compressible
 ducts require (and that remains a useful convenience under the default upwind
 scheme) survives a save/load cycle along with the model geometry.
 
-Parsing never throws. It returns diagnostics with line numbers, and a file that
+Parsing does not panic on malformed input. It returns diagnostics with line numbers, and a file that
 fails to parse never replaces the current network. After parsing, the result goes
 through the same decode and validation pipeline as any other input (section 5.2).
 The implementation is
-[`src/substrate/textProjection.ts`](../src/substrate/textProjection.ts).
+`openflume_core::text` ([`crates/core/src/text/`](../crates/core/src/text/)).
 
 # Appendix D — Glossary
 
@@ -3670,12 +3933,14 @@ the active one first. Runs are filed under the variant that produced them.
 | [`User extensibility`](usercode.md)                                                      | User components, registers, logic, controllers, trust model                                                            |
 | [`Parameter bindings`](parameter-bindings.md)                                            | Formula-bound fields, convection models, solid property models                                                         |
 | [`Solver convergence`](solver-convergence.md)                                            | Known convergence behavior                                                                                             |
-| [`Real-fluid performance`](real-fluid-performance.md)                                    | CoolProp backend, derivatives, performance                                                                             |
-| [`Fluid catalogue`](fluid-catalogue.md)                                                  | 124-fluid CoolProp catalogue                                                                                           |
+| [`Real-fluid performance`](real-fluid-performance.md)                                    | Derivatives and performance (a TypeScript-era study and the current Rust numbers)                                      |
+| [`Fluid catalogue`](fluid-catalogue.md)                                                  | 124-fluid CoolProp HEOS catalogue and the pure-Rust backend                                                            |
 | [`Solid properties`](solid-properties-results.md)                                        | Material catalogue sources and validation                                                                              |
 | [`Fluid-front transport`](fluid-front-transport.md)                                      | Front transport model and verification                                                                                 |
 | [`Combustion`](combustion.md)                                                            | CEA-coupled reacting junctions, table generation, and model limitations                                                |
-| [`Testing tiers`](testing-slow.md)                                                       | Fast, all-files, and slow validation commands                                                                          |
+| [`Testing tiers`](testing-slow.md)                                                       | Fast, scientific, and slow test tiers and validation commands                                                          |
+| [`Command line`](cli.md)                                                                 | `openflume solve`, `validate`, `convert`, `sweep`, `fluids`, `serve`                                                   |
+| [`Python package`](python.md)                                                            | `pip install openflume`: API, sweeps, results                                                                          |
 | [`Compressible duct-flow validation`](validation/compressible-report.md)                 | NASA GFSSP TFAWS-2007 recreation: five cases, sixteen figures                                                          |
 | [`Combustion validation`](validation/combustion-report.md)                               | CEA identities, chamber/injector closure, nozzle profiles, and regenerative wall stack                                 |
 | [`Incompressible hydraulics validation`](validation/incompressible-hydraulics-report.md) | Closed-form pipe hydraulics: Hagen–Poiseuille, Darcy–Weisbach, Hardy-Cross, hydrostatics, pump operating point         |

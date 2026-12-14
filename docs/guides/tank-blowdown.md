@@ -31,7 +31,7 @@ The network has three elements:
 
 ## Parameters
 
-From `tankBlowdown` in [`src/ui/examples.ts`](../../src/ui/examples.ts):
+From [`examples/tank-blowdown.fn`](../../examples/tank-blowdown.fn):
 
 | Item    | Field                                | Value                                               |
 | ------- | ------------------------------------ | --------------------------------------------------- |
@@ -43,7 +43,7 @@ From `tankBlowdown` in [`src/ui/examples.ts`](../../src/ui/examples.ts):
 | Ambient | boundary node                        | 101 325 Pa, 300 K                                   |
 | Orifice | `orifice`                            | area 1×10⁻⁴ m², Cd = 0.6                            |
 
-The air preset constants come from `IdealGas.AIR` in `src/core/fluids/index.ts`.
+The air preset constants come from `IdealGas::air()` in `crates/core/src/fluids/analytic.rs`.
 **Text view** (manual §6.10) shows all of these values in one place as `.fn`
 text.
 
@@ -184,22 +184,51 @@ onto the plot's axis, so runs with different time steps line up (manual §6.8).
 
 ## Sweep the orifice size
 
-The **Sweep** tab runs one parameter across up to 25 values (manual §6.9).
-Sweeps last only for the session and are never written to the model file.
+Parameter sweeps run from the command line or Python (the editor's **Sweep**
+tab, manual §6.9, is not yet part of the 0.5.0 editor). A parameter is a path
+into the persisted model, and every value is SI whatever your display preset.
+From a clone of the repository (see [getting started](getting-started.md)):
 
-1. Open **Sweep**. Under **Define a sweep**, pick the orifice branch's
-   **area** as the **Sweep target** (the filter box helps with long lists).
-2. Set **Start** = `0.5e-4`, **End** = `2e-4`, **Variants** = `4`. Sweep values
-   are always SI, whatever your display preset.
-3. Click **Run Sweep**. Variants solve sequentially in the worker, and the
-   variant table reports each value's status, convergence, peak |ṁ|, pressure
-   and temperature ranges, and duration.
-4. **Export CSV** writes the variant table. **Promote** on a row saves that
-   variant as a named simulation variant with its run attached, to compare
-   against the base run on one plot or save in the `.fn` file.
+```bash
+openflume sweep example:tank-blowdown \
+  --param 'branches[orifice].component.area=lin:0.5e-4:2e-4:4' \
+  --output nodes.tank.pressure:final
+```
 
-Each sweep job solves a frozen, hashed snapshot of the model. If you edit the
-model afterwards, the job shows a staleness banner.
+```
+branches[orifice].component.area,status,iterations,residual,seconds,nodes.tank.pressure:final
+0.00005,converged,500,,0.0099,332003.18708675046
+0.0001,converged,500,,0.0103,225561.76722966632
+0.00015000000000000001,converged,500,,0.0108,156732.93049057308
+0.0002,converged,500,,0.0105,116261.06077339334
+4/4 cases converged
+```
+
+Each case solves the base model with that area applied, in parallel on all
+cores; the table has one row per case in order, with each case's status and the
+requested output (`:final` is the last time step of the transient; `:min`,
+`:max`, `:first` and `:mean` also exist). The 1×10⁻⁴ m² row is the example
+itself: 225.6 kPa left in the tank after 5 s. A larger orifice empties the tank
+faster, and the 2×10⁻⁴ m² case is within 15 kPa of ambient. `-o sweep.csv`
+writes the table to a file, and `--json` prints it as JSON
+([Command line](../cli.md#sweep)).
+
+The same sweep from Python:
+
+```python
+import openflume as of
+
+sweep = of.sweep(
+    of.example("Tank blowdown"),
+    {"branches[orifice].component.area": {"start": 0.5e-4, "stop": 2e-4, "num": 4}},
+    outputs=["nodes.tank.pressure:final"],
+)
+print(sweep.column("nodes.tank.pressure:final"))
+```
+
+To keep one of the cases as a named model, set the value in the model (or use
+`openflume solve --set 'branches[orifice].component.area=0.00015'`) and create a
+simulation variant from the editor (manual §6.12).
 
 ## Scope
 

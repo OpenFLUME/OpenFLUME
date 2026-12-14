@@ -2,7 +2,7 @@
 
 ## Material catalogue
 
-The `SOLID_MATERIALS` registry (`src/core/solidProperties.ts`) provides named cp(T) and k(T) curves. Every curve is used only inside its published validity range. Outside that range the value is **clamped to the nearest end of the range** (constant extrapolation), never extrapolated. The Property Panel material mode shows each material's source, validity range, stated accuracy, and clamping behaviour inline.
+The solid-material registry (`SOLID_MATERIALS` in `crates/core/src/solid_properties.rs`, read through `solid_materials()` / `solid_material(name)`) provides named cp(T) and k(T) curves. Every curve is used only inside its published validity range. Outside that range the value is **clamped to the nearest end of the range** (constant extrapolation), never extrapolated. The Property Panel material mode shows each material's source, validity range, stated accuracy, and clamping behaviour inline.
 
 | Registry key          | Material                                               | Range (K)            | Sources                                                                                | Caveats                                                                                                                                                                                 |
 | --------------------- | ------------------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,7 +18,7 @@ The `SOLID_MATERIALS` registry (`src/core/solidProperties.ts`) provides named cp
 
 Fit forms and stated accuracies are recorded per material in the registry
 `provenance` block (shown in the UI) and in the source-header comments of
-`solidProperties.ts`.
+`crates/core/src/solid_properties.rs`.
 
 ### NIST cryogenic fits (OFHC copper, 6061-T6, 304, 316, PTFE, G-10)
 
@@ -64,14 +64,14 @@ Source: D. L. Ellis, "Thermophysical Properties of GRCop-84", NASA/CR-2000-21005
 
 ## Design
 
-- Schema (`src/core/schema.ts`): `SolidPropertySpec = number | { table: [[T, v], …] } | { material: '<name>' }`. `SolidNode.cp` and conduction-`Conductor.k` both accept it. A constant number is also permitted. The solver keeps a separate, untouched constant code path.
+- Schema (`crates/core/src/schema/`): `SolidPropertySpec = number | { table: [[T, v], …] } | { material: '<name>' }`. `SolidNode.cp` and conduction-`Conductor.k` both accept it. A constant number is also permitted. The solver keeps a separate, untouched constant code path.
 - Canonical T-dependent form: piecewise-linear table in T (K), clamped at the end knots (value = endpoint, slope = 0 outside; enthalpy extends linearly with the clamped value). It was chosen because then (a) the property value, (b) its enthalpy integral H(T) = ∫ cp dT (piecewise quadratic), and (c) its slope are ALL exact for the represented curve. The solver's residual and Jacobian are exact for the discrete model with no quadrature error anywhere.
-- Preset registry (`src/core/solidProperties.ts`): each `SOLID_MATERIALS` entry stores the source fit coefficients + provenance (source, URL, fit form, validity range, stated accuracy, notes; assumed RRR for OFHC copper). It samples them ONCE at module load via adaptive midpoint refinement to ≤ 1e-3 relative interpolation error (see Validation margins below). Composite curves (the stainless steels, Inconel 718) are sampled segment-by-segment (`sampleComposite`) so knots land exactly on the splice/branch temperatures. `getSolidMaterialTable(name, 'cp'|'k')` returns a copy of the knots for calibration-style probes (e.g. scaling the whole curve).
-- Solver coupling (`solveThermalSubsystem`, `src/core/solver.ts`): solid storage is the **enthalpy form** `m·(H(T_new) − H(T_old))/dt`, NOT `m·cp(T̂)·ΔT/dt` at a representative T. Justification: (1) backward Euler in enthalpy is exactly energy-conserving per step for the represented curve. The per-step enthalpy release is `m·ΔH` regardless of how sharply cp collapses across the step (on a cryogenic line one step can move a wall through cp 385→150). A representative-cp form would mis-weight that integral by O(10 %) per step at the quench front. (2) The Jacobian term `m·cp(T_new)/dt` is the EXACT derivative of the enthalpy form (dH/dT = cp), so the existing exact-analytic-Jacobian Newton structure is preserved (verified entry-by-entry against central finite differences in `src/core/__tests__/solidThermalTransient.test.ts`). (3) It telescopes exactly in the constant-extraction lumped case.
+- Preset registry (`crates/core/src/solid_properties.rs`): each material entry stores the source fit coefficients + provenance (source, URL, fit form, validity range, stated accuracy, notes; assumed RRR for OFHC copper). It samples them ONCE, on first use, via adaptive midpoint refinement to ≤ 1e-3 relative interpolation error (see Validation margins below). Composite curves (the stainless steels, Inconel 718) are sampled segment-by-segment (`sample_composite`) so knots land exactly on the splice/branch temperatures. `getSolidMaterialTable(name, 'cp'|'k')` returns a copy of the knots for calibration-style probes (e.g. scaling the whole curve).
+- Solver coupling (`solve_thermal_subsystem`, `crates/core/src/solver/thermal.rs`): solid storage is the **enthalpy form** `m·(H(T_new) − H(T_old))/dt`, NOT `m·cp(T̂)·ΔT/dt` at a representative T. Justification: (1) backward Euler in enthalpy is exactly energy-conserving per step for the represented curve. The per-step enthalpy release is `m·ΔH` regardless of how sharply cp collapses across the step (on a cryogenic line one step can move a wall through cp 385→150). A representative-cp form would mis-weight that integral by O(10 %) per step at the quench front. (2) The Jacobian term `m·cp(T_new)/dt` is the EXACT derivative of the enthalpy form (dH/dT = cp), so the existing exact-analytic-Jacobian Newton structure is preserved (verified entry-by-entry against central finite differences in `src/core/__tests__/solidThermalTransient.test.ts`). (3) It telescopes exactly in the constant-extraction lumped case.
 - Conduction k(T): k is evaluated at the endpoint mean Tm = (Tf+Tt)/2 (standard mean-property link). The Jacobian gets the exact extra term `G'(Tm)·(Tf−Tt)/2` on both endpoint derivatives (G' is piecewise-constant from the table). For thin-wall transfer lines, axial conduction is orders of magnitude weaker than wall-to-fluid convection, so k(T) matters mainly for conduction-dominated hardware (thick walls, short links, MLI standoffs).
-- Jacobian probe hook: `probeThermalSubsystem(ctx, state, {dt, prevState}, hMap?, Toverride?)`. This is the thermal analogue of the fluid-side `probeJacobians`, used by the FD guard. It shares one assembly function (`assembleThermalSubsystem`) with the Newton loop so probe and production can never drift.
-- **ParaHydrogen** is included in `SUPPORTED_REAL_FLUIDS` (now the curated favorites subset of the generated 124-fluid HEOS catalogue; see `docs/fluid-catalogue.md`). A test pins both its inclusion and `OrthoHydrogen`'s exclusion from the favorites. The latter has no transport model in this coolprop-wasm build: it stays discoverable in the picker but validation rejects it with a zero-transport error.
-- Validation (`validate.ts`): table specs need ≥2 points, strictly-increasing positive T, positive values. Material names are checked against the registry. Constant-cp error messages are untouched.
+- Jacobian probe hook: `probe_thermal_subsystem(ctx, state, {dt, prevState}, hMap?, Toverride?)`. This is the thermal analogue of the fluid-side `probeJacobians`, used by the FD guard. It shares one assembly function (`assemble` in `solver/thermal.rs`) with the Newton loop so probe and production can never drift.
+- **ParaHydrogen** is included in `SUPPORTED_REAL_FLUIDS` (now the curated favorites subset of the generated 124-fluid HEOS catalogue; see `docs/fluid-catalogue.md`). A test pins both its inclusion and `OrthoHydrogen`'s exclusion from the favorites. The latter has no transport model in the CoolProp HEOS data: it stays discoverable in the picker but validation rejects it with a zero-transport error.
+- Validation (`crates/core/src/validate/`): table specs need ≥2 points, strictly-increasing positive T, positive values. Material names are checked against the registry. Constant-cp error messages are untouched.
 
 ### Validation margins (property layer)
 
@@ -91,10 +91,10 @@ Source: D. L. Ellis, "Thermophysical Properties of GRCop-84", NASA/CR-2000-21005
 
 ### Test inventory
 
-- `src/core/__tests__/solidProperties.test.ts`: OFHC fit/table validation vs published values at 10/20/77/150/300 K with the stated tolerances. This test covers table mechanics (interp, clamp, exact integral, dH/dT consistency), spec validation, and registry provenance. It creates deterministic fit-value snapshots for every material. It includes catalogue table-vs-source checks (≤0.2 %) over each material's full validity range. It covers stainless 300 K splice-continuity and ANL 1000 K anchor tests. For Inconel 718, it includes source-table anchors, branch-continuity and transformation-gap bridge tests. It provides GRCop-84 Ellis fit snapshots, MCC-band k check, and clamp/provenance tests. It covers G-10 anisotropy and per-direction range tests, as well as clamp behaviour at both ends of every range. It asserts registry-wide provenance/validity-range invariants and checks OFHC non-regression.
-- `src/core/__tests__/solidThermalTransient.test.ts`: thermal-subsystem Jacobian vs central FD (mixed T-dep + constant-cp network incl. clamp-region nodes); lumped-mass constant-extraction telescoping (exact) + 200 K crossing vs an independent in-test march on the raw NIST fit; Newton-cooling with cp(T) vs fit-reference and constant-cp vs exact BE recurrence; golden constant-cp bit-identity (transient traces + steady state).
-- `src/ui/tests/solidPropertyField.test.tsx`: material labels for the whole catalogue. The material mode renders each material's source, validity range and clamping note. `specValueAt` honours per-material clamp ranges.
-- `src/core/__tests__/realFluid.test.ts`: ParaHydrogen is supported (Tsat(74.97 psia) = 27.292 K = the para curve, matching the NBS-published saturation temperatures). OrthoHydrogen remains excluded.
+- `crates/core/tests/solid_properties.rs`: OFHC fit/table validation vs published values at 10/20/77/150/300 K with the stated tolerances. This test covers table mechanics (interp, clamp, exact integral, dH/dT consistency), spec validation, and registry provenance. It creates deterministic fit-value snapshots for every material. It includes catalogue table-vs-source checks (≤0.2 %) over each material's full validity range. It covers stainless 300 K splice-continuity and ANL 1000 K anchor tests. For Inconel 718, it includes source-table anchors, branch-continuity and transformation-gap bridge tests. It provides GRCop-84 Ellis fit snapshots, MCC-band k check, and clamp/provenance tests. It covers G-10 anisotropy and per-direction range tests, as well as clamp behaviour at both ends of every range. It asserts registry-wide provenance/validity-range invariants and checks OFHC non-regression.
+- `crates/core/tests/solid_thermal_transient.rs`: thermal-subsystem Jacobian vs central FD (mixed T-dep + constant-cp network incl. clamp-region nodes); lumped-mass constant-extraction telescoping (exact) + 200 K crossing vs an independent in-test march on the raw NIST fit; Newton-cooling with cp(T) vs fit-reference and constant-cp vs exact BE recurrence; golden constant-cp bit-identity (transient traces + steady state).
+- Editor: the material mode of the solid-property field renders each material's source, validity range and clamping note (the 0.4.1 `solidPropertyField` component tests were not ported as such; the registry data they read is covered by the core tests above).
+- `crates/core/tests/real_fluid.rs` and `fluid_catalogue.rs`: ParaHydrogen is supported (Tsat(74.97 psia) = 27.292 K = the para curve, matching the NBS-published saturation temperatures). OrthoHydrogen remains excluded.
 
 ### Deferred candidates
 
@@ -102,8 +102,8 @@ Source: D. L. Ellis, "Thermophysical Properties of GRCop-84", NASA/CR-2000-21005
 
 ## Reproduce
 
-Use `scripts/chilldown-baseline.ts` and the configurations in
-`src/ui/tests/chilldownTwoPhase.test.ts` as the maintained starting point.
+Use `cargo run --release -p openflume-validation --example chilldown_baseline` and the
+configurations in `crates/core/tests/golden/builders/chilldown2p-*.fn` as the maintained starting point.
 `getSolidMaterialTable` supports calibration-style probes (e.g. scaling the whole
 cp/k curve). Golden bit-identity values live in
-`src/core/__tests__/solidThermalTransient.test.ts`.
+`crates/core/tests/solid_thermal_transient.rs`.

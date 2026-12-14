@@ -84,11 +84,10 @@ fluid with custom ρ, μ, and cp, or a catalogue hydrocarbon as a surrogate if
 you can justify it.
 
 For a first water model, use **Incompressible** with the **Water** preset,
-which needs no CoolProp.
+which needs no real-fluid data.
 
-The CoolProp WebAssembly module (about 6.5 MB) loads the first time you select
-a real fluid (manual §4.2). If it fails to start, the status pill shows
-**Fluid init failed**.
+Real-fluid properties are built in (a pure-Rust implementation of CoolProp's
+equations of state, manual §4.2), so selecting a real fluid loads nothing.
 
 ## Step 2: place the nodes
 
@@ -133,8 +132,8 @@ to fix**, click it; each listed issue selects the offending element.
 ### Or load it as text
 
 The same model as a `.fn` file, generated with the project's serializer
-(`serializeText` in
-[`src/substrate/textProjection.ts`](../../src/substrate/textProjection.ts)),
+(`serialize_text` in
+[`crates/core/src/text/`](../../crates/core/src/text/)),
 parses back without errors. Save it as `lox-feed.fn` and **Load** it, or open
 **Text view**, replace the contents, and click **Apply**.
 
@@ -204,8 +203,9 @@ Verify each component the same way:
 
 - **Throttle the valve.** Set the valve position to `0.3` and rerun. Flow
   barely changes: the valve's ΔP rises to tens of kPa, still small next to the
-  injector's, as expected in an injector-dominated feed system. **Sweep** the
-  position from 0.05 to 1 (manual §6.9) to see where the valve takes control.
+  injector's, as expected in an injector-dominated feed system. Sweep the
+  position from 0.05 to 1 (`openflume sweep` or `openflume.sweep`; manual §6.9) to
+  see where the valve takes control.
 - **Raise tank pressure** to 3 MPa. Flow should rise roughly as
   √(ΔP_injector).
 - **Compare runs:** **+ Compare run…** overlays earlier runs on one plot.

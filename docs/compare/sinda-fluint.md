@@ -10,7 +10,7 @@ with SINDA/FLUINT, reproduces some of its sample results, and falls short of
 it in several specific areas listed below.
 
 OpenFLUME is not affiliated with C&R Technologies. It is Alpha software
-(version 0.4.1).
+(version 0.5.0).
 
 ## About SINDA/FLUINT
 
@@ -35,8 +35,8 @@ Like SINDA/FLUINT, OpenFLUME carries two coupled networks:
 | Flow path                    | Paths (tubes, connectors)                 | **Branches** with one of 19 component types                                                                                                                                                       |
 | Fluid–wall coupling          | Ties                                      | **Convection conductors** between a fluid node and a solid or ambient node, using Dittus–Boelter, Miropolskii, Darr–Hartwig, a specified h, or an expression                                      |
 | Temperature-dependent solids | User arrays and properties                | A sourced material catalogue with validity ranges ([solid properties](../solid-properties-results.md))                                                                                            |
-| User logic                   | User-written logic blocks                 | Registers, declarative logic rules, stop rules, PID controllers, and JavaScript user components ([user code](../usercode.md))                                                                     |
-| Real fluids                  | Fluid property descriptions               | CoolProp (124-fluid HEOS catalogue), compiled to WebAssembly                                                                                                                                      |
+| User logic                   | User-written logic blocks                 | Registers, declarative logic rules, stop rules, PID controllers, and sandboxed Rhai user components ([user code](../usercode.md))                                                                     |
+| Real fluids                  | Fluid property descriptions               | CoolProp's HEOS equations of state (124-fluid catalogue), as a pure-Rust implementation                                                                                                                                      |
 
 ## SINDA/FLUINT cases reproduced
 
@@ -46,8 +46,8 @@ The [LH₂ tank no-vent fill](https://openflume.github.io/OpenFLUME/#example=lh2
 example reproduces the transient no-vent fill in SINDA/FLUINT Sample Problem
 F (model `TVS`). A half-full, saturated 42-inch LH₂ tank is filled from a
 colder 60 psia source while a thermodynamic vent system bleeds liquid. At 15
-minutes, against the deck's Figure F-4 / user-file table (from the module
-header of `src/ui/lh2StorageTank.ts` and manual
+minutes, against the deck's Figure F-4 / user-file table (from the example's
+canvas note and manual
 [§7.13](../user-manual.md#_7-13-lh2-tank-no-vent-fill)):
 
 | Quantity           | OpenFLUME     | Deck          |
@@ -58,13 +58,15 @@ header of `src/ui/lh2StorageTank.ts` and manual
 | Liquid temperature | 38.99 R       | 38.098 R      |
 | TVS flow           | 0.0518 lbm/hr | 0.0522 lbm/hr |
 
-`src/ui/tests/lh2StorageTank.test.ts` gates these values, and also checks that
-the tank volume constraint holds to 1e-9 and that tank pressure rises toward
-the source instead of collapsing.
+In 0.4.1 a dedicated test gated these values, the tank volume constraint (1e-9)
+and that tank pressure rises toward the source instead of collapsing. In 0.5.0
+the example is compared with the TypeScript-era result (agreement to 1e-7
+relative, `crates/core/tests/examples_golden.rs`); that dedicated test was not
+ported.
 
 FLUINT's twinned tanks and moveable ties have no direct equivalent in
 OpenFLUME's schema, so the example **emulates** them with registers, logic
-rules, and register controllers. The module header lists what is emulated and
+rules, and register controllers. The example's canvas note lists what is emulated and
 what departs from the deck: CoolProp parahydrogen replaces the deck's fluid
 description, the fill source is 14.0 K instead of the deck's 20 R, and the
 deck's steady TVS-sizing case is not reproduced.
@@ -151,7 +153,7 @@ the thermal-specific points above:
   example, wick capillary pumping is represented by a fixed pump curve
   ([§7.6](../user-manual.md#_7-6-spacecraft-radiator-panel-ammonia-loop-heat-pipe)).
 - **No acoustic waves, no shock capture.**
-- **User code is trusted, not sandboxed.**
+- **User code is sandboxed but still decides the physics it returns.**
 
 ## Example links
 

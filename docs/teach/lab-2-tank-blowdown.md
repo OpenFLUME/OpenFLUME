@@ -54,7 +54,7 @@ About 45 minutes of pre-lab work and 1.5 hours in the lab.
 | Orifice | `orifice` branch          | `A = 1×10⁻⁴ m²`, `Cd = 0.6`                          |
 
 The fluid is the ideal-gas `air` preset: `R = 287 J/(kg·K)`, `γ = 1.4`,
-`cp = 1005 J/(kg·K)` (`src/core/fluids/index.ts`). The solver uses
+`cp = 1005 J/(kg·K)` (`IdealGas::air()` in `crates/core/src/fluids/analytic.rs`). The solver uses
 `cv = cp − R = 718 J/(kg·K)` in the energy equation, so `cp/cv = 1.3997`.
 The resulting difference of about 0.01 % shows up only in the time-step study.
 
@@ -193,7 +193,7 @@ manual §3.6).
 - **Validation case.** Rebuild case 1 of the validation report (10 bar tank,
   1 bar boundary, 8 s, `dt = 0.05 s`) and compare your final pressure and
   temperature with the report's 2.91 bar and 210.8 K.
-- **Orifice size.** Use the **Sweep** tab to vary the orifice area. How does
+- **Orifice size.** Use `openflume sweep` (or `openflume.sweep` in Python) to vary the orifice area. How does
   `τ` scale with area, and does the solver agree? The
   [tutorial](../guides/tank-blowdown.md) covers this sweep.
 - **Fill heating.** Reverse the problem: a tank at 1 bar filled from a 5 bar,

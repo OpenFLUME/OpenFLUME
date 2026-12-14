@@ -1,11 +1,12 @@
 # OpenFLUME
 
-> OpenFLUME (Open FLUid Model Environment) is an open-source (MIT), finite-volume thermo-fluid network solver in the class of NASA GFSSP and SINDA/FLUINT. It runs entirely in a web browser: the solver runs in a Web Worker, real-fluid properties come from CoolProp compiled to WebAssembly, and nothing is uploaded. It solves coupled mass, momentum, and energy equations on 1-D pipe-and-node networks with a Newton–Raphson steady solver and a backward-Euler transient solver. It is alpha software (v0.4.1).
+> OpenFLUME (Open FLUid Model Environment) is an open-source (MIT), finite-volume thermo-fluid network solver in the class of NASA GFSSP and SINDA/FLUINT. It is written in Rust and runs as a native desktop app, entirely in a web browser (WebAssembly, solver in a Web Worker, real-fluid properties from a pure-Rust CoolProp-HEOS implementation, nothing uploaded), from a command line, and from Python. It solves coupled mass, momentum, and energy equations on 1-D pipe-and-node networks with a Newton–Raphson steady solver and a backward-Euler transient solver. It is alpha software (v0.5.0).
 
 Use it for preliminary design and analysis of propulsion feed systems, tank pressurization and blowdown, cryogenic line chilldown, spacecraft thermal/fluid loops, conjugate heat transfer, compressible duct flow (Fanno/Rayleigh, quasi-1-D nozzles), CEA-coupled combustion chambers, and microfluidic networks. It is not CFD. Out of scope: shock capture, method-of-characteristics water hammer, and separated-flow two-phase models (two-phase is homogeneous equilibrium only).
 
 - App (no install): https://openflume.github.io/OpenFLUME/
 - Open a built-in example directly: https://openflume.github.io/OpenFLUME/#example=<slug>, e.g. tank-blowdown, cryogenic-line-cooldown, lox-rp-1-thruster-transient-startup, sanity-orifice-hand-calc
+- Desktop app: `cargo run -p openflume-app --release` (from a source checkout); command line: `cargo install --path crates/cli`
 - Python: `pip install openflume`
 - Source: https://github.com/OpenFLUME/OpenFLUME
 - Cite: Rising, J. (2026). OpenFLUME: Open FLUid Model Environment. Zenodo. https://doi.org/10.5281/zenodo.22051608
@@ -15,7 +16,8 @@ Use it for preliminary design and analysis of propulsion feed systems, tank pres
 - [Getting started](https://openflume.github.io/guides/getting-started.html): first simulation in five minutes
 - [User's manual](https://openflume.github.io/user-manual.html): governing equations, component relations, solution methods, interface, worked examples, verification
 - [Examples gallery](https://openflume.github.io/examples.html): all built-in models with deep links
-- [Python package](https://openflume.github.io/python.html): API, CLI, sweeps
+- [Python package](https://openflume.github.io/python.html): API, sweeps
+- [Command line](https://openflume.github.io/cli.html): solve, validate, convert, sweep, fluids, serve
 - [Coming from GFSSP or SINDA/FLUINT](https://openflume.github.io/guides/from-gfssp.html)
 
 ## Verification

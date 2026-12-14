@@ -9,16 +9,18 @@ author: John Rising
 
 _John Rising · 2026-11-24_
 
+> **Update for 0.5.0.** This post describes version 0.4.1, the TypeScript implementation. Version 0.5.0 is a Rust rewrite and its regenerated [chilldown report](../validation/chilldown-report.md) differs for the subcooled liquid-nitrogen rows, which are sensitive to last-digit differences in the equation of state: at three segments the mean absolute error over the eighteen rows is now 20.1 % (was 20.0 %), the four-case subset at 30 segments 26.2 % (was 25.5 %), subcooled LN₂ at 30 segments +64 % with two stalled steps (was +62 % with one), and the 12.05 psia case +107 % (was +174 %). Saturated LN₂ and all LH₂ rows agree to within 0.1 percentage point. The figures below are the 0.4.1 ones; the CI gates described are the TypeScript test suite's, which have not been ported (the report is now checked for drift by `openflume-report check`). See [user manual §8.4](../user-manual.md#_8-4-validation-against-experiment).
+
 Cryogenic liquid entering a warm transfer line boils violently on the wall. The vapor runs ahead and pre-cools the line, and a quench front moves downstream until the wall can carry liquid. The time and boil-off this costs drive cryogenic propulsion and ground-system design. For a network code it is a hard case: two-phase real-fluid flow, a moving front, strongly temperature-dependent wall properties, and a boiling correlation all interact. Quantitative claims below come from [user manual §8.4](../user-manual.md#_8-4-validation-against-experiment) and the files named inline.
 
 ## The experiment: NBS Report 9264
 
 In 1966, Brennan, Brentari, Smith, and Steward at the National Bureau of Standards chilled a roughly 200 ft (61 m) copper transfer line with liquid hydrogen and liquid nitrogen, saturated and subcooled, over a range of driving pressures ("Cooldown of Cryogenic Transfer Lines — An Experimental Report," NBS Report 9264). Thermocouple stations sat at 20, 80, 141, and 198 ft from the inlet. The GFSSP team later used the same data as a benchmark (Majumdar et al., AIAA 2015-3850, Table 6).
 
-OpenFLUME's corpus, in `src/validation/nbsChilldown.ts` and `src/validation/nbsTraceCorpus.ts`, has two parts:
+OpenFLUME's corpus, in `crates/validation/src/nbs_chilldown.rs` and `nbs_trace_corpus.rs` (0.4.1: `src/validation/nbsChilldown.ts`), has two parts:
 
 - **18 chilldown-time points** from Table 6 (saturated and subcooled LH₂ and LN₂), verified digit for digit against the NTRS scan, with the LH₂ rows cross-checked against an earlier GFSSP paper.
-- **44 station traces** digitized from eleven oscillograph figures, 10,195 samples, rebuilt from source CSVs by `npm run gen:trace-corpus`.
+- **44 station traces** digitized from eleven oscillograph figures, 10,195 samples, loaded from the source CSVs in `validation/data/digitized` (0.4.1: rebuilt by `npm run gen:trace-corpus`).
 
 Table 6 also lists GFSSP's predicted times, stored next to the data as "the published baseline to beat — never treat them as data."
 
@@ -57,7 +59,7 @@ The example's automated test is structural: every wall chills below 300 K, wall 
 
 ## Agreement on saturated LN₂
 
-`src/ui/tests/chilldownBaseline.test.ts` compares against the saturated **LN₂** Table-6 points on a deliberately coarse three-segment line that fits in CI:
+In 0.4.1, `src/ui/tests/chilldownBaseline.test.ts` compared against the saturated **LN₂** Table-6 points on a deliberately coarse three-segment line that fit in CI:
 
 | Driving pressure | NBS measured | GFSSP predicted |
 | ---------------- | ------------ | --------------- |

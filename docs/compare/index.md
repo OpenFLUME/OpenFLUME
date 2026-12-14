@@ -11,7 +11,7 @@ attached. The best-known tools in this class are NASA's GFSSP and C&R
 Technologies' SINDA/FLUINT; several commercial 1-D system-simulation packages
 overlap with it.
 
-OpenFLUME is **Alpha software (version 0.4.1)**. The other tools have years or
+OpenFLUME is **Alpha software (version 0.5.0)**. The other tools have years or
 decades of production use behind them. OpenFLUME's case rests on access,
 transparency, and auditability.
 
@@ -21,11 +21,12 @@ transparency, and auditability.
   carry mass flow governed by a momentum relation. The steady solver is
   Newton–Raphson; the transient solver is backward Euler with fixed or
   adaptive time steps.
-- Real-fluid properties from CoolProp compiled to WebAssembly, plus ideal-gas,
+- Real-fluid properties from a pure-Rust implementation of CoolProp's HEOS equations of state, plus ideal-gas,
   incompressible, and thermal-expansion-liquid models.
-- Runs entirely in the browser, in a Web Worker; no model data is sent to a
-  server. The same core is available from Python (`pip install openflume`, see
-  [Python package](../python.md)).
+- Runs entirely on your machine, as a native desktop program or in the browser
+  (WebAssembly, in a Web Worker); no model data is sent to a server. The same
+  core is available from a command line ([Command line](../cli.md)) and from
+  Python (`pip install openflume`, see [Python package](../python.md)).
 - MIT licensed. The source, tests, and the scripts that generate the
   [verification reports](../validation/index.md) are public.
 
@@ -39,18 +40,18 @@ unverified here, not that the capability is missing.
 |                                   | OpenFLUME                                                             | NASA GFSSP                                                                   | SINDA/FLUINT                                                   | Commercial 1-D system tools (Flowmaster, AFT Fathom/Arrow, GT-SUITE, EcosimPro, Simscape Fluids, Modelica-based tools) |
 | --------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | **Origin / owner**                | Open-source project                                                   | NASA Marshall Space Flight Center                                            | C&R Technologies (commercial)                                  | Commercial vendors. Modelica is an open language with both open-source and commercial tools                            |
-| **How you get it**                | Open a URL, or `pip install openflume`                                | NASA software release process; check NASA's software catalog for eligibility | Commercial license from C&R                                    | Commercial license from each vendor (OpenModelica is open source)                                                      |
-| **Installation**                  | None (browser)                                                        | Installed desktop software                                                   | Installed desktop software                                     | Installed desktop software, or a toolbox inside a host platform (e.g. Simscape needs MATLAB/Simulink)                  |
+| **How you get it**                | Open a URL, build from source, or `pip install openflume`                                | NASA software release process; check NASA's software catalog for eligibility | Commercial license from C&R                                    | Commercial license from each vendor (OpenModelica is open source)                                                      |
+| **Installation**                  | None (browser) or a native desktop build                                                        | Installed desktop software                                                   | Installed desktop software                                     | Installed desktop software, or a toolbox inside a host platform (e.g. Simscape needs MATLAB/Simulink)                  |
 | **Source code available**         | Yes (MIT)                                                             | Check distributor                                                            | No (commercial)                                                | Generally no. Modelica libraries are often readable source                                                             |
 | **Data locality**                 | Runs locally in the browser; nothing leaves the machine               | Local                                                                        | Local                                                          | Local desktop. Check vendor for cloud options                                                                          |
 | **Maturity / heritage**           | Alpha; no flight or program qualification heritage                    | Long NASA use in propulsion and fluid systems                                | Long industry use in spacecraft and aerospace thermal analysis | Long industrial use in their target sectors                                                                            |
 | **Formulation**                   | Node/branch finite volume, Newton–Raphson, backward Euler             | Node/branch finite volume (the formulation OpenFLUME follows)                | Lumped thermal network (SINDA) and fluid network (FLUINT)      | Varies by product                                                                                                      |
-| **Component library**             | 19 branch types plus user JavaScript components                       | Extensive; user subroutines                                                  | Extensive; user logic                                          | Typically large, sector-specific libraries                                                                             |
+| **Component library**             | 19 branch types plus user Rhai components                       | Extensive; user subroutines                                                  | Extensive; user logic                                          | Typically large, sector-specific libraries                                                                             |
 | **Two-phase**                     | HEM only (no Lockhart–Martinelli yet)                                 | Check documentation                                                          | Check vendor                                                   | Varies; check vendor                                                                                                   |
 | **Water hammer / acoustic waves** | No. Lumped inertia only, no method of characteristics                 | Check documentation                                                          | Check vendor                                                   | Some vendors ship dedicated surge/waterhammer tools; check vendor                                                      |
 | **Shock capture**                 | No                                                                    | Check documentation                                                          | Check vendor                                                   | Varies                                                                                                                 |
 | **Verification evidence**         | Thirteen reports generated from live solves; tests in public CI       | Published NASA reports and papers                                            | Vendor documentation and sample problems                       | Vendor documentation                                                                                                   |
-| **Scripting**                     | Python package; TypeScript core library; plain-text `.fn` model files | Input files; check documentation                                             | Input decks with user logic                                    | Varies (APIs, co-simulation, FMI for some)                                                                             |
+| **Scripting**                     | Python package; `openflume` command line; Rust core library; plain-text `.fn` model files | Input files; check documentation                                             | Input decks with user logic                                    | Varies (APIs, co-simulation, FMI for some)                                                                             |
 | **Sharing a model**               | Exchange plain-text `.fn` files; the recipient needs only a browser   | Exchange input files                                                         | Exchange input files                                           | Exchange project files; recipient needs a license                                                                      |
 | **Support**                       | GitHub issues; no commercial support                                  | Check NASA                                                                   | Commercial support from C&R                                    | Commercial support from vendor                                                                                         |
 
@@ -58,7 +59,7 @@ unverified here, not that the capability is missing.
 
 The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries).
 
-- **Alpha.** Version 0.4.1. Interfaces and file formats may change. Results
+- **Alpha.** Version 0.5.0. Interfaces and file formats may change. Results
   have no program, flight, or certification heritage.
 - **No shock capture.** Quasi-1-D compressible duct flow (Fanno and Rayleigh
   choking, converging–diverging nozzles) is supported. Normal shocks,
@@ -76,10 +77,11 @@ The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundarie
 - **No general junction mixing** of unlike fluids, except at CEA reacting
   junctions.
 - **Smaller component library**: 19 branch types, plus user code.
-- **User code is trusted, not sandboxed.**
+- **User code is sandboxed but still decides the physics it returns.**
 - **Steady closed ideal-gas loops** need a pressure anchor.
-- **Cryogenic chilldown** is validated only to a factor-of-1.6 regression band
-  on chilldown time ([§8.4](../user-manual.md#_8-4-validation-against-experiment)).
+- **Cryogenic chilldown** is validated only to about a factor-of-1.6 band on
+  chilldown time at three segments, with the subcooled-nitrogen rows at its edge
+  and sensitive to unpublished inputs ([§8.4](../user-manual.md#_8-4-validation-against-experiment)).
 - **No commercial support.**
 
 ## Where OpenFLUME is stronger

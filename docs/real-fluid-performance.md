@@ -1,14 +1,93 @@
 # Real-fluid performance
 
-Why the solver uses `coolprop-wasm`, where the time goes on real-fluid
-solves with the current architecture, and how the analytic real-fluid
-Jacobian works.
+> **Historical study.** Sections 1–6 below are a measurement study of the
+> **TypeScript solver with `coolprop-wasm`** (a WebAssembly build of CoolProp),
+> as it stood at 0.4.1. They are kept because the analysis explains design
+> choices that carried over (the hybrid analytic/finite-difference Jacobian, the
+> bounded exact-key value caches, the two-phase derivative semantics), but the
+> **timings, percentages, hit rates and the "Amdahl ceiling" arguments describe
+> that implementation and do not apply to the current one.** The script that
+> regenerated the study (`scripts/real-fluid-performance.ts`) was not ported.
+> Version 0.5.0 replaced both factors the study measured: the properties now
+> come from the pure-Rust `openflume-heos` (no WebAssembly module, no embind
+> calling convention, no PropsSI round trip) and the solver itself is Rust. The
+> current numbers are in the next section.
 
-Regenerate after solver or CoolProp changes:
+## Current implementation (Rust, 0.5.0)
 
-```
-npx tsx scripts/real-fluid-performance.ts
-```
+**Property backend.** `RealFluid` (`openflume_core::fluids`) wraps
+`openflume-heos`, a pure-Rust port of CoolProp's HEOS backend (see
+[Fluid catalogue](fluid-catalogue.md) and the provenance section of
+[Architecture](architecture.md)). The structure the study motivated is kept:
+
+- The default Jacobian is the hybrid one (analytic derivatives per node per
+  build, finite-difference patches only on non-differentiable pieces); the
+  residual is written once, generic over `Scalar` (`f64` or dual number), so there is no
+  separate dual copy to keep in step.
+- Exact-key value caches are bounded (`PROPERTY_CACHE_CAPACITY` = 8192 entries in each of
+  the `(P, h)`, saturation, saturation-slope and surface-tension caches; the first three are split
+  into 16 shards), per `RealFluid` instance, with the fused `(P, h)` entry
+  serving state, internal energy and derivatives together. An eviction only
+  forces a bit-identical recomputation.
+- A flash checks a `HeosState` out of a pool (a state carries nothing from one
+  `update` to the next; verified bitwise), so flashes never run under a lock and
+  threads sharing one `RealFluid` scale.
+- The `PropsSI`-style fallback chains are kept: a failed flash maps to a
+  non-finite value and the `is_finite` fallbacks (limits, compressed-liquid
+  floor, inverses, surface tension) behave as before.
+
+**Property throughput** (Apple M4 Max, release build, one thread; measured while
+preparing this page with `cargo run --release -p openflume-heos --example
+bench_flash` and `cargo run --release -p openflume-core --example
+bench_real_fluid`; absolute numbers are machine-dependent):
+
+| Operation (Nitrogen, 1 MPa) | Rust |
+| --- | --- |
+| `HmassP` flash, liquid | 12.1 µs per flash |
+| `HmassP` flash, vapor | 12.7 µs per flash |
+| `HmassP` flash, two-phase | 1.2 µs per flash |
+| `RealFluid::state_ph`, cache miss, liquid / vapor | 13.1 µs / 13.8 µs |
+| `RealFluid::state_ph`, cache hit | about 0.02 µs |
+| Shared-instance scaling, miss path (calls/s total) | 72 k (1 thread), 142 k (2), 278 k (4), 490 k (8) |
+
+For comparison, the 0.4.1 study measured 119 µs for a cached-state `HmassP` flash
+through `coolprop-wasm` (Nitrogen 2 MPa subcooled, §2) on a different machine, so
+the two figures indicate an order of magnitude rather than a precise ratio. In
+the hybrid-Jacobian profile of §1, flashes were 7 %–75 % of the wall time of a
+solve and the rest was solver-side work; both parts are faster in the Rust
+implementation.
+
+**Whole solves.** Wall time of the solve, Rust against the TypeScript solver on
+the same configurations (release build, one core, from the golden comparison in
+`PORTING.md`; the TypeScript time includes none of the `coolprop-wasm`
+initialisation):
+
+| Example | Rust | TypeScript |
+| --- | --- | --- |
+| `nitrous-oxide-cavitating-venturi` (transient, 9 nodes) | 10.2 ms | 31.8 ms |
+| `extension-cryo-tank-vent-control-transient` | 28.2 ms | 69.2 ms |
+| `cryogenic-line-chilldown-two-phase` | 167.8 ms | 451.1 ms |
+| `chilldown2p-default` | 201.5 ms | 436.0 ms |
+| `lh2-tank-no-vent-fill` | 229.0 ms | 500.7 ms |
+| `cryogenic-line-cooldown` | 2.68 s | 16.7 s |
+
+Across all shipped examples the Rust solvers are 1.6× to 109× faster than the
+TypeScript solver (median about 3.9×). `cargo run --release -p
+openflume-validation --example transient_perf -- model.fn` prints the per-step
+timing and exact attribution counters (`openflume_core::perf`: residual
+evaluations, Jacobian builds, dense solves, custom-h evaluations, property calls)
+for any transient model, which is the tool to use for a fresh profile before
+optimising anything.
+
+**Derivative accuracy.** The agreement of the analytic partials with finite
+differences of `state_ph` is guarded by the `property_derivatives` and
+`analytic_jacobian` scientific-tier test targets (`cargo test -p openflume-core
+--features scientific`); the one convention carried over unchanged is the
+frozen-μ momentum-row ∂/∂h entry of §4.
+
+---
+
+**Historical study (TypeScript solver with `coolprop-wasm`, 0.4.1) begins here.** It explains why that implementation used `coolprop-wasm`, where the time went on real-fluid solves, and how the analytic real-fluid Jacobian works. `settings.jacobian` (`hybrid`, the default, or `fd`) is unchanged.
 
 ## Backend decision
 
@@ -171,7 +250,11 @@ terms. Harmless where the momentum rows sit at the noise floor; see
      Eviction only discards a value that is recomputed bit-identically on the
      next miss, so results are exact while the heap stays bounded.
 3. **Do not port the solver to another language to make real-fluid solves
-   fast.** Historically this was an Amdahl statement (CoolProp WASM was
+   fast.** _(Historical conclusion for the TypeScript/WASM architecture: it
+   rested on CoolProp WASM being the dominant cost, and on the browser-worker
+   deployment. The 0.5.0 Rust port replaced the property backend and the solver
+   together and keeps a browser deployment as a WebAssembly build; see
+   "Current implementation" above for the measured result.)_ Historically this was an Amdahl statement (CoolProp WASM was
    84 %–95 % of hybrid wall, so solver-side rewrites were capped at
    1.05×–1.18×). The item 2 caches changed the profile shape (solver-side
    share is now 25.1 %–93.0 %), but the conclusion stands:
@@ -189,7 +272,8 @@ terms. Harmless where the momentum rows sit at the noise floor; see
 
 ## 6. Future work
 
-1. **Evaluate a native CoolProp binding instead of WASM.** Measure the
+1. **Evaluate a native CoolProp binding instead of WASM.** _(Superseded:
+   `openflume-heos` is a pure-Rust implementation; see "Current implementation".)_ Measure the
    WASM-vs-native delta on HEOS flashes (available from Node without
    porting the solver) before entertaining any port decision. The hybrid
    ceiling for ANY faster property backend is

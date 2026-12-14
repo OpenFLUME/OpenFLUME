@@ -2,7 +2,7 @@
 
 A scalar tracer per internal fluid node is advected at conservation speed by the accepted flow. This tracer gates the dry-side film/SP heat release of `ttWf` convection conductors. The model exposes no tunable parameter: the front moves at the mass-conservation speed of the accepted flow, full stop.
 
-Relevant code includes `src/core/fluidFront.ts` (pure transport kernel + gate), `solver.ts` (`updateFluidFrontStates` (the accepted-step commit), `correlations.ts` (the TT-WF dry-side gate consult), `schema.ts`, and `diagnostics.ts`. Tests are located in `src/core/__tests__/fluidFrontTransport.test.ts`. Verification evidence is discussed in §6 below.
+Relevant code includes `crates/core/src/fluid_front.rs` (pure transport kernel + gate), `solver/` (`update_fluid_front_states`, the accepted-step commit), `correlations/` (the TT-WF dry-side gate consult), `schema/`, and `diagnostics.rs`. Tests are located in `crates/core/tests/fluid_front.rs` (scientific tier: `cargo test -p openflume-core --features scientific --test fluid_front`). Verification evidence is discussed in §6 below.
 
 ---
 
@@ -29,7 +29,7 @@ The following are deliberate non-identities:
 ### Opt-in surface (fully backward compatible)
 
 - `conductor.type.correlation.fluidFront: true` on a **ttWf** convection
-  conductor (rejected by `validate.ts` on any other model) does two things:
+  conductor (rejected by `validate/` on any other model) does two things:
   enables the network-wide transport state (one `a_i` per internal fluid
   node) and gates that conductor's dry side. The gate is per-conductor;
   the transport state exists once any ttWf conductor opts in.
@@ -107,7 +107,7 @@ max a_bnd)`, then for the maximizing row:
   and the mass balance gives `m_i^{n+1}/dt + S_out,total ≥ m_i^n/dt +
 S_in,total`, forcing `a_i ≤ M`. Inductively `a^{n+1} ≤ 1`.
 
-The scheme is bounded in `[0,1]` **by construction** at converged accepted steps (no limiter, no clipping). The implementation still post-guards: excursions within roundoff (`≤ 1e-12`) are clamped silently. Any larger (non-conservative) correction is clamped and **counted** (`diagnostics.fluidFront.boundsClampCount`); it can only occur if the committed step's mass balance was not actually converged. The counter therefore doubles as a commit-time convergence audit.
+The scheme is bounded in `[0,1]` **by construction** at converged accepted steps (no limiter, no clipping). The implementation still post-guards: excursions within roundoff (`≤ 1e-12`) are clamped silently. Any larger (non-conservative) correction is clamped and **counted** (`diagnostics.fluidFront.boundsClampCount` (`bounds_clamp_count` in Rust)); it can only occur if the committed step's mass balance was not actually converged. The counter therefore doubles as a commit-time convergence audit.
 
 ### 3.3 Adaptive step-doubling consistency
 
@@ -144,8 +144,8 @@ Semantics of the limits:
 
 The solver lifecycle is identical in structure to the TT-WF `fWet`/latch lifecycle:
 
-- The state lives in `SolverContext.fluidFront` (allocated only when enabled), **not** in `StepState`. Newton/outer iterations, adaptive trial half-steps, and rejected steps only _read_ the frozen accepted `a` (through the gate). Their proposals die with the discarded evaluations.
-- `updateFluidFrontStates(ctx, state, dt?)` is the sole mutator, called by `transient.ts` immediately after `updateConductorLatches`:
+- The state lives in the solver context's correlation state (`SolverContext.corr`, fluid-front part allocated only when enabled), **not** in `StepState`. Newton/outer iterations, adaptive trial half-steps, and rejected steps only _read_ the frozen accepted `a` (through the gate). Their proposals die with the discarded evaluations.
+- `update_fluid_front_states(ctx, state, dt?)` is the sole mutator, called by `transient/` immediately after `update_conductor_latches`:
   - `dt` omitted ⇒ `t = 0` initialization: `a_i = 0`, previous node masses seeded from the IC;
   - `dt` = accepted step size ⇒ the conservative commit of §2 (two half-step commits on the adaptive path), then the snapshot is appended to `TransientResult.fluidFront`.
 - Aborted runs return partial results sliced consistently (histories always align 1:1 with `times`).
@@ -154,7 +154,7 @@ Because the state is not in `StepState`, adaptive trial cloning needs nothing ne
 
 ## 6. Verification summary
 
-Tests are located in `src/core/__tests__/fluidFrontTransport.test.ts`. Headline evidence includes:
+Tests are located in `crates/core/tests/fluid_front.rs`. Headline evidence includes:
 
 | contract                   | evidence                                                                                                                                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

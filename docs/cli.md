@@ -226,9 +226,13 @@ openflume serve                              # dist/ and library/components on h
 openflume serve --dir dist --library ~/my-components --port 8080
 ```
 
-`serve` is the local companion for the **web build** (the wasm app in
-`dist/`): it serves the directory and the component library the app reads.
-It replaces `scripts/serve.ts`.
+`serve` is a small local server for the **web build** (the wasm app that
+`cd crates/app && trunk build --release` writes to `dist/`) that also exposes a
+component-library directory over a JSON API. It replaces `scripts/serve.ts`.
+The editor does not need it: the desktop app reads the library directory
+itself, and the web build currently uses its four bundled components plus the
+files you import in its library window (kept in the browser's local storage)
+rather than calling `/api/library`. The API is for other clients and scripts.
 
 | Option                  | Env                   | Default              |                                                 |
 | ----------------------- | --------------------- | -------------------- | ----------------------------------------------- |

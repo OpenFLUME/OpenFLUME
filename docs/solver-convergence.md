@@ -3,6 +3,18 @@
 Durable findings on transient real-fluid convergence and the resulting
 early-exit policy.
 
+> **Provenance.** The measurements below (wall-clock times, step and outer-iteration
+> counts, energy closures) were taken with the TypeScript solver of 0.4.1. The
+> Rust solver of 0.5.0 follows the same algorithms, and on the shipped examples its
+> Newton and outer-iteration counts equal the TypeScript solver's in the golden
+> comparison, so the behaviors described here carry over; the wall-clock times do
+> not (the Rust solver is faster; see [Architecture](architecture.md#provenance-of-the-rust-port)).
+> Subcooled-LN₂ chilldown solves at the film-boiling shelf are the known exception
+> where two implementations of the equation of state can follow different branches
+> (user manual §8.4). Function names below (`solveSteady`, `computeConductorHMap`,
+> `prevState`) are the TypeScript ones; the Rust names are `solve_steady`,
+> `compute_conductor_h_map` and `prev_state`.
+
 ## 1. False convergence from delayed updates
 
 The transient step alternates an inner Newton solve (coupling frozen) with
@@ -69,6 +81,6 @@ Measured on that line (0 to 40 s): the default mode ran 18 steps to the cap (med
 
 - The check is opt-in and off by default. The default path retains the pre-coupling certification-lag artifact (§1).
 - Failing steps march on with best-residual compromise states. Their per-step energy non-closure (up to ~13–22 % worst-step) contaminates any energy budget while `certifyAfterCoupling` is on. Certifiable steps close to ~0.1 % per step.
-- Momentum-row d/dh Jacobian entries use a frozen-μ convention (`mu.d ≡ 0` in the dual state path; coolprop-wasm rejects analytic μ partials). At subcooled-liquid states the dropped μ term can dominate the true entry through a near-cancellation of the turbulent-friction ∂ρ/∂h and ∂μ/∂h terms. This is harmless where the momentum rows sit at the noise floor (Newton tolerates inexact Jacobians) but unbounded in general. Revisit a scoped FD treatment of μ if laminar-dominated or cancellation-prone regimes become important.
+- Momentum-row d/dh Jacobian entries use a frozen-μ convention (`mu.d ≡ 0` in the dual state path; the CoolProp WebAssembly build the TypeScript solver used rejected analytic μ partials, and the Rust solver keeps the convention). At subcooled-liquid states the dropped μ term can dominate the true entry through a near-cancellation of the turbulent-friction ∂ρ/∂h and ∂μ/∂h terms. This is harmless where the momentum rows sit at the noise floor (Newton tolerates inexact Jacobians) but unbounded in general. Revisit a scoped FD treatment of μ if laminar-dominated or cancellation-prone regimes become important.
 - The envelope-patience rule trades up to 14 extra outers on flat no-root grinds for correctness on slow descent. The tradeoff is bounded by the unchanged maxOuter cap.
 - **Reported convection** `h` **and** `heatRate` **are recomputed after the solve, so they do not exactly match the converged state.** `solveSteady` builds its result conductors from a fresh `computeConductorHMap(ctx, res.state)` with no `prevH`. This skips the `H_RELAX` under-relaxation the outer Picard loop applied, so `conductors[id].heatTransferCoeff` and the `heatRate` derived from it can sit a few percent above the values the solution was actually built on (measured ~2.3 % on a Dittus–Boelter conjugate model). Solid temperatures, node states and branch flows are consistent with the converged coupling. Only the convection conductor _report_ is refreshed. The reconstructed `h` is therefore `heatRate_of_the_series_conduction_path / (area · ΔT_solved)`, not the reported coefficient. Fixing this means plumbing the converged h-map out of the stepper into the result assembly.

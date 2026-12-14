@@ -56,7 +56,7 @@ V  = ṁ / (ρ A),   A = π D² / 4,   Re = ρ V D / μ
 (manual §1.4). Entrance and fitting losses must be added as separate
 components.
 
-**Friction factor.** The code (`src/core/components/frictionFactor.ts`) uses
+**Friction factor.** The code (`crates/core/src/components/friction_factor.rs`) uses
 `f = 64/Re` below `Re = 2300`, the Swamee–Jain approximation of Colebrook at
 and above `Re = 4000`,
 
@@ -352,8 +352,9 @@ branch "b12": "N4" -> "N6" resistance data: {"k":2,"area":0.001}
 - **Elevation.** In Part D, raise **Leg1 pipe**'s **Elevation Change** from 3 m
   to 6 m and predict the change in Leg1 flow before running. The user manual
   (§7.4) states that raising a leg must reduce its flow. Check this.
-- **Sweep.** Use the **Sweep** tab to vary **Leg1 valve** position from 0.1 to
-  1.0 in 10 variants. Plot Leg1 flow against position. Why is the curve not
+- **Sweep.** Use `openflume sweep` (or `openflume.sweep` in Python; the
+  editor's **Sweep** tab is not yet in the 0.5.0 editor) to vary **Leg1 valve**
+  position from 0.1 to 1.0 in 10 variants. Plot Leg1 flow against position. Why is the curve not
   linear?
 - **Hardy-Cross ordering.** Repeat Part C with simultaneous corrections
   (compute all six from the same flows, then apply them together). Does it

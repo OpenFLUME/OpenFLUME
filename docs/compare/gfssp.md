@@ -10,7 +10,7 @@ script, and share. It reproduces several published GFSSP results; for work
 that needs GFSSP's features or heritage, GFSSP remains the right tool.
 
 OpenFLUME is not affiliated with or endorsed by NASA. It is Alpha software
-(version 0.4.1) with none of GFSSP's program heritage.
+(version 0.5.0) with none of GFSSP's program heritage.
 
 ## About GFSSP
 
@@ -85,9 +85,13 @@ _Mach number along the TFAWS-2007 nozzle, from the
 
 ### GFSSP example problems
 
-`src/ui/tests/gfssp-benchmarks.test.ts` gates three conjugate cases built in
-`src/ui/examples.ts`; `src/ui/tests/leeMartin.test.ts` gates the entrapped-air
-case. Tolerances are the test tolerances (manual
+The [benchmarks report](../validation/benchmarks-report.md) states each
+reference, achieved error and gate. Three conjugate cases
+(`gfssp-ex13-conduction-rod`, `gfssp-ex5-water-water-hx`,
+`gfssp-n2-n2-counterflow-hx`) and the entrapped-air case (`entrapped-air-line`,
+the Lee & Martin sweep) are also solved against the TypeScript-era results in
+`crates/core/tests/examples_golden.rs`, and the report generator
+(`crates/validation/src/reports/benchmarks.rs`) re-solves them for the report. Tolerances are the test tolerances (manual
 [§8.3](../user-manual.md#_8-3-code-to-code-benchmarks)):
 
 | Benchmark                                        | Source                                                                     | What is checked                                                                                                                                                                  |
@@ -103,7 +107,7 @@ At the shipped twelve-pass discretization, Example 5 outlets are within
 
 ### NBS cryogenic chilldown
 
-The chilldown dataset (`src/validation/nbsChilldown.ts`) takes NBS Report
+The chilldown dataset (`crates/validation/src/nbs_chilldown.rs`) takes NBS Report
 9264 test data from Table 6 of the GFSSP Version 6 paper (AIAA 2015-3850),
 which tabulates both measured and GFSSP-predicted chilldown times.
 OpenFLUME's CI baseline is loose: chilldown time within a factor of 1.6 of
@@ -156,7 +160,7 @@ From [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries):
 - **No general junction mixing** of unlike fluids outside CEA reacting
   junctions.
 - **Smaller, younger component library** (19 branch types plus user
-  JavaScript components). User code is trusted, not sandboxed.
+  sandboxed Rhai components). User code is sandboxed but still decides the physics it returns.
 - **Steady closed ideal-gas loops** need a pressure anchor.
 - **Alpha, no flight or program qualification.** Check results against the
   [verification record](../validation/index.md).

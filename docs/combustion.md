@@ -5,15 +5,17 @@ config), the NASA CEA thermochemistry tables behind it, how the coupling is
 solved inside the core Newton system, and the model's v1 limitations.
 
 The first validation case is the shipped example **"LOX/RP-1 thruster
-(combustor)"** (`src/ui/thrusterCombustor.ts`), whose physics regression
+(combustor)"** (`examples/lox-rp-1-thruster-combustor.fn`), whose physics regression
 reference is the formula-coupled twin `basic-lox-rp1-thruster.fn`. A second
 example, **"LOX/RP-1 thruster (transient startup)"**
-(`src/ui/thrusterCombustorTransient.ts`), reuses the same geometry and
+(`examples/lox-rp-1-thruster-transient-startup.fn`), reuses the same geometry and
 thermal model to ramp the propellant feed pressures from 100 psi to 1000 psi
 over 1 s and hold there for another second — see "Transient reacting
-junctions" below. Tests live in `src/core/__tests__/reactingJunction.test.ts`
-(unit/steady/transient) and `src/ui/tests/examples.test.ts` (the shipped
-transient example, end to end).
+junctions" below. Tests live in `crates/core/tests/combustion.rs` (model, tables, dual
+derivatives, junction validation, the steady thruster and the transient ramp) and
+`crates/core/tests/examples_golden.rs` (both shipped examples against the
+TypeScript-era goldens; the transient start-up is a slow, `--include-ignored`
+case).
 
 ## The model
 
@@ -63,7 +65,7 @@ The junction node's three balances:
 
 The closure row and its exact derivatives (dual-number bilinear table
 interpolation for `∂T0/∂Pc`, `∂T0/∂ṁ`) sit **inside the monolithic Newton
-system** (`core/solver/kernel.ts`), so the strong feedback loop
+system** (`crates/core/src/solver/kernel.rs`), so the strong feedback loop
 
 ```
 Pc → injector ΔP → ṁ → O/F, gas flow → Pc
@@ -85,7 +87,7 @@ builder bit-for-bit for that row.
 
 The product gas's transport/state parameters (R, γ, μ, cp) are weak
 functions of (Pc, O/F). They are Picard-lagged in the existing outer loop
-(`core/solver/step.ts`): after each inner Newton solve, the model is
+(`crates/core/src/solver/step.rs`): after each inner Newton solve, the model is
 re-evaluated at the solved state and the named product fluid's `IdealGas`
 instance is swapped through the live fluid-assignment map. Two contracts
 keep the swap consistent:
@@ -105,14 +107,15 @@ CEA's own c* as a validation reference), and clamp flags.
 
 ## The CEA tables
 
-`src/core/combustion/generated/ceaTables.ts` is generated OFFLINE by
-`scripts/build-cea-tables.py` (`npm run gen:cea-tables`; requires a one-time
+`crates/core/src/combustion/cea_tables.rs` is generated OFFLINE by
+`scripts/build-cea-tables.py` (`python3 scripts/build-cea-tables.py`, and
+`--check` byte-compares the committed file; requires a one-time
 `pip install cea numpy` — CEA is never a runtime dependency). For each
 propellant pair it tabulates chamber-equilibrium `T0`, `mw`, `γ_s`, `μ`, and
 `c*` over a log-spaced Pc grid × linear O/F grid, assuming standard-state
 propellant injection (the rocket convention).
 
-Runtime lookups (`src/core/combustion/combustionGas.ts`) bilinearly
+Runtime lookups (`crates/core/src/combustion/combustion_gas.rs`) bilinearly
 interpolate in `(ln Pc, O/F)`. Notes:
 
 - `gamma` is CEA's **isentropic exponent γ_s**, not `cp_eq/cv_eq`; it is the
@@ -125,7 +128,7 @@ interpolate in `(ln Pc, O/F)`. Notes:
   tiny pressures) is floored rather than thrown, so the residual stays
   total.
 
-`src/core/combustion/model.ts` wraps the lookup behind the stream-generic
+`crates/core/src/combustion/model.rs` wraps the lookup behind the stream-generic
 `CombustionModel` interface — roles are strings and mass flows arrive as a
 per-role map — so future engine types (jet burners, afterburners, ramjets)
 add model types without touching the solver.
@@ -153,18 +156,18 @@ methodology: [docs/validation/combustion-report.md](validation/combustion-report
 
 The closure replaces a coupled-enthalpy energy row, which exists in BOTH the
 steady and the transient coupled-h system (`useCoupledHMode`,
-`core/solver/kernel.ts` — steady always takes it; transient takes it too for
+`crates/core/src/solver/kernel.rs` — steady always takes it; transient takes it too for
 every analytic, non-real-fluid `kineticEnergy` network, not just ones with
 junctions). So a junction node in a transient network is solved exactly like
 steady, with one difference: the node's MASS row now carries a real
 `d(ρV)/dt` storage term like any other internal node, which needs
-`node.volume` set (validate/junctions.ts and the generic node-volume check
+`node.volume` set (`validate/junctions.rs` and the generic node-volume check
 both enforce this). The ENERGY row stays algebraic/quasi-steady — no
 storage term — because chamber combustion/residence time (~ms) sits far
 below any ramp rate a boundary schedule would realistically author; the
 chamber still has genuine fill/drain dynamics through Pc, it just reaches
 its instantaneous CEA equilibrium enthalpy infinitely fast rather than
-integrating a stored energy of its own. `thrusterCombustorTransient.ts`
+integrating a stored energy of its own. The transient start-up example
 demonstrates this: the chamber pressure visibly lags the ramping feed
 pressure (the mass row's dynamic) while its temperature-vs-Pc relationship
 stays exactly the steady CEA curve at every instant (the energy row's
@@ -241,7 +244,7 @@ historical artifact root. Liquids, real fluids without `kineticEnergy`,
 species mixtures, junction-inlet branches, and chain entrances keep
 the exact central form bit-identically. The legacy `"central"` scheme
 remains available and is certified post-hoc by a second-law audit
-(`settings.transonicAdmissibility`; see `core/solver/admissibility.ts`).
+(`settings.transonicAdmissibility`; see `crates/core/src/solver/admissibility.rs`).
 
 What remains is first-order behavior at the sonic cell: the crossing is
 smeared across the segment bounding the throat, and the discretized nozzle

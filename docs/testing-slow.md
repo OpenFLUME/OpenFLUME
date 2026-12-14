@@ -1,40 +1,52 @@
-# Slow (opt-in) test suites: what CI does not cover
+# Slow (opt-in) test suites: what a pull request does not cover
 
-Some solver tests are expensive and are opt-in behind `RUN_SLOW=1`. This keeps the default suite fast without weakening any physics assertion.
+Some solver tests are expensive and are opt-in. This keeps the default suite fast without weakening any physics assertion. There are two mechanisms, and both keep suite membership reviewable:
+
+- **Scientific targets.** A whole test file is declared in its crate's `Cargo.toml` with `required-features = ["scientific"]`. It is not built or run unless `--features scientific` is given.
+- **Slow cases.** A single test inside any target is marked `#[ignore = "slow: <reason>"]` and runs only with `-- --include-ignored`.
 
 ## Run them
 
 ```bash
-npm run test:slow          # EVERYTHING, default + slow (one command)
-RUN_SLOW=1 npx vitest run src/ui/tests/chilldownBaseline.test.ts   # targeted
+cargo test                                                          # fast tier (every pull request)
+cargo test --workspace --features scientific                        # + scientific, benchmark and real-fluid targets
+cargo test --workspace --features scientific -- --include-ignored   # + slow cases (one command for EVERYTHING)
+cargo test -p openflume-core --features scientific --test benchmarks  # targeted
+cargo test --release -p openflume-validation --features scientific --test reports -- --include-ignored   # the slow report regenerations
 ```
 
-Mechanism: `src/testUtils/slow.ts` exports `describeSlow` = `describe` when `RUN_SLOW=1`, else `describe.skip`.
+`cargo test` builds with optimisation (the workspace sets `opt-level = 2` for the test profile), so the numbers below refer to the default test profile unless they say release.
 
-## Suites moved out of the default run
+## Scientific targets (not in the fast tier)
 
-| Suite (file › block)                                                                        | What it covers                                                                                |
-| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `chilldownBaseline.test.ts` › full 4-case N=3 suite (3 saturated + matched subcooled 74.97) | NBS Table-6 baseline table, pressure trend, sat-vs-sub matched pair, definitional sensitivity |
-| `chilldownBaseline.test.ts` › trusted trace runs (figs 2, 5, 10–14; N=6)                    | the trace solves of `docs/validation/chilldown-report.md` converge and overlap the data       |
-| `chilldownTwoPhase.test.ts` › test 2: Table-6 pressure trend (N=3, 3 solves)                | two-phase chilldown time/mdot trend vs driving pressure                                       |
-| `chilldown.test.ts` › test 3: Table-6 trend (3 solves)                                      | single-phase-surrogate chilldown trend vs driving pressure                                    |
-| `cavitatingVenturi.test.ts` › all-liquid-init no-root solver finding                        | `converged=false` + compromise state on a proven-no-root giant step                           |
-| `cavitatingVenturi.test.ts` › choking sweep 500/400/300 psia (3 solves, 2 no-root)          | choked-mdot downstream independence of the emergent venturi                                   |
-| `twoPhaseFlow.test.ts` › boiling-pot staircase B1–B3                                        | dome entry, saturation plateau, latent-heat balance (water)                                   |
-| `twoPhaseFlow.test.ts` › supercritical→subcritical blowdown robustness                      | no raw WASM abort across the critical point                                                   |
-| `diagnostics.test.ts` › N=4 chilldown diagnostics baseline                                  | `hFloorClampCount`/`statePHFallbackCount` all-zero on the diagnostics config                  |
+| Crate | Targets (`required-features = ["scientific"]`) | What they cover |
+| --- | --- | --- |
+| `openflume-core` | `closure_params`, `diagnostics`, `correlations`, `chilldown_local_tsat`, `dar_hartwig`, `tt_wf`, `tt_wf_network`, `fluid_front`, `physics_golden`, `benchmarks` | Closure parameters and correlations on live real fluids, the chilldown diagnostics baseline (counters all zero), Darr–Hartwig / TT-WF / fluid-front machinery, the GFSSP and SINDA/FLUINT code-to-code benchmarks, physics goldens |
+| `openflume-core` | `real_fluid`, `state_ph_dual`, `property_derivatives`, `two_phase_props`, `two_phase_flow`, `two_phase_momentum`, `natural_circulation`, `multi_fluid_real`, `cavitating_venturi`, `analytic_jacobian` | The real-fluid adapter and its derivatives, the homogeneous two-phase path (boiling-pot staircases, supercritical → subcritical blowdown robustness), natural circulation, multi-fluid real-fluid networks, the cavitating-venturi closure, analytic Jacobians |
+| `openflume-heos` | `reference_all` | Every catalogue fluid against the CoolProp reference tables (the key fluids are in the fast tier as `reference_key`) |
+| `openflume-validation` | `cavitation_hord`, `choked_flow`, `microfluidics`, `tank_self_pressurization`, `reports` | The experimental-data cases (Hord LH₂ venturi cavitation, NASA critical flow, the microfluidic networks, the NASA LH₂ tank) and the quick report regenerations |
 
-The manually-run full baseline sweep (N=3/4/6, saturated + subcooled) remains `npx tsx scripts/chilldown-baseline.ts …` (never was in CI); the saturated (N=3–12) and subcooled (N=3, 6, 12) grid studies are part of `scripts/chilldown-validation-report.ts`.
+## Slow cases (`--include-ignored`)
+
+| Case | Cost | What it covers |
+| --- | --- | --- |
+| `openflume-core` `tests/examples_golden.rs`: `cryogenic-line-cooldown`, `lox-rp-1-thruster-transient-startup` | about 2.7 s and 8 s in release, much longer in debug | The two longest shipped-example transients against the TypeScript-era goldens |
+| `openflume-cli` `tests/cli.rs`: the example transients | seconds | Every example through the command line, including the two above |
+| `openflume-validation` `tests/reports.rs`: `combustion` | about 50 s | Regenerates the combustion report (reacting-junction twin Newton iteration, wall-stack and startup solves) and compares it with `docs/validation` |
+| `openflume-validation` `tests/reports.rs`: `chilldown` | about 6 min on 8 threads | Regenerates the NBS 9264 chilldown report (about 170 chilldown solves on a thread pool) |
+| `openflume-validation` `tests/reports.rs`: `mrs` | minutes | Regenerates the Shuttle Modular Radiator System report (eleven panel-chain solve sets) |
+
+The manually run chilldown baseline sweep (N = 3/4/6, saturated and subcooled) is the example `cargo run --release -p openflume-validation --example chilldown_baseline -- --n=3,4,6` (it was never in CI); the saturated (N = 3–12) and subcooled (N = 3, 6, 12) grid studies are part of the chilldown report. Two more developer tools live beside it: `--example transient_perf` (per-step timing and attribution counters for any transient model) and `--example compare_transient` (element-by-element comparison of two saved results).
 
 ## Test tiers
 
-- `npm test` is the fast pull-request gate. It covers component, solver, configuration, UI, server, and workflow tests while excluding entire files whose purpose is expensive real-fluid/scientific validation.
-- `npm run test:all` runs every Vitest file, including real-fluid, two-phase/chilldown, venturi, TT-WF, and benchmark suites. CI runs this on `main`, weekly, and on manual dispatch.
-- `npm run test:slow` sets `RUN_SLOW=1` in addition to running the all-files configuration, enabling cases guarded inside files as intentionally long.
+- `cargo test` is the fast pull-request gate. It covers the schema, decoding, validation, components, solvers, the text projection, goldens, the shipped-example solves, the CLI and its local server, and the validation crate's data and metric tests, while leaving out the scientific targets and the slow cases above.
+- `cargo test --workspace --features scientific` adds the scientific targets: real-fluid, two-phase / chilldown, venturi, TT-WF and benchmark suites, the all-fluid HEOS reference comparison, and the report tests that regenerate the quick reports.
+- Adding `-- --include-ignored` enables the cases guarded as intentionally long.
+- `cargo run --release -p openflume-validation --bin openflume-report -- check` regenerates every validation report into a scratch directory and compares it with `docs/validation` (numbers within a relative tolerance of 1e-6 or one unit of the last printed digit; everything else identical). `--quick` skips the slow reports. `.github/workflows/validation-reports.yml` runs the quick form on pull requests that touch the validation, core or heos crates, and the full form and the slow report tests weekly.
 
-The exact fast-tier exclusions live in `vitest.fast.config.ts`. Keeping the list executable avoids duplicating stale per-test claims in documentation.
+The exact scientific targets live in the crates' `Cargo.toml` files. Keeping the list executable avoids duplicating stale per-test claims in documentation.
 
-## Infrastructure note (vitest worker RPC)
+## Why the slow report tests stand alone
 
-Long **synchronous** solves block the worker event loop. An unbroken multi-solve stretch (>~5 min) starves vitest's RPC and kills the worker ("Timeout calling onTaskUpdate", remaining tests in the file lost). Multi-solve slow loops therefore `await setImmediate` between solves. Single solves up to ~3 min are fine. If you add a slow suite with serial solves, keep the yields.
+Each report regeneration is a single long computation. They are `#[ignore]`d so a plain `cargo test` never spends minutes on them, and they run on a thread pool inside the report generator (a solve that exceeds its wall-time limit is stopped cooperatively and reported as a stopped row with its partial histories; a solver error or panic is reported as a `failed` row). Run them in release mode; a debug build is several times slower.
