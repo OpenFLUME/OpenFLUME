@@ -4,6 +4,8 @@
 use openflume_app::state::store::Store;
 use openflume_core::config::decode_network_config;
 use openflume_core::schema::NetworkConfig;
+pub mod sweep_fixtures;
+
 use serde_json::{Value, json};
 
 pub fn decode(v: Value) -> NetworkConfig {
