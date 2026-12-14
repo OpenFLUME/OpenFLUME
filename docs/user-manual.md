@@ -76,7 +76,7 @@ CEA-coupled reacting junctions (steady or transient) support LOX/RP-1 and
 LOX/methane combustors, while the separate species-transport path supports
 transient ideal-gas chemistry.
 
-The steady-state solver uses a coupled Newton–Raphson method to simultaneously resolve mass and momentum residuals. In challenging convergence scenarios, it leverages an analytic Jacobian (computed via forward-mode automatic differentiation), trust-region dogleg globalization, and pseudo-transient continuation. Transient simulations use a fully implicit backward-Euler scheme, supporting both fixed and variable time steps. Advanced optional capabilities include lumped fluid inertia, trapped-gas cushions, multi-species advection with stiff Arrhenius kinetics, declarative logic registers, transient PID control, and parameter sweeps (from the command line and Python; the editor's Sweep tab is not yet ported to the 0.5.0 editor).
+The steady-state solver uses a coupled Newton–Raphson method to simultaneously resolve mass and momentum residuals. In challenging convergence scenarios, it leverages an analytic Jacobian (computed via forward-mode automatic differentiation), trust-region dogleg globalization, and pseudo-transient continuation. Transient simulations use a fully implicit backward-Euler scheme, supporting both fixed and variable time steps. Advanced optional capabilities include lumped fluid inertia, trapped-gas cushions, multi-species advection with stiff Arrhenius kinetics, declarative logic registers, transient PID control, and parameter sweeps (in the editor's Sweep tab, from the command line and from Python).
 
 Fourteen example problems ship with the program, spanning hand-checkable sanity
 cases, engineering applications, and published benchmarks.
@@ -352,7 +352,7 @@ convective heat arriving from a wall is positive.
 | Control and logic       | Registers, declarative logic rules, stop rules, transient PID controllers                                               |
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
-| Exploration             | Command line and Python parallel parameter sweeps (any number of parameters); editor sweep tab pending                   |
+| Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
 | Persistence             | `.fn` text save/load, autosave (local configuration directory or browser storage), 14 shipped examples                  |
 
 ## 1.6 Program Structure
@@ -2927,8 +2927,8 @@ all** writes every result channel. A transient export is a plottable table —
 time is the first column, each channel is its own column headed by its label
 and unit, and a channel with no finite sample at some instant leaves that cell
 blank rather than shifting the column. A steady export, having no time axis, is
-one row per channel. Every chart also exports itself as PNG, SVG, or CSV with
-the run's provenance in the footer.
+one row per channel. Every chart also exports itself as SVG or CSV with the
+run's provenance in the footer (PNG export is not available in 0.5.0).
 
 ## 6.9 Parameter Sweeps
 
