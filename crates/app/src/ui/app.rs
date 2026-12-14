@@ -60,6 +60,7 @@ pub struct StudioApp {
     repeat: Option<RepeatDialogState>,
     split: Option<SplitDialogState>,
     issues_open: bool,
+    about_open: bool,
     component_editor: Option<ComponentEditorState>,
     library_open: bool,
     library_notice: Option<String>,
@@ -108,6 +109,7 @@ impl StudioApp {
             repeat: None,
             split: None,
             issues_open: false,
+            about_open: false,
             component_editor: None,
             library_open: false,
             library_notice: None,
@@ -750,6 +752,15 @@ impl StudioApp {
                 ui.ctx()
                     .open_url(egui::OpenUrl::new_tab("https://openflume.github.io/"));
             }
+            if icon_button(
+                ui,
+                Icon::Info,
+                "About OpenFLUME — version, licence and credits",
+            )
+            .clicked()
+            {
+                self.about_open = true;
+            }
             ui.separator();
             self.run_controls(ui);
             let pill = health_pill(
@@ -1239,6 +1250,9 @@ impl eframe::App for StudioApp {
         }
         if self.issues_open && dialogs::issues(ctx, &mut self.store, &issues) {
             self.issues_open = false;
+        }
+        if self.about_open && dialogs::about(ctx) {
+            self.about_open = false;
         }
         if let Some(view) = self.model_view
             && !model_views::show(

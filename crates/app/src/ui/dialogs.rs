@@ -339,5 +339,42 @@ pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool
     close || m.should_close()
 }
 
+/// The About box's credit lines (also checked by the UI smoke test).
+pub const ABOUT_CREDITS: &[&str] = &[
+    "OpenFLUME is free software under the MIT licence.",
+    "Fluid properties: pure-Rust port of CoolProp's HEOS (MIT, Bell et al.).",
+    "Icons: Phosphor Icons (MIT).",
+    "Combustion tables: generated with NASA CEA.",
+];
+
+/// The About box: version, licence and credits.  Returns true when closed.
+pub fn about(ctx: &egui::Context) -> bool {
+    let mut close = false;
+    let m = Modal::new(Id::new("about-openflume"))
+        .frame(theme::dialog_frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.heading(format!("OpenFLUME {}", env!("CARGO_PKG_VERSION")));
+            ui.label(
+                RichText::new("Thermal-fluid network solver: steady and transient.")
+                    .color(theme::TEXT_2),
+            );
+            ui.add_space(6.0);
+            for line in ABOUT_CREDITS {
+                ui.label(*line);
+            }
+            ui.add_space(6.0);
+            ui.hyperlink_to(
+                "Source and licences",
+                "https://github.com/OpenFLUME/OpenFLUME",
+            );
+            ui.add_space(6.0);
+            if icon_text_button(ui, Icon::Close, "Close").clicked() {
+                close = true;
+            }
+        });
+    close || m.should_close()
+}
+
 #[allow(dead_code)]
 fn unused(_: &mut Ui, _: Selection) {}

@@ -556,3 +556,27 @@ fn the_solver_backend_is_prewarmed_once_after_the_first_frame() {
     h.run_steps(5);
     assert_eq!(count.get(), 1, "once, without a Run");
 }
+
+#[test]
+fn the_about_box_credits_coolprop() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(app_with(Store::in_memory()));
+    h.run_steps(2);
+    h.get_by_label("About OpenFLUME").click();
+    h.run_steps(2);
+    for line in openflume_app::ui::dialogs::ABOUT_CREDITS {
+        h.get_by_label(line);
+    }
+    assert!(
+        openflume_app::ui::dialogs::ABOUT_CREDITS
+            .iter()
+            .any(|l| l.contains("CoolProp") && l.contains("Bell et al."))
+    );
+    h.get_by_label(&format!("OpenFLUME {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label(&format!("OpenFLUME {}", env!("CARGO_PKG_VERSION")))
+            .is_none()
+    );
+}
