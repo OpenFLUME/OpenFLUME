@@ -52,17 +52,18 @@ canvas note and manual
 
 | Quantity           | OpenFLUME     | Deck          |
 | ------------------ | ------------- | ------------- |
-| Fill fraction      | 0.734         | 0.739         |
-| Tank pressure      | 59.63 psia    | 59.72 psia    |
-| Vapor temperature  | 47.78 R       | 47.387 R      |
-| Liquid temperature | 38.99 R       | 38.098 R      |
-| TVS flow           | 0.0518 lbm/hr | 0.0522 lbm/hr |
+| Fill fraction      | 0.733         | 0.739         |
+| Tank pressure      | 59.52 psia    | 59.72 psia    |
+| Vapor temperature  | 47.79 R       | 47.387 R      |
+| Liquid temperature | 38.88 R       | 38.098 R      |
+| TVS flow           | 0.0512 lbm/hr | 0.0522 lbm/hr |
 
-In 0.4.1 a dedicated test gated these values, the tank volume constraint (1e-9)
-and that tank pressure rises toward the source instead of collapsing. In 0.5.0
-the example is compared with the TypeScript-era result (agreement to 1e-7
-relative, `crates/core/tests/examples_golden.rs`); that dedicated test was not
-ported.
+A dedicated test (`crates/core/tests/lh2_storage_tank.rs`, ported from 0.4.1)
+gates these values against the deck (fill, temperatures and TVS flow within 5 %,
+pressure within 0.5 %), the tank volume constraint (1e-9) and that tank
+pressure rises toward the source instead of collapsing. The example is also
+compared with the TypeScript-era result (agreement to 1e-7 relative,
+`crates/core/tests/examples_golden.rs`).
 
 FLUINT's twinned tanks and moveable ties have no direct equivalent in
 OpenFLUME's schema, so the example **emulates** them with registers, logic

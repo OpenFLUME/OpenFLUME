@@ -250,7 +250,7 @@ Reproduces SINDA/FLUINT Sample Problem F (TVS): a no-vent fill of a half-full,
 saturated liquid-hydrogen tank from a 60 psia source. FLUINT's twinned tanks
 and moveable ties are **emulated** with registers, logic rules, and
 controllers, using real-fluid (CoolProp HEOS) properties read back from the solver. At 15
-minutes the note reports fill 73.4 % (deck 73.9 %) and pressure 59.63 psia
+minutes the note reports fill 73.3 % (deck 73.9 %) and pressure 59.52 psia
 (59.72). The vapor-cooled shield and internal heat exchanger are carried as
 thermal mass only, not as flow paths. Read the note on the example's canvas
 ([`examples/lh2-tank-no-vent-fill.fn`](../examples/lh2-tank-no-vent-fill.fn))

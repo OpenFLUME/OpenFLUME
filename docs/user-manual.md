@@ -3432,9 +3432,10 @@ superheat, and a condensing film on each subcooled dry wall segment sets the
 condensation rate.
 
 **Check.** At 15 minutes the model reproduces the reference deck within about
-1 %: fill fraction 73.4 % against 73.9, pressure 59.63 psia against 59.72, vapor
-temperature 47.8 R against 47.4, and thermodynamic-vent flow 0.0518 lbm/hr
-against 0.0522.
+2 %: fill fraction 73.3 % against 73.9, pressure 59.52 psia against 59.72, vapor
+temperature 47.8 R against 47.4, liquid temperature 38.9 R against 38.1, and
+thermodynamic-vent flow 0.0512 lbm/hr against 0.0522
+(`crates/core/tests/lh2_storage_tank.rs` prints and gates these).
 
 **Caveat.** The vapor-cooled shield and internal heat exchanger are carried as
 solid thermal mass but are not resolved as flow paths — their ducts run at
