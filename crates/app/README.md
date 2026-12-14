@@ -5,11 +5,13 @@ browser (wasm via trunk). It is the Rust port of `src/ui` (the React app); the
 behavioural specification is `docs/dev/ui-inventory.md` (referred to as "§n"
 below).
 
-**Status: Phase A.** The architecture, the UI-agnostic state and the model
-editor are done. Solving, results, charts, sweeps and run history are designed
-for (the store keeps the staleness and document-token hooks they need) but not
-implemented: the Run button is disabled and the Sweep and Results tabs are
-placeholders.
+**Status: Phases A and C.** The architecture, the UI-agnostic state, the model
+editor, the custom component library (with trust, authoring and import), the 3D
+physical-layout view and formula-field parity are done. Solving, results,
+charts, sweeps and run history are designed for (the store keeps the staleness
+and document-token hooks they need, and the run preflight and provenance hash
+are already in `state`) but not implemented: the Run button is disabled and the
+Sweep and Results tabs are placeholders.
 
 ```
 cargo run -p openflume-app                         # native
@@ -41,11 +43,15 @@ is valid) is unit-tested without a window.
 
 | Module | Role (TypeScript source) |
 | --- | --- |
-| `store/` | The document store (`store.ts`): `mod` (struct, boot, `commit_config`, invariants), `edit` (field edits), `structural` (add/remove/duplicate/repeat/split/group), `variants`, `session` (new/load/example, text sync), `view` (selection, tabs, view prefs), `place`, `clipboard`. |
+| `store/` | The document store (`store.ts`): `mod` (struct, boot, `commit_config`, invariants), `edit` (field edits), `structural` (add/remove/duplicate/repeat/split/group), `variants`, `session` (new/load/example, text sync), `view` (selection, tabs, view prefs, 3D view and camera), `place`, `clipboard`, `library` (library snapshot, library tools, embed / update-from-local). |
 | `canvas_geometry`, `canvas_layout`, `connection_geometry`, `connection_rules` | Shared sizes, snapping, layout normalisation, connect-handle sides, topology rules. |
 | `repeat_selection`, `formula_completion`, `formula_binding`, `fields` | Repeat/split analysis, formula completion and chips, JSON-round-trip component field access. |
 | `units`, `format`, `js_fmt` | Unit presets and conversion; the significant-figure formatter, with JavaScript number formatting reproduced exactly. |
 | `entity_summary`, `validation`, `palette`, `text_sync`, `zoom_tiers`, `workspace`, `schedule_parse`, `settings_json` | Hover cards, live validation / health pill / error → element matching, command list, text-view diagnostics, label density, tabs, clipboard schedule parsing, extensibility JSON. |
+| `component_library`, `component_trust`, `component_authoring`, `library_scan` | Custom components (§12): parsing, palette tool ids, embedding and drift (`componentLibrary.ts`); SHA-256 consent and the run preflight (`runPreflight.ts`); the structured authoring form that generates Rhai (`componentAuthoring.ts`); the scan bounds of `scripts/serve.ts`. |
+| `projection3d`, `physical_layout` | The orthographic camera and the schematic ↔ physical placement of the 3D view (`projection3d.ts`, `physicalLayout.ts`). |
+| `provenance` | `configHash` / SHA-256 / settings summary / provenance header lines (`provenance.ts`), bit-identical to the TypeScript hashes. |
+| `formula_chip_edit`, `formula_browser_layout` | Chip validity and atomic chip removal; the "Build a formula" popover placement (`FormulaExpressionEditor.tsx`, `formulaBrowserLayout.ts`). |
 | `examples`, `example_link`, `problem_templates` | Examples embedded with `include_str!` from `examples/*.fn` (indexed by `examples/index.json`), startup links, new-model templates. |
 | `persistence` | `Storage` trait, key names, `Prefs`. |
 
@@ -69,6 +75,8 @@ taken at save time.
 | | native (`cfg(not(wasm32)))` | web (`wasm32`) |
 | --- | --- | --- |
 | Storage | one JSON file per key in `<config dir>/OpenFLUME` (`$OPENFLUME_CONFIG_DIR` overrides), atomic temp-file + rename | `localStorage` |
+| Component library | a directory of `*.component.rhai` (`$LIBRARY_DIR`, else the folder chosen in the library window, else `library/components`), symlink-safe, bounded, exclusive create | the four bundled components (`include_str!`) plus the user's imported files in `localStorage` |
+| Import components | `rfd` multi-file dialog, files are created in the library directory | hidden multi-file `<input>`, files are stored in `localStorage` |
 | Save / Load | `rfd` dialogs | download / file upload |
 | Startup link | `--example <slug>` | `#example=<slug>` |
 
@@ -86,10 +94,12 @@ buffers). It implements `eframe::App`.
   status icons, hover cards, drag reorder).
 * `canvas/`: `scene` builds a plain description of what to draw from the
   config, `paint`/`glyphs` draw it, `mod` is the interaction state machine
-  (pan, zoom, move, marquee, connect), `overlays` has the rail, selection menu,
-  connect chooser, minimap and note editor.
+  (pan, zoom, move, marquee, connect, orbit), `overlays` has the rail, selection
+  menu, connect chooser, minimap and note editor, `physical` places the scene in
+  the 3D view and draws the axis triad and camera presets.
 * `inspector/`: contextual editor for every entity and component type;
   `widgets` holds the unit-aware number field, formula field, schedule editor.
+* `library`: the New-component dialog and the component library window.
 * `setup/`: Solver, Physics, Fluids, Species, Units, Extensibility.
 * `palette`, `dialogs`, `model_views`: command palette (Ctrl/Cmd+K), confirm /
   new-model / repeat / split / issues dialogs, Model Text and Model Table.
@@ -117,7 +127,8 @@ toolbar.
 9. Hover timing is matched in behaviour, not pixels.
 10. **`--example <slug>` replaces `#example=`** natively, with the same confirm
     over existing work.
-11. Companion component library: deferred (see below).
+11. **Companion component library: replaced by the platform library** (see
+    "Custom component library" below).
 12. **Results mirror**: deferred to the results phase.
 13. **Load is an undo step** but does not restore runs (there are none yet).
 
@@ -125,13 +136,77 @@ Other deliberate differences from the TypeScript app:
 
 * `remove_node` also removes a reacting junction attached to that node.
 * Formula fields are a text edit with an autocomplete popup (Ctrl+Space, Tab or
-  Enter accepts), a read-only chip strip and an `f(x)` browser window. The
-  atomic chip delete and explode of the React chip editor are not ported.
-  Completion offsets are byte offsets (the TypeScript used UTF-16).
+  Enter accepts), a read-only chip strip (a reference that does not match the
+  model is drawn red) and an `f(x)` browser window ("Model values" / "Functions"
+  tabs, sections per accessor, anchored under the field and draggable).
+  Backspace next to a reference (or Delete before it) removes the whole
+  reference atomically, and Ctrl+Z restores it (the text edit's own undo).
+  There is no chip *selection*, no double-click "explode" and no chip-editing
+  surface: the field shows the raw reference source, so there is nothing to
+  explode. Completion offsets are byte offsets (the TypeScript used UTF-16).
 * Unit choice is per quantity from the preferences; there is no per-field unit
   select.
 * egui's bundled fonts lack some symbols the React UI used (`ṁ`, `✕`, `⧉`); the
   UI uses plain-text equivalents.
+
+## Custom component library (§12)
+
+User components are Rhai scripts (`*.component.rhai`, `docs/usercode.md`).
+
+* **Discovery** reads metadata only: `compile_user_component` runs the script's
+  top level once inside the sandboxed engine (deterministic, bounded, no I/O);
+  `pressure_drop` / `heat` are never called. A malformed file is skipped and
+  reported in the library window, never hiding the rest. Two files with one key:
+  the first by path wins, the other is reported.
+* **Scan bounds** are the companion server's: 256 KiB per file, 256 files, 4 MiB
+  aggregate, applied in path order (UTF-16 code-unit order) so the same library
+  always yields the same listing and the same warnings. Native scans resolve
+  real paths and refuse symlink escapes and directory cycles.
+* **Palette**: every component is a tool (`userComponent:<key>`) in the Connect
+  menu's Custom group and in the connect chooser; picking one creates the
+  branch with the declared parameter defaults and embeds the source in the same
+  undo step. A tool whose component vanished is disarmed.
+* **Embedding and drift**: Save embeds each referenced library component that is
+  not already embedded into the saved file (the open model is not changed);
+  existing embedded source is never silently replaced. A branch whose embedded
+  copy differs from the library shows the drift notice with "Update to local
+  source" (re-embeds and keeps edited parameter values).
+* **Trust** (`component_trust`): consent is by **SHA-256 of the exact source
+  bytes**, remembered under `fluids-network-trusted-component-sources-v1`. An
+  embedded source is trusted when it equals the library copy, ships with the app
+  (a bundled library component or a bundled example), or was approved. Loading
+  a file with anything else asks "Trust embedded component code?" first. The
+  run preflight (`prepare_run_config`, for the run and sweep phases) blocks with
+  "Run blocked: embedded component code is not trusted (…)", embeds referenced
+  library components into its clone (or reports them for hash-pinned sweeps) and
+  validates; the input is never mutated.
+  *Deliberate difference:* bundled sources are also exempt at load time (the
+  TypeScript prompted for them on file load but not on run).
+* **Authoring** (the "+ Create custom component" chooser entry, "New
+  component…" in the Connect menu and the library window): the form generates
+  the Rhai source from metadata, a parameter JSON array and the bodies of
+  `pressure_drop(args)` / optional `heat(args)`. Bodies are checked by compiling
+  a wrapper (no evaluation; line numbers are relative to the body), then the
+  finished source is parsed exactly as the library parses it. The file is
+  `<slug>.component.rhai` (lower-case letters and digits joined by single
+  hyphens, at most 64 characters), created exclusively: an existing file or an
+  existing key is refused, never overwritten.
+* **Web**: the library is the four bundled components plus the user's imports
+  (stored in `localStorage`, same bounds); "Import…" adds `.component.rhai`
+  files after the same checks. Imports on a native build are created in the
+  library directory.
+
+## 3D view (§2.8)
+
+"3D view" in the rail projects the same model onto its physical `position`
+(metres): per-axis fallback to the schematic, inferred axes on the authored
+scale, orthographic camera with Iso / Front / Top / Side presets. A primary
+drag orbits (0.4° per pixel), middle / right drag pans, node dragging and the
+marquee are disabled, connect handles still work. Depth fades far elements and
+stacks near ones above. The view and the camera are session state in the store
+(never dirty the document); a new document resets the camera (a variant switch
+does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
+3D, as in the web build.
 
 ## Implemented and deferred, by inventory section
 
@@ -139,16 +214,17 @@ Other deliberate differences from the TypeScript app:
 | --- | --- | --- |
 | 1 | Shell: toolbar, outline, workspace tabs, command palette, health pill | done. Run is a disabled placeholder; Docs opens the site |
 | 2.1–2.7, 2.9, 2.10, 2.14, 2.16 | Canvas: rail, node placement, branch / conductor connect, selection and marquee, duplicate / repeat / split, labels and zoom tiers, notes, grid and snapping, subnetworks, hints, view options | done. Ghost ports in subnetwork tabs are parked within 220 px of the member centroid |
-| 2.8, 2.11–2.13 | 3D view, colour by result, time scrubber, inspect mode | deferred (need results / projection) |
+| 2.8 | 3D / physical layout view | done: toggle, presets, orbit, pan, triad, readout, depth fade |
+| 2.11–2.13 | Colour by result, time scrubber, inspect mode | deferred (need results) |
 | 2.15 | P&ID glyphs | simple painted glyphs for each component family |
-| 3 | Property editing: every entity and component type, multi-selection, unit-aware and formula fields, schedules, solid property specs, convection model | done. Reacting junctions are a read-only summary plus Remove. The component authoring dialog (§3.10) and its "Create custom component" entry are omitted |
+| 3 | Property editing: every entity and component type, multi-selection, unit-aware and formula fields, schedules, solid property specs, convection model | done. Reacting junctions are a read-only summary plus Remove. The component authoring dialog (§3.10) is done (see above); formula fields: see "Other deliberate differences" |
 | 4 | Model Text (bidirectional sync, line-attributed errors) and Model Table | done |
 | 5 | Setup: Solver, Physics, Fluids, Species, Units, Extensibility | done |
 | 6–8 | Running, Results, Sweeps | deferred; placeholders |
 | 9 | Variants: create, switch, rename, duplicate, delete, override marks, edits routed to the patch | done. Per-variant runs / sweeps are deferred |
-| 10 | Persistence, files, sessions | New / Load / Save `.fn`, autosave, document token, dirty tracking. Provenance hash, results mirror and run files are deferred |
+| 10 | Persistence, files, sessions | New / Load / Save `.fn`, autosave, document token, dirty tracking, the provenance hash and trusted-source storage. Results mirror and run files are deferred (need results) |
 | 11 | Examples, templates, links | done (`--example`, `#example=`) |
-| 12 | Custom component library | deferred |
+| 12 | Custom component library | done (see "Custom component library"); no companion server: the platform supplies the library |
 | 13 | Shortcuts | Ctrl/Cmd+K, Z, Shift+Z, D, S, `\`, Delete, copy/paste on the canvas; Run / cancel shortcuts arrive with the solver |
 | 14, 15 | Invariants and constants | state tests; constants live next to the code that uses them |
 
@@ -171,6 +247,11 @@ issue strings; real validation findings will appear once core implements it.
 | `canvas_geometry` | `canvasGeometry`, `canvasLayout`, `connectionRules`, `connectionGeometry` |
 | `examples`, `text_model` | `exampleLink`, `problemTemplates`, `examplesTextRoundTrip`, `textModelSync` |
 | `view_policy` | `scheduleParse`, `settingsJson`, `zoomTiers`, `workspaceLayout`, `canvasVisibility`, `componentRegistry`, command palette |
+| `component_library` | `componentLibrary.test.ts`, `componentAuthoring.test.ts`, `runPreflight.test.ts`, and the scan / create / file-name cases of `scripts/__tests__/serve.test.ts` (Rhai sources; limits and symlink behaviour kept), plus the store integration of library tools |
+| `library_fs` | the native `scanLibrary` / `createLibraryComponent` cases on a real directory (symlink escapes, cycles, limits, exclusive create) |
+| `provenance` | `provenance.test.ts`, plus a golden: every example's `config_hash`, `config_sha256` and settings summary equal the TypeScript app's (`tests/golden/config_hashes.json`, regenerated by `tests/golden/gen_config_hashes.mts`) |
+| `projection3d` | `projection3d.test.ts`, `physicalLayout.test.ts`, and the session-only store view state |
+| `formula_chips` | `formulaBrowserLayout.test.ts`, `isFormulaChipValid` of `formulaExpressionEditor.test.tsx`, the atomic chip-removal rule |
 | `shell_state` | `entitySummary`, live validation, health pill, error matching, clipboard, autosave and boot, `FileStorage` |
-| `ui_smoke` | the whole shell run headless through `egui_kittest` (every example, every inspector kind, every Setup section, palette, subnetwork tab, startup links) |
+| `ui_smoke` | the whole shell run headless through `egui_kittest` (every example, every inspector kind, every Setup section, palette, subnetwork tab, startup links), the library window and authoring dialog, load-time trust prompt, Save embedding, every example in the 3D view at every preset, the formula field's atomic Backspace and browser |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

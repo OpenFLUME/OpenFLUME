@@ -443,4 +443,4 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | `openflume-validation`     | `src/validation/*`, `scripts/*-report.ts`| wip — phase 1 done (all modules, solver-free logic, tests, goldens); phase 2: report generators + solver-dependent tests |
 | `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | todo |
 | `openflume-python`         | `python/`                                | todo   |
-| `openflume-app`            | `src/ui`, `src/App.tsx`                  | wip: phase A done (state, platform, model editor, Setup, text/table views, native + web builds); solve, results, sweeps, run history, 3D, component authoring pending. See `crates/app/README.md` |
+| `openflume-app`            | `src/ui`, `src/App.tsx`                  | wip: phases A + C done (state, platform, model editor, Setup, text/table views, native + web builds; component library + trust + authoring, 3D view, formula parity, provenance hash); solve, results, sweeps, run history pending. See `crates/app/README.md` |

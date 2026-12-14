@@ -415,3 +415,55 @@ mod formula_field {
         );
     }
 }
+
+mod save_embeds {
+    use super::*;
+    use openflume_core::schema::BranchComponent;
+
+    fn referencing(key: &str) -> Store {
+        let mut s = store();
+        s.update_branch("b1", |b| {
+            b.component = BranchComponent::UserComponent {
+                component: key.into(),
+                params: Some(Default::default()),
+                area: None,
+            };
+        });
+        s
+    }
+
+    #[test]
+    fn save_embeds_a_referenced_library_component_into_the_file_only() {
+        let platform = TestPlatform::default();
+        let saved = platform.saved.clone();
+        let mut app = StudioApp::with_store(Box::new(platform), referencing("example-resistance"));
+        app.save();
+        let saved = saved.borrow();
+        assert_eq!(saved.len(), 1, "banner: {}", app.banner_len());
+        assert!(saved[0].1.contains("componentLibrary"), "{}", saved[0].1);
+        assert!(saved[0].1.contains("example-resistance"));
+        // The open model is untouched (the TypeScript saved a clone too) and the
+        // save marks it clean.
+        assert!(app.store.config().component_library.is_none());
+        assert!(!app.store.dirty());
+    }
+
+    #[test]
+    fn save_is_blocked_by_a_reference_that_is_neither_embedded_nor_in_the_library() {
+        let platform = TestPlatform::default();
+        let saved = platform.saved.clone();
+        let mut app = StudioApp::with_store(Box::new(platform), referencing("nowhere"));
+        app.save();
+        assert!(saved.borrow().is_empty());
+        assert_eq!(app.banner_len(), 1);
+    }
+
+    #[test]
+    fn save_without_user_components_writes_the_canonical_text() {
+        let platform = TestPlatform::default();
+        let saved = platform.saved.clone();
+        let mut app = StudioApp::with_store(Box::new(platform), store());
+        app.save();
+        assert_eq!(saved.borrow()[0].1, app.store.model_text());
+    }
+}

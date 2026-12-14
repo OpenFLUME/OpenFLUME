@@ -16,7 +16,8 @@ use super::palette::{self, PaletteOutcome, PaletteState};
 use super::{inspector, setup, theme};
 use crate::platform::{OpenedFile, Platform, SaveOutcome};
 use crate::state::component_library::{
-    ComponentLibrary, local_component_tool_id, prepare_import, remove_stored_component,
+    ComponentLibrary, embed_referenced_components, local_component_tool_id, prepare_import,
+    remove_stored_component,
 };
 use crate::state::component_trust::{
     remember_component_source_trust, trust_prompt_message, untrusted_embedded_components,
@@ -323,12 +324,31 @@ impl StudioApp {
         self.library_open = true;
     }
 
-    fn save(&mut self) {
+    /// Save the model (`.fn`): the whole file, with every variant, and with each
+    /// referenced library component embedded so the saved file is
+    /// self-contained.  Embedded source already in the model is kept, never
+    /// silently replaced.  A reference that is neither embedded nor in the
+    /// library blocks the save.
+    pub fn save(&mut self) {
+        self.refresh_library();
         let snapshot = self.store.save_snapshot();
         let name = model_file_name(&self.store.config().meta.name);
-        // The file is the whole base network with every variant, not just the
-        // resolved variant.
-        match self.platform.save_model(&name, self.store.model_text()) {
+        let mut file = self.store.base().clone();
+        let unavailable = embed_referenced_components(&mut file, &self.store.library().components);
+        if !unavailable.is_empty() {
+            for key in unavailable {
+                self.banner.push(format!(
+                    "User component \"{key}\" is not embedded and is unavailable from the local component library."
+                ));
+            }
+            return;
+        }
+        let text = if file == *self.store.base() {
+            self.store.model_text().to_string()
+        } else {
+            openflume_core::text::serialize_text(&file)
+        };
+        match self.platform.save_model(&name, &text) {
             SaveOutcome::Saved(_) => self.store.mark_saved(snapshot),
             SaveOutcome::Cancelled => {}
             SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
