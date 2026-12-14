@@ -4,23 +4,37 @@ The extension surface has three levels: declarative branch models, sandboxed Rha
 
 ## Local Workflow
 
-```bash
-npm run serve
-```
+**Desktop app.** `cargo run -p openflume-app --release` reads a directory of
+component files: `$LIBRARY_DIR` if set, else the folder you choose in the
+library window, else `library/components/` under the working directory. It
+scans recursively for `*.component.rhai`; other files are ignored. Scans are
+bounded (256 KiB per file, 256 files, 4 MiB aggregate, applied in path order so
+the same library always yields the same listing), refuse symlink escapes and
+directory cycles, and report skipped or malformed files as warnings in the
+library window without hiding the rest. Each file is a self-contained
+[Rhai](https://rhai.rs) script with no imports or exports that declares a
+`metadata` map and a `pressure_drop(args)` function. Subdirectories are allowed.
+`metadata.name`, not the path, is the key used by network branches. Discovery
+runs only the script's top level (the `metadata` declaration), never
+`pressure_drop` or `heat`.
 
-This builds the app and starts the local companion server, normally at
-[http://127.0.0.1:4174/](http://127.0.0.1:4174/). Use `npm run serve:dist` to serve an existing build.
+**Web build.** There is no file system, so the library is the four bundled
+components below plus the `.component.rhai` files you import in the library
+window (stored in the browser's local storage, with the same bounds and checks).
 
-Alternatively, for UI development with hot-module reload, run the companion
-server in one terminal (`npx tsx scripts/serve.ts`, or `npm run serve:dist`
-if you also want it to serve a build) and `npm run dev` in another, then open
-[http://localhost:5173/](http://localhost:5173/). The Vite config proxies `/api` to the companion
-server on port 4174, so both must be running for the component library to
-load in dev mode.
+The left sidebar has a dedicated **Custom components** section. Use **New
+component** to open the structured authoring form: enter metadata, parameter
+definitions, and the bodies of `pressure_drop(args)` and optional `heat(args)`.
+The app checks the generated source (it compiles it without evaluating it) and
+previews it, then creates `<slug>.component.rhai` (lower-case letters and digits
+joined by single hyphens, at most 64 characters) exclusively: an existing file or
+an existing key is refused, never overwritten. Newly created components appear as
+named palette tools and are activated immediately. Connect two nodes to place an
+instance with the declared parameter defaults.
 
-The server exposes `GET /api/library` and recursively scans `library/components/` (or `LIBRARY_DIR`) for `*.component.rhai`. Other files are ignored. Scans are bounded (256 KiB per file, 256 files, 4 MiB aggregate). Skipped files are listed in an optional `warnings` array on the response. Each file is a self-contained [Rhai](https://rhai.rs) script with no imports or exports that declares a `metadata` map and a `pressure_drop(args)` function. Subdirectories are allowed. `metadata.name`, not the path, is the key used by network branches.
-
-The left sidebar has a dedicated **Custom components** section. Use **New component** to open the structured authoring form: enter metadata, parameter definitions, and the bodies of `pressure_drop(args)` and optional `heat(args)`. The app validates and previews the generated source, then asks the companion server to create the `.component.rhai` file. Newly created components appear as named palette tools and are activated immediately. Connect two nodes to place an instance with the declared parameter defaults. The server refuses to overwrite an existing file.
+**Command line.** `openflume serve` serves the web build and the same library
+directory over `GET /api/library` and `POST /api/library/components` with the
+same bounds, for scripts and other clients (see [cli.md](cli.md#serve)).
 
 ## Declarative Components
 
@@ -157,8 +171,8 @@ evaluated with `args` in scope that yields the pressure drop, for example
 
 ## Library Examples
 
-Four user components ship under `library/components/` (discovered by
-`npm run serve`) and are also embedded in the built-in _Extension_ examples
+Four user components ship under `library/components/` (discovered by the
+desktop app, and bundled into the web build) and are also embedded in the built-in _Extension_ examples
 so they run self-contained from the Examples dropdown. Ordered from simplest
 to most advanced:
 
@@ -213,7 +227,7 @@ Expressions support numeric and quoted string literals; `+ - * / % ^`;
 comparisons `< <= > >= == !=`; `&& || !`; ternary `?:`; calls; and safe own
 property access. `^` is exponentiation. Built-ins are `min`, `max`, `abs`,
 `sqrt`, `exp`, `log`, `sin`, `cos`, `tanh`, `clamp`, `smoothstep`, and `pi`.
-There are no assignments, arrays, arbitrary JavaScript, or dynamic property
+There are no assignments, arrays, arbitrary code, or dynamic property
 indexing.
 
 The event scope can include `t`, `dt`, `iter`, and `residual`, plus:
