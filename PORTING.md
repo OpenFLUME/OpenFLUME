@@ -453,10 +453,12 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   `3.6e-14 %`: different last-digit rounding of an iterative solve; the gates they belong to are 1e-6…1e-3) and (b)
   wall-clock statements (thermal sweep "about 26 s" → "5 s"; MRS solve-time column and "187.5 s of solver time" → 52.6 s).
   No gate flipped, no number outside its stated tolerance. Figures: markup identical, coordinates within 7e-11 px (worst
-  2.3e-5 px). **Chilldown**: the 4 saturated-LN₂ and 5 LH₂ (saturated and subcooled) rows, the traces of the saturated and
-  LH₂ runs and every statistic that does not involve subcooled LN₂ agree to ≤ 0.1 percentage point (± one printed digit); the
+  2.3e-5 px). **Chilldown** (baseline: the published v0.4.1 report; every changed cell is listed in
+  `docs/validation/chilldown-port-changes.md`): the saturated-LN₂ and saturated-LH₂ rows agree to the printed digit; subcooled
+  LH₂ 86.73 psia moved (K = 5: −16.8 % → −19.4 %, Fig. 5 RMSE 63.1 → 63.8 K; not investigated); the
   **subcooled-LN₂ rows differ** (FINDING 1 below), which also changes a few summary sentences (mean absolute error of the
-  N = 30 subset 22.9 % → 26.2 %, no TS "timed out" solve, different stalled-step counts, "the converged solves" list). The
+  N = 30 subset 25.5 % → 26.2 % against v0.4.1; the 22.9 % figure is from an unarchived fresh TS run and is not reproducible
+  from the repo; the v0.4.1 "timed out" solve now finishes, different stalled-step counts, "the converged solves" list). The
   solver-driven test cases of the validation crate pass (the shelf rows are report content, not a CI gate).
 - **FINDING 1 — subcooled-LN₂ chilldown is a bifurcation, not a port bug (evidence, not proof).** For `subLN2-P61.74`, N = 3,
   Δt = 5 s the TypeScript solver and the Rust solver, given the *identical* configuration (config JSON dumped from the TS
@@ -500,7 +502,8 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   2. **Rust vs TS**: pooled over |ε| ≥ 1e-13 (111 solves each) TS 188.52 ± 13.08 s [144.60, 215.68], Rust 188.42 ± 12.08 s
      [144.60, 215.68], quantiles (0/10/25/50/75/90/100 %) TS 144.6/178.0/179.3/184.7/200.0/206.3/215.7, Rust
      144.6/178.3/179.4/184.7/195.3/206.4/215.7; two-sample Kolmogorov–Smirnov D = 0.063 (n = 111 + 111; the 5 % critical value is
-     0.18): indistinguishable. At **equal** ε the two solvers agree to < 0.01 s in only 0–50 % of the cases per decade (they
+     0.18): no detectable difference (KS cannot detect D below about 0.18–0.25 at these n; a paired TOST at ±0.8 s does not
+     show equivalence, see `crates/validation/tests/chill_sensitivity_ensemble.rs`). At **equal** ε the two solvers agree to < 0.01 s in only 0–50 % of the cases per decade (they
      agree to 1e-10 s when both stay on a branch, e.g. ε = 1e-11), and differ by up to 30 s otherwise. The unperturbed TS−Rust
      difference of 0.34 s is inside the ±0.8 s spread that a 1e-15 perturbation causes in TS alone. Rust: one of the 137
      perturbed solves accepted a stalled step (TS: none); no solve failed to find a knee.
@@ -551,8 +554,8 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
      ε = 1e-10 in both solvers and then splits at 1e-9 (sd 25 s); the 49.97 row moves by 32 s already at ε = 1e-15 (its ε = 0 solve sits on an
      isolated 220.04 s branch; most perturbed solves land on 252.7 s); 74.97 and 86.73 psia behave like 61.74 (a ≈ ±1 s noise plateau, then
      branches; 86.73 mostly stays within ±1 s of 133.2 s with occasional excursions to 165–177 s). In **every** row the TS−Rust
-     difference at ε = 0 (≤ 0.34 s) lies inside the TS-only spread caused by a 1e-15 perturbation, the two ensembles are
-     statistically indistinguishable, and the **sign** of the error is robust (all perturbed solves late). Not covered:
+     difference at ε = 0 (≤ 0.34 s) lies inside the TS-only spread caused by a 1e-15 perturbation, the two ensembles
+     show no detectable difference (KS D = 0.06–0.11, p ≥ 0.89; equivalence at ±0.8 s not shown, would need ±1.5–3.7 s), and the **sign** of the error is robust (all perturbed solves late). Not covered:
      the N = 30 and Δt-halved rows of the report's refinement tables (a TS N = 30 solve takes several minutes; they share the
      same mechanism, and the report already flags their stalled steps).
   5. **Proposed report wording / statistics.** Conclusion: PROOF that the TypeScript solver alone is that sensitive (item 1:
