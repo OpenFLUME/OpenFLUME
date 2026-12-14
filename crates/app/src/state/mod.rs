@@ -43,6 +43,7 @@ pub mod provenance;
 pub mod repeat_selection;
 pub mod result_plots;
 pub mod result_tables;
+pub mod run_controller;
 pub mod run_diary_session;
 pub mod run_discard;
 pub mod run_history;
