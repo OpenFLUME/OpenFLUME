@@ -77,6 +77,60 @@ impl TransientOptions<'_> {
     }
 }
 
+/// Upper bound on the fixed-stepping step count `round(endTime / dt)`.
+///
+/// The TypeScript had no limit: a JS array grows lazily and an absurd ratio
+/// simply ran (or hung the tab).  Here an unbounded count reached
+/// `Vec::with_capacity` and aborted the process on a failed allocation, and
+/// even below that the run is not useful: every step records at least the
+/// step statistics plus ~12 f64 per node and ~7 per branch, so the smallest
+/// network (one interior node, one branch) keeps ≳ 200 B per step and 10⁷
+/// steps is already ≳ 2 GB of history and hours of Newton solves.  Ten
+/// million is three orders of magnitude above the longest shipped example
+/// (2 400 steps) and the validation suites, so it only rejects inputs that
+/// could not complete anyway.  Adaptive stepping has no such count and is
+/// not limited.
+pub const MAX_TRANSIENT_STEPS: usize = 10_000_000;
+
+/// Initial capacity reserved for the per-step statistic arrays.  Capping the
+/// reservation keeps a large-but-legal run from committing memory up front;
+/// beyond this the arrays grow geometrically as steps are accepted.
+const STEP_RESERVE_CAP: usize = 1 << 16;
+
+/// Why `settings.endTime / settings.dt` is not a usable fixed step count.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum TransientStepCountError {
+    #[error(
+        "settings.endTime and settings.dt must be finite (got endTime = {end_time}, dt = {dt})"
+    )]
+    NonFinite { end_time: f64, dt: f64 },
+    #[error(
+        "settings.endTime / settings.dt gives {steps:e} fixed time steps, more than the limit of \
+         {max}; increase settings.dt, shorten settings.endTime, or use adaptive time stepping",
+        max = MAX_TRANSIENT_STEPS
+    )]
+    TooMany { steps: f64 },
+}
+
+/// The number of fixed steps `round(endTime / dt)` (`fixedStepping.ts`),
+/// rejected when it is not finite or exceeds [`MAX_TRANSIENT_STEPS`].
+/// Callers have already checked `dt > 0` and `endTime > 0`.
+pub fn fixed_step_count(end_time: f64, dt: f64) -> Result<usize, TransientStepCountError> {
+    if !end_time.is_finite() || !dt.is_finite() {
+        return Err(TransientStepCountError::NonFinite { end_time, dt });
+    }
+    let steps = js_round(end_time / dt);
+    if !steps.is_finite() {
+        return Err(TransientStepCountError::NonFinite { end_time, dt });
+    }
+    if steps > MAX_TRANSIENT_STEPS as f64 {
+        return Err(TransientStepCountError::TooMany { steps });
+    }
+    // steps ≤ MAX_TRANSIENT_STEPS and finite here, so the cast is exact (a
+    // negative ratio, which validation rejects, saturates to zero steps).
+    Ok(steps as usize)
+}
+
 fn logic_err(e: impl std::fmt::Display) -> SolverError {
     SolverError::msg(e.to_string())
 }
@@ -249,8 +303,8 @@ fn run_fixed(
             ));
         }
     };
+    let steps = fixed_step_count(end_time, dt)?;
     let mut run = Run::prepare(config)?;
-    let steps = js_round(end_time / dt) as usize;
     let progress_interval = options
         .progress_interval
         .unwrap_or_else(|| (((steps as f64) / 200.0).floor() as usize).max(1));
@@ -270,10 +324,11 @@ fn run_fixed(
     }
 
     let mut all_converged = true;
-    let mut step_residuals = Vec::with_capacity(steps);
-    let mut step_residuals_scaled = Vec::with_capacity(steps);
-    let mut step_newton = Vec::with_capacity(steps);
-    let mut step_outer = Vec::with_capacity(steps);
+    let reserve = steps.min(STEP_RESERVE_CAP);
+    let mut step_residuals = Vec::with_capacity(reserve);
+    let mut step_residuals_scaled = Vec::with_capacity(reserve);
+    let mut step_newton = Vec::with_capacity(reserve);
+    let mut step_outer = Vec::with_capacity(reserve);
     let mut outer_cap_steps = 0u32;
     let cancel = options.cancel.clone();
 
@@ -491,8 +546,11 @@ fn run_adaptive(
     let progress_interval = options
         .progress_interval
         .unwrap_or_else(|| ((end_time / (current_dt * 200.0)).floor() as usize).max(1));
-    // `t` accumulates the accepted dts and can sit a few ulps short of
-    // endTime after the final step; that residue is not one more step.
+    // `t` accumulates the accepted dts, so after the step that lands on
+    // endTime it can sit a few ulps short of it (0.49999999999999994 for 0.5).
+    // Treating that residue as "one more step" would attempt a ~1e-16 s step,
+    // which a stiff momentum row (fluid inertia: (L/A)·Δṁ/dt) cannot converge
+    // — and the run would be reported unconverged at its own end time.
     let t_eps = 1e-12 * js_max(end_time, 1.0);
     let reached_end = |t: f64| end_time - t <= t_eps;
 
@@ -615,7 +673,10 @@ fn run_adaptive(
             advance_stateful_components(&mut run.ctx, &s2, dt / 2.0, t + dt);
             let components2 = stateful_component_state(&run.ctx);
 
-            // Error estimate: weighted RMS over every DYNAMIC state.
+            // Error estimate: weighted RMS over every DYNAMIC state — internal-node
+            // P and T (or h for enthalpy-state fluids), solid T, the mass flow of
+            // branches with fluid inertia (an ODE state, not an algebraic result),
+            // and the components' own integrated state.
             let ctx = &run.ctx;
             let mut sum_sq = 0.0;
             let mut n_vars = 0usize;
@@ -722,6 +783,13 @@ fn run_adaptive(
 
         t += dt;
         stats.accepted += 1;
+        // darrHartwig + ttWf: the step was ACCEPTED (state = s2) — commit the
+        // accepted-step correlation states exactly once per accepted step, with
+        // the accepted dt.  Rejected trial steps (the candidate loop above)
+        // never reach this call, so their proposals never touch the committed
+        // state.  The fluid-front commit receives the accepted HALF-step state
+        // as well: its two-substep update follows the accepted trajectory
+        // (update_fluid_front_states has the rationale).
         if certified_accepted {
             let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
             run.history.record_tt_wf(s);

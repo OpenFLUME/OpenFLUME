@@ -243,3 +243,232 @@ mod sandbox_confinement {
         assert_eq!(v, [3.0, 3.0, 3.0]);
     }
 }
+
+/// Fluid-call cap and cooperative cancellation (review of PR #70: a loop of
+/// uncached fluid calls counted one operation each and could stall a solve).
+mod fluid_calls_and_cancellation {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use openflume_core::dual::Dual;
+    use openflume_core::fluids::{
+        FluidCapabilities, FluidModel, FluidResult, IncompressibleLiquid, PHState,
+    };
+    use openflume_core::solver::CancelToken;
+    use openflume_core::usercode::sandbox::{
+        MAX_FLUID_CALLS, UserCodeErrorKind, enter_cancel_scope,
+    };
+
+    /// Water whose `density` takes `delay` per call: stands in for an
+    /// uncached EOS flash with a deterministic cost.
+    #[derive(Debug)]
+    struct SlowFluid {
+        inner: IncompressibleLiquid,
+        delay: Duration,
+    }
+
+    macro_rules! delegate {
+        ($($name:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {
+            $(fn $name(&self, $($a: $t),*) -> $r { self.inner.$name($($a),*) })*
+        };
+    }
+
+    impl FluidModel for SlowFluid {
+        fn density(&self, p: f64, t: f64) -> FluidResult<f64> {
+            std::thread::sleep(self.delay);
+            self.inner.density(p, t)
+        }
+        fn density_dual(&self, p: Dual, t: f64) -> FluidResult<Dual> {
+            self.inner.density_dual(p, t)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        delegate! {
+            capabilities() -> FluidCapabilities;
+            viscosity(p: f64, t: f64) -> FluidResult<f64>;
+            cp(p: f64, t: f64) -> FluidResult<f64>;
+            cv(p: f64, t: f64) -> FluidResult<f64>;
+            enthalpy(p: f64, t: f64) -> FluidResult<f64>;
+            internal_energy(p: f64, t: f64) -> FluidResult<f64>;
+            temperature_from_enthalpy(p: f64, h: f64) -> FluidResult<f64>;
+            temperature_from_internal_energy(p: f64, u: f64) -> FluidResult<f64>;
+            saturation_temperature(p: f64) -> FluidResult<f64>;
+            h_sat_liquid(p: f64) -> FluidResult<f64>;
+            h_sat_vapor(p: f64) -> FluidResult<f64>;
+            rho_sat_liquid(p: f64) -> FluidResult<f64>;
+            rho_sat_vapor(p: f64) -> FluidResult<f64>;
+            critical_pressure() -> f64;
+            critical_temperature() -> f64;
+            state_ph(p: f64, h: f64) -> FluidResult<PHState>;
+            enthalpy_pt(p: f64, t: f64) -> FluidResult<f64>;
+            enthalpy_pq(p: f64, q: f64) -> FluidResult<f64>;
+            internal_energy_ph(p: f64, h: f64) -> FluidResult<f64>;
+            enthalpy_from_internal_energy(p: f64, u: f64) -> FluidResult<f64>;
+        }
+    }
+
+    fn fluid(delay: Duration) -> Arc<dyn FluidModel> {
+        Arc::new(SlowFluid {
+            inner: IncompressibleLiquid::new(1000.0, 1e-3, 4180.0),
+            delay,
+        })
+    }
+
+    const LOOP_FOREVER: &str = r#"
+const metadata = #{ name: "spin" };
+fn pressure_drop(args) {
+    let s = 0.0;
+    loop { s += args.fluid.density(1.0e5 + s, 300.0); }
+    s
+}
+"#;
+
+    fn args<'a>(
+        p: &'a IndexMap<String, f64>,
+        f: &'a Arc<dyn FluidModel>,
+    ) -> UserPressureDropArgs<'a> {
+        UserPressureDropArgs {
+            fluid: Some(f),
+            ..pd_args(p, 1.0, Some(1e-4))
+        }
+    }
+
+    #[test]
+    fn an_endless_loop_of_fluid_calls_stops_at_the_call_cap() {
+        let def = compile_user_component(LOOP_FOREVER, "lib/spin").unwrap();
+        let (p, f) = (IndexMap::new(), fluid(Duration::ZERO));
+        let err = def.pressure_drop(&args(&p, &f), "lib/spin").unwrap_err();
+        assert_eq!(err.kind, UserCodeErrorKind::FluidCallLimit, "{err}");
+        assert_eq!(err.phase, UserCodePhase::Evaluate);
+        assert!(
+            err.message.contains(&MAX_FLUID_CALLS.to_string()),
+            "{}",
+            err.message
+        );
+        // The counter is per invocation: a well-behaved call afterwards runs.
+        let ok = compile_user_component(
+            "const metadata = #{ name: \"one\" };\nfn pressure_drop(args) { args.fluid.density(1.0e5, 300.0) }",
+            "lib/one",
+        )
+        .unwrap();
+        close(ok.pressure_drop(&args(&p, &f), "lib/one").unwrap(), 1000.0);
+    }
+
+    #[test]
+    fn a_cancel_during_a_script_aborts_it_promptly() {
+        // 1 ms per call: uncancelled, the invocation would run to the cap
+        // (MAX_FLUID_CALLS × 1 ms = 10 s).
+        let def = compile_user_component(LOOP_FOREVER, "lib/spin").unwrap();
+        let (p, f) = (IndexMap::new(), fluid(Duration::from_millis(1)));
+        let token = CancelToken::new();
+        let _scope = enter_cancel_scope(Some(&token));
+        let canceller = {
+            let token = token.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                token.cancel();
+            })
+        };
+        let started = Instant::now();
+        let err = def.pressure_drop(&args(&p, &f), "lib/spin").unwrap_err();
+        let elapsed = started.elapsed();
+        canceller.join().unwrap();
+        assert_eq!(err.kind, UserCodeErrorKind::Cancelled, "{err}");
+        assert!(elapsed < Duration::from_secs(2), "took {elapsed:?}");
+    }
+
+    #[test]
+    fn a_cancelled_scope_also_stops_pure_arithmetic_loops() {
+        let def = compile_user_component(
+            "const metadata = #{ name: \"busy\" };\nfn pressure_drop(args) { let i = 0; loop { i += 1; } }",
+            "lib/busy",
+        )
+        .unwrap();
+        let p = IndexMap::new();
+        let token = CancelToken::new();
+        token.cancel();
+        let err = {
+            let _scope = enter_cancel_scope(Some(&token));
+            def.pressure_drop(&pd_args(&p, 1.0, None), "lib/busy")
+                .unwrap_err()
+        };
+        assert_eq!(err.kind, UserCodeErrorKind::Cancelled, "{err}");
+        // Outside the scope the same loop hits the operation limit instead.
+        let err = def
+            .pressure_drop(&pd_args(&p, 1.0, None), "lib/busy")
+            .unwrap_err();
+        assert_eq!(err.kind, UserCodeErrorKind::Script, "{err}");
+    }
+}
+
+/// The solver hands its cancel token to user scripts: a Ctrl-C (CLI),
+/// KeyboardInterrupt (Python) or Stop (app) interrupts a script that is
+/// grinding through uncached EOS flashes instead of waiting for it.
+mod solve_cancellation_reaches_scripts {
+    use std::time::{Duration, Instant};
+
+    use openflume_core::config::decode_network_config;
+    use openflume_core::solver::{CancelToken, SteadyOptions, solve_steady};
+    use serde_json::json;
+
+    /// Up to MAX_FLUID_CALLS − 1 distinct (uncached) Nitrogen flashes per
+    /// call, then a plain K-resistance law.
+    const GRIND: &str = r#"
+        const metadata = #{ name: "grind" };
+        fn pressure_drop(args) {
+            let s = 0.0;
+            if args.fluid != () {
+                for i in 0..9999 { s += args.fluid.density(1.0e5 + i * 7.3 + args.mdot, 300.0); }
+            }
+            8.0 * args.mdot * abs(args.mdot) / (2.0 * args.rho * 1.0e-4) + 0.0 * s
+        }
+    "#;
+
+    #[test]
+    fn a_cancel_interrupts_a_script_inside_a_solve() {
+        let c = decode_network_config(&json!({
+            "meta": { "name": "grind", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 100, "relaxation": 0.9 },
+            "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 200000, "temperature": 300 },
+                { "id": "M", "type": "internal", "x": 1, "y": 0, "pressure": 150000, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 2, "y": 0, "pressure": 100000, "temperature": 300 }
+            ],
+            "branches": [
+                { "id": "u1", "from": "A", "to": "M", "component": { "type": "userComponent", "component": "grind" } },
+                { "id": "u2", "from": "M", "to": "B", "component": { "type": "userComponent", "component": "grind" } }
+            ],
+            "componentLibrary": { "grind": { "code": GRIND } }
+        }))
+        .unwrap();
+        let token = CancelToken::new();
+        let canceller = {
+            let token = token.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                token.cancel();
+            })
+        };
+        let started = Instant::now();
+        let res = solve_steady(
+            &c,
+            SteadyOptions {
+                cancel: Some(token),
+                ..Default::default()
+            },
+        );
+        let elapsed = started.elapsed();
+        canceller.join().unwrap();
+        // Every residual and FD Jacobian column costs ~10⁴ flashes per
+        // branch, so an uncancelled solve keeps grinding.  The bound is loose
+        // for CI; the mid-invocation interruption itself is pinned
+        // deterministically by `a_cancel_during_a_script_aborts_it_promptly`.
+        assert!(elapsed < Duration::from_secs(2), "took {elapsed:?}");
+        let res = res.expect("a cancelled solve returns its partial result");
+        assert_eq!(res.aborted, Some(true));
+        assert!(!res.converged);
+    }
+}

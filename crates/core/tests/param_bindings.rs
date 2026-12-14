@@ -631,7 +631,7 @@ mod validate_network_with_bindings {
 }
 
 /* ------------------------------------------------------------------ */
-/* Solver integration (pending solver / transient)                     */
+/* Solver integration (steady and transient)                          */
 /* ------------------------------------------------------------------ */
 
 mod solver_equivalence {

@@ -17,6 +17,23 @@ use openflume_core::validate::references::validate_references;
 use openflume_core::validate::validate_network;
 use serde_json::Value;
 
+/// Messages of validation rules the TypeScript does not have.  They are
+/// removed before the TS comparison, and the cases they fire in are pinned
+/// below so the deviation stays explicit.
+///
+/// * The fixed-stepping step-count limit (`transient::MAX_TRANSIENT_STEPS`):
+///   the TS let `Math.round(endTime / dt)` grow a JS array until the tab hung;
+///   the port rejects it instead of aborting on a failed allocation.
+const RUST_ONLY_RULE_PREFIXES: [&str; 3] = [
+    "settings.endTime / settings.dt gives ",
+    "settings.endTime and settings.dt must be finite",
+    "settings.endTime must be finite",
+];
+
+/// Corpus cases in which a [`RUST_ONLY_RULE_PREFIXES`] rule fires: a seeded
+/// `dt = 1e-12` on a 5 s run (5e12 steps).
+const RUST_ONLY_RULE_CASES: [&str; 1] = ["tests/fixtures/examples/02-tank-blowdown.fn mutation 7"];
+
 fn apply_op(root: &mut Value, op: &Value) {
     let path = op["path"].as_array().expect("path");
     let (last, parent) = path.split_last().expect("non-empty path");
@@ -91,6 +108,7 @@ fn matches_the_typescript_issue_lists_exactly() {
     let mut mismatches: Vec<String> = Vec::new();
     let mut undecodable: Vec<String> = Vec::new();
     let mut with_errors = 0usize;
+    let mut rust_only: Vec<String> = Vec::new();
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let base = case["base"].as_str().unwrap();
@@ -114,7 +132,12 @@ fn matches_the_typescript_issue_lists_exactly() {
                 continue;
             }
         };
-        let got = validate_network(&config);
+        let mut got = validate_network(&config);
+        let before = got.len();
+        got.retain(|m| !RUST_ONLY_RULE_PREFIXES.iter().any(|p| m.starts_with(p)));
+        if got.len() != before {
+            rust_only.push(name.to_string());
+        }
         if !got.is_empty() {
             with_errors += 1;
         }
@@ -130,6 +153,10 @@ fn matches_the_typescript_issue_lists_exactly() {
         mismatches.len(),
         cases.len(),
         mismatches.join("\n")
+    );
+    assert_eq!(
+        rust_only, RUST_ONLY_RULE_CASES,
+        "Rust-only validation rules fired in unexpected cases"
     );
     // The Rust decoder is stricter than the TypeScript one (it rejects a
     // missing required field or an unknown field that TypeScript lets

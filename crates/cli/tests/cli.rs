@@ -233,6 +233,69 @@ fn solve_refuses_an_invalid_model_with_exit_2() {
     assert!(out.stdout.is_empty());
 }
 
+/// A real fluid without a viscosity model runs on the μ = 0 fallback; the
+/// model is valid, but `validate` and `solve` say so.
+#[test]
+fn a_fluid_without_a_viscosity_model_is_valid_with_a_warning() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/tests/golden/builders/nitrous-oxide-cavitating-venturi-steady.fn"
+    );
+    let out = run(&["validate", model]);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert!(
+        out.stderr.contains("warning:") && out.stderr.contains("no viscosity model"),
+        "stderr: {}",
+        out.stderr
+    );
+    let j = run(&["validate", model, "--json"]);
+    assert_eq!(j.code, 0);
+    let v: Value = serde_json::from_str(&j.stdout).unwrap();
+    assert_eq!(v["valid"], true);
+    assert_eq!(v["warnings"].as_array().unwrap().len(), 1);
+    // Models without the problem keep the old JSON shape.
+    let ok: Value =
+        serde_json::from_str(&run(&["validate", "example:tank-blowdown", "--json"]).stdout)
+            .unwrap();
+    assert!(ok.get("warnings").is_none());
+
+    let solved = run(&["solve", model]);
+    assert!(
+        solved.stderr.contains("no viscosity model"),
+        "stderr: {}",
+        solved.stderr
+    );
+    let quiet = run(&["solve", model, "-q"]);
+    assert!(
+        !quiet.stderr.contains("warning:"),
+        "stderr: {}",
+        quiet.stderr
+    );
+}
+
+/// A huge `endTime / dt` used to abort the process on a failed allocation
+/// ("memory allocation of 8000000000000000000 bytes failed"); it is now a
+/// validation error.
+#[test]
+fn an_excessive_transient_step_count_is_a_validation_error_with_exit_2() {
+    let out = run(&[
+        "solve",
+        "example:tank-blowdown",
+        "--set",
+        "settings.endTime=1e12",
+        "--set",
+        "settings.dt=1e-6",
+        "-q",
+    ]);
+    assert_eq!(out.code, 2, "stderr: {}", out.stderr);
+    assert!(out.stdout.is_empty());
+    assert!(
+        out.stderr.contains("more than the limit of 10000000"),
+        "stderr: {}",
+        out.stderr
+    );
+}
+
 #[test]
 fn unreadable_and_unparsable_input_exit_2() {
     assert_eq!(run(&["solve", "/definitely/not/here.fn"]).code, 2);

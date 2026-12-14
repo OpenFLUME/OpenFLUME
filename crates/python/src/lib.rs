@@ -118,7 +118,7 @@ fn solver_error(py: Python<'_>, e: &SolverError) -> PyErr {
     let kind = match e {
         SolverError::Fluid(_) => "FluidError",
         SolverError::Component(_) => "ComponentError",
-        SolverError::Message(_) => "SolverError",
+        SolverError::TransientSteps(_) | SolverError::Message(_) => "SolverError",
     };
     core_error(py, kind, e.to_string())
 }

@@ -45,6 +45,8 @@ pub enum SolverError {
     Fluid(#[from] FluidError),
     #[error(transparent)]
     Component(#[from] ComponentError),
+    #[error(transparent)]
+    TransientSteps(#[from] crate::transient::TransientStepCountError),
     #[error("{0}")]
     Message(String),
 }

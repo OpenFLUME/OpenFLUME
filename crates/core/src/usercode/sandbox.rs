@@ -57,7 +57,22 @@
 //!
 //! Runtime invocation wraps script errors and non-finite outputs in
 //! [`UserCodeError`] carrying the source id and lifecycle phase.
+//!
+//! # Fluid calls and cancellation
+//!
+//! The operation limit does not bound wall time on its own: a fluid-property
+//! method counts as ONE Rhai operation but runs a full equation-of-state
+//! flash (tens of µs to ms uncached), so a loop of them could stall a solve
+//! for minutes.  Each invocation is therefore also capped at
+//! [`MAX_FLUID_CALLS`] property calls, and the solve's [`CancelToken`] is
+//! polled before every property call and every [`CANCEL_POLL_OPS`]
+//! operations.  The token reaches the engine through a thread-local scope
+//! that `solve_state_step` enters ([`enter_cancel_scope`]): the component
+//! call signature (`BranchComponent::pressure_drop`) carries no solver
+//! options, and a solve runs on one thread, as the diagnostics counters
+//! already assume.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -76,6 +91,7 @@ use crate::js_compat::js_number_to_string;
 use crate::schema::{
     ComponentSourceFormat, MetadataVersion, UserComponentMetadata, UserComponentParamSpec,
 };
+use crate::solver::step::CancelToken;
 
 /// Operations a single script call may execute before it is aborted.  Generous
 /// for a closed-form law (hundreds of operations), small enough that a runaway
@@ -90,6 +106,92 @@ const MAX_ARRAY_SIZE: usize = 4096;
 const MAX_MAP_SIZE: usize = 256;
 /// Hard cap on user source size.
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
+/// Fluid-property calls (`args.fluid.density(P, T)` …) a single script
+/// invocation may make.  A closed-form law makes a handful; a user-side
+/// march along a pipe with a few thousand sub-steps (bounded anyway by
+/// [`MAX_ARRAY_SIZE`] if it stores them) stays under it.  At ~10–100 µs per
+/// uncached flash the cap bounds one invocation to roughly 0.1–1 s, where
+/// the operation limit alone allowed ~10⁶ flashes (minutes).
+pub const MAX_FLUID_CALLS: u32 = 10_000;
+/// Rhai operations between polls of the cancel token: frequent enough that a
+/// pure-arithmetic loop stops within microseconds, sparse enough that the
+/// poll (a thread-local read and an atomic load) is not on every operation.
+pub const CANCEL_POLL_OPS: u64 = 256;
+
+/// Per-thread state of the script invocation in progress.
+#[derive(Default)]
+struct Invocation {
+    cancel: Option<CancelToken>,
+    fluid_calls: u32,
+    /// Why the sandbox itself stopped the script, if it did.
+    trip: Option<UserCodeErrorKind>,
+}
+
+thread_local! {
+    static INVOCATION: RefCell<Invocation> = RefCell::new(Invocation::default());
+}
+
+/// Guard returned by [`enter_cancel_scope`]; restores the enclosing token on
+/// drop.
+#[must_use = "the scope ends when the guard is dropped"]
+pub struct CancelScope {
+    previous: Option<CancelToken>,
+}
+
+/// Make `token` the cancel token user scripts on this thread observe until
+/// the returned guard is dropped.  Nested scopes restore the outer token.
+pub fn enter_cancel_scope(token: Option<&CancelToken>) -> CancelScope {
+    let previous =
+        INVOCATION.with_borrow_mut(|inv| std::mem::replace(&mut inv.cancel, token.cloned()));
+    CancelScope { previous }
+}
+
+impl Drop for CancelScope {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        INVOCATION.with_borrow_mut(|inv| inv.cancel = previous);
+    }
+}
+
+fn scope_cancelled() -> bool {
+    INVOCATION.with_borrow(|inv| inv.cancel.as_ref().is_some_and(CancelToken::is_cancelled))
+}
+
+/// Reset the per-invocation counters before a script call.
+fn begin_invocation() {
+    INVOCATION.with_borrow_mut(|inv| {
+        inv.fluid_calls = 0;
+        inv.trip = None;
+    });
+}
+
+/// Classify a failed invocation: the sandbox's own trip, if it set one.
+fn take_trip() -> Option<UserCodeErrorKind> {
+    INVOCATION.with_borrow_mut(|inv| inv.trip.take())
+}
+
+/// Gate in front of every fluid-property flash: honours cancellation and
+/// enforces [`MAX_FLUID_CALLS`].
+fn before_fluid_call() -> Result<(), Box<EvalAltResult>> {
+    INVOCATION.with_borrow_mut(|inv| {
+        if inv.cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
+            inv.trip = Some(UserCodeErrorKind::Cancelled);
+            return Err(Box::new(EvalAltResult::ErrorTerminated(
+                Dynamic::UNIT,
+                Position::NONE,
+            )));
+        }
+        inv.fluid_calls += 1;
+        if inv.fluid_calls > MAX_FLUID_CALLS {
+            inv.trip = Some(UserCodeErrorKind::FluidCallLimit);
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                "fluid-property call limit exceeded".into(),
+                Position::NONE,
+            )));
+        }
+        Ok(())
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UserCodePhase {
@@ -110,6 +212,19 @@ impl UserCodePhase {
     }
 }
 
+/// What stopped a user script.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum UserCodeErrorKind {
+    /// The script itself failed (syntax, runtime error, bad result, Rhai
+    /// limits).
+    #[default]
+    Script,
+    /// More than [`MAX_FLUID_CALLS`] fluid-property calls in one invocation.
+    FluidCallLimit,
+    /// The solve's cancel token fired during the invocation.
+    Cancelled,
+}
+
 /// A user-code failure, naming the source and lifecycle phase.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("[{source_id}] {}: {message}", .phase.as_str())]
@@ -117,6 +232,7 @@ pub struct UserCodeError {
     pub source_id: String,
     pub phase: UserCodePhase,
     pub message: String,
+    pub kind: UserCodeErrorKind,
 }
 
 impl UserCodeError {
@@ -125,6 +241,28 @@ impl UserCodeError {
             source_id: source_id.to_string(),
             phase,
             message: message.into(),
+            kind: UserCodeErrorKind::Script,
+        }
+    }
+
+    /// A failed invocation, classified by the sandbox's trip (if any).
+    fn invocation(source_id: &str, phase: UserCodePhase, e: &EvalAltResult) -> Self {
+        let kind = take_trip().unwrap_or(if matches!(e, EvalAltResult::ErrorTerminated(..)) {
+            UserCodeErrorKind::Cancelled
+        } else {
+            UserCodeErrorKind::Script
+        });
+        let message = match kind {
+            UserCodeErrorKind::Script => script_error(e),
+            UserCodeErrorKind::FluidCallLimit => format!(
+                "more than {MAX_FLUID_CALLS} fluid-property calls in one call; each runs a full \
+                 equation-of-state flash, so hoist repeated calls out of loops"
+            ),
+            UserCodeErrorKind::Cancelled => "cancelled".to_string(),
+        };
+        Self {
+            kind,
+            ..Self::new(source_id, phase, message)
         }
     }
 }
@@ -218,8 +356,9 @@ fn register_fluid_accessor(engine: &mut Engine) {
             engine.register_fn(
                 $name,
                 |f: &mut UserFluidAccessor, p: Dynamic, t: Dynamic| -> R {
-                    f.0.$method(number_arg(&p)?, number_arg(&t)?)
-                        .map_err(fluid_error)
+                    let (p, t) = (number_arg(&p)?, number_arg(&t)?);
+                    before_fluid_call()?;
+                    f.0.$method(p, t).map_err(fluid_error)
                 },
             );
         };
@@ -227,7 +366,9 @@ fn register_fluid_accessor(engine: &mut Engine) {
     macro_rules! p_method {
         ($name:literal, $method:ident) => {
             engine.register_fn($name, |f: &mut UserFluidAccessor, p: Dynamic| -> R {
-                f.0.$method(number_arg(&p)?).map_err(fluid_error)
+                let p = number_arg(&p)?;
+                before_fluid_call()?;
+                f.0.$method(p).map_err(fluid_error)
             });
         };
     }
@@ -279,6 +420,10 @@ fn sandbox_engine() -> Engine {
     engine.set_max_string_size(MAX_STRING_SIZE);
     engine.set_max_array_size(MAX_ARRAY_SIZE);
     engine.set_max_map_size(MAX_MAP_SIZE);
+    // Returning `Some` terminates the script (`ErrorTerminated`).
+    engine.on_progress(|ops| {
+        (ops % CANCEL_POLL_OPS == 0 && scope_cancelled()).then_some(Dynamic::UNIT)
+    });
 
     register_fluid_accessor(&mut engine);
     engine
@@ -562,6 +707,7 @@ impl UserComponentDefinition {
     }
 
     fn call(&self, name: &str, map: Map) -> Result<Dynamic, Box<EvalAltResult>> {
+        begin_invocation();
         let mut scope = Scope::new();
         // eval_ast(false): call the function only; never re-run the top-level
         // statements.
@@ -586,9 +732,7 @@ impl UserComponentDefinition {
         }
         let r = self
             .call("pressure_drop", pressure_drop_map(args))
-            .map_err(|e| {
-                UserCodeError::new(source_id, UserCodePhase::Evaluate, script_error(&e))
-            })?;
+            .map_err(|e| UserCodeError::invocation(source_id, UserCodePhase::Evaluate, &e))?;
         finite_result(&r).map_err(|shown| {
             UserCodeError::new(
                 source_id,
@@ -609,7 +753,7 @@ impl UserComponentDefinition {
         }
         let r = self
             .call("heat", heat_map(args))
-            .map_err(|e| UserCodeError::new(source_id, UserCodePhase::Heat, script_error(&e)))?;
+            .map_err(|e| UserCodeError::invocation(source_id, UserCodePhase::Heat, &e))?;
         finite_result(&r).map_err(|shown| {
             UserCodeError::new(
                 source_id,
@@ -642,14 +786,13 @@ impl std::fmt::Debug for InlinePressureDrop {
 
 impl InlinePressureDrop {
     pub fn call(&self, args: &UserPressureDropArgs<'_>) -> Result<f64, UserCodeError> {
+        begin_invocation();
         let mut scope = Scope::new();
         scope.push("args", Dynamic::from_map(pressure_drop_map(args)));
         let r = self
             .engine
             .eval_ast_with_scope::<Dynamic>(&mut scope, &self.ast)
-            .map_err(|e| {
-                UserCodeError::new(&self.source_id, UserCodePhase::Evaluate, script_error(&e))
-            })?;
+            .map_err(|e| UserCodeError::invocation(&self.source_id, UserCodePhase::Evaluate, &e))?;
         finite_result(&r).map_err(|shown| {
             UserCodeError::new(
                 &self.source_id,

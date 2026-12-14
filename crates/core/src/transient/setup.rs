@@ -53,7 +53,13 @@ pub fn apply_boundary_conditions(
         }
         let fluid = &ctx.node_fluid[i];
         if fluid.capabilities().enthalpy_state && state.node_h.is_some() {
-            // Enthalpy-state node: the PH path, ATOMIC.
+            // Enthalpy-state NODE (per-node dispatch — mixed-EOS networks carry
+            // analytic boundaries too): use the PH path (state_ph) so two-phase
+            // boundary nodes receive HEM mixture density and McAdams viscosity
+            // consistently with the solver's momentum residual path.  ATOMIC:
+            // h and the flash results are fully evaluated before ANY field is
+            // written; a failure returns an error with context and leaves the
+            // node's previous (consistent) state untouched.
             let res: Result<_, crate::fluids::FluidError> = (|| {
                 let h = match n.quality {
                     Some(q) => fluid.enthalpy_pq(p, q)?,

@@ -64,3 +64,26 @@ fn reaction_sub_step_failure_propagates_to_the_transient_result() {
     set_force_chemistry_failure(false);
     assert!(!res.converged);
 }
+
+/// A genuine (not forced) integrator failure takes the same path: with an
+/// absurd temperature exponent the Arrhenius rate overflows (300^1000 = ∞,
+/// so the FD Jacobian holds ∞ − ∞ = NaN), `integrate_bdf1` returns
+/// `StiffOdeError::NonFinite` where the TypeScript looped forever, and the
+/// sub-step reports the node instead of writing NaN into the state.
+#[test]
+fn a_non_finite_kinetics_integration_withdraws_certification_without_corrupting_the_state() {
+    let mut raw = serde_json::to_value(reacting_tank()).unwrap();
+    raw["species"]["reactions"][0]["b"] = json!(1000);
+    let c = cfg(raw);
+    let mut ctx = build_solver_context(&c).unwrap();
+    let mut state = create_initial_state(&ctx, &c).unwrap();
+    let mut opts = SolveStepOptions::new(1e-6, 200, 0.9);
+    opts.dt = Some(0.002);
+    opts.t = Some(0.0);
+    let res = solve_state_step(&mut ctx, &mut state, &mut opts).unwrap();
+    assert!(!res.converged);
+    assert_eq!(res.chemistry_failed, vec!["tank".to_string()]);
+    let tank = ctx.node_idx("tank").unwrap();
+    assert_eq!(state.node_y[tank].as_ref().unwrap()["A"], 1.0);
+    assert!(state.node_t[tank].is_finite());
+}
