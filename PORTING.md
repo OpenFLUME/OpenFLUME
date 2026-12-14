@@ -141,8 +141,6 @@ Not yet ported:
   `nureth`, `cavitatingVenturi`): the shipped examples are covered by `tests/examples_golden.rs` (every example,
   steady and transient, against TS results).
 - Report generators of `openflume-validation` (phase 2).
-- `usercodeIntegration.test.ts` logic-runtime lifecycle blocks driven through `solve_steady` / `solve_transient`
-  (the runtime semantics are covered directly by `tests/logic_runtime.rs`).
 
 Still ignored on purpose:
 
@@ -307,8 +305,9 @@ Deviations (all consequences of the typed schema / Rhai):
 `logic_runtime`: `LogicRuntime::new(registers, logic) -> Result`, `fire(event, &Arc<dyn LogicStateScope>, LogicEventInfo)`,
 `snapshot`/`restore`/`final_registers`/`register_value`, `create_logic_runtime(&NetworkConfig)`, `logic_result_fields`.
 The solver implements `LogicStateScope` (`node`/`branch`/`solid` → `IndexMap<String, f64>`, failing with an `evaluate`
-`ExpressionError` on an unknown id). Solver-driven lifecycle cases (steady/transient/adaptive `usercodeIntegration`
-blocks) are pending; the runtime semantics are covered directly by `tests/logic_runtime.rs`.
+`ExpressionError` on an unknown id). The solver-driven lifecycle cases (steady/transient/adaptive `usercodeIntegration` blocks) are in
+`tests/declarative_components.rs::logic_runtime_lifecycle`; the runtime semantics are also covered directly by
+`tests/logic_runtime.rs`.
 
 ### Pending: correlations (this port)
 
