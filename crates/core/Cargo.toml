@@ -93,3 +93,7 @@ required-features = ["scientific"]
 [[test]]
 name = "multi_fluid_real"
 required-features = ["scientific"]
+
+[[test]]
+name = "analytic_jacobian"
+required-features = ["scientific"]
