@@ -365,23 +365,41 @@ async function child(name) {
 // ---------------------------------------------------------------------------
 function runChildOnce(name, skip) {
   return new Promise((resolve) => {
-    execFile(
+    // coolprop-wasm can spin forever inside one operation (MethylOleate):
+    // a child that prints no "@@OP" progress marker for STALL_MS is killed and
+    // its last operation is added to the skip list like an abort.
+    const STALL_MS = 120_000;
+    let lastOp;
+    let lastActivity = Date.now();
+    let stalled = false;
+    const cp = execFile(
       process.execPath,
       [SCRIPT_PATH, "--child", name],
       {
-        timeout: 600_000,
+        timeout: 3_600_000,
         maxBuffer: 1 << 28,
         env: { ...process.env, HEOS_REF_SKIP: JSON.stringify(skip) },
       },
-      (err, stdout, stderr) => {
+      (err, stdout) => {
+        clearInterval(timer);
         if (err) {
-          const ops = [...String(stderr).matchAll(/@@OP (\d+)/g)];
-          resolve({ name, error: err.message, lastOp: ops.at(-1)?.[1] });
+          resolve({ name, error: stalled ? "stalled" : err.message, lastOp });
           return;
         }
         resolve({ name, json: stdout });
       },
     );
+    cp.stderr.on("data", (chunk) => {
+      lastActivity = Date.now();
+      const ops = [...String(chunk).matchAll(/@@OP (\d+)/g)];
+      if (ops.length) lastOp = ops.at(-1)[1];
+    });
+    const timer = setInterval(() => {
+      if (Date.now() - lastActivity > STALL_MS) {
+        stalled = true;
+        cp.kill("SIGKILL");
+      }
+    }, 5000);
   });
 }
 
