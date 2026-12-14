@@ -11,7 +11,9 @@
 //! commit outside CoolProp's public history; `a3c74302` was CoolProp's
 //! `master` head when it was published (see `data/README.md`).
 //! Mixtures, the cubic/PC-SAFT backends and tabular interpolation are out of
-//! scope.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
+//! scope.  CoolProp's incompressible backend (`INCOMP`: secondary coolants,
+//! heat-transfer oils, aqueous glycols and brines) is ported separately as
+//! [`IncompFluid`], with its library embedded in `data/incomp.bin`.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
 //! binary (`data/fluids.bin`, packed by `tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`).
 //!
 //! # API
@@ -58,6 +60,7 @@ mod error;
 mod flash;
 mod fluid;
 mod helmholtz;
+mod incomp;
 mod numerics;
 mod state;
 mod superancillary;
@@ -71,4 +74,8 @@ pub use crate::fluid::{
     CatalogueEntry, Fluid, SimpleState, TransportFlag, canonical_name, catalogue,
 };
 pub use crate::helmholtz::HelmholtzDerivatives;
+pub use crate::incomp::{
+    FractionBasis, INCOMP_P_REF, INCOMP_T_REF, IncompCatalogueEntry, IncompError, IncompFluid,
+    IncompPartials, IncompProps, IncompResult, incomp_catalogue, parse_incomp_name,
+};
 pub use crate::state::{HeosState, InputPair};
