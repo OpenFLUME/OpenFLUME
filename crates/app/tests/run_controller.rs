@@ -3,8 +3,6 @@
 //! examples through the runner.
 mod common;
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use common::{cfg, store_with};
 use openflume_app::state::convergence_diary::DiaryOutcome;
 use openflume_app::state::run_controller::*;
@@ -13,6 +11,8 @@ use openflume_app::state::solver_runner::*;
 use openflume_app::state::store::{RunStatus, Store};
 use openflume_core::schema::NetworkConfig;
 use serde_json::json;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 type Script = Rc<RefCell<ScriptedBackend>>;
 
@@ -46,8 +46,8 @@ fn start_and_park(c: &mut RunController, store: &mut Store, script: &Script) -> 
     assert_eq!(c.start(store), StartOutcome::Started);
     assert!(c.is_running());
     assert_eq!(store.results().run_status, RunStatus::Running);
-    let cfg = script.borrow().spawned.last().unwrap().config.clone();
-    cfg
+
+    script.borrow().spawned.last().unwrap().config.clone()
 }
 
 fn finish(c: &mut RunController, store: &mut Store, script: &Script, result: SolveOutput) {
@@ -64,14 +64,20 @@ fn files_the_run_under_the_variant_active_at_start_after_a_mid_solve_switch() {
     s.edit(|c| c.nodes[0].temperature = Some(openflume_core::schema::Param::Value(250.0)));
     let (mut c, script) = scripted();
     let run_cfg = start_and_park(&mut c, &mut s, &script);
-    assert_eq!(run_cfg.nodes[0].temperature, Some(openflume_core::schema::Param::Value(250.0)));
+    assert_eq!(
+        run_cfg.nodes[0].temperature,
+        Some(openflume_core::schema::Param::Value(250.0))
+    );
     // The user switches back to Base while the solver is busy.
     s.set_active_variant(None);
     finish(&mut c, &mut s, &script, steady());
     let hist = &s.results().run_history;
     assert_eq!(hist.len(), 1);
     assert_eq!(hist[0].variant_id.as_deref(), Some(v.as_str()));
-    assert_eq!(hist[0].config.nodes[0].temperature, Some(openflume_core::schema::Param::Value(250.0)));
+    assert_eq!(
+        hist[0].config.nodes[0].temperature,
+        Some(openflume_core::schema::Param::Value(250.0))
+    );
     // Base is active, so V's result is not displayed against Base's network.
     assert!(s.results().result.is_none());
     assert!(s.results().selected_run_id.is_none());
@@ -88,10 +94,16 @@ fn displays_and_selects_the_run_when_its_variant_is_still_active() {
     let hist = &s.results().run_history;
     assert_eq!(hist[0].variant_id.as_deref(), Some(v.as_str()));
     assert_eq!(s.results().result.as_deref(), Some(&steady()));
-    assert_eq!(s.results().selected_run_id.as_deref(), Some(hist[0].id.as_str()));
+    assert_eq!(
+        s.results().selected_run_id.as_deref(),
+        Some(hist[0].id.as_str())
+    );
     assert_eq!(s.results().run_status, RunStatus::Done);
     // the run's diary is current
-    assert_eq!(s.results().result_diary.as_ref().unwrap().summary.outcome, DiaryOutcome::Converged);
+    assert_eq!(
+        s.results().result_diary.as_ref().unwrap().summary.outcome,
+        DiaryOutcome::Converged
+    );
     assert!(!s.result_stale());
 }
 
@@ -147,7 +159,10 @@ fn a_failed_spawn_is_reported_as_an_error() {
     let (mut c, script) = scripted();
     script.borrow_mut().fail_spawn = Some("no threads".into());
     assert_eq!(c.start(&mut s), StartOutcome::Blocked);
-    assert_eq!(s.results().validation_errors, ["could not start the solver: no threads"]);
+    assert_eq!(
+        s.results().validation_errors,
+        ["could not start the solver: no threads"]
+    );
     assert!(!c.is_running());
 }
 
@@ -158,9 +173,21 @@ fn progress_updates_the_store_and_streams_the_live_trajectory() {
     let mut s = store_with(cfg("Owner"));
     let (mut c, script) = scripted();
     start_and_park(&mut c, &mut s, &script);
-    push(&script, RunEvent::Progress(ProgressPayload::Steady { iteration: 4, residual: 1e-3 }));
+    push(
+        &script,
+        RunEvent::Progress(ProgressPayload::Steady {
+            iteration: 4,
+            residual: 1e-3,
+        }),
+    );
     c.poll(&mut s);
-    assert_eq!(s.results().run_progress, Some(ProgressPayload::Steady { iteration: 4, residual: 1e-3 }));
+    assert_eq!(
+        s.results().run_progress,
+        Some(ProgressPayload::Steady {
+            iteration: 4,
+            residual: 1e-3
+        })
+    );
     let partial = common::results::transient_result(json!({ "times": [0, 5] }));
     push(
         &script,
@@ -175,8 +202,13 @@ fn progress_updates_the_store_and_streams_the_live_trajectory() {
     );
     c.poll(&mut s);
     // the stored progress is the light form; the trajectory is the live result
-    assert!(matches!(s.results().run_progress, Some(ProgressPayload::Transient { partial: None, .. })));
-    let Some(live) = s.results().live_result.as_deref() else { panic!("live result") };
+    assert!(matches!(
+        s.results().run_progress,
+        Some(ProgressPayload::Transient { partial: None, .. })
+    ));
+    let Some(live) = s.results().live_result.as_deref() else {
+        panic!("live result")
+    };
     assert!(matches!(live, SolveOutput::Transient(t) if t.times == [0.0, 5.0]));
 }
 
@@ -185,7 +217,13 @@ fn cancel_keeps_the_partial_diary_and_never_files_a_record() {
     let mut s = store_with(cfg("Owner"));
     let (mut c, script) = scripted();
     start_and_park(&mut c, &mut s, &script);
-    push(&script, RunEvent::Progress(ProgressPayload::Steady { iteration: 1, residual: 1e-2 }));
+    push(
+        &script,
+        RunEvent::Progress(ProgressPayload::Steady {
+            iteration: 1,
+            residual: 1e-2,
+        }),
+    );
     c.poll(&mut s);
     c.cancel();
     assert_eq!(script.borrow().cancelled.len(), 1);
@@ -210,7 +248,10 @@ fn a_cooperative_cancel_that_returns_a_result_is_still_cancelled() {
     finish(&mut c, &mut s, &script, steady());
     assert_eq!(s.results().run_status, RunStatus::Cancelled);
     assert!(s.results().run_history.is_empty());
-    assert_eq!(s.results().result_diary.as_ref().unwrap().summary.outcome, DiaryOutcome::Cancelled);
+    assert_eq!(
+        s.results().result_diary.as_ref().unwrap().summary.outcome,
+        DiaryOutcome::Cancelled
+    );
 }
 
 #[test]
@@ -219,9 +260,13 @@ fn a_cancelled_transient_keeps_its_partial_trajectory() {
     let (mut c, script) = scripted();
     start_and_park(&mut c, &mut s, &script);
     c.cancel();
-    let partial = SolveOutput::Transient(Box::new(common::results::transient_result(json!({ "times": [0, 3], "aborted": true, "converged": false }))));
+    let partial = SolveOutput::Transient(Box::new(common::results::transient_result(
+        json!({ "times": [0, 3], "aborted": true, "converged": false }),
+    )));
     finish(&mut c, &mut s, &script, partial);
-    assert!(matches!(s.results().live_result.as_deref(), Some(SolveOutput::Transient(t)) if t.times == [0.0, 3.0]));
+    assert!(
+        matches!(s.results().live_result.as_deref(), Some(SolveOutput::Transient(t)) if t.times == [0.0, 3.0])
+    );
 }
 
 #[test]
@@ -255,7 +300,12 @@ fn starting_a_run_clears_what_the_last_one_displayed() {
 // ── real end-to-end runs through the runner ─────────────────────────────
 
 fn example(slug: &str) -> Store {
-    store_with(openflume_app::state::examples::example_by_slug(slug).unwrap().load().unwrap())
+    store_with(
+        openflume_app::state::examples::example_by_slug(slug)
+            .unwrap()
+            .load()
+            .unwrap(),
+    )
 }
 
 #[test]
@@ -266,17 +316,29 @@ fn tank_blowdown_runs_end_to_end_and_files_a_transient_record() {
     assert!(!c.is_running());
     let r = s.results();
     assert_eq!(r.run_status, RunStatus::Done);
-    let Some(SolveOutput::Transient(t)) = r.result.as_deref() else { panic!("transient result") };
+    let Some(SolveOutput::Transient(t)) = r.result.as_deref() else {
+        panic!("transient result")
+    };
     assert!(t.times.len() > 10);
     assert_eq!(r.run_history.len(), 1);
     let rec = &r.run_history[0];
     assert_eq!(rec.name, "Run 1");
     assert!(rec.summary.contains("steps"));
     let d = rec.diary.as_ref().unwrap();
-    assert!(d.summary.progress_updates > 0, "the inline backend forwards every report");
-    assert!(d.events.iter().any(|e| e.kind == openflume_app::state::convergence_diary::DiaryEventKind::ProgressMilestone));
+    assert!(
+        d.summary.progress_updates > 0,
+        "the inline backend forwards every report"
+    );
+    assert!(
+        d.events.iter().any(|e| e.kind
+            == openflume_app::state::convergence_diary::DiaryEventKind::ProgressMilestone)
+    );
     // the tank pressure falls monotonically over the blowdown
-    let tank = t.nodes.values().find(|n| n.pressure.first().copied().unwrap_or(0.0) > 1e5).expect("a pressurised node");
+    let tank = t
+        .nodes
+        .values()
+        .find(|n| n.pressure.first().copied().unwrap_or(0.0) > 1e5)
+        .expect("a pressurised node");
     assert!(tank.pressure.first().unwrap() > tank.pressure.last().unwrap());
 }
 
@@ -286,7 +348,9 @@ fn a_steady_example_runs_and_its_run_is_not_stale_until_edited() {
     let mut c = RunController::inline();
     c.start(&mut s);
     let r = s.results();
-    let Some(SolveOutput::Steady(res)) = r.result.as_deref() else { panic!("steady result") };
+    let Some(SolveOutput::Steady(res)) = r.result.as_deref() else {
+        panic!("steady result")
+    };
     assert!(res.converged);
     assert!(!s.result_stale());
     s.edit(|c| c.settings.tolerance = 1e-5);
@@ -320,31 +384,60 @@ fn the_ring_buffer_is_per_variant_and_drops_the_oldest_with_its_baseline() {
     let v = s.create_variant("Other");
     c.start(&mut s);
     assert_eq!(s.results().run_history.len(), 11);
-    assert_eq!(s.results().run_history.last().unwrap().variant_id.as_deref(), Some(v.as_str()));
+    assert_eq!(
+        s.results()
+            .run_history
+            .last()
+            .unwrap()
+            .variant_id
+            .as_deref(),
+        Some(v.as_str())
+    );
 }
 
 #[test]
 fn run_history_discard_rename_delete_and_the_storage_mirror() {
     use openflume_app::state::persistence::{KEY_RUNS, MemoryStorage, Prefs, Storage};
     let storage = MemoryStorage::default();
-    let base = openflume_app::state::examples::example_by_slug("sanity-orifice-hand-calc").unwrap().load().unwrap();
-    let mut s = Store::with_document(Box::new(storage.clone()), Prefs::default(), base.clone(), "tok".into());
+    let base = openflume_app::state::examples::example_by_slug("sanity-orifice-hand-calc")
+        .unwrap()
+        .load()
+        .unwrap();
+    let mut s = Store::with_document(
+        Box::new(storage.clone()),
+        Prefs::default(),
+        base.clone(),
+        "tok".into(),
+    );
     let mut c = RunController::inline();
     c.start(&mut s);
     c.start(&mut s);
     assert!(storage.get(KEY_RUNS).is_some());
-    let (a, b) = (s.results().run_history[0].id.clone(), s.results().run_history[1].id.clone());
+    let (a, b) = (
+        s.results().run_history[0].id.clone(),
+        s.results().run_history[1].id.clone(),
+    );
     s.rename_run(&a, "  Baseline case ");
     s.rename_run(&b, "   ");
     assert_eq!(s.results().run_history[0].name, "Baseline case");
     assert_eq!(s.results().run_history[1].name, "Run 2");
     // a reload with the same document token restores the history and selection
-    let reloaded = Store::with_document(Box::new(storage.clone()), Prefs::default(), base.clone(), "tok".into());
+    let reloaded = Store::with_document(
+        Box::new(storage.clone()),
+        Prefs::default(),
+        base.clone(),
+        "tok".into(),
+    );
     assert_eq!(reloaded.results().run_history.len(), 2);
     assert_eq!(reloaded.results().run_history[0].name, "Baseline case");
     assert!(reloaded.results().result.is_some());
     assert_eq!(reloaded.results().run_seq, 2);
-    let other = Store::with_document(Box::new(storage.clone()), Prefs::default(), base, "other".into());
+    let other = Store::with_document(
+        Box::new(storage.clone()),
+        Prefs::default(),
+        base,
+        "other".into(),
+    );
     assert!(other.results().run_history.is_empty());
     // deleting the selected run lands on the newest remaining
     s.delete_run(&b);
@@ -358,7 +451,10 @@ fn run_history_discard_rename_delete_and_the_storage_mirror() {
     s.discard_runs();
     assert!(s.results().run_history.is_empty() && s.results().result.is_none());
     assert!(storage.get(KEY_RUNS).is_none());
-    assert!(s.config().nodes.len() > 1, "discarding leaves the model alone");
+    assert!(
+        s.config().nodes.len() > 1,
+        "discarding leaves the model alone"
+    );
 }
 
 #[test]
@@ -368,9 +464,16 @@ fn loading_another_model_forgets_runs_and_plots() {
     c.start(&mut s);
     s.add_result_plot(openflume_app::state::channels::ResultMode::Steady);
     assert_eq!(s.results().plots.len(), 1);
-    let other = openflume_app::state::examples::example_by_slug("tank-blowdown").unwrap().load().unwrap();
+    let other = openflume_app::state::examples::example_by_slug("tank-blowdown")
+        .unwrap()
+        .load()
+        .unwrap();
     s.load_example(other);
-    assert!(s.results().run_history.is_empty() && s.results().plots.is_empty() && s.results().result.is_none());
+    assert!(
+        s.results().run_history.is_empty()
+            && s.results().plots.is_empty()
+            && s.results().result.is_none()
+    );
     assert_eq!(s.results().run_status, RunStatus::Idle);
 }
 

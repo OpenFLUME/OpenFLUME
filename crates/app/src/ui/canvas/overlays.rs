@@ -508,11 +508,24 @@ fn rail(
                 {
                     st.tool = CanvasTool::Select;
                 }
-                ui.add_enabled(
-                    false,
-                    egui::Button::new(RichText::new("Inspect").size(11.5))
-                        .min_size(vec2(88.0, 22.0)),
-                )
+                let inspectable =
+                    crate::state::selection_inspect::has_inspectable_result(store.results().result.as_deref());
+                if !inspectable {
+                    st.inspect = false;
+                }
+                ui.add_enabled_ui(inspectable, |ui| {
+                    if rail_button(
+                        ui,
+                        "Inspect",
+                        st.inspect,
+                        "Read every result property of the selection",
+                    )
+                    .clicked()
+                    {
+                        st.inspect = !st.inspect;
+                    }
+                })
+                .response
                 .on_disabled_hover_text("Needs a converged run");
                 let physical = store.view.canvas_view == CanvasView::Physical;
                 if rail_button(

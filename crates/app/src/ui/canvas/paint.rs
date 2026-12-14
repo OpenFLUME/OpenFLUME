@@ -6,6 +6,9 @@ use super::glyphs::{draw_branch, draw_conductor, draw_node};
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
 use crate::state::canvas_geometry::{CANVAS_GRID_SIZE, edge_glyph_scale};
+use crate::state::canvas_readouts::Readouts;
+use crate::state::channels::ChannelEntity;
+use crate::state::color_data::{ColorData, color_for_value};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::zoom_tiers::{ZoomTier, shows_node_name, zoom_tier};
 use crate::ui::theme;
@@ -46,6 +49,22 @@ pub struct PaintCtx<'a> {
     pub eligible: Option<&'a std::collections::HashSet<String>>,
     pub pending_source: Option<&'a str>,
     pub editing_note: Option<&'a str>,
+    /// Colour-by-result: the quantity painted across the network.
+    pub colors: Option<&'a ColorData>,
+    /// Result readouts shown under element names (`None` while editing).
+    pub readouts: Option<&'a Readouts>,
+}
+
+impl PaintCtx<'_> {
+    /// The ramp colour of an element, or `None` when colouring is off.
+    fn tint(&self, entity: ChannelEntity, id: &str) -> Option<Color32> {
+        let c = self.colors?;
+        let rgb = color_for_value(c.value_of(entity, id), c.domain, c.signed);
+        Some(Color32::from_rgb(rgb.0, rgb.1, rgb.2))
+    }
+    fn readout(&self, entity: ChannelEntity, id: &str) -> Option<&str> {
+        self.readouts?.get(entity, id)
+    }
 }
 
 impl PaintCtx<'_> {
@@ -172,7 +191,10 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
                 let selected = c.selected(EntityKind::Branch, &e.id);
                 let run = (b - a).length() as f64;
                 let scale = edge_glyph_scale(run) as f32;
-                draw_branch(painter, sa, sb, component, scale, zoom, selected, hovered);
+                let tint = c.tint(ChannelEntity::Branch, &e.id);
+                draw_branch(
+                    painter, sa, sb, component, scale, zoom, selected, hovered, tint,
+                );
                 if c.show_labels && (tier >= ZoomTier::Names || selected) {
                     let mid = sa + (sb - sa) * 0.5;
                     let d = (sb - sa).normalized();
@@ -189,11 +211,21 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
                             theme::TEXT_2
                         },
                     );
+                    if let Some(text) = c.readout(ChannelEntity::Branch, &e.id) {
+                        painter.text(
+                            mid + n * (off + 12.0),
+                            Align2::CENTER_CENTER,
+                            text,
+                            FontId::proportional(10.0),
+                            theme::TEXT_3,
+                        );
+                    }
                 }
             }
             EdgeKind::Conductor(kind) => {
                 let selected = c.selected(EntityKind::Conductor, &e.id);
-                draw_conductor(painter, sa, sb, kind, zoom, selected, hovered);
+                let tint = c.tint(ChannelEntity::Conductor, &e.id);
+                draw_conductor(painter, sa, sb, kind, zoom, selected, hovered, tint);
                 if c.show_labels && (tier >= ZoomTier::Full || selected) {
                     let mid = sa + (sb - sa) * 0.5;
                     let d = (sb - sa).normalized();
@@ -205,6 +237,15 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
                         FontId::proportional(10.0),
                         theme::TEXT_3,
                     );
+                    if let Some(text) = c.readout(ChannelEntity::Conductor, &e.id) {
+                        painter.text(
+                            mid + n * 30.0,
+                            Align2::CENTER_CENTER,
+                            text,
+                            FontId::proportional(10.0),
+                            theme::TEXT_3,
+                        );
+                    }
                 }
             }
         }
@@ -227,7 +268,21 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
         };
         let selected = c.selected(kind, &n.id);
         let hovered = c.hover == Some(&Hit::Node(n.id.clone()));
-        draw_node(painter, n.shape, ctr, zoom, selected, hovered, false);
+        let entity = if n.shape.is_thermal() {
+            ChannelEntity::SolidNode
+        } else {
+            ChannelEntity::Node
+        };
+        draw_node(
+            painter,
+            n.shape,
+            ctr,
+            zoom,
+            selected,
+            hovered,
+            false,
+            c.tint(entity, &n.id),
+        );
         if let Some(eligible) = c.eligible
             && eligible.contains(&n.id)
         {
@@ -259,6 +314,14 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
                     theme::TEXT_1
                 },
             );
+            if let Some(text) = c.readout(entity, &n.id) {
+                label(
+                    painter,
+                    ctr + vec2(0.0, n.size() * zoom / 2.0 + 16.0),
+                    text,
+                    theme::TEXT_3,
+                );
+            }
         }
     }
 
@@ -273,6 +336,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
             false,
             c.hover == Some(&Hit::Ghost(g.id.clone())),
             true,
+            None,
         );
         label(
             painter,

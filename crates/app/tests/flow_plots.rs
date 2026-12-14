@@ -35,7 +35,12 @@ fn cfg(nodes: Vec<Value>, branches: Vec<Value>) -> NetworkConfig {
 fn steady(mdot: &[(&str, f64)], pressure: &[(&str, f64)], extra: &[(&str, Value)]) -> SolveOutput {
     let nodes: serde_json::Map<String, Value> = pressure
         .iter()
-        .map(|(id, p)| (id.to_string(), json!({ "pressure": p, "temperature": 300, "density": 1000 })))
+        .map(|(id, p)| {
+            (
+                id.to_string(),
+                json!({ "pressure": p, "temperature": 300, "density": 1000 }),
+            )
+        })
         .collect();
     let branches: serde_json::Map<String, Value> = mdot
         .iter()
@@ -50,8 +55,10 @@ fn steady(mdot: &[(&str, f64)], pressure: &[(&str, f64)], extra: &[(&str, Value)
         })
         .collect();
     SolveOutput::Steady(Box::new(
-        serde_json::from_value(json!({ "converged": true, "iterations": 3, "residual": 1e-10,
-            "nodes": nodes, "branches": branches }))
+        serde_json::from_value(
+            json!({ "converged": true, "iterations": 3, "residual": 1e-10,
+            "nodes": nodes, "branches": branches }),
+        )
         .unwrap(),
     ))
 }
@@ -63,14 +70,27 @@ fn labels(p: &[FlowPath]) -> Vec<&str> {
 }
 fn chain() -> NetworkConfig {
     cfg(
-        vec![node("in", "boundary"), node("m", "internal"), node("out", "boundary")],
+        vec![
+            node("in", "boundary"),
+            node("m", "internal"),
+            node("out", "boundary"),
+        ],
         vec![pipe("b1", "in", "m", 2.0), pipe("b2", "m", "out", 3.0)],
     )
 }
 fn tee() -> NetworkConfig {
     cfg(
-        vec![node("in", "boundary"), node("j", "internal"), node("out1", "boundary"), node("out2", "boundary")],
-        vec![pipe("b1", "in", "j", 1.0), pipe("b2", "j", "out1", 1.0), pipe("b3", "j", "out2", 1.0)],
+        vec![
+            node("in", "boundary"),
+            node("j", "internal"),
+            node("out1", "boundary"),
+            node("out2", "boundary"),
+        ],
+        vec![
+            pipe("b1", "in", "j", 1.0),
+            pipe("b2", "j", "out1", 1.0),
+            pipe("b3", "j", "out2", 1.0),
+        ],
     )
 }
 fn ids(p: &FlowPath) -> Vec<&str> {
@@ -94,7 +114,10 @@ fn walks_the_same_chain_the_other_way_on_negative_flow() {
     assert_eq!(p.len(), 1);
     assert_eq!(ids(&p[0]), ["out", "m", "in"]);
     assert!(p[0].segments.iter().all(|s| s.reversed));
-    assert_eq!(p[0].segments.iter().map(|s| s.mdot).collect::<Vec<_>>(), [0.5, 0.5]);
+    assert_eq!(
+        p[0].segments.iter().map(|s| s.mdot).collect::<Vec<_>>(),
+        [0.5, 0.5]
+    );
 }
 
 #[test]
@@ -110,20 +133,33 @@ fn no_flow_means_no_paths_and_garbage_never_panics() {
 fn stations_accumulate_pipe_length() {
     let p = &paths(&chain(), &steady(&[("b1", 1.0), ("b2", 1.0)], &[], &[]))[0];
     assert_eq!(p.axis, StationAxisKind::Length);
-    assert_eq!(p.stations.iter().map(|s| s.station).collect::<Vec<_>>(), [0.0, 2.0, 5.0]);
+    assert_eq!(
+        p.stations.iter().map(|s| s.station).collect::<Vec<_>>(),
+        [0.0, 2.0, 5.0]
+    );
     assert_eq!(p.total, 5.0);
-    assert_eq!(p.stations.iter().map(|s| s.boundary).collect::<Vec<_>>(), [true, false, true]);
+    assert_eq!(
+        p.stations.iter().map(|s| s.boundary).collect::<Vec<_>>(),
+        [true, false, true]
+    );
 }
 
 #[test]
 fn falls_back_to_station_index_when_a_component_has_no_length() {
     let mixed = cfg(
-        vec![node("in", "boundary"), node("m", "internal"), node("out", "boundary")],
+        vec![
+            node("in", "boundary"),
+            node("m", "internal"),
+            node("out", "boundary"),
+        ],
         vec![pipe("b1", "in", "m", 2.0), orifice("b2", "m", "out")],
     );
     let p = &paths(&mixed, &steady(&[("b1", 1.0), ("b2", 1.0)], &[], &[]))[0];
     assert_eq!(p.axis, StationAxisKind::Ordinal);
-    assert_eq!(p.stations.iter().map(|s| s.station).collect::<Vec<_>>(), [0.0, 1.0, 2.0]);
+    assert_eq!(
+        p.stations.iter().map(|s| s.station).collect::<Vec<_>>(),
+        [0.0, 1.0, 2.0]
+    );
 }
 
 #[test]
@@ -132,12 +168,18 @@ fn a_tee_offers_one_path_per_outlet_biggest_flow_first() {
     let p = paths(&tee(), &r);
     assert_eq!(labels(&p), ["in → out2", "in → out1"]);
     assert_eq!(ids(&p[0]), ["in", "j", "out2"]);
-    assert_eq!(list_flow_paths(Some(&tee()), Some(&r), None, Some(1)).len(), 1);
+    assert_eq!(
+        list_flow_paths(Some(&tee()), Some(&r), None, Some(1)).len(),
+        1
+    );
 }
 
 #[test]
 fn does_not_walk_into_a_leg_that_flows_back_toward_the_junction() {
-    let p = paths(&tee(), &steady(&[("b1", 1.0), ("b2", 1.6), ("b3", -0.6)], &[], &[]));
+    let p = paths(
+        &tee(),
+        &steady(&[("b1", 1.0), ("b2", 1.6), ("b3", -0.6)], &[], &[]),
+    );
     let mut l = labels(&p);
     l.sort();
     assert_eq!(l, ["in → out1", "out2 → out1"]);
@@ -146,10 +188,27 @@ fn does_not_walk_into_a_leg_that_flows_back_toward_the_junction() {
 #[test]
 fn finds_the_closed_circuit_of_a_loop_with_one_boundary() {
     let loop_ = cfg(
-        vec![node("cc", "boundary"), node("a", "internal"), node("b", "internal"), node("c", "internal")],
-        vec![pipe("b1", "cc", "a", 1.0), pipe("b2", "a", "b", 1.0), pipe("b3", "b", "c", 1.0), pipe("b4", "c", "cc", 1.0)],
+        vec![
+            node("cc", "boundary"),
+            node("a", "internal"),
+            node("b", "internal"),
+            node("c", "internal"),
+        ],
+        vec![
+            pipe("b1", "cc", "a", 1.0),
+            pipe("b2", "a", "b", 1.0),
+            pipe("b3", "b", "c", 1.0),
+            pipe("b4", "c", "cc", 1.0),
+        ],
     );
-    let p = paths(&loop_, &steady(&[("b1", 1.0), ("b2", 1.0), ("b3", 1.0), ("b4", 1.0)], &[], &[]));
+    let p = paths(
+        &loop_,
+        &steady(
+            &[("b1", 1.0), ("b2", 1.0), ("b3", 1.0), ("b4", 1.0)],
+            &[],
+            &[],
+        ),
+    );
     assert_eq!(p.len(), 1);
     assert_eq!(p[0].kind, FlowPathKind::Circuit);
     assert_eq!(p[0].label, "Loop from cc");
@@ -159,7 +218,10 @@ fn finds_the_closed_circuit_of_a_loop_with_one_boundary() {
 
 #[test]
 fn starts_from_a_draining_internal_node_when_no_boundary_supplies_flow() {
-    let blowdown = cfg(vec![node("tank", "internal"), node("ambient", "boundary")], vec![orifice("o", "tank", "ambient")]);
+    let blowdown = cfg(
+        vec![node("tank", "internal"), node("ambient", "boundary")],
+        vec![orifice("o", "tank", "ambient")],
+    );
     let p = paths(&blowdown, &steady(&[("o", 0.8)], &[], &[]));
     assert_eq!(labels(&p), ["tank → ambient"]);
     assert_eq!(p[0].kind, FlowPathKind::Through);
@@ -168,8 +230,16 @@ fn starts_from_a_draining_internal_node_when_no_boundary_supplies_flow() {
 #[test]
 fn keeps_two_uncoupled_chains_as_separate_paths() {
     let pair = cfg(
-        vec![node("hIn", "boundary"), node("hOut", "boundary"), node("cIn", "boundary"), node("cOut", "boundary")],
-        vec![pipe("h1", "hIn", "hOut", 1.0), pipe("c1", "cOut", "cIn", 1.0)],
+        vec![
+            node("hIn", "boundary"),
+            node("hOut", "boundary"),
+            node("cIn", "boundary"),
+            node("cOut", "boundary"),
+        ],
+        vec![
+            pipe("h1", "hIn", "hOut", 1.0),
+            pipe("c1", "cOut", "cIn", 1.0),
+        ],
     );
     let p = paths(&pair, &steady(&[("h1", 2.0), ("c1", 1.0)], &[], &[]));
     assert_eq!(labels(&p), ["hIn → hOut", "cOut → cIn"]);
@@ -177,10 +247,19 @@ fn keeps_two_uncoupled_chains_as_separate_paths() {
 
 #[test]
 fn default_and_resolve_flow_path() {
-    let p = paths(&tee(), &steady(&[("b1", 1.0), ("b2", 0.4), ("b3", 0.6)], &[], &[]));
+    let p = paths(
+        &tee(),
+        &steady(&[("b1", 1.0), ("b2", 0.4), ("b3", 0.6)], &[], &[]),
+    );
     assert_eq!(default_flow_path(&p).unwrap().label, "in → out2");
-    assert_eq!(resolve_flow_path(&p, Some(&p[1].id)).unwrap().label, p[1].label);
-    assert_eq!(resolve_flow_path(&p, Some("through:stale")).unwrap().label, "in → out2");
+    assert_eq!(
+        resolve_flow_path(&p, Some(&p[1].id)).unwrap().label,
+        p[1].label
+    );
+    assert_eq!(
+        resolve_flow_path(&p, Some("through:stale")).unwrap().label,
+        "in → out2"
+    );
     assert!(resolve_flow_path(&[], Some("anything")).is_none());
 }
 
@@ -189,7 +268,10 @@ fn samples_node_fields_as_a_line_and_branch_fields_as_stairs() {
     let r = steady(
         &[("b1", 0.5), ("b2", 0.5)],
         &[("in", 3e5), ("m", 2e5), ("out", 1e5)],
-        &[("b1", json!({ "mdot": 0.5 })), ("b2", json!({ "mdot": 0.5 }))],
+        &[
+            ("b1", json!({ "mdot": 0.5 })),
+            ("b2", json!({ "mdot": 0.5 })),
+        ],
     );
     let p = &paths(&chain(), &r)[0];
     let s = sample_path_field(Some(p), Some(&r), ChannelField::Pressure, None).unwrap();
@@ -200,7 +282,11 @@ fn samples_node_fields_as_a_line_and_branch_fields_as_stairs() {
     assert_eq!((s.entity, s.step), (ChannelEntity::Branch, true));
     assert_eq!(s.values, [Some(0.5), Some(0.5), Some(0.5)]);
     assert_eq!(s.ids, ["b1", "b2", "b2"]);
-    let partial = steady(&[("b1", 0.5), ("b2", 0.5)], &[("in", 3e5), ("out", 1e5)], &[]);
+    let partial = steady(
+        &[("b1", 0.5), ("b2", 0.5)],
+        &[("in", 3e5), ("out", 1e5)],
+        &[],
+    );
     let s = sample_path_field(Some(p), Some(&partial), ChannelField::Pressure, None).unwrap();
     assert_eq!(s.values, [Some(3e5), None, Some(1e5)]);
     assert!(sample_path_field(Some(p), Some(&r), ChannelField::HeatRate, None).is_none());
@@ -210,23 +296,48 @@ fn samples_node_fields_as_a_line_and_branch_fields_as_stairs() {
 #[test]
 fn breakdown_reports_each_components_loss_in_path_order() {
     let c = cfg(
-        vec![node("in", "boundary"), node("m", "internal"), node("out", "boundary")],
+        vec![
+            node("in", "boundary"),
+            node("m", "internal"),
+            node("out", "boundary"),
+        ],
         vec![pipe("b1", "in", "m", 1.0), pipe("b2", "m", "out", 1.0)],
     );
-    let r = steady(&[("b1", 1.0), ("b2", 1.0)], &[], &[("b1", json!({ "dP": 3000 })), ("b2", json!({ "dP": 1000 }))]);
+    let r = steady(
+        &[("b1", 1.0), ("b2", 1.0)],
+        &[],
+        &[("b1", json!({ "dP": 3000 })), ("b2", json!({ "dP": 1000 }))],
+    );
     let p = &paths(&c, &r)[0];
     let b = path_breakdown(Some(p), Some(&r), ChannelField::DP, None).unwrap();
-    assert_eq!(b.rows.iter().map(|r| r.branch_id.as_str()).collect::<Vec<_>>(), ["b1", "b2"]);
+    assert_eq!(
+        b.rows
+            .iter()
+            .map(|r| r.branch_id.as_str())
+            .collect::<Vec<_>>(),
+        ["b1", "b2"]
+    );
     assert_eq!(b.total, 4000.0);
-    assert_eq!(b.rows.iter().map(|r| r.share).collect::<Vec<_>>(), [0.75, 0.25]);
+    assert_eq!(
+        b.rows.iter().map(|r| r.share).collect::<Vec<_>>(),
+        [0.75, 0.25]
+    );
 }
 
 #[test]
 fn breakdown_flips_the_sign_against_the_declared_sense_and_is_none_without_data() {
-    let c = cfg(vec![node("in", "boundary"), node("out", "boundary")], vec![pipe("b1", "in", "out", 1.0)]);
+    let c = cfg(
+        vec![node("in", "boundary"), node("out", "boundary")],
+        vec![pipe("b1", "in", "out", 1.0)],
+    );
     let r = steady(&[("b1", -1.0)], &[], &[("b1", json!({ "dP": -2000 }))]);
     let p = &paths(&c, &r)[0];
-    assert_eq!(path_breakdown(Some(p), Some(&r), ChannelField::DP, None).unwrap().total, 2000.0);
+    assert_eq!(
+        path_breakdown(Some(p), Some(&r), ChannelField::DP, None)
+            .unwrap()
+            .total,
+        2000.0
+    );
     let r2 = steady(&[("b1", 1.0)], &[], &[]);
     let p2 = &paths(&c, &r2)[0];
     assert!(path_breakdown(Some(p2), Some(&r2), ChannelField::Mach, None).is_none());
@@ -281,7 +392,11 @@ mod shipped {
         let p = paths(&c, &r);
         assert!(p.len() >= 2);
         for path in &p {
-            let sides: std::collections::HashSet<bool> = path.stations.iter().map(|s| s.node_id.starts_with('h')).collect();
+            let sides: std::collections::HashSet<bool> = path
+                .stations
+                .iter()
+                .map(|s| s.node_id.starts_with('h'))
+                .collect();
             assert_eq!(sides.len(), 1);
         }
     }
@@ -293,7 +408,8 @@ mod shipped {
         assert!(!p.is_empty());
         for path in &p {
             let n = path.stations.len();
-            let uniq: std::collections::HashSet<&str> = path.stations.iter().map(|s| s.node_id.as_str()).collect();
+            let uniq: std::collections::HashSet<&str> =
+                path.stations.iter().map(|s| s.node_id.as_str()).collect();
             assert!(uniq.len() >= n - 1);
             assert_eq!(path.segments.len(), n - 1);
         }
@@ -329,18 +445,21 @@ fn plot_cfg() -> NetworkConfig {
     }))
 }
 fn plot_steady() -> SolveOutput {
-    SolveOutput::Steady(Box::new(serde_json::from_value(json!({
-        "converged": true, "iterations": 3, "residual": 1e-10,
-        "nodes": {
-            "in": { "pressure": 3e5, "temperature": 300, "density": 1000 },
-            "mid": { "pressure": 2e5, "temperature": 310, "density": 1000 },
-            "out": { "pressure": 1e5, "temperature": 320, "density": 1000 }
-        },
-        "branches": {
-            "b1": { "mdot": 0.5, "velocity": 1, "dP": 1e5, "reynolds": 9000 },
-            "b2": { "mdot": 0.5, "velocity": 1, "dP": 1e5, "reynolds": 9000 }
-        }
-    })).unwrap()))
+    SolveOutput::Steady(Box::new(
+        serde_json::from_value(json!({
+            "converged": true, "iterations": 3, "residual": 1e-10,
+            "nodes": {
+                "in": { "pressure": 3e5, "temperature": 300, "density": 1000 },
+                "mid": { "pressure": 2e5, "temperature": 310, "density": 1000 },
+                "out": { "pressure": 1e5, "temperature": 320, "density": 1000 }
+            },
+            "branches": {
+                "b1": { "mdot": 0.5, "velocity": 1, "dP": 1e5, "reynolds": 9000 },
+                "b2": { "mdot": 0.5, "velocity": 1, "dP": 1e5, "reynolds": 9000 }
+            }
+        }))
+        .unwrap(),
+    ))
 }
 fn plot_transient() -> SolveOutput {
     SolveOutput::Transient(Box::new(serde_json::from_value(json!({
@@ -353,9 +472,15 @@ fn plot_transient() -> SolveOutput {
         "branches": { "b1": { "mdot": [0.5, 0.4, 0.3] }, "b2": { "mdot": [0.5, 0.4, 0.3] } }
     })).unwrap()))
 }
-fn pick<'a>(list: &'a [ChannelDescriptor], field: ChannelField, only: Option<&[&str]>) -> Vec<&'a ChannelDescriptor> {
+fn pick<'a>(
+    list: &'a [ChannelDescriptor],
+    field: ChannelField,
+    only: Option<&[&str]>,
+) -> Vec<&'a ChannelDescriptor> {
     list.iter()
-        .filter(|c| c.channel.field == field && only.is_none_or(|o| o.contains(&c.channel.id.as_str())))
+        .filter(|c| {
+            c.channel.field == field && only.is_none_or(|o| o.contains(&c.channel.id.as_str()))
+        })
         .collect()
 }
 fn build(
@@ -365,7 +490,14 @@ fn build(
     result: Option<&SolveOutput>,
     path: Option<&FlowPath>,
 ) -> PlotData {
-    build_plot_data(&BuildPlotDataArgs { channels, x_axis: axis, config: cfg, result, path, time_index: None })
+    build_plot_data(&BuildPlotDataArgs {
+        channels,
+        x_axis: axis,
+        config: cfg,
+        result,
+        path,
+        time_index: None,
+    })
 }
 
 #[test]
@@ -474,7 +606,11 @@ fn empty_for_no_channels_or_no_result() {
     let (c, s) = (plot_cfg(), plot_steady());
     let inv = list_channels(&c, Some(&s));
     let ch = pick(&inv, ChannelField::Pressure, None);
-    assert!(build(&[], PlotXAxis::Index, &c, Some(&s), None).axes.is_empty());
+    assert!(
+        build(&[], PlotXAxis::Index, &c, Some(&s), None)
+            .axes
+            .is_empty()
+    );
     assert!(build(&ch, PlotXAxis::Index, &c, None, None).axes.is_empty());
 }
 
@@ -483,13 +619,23 @@ fn resample_onto_cases() {
     let nan = f64::NAN;
     let same = resample_onto(&[0.0, 1.0, 2.0], &[0.0, 1.0, 2.0], &[5.0, 6.0, 7.0], false);
     assert_eq!(same, [5.0, 6.0, 7.0]);
-    assert_eq!(resample_onto(&[0.0, 0.5, 1.0], &[0.0, 1.0], &[0.0, 10.0], false), [0.0, 5.0, 10.0]);
-    assert_eq!(resample_onto(&[0.0, 0.5, 1.0], &[0.0, 1.0], &[0.0, 10.0], true), [0.0, 0.0, 10.0]);
+    assert_eq!(
+        resample_onto(&[0.0, 0.5, 1.0], &[0.0, 1.0], &[0.0, 10.0], false),
+        [0.0, 5.0, 10.0]
+    );
+    assert_eq!(
+        resample_onto(&[0.0, 0.5, 1.0], &[0.0, 1.0], &[0.0, 10.0], true),
+        [0.0, 0.0, 10.0]
+    );
     let beyond = resample_onto(&[-1.0, 0.0, 3.0, 4.0], &[0.0, 3.0], &[1.0, 2.0], false);
     assert!(beyond[0].is_nan() && beyond[3].is_nan());
     assert_eq!(beyond[1], 1.0);
     assert_eq!(beyond[2], 2.0);
-    assert!(resample_onto(&[0.0, 1.0], &[], &[], false).iter().all(|v| v.is_nan()));
+    assert!(
+        resample_onto(&[0.0, 1.0], &[], &[], false)
+            .iter()
+            .all(|v| v.is_nan())
+    );
     // a gap in the source is not invented
     let gap = resample_onto(&[0.0, 0.5, 1.0], &[0.0, 1.0], &[nan, 10.0], false);
     assert!(gap[0].is_nan() && gap[1].is_nan());
@@ -506,11 +652,17 @@ fn plot() -> ResultPlot {
 
 #[test]
 fn x_axes_by_mode() {
-    let steady_axes: Vec<_> = x_axes_for(ResultMode::Steady).iter().map(|a| a.id).collect();
+    let steady_axes: Vec<_> = x_axes_for(ResultMode::Steady)
+        .iter()
+        .map(|a| a.id)
+        .collect();
     assert!(!steady_axes.contains(&PlotXAxis::Time));
     assert_eq!(x_axes_for(ResultMode::Transient)[0].id, PlotXAxis::Time);
     assert!(is_spatial_axis(PlotXAxis::Station) && !is_spatial_axis(PlotXAxis::Time));
-    assert!(is_x_axis_available(PlotXAxis::Index, ResultMode::Steady) && is_x_axis_available(PlotXAxis::Index, ResultMode::Transient));
+    assert!(
+        is_x_axis_available(PlotXAxis::Index, ResultMode::Steady)
+            && is_x_axis_available(PlotXAxis::Index, ResultMode::Transient)
+    );
 }
 
 #[test]
@@ -519,9 +671,12 @@ fn new_plots_start_empty_on_the_natural_axis_with_distinct_ids() {
     assert!(p.channels.is_empty() && p.compare_run_ids.is_empty());
     assert_eq!(p.name, "New plot");
     assert_eq!(p.x_axis, PlotXAxis::Station);
-    assert_eq!(new_plot("t".into(), ResultMode::Transient).x_axis, PlotXAxis::Time);
+    assert_eq!(
+        new_plot("t".into(), ResultMode::Transient).x_axis,
+        PlotXAxis::Time
+    );
     let mut ids = PlotIds::new();
-    assert_ne!(ids.next(), ids.next());
+    assert_ne!(ids.next_id(), ids.next_id());
 }
 
 #[test]
@@ -529,10 +684,16 @@ fn derive_plot_name_cases() {
     let (c, s) = (plot_cfg(), plot_steady());
     let inv = list_channels(&c, Some(&s));
     let press = pick(&inv, ChannelField::Pressure, None);
-    assert_eq!(derive_plot_name(PlotXAxis::Station, &press), "Pressure vs station along path");
+    assert_eq!(
+        derive_plot_name(PlotXAxis::Station, &press),
+        "Pressure vs station along path"
+    );
     let mut mixed = press.clone();
     mixed.extend(pick(&inv, ChannelField::Temperature, None));
-    assert_eq!(derive_plot_name(PlotXAxis::Time, &mixed), "6 channels vs time");
+    assert_eq!(
+        derive_plot_name(PlotXAxis::Time, &mixed),
+        "6 channels vs time"
+    );
     assert_eq!(derive_plot_name(PlotXAxis::Time, &[]), "New plot");
 }
 
@@ -545,7 +706,10 @@ fn channel_editing() {
     let added = add_plot_channels(&a, &["b".into(), "c".into(), "a".into(), "d".into()]);
     assert_eq!(added.channels, ["a", "b", "c", "d"]);
     assert_eq!(add_plot_channels(&a, &["a".into()]), a);
-    assert_eq!(set_plot_channels(&a, &["x".into(), "y".into(), "x".into()]).channels, ["x", "y"]);
+    assert_eq!(
+        set_plot_channels(&a, &["x".into(), "y".into(), "x".into()]).channels,
+        ["x", "y"]
+    );
     assert!(p.channels.is_empty()); // inputs untouched
 }
 
@@ -553,18 +717,39 @@ fn channel_editing() {
 fn plot_channels_resolve_in_plot_order_and_drop_missing_keys() {
     let (c, s) = (plot_cfg(), plot_steady());
     let inv = list_channels(&c, Some(&s));
-    let key = |id: &str| channel_key(&ChannelId::new(ChannelEntity::Node, id, ChannelField::Pressure));
-    let p = set_plot_channels(&plot(), &[key("out"), key("in"), "ch1.gone".into(), key("ghost")]);
-    let got: Vec<&str> = plot_channels(&p, &inv).iter().map(|c| c.channel.id.as_str()).collect();
+    let key = |id: &str| {
+        channel_key(&ChannelId::new(
+            ChannelEntity::Node,
+            id,
+            ChannelField::Pressure,
+        ))
+    };
+    let p = set_plot_channels(
+        &plot(),
+        &[key("out"), key("in"), "ch1.gone".into(), key("ghost")],
+    );
+    let got: Vec<&str> = plot_channels(&p, &inv)
+        .iter()
+        .map(|c| c.channel.id.as_str())
+        .collect();
     assert_eq!(got, ["out", "in"]);
 }
 
 #[test]
 fn coerce_axis() {
-    let t = ResultPlot { x_axis: PlotXAxis::Time, ..plot() };
+    let t = ResultPlot {
+        x_axis: PlotXAxis::Time,
+        ..plot()
+    };
     assert_eq!(coerce_plot_axis(&t, ResultMode::Transient), t);
-    assert_eq!(coerce_plot_axis(&t, ResultMode::Steady).x_axis, PlotXAxis::Station);
-    let ok = ResultPlot { x_axis: PlotXAxis::Index, ..plot() };
+    assert_eq!(
+        coerce_plot_axis(&t, ResultMode::Steady).x_axis,
+        PlotXAxis::Station
+    );
+    let ok = ResultPlot {
+        x_axis: PlotXAxis::Index,
+        ..plot()
+    };
     assert_eq!(coerce_plot_axis(&ok, ResultMode::Steady), ok);
 }
 
@@ -579,7 +764,8 @@ fn comparing_runs_on_one_plot() {
     // a plot stored before the field existed deserialises with no overlays
     let old: ResultPlot = serde_json::from_value(json!({
         "id": "x", "name": "old", "xAxis": "time", "channels": [], "pathId": null
-    })).unwrap();
+    }))
+    .unwrap();
     assert!(old.compare_run_ids.is_empty());
-    assert!(PLOT_COMPARE_CAP == 4 && PLOT_CHANNEL_CAP == 40);
+    const { assert!(PLOT_COMPARE_CAP == 4 && PLOT_CHANNEL_CAP == 40) };
 }

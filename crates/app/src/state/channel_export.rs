@@ -142,9 +142,7 @@ pub fn build_channels_csv(opts: &ChannelCsvOptions<'_>) -> String {
         }
         let mut ts: Vec<f64> = set
             .into_iter()
-            .map(|b| {
-                f64::from_bits(if b >> 63 == 1 { b & !(1 << 63) } else { !b })
-            })
+            .map(|b| f64::from_bits(if b >> 63 == 1 { b & !(1 << 63) } else { !b }))
             .collect();
         ts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         ts
@@ -157,8 +155,14 @@ pub fn build_channels_csv(opts: &ChannelCsvOptions<'_>) -> String {
     let converted = opts.units.is_some();
 
     let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("# model={}", csv_comment_value(&opts.config.meta.name)));
-    lines.push(format!("# generated={}", csv_comment_value(opts.generated_at)));
+    lines.push(format!(
+        "# model={}",
+        csv_comment_value(&opts.config.meta.name)
+    ));
+    lines.push(format!(
+        "# generated={}",
+        csv_comment_value(opts.generated_at)
+    ));
     lines.push(format!(
         "# mode={}",
         match opts.config.settings.mode {
@@ -184,7 +188,10 @@ pub fn build_channels_csv(opts: &ChannelCsvOptions<'_>) -> String {
     lines.push(format!("# format={}", if wide { "wide" } else { "long" }));
     if wide {
         if homogeneous {
-            lines.push(format!("# quantity={}", quantity_id(resolved[0].d.quantity)));
+            lines.push(format!(
+                "# quantity={}",
+                quantity_id(resolved[0].d.quantity)
+            ));
             lines.push(format!("# unit={}", resolved[0].unit.symbol));
         }
         lines.push(format!("# time_unit={}", time_unit.symbol));
@@ -228,7 +235,14 @@ pub fn build_channels_csv(opts: &ChannelCsvOptions<'_>) -> String {
             rows.push(cells.join(","));
         }
     } else {
-        rows.push(if steady_long { LONG_STEADY_HEADER } else { LONG_HEADER }.into());
+        rows.push(
+            if steady_long {
+                LONG_STEADY_HEADER
+            } else {
+                LONG_HEADER
+            }
+            .into(),
+        );
         for r in &resolved {
             let head = [
                 csv_text_cell(&r.d.key),

@@ -1,0 +1,103 @@
+//! Result tables: sortable headers, copy-CSV and download-CSV (display units,
+//! provenance header).  The data is built by `state::result_tables`.
+
+use egui::{RichText, Ui};
+use openflume_core::schema::NetworkConfig;
+
+use super::ResultsAction;
+use crate::state::ids::safe_filename;
+use crate::state::result_tables::ResultTableData;
+use crate::ui::theme;
+
+pub type SortState = Option<(usize, bool)>;
+
+pub fn show(
+    ui: &mut Ui,
+    table: &ResultTableData,
+    sort: &mut SortState,
+    config: &NetworkConfig,
+    model_name: &str,
+    now_iso: &str,
+    out: &mut Vec<ResultsAction>,
+) {
+    let order = table.sorted_order(*sort);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("{} rows", table.rows.len()))
+                .small()
+                .color(theme::TEXT_3),
+        );
+        if ui
+            .small_button("Copy CSV")
+            .on_hover_text("Copy table as CSV with provenance header (displayed units)")
+            .clicked()
+        {
+            ui.ctx()
+                .copy_text(table.csv_with_provenance(&order, config, now_iso));
+        }
+        if ui
+            .small_button("Download CSV")
+            .on_hover_text("Download table as CSV with provenance header (displayed units)")
+            .clicked()
+        {
+            out.push(ResultsAction::Export {
+                name: format!("{}-{}.csv", safe_filename(model_name), table.name),
+                text: table.csv_with_provenance(&order, config, now_iso),
+                filter: "CSV",
+                ext: "csv",
+            });
+        }
+    });
+    egui::ScrollArea::horizontal()
+        .id_salt(("table-scroll", &table.name))
+        .show(ui, |ui| {
+            egui::Grid::new(("table", &table.name))
+                .striped(true)
+                .num_columns(table.columns.len())
+                .spacing([14.0, 3.0])
+                .show(ui, |ui| {
+                    for (ci, c) in table.columns.iter().enumerate() {
+                        let arrow = match *sort {
+                            Some((i, asc)) if i == ci => {
+                                if asc {
+                                    " ▲"
+                                } else {
+                                    " ▼"
+                                }
+                            }
+                            _ => "",
+                        };
+                        let r = ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{}{arrow}", c.header))
+                                    .strong()
+                                    .small(),
+                            )
+                            .sense(egui::Sense::click()),
+                        );
+                        if r.clicked() {
+                            *sort = match *sort {
+                                Some((i, true)) if i == ci => Some((ci, false)),
+                                _ => Some((ci, true)),
+                            };
+                        }
+                    }
+                    ui.end_row();
+                    for &ri in &order {
+                        for (ci, cell) in table.rows[ri].iter().enumerate() {
+                            let text = RichText::new(&cell.text).small();
+                            let r = if table.columns[ci].numeric {
+                                ui.label(text.monospace())
+                            } else {
+                                ui.label(text)
+                            };
+                            if let Some(t) = &cell.title {
+                                r.on_hover_text(t);
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+    ui.add_space(8.0);
+}

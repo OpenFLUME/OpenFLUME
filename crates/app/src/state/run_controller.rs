@@ -20,7 +20,7 @@
 
 use std::sync::Arc;
 
-use openflume_core::schema::{NetworkConfig, SolveMode};
+use openflume_core::schema::NetworkConfig;
 
 use super::component_trust::{PreflightOptions, PreflightResult, prepare_run_config};
 use super::convergence_diary::DiaryExtras;
@@ -58,7 +58,10 @@ pub struct RunController {
 
 impl RunController {
     pub fn new(runner: SolverRunner) -> Self {
-        RunController { runner, active: None }
+        RunController {
+            runner,
+            active: None,
+        }
     }
 
     /// A controller that solves synchronously inside `start` (tests, headless UI).
@@ -82,7 +85,12 @@ impl RunController {
             document_token: store.document_token().to_string(),
         };
         let snapshot = store.config().clone();
-        let prepared = prepare_run_config(&snapshot, store.library(), store.storage(), &PreflightOptions::manual_run());
+        let prepared = prepare_run_config(
+            &snapshot,
+            store.library(),
+            store.storage(),
+            &PreflightOptions::manual_run(),
+        );
         let cloned = match prepared {
             PreflightResult::Ok(c) => Arc::new(*c),
             PreflightResult::Errors(errors) => {
@@ -95,13 +103,14 @@ impl RunController {
         // One diary collector per run, created only AFTER the validated config
         // snapshot exists.
         let session = RunDiarySession::new(&cloned, DiaryExtras::default());
-        let mode = match cloned.settings.mode {
-            SolveMode::Steady => SolveMode::Steady,
-            SolveMode::Transient => SolveMode::Transient,
-        };
+        let mode = cloned.settings.mode;
         match self.runner.submit((*cloned).clone(), mode) {
             Ok(_) => {
-                self.active = Some(ActiveRun { owner, cloned, session });
+                self.active = Some(ActiveRun {
+                    owner,
+                    cloned,
+                    session,
+                });
                 // A synchronous backend has already finished.
                 self.poll(store);
                 StartOutcome::Started
@@ -133,7 +142,11 @@ impl RunController {
             match ev.event {
                 RunEvent::Progress(p) => {
                     active.session.on_progress(&p);
-                    if let ProgressPayload::Transient { partial: Some(part), .. } = &p {
+                    if let ProgressPayload::Transient {
+                        partial: Some(part),
+                        ..
+                    } = &p
+                    {
                         store.set_live_result(Some(Arc::new(SolveOutput::Transient(part.clone()))));
                     }
                     store.set_run_progress(Some(p.light()));

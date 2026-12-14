@@ -66,6 +66,10 @@ pub fn channels_for_selection(
     };
     list_channels(config, result)
         .into_iter()
-        .filter(|d| items.iter().any(|(e, id)| *e == d.channel.entity && *id == d.channel.id))
+        .filter(|d| {
+            items
+                .iter()
+                .any(|(e, id)| *e == d.channel.entity && *id == d.channel.id)
+        })
         .collect()
 }

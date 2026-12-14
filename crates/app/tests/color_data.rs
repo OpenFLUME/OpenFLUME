@@ -27,16 +27,19 @@ fn base_config() -> NetworkConfig {
     }))
 }
 fn steady() -> SolveOutput {
-    SolveOutput::Steady(Box::new(serde_json::from_value(json!({
-        "converged": true, "iterations": 10, "residual": 1e-8,
-        "nodes": {
-            "n1": { "pressure": 190000, "temperature": 310, "density": 1000 },
-            "n2": { "pressure": 110000, "temperature": 320, "density": 1000 }
-        },
-        "branches": { "b1": { "mdot": 0.5, "velocity": 1.5, "dP": 10000, "reynolds": 10000 } },
-        "solidNodes": { "s1": { "temperature": 390 } },
-        "conductors": { "c1": { "heatRate": 5000 } }
-    })).unwrap()))
+    SolveOutput::Steady(Box::new(
+        serde_json::from_value(json!({
+            "converged": true, "iterations": 10, "residual": 1e-8,
+            "nodes": {
+                "n1": { "pressure": 190000, "temperature": 310, "density": 1000 },
+                "n2": { "pressure": 110000, "temperature": 320, "density": 1000 }
+            },
+            "branches": { "b1": { "mdot": 0.5, "velocity": 1.5, "dP": 10000, "reynolds": 10000 } },
+            "solidNodes": { "s1": { "temperature": 390 } },
+            "conductors": { "c1": { "heatRate": 5000 } }
+        }))
+        .unwrap(),
+    ))
 }
 fn transient() -> SolveOutput {
     SolveOutput::Transient(Box::new(serde_json::from_value(json!({
@@ -92,30 +95,75 @@ fn editing_mode_returns_initial_conditions() {
 
 #[test]
 fn editing_density_for_incompressible_water_and_named_fluids() {
-    let d = resolve(&base_config(), None, None, false, Some(ChannelField::Density), None, false, None);
+    let d = resolve(
+        &base_config(),
+        None,
+        None,
+        false,
+        Some(ChannelField::Density),
+        None,
+        false,
+        None,
+    );
     assert_eq!(d.node_values["n1"], 1000.0);
     let mut v = serde_json::to_value(base_config()).unwrap();
     v["fluids"] = json!({ "gas": { "model": "idealGas", "preset": "air" } });
     v["nodes"][1]["fluid"] = json!("gas");
     let cfg = decode(v);
-    let d = resolve(&cfg, None, None, false, Some(ChannelField::Density), None, false, None);
+    let d = resolve(
+        &cfg,
+        None,
+        None,
+        false,
+        Some(ChannelField::Density),
+        None,
+        false,
+        None,
+    );
     assert_eq!(d.node_values["n1"], 1000.0);
     assert!((d.node_values["n2"] - 100000.0 / (287.0 * 350.0)).abs() < 1e-12);
 }
 
 #[test]
 fn editing_mode_mutes_branches_and_missing_quality() {
-    let m = resolve(&base_config(), None, None, false, Some(ChannelField::Mdot), None, false, None);
+    let m = resolve(
+        &base_config(),
+        None,
+        None,
+        false,
+        Some(ChannelField::Mdot),
+        None,
+        false,
+        None,
+    );
     assert!(m.branch_values.is_empty() && !m.has_data);
     assert_eq!(m.data_mode, DataMode::None);
     let mut v = serde_json::to_value(base_config()).unwrap();
     v["nodes"][0]["quality"] = json!(0.3);
     let cfg = decode(v);
-    let q = resolve(&cfg, None, None, false, Some(ChannelField::Quality), None, false, None);
+    let q = resolve(
+        &cfg,
+        None,
+        None,
+        false,
+        Some(ChannelField::Quality),
+        None,
+        false,
+        None,
+    );
     assert_eq!(q.node_values["n1"], 0.3);
     assert!(!q.node_values.contains_key("n2"));
     assert_eq!(q.domain, (0.0, 1.0));
-    let none = resolve(&base_config(), None, None, false, Some(ChannelField::Quality), None, false, None);
+    let none = resolve(
+        &base_config(),
+        None,
+        None,
+        false,
+        Some(ChannelField::Quality),
+        None,
+        false,
+        None,
+    );
     assert!(!none.has_data);
 }
 
@@ -125,11 +173,29 @@ fn steady_mode_returns_result_values_and_mutes_the_rest() {
     let c = resolve(&base_config(), Some(&s), None, false, P, None, false, None);
     assert_eq!(c.node_values["n1"], 190000.0);
     assert_eq!(c.data_mode, DataMode::Results);
-    let m = resolve(&base_config(), Some(&s), None, false, Some(ChannelField::Mdot), None, false, None);
+    let m = resolve(
+        &base_config(),
+        Some(&s),
+        None,
+        false,
+        Some(ChannelField::Mdot),
+        None,
+        false,
+        None,
+    );
     assert_eq!(m.branch_values["b1"], 0.5);
     assert!(m.node_values.is_empty() && m.solid_values.is_empty());
     assert!(m.signed);
-    let q = resolve(&base_config(), Some(&s), None, false, Some(ChannelField::Quality), None, false, None);
+    let q = resolve(
+        &base_config(),
+        Some(&s),
+        None,
+        false,
+        Some(ChannelField::Quality),
+        None,
+        false,
+        None,
+    );
     assert!(!q.has_data);
 }
 
@@ -141,18 +207,45 @@ fn transient_values_follow_the_time_index_and_default_to_the_last_sample() {
     assert_eq!(at(Some(1)).node_values["n1"], 195000.0);
     assert_eq!(at(None).node_values["n1"], 190000.0);
     // an empty quality series is muted
-    let q = resolve(&base_config(), Some(&t), None, false, Some(ChannelField::Quality), Some(1), false, None);
+    let q = resolve(
+        &base_config(),
+        Some(&t),
+        None,
+        false,
+        Some(ChannelField::Quality),
+        Some(1),
+        false,
+        None,
+    );
     assert!(!q.has_data);
 }
 
 #[test]
 fn live_coloring_during_a_run_uses_the_live_trajectory() {
     let live = transient();
-    let c = resolve(&base_config(), None, Some(&live), true, P, None, false, None);
+    let c = resolve(
+        &base_config(),
+        None,
+        Some(&live),
+        true,
+        P,
+        None,
+        false,
+        None,
+    );
     assert_eq!(c.data_mode, DataMode::Results);
     assert_eq!(c.node_values["n1"], 190000.0);
     // not running and no result: editing values
-    let e = resolve(&base_config(), None, Some(&live), false, P, None, false, None);
+    let e = resolve(
+        &base_config(),
+        None,
+        Some(&live),
+        false,
+        P,
+        None,
+        false,
+        None,
+    );
     assert_eq!(e.data_mode, DataMode::Initial);
 }
 
@@ -164,10 +257,28 @@ fn domain_guards_and_stale_fallback() {
     let c = resolve(&same, None, None, false, P, None, false, None);
     assert_eq!(c.domain, (199999.0, 200001.0));
     // stale results fall back to editing values
-    let stale = resolve(&base_config(), Some(&steady()), None, false, P, None, true, None);
+    let stale = resolve(
+        &base_config(),
+        Some(&steady()),
+        None,
+        false,
+        P,
+        None,
+        true,
+        None,
+    );
     assert_eq!(stale.data_mode, DataMode::Initial);
     assert_eq!(stale.node_values["n1"], 200000.0);
-    let none = resolve(&base_config(), Some(&steady()), None, false, None, None, false, None);
+    let none = resolve(
+        &base_config(),
+        Some(&steady()),
+        None,
+        false,
+        None,
+        None,
+        false,
+        None,
+    );
     assert!(none.node_values.is_empty() && !none.has_data && none.data_mode == DataMode::None);
 }
 
@@ -177,11 +288,37 @@ fn quality_domain_keeps_zero_to_one_and_expands_when_exceeded() {
     v["nodes"][0]["quality"] = json!(0.4);
     v["nodes"][1]["quality"] = json!(0.4);
     let cfg = decode(v);
-    assert_eq!(resolve(&cfg, None, None, false, Some(ChannelField::Quality), None, false, None).domain, (0.0, 1.0));
+    assert_eq!(
+        resolve(
+            &cfg,
+            None,
+            None,
+            false,
+            Some(ChannelField::Quality),
+            None,
+            false,
+            None
+        )
+        .domain,
+        (0.0, 1.0)
+    );
     let mut v = serde_json::to_value(&cfg).unwrap();
     v["nodes"][0]["quality"] = json!(1.5);
     let cfg2 = decode(v);
-    assert_eq!(resolve(&cfg2, None, None, false, Some(ChannelField::Quality), None, false, None).domain, (0.0, 1.5));
+    assert_eq!(
+        resolve(
+            &cfg2,
+            None,
+            None,
+            false,
+            Some(ChannelField::Quality),
+            None,
+            false,
+            None
+        )
+        .domain,
+        (0.0, 1.5)
+    );
 }
 
 #[test]
@@ -189,7 +326,16 @@ fn domain_overrides_replace_the_domain_but_not_the_natural_extent() {
     let cfg = base_config();
     let auto = resolve(&cfg, None, None, false, P, None, false, None);
     assert!(!auto.domain_is_override && auto.domain == auto.natural_domain);
-    let o = resolve(&cfg, None, None, false, P, None, false, Some((120000.0, 150000.0)));
+    let o = resolve(
+        &cfg,
+        None,
+        None,
+        false,
+        P,
+        None,
+        false,
+        Some((120000.0, 150000.0)),
+    );
     assert!(o.domain_is_override);
     assert_eq!(o.domain, (120000.0, 150000.0));
     assert_eq!(o.natural_domain, (100000.0, 200000.0));
@@ -201,18 +347,57 @@ fn domain_overrides_replace_the_domain_but_not_the_natural_extent() {
     }
     // identical across data modes
     let t = transient();
-    let r = resolve(&cfg, Some(&t), None, false, P, Some(0), false, Some((120000.0, 150000.0)));
+    let r = resolve(
+        &cfg,
+        Some(&t),
+        None,
+        false,
+        P,
+        Some(0),
+        false,
+        Some((120000.0, 150000.0)),
+    );
     assert_eq!(r.domain, (120000.0, 150000.0));
 }
 
 #[test]
 fn metadata_label_unit_and_sign() {
-    let m = resolve(&base_config(), Some(&steady()), None, false, Some(ChannelField::Mdot), None, false, None);
-    assert_eq!((m.label.as_str(), m.unit_kind, m.signed), ("Mass flow", QuantityKind::MassFlow, true));
-    let p = resolve(&base_config(), Some(&steady()), None, false, P, None, false, None);
+    let m = resolve(
+        &base_config(),
+        Some(&steady()),
+        None,
+        false,
+        Some(ChannelField::Mdot),
+        None,
+        false,
+        None,
+    );
+    assert_eq!(
+        (m.label.as_str(), m.unit_kind, m.signed),
+        ("Mass flow", QuantityKind::MassFlow, true)
+    );
+    let p = resolve(
+        &base_config(),
+        Some(&steady()),
+        None,
+        false,
+        P,
+        None,
+        false,
+        None,
+    );
     assert!(!p.signed);
     assert_eq!(p.unit_kind, QuantityKind::Pressure);
-    let q = resolve(&base_config(), None, None, false, Some(ChannelField::Quality), None, false, None);
+    let q = resolve(
+        &base_config(),
+        None,
+        None,
+        false,
+        Some(ChannelField::Quality),
+        None,
+        false,
+        None,
+    );
     assert_eq!(q.unit_kind, QuantityKind::Dimensionless);
     assert!(!q.signed);
 }
@@ -221,27 +406,60 @@ fn metadata_label_unit_and_sign() {
 
 #[test]
 fn unsigned_ramp_matches_the_five_stop_palette() {
-    assert_eq!(color_for_value(Some(0.0), (0.0, 10.0), false).css(), "rgb(25, 124, 180)");
-    assert_eq!(color_for_value(Some(10.0), (0.0, 10.0), false).css(), "rgb(215, 25, 28)");
-    assert_eq!(color_for_value(Some(5.0), (0.0, 10.0), false).css(), "rgb(255, 255, 191)");
-    assert_eq!(color_for_value(Some(3.0), (3.0, 3.0), false).css(), "rgb(255, 255, 191)");
+    assert_eq!(
+        color_for_value(Some(0.0), (0.0, 10.0), false).css(),
+        "rgb(25, 124, 180)"
+    );
+    assert_eq!(
+        color_for_value(Some(10.0), (0.0, 10.0), false).css(),
+        "rgb(215, 25, 28)"
+    );
+    assert_eq!(
+        color_for_value(Some(5.0), (0.0, 10.0), false).css(),
+        "rgb(255, 255, 191)"
+    );
+    assert_eq!(
+        color_for_value(Some(3.0), (3.0, 3.0), false).css(),
+        "rgb(255, 255, 191)"
+    );
     assert_eq!(color_for_value(None, (0.0, 1.0), false), RAMP_MUTED);
-    assert_eq!(color_for_value(Some(f64::NAN), (0.0, 1.0), false), RAMP_MUTED);
+    assert_eq!(
+        color_for_value(Some(f64::NAN), (0.0, 1.0), false),
+        RAMP_MUTED
+    );
 }
 
 #[test]
 fn signed_ramp_anchors_at_zero() {
-    assert_eq!(color_for_value(Some(0.0), (-5.0, 5.0), true).css(), "rgb(247, 247, 247)");
-    assert_eq!(color_for_value(Some(5.0), (-5.0, 5.0), true).css(), "rgb(224, 130, 20)");
-    assert_eq!(color_for_value(Some(-5.0), (-5.0, 5.0), true).css(), "rgb(22, 99, 140)");
-    assert_eq!(color_for_value(Some(0.0), (-1.0, 3.0), true).css(), "rgb(247, 247, 247)");
-    assert_eq!(color_for_value(Some(3.0), (-1.0, 3.0), true).css(), "rgb(224, 130, 20)");
+    assert_eq!(
+        color_for_value(Some(0.0), (-5.0, 5.0), true).css(),
+        "rgb(247, 247, 247)"
+    );
+    assert_eq!(
+        color_for_value(Some(5.0), (-5.0, 5.0), true).css(),
+        "rgb(224, 130, 20)"
+    );
+    assert_eq!(
+        color_for_value(Some(-5.0), (-5.0, 5.0), true).css(),
+        "rgb(22, 99, 140)"
+    );
+    assert_eq!(
+        color_for_value(Some(0.0), (-1.0, 3.0), true).css(),
+        "rgb(247, 247, 247)"
+    );
+    assert_eq!(
+        color_for_value(Some(3.0), (-1.0, 3.0), true).css(),
+        "rgb(224, 130, 20)"
+    );
 }
 
 #[test]
 fn gradient_stops_follow_ramp_polarity_and_end_colors_match_the_extremes() {
     assert_eq!(ramp_gradient_stops(false)[0].1.css(), "rgb(25, 124, 180)");
-    assert_eq!(ramp_gradient_stops(true).last().unwrap().1.css(), "rgb(224, 130, 20)");
+    assert_eq!(
+        ramp_gradient_stops(true).last().unwrap().1.css(),
+        "rgb(224, 130, 20)"
+    );
     let (lo, hi) = ramp_end_colors(false);
     assert_eq!(lo, color_for_value(Some(0.0), (0.0, 1.0), false));
     assert_eq!(hi, color_for_value(Some(1.0), (0.0, 1.0), false));
@@ -254,8 +472,14 @@ fn slider_math() {
     assert_eq!(slider_value_from_fraction((0.0, 400.0), 0.5), 200.0);
     assert_eq!(slider_value_from_fraction((0.0, 400.0), -1.0), 0.0);
     assert_eq!(slider_value_from_fraction((0.0, 400.0), 2.0), 400.0);
-    assert_eq!(move_slider_edge((100.0, 300.0), true, 150.0), (150.0, 300.0));
-    assert_eq!(move_slider_edge((100.0, 300.0), false, 250.0), (100.0, 250.0));
+    assert_eq!(
+        move_slider_edge((100.0, 300.0), true, 150.0),
+        (150.0, 300.0)
+    );
+    assert_eq!(
+        move_slider_edge((100.0, 300.0), false, 250.0),
+        (100.0, 250.0)
+    );
     let (min, max) = move_slider_edge((100.0, 300.0), true, 500.0);
     assert!(min < max);
     let (min, max) = move_slider_edge((100.0, 300.0), false, -500.0);
@@ -267,9 +491,18 @@ fn slider_math() {
 #[test]
 fn fill_for_canvas_prefers_data_then_muted_then_base() {
     let base = Rgb(1, 2, 3);
-    assert_eq!(fill_for_canvas(None, Some(1.0), Some((0.0, 2.0)), false, base), base);
-    assert_eq!(fill_for_canvas(P, None, Some((0.0, 2.0)), false, base), RAMP_MUTED);
-    assert_eq!(fill_for_canvas(P, Some(0.0), Some((0.0, 2.0)), false, base).css(), "rgb(25, 124, 180)");
+    assert_eq!(
+        fill_for_canvas(None, Some(1.0), Some((0.0, 2.0)), false, base),
+        base
+    );
+    assert_eq!(
+        fill_for_canvas(P, None, Some((0.0, 2.0)), false, base),
+        RAMP_MUTED
+    );
+    assert_eq!(
+        fill_for_canvas(P, Some(0.0), Some((0.0, 2.0)), false, base).css(),
+        "rgb(25, 124, 180)"
+    );
 }
 
 #[test]
@@ -279,12 +512,25 @@ fn options_are_every_registered_field_once_and_groups_use_the_first_carrying_ent
     assert_eq!(names.len(), opts.len());
     assert_eq!(opts.len(), 27);
     let groups = color_by_groups();
-    assert_eq!(groups.iter().map(|g| g.0).collect::<Vec<_>>(), ["Fluid nodes", "Branches", "Conductors"]);
+    assert_eq!(
+        groups.iter().map(|g| g.0).collect::<Vec<_>>(),
+        ["Fluid nodes", "Branches", "Conductors"]
+    );
     // temperature is listed once, under fluid nodes
     let total: usize = groups.iter().map(|g| g.1.len()).sum();
     assert_eq!(total, opts.len());
-    assert!(groups[0].1.iter().any(|o| o.field == ChannelField::Temperature));
-    assert!(!groups[2].1.iter().any(|o| o.field == ChannelField::Temperature));
+    assert!(
+        groups[0]
+            .1
+            .iter()
+            .any(|o| o.field == ChannelField::Temperature)
+    );
+    assert!(
+        !groups[2]
+            .1
+            .iter()
+            .any(|o| o.field == ChannelField::Temperature)
+    );
 }
 
 // ── snapshot ────────────────────────────────────────────────────────────
@@ -300,8 +546,14 @@ fn snapshots() {
     assert_eq!(s.solid_nodes["s1"], Some(390.0));
     assert_eq!(s.conductors["c1"], Some(5000.0));
     let t = transient();
-    assert_eq!(resolve_snapshot(&cfg, Some(&t), None, false, Some(1)).nodes["n1"].pressure, Some(195000.0));
-    assert_eq!(resolve_snapshot(&cfg, Some(&t), None, false, None).nodes["n1"].pressure, Some(190000.0));
+    assert_eq!(
+        resolve_snapshot(&cfg, Some(&t), None, false, Some(1)).nodes["n1"].pressure,
+        Some(195000.0)
+    );
+    assert_eq!(
+        resolve_snapshot(&cfg, Some(&t), None, false, None).nodes["n1"].pressure,
+        Some(190000.0)
+    );
     let live = transient();
     let r = resolve_snapshot(&cfg, None, Some(&live), true, None);
     assert_eq!(r.branches["b1"].mdot, Some(0.5));

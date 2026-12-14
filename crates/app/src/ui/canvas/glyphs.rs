@@ -29,13 +29,14 @@ pub fn draw_node(
     selected: bool,
     hovered: bool,
     ghost: bool,
+    tint: Option<Color32>,
 ) {
     let size = shape.size() * scale;
     let h = size / 2.0;
     let fill = if ghost {
         theme::NODE_GHOST
     } else {
-        node_color(shape)
+        tint.unwrap_or_else(|| node_color(shape))
     };
     let outline = theme::stroke(1.5, theme::NODE_OUTLINE);
     match shape {
@@ -95,13 +96,14 @@ pub fn draw_branch(
     zoom: f32,
     selected: bool,
     hovered: bool,
+    tint: Option<Color32>,
 ) {
     let color = if selected {
         theme::SELECT
     } else if hovered {
         theme::LINE_FOCUS
     } else {
-        theme::EDGE_BRANCH
+        tint.unwrap_or(theme::EDGE_BRANCH)
     };
     let w = if selected { 2.5 } else { 2.0 };
     let dir = (b - a).normalized();
@@ -126,12 +128,13 @@ pub fn draw_conductor(
     zoom: f32,
     selected: bool,
     hovered: bool,
+    tint: Option<Color32>,
 ) {
-    let base = if kind == "radiation" {
+    let base = tint.unwrap_or(if kind == "radiation" {
         theme::EDGE_RADIATION
     } else {
         theme::EDGE_CONDUCTOR
-    };
+    });
     let color = if selected {
         theme::SELECT
     } else if hovered {

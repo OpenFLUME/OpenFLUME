@@ -36,21 +36,44 @@ pub struct XAxisOption {
 }
 
 pub const X_AXES: [XAxisOption; 6] = [
-    XAxisOption { id: PlotXAxis::Time, label: "Time", hint: "The transient sample axis" },
+    XAxisOption {
+        id: PlotXAxis::Time,
+        label: "Time",
+        hint: "The transient sample axis",
+    },
     XAxisOption {
         id: PlotXAxis::Station,
         label: "Station along path",
         hint: "Distance through the network along a flow path",
     },
-    XAxisOption { id: PlotXAxis::PositionX, label: "Position X", hint: "Physical x coordinate (m)" },
-    XAxisOption { id: PlotXAxis::PositionY, label: "Position Y", hint: "Physical y coordinate (m)" },
-    XAxisOption { id: PlotXAxis::PositionZ, label: "Position Z", hint: "Physical z coordinate (m)" },
-    XAxisOption { id: PlotXAxis::Index, label: "Element order", hint: "Order in the model" },
+    XAxisOption {
+        id: PlotXAxis::PositionX,
+        label: "Position X",
+        hint: "Physical x coordinate (m)",
+    },
+    XAxisOption {
+        id: PlotXAxis::PositionY,
+        label: "Position Y",
+        hint: "Physical y coordinate (m)",
+    },
+    XAxisOption {
+        id: PlotXAxis::PositionZ,
+        label: "Position Z",
+        hint: "Physical z coordinate (m)",
+    },
+    XAxisOption {
+        id: PlotXAxis::Index,
+        label: "Element order",
+        hint: "Order in the model",
+    },
 ];
 
 impl PlotXAxis {
     pub fn label(self) -> &'static str {
-        X_AXES.iter().find(|a| a.id == self).map_or("Plot", |a| a.label)
+        X_AXES
+            .iter()
+            .find(|a| a.id == self)
+            .map_or("Plot", |a| a.label)
     }
 }
 
@@ -87,7 +110,11 @@ pub const PLOT_COMPARE_CAP: usize = 4;
 pub fn x_axes_for(mode: ResultMode) -> Vec<XAxisOption> {
     match mode {
         ResultMode::Transient => X_AXES.to_vec(),
-        ResultMode::Steady => X_AXES.iter().copied().filter(|a| a.id != PlotXAxis::Time).collect(),
+        ResultMode::Steady => X_AXES
+            .iter()
+            .copied()
+            .filter(|a| a.id != PlotXAxis::Time)
+            .collect(),
     }
 }
 
@@ -120,7 +147,7 @@ impl PlotIds {
     pub fn new() -> Self {
         PlotIds(0)
     }
-    pub fn next(&mut self) -> String {
+    pub fn next_id(&mut self) -> String {
         self.0 += 1;
         format!("plot-{}", self.0)
     }
@@ -139,7 +166,11 @@ pub fn new_plot(id: String, mode: ResultMode) -> ResultPlot {
         id,
         name: "New plot".into(),
         renamed: false,
-        x_axis: if mode == ResultMode::Transient { PlotXAxis::Time } else { PlotXAxis::Station },
+        x_axis: if mode == ResultMode::Transient {
+            PlotXAxis::Time
+        } else {
+            PlotXAxis::Station
+        },
         channels: Vec::new(),
         path_id: None,
         compare_run_ids: Vec::new(),
@@ -183,16 +214,27 @@ pub fn add_plot_channels(plot: &ResultPlot, keys: &[String]) -> ResultPlot {
 pub fn set_plot_channels(plot: &ResultPlot, keys: &[String]) -> ResultPlot {
     let mut p = plot.clone();
     let mut seen = std::collections::HashSet::new();
-    p.channels = keys.iter().filter(|k| seen.insert((*k).clone())).cloned().collect();
+    p.channels = keys
+        .iter()
+        .filter(|k| seen.insert((*k).clone()))
+        .cloned()
+        .collect();
     p
 }
 
 /// The plot's channels resolved against an inventory, in the plot's order.
 /// Keys the current result does not carry are dropped rather than rendered as
 /// gaps: a plot outlives the run it was made for.
-pub fn plot_channels<'a>(plot: &ResultPlot, channels: &'a [ChannelDescriptor]) -> Vec<&'a ChannelDescriptor> {
-    let by_key: HashMap<&str, &ChannelDescriptor> = channels.iter().map(|c| (c.key.as_str(), c)).collect();
-    plot.channels.iter().filter_map(|k| by_key.get(k.as_str()).copied()).collect()
+pub fn plot_channels<'a>(
+    plot: &ResultPlot,
+    channels: &'a [ChannelDescriptor],
+) -> Vec<&'a ChannelDescriptor> {
+    let by_key: HashMap<&str, &ChannelDescriptor> =
+        channels.iter().map(|c| (c.key.as_str(), c)).collect();
+    plot.channels
+        .iter()
+        .filter_map(|k| by_key.get(k.as_str()).copied())
+        .collect()
 }
 
 /// Keep a plot usable against a result of `mode`: a time axis cannot draw a

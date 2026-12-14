@@ -84,14 +84,20 @@ pub fn run_strip_view(state: &RunStripState) -> RunStripView {
     let title = run_strip_title(state.run_name.as_deref());
     let mode_text = state.mode.map(str::to_string);
     let outcome_text = state.outcome.map(run_strip_outcome_text);
-    let outcome_tone = state.outcome.map_or(RunStripTone::Muted, run_strip_outcome_tone);
+    let outcome_tone = state
+        .outcome
+        .map_or(RunStripTone::Muted, run_strip_outcome_tone);
     let detail_text = state
         .outcome_detail
         .as_deref()
         .map(str::trim)
         .filter(|d| !d.is_empty())
         .map(str::to_string);
-    let baseline_name = state.baseline_name.as_deref().map(str::trim).filter(|b| !b.is_empty());
+    let baseline_name = state
+        .baseline_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty());
     let baseline_text = baseline_name.map(|b| format!("Baseline: {b}"));
     let diary_badge = state.diary_event_count.map(|n| n.to_string());
     let diary_badge_warn = state.diary_event_count.is_some() && state.diary_warning_count > 0;

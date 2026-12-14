@@ -12,18 +12,31 @@ use openflume_app::state::store::Store;
 use openflume_app::state::units::{QuantityKind, si_preset};
 
 fn solved(slug: &str) -> Store {
-    let mut s = store_with(openflume_app::state::examples::example_by_slug(slug).unwrap().load().unwrap());
+    let mut s = store_with(
+        openflume_app::state::examples::example_by_slug(slug)
+            .unwrap()
+            .load()
+            .unwrap(),
+    );
     RunController::inline().start(&mut s);
     assert!(s.results().result.is_some(), "{slug} must produce a result");
     s
 }
 
-fn plot_of(store: &Store, axis: PlotXAxis, fields: &[(ChannelEntity, ChannelField)]) -> (ResultPlot, Vec<ChannelDescriptor>) {
+fn plot_of(
+    store: &Store,
+    axis: PlotXAxis,
+    fields: &[(ChannelEntity, ChannelField)],
+) -> (ResultPlot, Vec<ChannelDescriptor>) {
     let r = store.results();
     let inv = list_channels(r.result_config.as_ref().unwrap(), r.result.as_deref());
     let keys: Vec<String> = fields
         .iter()
-        .flat_map(|(e, f)| inv.iter().filter(move |c| c.channel.entity == *e && c.channel.field == *f).map(|c| c.key.clone()))
+        .flat_map(|(e, f)| {
+            inv.iter()
+                .filter(move |c| c.channel.entity == *e && c.channel.field == *f)
+                .map(|c| c.key.clone())
+        })
         .collect();
     let mut p = new_plot("p".into(), ResultMode::Steady);
     p.x_axis = axis;
@@ -60,33 +73,64 @@ fn an_empty_plot_says_so() {
     let (p, inv) = plot_of(&s, PlotXAxis::Station, &[]);
     let v = view(&s, &p, &inv, None, &[]);
     assert!(v.chart.is_none());
-    assert_eq!(v.empty_message.as_deref(), Some("Pick channels on the left to plot them."));
+    assert_eq!(
+        v.empty_message.as_deref(),
+        Some("Pick channels on the left to plot them.")
+    );
 }
 
 #[test]
 fn station_plot_of_a_steady_example_is_one_pressure_line_in_display_units() {
     let s = solved("three-pipe-junction");
-    let (p, inv) = plot_of(&s, PlotXAxis::Station, &[(ChannelEntity::Node, ChannelField::Pressure)]);
+    let (p, inv) = plot_of(
+        &s,
+        PlotXAxis::Station,
+        &[(ChannelEntity::Node, ChannelField::Pressure)],
+    );
     let v = view(&s, &p, &inv, None, &[]);
     let chart = v.chart.expect("chart");
     assert_eq!(chart.groups.len(), 1);
     assert_eq!(chart.groups[0].series.len(), 1);
-    assert!(chart.groups[0].y_label.starts_with("Pressure ("), "{}", chart.groups[0].y_label);
-    assert!(chart.x_label.starts_with("Distance along path"), "{}", chart.x_label);
+    assert!(
+        chart.groups[0].y_label.starts_with("Pressure ("),
+        "{}",
+        chart.groups[0].y_label
+    );
+    assert!(
+        chart.x_label.starts_with("Distance along path"),
+        "{}",
+        chart.x_label
+    );
     assert!(!chart.x_is_time);
     assert!(v.paths.len() == 2 && v.path_id.is_some());
     // stations are ascending and the pressure falls along the path
     assert!(chart.x.windows(2).all(|w| w[0] < w[1]));
-    let y: Vec<f64> = chart.groups[0].series[0].values.iter().copied().filter(|v| v.is_finite()).collect();
+    let y: Vec<f64> = chart.groups[0].series[0]
+        .values
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect();
     assert!(y.len() >= 3 && y[0] > *y.last().unwrap());
     // channels off the chosen path are reported, not drawn at zero
-    assert!(v.skipped_note.as_deref().unwrap_or("").contains("not on this axis"), "{:?}", v.skipped_note);
+    assert!(
+        v.skipped_note
+            .as_deref()
+            .unwrap_or("")
+            .contains("not on this axis"),
+        "{:?}",
+        v.skipped_note
+    );
 }
 
 #[test]
 fn a_time_axis_plot_of_a_steady_result_falls_back_to_station() {
     let s = solved("three-pipe-junction");
-    let (mut p, inv) = plot_of(&s, PlotXAxis::Station, &[(ChannelEntity::Node, ChannelField::Pressure)]);
+    let (mut p, inv) = plot_of(
+        &s,
+        PlotXAxis::Station,
+        &[(ChannelEntity::Node, ChannelField::Pressure)],
+    );
     p.x_axis = PlotXAxis::Time;
     let v = view(&s, &p, &inv, None, &[]);
     assert_eq!(v.plot.x_axis, PlotXAxis::Station);
@@ -96,13 +140,24 @@ fn a_time_axis_plot_of_a_steady_result_falls_back_to_station() {
 #[test]
 fn transient_time_plot_draws_one_series_per_channel_with_a_time_axis() {
     let s = solved("tank-blowdown");
-    let (mut p, inv) = plot_of(&s, PlotXAxis::Time, &[(ChannelEntity::Node, ChannelField::Pressure), (ChannelEntity::Node, ChannelField::Temperature)]);
+    let (mut p, inv) = plot_of(
+        &s,
+        PlotXAxis::Time,
+        &[
+            (ChannelEntity::Node, ChannelField::Pressure),
+            (ChannelEntity::Node, ChannelField::Temperature),
+        ],
+    );
     p.x_axis = PlotXAxis::Time;
     let v = view(&s, &p, &inv, None, &[]);
     let chart = v.chart.expect("chart");
     assert!(chart.x_is_time);
     assert!(chart.x_label.starts_with("Time ("));
-    assert_eq!(chart.groups.len(), 2, "pressure and temperature get their own y axes");
+    assert_eq!(
+        chart.groups.len(),
+        2,
+        "pressure and temperature get their own y axes"
+    );
     for g in &chart.groups {
         for ser in &g.series {
             assert_eq!(ser.values.len(), chart.x.len());
@@ -110,7 +165,11 @@ fn transient_time_plot_draws_one_series_per_channel_with_a_time_axis() {
         }
     }
     // colours are distinct within a chart
-    let colors: Vec<&str> = chart.groups.iter().flat_map(|g| g.series.iter().map(|s| s.color.as_str())).collect();
+    let colors: Vec<&str> = chart
+        .groups
+        .iter()
+        .flat_map(|g| g.series.iter().map(|s| s.color.as_str()))
+        .collect();
     let uniq: std::collections::HashSet<_> = colors.iter().collect();
     assert_eq!(uniq.len(), colors.len());
 }
@@ -124,10 +183,24 @@ fn a_baseline_and_compared_runs_overlay_dashed_in_the_mirrored_colour() {
     let hist = s.results().run_history.clone();
     assert_eq!(hist.len(), 3);
     s.select_run(Some(&hist[2].id));
-    let (mut p, inv) = plot_of(&s, PlotXAxis::Time, &[(ChannelEntity::Node, ChannelField::Pressure)]);
+    let (mut p, inv) = plot_of(
+        &s,
+        PlotXAxis::Time,
+        &[(ChannelEntity::Node, ChannelField::Pressure)],
+    );
     p.compare_run_ids = vec![hist[1].id.clone()];
-    let base = ComparableRun { id: hist[0].id.clone(), name: hist[0].name.clone(), config: &hist[0].config, result: &hist[0].result };
-    let other = [ComparableRun { id: hist[1].id.clone(), name: hist[1].name.clone(), config: &hist[1].config, result: &hist[1].result }];
+    let base = ComparableRun {
+        id: hist[0].id.clone(),
+        name: hist[0].name.clone(),
+        config: &hist[0].config,
+        result: &hist[0].result,
+    };
+    let other = [ComparableRun {
+        id: hist[1].id.clone(),
+        name: hist[1].name.clone(),
+        config: &hist[1].config,
+        result: &hist[1].result,
+    }];
     let v = view(&s, &p, &inv, Some(base), &other);
     let g = &v.chart.unwrap().groups[0];
     let primaries: Vec<_> = g.series.iter().filter(|s| !s.dashed).collect();
@@ -135,8 +208,15 @@ fn a_baseline_and_compared_runs_overlay_dashed_in_the_mirrored_colour() {
     assert_eq!(overlays.len(), primaries.len() * 2);
     for o in &overlays {
         assert!(o.id.starts_with("baseline:") || o.id.starts_with("run:"));
-        assert!(o.label.contains("Run 1") || o.label.contains("Run 2"), "{}", o.label);
-        let mirrored = primaries.iter().find(|p| o.id.ends_with(&format!(":{}", p.id))).expect("a mirrored primary");
+        assert!(
+            o.label.contains("Run 1") || o.label.contains("Run 2"),
+            "{}",
+            o.label
+        );
+        let mirrored = primaries
+            .iter()
+            .find(|p| o.id.ends_with(&format!(":{}", p.id)))
+            .expect("a mirrored primary");
         assert_eq!(o.color, mirrored.color);
         assert_eq!(o.values.len(), mirrored.values.len());
     }
@@ -151,7 +231,10 @@ fn the_channel_cap_is_reported() {
     let inv = list_channels(r.result_config.as_ref().unwrap(), r.result.as_deref());
     let mut p = new_plot("p".into(), ResultMode::Transient);
     p.channels = inv.iter().map(|c| c.key.clone()).cycle().take(0).collect();
-    let many = openflume_app::state::channels::list_channels(r.result_config.as_ref().unwrap(), r.result.as_deref());
+    let many = openflume_app::state::channels::list_channels(
+        r.result_config.as_ref().unwrap(),
+        r.result.as_deref(),
+    );
     p.channels = many.iter().map(|c| c.key.clone()).collect();
     let v = view(&s, &p, &inv, None, &[]);
     if inv.len() > PLOT_CHANNEL_CAP {
@@ -177,7 +260,11 @@ fn a_station_plot_without_flow_explains_why() {
     let result = SolveOutput::Steady(Box::new(zero));
     let inv = list_channels(&cfg, Some(&result));
     let mut p = new_plot("p".into(), ResultMode::Steady);
-    p.channels = inv.iter().filter(|c| c.channel.field == ChannelField::Pressure).map(|c| c.key.clone()).collect();
+    p.channels = inv
+        .iter()
+        .filter(|c| c.channel.field == ChannelField::Pressure)
+        .map(|c| c.key.clone())
+        .collect();
     let units = si_preset();
     let v = build_plot_view(&PlotViewInputs {
         config: &cfg,
@@ -192,7 +279,9 @@ fn a_station_plot_without_flow_explains_why() {
     });
     assert_eq!(
         v.empty_message.as_deref(),
-        Some("No flow path to plot along: this result carries no mass flow. Choose another x axis.")
+        Some(
+            "No flow path to plot along: this result carries no mass flow. Choose another x axis."
+        )
     );
     let _ = QuantityKind::Pressure;
 }

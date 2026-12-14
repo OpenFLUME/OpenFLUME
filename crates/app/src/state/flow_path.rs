@@ -104,8 +104,16 @@ fn orient_branches(
         flows.insert(
             b.id.clone(),
             Flow {
-                from: if reversed { b.to.clone() } else { b.from.clone() },
-                to: if reversed { b.from.clone() } else { b.to.clone() },
+                from: if reversed {
+                    b.to.clone()
+                } else {
+                    b.from.clone()
+                },
+                to: if reversed {
+                    b.from.clone()
+                } else {
+                    b.to.clone()
+                },
                 reversed,
                 magnitude: mdot.abs(),
             },
@@ -119,7 +127,13 @@ fn net_outflow(node_id: &str, adj: &Adjacency, flows: &HashMap<String, Flow>) ->
     hops_from(adj, node_id)
         .iter()
         .filter_map(|hop| flows.get(&hop.edge_id))
-        .map(|f| if f.from == node_id { f.magnitude } else { -f.magnitude })
+        .map(|f| {
+            if f.from == node_id {
+                f.magnitude
+            } else {
+                -f.magnitude
+            }
+        })
         .sum()
 }
 
@@ -264,8 +278,14 @@ fn to_flow_path(walk: &Walk, index: &Index, kind: FlowPathKind) -> Option<FlowPa
         .enumerate()
         .map(|(i, edge_id)| {
             let branch = index.branch_of.get(edge_id.as_str())?;
-            let a = index.node_of.get(walk.nodes[i].as_str()).and_then(|n| n.position.as_ref());
-            let b = index.node_of.get(walk.nodes[i + 1].as_str()).and_then(|n| n.position.as_ref());
+            let a = index
+                .node_of
+                .get(walk.nodes[i].as_str())
+                .and_then(|n| n.position.as_ref());
+            let b = index
+                .node_of
+                .get(walk.nodes[i + 1].as_str())
+                .and_then(|n| n.position.as_ref());
             branch_axial_length(branch, a, b)
         })
         .collect();
@@ -336,7 +356,10 @@ pub fn path_throughput(path: &FlowPath) -> f64 {
     if path.segments.is_empty() {
         return 0.0;
     }
-    path.segments.iter().map(|s| s.mdot).fold(f64::INFINITY, f64::min)
+    path.segments
+        .iter()
+        .map(|s| s.mdot)
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// Candidate flow paths through the solved network, best first: most throughput,
@@ -366,7 +389,11 @@ pub fn list_flow_paths(
         .collect();
     let adj = build_adjacency(&links);
     let flows = orient_branches(branches, result, time_index);
-    let index = Index { node_of, branch_of, flows };
+    let index = Index {
+        node_of,
+        branch_of,
+        flows,
+    };
 
     // Terminals are where mass enters and leaves the network.  Boundaries are
     // the canonical answer, but a blowdown's supply is the INTERNAL tank node
@@ -414,23 +441,29 @@ pub fn list_flow_paths(
     };
     for origin in &sources {
         for walk in through_walks(origin, &sinks, &adj, &index.flows, limit) {
-            add(to_flow_path(&walk, &index, FlowPathKind::Through), &mut paths);
+            add(
+                to_flow_path(&walk, &index, FlowPathKind::Through),
+                &mut paths,
+            );
         }
     }
     if paths.is_empty() {
         // No boundary-to-boundary run: the dominant circuit, seeded from the
         // strongest-flowing branch's upstream node.
-        let best = branches
-            .iter()
-            .filter_map(|b| index.flows.get(&b.id))
-            .fold(None::<&Flow>, |best, f| match best {
+        let best = branches.iter().filter_map(|b| index.flows.get(&b.id)).fold(
+            None::<&Flow>,
+            |best, f| match best {
                 Some(b) if b.magnitude >= f.magnitude => Some(b),
                 _ => Some(f),
-            });
+            },
+        );
         if let Some(best) = best.filter(|b| b.magnitude > FLOW_EPS)
             && let Some(walk) = circuit_walk(&best.from, &adj, &index.flows)
         {
-            add(to_flow_path(&walk, &index, FlowPathKind::Circuit), &mut paths);
+            add(
+                to_flow_path(&walk, &index, FlowPathKind::Circuit),
+                &mut paths,
+            );
         }
     }
     paths.sort_by(|a, b| {
@@ -493,7 +526,13 @@ pub fn sample_path_field(
             values: path
                 .stations
                 .iter()
-                .map(|s| resolve_channel_at(result, &ChannelId::new(ChannelEntity::Node, &s.node_id, field), time_index))
+                .map(|s| {
+                    resolve_channel_at(
+                        result,
+                        &ChannelId::new(ChannelEntity::Node, &s.node_id, field),
+                        time_index,
+                    )
+                })
                 .collect(),
             step: false,
             ids: path.stations.iter().map(|s| s.node_id.clone()).collect(),
@@ -503,11 +542,22 @@ pub fn sample_path_field(
     let mut values: Vec<Option<f64>> = path
         .segments
         .iter()
-        .map(|s| resolve_channel_at(result, &ChannelId::new(ChannelEntity::Branch, &s.branch_id, field), time_index))
+        .map(|s| {
+            resolve_channel_at(
+                result,
+                &ChannelId::new(ChannelEntity::Branch, &s.branch_id, field),
+                time_index,
+            )
+        })
         .collect();
     values.push(values.last().copied().flatten());
     let mut ids: Vec<String> = path.segments.iter().map(|s| s.branch_id.clone()).collect();
-    ids.push(path.segments.last().map(|s| s.branch_id.clone()).unwrap_or_default());
+    ids.push(
+        path.segments
+            .last()
+            .map(|s| s.branch_id.clone())
+            .unwrap_or_default(),
+    );
     Some(ProfileSeries {
         field,
         entity: ChannelEntity::Branch,
@@ -575,7 +625,16 @@ pub fn path_breakdown(
         return None;
     }
     for r in &mut rows {
-        r.share = if magnitude > 0.0 { r.value.abs() / magnitude } else { 0.0 };
+        r.share = if magnitude > 0.0 {
+            r.value.abs() / magnitude
+        } else {
+            0.0
+        };
     }
-    Some(PathBreakdown { field, rows, total, magnitude })
+    Some(PathBreakdown {
+        field,
+        rows,
+        total,
+        magnitude,
+    })
 }

@@ -85,7 +85,11 @@ pub fn result_converged(r: &SolveOutput) -> bool {
 }
 
 pub fn summarize_result(result: &SolveOutput) -> String {
-    let head = if result_converged(result) { "converged" } else { "NOT converged" };
+    let head = if result_converged(result) {
+        "converged"
+    } else {
+        "NOT converged"
+    };
     match result {
         SolveOutput::Transient(r) => format!("{head} · {} steps", r.times.len()),
         SolveOutput::Steady(r) => format!(
@@ -187,10 +191,16 @@ pub fn check_run_compatibility(current: &RunRecord, candidate: &RunRecord) -> Ru
     if a.nodes.intersection(&b.nodes).next().is_none() {
         return incompatible("No shared nodes");
     }
-    if !a.branches.is_empty() && !b.branches.is_empty() && a.branches.intersection(&b.branches).next().is_none() {
+    if !a.branches.is_empty()
+        && !b.branches.is_empty()
+        && a.branches.intersection(&b.branches).next().is_none()
+    {
         return incompatible("No shared branches");
     }
-    RunCompatibility { ok: true, reason: None }
+    RunCompatibility {
+        ok: true,
+        reason: None,
+    }
 }
 
 /// Linear interpolation of `(src_t, src_v)` onto the `dst_t` grid, clamped to the

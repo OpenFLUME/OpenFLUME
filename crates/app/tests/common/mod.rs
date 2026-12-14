@@ -156,8 +156,8 @@ pub mod results {
 /// The `channels.test.ts` fixture: two fluid nodes, a pipe, a solid and a
 /// conducting wall, with a rich steady and transient result.
 pub mod channel_fixture {
-    use openflume_core::schema::NetworkConfig;
     use openflume_app::state::solve::SolveOutput;
+    use openflume_core::schema::NetworkConfig;
     use serde_json::{Value, json};
 
     pub fn config() -> NetworkConfig {

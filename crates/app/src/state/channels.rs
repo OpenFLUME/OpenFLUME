@@ -859,12 +859,12 @@ pub fn list_channels(
         let fields: Vec<(ChannelField, FieldMeta)> = entity_fields(entity)
             .iter()
             .filter(|(field, m)| {
-                let ok_mode = match (m.availability, mode) {
-                    (ChannelAvailability::Both, _) => true,
-                    (ChannelAvailability::Steady, ResultMode::Steady) => true,
-                    (ChannelAvailability::Transient, ResultMode::Transient) => true,
-                    _ => false,
-                };
+                let ok_mode = matches!(
+                    (m.availability, mode),
+                    (ChannelAvailability::Both, _)
+                        | (ChannelAvailability::Steady, ResultMode::Steady)
+                        | (ChannelAvailability::Transient, ResultMode::Transient)
+                );
                 ok_mode
                     && match source_value(result, entity, id, *field) {
                         Source::Scalar(v) => v.is_some(),

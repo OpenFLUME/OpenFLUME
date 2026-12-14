@@ -1,0 +1,78 @@
+//! The result values written under element names on the canvas: the solved
+//! (or, for a transient run, the scrubbed) state in the user's display units.
+//! Nodes show `P · T`, solid nodes `T`, branches `ṁ`, conductors `Q`.
+
+use std::collections::HashMap;
+
+use openflume_core::schema::NetworkConfig;
+
+use super::channels::ChannelEntity;
+use super::color_data::Snapshot;
+use super::format::format_with_unit;
+use super::units::{QuantityKind, UnitPreferences};
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Readouts {
+    map: HashMap<(ChannelEntity, String), String>,
+}
+
+impl Readouts {
+    pub fn get(&self, entity: ChannelEntity, id: &str) -> Option<&str> {
+        self.map.get(&(entity, id.to_string())).map(String::as_str)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+
+/// Readout text per element from a result snapshot.
+pub fn build_readouts(
+    config: &NetworkConfig,
+    snap: &Snapshot,
+    units: &UnitPreferences,
+    sig: usize,
+) -> Readouts {
+    let f = |v: f64, q: QuantityKind| format_with_unit(v, q, Some(units), sig.min(4));
+    let mut map = HashMap::new();
+    for n in &config.nodes {
+        let Some(s) = snap.nodes.get(&n.id) else {
+            continue;
+        };
+        let parts: Vec<String> = [
+            s.pressure.map(|p| f(p, QuantityKind::Pressure)),
+            s.temperature.map(|t| f(t, QuantityKind::Temperature)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !parts.is_empty() {
+            map.insert((ChannelEntity::Node, n.id.clone()), parts.join(" · "));
+        }
+    }
+    for n in config.solid_nodes.iter().flatten() {
+        if let Some(Some(t)) = snap.solid_nodes.get(&n.id) {
+            map.insert(
+                (ChannelEntity::SolidNode, n.id.clone()),
+                f(*t, QuantityKind::Temperature),
+            );
+        }
+    }
+    for b in &config.branches {
+        if let Some(m) = snap.branches.get(&b.id).and_then(|s| s.mdot) {
+            map.insert(
+                (ChannelEntity::Branch, b.id.clone()),
+                f(m, QuantityKind::MassFlow),
+            );
+        }
+    }
+    for c in config.conductors.iter().flatten() {
+        if let Some(Some(q)) = snap.conductors.get(&c.id) {
+            map.insert(
+                (ChannelEntity::Conductor, c.id.clone()),
+                f(*q, QuantityKind::Power),
+            );
+        }
+    }
+    Readouts { map }
+}

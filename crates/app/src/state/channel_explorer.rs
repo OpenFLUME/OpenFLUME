@@ -33,7 +33,11 @@ pub fn format_channel_delta(
     let base = scale.convert(baseline);
     let delta = clamp_display_delta(cur - base, cur.abs().max(base.abs()), sig_figs);
     let sign = if delta >= 0.0 { "+" } else { "" };
-    format!("{sign}{} {}", format_sig(delta, sig_figs), scale.unit_label())
+    format!(
+        "{sign}{} {}",
+        format_sig(delta, sig_figs),
+        scale.unit_label()
+    )
 }
 
 /// Case-insensitive substring match over the channel label, element id, field

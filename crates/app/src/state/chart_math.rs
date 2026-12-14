@@ -33,7 +33,9 @@ pub struct SeriesColorInput<'a> {
 /// colour (a deterministic forward walk through the palette).  Followers take
 /// exactly their primary's resolved colour, so a dashed overlay is always bound
 /// to its solid primary.
-pub fn assign_series_colors(series: &[SeriesColorInput<'_>]) -> std::collections::HashMap<String, &'static str> {
+pub fn assign_series_colors(
+    series: &[SeriesColorInput<'_>],
+) -> std::collections::HashMap<String, &'static str> {
     let mut out = std::collections::HashMap::new();
     let mut used: Vec<&'static str> = Vec::new();
     for s in series.iter().filter(|s| s.match_color_of.is_none()) {

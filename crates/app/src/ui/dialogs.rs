@@ -28,6 +28,10 @@ pub enum PendingAction {
         text: String,
         hashes: Vec<String>,
     },
+    /// Discard one recorded run (not undoable; clears the storage mirror too).
+    DiscardRun(String),
+    /// Discard every recorded run and the displayed result.
+    DiscardAllRuns,
 }
 
 #[derive(Debug, Clone)]

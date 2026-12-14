@@ -59,13 +59,21 @@ pub fn chart_csv(spec: &ChartSpec, hidden: &dyn Fn(&str) -> bool, provenance: &[
         .filter(|(_, s)| !hidden(&s.id))
         .collect();
     let mut header: Vec<String> = vec![spec.x_label.clone()];
-    header.extend(visible.iter().map(|(g, s)| format!("{} ({})", s.label, g.y_label)));
+    header.extend(
+        visible
+            .iter()
+            .map(|(g, s)| format!("{} ({})", s.label, g.y_label)),
+    );
     let hv: Vec<CsvValue> = header.iter().map(|h| CsvValue::Text(h)).collect();
     let mut lines: Vec<String> = provenance.to_vec();
     lines.push(csv_row(&hv));
     for (i, x) in spec.x.iter().enumerate() {
         let mut row = vec![num(*x)];
-        row.extend(visible.iter().map(|(_, s)| num(s.values.get(i).copied().unwrap_or(f64::NAN))));
+        row.extend(
+            visible
+                .iter()
+                .map(|(_, s)| num(s.values.get(i).copied().unwrap_or(f64::NAN))),
+        );
         let rv: Vec<CsvValue> = row.iter().map(|c| CsvValue::Text(c)).collect();
         lines.push(csv_row(&rv));
     }
@@ -75,17 +83,40 @@ pub fn chart_csv(spec: &ChartSpec, hidden: &dyn Fn(&str) -> bool, provenance: &[
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// A self-contained SVG (dark or light) of every group, with a legend and the
 /// provenance footer.
-pub fn chart_svg(spec: &ChartSpec, hidden: &dyn Fn(&str) -> bool, footer: &str, dark: bool) -> String {
-    let (bg, fg, grid) = if dark { ("#171717", "#e6e6e6", "#3a3a3a") } else { ("#ffffff", "#1a1a1a", "#d0d0d0") };
-    let (w, h_plot, margin_l, margin_r, margin_t, margin_b) = (900.0, 260.0, 70.0, 20.0, 34.0, 44.0);
-    let groups: Vec<&ChartGroup> = spec.groups.iter().filter(|g| g.series.iter().any(|s| !hidden(&s.id))).collect();
-    let legend_rows = groups.iter().map(|g| g.series.iter().filter(|s| !hidden(&s.id)).count()).sum::<usize>();
-    let total_h = 24.0 + groups.len() as f64 * (h_plot + margin_t + margin_b) + 18.0 * legend_rows as f64 + 40.0;
+pub fn chart_svg(
+    spec: &ChartSpec,
+    hidden: &dyn Fn(&str) -> bool,
+    footer: &str,
+    dark: bool,
+) -> String {
+    let (bg, fg, grid) = if dark {
+        ("#171717", "#e6e6e6", "#3a3a3a")
+    } else {
+        ("#ffffff", "#1a1a1a", "#d0d0d0")
+    };
+    let (w, h_plot, margin_l, margin_r, margin_t, margin_b) =
+        (900.0, 260.0, 70.0, 20.0, 34.0, 44.0);
+    let groups: Vec<&ChartGroup> = spec
+        .groups
+        .iter()
+        .filter(|g| g.series.iter().any(|s| !hidden(&s.id)))
+        .collect();
+    let legend_rows = groups
+        .iter()
+        .map(|g| g.series.iter().filter(|s| !hidden(&s.id)).count())
+        .sum::<usize>();
+    let total_h = 24.0
+        + groups.len() as f64 * (h_plot + margin_t + margin_b)
+        + 18.0 * legend_rows as f64
+        + 40.0;
     let mut s = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{total_h}\" viewBox=\"0 0 {w} {total_h}\" font-family=\"sans-serif\" font-size=\"12\">\n<rect width=\"100%\" height=\"100%\" fill=\"{bg}\"/>\n<text x=\"12\" y=\"18\" fill=\"{fg}\" font-size=\"14\" font-weight=\"600\">{}</text>\n",
         esc(&spec.title)
@@ -98,7 +129,13 @@ pub fn chart_svg(spec: &ChartSpec, hidden: &dyn Fn(&str) -> bool, footer: &str, 
     let xspan = if x1 > x0 { x1 - x0 } else { 1.0 };
     let mut y_off = 24.0;
     for g in &groups {
-        let vals: Vec<f64> = g.series.iter().filter(|s| !hidden(&s.id)).flat_map(|s| s.values.iter().copied()).filter(|v| v.is_finite()).collect();
+        let vals: Vec<f64> = g
+            .series
+            .iter()
+            .filter(|s| !hidden(&s.id))
+            .flat_map(|s| s.values.iter().copied())
+            .filter(|v| v.is_finite())
+            .collect();
         let (mut lo, mut hi) = (
             vals.iter().copied().fold(f64::INFINITY, f64::min),
             vals.iter().copied().fold(f64::NEG_INFINITY, f64::max),
@@ -125,9 +162,19 @@ pub fn chart_svg(spec: &ChartSpec, hidden: &dyn Fn(&str) -> bool, footer: &str, 
                 sy(y), px0 - 6.0, sy(y) + 4.0, esc(&to_precision(y, 4))
             ));
             let x = x0 + xspan * f64::from(k) / 4.0;
-            s.push_str(&format!("<text x=\"{}\" y=\"{}\" fill=\"{fg}\" text-anchor=\"middle\">{}</text>\n", sx(x), py1 + 16.0, esc(&to_precision(x, 4))));
+            s.push_str(&format!(
+                "<text x=\"{}\" y=\"{}\" fill=\"{fg}\" text-anchor=\"middle\">{}</text>\n",
+                sx(x),
+                py1 + 16.0,
+                esc(&to_precision(x, 4))
+            ));
         }
-        s.push_str(&format!("<text x=\"{}\" y=\"{}\" fill=\"{fg}\" text-anchor=\"middle\">{}</text>\n", (px0 + px1) / 2.0, py1 + 34.0, esc(&spec.x_label)));
+        s.push_str(&format!(
+            "<text x=\"{}\" y=\"{}\" fill=\"{fg}\" text-anchor=\"middle\">{}</text>\n",
+            (px0 + px1) / 2.0,
+            py1 + 34.0,
+            esc(&spec.x_label)
+        ));
         s.push_str(&format!("<text x=\"14\" y=\"{}\" fill=\"{fg}\" transform=\"rotate(-90 14 {})\" text-anchor=\"middle\">{}</text>\n", (py0 + py1) / 2.0, (py0 + py1) / 2.0, esc(&g.y_label)));
         for ser in g.series.iter().filter(|s| !hidden(&s.id)) {
             let mut d = String::new();
@@ -140,17 +187,28 @@ pub fn chart_svg(spec: &ChartSpec, hidden: &dyn Fn(&str) -> bool, footer: &str, 
                     prev = None;
                     continue;
                 }
-                if ser.step && let Some((_, py)) = prev {
+                if ser.step
+                    && let Some((_, py)) = prev
+                {
                     d.push_str(&format!("L{:.2} {:.2}", sx(*x), sy(py)));
                 }
-                d.push_str(&format!("{}{:.2} {:.2}", if pen_down && !ser.step { "L" } else if pen_down { "L" } else { "M" }, sx(*x), sy(y)));
+                d.push_str(&format!(
+                    "{}{:.2} {:.2}",
+                    if pen_down { "L" } else { "M" },
+                    sx(*x),
+                    sy(y)
+                ));
                 pen_down = true;
                 prev = Some((*x, y));
             }
             s.push_str(&format!(
                 "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.6\"{}/>\n",
                 ser.color,
-                if ser.dashed { " stroke-dasharray=\"6 4\" opacity=\"0.75\"" } else { "" }
+                if ser.dashed {
+                    " stroke-dasharray=\"6 4\" opacity=\"0.75\""
+                } else {
+                    ""
+                }
             ));
         }
         y_off += h_plot + margin_t + margin_b;

@@ -7,6 +7,7 @@ mod glyphs;
 mod overlays;
 mod paint;
 mod physical;
+mod result_panels;
 mod scene;
 mod view;
 
@@ -22,6 +23,8 @@ pub use view::View;
 use view::p;
 
 use crate::state::canvas_geometry::*;
+use crate::state::canvas_readouts::build_readouts;
+use crate::state::color_data::{ColorInputs, resolve_color_data, resolve_snapshot};
 use crate::state::connection_rules::{ConductorKind, can_start_conductor, can_start_fluid_branch};
 use crate::state::selection::{EntityKind, MultiItem, Selection};
 use crate::state::store::{CanvasView, Placement, Store};
@@ -77,6 +80,11 @@ pub struct CanvasState {
     pub chooser: Option<ChooserState>,
     pub connect_error: Option<String>,
     editing_note: Option<String>,
+    /// Inspect mode (rail toggle): read every result property of the selection.
+    pub inspect: bool,
+    /// Time scrubber playback.
+    playing: bool,
+    play_accum: f32,
     /// Element being dragged in from the rail.
     pub placing: Option<overlays::PlaceKind>,
     pub rect: Rect,
@@ -95,6 +103,9 @@ impl Default for CanvasState {
             chooser: None,
             connect_error: None,
             editing_note: None,
+            inspect: false,
+            playing: false,
+            play_accum: 0.0,
             placing: None,
             rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             last_focus_nonce: 0,
@@ -658,9 +669,45 @@ pub fn show(
     // ── painting ────────────────────────────────────────────────────────
     draw_grid(&painter, rect, view);
     let eligible: Option<HashSet<String>> = overlays::eligible_targets(store, &scene);
+    // Result colouring and readouts (editing values until a fresh result exists).
+    let (color_data, readouts) = {
+        let r = store.results();
+        let cd = r.color_by.map(|f| {
+            resolve_color_data(&ColorInputs {
+                config: store.config(),
+                result: r.result.as_deref(),
+                live_result: r.live_result.as_deref(),
+                running: r.is_running(),
+                color_by: Some(f),
+                time_index: r.time_index,
+                result_stale: store.result_stale(),
+                domain_override: r.color_domain_overrides.get(&f).copied(),
+            })
+        });
+        let fresh = (r.result.is_some() || (r.is_running() && r.live_result.is_some()))
+            && !store.result_stale();
+        let ro = fresh.then(|| {
+            let snap = resolve_snapshot(
+                store.config(),
+                r.result.as_deref(),
+                r.live_result.as_deref(),
+                r.is_running(),
+                r.time_index,
+            );
+            build_readouts(
+                store.config(),
+                &snap,
+                &store.prefs.units,
+                store.prefs.sig_figs,
+            )
+        });
+        (cd, ro.filter(|r| !r.is_empty()))
+    };
     {
         let hover = st.hover.clone();
         let pc = PaintCtx {
+            colors: color_data.as_ref(),
+            readouts: readouts.as_ref(),
             painter: &painter,
             rect,
             view,
@@ -760,6 +807,9 @@ pub fn show(
 
     // Overlays: rail, selection menu, chooser, banners, minimap, note editor.
     overlays::show_overlays(ui, store, st, &scene, group_tab, rect, requests);
+    result_panels::color_panel(ui, store, color_data.as_ref(), rect, group_tab);
+    result_panels::scrubber(ui, store, st, rect, group_tab);
+    result_panels::inspect_panel(ui, store, st, rect, group_tab);
     overlays::note_editor(ui, store, st, &scene, rect, group_tab);
 
     // Rail drag-in placement: draw a ghost under the pointer and drop on release.

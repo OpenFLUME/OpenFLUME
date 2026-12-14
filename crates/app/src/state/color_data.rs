@@ -42,7 +42,10 @@ pub fn color_by_groups() -> Vec<(&'static str, Vec<ChannelFieldInfo>)> {
             None => groups.push((entity, vec![info])),
         }
     }
-    groups.into_iter().map(|(e, o)| (e.group_label(), o)).collect()
+    groups
+        .into_iter()
+        .map(|(e, o)| (e.group_label(), o))
+        .collect()
 }
 
 /// User-pinned legend `[min, max]` (SI) per colour-by field.
@@ -197,7 +200,13 @@ pub fn ramp_end_colors(signed: bool) -> (Rgb, Rgb) {
 
 /// Element fill: data-driven when colouring is active and a value exists, muted
 /// when active but this element has none, `base` otherwise.
-pub fn fill_for_canvas(color_by: ColorBy, value: Option<f64>, domain: Option<(f64, f64)>, signed: bool, base: Rgb) -> Rgb {
+pub fn fill_for_canvas(
+    color_by: ColorBy,
+    value: Option<f64>,
+    domain: Option<(f64, f64)>,
+    signed: bool,
+    base: Rgb,
+) -> Rgb {
     if color_by.is_none() {
         return base;
     }
@@ -242,7 +251,10 @@ fn editing_density(config: &NetworkConfig, node: &FluidNode) -> Option<f64> {
 /// two-phase elements must not be stretched across the whole ramp.  The domain
 /// still expands if a value falls outside.
 fn is_fraction_field(f: ChannelField) -> bool {
-    matches!(f, ChannelField::Quality | ChannelField::FWet | ChannelField::FluidFront)
+    matches!(
+        f,
+        ChannelField::Quality | ChannelField::FWet | ChannelField::FluidFront
+    )
 }
 
 fn finalize(
@@ -282,13 +294,21 @@ fn finalize(
         branch_values,
         solid_values,
         conductor_values,
-        domain: if is_override { domain_override.unwrap_or(natural) } else { natural },
+        domain: if is_override {
+            domain_override.unwrap_or(natural)
+        } else {
+            natural
+        },
         natural_domain: natural,
         unit_kind: info.as_ref().map_or(QuantityKind::Pressure, |i| i.quantity),
         label: info.as_ref().map_or("", |i| i.label).to_string(),
         has_data: !all.is_empty(),
         signed: info.as_ref().is_some_and(|i| i.signed),
-        data_mode: if all.is_empty() { DataMode::None } else { data_mode },
+        data_mode: if all.is_empty() {
+            DataMode::None
+        } else {
+            data_mode
+        },
         domain_is_override: is_override,
     }
 }
@@ -318,10 +338,22 @@ pub struct ColorInputs<'a> {
 }
 
 pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
-    let (mut nodes, mut branches, mut solids, mut conductors) =
-        (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+    let (mut nodes, mut branches, mut solids, mut conductors) = (
+        HashMap::new(),
+        HashMap::new(),
+        HashMap::new(),
+        HashMap::new(),
+    );
     let Some(color_by) = inp.color_by else {
-        return finalize(nodes, branches, solids, conductors, None, DataMode::None, None);
+        return finalize(
+            nodes,
+            branches,
+            solids,
+            conductors,
+            None,
+            DataMode::None,
+            None,
+        );
     };
     let has_result = inp.result.is_some() || (inp.live_result.is_some() && inp.running);
     if !has_result || inp.result_stale {
@@ -337,25 +369,49 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
                 }
             }
         }
-        return finalize(nodes, branches, solids, conductors, inp.color_by, DataMode::Initial, inp.domain_override);
+        return finalize(
+            nodes,
+            branches,
+            solids,
+            conductors,
+            inp.color_by,
+            DataMode::Initial,
+            inp.domain_override,
+        );
     }
 
-    let source = if inp.running { inp.live_result } else { inp.result };
+    let source = if inp.running {
+        inp.live_result
+    } else {
+        inp.result
+    };
     let usable = source.filter(|s| match s {
         SolveOutput::Transient(t) => !t.times.is_empty(),
         SolveOutput::Steady(_) => true,
     });
     let Some(source) = usable else {
-        return finalize(nodes, branches, solids, conductors, inp.color_by, DataMode::None, inp.domain_override);
+        return finalize(
+            nodes,
+            branches,
+            solids,
+            conductors,
+            inp.color_by,
+            DataMode::None,
+            inp.domain_override,
+        );
     };
 
     let ids = result_ids(source);
-    let mut collect = |entity: ChannelEntity, ids: &[String], into: &mut HashMap<String, f64>| {
+    let collect = |entity: ChannelEntity, ids: &[String], into: &mut HashMap<String, f64>| {
         if field_meta(entity, color_by).is_none() {
             return;
         }
         for id in ids {
-            if let Some(v) = resolve_channel_at(Some(source), &ChannelId::new(entity, id, color_by), inp.time_index) {
+            if let Some(v) = resolve_channel_at(
+                Some(source),
+                &ChannelId::new(entity, id, color_by),
+                inp.time_index,
+            ) {
                 into.insert(id.clone(), v);
             }
         }
@@ -364,7 +420,15 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
     collect(ChannelEntity::Branch, &ids.branches, &mut branches);
     collect(ChannelEntity::SolidNode, &ids.solids, &mut solids);
     collect(ChannelEntity::Conductor, &ids.conductors, &mut conductors);
-    finalize(nodes, branches, solids, conductors, inp.color_by, DataMode::Results, inp.domain_override)
+    finalize(
+        nodes,
+        branches,
+        solids,
+        conductors,
+        inp.color_by,
+        DataMode::Results,
+        inp.domain_override,
+    )
 }
 
 struct ResultIds {
@@ -379,8 +443,18 @@ fn result_ids(r: &SolveOutput) -> ResultIds {
         SolveOutput::Steady(s) => ResultIds {
             nodes: s.nodes.keys().cloned().collect(),
             branches: s.branches.keys().cloned().collect(),
-            solids: s.solid_nodes.iter().flatten().map(|(k, _)| k.clone()).collect(),
-            conductors: s.conductors.iter().flatten().map(|(k, _)| k.clone()).collect(),
+            solids: s
+                .solid_nodes
+                .iter()
+                .flatten()
+                .map(|(k, _)| k.clone())
+                .collect(),
+            conductors: s
+                .conductors
+                .iter()
+                .flatten()
+                .map(|(k, _)| k.clone())
+                .collect(),
         },
         SolveOutput::Transient(t) => {
             let mut nodes: Vec<String> = t.nodes.keys().cloned().collect();
@@ -389,7 +463,12 @@ fn result_ids(r: &SolveOutput) -> ResultIds {
                     nodes.push(k.clone());
                 }
             }
-            let mut conductors: Vec<String> = t.conductors.iter().flatten().map(|(k, _)| k.clone()).collect();
+            let mut conductors: Vec<String> = t
+                .conductors
+                .iter()
+                .flatten()
+                .map(|(k, _)| k.clone())
+                .collect();
             for k in t.tt_wf.iter().flatten().map(|(k, _)| k) {
                 if !conductors.contains(k) {
                     conductors.push(k.clone());
@@ -398,7 +477,12 @@ fn result_ids(r: &SolveOutput) -> ResultIds {
             ResultIds {
                 nodes,
                 branches: t.branches.keys().cloned().collect(),
-                solids: t.solid_nodes.iter().flatten().map(|(k, _)| k.clone()).collect(),
+                solids: t
+                    .solid_nodes
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| k.clone())
+                    .collect(),
                 conductors,
             }
         }
@@ -460,10 +544,25 @@ pub fn resolve_snapshot(
     match source {
         Some(SolveOutput::Steady(r)) => {
             for (id, n) in &r.nodes {
-                s.nodes.insert(id.clone(), NodeSnapshot { pressure: Some(n.pressure), temperature: Some(n.temperature), density: Some(n.density) });
+                s.nodes.insert(
+                    id.clone(),
+                    NodeSnapshot {
+                        pressure: Some(n.pressure),
+                        temperature: Some(n.temperature),
+                        density: Some(n.density),
+                    },
+                );
             }
             for (id, b) in &r.branches {
-                s.branches.insert(id.clone(), BranchSnapshot { mdot: Some(b.mdot), d_p: Some(b.d_p), velocity: Some(b.velocity), reynolds: Some(b.reynolds) });
+                s.branches.insert(
+                    id.clone(),
+                    BranchSnapshot {
+                        mdot: Some(b.mdot),
+                        d_p: Some(b.d_p),
+                        velocity: Some(b.velocity),
+                        reynolds: Some(b.reynolds),
+                    },
+                );
             }
             for (id, n) in r.solid_nodes.iter().flatten() {
                 s.solid_nodes.insert(id.clone(), Some(n.temperature));
@@ -473,13 +572,28 @@ pub fn resolve_snapshot(
             }
         }
         Some(SolveOutput::Transient(t)) if !t.times.is_empty() => {
-            let idx = time_index.unwrap_or(t.times.len() - 1).min(t.times.len() - 1);
+            let idx = time_index
+                .unwrap_or(t.times.len() - 1)
+                .min(t.times.len() - 1);
             let at = |v: &[f64]| v.get(idx).copied();
             for (id, n) in &t.nodes {
-                s.nodes.insert(id.clone(), NodeSnapshot { pressure: at(&n.pressure), temperature: at(&n.temperature), density: at(&n.density) });
+                s.nodes.insert(
+                    id.clone(),
+                    NodeSnapshot {
+                        pressure: at(&n.pressure),
+                        temperature: at(&n.temperature),
+                        density: at(&n.density),
+                    },
+                );
             }
             for (id, b) in &t.branches {
-                s.branches.insert(id.clone(), BranchSnapshot { mdot: at(&b.mdot), ..Default::default() });
+                s.branches.insert(
+                    id.clone(),
+                    BranchSnapshot {
+                        mdot: at(&b.mdot),
+                        ..Default::default()
+                    },
+                );
             }
             for (id, n) in t.solid_nodes.iter().flatten() {
                 s.solid_nodes.insert(id.clone(), at(&n.temperature));

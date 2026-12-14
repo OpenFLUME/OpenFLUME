@@ -1,0 +1,102 @@
+//! Small shared widgets of the Results tab.
+
+use egui::{Color32, RichText, Ui};
+
+use crate::state::analysis_shell::RunStripTone;
+use crate::state::diary_presentation::DiaryOutcomeTone;
+use crate::ui::theme;
+
+pub fn tone_color(tone: RunStripTone) -> Color32 {
+    match tone {
+        RunStripTone::Ok => theme::OK,
+        RunStripTone::Warn => theme::WARN,
+        RunStripTone::Danger => theme::DANGER,
+        RunStripTone::Info => theme::INFO,
+        RunStripTone::Muted => theme::TEXT_3,
+    }
+}
+
+pub fn diary_tone_color(tone: DiaryOutcomeTone) -> Color32 {
+    match tone {
+        DiaryOutcomeTone::Ok => theme::OK,
+        DiaryOutcomeTone::Info => theme::INFO,
+        DiaryOutcomeTone::Muted => theme::TEXT_3,
+        DiaryOutcomeTone::Warn => theme::WARN,
+        DiaryOutcomeTone::Danger => theme::DANGER,
+    }
+}
+
+/// A small coloured pill.
+pub fn pill(ui: &mut Ui, text: &str, color: Color32) -> egui::Response {
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .small()
+                .color(color)
+                .background_color(theme::with_alpha(color, 30)),
+        )
+        .sense(egui::Sense::hover()),
+    )
+}
+
+/// A banner line: tinted frame with text.
+pub fn banner(ui: &mut Ui, text: &str, color: Color32) {
+    egui::Frame::new()
+        .fill(theme::with_alpha(color, 28))
+        .stroke(theme::stroke(1.0, theme::with_alpha(color, 120)))
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).color(theme::TEXT_1));
+        });
+    ui.add_space(8.0);
+}
+
+/// A titled, collapsible section with an optional badge.  Returns the content
+/// closure's result when open.
+pub fn disclosure<R>(
+    ui: &mut Ui,
+    title: &str,
+    badge: Option<(&str, Color32)>,
+    open: &mut bool,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let mut out = None;
+    egui::Frame::new()
+        .stroke(theme::stroke(1.0, theme::LINE_1))
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::same(6))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let arrow = if *open { "▾" } else { "▸" };
+                let r = ui.add(
+                    egui::Label::new(RichText::new(format!("{arrow} {title}")).strong())
+                        .sense(egui::Sense::click()),
+                );
+                if r.clicked() {
+                    *open = !*open;
+                }
+                if let Some((b, c)) = badge {
+                    pill(ui, b, c);
+                }
+            });
+            if *open {
+                ui.add_space(6.0);
+                out = Some(content(ui));
+            }
+        });
+    ui.add_space(8.0);
+    out
+}
+
+/// One labelled run statistic.
+pub fn fact(ui: &mut Ui, label: &str, value: &str, color: Option<Color32>) {
+    ui.vertical(|ui| {
+        ui.label(
+            RichText::new(label.to_uppercase())
+                .small()
+                .color(theme::TEXT_3),
+        );
+        ui.label(RichText::new(value).color(color.unwrap_or(theme::TEXT_1)));
+    });
+}

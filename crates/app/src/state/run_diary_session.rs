@@ -60,7 +60,11 @@ impl RunDiarySession {
     }
 
     /// First-finalise-wins: later calls return the original finalisation.
-    fn finalize(&mut self, outcome: RunDiaryFinalOutcome, produce: impl FnOnce(&mut DiaryCollector) -> RunDiary) -> RunDiaryFinalization {
+    fn finalize(
+        &mut self,
+        outcome: RunDiaryFinalOutcome,
+        produce: impl FnOnce(&mut DiaryCollector) -> RunDiary,
+    ) -> RunDiaryFinalization {
         if self.finalized.is_none() {
             let diary = produce(&mut self.collector);
             self.finalized = Some(RunDiaryFinalization { outcome, diary });
@@ -73,7 +77,9 @@ impl RunDiarySession {
         if self.cancel_requested {
             return self.finalize(RunDiaryFinalOutcome::Cancelled, |c| c.finalize_cancelled());
         }
-        self.finalize(RunDiaryFinalOutcome::Completed, |c| c.finalize_from_result(result))
+        self.finalize(RunDiaryFinalOutcome::Completed, |c| {
+            c.finalize_from_result(result)
+        })
     }
 
     /// The solver reported an error.  The cancel guard wins over the error.

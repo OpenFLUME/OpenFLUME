@@ -464,7 +464,7 @@ fn warnings_survive_while_routine_info_is_evicted() {
             ..Default::default()
         },
     );
-    feed(&mut c, &vec![1e-2; STALL_SAMPLE_THRESHOLD + 1]);
+    feed(&mut c, &[1e-2; STALL_SAMPLE_THRESHOLD + 1]);
     let mut flood = Vec::new();
     for k in 0..12 {
         flood.push(1.0);
@@ -487,7 +487,7 @@ fn routine_event_is_refused_when_the_buffer_holds_higher_tiers() {
             ..Default::default()
         },
     );
-    feed(&mut c, &vec![5e-3; STALL_SAMPLE_THRESHOLD + 1]);
+    feed(&mut c, &[5e-3; STALL_SAMPLE_THRESHOLD + 1]);
     feed(&mut c, &[1.0, 1e-9]);
     let d = c.finalize_from_result(&steady(json!({ "converged": false })));
     assert!(d.events.len() <= 4);
@@ -797,7 +797,7 @@ fn outcome_text_and_tone() {
 #[test]
 fn severity_counts_meta_and_indicator_text() {
     let mut c = new("steady");
-    feed(&mut c, &vec![5e-3; STALL_SAMPLE_THRESHOLD + 1]);
+    feed(&mut c, &[5e-3; STALL_SAMPLE_THRESHOLD + 1]);
     let d = c.finalize_from_result(&steady(json!({ "converged": false })));
     let counts = diary_severity_counts(&d);
     assert_eq!(counts.warning, 2);

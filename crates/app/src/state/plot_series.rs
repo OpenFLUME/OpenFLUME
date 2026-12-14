@@ -16,7 +16,8 @@ use openflume_core::graph::StationAxisKind;
 use openflume_core::schema::NetworkConfig;
 
 use super::channels::{
-    ChannelData, ChannelDescriptor, ChannelEntity, channel_field_info, resolve_channel, resolve_channel_at,
+    ChannelData, ChannelDescriptor, ChannelEntity, channel_field_info, resolve_channel,
+    resolve_channel_at,
 };
 use super::flow_path::FlowPath;
 use super::result_plots::{PlotXAxis, is_spatial_axis};
@@ -88,7 +89,11 @@ fn coordinate_of(
             return Some(s.station);
         }
         // A branch sits between two stations; place it at its upstream end.
-        return path.segments.iter().find(|s| s.branch_id == id).map(|s| s.from_station);
+        return path
+            .segments
+            .iter()
+            .find(|s| s.branch_id == id)
+            .map(|s| s.from_station);
     }
     let pick = |p: openflume_core::geometry::ResolvedPhysicalPosition| match axis {
         PlotXAxis::PositionX => p.x,
@@ -109,7 +114,9 @@ fn coordinate_of(
                     .find(|n| n.id == node_id)
                     .and_then(|n| n.position.as_ref())
             });
-        physical_position(pos).and_then(pick).filter(|v| v.is_finite())
+        physical_position(pos)
+            .and_then(pick)
+            .filter(|v| v.is_finite())
     };
     match entity {
         ChannelEntity::Node | ChannelEntity::SolidNode => node_pos(id),
@@ -148,6 +155,15 @@ fn element_order(config: &NetworkConfig) -> HashMap<(ChannelEntity, String), usi
     order
 }
 
+/// A field's points on a spatial axis: (field, first channel, (x, y) points,
+/// channel keys).
+type FieldPoints<'a> = (
+    super::channels::ChannelField,
+    &'a ChannelDescriptor,
+    Vec<(f64, f64)>,
+    Vec<String>,
+);
+
 pub struct BuildPlotDataArgs<'a> {
     pub channels: &'a [&'a ChannelDescriptor],
     pub x_axis: PlotXAxis,
@@ -181,7 +197,8 @@ fn time_data(channels: &[&ChannelDescriptor], result: &SolveOutput) -> PlotData 
     let mut skipped = Vec::new();
     let mut x: Vec<f64> = Vec::new();
     for d in channels {
-        let Some(ChannelData::Series { times, values }) = resolve_channel(Some(result), &d.channel) else {
+        let Some(ChannelData::Series { times, values }) = resolve_channel(Some(result), &d.channel)
+        else {
             skipped.push((*d).clone());
             continue;
         };
@@ -193,7 +210,9 @@ fn time_data(channels: &[&ChannelDescriptor], result: &SolveOutput) -> PlotData 
             x = times;
         }
         // Align onto the shared grid by index; a shorter series simply stops.
-        let aligned: Vec<f64> = (0..x.len()).map(|i| values.get(i).copied().unwrap_or(f64::NAN)).collect();
+        let aligned: Vec<f64> = (0..x.len())
+            .map(|i| values.get(i).copied().unwrap_or(f64::NAN))
+            .collect();
         let series = PlotSeries {
             id: d.key.clone(),
             label: d.label.clone(),
@@ -203,7 +222,10 @@ fn time_data(channels: &[&ChannelDescriptor], result: &SolveOutput) -> PlotData 
         };
         match axes.iter_mut().find(|a| a.quantity == d.quantity) {
             Some(a) => a.series.push(series),
-            None => axes.push(PlotAxisGroup { quantity: d.quantity, series: vec![series] }),
+            None => axes.push(PlotAxisGroup {
+                quantity: d.quantity,
+                series: vec![series],
+            }),
         }
     }
     PlotData {
@@ -220,7 +242,7 @@ fn spatial_data(args: &BuildPlotDataArgs<'_>, result: &SolveOutput) -> PlotData 
     let order = element_order(args.config);
     let mut skipped = Vec::new();
     // field → (descriptor of the first channel, points, keys)
-    let mut by_field: Vec<(super::channels::ChannelField, &ChannelDescriptor, Vec<(f64, f64)>, Vec<String>)> = Vec::new();
+    let mut by_field: Vec<FieldPoints> = Vec::new();
     for d in args.channels {
         let x = coordinate_of(d, args.x_axis, args.config, args.path, &order);
         let y = resolve_channel_at(Some(result), &d.channel, args.time_index);
@@ -236,7 +258,10 @@ fn spatial_data(args: &BuildPlotDataArgs<'_>, result: &SolveOutput) -> PlotData 
             None => by_field.push((d.channel.field, d, vec![(x, y)], vec![d.key.clone()])),
         }
     }
-    let mut xs: Vec<f64> = by_field.iter().flat_map(|g| g.2.iter().map(|p| p.0)).collect();
+    let mut xs: Vec<f64> = by_field
+        .iter()
+        .flat_map(|g| g.2.iter().map(|p| p.0))
+        .collect();
     xs.sort_by(f64::total_cmp);
     xs.dedup();
 
@@ -245,27 +270,46 @@ fn spatial_data(args: &BuildPlotDataArgs<'_>, result: &SolveOutput) -> PlotData 
         let info = channel_field_info(field.as_str());
         let quantity = info.as_ref().map_or(d.quantity, |i| i.quantity);
         let by_x: BTreeMap<u64, f64> = points.iter().map(|(x, y)| (x.to_bits(), *y)).collect();
-        let values: Vec<f64> = xs.iter().map(|x| by_x.get(&x.to_bits()).copied().unwrap_or(f64::NAN)).collect();
+        let values: Vec<f64> = xs
+            .iter()
+            .map(|x| by_x.get(&x.to_bits()).copied().unwrap_or(f64::NAN))
+            .collect();
         let series = PlotSeries {
             id: field.as_str().to_string(),
-            label: info.as_ref().map_or_else(|| field.as_str(), |i| i.label).to_string(),
+            label: info
+                .as_ref()
+                .map_or_else(|| field.as_str(), |i| i.label)
+                .to_string(),
             values,
             // Branch and conductor values belong to the span between stations, so
             // they hold their value to the next point rather than sloping to it.
-            step: matches!(d.channel.entity, ChannelEntity::Branch | ChannelEntity::Conductor),
+            step: matches!(
+                d.channel.entity,
+                ChannelEntity::Branch | ChannelEntity::Conductor
+            ),
             channel_keys: keys.clone(),
         };
         match axes.iter_mut().find(|a| a.quantity == quantity) {
             Some(a) => a.series.push(series),
-            None => axes.push(PlotAxisGroup { quantity, series: vec![series] }),
+            None => axes.push(PlotAxisGroup {
+                quantity,
+                series: vec![series],
+            }),
         }
     }
     let ordinal = args.x_axis == PlotXAxis::Index
-        || (args.x_axis == PlotXAxis::Station && args.path.is_some_and(|p| p.axis == StationAxisKind::Ordinal));
+        || (args.x_axis == PlotXAxis::Station
+            && args
+                .path
+                .is_some_and(|p| p.axis == StationAxisKind::Ordinal));
     PlotData {
         x: xs,
         x_label: x_axis_label(args.x_axis, ordinal).into(),
-        x_quantity: if ordinal { QuantityKind::Dimensionless } else { QuantityKind::Length },
+        x_quantity: if ordinal {
+            QuantityKind::Dimensionless
+        } else {
+            QuantityKind::Length
+        },
         axes,
         skipped,
         ordinal,
@@ -281,7 +325,12 @@ pub fn resample_onto(target_x: &[f64], source_x: &[f64], values: &[f64], step: b
     if n == 0 {
         return vec![f64::NAN; target_x.len()];
     }
-    if target_x.len() == n && target_x.iter().zip(source_x).all(|(a, b)| a.to_bits() == b.to_bits()) {
+    if target_x.len() == n
+        && target_x
+            .iter()
+            .zip(source_x)
+            .all(|(a, b)| a.to_bits() == b.to_bits())
+    {
         return values[..n].to_vec();
     }
     target_x

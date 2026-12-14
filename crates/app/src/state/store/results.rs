@@ -123,7 +123,11 @@ impl Store {
         };
         self.results.run_seq = runs
             .iter()
-            .filter_map(|r| r.name.strip_prefix("Run ").and_then(|n| n.parse::<u64>().ok()))
+            .filter_map(|r| {
+                r.name
+                    .strip_prefix("Run ")
+                    .and_then(|n| n.parse::<u64>().ok())
+            })
             .max()
             .unwrap_or(0)
             .max(runs.len() as u64);
@@ -159,8 +163,12 @@ impl Store {
     /// Drop the runs of a deleted variant (they cannot be reproduced or
     /// meaningfully compared); fix the selection and baseline up.
     pub(super) fn drop_runs_of_variant(&mut self, id: &str, was_active: bool) {
-        self.results.run_history.retain(|r| r.variant_id.as_deref() != Some(id));
-        let has = |s: &Option<String>, h: &[RunRecord]| s.as_ref().is_some_and(|s| h.iter().any(|r| &r.id == s));
+        self.results
+            .run_history
+            .retain(|r| r.variant_id.as_deref() != Some(id));
+        let has = |s: &Option<String>, h: &[RunRecord]| {
+            s.as_ref().is_some_and(|s| h.iter().any(|r| &r.id == s))
+        };
         if !has(&self.results.selected_run_id, &self.results.run_history) {
             self.results.selected_run_id = None;
         }
@@ -179,7 +187,12 @@ impl Store {
         if self.results.run_history.is_empty() {
             self.storage.remove(KEY_RUNS);
         } else {
-            save_runs_to_storage(self.storage.as_ref(), &self.base, &self.results.run_history, &self.document_token);
+            save_runs_to_storage(
+                self.storage.as_ref(),
+                &self.base,
+                &self.results.run_history,
+                &self.document_token,
+            );
         }
     }
 
@@ -255,7 +268,12 @@ impl Store {
         if own.len() > RUN_HISTORY_CAP {
             let dropped: Vec<String> = own[..own.len() - RUN_HISTORY_CAP].to_vec();
             history.retain(|r| !dropped.contains(&r.id));
-            if self.results.baseline_run_id.as_ref().is_some_and(|b| dropped.contains(b)) {
+            if self
+                .results
+                .baseline_run_id
+                .as_ref()
+                .is_some_and(|b| dropped.contains(b))
+            {
                 self.results.baseline_run_id = None;
             }
         }
@@ -290,7 +308,13 @@ impl Store {
             self.results.selected_run_id = None;
             return;
         };
-        let Some(record) = self.results.run_history.iter().find(|r| r.id == id).cloned() else {
+        let Some(record) = self
+            .results
+            .run_history
+            .iter()
+            .find(|r| r.id == id)
+            .cloned()
+        else {
             return;
         };
         let owning = resolve_active(&self.base, record.variant_id.as_deref()).ok();
@@ -308,6 +332,38 @@ impl Store {
         if !keep_baseline {
             self.results.baseline_run_id = None;
         }
+    }
+
+    /// Attach the runs of a sidecar to the open model: dedupe by id, order by
+    /// timestamp, `run_seq` = the highest "Run N" seen.  Never asks for
+    /// confirmation (the records carry their own hash and simply show as stale).
+    /// Returns how many records were new.
+    pub fn import_runs(&mut self, incoming: Vec<RunRecord>) -> usize {
+        let existing: std::collections::HashSet<String> = self
+            .results
+            .run_history
+            .iter()
+            .map(|r| r.id.clone())
+            .collect();
+        let fresh: Vec<RunRecord> = incoming
+            .into_iter()
+            .filter(|r| !existing.contains(&r.id))
+            .collect();
+        let added = fresh.len();
+        let mut history = std::mem::take(&mut self.results.run_history);
+        history.extend(fresh);
+        history.sort_by_key(|r| r.timestamp);
+        self.results.run_seq = history
+            .iter()
+            .filter_map(|r| {
+                r.name
+                    .strip_prefix("Run ")
+                    .and_then(|n| n.parse::<u64>().ok())
+            })
+            .fold(self.results.run_seq, u64::max);
+        self.results.run_history = history;
+        self.persist_runs();
+        added
     }
 
     pub fn rename_run(&mut self, id: &str, name: &str) {
@@ -412,7 +468,7 @@ impl Store {
     }
 
     pub fn add_result_plot(&mut self, mode: ResultMode) -> String {
-        let id = self.results.plot_ids.next();
+        let id = self.results.plot_ids.next_id();
         let plot = new_plot(id.clone(), mode);
         self.results.plots.push(plot);
         self.results.active_plot_id = Some(id.clone());

@@ -12,8 +12,8 @@
 //! are not ported.
 
 use super::channels::{
-    ChannelAvailability, ChannelDescriptor, ChannelEntity, ChannelField, ChannelFilter,
-    filter_channels, ResultMode,
+    ChannelAvailability, ChannelDescriptor, ChannelEntity, ChannelField, ChannelFilter, ResultMode,
+    filter_channels,
 };
 use super::units::QuantityKind;
 
@@ -106,7 +106,15 @@ const fn preset(
 
 /// The fixed preset registry in canonical UI order.
 pub static CHANNEL_VIEW_PRESETS: [ChannelViewPreset; 13] = [
-    preset(P::NodePressure, "Node pressure", None, &[E::Node], &[F::Pressure], None, true),
+    preset(
+        P::NodePressure,
+        "Node pressure",
+        None,
+        &[E::Node],
+        &[F::Pressure],
+        None,
+        true,
+    ),
     preset(
         P::NodeSolidTemperature,
         "Node & solid temperature",
@@ -116,9 +124,33 @@ pub static CHANNEL_VIEW_PRESETS: [ChannelViewPreset; 13] = [
         None,
         true,
     ),
-    preset(P::BranchMdot, "Branch mass flow", None, &[E::Branch], &[F::Mdot], None, true),
-    preset(P::ConductorHeatRate, "Conductor heat rate", None, &[E::Conductor], &[F::HeatRate], None, true),
-    preset(P::NodeDensity, "Node density", None, &[E::Node], &[F::Density], None, true),
+    preset(
+        P::BranchMdot,
+        "Branch mass flow",
+        None,
+        &[E::Branch],
+        &[F::Mdot],
+        None,
+        true,
+    ),
+    preset(
+        P::ConductorHeatRate,
+        "Conductor heat rate",
+        None,
+        &[E::Conductor],
+        &[F::HeatRate],
+        None,
+        true,
+    ),
+    preset(
+        P::NodeDensity,
+        "Node density",
+        None,
+        &[E::Node],
+        &[F::Density],
+        None,
+        true,
+    ),
     preset(
         P::BranchFlow,
         "Branch velocity / ΔP / Reynolds",
@@ -151,11 +183,25 @@ pub static CHANNEL_VIEW_PRESETS: [ChannelViewPreset; 13] = [
         "Node transport & thermodynamic properties",
         None,
         &[E::Node],
-        &[F::Entropy, F::SpecificHeat, F::Viscosity, F::ThermalConductivity, F::SpeedOfSound],
+        &[
+            F::Entropy,
+            F::SpecificHeat,
+            F::Viscosity,
+            F::ThermalConductivity,
+            F::SpeedOfSound,
+        ],
         None,
         false,
     ),
-    preset(P::ConductorHeatFlux, "Conductor heat flux", None, &[E::Conductor], &[F::HeatFlux], None, true),
+    preset(
+        P::ConductorHeatFlux,
+        "Conductor heat flux",
+        None,
+        &[E::Conductor],
+        &[F::HeatFlux],
+        None,
+        true,
+    ),
     preset(
         P::ConductorHeatTransferCoeff,
         "Conductor heat transfer coefficient",
@@ -198,7 +244,10 @@ pub enum ChannelView {
     Custom,
 }
 
-fn match_preset<'a>(channels: &'a [ChannelDescriptor], p: &ChannelViewPreset) -> Vec<&'a ChannelDescriptor> {
+fn match_preset<'a>(
+    channels: &'a [ChannelDescriptor],
+    p: &ChannelViewPreset,
+) -> Vec<&'a ChannelDescriptor> {
     filter_channels(channels, &p.filter())
 }
 
@@ -288,7 +337,10 @@ pub fn display_channel_set<'a>(
         }
         ChannelView::Custom => {
             let mut ordered: Vec<&ChannelDescriptor> = Vec::new();
-            for key in primary_key.into_iter().chain(pinned.iter().map(String::as_str)) {
+            for key in primary_key
+                .into_iter()
+                .chain(pinned.iter().map(String::as_str))
+            {
                 if ordered.iter().any(|c| c.key == key) {
                     continue;
                 }

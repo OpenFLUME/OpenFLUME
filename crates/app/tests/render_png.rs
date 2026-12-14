@@ -126,3 +126,43 @@ fn render_library_and_3d() {
     h.state_mut().open_component_editor_for_tests();
     shot(&mut h, &dir, "component-editor");
 }
+
+#[test]
+fn render_results() {
+    let Some(dir) = std::env::var_os("OPENFLUME_RENDER_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (slug, name) in [
+        ("three-pipe-junction", "results-steady"),
+        ("tank-blowdown", "results-transient"),
+    ] {
+        let mut store = Store::in_memory();
+        store.load_example(
+            openflume_app::state::examples::example_by_slug(slug)
+                .unwrap()
+                .load()
+                .unwrap(),
+        );
+        let mut app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+        app.set_run_for_tests(true);
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1360.0, 900.0))
+            .build_state(
+                |ctx, app: &mut StudioApp| {
+                    let mut frame = eframe::Frame::_new_kittest();
+                    eframe::App::update(app, ctx, &mut frame);
+                },
+                app,
+            );
+        h.run_steps(3);
+        h.state_mut()
+            .store
+            .set_color_by(Some(openflume_app::state::channels::ChannelField::Pressure));
+        shot(&mut h, &dir, &format!("{name}-canvas"));
+        h.state_mut().store.set_active_tab(AppTab::Results);
+        h.state_mut().seed_plot_for_tests();
+        shot(&mut h, &dir, name);
+    }
+}

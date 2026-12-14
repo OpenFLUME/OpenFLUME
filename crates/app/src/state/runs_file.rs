@@ -76,8 +76,11 @@ fn bad(msg: impl Into<String>) -> RunsFileParseError {
 
 /// Structural parse with user-facing messages.
 pub fn parse_runs_file(text: &str) -> Result<RunsFile, RunsFileParseError> {
-    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| bad("Not valid JSON."))?;
-    let obj = value.as_object().ok_or_else(|| bad("Expected a results object."))?;
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|_| bad("Not valid JSON."))?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| bad("Expected a results object."))?;
     match obj.get("format") {
         Some(serde_json::Value::String(f)) if f == RUNS_FORMAT => {}
         other => {

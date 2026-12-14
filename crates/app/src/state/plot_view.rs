@@ -19,7 +19,8 @@ use super::flow_path::{FlowPath, list_flow_paths, resolve_flow_path};
 use super::format::{ScaleChoice, resolve_scale};
 use super::plot_series::{BuildPlotDataArgs, PlotData, build_plot_data, resample_onto};
 use super::result_plots::{
-    PLOT_CHANNEL_CAP, PLOT_COMPARE_CAP, PlotXAxis, ResultPlot, coerce_plot_axis, is_spatial_axis, plot_channels,
+    PLOT_CHANNEL_CAP, PLOT_COMPARE_CAP, PlotXAxis, ResultPlot, coerce_plot_axis, is_spatial_axis,
+    plot_channels,
 };
 use super::selection::Selection;
 use super::solve::SolveOutput;
@@ -99,8 +100,13 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
     let plot = coerce_plot_axis(inp.plot, mode);
     let all = plot_channels(&plot, inp.inventory);
     let drawn: Vec<&ChannelDescriptor> = all.iter().copied().take(PLOT_CHANNEL_CAP).collect();
-    let cap_note = (all.len() > drawn.len())
-        .then(|| format!("Drawing the first {} of {} channels (cap {PLOT_CHANNEL_CAP}).", drawn.len(), all.len()));
+    let cap_note = (all.len() > drawn.len()).then(|| {
+        format!(
+            "Drawing the first {} of {} channels (cap {PLOT_CHANNEL_CAP}).",
+            drawn.len(),
+            all.len()
+        )
+    });
 
     let paths = if plot.x_axis == PlotXAxis::Station {
         list_flow_paths(Some(inp.config), Some(inp.result), inp.time_index, None)
@@ -146,7 +152,12 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         return view;
     }
     if !data.skipped.is_empty() {
-        let names: Vec<&str> = data.skipped.iter().take(3).map(|d| d.label.as_str()).collect();
+        let names: Vec<&str> = data
+            .skipped
+            .iter()
+            .take(3)
+            .map(|d| d.label.as_str())
+            .collect();
         view.skipped_note = Some(format!(
             "{} channel{} not on this axis: {}{}",
             data.skipped.len(),
@@ -215,7 +226,7 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
             color_inputs.push((s.id.clone(), None));
         }
     }
-    let mut groups_raw: Vec<(QuantityKind, Vec<(ChartSeriesDraft, Vec<f64>)>)> = Vec::new();
+    let mut groups_raw: Vec<RawGroup> = Vec::new();
     for axis in &data.axes {
         let mut series: Vec<(ChartSeriesDraft, Vec<f64>)> = Vec::new();
         for s in &axis.series {
@@ -229,7 +240,14 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
                 .flatten()
                 .map(|d| d.channel.entity.selection(&d.channel.id));
             series.push((
-                ChartSeriesDraft { id: s.id.clone(), label, step: s.step, dashed: false, mirrors: None, locate },
+                ChartSeriesDraft {
+                    id: s.id.clone(),
+                    label,
+                    step: s.step,
+                    dashed: false,
+                    mirrors: None,
+                    locate,
+                },
                 s.values.clone(),
             ));
         }
@@ -257,7 +275,10 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         &groups_raw
             .iter()
             .flat_map(|(_, s)| s.iter())
-            .map(|(d, _)| SeriesColorInput { id: &d.id, match_color_of: d.mirrors.as_deref() })
+            .map(|(d, _)| SeriesColorInput {
+                id: &d.id,
+                match_color_of: d.mirrors.as_deref(),
+            })
             .collect::<Vec<_>>(),
     );
 
@@ -284,9 +305,17 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         })
         .collect();
     let title = plot.name.clone();
-    view.chart = Some(ChartSpec { title, x_label, x: x_disp, groups, x_is_time: plot.x_axis == PlotXAxis::Time });
+    view.chart = Some(ChartSpec {
+        title,
+        x_label,
+        x: x_disp,
+        groups,
+        x_is_time: plot.x_axis == PlotXAxis::Time,
+    });
     view
 }
+
+type RawGroup = (QuantityKind, Vec<(ChartSeriesDraft, Vec<f64>)>);
 
 struct ChartSeriesDraft {
     id: String,
@@ -303,7 +332,10 @@ pub fn inventory_for(config: &NetworkConfig, result: &SolveOutput) -> Vec<Channe
 }
 
 /// Channel keys of a preset, capped like the aggregate views.
-pub fn preset_keys(inventory: &[ChannelDescriptor], preset: &super::channel_views::ChannelViewPreset) -> Vec<String> {
+pub fn preset_keys(
+    inventory: &[ChannelDescriptor],
+    preset: &super::channel_views::ChannelViewPreset,
+) -> Vec<String> {
     super::channel_views::preset_channels(inventory, preset, AGGREGATE_SERIES_CAP)
         .channels
         .iter()

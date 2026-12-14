@@ -28,7 +28,9 @@ fn steady(p: f64) -> Arc<SolveOutput> {
     })))))
 }
 fn transient() -> Arc<SolveOutput> {
-    Arc::new(SolveOutput::Transient(Box::new(transient_result(json!({ "times": [0, 5, 10] })))))
+    Arc::new(SolveOutput::Transient(Box::new(transient_result(
+        json!({ "times": [0, 5, 10] }),
+    ))))
 }
 fn cfg(mode: &str) -> Arc<NetworkConfig> {
     Arc::new(diary_config(mode))
@@ -79,7 +81,10 @@ fn resample_series_interpolates_and_clamps() {
     let out = resample_series(&[0.0, 1.0, 2.0], &[0.0, 10.0, 20.0], &[0.5, 1.5, 3.0]);
     assert!((out[0] - 5.0).abs() < 1e-12 && (out[1] - 15.0).abs() < 1e-12);
     assert_eq!(out[2], 20.0);
-    assert_eq!(resample_series(&[5.0], &[42.0], &[0.0, 5.0, 9.0]), [42.0, 42.0, 42.0]);
+    assert_eq!(
+        resample_series(&[5.0], &[42.0], &[0.0, 5.0, 9.0]),
+        [42.0, 42.0, 42.0]
+    );
     assert_eq!(resample_series(&[], &[], &[1.0, 2.0]), [0.0, 0.0]);
     assert!(same_time_grid(&[0.0, 1.0], &[0.0, 1.0]));
     assert!(!same_time_grid(&[0.0, 1.0], &[0.0, 1.0000001]));
@@ -91,15 +96,38 @@ fn resample_series_interpolates_and_clamps() {
 fn records_carry_an_optional_diary_that_does_not_change_identity() {
     let c = cfg("steady");
     let diary = build_diary_from_result(&c, &steady(2e5), DiaryExtras::default());
-    let with = make_run_record(1, c.clone(), steady(2e5), 1_700_000_000_000, Some(diary.clone()), None);
-    assert_eq!(with.diary.as_ref().unwrap().summary.outcome, DiaryOutcome::Converged);
+    let with = make_run_record(
+        1,
+        c.clone(),
+        steady(2e5),
+        1_700_000_000_000,
+        Some(diary.clone()),
+        None,
+    );
+    assert_eq!(
+        with.diary.as_ref().unwrap().summary.outcome,
+        DiaryOutcome::Converged
+    );
     let legacy = make_run_record(2, c.clone(), steady(2e5), 1_700_000_000_000, None, None);
     assert!(legacy.diary.is_none());
-    assert!(!serde_json::to_string(&legacy).unwrap().contains("\"diary\""));
+    assert!(
+        !serde_json::to_string(&legacy)
+            .unwrap()
+            .contains("\"diary\"")
+    );
     let without = make_run_record(1, c.clone(), steady(2e5), 1_700_000_000_000, None, None);
-    assert_eq!((&with.id, &with.config_hash, &with.summary), (&without.id, &without.config_hash, &without.summary));
+    assert_eq!(
+        (&with.id, &with.config_hash, &with.summary),
+        (&without.id, &without.config_hash, &without.summary)
+    );
     assert_eq!(with.diary.unwrap().provenance.config_hash, with.config_hash);
-    assert!(check_run_compatibility(&legacy, &make_run_record(5, c, steady(1.9e5), 7, Some(diary), None)).ok);
+    assert!(
+        check_run_compatibility(
+            &legacy,
+            &make_run_record(5, c, steady(1.9e5), 7, Some(diary), None)
+        )
+        .ok
+    );
 }
 
 // ── runsFile ────────────────────────────────────────────────────────────
@@ -107,7 +135,14 @@ fn records_carry_an_optional_diary_that_does_not_change_identity() {
 fn record(name: &str, seq: u64, p: f64) -> RunRecord {
     let mut c = diary_config("steady");
     c.meta.name = name.into();
-    make_run_record(seq, Arc::new(c), steady(p), 1_700_000_000_000 + seq as i64, None, None)
+    make_run_record(
+        seq,
+        Arc::new(c),
+        steady(p),
+        1_700_000_000_000 + seq as i64,
+        None,
+        None,
+    )
 }
 
 #[test]
@@ -150,15 +185,30 @@ fn transient_results_round_trip_through_a_runs_file() {
 fn other_files_are_rejected_with_messages() {
     assert!(!is_runs_file_text("{ \"nodes\": [] }"));
     assert!(!is_runs_file_text("not json"));
-    assert_eq!(parse_runs_file("not json").unwrap_err().0, "Not valid JSON.");
-    assert_eq!(parse_runs_file("[]").unwrap_err().0, "Expected a results object.");
-    assert!(parse_runs_file("{\"format\":\"x\"}").unwrap_err().0.contains("Unrecognized results format"));
     assert_eq!(
-        parse_runs_file("{\"format\":\"openflume.runs/1\"}").unwrap_err().0,
+        parse_runs_file("not json").unwrap_err().0,
+        "Not valid JSON."
+    );
+    assert_eq!(
+        parse_runs_file("[]").unwrap_err().0,
+        "Expected a results object."
+    );
+    assert!(
+        parse_runs_file("{\"format\":\"x\"}")
+            .unwrap_err()
+            .0
+            .contains("Unrecognized results format")
+    );
+    assert_eq!(
+        parse_runs_file("{\"format\":\"openflume.runs/1\"}")
+            .unwrap_err()
+            .0,
         "Missing the runs array."
     );
     assert_eq!(
-        parse_runs_file("{\"format\":\"openflume.runs/1\",\"runs\":[{\"id\":1}]}").unwrap_err().0,
+        parse_runs_file("{\"format\":\"openflume.runs/1\",\"runs\":[{\"id\":1}]}")
+            .unwrap_err()
+            .0,
         "Run 1 is malformed."
     );
 }
@@ -218,17 +268,29 @@ fn a_full_storage_drops_the_oldest_runs_and_retries() {
         }
     }
     let c = diary_config("steady");
-    let runs = vec![record("A", 1, 2e5), record("B", 2, 2e5), record("C", 3, 2e5)];
+    let runs = vec![
+        record("A", 1, 2e5),
+        record("B", 2, 2e5),
+        record("C", 3, 2e5),
+    ];
     let one = serialize_runs_file(&c, &runs[..1], Some("doc")).len();
     let tries = Rc::new(RefCell::new(0));
-    let t = Tight { limit: one + 200, inner: Rc::default(), tries: tries.clone() };
+    let t = Tight {
+        limit: one + 200,
+        inner: Rc::default(),
+        tries: tries.clone(),
+    };
     save_runs_to_storage(&t, &c, &runs, "doc");
     assert!(*tries.borrow() >= 2);
     let kept = load_runs_from_storage(&t, &c, "doc");
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].name, "Run 3");
     // never fits: gives up quietly
-    let none = Tight { limit: 10, inner: Rc::default(), tries: Rc::default() };
+    let none = Tight {
+        limit: 10,
+        inner: Rc::default(),
+        tries: Rc::default(),
+    };
     save_runs_to_storage(&none, &c, &runs, "doc");
     assert!(none.get(KEY_RUNS).is_none());
 }
@@ -239,7 +301,10 @@ fn session(mode: &str) -> RunDiarySession {
     RunDiarySession::new(&diary_config(mode), DiaryExtras::default())
 }
 fn sp(i: usize, r: f64) -> ProgressPayload {
-    ProgressPayload::Steady { iteration: i, residual: r }
+    ProgressPayload::Steady {
+        iteration: i,
+        residual: r,
+    }
 }
 fn done() -> SolveOutput {
     (*steady(2e5)).clone()
@@ -269,7 +334,9 @@ fn transient_progress_with_a_live_trajectory_is_accepted() {
         dt: Some(1.0),
         partial: Some(Box::new(transient_result(json!({ "times": [0, 50] })))),
     });
-    let f = s.finalize_done(&SolveOutput::Transient(Box::new(transient_result(json!({})))));
+    let f = s.finalize_done(&SolveOutput::Transient(Box::new(transient_result(json!(
+        {}
+    )))));
     assert_eq!(f.diary.summary.progress_updates, 1);
 }
 
@@ -285,16 +352,25 @@ fn completion_or_error_after_cancel_is_cancelled() {
     assert_eq!(f.diary.summary.partial, Some(true));
     let mut e = session("steady");
     e.request_cancel();
-    assert_eq!(e.finalize_error("boom").outcome, RunDiaryFinalOutcome::Cancelled);
+    assert_eq!(
+        e.finalize_error("boom").outcome,
+        RunDiaryFinalOutcome::Cancelled
+    );
 }
 
 #[test]
 fn rejections_are_cancelled_when_named_so_or_after_the_guard_otherwise_error() {
     let mut a = session("steady");
-    assert_eq!(a.finalize_rejection("Cancelled").outcome, RunDiaryFinalOutcome::Cancelled);
+    assert_eq!(
+        a.finalize_rejection("Cancelled").outcome,
+        RunDiaryFinalOutcome::Cancelled
+    );
     let mut b = session("steady");
     b.request_cancel();
-    assert_eq!(b.finalize_rejection("anything").outcome, RunDiaryFinalOutcome::Cancelled);
+    assert_eq!(
+        b.finalize_rejection("anything").outcome,
+        RunDiaryFinalOutcome::Cancelled
+    );
     let mut c = session("steady");
     let f = c.finalize_rejection("it broke");
     assert_eq!(f.outcome, RunDiaryFinalOutcome::Error);
@@ -320,15 +396,27 @@ fn first_finalise_wins_for_every_later_settle() {
     let mut s = session("steady");
     let first = s.finalize_done(&done());
     assert_eq!(s.finalize_rejection("late").diary, first.diary);
-    assert_eq!(s.finalize_error("late").outcome, RunDiaryFinalOutcome::Completed);
+    assert_eq!(
+        s.finalize_error("late").outcome,
+        RunDiaryFinalOutcome::Completed
+    );
     s.request_cancel();
-    assert_eq!(s.finalize_done(&done()).outcome, RunDiaryFinalOutcome::Completed);
+    assert_eq!(
+        s.finalize_done(&done()).outcome,
+        RunDiaryFinalOutcome::Completed
+    );
     let mut c = session("steady");
     c.request_cancel();
     let first = c.finalize_cancelled_for_test();
     assert_eq!(first, RunDiaryFinalOutcome::Cancelled);
-    assert_eq!(c.finalize_done(&done()).outcome, RunDiaryFinalOutcome::Cancelled);
-    assert_eq!(c.finalize_error("x").outcome, RunDiaryFinalOutcome::Cancelled);
+    assert_eq!(
+        c.finalize_done(&done()).outcome,
+        RunDiaryFinalOutcome::Cancelled
+    );
+    assert_eq!(
+        c.finalize_error("x").outcome,
+        RunDiaryFinalOutcome::Cancelled
+    );
 }
 
 trait CancelledForTest {
@@ -360,11 +448,19 @@ fn lists_every_available_property_of_the_selected_elements() {
     let c = diary_config("steady");
     let r = done();
     let node = channels_for_selection(&c, Some(&r), &Selection::Node("in".into()), &[]);
-    assert_eq!(node.iter().map(|d| d.channel.field.as_str()).collect::<Vec<_>>(), ["pressure", "temperature", "density"]);
+    assert_eq!(
+        node.iter()
+            .map(|d| d.channel.field.as_str())
+            .collect::<Vec<_>>(),
+        ["pressure", "temperature", "density"]
+    );
     let multi = channels_for_selection(
         &c,
         Some(&r),
-        &Selection::Multi(vec![MultiItem::Node("in".into()), MultiItem::Branch("b1".into())]),
+        &Selection::Multi(vec![
+            MultiItem::Node("in".into()),
+            MultiItem::Branch("b1".into()),
+        ]),
         &[],
     );
     assert_eq!(multi.len(), 3 + 4);
@@ -384,9 +480,27 @@ fn run_strip_titles_and_outcomes() {
     use RunStripOutcome::*;
     let all = [Converged, NotConverged, Running, Cancelled, Error];
     let text: Vec<_> = all.iter().map(|o| run_strip_outcome_text(*o)).collect();
-    assert_eq!(text, ["converged", "NOT converged", "running", "cancelled", "error"]);
+    assert_eq!(
+        text,
+        [
+            "converged",
+            "NOT converged",
+            "running",
+            "cancelled",
+            "error"
+        ]
+    );
     let tone: Vec<_> = all.iter().map(|o| run_strip_outcome_tone(*o)).collect();
-    assert_eq!(tone, [RunStripTone::Ok, RunStripTone::Warn, RunStripTone::Info, RunStripTone::Muted, RunStripTone::Danger]);
+    assert_eq!(
+        tone,
+        [
+            RunStripTone::Ok,
+            RunStripTone::Warn,
+            RunStripTone::Info,
+            RunStripTone::Muted,
+            RunStripTone::Danger
+        ]
+    );
 }
 
 #[test]
@@ -408,7 +522,14 @@ fn run_strip_composes_a_status_sentence() {
         "Showing Run 2 · transient · NOT converged (t = 42 s) · stale — rerun before design use · partial data · compared against baseline Run 1."
     );
     assert_eq!(v.baseline_text.as_deref(), Some("Baseline: Run 1"));
-    assert_eq!((v.runs_badge.as_deref(), v.diary_badge.as_deref(), v.diary_badge_warn), (Some("3"), Some("7"), true));
+    assert_eq!(
+        (
+            v.runs_badge.as_deref(),
+            v.diary_badge.as_deref(),
+            v.diary_badge_warn
+        ),
+        (Some("3"), Some("7"), true)
+    );
 }
 
 #[test]
@@ -417,7 +538,11 @@ fn run_strip_idle_state_has_no_badges_and_a_zero_event_diary_still_badges() {
     assert_eq!(v.status_text, "Showing Latest run.");
     assert!(v.runs_badge.is_none() && v.diary_badge.is_none() && v.outcome_text.is_none());
     assert_eq!(v.outcome_tone, RunStripTone::Muted);
-    let z = run_strip_view(&RunStripState { diary_event_count: Some(0), diary_warning_count: 1, ..Default::default() });
+    let z = run_strip_view(&RunStripState {
+        diary_event_count: Some(0),
+        diary_warning_count: 1,
+        ..Default::default()
+    });
     assert_eq!(z.diary_badge.as_deref(), Some("0"));
     assert!(z.diary_badge_warn);
 }

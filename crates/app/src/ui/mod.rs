@@ -13,6 +13,7 @@ pub mod library;
 pub mod model_views;
 pub mod outline;
 pub mod palette;
+pub mod results;
 pub mod setup;
 pub mod theme;
 

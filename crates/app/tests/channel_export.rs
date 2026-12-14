@@ -12,7 +12,12 @@ use serde_json::json;
 
 const NOW: &str = "2026-01-02T03:04:05.000Z";
 
-fn pick<'a>(list: &'a [ChannelDescriptor], e: ChannelEntity, id: &str, f: ChannelField) -> &'a ChannelDescriptor {
+fn pick<'a>(
+    list: &'a [ChannelDescriptor],
+    e: ChannelEntity,
+    id: &str,
+    f: ChannelField,
+) -> &'a ChannelDescriptor {
     list.iter()
         .find(|c| c.channel.entity == e && c.channel.id == id && c.channel.field == f)
         .unwrap_or_else(|| panic!("no channel {id}"))
@@ -47,7 +52,10 @@ fn quotes_separators_quotes_line_breaks_and_outer_whitespace() {
 
 #[test]
 fn guards_formulas_without_converting_numeric_text() {
-    assert_eq!(csv_text_cell("=HYPERLINK(\"x\")"), "\"'=HYPERLINK(\"\"x\"\")\"");
+    assert_eq!(
+        csv_text_cell("=HYPERLINK(\"x\")"),
+        "\"'=HYPERLINK(\"\"x\"\")\""
+    );
     assert_eq!(csv_text_cell("@SUM(A1)"), "'@SUM(A1)");
     assert_eq!(csv_text_cell("-1.25e-3"), "-1.25e-3");
     assert_eq!(csv_cell(&CsvValue::Number(-1.25e-3)), "-0.00125");
@@ -57,7 +65,11 @@ fn guards_formulas_without_converting_numeric_text() {
 #[test]
 fn rows_and_comment_values() {
     assert_eq!(
-        csv_row(&[CsvValue::Text("name"), CsvValue::Text("a,b"), CsvValue::Number(2.0)]),
+        csv_row(&[
+            CsvValue::Text("name"),
+            CsvValue::Text("a,b"),
+            CsvValue::Number(2.0)
+        ]),
         "name,\"a,b\",2"
     );
     assert_eq!(csv_comment_value("one\r\ntwo"), "one two");
@@ -139,7 +151,11 @@ fn ragged_grids_leave_blank_cells() {
     assert!(csv.contains("# format=wide\n"));
     assert!(csv.contains("# gaps=blank cell = no finite sample for that channel at that time\n"));
     assert!(!csv.contains("NaN"));
-    assert!(csv.contains("0,101325,100000\n") && csv.contains("0.5,101300,\n") && csv.contains("1,101250,100200\n"));
+    assert!(
+        csv.contains("0,101325,100000\n")
+            && csv.contains("0.5,101300,\n")
+            && csv.contains("1,101250,100200\n")
+    );
 }
 
 #[test]
@@ -185,7 +201,11 @@ fn skips_unresolvable_channels_and_reports_them() {
     let list = list_channels(&cfg, Some(&r));
     let steady_only = ChannelDescriptor {
         channel: ChannelId::new(ChannelEntity::Branch, "ghost", ChannelField::Mdot),
-        key: channel_key(&ChannelId::new(ChannelEntity::Branch, "ghost", ChannelField::Mdot)),
+        key: channel_key(&ChannelId::new(
+            ChannelEntity::Branch,
+            "ghost",
+            ChannelField::Mdot,
+        )),
         label: "Ghost · Mass flow".into(),
         element_label: "Ghost".into(),
         quantity: QuantityKind::MassFlow,
@@ -224,19 +244,37 @@ fn hostile_ids_and_labels_are_guarded() {
     }));
     let cfg = common::decode(cfg_json);
     let mut t = transient_json();
-    t["nodes"]["n,evil"] = json!({ "pressure": [1, 2, 3], "temperature": [1, 2, 3], "density": [1, 2, 3] });
+    t["nodes"]["n,evil"] =
+        json!({ "pressure": [1, 2, 3], "temperature": [1, 2, 3], "density": [1, 2, 3] });
     let r = SolveOutput::Transient(Box::new(serde_json::from_value(t).unwrap()));
     let list = list_channels(&cfg, Some(&r));
     let evil = pick(&list, ChannelEntity::Node, "n,evil", ChannelField::Pressure);
-    let csv = csv_for(&cfg, &r, &[evil, pick(&list, ChannelEntity::Node, "n1", ChannelField::Temperature)], None);
-    assert!(csv.contains("time (s),\"'=HYPERLINK(\"\"http://evil\"\") · Pressure (Pa)\","), "{csv}");
+    let csv = csv_for(
+        &cfg,
+        &r,
+        &[
+            evil,
+            pick(&list, ChannelEntity::Node, "n1", ChannelField::Temperature),
+        ],
+        None,
+    );
+    assert!(
+        csv.contains("time (s),\"'=HYPERLINK(\"\"http://evil\"\") · Pressure (Pa)\","),
+        "{csv}"
+    );
     let mut s = steady_json();
     s["nodes"]["n,evil"] = json!({ "pressure": 1, "temperature": 1, "density": 1 });
     let sr = SolveOutput::Steady(Box::new(serde_json::from_value(s).unwrap()));
     let sl = list_channels(&cfg, Some(&sr));
     let e = pick(&sl, ChannelEntity::Node, "n,evil", ChannelField::Pressure);
     let long = csv_for(&cfg, &sr, &[e], None);
-    assert!(long.contains(&format!("{},node,\"n,evil\",pressure,pressure,Pa,1\n", e.key)), "{long}");
+    assert!(
+        long.contains(&format!(
+            "{},node,\"n,evil\",pressure,pressure,Pa,1\n",
+            e.key
+        )),
+        "{long}"
+    );
 }
 
 #[test]
@@ -252,7 +290,10 @@ fn provenance_uses_the_captured_hash_when_given() {
         generated_at: NOW,
         units: None,
     });
-    assert!(csv.contains("# config_hash=deadbeefdeadbeef\n") && csv.contains("# model=channels-fixture\n"));
+    assert!(
+        csv.contains("# config_hash=deadbeefdeadbeef\n")
+            && csv.contains("# model=channels-fixture\n")
+    );
 }
 
 #[test]
@@ -269,17 +310,42 @@ fn an_empty_selection_yields_comments_and_the_long_header() {
 fn export_filenames_are_safe_and_deterministic() {
     let mut c = config();
     c.meta.name = "ctx-fixture".into();
-    let f = |c: Option<&openflume_core::schema::NetworkConfig>, n, k| channels_export_filename(c, n, k);
-    assert_eq!(f(Some(&c), 3, ChannelsExportKind::View), "ctx-fixture-channels-3.csv");
-    assert_eq!(f(Some(&c), 0, ChannelsExportKind::View), "ctx-fixture-channels-0.csv");
-    assert_eq!(f(Some(&c), 12, ChannelsExportKind::All), "ctx-fixture-all-channels-12.csv");
+    let f =
+        |c: Option<&openflume_core::schema::NetworkConfig>, n, k| channels_export_filename(c, n, k);
+    assert_eq!(
+        f(Some(&c), 3, ChannelsExportKind::View),
+        "ctx-fixture-channels-3.csv"
+    );
+    assert_eq!(
+        f(Some(&c), 0, ChannelsExportKind::View),
+        "ctx-fixture-channels-0.csv"
+    );
+    assert_eq!(
+        f(Some(&c), 12, ChannelsExportKind::All),
+        "ctx-fixture-all-channels-12.csv"
+    );
     c.meta.name = "My Model! / cryo ① v2".into();
-    assert_eq!(f(Some(&c), 12, ChannelsExportKind::View), "My-Model-cryo-v2-channels-12.csv");
+    assert_eq!(
+        f(Some(&c), 12, ChannelsExportKind::View),
+        "My-Model-cryo-v2-channels-12.csv"
+    );
     c.meta.name = "🚀🚀".into();
-    assert_eq!(f(Some(&c), 1, ChannelsExportKind::View), "network-channels-1.csv");
+    assert_eq!(
+        f(Some(&c), 1, ChannelsExportKind::View),
+        "network-channels-1.csv"
+    );
     c.meta.name = String::new();
-    assert_eq!(f(Some(&c), 1, ChannelsExportKind::View), "network-channels-1.csv");
-    assert_eq!(f(None, 2, ChannelsExportKind::View), "network-channels-2.csv");
+    assert_eq!(
+        f(Some(&c), 1, ChannelsExportKind::View),
+        "network-channels-1.csv"
+    );
+    assert_eq!(
+        f(None, 2, ChannelsExportKind::View),
+        "network-channels-2.csv"
+    );
     c.meta.name = "a".repeat(80);
-    assert_eq!(f(Some(&c), 1, ChannelsExportKind::View), format!("{}-channels-1.csv", "a".repeat(48)));
+    assert_eq!(
+        f(Some(&c), 1, ChannelsExportKind::View),
+        format!("{}-channels-1.csv", "a".repeat(48))
+    );
 }

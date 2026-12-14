@@ -840,7 +840,10 @@ impl DiaryCollector {
                 self.best_residual = Some(best);
                 self.samples_since_improvement += 1;
                 let s = self.samples_since_improvement;
-                if best > 0.0 && s >= STALL_SAMPLE_THRESHOLD && s % STALL_SAMPLE_THRESHOLD == 0 {
+                if best > 0.0
+                    && s >= STALL_SAMPLE_THRESHOLD
+                    && s.is_multiple_of(STALL_SAMPLE_THRESHOLD)
+                {
                     self.push(EventSpec {
                         kind: DiaryEventKind::ResidualStall,
                         category: DiaryCategory::Convergence,
@@ -1005,7 +1008,7 @@ impl DiaryCollector {
         let at = match self.last_at {
             Some(a @ DiaryCoordinate::Steady { .. }) => a,
             _ => DiaryCoordinate::Steady {
-                iteration: iterations.unwrap_or(0.0),
+                iteration: f64::from(result.iterations),
             },
         };
 

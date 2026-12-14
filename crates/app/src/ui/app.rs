@@ -13,6 +13,7 @@ use super::library::{self, ComponentEditorState, EditorOutcome, LibraryAction};
 use super::model_views::{self, ModelView, TableState, TextViewState};
 use super::outline::{self, OutlineState};
 use super::palette::{self, PaletteOutcome, PaletteState};
+use super::results::{self, ResultsAction, ResultsUi};
 use super::{inspector, setup, theme};
 use crate::platform::{OpenedFile, Platform, SaveOutcome};
 use crate::state::component_library::{
@@ -28,7 +29,13 @@ use crate::state::formula_completion::build_formula_catalog;
 use crate::state::ids::model_file_name;
 use crate::state::persistence::Storage;
 use crate::state::problem_templates::{build_template_config, problem_templates};
-use crate::state::store::{Store, parse_model_file};
+use crate::state::run_controller::{RunController, StartOutcome};
+use crate::state::run_discard::{confirm_discard_all_runs, confirm_discard_run};
+use crate::state::runs_file::{
+    RunsFile, is_runs_file_text, parse_runs_file, runs_file_name, serialize_runs_file,
+};
+use crate::state::solve::ProgressPayload;
+use crate::state::store::{RunStatus, Store, parse_model_file};
 use crate::state::units::{PRESET_NAMES, active_unit_preset};
 use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, health_pill};
 use crate::state::workspace::{AppTab, show_canvas_sidebars};
@@ -55,6 +62,11 @@ pub struct StudioApp {
     text_view: TextViewState,
     table_state: TableState,
     name_edit: Option<String>,
+    run_requested_for_tests: bool,
+    /// The solver job queue; created on the first frame (the web backend needs
+    /// the egui context to wake the UI).
+    run: Option<RunController>,
+    results_ui: ResultsUi,
     /// Errors shown in a dismissible banner ("Failed to load file: …").
     banner: Vec<String>,
     startup_done: bool,
@@ -93,6 +105,9 @@ impl StudioApp {
             text_view: TextViewState::default(),
             table_state: TableState::default(),
             name_edit: None,
+            run_requested_for_tests: false,
+            run: None,
+            results_ui: ResultsUi::default(),
             banner: Vec::new(),
             startup_done: false,
             started: web_time::Instant::now(),
@@ -138,6 +153,91 @@ impl StudioApp {
         self.banner.len()
     }
 
+    /// Create the solver job queue on first use.
+    fn ensure_controller(&mut self, ctx: &egui::Context) {
+        if self.run.is_none() {
+            let ctx = ctx.clone();
+            let wake: crate::platform::Waker = std::sync::Arc::new(move || ctx.request_repaint());
+            self.run = Some(RunController::new(
+                crate::state::solver_runner::SolverRunner::new(self.platform.solver_backend(wake)),
+            ));
+        }
+    }
+
+    /// Start a manual run (toolbar, palette, tests).
+    pub fn start_run(&mut self, ctx: &egui::Context) {
+        // Preflight needs the current library snapshot.
+        if !self.library_loaded {
+            self.refresh_library();
+        }
+        self.ensure_controller(ctx);
+        let outcome = self
+            .run
+            .as_mut()
+            .expect("created above")
+            .start(&mut self.store);
+        if outcome == StartOutcome::Started {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Test hook: run the model on the next frame (the inline backend solves
+    /// synchronously), via the same path as the toolbar button.
+    pub fn set_run_for_tests(&mut self, run: bool) {
+        self.run_requested_for_tests = run;
+    }
+
+    /// Test hook: fill the active plot with the node pressures (and
+    /// temperatures) of the displayed result.
+    pub fn seed_plot_for_tests(&mut self) {
+        use crate::state::channels::{ChannelEntity, ChannelField, ResultMode, list_channels};
+        let (keys, mode) = {
+            let r = self.store.results();
+            let (Some(cfg), Some(res)) = (r.result_config.as_ref(), r.result.as_deref()) else {
+                return;
+            };
+            let keys: Vec<String> = list_channels(cfg, Some(res))
+                .iter()
+                .filter(|c| {
+                    c.channel.entity == ChannelEntity::Node
+                        && matches!(
+                            c.channel.field,
+                            ChannelField::Pressure | ChannelField::Temperature
+                        )
+                })
+                .map(|c| c.key.clone())
+                .collect();
+            let mode = match res {
+                crate::state::solve::SolveOutput::Steady(_) => ResultMode::Steady,
+                crate::state::solve::SolveOutput::Transient(_) => ResultMode::Transient,
+            };
+            (keys, mode)
+        };
+        let id = self.store.add_result_plot(mode);
+        if let Some(mut p) = self
+            .store
+            .results()
+            .plots
+            .iter()
+            .find(|p| p.id == id)
+            .cloned()
+        {
+            p.channels = keys;
+            self.store.update_result_plot(p);
+        }
+    }
+
+    /// Cancel the in-flight run (no-op when idle).
+    pub fn cancel_run(&mut self) {
+        if let Some(r) = self.run.as_mut() {
+            r.cancel();
+        }
+    }
+
+    fn run_is_busy(&self) -> bool {
+        self.store.results().run_status == RunStatus::Running
+    }
+
     fn now_ms(&self) -> f64 {
         self.started.elapsed().as_secs_f64() * 1000.0
     }
@@ -146,7 +246,12 @@ impl StudioApp {
 
     /// Run `action` now, or ask first when it would discard unsaved work.
     pub fn request(&mut self, action: PendingAction) {
-        if self.store.would_discard_work() {
+        if matches!(
+            action,
+            PendingAction::DiscardRun(_) | PendingAction::DiscardAllRuns
+        ) {
+            self.confirm_discard(action);
+        } else if self.store.would_discard_work() {
             let (title, message, accept) = match &action {
                 PendingAction::NewBlank | PendingAction::NewTemplate(_) => (
                     "New model".to_string(),
@@ -161,6 +266,9 @@ impl StudioApp {
                     ),
                     "Load example".to_string(),
                 ),
+                PendingAction::DiscardRun(_) | PendingAction::DiscardAllRuns => {
+                    unreachable!("handled above")
+                }
                 PendingAction::OpenFile { name, .. } | PendingAction::TrustAndOpen { name, .. } => {
                     (
                         "Load file".to_string(),
@@ -180,6 +288,28 @@ impl StudioApp {
         } else {
             self.apply(action);
         }
+    }
+
+    fn confirm_discard(&mut self, action: PendingAction) {
+        let (title, message, accept) = match &action {
+            PendingAction::DiscardRun(id) => {
+                let name = self
+                    .store
+                    .results()
+                    .run_history
+                    .iter()
+                    .find(|r| &r.id == id)
+                    .map_or(id.clone(), |r| r.name.clone());
+                confirm_discard_run(&name)
+            }
+            _ => confirm_discard_all_runs(self.store.results().run_history.len()),
+        };
+        self.confirm = Some(Confirm {
+            title,
+            message,
+            accept: accept.into(),
+            action,
+        });
     }
 
     fn apply(&mut self, action: PendingAction) {
@@ -230,6 +360,14 @@ impl StudioApp {
                 }
                 Err(e) => self.banner.push(format!("Failed to load file {name}: {e}")),
             },
+            PendingAction::DiscardRun(id) => {
+                self.store.delete_run(&id);
+                return;
+            }
+            PendingAction::DiscardAllRuns => {
+                self.store.discard_runs();
+                return;
+            }
             PendingAction::TrustAndOpen { name, text, hashes } => match parse_model_file(&text) {
                 Ok(cfg) => {
                     remember_component_source_trust(self.store.storage(), hashes);
@@ -349,9 +487,37 @@ impl StudioApp {
             openflume_core::text::serialize_text(&file)
         };
         match self.platform.save_model(&name, &text) {
-            SaveOutcome::Saved(_) => self.store.mark_saved(snapshot),
+            SaveOutcome::Saved(_) => {
+                self.store.mark_saved(snapshot);
+                // Results are bulky and regenerable: they live beside the model.
+                let runs = self.store.results().run_history.clone();
+                if !runs.is_empty() {
+                    let sidecar = serialize_runs_file(self.store.base(), &runs, None);
+                    let sidecar_name = runs_file_name(self.store.base());
+                    if let SaveOutcome::Failed(e) = self.platform.save_text(
+                        &sidecar_name,
+                        &sidecar,
+                        "OpenFLUME results",
+                        "json",
+                    ) {
+                        self.banner.push(format!("Failed to save results: {e}"));
+                    }
+                }
+            }
             SaveOutcome::Cancelled => {}
             SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
+        }
+    }
+
+    /// Attach a `.runs.json` sidecar to the open model (never asks to confirm).
+    fn import_runs_file(&mut self, name: &str, text: &str) {
+        match parse_runs_file(text) {
+            Ok(RunsFile { runs, .. }) => {
+                let added = self.store.import_runs(runs);
+                self.store
+                    .set_notice(format!("Imported {added} run(s) from {name}."));
+            }
+            Err(e) => self.banner.push(format!("Failed to load results: {e}")),
         }
     }
 
@@ -532,11 +698,10 @@ impl StudioApp {
                     .open_url(egui::OpenUrl::new_tab("https://openflume.github.io/"));
             }
             ui.separator();
-            ui.add_enabled(false, egui::Button::new(RichText::new("Run").strong()))
-                .on_disabled_hover_text("Solving arrives with the solver phases of the Rust port");
+            self.run_controls(ui);
             let pill = health_pill(
                 self.validation.issues(),
-                RunState::Idle,
+                self.run_state(),
                 self.store.result_stale(),
             );
             let color = match pill.tone {
@@ -567,6 +732,94 @@ impl StudioApp {
                 .on_hover_text(e);
             }
         });
+    }
+
+    /// The health pill's run state from the results store.
+    fn run_state(&self) -> RunState {
+        let r = self.store.results();
+        match r.run_status {
+            RunStatus::Running => RunState::Running,
+            RunStatus::Cancelled => RunState::Cancelled,
+            RunStatus::Done => match r.result.as_deref() {
+                Some(crate::state::solve::SolveOutput::Steady(s)) => RunState::Done {
+                    converged: s.converged,
+                    count: s.iterations as usize,
+                    residual: Some(s.residual),
+                    transient: false,
+                },
+                Some(crate::state::solve::SolveOutput::Transient(t)) => RunState::Done {
+                    converged: t.converged,
+                    count: t.times.len(),
+                    residual: None,
+                    transient: true,
+                },
+                None => RunState::Idle,
+            },
+            RunStatus::Idle | RunStatus::Error => RunState::Idle,
+        }
+    }
+
+    /// Run / Cancel and the progress readout.
+    fn run_controls(&mut self, ui: &mut egui::Ui) {
+        if self.run_is_busy() {
+            ui.add_enabled(false, egui::Button::new(RichText::new("Running…").strong()));
+            if ui
+                .add(egui::Button::new(
+                    RichText::new("Cancel").color(theme::DANGER),
+                ))
+                .on_hover_text("Stop the solve (partial results are kept)")
+                .clicked()
+            {
+                self.cancel_run();
+            }
+            match self.store.results().run_progress.clone() {
+                Some(ProgressPayload::Transient {
+                    time, end_time, dt, ..
+                }) => {
+                    let frac = if end_time > 0.0 {
+                        (time / end_time).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let dt_text = dt
+                        .map(|d| format!(" · dt = {} s", crate::state::format::format_sig(d, 3)))
+                        .unwrap_or_default();
+                    ui.add(
+                        egui::ProgressBar::new(frac as f32)
+                            .desired_width(190.0)
+                            .text(
+                                RichText::new(format!(
+                                    "t = {} s / {} s{dt_text}",
+                                    crate::state::format::format_sig(time, 4),
+                                    crate::state::format::format_sig(end_time, 4)
+                                ))
+                                .small(),
+                            ),
+                    );
+                }
+                Some(ProgressPayload::Steady {
+                    iteration,
+                    residual,
+                }) => {
+                    ui.label(
+                        RichText::new(format!(
+                            "Iter {iteration} · residual {}",
+                            crate::state::js_fmt::to_exponential(residual, 2)
+                        ))
+                        .small()
+                        .color(theme::TEXT_2),
+                    );
+                }
+                None => {}
+            }
+        } else if ui
+            .add(egui::Button::new(RichText::new("Run").strong()).fill(theme::ACCENT))
+            .on_hover_text("Solve the model (steady or transient, per Setup)")
+            .clicked()
+        {
+            let ctx = ui.ctx().clone();
+            self.start_run(&ctx);
+        }
     }
 
     fn tabs(&mut self, ui: &mut egui::Ui) {
@@ -611,6 +864,23 @@ impl StudioApp {
         });
     }
 
+    fn results_action(&mut self, action: ResultsAction) {
+        match action {
+            ResultsAction::Export {
+                name,
+                text,
+                filter,
+                ext,
+            } => match self.platform.save_text(&name, &text, filter, ext) {
+                SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save {name}: {e}")),
+                SaveOutcome::Saved(_) | SaveOutcome::Cancelled => {}
+            },
+            ResultsAction::Locate(sel) => self.store.jump_to(sel),
+            ResultsAction::DiscardRun(id) => self.request(PendingAction::DiscardRun(id)),
+            ResultsAction::DiscardAll => self.request(PendingAction::DiscardAllRuns),
+        }
+    }
+
     fn placeholder(ui: &mut egui::Ui, title: &str, text: &str) {
         ui.vertical_centered(|ui| {
             ui.add_space(80.0);
@@ -632,6 +902,17 @@ impl eframe::App for StudioApp {
         if !self.startup_done {
             self.startup();
         }
+        if std::mem::take(&mut self.run_requested_for_tests) {
+            self.start_run(ctx);
+        }
+        self.ensure_controller(ctx);
+        if let Some(run) = self.run.as_mut() {
+            run.poll(&mut self.store);
+        }
+        if self.run_is_busy() {
+            // The backend wakes the UI on every event; this is the safety net.
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         if let Some(files) = self.platform.take_imported() {
             self.import_components(files);
         }
@@ -639,7 +920,11 @@ impl eframe::App for StudioApp {
         if let Some(result) = self.platform.take_opened() {
             match result {
                 Ok(OpenedFile { name, text }) => {
-                    self.request(PendingAction::OpenFile { name, text })
+                    if is_runs_file_text(&text) {
+                        self.import_runs_file(&name, &text);
+                    } else {
+                        self.request(PendingAction::OpenFile { name, text })
+                    }
                 }
                 Err(e) => self.banner.push(format!("Failed to load file: {e}")),
             }
@@ -708,18 +993,38 @@ impl eframe::App for StudioApp {
         }
 
         let mut requests: Vec<CanvasRequest> = Vec::new();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG_0)).show(ctx, |ui| {
-            egui::TopBottomPanel::top("tabs").frame(egui::Frame::new().fill(theme::BG_1).inner_margin(4.0)).show_inside(ui, |ui| self.tabs(ui));
-            match self.store.view.active_tab {
-                AppTab::Editor => {
-                    let group = self.store.view.active_group_tab.clone();
-                    canvas::show(ui, &mut self.store, &mut self.canvas, group.as_deref(), &mut requests);
+        let mut results_actions: Vec<ResultsAction> = Vec::new();
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::BG_0))
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::top("tabs")
+                    .frame(egui::Frame::new().fill(theme::BG_1).inner_margin(4.0))
+                    .show_inside(ui, |ui| self.tabs(ui));
+                match self.store.view.active_tab {
+                    AppTab::Editor => {
+                        let group = self.store.view.active_group_tab.clone();
+                        canvas::show(
+                            ui,
+                            &mut self.store,
+                            &mut self.canvas,
+                            group.as_deref(),
+                            &mut requests,
+                        );
+                    }
+                    AppTab::Config => setup::show(ui, &mut self.store),
+                    AppTab::Sweep => Self::placeholder(
+                        ui,
+                        "Sweep",
+                        "Parameter sweeps arrive with the solver phases of the Rust port.",
+                    ),
+                    AppTab::Results => {
+                        results_actions = results::show(ui, &mut self.store, &mut self.results_ui)
+                    }
                 }
-                AppTab::Config => setup::show(ui, &mut self.store),
-                AppTab::Sweep => Self::placeholder(ui, "Sweep", "Parameter sweeps arrive with the solver phases of the Rust port."),
-                AppTab::Results => Self::placeholder(ui, "Results", "Run a simulation to see results. Solving arrives with the solver phases of the Rust port."),
-            }
-        });
+            });
+        for a in results_actions {
+            self.results_action(a);
+        }
         for r in requests {
             match r {
                 CanvasRequest::Repeat => self.repeat = Some(RepeatDialogState::open(&self.store)),
@@ -816,8 +1121,11 @@ impl eframe::App for StudioApp {
         {
             self.model_view = None;
         }
-        match palette::show(ctx, &mut self.store, &mut self.palette, false) {
-            PaletteOutcome::None | PaletteOutcome::Run | PaletteOutcome::CancelRun => {}
+        let busy = self.run_is_busy();
+        match palette::show(ctx, &mut self.store, &mut self.palette, busy) {
+            PaletteOutcome::None => {}
+            PaletteOutcome::Run => self.start_run(ctx),
+            PaletteOutcome::CancelRun => self.cancel_run(),
         }
     }
 }
