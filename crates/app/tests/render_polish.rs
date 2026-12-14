@@ -85,6 +85,17 @@ fn render_polish() {
         shot(&mut h, &dir, &format!("{short}-results-empty-plot"));
         h.state_mut().seed_plot_for_tests();
         shot(&mut h, &dir, &format!("{short}-results"));
+        if short == "tank" {
+            // The hover readout: crosshair rule, sample markers and the value list.
+            h.input_mut()
+                .events
+                .push(egui::Event::PointerMoved(egui::pos2(1000.0, 380.0)));
+            shot(&mut h, &dir, "tank-results-hover");
+            h.input_mut()
+                .events
+                .push(egui::Event::PointerMoved(egui::pos2(1000.0, 385.0)));
+            shot(&mut h, &dir, "tank-results-hover");
+        }
     }
     // Narrow and mid-width windows: the outline and inspector must not squeeze
     // the content, and the plot toolbar must wrap rather than overflow.

@@ -32,7 +32,7 @@ use crate::state::sweep::{
     SweepValidation, SweepValue, list_sweep_targets, validate_sweep_definition,
 };
 use crate::state::units::format_number;
-use crate::ui::icons::{Icon, icon_text_button};
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
 
 pub use chart::Metric;
 
@@ -425,10 +425,10 @@ fn definition_card(
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let run = ui
-                .add_enabled(
-                    can_submit && !start_blocked,
-                    egui::Button::new(RichText::new("Run Sweep").strong()).fill(theme::ACCENT),
-                )
+                .add_enabled_ui(can_submit && !start_blocked, |ui| {
+                    icon_text_button_with(ui, Icon::Play, "Run Sweep", Some(theme::ACCENT), None)
+                })
+                .inner
                 .on_hover_text(if start_blocked {
                     "Blocked while another run is active"
                 } else if !can_submit {

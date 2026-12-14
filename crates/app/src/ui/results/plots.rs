@@ -355,17 +355,13 @@ fn plot_column(
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
             axis_controls(ui, store, fr);
-            ui.add_space(theme::SPACE_SM);
-            ui.separator();
-            ui.add_space(theme::SPACE_SM);
-            chart::view_tools(ui, spec, cs);
         });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
+            chart::view_tools(ui, spec, cs);
+            chart::tool_gap(ui);
             chart::display_tools(ui, spec, cs);
-            ui.add_space(theme::SPACE_SM);
-            ui.separator();
-            ui.add_space(theme::SPACE_SM);
+            chart::tool_gap(ui);
             chart::data_tools(
                 ui,
                 spec,
@@ -379,7 +375,7 @@ fn plot_column(
         });
         ui.add_space(theme::SPACE_SM);
         if let Some(m) = &view.empty_message {
-            empty_state(ui, m);
+            super::widgets::empty_state(ui, Icon::Chart, m);
         }
         for note in [&view.skipped_note, &view.cap_note, &view.ordinal_note]
             .into_iter()
@@ -434,19 +430,6 @@ fn plot_column(
             });
         }
     });
-}
-
-fn empty_state(ui: &mut Ui, message: &str) {
-    ui.add_space(theme::SPACE_LG);
-    ui.vertical_centered(|ui| {
-        ui.label(
-            RichText::new(Icon::Chart.glyph())
-                .size(34.0)
-                .color(theme::LINE_2),
-        );
-        ui.label(RichText::new(message).color(theme::TEXT_3));
-    });
-    ui.add_space(theme::SPACE_LG);
 }
 
 fn cursor_info(spec: &ChartSpec, time_index: Option<usize>) -> Option<CursorInfo> {

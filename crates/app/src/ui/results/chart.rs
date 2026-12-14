@@ -204,6 +204,11 @@ fn all_ids(spec: &ChartSpec) -> HashSet<String> {
 
 // ── toolbar ─────────────────────────────────────────────────────────────
 
+/// A thin divider between toolbar groups.
+pub fn tool_gap(ui: &mut Ui) {
+    group_gap(ui);
+}
+
 fn group_gap(ui: &mut Ui) {
     ui.add_space(theme::SPACE_SM);
     ui.separator();

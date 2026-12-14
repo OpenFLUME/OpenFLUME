@@ -104,3 +104,13 @@ pub fn fact(ui: &mut Ui, label: &str, value: &str, color: Option<Color32>) {
         ui.label(RichText::new(value).color(color.unwrap_or(theme::TEXT_1)));
     });
 }
+
+/// A centred placeholder: a large faint icon and one line of guidance.
+pub fn empty_state(ui: &mut Ui, icon: Icon, message: &str) {
+    ui.add_space(theme::SPACE_LG);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(icon.glyph()).size(34.0).color(theme::LINE_2));
+        ui.label(RichText::new(message).color(theme::TEXT_3));
+    });
+    ui.add_space(theme::SPACE_LG);
+}

@@ -101,6 +101,11 @@ behind `cfg(not(target_arch = "wasm32"))`; web-only ones behind `wasm32`.
 validation state and all presentation state (canvas camera, dialogs, text
 buffers). It implements `eframe::App`.
 
+* `theme`: colours and egui style, plus the spacing scale and shared frames
+  (`dock_frame`, `bar_frame`, `dialog_frame`, `card_frame`, `page_frame`) and
+  `tab_page`, the scroll area + margins that the Setup, Sweep and Results tabs
+  all sit in.  `icons`: the icon font and the `icon_button` /
+  `icon_toggle` / `icon_text_button` / `icon_menu` helpers (see "Icons").
 * `outline`: left dock (variant picker, filter, sections, "M" override marks,
   status icons, hover cards, drag reorder).
 * `canvas/`: `scene` builds a plain description of what to draw from the
@@ -115,13 +120,38 @@ buffers). It implements `eframe::App`.
 * `palette`, `dialogs`, `model_views`: command palette (Ctrl/Cmd+K), confirm /
   new-model / repeat / split / issues dialogs, Model Text and Model Table.
 * `results/`: the Results tab (`mod` banners, run strip, disclosures; `plots`
-  tabs, channel picker, axis / path / compare controls; `chart` the
-  `egui_plot` charts; `tables`; `diary`; `history`; `findings`).
+  tabs, channel panel, axis / path / compare controls; `chart` the plot
+  toolbar, legend chips and the `egui_plot` charts; `tables`; `diary`;
+  `history`; `findings`).
   `canvas/result_panels` is the colour legend, time scrubber and inspect panel.
 * `sweep/`: the Sweep tab (`mod` the definition card, `jobs` the job cards,
   variants table and diary window, `chart` the summary chart and the sparkline).
   The outline lists the session's sweeps under "Sweeps".
 * `inspector/junction`: the reacting-junction editor and its results readout.
+
+## Icons and theme
+
+Controls carry icons from a **subsetted Phosphor Regular** font
+(`assets/fonts/phosphor-subset.ttf`, ~20 KiB; the full font is 488 KiB).  Phosphor
+Icons are MIT licensed (© 2020-2021 Phosphor Icons, `assets/fonts/LICENSE-phosphor.txt`
+must travel with the font); the glyph names and codepoints come from the
+`egui-phosphor` crate (MIT OR Apache-2.0), which is a dependency for its
+constants only: its 488 KiB font is never referenced, so the linker drops it.
+`ui::icons::Icon` names every glyph; after adding one run
+`python3 crates/app/assets/fonts/subset-icons.py` (needs `pip install fonttools`)
+and `tests/icons.rs` fails if a glyph is missing from the subset.  An icon is a
+private-use codepoint, so each helper replaces the widget's accessible label
+with its tooltip's head (`"Reset zoom: back to the full range"` is found as
+"Reset zoom"); the smoke tests find controls by those labels.  Icon buttons are
+wrap-safe (no nested `Ui`), so the wrapped toolbars of the Results tab fold
+instead of overflowing.
+
+The spacing scale lives in `ui::theme` (`SPACE_*`, `DOCK_MARGIN`,
+`PAGE_MARGIN_*`, `CARD_*`).  The Setup, Sweep and Results tabs render inside
+`theme::tab_page` instead of ad-hoc margins; the docks truncate long names
+instead of widening, and their default width follows the window.
+`docs/dev/ui-polish/` holds before / after screenshots of the pass
+(`render_polish` regenerates the native ones).
 
 ## Running solves
 
@@ -175,12 +205,23 @@ two lock each other out (see "Parameter sweeps").
   quantity sharing the x axis. The pinned baseline and up to four compared runs
   overlay dashed in the mirrored channel's colour, each resolved against its own
   captured config and interpolated onto the primary grid (no extrapolation).
-* **Charts** are `egui_plot`: drag pans, Ctrl + scroll zooms, a **secondary**-
-  button drag box-zooms (the TypeScript chart box-zoomed on a primary drag; a
-  plot widget must pan on it), double-click or Reset zoom returns to the full
-  range, hover shows the nearest sample of every visible series, a click sets the
-  time cursor, ←/→/Home/End move it. The legend toggles series and locates the
-  element on the canvas.
+* **Charts** are `egui_plot`, with a plot toolbar of icon buttons (every one has
+  a tooltip and an accessible label): *Pan* / *Box-zoom* mode (a primary drag
+  pans, or zooms a box; a secondary drag always box-zooms, which is how the
+  TypeScript chart behaved on a primary drag), *Zoom in / out* and *Reset zoom*
+  (also a double-click), Ctrl + scroll zooms; *Crosshair* (a rule through every
+  stacked plot at the nearest sample, a marker on each series and a readout of
+  values with units), *Sample markers*, *Log scale* (y, only for quantities that
+  stay positive), *Grid*, *Legend*, *Show all / Hide all*, the time-cursor
+  stepper (first / back / forward / last, also ←/→/Home/End over the plot, and a
+  click sets it), *Copy CSV*, *Export chart* (CSV, SVG dark / light) and a
+  settings popover (line width, plot height).  The x axes of the stacked plots
+  are linked.  The legend is one chip per series (colour swatch, click to
+  show / hide, hover to highlight, locate on the canvas).  Ticks come from a
+  1-2-5 spacer (`state::chart_math::nice_grid_marks`).  Beside the plot the
+  channel panel lists what is plotted (swatch, value, show / hide, remove) and
+  the picker; it folds above the plot on a narrow window and can be hidden.  The
+  baseline and compared runs overlay dashed (the *Compare runs* popover).
 * **Exports**: channel CSV (this plot / all channels, display units, provenance),
   chart CSV and **SVG** (dark and light), table CSV, the time-series CSV, the
   comparison CSV, the diary as JSON / text, the `.runs.json` sidecar (shared
@@ -318,7 +359,7 @@ Other deliberate differences from the TypeScript app:
 * Unit choice is per quantity from the preferences; there is no per-field unit
   select.
 * egui's bundled fonts lack some symbols the React UI used (`ṁ`, `✕`, `⧉`); the
-  UI uses plain-text equivalents.
+  UI uses plain-text equivalents, and controls use the icon font (below).
 
 ## Custom component library (§12)
 
@@ -438,4 +479,6 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `sweep_ui_smoke` | the Sweep tab through `egui_kittest`: a default sweep on an example run to completion by the buttons (synchronous backend), the table, CSV / JSON export, Promote, an option sweep, a blocked definition, a transient sweep, the diary window, and a scripted solver for lock-out, live progress and Cancel |
 | `junction_ui` | `junctionUi.test.tsx`: the store actions, the editor (through the inspector) and the junction results at a time step |
 | `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, scrubber, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
+| `icons`, `plot_toolbar` | the icon font (every `Icon` has a glyph in the subset), the plot toolbar through `egui_kittest` (every control found by label and clicked: drag mode, toggles, zoom reset, show / hide all, legend chips, cursor stepper, tabs add / duplicate / close, channel panel, export reaching the platform, settings) and the shared page frame's margins on Setup / Sweep / Results |
+| `render_polish` | developer aid: `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish` renders Model, Setup, Sweep and Results of four examples at wide, mid and narrow widths |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

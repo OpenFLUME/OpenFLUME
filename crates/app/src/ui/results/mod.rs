@@ -199,13 +199,14 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
             );
         }
         if diary.is_none() {
-            ui.label(
-                RichText::new(if has_history {
+            widgets::empty_state(
+                ui,
+                Icon::Play,
+                if has_history {
                     "Select a past run to review it, or run the model again."
                 } else {
                     "Run a simulation to see results"
-                })
-                .color(theme::TEXT_3),
+                },
             );
         }
         return;
