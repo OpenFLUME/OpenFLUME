@@ -18,6 +18,7 @@ use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
 
 use crate::error::{Error, Result};
 
+pub mod cfg;
 pub mod charts;
 pub mod check;
 pub mod jsfmt;
