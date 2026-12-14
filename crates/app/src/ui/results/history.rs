@@ -13,7 +13,7 @@ use crate::state::run_comparison::comparison_csv;
 use crate::state::run_history::check_run_compatibility;
 use crate::state::runs_file::{runs_file_name, serialize_runs_file};
 use crate::state::store::Store;
-use crate::ui::icons::{Icon, icon_text_button};
+use crate::ui::icons::{Icon, icon_text_button, icon_toggle};
 use crate::ui::theme;
 
 #[derive(Default)]
@@ -118,15 +118,18 @@ pub fn show(
             .inner_margin(egui::Margin::same(6))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    let view = if selected { "●" } else { "○" };
-                    if ui
-                        .button(view)
-                        .on_hover_text(if selected {
+                    let view = if selected { Icon::Eye } else { Icon::EyeOff };
+                    if icon_toggle(
+                        ui,
+                        view,
+                        selected,
+                        if selected {
                             "Currently displayed"
                         } else {
                             "Show this run’s results"
-                        })
-                        .clicked()
+                        },
+                    )
+                    .clicked()
                     {
                         store.select_run(Some(&r.id));
                     }

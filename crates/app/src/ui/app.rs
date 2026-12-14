@@ -135,6 +135,11 @@ impl StudioApp {
         });
     }
 
+    /// Test hook: the Results tab's presentation state.
+    pub fn results_ui_for_tests(&self) -> &ResultsUi {
+        &self.results_ui
+    }
+
     /// The title of the open confirm dialog, if any.
     pub fn confirm_title(&self) -> Option<&str> {
         self.confirm.as_ref().map(|c| c.title.as_str())

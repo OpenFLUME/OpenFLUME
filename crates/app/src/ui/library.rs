@@ -8,7 +8,7 @@ use crate::state::component_authoring::{
     suggested_component_file_name, suggested_component_file_stem, validate_component_draft,
 };
 use crate::state::component_library::{ComponentLibrary, LibraryStatus};
-use crate::ui::icons::{Icon, icon_text_button};
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
 use crate::ui::theme;
 
 /// State of the open New-component dialog.
@@ -191,9 +191,14 @@ pub fn component_editor(
             if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                 out = EditorOutcome::Cancel;
             }
-            if ui
-                .add(egui::Button::new("Create component").fill(theme::ACCENT))
-                .clicked()
+            if icon_text_button_with(
+                ui,
+                Icon::Check,
+                "Create component",
+                Some(theme::ACCENT),
+                None,
+            )
+            .clicked()
             {
                 create_clicked = true;
             }

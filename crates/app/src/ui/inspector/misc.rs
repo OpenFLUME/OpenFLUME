@@ -4,7 +4,7 @@ use egui::{Id, RichText, Ui};
 
 use super::widgets::{self, labelled, section};
 use crate::state::store::Store;
-use crate::ui::icons::{Icon, icon_text_button};
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
 use crate::ui::theme;
 
 pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
@@ -60,8 +60,7 @@ pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
         {
             store.open_group_tab(id);
         }
-        if ui
-            .button("Ungroup")
+        if icon_text_button(ui, Icon::Close, "Ungroup")
             .on_hover_text("Members return to the main canvas; groups never affect results")
             .clicked()
         {
@@ -133,10 +132,7 @@ pub fn note(ui: &mut Ui, store: &mut Store, id: &str) {
         "Clear Width or Height to return to fit-to-text. Notes never stale results.",
     );
     ui.add_space(6.0);
-    if ui
-        .button(RichText::new("Delete note").color(theme::DANGER))
-        .clicked()
-    {
+    if icon_text_button_with(ui, Icon::Delete, "Delete note", None, Some(theme::DANGER)).clicked() {
         store.remove_note(id);
     }
 }

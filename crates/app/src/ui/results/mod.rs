@@ -16,6 +16,7 @@ use egui::{RichText, Ui};
 use openflume_core::result_findings::{ResultRef, assess_result};
 use openflume_core::schema::NetworkConfig;
 
+pub use self::chart::{ChartState, DragMode};
 use self::widgets::{banner, disclosure, fact, pill, tone_color};
 use crate::state::analysis_shell::{RunStripOutcome, RunStripState, run_strip_view};
 use crate::state::channel_export::{
@@ -65,6 +66,19 @@ pub struct ResultsUi {
     status: Option<String>,
     /// Set by the run-history "Diary" button: open the diary section next frame.
     show_diary: Option<String>,
+}
+
+impl ResultsUi {
+    /// Test hook: the chart state (zoom nonce, drag mode, toggles, hidden
+    /// series) of a plot, once it has been drawn.
+    pub fn chart_state(&self, plot_id: &str) -> Option<&ChartState> {
+        self.plots.charts.get(plot_id)
+    }
+
+    /// Test hook: whether the channel list beside the plot is open.
+    pub fn channel_panel_open(&self) -> bool {
+        self.plots.panel_open
+    }
 }
 
 const SUMMARY: usize = 0;

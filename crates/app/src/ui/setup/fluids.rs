@@ -282,8 +282,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         card(ui, store, Target::Named(n));
     }
     ui.add_space(6.0);
-    if ui
-        .button("+ Add fluid")
+    if icon_text_button(ui, Icon::Add, "Add fluid")
         .on_hover_text("Append a named, isolated fluid continuum")
         .clicked()
     {

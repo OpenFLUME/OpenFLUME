@@ -186,7 +186,7 @@ fn fmt(v: f64) -> String {
     crate::state::format::format_sig(v, 4)
 }
 
-fn series_values<'a>(g: &'a ChartGroup) -> impl Iterator<Item = &'a [f64]> {
+fn series_values(g: &ChartGroup) -> impl Iterator<Item = &[f64]> {
     g.series.iter().map(|s| s.values.as_slice())
 }
 
@@ -281,7 +281,7 @@ pub fn display_tools(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState)
         Icon::Logarithm,
         log_on,
         if log_ok {
-            "Log scale (y), for positive quantities"
+            "Log scale (y): for positive quantities"
         } else {
             "Log scale (y): needs a quantity that stays positive"
         },

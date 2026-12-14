@@ -14,7 +14,7 @@ use crate::state::text_sync::{
     line_start_offsets, offset_for_line, selection_for_caret_line,
 };
 use crate::state::units::{QuantityKind, convert_from_si, format_number};
-use crate::ui::icons::{Icon, icon_text_button};
+use crate::ui::icons::{Icon, icon_button, icon_text_button, icon_text_button_with};
 use crate::ui::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,11 +60,7 @@ pub fn show(
         ui.horizontal(|ui| {
             ui.heading(title);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button("×")
-                    .on_hover_text(format!("Close {title}"))
-                    .clicked()
-                {
+                if icon_button(ui, Icon::Close, &format!("Close {title}")).clicked() {
                     open = false;
                 }
             });
@@ -100,10 +96,10 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
         };
         crate::ui::inspector::widgets::pill(ui, label, color);
         let apply = ui
-            .add_enabled(
-                draft != model_text,
-                egui::Button::new("Apply").fill(theme::ACCENT),
-            )
+            .add_enabled_ui(draft != model_text, |ui| {
+                icon_text_button_with(ui, Icon::Check, "Apply", Some(theme::ACCENT), None)
+            })
+            .inner
             .on_hover_text("Ctrl/Cmd+Enter")
             .clicked();
         let key = ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter));
@@ -114,10 +110,11 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
             }
         }
         if ui
-            .add_enabled(
+            .add_enabled_ui(
                 draft != model_text || !store.text_diagnostics().is_empty(),
-                egui::Button::new("Revert"),
+                |ui| icon_text_button(ui, Icon::Undo, "Revert"),
             )
+            .inner
             .clicked()
         {
             store.revert_model_text();
