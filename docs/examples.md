@@ -7,14 +7,17 @@ description: The 14 models that ship with OpenFLUME, grouped as in the Examples 
 
 OpenFLUME ships with fourteen example models, found in the toolbar's
 **Examples ▾** menu in the four groups used below. The descriptions come from
-each example's canvas notes and the model definitions in
-[`src/ui/examples.ts`](../src/ui/examples.ts); user manual §7 has a longer
-write-up of each.
+each example's canvas notes and the model files in
+[`examples/`](../examples/) (one `.fn` file per example, indexed by
+`examples/index.json`); user manual §7 has a longer write-up of each.
 
 Each **Open in browser** link loads a fresh copy of the example into the app at
 `https://openflume.github.io/OpenFLUME/`. Loading an example **replaces the
 model you have open**, so **Save** your work first. Nothing is uploaded; the
-model runs in your browser when you click **Run**.
+model runs in your browser when you click **Run**. The same models open in the
+desktop editor (`cargo run -p openflume-app --release -- --example SLUG`), solve
+from a shell (`openflume solve example:SLUG`) and load in Python
+(`openflume.example("SLUG")`).
 
 Every example is an ordinary model. To start your own, open the nearest
 example and edit it.
@@ -246,12 +249,12 @@ _Transient · real-fluid parahydrogen · conjugate heat transfer · logic and co
 Reproduces SINDA/FLUINT Sample Problem F (TVS): a no-vent fill of a half-full,
 saturated liquid-hydrogen tank from a 60 psia source. FLUINT's twinned tanks
 and moveable ties are **emulated** with registers, logic rules, and
-controllers, using CoolProp properties read back from the solver. At 15
+controllers, using real-fluid (CoolProp HEOS) properties read back from the solver. At 15
 minutes the note reports fill 73.4 % (deck 73.9 %) and pressure 59.63 psia
 (59.72). The vapor-cooled shield and internal heat exchanger are carried as
-thermal mass only, not as flow paths. Read the note and the module header of
-[`src/ui/lh2StorageTank.ts`](../src/ui/lh2StorageTank.ts) before using this
-example as a template.
+thermal mass only, not as flow paths. Read the note on the example's canvas
+([`examples/lh2-tank-no-vent-fill.fn`](../examples/lh2-tank-no-vent-fill.fn))
+before using this example as a template.
 
 **Demonstrates:** how far registers, logic, and controllers can stretch to
 emulate features the schema lacks, and how to document what is emulated
