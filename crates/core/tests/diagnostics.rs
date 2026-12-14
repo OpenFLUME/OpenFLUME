@@ -250,7 +250,6 @@ mod solver_diagnostics_counters {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn h_floor_clamp_counter_fires_when_the_clamp_binds_zero_baseline_is_not_vacuous_live() {
         h_floor_clamp_binds(live("Water"));
     }

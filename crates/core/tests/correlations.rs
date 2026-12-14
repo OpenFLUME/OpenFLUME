@@ -78,14 +78,12 @@ mod thermal_conductivity_spot_check {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn n2_gas_k_about_0_0259_w_mk_at_300_k_1_atm_within_3_percent() {
         let k = k_at(&live("Nitrogen"), 101325.0, 300.0);
         assert!((k - 0.0259).abs() / 0.0259 < 0.03, "k = {k}");
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn water_liquid_k_about_0_61_w_mk_at_300_k_1_atm_within_3_percent() {
         let k = k_at(&live("Water"), 101325.0, 300.0);
         assert!((k - 0.61).abs() / 0.61 < 0.03, "k = {k}");
@@ -135,7 +133,6 @@ mod dittus_boelter_correlation {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn water_pipe_h_matches_the_hand_calc_live() {
         for m in [0.5, 5.0, 50.0] {
             matches_hand_calc(live("Water"), 2e5, 350.0, 0.03, m);
@@ -207,7 +204,6 @@ mod custom_correlation_model_dittus_boelter_equivalence {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn unit_level_custom_expression_matches_builtin_dittus_boelter_live() {
         unit_level(live("Water"));
     }
@@ -278,7 +274,6 @@ mod miropolskii_correlation {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn two_phase_node_h_matches_hand_calc_live() {
         let f = live("Nitrogen");
         let h = miro_h(&f, 0.2, 0.5);
@@ -292,7 +287,6 @@ mod miropolskii_correlation {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn h_increases_with_mass_flux_live() {
         let f = live("Nitrogen");
         assert!(miro_h(&f, 0.4, 0.5) > miro_h(&f, 0.1, 0.5));
@@ -337,7 +331,6 @@ mod miropolskii_single_phase_fallback {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn falls_back_to_db_consistent_h_on_a_subcooled_liquid_node_live() {
         falls_back(live("Water"), 2e5, 350.0, 0.03, 0.5);
     }

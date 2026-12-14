@@ -453,7 +453,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn dittus_boelter_explicit_defaults_strictly_identical_to_omitted_live() {
         dittus_boelter_defaults_identical(live("Water"));
     }
@@ -481,7 +480,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn miropolskii_two_phase_explicit_defaults_strictly_identical_to_omitted_live() {
         miropolskii_two_phase_defaults_identical(live("Nitrogen"));
     }
@@ -541,7 +539,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn closure_constants_reach_the_convection_h_both_models_live() {
         closure_constants_reach(live("Nitrogen"));
     }
@@ -587,7 +584,6 @@ mod convection_closure_plumbing {
     }
 
     #[test]
-    #[ignore = "pending: heos adapter"]
     fn heated_pipe_miropolskii_branch_honours_the_threaded_closure_params_live() {
         heated_pipe_honours_closure(live("Nitrogen"));
     }
