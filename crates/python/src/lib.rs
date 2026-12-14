@@ -6,7 +6,7 @@
 //! Conventions:
 //!
 //! * Models cross as plain Python dicts. Python → Rust goes through
-//!   `serde_json::Value` ([`to_value`]); a non-finite float anywhere in a model
+//!   `serde_json::Value` (`to_value`); a non-finite float anywhere in a model
 //!   is rejected with a `ConfigDecodeError` that names its path, instead of
 //!   becoming `null`. Rust → Python results go through `pythonize`, so NaN and
 //!   ±inf arrive as native floats (no `$num` encoding).

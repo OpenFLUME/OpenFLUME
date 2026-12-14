@@ -56,9 +56,9 @@ impl Phase {
 /// Property keys for partial derivatives (subset of `CoolProp::parameters`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Param {
-    /// Temperature [K].
+    /// Temperature \[K\].
     T,
-    /// Pressure [Pa].
+    /// Pressure \[Pa\].
     P,
     /// Molar density [mol/m³].
     Dmolar,

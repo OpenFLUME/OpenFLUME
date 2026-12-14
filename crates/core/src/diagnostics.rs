@@ -114,7 +114,7 @@ pub struct DarrHartwigDiagnostics {
 /// [`record_tt_wf_evaluation`]. Cost is one increment per event, only on the
 /// rare paths.
 ///
-/// - `f_wet_clamp_count`: proposed f_w pulled back into [0,1] by the bounded
+/// - `f_wet_clamp_count`: proposed f_w pulled back into \[0,1\] by the bounded
 ///   update (normal at front arrival/departure; a high
 ///   rate signals dt ≫ front-transit time).
 /// - `latch_set_count`/`latch_clear_count`: rewet-hysteresis latch transitions
@@ -156,7 +156,7 @@ pub enum TtWfEvent {
 /// liquid-availability state gating the TT-WF dry side).
 ///
 /// - `bounds_clamp_count`: the backward-Euler/upwind commit solved a value
-///   outside [0,1] by MORE than the roundoff guard (1e-12) and was clamped
+///   outside \[0,1\] by MORE than the roundoff guard (1e-12) and was clamped
 ///   — a NON-conservative correction. The scheme is bounded by construction
 ///   at a converged accepted step, so this MUST be 0 in every nominal run;
 ///   any occurrence is a loud signal of an unconverged committed step or a bug.

@@ -46,7 +46,7 @@ pub struct SolveSpec {
     /// Inlet restriction K: `None` = default, `Some(None)` = no restriction
     /// (TypeScript `null`), `Some(Some(k))` = K.
     pub inlet_k: Option<Option<f64>>,
-    /// Outlet pressure [Pa]; default [`NBS_OUTLET_PRESSURE_PA`].
+    /// Outlet pressure \[Pa\]; default [`NBS_OUTLET_PRESSURE_PA`].
     pub outlet_pa: Option<f64>,
     pub diag: bool,
 }
@@ -78,11 +78,11 @@ pub struct EndNode {
 
 #[derive(Clone, Debug)]
 pub struct SolveDiag {
-    /// Wall heat released to the fluid [J], by the phase of the fluid node
+    /// Wall heat released to the fluid \[J\], by the phase of the fluid node
     /// the conductor sat on at that step.
     pub wall_heat_by_phase_j: BTreeMap<String, f64>,
     pub wall_energy_removed_j: f64,
-    /// Fluid-side energy gain [J] — equals the wall heat if the energy closes.
+    /// Fluid-side energy gain \[J\] — equals the wall heat if the energy closes.
     pub fluid_enthalpy_gain_j: f64,
     pub mass_in_kg: f64,
     pub mass_out_kg: f64,
@@ -100,7 +100,7 @@ pub struct SolveOut {
     pub wall_s: f64,
     pub failed: Option<String>,
     /// The solve was stopped at its wall-time limit; the histories end at
-    /// this simulated time [s] (partial, never counted as converged).
+    /// this simulated time \[s\] (partial, never counted as converged).
     pub stopped_at_s: Option<f64>,
     pub times_s: Vec<f64>,
     pub wall_x_m: Vec<f64>,

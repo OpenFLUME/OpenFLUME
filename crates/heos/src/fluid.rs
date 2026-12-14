@@ -16,9 +16,9 @@ use std::sync::{Arc, OnceLock};
 /// point, reducing state, …); molar units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimpleState {
-    /// Temperature [K].
+    /// Temperature \[K\].
     pub t: f64,
-    /// Pressure [Pa].
+    /// Pressure \[Pa\].
     pub p: f64,
     /// Molar density [mol/m³].
     pub rhomolar: f64,
@@ -271,7 +271,7 @@ impl Fluid {
     pub fn acentric_factor(&self) -> f64 {
         self.eos.acentric
     }
-    /// Critical temperature [K] (numerical critical point of the
+    /// Critical temperature \[K\] (numerical critical point of the
     /// superancillary for pure fluids, as CoolProp reports it).
     pub fn t_critical(&self) -> f64 {
         match &self.superanc {
@@ -279,7 +279,7 @@ impl Fluid {
             _ => self.crit.t,
         }
     }
-    /// Critical pressure [Pa].
+    /// Critical pressure \[Pa\].
     pub fn p_critical(&self) -> f64 {
         match &self.superanc {
             Some(sa) if self.is_pure() => sa.pmax,
@@ -297,7 +297,7 @@ impl Fluid {
     pub fn rhomass_critical(&self) -> f64 {
         self.rhomolar_critical() * self.eos.molar_mass
     }
-    /// Reducing temperature of the EOS [K].
+    /// Reducing temperature of the EOS \[K\].
     pub fn t_reducing(&self) -> f64 {
         self.eos.reduce.t
     }
@@ -305,28 +305,28 @@ impl Fluid {
     pub fn rhomolar_reducing(&self) -> f64 {
         self.eos.reduce.rhomolar
     }
-    /// Minimum temperature of the EOS [K].
+    /// Minimum temperature of the EOS \[K\].
     pub fn t_min(&self) -> f64 {
         self.eos.tmin
     }
-    /// Maximum temperature of the EOS [K].
+    /// Maximum temperature of the EOS \[K\].
     pub fn t_max(&self) -> f64 {
         self.eos.tmax
     }
-    /// Maximum pressure of the EOS [Pa].
+    /// Maximum pressure of the EOS \[Pa\].
     pub fn p_max(&self) -> f64 {
         self.eos.pmax
     }
-    /// Triple-point temperature [K] (CoolProp: minimum saturation
+    /// Triple-point temperature \[K\] (CoolProp: minimum saturation
     /// temperature of the EOS).
     pub fn t_triple(&self) -> f64 {
         self.eos.ttriple
     }
-    /// Triple-point pressure [Pa].
+    /// Triple-point pressure \[Pa\].
     pub fn p_triple(&self) -> f64 {
         self.eos.ptriple
     }
-    /// Maximum saturation pressure [Pa] (critical pressure for pure fluids).
+    /// Maximum saturation pressure \[Pa\] (critical pressure for pure fluids).
     pub fn p_max_sat(&self) -> f64 {
         if self.eos.pseudo_pure {
             self.eos.max_sat_p.p
@@ -334,7 +334,7 @@ impl Fluid {
             self.p_critical()
         }
     }
-    /// Maximum saturation temperature [K].
+    /// Maximum saturation temperature \[K\].
     pub fn t_max_sat(&self) -> f64 {
         if self.eos.pseudo_pure {
             let t = self.eos.max_sat_t.t;

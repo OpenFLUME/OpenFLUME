@@ -226,7 +226,7 @@ pub fn format_repeat_counts(c: &RepeatCounts) -> String {
     parts.join(", ")
 }
 
-/// Restore the legacy Duplicate label convention, "<label or id> copy", on the
+/// Restore the legacy Duplicate label convention, `<label or id> copy`, on the
 /// entities `repeat_unit` created (whose own label rule remaps member ids /
 /// bumps trailing integers: right for Repeat-N, surprising for Duplicate).
 ///

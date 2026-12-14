@@ -10,31 +10,31 @@ use std::sync::Arc;
 /// Input pairs accepted by [`HeosState::update`] (CoolProp `input_pairs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InputPair {
-    /// Pressure [Pa], temperature [K].
+    /// Pressure \[Pa\], temperature \[K\].
     PT,
-    /// Mass density [kg/m³], temperature [K].
+    /// Mass density [kg/m³], temperature \[K\].
     DmassT,
-    /// Molar density [mol/m³], temperature [K].
+    /// Molar density [mol/m³], temperature \[K\].
     DmolarT,
-    /// Mass enthalpy [J/kg], pressure [Pa].
+    /// Mass enthalpy [J/kg], pressure \[Pa\].
     HmassP,
-    /// Molar enthalpy [J/mol], pressure [Pa].
+    /// Molar enthalpy [J/mol], pressure \[Pa\].
     HmolarP,
-    /// Pressure [Pa], mass entropy [J/kg/K].
+    /// Pressure \[Pa\], mass entropy [J/kg/K].
     PSmass,
-    /// Pressure [Pa], molar entropy [J/mol/K].
+    /// Pressure \[Pa\], molar entropy [J/mol/K].
     PSmolar,
-    /// Pressure [Pa], mass internal energy [J/kg].
+    /// Pressure \[Pa\], mass internal energy [J/kg].
     PUmass,
-    /// Pressure [Pa], molar internal energy [J/mol].
+    /// Pressure \[Pa\], molar internal energy [J/mol].
     PUmolar,
     /// Mass density [kg/m³], mass internal energy [J/kg].
     DmassUmass,
     /// Molar density [mol/m³], molar internal energy [J/mol].
     DmolarUmolar,
-    /// Pressure [Pa], vapor quality [-].
+    /// Pressure \[Pa\], vapor quality [-].
     PQ,
-    /// Vapor quality [-], temperature [K].
+    /// Vapor quality [-], temperature \[K\].
     QT,
 }
 
@@ -152,11 +152,11 @@ impl HeosState {
     // Basic getters
     // ------------------------------------------------------------------
 
-    /// Temperature [K].
+    /// Temperature \[K\].
     pub fn t(&self) -> f64 {
         self.core.t
     }
-    /// Pressure [Pa].
+    /// Pressure \[Pa\].
     pub fn p(&self) -> f64 {
         self.core.p
     }
@@ -413,7 +413,7 @@ impl HeosState {
         (ar, self.core.a0_all())
     }
 
-    /// Melting-line evaluation (CoolProp `melting_line`): temperature [K]
+    /// Melting-line evaluation (CoolProp `melting_line`): temperature \[K\]
     /// at pressure `p`.
     pub fn melting_temperature(&self, p: f64) -> Result<f64> {
         match self.core.fluid.melting_line() {
@@ -421,7 +421,7 @@ impl HeosState {
             None => Err(value_err!("Melting line curve not set")),
         }
     }
-    /// Melting pressure [Pa] at temperature `t`.
+    /// Melting pressure \[Pa\] at temperature `t`.
     pub fn melting_pressure(&self, t: f64) -> Result<f64> {
         match self.core.fluid.melting_line() {
             Some(m) => m.p_of_t(t),

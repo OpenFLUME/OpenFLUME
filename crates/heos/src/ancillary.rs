@@ -247,13 +247,13 @@ impl Segment {
 pub struct MeltingLine {
     kind: MeltKind,
     parts: Vec<Segment>,
-    /// Minimum temperature of the curve [K].
+    /// Minimum temperature of the curve \[K\].
     pub tmin: f64,
-    /// Maximum temperature of the curve [K].
+    /// Maximum temperature of the curve \[K\].
     pub tmax: f64,
-    /// Minimum pressure of the curve [Pa].
+    /// Minimum pressure of the curve \[Pa\].
     pub pmin: f64,
-    /// Maximum pressure of the curve [Pa].
+    /// Maximum pressure of the curve \[Pa\].
     pub pmax: f64,
 }
 
@@ -304,7 +304,7 @@ impl MeltingLine {
         })
     }
 
-    /// Melting pressure at temperature `t` [Pa].
+    /// Melting pressure at temperature `t` \[Pa\].
     pub fn p_of_t(&self, t: f64) -> Result<f64> {
         for part in &self.parts {
             if is_in_closed_range(part.tmin, part.tmax, t) {
@@ -321,7 +321,7 @@ impl MeltingLine {
         ))
     }
 
-    /// Melting temperature at pressure `p` [K].
+    /// Melting temperature at pressure `p` \[K\].
     pub fn t_of_p(&self, p: f64) -> Result<f64> {
         match self.kind {
             MeltKind::Simon => {
