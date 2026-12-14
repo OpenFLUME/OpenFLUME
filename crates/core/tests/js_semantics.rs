@@ -155,6 +155,8 @@ fn dual_operations_match_dual_ts() {
 /// the TS `if (tau < 0) tau = 0; if (tau > 1) tau = 1;`.  Bit-equal on every
 /// special operand, unlike `js_clamp` (`Math.max(-0, 0)` is +0).
 #[test]
+// The manual if-chain IS the reference under test.
+#[allow(clippy::manual_clamp)]
 fn f64_clamp_matches_the_ts_if_chain_clamp_bit_for_bit() {
     let ts = |mut t: f64| {
         if t < 0.0 {
