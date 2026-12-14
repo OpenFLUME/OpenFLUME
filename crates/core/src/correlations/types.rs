@@ -391,7 +391,7 @@ pub struct CorrelationCtx {
     pub fluid_assignment: Option<Arc<dyn NodeFluidLookup>>,
     /// True when ANY fluid in the network is a real fluid (mirrors
     /// `SolverContext.is_real_fluid`).  A cheap bail-out only — correlation
-    /// evaluation dispatches per conductor on `as_real()` for the resolved
+    /// evaluation dispatches per conductor on the capabilities of the resolved
     /// fluid, so mixed-EOS networks skip analytic nodes cleanly.
     pub is_real_fluid: bool,
     pub branches: Vec<CorrelationBranch>,

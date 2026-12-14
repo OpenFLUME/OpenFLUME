@@ -5,7 +5,7 @@
 //! (P, h) entry.  The counters are thread-local, so each test (its own thread)
 //! sees only its own calls.
 
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::perf::{PerfSnapshot, get_perf_snapshot, set_perf_enabled};
 
 struct Reset;
@@ -38,7 +38,7 @@ fn disabled_by_default_nothing_is_recorded() {
 #[test]
 fn state_ph_in_the_dome_counts_itself_and_the_saturation_solve_it_triggers() {
     let f = n2();
-    let sat = f.saturation_properties(P).unwrap();
+    let sat = f.saturation(P).unwrap();
     let cold = n2(); // satProps not cached here
     let h = 0.5 * (sat.hf + sat.hg);
     let snap = profiled(|| {
@@ -74,7 +74,7 @@ fn a_repeat_is_a_cache_hit_and_the_fused_entry_serves_internal_energy_and_deriva
 #[test]
 fn two_phase_derivatives_count_the_saturation_bundle_and_slope_lookups() {
     let f = n2();
-    let sat = f.saturation_properties(P).unwrap();
+    let sat = f.saturation(P).unwrap();
     let h = 0.5 * (sat.hf + sat.hg);
     // A fresh instance: the bundle (and, opportunistically, the slopes) are
     // computed by the first lookup; nothing is served from a cache.
@@ -97,10 +97,10 @@ fn pt_path_properties_count_pt_flashes_and_reporting_counts_once() {
     let snap = profiled(|| {
         f.density(P, 200.0).unwrap();
         f.cp(P, 200.0).unwrap();
-        f.transport_props_pt(P, 200.0).unwrap();
-        f.reporting_properties_ph(P, h);
+        f.transport_pt(P, 200.0).unwrap();
+        f.reporting_ph(P, h);
         // Rejected before any work: no property entry.
-        f.reporting_properties_ph(-1.0, h);
+        f.reporting_ph(-1.0, h);
     });
     assert_eq!(snap.property_calls.pt_flash, 3);
     assert_eq!(snap.property_calls.reporting_ph, 1);

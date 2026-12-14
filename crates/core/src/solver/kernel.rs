@@ -62,7 +62,7 @@ use crate::components::{
     orifice_kappa,
 };
 use crate::dual::Dual;
-use crate::fluids::{FluidModel, MixtureFluidModel, PHDerivatives, PHState};
+use crate::fluids::{FluidModel, FluidModelExt, MixtureFluidModel, PHDerivatives, PHState};
 use crate::js_compat::{js_max, js_min};
 use crate::perf::{
     JacobianKind, enter_jacobian, leave_jacobian, perf_enabled, record_residual_eval,
@@ -211,11 +211,11 @@ impl Mode<Dual> for DualMode<'_> {
     }
 
     fn rho_pt(&mut self, io: &KernelIo<'_>, node: usize, p: Dual, t: f64) -> SolverResult<Dual> {
-        Ok(io.ctx.node_fluid[node].density_dual(p, t)?)
+        Ok(io.ctx.node_fluid[node].state_pt_dual(p, t)?.rho)
     }
 
     fn mu_pt(&mut self, io: &KernelIo<'_>, node: usize, p: Dual, t: f64) -> SolverResult<Dual> {
-        Ok(io.ctx.node_fluid[node].viscosity_dual(p, t)?)
+        Ok(io.ctx.node_fluid[node].state_pt_dual(p, t)?.mu)
     }
 
     /// u ≡ h − P/ρ identically; chaining the cached ρ partials gives the exact
@@ -1026,7 +1026,7 @@ impl NewtonKernel {
 
             if b.closure == MomentumClosure::CavitatingVenturi {
                 let bf = &ctx.branch_fluid[j];
-                if bf.as_real().is_none() {
+                if !bf.capabilities().saturation {
                     r[row] = mdot; // should not happen if validation is correct
                 } else if S::HAS_DERIVATIVE {
                     // Cavitation closure calls saturationPressure + density
@@ -1450,10 +1450,11 @@ impl NewtonKernel {
                 h = js_max(h_val.abs() * 1e-5, 100.0);
                 // One-sided step away from the nearest saturation boundary to
                 // avoid crossing the dome edge where dρ/dh jumps ~50×.
-                let real = ctx.node_fluid[h_node]
-                    .as_real()
-                    .ok_or_else(|| SolverError::msg("two-phase node without a real fluid"))?;
-                let sat = real.saturation_properties(p_node)?;
+                let fluid = &ctx.node_fluid[h_node];
+                if !fluid.capabilities().saturation {
+                    return Err(SolverError::msg("two-phase node without a real fluid"));
+                }
+                let sat = fluid.saturation(p_node)?;
                 let (hf, hg) = (sat.hf, sat.hg);
                 let dist_liquid = h_val - hf;
                 let dist_vapor = hg - h_val;
@@ -1605,7 +1606,7 @@ impl NewtonKernel {
                 continue;
             }
             let f: &dyn FluidModel = &*ctx.node_fluid[id];
-            if !f.supports_derivatives_ph() {
+            if !f.capabilities().derivatives_ph {
                 return None;
             }
             let p = match ctx.nodes[id].internal {
@@ -1648,7 +1649,7 @@ impl NewtonKernel {
                 if self.use_ph[id] {
                     continue;
                 }
-                if !ctx.node_fluid[id].supports_dual_pt() {
+                if !ctx.node_fluid[id].capabilities().dual_pt {
                     return true;
                 }
             }

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use openflume_core::fluids::{
-    FLUID_CATALOGUE, FluidError, FluidModel, PHState, Transport, create_fluid_model,
+    FLUID_CATALOGUE, FluidError, FluidModel, FluidModelExt, PHState, Transport, create_fluid_model,
     is_curated_real_fluid,
 };
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidPreset, FluidSpec};

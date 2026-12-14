@@ -29,6 +29,7 @@ use super::conductor_h::compute_conductor_h_map;
 use super::thermal::compute_conductor_heat_rate;
 use super::types::{MomentumClosure, SolverContext, SolverResult, StepState, TempRef};
 use crate::components::Pump;
+use crate::fluids::FluidModelExt;
 use crate::js_compat::js_min;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

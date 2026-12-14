@@ -19,6 +19,7 @@ mod support;
 
 use openflume_core::components::SharedFluid;
 use openflume_core::correlations::{FALLBACK_H_FLOOR, evaluate_convection_h};
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::schema::CorrelationModel;
 use support::corr::{cond, ctx_ab, live, named, recorded, state};
 

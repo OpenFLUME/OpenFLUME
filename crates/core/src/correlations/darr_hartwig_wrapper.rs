@@ -15,7 +15,7 @@ use super::types::{CorrelationConductor, CorrelationCtx, CorrelationState, DhLat
 use crate::dar_hartwig::{
     DH_HYSTERESIS, DhEvaluateArgs, DhResult, darr_hartwig_wet_temperature, evaluate_darr_hartwig,
 };
-use crate::fluids::RealFluidApi;
+use crate::fluids::{FluidModel, FluidModelExt};
 use crate::schema::CorrelationModel;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,7 +61,7 @@ fn failure(reason: impl Into<String>) -> DarrHartwigHeatFluxFailure {
 /// floor and counts it) — the correlation never panics into the solver and
 /// never returns a non-finite h.
 pub fn darr_hartwig_heat_flux(
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     args: &DarrHartwigHeatFluxArgs,
 ) -> DarrHartwigHeatFluxOutcome {
     let bundle = match assemble_dh_sat_bundle(fluid, args.p) {
@@ -130,9 +130,10 @@ pub fn update_darr_hartwig_latches(
         } else {
             &cond.to
         };
-        let Some(fluid) = conductor_fluid(ctx, fluid_node_id).as_real() else {
+        let fluid = conductor_fluid(ctx, fluid_node_id);
+        if !fluid.capabilities().saturation {
             continue; // analytic node: no D-H latch
-        };
+        }
         let wall_node_id = if *fluid_node_id == cond.from {
             &cond.to
         } else {
@@ -151,7 +152,7 @@ pub fn update_darr_hartwig_latches(
         let flow_area = corr.flow_area.unwrap_or((PI / 4.0) * d * d);
         let g = mass_flux_at_node(fluid_node_id, &ctx.branches, &state.mdots) / flow_area;
         let t_wet = (|| {
-            let sat = fluid.saturation_properties(p).ok()?;
+            let sat = fluid.saturation(p).ok()?;
             let sigma = fluid.surface_tension(p).ok()?;
             Some(
                 darr_hartwig_wet_temperature(g, d, sat.rhof, sigma, fluid.critical_temperature())

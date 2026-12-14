@@ -36,7 +36,7 @@ use crate::SteadySolver;
 use crate::data::{Cell, ExperimentalTable, hord1972_lh2_venturi};
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::schema::{NetworkConfig, SteadyResult};
 
 const N_CM2: f64 = 1e4;

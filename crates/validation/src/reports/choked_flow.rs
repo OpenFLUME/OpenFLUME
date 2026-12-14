@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use openflume_core::components::{expansibility_y, orifice_kappa};
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 
 use super::charts::{Legend, LineChart, MarkerShape, Series, colors as C};
 use super::jsfmt::{fixed, num};

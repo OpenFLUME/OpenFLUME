@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 use super::dittus_boelter::dittus_boelter_h;
 use super::types::FALLBACK_H_FLOOR;
 use crate::closure_params::ResolvedClosureParams;
-use crate::fluids::{FluidResult, RealFluidApi};
+use crate::fluids::{FluidModel, FluidResult};
 use crate::js_compat::{js_max, js_min, js_pow};
 
 /// JS truthiness of a number (`!x`): zero and NaN are falsy.
@@ -22,7 +22,7 @@ fn falsy(x: f64) -> bool {
 pub fn miropolskii_h(
     g: f64,
     d: f64,
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     p: f64,
     h_node: f64,
     closure: &ResolvedClosureParams,
@@ -44,7 +44,7 @@ pub fn miropolskii_h(
         }
     };
 
-    let sat = fluid.saturation_properties(p)?;
+    let sat = fluid.saturation(p)?;
     let x = js_max(0.01, js_min(0.99, quality));
 
     let rhof = sat.rhof;
@@ -76,7 +76,7 @@ pub fn miropolskii_h(
 pub fn miropolskii_pipe_h(
     mdot: f64,
     diameter: f64,
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     p: f64,
     h_node: f64,
     closure: &ResolvedClosureParams,

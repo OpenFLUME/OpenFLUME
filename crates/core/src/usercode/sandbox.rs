@@ -86,7 +86,7 @@ use rhai::{
     module_resolvers::DummyModuleResolver,
 };
 
-use crate::fluids::FluidModel;
+use crate::fluids::{FluidModel, FluidModelExt};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{
     ComponentSourceFormat, MetadataVersion, UserComponentMetadata, UserComponentParamSpec,

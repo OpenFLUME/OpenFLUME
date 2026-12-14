@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModelExt, RealFluid};
 
 use super::charts::{Legend, LineChart, MarkerShape, Mode, Series, colors as C};
 use super::jsfmt::{exponential, fixed, num};

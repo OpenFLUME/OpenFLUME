@@ -9,7 +9,7 @@ use openflume_core::components::{
     Orifice, Pipe, Valve,
 };
 use openflume_core::dual::{Dual, derivative, variable};
-use openflume_core::fluids::{ExpandableLiquid, FluidModel, IdealGas};
+use openflume_core::fluids::{ExpandableLiquid, FluidModel, FluidModelExt, IdealGas};
 use openflume_core::schema::{NetworkConfig, SteadyResult};
 use openflume_core::solver::{
     ProbeOptions, build_solver_context, create_initial_state, probe_jacobians,
@@ -122,7 +122,7 @@ mod fluid_dual_vs_fd_derivatives {
     fn ideal_gas_density_wrt_p() {
         let gas = IdealGas::air();
         let (p, t) = (200000.0, 300.0);
-        let d_rho = derivative(gas.density_dual(variable(p), t).unwrap());
+        let d_rho = derivative(gas.state_pt_dual(variable(p), t).map(|s| s.rho).unwrap());
         let d_rho_fd = fd_derivative(|p| gas.density(p, t).unwrap(), p);
         assert!(agree(d_rho, d_rho_fd, 1e-5));
     }
@@ -131,7 +131,11 @@ mod fluid_dual_vs_fd_derivatives {
     fn expandable_liquid_density_is_constant_wrt_p() {
         let liq = ExpandableLiquid::water_expandable();
         assert_eq!(
-            derivative(liq.density_dual(variable(100000.0), 300.0).unwrap()),
+            derivative(
+                liq.state_pt_dual(variable(100000.0), 300.0)
+                    .map(|s| s.rho)
+                    .unwrap()
+            ),
             0.0
         );
     }

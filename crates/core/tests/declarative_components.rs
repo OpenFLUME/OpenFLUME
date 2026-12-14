@@ -13,7 +13,7 @@ use openflume_core::components::{
 };
 use openflume_core::config::decode_network_config;
 use openflume_core::dual::{Dual, variable};
-use openflume_core::fluids::{FluidModel, IncompressibleLiquid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, IncompressibleLiquid};
 use openflume_core::schema::{Extrapolate, ResistanceK, ResolvedNetworkConfig};
 use openflume_core::usercode::sandbox::{UserCodePhase, compile_user_component};
 use serde_json::json;

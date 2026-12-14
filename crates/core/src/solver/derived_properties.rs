@@ -17,7 +17,7 @@ use super::types::{
     ConductorEntry, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
 };
 use crate::components::{CapillaryChannel, DropContext, orifice_kappa};
-use crate::fluids::MixtureFluidModel;
+use crate::fluids::{FluidModelExt, MixtureFluidModel};
 use crate::schema::NodeStateProperties;
 
 /// Finite value or `None` (`attempt`).
@@ -25,9 +25,10 @@ fn finite(v: Option<f64>) -> Option<f64> {
     v.filter(|x| x.is_finite())
 }
 
-/// Reporting properties of one fluid node at the given solver state.  Real
-/// fluids are evaluated on the (P, h) path so the values stay correct inside
-/// the two-phase dome; analytic models use their PT closures directly.
+/// Reporting properties of one fluid node at the given solver state.
+/// Enthalpy-state fluids are evaluated on the (P, h) path so the values stay
+/// correct inside the two-phase dome; P–T models use their PT closures
+/// directly.
 pub fn node_derived_properties(
     ctx: &SolverContext,
     state: &StepState,
@@ -57,7 +58,7 @@ pub fn node_derived_properties(
     }
 
     let fluid = &ctx.node_fluid[node];
-    if let Some(real) = fluid.as_real() {
+    if fluid.capabilities().enthalpy_state {
         let h = match state.h(node) {
             Some(h) => Some(h),
             None => finite(fluid.enthalpy(p, t).ok()),
@@ -68,7 +69,7 @@ pub fn node_derived_properties(
                 ..Default::default()
             };
         };
-        let bulk = real.reporting_properties_ph(p, h);
+        let bulk = fluid.reporting_ph(p, h);
         return NodeStateProperties {
             enthalpy: Some(h),
             viscosity,
@@ -80,12 +81,14 @@ pub fn node_derived_properties(
             speed_of_sound: bulk.speed_of_sound,
         };
     }
+    // One PT evaluation serves h, u and cp.
+    let pt = fluid.state_pt(p, t).ok();
     NodeStateProperties {
-        enthalpy: finite(fluid.enthalpy(p, t).ok()),
-        internal_energy: finite(fluid.internal_energy(p, t).ok()),
+        enthalpy: finite(pt.map(|s| s.h)),
+        internal_energy: finite(pt.map(|s| s.u)),
         entropy: finite(fluid.entropy(p, t).ok()),
         viscosity,
-        specific_heat: finite(fluid.cp(p, t).ok()),
+        specific_heat: finite(pt.map(|s| s.cp)),
         cv: None,
         thermal_conductivity: finite(fluid.thermal_conductivity(p, t).ok()),
         speed_of_sound: finite(fluid.speed_of_sound(p, t).ok()),

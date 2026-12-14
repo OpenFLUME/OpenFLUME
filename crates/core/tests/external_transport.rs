@@ -20,6 +20,7 @@ mod support;
 use openflume_core::correlations::{
     ConvectionCorrelation, FALLBACK_H_FLOOR, evaluate_convection_h,
 };
+use openflume_core::fluids::FluidModelExt;
 use support::corr::{cond, ctx_ab, recorded, state};
 
 const P0: f64 = 1.5e6;

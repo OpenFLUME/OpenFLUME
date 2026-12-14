@@ -68,7 +68,7 @@ use crate::data::{
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
 use openflume_core::fluids::real_fluid::js_to_fixed;
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::js_compat::{js_max, js_min, js_number_to_string};
 use openflume_core::schema::{NetworkConfig, SteadyResult};
 

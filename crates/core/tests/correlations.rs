@@ -8,7 +8,7 @@
 //! How the real-fluid dependence is handled until the `openflume-heos`
 //! adapter (`RealFluid`) is wired in:
 //!
-//!  * every evaluation-level case runs against a `RealFluidApi` that REPLAYS
+//!  * every evaluation-level case runs against a `FluidModel` that REPLAYS
 //!    the property calls recorded from the TypeScript `RealFluid` (CoolProp)
 //!    (`support::recorded`, `golden/gen_correlation_cases.ts`), so the
 //!    correlation logic is verified now;
@@ -24,6 +24,7 @@ use openflume_core::correlations::{
     ConvectionCorrelation, CorrelationConductor, FALLBACK_H_FLOOR, H_RELAX,
     dittus_boelter_h_default, evaluate_convection_h,
 };
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::schema::CorrelationModel as M;
 use support::corr::{cond, ctx_ab, flow_area, live, named, recorded, rel, state};
 
@@ -302,7 +303,7 @@ mod miropolskii_correlation {
     const D: f64 = 0.05;
 
     fn hand_calc_h(fluid: &SharedFluid, mdot: f64, quality: f64) -> f64 {
-        let sat = fluid.as_real().unwrap().saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let a = flow_area(D);
         let x = quality.clamp(0.01, 0.99);
         let g = (0.5 * (mdot.abs() + mdot.abs())) / a;
@@ -315,7 +316,7 @@ mod miropolskii_correlation {
     }
 
     fn miro_h(fluid: &SharedFluid, mdot: f64, quality: f64) -> f64 {
-        let sat = fluid.as_real().unwrap().saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let h_node = sat.hf + quality * (sat.hg - sat.hf);
         let mut ctx = ctx_ab(fluid.clone(), true);
         ctx.branches = vec![

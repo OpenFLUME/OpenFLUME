@@ -253,15 +253,16 @@ mod fluid_calls_and_cancellation {
     use super::*;
     use openflume_core::dual::Dual;
     use openflume_core::fluids::{
-        FluidCapabilities, FluidModel, FluidResult, IncompressibleLiquid, PHState,
+        FluidCapabilities, FluidMetadata, FluidModel, FluidResult, IncompressibleLiquid, PHState,
+        PTState, PTStateDual, SatProperty, SatProps,
     };
     use openflume_core::solver::CancelToken;
     use openflume_core::usercode::sandbox::{
         MAX_FLUID_CALLS, UserCodeErrorKind, enter_cancel_scope,
     };
 
-    /// Water whose `density` takes `delay` per call: stands in for an
-    /// uncached EOS flash with a deterministic cost.
+    /// Water whose `(P, T)` state (`density`, …) takes `delay` per call:
+    /// stands in for an uncached EOS flash with a deterministic cost.
     #[derive(Debug)]
     struct SlowFluid {
         inner: IncompressibleLiquid,
@@ -275,34 +276,33 @@ mod fluid_calls_and_cancellation {
     }
 
     impl FluidModel for SlowFluid {
-        fn density(&self, p: f64, t: f64) -> FluidResult<f64> {
+        fn state_pt(&self, p: f64, t: f64) -> FluidResult<PTState> {
             std::thread::sleep(self.delay);
-            self.inner.density(p, t)
+            self.inner.state_pt(p, t)
         }
-        fn density_dual(&self, p: Dual, t: f64) -> FluidResult<Dual> {
-            self.inner.density_dual(p, t)
+        fn state_pt_dual(&self, p: Dual, t: f64) -> FluidResult<PTStateDual> {
+            self.inner.state_pt_dual(p, t)
+        }
+        /// No analytic partials or PT duals are declared: the solve takes
+        /// the finite-difference Jacobian, whose property calls the
+        /// cancellation cases count.
+        fn capabilities(&self) -> FluidCapabilities {
+            FluidCapabilities {
+                derivatives_ph: false,
+                dual_pt: false,
+                ..self.inner.capabilities()
+            }
         }
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }
         delegate! {
-            capabilities() -> FluidCapabilities;
-            viscosity(p: f64, t: f64) -> FluidResult<f64>;
-            cp(p: f64, t: f64) -> FluidResult<f64>;
-            cv(p: f64, t: f64) -> FluidResult<f64>;
-            enthalpy(p: f64, t: f64) -> FluidResult<f64>;
-            internal_energy(p: f64, t: f64) -> FluidResult<f64>;
+            metadata() -> FluidMetadata<'_>;
             temperature_from_enthalpy(p: f64, h: f64) -> FluidResult<f64>;
             temperature_from_internal_energy(p: f64, u: f64) -> FluidResult<f64>;
-            saturation_temperature(p: f64) -> FluidResult<f64>;
-            h_sat_liquid(p: f64) -> FluidResult<f64>;
-            h_sat_vapor(p: f64) -> FluidResult<f64>;
-            rho_sat_liquid(p: f64) -> FluidResult<f64>;
-            rho_sat_vapor(p: f64) -> FluidResult<f64>;
-            critical_pressure() -> f64;
-            critical_temperature() -> f64;
+            saturation(p: f64) -> FluidResult<SatProps>;
+            saturation_property(p: f64, prop: SatProperty) -> FluidResult<f64>;
             state_ph(p: f64, h: f64) -> FluidResult<PHState>;
-            enthalpy_pt(p: f64, t: f64) -> FluidResult<f64>;
             enthalpy_pq(p: f64, q: f64) -> FluidResult<f64>;
             internal_energy_ph(p: f64, h: f64) -> FluidResult<f64>;
             enthalpy_from_internal_energy(p: f64, u: f64) -> FluidResult<f64>;

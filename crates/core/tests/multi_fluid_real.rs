@@ -4,6 +4,7 @@
 
 mod support;
 
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::solver::{build_solver_context, create_initial_state};
 use openflume_core::validate::validate_network;
 use serde_json::{Value, json};
@@ -48,8 +49,8 @@ fn uses_per_node_state_ph_and_keeps_nitrogen_vs_hydrogen_densities_distinct() {
     assert!(ctx.is_real_fluid);
     let n2 = ctx.fluid_assignment.node("n2_j").unwrap().clone();
     let h2 = ctx.fluid_assignment.node("h2_j").unwrap().clone();
-    assert_eq!(n2.as_real().unwrap().fluid_name(), "Nitrogen");
-    assert_eq!(h2.as_real().unwrap().fluid_name(), "Hydrogen");
+    assert_eq!(n2.metadata().name.unwrap(), "Nitrogen");
+    assert_eq!(h2.metadata().name.unwrap(), "Hydrogen");
     assert!(std::sync::Arc::ptr_eq(&n2, &ctx.fluid));
     assert!(!std::sync::Arc::ptr_eq(&h2, &ctx.fluid));
 
