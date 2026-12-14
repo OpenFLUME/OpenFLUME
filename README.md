@@ -205,3 +205,12 @@ If this software contributes to your research, please cite it. See [CITATION.cff
 ## License
 
 [MIT](LICENSE)
+
+## Third-party notices
+
+`crates/heos` (`openflume-heos`) is a Rust port of the Helmholtz-energy (HEOS)
+backend of [CoolProp](https://github.com/CoolProp/CoolProp) and embeds
+CoolProp's fluid data (`crates/heos/data/fluids.bin`). CoolProp is
+Copyright (c) 2012-2018 Ian H. Bell and other CoolProp developers and is
+distributed under the MIT License; its notice is in
+[crates/heos/LICENSE-CoolProp](crates/heos/LICENSE-CoolProp).
