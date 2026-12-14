@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../public/logo.svg" alt="OpenFLUME" width="320" />
+  <img src="./public/logo.svg" alt="OpenFLUME" width="320" />
 </p>
 
 # OpenFLUME, Version 0.5.0

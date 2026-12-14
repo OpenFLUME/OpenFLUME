@@ -1,6 +1,6 @@
 # OpenFLUME
 
-![OpenFLUME](public/logo.svg)
+![OpenFLUME](docs/public/logo.svg)
 
 [![CI](https://github.com/OpenFLUME/OpenFLUME/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenFLUME/OpenFLUME/actions/workflows/ci.yml)
 [![Deploy demo](https://github.com/OpenFLUME/OpenFLUME/actions/workflows/deploy.yml/badge.svg)](https://github.com/OpenFLUME/OpenFLUME/actions/workflows/deploy.yml)
