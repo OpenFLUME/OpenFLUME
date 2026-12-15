@@ -7,6 +7,7 @@
 //! the real `RealFluid("NitrousOxide")` through the same sweep; the N₂O
 //! network cases solve the live real-fluid network.
 
+use openflume_core::math::DetMath;
 use std::any::Any;
 
 use openflume_core::components::CavitatingVenturi;
@@ -24,7 +25,7 @@ const RHO_F: f64 = 1002.0;
 const P_V: f64 = 2.1e6;
 
 fn a_throat() -> f64 {
-    std::f64::consts::PI * (D_THROAT / 2.0).powi(2)
+    std::f64::consts::PI * (D_THROAT / 2.0).dpowi(2)
 }
 
 #[derive(Debug)]
@@ -114,7 +115,7 @@ impl RealFluidApi for ToyLiquid {
         if t <= 0.0 {
             return Err(FluidError::property("Temperature must be positive"));
         }
-        Ok(P_V * (t / T_IN).powi(10))
+        Ok(P_V * (t / T_IN).dpowi(10))
     }
     fn saturation_properties(&self, _p: f64) -> FluidResult<SatProps> {
         nope()

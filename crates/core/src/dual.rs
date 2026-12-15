@@ -28,6 +28,7 @@
 //!   - `log`/`log10` of a non-positive value is `{-∞, 0}`.
 
 use crate::js_compat::js_pow;
+use crate::math::DetMath;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 /// Value plus derivative with respect to one seeded input.
@@ -134,7 +135,7 @@ pub fn pow(a: impl Into<Dual>, b: impl Into<Dual>) -> Dual {
         };
     }
     // d/da(a^b) = b*a^(b-1), d/db(a^b) = a^b * ln(a)
-    let d = b.d * v * a.v.ln() + a.d * b.v * js_pow(a.v, b.v - 1.0);
+    let d = b.d * v * a.v.dln() + a.d * b.v * js_pow(a.v, b.v - 1.0);
     Dual { v, d }
 }
 
@@ -164,7 +165,7 @@ pub fn abs(a: impl Into<Dual>) -> Dual {
 
 pub fn exp(a: impl Into<Dual>) -> Dual {
     let a = a.into();
-    let v = a.v.exp();
+    let v = a.v.dexp();
     Dual { v, d: a.d * v }
 }
 
@@ -178,7 +179,7 @@ pub fn log(a: impl Into<Dual>) -> Dual {
         };
     }
     Dual {
-        v: a.v.ln(),
+        v: a.v.dln(),
         d: a.d / a.v,
     }
 }
@@ -193,9 +194,9 @@ pub fn log10(a: impl Into<Dual>) -> Dual {
     }
     // Deliberately ln(x)/ln(10) as in dual.ts (not f64::log10): the TS dual path
     // differs from Math.log10 in the last ulp and the golden values carry it.
-    let ln10 = 10.0_f64.ln();
+    let ln10 = 10.0_f64.dln();
     Dual {
-        v: a.v.ln() / ln10,
+        v: a.v.dln() / ln10,
         d: a.d / (a.v * ln10),
     }
 }
@@ -233,7 +234,7 @@ pub fn max(a: impl Into<Dual>, b: impl Into<Dual>) -> Dual {
 /// Hyperbolic tangent — smooth, fully differentiable.
 pub fn tanh(a: impl Into<Dual>) -> Dual {
     let a = a.into();
-    let v = a.v.tanh();
+    let v = a.v.dtanh();
     Dual {
         v,
         d: a.d * (1.0 - v * v),

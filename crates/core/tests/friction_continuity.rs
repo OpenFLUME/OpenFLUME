@@ -10,6 +10,7 @@
 
 use openflume_core::components::{Bend, BranchComponent, DropContext, Pipe};
 use openflume_core::dual::{Dual, variable};
+use openflume_core::math::DetMath;
 
 const RE_LAM: f64 = 2300.0;
 const RE_TURB: f64 = 4000.0;
@@ -43,15 +44,15 @@ fn bend_f(bend: &Bend, re: f64) -> f64 {
 
 /// Swamee–Jain explicit approximation (the correlation's turbulent branch).
 fn swamee_jain(re: f64, eps_over_d: f64) -> f64 {
-    let rhs = eps_over_d / 3.7 + 5.74 / re.powf(0.9);
-    0.25 / rhs.log10().powi(2)
+    let rhs = eps_over_d / 3.7 + 5.74 / re.dpowf(0.9);
+    0.25 / rhs.dlog10().dpowi(2)
 }
 
 /// Iterative solution of the implicit Colebrook equation (reference truth).
 fn colebrook(re: f64, eps_over_d: f64) -> f64 {
     let mut f = 0.02_f64;
     for _ in 0..200 {
-        let inv = -2.0 * (eps_over_d / 3.7 + 2.51 / (re * f.sqrt())).log10();
+        let inv = -2.0 * (eps_over_d / 3.7 + 2.51 / (re * f.sqrt())).dlog10();
         f = 1.0 / (inv * inv);
     }
     f
@@ -72,9 +73,9 @@ fn slope_bound(re_left: f64) -> f64 {
 fn re_grid() -> Vec<f64> {
     let mut grid = Vec::new();
     let n_log = 500;
-    let (log_min, log_max) = (100f64.log10(), 1e7f64.log10());
+    let (log_min, log_max) = (100f64.dlog10(), 1e7f64.dlog10());
     for i in 0..n_log {
-        grid.push(10f64.powf(log_min + ((log_max - log_min) * i as f64) / (n_log - 1) as f64));
+        grid.push(10f64.dpowf(log_min + ((log_max - log_min) * i as f64) / (n_log - 1) as f64));
     }
     let n_lin = 2000;
     for i in 0..=n_lin {

@@ -8,6 +8,8 @@
 //! decay of Y_A and the heat-release temperature rise, with the same
 //! tolerances.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use indexmap::IndexMap;
@@ -47,7 +49,7 @@ mod model_level_chemistry {
         let rhs = make_chemistry_rhs(p, &reactions, &names, R_AIR, 1000.0);
         let out =
             integrate_bdf1(&rhs, &[1.0, 0.0, t0], 0.0, end_time, Bdf1Options::default()).unwrap();
-        let expected = (-k * end_time).exp();
+        let expected = (-k * end_time).dexp();
         assert!((out.y[0] - expected).abs() / expected < 0.01);
         // mass is conserved by A → B, T is untouched
         assert!((out.y[0] + out.y[1] - 1.0).abs() < 1e-9);
@@ -66,7 +68,7 @@ mod model_level_chemistry {
         let expected_d_t = dh / cp; // Y_A0 = 1.0
         // The pure model integrates the reaction ODE to t = 0.5 s = 5 reaction
         // times, so 1 − exp(−5) of the heat is released.
-        let full = expected_d_t * (1.0 - (-k * end_time).exp());
+        let full = expected_d_t * (1.0 - (-k * end_time).dexp());
         assert!(((out.y[2] - t0) - full).abs() / expected_d_t < 0.02);
         assert!((out.y[2] - (t0 + expected_d_t)).abs() / expected_d_t < 0.02);
     }
@@ -89,8 +91,8 @@ mod model_level_chemistry {
         let (t, p, r, cp) = (900.0, 3e5, 290.0, 1100.0);
         let rates = compute_chemistry_rates(&y, t, p, &reactions, &names, r, cp, R_UNIVERSAL);
         let rho = p / (r * t);
-        let k = 3.5e4 * t.powf(0.5) * (-5e4 / (R_UNIVERSAL * t)).exp();
-        let rate = k * 0.6_f64.powf(2.0);
+        let k = 3.5e4 * t.dpowf(0.5) * (-5e4 / (R_UNIVERSAL * t)).dexp();
+        let rate = k * 0.6_f64.dpowf(2.0);
         let w_a = (0.0 - 2.0) * rate * rho;
         let w_b = (1.0 - 0.0) * rate * rho;
         assert!((rates.omega["A"] / w_a - 1.0).abs() < 1e-14);
@@ -151,6 +153,7 @@ mod chemistry_sub_step_failure_model_level {
 
 mod solver_level_cases {
     use openflume_core::js_compat::js_round;
+    use openflume_core::math::DetMath;
     use serde_json::{Value, json};
 
     use super::support::solve::transient_json;
@@ -185,7 +188,7 @@ mod solver_level_cases {
         let res = transient_json(tank(10.0, 1000.0, None));
         let idx = js_round(0.5 / 0.002) as usize;
         let ya = res.nodes["tank"].mass_fractions.as_ref().unwrap()["A"][idx];
-        let expected = (-10.0_f64 * 0.5).exp();
+        let expected = (-10.0_f64 * 0.5).dexp();
         assert!((ya - expected).abs() / expected < 0.01);
     }
 

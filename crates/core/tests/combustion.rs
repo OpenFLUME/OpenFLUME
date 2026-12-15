@@ -13,6 +13,7 @@ use openflume_core::combustion::{
 };
 use openflume_core::constants::R_UNIVERSAL;
 use openflume_core::dual::{Dual, constant};
+use openflume_core::math::DetMath;
 use openflume_core::schema::JunctionModelConfig;
 
 const RP1: CombustionPropellants = CombustionPropellants::LoxRp1;
@@ -33,7 +34,7 @@ fn model() -> Box<dyn CombustionModel> {
 
 fn close_to(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} not close to {b} (digits {digits})"
     );
 }

@@ -23,6 +23,8 @@
 //! property calls (`support::recorded`); the network cases run the solver
 //! and transient integrator on the live real fluid.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::dar_hartwig::{
@@ -265,7 +267,7 @@ fn rel(a: f64, b: f64) -> f64 {
 
 /// vitest `toBeCloseTo(expected, digits)`.
 fn assert_close_to(actual: f64, expected: f64, digits: i32) {
-    let tol = 10f64.powi(-digits) / 2.0;
+    let tol = 10f64.dpowi(-digits) / 2.0;
     assert!(
         (actual - expected).abs() < tol,
         "{actual} not close to {expected} (digits {digits})"

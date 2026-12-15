@@ -12,6 +12,8 @@
 //! (`support::recorded`); the network-level blocks run LH2 transients on the
 //! live real fluid.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use indexmap::IndexMap;
@@ -211,7 +213,7 @@ mod advect_fluid_front_upwind_be_kernel {
         .unwrap();
         assert_eq!(res.bounds_clamp_corrections, 0);
         for i in 0..N {
-            let expected = beta.powi(i as i32 + 1);
+            let expected = beta.dpowi(i as i32 + 1);
             assert!((res.a_next[&ids[i]] - expected).abs() <= 1e-14);
         }
         // The physical statement: at Cr = 2.7 the last of 5 cells already

@@ -1,6 +1,8 @@
 //! Port of the solver blocks of `transient.test.ts` (the validation block is
 //! in `validate_network.rs`), plus the cancellation contract.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::cell::{Cell, RefCell};
@@ -136,7 +138,7 @@ fn liquid_tank() -> (Value, f64, f64) {
 
 fn check_liquid_tank() {
     let (c, tau, dt) = liquid_tank();
-    let analytical = |t: f64| 350.0 + (300.0 - 350.0) * (-t / tau).exp();
+    let analytical = |t: f64| 350.0 + (300.0 - 350.0) * (-t / tau).dexp();
     let res = transient_json(c);
     let i1 = js_round(tau / dt) as usize;
     let i3 = js_round(3.0 * tau / dt) as usize;
@@ -200,7 +202,7 @@ fn adiabatic_blowdown_obeys_t_over_t0_equals_m_ratio_to_gamma_minus_1() {
         }
         let m = res.nodes["tank"].density[idx] * v;
         let tt = res.nodes["tank"].temperature[idx];
-        let expected = t0 * (m / m0).powf(gamma - 1.0);
+        let expected = t0 * (m / m0).dpowf(gamma - 1.0);
         assert!((tt - expected).abs() / t0 < 0.01);
     }
     assert!(last(&res.nodes["tank"].temperature) < 0.95 * t0);

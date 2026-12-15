@@ -7,6 +7,8 @@
 //! solver's results in `examples_golden.rs`; this file keeps the TS invariants.)
 //! `toBeCloseTo(x, d)` is |Δ| < 10⁻ᵈ/2.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::param_bindings::resolve_network_parameters;
@@ -17,7 +19,7 @@ use support::models::{example, json, num};
 use support::solve::{steady, transient};
 
 fn close(a: f64, e: f64, digits: i32) -> bool {
-    (a - e).abs() < 10f64.powi(-digits) / 2.0
+    (a - e).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
 const ALL: [&str; 14] = [
@@ -99,7 +101,7 @@ fn cryogenic_line_cooldown_structural_contract() {
     }
     // Convection is Miropolskii film boiling with NO literal h.
     let seg_len = 61.0 / 20.0;
-    let flow_area = std::f64::consts::PI / 4.0 * 0.0159f64.powi(2);
+    let flow_area = std::f64::consts::PI / 4.0 * 0.0159f64.dpowi(2);
     for i in 1..=20usize {
         let k = &arr(&c, "conductors")[i - 1];
         assert_eq!(k["id"], format!("conv{i}"));

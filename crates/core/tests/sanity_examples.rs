@@ -2,6 +2,8 @@
 //! networks (`examples/` builders `sanity-*`), each solved and compared with a
 //! hand calculation.  Tolerances are the TypeScript ones.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::validate::validate_network;
@@ -179,7 +181,7 @@ fn sanity_conduction_ladder_lumped_cooldown_interior_solids_reach_exact_linear_i
             .iter()
             .position(|&x| x == t)
             .unwrap_or_else(|| panic!("time {t} not on the grid"));
-        let expected = t_f + (t_0 - t_f) * (-t / tau).exp();
+        let expected = t_f + (t_0 - t_f) * (-t / tau).dexp();
         let actual = solids["solid_cool"].temperature[idx];
         assert!(
             (actual - expected).abs() / expected < 0.01,

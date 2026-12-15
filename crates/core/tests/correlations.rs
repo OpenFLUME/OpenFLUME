@@ -17,6 +17,8 @@
 //!  * cases that solve a network run `solve_steady` / `solve_transient` on the
 //!    live real fluid.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::components::SharedFluid;
@@ -54,7 +56,7 @@ fn db_hand_calc(fluid: &SharedFluid, p: f64, h_node: f64, gnode: f64, d: f64) ->
     let (mu, k, cp) = (ph.mu, ph.k.unwrap(), ph.cp.unwrap());
     let re = (gnode * d) / mu;
     let pr = (cp * mu) / k;
-    let nu_turb = 0.023 * re.powf(0.8) * pr.powf(0.4);
+    let nu_turb = 0.023 * re.dpowf(0.8) * pr.dpowf(0.4);
     let nu = if re < 2000.0 {
         3.66
     } else if re >= 4000.0 {
@@ -308,9 +310,11 @@ mod miropolskii_correlation {
         let g = (0.5 * (mdot.abs() + mdot.abs())) / a;
         let re_g = (g * D) / sat.mug;
         let pr_g = (sat.cpg * sat.mug) / sat.kg;
-        let y = 1.0 - 0.1 * (sat.rhof / sat.rhog - 1.0).powf(0.4) * (1.0 - x).powf(0.4);
-        let nu =
-            0.023 * (re_g * (x + (sat.rhog / sat.rhof) * (1.0 - x))).powf(0.8) * pr_g.powf(0.4) * y;
+        let y = 1.0 - 0.1 * (sat.rhof / sat.rhog - 1.0).dpowf(0.4) * (1.0 - x).dpowf(0.4);
+        let nu = 0.023
+            * (re_g * (x + (sat.rhog / sat.rhof) * (1.0 - x))).dpowf(0.8)
+            * pr_g.dpowf(0.4)
+            * y;
         (nu * sat.kg) / D
     }
 

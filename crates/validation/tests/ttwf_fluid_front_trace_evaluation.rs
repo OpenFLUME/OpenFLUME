@@ -10,6 +10,7 @@
 //! NOT pin any numerical model-error value from a real solve.
 
 use indexmap::IndexMap;
+use openflume_core::math::DetMath;
 use openflume_core::tt_wf::TTWF_DEFAULT_PARAMS;
 use openflume_validation::nbs_chilldown::{Station, station_x_m};
 use openflume_validation::ttwf_fluid_front_trace_evaluation::*;
@@ -20,7 +21,7 @@ use support::assert_json_close;
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }

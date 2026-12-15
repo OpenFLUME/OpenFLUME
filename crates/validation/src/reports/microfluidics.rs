@@ -7,6 +7,7 @@ use openflume_core::components::{
     rect_capillary_pressure, rect_hydraulic_diameter, rect_laminar_resistance,
     rect_poiseuille_number,
 };
+use openflume_core::math::DetMath;
 use openflume_core::schema::{CapillaryEventKind, NetworkConfig, TransientResult};
 use serde_json::{Value, json};
 
@@ -152,13 +153,13 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     );
     let mut po_curve = Vec::new();
     for k in 0..=60 {
-        let a = 10f64.powf(-2.0 + (2.0 * k as f64) / 60.0);
+        let a = 10f64.dpowf(-2.0 + (2.0 * k as f64) / 60.0);
         po_curve.push((a, rect_poiseuille_number(1.0, a)));
     }
     let (w21, h21) = (100e-6, 50e-6);
     let dh21 = rect_hydraulic_diameter(w21, h21);
     let pipe_over_rect = rect_laminar_resistance(w21, h21, 1.0, MU)
-        / ((128.0 * MU) / (std::f64::consts::PI * dh21.powf(4.0)));
+        / ((128.0 * MU) / (std::f64::consts::PI * dh21.dpowf(4.0)));
     write_fig(
         1,
         "rect-poiseuille",
@@ -169,12 +170,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             vec![
                 Series::line(
                     "OpenFLUME rectChannel (exact series)",
-                    po_curve.iter().map(|&(a, p)| (a.log10(), p)).collect(),
+                    po_curve.iter().map(|&(a, p)| (a.dlog10(), p)).collect(),
                     C::BLUE,
                 ),
                 Series::markers(
                     "Shah &amp; London (1978) Table 41",
-                    shah_london.iter().map(|&(a, p)| (a.log10(), p)).collect(),
+                    shah_london.iter().map(|&(a, p)| (a.dlog10(), p)).collect(),
                     C::REF,
                 )
                 .marker(MarkerShape::Square),
@@ -448,7 +449,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         Some(reis.diameter + reis.diameter_sd),
     )?;
     let reis_fig2 = reis_2021_flow(&solve_steady, reis.fig2.h / reis.fig2.l, None)?;
-    let reis_diameter_fit = reis.diameter * (reis.measured.flow / reis_measured.solved).powf(0.25);
+    let reis_diameter_fit = reis.diameter * (reis.measured.flow / reis_measured.solved).dpowf(0.25);
     let reis_curve = |d: f64| -> Result<Vec<(f64, f64)>> {
         [0.15, 0.3, 0.45, 0.6, 0.75, 0.85]
             .iter()

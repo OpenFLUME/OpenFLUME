@@ -23,7 +23,6 @@ rhai = { workspace = true }
 web-time = "1"
 indexmap = { version = "2", features = ["serde"] }
 serde_path_to_error = "0.1"
-libm = "0.2"
 
 [dev-dependencies]
 approx = { workspace = true }

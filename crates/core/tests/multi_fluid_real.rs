@@ -2,6 +2,8 @@
 //! continua (nitrogen default, hydrogen named) on the (P, h) path in one
 //! network, coupled only through a solid wall.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::solver::{build_solver_context, create_initial_state};
@@ -37,7 +39,7 @@ fn nitrogen_hydrogen_hx() -> Value {
 }
 
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 0.5 * 10f64.powi(-digits), "{a} vs {b}");
+    assert!((a - b).abs() < 0.5 * 10f64.dpowi(-digits), "{a} vs {b}");
 }
 
 #[test]

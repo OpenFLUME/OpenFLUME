@@ -4,6 +4,7 @@
 //! isentrope and an RK4 ODE, the regenerative wall stack against a resistance
 //! network, and the transient startup ramp.
 
+use openflume_core::math::DetMath;
 use std::collections::{HashMap, HashSet};
 
 use openflume_core::combustion::{combustion_gas_bounds, lookup_combustion_gas};
@@ -41,18 +42,18 @@ fn sig(x: f64, digits: i32) -> String {
     if x == 0.0 {
         return "0".into();
     }
-    let mag = x.abs().log10().floor() as i32;
+    let mag = x.abs().dlog10().floor() as i32;
     let dec = i32::max(0, digits - 1 - mag);
     fixed(x, dec.min(10) as usize)
 }
 
 fn gamma_fn(g: f64) -> f64 {
-    g.sqrt() * (2.0 / (g + 1.0)).powf((g + 1.0) / (2.0 * (g - 1.0)))
+    g.sqrt() * (2.0 / (g + 1.0)).dpowf((g + 1.0) / (2.0 * (g - 1.0)))
 }
 fn area_ratio_of_m(m: f64, g: f64) -> f64 {
     (1.0 / m)
         * ((2.0 / (g + 1.0)) * (1.0 + ((g - 1.0) / 2.0) * m * m))
-            .powf((g + 1.0) / (2.0 * (g - 1.0)))
+            .dpowf((g + 1.0) / (2.0 * (g - 1.0)))
 }
 fn mach_of_area_ratio(ar: f64, g: f64, sub: bool) -> f64 {
     if ar <= 1.0 {
@@ -135,7 +136,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let mut cstar_gap_at = (0.0, 0.0);
     for i in 0..npc {
         let pc = bounds.pc_min_pa
-            * (bounds.pc_max_pa / bounds.pc_min_pa).powf(i as f64 / (npc - 1) as f64);
+            * (bounds.pc_max_pa / bounds.pc_min_pa).dpowf(i as f64 / (npc - 1) as f64);
         for j in 0..nof {
             let of =
                 bounds.of_min + ((bounds.of_max - bounds.of_min) * j as f64) / (nof - 1) as f64;
@@ -317,7 +318,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let fuel_check = orifice_check("fuelInjector", 810.0);
     let ch = solved_at(&stations[0]);
     let stag = 1.0 + ((gamma - 1.0) / 2.0) * ch.m * ch.m;
-    let p0 = ch.p * stag.powf(gamma / (gamma - 1.0));
+    let p0 = ch.p * stag.dpowf(gamma / (gamma - 1.0));
     let t0_stag = ch.t * stag;
     let mdot_ideal = (p0 * at * gamma_fn(gamma)) / (r_gas * t0_stag).sqrt();
     let mdot_excess = (mdot_gas - mdot_ideal) / mdot_ideal;
@@ -446,7 +447,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             Isen {
                 z: st.z,
                 m,
-                p: p0 * s.powf(-gamma / (gamma - 1.0)),
+                p: p0 * s.dpowf(-gamma / (gamma - 1.0)),
                 t: t0_stag / s,
             }
         })
@@ -806,7 +807,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let throat_wall = wall_rows.iter().find(|r| r.id == "throat").unwrap();
     let k_fin = copper_k((throat_wall.an.tf + throat_wall.an.tc) / 2.0 + 0.0);
     let m_fin = ((2.0 * h_cool) / (k_fin * fin_t)).sqrt();
-    let eta_fin_an = (m_fin * channel_h).tanh() / (m_fin * channel_h);
+    let eta_fin_an = (m_fin * channel_h).dtanh() / (m_fin * channel_h);
     let wr = |f: &dyn Fn(&WallRow) -> f64| -> Vec<(f64, f64)> {
         wall_rows.iter().map(|r| (r.z, f(r))).collect()
     };

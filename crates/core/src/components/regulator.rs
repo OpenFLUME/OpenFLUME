@@ -1,3 +1,4 @@
+use crate::math::DetMath;
 use std::any::Any;
 
 use super::{BranchComponent, ComponentResult, DropContext};
@@ -29,7 +30,7 @@ impl Regulator {
     fn softmin(&self, a: f64, b: f64) -> f64 {
         let alpha = self.alpha;
         let m = js_min(a, b);
-        m - ((-alpha * (a - m)).exp() + (-alpha * (b - m)).exp()).ln() / alpha
+        m - ((-alpha * (a - m)).dexp() + (-alpha * (b - m)).dexp()).dln() / alpha
     }
 
     pub fn residual(&self, mdot: f64, rho: f64, p_up: f64, p_down: f64) -> f64 {

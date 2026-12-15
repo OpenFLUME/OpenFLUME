@@ -4,6 +4,7 @@
 //! against RK4 references of the tank ODEs and closed forms.
 
 use openflume_core::js_compat::js_sign;
+use openflume_core::math::DetMath;
 use openflume_core::schema::{NetworkConfig, TransientResult};
 use serde_json::{Value, json};
 
@@ -87,10 +88,10 @@ fn rk4_trace(
 }
 
 fn crit_pr() -> f64 {
-    (2.0 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0))
+    (2.0 / (GAMMA + 1.0)).dpowf(GAMMA / (GAMMA - 1.0))
 }
 fn choked_flux() -> f64 {
-    GAMMA.sqrt() * (2.0 / (GAMMA + 1.0)).powf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
+    GAMMA.sqrt() * (2.0 / (GAMMA + 1.0)).dpowf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
 }
 fn isentropic_mdot(cda: f64, p_up: f64, p_down: f64, t_up: f64) -> f64 {
     if p_up <= 0.0 || t_up <= 0.0 {
@@ -105,7 +106,7 @@ fn isentropic_mdot(cda: f64, p_up: f64, p_down: f64, t_up: f64) -> f64 {
         return base * choked_flux();
     }
     let term =
-        ((2.0 * GAMMA) / (GAMMA - 1.0)) * (pr.powf(2.0 / GAMMA) - pr.powf((GAMMA + 1.0) / GAMMA));
+        ((2.0 * GAMMA) / (GAMMA - 1.0)) * (pr.dpowf(2.0 / GAMMA) - pr.dpowf((GAMMA + 1.0) / GAMMA));
     if term <= 0.0 { 0.0 } else { base * term.sqrt() }
 }
 
@@ -402,9 +403,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     }
     let bd_tau = bd_v / (bd_cda * choked_flux() * (R_AIR * bd_t0).sqrt());
     let bd_closed_m =
-        |t: f64| (1.0 + ((GAMMA - 1.0) / 2.0) * (t / bd_tau)).powf(-2.0 / (GAMMA - 1.0));
-    let bd_closed_p = |t: f64| bd_p0 * bd_closed_m(t).powf(GAMMA);
-    let bd_closed_t = |t: f64| bd_t0 * bd_closed_m(t).powf(GAMMA - 1.0);
+        |t: f64| (1.0 + ((GAMMA - 1.0) / 2.0) * (t / bd_tau)).dpowf(-2.0 / (GAMMA - 1.0));
+    let bd_closed_p = |t: f64| bd_p0 * bd_closed_m(t).dpowf(GAMMA);
+    let bd_closed_t = |t: f64| bd_t0 * bd_closed_m(t).dpowf(GAMMA - 1.0);
     let mut bd_closed_form_dev: f64 = 0.0;
     for i in 0..bd_ref_times.len() {
         bd_closed_form_dev =
@@ -483,7 +484,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     }
     let mut bd_orders = Vec::new();
     for i in 1..bd_runs.len() {
-        bd_orders.push((bd_runs[i - 1].stats.final_p / bd_runs[i].stats.final_p).log2());
+        bd_orders.push((bd_runs[i - 1].stats.final_p / bd_runs[i].stats.final_p).dlog2());
     }
     let bd_tank_p = &bd_fine.res.nodes["tank"].pressure;
     let bd_tank_t = &bd_fine.res.nodes["tank"].temperature;

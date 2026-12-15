@@ -5,6 +5,7 @@ use openflume_core::dual::{
     abs, add, constant, derivative, div, exp, log, max, min, mul, neg, pow, sqr, sqrt, sub, tanh,
     value, variable,
 };
+use openflume_core::math::DetMath;
 use openflume_core::scalar::Scalar;
 
 /// Small tolerance for floating-point comparisons.
@@ -142,8 +143,8 @@ mod composed_expressions {
     fn exp_of_minus_x2() {
         let x = variable(1.0);
         let z = exp(neg(sqr(x)));
-        assert_eq!(z.v, (-1.0_f64).exp());
-        expect_close(z.d, -2.0 * (-1.0_f64).exp());
+        assert_eq!(z.v, (-1.0_f64).dexp());
+        expect_close(z.d, -2.0 * (-1.0_f64).dexp());
     }
 
     #[test]
@@ -321,7 +322,7 @@ mod domain_edges {
         // d/db 2^b = 2^b ln 2
         let z = pow(constant(2.0), variable(3.0));
         assert_eq!(z.v, 8.0);
-        expect_close(z.d, 8.0 * 2.0_f64.ln());
+        expect_close(z.d, 8.0 * 2.0_f64.dln());
     }
 
     #[test]
@@ -397,11 +398,11 @@ mod generic_scalar {
     #[test]
     fn extra_functions_chain_rule() {
         let x = variable(0.7);
-        expect_close(Scalar::sin(x).d, 0.7_f64.cos());
-        expect_close(Scalar::cos(x).d, -0.7_f64.sin());
-        expect_close(Scalar::tan(x).d, 1.0 / 0.7_f64.cos().powi(2));
+        expect_close(Scalar::sin(x).d, 0.7_f64.dcos());
+        expect_close(Scalar::cos(x).d, -0.7_f64.dsin());
+        expect_close(Scalar::tan(x).d, 1.0 / 0.7_f64.dcos().dpowi(2));
         expect_close(Scalar::atan(x).d, 1.0 / (1.0 + 0.49));
-        expect_close(Scalar::hypot(x, constant(2.4)).d, 0.7 / 0.7_f64.hypot(2.4));
+        expect_close(Scalar::hypot(x, constant(2.4)).d, 0.7 / 0.7_f64.dhypot(2.4));
         expect_close(Scalar::atan2(x, constant(2.4)).d, 2.4 / (0.49 + 2.4 * 2.4));
         assert_eq!(Scalar::sign(variable(-3.0)).d, 0.0);
         assert_eq!(Scalar::floor(variable(2.5)).v, 2.0);

@@ -3,6 +3,7 @@
 //! consistency, `internal_energy_ph` / `enthalpy_from_internal_energy`,
 //! McAdams viscosity, error handling and the `state_ph` latency contract.
 
+use openflume_core::math::DetMath;
 use std::time::Instant;
 
 use openflume_core::fluids::{FluidModel, FluidPhase, RealFluid};
@@ -10,7 +11,7 @@ use openflume_heos::{HeosState, InputPair};
 
 /// vitest `toBeCloseTo(expected, digits)`: `|a − b| < 10^−digits / 2`.
 fn close_to(got: f64, want: f64, digits: i32) -> bool {
-    (got - want).abs() < 10f64.powi(-digits) / 2.0
+    (got - want).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
 mod saturation_anchors_nist_anchored {

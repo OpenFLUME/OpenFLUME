@@ -1,5 +1,6 @@
 //! Port of src/core/__tests__/stiffOde.test.ts — BDF1 stiff ODE integrator.
 
+use openflume_core::math::DetMath;
 use openflume_core::stiff_ode::{Bdf1Options, StiffOdeError, integrate_bdf1};
 
 #[test]
@@ -7,7 +8,7 @@ fn stays_stable_on_scalar_stiff_test_at_large_dt() {
     // y' = -1000(y - cos(t)). The point is stability, not accuracy at large
     // step. BDF1 is unconditionally stable; with loose tol it should finish
     // without blow-up even with dt far beyond the explicit limit (~0.002).
-    let f = |t: f64, y: &[f64]| vec![-1000.0 * (y[0] - t.cos())];
+    let f = |t: f64, y: &[f64]| vec![-1000.0 * (y[0] - t.dcos())];
     let tf = 0.05; // 50× the time constant (0.001)
     let res = integrate_bdf1(
         f,
@@ -25,7 +26,7 @@ fn stays_stable_on_scalar_stiff_test_at_large_dt() {
 
     // Exact steady-state particular solution: A·cos(t)+B·sin(t) where
     // B + 1000·A = 1000,  -A + 1000·B = 0  →  A ≈ 1, B ≈ 0.001
-    let expected = (1000000.0 * tf.cos() + 1000.0 * tf.sin()) / 1000001.0;
+    let expected = (1000000.0 * tf.dcos() + 1000.0 * tf.dsin()) / 1000001.0;
     assert!((res.y[0] - expected).abs() < 0.05);
     assert!(res.y[0].is_finite());
 }
@@ -53,8 +54,8 @@ fn linear_stiff_2x2_with_eigenvalue_ratio_1e6() {
     )
     .unwrap();
 
-    let exact_y2 = (-lambda_fast * tf).exp();
-    let exact_y1 = (-tf).exp() + ((-tf).exp() - exact_y2) / (lambda_fast - 1.0);
+    let exact_y2 = (-lambda_fast * tf).dexp();
+    let exact_y1 = (-tf).dexp() + ((-tf).dexp() - exact_y2) / (lambda_fast - 1.0);
 
     assert!((res.y[1] - exact_y2).abs() / exact_y2.abs().max(1e-12) < 0.05);
     assert!((res.y[0] - exact_y1).abs() / exact_y1.abs().max(1e-12) < 0.05);
@@ -88,7 +89,7 @@ fn reversible_reaction_relaxes_to_equilibrium_with_known_analytical_solution() {
     .unwrap();
 
     let a_eq = kr / (kf + kr);
-    let a_exact = a_eq + (y0[0] - a_eq) * (-(kf + kr) * tf).exp();
+    let a_exact = a_eq + (y0[0] - a_eq) * (-(kf + kr) * tf).dexp();
     assert!((res.y[0] - a_exact).abs() < 1e-6);
     assert!((res.y[1] - (1.0 - a_exact)).abs() < 1e-6);
 }
@@ -117,7 +118,7 @@ fn empirical_first_order_convergence_halve_step_error_halves() {
     };
 
     let (res1, res2, res3) = (run(0.1), run(0.05), run(0.025));
-    let exact = (-tf).exp();
+    let exact = (-tf).dexp();
     let err1 = (res1.y[0] - exact).abs();
     let err2 = (res2.y[0] - exact).abs();
     let err3 = (res3.y[0] - exact).abs();

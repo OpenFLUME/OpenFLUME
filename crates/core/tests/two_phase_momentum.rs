@@ -2,6 +2,8 @@
 //! equilibrium (HEM) pipe/orifice momentum closures for two-phase nitrogen
 //! against independent hand calculations, plus the single-phase regression.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::components::friction_factor::darcy_friction_factor_default;
@@ -107,7 +109,7 @@ fn single_phase_regression_laminar_water_pipe_hagen_poiseuille_mdot_unchanged_to
     // Same geometry and fluid state as the solver.test "Pipe laminar" case; the
     // expected ṁ is the analytical Hagen–Poiseuille value.
     let (d, l, mu, rho, target) = (0.01_f64, 10.0, 1e-3, 998.0, 0.007);
-    let delta_p = (128.0 * mu * l * target) / (std::f64::consts::PI * rho * d.powi(4));
+    let delta_p = (128.0 * mu * l * target) / (std::f64::consts::PI * rho * d.dpowi(4));
     let res = steady(&cfg(json!({
         "meta": { "name": "regression-laminar", "version": 2 }, "settings": settings(),
         "fluid": { "model": "incompressible", "preset": "water" },

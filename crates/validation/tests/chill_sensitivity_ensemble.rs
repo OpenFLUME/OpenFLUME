@@ -27,6 +27,7 @@
 //! The ensemble envelopes the chilldown report check uses for these rows
 //! (`reports::chilldown_check`) are verified here against the same data.
 
+use openflume_core::math::DetMath;
 use std::path::PathBuf;
 
 use openflume_validation::reports::chilldown_check::SUBCOOLED_LN2_N3_ENSEMBLE;
@@ -109,7 +110,7 @@ fn ks_p_value(d: f64, n: usize, m: usize) -> f64 {
     let lambda = (ne.sqrt() + 0.12 + 0.11 / ne.sqrt()) * d;
     let mut sum = 0.0;
     for j in 1..=100 {
-        let term = (-2.0 * (j * j) as f64 * lambda * lambda).exp();
+        let term = (-2.0 * (j * j) as f64 * lambda * lambda).dexp();
         sum += if j % 2 == 1 { term } else { -term };
         if term < 1e-12 {
             break;
@@ -146,7 +147,7 @@ fn paired_ci90(p: &[(f64, f64)]) -> Tost {
     let d: Vec<f64> = p.iter().map(|(t, r)| t - r).collect();
     let n = d.len();
     let mean = d.iter().sum::<f64>() / n as f64;
-    let var = d.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
+    let var = d.iter().map(|x| (x - mean).dpowi(2)).sum::<f64>() / (n - 1) as f64;
     let half = t95(n - 1) * (var / n as f64).sqrt();
     Tost {
         n,

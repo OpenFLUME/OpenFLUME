@@ -4,6 +4,7 @@
 
 use indexmap::IndexMap;
 use openflume_core::components::{BranchComponent, DropContext, UserDefinedComponent};
+use openflume_core::math::DetMath;
 use openflume_core::usercode::sandbox::{UserComponentDefinition, compile_user_component};
 
 fn load(name: &str) -> UserComponentDefinition {
@@ -79,7 +80,7 @@ fn dome_regulator_modulates_on_downstream_pressure() {
             p_to: Some(p_to),
             ..DropContext::default()
         };
-        let opening = 0.5 * (1.0 + ((200000.0 - p_to) / 50000.0_f64).tanh());
+        let opening = 0.5 * (1.0 + ((200000.0 - p_to) / 50000.0_f64).dtanh());
         let cda = (1e-4 * opening).max(1e-12);
         rel(
             dp(&c, mdot, rho, 1e-3, &ctx),
@@ -135,7 +136,7 @@ fn heated_resistance_epsilon_ntu() {
     let c = comp("heated-resistance", None, Some(1e-4));
     let (mdot, tup, cp): (f64, f64, f64) = (0.02, 300.0, 4180.0);
     let mcp = (mdot * cp).max(1e-9);
-    let want = (1.0 - (-10.0 / mcp).exp()) * mcp * (350.0 - tup);
+    let want = (1.0 - (-10.0 / mcp).dexp()) * mcp * (350.0 - tup);
     rel(
         c.branch_heat(mdot, tup, cp, None, None, None).unwrap(),
         want,

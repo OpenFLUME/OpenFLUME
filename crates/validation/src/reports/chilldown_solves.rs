@@ -12,6 +12,7 @@
 //! returns the partial histories, and a panic or solver error is reported as
 //! `failed`, never dropped.
 
+use openflume_core::math::DetMath;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -277,7 +278,7 @@ fn diagnose(cfg: &NetworkConfig, res: &TransientResult) -> Result<SolveDiag> {
     let flow_area = |b: &Value| -> f64 {
         let c = &b["component"];
         if c["type"] == "pipe" {
-            (std::f64::consts::PI / 4.0) * c["diameter"].as_f64().unwrap_or(f64::NAN).powi(2)
+            (std::f64::consts::PI / 4.0) * c["diameter"].as_f64().unwrap_or(f64::NAN).dpowi(2)
         } else {
             c["area"].as_f64().unwrap_or(f64::NAN)
         }
@@ -481,7 +482,7 @@ pub fn run_solve_jobs(
 ) -> BTreeMap<String, SolveOut> {
     let weight = |s: &SolveSpec| {
         (s.end_time_s / s.dt_s)
-            * ((s.n + 1) as f64).powf(1.5)
+            * ((s.n + 1) as f64).dpowf(1.5)
             * if s.id.contains("LN2")
                 || ["fig10", "fig11", "fig12", "fig13", "fig14"]
                     .iter()

@@ -4,6 +4,8 @@
 //! compression against closed forms and RK4 references.
 
 use openflume_core::components::{DropContext, Pipe};
+use openflume_core::math;
+use openflume_core::math::DetMath;
 use openflume_core::schema::{NetworkConfig, TransientResult};
 use openflume_core::solver::component_pressure_drop;
 use serde_json::{Value, json};
@@ -191,7 +193,7 @@ fn oscillator_rk4(c: &Consts, dt: f64, end_time: f64, pipe: &Pipe) -> Result<Rk4
     let ode = |_t: f64, y: &[f64]| -> Vec<f64> {
         let mdot = y[0];
         let vg = c.v_tot - y[1];
-        let p_gas = c.c_gas / vg.powf(c.npoly);
+        let p_gas = c.c_gas / vg.dpowf(c.npoly);
         let dp_f = match drop(pipe, mdot) {
             Ok(v) => v,
             Err(e) => {
@@ -203,14 +205,14 @@ fn oscillator_rk4(c: &Consts, dt: f64, end_time: f64, pipe: &Pipe) -> Result<Rk4
     };
     let mut times = vec![0.0];
     let mut mdots = vec![0.0];
-    let mut p_gas = vec![c.c_gas / c.vg0.powf(c.npoly)];
+    let mut p_gas = vec![c.c_gas / c.vg0.dpowf(c.npoly)];
     let mut y = vec![0.0, c.vw_eq];
     let steps = (end_time / dt).round() as usize;
     for step in 1..=steps {
         y = rk4_vec(&ode, &y, (step - 1) as f64 * dt, step as f64 * dt, dt / 4.0);
         times.push(step as f64 * dt);
         mdots.push(y[0]);
-        p_gas.push(c.c_gas / (c.v_tot - y[1]).powf(c.npoly));
+        p_gas.push(c.c_gas / (c.v_tot - y[1]).dpowf(c.npoly));
     }
     if let Some(e) = err.into_inner() {
         return Err(e);
@@ -380,7 +382,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let mdot_inf = (dp1 / k1).sqrt();
     let tau1 = ((l1 / a1) * mdot_inf) / dp1;
     let v_inf = mdot_inf / (RHO * a1);
-    let startup_analytic = |t: f64| mdot_inf * (t / tau1).tanh();
+    let startup_analytic = |t: f64| mdot_inf * (t / tau1).dtanh();
     let mut pipe1 = Pipe::new(l1, d1, 0.0);
     pipe1.fixed_friction_factor = Some(f1);
     {
@@ -428,7 +430,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let times = &res.times;
         let sol = &res.branches["p1"].mdot;
         let r: Vec<f64> = times.iter().map(|t| startup_analytic(*t)).collect();
-        let target = mdot_inf * 1f64.tanh();
+        let target = mdot_inf * 1f64.dtanh();
         let tau_measured = cross_time(times, sol, target, true);
         TraceStats {
             converged: res.converged,
@@ -591,7 +593,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let (dt3, dt3_fine, t_end3) = (0.002, 0.0005, 5.0);
     let pipe3 = Pipe::new(l3, d3, rough3);
     let vw_eq = v_tot - vg0;
-    let c_gas = p_eq * f64::powf(vg0, npoly);
+    let c_gas = p_eq * math::pow(vg0, npoly);
     let cs = Consts {
         a3,
         l3,
@@ -617,7 +619,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         b["initialMdot"] = json!(0);
         net("osc", dt, t_end3, vec![r, c], vec![b])
     };
-    let vg_eq_new = vg0 * f64::powf(p_eq / p_step, 1.0 / npoly);
+    let vg_eq_new = vg0 * math::pow(p_eq / p_step, 1.0 / npoly);
     let m_eff = RHO * l3 * a3;
     let k_eff = (npoly * p_step * a3 * a3) / vg_eq_new;
     let omega_lin = (k_eff / m_eff).sqrt();
@@ -683,7 +685,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         osc_sol_fine.converged,
     );
     let osc_r = rk4_own(&osc_rk4.times, &osc_rk4.mdots);
-    let be_per_period = |dt: f64| (-PI * omega_lin * dt).exp();
+    let be_per_period = |dt: f64| (-PI * omega_lin * dt).dexp();
     ctx.log(format!(
         "  T_lin={} s  T_rk4={} s  T_solver(dt={})={} s ({} vs lin, {} vs RK4)",
         fmt(t_lin, 3),
@@ -828,14 +830,14 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         vec![fs1],
     )?;
     let comp_vg = |t: f64| vg0 - (mdot4 / RHO) * t;
-    let comp_p = |t: f64| p_eq * f64::powf(vg0 / comp_vg(t), npoly);
+    let comp_p = |t: f64| p_eq * math::pow(vg0 / comp_vg(t), npoly);
     let comp_sol = run_transient(&comp_cfg)?;
     let cn = &comp_sol.nodes["C"];
     let gas_vol = cn.gas_volume.as_ref().unwrap();
     let mut comp_max_pv_dev: f64 = 0.0;
     for i in 0..comp_sol.times.len() {
         comp_max_pv_dev =
-            comp_max_pv_dev.max((cn.pressure[i] * gas_vol[i].powf(npoly) - c_gas).abs() / c_gas);
+            comp_max_pv_dev.max((cn.pressure[i] * gas_vol[i].dpowf(npoly) - c_gas).abs() / c_gas);
     }
     let comp_ref_p: Vec<f64> = comp_sol.times.iter().map(|t| comp_p(*t)).collect();
     let last = comp_sol.times.len() - 1;

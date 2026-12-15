@@ -35,6 +35,7 @@
 //! solved independently, so a case that is invalid or fails does not stop the
 //! others; it is reported in its row.
 
+use openflume_core::math::DetMath;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -110,7 +111,7 @@ impl Range {
                     match self.scale {
                         Scale::Linear => self.start + f * (self.stop - self.start),
                         Scale::Log => {
-                            (self.start.ln() + f * (self.stop.ln() - self.start.ln())).exp()
+                            (self.start.dln() + f * (self.stop.dln() - self.start.dln())).dexp()
                         }
                     }
                 }

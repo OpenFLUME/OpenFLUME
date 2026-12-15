@@ -1,6 +1,8 @@
 //! Port of `derivedProperties.test.ts`: reporting-only derived properties as
 //! they reach the published result.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::fluids::{FluidModel, IdealGas};
@@ -30,7 +32,7 @@ fn branch_quantities_are_mutually_consistent_with_mass_flow_density_and_area() {
     assert_close!(b.mass_flux.unwrap(), b.mdot / area, 6);
     assert_close!(
         b.dynamic_pressure.unwrap(),
-        0.5 * rho * b.velocity.powi(2),
+        0.5 * rho * b.velocity.dpowi(2),
         6
     );
 }

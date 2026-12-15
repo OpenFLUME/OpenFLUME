@@ -10,6 +10,7 @@
 //! without HTML tags in the older ones) and the side of the bar-chart legend.
 
 use super::jsfmt::{fixed, num};
+use openflume_core::math::DetMath;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MarkerShape {
@@ -142,7 +143,7 @@ impl LineChart {
 
 fn nice_step(range: f64, target_ticks: f64) -> f64 {
     let raw = range / f64::max(1.0, target_ticks);
-    let mag = 10f64.powf(raw.log10().floor());
+    let mag = 10f64.dpowf(raw.dlog10().floor());
     let norm = raw / mag;
     if norm <= 1.0 {
         mag
@@ -156,7 +157,7 @@ fn nice_step(range: f64, target_ticks: f64) -> f64 {
 }
 
 fn fmt_tick(v: f64, step: f64) -> String {
-    let decimals = f64::max(0.0, -step.log10().floor());
+    let decimals = f64::max(0.0, -step.dlog10().floor());
     fixed(v, decimals.min(6.0) as usize)
 }
 

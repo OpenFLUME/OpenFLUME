@@ -11,6 +11,7 @@
 //! 5 % (T≥15 K); k: rational polynomial per RRR, 4–300 K, stated 1–2 %. The
 //! registry samples these fits adaptively to ≤0.1 % interpolation error.
 
+use openflume_core::math::DetMath;
 use openflume_core::schema::{Pair, SolidPropertySpec};
 use openflume_core::solid_properties::*;
 use serde_json::Value;
@@ -18,7 +19,7 @@ use serde_json::Value;
 use SolidProperty::{Cp, K};
 
 fn close(actual: f64, expected: f64, digits: i32) {
-    let tol = 0.5 * 10f64.powi(-digits);
+    let tol = 0.5 * 10f64.dpowi(-digits);
     assert!(
         (actual - expected).abs() < tol,
         "{actual} vs {expected} (digits {digits})"

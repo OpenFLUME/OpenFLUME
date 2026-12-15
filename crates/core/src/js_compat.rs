@@ -24,12 +24,12 @@
 //! porting for `Math.max`/`Math.min` and use the helpers here (or the
 //! [`Scalar::js_max`](crate::scalar::Scalar::js_max) methods in generic code).
 //!
-//! Remaining, unavoidable differences: transcendental functions (`exp`, `ln`,
-//! `pow`, `sin`, …) come from the platform libm in Rust and from V8's fdlibm
-//! port in the TypeScript run, so results can differ in the last ulp. Golden
-//! comparisons must use a tolerance for anything that passes through them.
-//! Where one such ulp was traced to a visible golden difference, the call
-//! site uses the fdlibm algorithm itself ([`js_log`]).
+//! Transcendental functions (`exp`, `ln`, `pow`, `sin`, …) come from
+//! [`crate::math`], ports of V8's own `Math.*` that give the same bits on
+//! every platform.  The one exception is `Math.pow`, which V8 delegates to
+//! the platform `pow`: the portable stand-in (musl) differs from the macOS
+//! value behind the goldens on ~0.2 % of arguments, by one ulp, so golden
+//! comparisons keep a tolerance for anything that passes through `pow`.
 
 /// `Math.max(a, b)`: `NaN` if either argument is `NaN`; `+0` beats `-0`.
 #[inline]
@@ -90,32 +90,25 @@ pub fn js_round(x: f64) -> f64 {
 }
 
 /// `Math.pow(x, y)`, including the two places the ECMAScript definition
-/// departs from C99 `pow`: any `y = NaN` gives `NaN`, and `|x| = 1` with
-/// infinite `y` gives `NaN` (C returns `1`).
+/// departs from C99 `pow` (any `y = NaN` gives `NaN`, and `|x| = 1` with
+/// infinite `y` gives `NaN`; C returns `1`) and V8's inline `y = 2` (`x * x`)
+/// and `y = 0.5` (`sqrt(x + 0)`) cases: [`crate::math::pow`].
 #[inline]
 pub fn js_pow(x: f64, y: f64) -> f64 {
-    if y.is_nan() {
-        f64::NAN
-    } else if y == 0.0 {
-        1.0
-    } else if x.abs() == 1.0 && y.is_infinite() {
-        f64::NAN
-    } else {
-        x.powf(y)
-    }
+    crate::math::pow(x, y)
 }
 
-/// `Math.log(x)` bit for bit: the FreeBSD/fdlibm `e_log.c` algorithm that
-/// V8's `ieee754::log` also ports (the `libm` crate), not the platform libm.
+/// `Math.log(x)` for the CEA ln(Pc) lookup.  It was introduced to replace
+/// the platform `ln` there before every call site moved to [`crate::math`]:
 /// macOS libm rounds `ln(1527941.3721883015)` one ulp above V8 (the exact
 /// value sits within 2e-17 of the midpoint); in the reacting-junction CEA
 /// lookup that ulp moved an FD Jacobian entry by 6e-10 relative and, through
 /// the tolerance-limited inner Newton, the `lox-rp-1-thruster-transient-startup`
-/// iteration counts.  Used only where such an ulp was traced to a golden
-/// difference; elsewhere `f64::ln` stays (see the module doc).
+/// iteration counts.  [`crate::math::ln`] is V8's `Math.log` itself; the
+/// name is kept as the call site of that finding.
 #[inline]
 pub fn js_log(x: f64) -> f64 {
-    libm::log(x)
+    crate::math::ln(x)
 }
 
 /// `Math.sign(x)`: `±0` and `NaN` map to themselves.
@@ -240,6 +233,12 @@ mod tests {
         assert_eq!(js_pow(f64::NAN, 0.0), 1.0);
         assert_eq!(js_pow(2.0, 10.0), 1024.0);
         assert!(js_pow(-8.0, 1.0 / 3.0).is_nan());
+        // V8's inline cases.
+        assert_eq!(js_pow(f64::NEG_INFINITY, 0.5), f64::INFINITY);
+        assert!(js_pow(-0.0, 0.5).is_sign_positive());
+        assert!(js_pow(-4.0, 0.5).is_nan());
+        let x = 1.0000000000000002_f64;
+        assert_eq!(js_pow(x, 2.0), x * x);
     }
 
     #[test]

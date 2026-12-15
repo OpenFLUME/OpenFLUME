@@ -7,6 +7,8 @@
 //! The two `describeSlow` blocks (RUN_SLOW=1 in TypeScript) are `#[ignore]`d
 //! with the same `slow:` marker.  Tolerances are the TypeScript ones.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::f64::consts::PI;
@@ -28,10 +30,10 @@ const N_CONTRACTION: usize = 3;
 const N_DIFFUSER: usize = 6;
 
 fn a_line() -> f64 {
-    PI * (D_LINE / 2.0).powi(2)
+    PI * (D_LINE / 2.0).dpowi(2)
 }
 fn a_throat() -> f64 {
-    PI * (D_THROAT / 2.0).powi(2)
+    PI * (D_THROAT / 2.0).dpowi(2)
 }
 
 /// (P_V, RHO_F): vapour pressure at the inlet temperature and liquid density
@@ -48,8 +50,8 @@ fn props() -> (f64, f64) {
 }
 
 fn build_venturi_config(outlet_mpa: f64, seed_dome: bool) -> NetworkConfig {
-    let r_c = (a_line() / a_throat()).powf(1.0 / N_CONTRACTION as f64);
-    let r_d = (a_line() / a_throat()).powf(1.0 / N_DIFFUSER as f64);
+    let r_c = (a_line() / a_throat()).dpowf(1.0 / N_CONTRACTION as f64);
+    let r_d = (a_line() / a_throat()).dpowf(1.0 / N_DIFFUSER as f64);
     let (p_v, _) = props();
     let mut nodes = vec![
         json!({ "id": "inlet", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN, "temperature": T_IN }),
@@ -109,18 +111,18 @@ fn build_venturi_config(outlet_mpa: f64, seed_dome: bool) -> NetworkConfig {
 
 /// (Kc, Kd, K_total, q, throat P of the all-liquid solution), referred to the throat head.
 fn loss_budget() -> (f64, f64, f64, f64, f64) {
-    let r_c = (a_line() / a_throat()).powf(1.0 / N_CONTRACTION as f64);
-    let r_d = (a_line() / a_throat()).powf(1.0 / N_DIFFUSER as f64);
+    let r_c = (a_line() / a_throat()).dpowf(1.0 / N_CONTRACTION as f64);
+    let r_d = (a_line() / a_throat()).dpowf(1.0 / N_DIFFUSER as f64);
     let (mut kc, mut area) = (0.0, a_line());
     for _ in 1..=N_CONTRACTION {
         let next = area / r_c;
-        kc += 0.5 * (1.0 - next / area).powf(0.75) * (a_throat() / next).powi(2);
+        kc += 0.5 * (1.0 - next / area).dpowf(0.75) * (a_throat() / next).dpowi(2);
         area = next;
     }
     let (mut kd, mut area) = (0.0, a_throat());
     for _ in 1..=N_DIFFUSER {
         let next = area * r_d;
-        kd += (1.0 - area / next).powi(2) * (a_throat() / area).powi(2);
+        kd += (1.0 - area / next).dpowi(2) * (a_throat() / area).dpowi(2);
         area = next;
     }
     let k_total = kc + kd;

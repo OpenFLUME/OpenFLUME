@@ -23,6 +23,7 @@
 //! The audit never touches the residuals: it is ROOT SELECTION.  The steady
 //! driver re-seeds a violating root and re-solves the SAME unmodified system.
 
+use crate::math::DetMath;
 use std::collections::{HashMap, HashSet};
 
 use super::conductor_h::compute_conductor_h_map;
@@ -208,7 +209,7 @@ pub fn audit_second_law(
             continue;
         }
         let cp = (gamma * r) / (gamma - 1.0);
-        let delta_s = cp * (t_dwn / t_don).ln() - r * (p_dwn / p_don).ln();
+        let delta_s = cp * (t_dwn / t_don).dln() - r * (p_dwn / p_don).dln();
         let allowance = js_min(node_q[dwn], 0.0) / (mdot.abs() * t_dwn);
         let touches_throat = near_sonic.contains(&donor) || near_sonic.contains(&dwn);
         let tolerance = (if touches_throat {
@@ -249,7 +250,7 @@ pub fn audit_second_law(
                 mach_downwind,
                 defect: crate::js_compat::js_max(entropy_short, 0.0)
                     + if crossing {
-                        r * (mach_downwind / mach_donor).ln()
+                        r * (mach_downwind / mach_donor).dln()
                     } else {
                         0.0
                     },

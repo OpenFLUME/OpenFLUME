@@ -13,6 +13,8 @@
 //! values, so differences can only come from `pow`/`exp` last-bit differences
 //! between V8 and the Rust libm; none are expected to show above 1e-14.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::collections::HashMap;
@@ -286,10 +288,10 @@ mod nitrogen {
             let gm = (0.5 * (mdot.abs() + mdot.abs())) / a;
             let re_g = (gm * d) / sat.mug;
             let pr_g = (sat.cpg * sat.mug) / sat.kg;
-            let y = 1.0 - 0.1 * (sat.rhof / sat.rhog - 1.0).powf(0.4) * (1.0 - x).powf(0.4);
+            let y = 1.0 - 0.1 * (sat.rhof / sat.rhog - 1.0).dpowf(0.4) * (1.0 - x).dpowf(0.4);
             let nu = 0.023
-                * (re_g * (x + (sat.rhog / sat.rhof) * (1.0 - x))).powf(0.8)
-                * pr_g.powf(0.4)
+                * (re_g * (x + (sat.rhog / sat.rhof) * (1.0 - x))).dpowf(0.8)
+                * pr_g.dpowf(0.4)
                 * y;
             let hand = (nu * sat.kg) / d;
             // the shared floor clamp applies on top of the correlation

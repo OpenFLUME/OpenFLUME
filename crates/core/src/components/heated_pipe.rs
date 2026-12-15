@@ -1,3 +1,4 @@
+use crate::math::DetMath;
 use std::any::Any;
 use std::f64::consts::PI;
 
@@ -188,7 +189,7 @@ impl BranchComponent for HeatedPipe {
             return Ok(0.0);
         }
         let ntu = self.ua / (mdot_abs * cp);
-        let epsilon = 1.0 - (-ntu).exp();
+        let epsilon = 1.0 - (-ntu).dexp();
         Ok(mdot_abs * cp * epsilon * (self.wall_temperature - t_up))
     }
 }

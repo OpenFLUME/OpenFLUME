@@ -3,6 +3,7 @@
 //! friction + heat and converging–diverging nozzle flow of an ideal gas
 //! against RK4 integration of the generalized 1-D flow equations.
 
+use openflume_core::math::DetMath;
 use openflume_core::schema::NetworkConfig;
 use serde_json::{Value, json};
 
@@ -142,14 +143,15 @@ fn integrate(d: &DuctDef, xs: &[f64]) -> Vec<DuctStation> {
 fn fanno_fl_star_over_d(m: f64) -> f64 {
     let m2 = m * m;
     (1.0 - m2) / (GAMMA * m2)
-        + ((1.0 + GAMMA) / (2.0 * GAMMA)) * (((1.0 + GAMMA) * m2) / (2.0 + (GAMMA - 1.0) * m2)).ln()
+        + ((1.0 + GAMMA) / (2.0 * GAMMA))
+            * (((1.0 + GAMMA) * m2) / (2.0 + (GAMMA - 1.0) * m2)).dln()
 }
 fn fanno_p_over_pstar(m: f64) -> f64 {
     (1.0 / m) * ((GAMMA + 1.0) / (2.0 + (GAMMA - 1.0) * m * m)).sqrt()
 }
 fn rayleigh_t0_over_t0star(m: f64) -> f64 {
     let m2 = m * m;
-    ((GAMMA + 1.0) * m2 * (2.0 + (GAMMA - 1.0) * m2)) / (1.0 + GAMMA * m2).powf(2.0)
+    ((GAMMA + 1.0) * m2 * (2.0 + (GAMMA - 1.0) * m2)) / (1.0 + GAMMA * m2).dpowf(2.0)
 }
 fn rayleigh_p_over_pstar(m: f64) -> f64 {
     (GAMMA + 1.0) / (1.0 + GAMMA * m * m)
@@ -157,7 +159,7 @@ fn rayleigh_p_over_pstar(m: f64) -> f64 {
 
 fn cosine_grid(l: f64, n: usize) -> Vec<f64> {
     let mut xs: Vec<f64> = (0..=n)
-        .map(|i| (l / 2.0) * (1.0 - (PI * i as f64 / n as f64).cos()))
+        .map(|i| (l / 2.0) * (1.0 - (PI * i as f64 / n as f64).dcos()))
         .collect();
     xs[0] = 0.0;
     xs[n] = l;
@@ -383,10 +385,10 @@ fn nozzle_grid() -> Vec<f64> {
     let mut xs = Vec::new();
     let (n_c, n_d) = (26usize, 38usize);
     for i in 0..n_c {
-        xs.push((x_th / 2.0) * (1.0 - (PI * i as f64 / n_c as f64).cos()));
+        xs.push((x_th / 2.0) * (1.0 - (PI * i as f64 / n_c as f64).dcos()));
     }
     for i in 0..=n_d {
-        xs.push(x_th + ((l - x_th) / 2.0) * (1.0 - (PI * i as f64 / n_d as f64).cos()));
+        xs.push(x_th + ((l - x_th) / 2.0) * (1.0 - (PI * i as f64 / n_d as f64).dcos()));
     }
     xs
 }
@@ -560,7 +562,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let fanno = pipe_duct(0.002, 0.0, 0.5);
     let lstar_fanno = (d_pipe() / fanno.f) * fanno_fl_star_over_d(fanno.m1);
     let fanno_exit_p = p1() / fanno_p_over_pstar(fanno.m1);
-    let fanno_t0_in = t1() * (1.0 + ((GAMMA - 1.0) / 2.0) * fanno.m1.powi(2));
+    let fanno_t0_in = t1() * (1.0 + ((GAMMA - 1.0) / 2.0) * fanno.m1.dpowi(2));
     let fanno_exit_t = fanno_t0_in / (1.0 + (GAMMA - 1.0) / 2.0);
     let fanno_mdot_an = analytic_mdot(&fanno);
     let fanno_dense = dense_analytic(&fanno, lstar_fanno);

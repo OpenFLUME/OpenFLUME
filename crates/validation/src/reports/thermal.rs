@@ -3,6 +3,7 @@
 //! convection equilibrium, lumped capacitance, heated pipe, counterflow heat
 //! exchanger (ε–NTU) and the Anzelius–Schumann conjugate chilldown.
 
+use openflume_core::math::DetMath;
 use std::collections::HashMap;
 
 use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
@@ -144,8 +145,8 @@ fn rad_conv_equilibrium(r: &Rad, q: f64) -> f64 {
     let s_eaf = SIGMA * r.eps * r.arad * r.f;
     let mut t = r.tinf + q / ha;
     for _ in 0..100 {
-        let f = ha * (t - r.tinf) + s_eaf * (t.powf(4.0) - r.tinf.powf(4.0)) - q;
-        let df = ha + 4.0 * s_eaf * t.powf(3.0);
+        let f = ha * (t - r.tinf) + s_eaf * (t.dpowf(4.0) - r.tinf.dpowf(4.0)) - q;
+        let df = ha + 4.0 * s_eaf * t.dpowf(3.0);
         let step = f / df;
         t -= step;
         if step.abs() < 1e-12 {
@@ -306,7 +307,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let tnum = res.solid_nodes.as_ref().unwrap()["s1"].temperature;
         let tan = rad_conv_equilibrium(&r2, q);
         let bal = r2.h * r2.aconv * (tnum - r2.tinf)
-            + SIGMA * r2.eps * r2.arad * r2.f * (tnum.powf(4.0) - r2.tinf.powf(4.0))
+            + SIGMA * r2.eps * r2.arad * r2.f * (tnum.dpowf(4.0) - r2.tinf.dpowf(4.0))
             - q;
         rad_points.push(RadPoint {
             q,
@@ -329,11 +330,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     }
     let rad_top = &rad_points[rad_points.len() - 1];
     let rad_frac_top =
-        (SIGMA * r2.eps * r2.arad * r2.f * (rad_top.tnum.powf(4.0) - r2.tinf.powf(4.0)))
+        (SIGMA * r2.eps * r2.arad * r2.f * (rad_top.tnum.dpowf(4.0) - r2.tinf.dpowf(4.0)))
             / rad_top.q;
     let rad_bottom = &rad_points[0];
     let rad_frac_bottom =
-        (SIGMA * r2.eps * r2.arad * r2.f * (rad_bottom.tnum.powf(4.0) - r2.tinf.powf(4.0)))
+        (SIGMA * r2.eps * r2.arad * r2.f * (rad_bottom.tnum.dpowf(4.0) - r2.tinf.dpowf(4.0)))
             / rad_bottom.q;
 
     // Case 3: lumped capacitance
@@ -341,7 +342,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let (l3_m, l3_cp, l3_h, l3_a, l3_t0, l3_tinf) = (1.0, 500.0, 10.0, 1.0, 400.0, 300.0);
     let tau = (l3_m * l3_cp) / (l3_h * l3_a);
     let lumped_end = 3.0 * tau;
-    let lumped_analytic = |t: f64| l3_tinf + (l3_t0 - l3_tinf) * (-t / tau).exp();
+    let lumped_analytic = |t: f64| l3_tinf + (l3_t0 - l3_tinf) * (-t / tau).dexp();
     let lumped_cfg = |dt: f64| -> Result<NetworkConfig> {
         let mut s = solid("s1", 1.0, 1.0, l3_t0);
         s["mass"] = json!(l3_m);
@@ -443,7 +444,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let hp_ntu_seg = hp_ua_seg / (hp_mdot * CP_WATER);
     let hp_ntu_tot = hp_n as f64 * hp_ntu_seg;
     let hp_analytic_at = |x: f64| {
-        hp_twall - (hp_twall - hp_tin) * ((-hp_ua_tot * x) / (hp_mdot * CP_WATER * hp_ltot)).exp()
+        hp_twall - (hp_twall - hp_tin) * ((-hp_ua_tot * x) / (hp_mdot * CP_WATER * hp_ltot)).dexp()
     };
     let mut hp_stations: Vec<(f64, f64, f64)> = Vec::new();
     for i in 1..=hp_n {
@@ -462,7 +463,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     );
     let hp_outlet = hp_stations[hp_stations.len() - 1];
     let hp_outlet_err_k = (hp_outlet.2 - hp_outlet.1).abs();
-    let hp_eps_tot = 1.0 - (-hp_ntu_tot).exp();
+    let hp_eps_tot = 1.0 - (-hp_ntu_tot).dexp();
     ctx.log(format!(
         "  mdot={} kg/s  NTU_total={}  maxErr={}",
         fixed(hp_mdot, 5),
@@ -488,7 +489,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let hx_ua = (hx.h * hx.atot) / 2.0;
     let hx_ntu = hx_ua / hx_cmin;
     let hx_eps_an =
-        (1.0 - (-hx_ntu * (1.0 - hx_cr)).exp()) / (1.0 - hx_cr * (-hx_ntu * (1.0 - hx_cr)).exp());
+        (1.0 - (-hx_ntu * (1.0 - hx_cr)).dexp()) / (1.0 - hx_cr * (-hx_ntu * (1.0 - hx_cr)).dexp());
     let hx_dtmax = hx.th_in - hx.tc_in;
     let hx_duty_an = hx_eps_an * hx_cmin * hx_dtmax;
     let hx_th_out_an = hx.th_in - hx_duty_an / hx_ch;
@@ -496,8 +497,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let hx_profiles = |x: f64| -> (f64, f64) {
         let a = hx_ua * (1.0 / hx_ch - 1.0 / hx_cc);
         let d0 = hx.th_in - hx_tc_out_an;
-        let th = hx.th_in - ((hx_ua / hx_ch) * d0 * (1.0 - (-a * x).exp())) / a;
-        (th, th - d0 * (-a * x).exp())
+        let th = hx.th_in - ((hx_ua / hx_ch) * d0 * (1.0 - (-a * x).dexp())) / a;
+        (th, th - d0 * (-a * x).dexp())
     };
     {
         let end = hx_profiles(1.0);
@@ -1239,8 +1240,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "\n",
         )
     };
-    let sch_aw = (PI / 4.0) * (g.od.powf(2.0) - g.id.powf(2.0));
-    let sch_af = (PI / 4.0) * g.id.powf(2.0);
+    let sch_aw = (PI / 4.0) * (g.od.dpowf(2.0) - g.id.dpowf(2.0));
+    let sch_af = (PI / 4.0) * g.id.dpowf(2.0);
     let sch_cap_ratio = (sp.rho_f * sch_af * sp.c_f) / (sp.rho_w * sch_aw * sp.c_w);
     let mut sch_joint_all: Vec<f64> = Vec::new();
     let mut sch_spatial_all: Vec<f64> = Vec::new();

@@ -16,6 +16,8 @@
 
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::schema::{NetworkConfig, SteadyResult};
@@ -134,7 +136,8 @@ fn integrate(d: &DuctDef, xs: &[f64]) -> Vec<DuctStation> {
 fn fanno_f_lstar_over_d(m: f64) -> f64 {
     let m2 = m * m;
     (1.0 - m2) / (GAMMA * m2)
-        + ((1.0 + GAMMA) / (2.0 * GAMMA)) * (((1.0 + GAMMA) * m2) / (2.0 + (GAMMA - 1.0) * m2)).ln()
+        + ((1.0 + GAMMA) / (2.0 * GAMMA))
+            * (((1.0 + GAMMA) * m2) / (2.0 + (GAMMA - 1.0) * m2)).dln()
 }
 
 fn fanno_p_over_pstar(m: f64) -> f64 {
@@ -145,7 +148,7 @@ fn fanno_p_over_pstar(m: f64) -> f64 {
 
 fn rayleigh_t0_over_t0star(m: f64) -> f64 {
     let m2 = m * m;
-    ((GAMMA + 1.0) * m2 * (2.0 + (GAMMA - 1.0) * m2)) / (1.0 + GAMMA * m2).powi(2)
+    ((GAMMA + 1.0) * m2 * (2.0 + (GAMMA - 1.0) * m2)) / (1.0 + GAMMA * m2).dpowi(2)
 }
 
 fn rayleigh_p_over_pstar(m: f64) -> f64 {
@@ -155,7 +158,7 @@ fn rayleigh_p_over_pstar(m: f64) -> f64 {
 /// Cosine-clustered stations on [0, L]: dense at both ends (paper Fig. 3).
 fn cosine_grid(l: f64, n: usize) -> Vec<f64> {
     let mut xs: Vec<f64> = (0..=n)
-        .map(|i| (l / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n as f64).cos()))
+        .map(|i| (l / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n as f64).dcos()))
         .collect();
     xs[0] = 0.0;
     xs[n] = l;
@@ -700,13 +703,13 @@ fn nozzle_grid() -> Vec<f64> {
     let (n_c, n_d) = (26usize, 38usize);
     let mut xs = Vec::new();
     for i in 0..n_c {
-        xs.push((NOZ_XTH / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n_c as f64).cos()));
+        xs.push((NOZ_XTH / 2.0) * (1.0 - (std::f64::consts::PI * i as f64 / n_c as f64).dcos()));
     }
     for i in 0..=n_d {
         xs.push(
             NOZ_XTH
                 + ((NOZ_L - NOZ_XTH) / 2.0)
-                    * (1.0 - (std::f64::consts::PI * i as f64 / n_d as f64).cos()),
+                    * (1.0 - (std::f64::consts::PI * i as f64 / n_d as f64).dcos()),
         );
     }
     xs

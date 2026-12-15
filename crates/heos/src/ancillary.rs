@@ -3,6 +3,7 @@
 
 use crate::data::Node;
 use crate::error::{HeosError, Result, value_err};
+use crate::math::DetMath;
 use crate::numerics::{DBL_EPSILON, Fn1, HUGE, brent, extrapolating_secant, is_in_closed_range};
 
 #[derive(Debug, Clone)]
@@ -60,7 +61,7 @@ fn poly_eval(poly: &[f64], x: f64) -> f64 {
         for &p in &poly[1..] {
             val = val * inv_x + p;
         }
-        x.powf((poly.len() - 1) as f64) * val
+        x.dpowf((poly.len() - 1) as f64) * val
     }
 }
 
@@ -133,7 +134,7 @@ impl SaturationAncillary {
                 let theta = 1.0 - t / t_r;
                 let mut summer = 0.0;
                 for i in 0..n.len() {
-                    summer += n[i] * theta.powf(tt[i]);
+                    summer += n[i] * theta.dpowf(tt[i]);
                 }
                 Ok(reducing_value * (1.0 + summer))
             }
@@ -147,10 +148,10 @@ impl SaturationAncillary {
                 let theta = 1.0 - t / t_r;
                 let mut summer = 0.0;
                 for i in 0..n.len() {
-                    summer += n[i] * theta.powf(tt[i]);
+                    summer += n[i] * theta.dpowf(tt[i]);
                 }
                 let tau_r_value = if *using_tau_r { t_r / t } else { 1.0 };
-                Ok(reducing_value * (tau_r_value * summer).exp())
+                Ok(reducing_value * (tau_r_value * summer).dexp())
             }
         }
     }
@@ -195,7 +196,7 @@ impl SurfaceTension {
         let theta = 1.0 - t / self.tc;
         let mut s = 0.0;
         for i in 0..self.n.len() {
-            s += self.a[i] * theta.powf(self.n[i]);
+            s += self.a[i] * theta.dpowf(self.n[i]);
         }
         Ok(s)
     }
@@ -223,18 +224,18 @@ enum MeltKind {
 impl Segment {
     fn eval(&self, kind: MeltKind, t: f64) -> f64 {
         match kind {
-            MeltKind::Simon => self.p0 + self.a[0] * ((t / self.t0).powf(self.a[1]) - 1.0),
+            MeltKind::Simon => self.p0 + self.a[0] * ((t / self.t0).dpowf(self.a[1]) - 1.0),
             MeltKind::PolyTr => {
                 let mut s = 0.0;
                 for i in 0..self.a.len() {
-                    s += self.a[i] * ((t / self.t0).powf(self.t[i]) - 1.0);
+                    s += self.a[i] * ((t / self.t0).dpowf(self.t[i]) - 1.0);
                 }
                 self.p0 * (1.0 + s)
             }
             MeltKind::PolyTheta => {
                 let mut s = 0.0;
                 for i in 0..self.a.len() {
-                    s += self.a[i] * (t / self.t0 - 1.0).powf(self.t[i]);
+                    s += self.a[i] * (t / self.t0 - 1.0).dpowf(self.t[i]);
                 }
                 self.p0 * (1.0 + s)
             }
@@ -326,7 +327,7 @@ impl MeltingLine {
         match self.kind {
             MeltKind::Simon => {
                 for part in &self.parts {
-                    let t = ((p - part.p0) / part.a[0] + 1.0).powf(1.0 / part.a[1]) * part.t0;
+                    let t = ((p - part.p0) / part.a[0] + 1.0).dpowf(1.0 / part.a[1]) * part.t0;
                     if t >= part.t0 && t <= part.tmax {
                         return Ok(t);
                     }

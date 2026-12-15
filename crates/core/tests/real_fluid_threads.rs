@@ -12,6 +12,7 @@
 //! * the opt-in perf counters are per thread: a profiled thread sees its own
 //!   calls only.
 
+use openflume_core::math::DetMath;
 use std::sync::Arc;
 use std::thread;
 
@@ -42,7 +43,7 @@ fn a_reused_heos_state_flashes_bit_identically_to_a_fresh_one() {
         let mut compared = 0;
         for i in 0..4000 {
             let p = (l.pmin * 1.5)
-                * (pc / (l.pmin * 1.5)).powf(rng.next())
+                * (pc / (l.pmin * 1.5)).dpowf(rng.next())
                 * (1.0 + 0.5 * (i % 3) as f64 / 3.0);
             let t = l.tmin * 1.05 + (tc * 2.5 - l.tmin * 1.05) * rng.next();
             let (pair, a, b) = match i % 4 {

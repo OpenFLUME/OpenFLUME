@@ -7,6 +7,8 @@
 //! against the recorded LH2 property calls (`support::recorded`); the schema
 //! validation cases run `validate_network`.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::correlations::{
@@ -159,7 +161,7 @@ fn dh_ref(tw: f64, xe: f64) -> DhResult {
 
 /// vitest `toBeCloseTo(expected, digits)`.
 fn assert_close_to(actual: f64, expected: f64, digits: i32) {
-    let tol = 10f64.powi(-digits) / 2.0;
+    let tol = 10f64.dpowi(-digits) / 2.0;
     assert!(
         (actual - expected).abs() < tol,
         "{actual} not close to {expected} (digits {digits})"
@@ -347,7 +349,7 @@ mod a_bounds_and_statefulness {
         assert!(tt_wf_smooth_min(3.0, 5.0) <= 3.0);
         assert_close_to(
             tt_wf_smooth_min(3.0, 5.0),
-            3.0 - TTWF_SMOOTH_MIN_EPS.powi(2) / 8.0,
+            3.0 - TTWF_SMOOTH_MIN_EPS.dpowi(2) / 8.0,
             12,
         );
         assert_close_to(
@@ -388,7 +390,7 @@ mod a_bounds_and_statefulness {
         let upd = tt_wf_wetted_fraction_update(0.2, true, 2.0, 50.0, 0.1);
         assert_close_to(
             upd.r_front,
-            2.0 - TTWF_SMOOTH_MIN_EPS.powi(2) / (4.0 * 48.0),
+            2.0 - TTWF_SMOOTH_MIN_EPS.dpowi(2) / (4.0 * 48.0),
             15,
         );
         assert_close_to(upd.f_next, 0.2 + 0.1 * 0.8 * upd.r_front, 15);

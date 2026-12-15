@@ -7,6 +7,8 @@
 //! numerical properties it depends on (exact tank volume constraint, no
 //! step-to-step ullage oscillation).  `toBeCloseTo(1, n)` is |x − 1| < 10⁻ⁿ/2.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::sync::OnceLock;
@@ -33,7 +35,7 @@ fn result() -> &'static TransientResult {
 }
 
 fn close(a: f64, e: f64, digits: i32) -> bool {
-    (a - e).abs() < 10f64.powi(-digits) / 2.0
+    (a - e).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
 #[test]
