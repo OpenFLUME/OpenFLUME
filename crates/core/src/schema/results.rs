@@ -501,6 +501,44 @@ pub struct ConductorSteadyResult {
     pub heat_flux: Option<f64>,
 }
 
+/// `SteadyResult.energyClosure`: how well the returned steady state closes
+/// the nodal energy balances the solver solves (`solver::energy_closure`).
+/// Each internal node's imbalance R = Σ ṁ h in − Σ ṁ h out + heat input +
+/// convection + branch heat \[W\], with the solver's own upwinding, kinetic
+/// energy and conductor h map.  Relative values are against `scaleW`, the
+/// network's energy throughput (Σ ṁ |Δh| over node inflows plus every heat
+/// rate's magnitude, floor 1 W) — never against an enthalpy, whose offset is
+/// arbitrary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnergyClosureResult {
+    /// Σ R over the checked internal nodes \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub global_w: f64,
+    /// |globalW| / scaleW.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub global_relative: f64,
+    /// Node with the largest |R| (absent when no node was checked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worst_node: Option<String>,
+    /// R of `worstNode` \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub worst_node_w: f64,
+    /// |worstNodeW| / scaleW.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub worst_node_relative: f64,
+    /// Throughput scale \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub scale_w: f64,
+    /// The relative bound both closures are judged against (a converged
+    /// result above it carries a warning).
+    pub bound: f64,
+    /// Internal nodes not checked: reacting-junction nodes (their energy row
+    /// is the thermochemical closure) and nodes with neither outflow nor a
+    /// convection conductor (their balance does not determine their state).
+    pub nodes_excluded: u32,
+}
+
 /// `SteadyResult.ptcDeltaTau`: one scalar or one value per continuation level.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -561,6 +599,11 @@ pub struct SteadyResult {
     /// named branches) solution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<String>>,
+    /// Energy closure of the returned state — present on every steady solve
+    /// (absent only when a property evaluation failed while measuring it, and
+    /// in results written by other tools).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_closure: Option<EnergyClosureResult>,
 }
 
 /// Area-dominant un-blended regime label of the two-side flux map.

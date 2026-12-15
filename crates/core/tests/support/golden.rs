@@ -282,6 +282,36 @@ pub fn compare(golden_result: &Value, rust: &Value) -> Report {
 
 /// Cut a transient result to its first `n` samples (time-aligned arrays) and
 /// `n − 1` steps (per-step diagnostics), recursively.
+/// Takes the Rust-only steady `energyClosure` field out of a result (the
+/// TypeScript goldens never carried it, and its W values are residuals —
+/// round-off of a converged balance, not comparable across solvers or
+/// backends) and asserts it instead: a converged steady result closes its
+/// energy balance, globally and at every node, within the bound it reports.
+/// Prints the closure; a no-op on results without the field (transient).
+pub fn take_energy_closure(id: &str, r: &mut Value) {
+    let Some(c) = r.as_object_mut().and_then(|o| o.remove("energyClosure")) else {
+        return;
+    };
+    let bound = c["bound"].as_f64().unwrap();
+    let rel = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
+    if r["converged"] == Value::Bool(true) {
+        for key in ["globalRelative", "worstNodeRelative"] {
+            assert!(
+                rel(key) <= bound,
+                "{id}: energyClosure.{key} = {:e} > {bound:e}",
+                rel(key)
+            );
+        }
+    }
+    println!(
+        "  energy closure: global {:.2e}, worst node {:.2e} ({}) of {:.4e} W",
+        rel("globalRelative"),
+        rel("worstNodeRelative"),
+        c["worstNode"].as_str().unwrap_or("-"),
+        rel("scaleW"),
+    );
+}
+
 pub fn truncate_samples(v: &mut Value, n: usize) {
     let Some(len) = v.get("times").and_then(Value::as_array).map(Vec::len) else {
         return;

@@ -13,6 +13,7 @@ use super::context::{
     build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_config,
 };
 use super::derived_properties::{branch_derived_properties, conductor_heat_flux, node_derived_map};
+use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
 use super::junction_summary::compute_junction_summaries;
 use super::step::{CancelToken, SolveStepResult, solve_state_step};
 use super::step_controls::steady_step_controls;
@@ -24,8 +25,8 @@ use crate::logic_runtime::{
     LogicEventInfo, LogicRuntime, create_logic_runtime, logic_result_fields,
 };
 use crate::schema::{
-    ConductorSteadyResult, HookEvent, MomentumFluxScheme, NetworkConfig, PtcDeltaTau,
-    SolidSteadyResult, SteadyBranchResult, SteadyNodeResult, SteadyResult,
+    ConductorSteadyResult, EnergyClosureResult, HookEvent, MomentumFluxScheme, NetworkConfig,
+    PtcDeltaTau, SolidSteadyResult, SteadyBranchResult, SteadyNodeResult, SteadyResult,
 };
 
 /// Cap on re-seeded re-solves after an inadmissible root.  Each retry must
@@ -225,6 +226,14 @@ pub fn solve_steady(
     )
 }
 
+/// Three-significant-digit exponent form for the closure warning.
+fn to_exp(x: f64) -> String {
+    if !x.is_finite() {
+        return js_number_to_string(x);
+    }
+    format!("{x:.2e}")
+}
+
 /// JS `Number.prototype.toFixed` for the warning text (|x| < 1e21).
 fn to_fixed(x: f64, digits: usize) -> String {
     if !x.is_finite() {
@@ -313,6 +322,40 @@ fn pack_steady_result(
         );
     }
 
+    let energy_closure = res.energy_closure.as_ref().map(|c| EnergyClosureResult {
+        global_w: c.global_w,
+        global_relative: c.global_rel(),
+        worst_node: c.worst_node.map(|i| ctx.nodes[i].id.clone()),
+        worst_node_w: c.worst_node_w,
+        worst_node_relative: c.worst_node_rel(),
+        scale_w: c.scale_w,
+        bound: ENERGY_CLOSURE_REL_BOUND,
+        nodes_excluded: c.nodes_excluded as u32,
+    });
+    // A CONVERGED result must close its energy balance, by whichever exit it
+    // certified (the soft exit is gated on it; the strict settle bar and the
+    // coupled h-system normally close far below the bound): say so when it
+    // does not, rather than certify a state that silently loses energy.
+    let mut warnings = warnings;
+    if res.converged
+        && !res.aborted
+        && let Some(c) = &res.energy_closure
+        && !c.within(ENERGY_CLOSURE_REL_BOUND)
+    {
+        let worst = c
+            .worst_node
+            .map_or_else(|| "-".to_string(), |i| ctx.nodes[i].id.clone());
+        warnings.get_or_insert_with(Vec::new).push(format!(
+            "energy balance closes only to {} of the {} W throughput (global {} W, worst node {} {} W; bound {}) \u{2014} the converged state is not a steady energy balance to the solver's accuracy; tighten settings.tolerance or check the energy coupling of that node",
+            to_exp(c.global_rel().max(c.worst_node_rel())),
+            to_exp(c.scale_w),
+            to_exp(c.global_w),
+            worst,
+            to_exp(c.worst_node_w),
+            to_exp(ENERGY_CLOSURE_REL_BOUND),
+        ));
+    }
+
     let lf = logic_result_fields(logic);
     Ok(SteadyResult {
         converged: res.converged,
@@ -331,5 +374,6 @@ fn pack_steady_result(
         termination_reason: lf.termination_reason,
         final_registers: lf.final_registers,
         warnings,
+        energy_closure,
     })
 }

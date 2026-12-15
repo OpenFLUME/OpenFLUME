@@ -33,6 +33,7 @@ use indexmap::IndexMap;
 
 use super::conductor_h::{HMap, compute_conductor_h_map, effective_h};
 use super::dof_map::{DofKind, DofMap, EnergyKind};
+use super::energy_closure::{EnergyClosure, steady_energy_closure};
 use super::kernel::{KernelIo, NewtonKernel, use_coupled_h_mode};
 use super::linalg::{dot, mat_vec, mat_vec_trans, norm2, solve_dense};
 use super::outer_cycle::{
@@ -291,6 +292,10 @@ pub struct SolveStepResult {
     pub chemistry_failed: Vec<String>,
     /// Last-resort property fallbacks during this step.
     pub property_fallbacks: u64,
+    /// Steady solves: energy closure of the returned state
+    /// ([`steady_energy_closure`]); None for transient steps and aborted
+    /// solves.
+    pub energy_closure: Option<EnergyClosure>,
 }
 
 /// Retry cascade for hard transient real-fluid steps (`solveStateStep`).
@@ -3037,6 +3042,16 @@ fn attempt_inner(
     // its own failure withdraws the certification.
     let chemistry_failed = run_chemistry_sub_step(ctx, state, dt);
 
+    // Reported on every steady result, at the returned state with the
+    // solver's last h map (the one its next energy update would use; on a
+    // non-converged exit restored from best_outer_state, the map of the last
+    // outer).  A property failure leaves it absent rather than failing an
+    // otherwise packaged solve.
+    let energy_closure = match dt {
+        Some(_) => None,
+        None => steady_energy_closure(ctx, state, &kernel.conductor_h_map, use_coupled_h).ok(),
+    };
+
     Ok(SolveStepResult {
         converged: outer_converged && chemistry_failed.is_empty(),
         iterations: total_iter,
@@ -3054,6 +3069,7 @@ fn attempt_inner(
         ptc_shrinks: ptc_active.then_some(ptc_shrinks),
         chemistry_failed,
         property_fallbacks: 0,
+        energy_closure,
     })
 }
 
