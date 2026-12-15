@@ -364,8 +364,12 @@ pub fn committed_backend(name: &str, committed: &Path) -> Result<PropertyBackend
     })
 }
 
-/// `--check`: regenerate `name` into `scratch` and compare it with the
-/// committed report under `committed`.
+/// `--check`: regenerate `name` into `scratch` on `backend` and compare it
+/// with the committed report under `committed`, which must be evidence of
+/// the same backend (its provenance line; a report without one predates
+/// 0.5.0 and is HEOS evidence; a report without real fluids matches any
+/// backend).  Cross-backend comparisons go through
+/// [`check_report_against_default`].
 pub fn check_report(
     name: &str,
     committed: &Path,
@@ -374,10 +378,79 @@ pub fn check_report(
     backend: PropertyBackend,
 ) -> Result<check::Comparison> {
     let info = info(name).ok_or_else(|| Error::Invalid(format!("unknown report \"{name}\"")))?;
+    let committed_is = committed_evidence(info, committed)?;
+    if let Some(b) = committed_is {
+        if b != backend {
+            return Err(Error::Invalid(format!(
+                "{}: the committed report is {} evidence; check it with --backend {}, or cross-check {} against it with --against-default",
+                info.output,
+                b.as_str(),
+                b.as_str(),
+                backend.as_str()
+            )));
+        }
+    }
+    regenerate_and_compare(info, committed, scratch, tol, backend)
+}
+
+/// The weekly HEOS evidence without committed HEOS reports: regenerate
+/// `name` on `backend` (not the default) and compare it with the committed
+/// default-backend report under [`check::Tolerances::cross_backend`]: every
+/// gate, verdict, mark and flag identical, every number outside the
+/// chilldown report's chaotic units within one printed digit or 1e-5
+/// relative, and the chilldown ensemble bands on both.
+pub fn check_report_against_default(
+    name: &str,
+    committed: &Path,
+    scratch: &Path,
+    backend: PropertyBackend,
+) -> Result<check::Comparison> {
+    let info = info(name).ok_or_else(|| Error::Invalid(format!("unknown report \"{name}\"")))?;
+    if backend == DEFAULT_REAL_FLUID_BACKEND {
+        return Err(Error::Invalid(format!(
+            "--against-default compares another backend with the default ({}); use plain check for the default",
+            backend.as_str()
+        )));
+    }
+    if let Some(b) = committed_evidence(info, committed)? {
+        if b != DEFAULT_REAL_FLUID_BACKEND {
+            return Err(Error::Invalid(format!(
+                "{}: the committed report is {} evidence, not default-backend ({}) evidence",
+                info.output,
+                b.as_str(),
+                DEFAULT_REAL_FLUID_BACKEND.as_str()
+            )));
+        }
+    }
+    regenerate_and_compare(
+        info,
+        committed,
+        scratch,
+        &check::Tolerances::cross_backend(),
+        backend,
+    )
+}
+
+/// The backend the committed report is evidence of; `None` for a report
+/// without real fluids.
+fn committed_evidence(info: &ReportInfo, committed: &Path) -> Result<Option<PropertyBackend>> {
+    if info.real_fluids.is_empty() {
+        return Ok(None);
+    }
+    committed_backend(info.name, committed).map(Some)
+}
+
+fn regenerate_and_compare(
+    info: &'static ReportInfo,
+    committed: &Path,
+    scratch: &Path,
+    tol: &check::Tolerances,
+    backend: PropertyBackend,
+) -> Result<check::Comparison> {
     let mut opts = Options::new(scratch);
     opts.quiet = true;
     opts.backend = backend;
-    run(name, &opts)?;
+    run(info.name, &opts)?;
     let old = std::fs::read_to_string(committed.join(info.output))
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
     let new = std::fs::read_to_string(scratch.join(info.output))

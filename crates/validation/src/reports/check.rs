@@ -55,6 +55,28 @@ impl Default for Tolerances {
     }
 }
 
+impl Tolerances {
+    /// Tolerances of the cross-backend check (`openflume-report check
+    /// --backend heos --against-default`): a report regenerated on HEOS
+    /// against the committed default-backend (tabular) evidence.  Text —
+    /// every gate, verdict, pass/fail mark and flag — must still be
+    /// identical; numbers agree within one unit of the last printed digit or
+    /// `rel = 1e-5`.  Basis: the tabular backend's interpolation error is
+    /// ≤ 1e-6 relative in T, ρ, cp and ≤ 1e-5 in transport properties
+    /// (`docs/dev/tabular-backend.md`), and the measured difference between
+    /// the two backends over all thirteen reports, outside the chilldown
+    /// report's chaotic units, is at most one unit of the last printed digit
+    /// (the largest, MRS 144.43 → 144.44 F, 6.9e-5 of the printed value;
+    /// `docs/validation/tabular-backend-impact.md`).  The same-backend
+    /// check keeps [`Tolerances::default`].
+    pub fn cross_backend() -> Self {
+        Tolerances {
+            rel: 1e-5,
+            ..Tolerances::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct NumberDeviation {
     pub line: usize,
@@ -480,6 +502,20 @@ mod tests {
         assert_eq!(c.violations().count(), 1);
         let c = compare_markdown("gate: PASS 1.0", "gate: FAIL 1.0", &Tolerances::default());
         assert!(!c.passed());
+        assert_eq!(c.text_diffs.len(), 1);
+    }
+
+    #[test]
+    fn cross_backend_tolerances_widen_only_the_relative_bound() {
+        // 2.4e-6 relative, three units of the last printed digit.
+        let (a, b) = ("| x | 1234.567 |", "| x | 1234.570 |");
+        assert!(!compare_markdown(a, b, &Tolerances::default()).passed());
+        assert!(compare_markdown(a, b, &Tolerances::cross_backend()).passed());
+        // 2.4e-5: outside both.
+        let c = "| x | 1234.597 |";
+        assert!(!compare_markdown(a, c, &Tolerances::cross_backend()).passed());
+        // A gate is text: a flip fails whatever the tolerances.
+        let c = compare_markdown("gate: PASS", "gate: FAIL", &Tolerances::cross_backend());
         assert_eq!(c.text_diffs.len(), 1);
     }
 

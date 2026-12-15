@@ -4,8 +4,14 @@
 //! ```text
 //! openflume-report list
 //! openflume-report run [--out DIR] [--quick] [--backend heos|tabular] [NAME…]   # default: all (--quick skips the slow reports)
-//! openflume-report check [--tol REL] [--docs DIR] [--quick] [--backend heos|tabular] [NAME…]
+//! openflume-report check [--tol REL] [--docs DIR] [--quick] [--backend heos|tabular] [--against-default] [NAME…]
 //! ```
+//!
+//! `check` compares with committed reports of the same backend.  With
+//! `--against-default` it regenerates on `--backend` (not the default) and
+//! cross-checks against the committed default-backend reports: identical
+//! text (gates, verdicts, flags), numbers within one printed digit or 1e-5
+//! relative (`Tolerances::cross_backend`).
 //!
 //! `--backend` selects the real-fluid backend of the model under test
 //! (default: the default backend, `DEFAULT_REAL_FLUID_BACKEND`); references
@@ -19,7 +25,7 @@ use openflume_validation::reports::{self, check::Tolerances};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: openflume-report list | run [--out DIR] [--quick] [--backend heos|tabular] [NAME…] | check [--docs DIR] [--tol REL] [--quick] [--backend heos|tabular] [NAME…]"
+        "usage: openflume-report list | run [--out DIR] [--quick] [--backend heos|tabular] [NAME…] | check [--docs DIR] [--tol REL] [--quick] [--backend heos|tabular] [--against-default] [NAME…]"
     );
     ExitCode::from(2)
 }
@@ -35,6 +41,7 @@ fn main() -> ExitCode {
     let mut tol = Tolerances::default();
     let mut quick = false;
     let mut backend = DEFAULT_REAL_FLUID_BACKEND;
+    let mut against_default = false;
     let mut names: Vec<String> = Vec::new();
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -46,6 +53,7 @@ fn main() -> ExitCode {
                 None => return usage(),
             },
             "--quick" => quick = true,
+            "--against-default" => against_default = true,
             "--backend" => match it.next().as_deref().and_then(PropertyBackend::parse) {
                 Some(b) => backend = b,
                 None => return usage(),
@@ -102,10 +110,23 @@ fn main() -> ExitCode {
             let scratch =
                 std::env::temp_dir().join(format!("openflume-report-check-{}", std::process::id()));
             let mut failed = false;
-            println!("real-fluid backend: {}", backend.as_str());
+            if against_default {
+                println!(
+                    "real-fluid backend: {} against the committed {} reports (cross-backend tolerances)",
+                    backend.as_str(),
+                    DEFAULT_REAL_FLUID_BACKEND.as_str()
+                );
+            } else {
+                println!("real-fluid backend: {}", backend.as_str());
+            }
             for n in &names {
                 let t0 = std::time::Instant::now();
-                match reports::check_report(n, &docs, &scratch, &tol, backend) {
+                let checked = if against_default {
+                    reports::check_report_against_default(n, &docs, &scratch, backend)
+                } else {
+                    reports::check_report(n, &docs, &scratch, &tol, backend)
+                };
+                match checked {
                     Ok(c) => {
                         println!(
                             "{} {n}: {} ({:.1} s)",

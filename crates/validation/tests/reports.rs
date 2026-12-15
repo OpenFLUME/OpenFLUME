@@ -6,10 +6,14 @@
 //! Each report is regenerated on the real-fluid backend its committed copy
 //! states (`reports::committed_backend`), so the test checks the committed
 //! evidence as generated; `openflume-report check --backend …` (CI) checks
-//! the other backend.
+//! the other backend.  The `heos_*` tests cross-check HEOS against the
+//! committed default-backend reports (`check_report_against_default`), the
+//! weekly HEOS evidence; they apply once the committed copy states the
+//! default backend.
 
 use std::path::PathBuf;
 
+use openflume_validation::real_fluid::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
 use openflume_validation::reports::{self, check::Tolerances};
 
 fn docs() -> PathBuf {
@@ -38,6 +42,50 @@ fn check(name: &str) {
         cmp.violations().take(10).collect::<Vec<_>>(),
         cmp.band_failures().collect::<Vec<_>>()
     );
+}
+
+fn cross_check_heos(name: &str) {
+    let dir = scratch(&format!("heos-{name}"));
+    let committed =
+        reports::committed_backend(name, &docs()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    if committed != DEFAULT_REAL_FLUID_BACKEND {
+        // Committed HEOS evidence: `check` above already checks HEOS.
+        return;
+    }
+    let cmp = reports::check_report_against_default(name, &docs(), &dir, PropertyBackend::Heos)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        cmp.passed(),
+        "{name} (HEOS against the committed default-backend report): {}\nfirst text differences: {:?}\nfirst violations: {:?}\nensemble band failures: {:?}",
+        cmp.summary(),
+        cmp.text_diffs.iter().take(5).collect::<Vec<_>>(),
+        cmp.violations().take(10).collect::<Vec<_>>(),
+        cmp.band_failures().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn heos_benchmarks() {
+    cross_check_heos("benchmarks");
+}
+#[test]
+fn heos_choked_flow() {
+    cross_check_heos("choked-flow");
+}
+#[test]
+fn heos_tank_pressurization() {
+    cross_check_heos("tank-pressurization");
+}
+#[test]
+#[ignore = "slow: ~5 min (the chilldown solves on HEOS)"]
+fn heos_chilldown() {
+    cross_check_heos("chilldown");
+}
+#[test]
+#[ignore = "slow: minutes (the MRS panel chains on HEOS)"]
+fn heos_mrs() {
+    cross_check_heos("mrs");
 }
 
 macro_rules! report_test {
