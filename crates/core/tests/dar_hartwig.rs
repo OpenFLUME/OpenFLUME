@@ -1198,7 +1198,10 @@ mod bit_identity_of_existing_models {
         let rt = transient(&cfg(json!({
             "meta": { "name": "dh-bitid", "version": 2 },
             "settings": { "mode": "transient", "dt": 0.5, "endTime": 2, "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.5 },
-            "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen" } },
+            // TypeScript-parity digits (CoolProp HEOS): pinned to the HEOS
+            // backend, not the default tabular one, so the 16-ulp / 1e-12
+            // bars below keep comparing HEOS with CoolProp.
+            "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": "heos" } },
             "nodes": [
                 { "id": "in", "type": "boundary", "pressure": 0.4e6, "quality": 0.1 },
                 { "id": "m1", "type": "internal", "pressure": 0.35e6, "quality": 0.1, "volume": 1e-4 },

@@ -203,9 +203,15 @@ pub enum PropertyBackend {
     Tabular,
 }
 
-/// Backend of a `realFluid` spec without `params.backend`.  Keeps the HEOS
-/// behaviour every golden was generated with.
-pub const DEFAULT_REAL_FLUID_BACKEND: PropertyBackend = PropertyBackend::Heos;
+/// Backend of a `realFluid` spec without `params.backend`.
+///
+/// Tabular since 0.5.0: it answers a `(P, h)` state with its partials 20–35×
+/// faster than a Helmholtz flash, within ~1e-6 relative of HEOS (measured in
+/// `docs/dev/tabular-backend.md`; solved networks in
+/// `crates/core/tests/tabular_vs_heos.rs`).  The TypeScript-parity suites pin
+/// `"heos"` explicitly, because the TypeScript goldens are HEOS/CoolProp
+/// results.
+pub const DEFAULT_REAL_FLUID_BACKEND: PropertyBackend = PropertyBackend::Tabular;
 
 /// Backends a `realFluid` spec may name in `params.backend`.
 pub const REAL_FLUID_BACKENDS: &[PropertyBackend] =

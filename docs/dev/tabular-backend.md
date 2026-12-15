@@ -1,10 +1,13 @@
 # Tabular real-fluid backend (`openflume_heos::tabular`)
 
-Status: implemented in `crates/heos` (branch `eos/tabular`), not yet wired
-into core.  Decision (project owner): the tabular backend becomes the default
-real-fluid backend in 0.5.0; core plugs it in through its `EosState` /
-`EosSource` traits (below, and `docs/dev/fluid-model-api.md`).  HEOS stays
-available and unchanged.
+Status: the default real-fluid backend since 0.5.0 (project owner's
+decision), wired into core as `PropertyBackend::Tabular` /
+`TabularRealFluid` through the `EosState` / `EosSource` traits (below, and
+`docs/dev/fluid-model-api.md`).  HEOS stays available and unchanged
+(`params.backend = "heos"`).  Verification chain: the TypeScript goldens
+check Rust HEOS (pinned to `"heos"` in every TypeScript-parity suite), and
+`crates/core/tests/tabular_vs_heos.rs` checks the tabular backend against
+HEOS on every shipped example and golden builder that uses a real fluid.
 
 ## Why
 

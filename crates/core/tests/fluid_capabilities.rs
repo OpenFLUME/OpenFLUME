@@ -179,13 +179,15 @@ fn real_fluid_requires_a_catalogue_name() {
 }
 
 #[test]
-fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_heos() {
+fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_tabular() {
     use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
     let mut p = indexmap::IndexMap::new();
     p.insert("fluidName".to_string(), FluidParamValue::Text("N2".into()));
     let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
     assert_eq!(m.metadata().backend, DEFAULT_REAL_FLUID_BACKEND);
-    assert_eq!(DEFAULT_REAL_FLUID_BACKEND, PropertyBackend::Heos);
+    // Tabular since 0.5.0 (project decision; accuracy basis in
+    // docs/dev/tabular-backend.md and tests/tabular_vs_heos.rs).
+    assert_eq!(DEFAULT_REAL_FLUID_BACKEND, PropertyBackend::Tabular);
     p.insert("backend".to_string(), FluidParamValue::Text("heos".into()));
     let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
     assert_eq!(m.metadata().backend, PropertyBackend::Heos);

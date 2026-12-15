@@ -24,7 +24,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::schema::{FluidModelKind, FluidNode, FluidSpec, NetworkConfig};
+use crate::fluids::PropertyBackend;
+use crate::schema::{FluidModelKind, FluidNode, FluidParamValue, FluidSpec, NetworkConfig};
 
 /// A lookup used an id outside the network.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -177,6 +178,41 @@ pub fn each_fluid_spec(config: &NetworkConfig) -> Vec<(Option<&str>, &FluidSpec)
         }
     }
     out
+}
+
+/// Set `params.backend` on every `realFluid` spec of the config (the default,
+/// every named fluid and every variant's `patch.fluid`) and return how many
+/// specs it touched.  Other models are left alone.  A variant that replaces
+/// `fluids` through `patch.fields` is not rewritten: apply this to the
+/// resolved config of a variant run.
+///
+/// Used where one backend must hold for a whole run regardless of what the
+/// file says: the CLI's `solve --backend`, and the TypeScript-parity test
+/// suites, which pin `"heos"` because their goldens are HEOS/CoolProp
+/// results.
+pub fn set_real_fluid_backend(config: &mut NetworkConfig, backend: PropertyBackend) -> usize {
+    let mut specs: Vec<&mut FluidSpec> = vec![&mut config.fluid];
+    if let Some(fluids) = &mut config.fluids {
+        specs.extend(fluids.values_mut());
+    }
+    if let Some(variants) = &mut config.variants {
+        specs.extend(
+            variants
+                .iter_mut()
+                .filter_map(|v| v.patch.as_mut()?.fluid.as_mut()),
+        );
+    }
+    let mut n = 0;
+    for spec in specs {
+        if spec.model == FluidModelKind::RealFluid {
+            spec.params.get_or_insert_with(Default::default).insert(
+                PropertyBackend::PARAM.to_string(),
+                FluidParamValue::Text(backend.as_str().to_string()),
+            );
+            n += 1;
+        }
+    }
+    n
 }
 
 /// True when the config declares a named-fluids map or any node names a fluid.

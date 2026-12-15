@@ -93,16 +93,18 @@ per call, so the method is `saturation_pressure(T)`.
 | Backend | `PropertyBackend` | Implementation |
 | --- | --- | --- |
 | Analytic (`IncompressibleLiquid`, `IdealGas`, `ExpandableLiquid`) | `Analytic` | closed forms; `bounded = saturation = false`, `dual_pt = derivatives_ph = true` |
-| HEOS real fluid (`RealFluid`) | `Heos` (default) | `real_fluid/mod.rs`: `EosFluid<S: EosState>` with `S = HeosState`; caches, pool, dome HEM algebra, clamp probes |
-| Tabular (P,h) bicubic (to come) | `Tabular` | implement `EosState` + `EosSource` (`real_fluid/eos_state.rs`) for the tabular state and its table, so the model is `EosFluid<TabularState>` and every cache and fallback is shared |
+| HEOS real fluid (`RealFluid`) | `Heos` | `real_fluid/mod.rs`: `EosFluid<S: EosState>` with `S = HeosState`; caches, pool, dome HEM algebra, clamp probes |
+| Tabular (P,h) bicubic (`TabularRealFluid`) | `Tabular` (default since 0.5.0) | `EosState` + `EosSource` for `openflume_heos::{TabularState, TabularFluid}` (`real_fluid/eos_state.rs`, one-to-one forwarding), so the model is `EosFluid<TabularState>` and every cache and fallback is shared; each update is counted in `diagnostics::SolverDiagnostics::tabular` |
 | CoolProp INCOMP coolants (to come) | `Incomp` | a separate single-phase adapter: `two_phase = saturation = false`, `enthalpy_state = true`, `bounded = true` (T/x box in `limits()`), `state_ph` from h(T, x) inversion, `derivatives_ph` analytic |
 
 ## 4. Backend selection
 
-`params.backend` on a `realFluid` spec (`"heos"` today) is parsed by
-`PropertyBackend::from_params`. When it is absent,
-`DEFAULT_REAL_FLUID_BACKEND` applies (`Heos`; the integration step may flip
-it). `create_fluid_model` → `create_real_fluid(name, backend)` is the single
+`params.backend` on a `realFluid` spec (`"tabular"` or `"heos"`) is parsed
+by `PropertyBackend::from_params`. When it is absent,
+`DEFAULT_REAL_FLUID_BACKEND` applies (`Tabular` since 0.5.0).
+`fluid_assignment::set_real_fluid_backend` rewrites every real-fluid spec of
+a config to one backend (CLI `solve --backend`; the TypeScript-parity test
+suites pin `Heos` with it, because their goldens are HEOS/CoolProp results). `create_fluid_model` → `create_real_fluid(name, backend)` is the single
 dispatch point. An unknown value fails construction with
 `FluidError::UnknownBackend`, and `validate::fluid_spec` reports it as
 `params.backend`. To plug in
