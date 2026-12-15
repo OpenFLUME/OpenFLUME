@@ -33,6 +33,7 @@ use indexmap::IndexMap;
 
 use super::conductor_h::{HMap, compute_conductor_h_map, effective_h};
 use super::dof_map::{DofKind, DofMap, EnergyKind};
+use super::energy_closure::{ENERGY_CLOSURE_REL_BOUND, EnergyClosure, steady_energy_closure};
 use super::kernel::{KernelIo, NewtonKernel, use_coupled_h_mode};
 use super::linalg::{dot, mat_vec, mat_vec_trans, norm2, solve_dense};
 use super::outer_cycle::{
@@ -291,6 +292,10 @@ pub struct SolveStepResult {
     pub chemistry_failed: Vec<String>,
     /// Last-resort property fallbacks during this step.
     pub property_fallbacks: u64,
+    /// Steady solves: energy closure of the returned state
+    /// ([`steady_energy_closure`]); None for transient steps and aborted
+    /// solves.
+    pub energy_closure: Option<EnergyClosure>,
 }
 
 /// Retry cascade for hard transient real-fluid steps (`solveStateStep`).
@@ -1809,8 +1814,8 @@ fn attempt_inner(
     // all single-phase fits (`incompCoolant`) settles to the full fluid_tol
     // instead: its Jacobi energy sweep converges geometrically, and the soft
     // bound (10⁴·fluid_tol of h per outer) would otherwise certify a closed
-    // loop with a ~1 % energy imbalance.  Every network with a HEOS fluid
-    // keeps the soft rule unchanged.
+    // loop with a ~1 % energy imbalance.  Networks with a HEOS fluid keep the
+    // soft rule, gated in steady solves on the energy closure (below).
     let any_dome_fluid = ctx.node_fluid.iter().any(|f| f.capabilities().two_phase);
     // For steady real-fluid h-updates, full relaxation is stable because the
     // energy balance is linear in h when P/ṁ are frozen.  Under-relaxation was
@@ -2928,6 +2933,20 @@ fn attempt_inner(
         // (return_residual), not the sticky final_residual — a residual met
         // at an early outer iteration must not certify a later outer whose
         // inner loop drifted far from convergence.
+        //
+        // Steady solves additionally require the candidate to CLOSE ITS
+        // ENERGY BALANCE (global and every node within
+        // ENERGY_CLOSURE_REL_BOUND of the throughput scale; see
+        // energy_closure.rs).  The per-outer Δh bar alone does not bound the
+        // remaining error of the segregated energy sweep: it converges
+        // geometrically (ratio ρ per outer), so its remaining error is
+        // ≈ Δh/(1 − ρ), and in a closed real-fluid loop (ρ → 1) the TS rule
+        // certified states far from closure (a pumped water loop: 2.2e-3 of
+        // its throughput, 0.9 % of its duty, at outer 13; closes to 8.8e-5 at
+        // outer 33 under the gate — docs/solver-convergence.md §3.4).  A refused candidate
+        // keeps iterating to the strict settle bar or the outer cap, with
+        // the usual non-convergence reporting.  Transient steps keep the TS
+        // rule (their extended system solves h inside the Newton).
         if ctx.is_real_fluid
             && any_dome_fluid
             && !any_node_two_phase
@@ -2935,8 +2954,18 @@ fn attempt_inner(
             && return_residual < tol * 10.0
             && max_delta_t < 10000.0 * fluid_tol
         {
-            outer_converged = true;
-            break;
+            let closes = match dt {
+                Some(_) => true,
+                None => steady_energy_closure(ctx, state, &kernel.conductor_h_map, use_coupled_h)
+                    .is_ok_and(|c| c.within(ENERGY_CLOSURE_REL_BOUND)),
+            };
+            if std::env::var_os("FN_DEBUG_OUTER").is_some() {
+                eprintln!("[outer {outer}] soft-exit candidate: closes={closes}");
+            }
+            if closes {
+                outer_converged = true;
+                break;
+            }
         }
 
         // ── Exact limit-cycle short-circuit (outer_cycle) ────────────────
@@ -3037,6 +3066,16 @@ fn attempt_inner(
     // its own failure withdraws the certification.
     let chemistry_failed = run_chemistry_sub_step(ctx, state, dt);
 
+    // Reported on every steady result, at the returned state with the
+    // solver's last h map (the one its next energy update would use; on a
+    // non-converged exit restored from best_outer_state, the map of the last
+    // outer).  A property failure leaves it absent rather than failing an
+    // otherwise packaged solve.
+    let energy_closure = match dt {
+        Some(_) => None,
+        None => steady_energy_closure(ctx, state, &kernel.conductor_h_map, use_coupled_h).ok(),
+    };
+
     Ok(SolveStepResult {
         converged: outer_converged && chemistry_failed.is_empty(),
         iterations: total_iter,
@@ -3054,6 +3093,7 @@ fn attempt_inner(
         ptc_shrinks: ptc_active.then_some(ptc_shrinks),
         chemistry_failed,
         property_fallbacks: 0,
+        energy_closure,
     })
 }
 

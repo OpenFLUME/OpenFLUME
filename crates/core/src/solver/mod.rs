@@ -17,6 +17,7 @@
 //! | [`linalg`]             | dense Gaussian elimination + small vector helpers |
 //! | [`derived_properties`] | reporting-only derived quantities shared by the steady packer and the transient recorder |
 //! | [`junction_summary`]   | reacting-junction reporting summary |
+//! | [`energy_closure`]     | steady energy closure of a candidate state (soft-exit gate, result report) |
 //! | [`admissibility`]      | transonic second-law audit (root selection) |
 //! | [`step_controls`]      | the one place `settings` becomes step options |
 
@@ -29,6 +30,7 @@ pub mod conductor_h;
 pub mod context;
 pub mod derived_properties;
 pub mod dof_map;
+pub mod energy_closure;
 pub mod junction_summary;
 pub mod kernel;
 pub mod linalg;
@@ -51,6 +53,7 @@ pub use context::{
 pub use derived_properties::{
     branch_derived_properties, conductor_heat_flux, node_derived_properties,
 };
+pub use energy_closure::{ENERGY_CLOSURE_REL_BOUND, EnergyClosure, steady_energy_closure};
 pub use junction_summary::compute_junction_summaries;
 pub use kernel::{JacobianProbeResult, ProbeOptions, probe_jacobians};
 pub use pressure_drop::component_pressure_drop;

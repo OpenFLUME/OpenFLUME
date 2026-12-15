@@ -424,6 +424,13 @@ fn csv_steady_is_long_form() {
             .lines()
             .any(|l| l.starts_with("branch,o,mdot,0.8485"))
     );
+    assert!(
+        out.stdout
+            .lines()
+            .any(|l| l == "result,energyClosure,bound,0.0001"),
+        "{}",
+        out.stdout
+    );
 }
 
 #[test]
@@ -471,6 +478,11 @@ fn the_default_output_is_a_readable_summary() {
     let out = run(&["solve", "example:sanity-orifice-hand-calc", "-q"]);
     assert_eq!(out.code, 0);
     assert!(out.stdout.contains("steady: converged"), "{}", out.stdout);
+    assert!(
+        out.stdout.contains("energy closure: global"),
+        "{}",
+        out.stdout
+    );
     assert!(out.stdout.contains("mdot"));
 }
 

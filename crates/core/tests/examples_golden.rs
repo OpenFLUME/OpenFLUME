@@ -50,7 +50,9 @@ use openflume_core::fluid_assignment::set_real_fluid_backend;
 use openflume_core::fluids::PropertyBackend;
 use openflume_core::schema::{NodeKind, Param};
 use serde_json::Value;
-use support::golden::{GoldenCase, compare, load_case, run_case, truncate_samples};
+use support::golden::{
+    GoldenCase, compare, load_case, run_case, take_energy_closure, truncate_samples,
+};
 
 const ANALYTIC_TOL: f64 = 5e-11;
 /// Lowest per-case real-fluid tolerance.  Below it, the measured values
@@ -167,6 +169,8 @@ fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
         .unwrap();
     }
     let mut rust = rust_full.clone();
+    // `energyClosure` is Rust-only: asserted on its own, not compared.
+    take_energy_closure(id, &mut rust);
     let mut golden_result = case.golden["result"].clone();
     if let Some(n) = e.prefix {
         truncate_samples(&mut golden_result, n);
