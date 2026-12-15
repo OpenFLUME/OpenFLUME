@@ -151,3 +151,43 @@ fn the_perf_counters_are_per_thread() {
     set_perf_enabled(false);
     assert_eq!(snap.property_calls.state_ph, 1);
 }
+
+/// HEOS finding (docs/dev/tabular-backend.md, "Findings"): an Air HmassP
+/// flash at p_c < p < p_sat,max fails and leaves the state's imposed phase
+/// set, so every later PT update on the SAME `HeosState` fails ("p is not a
+/// valid number").  The raw `HeosState` still behaves that way (asserted
+/// first, so the test notices when HEOS itself is fixed); core's `EosState`
+/// impl replaces the state after any failed update, so neither a reused
+/// state nor a pooled `RealFluid` carries the failure into the next call.
+#[test]
+fn failed_update_does_not_poison_pooled_state() {
+    use openflume_core::fluids::EosState;
+    let (p_bad, h_bad) = (3.7878e6, 86.8e3);
+    let (p, t) = (1.0e5, 300.0);
+
+    let mut raw = HeosState::by_name("Air").unwrap();
+    assert!(raw.update(InputPair::HmassP, h_bad, p_bad).is_err());
+    assert!(
+        raw.update(InputPair::PT, p, t).is_err(),
+        "raw HeosState no longer poisoned: drop the reset in core's EosState impl?"
+    );
+
+    let mut fresh = HeosState::by_name("Air").unwrap();
+    fresh.update(InputPair::PT, p, t).unwrap();
+    let mut reused = HeosState::by_name("Air").unwrap();
+    assert!(EosState::update(&mut reused, InputPair::HmassP, h_bad, p_bad).is_err());
+    EosState::update(&mut reused, InputPair::PT, p, t).unwrap();
+    assert_eq!(reused.rhomass().to_bits(), fresh.rhomass().to_bits());
+    assert_eq!(
+        reused.hmass().unwrap().to_bits(),
+        fresh.hmass().unwrap().to_bits()
+    );
+
+    // Through the adapter: the failed (P, h) evaluation (whatever its
+    // fallback chain returns) leaves the pool usable.
+    let reference = RealFluid::new("Air").unwrap().state_pt(p, t).unwrap();
+    let air = RealFluid::new("Air").unwrap();
+    let _ = air.state_ph(p_bad, h_bad);
+    let _ = air.internal_energy_ph(p_bad, h_bad);
+    assert_eq!(air.state_pt(p, t).unwrap(), reference);
+}

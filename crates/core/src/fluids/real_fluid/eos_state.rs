@@ -14,6 +14,16 @@
 //! `tests/real_fluid_threads.rs`): `update` clears every previous result, so a
 //! pooled state is interchangeable with a fresh one and results do not depend
 //! on the pool's history.
+//!
+//! A FAILED `update` is the exception: HEOS can leave state behind that the
+//! next `update` does not clear.  An Air HmassP flash at p_c < p < p_sat,max
+//! (3.7878 MPa, 86.8 kJ/kg) fails with "unable to solve 1phase PY flash" and
+//! leaves its imposed phase set, after which every PT update on that state
+//! fails.  The impls below therefore replace the state with a fresh one
+//! whenever `update` returns an error, so a failure can never leak into a
+//! later call through the pool (`tests/real_fluid_threads.rs`,
+//! `failed_update_does_not_poison_pooled_state`).  The adapter's older,
+//! narrower recovery (`replace_fresh` on abort-class messages) is kept as is.
 
 use std::fmt;
 use std::sync::Arc;
@@ -120,7 +130,13 @@ impl EosState for HeosState {
     }
     #[inline]
     fn update(&mut self, pair: InputPair, v1: f64, v2: f64) -> Result<(), HeosError> {
-        HeosState::update(self, pair, v1, v2)
+        let r = HeosState::update(self, pair, v1, v2);
+        if r.is_err() {
+            // See the module doc: a failed flash may leave state the next
+            // update does not clear.
+            *self = HeosState::new(self.fluid().clone());
+        }
+        r
     }
     #[inline]
     fn t(&self) -> f64 {
