@@ -1,7 +1,14 @@
 //! Fluid labels and naming for the Setup → Fluids section (port of
 //! `src/ui/fluidsUi.ts`).
 
-use openflume_core::schema::{FluidModelKind, FluidPreset, FluidSpec, NetworkConfig};
+use openflume_core::fluids::IncompCoolant;
+use openflume_core::fluids::incompressible::{
+    INCOMP_CONCENTRATION_PARAM, INCOMP_NAME_PARAM, basis_label, incomp_coolant_catalogue,
+};
+use openflume_core::schema::{
+    FluidModelKind, FluidParamValue, FluidPreset, FluidSpec, NetworkConfig,
+};
+use openflume_core::validate::incomp::incomp_spec_errors;
 
 fn preset_name(p: FluidPreset) -> &'static str {
     match p {
@@ -13,6 +20,19 @@ fn preset_name(p: FluidPreset) -> &'static str {
 
 /// Short display label for a fluid spec (model / preset / CoolProp name).
 pub fn fluid_spec_label(spec: &FluidSpec) -> String {
+    if spec.model == FluidModelKind::IncompCoolant {
+        return match IncompCoolant::from_params(spec.params.as_ref()) {
+            Ok(f) => f.canonical_name().to_string(),
+            Err(_) => spec
+                .params
+                .as_ref()
+                .and_then(|p| p.get("fluidName"))
+                .and_then(|v| v.as_text())
+                .filter(|n| !n.is_empty())
+                .unwrap_or("incompCoolant")
+                .to_string(),
+        };
+    }
     if spec.model == FluidModelKind::RealFluid {
         let name = spec
             .params
@@ -89,9 +109,16 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
     }
 }
 
-/// A fresh spec for `model`: the preset where one exists, else Nitrogen.
+/// The coolant a fresh `incompCoolant` spec starts from: 40 % (mass)
+/// propylene glycol–water, the common low-toxicity loop coolant.
+pub const DEFAULT_COOLANT: (&str, f64) = ("MPG", 0.4);
+
+/// A fresh spec for `model`: the preset where one exists, MPG-40 % for an
+/// INCOMP coolant, else Nitrogen.
 pub fn spec_for_model(model: FluidModelKind) -> FluidSpec {
-    use openflume_core::schema::FluidParamValue;
+    if model == FluidModelKind::IncompCoolant {
+        return coolant_spec(DEFAULT_COOLANT.0, Some(DEFAULT_COOLANT.1));
+    }
     match model_preset(model) {
         Some((preset, _)) => FluidSpec {
             model,
@@ -177,4 +204,118 @@ pub fn preset_params(
         }
         _ => vec![],
     }
+}
+
+/// An `incompCoolant` spec.
+pub fn coolant_spec(name: &str, concentration: Option<f64>) -> FluidSpec {
+    let mut params = indexmap::IndexMap::new();
+    params.insert(
+        INCOMP_NAME_PARAM.to_string(),
+        FluidParamValue::Text(name.to_string()),
+    );
+    if let Some(x) = concentration {
+        params.insert(
+            INCOMP_CONCENTRATION_PARAM.to_string(),
+            FluidParamValue::Number(x),
+        );
+    }
+    FluidSpec {
+        model: FluidModelKind::IncompCoolant,
+        preset: None,
+        params: Some(params),
+    }
+}
+
+/// One row of the coolant picker.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CoolantRow {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// `None` for a pure fluid.
+    pub basis: Option<&'static str>,
+    pub t_range: (f64, f64),
+    pub x_range: Option<(f64, f64)>,
+}
+
+impl CoolantRow {
+    /// `"mass fraction 0–0.6"` / `"pure"`, the picker's range hint.
+    pub fn concentration_hint(&self) -> String {
+        match (self.basis, self.x_range) {
+            (Some(b), Some((lo, hi))) => format!(
+                "{b} {}–{}",
+                crate::state::units::format_number(lo),
+                crate::state::units::format_number(hi)
+            ),
+            _ => "pure fluid".to_string(),
+        }
+    }
+}
+
+/// The INCOMP coolants matching `query` (case-insensitive substring of the
+/// name or the description; empty matches all), solutions first, then pure
+/// heat-transfer fluids, each alphabetical.  CoolProp's `Example*` entries
+/// are hidden.
+pub fn coolant_rows(query: &str) -> Vec<CoolantRow> {
+    let q = query.trim().to_lowercase();
+    let mut rows: Vec<CoolantRow> = incomp_coolant_catalogue()
+        .filter(|e| {
+            q.is_empty()
+                || e.name.to_lowercase().contains(&q)
+                || e.description.to_lowercase().contains(&q)
+        })
+        .map(|e| {
+            let pure = e.basis.as_str() == "pure";
+            CoolantRow {
+                name: e.name,
+                description: e.description,
+                basis: (!pure).then(|| basis_label(e.basis)),
+                t_range: (e.t_min, e.t_max),
+                x_range: (!pure).then_some((e.x_min, e.x_max)),
+            }
+        })
+        .collect();
+    rows.sort_by_key(|r| (r.basis.is_none(), r.name));
+    rows
+}
+
+/// The library row of a spec's `fluidName` (any CoolProp spelling).
+pub fn coolant_row_of(spec: &FluidSpec) -> Option<CoolantRow> {
+    let name = spec.params.as_ref()?.get(INCOMP_NAME_PARAM)?.as_text()?;
+    let base = name.strip_prefix("INCOMP::").unwrap_or(name);
+    let base = base.split(['[', '-']).next().unwrap_or(base);
+    coolant_rows("").into_iter().find(|r| r.name == base)
+}
+
+/// The spec after picking `row`: a pure fluid drops its concentration; a
+/// solution keeps the current one when it is inside the new fit range,
+/// otherwise starts from the default 0.4 or the middle of the range.
+pub fn pick_coolant(spec: &FluidSpec, row: &CoolantRow) -> FluidSpec {
+    let Some((lo, hi)) = row.x_range else {
+        return coolant_spec(row.name, None);
+    };
+    let current = spec
+        .params
+        .as_ref()
+        .and_then(|p| p.get(INCOMP_CONCENTRATION_PARAM))
+        .and_then(FluidParamValue::as_number);
+    let inside = |x: f64| x >= lo && x <= hi;
+    let x = match current {
+        Some(x) if inside(x) => x,
+        _ if inside(DEFAULT_COOLANT.1) => DEFAULT_COOLANT.1,
+        _ => 0.5 * (lo + hi),
+    };
+    coolant_spec(row.name, Some(x))
+}
+
+/// Validation messages of an `incompCoolant` spec for the Setup card
+/// (the same text `validate_network` reports, without the fluid label).
+pub fn coolant_spec_issues(spec: &FluidSpec) -> Vec<String> {
+    incomp_spec_errors(spec, None)
+        .into_iter()
+        .map(|m| {
+            m.strip_prefix("Default fluid: ")
+                .map(str::to_string)
+                .unwrap_or(m)
+        })
+        .collect()
 }

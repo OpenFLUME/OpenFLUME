@@ -5,8 +5,8 @@ use openflume_core::fluids::catalogue::{
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidSpec};
 
 use crate::state::fluids_ui::{
-    fluid_param_defs, fluid_spec_label, model_preset, next_named_fluid_name, preset_params,
-    spec_for_model,
+    coolant_row_of, coolant_rows, coolant_spec_issues, fluid_param_defs, fluid_spec_label,
+    model_preset, next_named_fluid_name, pick_coolant, preset_params, spec_for_model,
 };
 use crate::state::store::Store;
 use crate::state::units::format_number;
@@ -74,6 +74,10 @@ fn card(ui: &mut Ui, store: &mut Store, t: Target) {
             (FluidModelKind::IdealGas, "Ideal Gas"),
             (FluidModelKind::ExpandableLiquid, "Expandable Liquid"),
             (FluidModelKind::RealFluid, "Real fluid (CoolProp)"),
+            (
+                FluidModelKind::IncompCoolant,
+                "Incompressible coolant (CoolProp INCOMP)",
+            ),
         ];
         if let Some(m) = select(
             ui,
@@ -87,6 +91,8 @@ fn card(ui: &mut Ui, store: &mut Store, t: Target) {
         }
         if spec.model == FluidModelKind::RealFluid {
             real_fluid(ui, store, &t, &key, &spec);
+        } else if spec.model == FluidModelKind::IncompCoolant {
+            incomp_coolant(ui, store, &t, &key, &spec);
         } else {
             analytic(ui, store, &t, &key, &spec);
         }
@@ -265,6 +271,106 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
             ui,
             "This fluid has no built-in viscosity / conductivity model; declare external transport or choose another fluid.",
         );
+    }
+}
+
+/// The INCOMP coolant picker: search over names and descriptions, the
+/// "Incompressible coolants" list (solutions, then pure heat-transfer
+/// fluids) with basis and T range, the concentration with its basis and
+/// range, and the spec's validation messages.
+fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
+    let current = coolant_row_of(spec);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Coolant").small().color(theme::TEXT_2));
+        ui.label(RichText::new(fluid_spec_label(spec)).strong());
+    });
+    if let Some(row) = &current {
+        widgets::hint(
+            ui,
+            &format!(
+                "{} · T {}–{} K",
+                row.description,
+                format_number(row.t_range.0),
+                format_number(row.t_range.1)
+            ),
+        );
+    }
+    let search_id = Id::new(("coolant-search", key));
+    let mut search: String = ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
+    ui.add(
+        TextEdit::singleline(&mut search)
+            .hint_text("Search coolants (MEG, glycol, Therminol…)")
+            .desired_width(220.0),
+    );
+    ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
+    let rows = coolant_rows(&search);
+    let mut pick = None;
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .id_salt(("coolant-list", key))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(format!("Incompressible coolants ({})", rows.len()))
+                    .size(10.0)
+                    .color(theme::TEXT_3),
+            );
+            let mut pure_header = false;
+            for row in &rows {
+                if row.basis.is_none() && !pure_header {
+                    pure_header = true;
+                    ui.label(
+                        RichText::new("Pure heat-transfer fluids")
+                            .size(10.0)
+                            .color(theme::TEXT_3),
+                    );
+                }
+                let selected = current.as_ref().is_some_and(|c| c.name == row.name);
+                let text = format!("{} — {}", row.name, row.description);
+                if ui
+                    .selectable_label(selected, text)
+                    .on_hover_text(format!(
+                        "{}; T {}–{} K",
+                        row.concentration_hint(),
+                        format_number(row.t_range.0),
+                        format_number(row.t_range.1)
+                    ))
+                    .clicked()
+                {
+                    pick = Some(row.clone());
+                }
+            }
+        });
+    if let Some(row) = pick {
+        set_spec(store, t, pick_coolant(spec, &row));
+        return;
+    }
+    if let Some(row) = current.as_ref().filter(|r| r.x_range.is_some()) {
+        let cur = spec
+            .params
+            .as_ref()
+            .and_then(|p| p.get("concentration"))
+            .and_then(FluidParamValue::as_number);
+        let label = format!("Concentration ({})", row.basis.unwrap_or("fraction"));
+        if let Some(Some(v)) = plain_number(
+            ui,
+            Id::new(("coolant-x", key)),
+            &label,
+            cur,
+            &row.concentration_hint(),
+        ) {
+            let mut next = spec.clone();
+            next.params
+                .get_or_insert_with(Default::default)
+                .insert("concentration".into(), FluidParamValue::Number(v));
+            set_spec(store, t, next);
+        }
+        widgets::hint(
+            ui,
+            &format!("Fraction, not percent: {}", row.concentration_hint()),
+        );
+    }
+    for issue in coolant_spec_issues(spec) {
+        widgets::error_line(ui, &issue);
     }
 }
 
