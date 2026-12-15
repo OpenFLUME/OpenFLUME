@@ -6,7 +6,7 @@
 //! `-ffp-contract=on`, so every `a * b + c` inside one C expression became a
 //! fused multiply-add.  The ports below reproduce that: they follow V8 14.6
 //! (Node 26) statement by statement and write each contracted operation as
-//! [`fma`] (clang fuses the left operand of `+`/`-` if it is a product, else
+//! `fma` (clang fuses the left operand of `+`/`-` if it is a product, else
 //! the right one; nothing is fused across statements).  `fma` is exactly
 //! rounded, so the results are the same on every target, and they match
 //! Node's `Math.*` bit for bit on 2·10⁶ arguments per function

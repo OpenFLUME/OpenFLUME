@@ -14,7 +14,7 @@
 //! * **C family** (this module, used by `openflume-heos`): what CoolProp
 //!   evaluates in the `coolprop-wasm` reference build, i.e. emscripten's musl
 //!   libm.  `exp`, `ln` and `pow` are musl's Arm optimized-routines, ported
-//!   bit for bit on their non-FMA paths ([`musl`]); the other functions are
+//!   bit for bit on their non-FMA paths (`math/musl.rs`); the other functions are
 //!   the `libm` crate, itself a Rust port of musl.
 //! * **JavaScript family** ([`js`], re-exported as `openflume_core::math` and
 //!   used by core and validation): V8's `Math.*` as Node on macOS arm64
