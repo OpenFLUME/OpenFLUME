@@ -134,6 +134,20 @@ class SteadyResult(_Result):
     def residual(self) -> float:
         return float(self.raw.get("residual", float("nan")))
 
+    @property
+    def energy_closure(self) -> dict[str, Any] | None:
+        """Energy closure of the steady state (``raw["energyClosure"]``).
+
+        ``globalW`` and ``worstNodeW`` [W] are the global and the worst nodal
+        energy imbalance (``worstNode`` names the node); ``globalRelative`` and
+        ``worstNodeRelative`` divide them by ``scaleW``, the network's energy
+        throughput [W]; ``bound`` is the relative bound a converged result is
+        held to (a ``warnings`` entry says when it is missed). None when the
+        result does not carry it.
+        """
+        closure = self.raw.get("energyClosure")
+        return dict(closure) if closure is not None else None
+
     def _frame(self, table: str) -> pd.DataFrame:
         pd = _require_pandas()
         rows = {

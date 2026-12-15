@@ -50,7 +50,9 @@ use openflume_core::diagnostics::{
 use openflume_core::fluid_assignment::set_real_fluid_backend;
 use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
 use serde_json::Value;
-use support::golden::{GoldenCase, compare, load_case, run_case, truncate_samples};
+use support::golden::{
+    GoldenCase, compare, load_case, run_case, take_energy_closure, truncate_samples,
+};
 
 /// Per-case expectation.
 #[derive(Clone, Copy)]
@@ -112,8 +114,13 @@ fn solve(case: &GoldenCase, backend: PropertyBackend) -> (Value, f64, TabularBac
 fn check(kind: &str, id: &str, e: Expect) {
     assert_eq!(DEFAULT_REAL_FLUID_BACKEND, PropertyBackend::Tabular);
     let case = load_case(kind, id);
-    let (heos, heos_ms, heos_diag) = solve(&case, PropertyBackend::Heos);
-    let (tab, tab_ms, diag) = solve(&case, PropertyBackend::Tabular);
+    let (mut heos, heos_ms, heos_diag) = solve(&case, PropertyBackend::Heos);
+    let (mut tab, tab_ms, diag) = solve(&case, PropertyBackend::Tabular);
+    // The steady energy closure is a residual (W of imbalance at round-off
+    // of a converged balance), so the two backends' values are not compared;
+    // each is asserted within its bound instead.
+    take_energy_closure(&format!("{id} (heos)"), &mut heos);
+    take_energy_closure(&format!("{id} (tabular)"), &mut tab);
     assert!(heos_diag.is_empty(), "{id}: HEOS solve used the tables");
     if let Ok(dir) = std::env::var("TABVSHEOS_DUMP") {
         for (tag, r) in [("heos", &heos), ("tabular", &tab)] {

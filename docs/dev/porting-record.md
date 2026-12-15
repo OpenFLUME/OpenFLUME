@@ -318,6 +318,30 @@ verbatim where tests match them); test hooks replace `vi.mock` (`solver::step::s
 `solver::props::set_fabricate_next_last_resort`); `FN_DEBUG_OUTER` env var mirrors the TS debug print; additive schema
 fields (`NodeStateProperties.cv`, `TransientNodeResult.phase`) and `fluid_assignment::{named, set_named}`.
 
+**Steady soft-convergence exit gated on energy closure** (deliberate deviation, 0.5.0;
+`solver::energy_closure`, docs/solver-convergence.md §3.4). The TS steady outer loop accepted a real-fluid iterate
+(dome-capable fluid, no node in the dome, outer ≥ 5) once the inner residual was < 10·tol and the per-outer Δh <
+10⁴·fluid_tol. That bounds the per-outer change, not the remaining error of the geometrically converging energy
+sweep (≈ Δh/(1 − ρ)), so a closed loop could be certified with ~1 % energy imbalance. The Rust solver accepts that exit
+only when the candidate closes its steady energy rows, global and every node, within 1e-4 of the network's energy
+throughput S (Σ ṁ|h_up − h| over node inflows + Σ |heat rates|; offset-free, floor 1 W); otherwise it iterates on to
+the strict bar or the cap. Transient steps keep the TS rule. Every steady result reports `energyClosure`, and a
+converged result above the bound (any exit) gets a `warnings` entry. Measured before → after (HEOS; tabular identical
+to 1e-7):
+
+| case | soft exit before | closure (worst of global / node) before → after | outers before → after | result change |
+| ---- | ---------------- | ----------------------------------------------- | --------------------- | ------------- |
+| `spacecraft-radiator-panel-ammonia-loop-heat-pipe` (example, TS golden) | yes, outer 6 | 1.63e-5 → 1.63e-5 | 6 → 6 | none (bit identical) |
+| every other shipped steady example and steady golden builder (17) | no | ≤ 2.0e-6 (strict bar) | unchanged | none |
+| glycol loop with HEOS water (test `steady_energy_closure.rs`) | yes, outer 13 | 2.2e-3 (43.8 W at the suction) → 8.8e-5 (1.76 W) | 13 → 33 | loop T +0.114 K (TS state 0.119 K below the settled one; now 4.8 mK) |
+| R21 wall-heated tube, N = 100 (`external_transport_validation.rs`) | yes, outer 9 | 2.2e-4 → 4.8e-5 | 10 → 11 | within the test's tolerance |
+
+No TypeScript golden changes, so no golden exemption was needed: the only golden case that takes the soft exit already
+closes 6× inside the bound. Across the whole core test suite (scientific tier) the 190 steady solves certified by the
+strict bar close to at most 2.0e-6 of S (GFSSP benchmark C, analytic; real-fluid ≤ 6.5e-7), which is what places the
+bound: 50× above every strict-bar closure, 20× below the loop defect. The strict bar on the water loop would take 70
+outers to close to 2.3e-7.
+
 **Performance** (table above, wall time of the solve): the Rust solvers are 1.6×–109× faster than the TS
 `wallTimeMs` (median ≈ 3.9×; e.g. `lox-rp-1-thruster-combustor` 651 ms vs 4768 ms, `cryogenic-line-cooldown`
 2.7 s vs 16.7 s, `lox-rp-1-thruster-transient-startup` 7.9 s vs 64.1 s).

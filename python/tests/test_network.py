@@ -48,6 +48,12 @@ def test_glycol_loop_runs_and_its_coolant_is_assignable():
     pg = of.Fluid.coolant("MPG", 0.4)
     h = {n: pg.enthalpy(result.node(n)["pressure"], result.node(n)["temperature"]) for n in ("discharge", "plate")}
     assert result.branch("pump")["mdot"] * (h["plate"] - h["discharge"]) == pytest.approx(5000.0, rel=1e-5)
+    # The solver's own energy closure: within its bound, against a throughput of ~4 x 5 kW.
+    closure = result.energy_closure
+    assert closure is not None and closure["bound"] == 1e-4
+    assert closure["globalRelative"] <= closure["bound"]
+    assert closure["worstNodeRelative"] <= closure["bound"]
+    assert closure["scaleW"] == pytest.approx(20_000.0, rel=1e-2)
     # Swap in 30 % ethylene glycol by path, and by assigning the spec dict.
     meg = net.assign({"fluid.params.fluidName": "MEG", "fluid.params.concentration": 0.3})
     assert meg.validate() == []

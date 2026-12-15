@@ -67,7 +67,8 @@ fn is_scalar(value: &Value) -> bool {
 
 /// CSV of a result.
 ///
-/// * Steady: long form, one row per scalar — `kind,id,quantity,value`.
+/// * Steady: long form, one row per scalar — `kind,id,quantity,value`
+///   (the energy closure as `result,energyClosure,<field>,<value>`).
 /// * Transient: wide form, one row per accepted step — `time` plus one
 ///   column `kind.id.quantity` for every per-step history.
 ///
@@ -97,6 +98,20 @@ pub fn to_csv(solution: &Solution) -> String {
                                 csv_cell(v)
                             );
                         }
+                    }
+                }
+            }
+            // Result-level scalars of the energy closure, one row each, under
+            // kind `result`.
+            if let Some(Value::Object(fields)) = value.get("energyClosure") {
+                for (quantity, v) in fields {
+                    if is_scalar(v) {
+                        let _ = writeln!(
+                            out,
+                            "result,energyClosure,{},{}",
+                            csv_field(quantity),
+                            csv_cell(v)
+                        );
                     }
                 }
             }
@@ -184,6 +199,19 @@ pub fn to_summary(solution: &Solution) -> String {
                 r.iterations,
                 r.residual
             );
+            if let Some(c) = &r.energy_closure {
+                let _ = writeln!(
+                    out,
+                    "energy closure: global {:.3e} W ({:.2e}), worst node {} {:.3e} W ({:.2e}) of {:.4e} W throughput; bound {:.0e}",
+                    c.global_w,
+                    c.global_relative,
+                    c.worst_node.as_deref().unwrap_or("-"),
+                    c.worst_node_w,
+                    c.worst_node_relative,
+                    c.scale_w,
+                    c.bound,
+                );
+            }
         }
         Solution::Transient(r) => {
             let steps = r.times.len().saturating_sub(1);
