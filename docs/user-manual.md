@@ -1526,7 +1526,7 @@ equations of state:
   0.3–1.1 µs against 4–40 µs for a Helmholtz flash. Outside the near-critical
   band the tables reproduce HEOS to about 1e-7 relative in temperature and
   density and 1e-6 in $c_p$, $\mu$ and $k$ (measured per fluid in
-  [`docs/dev/tabular-backend.md`](dev/tabular-backend.md)). States the tables
+  `docs/dev/tabular-backend.md`). States the tables
   do not serve are answered by HEOS itself and counted: the near-critical band
   ($0.95\,P_{sat,max} \le P \le 1.05\,P_c$ around the critical enthalpy),
   cells HEOS cannot compute, states within a hair of the saturation curve, and

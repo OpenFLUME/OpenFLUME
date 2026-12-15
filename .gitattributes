@@ -1,0 +1,9 @@
+# Check out text with LF on every platform: tests and the report generator
+# embed and hash committed files (include_str!), so a Windows CRLF checkout
+# would change results and hashes.
+* text=auto eol=lf
+
+# Digitized experimental data is pinned byte for byte by
+# EXPERIMENTAL_SOURCE_HASH_SHA256 (some MRS tables were transcribed with CRLF).
+# Never convert it.
+validation/data/** -text
