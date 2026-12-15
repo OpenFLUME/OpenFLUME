@@ -238,9 +238,10 @@ pub fn incomp_coolant_catalogue() -> impl Iterator<Item = &'static IncompCatalog
     incomp_catalogue().iter().filter(|e| !e.example)
 }
 
-/// Up to `n` library names closest to `name` (case-insensitive edit
-/// distance; names containing `name` as a substring first), for "did you
-/// mean" messages.  CoolProp names are case-sensitive, so a case-only
+/// Up to `n` library names closest to `name`, for "did you mean" messages:
+/// names containing `name` (case-insensitive) first, then fluids whose
+/// description mentions it ("Propylene" → the propylene glycols), then by
+/// edit distance.  CoolProp names are case-sensitive, so a case-only
 /// mismatch is reported, not accepted.
 pub fn suggest_incomp_names(name: &str, n: usize) -> Vec<&'static str> {
     let q = name.strip_prefix("INCOMP::").unwrap_or(name).to_lowercase();
@@ -249,8 +250,10 @@ pub fn suggest_incomp_names(name: &str, n: usize) -> Vec<&'static str> {
             let cand = e.name.to_lowercase();
             let d = if !q.is_empty() && (cand.contains(&q) || q.contains(&cand)) {
                 0
+            } else if q.len() >= 3 && e.description.to_lowercase().contains(&q) {
+                1
             } else {
-                1 + levenshtein(&q, &cand)
+                2 + levenshtein(&q, &cand)
             };
             (d, e.name)
         })

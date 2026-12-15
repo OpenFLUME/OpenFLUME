@@ -720,7 +720,7 @@ a different model; see Appendix C.
 | ------------------ | -------- | --------------------------------------------------------------- |
 | `meta`             | yes      | `name` and `version` (must be `2`)                              |
 | `settings`         | yes      | Mode, tolerances, time stepping, solver strategy (section 3.11) |
-| `fluid`            | yes      | Default equation of state for the network                       |
+| `fluid`            | yes      | Default equation of state for the network (section 4.2)         |
 | `fluids`           | no       | Named additional fluids as isolated continua                    |
 | `nodes`            | yes      | Fluid nodes, at least one, at least one of them a boundary      |
 | `branches`         | yes      | Fluid branches, at least one                                    |
@@ -942,6 +942,12 @@ through a solid wall, using convection conductors on opposite faces. EOS
 _classes_ may differ between continua (an `idealGas` hot side with a
 `realFluid` coolant is the canonical regenerative-cooling case): since unlike
 fluids never share an equation, the solver dispatches property access per node.
+
+Each spec is the `{ model, preset?, params? }` object of section 4.2, written
+as the same JSON in a `.fn` file, for example
+`fluid: {"model":"incompCoolant","params":{"fluidName":"MPG","concentration":0.4}}`
+for 40 % propylene glycol–water. Decoding rejects unknown fields of the spec
+itself and unknown `model` names.
 
 `species` enables multi-species advective transport with optional Arrhenius
 chemistry. It requires the `idealGas` model and transient mode, and is rejected
@@ -1433,11 +1439,14 @@ method.
 | `idealGas`         | $\rho = P/(RT)$                                    | $h = c_p T$                 | Custom `R`, `gamma`, `mu`, `cp` for He, CO₂, …; `air` preset                                                     |
 | `expandableLiquid` | $\rho(T) = \rho_0\left[1 - \beta (T - T_0)\right]$ | $h = c_p T$                 | Enables buoyancy loops; `waterExpandable` preset uses $\rho_0 = 998$, $\beta = 2.07\times10^{-4}$, $T_0 = 293$ K |
 | `realFluid`        | CoolProp $\rho(P,T)$                               | CoolProp $h(P,T)$, $u(P,T)$ | NIST-grade $\mu$, $c_p$, $c_v$; two-phase by HEM                                                                 |
+| `incompCoolant`    | CoolProp INCOMP fit $\rho(T, x)$                   | $h(T, P)$ of the fits       | Heat-transfer fluids and aqueous solutions (glycols, brines); $\mu$, $c_p$, $k$ fits in $T$; liquid only        |
 
 A fluid spec is `{ model, preset?, params? }`. `preset` is a quick-select for
 the analytic models — `water`, `air`, or `waterExpandable` — and is not used by
 `realFluid`. `params` supplies the constants of the chosen model; every key is
-optional, keys not recognized by a model are ignored, and a matching `preset`
+optional (except the names and concentration of `realFluid` and
+`incompCoolant`), keys not recognized by a model are ignored (`incompCoolant`
+rejects them), and a matching `preset`
 short-circuits `params` entirely.
 
 | Model              | `params` keys                    | Meaning                                                                                                                            |
@@ -1446,10 +1455,48 @@ short-circuits `params` entirely.
 | `idealGas`         | `R`, `gamma`, `mu`, `cp`         | Specific gas constant J/(kg·K), ratio of specific heats, viscosity Pa·s, specific heat J/(kg·K) — this is how helium or CO₂ is set |
 | `expandableLiquid` | `rho0`, `beta`, `T0`, `mu`, `cp` | Reference density kg/m³ at reference temperature `T0` K, volumetric expansion coefficient 1/K, viscosity, specific heat            |
 | `realFluid`        | `fluidName`                      | Canonical CoolProp HEOS name or unambiguous alias; everything else comes from the equation of state                                |
+| `incompCoolant`    | `fluidName`, `concentration`     | CoolProp INCOMP library name (`MEG`, `MPG`, `T66`, …; `INCOMP::` prefix optional) and, for a solution, its fraction in the fluid's basis |
 
 `fluidName` is the only way a real fluid is selected — there is no `realFluid`
 preset — and it is resolved through the alias canonicalization described in
 [`docs/fluid-catalogue.md`](fluid-catalogue.md).
+
+**Incompressible coolants (`incompCoolant`).** The 120 non-example fluids
+of CoolProp's incompressible library (`openflume fluids list --incomp`):
+pure heat-transfer fluids such as Therminol 66 (`T66`) or Syltherm 800
+(`S800`), and binary solutions such as ethylene or propylene glycol–water
+(`MEG`, `MPG`, `AEG`, `APG`), brines and alcohol–water. Every property is a
+CoolProp fit in temperature and, for a solution, concentration $x$; density
+does not depend on pressure, and
+$h(T,P) = \int c\,dT + P\,(1/\rho)\left(1 + (T/\rho)\,\partial\rho/\partial T\right)$,
+$u = h - P/\rho$, $c_v = c_p$ (reference $h = s = 0$ at 293.15 K and
+101325 Pa at the fluid's own concentration, so enthalpies of different
+concentrations are not on a common scale). The solver carries enthalpy for
+these nodes, as for a real fluid, but there is no saturation dome:
+
+```json
+"fluid": { "model": "incompCoolant", "params": { "fluidName": "MPG", "concentration": 0.4 } }
+```
+
+- `concentration` is a fraction (0.4 for 40 %) in the fluid's own basis —
+  mass fraction for the `M…` solutions, volume fraction for `AEG`, `APG`,
+  `AN`, `ZM` and the other commercial blends; the Setup panel and
+  `fluids list --incomp` show each fluid's basis and range. It is required for
+  a solution and rejected for a pure fluid. CoolProp's `"MPG-40%"` and
+  `"MPG[0.4]"` spellings are accepted in `fluidName` instead, but not
+  together with `concentration`. Other `params` keys are rejected.
+- The fits are not extrapolated. Validation rejects node and boundary
+  temperatures (including schedule points, and the 300 K default of a node
+  without one) outside $[T_\text{min}, T_\text{max}]$ or below the freezing
+  point of the solution, and pressures below the fluid's vapour pressure
+  where it has one (the liquid would boil). A temperature less than 2 K above
+  the freezing point is accepted with a warning (readiness checklist, CLI
+  `warning:`). During iterations, states are clamped into the fit box.
+- Transport: viscosity and conductivity come from the fits; the `Food…`
+  entries have no viscosity fit and run with $\mu = 0$ (warned). Convection
+  correlations accept `dittusBoelter` and `custom`; the boiling and chilldown
+  correlations, `cavitatingVenturi` and node `quality` need a real fluid.
+  There is no speed of sound.
 
 The real-fluid path evaluates properties through `openflume-heos`, a pure-Rust
 implementation of CoolProp's Helmholtz-energy (HEOS) backend with CoolProp's fluid

@@ -165,7 +165,7 @@ pub fn validate_external_transport(config: &ResolvedNetworkConfig) -> Vec<String
     errors
 }
 
-fn correlation_model_name(model: CorrelationModel) -> &'static str {
+pub(crate) fn correlation_model_name(model: CorrelationModel) -> &'static str {
     match model {
         CorrelationModel::DittusBoelter => "dittusBoelter",
         CorrelationModel::Miropolskii => "miropolskii",

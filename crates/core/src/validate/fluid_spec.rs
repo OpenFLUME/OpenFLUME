@@ -21,6 +21,9 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
         None => "Default fluid".to_string(),
         Some(n) => format!("Named fluid \"{n}\""),
     };
+    if spec.model == FluidModelKind::IncompCoolant {
+        return super::incomp::incomp_spec_errors(spec, named);
+    }
     if spec.model != FluidModelKind::RealFluid {
         return errors;
     }

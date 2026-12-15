@@ -424,6 +424,9 @@ fn prepare(args: &ModelArgs) -> Result<(NetworkConfig, Vec<String>), Failure> {
 fn model_warnings(config: &NetworkConfig) -> Vec<String> {
     transport_model_warnings(config)
         .into_iter()
+        .chain(openflume_core::validate::incomp::incomp_coolant_warnings(
+            config,
+        ))
         .map(|w| w.message)
         .collect()
 }

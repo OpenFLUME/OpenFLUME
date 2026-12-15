@@ -10,6 +10,7 @@
 //! | --------------------- | --------------------------------------------------------- |
 //! | [`fluid_spec`]        | default + named fluid model / catalogue checks            |
 //! | [`nodes`]             | fluid-node ids, groups, boundary completeness             |
+//! | [`incomp`]            | `incompCoolant` spec and node states inside the fits      |
 //! | [`solid_nodes`]       | solid/ambient node ids and transient requirements         |
 //! | [`species`]           | species/chemistry arrays and reaction checks              |
 //! | [`transient_settings`]| `settings.dt` / `adaptive` / `endTime`                    |
@@ -52,6 +53,7 @@ pub mod controllers;
 pub mod expressions;
 pub mod external_transport;
 pub mod fluid_spec;
+pub mod incomp;
 pub mod junctions;
 pub mod logic;
 pub mod nodes;
@@ -114,6 +116,7 @@ pub fn validate_resolved_network(config: &ResolvedNetworkConfig) -> Vec<String> 
         group_ids,
     } = nodes::validate_nodes(config);
     errors.extend(node_errors);
+    errors.extend(incomp::validate_incomp_nodes(config));
 
     let solid_nodes::SolidNodeValidation {
         errors: solid_errors,
