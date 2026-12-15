@@ -24,6 +24,7 @@
 
 mod support;
 
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::schema::TransientResult;
 use std::sync::OnceLock;
 use support::corr::live;

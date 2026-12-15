@@ -144,8 +144,8 @@ pub fn preset_params(
     model: FluidModelKind,
     preset: Option<FluidPreset>,
 ) -> Vec<(&'static str, &'static str, f64)> {
-    use openflume_core::fluids::FluidModel;
     use openflume_core::fluids::analytic::{ExpandableLiquid, IdealGas, IncompressibleLiquid};
+    use openflume_core::fluids::{FluidModel, FluidModelExt};
     let cp = |m: &dyn FluidModel| m.cp(101325.0, 293.0).unwrap_or(f64::NAN);
     match (model, preset) {
         (FluidModelKind::Incompressible, Some(FluidPreset::Water)) => {

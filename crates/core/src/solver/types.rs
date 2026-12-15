@@ -269,7 +269,7 @@ pub struct SolverContext {
     /// realFluid.  Gates the global numerics strategy — extended transient
     /// [P, ṁ, h] system, PTC, trust region — conservatively for the whole
     /// network; per-node property access and state publishing dispatch on
-    /// `as_real()` instead.
+    /// the node fluid's `capabilities()` instead.
     pub is_real_fluid: bool,
     pub has_species: bool,
     /// settings.momentumFlux.

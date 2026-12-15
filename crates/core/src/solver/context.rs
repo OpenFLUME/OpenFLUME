@@ -25,7 +25,7 @@ use crate::correlations::{
 };
 use crate::fluid_assignment::{FluidAssignmentMaps, create_fluid_assignment};
 use crate::fluid_front::FluidFrontSharedState;
-use crate::fluids::{IdealGasMixture, MassFractions, create_fluid_model};
+use crate::fluids::{FluidModelExt, IdealGasMixture, MassFractions, create_fluid_model};
 use crate::logic_runtime::{LogicStateScope, StateRecord};
 use crate::param_bindings::resolve_network_parameters_or_err;
 use crate::schema::{
@@ -686,7 +686,7 @@ pub fn create_initial_state(
     for (i, node) in config.nodes.iter().enumerate() {
         let p = node.pressure.resolved().unwrap_or(1e5);
         let fluid = &ctx.node_fluid[i];
-        if fluid.as_real().is_some() {
+        if fluid.capabilities().enthalpy_state {
             let (h, t, ph);
             if let Some(q) = node.quality {
                 h = fluid.enthalpy_pq(p, q)?;
@@ -743,8 +743,9 @@ pub fn create_initial_state(
                 node_mu[i] = mix.viscosity_mix(p, t, &y);
                 node_y[i] = Some(Arc::new(y));
             } else {
-                node_rho[i] = fluid.density(p, t)?;
-                node_mu[i] = fluid.viscosity(p, t)?;
+                let pt = fluid.state_pt(p, t)?;
+                node_rho[i] = pt.rho;
+                node_mu[i] = pt.mu;
             }
         }
     }

@@ -26,7 +26,7 @@ use super::types::{
 };
 use crate::dar_hartwig::darr_hartwig_wet_temperature;
 use crate::diagnostics::record_tt_wf_evaluation;
-use crate::fluids::{FluidResult, RealFluidApi};
+use crate::fluids::{FluidModel, FluidModelExt, FluidResult};
 use crate::schema::CorrelationModel;
 use crate::tt_wf::{
     TTWF_INITIAL_STATE, TtWfEvaluateArgs, TtWfInvalidInput, TtWfOutcome, TtWfParamsPartial,
@@ -73,7 +73,7 @@ fn invalid(reason: impl Into<String>) -> TtWfInvalidInput {
 /// into the solver and never returns a non-finite flux/h: any property failure
 /// or invalid input comes back as `Err` (caller substitutes the fallback h
 /// floor and counts it).
-pub fn tt_wf_heat_flux(fluid: &dyn RealFluidApi, args: &TtWfHeatFluxArgs<'_>) -> TtWfOutcome {
+pub fn tt_wf_heat_flux(fluid: &dyn FluidModel, args: &TtWfHeatFluxArgs<'_>) -> TtWfOutcome {
     let bundle = match assemble_dh_sat_bundle(fluid, args.p) {
         Ok(Some(b)) => b,
         Ok(None) => return Err(invalid("saturation property failure")),
@@ -143,7 +143,7 @@ pub fn evaluate_tt_wf_conductor(
     ctx: &CorrelationCtx,
     cond: &CorrelationConductor,
     state: &CorrelationState,
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     shared: &TtWfSharedState,
     accepted: TtWfState,
     z_qf: f64,
@@ -309,9 +309,10 @@ fn update_tt_wf_states_inner(
         } else {
             &cond.to
         };
-        let Some(fluid) = conductor_fluid(ctx, fluid_node_id).as_real() else {
+        let fluid = conductor_fluid(ctx, fluid_node_id);
+        if !fluid.capabilities().saturation {
             continue; // analytic node: no ttWf state
-        };
+        }
 
         let Some(dt) = dt else {
             // ── t = 0 memoryless initialization (no counters: not a step) ──
@@ -332,7 +333,7 @@ fn update_tt_wf_states_inner(
                 let flow_area = corr.flow_area.unwrap_or((PI / 4.0) * d * d);
                 let g = mass_flux_at_node(fluid_node_id, &ctx.branches, &state.mdots) / flow_area;
                 let t_wet = (|| {
-                    let sat = fluid.saturation_properties(p).ok()?;
+                    let sat = fluid.saturation(p).ok()?;
                     let sigma = fluid.surface_tension(p).ok()?;
                     Some(
                         darr_hartwig_wet_temperature(

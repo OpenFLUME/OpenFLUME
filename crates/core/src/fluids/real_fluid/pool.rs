@@ -1,5 +1,5 @@
-//! Pool of mutable [`HeosState`]s shared by the operations of one
-//! [`RealFluid`](super::RealFluid).
+//! Pool of mutable EOS states ([`EosState`]) shared by the operations of one
+//! [`EosFluid`](super::EosFluid).
 //!
 //! The TypeScript model keeps ONE cached `AbstractState` per fluid and
 //! repositions it for every call; that is fast but only valid single-threaded
@@ -7,23 +7,30 @@
 //! operation checks a state out for its duration and returns it afterwards,
 //! so concurrent callers never serialize on a flash — the pool lock is held
 //! only for the push/pop — and an operation's state can never be repositioned
-//! under it.  A [`HeosState`] carries no result from one `update` to the next
+//! under it.  An [`EosState`] carries no result from one `update` to the next
 //! (`update` clears it first; verified bit-for-bit by
 //! `tests/real_fluid_threads.rs`), so a pooled state is interchangeable with a
 //! fresh one and results are independent of the pool's history.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use openflume_heos::{Fluid, HeosState};
+use super::eos_state::EosState;
 
 /// States kept for reuse.  More than the number of concurrent callers only
 /// costs memory; fewer only costs an allocation per surplus caller.
 const POOL_CAPACITY: usize = 32;
 
-#[derive(Debug)]
-pub(super) struct StatePool {
-    fluid: Arc<Fluid>,
-    free: Mutex<Vec<HeosState>>,
+pub(super) struct StatePool<S: EosState> {
+    fluid: Arc<S::Source>,
+    free: Mutex<Vec<S>>,
+}
+
+impl<S: EosState> std::fmt::Debug for StatePool<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StatePool")
+            .field("fluid", &self.fluid)
+            .finish_non_exhaustive()
+    }
 }
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -32,22 +39,22 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-impl StatePool {
-    pub(super) fn new(fluid: Arc<Fluid>) -> Self {
+impl<S: EosState> StatePool<S> {
+    pub(super) fn new(fluid: Arc<S::Source>) -> Self {
         Self {
             fluid,
             free: Mutex::new(Vec::new()),
         }
     }
 
-    pub(super) fn fluid(&self) -> &Arc<Fluid> {
+    pub(super) fn fluid(&self) -> &Arc<S::Source> {
         &self.fluid
     }
 
-    pub(super) fn take(&self) -> PooledState<'_> {
+    pub(super) fn take(&self) -> PooledState<'_, S> {
         let state = lock(&self.free)
             .pop()
-            .unwrap_or_else(|| HeosState::new(self.fluid.clone()));
+            .unwrap_or_else(|| S::new(self.fluid.clone()));
         PooledState {
             pool: self,
             state: Some(state),
@@ -60,34 +67,34 @@ impl StatePool {
 }
 
 /// A checked-out state; returned to the pool on drop.
-pub(super) struct PooledState<'a> {
-    pool: &'a StatePool,
-    state: Option<HeosState>,
+pub(super) struct PooledState<'a, S: EosState> {
+    pool: &'a StatePool<S>,
+    state: Option<S>,
 }
 
-impl PooledState<'_> {
+impl<S: EosState> PooledState<'_, S> {
     /// Replace the state with a brand-new one (`getFreshState`): the recovery
     /// for a state an unrecoverable EOS failure may have left corrupted.  The
     /// old state is dropped, never returned to the pool.
     pub(super) fn replace_fresh(&mut self) {
-        self.state = Some(HeosState::new(self.pool.fluid.clone()));
+        self.state = Some(S::new(self.pool.fluid.clone()));
     }
 }
 
-impl std::ops::Deref for PooledState<'_> {
-    type Target = HeosState;
-    fn deref(&self) -> &HeosState {
+impl<S: EosState> std::ops::Deref for PooledState<'_, S> {
+    type Target = S;
+    fn deref(&self) -> &S {
         self.state.as_ref().expect("state present until drop")
     }
 }
 
-impl std::ops::DerefMut for PooledState<'_> {
-    fn deref_mut(&mut self) -> &mut HeosState {
+impl<S: EosState> std::ops::DerefMut for PooledState<'_, S> {
+    fn deref_mut(&mut self) -> &mut S {
         self.state.as_mut().expect("state present until drop")
     }
 }
 
-impl Drop for PooledState<'_> {
+impl<S: EosState> Drop for PooledState<'_, S> {
     fn drop(&mut self) {
         if let Some(state) = self.state.take() {
             let mut free = lock(&self.pool.free);

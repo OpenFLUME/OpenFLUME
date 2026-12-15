@@ -18,6 +18,7 @@ use super::step::{CancelToken, SolveStepResult, solve_state_step};
 use super::step_controls::steady_step_controls;
 use super::thermal::compute_conductor_heat_rate;
 use super::types::{SolverContext, SolverError, SolverResult, StepState};
+use crate::fluids::FluidModelExt;
 use crate::js_compat::js_number_to_string;
 use crate::logic_runtime::{
     LogicEventInfo, LogicRuntime, create_logic_runtime, logic_result_fields,

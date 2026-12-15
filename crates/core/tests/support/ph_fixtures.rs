@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 
 pub struct Fixture {
     pub name: &'static str,
@@ -37,7 +37,7 @@ pub fn fixtures() -> Vec<Fixture> {
         .iter()
         .map(|&(name, p, psc)| {
             let fluid = RealFluid::new(name).unwrap();
-            let sat = fluid.saturation_properties(p).unwrap();
+            let sat = fluid.saturation(p).unwrap();
             let tc = fluid.critical_temperature();
             // The (P, T) flash only FIXTURES the single-phase h targets; every
             // assertion is against our own state_ph / FDs of it.

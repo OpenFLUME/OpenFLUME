@@ -47,7 +47,9 @@ use super::types::{
 use crate::chemistry::make_chemistry_rhs;
 use crate::components::{BranchEnd, kinetic_end_area};
 use crate::diagnostics::get_solver_diagnostics;
-use crate::fluids::{FluidModel, FluidPhase, IdealGas, MassFractions, MixtureFluidModel};
+use crate::fluids::{
+    FluidModel, FluidModelExt, FluidPhase, IdealGas, MassFractions, MixtureFluidModel,
+};
 use crate::js_compat::{js_max, js_min, js_number_to_string, js_pow};
 use crate::perf::record_outer_cycle_short_circuit;
 use crate::schema::{ClosureFluidState, Globalization, JacobianKind, SteadySolverKind};
@@ -473,14 +475,14 @@ fn dome_exit_warm_start(ctx: &SolverContext, state: &StepState) -> SolverResult<
             continue;
         }
         let f = &ctx.node_fluid[node];
-        let Some(real) = f.as_real() else {
+        if !f.capabilities().saturation {
             continue;
-        };
+        }
         let p = state.node_p[node];
         if !(p > 0.0) || p >= DOME_EXIT_MAX_P_RATIO * f.critical_pressure() {
             continue;
         }
-        let sat = real.saturation_properties(p)?;
+        let sat = f.saturation(p)?;
         let x = match state.quality(node) {
             Some(q) => q,
             None => (state.h(node).unwrap_or(f64::NAN) - sat.hf) / (sat.hg - sat.hf),
@@ -572,9 +574,11 @@ fn update_segregated_real_fluid_node(
     let n_int = ctx.n_int;
     let n = &ctx.nodes[node];
     let fluid: &dyn FluidModel = &*ctx.node_fluid[node];
-    let real = fluid
-        .as_real()
-        .ok_or_else(|| SolverError::msg("segregated real-fluid update on an analytic node"))?;
+    if !fluid.capabilities().bounded {
+        return Err(SolverError::msg(
+            "segregated real-fluid update on an analytic node",
+        ));
+    }
     let incident = &ctx.incident_branches[node];
     let h_curr = state.h(node).unwrap_or(f64::NAN);
     let ph_curr = safe_state_ph(fluid, p_curr, h_curr)?;
@@ -658,7 +662,9 @@ fn update_segregated_real_fluid_node(
         // bisection.  The Picard loop is unstable in the dome (spectral
         // radius ≫ 1), so the root is bracketed and bisected from a good
         // initial guess.
-        let limits = real.limits();
+        let limits = fluid
+            .limits()
+            .ok_or_else(|| SolverError::msg("bounded fluid without validity limits"))?;
         let energy_residual = |h_test: f64| -> SolverResult<f64> {
             let ph = safe_state_ph(fluid, p_curr, h_test)?;
             let m_test = ph.rho * v_total;
@@ -724,7 +730,7 @@ fn update_segregated_real_fluid_node(
             }
         }
         let h_relaxed = h_curr + h_relax * (h_new - h_curr);
-        let (_, clamped) = real.clamp_to_valid_ph(p_curr, h_relaxed);
+        let (_, clamped) = fluid.clamp_to_valid_ph(p_curr, h_relaxed);
         let delta_h = (clamped - h_curr).abs();
         set_h(state, node, clamped);
         let ph_new = safe_state_ph(fluid, p_curr, clamped)?;
@@ -736,7 +742,7 @@ fn update_segregated_real_fluid_node(
     if sum_out > 1e-12 {
         let h_target = (h_sum + q + q_conv) / sum_out;
         let h_new = h_curr + h_relax * (h_target - h_curr);
-        let (_, clamped) = real.clamp_to_valid_ph(p_curr, h_new);
+        let (_, clamped) = fluid.clamp_to_valid_ph(p_curr, h_new);
         let delta_h = (clamped - h_curr).abs();
         set_h(state, node, clamped);
         let ph_new = safe_state_ph(fluid, p_curr, clamped)?;
@@ -1185,8 +1191,8 @@ fn refresh_node_properties(ctx: &SolverContext, state: &mut StepState) -> Solver
         let p = state.node_p[node];
         let t = state.node_t[node];
         let fluid = &ctx.node_fluid[node];
-        if let Some(real) = fluid.as_real() {
-            let (_, clamped) = real.clamp_to_valid_ph(p, state.h(node).unwrap_or(f64::NAN));
+        if fluid.capabilities().enthalpy_state {
+            let (_, clamped) = fluid.clamp_to_valid_ph(p, state.h(node).unwrap_or(f64::NAN));
             set_h(state, node, clamped);
             if let Ok(ph) = safe_state_ph(&**fluid, p, clamped) {
                 state.node_rho[node] = ph.rho;
@@ -1207,8 +1213,9 @@ fn refresh_node_properties(ctx: &SolverContext, state: &mut StepState) -> Solver
                 state.node_rho[node] = mix.density_mix(p, t, &y);
                 state.node_mu[node] = mix.viscosity_mix(p, t, &y);
             } else {
-                state.node_rho[node] = fluid.density(p, t)?;
-                state.node_mu[node] = fluid.viscosity(p, t)?;
+                let pt = fluid.state_pt(p, t)?;
+                state.node_rho[node] = pt.rho;
+                state.node_mu[node] = pt.mu;
             }
             // Mixed-EOS network: keep the analytic entries of nodeH in
             // lockstep with the just-published T.
@@ -1454,8 +1461,8 @@ impl Newton<'_> {
     fn bound_orifice_pressure_drop(&self, io: &KernelIo<'_>, xt: &mut [f64]) {
         for &node in &self.orifice_nodes {
             let f = &io.ctx.node_fluid[node];
-            let gas = f.as_any().is::<IdealGas>()
-                || (f.as_real().is_some() && io.state.phase(node) != Some(FluidPhase::Liquid));
+            let gas = f.metadata().ideal_gas.is_some()
+                || (f.capabilities().two_phase && io.state.phase(node) != Some(FluidPhase::Liquid));
             if !gas {
                 continue;
             }
@@ -1540,7 +1547,7 @@ impl Newton<'_> {
                 } else {
                     let f = &io.ctx.node_fluid[node];
                     let p_trial = xt[dof.pressure_col(node).unwrap()];
-                    if f.as_real().is_some() {
+                    if f.capabilities().bounded {
                         xt[c] = clamp_to_valid_ph_for(&**f, p_trial, xt[c]).1;
                     } else {
                         let h_min = f.enthalpy_pt(p_trial, 1.0)?;
@@ -2587,7 +2594,7 @@ fn attempt_inner(
             if use_coupled_h || use_extended_system {
                 // h was solved in the inner Newton — publish it directly.
                 let h_curr = x[kernel.dof.energy_col(node).unwrap()];
-                if ctx.node_fluid[node].as_real().is_some() {
+                if ctx.node_fluid[node].capabilities().enthalpy_state {
                     max_delta_fluid_h = js_max(
                         max_delta_fluid_h,
                         sync_extended_node(ctx, state, node, p_curr, h_curr)?,
@@ -2600,7 +2607,7 @@ fn attempt_inner(
                     state.node_rho[node] = ph.rho;
                     state.node_mu[node] = ph.mu;
                 }
-            } else if ctx.node_fluid[node].as_real().is_some() {
+            } else if ctx.node_fluid[node].capabilities().enthalpy_state {
                 max_delta_fluid_h = js_max(
                     max_delta_fluid_h,
                     update_segregated_real_fluid_node(

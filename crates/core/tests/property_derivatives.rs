@@ -16,7 +16,7 @@
 #[path = "support/ph_fixtures.rs"]
 mod ph_fixtures;
 
-use openflume_core::fluids::{FluidModel, FluidPhase, PHDerivatives};
+use openflume_core::fluids::{FluidModel, FluidModelExt, FluidPhase, PHDerivatives};
 use ph_fixtures::*;
 
 const SMOOTH_TOL: f64 = 1e-6;

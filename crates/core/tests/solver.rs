@@ -270,7 +270,9 @@ fn a_cancelled_token_aborts_a_steady_solve() {
 // ── "Fluid models" block of solver.test.ts (toBeCloseTo(x, 6) ⇒ |Δ| < 5e-7) ──
 
 mod fluid_models {
-    use openflume_core::fluids::{FluidModel, IdealGas, IncompressibleLiquid, create_fluid_model};
+    use openflume_core::fluids::{
+        FluidModelExt, IdealGas, IncompressibleLiquid, create_fluid_model,
+    };
     use openflume_core::schema::{FluidModelKind, FluidPreset};
 
     fn close6(a: f64, e: f64) {

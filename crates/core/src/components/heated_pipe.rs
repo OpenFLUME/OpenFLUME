@@ -5,7 +5,7 @@ use super::pipe::Pipe;
 use super::{BranchComponent, ComponentResult, DropContext, SharedFluid};
 use crate::closure_params::{DEFAULT_CLOSURE_PARAMS, ResolvedClosureParams};
 use crate::dual::Dual;
-use crate::fluids::{FluidError, FluidPhase, FluidResult, RealFluidApi};
+use crate::fluids::{FluidError, FluidModel, FluidModelExt, FluidPhase, FluidResult};
 use crate::schema::BoilingModel;
 
 /// Seam for the Miropolskii film-boiling pipe heat-transfer coefficient
@@ -17,7 +17,7 @@ use crate::schema::BoilingModel;
 pub type MiropolskiiPipeH = fn(
     mdot: f64,
     diameter: f64,
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     p: f64,
     h_node: f64,
     closure: &ResolvedClosureParams,
@@ -29,7 +29,7 @@ pub type MiropolskiiPipeH = fn(
 pub fn miropolskii_pipe_h_stub(
     _mdot: f64,
     _diameter: f64,
-    _fluid: &dyn RealFluidApi,
+    _fluid: &dyn FluidModel,
     _p: f64,
     _h_node: f64,
     _closure: &ResolvedClosureParams,
@@ -164,12 +164,12 @@ impl BranchComponent for HeatedPipe {
             };
             if ph.phase == FluidPhase::TwoPhase {
                 if self.boiling_model == Some(BoilingModel::Miropolskii)
-                    && let Some(real) = fluid.as_real()
+                    && fluid.capabilities().saturation
                 {
                     let h_miro = (self.miropolskii_pipe_h)(
                         mdot,
                         self.pipe.diameter,
-                        real,
+                        &**fluid,
                         p,
                         h,
                         &self.closure_params,

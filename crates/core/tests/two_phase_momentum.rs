@@ -5,7 +5,7 @@
 mod support;
 
 use openflume_core::components::friction_factor::darcy_friction_factor_default;
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use serde_json::{Value, json};
 use support::solve::{cfg, steady};
 

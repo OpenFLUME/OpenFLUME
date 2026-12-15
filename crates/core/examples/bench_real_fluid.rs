@@ -15,10 +15,10 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 
 fn bands(f: &RealFluid, p: f64) -> [(&'static str, f64, f64); 3] {
-    let sat = f.saturation_properties(p).unwrap();
+    let sat = f.saturation(p).unwrap();
     let hfg = sat.hg - sat.hf;
     [
         (

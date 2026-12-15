@@ -1,5 +1,10 @@
 //! [`RealFluid`]: the EOS-backed fluid model, on top of `openflume-heos`.
 //!
+//! The adapter is [`EosFluid`], generic over the backend's mutable state
+//! ([`EosState`], see [`eos_state`]); [`RealFluid`] is
+//! `EosFluid<openflume_heos::HeosState>`.  A backend with the same state API
+//! (tabular P–h) is `EosFluid<ItsState>` and shares everything below.
+//!
 //! Port of `src/core/fluids/realFluid.ts`.  The class there is a thin API over
 //! CoolProp (via WASM) with a heap of caches and fallback chains; this module
 //! keeps every one of them, with the thread-safety design below.
@@ -38,12 +43,13 @@
 //!   `Infinity`.  Every such site maps a failed flash to `+∞` and then runs
 //!   the same `isFinite` checks, so the messages match ("Invalid temperature
 //!   Infinity from enthalpy inverse").
-//! * `critical_pressure`/`critical_temperature` are infallible in the
-//!   [`FluidModel`] contract; the TypeScript throws on first use when the
+//! * The critical point is infallible in the [`FluidModel`] contract
+//!   ([`FluidModel::metadata`]); the TypeScript throws on first use when the
 //!   critical point is unusable.  [`RealFluid::new`] performs that check once,
 //!   at construction.
 
 mod cache;
+pub mod eos_state;
 mod jsfmt;
 mod pool;
 mod probe;
@@ -52,7 +58,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use openflume_heos::{Fluid, HeosError, HeosState, InputPair, Param, Phase};
+use openflume_heos::{HeosState, InputPair, Param, Phase};
 
 use cache::ShardedGenCache;
 use cache::key_bits;
@@ -62,12 +68,14 @@ use jsfmt::{to_exponential, to_fixed};
 use pool::{PooledState, StatePool, lock};
 use probe::HeosProbe;
 
+pub use eos_state::{EosSource, EosState};
+
 use super::clamp::{FluidLimits, PhClamper};
 use super::{
-    CURATED_REAL_FLUIDS, FLUID_CATALOGUE_COUNT, FluidCapabilities, FluidError, FluidModel,
-    FluidPhase, FluidResult, PHDerivatives, PHState, PropsSiOutput, REAL_FLUID_CAPABILITIES,
-    RealFluidApi, ReportingPropertiesPH, SatProps, TransportProps, canonicalize_fluid_name,
-    fluid_has_conductivity_model, fluid_has_viscosity_model,
+    CURATED_REAL_FLUIDS, FLUID_CATALOGUE_COUNT, FluidCapabilities, FluidError, FluidMetadata,
+    FluidModel, FluidPhase, FluidResult, PHDerivatives, PHState, PTState, REAL_FLUID_CAPABILITIES,
+    ReportingPropertiesPH, ReportingProperty, SatProperty, SatProps, TransportProps,
+    canonicalize_fluid_name, fluid_has_conductivity_model, fluid_has_viscosity_model,
 };
 use crate::js_compat::{js_max, js_number_to_string};
 use crate::perf::{
@@ -125,10 +133,12 @@ struct ComputedPh {
     d: Option<PHDerivatives>,
 }
 
-/// An EOS fluid backed by `openflume-heos` (CoolProp HEOS compatible).
-pub struct RealFluid {
+/// An EOS-backed fluid model over any [`EosState`] backend.  Every cache,
+/// fallback chain and the HEM dome algebra live here, once; the backend only
+/// flashes and reads.  [`RealFluid`] is the `openflume-heos` instance.
+pub struct EosFluid<S: EosState = HeosState> {
     name: &'static str,
-    pool: Arc<StatePool>,
+    pool: Arc<StatePool<S>>,
     has_viscosity: bool,
     has_conductivity: bool,
     pc: f64,
@@ -141,7 +151,10 @@ pub struct RealFluid {
     ph: ShardedGenCache<(u64, u64), PhCacheEntry>,
 }
 
-impl fmt::Debug for RealFluid {
+/// The EOS fluid backed by `openflume-heos` (CoolProp HEOS compatible).
+pub type RealFluid = EosFluid<HeosState>;
+
+impl<S: EosState> fmt::Debug for EosFluid<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RealFluid")
             .field("fluid_name", &self.name)
@@ -161,7 +174,7 @@ fn property_error(name: &str, operation: &str, p: f64, h: Option<f64>, cause: &s
 }
 
 /// A raw EOS error propagating unchanged (a CoolProp `Error` in TypeScript).
-fn raw(e: HeosError) -> FluidError {
+fn raw<E: fmt::Display>(e: E) -> FluidError {
     FluidError::Property(e.to_string())
 }
 
@@ -187,7 +200,7 @@ fn is_abort_message(msg: &str) -> bool {
 }
 
 /// `safeRead`: one finite scalar, `None` when the read fails or is not finite.
-fn safe_read(r: Result<f64, HeosError>) -> Option<f64> {
+fn safe_read<E>(r: Result<f64, E>) -> Option<f64> {
     r.ok().filter(|v| v.is_finite())
 }
 
@@ -199,7 +212,7 @@ fn pc_phase(p: Phase) -> Option<FluidPhase> {
     }
 }
 
-impl RealFluid {
+impl<S: EosState> EosFluid<S> {
     /// `new RealFluid(fluidName)`: any catalogue name or alias.
     pub fn new(fluid_name: &str) -> FluidResult<Self> {
         let Some(name) = canonicalize_fluid_name(fluid_name) else {
@@ -209,7 +222,7 @@ impl RealFluid {
                 curated: CURATED_REAL_FLUIDS.join(", "),
             });
         };
-        let fluid = Fluid::by_name(name).map_err(|e| {
+        let fluid = S::Source::load(name).map_err(|e| {
             FluidError::property(format!("EOS backend cannot load \"{name}\": {e}"))
         })?;
         // The critical point gates every downstream phase-region decision
@@ -272,11 +285,11 @@ impl RealFluid {
     /// fresh one and flashes once more.
     fn flash(
         &self,
-        st: &mut PooledState<'_>,
+        st: &mut PooledState<'_, S>,
         pair: InputPair,
         v1: f64,
         v2: f64,
-    ) -> Result<(), HeosError> {
+    ) -> Result<(), S::Error> {
         match st.update(pair, v1, v2) {
             Err(e) if is_abort_message(&e.to_string()) => {
                 st.replace_fresh();
@@ -288,7 +301,7 @@ impl RealFluid {
 
     /// `HmassP` flash with the corruption retry, failures labelled
     /// `operation` (`updateHmassP`).
-    fn update_hmass_p(&self, p: f64, h: f64, operation: &str) -> FluidResult<PooledState<'_>> {
+    fn update_hmass_p(&self, p: f64, h: f64, operation: &str) -> FluidResult<PooledState<'_, S>> {
         let mut st = self.pool.take();
         self.flash(&mut st, InputPair::HmassP, h, p)
             .map_err(|e| property_error(self.name, operation, p, Some(h), &e.to_string()))?;
@@ -296,14 +309,14 @@ impl RealFluid {
     }
 
     /// `PropsSI`: the value, or `+∞` when the flash or the read fails.
-    fn props_si(&self, f: impl FnOnce(&mut HeosState) -> Result<f64, HeosError>) -> f64 {
+    fn props_si(&self, f: impl FnOnce(&mut S) -> Result<f64, S::Error>) -> f64 {
         let mut st = self.pool.take();
         f(&mut st).unwrap_or(f64::INFINITY)
     }
 
     /// `safeViscosity`: 0 for fluids without a confirmed viscosity model and
     /// for any non-finite / non-positive / failed read (inviscid limit).
-    fn safe_viscosity(&self, st: &mut HeosState) -> f64 {
+    fn safe_viscosity(&self, st: &mut S) -> f64 {
         if !self.has_viscosity {
             return 0.0;
         }
@@ -314,7 +327,7 @@ impl RealFluid {
     }
 
     /// `safeConductivity`: `None` without a confirmed model or on a bad read.
-    fn safe_conductivity(&self, st: &mut HeosState) -> Option<f64> {
+    fn safe_conductivity(&self, st: &mut S) -> Option<f64> {
         if !self.has_conductivity {
             return None;
         }
@@ -326,7 +339,7 @@ impl RealFluid {
 
     /// `guardSinglePhase`: a PT flash that refuses states on or inside the
     /// saturation dome.
-    fn guard_single_phase(&self, p: f64, t: f64) -> FluidResult<PooledState<'_>> {
+    fn guard_single_phase(&self, p: f64, t: f64) -> FluidResult<PooledState<'_, S>> {
         let _g = PropertyGuard::new(PropertyCallKind::PtFlash);
         let mut st = self.pool.take();
         match st.update(InputPair::PT, p, t) {
@@ -364,7 +377,7 @@ impl RealFluid {
 
     /// `getProps`: the PT-path bundle behind `density`/`viscosity`/…; every
     /// member is read (and finite-checked) even when one is wanted.
-    fn pt_props(&self, p: f64, t: f64) -> FluidResult<PtProps> {
+    fn pt_props(&self, p: f64, t: f64) -> FluidResult<PTState> {
         let mut st = self.guard_single_phase(p, t)?;
         let mu = self.safe_viscosity(&mut st);
         let rho = st.rhomass();
@@ -396,7 +409,7 @@ impl RealFluid {
                 ),
             ));
         }
-        Ok(PtProps {
+        Ok(PTState {
             rho,
             h,
             u,
@@ -455,7 +468,7 @@ impl RealFluid {
         let kf = self.safe_conductivity(&mut st).unwrap_or(0.0);
         let f_d = if want_derivs {
             // On failure `get_sat_derivs` computes on demand for this fluid.
-            (|| -> Result<(f64, f64, f64), HeosError> {
+            (|| -> Result<(f64, f64, f64), S::Error> {
                 Ok((
                     st.first_saturation_deriv(Param::T, Param::P)?,
                     st.first_saturation_deriv(Param::Hmass, Param::P)?,
@@ -583,15 +596,12 @@ impl RealFluid {
     /// by [`single_phase_derivs`](Self::single_phase_derivs) and the eager
     /// path in `state_ph` (which has the state positioned anyway, so the reads
     /// cost <5 % of the flash).
-    fn read_ph_derivs_on_state(
-        st: &mut HeosState,
-        phase: FluidPhase,
-    ) -> Result<PHDerivatives, HeosError> {
+    fn read_ph_derivs_on_state(st: &mut S, phase: FluidPhase) -> Result<PHDerivatives, S::Error> {
         // cp partials ARE supported (cp is EOS-derived, unlike viscosity —
         // validated against central FD of state_ph.cp to ≤8e-7 for all four
         // fluids × liquid/vapor/supercritical).  Read defensively anyway: a
         // failed cp partial must not break the ρ/T partials.
-        let cp_partials = (|| -> Result<(f64, f64), HeosError> {
+        let cp_partials = (|| -> Result<(f64, f64), S::Error> {
             Ok((
                 st.first_partial_deriv(Param::Cpmass, Param::P, Param::Hmass)?,
                 st.first_partial_deriv(Param::Cpmass, Param::Hmass, Param::P)?,
@@ -614,7 +624,7 @@ impl RealFluid {
     fn single_phase_derivs(&self, p: f64, h: f64, phase: FluidPhase) -> FluidResult<PHDerivatives> {
         let mut st = self.pool.take();
         // Same corruption fallback as state_ph: retry once on a fresh state.
-        let attempt = |st: &mut PooledState<'_>| -> Result<PHDerivatives, HeosError> {
+        let attempt = |st: &mut PooledState<'_, S>| -> Result<PHDerivatives, S::Error> {
             st.update(InputPair::HmassP, h, p)?;
             Self::read_ph_derivs_on_state(st, phase)
         };
@@ -726,7 +736,7 @@ impl RealFluid {
     /// demand).
     fn read_single_phase_ph(
         &self,
-        mut st: PooledState<'_>,
+        mut st: PooledState<'_, S>,
         phase: FluidPhase,
         p: f64,
         h: f64,
@@ -997,7 +1007,7 @@ impl RealFluid {
     fn internal_energy_ph_body(&self, p: f64, h: f64) -> FluidResult<f64> {
         let hmass_p_umass = |this: &Self| -> FluidResult<f64> {
             let mut st = this.pool.take();
-            let attempt = |st: &mut PooledState<'_>| -> Result<f64, HeosError> {
+            let attempt = |st: &mut PooledState<'_, S>| -> Result<f64, S::Error> {
                 st.update(InputPair::HmassP, h, p)?;
                 st.umass()
             };
@@ -1026,114 +1036,136 @@ impl RealFluid {
     }
 }
 
-/// `getProps` result.
-struct PtProps {
-    rho: f64,
-    h: f64,
-    u: f64,
-    cp: f64,
-    cv: f64,
-    mu: f64,
+/// Output keys of the direct `PropsSI`-style queries
+/// ([`RealFluid::props_si_ph`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropsSiOutput {
+    /// `"T"` — temperature \[K\].
+    T,
+    /// `"Dmass"` — mass density [kg/m³].
+    Dmass,
+    /// `"Q"` — vapour quality.
+    Q,
+    /// `"HMASS"` — mass enthalpy \[J/kg\].
+    Hmass,
+    /// `"V"` — dynamic viscosity [Pa·s].
+    Viscosity,
+    /// `"CONDUCTIVITY"` — thermal conductivity [W/(m·K)].
+    Conductivity,
+    /// `"Cpmass"` — isobaric specific heat [J/(kg·K)].
+    Cpmass,
 }
 
-impl FluidModel for RealFluid {
+fn finite_or(v: f64, default: f64) -> f64 {
+    if v.is_finite() { v } else { default }
+}
+
+/// The `fluidModel` operation name a saturation scalar reports in its errors
+/// (the TypeScript method name).
+fn sat_operation(prop: SatProperty) -> &'static str {
+    match prop {
+        SatProperty::Tsat => "saturationTemperature",
+        SatProperty::Hf => "hSatLiquid",
+        SatProperty::Hg => "hSatVapor",
+        SatProperty::Rhof => "rhoSatLiquid",
+        SatProperty::Rhog => "rhoSatVapor",
+    }
+}
+
+impl<S: EosState> EosFluid<S> {
+    /// Direct, uncached `PropsSI(output, "P", p, "HMASS", h, fluid)`.  Like
+    /// `PropsSI` it never fails: a rejected state yields `+∞`.  Used by the
+    /// `propsSI` rung of the `safe_state_ph` cascade.
+    pub fn props_si_ph(&self, output: PropsSiOutput, p: f64, h: f64) -> f64 {
+        self.props_si(|s| {
+            s.update(InputPair::HmassP, h, p)?;
+            read_output(s, output)
+        })
+    }
+
+    /// Direct, uncached `PropsSI(output, "P", p, "Q", q, fluid)`; `+∞` on
+    /// failure (see [`props_si_ph`](Self::props_si_ph)).
+    pub fn props_si_pq(&self, output: PropsSiOutput, p: f64, q: f64) -> f64 {
+        self.props_si(|s| {
+            s.update(InputPair::PQ, p, q)?;
+            read_output(s, output)
+        })
+    }
+}
+
+impl<S: EosState> FluidModel for EosFluid<S> {
+    fn metadata(&self) -> FluidMetadata<'_> {
+        FluidMetadata {
+            name: Some(self.name),
+            backend: S::BACKEND,
+            critical_pressure: self.pc,
+            critical_temperature: self.tc,
+            ideal_gas: None,
+        }
+    }
+
     fn capabilities(&self) -> FluidCapabilities {
         REAL_FLUID_CAPABILITIES
     }
 
-    // ---- Existing PT-path API (dome guard active) ----
-
-    fn density(&self, p: f64, t: f64) -> FluidResult<f64> {
-        Ok(self.pt_props(p, t)?.rho)
+    fn limits(&self) -> Option<FluidLimits> {
+        let l = self.clamper.limits();
+        let _ = self.limits_computed.set(());
+        Some(l)
     }
 
-    fn viscosity(&self, p: f64, t: f64) -> FluidResult<f64> {
-        Ok(self.pt_props(p, t)?.mu)
+    fn clamp_to_valid_ph(&self, p: f64, h: f64) -> (f64, f64) {
+        let _ = self.limits_computed.set(());
+        self.clamper.clamp_to_valid_ph(p, h)
     }
 
-    fn cp(&self, p: f64, t: f64) -> FluidResult<f64> {
-        Ok(self.pt_props(p, t)?.cp)
+    fn clamp_to_valid_pt(&self, p: f64, t: f64) -> (f64, f64) {
+        let _ = self.limits_computed.set(());
+        self.clamper.clamp_to_valid_pt(p, t)
     }
 
-    fn cv(&self, p: f64, t: f64) -> FluidResult<f64> {
-        Ok(self.pt_props(p, t)?.cv)
+    // ---- PT-path API (dome guard active) ----
+
+    fn state_pt(&self, p: f64, t: f64) -> FluidResult<PTState> {
+        self.pt_props(p, t)
     }
 
-    fn enthalpy(&self, p: f64, t: f64) -> FluidResult<f64> {
-        Ok(self.pt_props(p, t)?.h)
+    /// Single-update PT-path transport bundle for SUPERHEATED-VAPOR lookups.
+    /// Uses `guard_single_phase` — T must be outside the two-phase dome
+    /// (callers in the boiling correlations clamp `T ≥ T_sat + margin`).  `k`
+    /// falls back to 0 where a conductivity model is missing.
+    fn transport_pt(&self, p: f64, t: f64) -> FluidResult<TransportProps> {
+        let mut st = self.guard_single_phase(p, t)?;
+        let rho = st.rhomass();
+        let mu = self.safe_viscosity(&mut st);
+        let cp = st.cpmass().map_err(raw)?;
+        let k = self.safe_conductivity(&mut st).unwrap_or(0.0);
+        Ok(TransportProps { rho, mu, cp, k })
     }
 
-    fn internal_energy(&self, p: f64, t: f64) -> FluidResult<f64> {
-        Ok(self.pt_props(p, t)?.u)
-    }
+    // ---- Reporting-only properties (single-phase PT path) ----
 
-    fn temperature_from_enthalpy(&self, p: f64, h: f64) -> FluidResult<f64> {
-        let t = self.props_si(|s| {
-            s.update(InputPair::HmassP, h, p)?;
-            Ok(s.t())
-        });
-        if !t.is_finite() || t <= 0.0 {
-            return Err(FluidError::Property(format!(
-                "Failed to invert enthalpy for {} at P={} Pa, h={} J/kg: Invalid temperature {} from enthalpy inverse",
-                self.name,
-                to_exponential(p, 3),
-                to_fixed(h, 2),
-                js_number_to_string(t)
-            )));
+    fn reporting_pt(&self, p: f64, t: f64, prop: ReportingProperty) -> FluidResult<f64> {
+        let mut st = self.guard_single_phase(p, t)?;
+        match prop {
+            ReportingProperty::Entropy => safe_read(st.smass()).ok_or_else(|| {
+                property_error(self.name, "entropy", p, None, "No entropy available")
+            }),
+            ReportingProperty::SpeedOfSound => safe_read(st.speed_sound()).ok_or_else(|| {
+                property_error(self.name, "speedOfSound", p, None, "No sound-speed model")
+            }),
+            ReportingProperty::ThermalConductivity => {
+                self.safe_conductivity(&mut st).ok_or_else(|| {
+                    property_error(
+                        self.name,
+                        "thermalConductivity",
+                        p,
+                        None,
+                        "No conductivity model",
+                    )
+                })
+            }
         }
-        Ok(t)
-    }
-
-    fn temperature_from_internal_energy(&self, p: f64, u: f64) -> FluidResult<f64> {
-        let t = self.props_si(|s| {
-            s.update(InputPair::PUmass, p, u)?;
-            Ok(s.t())
-        });
-        if !t.is_finite() || t <= 0.0 {
-            return Err(FluidError::Property(format!(
-                "Failed to invert internal energy for {} at P={} Pa, u={} J/kg: Invalid temperature {} from internal-energy inverse",
-                self.name,
-                to_exponential(p, 3),
-                to_fixed(u, 2),
-                js_number_to_string(t)
-            )));
-        }
-        Ok(t)
-    }
-
-    // ---- Saturation API ----
-
-    fn saturation_temperature(&self, p: f64) -> FluidResult<f64> {
-        self.require_positive_p("saturationTemperature", p)?;
-        Ok(self.get_sat_props(p)?.tsat)
-    }
-
-    fn h_sat_liquid(&self, p: f64) -> FluidResult<f64> {
-        self.require_positive_p("hSatLiquid", p)?;
-        Ok(self.get_sat_props(p)?.hf)
-    }
-
-    fn h_sat_vapor(&self, p: f64) -> FluidResult<f64> {
-        self.require_positive_p("hSatVapor", p)?;
-        Ok(self.get_sat_props(p)?.hg)
-    }
-
-    fn rho_sat_liquid(&self, p: f64) -> FluidResult<f64> {
-        self.require_positive_p("rhoSatLiquid", p)?;
-        Ok(self.get_sat_props(p)?.rhof)
-    }
-
-    fn rho_sat_vapor(&self, p: f64) -> FluidResult<f64> {
-        self.require_positive_p("rhoSatVapor", p)?;
-        Ok(self.get_sat_props(p)?.rhog)
-    }
-
-    fn critical_pressure(&self) -> f64 {
-        self.pc
-    }
-
-    fn critical_temperature(&self) -> f64 {
-        self.tc
     }
 
     // ---- P-h state API (valid everywhere, including the two-phase dome) ----
@@ -1178,28 +1210,6 @@ impl FluidModel for RealFluid {
         Ok(st)
     }
 
-    fn enthalpy_pt(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.enthalpy(p, t)
-    }
-
-    fn enthalpy_pq(&self, p: f64, quality: f64) -> FluidResult<f64> {
-        if quality < 0.0 || quality > 1.0 {
-            return Err(property_error(
-                self.name,
-                "enthalpyPQ",
-                p,
-                None,
-                &format!(
-                    "Quality {} out of range [0,1]",
-                    js_number_to_string(quality)
-                ),
-            ));
-        }
-        let mut st = self.pool.take();
-        st.update(InputPair::PQ, p, quality).map_err(raw)?;
-        st.hmass().map_err(raw)
-    }
-
     /// Internal energy from `(P, h)` — valid in the dome via a single mixture
     /// call.  Usually served from the fused cache entry that `state_ph`
     /// populated at the same key (u is a free read on `state_ph`'s own flash /
@@ -1219,6 +1229,143 @@ impl FluidModel for RealFluid {
         let u = self.internal_energy_ph_body(p, h)?;
         self.ph.update(key, |e| e.u = Some(u));
         Ok(u)
+    }
+
+    /// Analytic partial derivatives of `state_ph(P, h)` with respect to P and
+    /// h.
+    ///
+    /// Region branching is LOCKED to `state_ph`: when the fused cache entry at
+    /// this exact key carries `state_ph`'s phase verdict, the derivative
+    /// branch dispatches on it directly; standalone calls replay `state_ph`'s
+    /// region-test order (cached-satProps inclusive test, else flash-first
+    /// `phase()`, else satProps fallback).  Either way
+    /// `derivatives_ph(P, h).phase == state_ph(P, h).phase` at every point:
+    ///
+    /// 1. Single-phase / supercritical — `first_partial_deriv` on an
+    ///    HmassP-updated state.
+    /// 2. Two-phase (inside the dome) — analytic differentiation of the HEM
+    ///    mixture rules (see `two_phase_derivs` for the derivation); built
+    ///    from `first_saturation_deriv`, NOT the EOS's in-dome
+    ///    `first_partial_deriv`, which uses a different two-phase convention
+    ///    and does not match our mixture ρ.
+    /// 3. At/near the saturation boundary — ρ(P, h) and T(P, h) have genuine
+    ///    KINKS at the dome edges (e.g. ∂ρ/∂h|_P jumps from the liquid value
+    ///    to the mixture value; for Water at 2 bar the jump is a factor ~2000
+    ///    with a sign change).  There is no single derivative at the exact
+    ///    edge, so a subgradient convention is required.  Convention chosen:
+    ///    exactly at h = h_f or h = h_g — points `state_ph` classifies as
+    ///    two-phase by its inclusive comparisons — the returned derivatives
+    ///    are the ONE-SIDED limits taken from the TWO-PHASE (dome) side.  This
+    ///    is the element of the Clarke subdifferential that is consistent with
+    ///    the branch the residual function itself takes at the point, which is
+    ///    the correct choice for a semismooth Newton Jacobian.  Points
+    ///    arbitrarily close to the edge on either side get that side's smooth
+    ///    derivative (regions 1/2).
+    ///
+    /// Viscosity partials are intentionally NOT provided (the CoolProp
+    /// derivative machinery rejects viscosity as a derivative argument);
+    /// `state_ph_dual` freezes μ.  cp partials (∂cp/∂P|_h, ∂cp/∂h|_P) ARE
+    /// provided for the single-phase / supercritical branches; they are
+    /// `None` in the dome, matching `state_ph`, which returns no cp there.
+    fn derivatives_ph(&self, p: f64, h: f64) -> FluidResult<PHDerivatives> {
+        let _g = PropertyGuard::new(PropertyCallKind::DerivativesPh);
+        let key = (key_bits(p), key_bits(h));
+        let cached = self.ph.get(&key);
+        if let Some(e) = cached
+            && let Some(d) = e.d
+        {
+            record_cache_hit(PhCacheKind::DerivativesPh);
+            return Ok(d);
+        }
+        // Branch-lock: when the fused entry already carries state_ph's phase
+        // verdict at this exact key, dispatch on it directly — this GUARANTEES
+        // derivatives_ph(P, h).phase == state_ph(P, h).phase even in the
+        // sub-ULP window where independent region tests could disagree.
+        let d = self.derivatives_ph_body(p, h, cached.and_then(|e| e.st).map(|s| s.phase))?;
+        self.ph.update(key, |e| e.d = Some(d));
+        Ok(d)
+    }
+
+    /// Bulk read of the reporting-only properties at `(P, h)` — valid
+    /// everywhere the solver state is, including inside the two-phase dome,
+    /// because the flash is HmassP rather than PT.
+    ///
+    /// One `update` amortised over every read, and called ONCE per element per
+    /// recorded step — never on the Newton hot path.  Every field is
+    /// individually optional: properties that are not single-valued in the
+    /// dome (cp, cv, sound speed) or that the fluid has no model for simply
+    /// come back `None`.
+    fn reporting_ph(&self, p: f64, h: f64) -> ReportingPropertiesPH {
+        if !p.is_finite() || !h.is_finite() || p <= 0.0 {
+            return ReportingPropertiesPH::default();
+        }
+        let _g = PropertyGuard::new(PropertyCallKind::ReportingPh);
+        let mut st = self.pool.take();
+        if st.update(InputPair::HmassP, h, p).is_err() {
+            return ReportingPropertiesPH::default();
+        }
+        // Inside the dome CoolProp still answers cp / cv / conductivity with a
+        // quality-weighted average of the two saturated phases.  That number
+        // is not the property: isobaric cp is formally unbounded along the
+        // saturation line, and a mixture has no single transport
+        // conductivity.  Reporting it would be worse than reporting nothing,
+        // so those fields are dropped and only the true mixture properties
+        // (u, s) survive.
+        let q = st.q();
+        let two_phase = q.is_finite() && q > 0.0 && q < 1.0;
+        let internal_energy = safe_read(st.umass());
+        let entropy = safe_read(st.smass());
+        if two_phase {
+            return ReportingPropertiesPH {
+                internal_energy,
+                entropy,
+                ..ReportingPropertiesPH::default()
+            };
+        }
+        ReportingPropertiesPH {
+            internal_energy,
+            entropy,
+            specific_heat: safe_read(st.cpmass()),
+            cv: safe_read(st.cvmass()),
+            thermal_conductivity: self.safe_conductivity(&mut st),
+            speed_of_sound: safe_read(st.speed_sound()),
+        }
+    }
+
+    // ---- inversions ----
+
+    fn temperature_from_enthalpy(&self, p: f64, h: f64) -> FluidResult<f64> {
+        let t = self.props_si(|s| {
+            s.update(InputPair::HmassP, h, p)?;
+            Ok(s.t())
+        });
+        if !t.is_finite() || t <= 0.0 {
+            return Err(FluidError::Property(format!(
+                "Failed to invert enthalpy for {} at P={} Pa, h={} J/kg: Invalid temperature {} from enthalpy inverse",
+                self.name,
+                to_exponential(p, 3),
+                to_fixed(h, 2),
+                js_number_to_string(t)
+            )));
+        }
+        Ok(t)
+    }
+
+    fn temperature_from_internal_energy(&self, p: f64, u: f64) -> FluidResult<f64> {
+        let t = self.props_si(|s| {
+            s.update(InputPair::PUmass, p, u)?;
+            Ok(s.t())
+        });
+        if !t.is_finite() || t <= 0.0 {
+            return Err(FluidError::Property(format!(
+                "Failed to invert internal energy for {} at P={} Pa, u={} J/kg: Invalid temperature {} from internal-energy inverse",
+                self.name,
+                to_exponential(p, 3),
+                to_fixed(u, 2),
+                js_number_to_string(t)
+            )));
+        }
+        Ok(t)
     }
 
     /// Invert `u(P, h)` → `h`.  Works in the dome and single-phase.
@@ -1311,105 +1458,34 @@ impl FluidModel for RealFluid {
         Ok(h_mid)
     }
 
-    fn supports_derivatives_ph(&self) -> bool {
-        true
-    }
-
-    /// Analytic partial derivatives of `state_ph(P, h)` with respect to P and
-    /// h.
-    ///
-    /// Region branching is LOCKED to `state_ph`: when the fused cache entry at
-    /// this exact key carries `state_ph`'s phase verdict, the derivative
-    /// branch dispatches on it directly; standalone calls replay `state_ph`'s
-    /// region-test order (cached-satProps inclusive test, else flash-first
-    /// `phase()`, else satProps fallback).  Either way
-    /// `derivatives_ph(P, h).phase == state_ph(P, h).phase` at every point:
-    ///
-    /// 1. Single-phase / supercritical — `first_partial_deriv` on an
-    ///    HmassP-updated state.
-    /// 2. Two-phase (inside the dome) — analytic differentiation of the HEM
-    ///    mixture rules (see `two_phase_derivs` for the derivation); built
-    ///    from `first_saturation_deriv`, NOT the EOS's in-dome
-    ///    `first_partial_deriv`, which uses a different two-phase convention
-    ///    and does not match our mixture ρ.
-    /// 3. At/near the saturation boundary — ρ(P, h) and T(P, h) have genuine
-    ///    KINKS at the dome edges (e.g. ∂ρ/∂h|_P jumps from the liquid value
-    ///    to the mixture value; for Water at 2 bar the jump is a factor ~2000
-    ///    with a sign change).  There is no single derivative at the exact
-    ///    edge, so a subgradient convention is required.  Convention chosen:
-    ///    exactly at h = h_f or h = h_g — points `state_ph` classifies as
-    ///    two-phase by its inclusive comparisons — the returned derivatives
-    ///    are the ONE-SIDED limits taken from the TWO-PHASE (dome) side.  This
-    ///    is the element of the Clarke subdifferential that is consistent with
-    ///    the branch the residual function itself takes at the point, which is
-    ///    the correct choice for a semismooth Newton Jacobian.  Points
-    ///    arbitrarily close to the edge on either side get that side's smooth
-    ///    derivative (regions 1/2).
-    ///
-    /// Viscosity partials are intentionally NOT provided (the CoolProp
-    /// derivative machinery rejects viscosity as a derivative argument);
-    /// `state_ph_dual` freezes μ.  cp partials (∂cp/∂P|_h, ∂cp/∂h|_P) ARE
-    /// provided for the single-phase / supercritical branches; they are
-    /// `None` in the dome, matching `state_ph`, which returns no cp there.
-    fn derivatives_ph(&self, p: f64, h: f64) -> FluidResult<PHDerivatives> {
-        let _g = PropertyGuard::new(PropertyCallKind::DerivativesPh);
-        let key = (key_bits(p), key_bits(h));
-        let cached = self.ph.get(&key);
-        if let Some(e) = cached
-            && let Some(d) = e.d
-        {
-            record_cache_hit(PhCacheKind::DerivativesPh);
-            return Ok(d);
-        }
-        // Branch-lock: when the fused entry already carries state_ph's phase
-        // verdict at this exact key, dispatch on it directly — this GUARANTEES
-        // derivatives_ph(P, h).phase == state_ph(P, h).phase even in the
-        // sub-ULP window where independent region tests could disagree.
-        let d = self.derivatives_ph_body(p, h, cached.and_then(|e| e.st).map(|s| s.phase))?;
-        self.ph.update(key, |e| e.d = Some(d));
-        Ok(d)
-    }
-
-    // ---- Reporting-only properties (single-phase PT path) ----
-
-    fn entropy(&self, p: f64, t: f64) -> FluidResult<f64> {
-        let mut st = self.guard_single_phase(p, t)?;
-        safe_read(st.smass())
-            .ok_or_else(|| property_error(self.name, "entropy", p, None, "No entropy available"))
-    }
-
-    fn speed_of_sound(&self, p: f64, t: f64) -> FluidResult<f64> {
-        let mut st = self.guard_single_phase(p, t)?;
-        safe_read(st.speed_sound()).ok_or_else(|| {
-            property_error(self.name, "speedOfSound", p, None, "No sound-speed model")
-        })
-    }
-
-    fn thermal_conductivity(&self, p: f64, t: f64) -> FluidResult<f64> {
-        let mut st = self.guard_single_phase(p, t)?;
-        self.safe_conductivity(&mut st).ok_or_else(|| {
-            property_error(
+    fn enthalpy_pq(&self, p: f64, quality: f64) -> FluidResult<f64> {
+        if quality < 0.0 || quality > 1.0 {
+            return Err(property_error(
                 self.name,
-                "thermalConductivity",
+                "enthalpyPQ",
                 p,
                 None,
-                "No conductivity model",
-            )
-        })
+                &format!(
+                    "Quality {} out of range [0,1]",
+                    js_number_to_string(quality)
+                ),
+            ));
+        }
+        let mut st = self.pool.take();
+        st.update(InputPair::PQ, p, quality).map_err(raw)?;
+        st.hmass().map_err(raw)
     }
 
-    fn as_real(&self) -> Option<&dyn RealFluidApi> {
-        Some(self)
+    // ---- Saturation API ----
+
+    fn saturation(&self, p: f64) -> FluidResult<SatProps> {
+        self.require_positive_p("saturationProperties", p)?;
+        self.get_sat_props(p)
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-impl RealFluidApi for RealFluid {
-    fn fluid_name(&self) -> &str {
-        self.name
+    fn saturation_property(&self, p: f64, prop: SatProperty) -> FluidResult<f64> {
+        self.require_positive_p(sat_operation(prop), p)?;
+        Ok(self.get_sat_props(p)?.get(prop))
     }
 
     fn saturation_pressure(&self, t: f64) -> FluidResult<f64> {
@@ -1442,11 +1518,6 @@ impl RealFluidApi for RealFluid {
         Ok(p)
     }
 
-    fn saturation_properties(&self, p: f64) -> FluidResult<SatProps> {
-        self.require_positive_p("saturationProperties", p)?;
-        self.get_sat_props(p)
-    }
-
     /// Saturated-liquid surface tension σ(P) [N/m] (CoolProp `I`, Q=0),
     /// cached.  Needed by Weber-number-based boiling correlations (e.g. the
     /// Darr–Hartwig `T_wet = 0.844·T_cr·(1 + 0.060·We_D^0.208)` rewet
@@ -1456,99 +1527,12 @@ impl RealFluidApi for RealFluid {
         self.get_surface_tension(p)
     }
 
-    /// Single-update PT-path transport bundle for SUPERHEATED-VAPOR lookups.
-    /// Uses `guard_single_phase` — T must be outside the two-phase dome
-    /// (callers in the boiling correlations clamp `T ≥ T_sat + margin`).  `k`
-    /// falls back to 0 where a conductivity model is missing.
-    fn transport_props_pt(&self, p: f64, t: f64) -> FluidResult<TransportProps> {
-        let mut st = self.guard_single_phase(p, t)?;
-        let rho = st.rhomass();
-        let mu = self.safe_viscosity(&mut st);
-        let cp = st.cpmass().map_err(raw)?;
-        let k = self.safe_conductivity(&mut st).unwrap_or(0.0);
-        Ok(TransportProps { rho, mu, cp, k })
-    }
-
-    /// Bulk read of the reporting-only properties at `(P, h)` — valid
-    /// everywhere the solver state is, including inside the two-phase dome,
-    /// because the flash is HmassP rather than PT.
-    ///
-    /// One `update` amortised over every read, and called ONCE per element per
-    /// recorded step — never on the Newton hot path.  Every field is
-    /// individually optional: properties that are not single-valued in the
-    /// dome (cp, cv, sound speed) or that the fluid has no model for simply
-    /// come back `None`.
-    fn reporting_properties_ph(&self, p: f64, h: f64) -> ReportingPropertiesPH {
-        if !p.is_finite() || !h.is_finite() || p <= 0.0 {
-            return ReportingPropertiesPH::default();
-        }
-        let _g = PropertyGuard::new(PropertyCallKind::ReportingPh);
-        let mut st = self.pool.take();
-        if st.update(InputPair::HmassP, h, p).is_err() {
-            return ReportingPropertiesPH::default();
-        }
-        // Inside the dome CoolProp still answers cp / cv / conductivity with a
-        // quality-weighted average of the two saturated phases.  That number
-        // is not the property: isobaric cp is formally unbounded along the
-        // saturation line, and a mixture has no single transport
-        // conductivity.  Reporting it would be worse than reporting nothing,
-        // so those fields are dropped and only the true mixture properties
-        // (u, s) survive.
-        let q = st.q();
-        let two_phase = q.is_finite() && q > 0.0 && q < 1.0;
-        let internal_energy = safe_read(st.umass());
-        let entropy = safe_read(st.smass());
-        if two_phase {
-            return ReportingPropertiesPH {
-                internal_energy,
-                entropy,
-                ..ReportingPropertiesPH::default()
-            };
-        }
-        ReportingPropertiesPH {
-            internal_energy,
-            entropy,
-            specific_heat: safe_read(st.cpmass()),
-            cv: safe_read(st.cvmass()),
-            thermal_conductivity: self.safe_conductivity(&mut st),
-            speed_of_sound: safe_read(st.speed_sound()),
-        }
-    }
-
-    fn limits(&self) -> FluidLimits {
-        let l = self.clamper.limits();
-        let _ = self.limits_computed.set(());
-        l
-    }
-
-    fn clamp_to_valid_ph(&self, p: f64, h: f64) -> (f64, f64) {
-        let _ = self.limits_computed.set(());
-        self.clamper.clamp_to_valid_ph(p, h)
-    }
-
-    fn clamp_to_valid_pt(&self, p: f64, t: f64) -> (f64, f64) {
-        let _ = self.limits_computed.set(());
-        self.clamper.clamp_to_valid_pt(p, t)
-    }
-
-    fn props_si_ph(&self, output: PropsSiOutput, p: f64, h: f64) -> f64 {
-        self.props_si(|s| {
-            s.update(InputPair::HmassP, h, p)?;
-            read_output(s, output)
-        })
-    }
-
-    fn props_si_pq(&self, output: PropsSiOutput, p: f64, q: f64) -> f64 {
-        self.props_si(|s| {
-            s.update(InputPair::PQ, p, q)?;
-            read_output(s, output)
-        })
-    }
+    // ---- recovery rungs of the safe_state_ph cascade ----
 
     /// The `freshFactory` rung of `safeStatePH`: a brand-new state flashed to
     /// `(P, h)` and read with the cascade's own (looser) conventions.
     fn fresh_state_ph(&self, p: f64, h: f64) -> FluidResult<PHState> {
-        let mut fresh = HeosState::new(self.pool.fluid().clone());
+        let mut fresh = S::new(self.pool.fluid().clone());
         fresh.update(InputPair::HmassP, h, p).map_err(raw)?;
         let q = fresh.q();
         let in_dome = (0.0..=1.0).contains(&q);
@@ -1577,9 +1561,46 @@ impl RealFluidApi for RealFluid {
             phase,
         })
     }
+
+    /// The `propsSI` rung: `None` when the direct calls cannot produce a
+    /// finite `(T, ρ)`.
+    fn direct_state_ph(&self, p: f64, h: f64) -> Option<PHState> {
+        let t = self.props_si_ph(PropsSiOutput::T, p, h);
+        let rho = self.props_si_ph(PropsSiOutput::Dmass, p, h);
+        let q = self.props_si_ph(PropsSiOutput::Q, p, h);
+        if !t.is_finite() || !rho.is_finite() {
+            return None;
+        }
+        let in_dome = (0.0..=1.0).contains(&q);
+        // A failed saturated-liquid query answers +∞, which labels the state
+        // liquid — as in the TypeScript.
+        let phase = if in_dome {
+            FluidPhase::TwoPhase
+        } else if h < self.props_si_pq(PropsSiOutput::Hmass, p, 0.0) {
+            FluidPhase::Liquid
+        } else {
+            FluidPhase::Vapor
+        };
+        let mu = finite_or(self.props_si_ph(PropsSiOutput::Viscosity, p, h), 0.0);
+        let k = Some(self.props_si_ph(PropsSiOutput::Conductivity, p, h)).filter(|v| v.is_finite());
+        let cp = Some(self.props_si_ph(PropsSiOutput::Cpmass, p, h)).filter(|v| v.is_finite());
+        Some(PHState {
+            t,
+            rho,
+            quality: in_dome.then_some(q),
+            mu,
+            k,
+            cp,
+            phase,
+        })
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
 }
 
-fn read_output(s: &mut HeosState, output: PropsSiOutput) -> Result<f64, HeosError> {
+fn read_output<S: EosState>(s: &mut S, output: PropsSiOutput) -> Result<f64, S::Error> {
     match output {
         PropsSiOutput::T => Ok(s.t()),
         PropsSiOutput::Dmass => Ok(s.rhomass()),

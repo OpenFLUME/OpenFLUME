@@ -39,7 +39,7 @@ use serde_json::{Map, Value, json};
 use crate::SteadySolver;
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModelExt, RealFluid};
 use openflume_core::js_compat::{js_max_all, js_pow};
 use openflume_core::schema::{ConductorType, NetworkConfig, SteadyResult};
 

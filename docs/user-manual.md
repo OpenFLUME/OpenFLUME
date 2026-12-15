@@ -2209,6 +2209,11 @@ supply its own transport through a custom convection expression; it then
 needs imposed flows, because components that read viscosity are rejected
 (the Shuttle radiator case of section 8.4 does this).
 
+`fluid.params.backend` selects the property backend of a real fluid. The
+only accepted value is `"heos"`, the `openflume-heos` Helmholtz-energy
+equations of state, and it is also the default when `backend` is absent. Any
+other value is a validation error.
+
 ## 5.5 Using the Core as a Library
 
 From Python, `pip install openflume` provides the same core with no Rust

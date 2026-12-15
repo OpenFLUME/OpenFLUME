@@ -418,7 +418,7 @@ mod adaptive_run_with_rejected_trials {
     fn every_recorded_f_wet_latch_is_exactly_the_one_step_commit_replay() {
         let (doc, res, _) = run();
         let fluid = live("ParaHydrogen");
-        let real = fluid.as_real().unwrap();
+        let real = &*fluid;
         let wall_enthalpy = |t: f64| CP_CU * t;
         let tt = res.tt_wf.as_ref().unwrap();
         // axial coordinate / fluid node per conductor id

@@ -8,7 +8,7 @@
 mod support;
 
 use openflume_core::config::decode_network_config;
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::validate::validate_network;
 use openflume_heos::{HeosState, InputPair};
 use serde_json::{Value, json};

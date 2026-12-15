@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use serde::Serialize;
 
 use super::charts::{Legend, LineChart, MarkerShape, Mode, Series, colors as C};

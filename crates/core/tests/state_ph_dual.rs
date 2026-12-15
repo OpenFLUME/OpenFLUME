@@ -29,7 +29,7 @@
 mod ph_fixtures;
 
 use openflume_core::dual::{Dual, constant};
-use openflume_core::fluids::{FluidModel, FluidPhase};
+use openflume_core::fluids::{FluidModel, FluidModelExt, FluidPhase};
 use ph_fixtures::*;
 
 fn seed(v: f64, d: f64) -> Dual {
