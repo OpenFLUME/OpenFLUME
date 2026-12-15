@@ -20,6 +20,7 @@
 //! per-segment-loss bug would be.
 
 use openflume_core::config::decode_network_config;
+use openflume_core::math::DetMath;
 use openflume_core::param_bindings::resolve_network_parameters;
 use openflume_core::repeat::{RepeatOutput, split_pipe_branch};
 use openflume_core::schema::{Branch, Conductor, FluidNode, NetworkConfig};
@@ -313,7 +314,7 @@ mod inserted_internal_nodes {
 
         // The volume binding resolves to the segment's geometric volume.
         let resolved = resolve_network_parameters(got).unwrap();
-        let want = (LENGTH / 10.0) * (std::f64::consts::PI / 4.0) * DIAMETER.powi(2);
+        let want = (LENGTH / 10.0) * (std::f64::consts::PI / 4.0) * DIAMETER.dpowi(2);
         for k in 1..=9 {
             let v = node_by_id(&resolved.config, &format!("m{k}"))
                 .volume

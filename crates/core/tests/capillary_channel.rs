@@ -11,6 +11,7 @@ use openflume_core::components::{
     rect_capillary_pressure, rect_laminar_resistance,
 };
 use openflume_core::dual::{Dual, variable};
+use openflume_core::math::DetMath;
 use openflume_core::schema::{CapillaryChannelStatus, ChannelEnd, StopValve};
 
 const MU: f64 = 1e-3;
@@ -21,13 +22,13 @@ const H: f64 = 50e-6;
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }
 
 fn cosd(a: f64) -> f64 {
-    (a * std::f64::consts::PI / 180.0).cos()
+    (a * std::f64::consts::PI / 180.0).dcos()
 }
 
 fn channel(extra: impl FnOnce(&mut CapillaryChannelOptions)) -> CapillaryChannel {

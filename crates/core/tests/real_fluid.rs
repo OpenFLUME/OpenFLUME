@@ -10,6 +10,8 @@
 //! are physical sanity bars, independent of the EOS port's ~1e-12 agreement
 //! (see `real_fluid_golden.rs`).
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::fluids::{
@@ -21,7 +23,7 @@ use openflume_core::schema::FluidModelKind;
 
 /// vitest `toBeCloseTo(expected, digits)`: `|a − b| < 10^−digits / 2`.
 fn close_to(got: f64, want: f64, digits: i32) -> bool {
-    (got - want).abs() < 10f64.powi(-digits) / 2.0
+    (got - want).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
 fn rel(a: f64, b: f64) -> f64 {
@@ -550,7 +552,7 @@ mod solver_level {
         let p1 = 10e6;
         let fluid = RealFluid::new("Nitrogen").unwrap();
         let (_, kappa) = n2_kappa(&fluid, p1, 300.0);
-        let r_crit = (2.0 / (kappa + 1.0)).powf(kappa / (kappa - 1.0));
+        let r_crit = (2.0 / (kappa + 1.0)).dpowf(kappa / (kappa - 1.0));
         let real = json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } });
         let hi = n2_orifice(real.clone(), p1 * r_crit * 0.8);
         let lo = n2_orifice(real, p1 * r_crit * 0.3);

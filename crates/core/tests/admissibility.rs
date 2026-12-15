@@ -1,6 +1,8 @@
 //! Port of `admissibility.test.ts`: the transonic second-law audit on
 //! hand-crafted converged states (pure root inspection).
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::solver::admissibility::{
@@ -71,7 +73,7 @@ fn flags_an_entropy_destroying_jump_onto_the_internal_node() {
     assert_eq!(v[0].branch_id, "b1");
     assert_eq!(v[0].donor, "A");
     assert_eq!(v[0].downwind, "M");
-    assert_close!(v[0].delta_s, CP * (240.0_f64 / 300.0).ln(), 6);
+    assert_close!(v[0].delta_s, CP * (240.0_f64 / 300.0).dln(), 6);
     assert_eq!(v[0].allowance, 0.0);
     assert!(v[0].tolerance > 0.0);
     assert!(violation_score(&v) > 0.0);
@@ -121,7 +123,7 @@ fn flags_the_crossing_in_a_constant_area_chain_even_though_ds_is_positive() {
     assert!(v[0].mach_downwind > 1.0);
     assert_close!(
         v[0].defect,
-        R_AIR * (v[0].mach_downwind / v[0].mach_donor).ln(),
+        R_AIR * (v[0].mach_downwind / v[0].mach_donor).dln(),
         9
     );
     assert_close!(violation_score(&v), v[0].defect, 9);

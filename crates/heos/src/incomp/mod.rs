@@ -67,7 +67,7 @@
 
 mod data;
 mod error;
-mod math;
+use crate::math;
 mod poly;
 
 pub use data::FractionBasis;

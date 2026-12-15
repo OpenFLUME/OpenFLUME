@@ -9,6 +9,8 @@
 //! Plus the cross-check against the TypeScript implementation
 //! (`golden/pure_cases.json`).
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_validation::schumann::*;
@@ -67,7 +69,7 @@ fn ln_gamma_matches_math_lgamma() {
         );
     }
     assert!(ln_gamma(1.0).unwrap().abs() < 5e-15);
-    assert!((ln_gamma(10.0).unwrap() - 362880f64.ln()).abs() < 5e-13);
+    assert!((ln_gamma(10.0).unwrap() - 362880f64.dln()).abs() < 5e-13);
 }
 
 #[test]
@@ -96,7 +98,7 @@ fn limits_j_0_b_is_1_and_j_a_0_is_exp_minus_a() {
         assert_eq!(j(0.0, b), 1.0);
     }
     for a in [1e-6, 0.5, 3.0, 40.0] {
-        assert!((j(a, 0.0) - (-a).exp()).abs() / (-a).exp() < 1e-15);
+        assert!((j(a, 0.0) - (-a).dexp()).abs() / (-a).dexp() < 1e-15);
     }
 }
 
@@ -149,7 +151,7 @@ fn agrees_with_the_defining_integral() {
             let hi = (a * f64::from(p + 1)) / f64::from(panels);
             for (x, w) in gl {
                 let xi = 0.5 * (lo + hi) + 0.5 * (hi - lo) * x;
-                integral += 0.5 * (hi - lo) * w * (-(b + xi)).exp() * i0(2.0 * (b * xi).sqrt());
+                integral += 0.5 * (hi - lo) * w * (-(b + xi)).dexp() * i0(2.0 * (b * xi).sqrt());
             }
         }
         assert!((j(a, b) - (1.0 - integral)).abs() < 1e-12, "J({a}, {b})");
@@ -175,9 +177,9 @@ fn rejects_invalid_arguments() {
 fn limit_zeta_to_0_gives_theta_w_exp_minus_tau() {
     for tau in [0.01, 0.5, 2.0, 7.0] {
         let v = wall(0.0, tau);
-        assert!((v - (-tau).exp()).abs() / (-tau).exp() < 1e-15);
+        assert!((v - (-tau).dexp()).abs() / (-tau).dexp() < 1e-15);
         // Tiny zeta approaches the same limit linearly.
-        assert!((wall(1e-9, tau) - (-tau).exp()).abs() < 1e-8);
+        assert!((wall(1e-9, tau) - (-tau).dexp()).abs() < 1e-8);
     }
 }
 
@@ -193,7 +195,7 @@ fn limit_tau_to_0_gives_theta_w_1_and_theta_w_1_before_the_front_arrives() {
 #[test]
 fn fluid_theta_at_tau_0_and_ahead_of_the_front() {
     for zeta in [0.1, 1.0, 3.0] {
-        assert!((fluid(zeta, 0.0) - (1.0 - (-zeta).exp())).abs() < 1e-15);
+        assert!((fluid(zeta, 0.0) - (1.0 - (-zeta).dexp())).abs() < 1e-15);
     }
     assert_eq!(fluid(2.0, -0.5), 1.0);
     // Inlet: theta_f(0, tau) = 0.

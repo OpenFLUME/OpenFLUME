@@ -43,6 +43,7 @@ pub fn dittus_boelter_h_default(g: f64, d: f64, mu: f64, k: f64, cp: f64) -> f64
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::DetMath;
 
     const D: f64 = 0.03;
     const MU: f64 = 1e-3;
@@ -56,7 +57,7 @@ mod tests {
     #[test]
     fn laminar_below_2000_turbulent_above_4000_linear_blend_between() {
         let pr: f64 = CP * MU / K;
-        let turb = |re: f64| 0.023 * re.powf(0.8) * pr.powf(0.4) * K / D;
+        let turb = |re: f64| 0.023 * re.dpowf(0.8) * pr.dpowf(0.4) * K / D;
         assert_eq!(h_at_re(1000.0), 3.66 * K / D);
         assert!((h_at_re(5000.0) - turb(5000.0)).abs() / turb(5000.0) < 1e-14);
         // midpoint of the blend is the average of laminar and turbulent Nu

@@ -10,6 +10,7 @@
 use crate::error::{Result, value_err};
 use crate::fluid::Fluid;
 use crate::helmholtz::HelmholtzDerivatives;
+use crate::math::DetMath;
 use crate::numerics::{
     DBL_EPSILON, HUGE, Resid1D, brent, halley, householder4, pow2, solve_cubic, valid,
 };
@@ -468,7 +469,7 @@ impl Core {
         self.tau = self.tr() / self.t;
         let d2ar = self.ar().d2alphar_dtau2;
         let d2a0 = self.a0(2, 0)?;
-        let v = -self.r() * self.tau.powf(2.0) * (d2ar + d2a0);
+        let v = -self.r() * self.tau.dpowf(2.0) * (d2ar + d2a0);
         self.c.cvmolar = Some(v);
         Ok(v)
     }
@@ -483,12 +484,12 @@ impl Core {
         let ar = *self.ar();
         let (tau, delta) = (self.tau, self.delta);
         let v = self.r()
-            * (-tau.powf(2.0) * (ar.d2alphar_dtau2 + d2a0)
+            * (-tau.dpowf(2.0) * (ar.d2alphar_dtau2 + d2a0)
                 + (1.0 + delta * ar.dalphar_ddelta - delta * tau * ar.d2alphar_ddelta_dtau)
-                    .powf(2.0)
+                    .dpowf(2.0)
                     / (1.0
                         + 2.0 * delta * ar.dalphar_ddelta
-                        + delta.powf(2.0) * ar.d2alphar_ddelta2));
+                        + delta.dpowf(2.0) * ar.d2alphar_ddelta2));
         self.c.cpmolar = Some(v);
         Ok(v)
     }
@@ -497,7 +498,7 @@ impl Core {
         self.delta = self.rhomolar / self.rhor();
         self.tau = self.tr() / self.t;
         let d2a0 = self.a0(2, 0)?;
-        Ok(self.r() * (1.0 + (-self.tau.powf(2.0)) * d2a0))
+        Ok(self.r() * (1.0 + (-self.tau.dpowf(2.0)) * d2a0))
     }
 
     pub fn speed_sound_homog(&mut self) -> Result<f64> {
@@ -510,10 +511,10 @@ impl Core {
         let ar = *self.ar();
         let (tau, delta) = (self.tau, self.delta);
         let w = (self.r() * self.t / self.mm()
-            * (1.0 + 2.0 * delta * ar.dalphar_ddelta + delta.powf(2.0) * ar.d2alphar_ddelta2
+            * (1.0 + 2.0 * delta * ar.dalphar_ddelta + delta.dpowf(2.0) * ar.d2alphar_ddelta2
                 - (1.0 + delta * ar.dalphar_ddelta - delta * tau * ar.d2alphar_ddelta_dtau)
-                    .powf(2.0)
-                    / (tau.powf(2.0) * (ar.d2alphar_dtau2 + d2a0))))
+                    .dpowf(2.0)
+                    / (tau.dpowf(2.0) * (ar.d2alphar_dtau2 + d2a0))))
             .sqrt();
         self.c.speed_sound = Some(w);
         Ok(w)
@@ -577,7 +578,7 @@ impl Core {
         let rho = self.rhomolar;
         let rhor = self.rhor();
         let tr = self.tr();
-        let dt_dtau = -t.powf(2.0) / tr;
+        let dt_dtau = -t.dpowf(2.0) / tr;
         let r = self.r();
         let delta = rho / rhor;
         let tau = tr / t;
@@ -594,17 +595,17 @@ impl Core {
             Param::Dmolar => (0.0, 1.0),
             Param::Dmass => (0.0, mm),
             Param::P => {
-                let drho = r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2);
+                let drho = r * t * (1.0 + 2.0 * delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2);
                 let dt = rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt);
                 (dt, drho)
             }
             Param::Hmass | Param::Hmolar => {
                 let d2a0 = self.a0(2, 0)?;
                 let mut dt = r
-                    * (-tau.powf(2.0) * (d2a0 + d2ar_dt2)
+                    * (-tau.dpowf(2.0) * (d2a0 + d2ar_dt2)
                         + (1.0 + delta * dar_dd - tau * delta * d2ar_dddt));
                 let mut drho = t * r / rho
-                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2);
+                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2);
                 if index == Param::Hmass {
                     drho /= mm;
                     dt /= mm;
@@ -613,7 +614,7 @@ impl Core {
             }
             Param::Smass | Param::Smolar => {
                 let d2a0 = self.a0(2, 0)?;
-                let mut dt = r / t * (-tau.powf(2.0) * (d2a0 + d2ar_dt2));
+                let mut dt = r / t * (-tau.dpowf(2.0) * (d2a0 + d2ar_dt2));
                 let mut drho = r / rho * (-(1.0 + delta * dar_dd - tau * delta * d2ar_dddt));
                 if index == Param::Smass {
                     drho /= mm;
@@ -623,7 +624,7 @@ impl Core {
             }
             Param::Umass | Param::Umolar => {
                 let d2a0 = self.a0(2, 0)?;
-                let mut dt = r * (-tau.powf(2.0) * (d2a0 + d2ar_dt2));
+                let mut dt = r * (-tau.dpowf(2.0) * (d2a0 + d2ar_dt2));
                 let mut drho = t * r / rho * (tau * delta * d2ar_dddt);
                 if index == Param::Umass {
                     drho /= mm;
@@ -653,9 +654,9 @@ impl Core {
                 let d3a0 = self.a0(3, 0)?;
                 let d2a0 = self.a0(2, 0)?;
                 let mut dt = r / t
-                    * tau.powf(2.0)
+                    * tau.dpowf(2.0)
                     * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + d2ar_dt2));
-                let mut drho = r / rho * (-tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
+                let mut drho = r / rho * (-tau.dpowf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 if index == Param::Cvmass {
                     drho /= mm;
                     dt /= mm;
@@ -668,51 +669,57 @@ impl Core {
                 let d3ar_ddt2 = ar.d3alphar_ddelta_dtau2;
                 let d3ar_dd2t = ar.d3alphar_ddelta2_dtau;
                 let mut dt = r / t
-                    * tau.powf(2.0)
+                    * tau.dpowf(2.0)
                     * (tau * (d3a0 + ar.d3alphar_dtau3)
                         + 2.0 * (d2a0 + d2ar_dt2)
                         + delta * d3ar_ddt2);
                 dt += (t * r / rho
-                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
+                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
-                    * (r * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2
+                    * (r * (1.0 + 2.0 * delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2
                         - 2.0 * delta * tau * d2ar_dddt
-                        - tau * delta.powf(2.0) * d3ar_dd2t))
-                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2)).powf(2.0);
+                        - tau * delta.dpowf(2.0) * d3ar_dd2t))
+                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2))
+                        .dpowf(2.0);
                 dt -= ((r / rho
                     * delta
-                    * (delta * d2ar_dd2 - tau.powf(2.0) * d3ar_ddt2 + dar_dd
+                    * (delta * d2ar_dd2 - tau.dpowf(2.0) * d3ar_ddt2 + dar_dd
                         - tau * delta * d3ar_dd2t
                         - tau * d2ar_dddt))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
                     + (t * r / rho
-                        * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
-                        * (rho * r / t * (tau.powf(2.0) * delta * d3ar_ddt2)))
-                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2));
+                        * (tau * delta * d2ar_dddt
+                            + delta * dar_dd
+                            + delta.dpowf(2.0) * d2ar_dd2))
+                        * (rho * r / t * (tau.dpowf(2.0) * delta * d3ar_ddt2)))
+                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2));
                 let mut drho = r / rho
                     * delta
-                    * (delta * d2ar_dd2 - tau.powf(2.0) * d3ar_ddt2 + dar_dd
+                    * (delta * d2ar_dd2 - tau.dpowf(2.0) * d3ar_ddt2 + dar_dd
                         - tau * delta * d3ar_dd2t
                         - tau * d2ar_dddt);
                 drho += (t * r / rho
-                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
+                    * (tau * delta * d2ar_dddt + delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
                     * (t * r / rho
                         * (2.0 * delta * dar_dd
-                            + 4.0 * delta.powf(2.0) * d2ar_dd2
-                            + delta.powf(3.0) * ar.d3alphar_ddelta3))
-                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2)).powf(2.0);
+                            + 4.0 * delta.dpowf(2.0) * d2ar_dd2
+                            + delta.dpowf(3.0) * ar.d3alphar_ddelta3))
+                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2))
+                        .dpowf(2.0);
                 drho -= ((r
                     * t
-                    * (delta / rho).powf(2.0)
+                    * (delta / rho).dpowf(2.0)
                     * (tau * d3ar_dd2t + 2.0 * d2ar_dd2 + delta * ar.d3alphar_ddelta3))
                     * (rho * r * (1.0 + delta * dar_dd - tau * delta * d2ar_dddt))
                     + (t * r / rho
-                        * (tau * delta * d2ar_dddt + delta * dar_dd + delta.powf(2.0) * d2ar_dd2))
-                        * (r * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2
+                        * (tau * delta * d2ar_dddt
+                            + delta * dar_dd
+                            + delta.dpowf(2.0) * d2ar_dd2))
+                        * (r * (1.0 + 2.0 * delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2
                             - 2.0 * delta * tau * d2ar_dddt
-                            - tau * delta.powf(2.0) * d3ar_dd2t)))
-                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.powf(2.0) * d2ar_dd2));
+                            - tau * delta.dpowf(2.0) * d3ar_dd2t)))
+                    / (r * t * (1.0 + 2.0 * delta * dar_dd + delta.dpowf(2.0) * d2ar_dd2));
                 if index == Param::Cpmass {
                     drho /= mm;
                     dt /= mm;
@@ -724,24 +731,24 @@ impl Core {
                 let d3a0 = self.a0(3, 0)?;
                 let d3a0_ddt2 = self.a0(2, 1)?;
                 let aa = 1.0 + delta * dar_dd - delta * tau * d2ar_dddt;
-                let bb = tau.powf(2.0) * (d2a0 + d2ar_dt2);
+                let bb = tau.dpowf(2.0) * (d2a0 + d2ar_dt2);
                 let daa_dtau = -delta * tau * ar.d3alphar_ddelta_dtau2;
                 let dbb_dtau =
-                    tau.powf(2.0) * (d3a0 + ar.d3alphar_dtau3) + 2.0 * tau * (d2a0 + d2ar_dt2);
+                    tau.dpowf(2.0) * (d3a0 + ar.d3alphar_dtau3) + 2.0 * tau * (d2a0 + d2ar_dt2);
                 let w = self.speed_sound_homog()?;
                 let dt = 1.0 / 2.0 / w / t
-                    * (w.powf(2.0)
+                    * (w.dpowf(2.0)
                         - r * tr / mm
                             * (2.0 * delta * d2ar_dddt
-                                + delta.powf(2.0) * ar.d3alphar_ddelta2_dtau
-                                - (2.0 * aa / bb * daa_dtau - (aa / bb).powf(2.0) * dbb_dtau)));
+                                + delta.dpowf(2.0) * ar.d3alphar_ddelta2_dtau
+                                - (2.0 * aa / bb * daa_dtau - (aa / bb).dpowf(2.0) * dbb_dtau)));
                 let daa_ddelta = dar_dd + delta * d2ar_dd2
                     - tau * (d2ar_dddt + delta * ar.d3alphar_ddelta2_dtau);
-                let dbb_ddelta = tau.powf(2.0) * (d3a0_ddt2 + ar.d3alphar_ddelta_dtau2);
+                let dbb_ddelta = tau.dpowf(2.0) * (d3a0_ddt2 + ar.d3alphar_ddelta_dtau2);
                 let drho = r * t / 2.0 / mm / w / rhor
                     * (2.0 * (dar_dd + delta * d2ar_dd2)
-                        + (2.0 * delta * d2ar_dd2 + delta.powf(2.0) * ar.d3alphar_ddelta3)
-                        - (2.0 * aa / bb * daa_ddelta - (aa / bb).powf(2.0) * dbb_ddelta));
+                        + (2.0 * delta * d2ar_dd2 + delta.dpowf(2.0) * ar.d3alphar_ddelta3)
+                        - (2.0 * aa / bb * daa_ddelta - (aa / bb).dpowf(2.0) * dbb_ddelta));
                 (dt, drho)
             }
         })
@@ -760,20 +767,20 @@ impl Core {
         // returns (dT2, drho_dT, drho2)
         Ok(match index {
             Param::T | Param::Dmass | Param::Dmolar => (0.0, 0.0, 0.0),
-            Param::Tau => (2.0 * tr / t.powf(3.0), 0.0, 0.0),
+            Param::Tau => (2.0 * tr / t.dpowf(3.0), 0.0, 0.0),
             Param::Delta => (0.0, 0.0, 0.0),
             Param::P => {
                 let drho2 = t * r / rho
                     * (2.0 * delta * ar.dalphar_ddelta
-                        + 4.0 * delta.powf(2.0) * ar.d2alphar_ddelta2
-                        + delta.powf(3.0) * ar.d3alphar_ddelta3);
-                let dt2 = rho * r / t * (tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
+                        + 4.0 * delta.dpowf(2.0) * ar.d2alphar_ddelta2
+                        + delta.dpowf(3.0) * ar.d3alphar_ddelta3);
+                let dt2 = rho * r / t * (tau.dpowf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 let drho_dt = r
                     * (1.0
                         + 2.0 * delta * ar.dalphar_ddelta
-                        + delta.powf(2.0) * ar.d2alphar_ddelta2
+                        + delta.dpowf(2.0) * ar.d2alphar_ddelta2
                         - 2.0 * delta * tau * ar.d2alphar_ddelta_dtau
-                        - tau * delta.powf(2.0) * ar.d3alphar_ddelta2_dtau);
+                        - tau * delta.dpowf(2.0) * ar.d3alphar_ddelta2_dtau);
                 (dt2, drho_dt, drho2)
             }
             Param::Hmass | Param::Hmolar => {
@@ -781,18 +788,18 @@ impl Core {
                 let d2a0 = self.a0(2, 0)?;
                 let mut drho2 = r
                     * t
-                    * (delta / rho).powf(2.0)
+                    * (delta / rho).dpowf(2.0)
                     * (tau * ar.d3alphar_ddelta2_dtau
                         + 2.0 * ar.d2alphar_ddelta2
                         + delta * ar.d3alphar_ddelta3);
                 let mut dt2 = r / t
-                    * tau.powf(2.0)
+                    * tau.dpowf(2.0)
                     * (tau * (d3a0 + ar.d3alphar_dtau3)
                         + 2.0 * (d2a0 + ar.d2alphar_dtau2)
                         + delta * ar.d3alphar_ddelta_dtau2);
                 let mut drho_dt = r / rho
                     * delta
-                    * (delta * ar.d2alphar_ddelta2 - tau.powf(2.0) * ar.d3alphar_ddelta_dtau2
+                    * (delta * ar.d2alphar_ddelta2 - tau.dpowf(2.0) * ar.d3alphar_ddelta_dtau2
                         + ar.dalphar_ddelta
                         - tau * delta * ar.d3alphar_ddelta2_dtau
                         - tau * ar.d2alphar_ddelta_dtau);
@@ -806,14 +813,14 @@ impl Core {
             Param::Smass | Param::Smolar => {
                 let d3a0 = self.a0(3, 0)?;
                 let d2a0 = self.a0(2, 0)?;
-                let mut drho2 = r / rho.powf(2.0)
-                    * (1.0 - delta.powf(2.0) * ar.d2alphar_ddelta2
-                        + tau * delta.powf(2.0) * ar.d3alphar_ddelta2_dtau);
+                let mut drho2 = r / rho.dpowf(2.0)
+                    * (1.0 - delta.dpowf(2.0) * ar.d2alphar_ddelta2
+                        + tau * delta.dpowf(2.0) * ar.d3alphar_ddelta2_dtau);
                 let mut dt2 = r
-                    * (tau / t).powf(2.0)
+                    * (tau / t).dpowf(2.0)
                     * (tau * (d3a0 + ar.d3alphar_dtau3) + 3.0 * (d2a0 + ar.d2alphar_dtau2));
                 let mut drho_dt =
-                    r / (t * rho) * (-tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
+                    r / (t * rho) * (-tau.dpowf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 if index == Param::Smass {
                     drho2 /= mm;
                     drho_dt /= mm;
@@ -824,11 +831,11 @@ impl Core {
             Param::Umass | Param::Umolar => {
                 let d3a0 = self.a0(3, 0)?;
                 let d2a0 = self.a0(2, 0)?;
-                let mut drho2 = r * t * tau * (delta / rho).powf(2.0) * ar.d3alphar_ddelta2_dtau;
+                let mut drho2 = r * t * tau * (delta / rho).dpowf(2.0) * ar.d3alphar_ddelta2_dtau;
                 let mut dt2 = r / t
-                    * tau.powf(2.0)
+                    * tau.dpowf(2.0)
                     * (tau * (d3a0 + ar.d3alphar_dtau3) + 2.0 * (d2a0 + ar.d2alphar_dtau2));
-                let mut drho_dt = r / rho * (-tau.powf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
+                let mut drho_dt = r / rho * (-tau.dpowf(2.0) * delta * ar.d3alphar_ddelta_dtau2);
                 if index == Param::Umass {
                     drho2 /= mm;
                     drho_dt /= mm;
@@ -882,8 +889,8 @@ impl Core {
         let dd_dt = dwrt1_dt * d2c1_drhodt + d2wrt1_dt2 * dc1_drho
             - dwrt1_drho * d2c1_dt2
             - d2wrt1_drhodt * dc1_dt;
-        let dderiv1_drho = (d * dn_drho - n * dd_drho) / d.powf(2.0);
-        let dderiv1_dt = (d * dn_dt - n * dd_dt) / d.powf(2.0);
+        let dderiv1_drho = (d * dn_drho - n * dd_drho) / d.dpowf(2.0);
+        let dderiv1_dt = (d * dn_dt - n * dd_dt) / d.dpowf(2.0);
         Ok((dderiv1_dt * dc2_drho - dderiv1_drho * dc2_dt)
             / (dwrt2_dt * dc2_drho - dwrt2_drho * dc2_dt))
     }
@@ -897,12 +904,12 @@ impl Core {
         let r_u = self.r();
         let e = &self.fluid.eos;
         let (tci, pci, w) = (e.reduce.t, e.reduce.p, e.acentric);
-        let m_i = 0.480 + 1.574 * w - 0.176 * w.powf(2.0);
+        let m_i = 0.480 + 1.574 * w - 0.176 * w.dpowf(2.0);
         let b = 1.0 * (0.08664 * r_u * tci / pci) + 0.0;
-        let a_i = 0.42747 * (r_u * tci).powf(2.0) / pci
-            * (1.0 + m_i * (1.0 - (t / tci).sqrt())).powf(2.0);
+        let a_i = 0.42747 * (r_u * tci).dpowf(2.0) / pci
+            * (1.0 + m_i * (1.0 - (t / tci).sqrt())).dpowf(2.0);
         let a = 1.0 * 1.0 * (a_i * a_i).sqrt() * (1.0 - 0.0) + 0.0;
-        let aa = a * p / (r_u * t).powf(2.0);
+        let aa = a * p / (r_u * t).dpowf(2.0);
         let bb = b * p / (r_u * t);
         let (n, z0, z1, z2) = solve_cubic(1.0, -1.0, aa - bb - bb * bb, -aa * bb);
         if n == 1 {

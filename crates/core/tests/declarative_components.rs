@@ -3,6 +3,7 @@
 //! ("buildSolverContext declarative components"), user components rewritten
 //! for Rhai.
 
+use openflume_core::math::DetMath;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -32,7 +33,7 @@ fn dp(c: &dyn BranchComponent, mdot: f64, rho: f64, mu: f64) -> f64 {
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }

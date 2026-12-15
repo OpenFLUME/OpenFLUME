@@ -288,6 +288,7 @@ impl PhClamper {
 mod tests {
     use super::*;
     use crate::fluids::FluidError;
+    use crate::math::DetMath;
 
     /// A toy cryogenic liquid with a pressure-dependent melting line:
     /// `h(T, P) = cp (T − Tmin) + v (P − Psat(Tmin))` for the liquid.
@@ -313,7 +314,7 @@ mod tests {
                 return Err(FluidError::property("supercritical"));
             }
             let _ = q;
-            Ok(P_TRIPLE * (t / T_MIN).powi(8))
+            Ok(P_TRIPLE * (t / T_MIN).dpowi(8))
         }
         fn h_tq(&self, t: f64, _q: f64) -> FluidResult<f64> {
             Ok(CP * (t - T_MIN))

@@ -7,6 +7,8 @@
 //! `applySegregatedTemps` initial temperatures (they avoid the zero-flow fixed
 //! point of the steady solve at very low pressure).
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::schema::SteadyResult;
@@ -33,7 +35,7 @@ fn max_re(res: &SteadyResult) -> f64 {
 }
 
 fn exponent(q1: f64, q2: f64) -> f64 {
-    (q2 / q1).ln() / 2f64.ln()
+    (q2 / q1).dln() / 2f64.dln()
 }
 
 #[test]

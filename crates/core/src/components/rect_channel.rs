@@ -1,3 +1,4 @@
+use crate::math::DetMath;
 use std::any::Any;
 use std::f64::consts::PI;
 
@@ -33,7 +34,7 @@ pub fn rect_shape_factor(width: f64, height: f64) -> f64 {
     let mut sum = 0.0;
     for k in 0..SERIES_MAX_TERMS {
         let n = (2 * k + 1) as f64;
-        let term = ((n * PI * b) / (2.0 * a)).tanh() / js_pow(n, 5.0);
+        let term = ((n * PI * b) / (2.0 * a)).dtanh() / js_pow(n, 5.0);
         sum += term;
         if term < 1e-16 * sum {
             break;

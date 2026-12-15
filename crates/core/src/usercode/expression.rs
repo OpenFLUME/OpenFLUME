@@ -75,6 +75,7 @@
 //! and keeps `CompiledExpression` `Send + Sync`.
 
 use crate::js_compat::{js_clamp, js_max_all, js_min_all, js_number_to_string, js_pow};
+use crate::math;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
@@ -881,11 +882,11 @@ fn call_builtin(b: Builtin, args: &[Value]) -> Result<Value, ExpressionError> {
         }
         Builtin::Abs => fn1(f64::abs),
         Builtin::Sqrt => fn1(f64::sqrt),
-        Builtin::Exp => fn1(f64::exp),
-        Builtin::Log => fn1(f64::ln),
-        Builtin::Sin => fn1(f64::sin),
-        Builtin::Cos => fn1(f64::cos),
-        Builtin::Tanh => fn1(f64::tanh),
+        Builtin::Exp => fn1(math::exp),
+        Builtin::Log => fn1(math::ln),
+        Builtin::Sin => fn1(math::sin),
+        Builtin::Cos => fn1(math::cos),
+        Builtin::Tanh => fn1(math::tanh),
         Builtin::Clamp => {
             let xv = to_number(arg(args, 0), "clamp")?;
             let lo = to_number(arg(args, 1), "clamp")?;

@@ -9,6 +9,8 @@
 //! TS `describeSlow` blocks (RUN_SLOW=1) are `#[ignore]`d with the same marker.
 //! Tolerances are the TypeScript ones.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::sync::OnceLock;
@@ -575,7 +577,7 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
         // per-node enthalpy traces, upwind convention for both boundary fluxes.
         let steps = res.times.len();
         let seg_l = 60.96 / n_sub as f64;
-        let vol = std::f64::consts::PI / 4.0 * 0.015875f64.powi(2) * seg_l;
+        let vol = std::f64::consts::PI / 4.0 * 0.015875f64.dpowi(2) * seg_l;
         let dt = 10.0;
         let v = to_json(&cfg);
         let internal: Vec<String> = v["nodes"]

@@ -3,6 +3,7 @@
 //! independently converged references.
 
 use openflume_core::js_compat::js_sign;
+use openflume_core::math;
 use serde_json::json;
 
 use super::cfg::*;
@@ -293,7 +294,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         200.0, 400.0, 600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 1800.0,
     ] {
         let mdot_an = (re_target * PI * lam_d * MU) / 4.0;
-        let dp = (128.0 * MU * lam_l * mdot_an) / (PI * RHO * f64::powf(lam_d, 4.0));
+        let dp = (128.0 * MU * lam_l * mdot_an) / (PI * RHO * math::pow(lam_d, 4.0));
         let cfg = two_node_pipe(
             "hydraulics case 1 laminar",
             lam_pin,
@@ -325,7 +326,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let dp_max = max_of(&lam_points.iter().map(|p| p.dp).collect::<Vec<_>>());
         for i in 0..=100 {
             let dp = (dp_max * i as f64) / 100.0;
-            let mdot_an = (PI * RHO * dp * f64::powf(lam_d, 4.0)) / (128.0 * MU * lam_l);
+            let mdot_an = (PI * RHO * dp * math::pow(lam_d, 4.0)) / (128.0 * MU * lam_l);
             lam_dense.push((dp / KPA, mdot_an * 1000.0));
         }
     }
@@ -362,7 +363,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     {
         let n = 8;
         for i in 0..n {
-            let dp = 5_000.0 * f64::powf(100_000.0 / 5_000.0, i as f64 / (n - 1) as f64);
+            let dp = 5_000.0 * math::pow(100_000.0 / 5_000.0, i as f64 / (n - 1) as f64);
             let mdot_an = turb_a * ((2.0 * RHO * dp) / (turb_f * (turb_l / turb_d))).sqrt();
             let cfg = two_node_pipe(
                 "hydraulics case 2 turbulent",

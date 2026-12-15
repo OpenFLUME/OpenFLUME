@@ -25,6 +25,7 @@
 //! `validate_network` assertions run against the stub until the `validate`
 //! port lands (see docs/dev/porting-record.md).
 
+use openflume_core::math::DetMath;
 use std::collections::HashSet;
 
 use openflume_core::config::decode_network_config;
@@ -221,7 +222,7 @@ const P_IN: f64 = 517000.0; // 75 psia
 const P_OUT: f64 = 83000.0; // 0.82 atm
 
 fn wall_mass() -> f64 {
-    8960.0 * (std::f64::consts::PI / 4.0) * (OUTER_DIAMETER.powi(2) - DIAMETER.powi(2)) * SEG_LEN
+    8960.0 * (std::f64::consts::PI / 4.0) * (OUTER_DIAMETER.dpowi(2) - DIAMETER.dpowi(2)) * SEG_LEN
 }
 
 fn metres(x: f64, y: f64, z: f64) -> Value {

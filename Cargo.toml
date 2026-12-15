@@ -35,6 +35,10 @@ thiserror = "2"
 rhai = { version = "1.27", features = ["sync"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 approx = "0.7"
+# Exact pin: the deterministic math of openflume_heos::math. A new release may
+# change an algorithm, and with it the last bit of every result (see
+# crates/heos/src/math.rs and docs/dev/porting-record.md before bumping).
+libm = "=0.2.16"
 
 # openflume-cli / openflume-python
 httparse = "1"

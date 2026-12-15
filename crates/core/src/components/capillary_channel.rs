@@ -1,3 +1,4 @@
+use crate::math::DetMath;
 use std::any::Any;
 
 use super::pipe::STANDARD_GRAVITY;
@@ -87,8 +88,8 @@ pub fn rect_capillary_pressure(
     theta_sides: f64,
 ) -> f64 {
     surface_tension
-        * ((deg(theta_top).cos() + deg(theta_bottom).cos()) / height
-            + (2.0 * deg(theta_sides).cos()) / width)
+        * ((deg(theta_top).dcos() + deg(theta_bottom).dcos()) / height
+            + (2.0 * deg(theta_sides).dcos()) / width)
 }
 
 /// Burst pressure \[Pa\] of a capillary stop valve: the channel's sidewalls open

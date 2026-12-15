@@ -13,6 +13,8 @@
 //! The closure solves (`predict`) run the steady solver, next to the
 //! transcription QC, the regime split and the HEM reference.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_validation::choked_flow::*;
@@ -85,7 +87,7 @@ fn hem_reduces_to_the_ideal_gas_critical_flux_for_nitrogen_gas_at_300_k() {
     let t0 = 300.0;
     let r = 8.314462618 / 0.0280134;
     let g = 1.4_f64;
-    let ideal = p0 * (g / (r * t0)).sqrt() * (2.0 / (g + 1.0)).powf((g + 1.0) / (2.0 * (g - 1.0)));
+    let ideal = p0 * (g / (r * t0)).sqrt() * (2.0 / (g + 1.0)).dpowf((g + 1.0) / (2.0 * (g - 1.0)));
     let hem = hem_critical_flux("Nitrogen", p0, t0).unwrap();
     assert!((hem.g - ideal).abs() / ideal < 0.005);
     assert!((hem.pstar / p0 - 0.5283).abs() < 0.005);

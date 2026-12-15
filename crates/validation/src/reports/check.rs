@@ -18,6 +18,8 @@
 //! units are removed from the digit-by-digit comparison and checked against a
 //! documented ensemble band instead (`chilldown_check`).
 
+use openflume_core::math::DetMath;
+
 #[derive(Clone, Debug)]
 pub struct Tolerances {
     pub rel: f64,
@@ -199,7 +201,7 @@ fn tokenize(line: &str) -> (String, Vec<Num>) {
                 continue;
             }
             let value: f64 = text.parse().unwrap_or(f64::NAN);
-            let ulp = 10f64.powi(exp - decimals as i32);
+            let ulp = 10f64.dpowi(exp - decimals as i32);
             nums.push(Num {
                 text,
                 value,
@@ -222,7 +224,7 @@ fn within(a: &Num, b: &Num, tol: &Tolerances) -> bool {
     }
     let (x, y) = (a.value.abs(), b.value.abs());
     if a.sci && b.sci && x < tol.sci_noise_below && y < tol.sci_noise_below {
-        let (lx, ly) = (x.max(1e-300).log10(), y.max(1e-300).log10());
+        let (lx, ly) = (x.max(1e-300).dlog10(), y.max(1e-300).dlog10());
         return (lx - ly).abs() <= 1.0;
     }
     let d = (a.value - b.value).abs();

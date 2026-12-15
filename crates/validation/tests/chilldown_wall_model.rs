@@ -10,6 +10,8 @@
 //!   - the legacy layout (end walls borrowing a neighbour) and the defaults
 //!     still build the legacy configuration.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_validation::chilldown_two_phase::{ChilldownOptions, build_chilldown_two_phase};
@@ -81,7 +83,7 @@ fn find<'a>(c: &'a Value, k: &str, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{k}/{id}"))
 }
 fn close(a: f64, e: f64, digits: i32) {
-    assert!((a - e).abs() < 10f64.powi(-digits) / 2.0, "{a} vs {e}");
+    assert!((a - e).abs() < 10f64.dpowi(-digits) / 2.0, "{a} vs {e}");
 }
 fn comp_len(c: &Value, id: &str) -> f64 {
     find(c, "branches", id)["component"]["length"]

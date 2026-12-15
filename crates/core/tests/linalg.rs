@@ -5,12 +5,13 @@
 //! replaced by ±1e-14, keeping its sign so the returned step direction is not
 //! flipped for descent-direction consumers).
 
+use openflume_core::math::DetMath;
 use openflume_core::solver::linalg::{dot, mat_vec, mat_vec_trans, norm2, solve_dense};
 
 /// vitest `toBeCloseTo(expected, digits)`: |a - b| < 10^-digits / 2.
 fn close_to(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} not close to {b} ({digits} digits)"
     );
 }

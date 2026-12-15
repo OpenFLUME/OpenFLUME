@@ -6,6 +6,8 @@
 //! fixed-step loop over `solve_state_step` with an optional initial-ṁ override
 //! applied after the t = 0 boundary conditions.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::collections::HashMap;
@@ -63,8 +65,8 @@ fn run_fixed_transient(config: &NetworkConfig, initial_mdots: Option<&[f64]>) ->
                 .as_ref()
                 .map(|p| p.resolved())
                 .unwrap_or_else(|| node_p(ctx, st, &n.id));
-            let c = p0 * vg0.powf(poly);
-            (c / node_p(ctx, st, &n.id)).powf(1.0 / poly)
+            let c = p0 * vg0.dpowf(poly);
+            (c / node_p(ctx, st, &n.id)).dpowf(1.0 / poly)
         })
     };
     let mut run = FixedRun {
@@ -215,14 +217,14 @@ fn gas_cushion_static_compression_quasi_static_pv_n_const_volume_sum_and_mass_co
         "branches": [{ "id": "fs1", "from": "A", "to": "C", "component": { "type": "flowSource", "massFlow": mdot } }]
     }));
     let res = run_fixed_transient(&config, Some(&[mdot]));
-    let c_const = p0 * vg0.powf(n);
+    let c_const = p0 * vg0.dpowf(n);
     let (mut total_injected, mut max_pv_dev, mut max_vol_sum_err): (f64, f64, f64) =
         (0.0, 0.0, 0.0);
     for i in 0..res.times.len() {
         let p = res.pressure["C"][i];
         let vg = res.gas_volume["C"][i];
         let vw = v_total - vg;
-        max_pv_dev = max_pv_dev.max((p * vg.powf(n) - c_const).abs() / c_const);
+        max_pv_dev = max_pv_dev.max((p * vg.dpowf(n) - c_const).abs() / c_const);
         max_vol_sum_err = max_vol_sum_err.max((vw + vg - v_total).abs());
         if i > 0 {
             total_injected += mdot * dt;
@@ -261,10 +263,10 @@ fn oscillator_nonlinear_mass_spring_matches_rk4_and_linearized_period() {
     let dctx = openflume_core::components::DropContext::default();
     // RK4 reference.
     let vw_eq = v_total - vg0;
-    let c_const = p_eq * vg0.powf(n);
+    let c_const = p_eq * vg0.dpowf(n);
     let ode = |_t: f64, y: &[f64]| {
         let (mdot, vw) = (y[0], y[1]);
-        let p_gas = c_const / (v_total - vw).powf(n);
+        let p_gas = c_const / (v_total - vw).dpowf(n);
         let d_pf = component_pressure_drop(mdot, rho, mu, &pipe, &dctx).unwrap();
         vec![(a / l) * (p_step - d_pf - p_gas), mdot / rho]
     };
@@ -286,7 +288,7 @@ fn oscillator_nonlinear_mass_spring_matches_rk4_and_linearized_period() {
     }
     let (amp_solver, amp_rk4) = (peaks_solver[0].1, peaks_rk4[0].1);
     assert!((amp_solver - amp_rk4).abs() / amp_rk4.max(1e-6) < 0.05);
-    let vg_eq_new = vg0 * (p_eq / p_step).powf(1.0 / n);
+    let vg_eq_new = vg0 * (p_eq / p_step).dpowf(1.0 / n);
     let m_eff = rho * l * a;
     let k_eff = (n * p_step * a * a) / vg_eq_new;
     let t_lin = 2.0 * std::f64::consts::PI * (m_eff / k_eff).sqrt();

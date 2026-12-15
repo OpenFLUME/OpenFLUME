@@ -4,6 +4,7 @@
 //! CoolProp's path.
 
 use crate::error::{HeosError, Result};
+use crate::math::DetMath;
 
 pub(crate) const HUGE: f64 = f64::INFINITY;
 pub(crate) const DBL_EPSILON: f64 = f64::EPSILON;
@@ -68,20 +69,20 @@ pub(crate) fn solve_cubic(a: f64, b: f64, c: f64, d: f64) -> (usize, f64, f64, f
         let t0 = if 4.0 * p * p * p + 27.0 * q * q > 0.0 && p < 0.0 {
             -2.0 * q.abs() / q
                 * (-p / 3.0).sqrt()
-                * (1.0 / 3.0 * (-3.0 * q.abs() / (2.0 * p) * (-3.0 / p).sqrt()).acosh()).cosh()
+                * (1.0 / 3.0 * (-3.0 * q.abs() / (2.0 * p) * (-3.0 / p).sqrt()).dacosh()).dcosh()
         } else {
             -2.0 * (p / 3.0).sqrt()
-                * (1.0 / 3.0 * (3.0 * q / (2.0 * p) * (3.0 / p).sqrt()).asinh()).sinh()
+                * (1.0 / 3.0 * (3.0 * q / (2.0 * p) * (3.0 / p).sqrt()).dasinh()).dsinh()
         };
         let x = t0 - b / (3.0 * a);
         (1, x, x, x)
     } else {
-        let arg = 1.0 / 3.0 * (3.0 * q / (2.0 * p) * (-3.0 / p).sqrt()).acos();
+        let arg = 1.0 / 3.0 * (3.0 * q / (2.0 * p) * (-3.0 / p).sqrt()).dacos();
         let m = 2.0 * (-p / 3.0).sqrt();
         let pi = std::f64::consts::PI;
-        let t0 = m * (arg - 0.0 * 2.0 * pi / 3.0).cos();
-        let t1 = m * (arg - 1.0 * 2.0 * pi / 3.0).cos();
-        let t2 = m * (arg - 2.0 * 2.0 * pi / 3.0).cos();
+        let t0 = m * (arg - 0.0 * 2.0 * pi / 3.0).dcos();
+        let t1 = m * (arg - 1.0 * 2.0 * pi / 3.0).dcos();
+        let t2 = m * (arg - 2.0 * 2.0 * pi / 3.0).dcos();
         (
             3,
             t0 - b / (3.0 * a),
@@ -467,7 +468,7 @@ pub(crate) fn extrapolating_secant(
 
 /// `eps_tolerance<double>(bits)`.
 pub(crate) fn eps_tolerance(bits: u32) -> f64 {
-    let e = 2f64.powi(1 - bits.min(i32::MAX as u32) as i32);
+    let e = 2f64.dpowi(1 - bits.min(i32::MAX as u32) as i32);
     e.max(4.0 * DBL_EPSILON)
 }
 

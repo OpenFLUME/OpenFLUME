@@ -4,6 +4,7 @@
 
 use crate::closure_params::{DEFAULT_CLOSURE_PARAMS, SwameeJainClosureParams};
 use crate::js_compat::{js_max, js_min, js_pow};
+use crate::math::DetMath;
 use crate::scalar::Scalar;
 
 pub fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
@@ -25,7 +26,7 @@ pub const PO_CIRCULAR: f64 = 64.0;
 fn swamee_jain_f64(re: f64, eps_over_d: f64, sj: &SwameeJainClosureParams) -> f64 {
     let rhs = eps_over_d / sj.roughness_divisor
         + sj.reynolds_coefficient / js_pow(re, sj.reynolds_exponent);
-    sj.leading_coefficient / js_pow(rhs.log10(), 2.0)
+    sj.leading_coefficient / js_pow(rhs.dlog10(), 2.0)
 }
 
 /// Darcy friction factor, C0- and C1-continuous across the entire Re range.

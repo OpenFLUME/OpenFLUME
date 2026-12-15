@@ -13,6 +13,7 @@
 
 use crate::data::Node;
 use crate::error::{HeosError, Result};
+use crate::math::DetMath;
 use crate::numerics::{DBL_EPSILON, eps_tolerance, toms748};
 use std::sync::OnceLock;
 
@@ -185,7 +186,7 @@ impl SuperAncillary {
     pub fn t_from_p(&self, p: f64) -> Result<f64> {
         let inv = self.invlnp.get_or_init(|| self.make_invlnp());
         match inv {
-            Ok(a) => Ok(a.eval(p.ln())),
+            Ok(a) => Ok(a.eval(p.dln())),
             Err(e) => Err(e.clone()),
         }
     }
@@ -196,7 +197,7 @@ impl SuperAncillary {
         let ndegree = self.p.exps[0].coef.len() - 1;
         let eps = DBL_EPSILON;
         let func = |i: usize, npts: usize, lnp: f64| -> Result<f64> {
-            let p = lnp.exp();
+            let p = lnp.dexp();
             let solns = self.p.get_x_for_y(p, 64, 100, 1e-8)?;
             if solns.len() != 1 {
                 if (i == 0 || i == npts - 1)
@@ -221,7 +222,7 @@ impl SuperAncillary {
             }
             Ok(solns[0])
         };
-        let exps = dyadic_splitting(ndegree, &func, pmin.ln(), pmax.ln(), 3, 1e-12, 26)?;
+        let exps = dyadic_splitting(ndegree, &func, pmin.dln(), pmax.dln(), 3, 1e-12, 26)?;
         Ok(Approx1D { exps })
     }
 }
@@ -233,7 +234,7 @@ fn get_l_matrix(n: usize) -> Vec<Vec<f64>> {
         for k in j..=n {
             let p_j = if j == 0 || j == n { 2.0 } else { 1.0 };
             let p_k = if k == 0 || k == n { 2.0 } else { 1.0 };
-            let c = ((j as f64) * pi * (k as f64) / (n as f64)).cos();
+            let c = ((j as f64) * pi * (k as f64) / (n as f64)).dcos();
             l[j][k] = 2.0 / (p_j * p_k * n as f64) * c;
             l[k][j] = l[j][k];
         }
@@ -260,7 +261,7 @@ fn dyadic_splitting(
     let builder = |xmin: f64, xmax: f64| -> Result<ChebExp> {
         let mut x: Vec<f64> = (0..=n)
             .map(|i| {
-                let node = ((i as f64) * pi / n as f64).cos();
+                let node = ((i as f64) * pi / n as f64).dcos();
                 ((xmax - xmin) * node + (xmax + xmin)) * 0.5
             })
             .collect();

@@ -2,6 +2,7 @@
 //! type, achieved error and CI gate for every benchmark of user manual §8.3.
 
 use openflume_core::components::{DropContext, Pipe, Valve};
+use openflume_core::math::DetMath;
 use openflume_core::schema::SolveMode;
 use openflume_core::solver::component_pressure_drop;
 
@@ -69,7 +70,7 @@ fn bench_a(rows: &mut Vec<Row>) -> Result<()> {
     let res = solve_transient(&cfg)?;
     require_converged(res.converged, "A")?;
     let analytical_t = |x_ft: f64| {
-        let tf = 70.0 + 4.653 * (1.714 * x_ft).exp() - 42.65 * (-1.714 * x_ft).exp();
+        let tf = 70.0 + 4.653 * (1.714 * x_ft).dexp() - 42.65 * (-1.714 * x_ft).dexp();
         ((tf - 32.0) * 5.0) / 9.0 + 273.15
     };
     let l = 0.6096;
@@ -151,7 +152,7 @@ fn bench_b(rows: &mut Vec<Row>) -> Result<()> {
     let cmin = f64::min(mh, mc) * cp;
     let cr = cmin / (f64::max(mh, mc) * cp);
     let ntu = ua / cmin;
-    let eps = (1.0 - (-ntu * (1.0 - cr)).exp()) / (1.0 - cr * (-ntu * (1.0 - cr)).exp());
+    let eps = (1.0 - (-ntu * (1.0 - cr)).dexp()) / (1.0 - cr * (-ntu * (1.0 - cr)).dexp());
     let q_ntu = eps * cmin * (th_in - tc_in);
     let qc = mc * cp * (tc - tc_in);
     let b = "B. N₂–N₂ counterflow heat exchanger";
@@ -265,7 +266,7 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
     let d = 0.026035;
     let a = (std::f64::consts::PI / 4.0) * d * d;
     let ltot = 10.0 * 0.6096;
-    let cg = p0 * vg0.powf(n);
+    let cg = p0 * vg0.dpowf(n);
     let pipe = Pipe::new(ltot, d, 1.5e-6);
     let valve = Valve::new(
         a,
@@ -281,7 +282,7 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
         if valve.get_position(Some(t)) <= 0.0 {
             return Ok([0.0, 0.0]);
         }
-        let pg = cg / (vtot - y[1]).powf(n);
+        let pg = cg / (vtot - y[1]).dpowf(n);
         let ctx = DropContext::at_time(t);
         let dp = component_pressure_drop(y[0], 998.0, 1e-3, &pipe, &ctx)
             .map_err(|e| Error::Network(e.to_string()))?
@@ -304,7 +305,7 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
             y[0] + (h / 6.0) * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]),
             y[1] + (h / 6.0) * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]),
         ];
-        prk.push(cg / (vtot - y[1]).powf(n));
+        prk.push(cg / (vtot - y[1]).dpowf(n));
     }
     let pf = &res_f.nodes["12"].pressure;
     let p_s = find_peaks(pf);

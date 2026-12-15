@@ -17,6 +17,8 @@
 //!  3. SEED ROBUSTNESS — a flat adversarial warm start reaches the same
 //!     choked root as the authored isentropic-ramp start.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::fluids::{FluidModelExt, RealFluid};
@@ -45,10 +47,10 @@ fn div_ang() -> f64 {
     (15.0_f64).to_radians()
 }
 fn z_th() -> f64 {
-    L_BARREL + (D_CH - D_TH) / 2.0 / conv_ang().tan()
+    L_BARREL + (D_CH - D_TH) / 2.0 / conv_ang().dtan()
 }
 fn z_end() -> f64 {
-    z_th() + (D_EX - D_TH) / 2.0 / div_ang().tan()
+    z_th() + (D_EX - D_TH) / 2.0 / div_ang().dtan()
 }
 fn area_of(d: f64) -> f64 {
     (std::f64::consts::PI / 4.0) * d * d
@@ -57,15 +59,15 @@ fn contour_d(z: f64) -> f64 {
     if z <= L_BARREL {
         D_CH
     } else if z <= z_th() {
-        D_CH - 2.0 * conv_ang().tan() * (z - L_BARREL)
+        D_CH - 2.0 * conv_ang().dtan() * (z - L_BARREL)
     } else {
-        D_TH + 2.0 * div_ang().tan() * (z - z_th())
+        D_TH + 2.0 * div_ang().dtan() * (z - z_th())
     }
 }
 
 fn area_ratio_from_mach(m: f64) -> f64 {
     let t = 1.0 + ((GAMMA - 1.0) / 2.0) * m * m;
-    (1.0 / m) * (t / ((GAMMA + 1.0) / 2.0)).powf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
+    (1.0 / m) * (t / ((GAMMA + 1.0) / 2.0)).dpowf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
 }
 
 fn mach_from_area_ratio_supersonic(ar: f64) -> f64 {
@@ -85,13 +87,13 @@ fn mdot_choked() -> f64 {
     area_of(D_TH)
         * P0
         * (GAMMA / (R_GAS * T0)).sqrt()
-        * (2.0 / (GAMMA + 1.0)).powf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
+        * (2.0 / (GAMMA + 1.0)).dpowf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
 }
 
 fn exit_state() -> (f64, f64) {
     let m_exit = mach_from_area_ratio_supersonic(area_of(D_EX) / area_of(D_TH));
     let stag = 1.0 + ((GAMMA - 1.0) / 2.0) * m_exit * m_exit;
-    (P0 * stag.powf(-GAMMA / (GAMMA - 1.0)), T0 / stag)
+    (P0 * stag.dpowf(-GAMMA / (GAMMA - 1.0)), T0 / stag)
 }
 
 /// Throat-clustered mesh (the sonic crossing lives inside one cell).
@@ -102,7 +104,7 @@ static ZS: LazyLock<Vec<f64>> = LazyLock::new(|| {
     }
     for i in 1..=N_CONV {
         let s = i as f64 / N_CONV as f64;
-        xs.push(L_BARREL + (z_th() - L_BARREL) * (1.0 - (1.0 - s).powi(2)));
+        xs.push(L_BARREL + (z_th() - L_BARREL) * (1.0 - (1.0 - s).dpowi(2)));
     }
     for i in 1..=N_DIV {
         let s = i as f64 / N_DIV as f64;

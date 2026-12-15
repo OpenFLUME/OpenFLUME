@@ -1,3 +1,4 @@
+use crate::math::DetMath;
 use std::any::Any;
 
 use super::{BranchComponent, ComponentResult, DropContext};
@@ -86,7 +87,7 @@ impl CavitatingVenturi {
 
         // Smooth blend based on cavitation number
         let sharpness = 100.0;
-        let blend = 0.5 * (1.0 + (sharpness * cav_number).tanh());
+        let blend = 0.5 * (1.0 + (sharpness * cav_number).dtanh());
         Ok((1.0 - blend) * mdot_unchoked + blend * mdot_choked)
     }
 }

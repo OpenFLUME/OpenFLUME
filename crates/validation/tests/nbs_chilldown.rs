@@ -7,6 +7,8 @@
 //!   (−322.87 °F − 32) × 5/9 + 273.15 = 76.000 K    (subcooled LN2)
 //!   141 ft × 0.3048 = 42.9768 m;  198 ft × 0.3048 = 60.3504 m
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_validation::nbs_chilldown::*;
@@ -14,7 +16,7 @@ use serde_json::json;
 use support::{assert_json_close, golden, to_json};
 
 fn close(a: f64, b: f64, digits: i32) -> bool {
-    (a - b).abs() < 10f64.powi(-digits) / 2.0
+    (a - b).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
 #[test]

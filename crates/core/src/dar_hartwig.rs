@@ -132,6 +132,7 @@
 // NaN-aware guards: `!(x > 0.0)` is deliberately not `x <= 0.0` (NaN must take the guard branch).
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::manual_range_contains)]
 
+use crate::math::DetMath;
 use std::cell::Cell;
 
 use crate::js_compat::{js_max, js_min, js_pow};
@@ -241,9 +242,9 @@ pub fn darr_hartwig_actual_quality(xe: f64, k: f64) -> f64 {
         return 0.0;
     }
     if xe <= 1.0 {
-        return xe * (-js_pow(xe, k).ln_1p() / k).exp();
+        return xe * (-js_pow(xe, k).dln_1p() / k).dexp();
     }
-    (-(-k * xe.ln()).exp().ln_1p() / k).exp()
+    (-(-k * xe.dln()).dexp().dln_1p() / k).dexp()
 }
 
 /// Bulk vapor temperature T_v = ((x_e − x_a)/x_a)·h_fg/c_p,v + T_sat

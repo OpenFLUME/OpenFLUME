@@ -7,6 +7,7 @@
 //! `probe_thermal_subsystem`.
 
 use openflume_core::config::decode_network_config;
+use openflume_core::math::DetMath;
 use openflume_core::schema::{Pair, SolidPropertySpec};
 use openflume_core::solid_properties::*;
 use openflume_core::text::{parse_text, serialize_text};
@@ -757,7 +758,7 @@ mod time_table_cadence {
     }
 
     fn assert_close(a: f64, b: f64, digits: i32) {
-        assert!((a - b).abs() < 0.5 * 10f64.powi(-digits), "{a} vs {b}");
+        assert!((a - b).abs() < 0.5 * 10f64.dpowi(-digits), "{a} vs {b}");
     }
 
     #[test]

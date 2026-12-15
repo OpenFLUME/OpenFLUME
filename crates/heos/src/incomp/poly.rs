@@ -12,7 +12,7 @@
 //! is loaded, instead of on every call as in CoolProp.  The arithmetic per
 //! coefficient (`c · i`, `c / (i + 1)`) is the same, so this changes no bit.
 
-use super::math;
+use crate::math;
 
 /// `CPPOLY_EPSILON`: below this distance from the expansion point a term
 /// with a negative exponent is linearised instead of divided by ~0.
@@ -107,7 +107,7 @@ pub(crate) fn poly_eval(p: &[f64], x: f64) -> f64 {
         for c in &p[1..] {
             val = val * inv_x + c;
         }
-        math::powf(x, (n - 1) as f64) * val
+        math::pow(x, (n - 1) as f64) * val
     }
 }
 
@@ -219,11 +219,11 @@ fn frac_int_central(a: &[f64], x_in: f64, x_base: f64) -> f64 {
     let mut result = 0.0;
     for (j, aj) in a.iter().enumerate() {
         let j = j as i32;
-        let mut tmp = math::powf(-1.0, j as f64) * math::ln(x_in) * math::powf(x_base, j as f64);
+        let mut tmp = math::pow(-1.0, j as f64) * math::ln(x_in) * math::pow(x_base, j as f64);
         for k in 0..j {
-            tmp += binom(j, k) * math::powf(-1.0, k as f64) / ((j - k) as f64)
-                * math::powf(x_in, (j - k) as f64)
-                * math::powf(x_base, k as f64);
+            tmp += binom(j, k) * math::pow(-1.0, k as f64) / ((j - k) as f64)
+                * math::pow(x_in, (j - k) as f64)
+                * math::pow(x_base, k as f64);
         }
         result += aj * tmp;
     }
@@ -241,7 +241,7 @@ mod tests {
             let direct: f64 = p
                 .iter()
                 .enumerate()
-                .map(|(i, c)| c * math::powf(x, i as f64))
+                .map(|(i, c)| c * math::pow(x, i as f64))
                 .sum();
             let got = poly_eval(&p, x);
             assert!(

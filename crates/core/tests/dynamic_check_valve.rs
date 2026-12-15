@@ -1,6 +1,8 @@
 //! Port of `dynamicCheckValve.test.ts` (component-level ODE tests; the
 //! transient network cases need the transient solver).
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::components::{BranchComponent, DynamicCheckValve};
@@ -12,8 +14,8 @@ use openflume_core::components::{BranchComponent, DynamicCheckValve};
 /// for `advance_state`'s semi-implicit Euler integration.
 fn step_response(t: f64, x_eq: f64, wn: f64, zeta: f64) -> f64 {
     let wd = wn * (1.0 - zeta * zeta).sqrt();
-    let decay = (-zeta * wn * t).exp();
-    x_eq * (1.0 - decay * ((wd * t).cos() + ((zeta * wn) / wd) * (wd * t).sin()))
+    let decay = (-zeta * wn * t).dexp();
+    x_eq * (1.0 - decay * ((wd * t).dcos() + ((zeta * wn) / wd) * (wd * t).dsin()))
 }
 
 fn valve(damping: f64) -> DynamicCheckValve {

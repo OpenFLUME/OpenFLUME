@@ -1,3 +1,4 @@
+use crate::math::DetMath;
 use std::any::Any;
 
 use super::friction_factor::smoothstep;
@@ -62,7 +63,7 @@ impl BranchComponent for ReliefValve {
         // Check-valve reverse blocking
         let eps = 1e-3;
         let r0 = 1e11;
-        let s = 0.5 * (1.0 + (mdot / eps).tanh());
+        let s = 0.5 * (1.0 + (mdot / eps).dtanh());
         let r = r0 * (1.0 - s);
 
         Ok((mdot * mdot.abs()) / (2.0 * rho * cd_a_eff * cd_a_eff) + r * mdot)

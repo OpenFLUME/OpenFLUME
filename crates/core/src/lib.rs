@@ -30,6 +30,9 @@ pub mod geometry;
 pub mod graph;
 pub mod js_compat;
 pub mod logic_runtime;
+/// Deterministic elementary functions, JavaScript family: V8's `Math.*`
+/// (`openflume_heos::math::js`; see `openflume_heos::math` for the families).
+pub use openflume_heos::math::js as math;
 pub mod model_advisor;
 pub mod param_bindings;
 pub mod perf;

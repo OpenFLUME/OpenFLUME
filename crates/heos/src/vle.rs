@@ -5,6 +5,7 @@
 
 use crate::core::{Param, Phase};
 use crate::error::{HeosError, Result};
+use crate::math::DetMath;
 use crate::numerics::{DBL_EPSILON, HUGE, Resid1D, brent, linsolve2, secant, valid};
 use crate::state::HeosState;
 
@@ -48,26 +49,26 @@ impl HeosState {
             let r = [
                 -(delta_v * (1.0 + delta_v * av.dalphar_ddelta)
                     - delta_l * (1.0 + delta_l * al.dalphar_ddelta)),
-                -(delta_v * av.dalphar_ddelta + av.alphar + delta_v.ln()
+                -(delta_v * av.dalphar_ddelta + av.alphar + delta_v.dln()
                     - delta_l * al.dalphar_ddelta
                     - al.alphar
-                    - delta_l.ln()),
+                    - delta_l.dln()),
             ];
-            let j00 = delta_v.powf(2.0) * av.d2alphar_ddelta_dtau
-                - delta_l.powf(2.0) * al.d2alphar_ddelta_dtau;
+            let j00 = delta_v.dpowf(2.0) * av.d2alphar_ddelta_dtau
+                - delta_l.dpowf(2.0) * al.d2alphar_ddelta_dtau;
             let j10 = delta_v * av.d2alphar_ddelta_dtau + av.dalphar_dtau
                 - delta_l * al.d2alphar_ddelta_dtau
                 - al.dalphar_dtau;
             let (j01, j11) = if imposed_liq {
                 (
                     1.0 + 2.0 * delta_v * av.dalphar_ddelta
-                        + delta_v.powf(2.0) * av.d2alphar_ddelta2,
+                        + delta_v.dpowf(2.0) * av.d2alphar_ddelta2,
                     delta_v * av.d2alphar_ddelta2 + 2.0 * av.dalphar_ddelta + 1.0 / delta_v,
                 )
             } else {
                 (
                     -1.0 - 2.0 * delta_l * al.dalphar_ddelta
-                        - delta_l.powf(2.0) * al.d2alphar_ddelta2,
+                        - delta_l.dpowf(2.0) * al.d2alphar_ddelta2,
                     -delta_l * al.d2alphar_ddelta2 - 2.0 * al.dalphar_ddelta - 1.0 / delta_l,
                 )
             };
@@ -95,7 +96,7 @@ impl HeosState {
             rho_v = delta_v * reduce.rhomolar;
             t = reduce.t / tau;
             p_error = (p_l - p_v) / p_l;
-            let error = (r[0].powf(2.0) + r[1].powf(2.0)).sqrt();
+            let error = (r[0].dpowf(2.0) + r[1].dpowf(2.0)).sqrt();
             iter += 1;
             if t < 0.0 {
                 return Err(sol("saturation_D_pure solver T < 0".into()));
@@ -163,8 +164,8 @@ impl HeosState {
             let av = *self.sat_v.ar();
             let jl = delta_l * (1.0 + delta_l * al.dalphar_ddelta);
             let jv = delta_v * (1.0 + delta_v * av.dalphar_ddelta);
-            let kl = delta_l * al.dalphar_ddelta + al.alphar + delta_l.ln();
-            let kv = delta_v * av.dalphar_ddelta + av.alphar + delta_v.ln();
+            let kl = delta_l * al.dalphar_ddelta + al.alphar + delta_l.dln();
+            let kv = delta_v * av.dalphar_ddelta + av.alphar + delta_v.dln();
             p_l = r_u * reduce.rhomolar * t * jl;
             p_v = r_u * reduce.rhomolar * t * jv;
             let djl =
@@ -257,7 +258,7 @@ impl HeosState {
                         Param::Dmolar,
                         Param::T,
                     )?;
-                    let dr = -(2.0 * f * dpdrho) / (2.0 * dpdrho.powf(2.0) - f * d2);
+                    let dr = -(2.0 * f * dpdrho) / (2.0 * dpdrho.dpowf(2.0) - f * d2);
                     rho_l += dr;
                     if (dr / rho_l).abs() < DBL_EPSILON {
                         break;
@@ -292,18 +293,18 @@ impl HeosState {
             let alpha_l = self
                 .sat_l
                 .first_partial_deriv(Param::P, Param::Dmolar, Param::T)?
-                * (-self.sat_l.rhomolar.powi(2));
+                * (-self.sat_l.rhomolar.dpowi(2));
             let alpha_v = self
                 .sat_v
                 .first_partial_deriv(Param::P, Param::Dmolar, Param::T)?
-                * (-self.sat_v.rhomolar.powi(2));
+                * (-self.sat_v.rhomolar.dpowi(2));
             let rt = self.sat_l.r() * t;
             let hl = (self.sat_l.a0(0, 0)? + self.sat_l.ar().alphar) * rt;
             let hv = (self.sat_v.a0(0, 0)? + self.sat_v.ar().alphar) * rt;
             let p_m = (hl - hv) / (v_v - v_l);
             let a = 0.5 * alpha_l * (alpha_l - alpha_v);
             let b = alpha_l * (p_l - p_v - alpha_v * (v_l - v_v));
-            let c = alpha_v * (v_l - v_v) * (p_m - p_l) + 0.5 * (p_l - p_v).powi(2);
+            let c = alpha_v * (v_l - v_v) * (p_m - p_l) + 0.5 * (p_l - p_v).dpowi(2);
             let sqrt_arg = (b * b / (4.0 * a * a) - c / a).abs();
             let sgn = if (alpha_l - alpha_v) / alpha_v > 0.0 {
                 1.0
@@ -313,7 +314,7 @@ impl HeosState {
             let dv_l = if sqrt_arg.abs() > 1e-10 {
                 -0.5 * b / a + sgn * sqrt_arg.sqrt()
             } else {
-                let pf = -sqrt_arg.log10();
+                let pf = -sqrt_arg.dlog10();
                 -0.5 * b / a + sgn * (sqrt_arg * pf).sqrt() / pf.sqrt()
             };
             let dv_v = (p_l - p_v + alpha_l * dv_l) / alpha_v;

@@ -9,6 +9,8 @@
 //! cross-check of the builder, the readers and the metrics against the
 //! TypeScript implementation.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::collections::BTreeMap;
@@ -37,7 +39,7 @@ fn outlets() -> &'static indexmap::IndexMap<String, BTreeMap<u32, MrsPanelOutlet
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }
@@ -207,9 +209,9 @@ fn mu_fit(t: f64) -> f64 {
         .c
         .iter()
         .enumerate()
-        .map(|(i, ci)| ci * x.powi(i as i32))
+        .map(|(i, ci)| ci * x.dpowi(i as i32))
         .sum::<f64>()
-        .exp()
+        .dexp()
 }
 
 fn k_fit(t: f64) -> f64 {
@@ -218,7 +220,7 @@ fn k_fit(t: f64) -> f64 {
         .d
         .iter()
         .enumerate()
-        .map(|(i, di)| di * x.powi(i as i32))
+        .map(|(i, di)| di * x.dpowi(i as i32))
         .sum()
 }
 
@@ -238,9 +240,9 @@ fn fits_the_committed_r21_transport_table_within_0_4_and_0_25_percent() {
 /// Independent implementation: Gnielinski with the laminar blend, written out.
 fn nu_ref(re: f64, pr: f64, lam: f64) -> f64 {
     let gn = |r: f64| {
-        let f = (0.79 * r.ln() - 1.64).powi(-2);
+        let f = (0.79 * r.dln() - 1.64).dpowi(-2);
         ((f / 8.0) * (r - 1000.0) * pr)
-            / (1.0 + 12.7 * (f / 8.0).sqrt() * (pr.powf(2.0 / 3.0) - 1.0))
+            / (1.0 + 12.7 * (f / 8.0).sqrt() * (pr.dpowf(2.0 / 3.0) - 1.0))
     };
     if re <= 2300.0 {
         return lam;
