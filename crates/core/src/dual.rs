@@ -194,7 +194,9 @@ pub fn log10(a: impl Into<Dual>) -> Dual {
     }
     // Deliberately ln(x)/ln(10) as in dual.ts (not f64::log10): the TS dual path
     // differs from Math.log10 in the last ulp and the golden values carry it.
-    let ln10 = 10.0_f64.dln();
+    // `Math.log(10)` is `LN_10` exactly (asserted below); the constant saves
+    // a logarithm per call on the friction-factor hot path.
+    let ln10 = std::f64::consts::LN_10;
     Dual {
         v: a.v.dln() / ln10,
         d: a.d / (a.v * ln10),
@@ -316,5 +318,15 @@ impl Neg for Dual {
     #[inline]
     fn neg(self) -> Dual {
         neg(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::math::DetMath;
+
+    #[test]
+    fn log10_constant_is_math_log_10() {
+        assert_eq!(10.0_f64.dln(), std::f64::consts::LN_10);
     }
 }
