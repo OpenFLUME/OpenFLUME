@@ -1,5 +1,5 @@
 //! The `PropsSI`-style queries of the P–h clamps ([`EosProbe`]) answered by
-//! `openflume-heos`.
+//! the adapter's EOS backend ([`EosState`]).
 //!
 //! coolprop-wasm's `PropsSI` never throws on a rejected state: it returns
 //! `Infinity` (verified: `PropsSI("HMASS","T",200,"Q",0,"Water")`, a sub-triple
@@ -14,22 +14,23 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use openflume_heos::{HeosState, InputPair, Result as HeosResult};
+use openflume_heos::InputPair;
 
+use super::eos_state::{EosSource, EosState};
 use super::pool::StatePool;
 use crate::fluids::FluidResult;
 use crate::fluids::clamp::EosProbe;
 
 #[derive(Debug)]
-pub(super) struct HeosProbe {
-    pool: Arc<StatePool>,
+pub(super) struct HeosProbe<S: EosState> {
+    pool: Arc<StatePool<S>>,
     /// Set after the first rejected melting-line query: one failed probe per
     /// fluid, ever (`meltingProbe.set(fluidName, null)`).
     melting_disabled: AtomicBool,
 }
 
-impl HeosProbe {
-    pub(super) fn new(pool: Arc<StatePool>) -> Self {
+impl<S: EosState> HeosProbe<S> {
+    pub(super) fn new(pool: Arc<StatePool<S>>) -> Self {
         Self {
             pool,
             melting_disabled: AtomicBool::new(false),
@@ -37,13 +38,13 @@ impl HeosProbe {
     }
 
     /// `PropsSI`: the value, or `+∞` when the flash or the read fails.
-    fn props_si(&self, f: impl FnOnce(&mut HeosState) -> HeosResult<f64>) -> FluidResult<f64> {
+    fn props_si(&self, f: impl FnOnce(&mut S) -> Result<f64, S::Error>) -> FluidResult<f64> {
         let mut state = self.pool.take();
         Ok(f(&mut state).unwrap_or(f64::INFINITY))
     }
 }
 
-impl EosProbe for HeosProbe {
+impl<S: EosState> EosProbe for HeosProbe<S> {
     fn t_min(&self) -> FluidResult<f64> {
         Ok(self.pool.fluid().t_min())
     }
@@ -88,11 +89,11 @@ impl EosProbe for HeosProbe {
         if self.melting_disabled.load(Ordering::Relaxed) {
             return None;
         }
-        let Some(line) = self.pool.fluid().melting_line() else {
+        let Some(t) = self.pool.fluid().melting_temperature(p) else {
             self.melting_disabled.store(true, Ordering::Relaxed);
             return None;
         };
-        match line.t_of_p(p) {
+        match t {
             Ok(t) => Some(t),
             Err(_) => {
                 self.melting_disabled.store(true, Ordering::Relaxed);

@@ -1,5 +1,10 @@
 //! [`RealFluid`]: the EOS-backed fluid model, on top of `openflume-heos`.
 //!
+//! The adapter is [`EosFluid`], generic over the backend's mutable state
+//! ([`EosState`], see [`eos_state`]); [`RealFluid`] is
+//! `EosFluid<openflume_heos::HeosState>`.  A backend with the same state API
+//! (tabular P–h) is `EosFluid<ItsState>` and shares everything below.
+//!
 //! Port of `src/core/fluids/realFluid.ts`.  The class there is a thin API over
 //! CoolProp (via WASM) with a heap of caches and fallback chains; this module
 //! keeps every one of them, with the thread-safety design below.
@@ -44,6 +49,7 @@
 //!   at construction.
 
 mod cache;
+pub mod eos_state;
 mod jsfmt;
 mod pool;
 mod probe;
@@ -52,7 +58,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use openflume_heos::{Fluid, HeosError, HeosState, InputPair, Param, Phase};
+use openflume_heos::{HeosState, InputPair, Param, Phase};
 
 use cache::ShardedGenCache;
 use cache::key_bits;
@@ -62,13 +68,14 @@ use jsfmt::{to_exponential, to_fixed};
 use pool::{PooledState, StatePool, lock};
 use probe::HeosProbe;
 
+pub use eos_state::{EosSource, EosState};
+
 use super::clamp::{FluidLimits, PhClamper};
 use super::{
     CURATED_REAL_FLUIDS, FLUID_CATALOGUE_COUNT, FluidCapabilities, FluidError, FluidMetadata,
-    FluidModel, FluidPhase, FluidResult, PHDerivatives, PHState, PTState, PropertyBackend,
-    REAL_FLUID_CAPABILITIES, ReportingPropertiesPH, ReportingProperty, SatProperty, SatProps,
-    TransportProps, canonicalize_fluid_name, fluid_has_conductivity_model,
-    fluid_has_viscosity_model,
+    FluidModel, FluidPhase, FluidResult, PHDerivatives, PHState, PTState, REAL_FLUID_CAPABILITIES,
+    ReportingPropertiesPH, ReportingProperty, SatProperty, SatProps, TransportProps,
+    canonicalize_fluid_name, fluid_has_conductivity_model, fluid_has_viscosity_model,
 };
 use crate::js_compat::{js_max, js_number_to_string};
 use crate::perf::{
@@ -126,10 +133,12 @@ struct ComputedPh {
     d: Option<PHDerivatives>,
 }
 
-/// An EOS fluid backed by `openflume-heos` (CoolProp HEOS compatible).
-pub struct RealFluid {
+/// An EOS-backed fluid model over any [`EosState`] backend.  Every cache,
+/// fallback chain and the HEM dome algebra live here, once; the backend only
+/// flashes and reads.  [`RealFluid`] is the `openflume-heos` instance.
+pub struct EosFluid<S: EosState = HeosState> {
     name: &'static str,
-    pool: Arc<StatePool>,
+    pool: Arc<StatePool<S>>,
     has_viscosity: bool,
     has_conductivity: bool,
     pc: f64,
@@ -142,7 +151,10 @@ pub struct RealFluid {
     ph: ShardedGenCache<(u64, u64), PhCacheEntry>,
 }
 
-impl fmt::Debug for RealFluid {
+/// The EOS fluid backed by `openflume-heos` (CoolProp HEOS compatible).
+pub type RealFluid = EosFluid<HeosState>;
+
+impl<S: EosState> fmt::Debug for EosFluid<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RealFluid")
             .field("fluid_name", &self.name)
@@ -162,7 +174,7 @@ fn property_error(name: &str, operation: &str, p: f64, h: Option<f64>, cause: &s
 }
 
 /// A raw EOS error propagating unchanged (a CoolProp `Error` in TypeScript).
-fn raw(e: HeosError) -> FluidError {
+fn raw<E: fmt::Display>(e: E) -> FluidError {
     FluidError::Property(e.to_string())
 }
 
@@ -188,7 +200,7 @@ fn is_abort_message(msg: &str) -> bool {
 }
 
 /// `safeRead`: one finite scalar, `None` when the read fails or is not finite.
-fn safe_read(r: Result<f64, HeosError>) -> Option<f64> {
+fn safe_read<E>(r: Result<f64, E>) -> Option<f64> {
     r.ok().filter(|v| v.is_finite())
 }
 
@@ -200,7 +212,7 @@ fn pc_phase(p: Phase) -> Option<FluidPhase> {
     }
 }
 
-impl RealFluid {
+impl<S: EosState> EosFluid<S> {
     /// `new RealFluid(fluidName)`: any catalogue name or alias.
     pub fn new(fluid_name: &str) -> FluidResult<Self> {
         let Some(name) = canonicalize_fluid_name(fluid_name) else {
@@ -210,7 +222,7 @@ impl RealFluid {
                 curated: CURATED_REAL_FLUIDS.join(", "),
             });
         };
-        let fluid = Fluid::by_name(name).map_err(|e| {
+        let fluid = S::Source::load(name).map_err(|e| {
             FluidError::property(format!("EOS backend cannot load \"{name}\": {e}"))
         })?;
         // The critical point gates every downstream phase-region decision
@@ -273,11 +285,11 @@ impl RealFluid {
     /// fresh one and flashes once more.
     fn flash(
         &self,
-        st: &mut PooledState<'_>,
+        st: &mut PooledState<'_, S>,
         pair: InputPair,
         v1: f64,
         v2: f64,
-    ) -> Result<(), HeosError> {
+    ) -> Result<(), S::Error> {
         match st.update(pair, v1, v2) {
             Err(e) if is_abort_message(&e.to_string()) => {
                 st.replace_fresh();
@@ -289,7 +301,7 @@ impl RealFluid {
 
     /// `HmassP` flash with the corruption retry, failures labelled
     /// `operation` (`updateHmassP`).
-    fn update_hmass_p(&self, p: f64, h: f64, operation: &str) -> FluidResult<PooledState<'_>> {
+    fn update_hmass_p(&self, p: f64, h: f64, operation: &str) -> FluidResult<PooledState<'_, S>> {
         let mut st = self.pool.take();
         self.flash(&mut st, InputPair::HmassP, h, p)
             .map_err(|e| property_error(self.name, operation, p, Some(h), &e.to_string()))?;
@@ -297,14 +309,14 @@ impl RealFluid {
     }
 
     /// `PropsSI`: the value, or `+∞` when the flash or the read fails.
-    fn props_si(&self, f: impl FnOnce(&mut HeosState) -> Result<f64, HeosError>) -> f64 {
+    fn props_si(&self, f: impl FnOnce(&mut S) -> Result<f64, S::Error>) -> f64 {
         let mut st = self.pool.take();
         f(&mut st).unwrap_or(f64::INFINITY)
     }
 
     /// `safeViscosity`: 0 for fluids without a confirmed viscosity model and
     /// for any non-finite / non-positive / failed read (inviscid limit).
-    fn safe_viscosity(&self, st: &mut HeosState) -> f64 {
+    fn safe_viscosity(&self, st: &mut S) -> f64 {
         if !self.has_viscosity {
             return 0.0;
         }
@@ -315,7 +327,7 @@ impl RealFluid {
     }
 
     /// `safeConductivity`: `None` without a confirmed model or on a bad read.
-    fn safe_conductivity(&self, st: &mut HeosState) -> Option<f64> {
+    fn safe_conductivity(&self, st: &mut S) -> Option<f64> {
         if !self.has_conductivity {
             return None;
         }
@@ -327,7 +339,7 @@ impl RealFluid {
 
     /// `guardSinglePhase`: a PT flash that refuses states on or inside the
     /// saturation dome.
-    fn guard_single_phase(&self, p: f64, t: f64) -> FluidResult<PooledState<'_>> {
+    fn guard_single_phase(&self, p: f64, t: f64) -> FluidResult<PooledState<'_, S>> {
         let _g = PropertyGuard::new(PropertyCallKind::PtFlash);
         let mut st = self.pool.take();
         match st.update(InputPair::PT, p, t) {
@@ -456,7 +468,7 @@ impl RealFluid {
         let kf = self.safe_conductivity(&mut st).unwrap_or(0.0);
         let f_d = if want_derivs {
             // On failure `get_sat_derivs` computes on demand for this fluid.
-            (|| -> Result<(f64, f64, f64), HeosError> {
+            (|| -> Result<(f64, f64, f64), S::Error> {
                 Ok((
                     st.first_saturation_deriv(Param::T, Param::P)?,
                     st.first_saturation_deriv(Param::Hmass, Param::P)?,
@@ -584,15 +596,12 @@ impl RealFluid {
     /// by [`single_phase_derivs`](Self::single_phase_derivs) and the eager
     /// path in `state_ph` (which has the state positioned anyway, so the reads
     /// cost <5 % of the flash).
-    fn read_ph_derivs_on_state(
-        st: &mut HeosState,
-        phase: FluidPhase,
-    ) -> Result<PHDerivatives, HeosError> {
+    fn read_ph_derivs_on_state(st: &mut S, phase: FluidPhase) -> Result<PHDerivatives, S::Error> {
         // cp partials ARE supported (cp is EOS-derived, unlike viscosity —
         // validated against central FD of state_ph.cp to ≤8e-7 for all four
         // fluids × liquid/vapor/supercritical).  Read defensively anyway: a
         // failed cp partial must not break the ρ/T partials.
-        let cp_partials = (|| -> Result<(f64, f64), HeosError> {
+        let cp_partials = (|| -> Result<(f64, f64), S::Error> {
             Ok((
                 st.first_partial_deriv(Param::Cpmass, Param::P, Param::Hmass)?,
                 st.first_partial_deriv(Param::Cpmass, Param::Hmass, Param::P)?,
@@ -615,7 +624,7 @@ impl RealFluid {
     fn single_phase_derivs(&self, p: f64, h: f64, phase: FluidPhase) -> FluidResult<PHDerivatives> {
         let mut st = self.pool.take();
         // Same corruption fallback as state_ph: retry once on a fresh state.
-        let attempt = |st: &mut PooledState<'_>| -> Result<PHDerivatives, HeosError> {
+        let attempt = |st: &mut PooledState<'_, S>| -> Result<PHDerivatives, S::Error> {
             st.update(InputPair::HmassP, h, p)?;
             Self::read_ph_derivs_on_state(st, phase)
         };
@@ -727,7 +736,7 @@ impl RealFluid {
     /// demand).
     fn read_single_phase_ph(
         &self,
-        mut st: PooledState<'_>,
+        mut st: PooledState<'_, S>,
         phase: FluidPhase,
         p: f64,
         h: f64,
@@ -998,7 +1007,7 @@ impl RealFluid {
     fn internal_energy_ph_body(&self, p: f64, h: f64) -> FluidResult<f64> {
         let hmass_p_umass = |this: &Self| -> FluidResult<f64> {
             let mut st = this.pool.take();
-            let attempt = |st: &mut PooledState<'_>| -> Result<f64, HeosError> {
+            let attempt = |st: &mut PooledState<'_, S>| -> Result<f64, S::Error> {
                 st.update(InputPair::HmassP, h, p)?;
                 st.umass()
             };
@@ -1063,7 +1072,7 @@ fn sat_operation(prop: SatProperty) -> &'static str {
     }
 }
 
-impl RealFluid {
+impl<S: EosState> EosFluid<S> {
     /// Direct, uncached `PropsSI(output, "P", p, "HMASS", h, fluid)`.  Like
     /// `PropsSI` it never fails: a rejected state yields `+∞`.  Used by the
     /// `propsSI` rung of the `safe_state_ph` cascade.
@@ -1084,11 +1093,11 @@ impl RealFluid {
     }
 }
 
-impl FluidModel for RealFluid {
+impl<S: EosState> FluidModel for EosFluid<S> {
     fn metadata(&self) -> FluidMetadata<'_> {
         FluidMetadata {
             name: Some(self.name),
-            backend: PropertyBackend::Heos,
+            backend: S::BACKEND,
             critical_pressure: self.pc,
             critical_temperature: self.tc,
             ideal_gas: None,
@@ -1523,7 +1532,7 @@ impl FluidModel for RealFluid {
     /// The `freshFactory` rung of `safeStatePH`: a brand-new state flashed to
     /// `(P, h)` and read with the cascade's own (looser) conventions.
     fn fresh_state_ph(&self, p: f64, h: f64) -> FluidResult<PHState> {
-        let mut fresh = HeosState::new(self.pool.fluid().clone());
+        let mut fresh = S::new(self.pool.fluid().clone());
         fresh.update(InputPair::HmassP, h, p).map_err(raw)?;
         let q = fresh.q();
         let in_dome = (0.0..=1.0).contains(&q);
@@ -1591,7 +1600,7 @@ impl FluidModel for RealFluid {
     }
 }
 
-fn read_output(s: &mut HeosState, output: PropsSiOutput) -> Result<f64, HeosError> {
+fn read_output<S: EosState>(s: &mut S, output: PropsSiOutput) -> Result<f64, S::Error> {
     match output {
         PropsSiOutput::T => Ok(s.t()),
         PropsSiOutput::Dmass => Ok(s.rhomass()),

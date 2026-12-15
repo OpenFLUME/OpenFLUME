@@ -71,7 +71,10 @@ pub use catalogue::{
 };
 pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
-pub use real_fluid::{FluidCacheSizes, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY, RealFluid};
+pub use real_fluid::{
+    EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY,
+    RealFluid,
+};
 
 /// Failure of a fluid-property evaluation.  The TypeScript code throws; the
 /// callers implement their fallback chains on `Err`.
