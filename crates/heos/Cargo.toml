@@ -47,5 +47,8 @@ required-features = ["scientific"]
 [[example]]
 name = "bench_flash"
 
+[[example]]
+name = "tabular_bench"
+
 [lints]
 workspace = true
