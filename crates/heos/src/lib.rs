@@ -46,10 +46,11 @@
 //! # Numerics
 //!
 //! Floating-point evaluation mirrors the C++ (same operation order, `powf`
-//! where CoolProp calls `pow`).  Remaining differences come from libm
-//! (`exp`, `ln`, `powf` may differ from the reference platform by an ulp) and
-//! are amplified only where CoolProp's own iterations are ill-conditioned;
-//! see the tolerances documented in `tests/common/mod.rs`.
+//! where CoolProp calls `pow`).  Elementary functions come from [`math`]
+//! (the pinned `libm` crate), so results are bit-identical on every
+//! platform; they may still differ from the reference build's libm by an
+//! ulp, which is amplified only where CoolProp's own iterations are
+//! ill-conditioned; see the tolerances documented in `tests/common/mod.rs`.
 
 mod ancillary;
 mod core;
@@ -58,6 +59,7 @@ mod error;
 mod flash;
 mod fluid;
 mod helmholtz;
+pub mod math;
 mod numerics;
 mod state;
 mod superancillary;
