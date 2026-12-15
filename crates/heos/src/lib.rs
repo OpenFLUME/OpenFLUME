@@ -52,6 +52,7 @@
 //! see the tolerances documented in `tests/common/mod.rs`.
 
 mod ancillary;
+mod backend;
 mod core;
 mod data;
 mod error;
@@ -66,6 +67,7 @@ mod transport;
 mod vle;
 
 pub use crate::ancillary::MeltingLine;
+pub use crate::backend::{PropertyBackend, PropertyState};
 pub use crate::core::{Param, Phase};
 pub use crate::error::{HeosError, Result};
 pub use crate::fluid::{
