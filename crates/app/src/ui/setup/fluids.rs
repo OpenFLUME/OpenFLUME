@@ -2,6 +2,7 @@ use egui::{Id, RichText, TextEdit, Ui};
 use openflume_core::fluids::catalogue::{
     CURATED_REAL_FLUIDS, FLUID_CATALOGUE, Transport, canonicalize_fluid_name,
 };
+use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidSpec};
 
 use crate::state::fluids_ui::{
@@ -180,6 +181,7 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
             ),
         };
     });
+    property_backend(ui, store, t, key, spec);
     ui.add(
         TextEdit::singleline(&mut search)
             .hint_text("Search name, alias or CAS…")
@@ -264,6 +266,44 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
         widgets::error_line(
             ui,
             "This fluid has no built-in viscosity / conductivity model; declare external transport or choose another fluid.",
+        );
+    }
+}
+
+/// `params.backend` of a real fluid.  The default (tabular) is persisted as
+/// an absent key, so choosing it removes the key and the file stays as it
+/// would be without the selector; "heos" is written explicitly.
+fn property_backend(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
+    let explicit = PropertyBackend::from_params(spec.params.as_ref()).ok();
+    let current = explicit.unwrap_or(DEFAULT_REAL_FLUID_BACKEND);
+    let choices = [
+        (PropertyBackend::Tabular, "tabular (default)"),
+        (PropertyBackend::Heos, "heos (direct EOS)"),
+    ];
+    if let Some(b) = select(
+        ui,
+        Id::new(("fluid-backend", key)),
+        "Property backend",
+        &current,
+        &choices,
+    ) && b != current
+    {
+        let mut next = spec.clone();
+        let params = next.params.get_or_insert_with(Default::default);
+        if b == DEFAULT_REAL_FLUID_BACKEND {
+            params.shift_remove(PropertyBackend::PARAM);
+        } else {
+            params.insert(
+                PropertyBackend::PARAM.into(),
+                FluidParamValue::Text(b.as_str().into()),
+            );
+        }
+        set_spec(store, t, next);
+    }
+    if current == PropertyBackend::Heos {
+        widgets::hint(
+            ui,
+            "HEOS flashes the equation of state at every call: for near-critical work and reference checks. Slower than the tables.",
         );
     }
 }
