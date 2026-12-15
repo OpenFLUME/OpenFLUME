@@ -4,7 +4,7 @@
 
 use super::charts::{BarChart, BarSeries, colors as C};
 use super::jsfmt::{exponential, fixed, num};
-use super::{Ctx, join, max_of, min_of, pct, render, solve_transient};
+use super::{Ctx, join, max_of, min_of, pct, render};
 use crate::error::Result;
 use crate::tank_self_pressurization::{HASAN_TANK, hasan_cases, hasan_wall_area, solve_hasan};
 
@@ -20,7 +20,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let (area, scale) = (w.area, w.scale);
     let mut results = Vec::new();
     for c in hasan_cases()? {
-        results.push(solve_hasan(&solve_transient, &c)?);
+        results.push(solve_hasan(&|cfg| ctx.solve_transient(cfg), &c)?);
     }
     for r in &results {
         ctx.log(format!(

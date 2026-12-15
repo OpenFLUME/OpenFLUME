@@ -136,6 +136,10 @@ struct InitialState {
 }
 
 /// Initial saturated state at P with the stated liquid volume fraction.
+///
+/// This state and [`analytic_homogeneous_rate`] are the case's input and
+/// reference: evaluated on HEOS directly whatever backend solves the network
+/// (`crate::real_fluid`).
 fn initial_state(p: f64) -> Result<InitialState> {
     let mut st = HeosState::by_name(FLUID)?;
     st.update(InputPair::PQ, p, 0.0)?;

@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use openflume_core::fluids::{FluidModelExt, RealFluid};
+use openflume_core::fluids::FluidModelExt;
 
 use super::charts::{Legend, LineChart, MarkerShape, Mode, Series, colors as C};
 use super::jsfmt::{exponential, fixed, num};
@@ -18,6 +18,7 @@ use super::{Ctx, join, max_of, min_of, render, solve_steady};
 use crate::error::{Error, Result};
 use crate::mrs_data::*;
 use crate::mrs_radiator::*;
+use crate::real_fluid::{PropertyBackend, real_fluid};
 
 const T0: &str = include_str!("templates/mrs-validation-report/t0.tmpl");
 
@@ -47,7 +48,11 @@ struct Row {
     run: MrsPanelRun,
 }
 
-fn run_set(spec: &RunSpec, registry: &[MrsRegistryEntry]) -> Result<Vec<Row>> {
+fn run_set(
+    spec: &RunSpec,
+    registry: &[MrsRegistryEntry],
+    backend: PropertyBackend,
+) -> Result<Vec<Row>> {
     let variants = mrs_variants();
     let variant = variants
         .iter()
@@ -56,6 +61,9 @@ fn run_set(spec: &RunSpec, registry: &[MrsRegistryEntry]) -> Result<Vec<Row>> {
         .ok_or_else(|| Error::Invalid(format!("unknown variant {}", spec.variant)))?;
     let mut options = variant.options;
     options.segments = Some(spec.segments);
+    // The networks name their backend (`build_mrs_panel_network`), so the
+    // panel threads need no report context.
+    options.backend = Some(backend);
     let mut rows = Vec::new();
     for entry in registry
         .iter()
@@ -182,6 +190,7 @@ fn pct_of(calc: Option<f64>, test: Option<f64>) -> f64 {
 
 pub fn generate(ctx: &Ctx) -> Result<()> {
     ctx.log("Generating MRS validation report…");
+    let backend = ctx.backend();
     let data = crate::data::digitized_dir().join("mrs");
     let read = |f: &str| -> Result<String> {
         std::fs::read_to_string(data.join(f))
@@ -248,7 +257,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                     loop {
                         let next = queue.lock().unwrap().pop();
                         let Some(i) = next else { break };
-                        let r = run_set(&specs[i], &registry);
+                        let r = run_set(&specs[i], &registry, backend);
                         out.lock().unwrap()[i] = Some(r);
                     }
                 });
@@ -268,7 +277,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let base4 = &runs["base_4"];
     let base16 = &runs["base_16"];
 
-    let fluid = RealFluid::new("R21")?;
+    // Mixes outlet enthalpies of solved states: the model's backend.
+    let fluid = real_fluid("R21", backend)?;
     let h = |t_f: f64| -> f64 {
         fluid
             .enthalpy_pt(MRS_PRESSURE, f2k(t_f))

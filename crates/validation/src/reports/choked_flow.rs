@@ -6,14 +6,15 @@
 use std::collections::HashMap;
 
 use openflume_core::components::{expansibility_y, orifice_kappa};
-use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt};
 
 use super::charts::{Legend, LineChart, MarkerShape, Series, colors as C};
 use super::jsfmt::{fixed, num};
-use super::{Ctx, join, max_of, min_of, render, solve_steady};
+use super::{Ctx, join, max_of, min_of, render};
 use crate::cavitation_hord::{evaluate_hord, hord_runs};
 use crate::choked_flow::*;
 use crate::error::Result;
+use crate::real_fluid::{REFERENCE_BACKEND, real_fluid};
 
 const T0: &str = include_str!("templates/choked-flow-validation-report/t0.tmpl");
 
@@ -93,15 +94,19 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     };
 
     ctx.log("Generating choked-flow validation report…");
-    let n2 = RealFluid::new("Nitrogen")?;
-    let ch4 = RealFluid::new("Methane")?;
-    let fluid_of = |name: ChokedFluid| -> &RealFluid {
+    // Properties of the data points (P_v/P₀, T₀/T_c, tabulated C_d,
+    // expansibility) are references: HEOS whatever backend solves the
+    // networks (`crate::real_fluid`).
+    let n2 = real_fluid("Nitrogen", REFERENCE_BACKEND)?;
+    let ch4 = real_fluid("Methane", REFERENCE_BACKEND)?;
+    let fluid_of = |name: ChokedFluid| -> &dyn FluidModel {
         if name == ChokedFluid::Methane {
-            &ch4
+            ch4.as_ref()
         } else {
-            &n2
+            n2.as_ref()
         }
     };
+    let solve_steady = |c: &openflume_core::schema::NetworkConfig| ctx.solve_steady(c);
 
     let noz_rows = nozzle_points()?;
     let ori_rows = orifice_points()?;
@@ -290,7 +295,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let mut y_warm = Vec::new();
     for p in &ori_usable {
         let rho = n2.density(p.p0, p.t0)?;
-        let y = expansibility_y(p.pb.unwrap() / p.p0, orifice_kappa(&n2, p.p0, p.t0, rho));
+        let y = expansibility_y(
+            p.pb.unwrap() / p.p0,
+            orifice_kappa(n2.as_ref(), p.p0, p.t0, rho),
+        );
         if p.t0 < 112.0 {
             y_cold.push(y);
         } else {

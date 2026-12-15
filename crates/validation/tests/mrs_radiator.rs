@@ -755,6 +755,7 @@ fn builder_produces_the_typescript_network_configs() {
             wall_conduction: o.get("wallConduction").and_then(Value::as_bool),
             tolerance: f("tolerance"),
             max_iterations: f("maxIterations").map(|x| x as u32),
+            backend: None,
         };
         let (config, index) = build_mrs_panel_network(&spec, &partial).unwrap();
         let label = format!("mrs panel {}", spec.panel);

@@ -27,6 +27,8 @@ use crate::data::{LiquidState, RunFluid};
 use crate::error::{Error, Result};
 use crate::nbs_chilldown::*;
 use crate::nbs_trace_corpus::get_trace_run;
+use crate::real_fluid::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
+use openflume_core::fluid_assignment::set_real_fluid_backend;
 
 #[derive(Clone, Debug, Default)]
 pub struct SolveSpec {
@@ -50,6 +52,9 @@ pub struct SolveSpec {
     /// Outlet pressure \[Pa\]; default [`NBS_OUTLET_PRESSURE_PA`].
     pub outlet_pa: Option<f64>,
     pub diag: bool,
+    /// Real-fluid backend of the network; `None` = the default
+    /// ([`DEFAULT_REAL_FLUID_BACKEND`]).  Written into the config either way.
+    pub backend: Option<PropertyBackend>,
 }
 
 impl SolveSpec {
@@ -202,7 +207,9 @@ pub fn build_spec_config(spec: &SolveSpec) -> Result<NetworkConfig> {
         o.wall_material = Some(w.wall_material);
         o.inlet_restriction_k = inlet_k;
     }
-    build_chilldown_two_phase(&o)
+    let mut cfg = build_chilldown_two_phase(&o)?;
+    set_real_fluid_backend(&mut cfg, spec.backend.unwrap_or(DEFAULT_REAL_FLUID_BACKEND));
+    Ok(cfg)
 }
 
 /// m ∫_{T1}^{T0} cp(T) dT, trapezoid on 400 panels (OFHC copper, NIST fit).

@@ -7,8 +7,16 @@
 //!
 //! ```text
 //! cargo run -p openflume-validation --release --example chill_sensitivity -- \
-//!     --row=subLN2-P61.74 [--N=3] [--dt=5] [--eps=0,1e-15,1e-13] [--out=file.json]
+//!     --row=subLN2-P61.74 [--N=3] [--dt=5] [--eps=0,1e-15,1e-13] [--backend=heos|tabular] [--out=file.json]
 //! ```
+//!
+//! `--backend` (default: the default backend) is the real-fluid backend of the
+//! network and of the knee's saturation temperature, as in the report.
+//! `--T0=K` replaces the measured initial wall temperature (the report's
+//! 300 K-start variant: `--T0=300`); `--run=nbs9264-figNN` solves a trace run
+//! instead of a Table-6 row (the report's trace configuration: N = 6, 300 s,
+//! the run's measured initial wall temperature).  Each RESULT line also
+//! carries the knee at stations 1–4 (`kneeStationsS`).
 //!
 //! Prints one `RESULT {json}` line per eps; with `--out` the end-node and
 //! outlet histories are written (the TypeScript script's layout) for the
@@ -16,12 +24,17 @@
 
 use std::time::Instant;
 
-use openflume_core::fluids::{FluidModelExt, RealFluid};
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::schema::Param;
 use openflume_core::transient::{TransientOptions, solve_transient};
 use openflume_validation::chilldown_metric::{ChilldownMetricInput, predicted_chilldown_time};
+use openflume_validation::data::RunFluid;
 use openflume_validation::nbs_chilldown::*;
-use openflume_validation::nbs_initial_temperature::initial_wall_temperature_for_point;
+use openflume_validation::nbs_initial_temperature::{
+    initial_wall_temperature_for_point, initial_wall_temperature_for_run,
+};
+use openflume_validation::nbs_trace_corpus::get_trace_run;
+use openflume_validation::real_fluid::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend, real_fluid};
 use openflume_validation::reports::chilldown_solves::{
     SolveSpec, build_spec_config, spec_conditions,
 };
@@ -39,29 +52,55 @@ fn main() {
         s.split(',').map(|x| x.parse().unwrap()).collect()
     });
     let out = arg("out");
-    let p = nbs_chilldown_data()
-        .iter()
-        .find(|x| x.id == row)
-        .expect("unknown row");
-    let dt = arg("dt").map_or(
-        match p.fluid {
-            ChilldownFluid::Ln2 => NBS_TIME_STEP_S.ln2,
-            ChilldownFluid::Lh2 => NBS_TIME_STEP_S.lh2,
-        },
-        |s| s.parse().unwrap(),
-    );
-    let t0w = initial_wall_temperature_for_point(p).k;
-    let spec = SolveSpec {
-        initial_k: Some(t0w),
-        ..SolveSpec::new(
-            &p.id,
-            n,
-            dt,
-            chilldown_horizon_s(p.experimental_chilldown_time_s),
+    let backend = arg("backend").map_or(DEFAULT_REAL_FLUID_BACKEND, |s| {
+        PropertyBackend::parse(&s).expect("--backend=heos|tabular")
+    });
+    let t0_override: Option<f64> = arg("T0").map(|s| s.parse().unwrap());
+    let (spec, t0w) = if let Some(run_id) = arg("run") {
+        let run = get_trace_run(&run_id).expect("unknown run");
+        let lh2 = run.fluid == RunFluid::Lh2;
+        let dt = arg("dt").map_or(
+            if lh2 {
+                NBS_TIME_STEP_S.lh2
+            } else {
+                NBS_TIME_STEP_S.ln2
+            },
+            |s| s.parse().unwrap(),
+        );
+        let t0w = t0_override.unwrap_or_else(|| initial_wall_temperature_for_run(run));
+        let n = arg("N").map_or(6, |s| s.parse().unwrap());
+        (SolveSpec::new(&run.run_id, n, dt, 300.0), t0w)
+    } else {
+        let p = nbs_chilldown_data()
+            .iter()
+            .find(|x| x.id == row)
+            .expect("unknown row");
+        let dt = arg("dt").map_or(
+            match p.fluid {
+                ChilldownFluid::Ln2 => NBS_TIME_STEP_S.ln2,
+                ChilldownFluid::Lh2 => NBS_TIME_STEP_S.lh2,
+            },
+            |s| s.parse().unwrap(),
+        );
+        let t0w = t0_override.unwrap_or_else(|| initial_wall_temperature_for_point(p).k);
+        (
+            SolveSpec::new(
+                &p.id,
+                n,
+                dt,
+                chilldown_horizon_s(p.experimental_chilldown_time_s),
+            ),
+            t0w,
         )
     };
+    let (n, dt) = (spec.n, spec.dt_s);
+    let spec = SolveSpec {
+        initial_k: Some(t0w),
+        backend: Some(backend),
+        ..spec
+    };
     let c = spec_conditions(&spec).unwrap();
-    let fluid = RealFluid::new(c.fluid_name).unwrap();
+    let fluid = real_fluid(c.fluid_name, backend).unwrap();
     let sat = |pp: f64| fluid.saturation_temperature(pp).unwrap_or(f64::NAN);
 
     for eps in eps_list {
@@ -102,13 +141,27 @@ fn main() {
             saturation_temperature_k: &sat,
         };
         let m = predicted_chilldown_time(&input, &DEFAULT_CHILLDOWN_TIME_DEFINITION).unwrap();
+        let knees: Vec<Option<f64>> = Station::ALL
+            .iter()
+            .map(|&station| {
+                predicted_chilldown_time(
+                    &input,
+                    &ChilldownTimeDefinition {
+                        station,
+                        ..DEFAULT_CHILLDOWN_TIME_DEFINITION
+                    },
+                )
+                .ok()
+                .and_then(|k| k.time_s)
+            })
+            .collect();
         let sr = res.step_residuals_scaled.clone().unwrap_or_default();
         println!(
             "RESULT {}",
             json!({
-                "side": "rust", "row": row, "N": n, "dt": dt, "eps": eps,
+                "side": "rust", "backend": backend.as_str(), "row": spec.id, "N": n, "dt": dt, "eps": eps,
                 "T0wall": t0w * (1.0 + eps),
-                "kneeS": m.time_s, "thresholdK": m.threshold_k,
+                "kneeS": m.time_s, "kneeStationsS": knees, "thresholdK": m.threshold_k,
                 "pLocalLatePa": m.p_local_late_pa,
                 "stalled": sr.iter().filter(|x| **x > 0.01).count(),
                 "converged": res.converged,

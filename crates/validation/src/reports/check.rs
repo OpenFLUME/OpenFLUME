@@ -17,8 +17,20 @@
 //! report's subcooled-LN₂ rows) uses [`compare_markdown_excluding`]: those
 //! units are removed from the digit-by-digit comparison and checked against a
 //! documented ensemble band instead (`chilldown_check`).
+//!
+//! The provenance line ([`PROVENANCE_PREFIX`], the real-fluid backend the
+//! report was generated with) is taken out of the comparison and reported
+//! instead ([`Comparison::provenance_old`] / [`Comparison::provenance_new`]):
+//! a check may compare a regenerated report on one backend with committed
+//! evidence of the other (the numbers are then held to the same tolerances,
+//! which is the cross-backend agreement claim), and reports committed before
+//! the line existed have none.  Between two reports of the same backend the
+//! line must be identical.
 
 use openflume_core::math::DetMath;
+
+/// Start of a report's provenance line (`reports::provenance_line`).
+pub const PROVENANCE_PREFIX: &str = "Real-fluid properties:";
 
 #[derive(Clone, Debug)]
 pub struct Tolerances {
@@ -88,6 +100,11 @@ pub struct Comparison {
     /// compared digit by digit (see `chilldown_check`).
     pub chaotic_units_skipped: usize,
     pub band_checks: Vec<BandCheck>,
+    /// Provenance line of the committed report (`None`: generated before the
+    /// line existed).
+    pub provenance_old: Option<String>,
+    /// Provenance line of the regenerated report.
+    pub provenance_new: Option<String>,
 }
 
 impl Comparison {
@@ -114,6 +131,13 @@ impl Comparison {
             self.lines_old,
             self.lines_new
         );
+        if self.provenance_old != self.provenance_new {
+            s.push_str(&format!(
+                "; real-fluid backend: committed {}, regenerated {}",
+                provenance_backend(self.provenance_old.as_deref()),
+                provenance_backend(self.provenance_new.as_deref())
+            ));
+        }
         if self.chaotic_units_skipped > 0 || !self.band_checks.is_empty() {
             s.push_str(&format!(
                 "; {} chaotic units not compared digit by digit, {} of {} ensemble band checks failed",
@@ -269,12 +293,51 @@ fn mask_time_columns(text: &str) -> String {
     out.join("\n")
 }
 
+/// Short name of the backend a provenance line states.
+pub fn provenance_backend(line: Option<&str>) -> &'static str {
+    match line {
+        None => "unrecorded",
+        Some(l) if l.contains("tabular backend") => "tabular",
+        Some(l) if l.contains("HEOS") => "heos",
+        Some(l) if l.contains(" none ") => "none",
+        Some(_) => "unknown",
+    }
+}
+
+/// `text` without its provenance line, and that line.
+fn split_provenance(text: &str) -> (String, Option<String>) {
+    let mut line = None;
+    let mut out = String::with_capacity(text.len());
+    for l in text.split_inclusive('\n') {
+        if line.is_none() && l.starts_with(PROVENANCE_PREFIX) {
+            line = Some(l.trim_end().to_string());
+        } else {
+            out.push_str(l);
+        }
+    }
+    (out, line)
+}
+
+/// Record the provenance lines; the same backend must state them identically.
+fn note_provenance(cmp: &mut Comparison, old: Option<String>, new: Option<String>) {
+    if let (Some(a), Some(b)) = (&old, &new) {
+        if a != b && provenance_backend(Some(a)) == provenance_backend(Some(b)) {
+            cmp.text_diffs.push((0, a.clone(), b.clone()));
+        }
+    }
+    cmp.provenance_old = old;
+    cmp.provenance_new = new;
+}
+
 /// Compare two reports (see the module docs).
 pub fn compare_markdown(old: &str, new: &str, tol: &Tolerances) -> Comparison {
-    let (old, new) = (mask_time_columns(old), mask_time_columns(new));
+    let ((old, po), (new, pn)) = (split_provenance(old), split_provenance(new));
+    let (old, new) = (mask_time_columns(&old), mask_time_columns(&new));
     let lo: Vec<(usize, &str)> = old.lines().enumerate().collect();
     let ln: Vec<(usize, &str)> = new.lines().enumerate().collect();
-    compare_lines(&lo, &ln, tol)
+    let mut cmp = compare_lines(&lo, &ln, tol);
+    note_provenance(&mut cmp, po, pn);
+    cmp
 }
 
 /// Split a markdown document into units: every table row and heading is a
@@ -314,7 +377,8 @@ pub fn compare_markdown_excluding(
     tol: &Tolerances,
     chaotic: &dyn Fn(&str) -> bool,
 ) -> Comparison {
-    let (old, new) = (mask_time_columns(old), mask_time_columns(new));
+    let ((old, po), (new, pn)) = (split_provenance(old), split_provenance(new));
+    let (old, new) = (mask_time_columns(&old), mask_time_columns(&new));
     let keep = |text: &'_ str| -> (Vec<(usize, String)>, usize) {
         let mut kept = Vec::new();
         let mut skipped = 0;
@@ -334,6 +398,7 @@ pub fn compare_markdown_excluding(
     let ln: Vec<(usize, &str)> = kn.iter().map(|(i, l)| (*i, l.as_str())).collect();
     let mut cmp = compare_lines(&lo, &ln, tol);
     cmp.chaotic_units_skipped = skipped;
+    note_provenance(&mut cmp, po, pn);
     cmp
 }
 
@@ -415,6 +480,37 @@ mod tests {
         assert_eq!(c.violations().count(), 1);
         let c = compare_markdown("gate: PASS 1.0", "gate: FAIL 1.0", &Tolerances::default());
         assert!(!c.passed());
+        assert_eq!(c.text_diffs.len(), 1);
+    }
+
+    #[test]
+    fn the_provenance_line_is_reported_not_compared() {
+        let heos =
+            "Real-fluid properties: HEOS (openflume-heos, CoolProp a3c74302 port) for Nitrogen.";
+        let tab = "Real-fluid properties: tabular backend (bicubic in P, h) over HEOS (openflume-heos, CoolProp a3c74302 port) for Nitrogen.";
+        let doc = |p: &str| format!("Generated by x.\n{p}\n\n| x | 1.234 |\n");
+        // Committed before the line existed.
+        let c = compare_markdown(
+            "Generated by x.\n\n| x | 1.234 |\n",
+            &doc(tab),
+            &Tolerances::default(),
+        );
+        assert!(c.passed(), "{}", c.summary());
+        assert!(
+            c.summary()
+                .contains("committed unrecorded, regenerated tabular")
+        );
+        // Across backends: numbers still held to the tolerance.
+        let c = compare_markdown(&doc(heos), &doc(tab), &Tolerances::default());
+        assert!(c.passed(), "{}", c.summary());
+        let moved = doc(tab).replace("1.234", "1.300");
+        assert!(!compare_markdown(&doc(heos), &moved, &Tolerances::default()).passed());
+        // Same backend, different wording: a text difference.
+        let c = compare_markdown(
+            &doc(heos),
+            &doc(&heos.replace("Nitrogen", "Methane")),
+            &Tolerances::default(),
+        );
         assert_eq!(c.text_diffs.len(), 1);
     }
 
