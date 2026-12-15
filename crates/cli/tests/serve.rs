@@ -1064,10 +1064,14 @@ fn ipv6_loopback_keeps_creation_enabled() {
 // ── body timeout and abort ─────────────────────────────────────────────────
 
 fn slow_server() -> (TempDir, PathBuf, TestServer) {
+    slow_server_with(Duration::from_millis(100))
+}
+
+fn slow_server_with(body_timeout: Duration) -> (TempDir, PathBuf, TestServer) {
     let (tmp, _, dist) = fixture();
     let slow = tmp.path().join("slow-library/components");
     let mut c = config(&dist, &slow);
-    c.body_timeout = Duration::from_millis(100);
+    c.body_timeout = body_timeout;
     let server = TestServer::start(c);
     (tmp, slow, server)
 }
@@ -1108,7 +1112,9 @@ fn a_client_that_aborts_mid_body_leaves_the_server_healthy() {
 
 #[test]
 fn a_slow_but_complete_body_within_the_budget_is_accepted() {
-    let (_tmp, _slow, server) = slow_server();
+    // A 20 ms pause against a 5 s budget: the 100 ms budget of the stall
+    // tests left too little headroom on a loaded CI runner (macOS answered 408).
+    let (_tmp, _slow, server) = slow_server_with(Duration::from_secs(5));
     let body = json!({ "fileName": "slow-ok", "source": "// ok\n" }).to_string();
     let (a, b) = body.split_at(10);
     let head = format!(
@@ -1124,6 +1130,11 @@ fn a_slow_but_complete_body_within_the_budget_is_accepted() {
 
 // ── generic errors ─────────────────────────────────────────────────────────
 
+// Unix only: the failure is provoked by a library path that runs through a
+// regular file, which canonicalize reports as ENOTDIR on Unix. Windows reports
+// it as ERROR_PATH_NOT_FOUND (io::ErrorKind::NotFound), which the scan
+// deliberately treats as an absent, empty library.
+#[cfg(unix)]
 #[test]
 fn a_failing_scan_answers_a_generic_500_with_no_filesystem_details() {
     let (tmp, _, dist) = fixture();
