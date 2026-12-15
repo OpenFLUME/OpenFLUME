@@ -49,6 +49,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../../examples/capillary-circuit-stop-plus-trigger-valve.fn"),
     ),
     (
+        "glycol-coolant-loop.fn",
+        include_str!("../../../../examples/glycol-coolant-loop.fn"),
+    ),
+    (
         "water-water-counterflow-heat-exchanger.fn",
         include_str!("../../../../examples/water-water-counterflow-heat-exchanger.fn"),
     ),

@@ -22,7 +22,7 @@ format is detected from the content), or `example:SLUG` for a built-in example
 | [`solve MODEL`](#solve)                                 | Validate and solve; print a summary, JSON or CSV     |
 | [`validate MODEL`](#validate)                           | List every validation problem                        |
 | [`convert INPUT`](#convert)                             | `.fn` ⇄ JSON                                         |
-| [`examples list \| show SLUG \| write SLUG`](#examples) | The 14 built-in examples                             |
+| [`examples list \| show SLUG \| write SLUG`](#examples) | The 15 built-in examples                             |
 | [`fluids list`, `fluids props`](#fluids)                | The fluid catalogue and property evaluation          |
 | [`sweep MODEL`](#sweep)                                 | Solve over parameter values, in parallel             |
 | [`serve`](#serve)                                       | Serve `dist/` and the component library on localhost |

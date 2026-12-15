@@ -79,7 +79,7 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 | Call                                                             | Purpose                                                                                                           |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `of.load(path)`                                                  | Load `.fn` text (what the app saves) or `.json`                                                                   |
-| `of.example(name)`, `of.examples()`                              | The built-in examples (14), by display name or slug                                                               |
+| `of.example(name)`, `of.examples()`                              | The built-in examples (15), by display name or slug                                                               |
 | `Network.from_dict(d)`, `.from_json(s)`, `.from_text(s)`         | Construct from a `NetworkConfig` dict, JSON, or `.fn` text                                                        |
 | `net.config`                                                     | The live `NetworkConfig` dict (schema v2, `docs/user-manual.md` §3). Edit it freely; it is decoded on every call. |
 | `net.node(id)`, `net.branch(id)`, `net.settings`                 | Live sub-dicts of `config`                                                                                        |

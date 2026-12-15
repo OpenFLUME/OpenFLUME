@@ -353,7 +353,7 @@ convective heat arriving from a wall is positive.
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save/load, autosave (local configuration directory or browser storage), 14 shipped examples                  |
+| Persistence             | `.fn` text save/load, autosave (local configuration directory or browser storage), 15 shipped examples                  |
 
 ## 1.6 Program Structure
 
@@ -2521,7 +2521,7 @@ are unsaved changes. **New**, **Save**, and **Load** handle `.fn` files;
 hold — including a half-finished model the solver would still reject (no
 boundary node yet, a transient without volumes), whose remaining issues then
 show in the health pill. Only files that are not a network at all, or whose
-element references dangle, are refused. **Examples ▾** lists the fourteen shipped
+element references dangle, are refused. **Examples ▾** lists the fifteen shipped
 models in four groups. **Units ▾** selects the display preset — **SI**, **Metric
 engineering**, or **US customary** — and shows a disabled **Custom** entry when
 preferences match no preset. **Commands** (or `Cmd`/`Ctrl`+`K`) opens the
@@ -3132,7 +3132,7 @@ reported as the run's error with the solver's message.
 
 # 7. Example Problems
 
-Fourteen models ship with the program, reachable from **Examples ▾**. They are
+Fifteen models ship with the program, reachable from **Examples ▾**. They are
 grouped by intent: _Verify-by-inspection_ cases whose answers can be checked by
 hand, _Applications_ showing engineering use, _Benchmarks_ reproducing published
 results, and _Extensibility_ cases exercising logic, registers, and controllers.
@@ -3499,7 +3499,30 @@ front pushes air into J, and that gas back-pressure exceeds A's weak capillary
 pull for one step. This is real behaviour of a vented gas network, not an
 artefact.
 
-## 7.15 Additional Configurations
+## 7.15 Glycol Coolant Loop
+
+_Applications · steady · `incompCoolant` (INCOMP::MPG[0.4])_
+
+**Problem.** A pumped single-phase loop of 40 % (mass) propylene glycol–water,
+which freezes at 252.6 K, cools a 5 kW cold plate and rejects the heat through
+a radiator to a 290 K sink.
+
+**Model.** An expansion-tank boundary (150 kPa, 300 K) 0.5 m above the pump
+suction, a `pump` (40 kPa shut-off, 0.9 L/s free delivery), 19 mm drawn tubing
+(roughness 1.5 µm, 9.5 m in all), a cold-plate node fed by a solid with a 5 kW
+`heatInput` through h·A = 3000 W/(m²·K) × 0.15 m², and a `heatedPipe` radiator
+with UA = 400 W/K against a 290 K wall. The fluid is §3.9's `incompCoolant`
+model; ρ, cp and μ are the CoolProp fits at each node's (P, T).
+
+**Check.** `crates/core/tests/incomp_coolant_network.rs` asserts, from the
+INCOMP library directly: one loop flow (0.540 kg/s) and a stagnant tank line;
+ṁ·Δh = 5 kW on the cold plate and −5 kW on the radiator to 1e-5; ṁ·cp·ΔT
+(2.48 K rise, cp at the mean temperature) within 0.2 % of 5 kW; the radiator's
+ε-NTU duty within 0.2 %; supply and return ΔP (8.38 kPa each, Re ≈ 11,400)
+against Darcy–Weisbach with Swamee–Jain and the fitted viscosity to 1e-7; and
+the tank-to-suction hydrostatic head ρ̄·g·0.5 m to 1e-7.
+
+## 7.16 Additional Configurations
 
 Further networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and are
