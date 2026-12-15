@@ -61,6 +61,7 @@ mod helmholtz;
 mod numerics;
 mod state;
 mod superancillary;
+pub mod tabular;
 mod transport;
 mod vle;
 
@@ -72,3 +73,4 @@ pub use crate::fluid::{
 };
 pub use crate::helmholtz::HelmholtzDerivatives;
 pub use crate::state::{HeosState, InputPair};
+pub use crate::tabular::{FallbackReason, TabularConfig, TabularFluid, TabularState, TabularStats};
