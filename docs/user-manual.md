@@ -2200,6 +2200,15 @@ subdivide long branches; for a steady real-fluid case seed nodes near the state
 you expect, including inside the dome if flashing is thermodynamically required;
 and for a closed ideal-gas loop introduce a small leak (section 1.7).
 
+Every steady result also reports its **energy closure** (`energyClosure`): the
+net energy imbalance of the returned state over the internal fluid nodes
+(`globalW`) and at the worst node (`worstNode`, `worstNodeW`), in watts and
+relative to the network's energy throughput `scaleW` (the enthalpy rises of
+the flows plus every heat rate). A converged result closes within `bound`
+(1e-4); one that does not carries a warning, because it is not a steady
+energy balance, for example a stagnant node fed heat it cannot reject
+([`docs/solver-convergence.md`](solver-convergence.md) §3.4).
+
 ---
 
 # 5. Program Structure
