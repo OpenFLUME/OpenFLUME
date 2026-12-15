@@ -165,6 +165,16 @@ Jacobian columns use finite differences. Optional `heat(args)` receives
 `mdot`, `Tup`, `cp`, `params`, optional `P`, `h`, `area` and the same `fluid`
 accessor, and returns a finite heat rate in W.
 
+Math functions (`exp`, `ln`, `log`, `sin`, `cos`, `tan`, `tanh`, `atan`,
+`hypot`, …) are the solver's deterministic implementations, so a component
+evaluates to the same bits on every operating system. **Known limitation:** the
+`**` operator is evaluated inline by Rhai with the platform `pow`, whose last
+bit can differ between macOS, Linux, Windows and the browser. Overriding it
+would mean disabling Rhai's fast operators for every script, which made
+arithmetic-heavy component code about 60 % slower in a benchmark. Where
+cross-platform bit-identity matters, write `exp(y * ln(x))` (deterministic, though a few ulp less accurate than `**`), or use
+repeated multiplication for small integer powers.
+
 For a short one-off law, `format: "inline"` makes `code` a Rhai script body
 evaluated with `args` in scope that yields the pressure drop, for example
 `return args.mdot * 1000.0;`. Inline entries have no declared metadata defaults or heat function. Numeric `params` and `area` can still be supplied by the referencing branch.

@@ -397,7 +397,8 @@ fn register_fluid_accessor(engine: &mut Engine) {
 /// platform; the package versions call the platform libm.  Not covered: the
 /// `**` operator, which Rhai evaluates inline through `f64::powf`/`powi`
 /// unless fast operators are disabled for the whole engine (a slowdown of
-/// every arithmetic operation in every script).
+/// every arithmetic operation in every script: measured ~60 % on an
+/// arithmetic-heavy component law); a known limitation in docs/usercode.md.
 fn register_deterministic_math(engine: &mut Engine) {
     use crate::math;
     engine.register_fn("sin", math::sin);
