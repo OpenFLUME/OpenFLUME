@@ -20,11 +20,16 @@ pub const ENTITY_TABLES: [(&str, &str); 5] = [
 ];
 
 pub fn to_json(solution: &Solution, compact: bool) -> String {
-    let value = solution.to_value();
+    value_to_json(&solution.to_value(), compact)
+}
+
+/// A JSON value as the CLI prints results (pretty unless `compact`, newline
+/// terminated).
+pub fn value_to_json(value: &Value, compact: bool) -> String {
     let mut text = if compact {
-        serde_json::to_string(&value)
+        serde_json::to_string(value)
     } else {
-        serde_json::to_string_pretty(&value)
+        serde_json::to_string_pretty(value)
     }
     .expect("a result value serialises");
     text.push('\n');
