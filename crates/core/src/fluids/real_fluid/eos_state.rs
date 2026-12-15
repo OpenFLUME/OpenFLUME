@@ -21,15 +21,19 @@
 //! leaves its imposed phase set, after which every PT update on that state
 //! fails.  The impls below therefore replace the state with a fresh one
 //! whenever `update` returns an error, so a failure can never leak into a
-//! later call through the pool (`tests/real_fluid_threads.rs`,
+//! later call through the pool (`tests/real_fluid.rs`,
 //! `failed_update_does_not_poison_pooled_state`).  The adapter's older,
 //! narrower recovery (`replace_fresh` on abort-class messages) is kept as is.
 
 use std::fmt;
 use std::sync::Arc;
 
-use openflume_heos::{Fluid, HeosError, HeosState, InputPair, Param, Phase};
+use openflume_heos::{
+    FallbackReason, Fluid, HeosError, HeosState, InputPair, Param, Phase, TabularFluid,
+    TabularState,
+};
 
+use crate::diagnostics::{TabularLookup, record_tabular_lookup};
 use crate::fluids::PropertyBackend;
 
 /// The immutable, shareable fluid data a state is built from
@@ -206,5 +210,137 @@ impl EosState for HeosState {
     #[inline]
     fn first_saturation_deriv(&mut self, of: Param, wrt: Param) -> Result<f64, HeosError> {
         HeosState::first_saturation_deriv(self, of, wrt)
+    }
+}
+
+impl EosSource for TabularFluid {
+    type Error = HeosError;
+
+    fn load(name: &str) -> Result<Arc<Self>, HeosError> {
+        TabularFluid::by_name(name)
+    }
+    fn p_critical(&self) -> f64 {
+        TabularFluid::p_critical(self)
+    }
+    fn t_critical(&self) -> f64 {
+        TabularFluid::t_critical(self)
+    }
+    fn t_min(&self) -> f64 {
+        TabularFluid::t_min(self)
+    }
+    fn t_max(&self) -> f64 {
+        TabularFluid::t_max(self)
+    }
+    fn t_triple(&self) -> f64 {
+        TabularFluid::t_triple(self)
+    }
+    fn melting_temperature(&self, p: f64) -> Option<Result<f64, HeosError>> {
+        TabularFluid::melting_temperature(self, p)
+    }
+}
+
+fn tabular_lookup(fallback: Option<FallbackReason>) -> TabularLookup {
+    match fallback {
+        None => TabularLookup::Table,
+        Some(FallbackReason::OutOfRange) => TabularLookup::OutOfRange,
+        Some(FallbackReason::CriticalBand) => TabularLookup::CriticalBand,
+        Some(FallbackReason::InvalidCell) => TabularLookup::InvalidCell,
+        Some(FallbackReason::PhaseBoundary) => TabularLookup::PhaseBoundary,
+        Some(FallbackReason::UnsupportedInput) => TabularLookup::UnsupportedInput,
+    }
+}
+
+/// One-to-one forwarding to `TabularState`'s inherent methods, which mirror
+/// `HeosState`'s (names, signatures, semantics; `openflume_heos::tabular`).
+impl EosState for TabularState {
+    type Source = TabularFluid;
+    type Error = HeosError;
+
+    const BACKEND: PropertyBackend = PropertyBackend::Tabular;
+
+    #[inline]
+    fn new(source: Arc<TabularFluid>) -> Self {
+        TabularState::new(source)
+    }
+    #[inline]
+    fn update(&mut self, pair: InputPair, v1: f64, v2: f64) -> Result<(), HeosError> {
+        let r = TabularState::update(self, pair, v1, v2);
+        record_tabular_lookup(tabular_lookup(self.last_fallback()));
+        if r.is_err() {
+            // Same rule as for `HeosState` (module doc).  The tabular state
+            // already flashes every fallback on a fresh HEOS state; this also
+            // drops the failed one.
+            *self = TabularState::new(self.tables().clone());
+        }
+        r
+    }
+    #[inline]
+    fn t(&self) -> f64 {
+        TabularState::t(self)
+    }
+    #[inline]
+    fn p(&self) -> f64 {
+        TabularState::p(self)
+    }
+    #[inline]
+    fn q(&self) -> f64 {
+        TabularState::q(self)
+    }
+    #[inline]
+    fn phase(&self) -> Phase {
+        TabularState::phase(self)
+    }
+    #[inline]
+    fn rhomass(&self) -> f64 {
+        TabularState::rhomass(self)
+    }
+    #[inline]
+    fn hmass(&mut self) -> Result<f64, HeosError> {
+        TabularState::hmass(self)
+    }
+    #[inline]
+    fn umass(&mut self) -> Result<f64, HeosError> {
+        TabularState::umass(self)
+    }
+    #[inline]
+    fn smass(&mut self) -> Result<f64, HeosError> {
+        TabularState::smass(self)
+    }
+    #[inline]
+    fn cpmass(&mut self) -> Result<f64, HeosError> {
+        TabularState::cpmass(self)
+    }
+    #[inline]
+    fn cvmass(&mut self) -> Result<f64, HeosError> {
+        TabularState::cvmass(self)
+    }
+    #[inline]
+    fn speed_sound(&mut self) -> Result<f64, HeosError> {
+        TabularState::speed_sound(self)
+    }
+    #[inline]
+    fn viscosity(&mut self) -> Result<f64, HeosError> {
+        TabularState::viscosity(self)
+    }
+    #[inline]
+    fn conductivity(&mut self) -> Result<f64, HeosError> {
+        TabularState::conductivity(self)
+    }
+    #[inline]
+    fn surface_tension(&mut self) -> Result<f64, HeosError> {
+        TabularState::surface_tension(self)
+    }
+    #[inline]
+    fn first_partial_deriv(
+        &mut self,
+        of: Param,
+        wrt: Param,
+        constant: Param,
+    ) -> Result<f64, HeosError> {
+        TabularState::first_partial_deriv(self, of, wrt, constant)
+    }
+    #[inline]
+    fn first_saturation_deriv(&mut self, of: Param, wrt: Param) -> Result<f64, HeosError> {
+        TabularState::first_saturation_deriv(self, of, wrt)
     }
 }

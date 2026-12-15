@@ -189,7 +189,14 @@ fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_heos() {
     p.insert("backend".to_string(), FluidParamValue::Text("heos".into()));
     let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
     assert_eq!(m.metadata().backend, PropertyBackend::Heos);
-    for bad in ["tabular-typo", "analytic"] {
+    p.insert(
+        "backend".to_string(),
+        FluidParamValue::Text("tabular".into()),
+    );
+    let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
+    assert_eq!(m.metadata().backend, PropertyBackend::Tabular);
+    assert_eq!(m.metadata().name.unwrap(), "Nitrogen");
+    for bad in ["tabular-typo", "Tabular", "HEOS", "analytic"] {
         p.insert("backend".to_string(), FluidParamValue::Text(bad.into()));
         let err = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap_err();
         assert!(
@@ -197,6 +204,7 @@ fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_heos() {
             "{bad}: {err}"
         );
         assert!(err.to_string().contains("\"heos\""), "{err}");
+        assert!(err.to_string().contains("\"tabular\""), "{err}");
     }
     assert_eq!(
         create_fluid_model(FluidModelKind::IdealGas, None, None)
@@ -205,4 +213,43 @@ fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_heos() {
             .backend,
         PropertyBackend::Analytic
     );
+}
+
+/// The tabular backend answers like HEOS (to its stated interpolation error,
+/// `docs/dev/tabular-backend.md`: T, ρ ≤ 1e-7 relative outside the
+/// critical band), and records how each update was served in the solver
+/// diagnostics; the HEOS backend records nothing there.
+#[test]
+fn tabular_backend_matches_heos_and_counts_its_lookups() {
+    use openflume_core::diagnostics::{get_solver_diagnostics, reset_solver_diagnostics};
+    use openflume_core::fluids::{FluidModelExt, PropertyBackend};
+    let model = |backend: &str| {
+        let mut p = indexmap::IndexMap::new();
+        p.insert(
+            "fluidName".to_string(),
+            FluidParamValue::Text("Nitrogen".into()),
+        );
+        p.insert("backend".to_string(), FluidParamValue::Text(backend.into()));
+        create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap()
+    };
+    let (heos, tab) = (model("heos"), model("tabular"));
+    assert_eq!(tab.metadata().backend, PropertyBackend::Tabular);
+    assert_eq!(tab.critical_pressure(), heos.critical_pressure());
+    reset_solver_diagnostics();
+    // Subcooled liquid, superheated vapour, supercritical gas.
+    for (p, t) in [(1e6, 90.0), (1e5, 300.0), (6e6, 200.0)] {
+        let h = heos.enthalpy_pt(p, t).unwrap();
+        let (a, b) = (heos.state_ph(p, h).unwrap(), tab.state_ph(p, h).unwrap());
+        assert!((a.t - b.t).abs() <= 1e-7 * a.t, "T at {p} Pa, {t} K");
+        assert!(
+            (a.rho - b.rho).abs() <= 1e-7 * a.rho,
+            "rho at {p} Pa, {t} K"
+        );
+    }
+    let d = get_solver_diagnostics().tabular;
+    assert!(d.table_hits >= 3, "{d:?}");
+    assert_eq!(d.lookups(), d.table_hits + d.fallbacks());
+    reset_solver_diagnostics();
+    heos.state_ph(1e6, 0.0).unwrap();
+    assert!(get_solver_diagnostics().tabular.is_empty());
 }

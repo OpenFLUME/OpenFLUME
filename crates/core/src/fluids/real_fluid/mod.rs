@@ -58,7 +58,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use openflume_heos::{HeosState, InputPair, Param, Phase};
+use openflume_heos::{HeosState, InputPair, Param, Phase, TabularState};
 
 use cache::ShardedGenCache;
 use cache::key_bits;
@@ -153,6 +153,12 @@ pub struct EosFluid<S: EosState = HeosState> {
 
 /// The EOS fluid backed by `openflume-heos` (CoolProp HEOS compatible).
 pub type RealFluid = EosFluid<HeosState>;
+
+/// The EOS fluid backed by `openflume-heos`'s lazily built bicubic `(P, h)`
+/// tables (`params.backend = "tabular"`, the default since 0.5.0).  Same
+/// adapter, caches and fallback chains as [`RealFluid`]; see
+/// `docs/dev/tabular-backend.md` for the tables' accuracy and fallbacks.
+pub type TabularRealFluid = EosFluid<TabularState>;
 
 impl<S: EosState> fmt::Debug for EosFluid<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -182,6 +182,89 @@ pub enum FluidFrontEvent {
     Commit,
 }
 
+/// Lookups of the tabular real-fluid backend (`params.backend = "tabular"`,
+/// `openflume_heos::tabular`): EOS updates answered by the tables, and those
+/// passed to HEOS, per reason (`openflume_heos::FallbackReason`).
+///
+/// A fallback is not an error: HEOS answers the state, so the value is the
+/// HEOS value.  The counts say how much of a solve ran on the tables (its
+/// speed) and where it did not (near-critical band, cells HEOS cannot
+/// tabulate, phase boundaries, states outside the tables).  Updates answered
+/// by the adapter's own `(P, h)` / saturation caches never reach the backend
+/// and are not counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabularBackendDiagnostics {
+    /// Updates answered from the tables.
+    pub table_hits: u64,
+    /// Outside the tabulated strips / temperature bounds; PT below the
+    /// triple pressure.
+    pub out_of_range: u64,
+    /// Near-critical band (and saturation inputs above the tabulated
+    /// saturation limit).
+    pub critical_band: u64,
+    /// A cell HEOS could not compute or the cell-centre check rejected.
+    pub invalid_cell: u64,
+    /// PT on the saturation curve; pseudo-pure states near the dome.
+    pub phase_boundary: u64,
+    /// An input pair the tables do not serve.
+    pub unsupported_input: u64,
+}
+
+impl TabularBackendDiagnostics {
+    /// Updates answered by HEOS.
+    pub fn fallbacks(&self) -> u64 {
+        self.out_of_range
+            + self.critical_band
+            + self.invalid_cell
+            + self.phase_boundary
+            + self.unsupported_input
+    }
+
+    /// Every update the backend received.
+    pub fn lookups(&self) -> u64 {
+        self.table_hits + self.fallbacks()
+    }
+
+    /// Nothing was recorded (no tabular fluid in the solve).
+    pub fn is_empty(&self) -> bool {
+        self.lookups() == 0
+    }
+
+    /// `(camelCase reason, count)` for every fallback reason.
+    pub fn fallback_reasons(&self) -> [(&'static str, u64); 5] {
+        [
+            ("outOfRange", self.out_of_range),
+            ("criticalBand", self.critical_band),
+            ("invalidCell", self.invalid_cell),
+            ("phaseBoundary", self.phase_boundary),
+            ("unsupportedInput", self.unsupported_input),
+        ]
+    }
+
+    fn merge(&self, o: &Self) -> Self {
+        TabularBackendDiagnostics {
+            table_hits: self.table_hits + o.table_hits,
+            out_of_range: self.out_of_range + o.out_of_range,
+            critical_band: self.critical_band + o.critical_band,
+            invalid_cell: self.invalid_cell + o.invalid_cell,
+            phase_boundary: self.phase_boundary + o.phase_boundary,
+            unsupported_input: self.unsupported_input + o.unsupported_input,
+        }
+    }
+}
+
+/// How the tabular backend answered one update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabularLookup {
+    Table,
+    OutOfRange,
+    CriticalBand,
+    InvalidCell,
+    PhaseBoundary,
+    UnsupportedInput,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolverDiagnostics {
@@ -191,6 +274,10 @@ pub struct SolverDiagnostics {
     pub darr_hartwig: DarrHartwigDiagnostics,
     pub tt_wf: TtWfDiagnostics,
     pub fluid_front: FluidFrontDiagnostics,
+    /// Absent from the serialised snapshot when no tabular fluid ran, so the
+    /// HEOS / analytic snapshot keeps its shape.
+    #[serde(default, skip_serializing_if = "TabularBackendDiagnostics::is_empty")]
+    pub tabular: TabularBackendDiagnostics,
 }
 
 impl SolverDiagnostics {
@@ -242,6 +329,7 @@ impl SolverDiagnostics {
                     + b.fluid_front.invalid_input_count,
                 commit_count: a.fluid_front.commit_count + b.fluid_front.commit_count,
             },
+            tabular: a.tabular.merge(&b.tabular),
         }
     }
 }
@@ -383,6 +471,22 @@ pub fn record_fluid_front_event(kind: FluidFrontEvent) {
             FluidFrontEvent::BoundsClamp => f.bounds_clamp_count += 1,
             FluidFrontEvent::InvalidInput => f.invalid_input_count += 1,
             FluidFrontEvent::Commit => f.commit_count += 1,
+        }
+    });
+}
+
+/// Record how the tabular backend answered one EOS update.  One increment
+/// per update, on the calling thread (the solve's thread).
+pub fn record_tabular_lookup(kind: TabularLookup) {
+    with(|c| {
+        let t = &mut c.tabular;
+        match kind {
+            TabularLookup::Table => t.table_hits += 1,
+            TabularLookup::OutOfRange => t.out_of_range += 1,
+            TabularLookup::CriticalBand => t.critical_band += 1,
+            TabularLookup::InvalidCell => t.invalid_cell += 1,
+            TabularLookup::PhaseBoundary => t.phase_boundary += 1,
+            TabularLookup::UnsupportedInput => t.unsupported_input += 1,
         }
     });
 }

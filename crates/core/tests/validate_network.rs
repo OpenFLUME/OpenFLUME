@@ -273,19 +273,22 @@ mod real_fluid_validation {
     }
 
     #[test]
-    fn rejects_an_unknown_property_backend_and_accepts_heos() {
+    fn rejects_an_unknown_property_backend_and_accepts_heos_and_tabular() {
         let cfg = real(
             json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": "bogus" } }),
             a(json!({ "temperature": 300 })),
         );
         assert!(validate(&cfg).iter().any(|e| e.contains("params.backend")
             && e.contains("\"bogus\"")
-            && e.contains("\"heos\"")));
-        let cfg = real(
-            json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": "heos" } }),
-            a(json!({ "temperature": 300 })),
-        );
-        assert_eq!(validate(&cfg), Vec::<String>::new());
+            && e.contains("\"heos\"")
+            && e.contains("\"tabular\"")));
+        for backend in ["heos", "tabular"] {
+            let cfg = real(
+                json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": backend } }),
+                a(json!({ "temperature": 300 })),
+            );
+            assert_eq!(validate(&cfg), Vec::<String>::new(), "{backend}");
+        }
     }
 
     #[test]
