@@ -5,6 +5,7 @@
 
 use crate::core::{Core, Param, Phase};
 use crate::error::{HeosError, Result, value_err};
+use crate::math::DetMath;
 use crate::numerics::{
     DBL_EPSILON, HUGE, Resid1D, brent, colpiv_qr_solve2, eps_tolerance, halley, is_in_closed_range,
     toms748, valid,
@@ -1417,7 +1418,7 @@ fn fmt_g(x: f64, prec: usize) -> String {
     if x == 0.0 {
         return "0".into();
     }
-    let exp = x.abs().log10().floor() as i32;
+    let exp = x.abs().dlog10().floor() as i32;
     if exp < -4 || exp >= prec as i32 {
         let s = format!("{:.*e}", prec - 1, x);
         let (m, e) = s.split_once('e').unwrap();

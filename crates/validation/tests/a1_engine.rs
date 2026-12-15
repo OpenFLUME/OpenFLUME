@@ -15,6 +15,8 @@
 //! The solver cases run `openflume_core::solver::solve_steady` (via
 //! `support::solve_steady`); data/sizing and the builder cross-check run too.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::components::orifice::Orifice;
@@ -29,7 +31,7 @@ fn pct_err(model: f64, book: f64) -> f64 {
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }

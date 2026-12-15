@@ -2,6 +2,7 @@
 //! fixtures are object literals) and solve it.
 
 use openflume_core::config::decode_network_config;
+use openflume_core::math::DetMath;
 use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
 use openflume_core::solver::{SolverError, SteadyOptions, solve_steady};
 use openflume_core::transient::{TransientOptions, solve_transient};
@@ -60,7 +61,7 @@ pub fn last(v: &[f64]) -> f64 {
 
 /// `toBeCloseTo(expected, digits)`: |a − e| < 10^(−digits) / 2.
 pub fn close_to(actual: f64, expected: f64, digits: i32) -> bool {
-    (actual - expected).abs() < 10f64.powi(-digits) / 2.0
+    (actual - expected).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
 #[macro_export]

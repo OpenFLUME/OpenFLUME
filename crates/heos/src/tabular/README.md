@@ -11,7 +11,8 @@ Design, fallback rules, measured accuracy and cost:
 | `line.rs` | 1-D Hermite curves in ln p: saturation curve, bounding isotherms |
 | `sample.rs` | every HEOS evaluation the tables are built from (pure functions of the node coordinates) |
 | `hermite.rs` | Hermite basis, bicubic evaluation, stretch maps, the pressure axis |
-| `math.rs` | the only transcendental calls (`libm`, cross-platform bit-determinism) |
+
+Transcendentals: `crate::math` only (clippy bans the std ones).
 
 Rules for changes: node values must stay pure functions of grid indices
 (fresh HEOS states, no guesses carried between nodes, difference formulas

@@ -11,7 +11,7 @@
 //! derivatives of the interpolant (not estimates), which is what the
 //! solver's dual-number Jacobian needs.
 
-use super::math;
+use crate::math;
 
 /// Hermite basis functions on `s ∈ [0, 1]` and their derivatives:
 /// `[h00, h10, h01, h11]` (value at 0, slope at 0, value at 1, slope at 1).
@@ -270,9 +270,11 @@ mod tests {
     /// the polynomial's derivatives (to rounding).
     #[test]
     fn bicubic_reproduces_a_bicubic_polynomial() {
-        let f = |x: f64, y: f64| 1.0 + x - 2.0 * y + x * x * y + 0.5 * x.powi(3) * y.powi(3);
-        let fx = |x: f64, y: f64| 1.0 + 2.0 * x * y + 1.5 * x * x * y.powi(3);
-        let fy = |x: f64, y: f64| -2.0 + x * x + 1.5 * x.powi(3) * y * y;
+        let f = |x: f64, y: f64| {
+            1.0 + x - 2.0 * y + x * x * y + 0.5 * crate::math::powi(x, 3) * crate::math::powi(y, 3)
+        };
+        let fx = |x: f64, y: f64| 1.0 + 2.0 * x * y + 1.5 * x * x * crate::math::powi(y, 3);
+        let fy = |x: f64, y: f64| -2.0 + x * x + 1.5 * crate::math::powi(x, 3) * y * y;
         let fxy = |x: f64, y: f64| 2.0 * x + 4.5 * x * x * y * y;
         let (x0, x1, y0, y1) = (0.3, 0.8, -0.2, 0.5);
         let node = |x, y| [f(x, y), fx(x, y), fy(x, y), fxy(x, y)];

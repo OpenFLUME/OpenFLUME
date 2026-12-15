@@ -19,8 +19,7 @@
 //!   the time and memory of the complete tables.
 
 use openflume_heos::{
-    Fluid, HeosState, InputPair, Param, Phase, PropertyState, TabularConfig, TabularFluid,
-    TabularState,
+    Fluid, HeosError, HeosState, InputPair, Param, Phase, TabularConfig, TabularFluid, TabularState,
 };
 use std::hint::black_box;
 use std::sync::Arc;
@@ -63,19 +62,19 @@ fn states(f: &Arc<Fluid>, n: usize) -> Vec<(f64, f64)> {
         let r = match kind {
             // Two-phase.
             0 => {
-                let p = pt * (0.9 * pc / pt).powf(rng.next());
+                let p = pt * openflume_heos::math::pow(0.9 * pc / pt, rng.next());
                 s.update(InputPair::PQ, p, 0.05 + 0.9 * rng.next())
                     .map(|_| p)
             }
             // Liquid / compressed liquid.
             1 | 2 => {
-                let p = pt * (p_hi / pt).powf(rng.next());
+                let p = pt * openflume_heos::math::pow(p_hi / pt, rng.next());
                 let t = f.t_triple() + (tc - f.t_triple()) * 0.95 * rng.next();
                 s.update(InputPair::PT, p, t).map(|_| p)
             }
             // Gas and supercritical.
             _ => {
-                let p = pt * (p_hi / pt).powf(rng.next());
+                let p = pt * openflume_heos::math::pow(p_hi / pt, rng.next());
                 // The tables stop at the EOS's T_max (HEOS's flashes
                 // extrapolate to 1.5·T_max).
                 let t_hi = (3.6 * tc).min(0.999 * f.t_max());
@@ -90,8 +89,63 @@ fn states(f: &Arc<Fluid>, n: usize) -> Vec<(f64, f64)> {
     out
 }
 
+/// The state methods the bench uses (the `EosState` surface both types
+/// share).
+trait State {
+    fn update(&mut self, pair: InputPair, v1: f64, v2: f64) -> Result<(), HeosError>;
+    fn t(&self) -> f64;
+    fn rhomass(&self) -> f64;
+    fn phase(&self) -> Phase;
+    fn cpmass(&mut self) -> Result<f64, HeosError>;
+    fn umass(&mut self) -> Result<f64, HeosError>;
+    fn viscosity(&mut self) -> Result<f64, HeosError>;
+    fn conductivity(&mut self) -> Result<f64, HeosError>;
+    fn first_partial_deriv(&mut self, of: Param, wrt: Param, c: Param) -> Result<f64, HeosError>;
+}
+
+macro_rules! state {
+    ($t:ty) => {
+        impl State for $t {
+            fn update(&mut self, pair: InputPair, v1: f64, v2: f64) -> Result<(), HeosError> {
+                <$t>::update(self, pair, v1, v2)
+            }
+            fn t(&self) -> f64 {
+                <$t>::t(self)
+            }
+            fn rhomass(&self) -> f64 {
+                <$t>::rhomass(self)
+            }
+            fn phase(&self) -> Phase {
+                <$t>::phase(self)
+            }
+            fn cpmass(&mut self) -> Result<f64, HeosError> {
+                <$t>::cpmass(self)
+            }
+            fn umass(&mut self) -> Result<f64, HeosError> {
+                <$t>::umass(self)
+            }
+            fn viscosity(&mut self) -> Result<f64, HeosError> {
+                <$t>::viscosity(self)
+            }
+            fn conductivity(&mut self) -> Result<f64, HeosError> {
+                <$t>::conductivity(self)
+            }
+            fn first_partial_deriv(
+                &mut self,
+                of: Param,
+                wrt: Param,
+                c: Param,
+            ) -> Result<f64, HeosError> {
+                <$t>::first_partial_deriv(self, of, wrt, c)
+            }
+        }
+    };
+}
+state!(HeosState);
+state!(TabularState);
+
 /// The reads of core's `state_ph` / `derivatives_ph` on a positioned state.
-fn reads(s: &mut PropertyState) -> f64 {
+fn reads(s: &mut impl State) -> f64 {
     let mut acc = s.t() + s.rhomass();
     acc += s.cpmass().unwrap_or(0.0) + s.umass().unwrap_or(0.0);
     acc += s.viscosity().unwrap_or(0.0) + s.conductivity().unwrap_or(0.0);
@@ -111,7 +165,7 @@ fn reads(s: &mut PropertyState) -> f64 {
 }
 
 /// Mean time per state of one pass, and the number of states that failed.
-fn pass(s: &mut PropertyState, pts: &[(f64, f64)]) -> (Duration, usize) {
+fn pass(s: &mut impl State, pts: &[(f64, f64)]) -> (Duration, usize) {
     let t0 = Instant::now();
     let mut fails = 0;
     for &(p, h) in pts {
@@ -126,7 +180,7 @@ fn pass(s: &mut PropertyState, pts: &[(f64, f64)]) -> (Duration, usize) {
     (t0.elapsed() / pts.len() as u32, fails)
 }
 
-fn warm(s: &mut PropertyState, pts: &[(f64, f64)]) -> Duration {
+fn warm(s: &mut impl State, pts: &[(f64, f64)]) -> Duration {
     let t0 = Instant::now();
     let mut n = 0;
     while t0.elapsed() < Duration::from_millis(600) {
@@ -169,11 +223,11 @@ fn main() {
     for name in names {
         let f = Fluid::by_name(name).expect("fluid");
         let pts = states(&f, 2000);
-        let mut h = PropertyState::Heos(HeosState::new(f.clone()));
+        let mut h = HeosState::new(f.clone());
         pass(&mut h, &pts);
         let t_heos = warm(&mut h, &pts);
         let tab = Arc::new(TabularFluid::new(f.clone(), TabularConfig::default()).expect("tables"));
-        let mut t = PropertyState::Tabular(TabularState::new(tab.clone()));
+        let mut t = TabularState::new(tab.clone());
         let (t_cold, _) = pass(&mut t, &pts);
         tab.reset_counters();
         let t_warm = warm(&mut t, &pts);

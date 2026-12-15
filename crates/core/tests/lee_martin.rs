@@ -2,6 +2,8 @@
 //! water-hammer benchmark (`buildLeeMartin` option sets, exported to
 //! `tests/golden/builders/lee-martin-*.fn`).  Tolerances are the TypeScript ones.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::f64::consts::PI;
@@ -78,7 +80,7 @@ fn independent_rk4_reference_matches_within_8_percent() {
     let vg0 = num(&n12["gasCushion"]["initialGasVolume"]);
     let v_total = num(&n12["volume"]);
     let p0 = num(&n12["pressure"]);
-    let cc = p0 * vg0.powf(n);
+    let cc = p0 * vg0.dpowf(n);
 
     // Simplifications documented in the TS test: the ten identical series
     // segments are one pipe of length 10·L; the valve is perfectly closed
@@ -92,7 +94,7 @@ fn independent_rk4_reference_matches_within_8_percent() {
             return vec![0.0, 0.0];
         }
         let vg = v_total - vw;
-        let p_gas = cc / vg.powf(n);
+        let p_gas = cc / vg.dpowf(n);
         let ctx = DropContext {
             t: Some(t),
             ..DropContext::default()
@@ -110,7 +112,7 @@ fn independent_rk4_reference_matches_within_8_percent() {
     for step in 1..=steps {
         let t = step as f64 * rk4_dt;
         y = rk4_vec(ode, &y, t - rk4_dt, t, rk4_dt);
-        p_rk4.push(cc / (v_total - y[1]).powf(n));
+        p_rk4.push(cc / (v_total - y[1]).dpowf(n));
     }
 
     let res = transient(&config);
@@ -154,11 +156,11 @@ fn physics_invariants() {
     let n = num(&n12["gasCushion"]["polytropicIndex"]);
     let vg0 = num(&n12["gasCushion"]["initialGasVolume"]);
     let v_total = num(&n12["volume"]);
-    let cc = num(&n12["pressure"]) * vg0.powf(n);
+    let cc = num(&n12["pressure"]) * vg0.dpowf(n);
 
     // P·V^n constant within 1 %
     let max_pv_dev = (0..p.len())
-        .map(|i| ((p[i] * vg[i].powf(n) - cc) / cc).abs())
+        .map(|i| ((p[i] * vg[i].dpowf(n) - cc) / cc).abs())
         .fold(0.0, f64::max);
     assert!(max_pv_dev < 0.01, "{max_pv_dev}");
 

@@ -2,6 +2,7 @@
 
 use indexmap::IndexMap;
 use openflume_core::fluids::{IdealGasMixture, MassFractions, MixtureFluidModel};
+use openflume_core::math::DetMath;
 
 fn y(pairs: &[(&str, f64)]) -> MassFractions {
     pairs
@@ -13,7 +14,7 @@ fn y(pairs: &[(&str, f64)]) -> MassFractions {
 /// `toBeCloseTo(x, digits)`: |a − x| < 10^-digits / 2.
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }

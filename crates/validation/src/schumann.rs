@@ -44,6 +44,7 @@
 
 use crate::error::{Error, Result};
 use openflume_core::js_compat::{js_max, js_min, js_number_to_string, js_pow};
+use openflume_core::math::DetMath;
 
 /// ln Γ(x) for x > 0 (Stirling series with upward shift, error < 1e-15 relative).
 pub fn ln_gamma(x: f64) -> Result<f64> {
@@ -62,13 +63,13 @@ pub fn ln_gamma(x: f64) -> Result<f64> {
             prod *= y;
             y += 1.0;
         }
-        shift = prod.ln();
+        shift = prod.dln();
     }
     let y2 = y * y;
     let series = 1.0 / (12.0 * y) - 1.0 / (360.0 * y * y2) + 1.0 / (1260.0 * y * y2 * y2)
         - 1.0 / (1680.0 * y * y2 * y2 * y2)
         + 1.0 / (1188.0 * y * y2 * y2 * y2 * y2);
-    Ok((y - 0.5) * y.ln() - y + 0.5 * (2.0 * std::f64::consts::PI).ln() + series - shift)
+    Ok((y - 0.5) * y.dln() - y + 0.5 * (2.0 * std::f64::consts::PI).dln() + series - shift)
 }
 
 /// J function of the Anzelius–Schumann solution, `J(a, b) = Q₁(√(2b), √(2a))`.
@@ -87,11 +88,11 @@ pub fn schumann_j(a: f64, b: f64) -> Result<f64> {
         return Ok(1.0);
     }
     if b == 0.0 {
-        return Ok((-a).exp());
+        return Ok((-a).dexp());
     }
 
-    let ln_a = a.ln();
-    let ln_b = b.ln();
+    let ln_a = a.dln();
+    let ln_b = b.dln();
     let ab = a * b;
     // Hard cap on the summation index: the Poisson(b) bulk ends near
     // b + 10√b, and where a ≫ b the dominant term sits near √(ab).
@@ -104,8 +105,8 @@ pub fn schumann_j(a: f64, b: f64) -> Result<f64> {
     for k in 0..=k_cap {
         let kf = k as f64;
         let ln_fact = if k < 2 { 0.0 } else { ln_gamma(kf + 1.0)? };
-        cdf_a += (-a + kf * ln_a - ln_fact).exp();
-        let term = (-b + kf * ln_b - ln_fact).exp() * cdf_a;
+        cdf_a += (-a + kf * ln_a - ln_fact).dexp();
+        let term = (-b + kf * ln_b - ln_fact).dexp() * cdf_a;
         sum += term;
         // Past the Poisson(b) mode the terms fall off; stop once they are
         // negligible against the sum and decreasing (so we are past any

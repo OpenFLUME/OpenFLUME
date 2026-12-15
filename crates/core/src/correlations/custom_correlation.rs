@@ -96,7 +96,8 @@ fn custom_fluid_props(
     // Same access + fallback policy as the named models (dittusBoelter):
     // node-enthalpy state when carried, else the P,T path.
     let cf = conductor_fluid(ctx, fluid_node_id);
-    if let Some(fluid) = cf.as_real() {
+    if cf.capabilities().enthalpy_state {
+        let fluid = cf;
         let h_node = state
             .node_h
             .as_ref()
@@ -113,25 +114,26 @@ fn custom_fluid_props(
                 quality: ph.quality,
             })
         } else {
-            let mu = fluid.viscosity(p, tf)?;
-            let cp = fluid.cp(p, tf)?;
-            let rho = fluid.density(p, tf)?;
-            let k = fluid.state_ph(p, fluid.enthalpy_pt(p, tf)?)?.k;
+            // One PT evaluation serves μ, cp, ρ and the h that locates k on
+            // the (P, h) path.
+            let pt = fluid.state_pt(p, tf)?;
+            let k = fluid.state_ph(p, pt.h)?.k;
             Ok(CustomFluidProps {
-                mu: Some(mu),
+                mu: Some(pt.mu),
                 k,
-                cp: Some(cp),
-                rho: Some(rho),
+                cp: Some(pt.cp),
+                rho: Some(pt.rho),
                 quality: None,
             })
         }
     } else {
-        // Analytic fluid models carry no thermal conductivity (the documented
+        // Analytic (P–T) fluid models carry no thermal conductivity (the documented
         // dittusBoelter limitation) — k (and hence Pr) stay absent.
+        let pt = cf.state_pt(p, tf)?;
         Ok(CustomFluidProps {
-            mu: Some(cf.viscosity(p, tf)?),
-            rho: Some(cf.density(p, tf)?),
-            cp: Some(cf.cp(p, tf)?),
+            mu: Some(pt.mu),
+            rho: Some(pt.rho),
+            cp: Some(pt.cp),
             k: None,
             quality: None,
         })

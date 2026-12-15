@@ -7,6 +7,7 @@
 //! `solve_steady` / `solve_transient`.
 
 use openflume_core::config::{ConfigDecodeError, decode_network_config};
+use openflume_core::math::DetMath;
 use openflume_core::param_bindings::{
     evaluate_static_expression, is_parameter_expression, preview_network_parameters,
     resolve_network_parameters, resolve_network_parameters_or_err,
@@ -116,7 +117,7 @@ fn first_error(config: &Value) -> String {
 }
 
 fn expect_close(actual: f64, expected: f64, digits: i32) {
-    let tol = 0.5 * 10f64.powi(-digits);
+    let tol = 0.5 * 10f64.dpowi(-digits);
     assert!(
         (actual - expected).abs() < tol,
         "{actual} vs {expected} (tol {tol})"
@@ -223,7 +224,7 @@ mod resolution {
         );
         let config = cfg(&json);
         let r = resolve_network_parameters(&config).unwrap();
-        let expected = 12000.0 / 2.5f64.powf(0.9);
+        let expected = 12000.0 / 2.5f64.dpowf(0.9);
         expect_close(r.resolved["conductor 'c1'.k"], expected, 12);
         let c1 = &r.config.conductors.as_ref().unwrap()[0];
         match &c1.spec {

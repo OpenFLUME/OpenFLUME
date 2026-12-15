@@ -4,6 +4,7 @@
 //! Stoichiometry declared as reactants / products maps (species name → coefficient).
 //! Optional per-reaction `heat_of_reaction` (J/kg of mixture) for energy coupling.
 
+use crate::math::DetMath;
 use indexmap::IndexMap;
 
 use crate::constants::R_UNIVERSAL;
@@ -49,7 +50,7 @@ pub fn compute_chemistry_rates(
     let rho = p / (mixture_r * t);
 
     for rxn in reactions {
-        let k = rxn.a * js_pow(t, rxn.b) * (-rxn.ea / (r_universal * t)).exp();
+        let k = rxn.a * js_pow(t, rxn.b) * (-rxn.ea / (r_universal * t)).dexp();
 
         let mut rate = k; // s⁻¹ for first-order in mass-fraction space
         for (sp, coeff) in &rxn.reactants {

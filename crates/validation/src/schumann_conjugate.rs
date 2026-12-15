@@ -20,6 +20,7 @@
 //!   a = h·P/(ρ_w c_w A_w) [1/s],    b = h·P/(ṁ c_f) [1/m],
 //! from which h and ṁ follow for the fixed geometry.
 
+use openflume_core::math::DetMath;
 use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
@@ -400,6 +401,6 @@ pub fn run_schumann_case(
 /// `p = ln(e₁/e₂) / ln(h₁/h₂)`, for a sequence ordered from coarse to fine.
 pub fn observed_orders(series: &[(f64, f64)]) -> Vec<f64> {
     (1..series.len())
-        .map(|i| (series[i - 1].1 / series[i].1).ln() / (series[i - 1].0 / series[i].0).ln())
+        .map(|i| (series[i - 1].1 / series[i].1).dln() / (series[i - 1].0 / series[i].0).dln())
         .collect()
 }

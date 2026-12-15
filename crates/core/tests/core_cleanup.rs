@@ -15,12 +15,14 @@
 //! boundary-update cases are replaced by real EOS states: a two-phase-dome
 //! failure for the atomicity case.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::components::Valve;
 use openflume_core::config::decode_network_config;
 use openflume_core::controller_runtime::ControllerRuntime;
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::schema::NetworkConfig;
 use openflume_core::solver::{
     SolverContext, SteadyOptions, build_solver_context, create_initial_state, solve_steady,
@@ -326,7 +328,7 @@ mod controller_runtime {
     }
 
     fn close(a: f64, b: f64, digits: i32) {
-        assert!((a - b).abs() < 0.5 * 10f64.powi(-digits), "{a} vs {b}");
+        assert!((a - b).abs() < 0.5 * 10f64.dpowi(-digits), "{a} vs {b}");
     }
 
     #[test]

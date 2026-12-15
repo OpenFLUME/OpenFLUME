@@ -15,8 +15,10 @@
 //!
 //! * removes the *chaotic units* (table rows, paragraphs, list items that
 //!   quote a subcooled-LN₂ solve, see [`is_chaotic`]) from the digit-by-digit
-//!   comparison; every other unit, including every saturated-LN₂ and LH₂ row
-//!   and the statistics that exclude subcooled LN₂, is still compared exactly
+//!   comparison, together with the representative-subset row of subcooled
+//!   LH₂ 86.73 psia, whose N = 6 knee is branch-sensitive as well; every other
+//!   unit, including every saturated-LN₂ and LH₂ row, the other subcooled-LH₂
+//!   rows and the statistics that exclude subcooled LN₂, is still compared exactly
 //!   (`check::Tolerances`), and
 //! * checks the N = 3 Table-6 knee of each subcooled-LN₂ row, in the committed
 //!   and in the regenerated report, against the envelope (min … max) of the
@@ -34,7 +36,7 @@ use super::check::{self, BandCheck, Comparison, Tolerances};
 /// Envelope of the perturbation study of one subcooled-LN₂ row: report
 /// configuration (N = 3, Δt = 5 s, measured T₀, K = 2, outlet 101.325 kPa),
 /// solid initial temperature T₀·(1 + ε) for ε = 0, ±1e-15 … ±1e-4; station-4
-/// knee [s], min and max over the TS and Rust solves, rounded outward to
+/// knee (s), min and max over the TS and Rust solves, rounded outward to
 /// 0.01 s (verified against the data by `tests/chill_sensitivity_ensemble.rs`).
 #[derive(Clone, Copy, Debug)]
 pub struct EnsembleBand {
@@ -86,7 +88,7 @@ pub const SUBCOOLED_LN2_N3_ENSEMBLE: [EnsembleBand; 5] = [
     },
 ];
 
-/// Widening of each envelope [s]: the ±0.8 s knee response of the TypeScript
+/// Widening of each envelope (s): the ±0.8 s knee response of the TypeScript
 /// solver to a 1e-15 relative perturbation (the noise plateau below which no
 /// branch change occurs), rounded up, plus the 0.05 s rounding of the
 /// printed value.  An envelope of 142 draws can be exceeded by a new draw;
@@ -109,6 +111,11 @@ const CHAOTIC_ROW_PREFIXES: &[&str] = &[
     "| Subcooled LN₂ |",
     "| OpenFLUME, N = ",
     "| Rows with stalled steps",
+    // Representative-subset row of subcooled LH₂ 86.73 psia: its N = 6 knee
+    // is branch-sensitive (10⁻¹⁵ perturbations give 50.5–53.7 s;
+    // docs/validation/chilldown-port-changes.md).  Its N = 3 value is still
+    // compared exactly in Table 6.
+    "| LH₂ subcooled | 86.73 | 62 | 60 (−3.2 %) |",
     // Outlet-pressure table of the subcooled 61.74 psia case.
     "| 3 | 101.325 |",
     "| 3 | 83.08 ",

@@ -86,7 +86,7 @@ use rhai::{
     module_resolvers::DummyModuleResolver,
 };
 
-use crate::fluids::FluidModel;
+use crate::fluids::{FluidModel, FluidModelExt};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{
     ComponentSourceFormat, MetadataVersion, UserComponentMetadata, UserComponentParamSpec,
@@ -109,7 +109,7 @@ pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 /// Fluid-property calls (`args.fluid.density(P, T)` …) a single script
 /// invocation may make.  A closed-form law makes a handful; a user-side
 /// march along a pipe with a few thousand sub-steps (bounded anyway by
-/// [`MAX_ARRAY_SIZE`] if it stores them) stays under it.  At ~10–100 µs per
+/// the 4096-element array limit if it stores them) stays under it.  At ~10–100 µs per
 /// uncached flash the cap bounds one invocation to roughly 0.1–1 s, where
 /// the operation limit alone allowed ~10⁶ flashes (minutes).
 pub const MAX_FLUID_CALLS: u32 = 10_000;
@@ -391,6 +391,38 @@ fn register_fluid_accessor(engine: &mut Engine) {
     );
 }
 
+/// Replaces `BasicMathPackage`'s transcendental functions (same names and
+/// signatures, which take precedence over package functions) with
+/// [`crate::math`], so a user component evaluates to the same bits on every
+/// platform; the package versions call the platform libm.  Not covered: the
+/// `**` operator, which Rhai evaluates inline through `f64::powf`/`powi`
+/// unless fast operators are disabled for the whole engine (a slowdown of
+/// every arithmetic operation in every script: measured ~60 % on an
+/// arithmetic-heavy component law); a known limitation in docs/usercode.md.
+fn register_deterministic_math(engine: &mut Engine) {
+    use crate::math;
+    engine.register_fn("sin", math::sin);
+    engine.register_fn("cos", math::cos);
+    engine.register_fn("tan", math::tan);
+    engine.register_fn("sinh", math::sinh);
+    engine.register_fn("cosh", math::cosh);
+    engine.register_fn("tanh", math::tanh);
+    engine.register_fn("asin", math::asin);
+    engine.register_fn("acos", math::acos);
+    engine.register_fn("atan", math::atan);
+    // Rhai's two-argument `atan(x, y)` is `x.atan2(y)`.
+    engine.register_fn("atan", math::atan2);
+    engine.register_fn("asinh", math::asinh);
+    engine.register_fn("acosh", math::acosh);
+    engine.register_fn("atanh", math::atanh);
+    engine.register_fn("hypot", math::hypot);
+    engine.register_fn("exp", math::exp);
+    engine.register_fn("ln", math::ln);
+    // `log(x, base)` is `f64::log`, i.e. ln(x) / ln(base); `log(x)` is log10.
+    engine.register_fn("log", |x: FLOAT, base: FLOAT| math::ln(x) / math::ln(base));
+    engine.register_fn("log", math::log10);
+}
+
 /// The locked-down engine every user script runs in.  See the module docs.
 fn sandbox_engine() -> Engine {
     let mut engine = Engine::new_raw();
@@ -407,6 +439,7 @@ fn sandbox_engine() -> Engine {
     BasicIteratorPackage::new().register_into_engine(&mut engine);
     BasicFnPackage::new().register_into_engine(&mut engine);
     MoreStringPackage::new().register_into_engine(&mut engine);
+    register_deterministic_math(&mut engine);
 
     // No `import`: scripts cannot reach any module (file or otherwise).
     engine.set_module_resolver(DummyModuleResolver::new());
@@ -831,4 +864,29 @@ pub fn check_user_code_syntax(source: &str, _format: ComponentSourceFormat) -> O
     }
     let engine = sandbox_engine();
     engine.compile(source).err().map(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The script's `tanh`/`exp`/`ln` are `crate::math` (V8's `Math.*`), not
+    /// the package's platform-libm versions.  The arguments are ones where
+    /// Apple libm rounds differently from V8, so on macOS this fails if the
+    /// override is lost.
+    #[test]
+    fn script_math_is_deterministic_math() {
+        let engine = sandbox_engine();
+        let eval = |src: &str| engine.eval::<FLOAT>(src).unwrap();
+        assert_eq!(eval("tanh(-0.6095918701605332)"), -0.5438397419718279);
+        assert_eq!(eval("(-0.6095918701605332).tanh()"), -0.5438397419718279);
+        assert_eq!(eval("exp(1.8030017733615011)"), 6.067834417918029);
+        assert_eq!(eval("ln(3.7170973648297316)"), 1.312943085437941);
+        assert_eq!(eval("log(1000.0)"), crate::math::log10(1000.0));
+        assert_eq!(
+            eval("log(8.0, 2.0)"),
+            crate::math::ln(8.0) / crate::math::ln(2.0)
+        );
+        assert_eq!(eval("atan(1.0, 2.0)"), crate::math::atan2(1.0, 2.0));
+    }
 }

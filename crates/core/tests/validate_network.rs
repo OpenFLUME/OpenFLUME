@@ -273,6 +273,22 @@ mod real_fluid_validation {
     }
 
     #[test]
+    fn rejects_an_unknown_property_backend_and_accepts_heos() {
+        let cfg = real(
+            json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": "bogus" } }),
+            a(json!({ "temperature": 300 })),
+        );
+        assert!(validate(&cfg).iter().any(|e| e.contains("params.backend")
+            && e.contains("\"bogus\"")
+            && e.contains("\"heos\"")));
+        let cfg = real(
+            json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": "heos" } }),
+            a(json!({ "temperature": 300 })),
+        );
+        assert_eq!(validate(&cfg), Vec::<String>::new());
+    }
+
+    #[test]
     fn allows_quality_only_init_for_real_fluid() {
         let cfg = real(
             json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } }),

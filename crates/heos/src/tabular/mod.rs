@@ -35,7 +35,6 @@
 
 mod hermite;
 mod line;
-mod math;
 mod region;
 mod sample;
 mod state;
@@ -45,6 +44,7 @@ pub use state::TabularState;
 use crate::core::Phase;
 use crate::error::{HeosError, Result, value_err};
 use crate::fluid::Fluid;
+use crate::math;
 use hermite::Axis;
 use line::{Line, LineKind};
 use region::{Bound, Interp, Region};
@@ -428,7 +428,7 @@ impl TabularFluid {
 
         // Vapour below the triple point.
         if cfg.subtriple_decades > 0.0 {
-            let p_lo = pt * math::powf(10.0, -cfg.subtriple_decades);
+            let p_lo = pt * math::pow(10.0, -cfg.subtriple_decades);
             let p_hi = 0.9999 * pt;
             let (x0, x1) = (math::ln(p_lo), math::ln(p_hi));
             let (ncols, ax) = strip_grid(x0, x1, cfg.dlnp_subtriple, 1, 0.0);
@@ -528,7 +528,7 @@ impl TabularFluid {
             let mut dh_s = f64::NAN;
             for i in 0..=nsamp {
                 // Geometric from p_s to 1e-4 below p_sat,max.
-                let p = p_b_hi * math::powf((psm * (1.0 - 1e-4)) / p_b_hi, i as f64 / nsamp as f64);
+                let p = p_b_hi * math::pow((psm * (1.0 - 1e-4)) / p_b_hi, i as f64 / nsamp as f64);
                 let Ok(s) = sample::sample_sat(&fluid, p, (false, false)) else {
                     continue;
                 };
@@ -605,12 +605,12 @@ impl TabularFluid {
                     let lo_k = if k == 0 {
                         a
                     } else {
-                        a * math::powf(end / a, k as f64 / n as f64)
+                        a * math::pow(end / a, k as f64 / n as f64)
                     };
                     let hi_k = if k + 1 == n {
                         end
                     } else {
-                        a * math::powf(end / a, (k + 1) as f64 / n as f64)
+                        a * math::pow(end / a, (k + 1) as f64 / n as f64)
                     };
                     pieces.push((lo_k, hi_k, kind));
                 }
@@ -772,9 +772,44 @@ impl TabularFluid {
         Ok(t)
     }
 
+    /// The shared default tables of a fluid looked up by name or alias
+    /// ([`TabularFluid::shared`]).
+    pub fn by_name(name: &str) -> Result<Arc<TabularFluid>> {
+        TabularFluid::shared(&Fluid::by_name(name)?)
+    }
+
     /// The fluid.
     pub fn fluid(&self) -> &Arc<Fluid> {
         &self.fluid
+    }
+
+    // The fluid constants core's `EosSource` reads, with `Fluid`'s names and
+    // values (the tables do not change them).
+
+    /// Critical pressure \[Pa\].
+    pub fn p_critical(&self) -> f64 {
+        self.fluid.p_critical()
+    }
+    /// Critical temperature \[K\].
+    pub fn t_critical(&self) -> f64 {
+        self.fluid.t_critical()
+    }
+    /// Minimum temperature of the EOS \[K\].
+    pub fn t_min(&self) -> f64 {
+        self.fluid.t_min()
+    }
+    /// Maximum temperature of the EOS \[K\].
+    pub fn t_max(&self) -> f64 {
+        self.fluid.t_max()
+    }
+    /// Triple-point temperature \[K\].
+    pub fn t_triple(&self) -> f64 {
+        self.fluid.t_triple()
+    }
+    /// Melting temperature at `p` \[K\]: `None` without a melting line,
+    /// `Some(Err)` when the curve rejects `p` (as `EosSource` expects).
+    pub fn melting_temperature(&self, p: f64) -> Option<Result<f64>> {
+        self.fluid.melting_line().map(|m| m.t_of_p(p))
     }
 
     /// The resolution in use.

@@ -20,7 +20,7 @@ use crate::diagnostics::{
     record_darr_hartwig_validity_clamp, record_h_floor_clamp, record_tt_wf_event,
 };
 use crate::fluid_front::fluid_front_gate;
-use crate::fluids::{FluidResult, RealFluidApi};
+use crate::fluids::{FluidModel, FluidModelExt, FluidResult};
 use crate::schema::CorrelationModel;
 use crate::tt_wf::TTWF_INITIAL_STATE;
 
@@ -87,10 +87,12 @@ pub fn evaluate_convection_h(
             ))
         }
         CorrelationModel::DittusBoelter => {
-            match conductor_fluid(ctx, fluid_node_id).as_real() {
-                // Analytic models do not carry thermal conductivity; use fallback floor
-                None => HRaw::Raw(fallback_h),
-                Some(fluid) => HRaw::Raw(dittus_boelter_raw(
+            let fluid = conductor_fluid(ctx, fluid_node_id);
+            match fluid.capabilities().enthalpy_state {
+                // Analytic (P–T) models do not carry thermal conductivity; use
+                // fallback floor
+                false => HRaw::Raw(fallback_h),
+                true => HRaw::Raw(dittus_boelter_raw(
                     fluid,
                     state,
                     fluid_node_id,
@@ -101,9 +103,9 @@ pub fn evaluate_convection_h(
                 )?),
             }
         }
-        CorrelationModel::Miropolskii => match conductor_fluid(ctx, fluid_node_id).as_real() {
-            None => HRaw::Raw(fallback_h),
-            Some(fluid) => {
+        CorrelationModel::Miropolskii => match conductor_fluid(ctx, fluid_node_id) {
+            fluid if !fluid.capabilities().saturation => HRaw::Raw(fallback_h),
+            fluid => {
                 let p = state.node_p.get(fluid_node_id).copied().unwrap_or(1e5);
                 let h_node = state
                     .node_h
@@ -120,13 +122,13 @@ pub fn evaluate_convection_h(
                 })
             }
         },
-        CorrelationModel::TtWf => match conductor_fluid(ctx, fluid_node_id).as_real() {
-            None => HRaw::Raw(fallback_h),
-            Some(fluid) => tt_wf_raw(cond, ctx, state, fluid, fluid_node_id, prev_h, fallback_h)?,
+        CorrelationModel::TtWf => match conductor_fluid(ctx, fluid_node_id) {
+            fluid if !fluid.capabilities().saturation => HRaw::Raw(fallback_h),
+            fluid => tt_wf_raw(cond, ctx, state, fluid, fluid_node_id, prev_h, fallback_h)?,
         },
-        CorrelationModel::DarrHartwig => match conductor_fluid(ctx, fluid_node_id).as_real() {
-            None => HRaw::Raw(fallback_h),
-            Some(fluid) => HRaw::Raw(darr_hartwig_raw(
+        CorrelationModel::DarrHartwig => match conductor_fluid(ctx, fluid_node_id) {
+            fluid if !fluid.capabilities().saturation => HRaw::Raw(fallback_h),
+            fluid => HRaw::Raw(darr_hartwig_raw(
                 cond,
                 ctx,
                 state,
@@ -164,7 +166,7 @@ pub fn evaluate_convection_h(
 }
 
 fn dittus_boelter_raw(
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     state: &CorrelationState,
     fluid_node_id: &str,
     g: f64,
@@ -184,13 +186,11 @@ fn dittus_boelter_raw(
         (ph.mu, ph.k.unwrap_or(0.0), ph.cp.unwrap_or(0.0))
     } else {
         let t = state.node_t.get(fluid_node_id).copied().unwrap_or(300.0);
-        let mu = fluid.viscosity(p, t)?;
-        let k = fluid
-            .state_ph(p, fluid.enthalpy_pt(p, t)?)?
-            .k
-            .unwrap_or(0.0);
-        let cp = fluid.cp(p, t)?;
-        (mu, k, cp)
+        // One PT evaluation serves μ, cp and the h that locates k on the
+        // (P, h) path.
+        let pt = fluid.state_pt(p, t)?;
+        let k = fluid.state_ph(p, pt.h)?.k.unwrap_or(0.0);
+        (pt.mu, k, pt.cp)
     };
     if mu > 0.0 && k > 0.0 && cp > 0.0 {
         Ok(dittus_boelter_h(g, d, mu, k, cp, &closure.dittus_boelter))
@@ -206,7 +206,7 @@ fn darr_hartwig_raw(
     cond: &CorrelationConductor,
     ctx: &CorrelationCtx,
     state: &CorrelationState,
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     fluid_node_id: &str,
     g: f64,
     d: f64,
@@ -306,7 +306,7 @@ fn tt_wf_raw(
     cond: &CorrelationConductor,
     ctx: &CorrelationCtx,
     state: &CorrelationState,
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     fluid_node_id: &str,
     prev_h: Option<f64>,
     fallback_h: f64,

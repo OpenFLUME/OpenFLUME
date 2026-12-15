@@ -78,6 +78,7 @@
 //!   "tRange is not a pair" error branches of the TypeScript have no Rust
 //!   counterpart.
 
+use crate::math::DetMath;
 use std::sync::OnceLock;
 
 use crate::js_compat::{js_max, js_min, js_number_to_string, js_pow};
@@ -374,7 +375,7 @@ fn sample_composite(segments: &[CurveSegment<'_>], tol: f64) -> Vec<Pair> {
 // ---------------------------------------------------------------------------
 
 fn nist_log_log_fit(coef: &[f64], t: f64) -> f64 {
-    let x = t.log10();
+    let x = t.dlog10();
     let mut s = 0.0;
     let mut xp = 1.0;
     for c in coef {
@@ -604,7 +605,7 @@ pub fn grcop84_cp_fit(t: f64) -> f64 {
 
 /// GRCop-84 k(T) [W/(m·K)], Ellis NASA/CR-2000-210055 eq. 17 (regression mean).
 pub fn grcop84_k_fit(t: f64) -> f64 {
-    let ln_t = t.ln();
+    let ln_t = t.dln();
     6893.0 - 3466.0 * ln_t + 599.5 * ln_t * ln_t - 34.18 * ln_t * ln_t * ln_t
 }
 

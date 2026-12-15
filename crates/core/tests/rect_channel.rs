@@ -14,6 +14,7 @@ use openflume_core::components::{
     rect_laminar_resistance, rect_poiseuille_number, rect_shape_factor,
 };
 use openflume_core::dual::{Dual, variable};
+use openflume_core::math::DetMath;
 
 const MU: f64 = 1e-3; // water preset viscosity
 const RHO: f64 = 998.0; // water preset density
@@ -28,7 +29,7 @@ fn dp(c: &RectChannel, mdot: f64) -> f64 {
 }
 
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 10f64.powi(-digits) / 2.0, "{a} vs {b}");
+    assert!((a - b).abs() < 10f64.dpowi(-digits) / 2.0, "{a} vs {b}");
 }
 
 /// Steady flow through the channel for `ΔP = p_from − p_to` (bisection on the
@@ -78,13 +79,13 @@ mod rectangular_duct_laminar_law {
     fn agrees_with_bruus_resistance_formula_and_its_approximation() {
         let (w, h, l): (f64, f64, f64) = (100e-6, 20e-6, 0.01);
         let r = rect_laminar_resistance(w, h, l, MU);
-        let approx = (12.0 * MU * l) / (w * h.powi(3) * (1.0 - 0.63 * (h / w)));
+        let approx = (12.0 * MU * l) / (w * h.dpowi(3) * (1.0 - 0.63 * (h / w)));
         // The approximation is quoted good to 0.2 % for h < w (Bruus eq. 4.47).
         assert!((r - approx).abs() / r < 2e-3);
         // And the circle-equivalent hydraulic-diameter pipe is badly off, which
         // is why the dedicated component exists.
         let dh = rect_hydraulic_diameter(w, h);
-        let pipe_r = (128.0 * MU * l) / (std::f64::consts::PI * dh.powi(4));
+        let pipe_r = (128.0 * MU * l) / (std::f64::consts::PI * dh.dpowi(4));
         assert!((pipe_r - r).abs() / r > 0.2);
     }
 }

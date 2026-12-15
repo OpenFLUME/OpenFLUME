@@ -9,6 +9,8 @@
 //! exports of the TS example configs.  Tolerances are the TypeScript ones;
 //! `toBeCloseTo(x, 0)` is |Δ| < 0.5.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::schema::{NetworkConfig, TransientResult};
@@ -88,7 +90,7 @@ mod benchmark_a {
 
     fn analytical_t(x_ft: f64) -> f64 {
         let t_inf_f = 70.0;
-        let t_f = t_inf_f + 4.653 * (1.714 * x_ft).exp() - 42.65 * (-1.714 * x_ft).exp();
+        let t_f = t_inf_f + 4.653 * (1.714 * x_ft).dexp() - 42.65 * (-1.714 * x_ft).dexp();
         (t_f - 32.0) * 5.0 / 9.0 + 273.15
     }
 
@@ -240,7 +242,7 @@ mod benchmark_b {
         let c_min = f64::min(c_h, c_c);
         let c_r = c_min / f64::max(c_h, c_c);
         let ntu = ua_total / c_min;
-        let eps = (1.0 - (-ntu * (1.0 - c_r)).exp()) / (1.0 - c_r * (-ntu * (1.0 - c_r)).exp());
+        let eps = (1.0 - (-ntu * (1.0 - c_r)).dexp()) / (1.0 - c_r * (-ntu * (1.0 - c_r)).dexp());
         let q_ntu = eps * c_min * (th_in - tc_in);
         let gap = (q_solver - q_ntu).abs() / q_ntu;
         println!(

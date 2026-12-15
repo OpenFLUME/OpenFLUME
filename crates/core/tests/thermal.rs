@@ -3,6 +3,8 @@
 //! pipe wall, ε-NTU counterflow exchanger, transient solid + fluid coupling).
 //! Section 8 (validation errors) is in `thermal_validation.rs`.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use serde_json::{Value, json};
@@ -33,7 +35,7 @@ fn with_dummy_fluid(solids: Value, conductors: Value) -> Value {
 }
 
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 0.5 * 10f64.powi(-digits), "{a} vs {b}");
+    assert!((a - b).abs() < 0.5 * 10f64.dpowi(-digits), "{a} vs {b}");
 }
 
 fn bnd(id: &str, t: f64) -> Value {
@@ -129,7 +131,7 @@ fn radiation_equilibrium_matches_analytical_t_eq_within_0_1_percent() {
         json!([{ "id": "r1", "from": "s1", "to": "a1", "type": { "kind": "radiation", "emissivity": eps, "area": a, "viewFactor": f } }]),
     )));
     assert!(res.converged);
-    let t_eq = (q / (SIGMA * eps * a * f) + t_amb.powi(4)).powf(0.25);
+    let t_eq = (q / (SIGMA * eps * a * f) + t_amb.dpowi(4)).dpowf(0.25);
     assert!((res.solid_nodes.as_ref().unwrap()["s1"].temperature - t_eq).abs() / t_eq < 0.001);
 }
 
@@ -160,7 +162,7 @@ fn lumped_capacitance_matches_exponential_within_1_percent_at_tau_and_3_tau_firs
     let (m, cp, h, a, t0, t_inf) = (1.0, 500.0, 10.0, 1.0, 400.0, 300.0);
     let tau = (m * cp) / (h * a);
     let end_time = 3.0 * tau;
-    let analytical = |t: f64| t_inf + (t0 - t_inf) * (-t / tau).exp();
+    let analytical = |t: f64| t_inf + (t0 - t_inf) * (-t / tau).dexp();
     let run = |dt: f64| {
         transient(&cfg(json!({
             "meta": { "name": "test", "version": 2 },

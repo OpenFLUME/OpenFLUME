@@ -3,6 +3,8 @@
 //! `validate_network.rs`).  Plus the cooperative-cancellation contract of the
 //! Rust API.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use std::cell::Cell;
@@ -40,7 +42,7 @@ fn pipe_laminar_matches_hagen_poiseuille() {
     let (d, l, mu, rho) = (0.01, 10.0, 1e-3, 998.0);
     let a = (PI / 4.0) * d * d;
     let target = 0.007;
-    let dp = (128.0 * mu * l * target) / (PI * rho * d.powi(4));
+    let dp = (128.0 * mu * l * target) / (PI * rho * d.dpowi(4));
     let res = steady_json(make(
         json!([bnd("A", 200000.0, 300.0), bnd("B", 200000.0 - dp, 300.0)]),
         json!([pipe("p1", "A", "B", l, d, 0.0)]),
@@ -65,8 +67,8 @@ fn pipe_turbulent_friction_matches_colebrook_within_2_percent() {
             .pressure_drop(mdot, rho, mu, &DropContext::default())
             .unwrap();
         let f_calc = (dp * 2.0 * d) / (pipe.length * rho * v * v.abs());
-        let rhs = pipe.roughness / (3.7 * d) + 5.74 / re_target.powf(0.9);
-        let f_exact = 0.25 / rhs.log10().powi(2);
+        let rhs = pipe.roughness / (3.7 * d) + 5.74 / re_target.dpowf(0.9);
+        let f_exact = 0.25 / rhs.dlog10().dpowi(2);
         assert!((f_calc - f_exact).abs() / f_exact < 0.02);
     }
 }
@@ -270,7 +272,9 @@ fn a_cancelled_token_aborts_a_steady_solve() {
 // ── "Fluid models" block of solver.test.ts (toBeCloseTo(x, 6) ⇒ |Δ| < 5e-7) ──
 
 mod fluid_models {
-    use openflume_core::fluids::{FluidModel, IdealGas, IncompressibleLiquid, create_fluid_model};
+    use openflume_core::fluids::{
+        FluidModelExt, IdealGas, IncompressibleLiquid, create_fluid_model,
+    };
     use openflume_core::schema::{FluidModelKind, FluidPreset};
 
     fn close6(a: f64, e: f64) {

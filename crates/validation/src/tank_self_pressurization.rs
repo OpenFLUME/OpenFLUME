@@ -26,6 +26,7 @@
 //! (ρ, u) flash — the homogeneous model evaluated directly, independent of
 //! the network solver.
 
+use openflume_core::math::DetMath;
 use openflume_heos::{HeosState, InputPair};
 use serde_json::json;
 
@@ -58,7 +59,7 @@ pub const HASAN_TANK: HasanTank = HasanTank {
 fn spheroid_area(a: f64, c: f64) -> f64 {
     let e = (1.0 - (c * c) / (a * a)).sqrt();
     let pi = std::f64::consts::PI;
-    2.0 * pi * a * a + ((pi * c * c) / e) * ((1.0 + e) / (1.0 - e)).ln()
+    2.0 * pi * a * a + ((pi * c * c) / e) * ((1.0 + e) / (1.0 - e)).dln()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,7 +73,7 @@ pub fn hasan_wall_area() -> HasanWallArea {
     let a = HASAN_TANK.major_diameter / 2.0;
     let c = a / HASAN_TANK.axis_ratio;
     let v = (4.0 / 3.0) * std::f64::consts::PI * a * a * c;
-    let scale = (HASAN_TANK.volume / v).cbrt();
+    let scale = (HASAN_TANK.volume / v).dcbrt();
     HasanWallArea {
         area: spheroid_area(a, c) * scale * scale,
         scale,

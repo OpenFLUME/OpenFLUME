@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 
 use crate::dar_hartwig::{DhSatState, DhVaporProps};
-use crate::fluids::{FluidError, FluidResult, RealFluidApi};
+use crate::fluids::{FluidError, FluidModel, FluidModelExt, FluidResult};
 use crate::js_compat::{js_max, js_min};
 
 /// The superheated-vapor `(T) → {ρ, μ, c_p, k}` lookup at one pressure.
@@ -22,7 +22,7 @@ use crate::js_compat::{js_max, js_min};
 /// [`VaporLookup::take_error`] after the (pure, side-effect-free) evaluation
 /// and discards the result, which is observationally identical to the abort.
 pub struct VaporLookup<'a> {
-    fluid: &'a dyn RealFluidApi,
+    fluid: &'a dyn FluidModel,
     p: f64,
     t_lo: f64,
     t_hi: f64,
@@ -33,7 +33,7 @@ impl VaporLookup<'_> {
     /// Vapor properties at `t`, clamped into `[T_sat + 0.25, T_HI]`.
     pub fn props(&self, t: f64) -> DhVaporProps {
         let t = js_min(js_max(t, self.t_lo), self.t_hi);
-        match self.fluid.transport_props_pt(self.p, t) {
+        match self.fluid.transport_pt(self.p, t) {
             Ok(v) => DhVaporProps {
                 rho: v.rho,
                 mu: v.mu,
@@ -71,10 +71,10 @@ pub struct DhSatBundle<'a> {
 /// count it); `Err` out of the property calls (at/above `Pc`, …) — both
 /// callers map it to the same failure.
 pub fn assemble_dh_sat_bundle(
-    fluid: &dyn RealFluidApi,
+    fluid: &dyn FluidModel,
     p: f64,
 ) -> FluidResult<Option<DhSatBundle<'_>>> {
-    let sat0 = fluid.saturation_properties(p)?; // fails at/above Pc
+    let sat0 = fluid.saturation(p)?; // fails at/above Pc
     let hfg = sat0.hg - sat0.hf;
     if !(hfg > 0.0)
         || !(sat0.rhof > 0.0)
@@ -103,7 +103,11 @@ pub fn assemble_dh_sat_bundle(
         kg: sat0.kg,
         sigma,
         t_cr: fluid.critical_temperature(),
-        t_vap_max: 0.95 * fluid.limits().tmax,
+        t_vap_max: 0.95
+            * fluid
+                .limits()
+                .ok_or_else(|| FluidError::unsupported("saturation fluid without validity limits"))?
+                .tmax,
     };
     // Vapor PT lookup, clamped into the single-phase validity window:
     // [T_sat + 0.25 K] keeps the single-phase guard clear of the dome

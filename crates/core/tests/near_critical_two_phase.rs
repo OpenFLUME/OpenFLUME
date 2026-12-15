@@ -7,7 +7,7 @@
 //! huge derivative magnitudes are acceptable (the Newton globalization handles
 //! them), NaN/∞ in the Jacobian is not.
 
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 
 // The three fluids of the TypeScript suite (Nitrogen, Water, Hydrogen), one test
 // each.  Fractions of Pc to probe from below.  The closest points are where the dome
@@ -22,7 +22,7 @@ fn check(name: &str) {
         let p = frac * pc;
         // The saturation routines can refuse extremely close to Pc; the clamp
         // only matters for pressures they do resolve.
-        let Ok(sat) = fluid.saturation_properties(p) else {
+        let Ok(sat) = fluid.saturation(p) else {
             continue;
         };
         probed += 1;

@@ -14,6 +14,8 @@
 //!  D. Golden constant-cp bit-identity (values captured on the TS pre-feature
 //!     code path; 16-ulp bar of `expectGoldenTrace`).
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::schema::{NetworkConfig, TransientResult};
@@ -46,7 +48,7 @@ fn dummy_fluid() -> (Value, Value) {
 }
 
 fn close(a: f64, b: f64, digits: i32) {
-    assert!((a - b).abs() < 0.5 * 10f64.powi(-digits), "{a} vs {b}");
+    assert!((a - b).abs() < 0.5 * 10f64.dpowi(-digits), "{a} vs {b}");
 }
 
 /// `expectGoldenTrace` of `src/testUtils/golden.ts` (16 ulp relative).
@@ -227,9 +229,9 @@ const FIT_T1: f64 = 300.0;
 impl FitEnthalpy {
     fn new() -> Self {
         const NPTS: usize = 20001;
-        let (u0, u1) = (FIT_T0.ln(), FIT_T1.ln());
+        let (u0, u1) = (FIT_T0.dln(), FIT_T1.dln());
         let grid: Vec<f64> = (0..NPTS)
-            .map(|i| (u0 + ((u1 - u0) * i as f64) / (NPTS - 1) as f64).exp())
+            .map(|i| (u0 + ((u1 - u0) * i as f64) / (NPTS - 1) as f64).dexp())
             .collect();
         let mut hg = vec![0.0];
         for i in 1..NPTS {

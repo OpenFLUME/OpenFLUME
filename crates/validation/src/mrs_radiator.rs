@@ -32,6 +32,7 @@
 //! with `params.transport = "external"`, which tells validation that no
 //! built-in correlation or pipe friction may be attached to it.
 
+use openflume_core::math::DetMath;
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
@@ -39,7 +40,7 @@ use serde_json::{Map, Value, json};
 use crate::SteadySolver;
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModelExt, RealFluid};
 use openflume_core::js_compat::{js_max_all, js_pow};
 use openflume_core::schema::{ConductorType, NetworkConfig, SteadyResult};
 
@@ -437,7 +438,7 @@ pub fn build_mrs_panel_network(
             }));
             // Radial conduction through the tube wall (log-mean area).  With
             // wallConduction off the wall is made effectively isothermal.
-            let a_lm = (2.0 * pi * ls * (ro - ri)) / (ro / ri).ln();
+            let a_lm = (2.0 * pi * ls * (ro - ri)) / (ro / ri).dln();
             conductors.push(json!({
                 "id": format!("cw_{id}"), "from": wi, "to": wo,
                 "type": {

@@ -13,40 +13,40 @@
 <text x="548.5925925925926" y="390" text-anchor="middle" font-size="11">25</text>
 <line x1="656" y1="46" x2="656" y2="372" stroke="#e0e0e0" stroke-width="1"/>
 <text x="656" y="390" text-anchor="middle" font-size="11">30</text>
-<line x1="76" y1="362.1916440875955" x2="656" y2="362.1916440875955" stroke="#e0e0e0" stroke-width="1"/>
-<text x="68" y="366.1916440875955" text-anchor="end" font-size="11">0.8</text>
-<line x1="76" y1="291.4034321073455" x2="656" y2="291.4034321073455" stroke="#e0e0e0" stroke-width="1"/>
-<text x="68" y="295.4034321073455" text-anchor="end" font-size="11">1.0</text>
-<line x1="76" y1="220.61522012709554" x2="656" y2="220.61522012709554" stroke="#e0e0e0" stroke-width="1"/>
-<text x="68" y="224.61522012709554" text-anchor="end" font-size="11">1.2</text>
-<line x1="76" y1="149.8270081468456" x2="656" y2="149.8270081468456" stroke="#e0e0e0" stroke-width="1"/>
-<text x="68" y="153.8270081468456" text-anchor="end" font-size="11">1.4</text>
-<line x1="76" y1="79.03879616659566" x2="656" y2="79.03879616659566" stroke="#e0e0e0" stroke-width="1"/>
-<text x="68" y="83.03879616659566" text-anchor="end" font-size="11">1.6</text>
+<line x1="76" y1="359.87246285492864" x2="656" y2="359.87246285492864" stroke="#e0e0e0" stroke-width="1"/>
+<text x="68" y="363.87246285492864" text-anchor="end" font-size="11">0.8</text>
+<line x1="76" y1="285.7274760362352" x2="656" y2="285.7274760362352" stroke="#e0e0e0" stroke-width="1"/>
+<text x="68" y="289.7274760362352" text-anchor="end" font-size="11">1.0</text>
+<line x1="76" y1="211.58248921754176" x2="656" y2="211.58248921754176" stroke="#e0e0e0" stroke-width="1"/>
+<text x="68" y="215.58248921754176" text-anchor="end" font-size="11">1.2</text>
+<line x1="76" y1="137.43750239884832" x2="656" y2="137.43750239884832" stroke="#e0e0e0" stroke-width="1"/>
+<text x="68" y="141.43750239884832" text-anchor="end" font-size="11">1.4</text>
+<line x1="76" y1="63.292515580154884" x2="656" y2="63.292515580154884" stroke="#e0e0e0" stroke-width="1"/>
+<text x="68" y="67.29251558015488" text-anchor="end" font-size="11">1.6</text>
 <rect x="76" y="46" width="580" height="326" fill="none" stroke="#333" stroke-width="1.2"/>
 <text x="366" y="416" text-anchor="middle" font-size="12.5">Pipe segments N</text>
 <text x="20" y="209" text-anchor="middle" font-size="12.5" transform="rotate(-90 20 209)">Predicted / measured station-4 chilldown time</text>
-<path d="M76.0,291.4 L656.0,291.4" fill="none" stroke="#7f8c8d" stroke-width="1.8" stroke-dasharray="6 4"/>
-<path d="M76.0,313.0 L140.4,286.9 L269.3,278.2 L656.0,262.6" fill="none" stroke="#1f5fa8" stroke-width="1.8"/>
-<circle cx="76" cy="312.97241982990624" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="140.44444444444446" cy="286.89977517929606" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="269.3333333333333" cy="278.247684595768" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="656" cy="262.57293084818156" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<path d="M76.0,117.4 L140.4,160.2 L269.3,129.8 L656.0,63.5" fill="none" stroke="#c0392b" stroke-width="1.8"/>
-<rect x="72.6" y="114.04550057609234" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
-<rect x="137.04444444444445" y="156.75426531459163" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
-<rect x="265.93333333333334" y="126.39292401868781" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
-<rect x="652.6" y="60.064285714285724" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
-<path d="M76.0,354.5 L140.4,352.6 L269.3,350.9 L656.0,346.5" fill="none" stroke="#1e8449" stroke-width="1.8"/>
-<polygon points="76,351.1357142857143 72.6,357.93571428571425 79.4,357.93571428571425" fill="none" stroke="#1e8449" stroke-width="1.4"/>
-<polygon points="140.44444444444446,349.22694011902723 137.04444444444445,356.0269401190272 143.84444444444446,356.0269401190272" fill="none" stroke="#1e8449" stroke-width="1.4"/>
-<polygon points="269.3333333333333,347.4744723012834 265.93333333333334,354.27447230128337 272.7333333333333,354.27447230128337" fill="none" stroke="#1e8449" stroke-width="1.4"/>
-<polygon points="656,343.13233584519696 652.6,349.9323358451969 659.4,349.9323358451969" fill="none" stroke="#1e8449" stroke-width="1.4"/>
-<path d="M76.0,353.7 L140.4,349.6 L269.3,354.1 L656.0,350.6" fill="none" stroke="#d68910" stroke-width="1.8"/>
-<polygon points="76,350.26817897476303 79.4,353.668178974763 76,357.068178974763 72.6,353.668178974763" fill="none" stroke="#d68910" stroke-width="1.4"/>
-<polygon points="140.44444444444446,346.1986552174706 143.84444444444446,349.5986552174706 140.44444444444446,352.99865521747057 137.04444444444445,349.5986552174706" fill="none" stroke="#d68910" stroke-width="1.4"/>
-<polygon points="269.3333333333333,350.6818899476875 272.7333333333333,354.0818899476875 269.3333333333333,357.4818899476875 265.93333333333334,354.0818899476875" fill="none" stroke="#d68910" stroke-width="1.4"/>
-<polygon points="656,347.1702328283724 659.4,350.57023282837235 656,353.97023282837233 652.6,350.57023282837235" fill="none" stroke="#d68910" stroke-width="1.4"/>
+<path d="M76.0,285.7 L656.0,285.7" fill="none" stroke="#7f8c8d" stroke-width="1.8" stroke-dasharray="6 4"/>
+<path d="M76.0,308.3 L140.4,281.0 L269.3,271.9 L656.0,255.5" fill="none" stroke="#1f5fa8" stroke-width="1.8"/>
+<circle cx="76" cy="308.31926449424475" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="140.44444444444446" cy="281.01025583494936" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="269.3333333333333" cy="271.94788338162635" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="656" cy="255.52983329264612" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<path d="M76.0,104.9 L140.4,141.7 L269.3,76.9 L656.0,63.5" fill="none" stroke="#c0392b" stroke-width="1.8"/>
+<rect x="72.6" y="101.48186076679681" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
+<rect x="137.04444444444445" y="138.34298876065662" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
+<rect x="265.93333333333334" y="73.47003464333622" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
+<rect x="652.6" y="60.06428571428567" width="6.8" height="6.8" fill="none" stroke="#c0392b" stroke-width="1.4"/>
+<path d="M76.0,351.9 L140.4,349.9 L269.3,348.0 L656.0,343.5" fill="none" stroke="#1e8449" stroke-width="1.8"/>
+<polygon points="76,348.4534890969294 72.6,355.25348909692934 79.4,355.25348909692934" fill="none" stroke="#1e8449" stroke-width="1.4"/>
+<polygon points="140.44444444444446,346.45420091786974 137.04444444444445,353.2542009178697 143.84444444444446,353.2542009178697" fill="none" stroke="#1e8449" stroke-width="1.4"/>
+<polygon points="269.3333333333333,344.6186311300209 265.93333333333334,351.41863113002086 272.7333333333333,351.41863113002086" fill="none" stroke="#1e8449" stroke-width="1.4"/>
+<polygon points="656,340.0705906961154 652.6,346.87059069611536 659.4,346.87059069611536" fill="none" stroke="#1e8449" stroke-width="1.4"/>
+<path d="M76.0,350.9 L140.4,354.5 L269.3,351.4 L656.0,347.7" fill="none" stroke="#d68910" stroke-width="1.8"/>
+<polygon points="76,347.54481528817195 79.4,350.9448152881719 76,354.3448152881719 72.6,350.9448152881719" fill="none" stroke="#d68910" stroke-width="1.4"/>
+<polygon points="140.44444444444446,351.1357142857143 143.84444444444446,354.5357142857143 140.44444444444446,357.93571428571425 137.04444444444445,354.5357142857143" fill="none" stroke="#d68910" stroke-width="1.4"/>
+<polygon points="269.3333333333333,347.9781444227001 272.7333333333333,351.3781444227001 269.3333333333333,354.77814442270005 265.93333333333334,351.3781444227001" fill="none" stroke="#d68910" stroke-width="1.4"/>
+<polygon points="656,344.29996463064685 659.4,347.69996463064683 656,351.0999646306468 652.6,347.69996463064683" fill="none" stroke="#d68910" stroke-width="1.4"/>
 <rect x="668" y="54" width="204" height="100" fill="white" fill-opacity="0.88" stroke="#999" stroke-width="0.8"/>
 <line x1="676" y1="64" x2="698" y2="64" stroke="#7f8c8d" stroke-width="1.8" stroke-dasharray="6 4"/>
 <text x="704" y="68" font-size="11">Equality</text>

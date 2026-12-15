@@ -16,6 +16,8 @@ use openflume_core::components::{
 };
 use openflume_core::config::decode_network_config;
 use openflume_core::fluids::IdealGas;
+use openflume_core::math;
+use openflume_core::math::DetMath;
 
 const RHO: f64 = 998.0; // water preset in the TS network cases
 const MU: f64 = 1e-3;
@@ -60,7 +62,7 @@ fn rel(a: f64, b: f64) -> f64 {
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }
@@ -230,7 +232,7 @@ mod bend {
         let re = (rho * f64::abs(v) * d) / mu;
         let f = bend.friction_factor(re);
 
-        let k_bend = bend.k90() * (angle / 90.0_f64).powf(0.85);
+        let k_bend = bend.k90() * (angle / 90.0_f64).dpowf(0.85);
         let l_arc = std::f64::consts::PI * d * r_over_d * (angle / 180.0);
         let k_arc = f * (l_arc / d);
         let expected = ((k_bend + k_arc) * rho * v * v.abs()) / 2.0;
@@ -246,7 +248,7 @@ mod area_change {
         let (rho, a_in, a_out, mdot): (f64, f64, f64, f64) = (998.0, 0.001, 0.002, 0.5);
         let v_in = mdot / (rho * a_in);
         let v_out = mdot / (rho * a_out);
-        let k = (1.0 - a_in / a_out).powi(2);
+        let k = (1.0 - a_in / a_out).dpowi(2);
         let bernoulli = 0.5 * rho * (v_out * v_out - v_in * v_in);
         let loss = (k * rho * v_in * v_in) / 2.0;
         let expected = bernoulli + loss;
@@ -260,7 +262,7 @@ mod area_change {
         let (rho, a_in, a_out, mdot): (f64, f64, f64, f64) = (998.0, 0.002, 0.001, 0.5);
         let v_in = mdot / (rho * a_in);
         let v_out = mdot / (rho * a_out);
-        let k = 0.5 * (1.0 - a_out / a_in).powf(0.75);
+        let k = 0.5 * (1.0 - a_out / a_in).dpowf(0.75);
         let bernoulli = 0.5 * rho * (v_out * v_out - v_in * v_in);
         let loss = (k * rho * v_out * v_out) / 2.0;
         let d = dp(&AreaChange::new(a_in, a_out), mdot, rho, 1e-3);
@@ -305,7 +307,7 @@ mod flow_source_and_regulator {
         // Supply below the set pressure: follows the orifice-reduced supply.
         let mdot = 0.5;
         let p_up = 3e5;
-        let dp_o = mdot * mdot / (2.0 * RHO * (0.6 * 0.001_f64).powi(2));
+        let dp_o = mdot * mdot / (2.0 * RHO * (0.6 * 0.001_f64).dpowi(2));
         assert!(reg.residual(mdot, RHO, p_up, p_up - dp_o).abs() < 1e-4);
         assert_eq!(dp(&reg, 1.0, RHO, MU), 0.0);
     }
@@ -357,7 +359,7 @@ mod orifice_ideal_gas {
     #[test]
     fn choked_regime_mdot_is_constant_as_p_down_varies_below_critical() {
         let oc = Orifice::new(A, CD);
-        let crit = (2.0_f64 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0));
+        let crit = (2.0_f64 / (GAMMA + 1.0)).dpowf(GAMMA / (GAMMA - 1.0));
         let m1 = oc.mass_flow(P_UP, P_UP * crit * 0.9, T, R, GAMMA);
         let m2 = oc.mass_flow(P_UP, P_UP * crit * 0.5, T, R, GAMMA);
         assert!((m1 - m2).abs() / m1 < 0.001);
@@ -366,7 +368,7 @@ mod orifice_ideal_gas {
             * A
             * P_UP
             * (GAMMA / (R * T)).sqrt()
-            * (2.0 / (GAMMA + 1.0)).powf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)));
+            * (2.0 / (GAMMA + 1.0)).dpowf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)));
         assert!(rel(m2, analytic) < 0.005);
     }
 
@@ -379,7 +381,7 @@ mod orifice_ideal_gas {
             * A
             * P_UP
             * (2.0 * GAMMA / ((GAMMA - 1.0) * R * T)).sqrt()
-            * ((p_down / P_UP).powf(2.0 / GAMMA) - (p_down / P_UP).powf((GAMMA + 1.0) / GAMMA))
+            * ((p_down / P_UP).dpowf(2.0 / GAMMA) - (p_down / P_UP).dpowf((GAMMA + 1.0) / GAMMA))
                 .sqrt();
         assert!(rel(m, isentropic) < 1e-9);
     }
@@ -505,7 +507,7 @@ mod heated_pipe {
                 let q = hp.branch_heat(mdot, T_IN, CP, None, None, None).unwrap();
                 let t_out = T_IN + q / (mdot * CP);
                 let ntu = ua / (mdot * CP);
-                let expected = T_WALL - (T_WALL - T_IN) * f64::exp(-ntu);
+                let expected = T_WALL - (T_WALL - T_IN) * math::exp(-ntu);
                 assert!(
                     ((t_out - expected) / expected).abs() < 1e-12,
                     "ua={ua} mdot={mdot}"
@@ -683,7 +685,7 @@ mod network {
         let rho = 998.0;
         let f = |m: f64| {
             (m * m.abs()) / (2.0 * rho * max_cd_a * max_cd_a)
-                + (m * m.abs()) / (2.0 * rho * (cd * a_o).powi(2))
+                + (m * m.abs()) / (2.0 * rho * (cd * a_o).dpowi(2))
                 - (p_supply - p_out)
         };
         let (mut lo, mut hi) = (0.001, 10.0);
@@ -723,7 +725,7 @@ mod network {
 
     #[test]
     fn orifice_ideal_gas_network_choked_mdot_constant_below_critical() {
-        let crit = (2.0_f64 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0));
+        let crit = (2.0_f64 / (GAMMA + 1.0)).dpowf(GAMMA / (GAMMA - 1.0));
         let r1 = solve(&orifice_net(air(), P_UP, P_UP * crit * 0.9));
         let r2 = solve(&orifice_net(air(), P_UP, P_UP * crit * 0.5));
         assert!(
@@ -734,7 +736,7 @@ mod network {
 
     #[test]
     fn orifice_ideal_gas_network_choked_matches_analytical() {
-        let crit = (2.0_f64 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0));
+        let crit = (2.0_f64 / (GAMMA + 1.0)).dpowf(GAMMA / (GAMMA - 1.0));
         let p_down = P_UP * crit * 0.5;
         let expected = Orifice::new(A, CD).mass_flow(P_UP, p_down, T, R, GAMMA);
         let res = solve(&orifice_net(air(), P_UP, p_down));
@@ -794,7 +796,7 @@ mod network {
             let m = res.branches["hp"].mdot;
             let t_out = res.nodes["OUT"].temperature;
             let ntu = ua / (m * CP);
-            let expected = T_WALL - (T_WALL - T_IN) * (-ntu).exp();
+            let expected = T_WALL - (T_WALL - T_IN) * (-ntu).dexp();
             let expected_q = m * CP * (expected - T_IN);
             assert!((t_out - expected).abs() / expected < 0.002, "ua {ua}");
             // Energy conservation: Q added equals ṁ·cp·ΔT.
@@ -808,7 +810,7 @@ mod network {
         let ua = 10000.0;
         let res = solve(&heated_pipe_net(ua));
         let ntu = ua / (res.branches["hp"].mdot * CP);
-        let expected = T_WALL - (T_WALL - T_IN) * (-ntu).exp();
+        let expected = T_WALL - (T_WALL - T_IN) * (-ntu).dexp();
         assert!((res.nodes["OUT"].temperature - expected).abs() / expected < 0.002);
     }
 }

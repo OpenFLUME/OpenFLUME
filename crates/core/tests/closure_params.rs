@@ -13,12 +13,14 @@
 //!      calibration surface would be dead wiring).
 //!
 //! Resolution, validation, the friction plumbing and the convection plumbing
-//! run now.  The convection cases evaluate against a `RealFluidApi` replaying
+//! run now.  The convection cases evaluate against a `FluidModel` replaying
 //! the property calls recorded from the TypeScript `RealFluid`
 //! (`support::recorded`, `golden/gen_correlation_cases.ts`) and have a
 //! twin on the live model.
 
 mod support;
+
+use openflume_core::fluids::FluidModelExt;
 
 use openflume_core::closure_params::{
     ClosureParams, DEFAULT_CLOSURE_PARAMS, DittusBoelterOverrides, MiropolskiiOverrides,
@@ -457,7 +459,7 @@ mod convection_closure_plumbing {
 
     fn miropolskii_two_phase_defaults_identical(fluid: SharedFluid) {
         let p = 5e5;
-        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let sat = fluid.saturation(p).unwrap();
         let h_mix = 0.5 * (sat.hf + sat.hg); // quality 0.5 — two-phase
         let c = cond(named(M::Miropolskii, 0.015875), 1.0);
         for mdot in [0.02, 0.2, 2.0] {
@@ -484,7 +486,7 @@ mod convection_closure_plumbing {
 
     fn closure_constants_reach(fluid: SharedFluid) {
         let p = 5e5;
-        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let sat = fluid.saturation(p).unwrap();
         let h_mix = 0.5 * (sat.hf + sat.hg);
         let c = cond(named(M::Miropolskii, 0.015875), 1.0);
         let mut ctx = ctx_series(fluid);
@@ -543,7 +545,7 @@ mod convection_closure_plumbing {
 
     fn heated_pipe_honours_closure(fluid: SharedFluid) {
         let p = 5e5;
-        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let sat = fluid.saturation(p).unwrap();
         let h_mix = 0.5 * (sat.hf + sat.hg);
         let mk = |closure: Option<&ResolvedClosureParams>| {
             HeatedPipe::new(
@@ -599,26 +601,11 @@ mod convection_closure_plumbing {
         let f: openflume_core::components::heated_pipe::MiropolskiiPipeH = env.miropolskii_pipe_h;
         let fluid = recorded("nitrogen");
         let p = 5e5;
-        let sat = fluid.as_real().unwrap().saturation_properties(p).unwrap();
+        let sat = fluid.saturation(p).unwrap();
         let h_mix = 0.5 * (sat.hf + sat.hg);
-        let via_env = f(
-            0.2,
-            0.015875,
-            fluid.as_real().unwrap(),
-            p,
-            h_mix,
-            &DEFAULT_CLOSURE_PARAMS,
-        )
-        .unwrap();
-        let direct = miropolskii_pipe_h(
-            0.2,
-            0.015875,
-            fluid.as_real().unwrap(),
-            p,
-            h_mix,
-            &DEFAULT_CLOSURE_PARAMS,
-        )
-        .unwrap();
+        let via_env = f(0.2, 0.015875, &*fluid, p, h_mix, &DEFAULT_CLOSURE_PARAMS).unwrap();
+        let direct =
+            miropolskii_pipe_h(0.2, 0.015875, &*fluid, p, h_mix, &DEFAULT_CLOSURE_PARAMS).unwrap();
         assert_eq!(via_env, direct);
         assert!(via_env > FALLBACK_H_FLOOR);
     }

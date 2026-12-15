@@ -6,12 +6,14 @@
 //! `diagnostics.test.ts`, `darrHartwig.test.ts`, `ttWf.test.ts`,
 //! `fluidFrontTransport.test.ts` and `externalTransport.test.ts`, with a
 //! `RealFluid` that records every property call.  Here the Rust layer runs the
-//! same scenarios against a `RealFluidApi` replaying those recordings
+//! same scenarios against a `FluidModel` replaying those recordings
 //! (`support::recorded`) and must reproduce the TypeScript numbers.
 //!
 //! Tolerance: 1e-12 relative.  The layer is algebra over recorded property
 //! values, so differences can only come from `pow`/`exp` last-bit differences
 //! between V8 and the Rust libm; none are expected to show above 1e-14.
+
+use openflume_core::math::DetMath;
 
 mod support;
 
@@ -263,7 +265,7 @@ mod nitrogen {
         let g = Golden::case("nitrogen.miropolskii.handCalc");
         let (p, d, a) = (num(&g["P"]), num(&g["D"]), num(&g["Aflow"]));
         let fluid = Golden::fluid("nitrogen");
-        let sat = openflume_core::fluids::RealFluidApi::saturation_properties(&fluid, p).unwrap();
+        let sat = openflume_core::fluids::FluidModel::saturation(&fluid, p).unwrap();
         for row in g["rows"].as_array().unwrap() {
             let (mdot, quality) = (num(&row["mdot"]), num(&row["quality"]));
             let c = cond(
@@ -286,10 +288,10 @@ mod nitrogen {
             let gm = (0.5 * (mdot.abs() + mdot.abs())) / a;
             let re_g = (gm * d) / sat.mug;
             let pr_g = (sat.cpg * sat.mug) / sat.kg;
-            let y = 1.0 - 0.1 * (sat.rhof / sat.rhog - 1.0).powf(0.4) * (1.0 - x).powf(0.4);
+            let y = 1.0 - 0.1 * (sat.rhof / sat.rhog - 1.0).dpowf(0.4) * (1.0 - x).dpowf(0.4);
             let nu = 0.023
-                * (re_g * (x + (sat.rhog / sat.rhof) * (1.0 - x))).powf(0.8)
-                * pr_g.powf(0.4)
+                * (re_g * (x + (sat.rhog / sat.rhof) * (1.0 - x))).dpowf(0.8)
+                * pr_g.dpowf(0.4)
                 * y;
             let hand = (nu * sat.kg) / d;
             // the shared floor clamp applies on top of the correlation
@@ -339,7 +341,7 @@ mod nitrogen {
 
 mod para_hydrogen {
     use super::*;
-    use openflume_core::fluids::{FluidModel, RealFluidApi};
+    use openflume_core::fluids::{FluidModel, FluidModelExt};
 
     fn lh2() -> SharedFluid {
         recorded("paraH2")
@@ -379,8 +381,8 @@ mod para_hydrogen {
         }
     }
 
-    fn dh_state(fluid: &dyn RealFluidApi, tw: f64, xe: f64, mdot: f64) -> CorrelationState {
-        let sat = fluid.saturation_properties(P).unwrap();
+    fn dh_state(fluid: &dyn FluidModel, tw: f64, xe: f64, mdot: f64) -> CorrelationState {
+        let sat = fluid.saturation(P).unwrap();
         with_solid(
             state(
                 "f1",
@@ -405,7 +407,7 @@ mod para_hydrogen {
             &dh_ctx(dh_shared()),
             &dh_state(&fluid, 100.0, 0.3, mdot),
         );
-        let sat = fluid.saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let mut args = DarrHartwigHeatFluxArgs {
             p: P,
             h_node: sat.hf + 0.3 * (sat.hg - sat.hf),
@@ -465,7 +467,7 @@ mod para_hydrogen {
         let mdot = gm * flow_area(D);
         let mut ctx = dh_ctx(dh_shared());
         let c = dh_cond();
-        let sat = fluid.saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let t_wet = darr_hartwig_wet_temperature(
             gm,
             D,
@@ -584,8 +586,8 @@ mod para_hydrogen {
         ctx
     }
 
-    fn tt_state(fluid: &dyn RealFluidApi, tw: f64) -> CorrelationState {
-        let sat = fluid.saturation_properties(P).unwrap();
+    fn tt_state(fluid: &dyn FluidModel, tw: f64) -> CorrelationState {
+        let sat = fluid.saturation(P).unwrap();
         with_solid(
             state(
                 "A",
@@ -610,7 +612,7 @@ mod para_hydrogen {
         };
         let ctx = tt_ctx(Some(accepted));
         let h = eval(&tt_cond(false), &ctx, &tt_state(&fluid, 40.0));
-        let sat = fluid.saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let wall = TtWfWall::constant_cp(0.5, 385.0);
         let gexp = (0.5 * 0.01) / flow_area(D);
         close(gexp, num(&g["Gexp"]), "G");

@@ -6,6 +6,8 @@
 
 use crate::data::Node;
 use crate::error::{HeosError, Result};
+use crate::math;
+use crate::math::DetMath;
 use crate::numerics::{DBL_EPSILON, pow_int, pow2, pow3, pow4, valid};
 
 /// All partial derivatives of a Helmholtz-energy contribution with respect
@@ -95,8 +97,8 @@ impl GenExp {
     }
 
     fn all(&self, tau: f64, delta: f64, derivs: &mut HelmholtzDerivatives) {
-        let log_tau = tau.ln();
-        let log_delta = delta.ln();
+        let log_tau = tau.dln();
+        let log_delta = delta.dln();
         let one_over_delta = 1.0 / delta;
         let one_over_tau = 1.0 / tau;
         for el in &self.elements {
@@ -117,7 +119,7 @@ impl GenExp {
                     let u_increment = if el.l_is_int {
                         -ci * pow_int(delta, el.l_int)
                     } else {
-                        -ci * delta.powf(l_double)
+                        -ci * delta.dpowf(l_double)
                     };
                     let du = l_double * u_increment * one_over_delta;
                     let d2u = (l_double - 1.0) * du * one_over_delta;
@@ -133,7 +135,7 @@ impl GenExp {
             if self.tau_mi_in_u {
                 let (omegai, m_double) = (el.omega, el.m_double);
                 if m_double.abs() > 0.0 {
-                    let u_increment = -omegai * tau.powf(m_double);
+                    let u_increment = -omegai * tau.dpowf(m_double);
                     let du = m_double * u_increment * one_over_tau;
                     let d2u = (m_double - 1.0) * du * one_over_tau;
                     let d3u = (m_double - 2.0) * d2u * one_over_tau;
@@ -164,7 +166,7 @@ impl GenExp {
                 d2u_dtau2 += -2.0 * el.beta2;
             }
 
-            let ndteu = ni * (ti * log_tau + di * log_delta + u).exp();
+            let ndteu = ni * (ti * log_tau + di * log_delta + u).dexp();
 
             let db_delta_ddelta = delta * d2u_ddelta2 + du_ddelta;
             let d2b_delta_ddelta2 = delta * d3u_ddelta3 + 2.0 * d2u_ddelta2;
@@ -261,7 +263,7 @@ fn nonanalytic_all(
     if (delta_in - 1.0).abs() < 10.0 * DBL_EPSILON {
         delta = 1.0 + 10.0 * DBL_EPSILON;
     }
-    let pw = f64::powf;
+    let pw = math::pow;
     for el in elements {
         let (ni, ai, bi, betai) = (el.n, el.a, el.b, el.beta);
         let (a_i, b_i, c_i, d_i) = (el.big_a, el.big_b, el.big_c, el.big_d);
@@ -280,7 +282,7 @@ fn nonanalytic_all(
             * (-6.0 + 11.0 / betai - 6.0 / pow2(betai) + 1.0 / pow3(betai))
             * pw(pow2(delta - 1.0), 1.0 / (2.0 * betai) - 2.0);
 
-        let psi = (-c_i * pow2(delta - 1.0) - d_i * pow2(tau - 1.0)).exp();
+        let psi = (-c_i * pow2(delta - 1.0) - d_i * pow2(tau - 1.0)).dexp();
         let dpsi_ddelta_over_psi = -2.0 * c_i * (delta - 1.0);
         let dpsi_ddelta = dpsi_ddelta_over_psi * psi;
         let dpsi_dtau_over_psi = -2.0 * d_i * (tau - 1.0);
@@ -565,7 +567,7 @@ struct GaoB {
 
 impl GaoB {
     fn all(&self, tau: f64, delta: f64, derivs: &mut HelmholtzDerivatives) {
-        let pw = f64::powf;
+        let pw = math::pow;
         for i in 0..self.n.len() {
             let (n, t, d, eta, beta, gamma, epsilon, b) = (
                 self.n[i],
@@ -578,9 +580,9 @@ impl GaoB {
                 self.b[i],
             );
             let bb = b + beta * pw(gamma - tau, 2.0);
-            let ex = (1.0 / bb).exp();
-            let ftau = pw(tau, t) * (1.0 / (b + beta * pw(-gamma + tau, 2.0))).exp();
-            let fdelta = pw(delta, d) * (eta * pw(delta - epsilon, 2.0)).exp();
+            let ex = (1.0 / bb).dexp();
+            let ftau = pw(tau, t) * (1.0 / (b + beta * pw(-gamma + tau, 2.0))).dexp();
+            let fdelta = pw(delta, d) * (eta * pw(delta - epsilon, 2.0)).dexp();
             let tau_dftau =
                 (2.0 * beta * pw(tau, t + 1.0) * (gamma - tau) + t * pw(tau, t) * pw(bb, 2.0)) * ex
                     / pw(bb, 2.0);
@@ -646,7 +648,7 @@ impl GaoB {
                 * ex
                 / pw(bb, 8.0);
             let de2 = pw(delta - epsilon, 2.0);
-            let exd = (eta * de2).exp();
+            let exd = (eta * de2).dexp();
             let delta_dfd =
                 (d * pw(delta, d) + 2.0 * pw(delta, d + 1.0) * eta * (delta - epsilon)) * exd;
             let delta2_d2 = pw(delta, d)
@@ -891,7 +893,7 @@ impl IdealHelmholtz {
     pub fn all(&self, tau: f64, delta: f64) -> HelmholtzDerivatives {
         let mut d = HelmholtzDerivatives::default();
         if let Some((a1, a2)) = self.lead {
-            d.alphar += delta.ln() + a1 + a2 * tau;
+            d.alphar += delta.dln() + a1 + a2 * tau;
             d.dalphar_ddelta += 1.0 / delta;
             d.dalphar_dtau += a2;
             d.d2alphar_ddelta2 += -1.0 / delta / delta;
@@ -903,7 +905,7 @@ impl IdealHelmholtz {
             d.dalphar_dtau += a2;
         }
         if let Some(a1) = self.log_tau {
-            d.alphar += a1 * tau.ln();
+            d.alphar += a1 * tau.dln();
             d.dalphar_dtau += a1 / tau;
             d.d2alphar_dtau2 += -a1 / tau / tau;
             d.d3alphar_dtau3 += 2.0 * a1 / tau / tau / tau;
@@ -912,37 +914,41 @@ impl IdealHelmholtz {
         if let Some((n, t)) = &self.power {
             let mut s = 0.0;
             for i in 0..n.len() {
-                s += n[i] * tau.powf(t[i]);
+                s += n[i] * tau.dpowf(t[i]);
             }
             d.alphar += s;
             let mut s = 0.0;
             for i in 0..n.len() {
-                s += n[i] * t[i] * tau.powf(t[i] - 1.0);
+                s += n[i] * t[i] * tau.dpowf(t[i] - 1.0);
             }
             d.dalphar_dtau += s;
             let mut s = 0.0;
             for i in 0..n.len() {
-                s += n[i] * t[i] * (t[i] - 1.0) * tau.powf(t[i] - 2.0);
+                s += n[i] * t[i] * (t[i] - 1.0) * tau.dpowf(t[i] - 2.0);
             }
             d.d2alphar_dtau2 += s;
             let mut s = 0.0;
             for i in 0..n.len() {
-                s += n[i] * t[i] * (t[i] - 1.0) * (t[i] - 2.0) * tau.powf(t[i] - 3.0);
+                s += n[i] * t[i] * (t[i] - 1.0) * (t[i] - 2.0) * tau.dpowf(t[i] - 3.0);
             }
             d.d3alphar_dtau3 += s;
             let mut s = 0.0;
             for i in 0..n.len() {
-                s +=
-                    n[i] * t[i] * (t[i] - 1.0) * (t[i] - 2.0) * (t[i] - 3.0) * tau.powf(t[i] - 4.0);
+                s += n[i]
+                    * t[i]
+                    * (t[i] - 1.0)
+                    * (t[i] - 2.0)
+                    * (t[i] - 3.0)
+                    * tau.dpowf(t[i] - 4.0);
             }
             d.d4alphar_dtau4 += s;
         }
         if let Some((n, theta, c, dd)) = &self.pe {
             let (mut s00, mut s01, mut s02, mut s03, mut s04) = (0.0, 0.0, 0.0, 0.0, 0.0);
             for i in 0..n.len() {
-                let e = (theta[i] * tau).exp();
+                let e = (theta[i] * tau).dexp();
                 let para = c[i] + dd[i] * e;
-                s00 += n[i] * para.ln();
+                s00 += n[i] * para.dln();
                 s01 += n[i] * theta[i] * dd[i] * e / para;
                 s02 += n[i] * pow2(theta[i]) * c[i] * dd[i] * e / pow2(para);
                 s03 += n[i] * pow3(theta[i]) * c[i] * dd[i] * (c[i] - dd[i] * e) * e / pow3(para);
@@ -958,7 +964,7 @@ impl IdealHelmholtz {
             d.d4alphar_dtau4 += s04;
         }
         if let Some((cp, tau0)) = self.cp0_constant {
-            d.alphar += cp - cp * tau / tau0 + cp * (tau / tau0).ln();
+            d.alphar += cp - cp * tau / tau0 + cp * (tau / tau0).dln();
             d.dalphar_dtau += cp / tau - cp / tau0;
             d.d2alphar_dtau2 += -cp / (tau * tau);
             d.d3alphar_dtau3 += 2.0 * cp / (tau * tau * tau);
@@ -971,13 +977,13 @@ impl IdealHelmholtz {
             let mut sum = 0.0;
             for i in 0..n {
                 if zero(t[i]) {
-                    sum += c[i] - c[i] * tau / tau0 + c[i] * (tau / tau0).ln();
+                    sum += c[i] - c[i] * tau / tau0 + c[i] * (tau / tau0).dln();
                 } else if zero(t[i] + 1.0) {
-                    sum += c[i] * tau / tc * (tau0 / tau).ln() + c[i] / tc * (tau - tau0);
+                    sum += c[i] * tau / tc * (tau0 / tau).dln() + c[i] / tc * (tau - tau0);
                 } else {
-                    sum += -c[i] * tc.powf(t[i]) * tau.powf(-t[i]) / (t[i] * (t[i] + 1.0))
-                        - c[i] * t0.powf(t[i] + 1.0) * tau / (tc * (t[i] + 1.0))
-                        + c[i] * t0.powf(t[i]) / t[i];
+                    sum += -c[i] * tc.dpowf(t[i]) * tau.dpowf(-t[i]) / (t[i] * (t[i] + 1.0))
+                        - c[i] * t0.dpowf(t[i] + 1.0) * tau / (tc * (t[i] + 1.0))
+                        + c[i] * t0.dpowf(t[i]) / t[i];
                 }
             }
             d.alphar += sum;
@@ -986,10 +992,10 @@ impl IdealHelmholtz {
                 if zero(t[i]) {
                     sum += c[i] / tau - c[i] / tau0;
                 } else if zero(t[i] + 1.0) {
-                    sum += c[i] / tc * (tau0 / tau).ln();
+                    sum += c[i] / tc * (tau0 / tau).dln();
                 } else {
-                    sum += c[i] * tc.powf(t[i]) * tau.powf(-t[i] - 1.0) / (t[i] + 1.0)
-                        - c[i] * tc.powf(t[i]) / (tau0.powf(t[i] + 1.0) * (t[i] + 1.0));
+                    sum += c[i] * tc.dpowf(t[i]) * tau.dpowf(-t[i] - 1.0) / (t[i] + 1.0)
+                        - c[i] * tc.dpowf(t[i]) / (tau0.dpowf(t[i] + 1.0) * (t[i] + 1.0));
                 }
             }
             d.dalphar_dtau += sum;
@@ -1000,7 +1006,7 @@ impl IdealHelmholtz {
                 } else if zero(t[i] + 1.0) {
                     sum += -c[i] / (tau * tc);
                 } else {
-                    sum += -c[i] * (tc / tau).powf(t[i]) / (tau * tau);
+                    sum += -c[i] * (tc / tau).dpowf(t[i]) / (tau * tau);
                 }
             }
             d.d2alphar_dtau2 += sum;
@@ -1011,7 +1017,7 @@ impl IdealHelmholtz {
                 } else if zero(t[i] + 1.0) {
                     sum += c[i] / (tau * tau * tc);
                 } else {
-                    sum += c[i] * (tc / tau).powf(t[i]) * (t[i] + 2.0) / (tau * tau * tau);
+                    sum += c[i] * (tc / tau).dpowf(t[i]) * (t[i] + 2.0) / (tau * tau * tau);
                 }
             }
             d.d3alphar_dtau3 += sum;
@@ -1022,7 +1028,7 @@ impl IdealHelmholtz {
                 } else if zero(t[i] + 1.0) {
                     sum += -3.0 * c[i] / (pow3(tau) * tc);
                 } else {
-                    sum += -c[i] * (t[i] + 2.0) * (t[i] + 3.0) * (tc / tau).powf(t[i])
+                    sum += -c[i] * (t[i] + 2.0) * (t[i] + 3.0) * (tc / tau).dpowf(t[i])
                         / (tau * tau * tau * tau);
                 }
             }

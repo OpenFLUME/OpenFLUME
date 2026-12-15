@@ -65,6 +65,8 @@
 
 use crate::dual::{self, Dual};
 use crate::js_compat::{js_clamp, js_max, js_min, js_pow, js_sign};
+use crate::math;
+use crate::math::DetMath;
 use std::fmt::Debug;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
@@ -206,15 +208,15 @@ impl Scalar for f64 {
     }
     #[inline]
     fn exp(self) -> f64 {
-        f64::exp(self)
+        math::exp(self)
     }
     #[inline]
     fn ln(self) -> f64 {
-        f64::ln(self)
+        math::ln(self)
     }
     #[inline]
     fn log10(self) -> f64 {
-        f64::log10(self)
+        math::log10(self)
     }
     #[inline]
     fn powf(self, e: f64) -> f64 {
@@ -226,31 +228,31 @@ impl Scalar for f64 {
     }
     #[inline]
     fn sin(self) -> f64 {
-        f64::sin(self)
+        math::sin(self)
     }
     #[inline]
     fn cos(self) -> f64 {
-        f64::cos(self)
+        math::cos(self)
     }
     #[inline]
     fn tan(self) -> f64 {
-        f64::tan(self)
+        math::tan(self)
     }
     #[inline]
     fn atan(self) -> f64 {
-        f64::atan(self)
+        math::atan(self)
     }
     #[inline]
     fn atan2(self, x: f64) -> f64 {
-        f64::atan2(self, x)
+        math::atan2(self, x)
     }
     #[inline]
     fn tanh(self) -> f64 {
-        f64::tanh(self)
+        math::tanh(self)
     }
     #[inline]
     fn hypot(self, other: f64) -> f64 {
-        f64::hypot(self, other)
+        math::hypot(self, other)
     }
     #[inline]
     fn sign(self) -> f64 {
@@ -325,20 +327,20 @@ impl Scalar for Dual {
     // never needed them); plain chain rule, no domain-edge special cases.
     #[inline]
     fn sin(self) -> Dual {
-        Dual::new(self.v.sin(), self.d * self.v.cos())
+        Dual::new(self.v.dsin(), self.d * self.v.dcos())
     }
     #[inline]
     fn cos(self) -> Dual {
-        Dual::new(self.v.cos(), -self.d * self.v.sin())
+        Dual::new(self.v.dcos(), -self.d * self.v.dsin())
     }
     #[inline]
     fn tan(self) -> Dual {
-        let t = self.v.tan();
+        let t = self.v.dtan();
         Dual::new(t, self.d * (1.0 + t * t))
     }
     #[inline]
     fn atan(self) -> Dual {
-        Dual::new(self.v.atan(), self.d / (1.0 + self.v * self.v))
+        Dual::new(self.v.datan(), self.d / (1.0 + self.v * self.v))
     }
     fn atan2(self, x: Dual) -> Dual {
         let den = self.v * self.v + x.v * x.v;
@@ -347,14 +349,14 @@ impl Scalar for Dual {
         } else {
             (x.v * self.d - self.v * x.d) / den
         };
-        Dual::new(self.v.atan2(x.v), d)
+        Dual::new(self.v.datan2(x.v), d)
     }
     #[inline]
     fn tanh(self) -> Dual {
         dual::tanh(self)
     }
     fn hypot(self, other: Dual) -> Dual {
-        let v = self.v.hypot(other.v);
+        let v = self.v.dhypot(other.v);
         let d = if v == 0.0 {
             0.0
         } else {

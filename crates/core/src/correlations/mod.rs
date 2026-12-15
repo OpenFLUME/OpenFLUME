@@ -20,9 +20,10 @@
 //! everything else is either a building block for those or a narrower public
 //! API ([`miropolskii_pipe_h`], [`CUSTOM_H_SCOPE_IDENTIFIERS`] for the UI).
 //!
-//! All real-fluid access goes through `FluidModel` / `RealFluidApi`; a
-//! conductor whose fluid node is served by an analytic model (no
-//! `as_real()`) takes the documented fallback-h path of each model.
+//! All fluid access goes through `FluidModel`; a conductor whose fluid node
+//! is served by a model without the capability a correlation needs (a
+//! saturation curve for the boiling models, an enthalpy state carrying `k`
+//! for Dittus–Boelter) takes the documented fallback-h path of each model.
 
 pub mod custom_correlation;
 pub mod darr_hartwig_wrapper;

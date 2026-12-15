@@ -6,6 +6,7 @@ use crate::core::{Core, Param, Phase};
 use crate::data::Node;
 use crate::error::{HeosError, Result, value_err};
 use crate::fluid::{Eos, Fluid};
+use crate::math::DetMath;
 use crate::numerics::{DBL_EPSILON, HUGE, colpiv_qr_solve2, pow_int, pow2, pow3, pow4, valid};
 use std::f64::consts::PI;
 
@@ -321,7 +322,7 @@ impl TransportData {
     fn default_transport(&mut self, eos: &Eos) {
         let rho_crit_molar = eos.reduce.rhomolar / 1000.0;
         let tc = eos.reduce.t;
-        self.sigma_eta = 0.809 / rho_crit_molar.powf(1.0 / 3.0) / 1e9;
+        self.sigma_eta = 0.809 / rho_crit_molar.dpowf(1.0 / 3.0) / 1e9;
         self.epsilon_over_k = tc / 1.2593;
     }
 
@@ -661,7 +662,7 @@ impl TransportData {
 }
 
 fn pw(x: f64, y: f64) -> f64 {
-    x.powf(y)
+    x.dpowf(y)
 }
 
 impl Core {
@@ -759,11 +760,11 @@ impl Core {
                 let sigma_nm = td.sigma_eta * 1e9;
                 let mm_kmol = molar_mass * 1000.0;
                 let mut summer = 0.0;
-                let ln_tstar = tstar.ln();
+                let ln_tstar = tstar.dln();
                 for i in 0..a.len() {
                     summer += a[i] * pw(ln_tstar, tt[i]);
                 }
-                let s = summer.exp();
+                let s = summer.dexp();
                 c * (mm_kmol * t).sqrt() / (pw(sigma_nm, 2.0) * s)
             }
             ViscDilute::PowersOfT { a, t: tt } => {
@@ -819,7 +820,7 @@ impl Core {
                 12.0085 * tstar.sqrt() * om / 1e6
             }
             ViscDilute::Cyclohexane => {
-                let s_eta = (-1.5093 + 364.87 / t - 39537.0 / pw(t, 2.0)).exp();
+                let s_eta = (-1.5093 + 364.87 / t - 39537.0 / pw(t, 2.0)).dexp();
                 0.19592 * t.sqrt() / s_eta / 1e6
             }
             ViscDilute::Co2Laesecke => {
@@ -834,8 +835,8 @@ impl Core {
                 ];
                 let den = a[0]
                     + a[1] * pw(t, 1.0 / 6.0)
-                    + a[2] * (a[3] * pw(t, 1.0 / 3.0)).exp()
-                    + (a[4] + a[5] * pw(t, 1.0 / 3.0)) / pw(t, 1.0 / 3.0).exp()
+                    + a[2] * (a[3] * pw(t, 1.0 / 3.0)).dexp()
+                    + (a[4] + a[5] * pw(t, 1.0 / 3.0)) / pw(t, 1.0 / 3.0).dexp()
                     + a[6] * t.sqrt();
                 0.0010055 * t.sqrt() / den
             }
@@ -854,8 +855,8 @@ impl Core {
         let sigma_nm = td.sigma_eta * 1e9;
         let mm_kmol = self.mm() * 1000.0;
         let omega22 = 1.16145 * pw(tstar, -0.14874)
-            + 0.52487 * (-0.77320 * tstar).exp()
-            + 2.16178 * (-2.43787 * tstar).exp();
+            + 0.52487 * (-0.77320 * tstar).dexp()
+            + 2.16178 * (-2.43787 * tstar).dexp();
         26.692e-9 * (mm_kmol * self.t).sqrt() / (pw(sigma_nm, 2.0) * omega22)
     }
 
@@ -900,7 +901,7 @@ impl Core {
                     s += ho.a[i]
                         * pw(delta, ho.d1[i])
                         * pw(tau, ho.t1[i])
-                        * (ho.gamma[i] * pw(delta, ho.l[i])).exp();
+                        * (ho.gamma[i] * pw(delta, ho.l[i])).dexp();
                 }
                 let mut f = 0.0;
                 for i in 0..ho.f.len() {
@@ -935,7 +936,7 @@ impl Core {
                         + c[3] / tr
                         + c[4] * pw(rhor, 2.0) / (c[5] + tr)
                         + c[6] * pw(rhor, 6.0))
-                    .exp()
+                    .dexp()
             }
             ViscHigher::Toluene => {
                 let tr = t / 591.75;
@@ -1061,8 +1062,8 @@ impl Core {
     fn viscosity_friction_theory(&mut self, f: &FrictionTheory) -> Result<f64> {
         let tau = f.t_reduce / self.t;
         let (mut kii, mut krrr, mut kaaa) = (0.0, 0.0, 0.0);
-        let psi1 = tau.exp() - f.c1;
-        let psi2 = pw(tau, 2.0).exp() - f.c2;
+        let psi1 = tau.dexp() - f.c1;
+        let psi2 = pw(tau, 2.0).dexp() - f.c2;
         let ki = (f.ai[0] + f.ai[1] * psi1 + f.ai[2] * psi2) * tau;
         let ka = (f.aa[0] + f.aa[1] * psi1 + f.aa[2] * psi2) * pw(tau, f.na);
         let kr = (f.ar[0] + f.ar[1] * psi1 + f.ar[2] * psi2) * pw(tau, f.nr);
@@ -1134,7 +1135,7 @@ impl Core {
                     pow_int(1.0 / tbar - 1.0, i as i32) * (hij * pow_int(rhobar - 1.0, j as i32));
             }
         }
-        (mu0, (rhobar * sum).exp())
+        (mu0, (rhobar * sum).dexp())
     }
 
     fn viscosity_water(&mut self) -> Result<f64> {
@@ -1172,22 +1173,22 @@ impl Core {
                 * pow_int(qd * zeta, 5)
                 * (1.0 - qc * zeta + pow_int(qc * zeta, 2) - 765.0 / 504.0 * pow_int(qd * zeta, 2))
         } else {
-            let psi_d = pw(1.0 + pow_int(qd * zeta, 2), -1.0 / 2.0).acos();
-            let w = ((qc * zeta - 1.0) / (qc * zeta + 1.0)).abs().sqrt() * (psi_d / 2.0).tan();
+            let psi_d = pw(1.0 + pow_int(qd * zeta, 2), -1.0 / 2.0).dacos();
+            let w = ((qc * zeta - 1.0) / (qc * zeta + 1.0)).abs().sqrt() * (psi_d / 2.0).dtan();
             let l = if qc * zeta > 1.0 {
-                ((1.0 + w) / (1.0 - w)).ln()
+                ((1.0 + w) / (1.0 - w)).dln()
             } else {
-                2.0 * w.abs().atan()
+                2.0 * w.abs().datan()
             };
-            1.0 / 12.0 * (3.0 * psi_d).sin() - 1.0 / (4.0 * qc * zeta) * (2.0 * psi_d).sin()
+            1.0 / 12.0 * (3.0 * psi_d).dsin() - 1.0 / (4.0 * qc * zeta) * (2.0 * psi_d).dsin()
                 + 1.0 / pow_int(qc * zeta, 2)
                     * (1.0 - 5.0 / 4.0 * pow_int(qc * zeta, 2))
-                    * psi_d.sin()
+                    * psi_d.dsin()
                 - 1.0 / pow_int(qc * zeta, 3)
                     * ((1.0 - 3.0 / 2.0 * pow_int(qc * zeta, 2)) * psi_d
                         - pw((pow_int(qc * zeta, 2) - 1.0).abs(), 3.0 / 2.0) * l)
         };
-        let mubar_2 = (x_mu * y).exp();
+        let mubar_2 = (x_mu * y).dexp();
         Ok((mubar_0 * mubar_1 * mubar_2) / 1e6)
     }
 
@@ -1234,14 +1235,14 @@ impl Core {
         for i in 0..26 {
             s += bij[i] * pw(1.0 / tbar - 1.0, ii[i] as f64) * pw(rhobar - 1.0, jj[i] as f64);
         }
-        let mu1 = (rhobar * s).exp();
+        let mu1 = (rhobar * s).dexp();
         55.2651e-6 * mu0 * mu1
     }
 
     fn viscosity_helium(&self) -> f64 {
         let rho = self.rhomolar * self.mm() / 1000.0;
         let t = self.t;
-        let x = if t <= 300.0 { t.ln() } else { 300.0f64.ln() };
+        let x = if t <= 300.0 { t.dln() } else { 300.0f64.dln() };
         let b = -47.5295259 / x + 87.6799309 - 42.0741589 * x + 8.33128289 * x * x
             - 0.589252385 * x * x * x;
         let c = 547.309267 / x - 904.870586 + 431.404928 * x - 81.4504854 * x * x
@@ -1253,10 +1254,10 @@ impl Core {
         let eta_e_slash = rho * b + rho * rho * c + rho * rho * rho * d;
         let ln_eta = eta_0_slash + eta_e_slash;
         if t <= 100.0 {
-            ln_eta.exp() / 10.0 / 1e6
+            ln_eta.dexp() / 10.0 / 1e6
         } else {
-            let eta_0 = 196.0 * pw(t, 0.71938) * (12.451 / t - 295.67 / t / t - 4.1249).exp();
-            (ln_eta.exp() + eta_0 - eta_0_slash.exp()) / 10.0 / 1e6
+            let eta_0 = 196.0 * pw(t, 0.71938) * (12.451 / t - 295.67 / t / t - 4.1249).dexp();
+            (ln_eta.dexp() + eta_0 - eta_0_slash.dexp()) / 10.0 / 1e6
         }
     }
 
@@ -1286,7 +1287,7 @@ impl Core {
         }
         let b_eta = n_a * pw(sigma0, 3.0) * s;
         let c = [1.86222085e-3, 9.990338];
-        let c_eta_star = c[0] * pw(tstar, 3.0) * (c[1] * pw(tstar, -0.5)).exp();
+        let c_eta_star = c[0] * pw(tstar, 3.0) * (c[1] * pw(tstar, -0.5)).dexp();
         let c_eta = pw(n_a * pw(sigma0, 3.0), 2.0) * c_eta_star;
         let eta_g = 1.0 + b_eta * rhomolar + c_eta * rhomolar * rhomolar;
         let a = [
@@ -1315,9 +1316,9 @@ impl Core {
             -2.9255711e-5,
         ];
         let om_lj =
-            a[0] * pw(tstar, a[1]) + a[2] * (a[3] * tstar).exp() + a[4] * (a[5] * tstar).exp();
+            a[0] * pw(tstar, a[1]) + a[2] * (a[3] * tstar).dexp() + a[4] * (a[5] * tstar).dexp();
         let om_d =
-            a[7] * pw(tstar, a[8]) + a[9] * (a[10] * tstar).exp() + a[11] * (a[12] * tstar).exp();
+            a[7] * pw(tstar, a[8]) + a[9] * (a[10] * tstar).dexp() + a[11] * (a[12] * tstar).dexp();
         let om_sm = om_lj * (1.0 + pw(delta, 2.0) / (1.0 + a[6] * pw(delta, 6.0)) * om_d);
         let eta_0 = 2.66957e-26 * (m * t).sqrt() / (pw(sigma0, 2.0) * om_sm);
         let mut sd = 0.0;
@@ -1333,7 +1334,7 @@ impl Core {
         let zeta = bb * rhomolar / 4.0;
         let g = (1.0 - 0.5 * zeta) / pw(1.0 - zeta, 3.0);
         let eta_e = 1.0 / g + 0.8 * bb * rhomolar + 0.761 * g * pw(bb * rhomolar, 2.0);
-        let f = 1.0 / (1.0 + (5.0 * (rhor - 1.0)).exp());
+        let f = 1.0 / (1.0 + (5.0 * (rhor - 1.0)).dexp());
         eta_0 * (f * eta_g + (1.0 - f) * eta_e)
     }
 
@@ -1345,17 +1346,18 @@ impl Core {
         let (e_k, sigma) = (243.91, 0.4278);
         let t = self.t;
         let tstar = t / e_k;
-        let lt = tstar.ln();
+        let lt = tstar.dln();
         let omega =
-            (a[0] + a[1] * lt + a[2] * pw(lt, 2.0) + a[3] * pw(lt, 3.0) + a[4] * pw(lt, 4.0)).exp();
+            (a[0] + a[1] * lt + a[2] * pw(lt, 2.0) + a[3] * pw(lt, 3.0) + a[4] * pw(lt, 4.0))
+                .dexp();
         let eta_dg = 1.25 * 0.021357 * (molar_mass * t).sqrt() / (sigma * sigma * omega);
         let rhobar = self.rhomolar / 1000.0;
         let eta_l = c2 * (rho_l * rho_l) / (rho_l - rhobar)
             * t.sqrt()
-            * (rhobar / (rho_l - rhobar) * dgstar / (ru * t)).exp();
+            * (rhobar / (rho_l - rhobar) * dgstar / (ru * t)).dexp();
         let chi = rhobar - rhocbar;
         let tau = t - tc;
-        let dec = 4.0 * delta_max / ((chi.exp() + (-chi).exp()) * (tau.exp() + (-tau).exp()));
+        let dec = 4.0 * delta_max / ((chi.dexp() + (-chi).dexp()) * (tau.dexp() + (-tau).dexp()));
         (pw((rho_l - rhobar) / rho_l, c1) * eta_dg + pw(rhobar / rho_l, c1) * eta_l + dec) / 1e6
     }
 
@@ -1387,7 +1389,7 @@ impl Core {
         let rhor = self.rhomolar / 1000.0 / rhoc;
         let (a0, b0, cc0) = (-1.4933, 473.2, -57033.0);
         let ln_seta = a0 + b0 / t + cc0 / (t * t);
-        let eta0 = c0 * t.sqrt() / ln_seta.exp();
+        let eta0 = c0 * t.sqrt() / ln_seta.dexp();
         let (a1, b1, c1) = (13.2814, -10862.4, 1664060.0);
         let rho_mol_l = self.rhomolar / 1000.0;
         let eta1 = (a1 + b1 / t + c1 / (t * t)) * rho_mol_l;
@@ -1406,7 +1408,7 @@ impl Core {
         let rhor = self.rhomolar / 1000.0 / 2.69392;
         let (a0, b0, c0) = (-1.4933, 473.2, -57033.0);
         let ln_seta = a0 + b0 / t + c0 / (t * t);
-        let eta0 = 0.22005 * t.sqrt() / ln_seta.exp();
+        let eta0 = 0.22005 * t.sqrt() / ln_seta.dexp();
         let (a1, b1, c1) = (13.2814, -10862.4, 1664060.0);
         let rho_mol_l = self.rhomolar / 1000.0;
         let eta1 = (a1 + b1 / t + c1 / (t * t)) * rho_mol_l;
@@ -1473,20 +1475,21 @@ impl Core {
         let t = self.t;
         let tstar = t / eps_k;
         let om = 1.16145 * pw(tstar, -0.14874)
-            + 0.52487 * (-0.77320 * tstar).exp()
-            + 2.16178 * (-2.43787 * tstar).exp()
-            - 6.435e-4 * pw(tstar, 0.14874) * (18.0323 * pw(tstar, -0.76830) - 7.27371).sin();
+            + 0.52487 * (-0.77320 * tstar).dexp()
+            + 2.16178 * (-2.43787 * tstar).dexp()
+            - 6.435e-4 * pw(tstar, 0.14874) * (18.0323 * pw(tstar, -0.76830) - 7.27371).dsin();
         let eta0_p = 4.0785e-5 * (m_gmol * t).sqrt() / (pw(vc, 2.0 / 3.0) * om) * f_c;
         let y = rho_molcm3 * vc / 6.0;
         let g1 = (1.0 - 0.5 * y) / pw(1.0 - y, 3.0);
-        let g2 = (a[1] * (1.0 - (-a[4] * y).exp()) / y + a[2] * g1 * (a[5] * y).exp() + a[3] * g1)
-            / (a[1] * a[4] + a[2] + a[3]);
+        let g2 =
+            (a[1] * (1.0 - (-a[4] * y).dexp()) / y + a[2] * g1 * (a[5] * y).dexp() + a[3] * g1)
+                / (a[1] * a[4] + a[2] + a[3]);
         let eta_k = eta0_p * (1.0 / g2 + a[6] * y);
         let eta_p = (36.344e-6 * (m_gmol * tc).sqrt() / pw(vc, 2.0 / 3.0))
             * a[7]
             * pw(y, 2.0)
             * g2
-            * (a[8] + a[9] / tstar + a[10] / pw(tstar, 2.0)).exp();
+            * (a[8] + a[9] / tstar + a[10] / pw(tstar, 2.0)).dexp();
         Ok((eta_k + eta_p) / 10.0)
     }
 
@@ -1497,12 +1500,12 @@ impl Core {
         let ar = *self.ar();
         let x = self.rhomolar * self.r() * (self.tau * ar.dalphar_dtau - ar.alphar)
             / data.rhosr_critical;
-        let psi_liq = 1.0 / (1.0 + (-100.0 * (x - 2.0)).exp());
+        let psi_liq = 1.0 / (1.0 + (-100.0 * (x - 2.0)).dexp());
         let cl = &data.c_liq;
         let cv = &data.c_vap;
         let f_liq = cl[0] + x * (cl[1] + x * (cl[2] + x * (cl[3])));
         let f_vap = cv[0] + x * (cv[1] + x * (cv[2] + x * (cv[3])));
-        let etastar_ref = (psi_liq * f_liq + (1.0 - psi_liq) * f_vap).exp();
+        let etastar_ref = (psi_liq * f_liq + (1.0 - psi_liq) * f_vap).dexp();
         let etastar_fluid = 1.0 + data.c * (etastar_ref - 1.0);
         Ok(etastar_fluid * eta_dilute)
     }
@@ -1660,7 +1663,7 @@ impl Core {
                 for (i, ci) in c.iter().enumerate().skip(1) {
                     s += ci * pw(t / 100.0, 2.0 - i as f64);
                 }
-                let cint_k = 1.0 + (-183.5 / t).exp() * s;
+                let cint_k = 1.0 + (-183.5 / t).dexp() * s;
                 let r = (2.0 / 5.0 * cint_k).sqrt();
                 let tstar = t / e_k;
                 let mut s = 0.0;
@@ -1698,7 +1701,7 @@ impl Core {
             CondCritical::OlchowySengers => self.conductivity_critical_os()?,
             CondCritical::R123 => {
                 let (a13, a14, a15) = (0.486742e-2, -100.0, -7.08535);
-                a13 * (a14 * pw(self.tau - 1.0, 4.0) + a15 * pw(self.delta - 1.0, 2.0)).exp()
+                a13 * (a14 * pw(self.tau - 1.0, 4.0) + a15 * pw(self.delta - 1.0, 2.0)).dexp()
             }
             CondCritical::Ammonia => self.conductivity_critical_ammonia(),
             CondCritical::None => 0.0,
@@ -1738,7 +1741,7 @@ impl Core {
                     s += a[i]
                         * pw(tau, t[i])
                         * pw(delta, d[i])
-                        * (-gamma[i] * pw(delta, l[i])).exp();
+                        * (-gamma[i] * pw(delta, l[i])).dexp();
                 }
                 s
             }
@@ -1785,12 +1788,12 @@ impl Core {
             }
         };
         let qd = d.qd;
-        let om = 2.0 / PI * ((cp - cv) / cp * (zeta * qd).atan() + cv / cp * (zeta * qd));
+        let om = 2.0 / PI * ((cp - cv) / cp * (zeta * qd).datan() + cv / cp * (zeta * qd));
         let om0 = 2.0 / PI
             * (1.0
                 - (-1.0
                     / (1.0 / (qd * zeta) + 1.0 / 3.0 * (zeta * qd) * (zeta * qd) / delta / delta))
-                    .exp());
+                    .dexp());
         Ok(self.rhomolar * cp * d.r0 * d.k * self.t / (6.0 * PI * mu * zeta) * (om - om0))
     }
 
@@ -1802,10 +1805,10 @@ impl Core {
             0.0, 3.0, 6.70697, 0.94604, 0.30, 0.30, 0.39751, 0.33791, 0.77963, 0.79857, 0.90, 0.02,
             0.20,
         ];
-        let alpha = 1.0 - a[10] * (1.0 + a[11] * pw(pw(1.0 - tr, 2.0), a[12])).acosh();
+        let alpha = 1.0 - a[10] * (1.0 + a[11] * pw(pw(1.0 - tr, 2.0), a[12])).dacosh();
         let numer = rhor
             * (-pw(rhor, a[1]) / a[1] - pw(a[2] * (tr - 1.0), 2.0) - pw(a[3] * (rhor - 1.0), 2.0))
-                .exp();
+                .dexp();
         let braced = (1.0 - 1.0 / tr) + a[4] * pw(pw(rhor - 1.0, 2.0), 0.5 / a[5]);
         let denom = pw(
             pw(pw(braced, 2.0), a[6]) + pw(pw(a[7] * (rhor - alpha), 2.0), a[8]),
@@ -1826,8 +1829,8 @@ impl Core {
         let tt = ((t - tc) / tc).abs();
         let a_chi = a_zeta / 0.7;
         let eta_b = (2.60 + 1.6 * tt) * 1e-5;
-        let dpdt = (2.18 - 0.12 / (17.8 * tt).exp()) * 1e5;
-        let x_t = 0.61 * rhoc + 16.5 * tt.ln();
+        let dpdt = (2.18 - 0.12 / (17.8 * tt).dexp()) * 1e5;
+        let x_t = 0.61 * rhoc + 16.5 * tt.dln();
         let dli = lambda * (k_b * t * t)
             / (6.0 * pi * eta_b * (zeta_0_plus * pw(tt, -nu) * (1.0 + a_zeta * pw(tt, delta))))
             * dpdt
@@ -1835,7 +1838,7 @@ impl Core {
             * gamma_0_plus
             * pw(tt, -gamma)
             * (1.0 + a_chi * pw(tt, delta));
-        let dlid = dli * (-36.0 * tt * tt).exp();
+        let dlid = dli * (-36.0 * tt * tt).dexp();
         if rho < 0.6 * rhoc {
             dlid * (x_t * x_t) / (x_t * x_t + pow_int(0.6 * rhoc - 0.96 * rhoc, 2))
                 * pow_int(rho, 2)
@@ -1904,7 +1907,7 @@ impl Core {
                 sum += lij * pow_int(1.0 / tbar - 1.0, i as i32) * pow_int(rhobar - 1.0, j as i32);
             }
         }
-        let l1 = (rhobar * sum).exp();
+        let l1 = (rhobar * sum).dexp();
         let (nu, big_gamma, gamma, xi_0, lambda_0, tr_bar, qd_bar, pi) = (
             0.630,
             177.8514,
@@ -1951,8 +1954,8 @@ impl Core {
             0.0
         } else {
             2.0 / (pi * y)
-                * (((1.0 - 1.0 / kappa) * y.atan() + y / kappa)
-                    - (1.0 - (-1.0 / (1.0 / y + y * y / 3.0 / rhobar / rhobar)).exp()))
+                * (((1.0 - 1.0 / kappa) * y.datan() + y / kappa)
+                    - (1.0 - (-1.0 / (1.0 / y + y * y / 3.0 / rhobar / rhobar)).dexp()))
         };
         let l2 = big_gamma * rhobar * cpbar * tbar / mubar * z;
         Ok((l0 * l1 + l2) * lambdastar)
@@ -1970,19 +1973,19 @@ impl Core {
             + a[5] * (tbar * tbar * tbar * tbar * tbar);
         let be = -2.506;
         let b = [-167.310, 483.656, -191.039, 73.0358, -7.57467];
-        let dl = b[0] * (1.0 - (be * rhobar).exp())
+        let dl = b[0] * (1.0 - (be * rhobar).dexp())
             + b[1] * rhobar
             + b[2] * pow2(rhobar)
             + b[3] * pow3(rhobar)
             + b[4] * pow4(rhobar);
-        let f1 = (0.144847 * tbar + -5.64493 * pow2(tbar)).exp();
-        let f2 = (-2.80000 * pow2(rhobar - 1.0)).exp()
-            - 0.080738543 * (-17.9430 * pow2(rhobar - 0.125698)).exp();
+        let f1 = (0.144847 * tbar + -5.64493 * pow2(tbar)).dexp();
+        let f2 = (-2.80000 * pow2(rhobar - 1.0)).dexp()
+            - 0.080738543 * (-17.9430 * pow2(rhobar - 0.125698)).dexp();
         let tau = tbar / ((tbar - 1.1).abs() + 1.1);
-        let f3 = 1.0 + (60.0 * (tau - 1.0) + 20.0).exp();
-        let f4 = 1.0 + (100.0 * (tau - 1.0) + 15.0).exp();
+        let f3 = 1.0 + (60.0 * (tau - 1.0) + 20.0).dexp();
+        let f4 = 1.0 + (100.0 * (tau - 1.0) + 15.0).dexp();
         let dlc = 35429.6 * f1 * f2 * (1.0 + pow2(f2) * (5000.0e6 * pow4(f1) / f3 + 3.5 * f2 / f4));
-        let dll = -741.112 * pw(f1, 1.2) * (1.0 - (-pw(rhobar / 2.5, 10.0)).exp());
+        let dll = -741.112 * pw(f1, 1.2) * (1.0 - (-pw(rhobar / 2.5, 10.0)).dexp());
         (lambda0 + dl + dlc + dll) * 0.742128e-3
     }
 
@@ -1995,10 +1998,10 @@ impl Core {
         let rhobar = self.rhomolar / 1000.0;
         let l_l = c2 * (rho_l * rho_l) / (rho_l - rhobar)
             * t.sqrt()
-            * (rhobar / (rho_l - rhobar) * dgstar / (ru * t)).exp();
+            * (rhobar / (rho_l - rhobar) * dgstar / (ru * t)).dexp();
         let chi = rhobar - rhocbar;
         let tau = t - tc;
-        let dlc = 4.0 * dmax / ((chi.exp() + (-chi).exp()) * (tau.exp() + (-tau).exp()));
+        let dlc = 4.0 * dmax / ((chi.dexp() + (-chi).dexp()) * (tau.dexp() + (-tau).dexp()));
         (pw((rho_l - rhobar) / rho_l, c1) * l_dg + pw(rhobar / rho_l, c1) * l_l + dlc) / 1e3
     }
 
@@ -2008,7 +2011,7 @@ impl Core {
         let rho = self.rhomolar * self.mm();
         let summer = 3.739232544 / t - 2.620316969e1 / t / t + 5.982252246e1 / t / t / t
             - 4.926397634e1 / t / t / t / t;
-        let lambda_0 = 2.7870034e-3 * pw(t, 7.034007057e-1) * summer.exp();
+        let lambda_0 = 2.7870034e-3 * pw(t, 7.034007057e-1) * summer.dexp();
         let c = [
             1.862970530e-4,
             -7.275964435e-7,
@@ -2027,7 +2030,7 @@ impl Core {
             + (c[7] + c[8] * pw(t, 1.0 / 3.0) + c[9] * pw(t, 2.0 / 3.0) + c[10] / t)
                 * rho
                 * rho
-                * (rho / rhoc).ln();
+                * (rho / rhoc).dln();
         let mut lambda_c = 0.0;
         if 3.5 < t && t < 12.0 {
             let (x0, e1, e2, beta, gamma, delta, rhoc_crit, tc, pc) = (
@@ -2077,7 +2080,7 @@ impl Core {
             };
             lambda_c = 3.4685233e-17 * 3.726229668 * k_tbar.sqrt() * pw(t, 2.0) / rho / eta
                 * pw(dpdt, 2.0)
-                * (-18.66 * pw(dt, 2.0) - 4.25 * pw(drho, 4.0)).exp();
+                * (-18.66 * pw(dt, 2.0) - 4.25 * pw(drho, 4.0)).dexp();
         }
         Ok(lambda_0 + lambda_e + lambda_c)
     }
@@ -2156,7 +2159,7 @@ impl Core {
         let tstar = 1.0 - 1.0 / tau;
         let rhostar = 1.0 - delta;
         let (f_t, f_rho, f_a) = (2.646, 2.678, -0.637);
-        let f = (-f_t * tstar.abs().sqrt() - f_rho * pow2(rhostar) - f_a * rhostar).exp();
+        let f = (-f_t * tstar.abs().sqrt() - f_rho * pow2(rhostar) - f_a * rhostar).dexp();
         let ar = *self.ar();
         let chi = if tstar.abs() < 0.03 {
             if rhostar.abs() < 1e-16 {

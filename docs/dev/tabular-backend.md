@@ -2,8 +2,9 @@
 
 Status: implemented in `crates/heos` (branch `eos/tabular`), not yet wired
 into core.  Decision (project owner): the tabular backend becomes the default
-real-fluid backend in 0.5.0; core switches through `PropertyBackend` /
-`PropertyState` (below).  HEOS stays available and bit-identical.
+real-fluid backend in 0.5.0; core plugs it in through its `EosState` /
+`EosSource` traits (below, and `docs/dev/fluid-model-api.md`).  HEOS stays
+available and unchanged.
 
 ## Why
 
@@ -14,37 +15,42 @@ tables answer the same (p, h) state with its partials in 0.3–1.1 µs.
 
 ## API for core
 
-```rust
-use openflume_heos::{Fluid, PropertyBackend, PropertyState, TabularFluid};
+Core's real-fluid model is `EosFluid<S: EosState>` (`RealFluid =
+EosFluid<HeosState>`, `crates/core/src/fluids/real_fluid/eos_state.rs`).
+`TabularState` and `TabularFluid` have exactly the method set — names,
+signatures, `HeosError` — of `HeosState` and `Fluid` that the traits
+describe, so the integration is two one-to-one impls in core (each method
+forwards to the inherent method of the same name):
 
-let fluid = Fluid::by_name("Nitrogen")?;
-let heos  = PropertyBackend::heos(fluid.clone());      // today's behaviour
-let tab   = PropertyBackend::tabular(&fluid)?;         // shared default tables
-let mut st: PropertyState = tab.new_state();           // per thread / pool slot
-st.update(InputPair::HmassP, h, p)?;
-st.first_partial_deriv(Param::Dmass, Param::P, Param::Hmass)?;
+```rust
+impl EosSource for TabularFluid {           // type Error = HeosError
+    fn load(name: &str) -> Result<Arc<Self>, HeosError> { TabularFluid::by_name(name) }
+    // p_critical, t_critical, t_min, t_max, t_triple, melting_temperature:
+    // TabularFluid's inherent methods (Fluid's values; melting_temperature
+    // already returns Option<Result<f64>>).
+}
+impl EosState for TabularState {            // type Source = TabularFluid
+    const BACKEND: PropertyBackend = PropertyBackend::Tabular;
+    fn new(source: Arc<TabularFluid>) -> Self { TabularState::new(source) }
+    // update, t, p, q, phase, rhomass, hmass, umass, smass, cpmass, cvmass,
+    // speed_sound, viscosity, conductivity, surface_tension,
+    // first_partial_deriv, first_saturation_deriv: inherent methods.
+}
 ```
 
-- `PropertyBackend` (`Heos(Arc<Fluid>)` | `Tabular(Arc<TabularFluid>)`):
-  cheap to clone, `fluid()`, `new_state()`.  `PropertyBackend::tabular`
-  uses `TabularFluid::shared(&fluid)`, a process-wide registry, so every
-  `RealFluid` of a fluid shares one lazily built table set.
-- `PropertyState` (`Heos(HeosState)` | `Tabular(TabularState)`) has the
-  methods core calls on `HeosState`, with identical signatures: `update`,
-  `t p q phase rhomolar rhomass molar_mass gas_constant tau delta`,
-  `hmass hmolar smass smolar umass umolar gibbsmolar cpmass cpmolar cvmass
-  cvmolar cp0mass speed_sound viscosity conductivity surface_tension`,
-  `first_partial_deriv second_partial_deriv first_saturation_deriv`,
-  `saturated_liquid_rhomolar saturated_vapor_rhomolar
-  helmholtz_derivatives melting_temperature melting_pressure fluid`.
-- The switch in core is mechanical: `pool.rs` stores a `PropertyBackend`
-  and calls `new_state()` (also in `replace_fresh` and `fresh_state_ph`);
-  `HeosState` in signatures becomes `PropertyState`; `pool.fluid()` becomes
-  `backend.fluid()` (the probe's `t_min`/`melting_line` reads stay on
-  `Fluid`).  The `Heos` variant forwards every call unchanged.
-- Diagnostics: `TabularFluid::stats()` (hits, fallbacks per
-  `FallbackReason`, tiles built / total, bytes, cell-check rejections),
-  `TabularState::last_fallback()` / `is_tabular()`.
+`TabularFluid::by_name` returns the process-wide shared tables
+(`TabularFluid::shared`), so every `EosFluid<TabularState>` of a fluid uses
+one lazily built table set.  `tests/tabular_smoke.rs` type-checks a mirror
+of both traits against `HeosState`/`Fluid` and `TabularState`/
+`TabularFluid` with identical forwarding impls, and runs a generic
+flash-and-read on both.  `TabularState` also has HEOS's remaining getters
+(`rhomolar`, `hmolar`, `smolar`, `umolar`, `gibbsmolar`, `cpmolar`,
+`cvmolar`, `cp0mass`, `tau`, `delta`, `second_partial_deriv`,
+`saturated_*_rhomolar`, `helmholtz_derivatives`, `melting_*`, `fluid`).
+
+Diagnostics: `TabularFluid::stats()` (hits, fallbacks per `FallbackReason`,
+tiles built / total, bytes, cell-check rejections), `reset_counters()`,
+`TabularState::last_fallback()` / `is_tabular()`.
 
 ## Design
 
@@ -141,8 +147,8 @@ are built in tiles of 16 × 16 cells (curves: 32 knots) behind `OnceLock`s on
 first touch.  Every node is computed on fresh HEOS states from its grid
 indices alone, and difference formulas depend only on global indices and
 node validity, so values are bit-identical regardless of build order or
-thread (tested).  Transcendentals go through `libm`
-(`tabular/math.rs`).  `TabularFluid: Send + Sync`; `TabularState` is per
+thread (tested).  Transcendentals go through `openflume_heos::math`
+(bit-identical across platforms).  `TabularFluid: Send + Sync`; `TabularState` is per
 thread, like `HeosState`.
 
 ## Measurements (native, Apple M-series, release)

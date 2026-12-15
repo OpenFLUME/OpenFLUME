@@ -138,14 +138,15 @@ temperature.
     zero time). Every Table-6 row is solved and reported.
   - **Chilldown-time results** ([report](../validation/chilldown-report.md)).
     Over the eighteen rows at three segments the mean absolute error is
-    20.1 % against 7.6 % for GFSSP (10.2 % against 8.3 % over the thirteen
+    19.8 % against 7.6 % for GFSSP (10.2 % against 8.3 % over the thirteen
     rows other than subcooled nitrogen; no row is flagged); at GFSSP's 30
-    segments the four subset cases are at 26.2 % against 5.6 %. Saturated
+    segments the four subset cases are at 25.1 % against 5.6 %. Saturated
     nitrogen at 30 segments is +8.1 %, the hydrogen cases are 16–17 % early,
-    and subcooled nitrogen is +64 % with two stalled steps. Subcooled nitrogen depends on the outlet pressure,
-    on GFSSP's unpublished exit restriction, and on last-digit differences in the
-    equation of state (the 0.4.1 implementation gave +62 % with one stalled step
-    at 30 segments; manual §8.4), and is not quoted as a prediction. The knee
+    and subcooled nitrogen is +60 % with one stalled step. Subcooled nitrogen depends on the outlet pressure,
+    on GFSSP's unpublished exit restriction, and is numerically chaotic: a
+    10⁻¹⁵ relative perturbation of the initial wall temperature moves its knee by
+    seconds, in the 0.4.1 implementation as in this one (0.4.1 gave +62 % with one
+    stalled step at 30 segments; manual §8.4). It is not quoted as a prediction. The knee
     uses one definition for model and data and each run starts from its
     measured initial wall temperature.
   - **Former acceptance band:** the 0.4.1 test suite gated the computed

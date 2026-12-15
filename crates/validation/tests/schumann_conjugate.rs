@@ -26,6 +26,8 @@
 //! The solver cases run the transient solver; the setup case and the builder
 //! golden run alongside.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::validate::validate_network;
@@ -167,7 +169,7 @@ fn check_order(series: &[(f64, f64)]) {
 fn observed_orders_recovers_the_exponent_of_a_power_law() {
     let series: Vec<(f64, f64)> = [0.1, 0.05, 0.025]
         .iter()
-        .map(|h: &f64| (*h, 3.0 * h.powf(1.3)))
+        .map(|h: &f64| (*h, 3.0 * h.dpowf(1.3)))
         .collect();
     for p in observed_orders(&series) {
         assert!((p - 1.3).abs() < 1e-12);

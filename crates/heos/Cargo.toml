@@ -21,13 +21,13 @@ include = [
 
 [features]
 default = []
-# Enables the exhaustive all-fluid comparison against the CoolProp reference
-# tables (tests/reference_all.rs).
+# Enables the exhaustive all-fluid comparisons against the CoolProp reference
+# tables (tests/reference_all.rs, tests/incomp_reference.rs).
 scientific = []
 
 [dependencies]
 thiserror = { workspace = true }
-libm = "0.2"
+libm = { workspace = true }
 
 [dev-dependencies]
 approx = { workspace = true }
@@ -39,9 +39,13 @@ name = "reference_all"
 required-features = ["scientific"]
 
 # Tabular backend against HEOS for the key fluids (builds most of their
-# tables; ~minutes).
+# tables; ~30 s on 4 threads).
 [[test]]
 name = "tabular_accuracy"
+required-features = ["scientific"]
+
+[[test]]
+name = "incomp_reference"
 required-features = ["scientific"]
 
 [[example]]

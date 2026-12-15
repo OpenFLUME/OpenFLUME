@@ -11,9 +11,9 @@
 //! triple point).  Every knot is a pure function of `k`.
 
 use super::hermite::Axis;
-use super::math;
 use super::sample::{self, NSAT, SAT_LOG};
 use crate::fluid::Fluid;
+use crate::math;
 use std::sync::{Arc, OnceLock};
 
 /// Step of the knot-slope differences in `ln p`.  Knot spacings are ≥ 1e-3,

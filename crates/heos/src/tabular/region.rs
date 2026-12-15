@@ -41,9 +41,9 @@
 use super::FallbackReason;
 use super::hermite::{Axis, AxisCell, CellWeights, NodeProp, Stretch, eval_2d};
 use super::line::{Line, LineKind};
-use super::math;
 use super::sample::{self, NPROP, P_MU, Trp};
 use crate::fluid::Fluid;
+use crate::math;
 use std::sync::{Arc, OnceLock};
 
 /// Cells per tile edge.  16 × 16 cells = 289 nodes (≈ 46 kB) per tile: small

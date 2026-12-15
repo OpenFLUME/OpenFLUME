@@ -10,18 +10,20 @@
 //! are physical sanity bars, independent of the EOS port's ~1e-12 agreement
 //! (see `real_fluid_golden.rs`).
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::fluids::{
-    FluidError, FluidModel, FluidPhase, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY, RealFluid,
-    RealFluidApi, SUPPORTED_REAL_FLUIDS, create_fluid_model,
+    FluidError, FluidModel, FluidModelExt, FluidPhase, GenCacheMap, LruMap,
+    PROPERTY_CACHE_CAPACITY, RealFluid, SUPPORTED_REAL_FLUIDS, create_fluid_model,
 };
 use openflume_core::perf::{get_perf_snapshot, set_perf_enabled};
 use openflume_core::schema::FluidModelKind;
 
 /// vitest `toBeCloseTo(expected, digits)`: `|a − b| < 10^−digits / 2`.
 fn close_to(got: f64, want: f64, digits: i32) -> bool {
-    (got - want).abs() < 10f64.powi(-digits) / 2.0
+    (got - want).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
 fn rel(a: f64, b: f64) -> f64 {
@@ -213,7 +215,7 @@ mod reporting_properties_ph {
     fn reads_the_full_property_set_in_single_phase() {
         let f = water();
         let p = 5e6;
-        let props = f.reporting_properties_ph(p, f.enthalpy(p, 300.0).unwrap());
+        let props = f.reporting_ph(p, f.enthalpy(p, 300.0).unwrap());
         // Subcooled water at 5 MPa, 300 K: u ≈ h − P/ρ, cp ≈ 4.17 kJ/(kg·K),
         // k ≈ 0.61 W/(m·K), a ≈ 1510 m/s, s ≈ 392 J/(kg·K).
         assert!(close_to(props.internal_energy.unwrap(), 112150.0, -1));
@@ -227,9 +229,9 @@ mod reporting_properties_ph {
     fn publishes_only_the_mixture_additive_properties_inside_the_dome() {
         let f = water();
         let p = 101325.0;
-        let sat = f.saturation_properties(p).unwrap();
+        let sat = f.saturation(p).unwrap();
         let h = 0.5 * (sat.hf + sat.hg);
-        let props = f.reporting_properties_ph(p, h);
+        let props = f.reporting_ph(p, h);
         // u and s are mass-weighted averages of the two phases, so they mean
         // something at x = 0.5; cp, cv, k and the sound speed do not.
         assert!(props.internal_energy.unwrap() > 0.0);
@@ -244,10 +246,10 @@ mod reporting_properties_ph {
     fn returns_nothing_rather_than_failing_for_an_impossible_state() {
         let f = water();
         let empty = openflume_core::fluids::ReportingPropertiesPH::default();
-        assert_eq!(f.reporting_properties_ph(f64::NAN, 1e5), empty);
-        assert_eq!(f.reporting_properties_ph(-1.0, 1e5), empty);
+        assert_eq!(f.reporting_ph(f64::NAN, 1e5), empty);
+        assert_eq!(f.reporting_ph(-1.0, 1e5), empty);
         // must not panic
-        let _ = f.reporting_properties_ph(1e5, 1e12);
+        let _ = f.reporting_ph(1e5, 1e12);
     }
 }
 
@@ -359,8 +361,8 @@ mod validation {
             openflume_core::schema::FluidParamValue::Text("Nitrogen".into()),
         );
         let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&params)).unwrap();
-        assert!(m.as_real().is_some());
-        assert_eq!(m.as_real().unwrap().fluid_name(), "Nitrogen");
+        assert!(m.metadata().name.is_some());
+        assert_eq!(m.metadata().name.unwrap(), "Nitrogen");
     }
 }
 
@@ -419,7 +421,7 @@ mod property_cache_bounding {
         let n = 3 * PROPERTY_CACHE_CAPACITY;
         for i in 0..n {
             let p = 1.2e5 + (9e5 * i as f64) / n as f64; // distinct exact doubles
-            f.saturation_properties(p).unwrap();
+            f.saturation(p).unwrap();
             f.surface_tension(p).unwrap();
         }
         let sizes = f.cache_sizes();
@@ -550,7 +552,7 @@ mod solver_level {
         let p1 = 10e6;
         let fluid = RealFluid::new("Nitrogen").unwrap();
         let (_, kappa) = n2_kappa(&fluid, p1, 300.0);
-        let r_crit = (2.0 / (kappa + 1.0)).powf(kappa / (kappa - 1.0));
+        let r_crit = (2.0 / (kappa + 1.0)).dpowf(kappa / (kappa - 1.0));
         let real = json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } });
         let hi = n2_orifice(real.clone(), p1 * r_crit * 0.8);
         let lo = n2_orifice(real, p1 * r_crit * 0.3);

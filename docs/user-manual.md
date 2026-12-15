@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../public/logo.svg" alt="OpenFLUME" width="320" />
+  <img src="./public/logo.svg" alt="OpenFLUME" width="320" />
 </p>
 
 # OpenFLUME, Version 0.5.0
@@ -2209,6 +2209,11 @@ supply its own transport through a custom convection expression; it then
 needs imposed flows, because components that read viscosity are rejected
 (the Shuttle radiator case of section 8.4 does this).
 
+`fluid.params.backend` selects the property backend of a real fluid. The
+only accepted value is `"heos"`, the `openflume-heos` Helmholtz-energy
+equations of state, and it is also the default when `backend` is absent. Any
+other value is a validation error.
+
 ## 5.5 Using the Core as a Library
 
 From Python, `pip install openflume` provides the same core with no Rust
@@ -3650,9 +3655,9 @@ All eighteen rows are solved at the 3-segment configuration, with the
 longitudinal inertia term of GFSSP's chilldown formulation (Cross et al. 2002,
 Eq. 17; without it the outlet flow is supersonic) and a K = 2 inlet restriction
 for the dewar valve and entrance (GFSSP's coefficient is not published; K = 1
-and 5 are the sensitivity). The mean absolute error is 20.1 % for OpenFLUME
-(signed mean +5.4 %, 5 of 18 late) against 7.6 % for GFSSP (+7.3 %, 16 late);
-the correlation of the two sets of errors is −0.04. Saturated nitrogen is early
+and 5 are the sensitivity). The mean absolute error is 19.8 % for OpenFLUME
+(signed mean +5.1 %, 5 of 18 late) against 7.6 % for GFSSP (+7.3 %, 16 late);
+the correlation of the two sets of errors is −0.03. Saturated nitrogen is early
 by 4–14 %, saturated hydrogen early by 6–20 %, subcooled hydrogen early by
 2–18 %, and subcooled nitrogen late by 29–57 % (see the caveat below); no row accepted unconverged
 steps, so none is flagged. Without the subcooled nitrogen rows the mean absolute
@@ -3660,33 +3665,37 @@ error is 10.2 % over 13 rows (GFSSP 8.3 %). The subcooled nitrogen time depends
 on when the outlet node turns liquid, which depends on the outlet pressure and
 on GFSSP's exit restriction, whose coefficient is not published; the outlet is
 at 101 325 Pa, and at the documented 12.05 psia the outlet node stays two-phase
-and the 61.74 psia knee moves from +49 % to +107 %. A representative subset
+and the 61.74 psia knee moves from +49 % to +100 %. A representative subset
 (saturated and subcooled LN₂ at 86.73 and 61.74 psia, saturated LH₂ at 74.97
 psia and subcooled LH₂ at 86.73 psia) is also solved at 6, 12 and 30 segments:
-its mean absolute error is 22.7 % at 3 segments and 26.2 % over the four cases
+its mean absolute error is 22.6 % at 3 segments and 25.1 % over the four cases
 at 30, against 5.6 % for GFSSP; saturated nitrogen at 30 segments is +8.1 %
 (GFSSP +7.7 %) and the hydrogen cases are 16–17 % early. The subcooled nitrogen
-solve at 30 segments is +64.4 % late (GFSSP +8.5 %) and accepts two stalled
-steps, so it is flagged. The digitized traces of the seven trusted runs show the
-station-4 knee 10 s early to 70 s late where both knees exist (6 segments) and
-the model's quench front 3–5.5 times broader than the measured one.
+solve at 30 segments is +60.0 % late (GFSSP +8.5 %) and accepts one stalled
+step, so it is flagged. The digitized traces of the seven trusted runs show the
+station-4 knee 10 s early to 57 s late where both knees exist (6 segments) and
+the model's quench front 3–4.3 times broader than the measured one.
 
 **Caveat on the subcooled liquid-nitrogen rows.** Treat these rows as
 sensitive, not as point values, and do not read them as agreement. They depend
-on the unpublished exit restriction described above, and they also depend on the
-last digits of the equation of state: the outlet wall sits on a film-boiling
-shelf at near-zero quality until the outlet node turns liquid, a handoff at which
-a difference of order 10⁻¹² between two property implementations is amplified to
-order one. The 0.4.1 TypeScript implementation (with `coolprop-wasm`) reported
-+48.6 % at 3 segments, +61.6 % at 30 segments (one stalled step) and +174 % at the
-12.05 psia outlet; the Rust implementation reports +49.1 %, +64.4 % (two stalled
-steps) and +107 %. Given an identical configuration, the two solvers agree to
-10⁻¹⁴–10⁻¹² relative with identical Newton counts until about 150–180 s, after
-which they follow different branches (the knee of the 3-segment, 5 s case is at
-192.06 s in one and 192.40 s in the other, and it moves by 7.6 s when the initial
-wall temperature changes by 0.025 K). Saturated nitrogen and all hydrogen rows
-agree between the two to within 0.1 percentage point. The report's own text on
-these rows may change when the planned sensitivity study of the shelf is added.
+on the unpublished exit restriction described above, and they are numerically
+chaotic. The outlet wall sits on a film-boiling shelf at near-zero quality until
+the outlet node turns liquid. At that handoff a round-off-level choice between
+unsettled outer iterates puts the solve on one of several branches. The
+sensitivity belongs to the solver, the TypeScript one included: a relative
+perturbation of 10⁻¹⁵ to 10⁻⁴ of the initial wall temperature spreads the
+3-segment knee by a standard deviation of 6–19 s in either implementation. The
+0.4.1 TypeScript implementation reported +48.6 % at 3 segments, +61.6 % at 30
+segments (one stalled step) and +174 % at the 12.05 psia outlet. The Rust
+implementation reports +48.8 %, +60.0 % (one stalled step) and +100 %. Both are
+draws from the same spread: the two ensembles show no detectable difference
+(two-sample KS, p ≥ 0.89), although equivalence within ±0.8 s is not shown. The
+report's section "Numerical reproducibility of the subcooled-LN₂ rows" and
+[Chilldown changes in the Rust port](validation/chilldown-port-changes.md) give
+the details. Saturated nitrogen and saturated hydrogen rows agree between the two
+implementations to the printed digit, and so does subcooled hydrogen except one
+6-segment cell (86.73 psia, −16.8 % → −18.6 %), which is branch-sensitive in the
+same way.
 
 The [choked-flow report](validation/choked-flow-report.md) compares the
 restriction closures with 326 nozzle and 26 sharp-edged-orifice measurements of

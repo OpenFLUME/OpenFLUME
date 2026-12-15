@@ -3,6 +3,7 @@
 //! known curve.  No experimental data is used in the synthetic cases; corpus
 //! integrity is covered by `nbs_trace_corpus.rs`.
 
+use openflume_core::math::DetMath;
 use openflume_validation::nbs_chilldown::Station;
 use openflume_validation::nbs_trace_corpus::{get_trace_run, nbs_trace_runs};
 use openflume_validation::trace_objectives::*;
@@ -43,7 +44,7 @@ fn data_trace(station: Station, tr: &TraceSample, weight: f64, cold: bool) -> Da
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }

@@ -9,7 +9,7 @@
 
 mod support;
 
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModelExt, RealFluid};
 use openflume_core::schema::{NetworkConfig, SteadyResult};
 use serde_json::{Value, json};
 

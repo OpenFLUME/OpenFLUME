@@ -10,6 +10,7 @@
 //! numerical model-error value (RMSE/knee errors of a real solve change
 //! legitimately when the model improves).
 
+use openflume_core::math::DetMath;
 use openflume_validation::nbs_chilldown::{NBS_CHILLDOWN_RIG, Station};
 use openflume_validation::nbs_trace_corpus::{get_trace_run, nbs_trusted_trace_runs};
 use openflume_validation::trace_baseline::*;
@@ -17,7 +18,7 @@ use openflume_validation::trace_objectives::{StationTraceRef, TraceSample};
 
 fn close(a: f64, b: f64, digits: i32) {
     assert!(
-        (a - b).abs() < 10f64.powi(-digits) / 2.0,
+        (a - b).abs() < 10f64.dpowi(-digits) / 2.0,
         "{a} vs {b} (digits {digits})"
     );
 }

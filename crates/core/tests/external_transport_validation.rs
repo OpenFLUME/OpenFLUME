@@ -10,6 +10,7 @@
 //! correlation-level cases live in `external_transport.rs`.
 
 use openflume_core::config::decode_network_config;
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::validate::validate_network;
 use serde_json::{Value, json};
 

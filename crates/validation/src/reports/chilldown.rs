@@ -8,9 +8,10 @@
 //! metric is computed from the stored histories.  `CHILLDOWN_CACHE=<file>` is
 //! not supported (the solves are fast enough to repeat).
 
+use openflume_core::math::DetMath;
 use std::collections::{BTreeMap, HashMap};
 
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use serde::Serialize;
 
 use super::charts::{Legend, LineChart, MarkerShape, Mode, Series, colors as C};
@@ -116,8 +117,8 @@ fn pearson(a: &[f64], b: &[f64]) -> f64 {
     let (mut sab, mut saa, mut sbb) = (0.0, 0.0, 0.0);
     for i in 0..a.len() {
         sab += (a[i] - ma) * (b[i] - mb);
-        saa += (a[i] - ma).powi(2);
-        sbb += (b[i] - mb).powi(2);
+        saa += (a[i] - ma).dpowi(2);
+        sbb += (b[i] - mb).dpowi(2);
     }
     sab / (saa * sbb).sqrt()
 }
@@ -1699,7 +1700,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             end_s: o.times_s[n - 1],
         })
     };
-    let line_area = (std::f64::consts::PI / 4.0) * 0.015875f64.powi(2);
+    let line_area = (std::f64::consts::PI / 4.0) * 0.015875f64.dpowi(2);
     let mach_of = |o: &SolveOut| -> Option<(f64, Option<f64>, Option<f64>)> {
         let d = o.diag.as_ref()?;
         if !usable(o) {

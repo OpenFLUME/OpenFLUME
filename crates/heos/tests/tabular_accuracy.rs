@@ -63,7 +63,7 @@ impl Rng {
         (self.0 >> 11) as f64 / (1u64 << 53) as f64
     }
     fn log_uniform(&mut self, a: f64, b: f64) -> f64 {
-        a * (b / a).powf(self.next())
+        a * openflume_heos::math::pow(b / a, self.next())
     }
 }
 
@@ -323,7 +323,7 @@ fn run_fluid(name: &str) -> Report {
     for i in 0..60 {
         let p = rng.log_uniform(pb_lo, pb_hi);
         let w = h_bh - h_bl;
-        let d = w * 10f64.powf(-6.0 + 4.0 * rng.next());
+        let d = w * openflume_heos::math::pow(10.0, -6.0 + 4.0 * rng.next());
         let h = if i % 2 == 0 { h_bl - d } else { h_bh + d };
         check_single(&tab, &f, p, h, &mut rep, i % 3 == 0);
         let inside = if i % 2 == 0 { h_bl + d } else { h_bh - d };
@@ -346,7 +346,7 @@ fn run_fluid(name: &str) -> Report {
         let hl = s.hmass().unwrap();
         s.update(InputPair::PQ, p, 1.0).unwrap();
         let hv = s.hmass().unwrap();
-        let d = (hv - hl) * 10f64.powf(-12.0 + 11.0 * rng.next());
+        let d = (hv - hl) * openflume_heos::math::pow(10.0, -12.0 + 11.0 * rng.next());
         let h = match i % 4 {
             0 => hl - d,
             1 => hv + d,

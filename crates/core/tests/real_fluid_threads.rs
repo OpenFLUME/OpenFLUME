@@ -12,10 +12,11 @@
 //! * the opt-in perf counters are per thread: a profiled thread sees its own
 //!   calls only.
 
+use openflume_core::math::DetMath;
 use std::sync::Arc;
 use std::thread;
 
-use openflume_core::fluids::{FluidModel, PHDerivatives, PHState, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, PHDerivatives, PHState, RealFluid};
 use openflume_core::perf::{get_perf_snapshot, set_perf_enabled};
 use openflume_heos::{HeosState, InputPair};
 
@@ -37,12 +38,12 @@ fn a_reused_heos_state_flashes_bit_identically_to_a_fresh_one() {
         let mut reused = HeosState::by_name(name).unwrap();
         let probe = RealFluid::new(name).unwrap();
         let (pc, tc) = (probe.critical_pressure(), probe.critical_temperature());
-        let l = probe.limits();
+        let l = probe.limits().unwrap();
         let mut rng = Lcg(0x9E37_79B9_7F4A_7C15);
         let mut compared = 0;
         for i in 0..4000 {
             let p = (l.pmin * 1.5)
-                * (pc / (l.pmin * 1.5)).powf(rng.next())
+                * (pc / (l.pmin * 1.5)).dpowf(rng.next())
                 * (1.0 + 0.5 * (i % 3) as f64 / 3.0);
             let t = l.tmin * 1.05 + (tc * 2.5 - l.tmin * 1.05) * rng.next();
             let (pair, a, b) = match i % 4 {
@@ -88,11 +89,11 @@ type Row = (PHState, PHDerivatives, f64);
 
 fn workload(f: &RealFluid, k: usize) -> Vec<Row> {
     let (p0, p1) = (1.0e6, 2.5e6);
-    let sat = f.saturation_properties(p0).unwrap();
+    let sat = f.saturation(p0).unwrap();
     let mut out = Vec::new();
     for i in 0..300 {
         let p = p0 + (p1 - p0) * ((i * 7 + k) % 100) as f64 / 100.0;
-        let s = f.saturation_properties(p).unwrap();
+        let s = f.saturation(p).unwrap();
         let h = match i % 4 {
             0 => s.hf - 5e3 - 10.0 * i as f64,
             1 => s.hf + 0.3 * (s.hg - s.hf),

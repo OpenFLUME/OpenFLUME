@@ -4,6 +4,7 @@
 
 use crate::capillary::CapillaryNetworkSnapshot;
 use crate::components::{ComponentSnapshot, interpolate_schedule};
+use crate::fluids::FluidModelExt;
 use crate::schema::{
     BranchComponent as BranchSpec, ConductionK, ConductorType, NodeKind, ResolvedNetworkConfig,
     SolidKind, SolidPropertySpec,
@@ -90,17 +91,13 @@ pub fn apply_boundary_conditions(
                 v[i] = Some(ph.phase);
             }
         } else {
-            let rho = fluid.density(p, temp)?;
-            let mu = fluid.viscosity(p, temp)?;
+            let pt = fluid.state_pt(p, temp)?;
             state.node_p[i] = p;
             state.node_t[i] = temp;
-            state.node_rho[i] = rho;
-            state.node_mu[i] = mu;
-            if state.node_h.is_some() {
-                let h = fluid.enthalpy_pt(p, temp)?;
-                if let Some(v) = state.node_h.as_mut() {
-                    v[i] = h;
-                }
+            state.node_rho[i] = pt.rho;
+            state.node_mu[i] = pt.mu;
+            if let Some(v) = state.node_h.as_mut() {
+                v[i] = pt.h;
             }
         }
     }

@@ -1,5 +1,7 @@
 //! Port of `speciesTransport.test.ts`: species transport without reactions.
 
+use openflume_core::math::DetMath;
+
 mod support;
 
 use openflume_core::components::Orifice;
@@ -98,7 +100,7 @@ fn transient_species_residence_time_step_change_inlet_gives_exponential_within_1
         ],
         "branches": [orif("o1", "in", "tank", a), orif("o2", "tank", "out", a)]
     }));
-    let analytical = |tt: f64| 1.0 + (0.5 - 1.0) * (-tt / tau).exp();
+    let analytical = |tt: f64| 1.0 + (0.5 - 1.0) * (-tt / tau).dexp();
     let y = &res.nodes["tank"].mass_fractions.as_ref().unwrap()["N2"];
     let i1 = js_round(tau / dt) as usize;
     let i3 = js_round(3.0 * tau / dt) as usize;

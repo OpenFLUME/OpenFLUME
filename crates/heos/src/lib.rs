@@ -12,9 +12,12 @@
 //! `master` head when it was published (see `data/README.md`).
 //! Mixtures and the cubic/PC-SAFT backends are out of scope.  [`tabular`]
 //! adds lazily built bicubic tables over HEOS (CoolProp `BICUBIC&HEOS` in
-//! intent; design in `docs/dev/tabular-backend.md`), and
-//! [`PropertyBackend`] / [`PropertyState`] select HEOS or the tables per
-//! fluid behind `HeosState`'s method set.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
+//! intent; design in `docs/dev/tabular-backend.md`); its [`TabularState`]
+//! / [`TabularFluid`] have exactly the method set of [`HeosState`] /
+//! [`Fluid`] that core's `EosState` / `EosSource` traits describe.  CoolProp's incompressible backend
+//! (`INCOMP`: secondary coolants, heat-transfer oils, aqueous glycols and
+//! brines) is ported separately as [`IncompFluid`], with its library
+//! embedded in `data/incomp.bin`.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
 //! binary (`data/fluids.bin`, packed by `tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`).
 //!
 //! # API
@@ -49,19 +52,21 @@
 //! # Numerics
 //!
 //! Floating-point evaluation mirrors the C++ (same operation order, `powf`
-//! where CoolProp calls `pow`).  Remaining differences come from libm
-//! (`exp`, `ln`, `powf` may differ from the reference platform by an ulp) and
-//! are amplified only where CoolProp's own iterations are ill-conditioned;
-//! see the tolerances documented in `tests/common/mod.rs`.
+//! where CoolProp calls `pow`).  Elementary functions come from [`math`]
+//! (the pinned `libm` crate), so results are bit-identical on every
+//! platform; they may still differ from the reference build's libm by an
+//! ulp, which is amplified only where CoolProp's own iterations are
+//! ill-conditioned; see the tolerances documented in `tests/common/mod.rs`.
 
 mod ancillary;
-mod backend;
 mod core;
 mod data;
 mod error;
 mod flash;
 mod fluid;
 mod helmholtz;
+mod incomp;
+pub mod math;
 mod numerics;
 mod state;
 mod superancillary;
@@ -70,12 +75,15 @@ mod transport;
 mod vle;
 
 pub use crate::ancillary::MeltingLine;
-pub use crate::backend::{PropertyBackend, PropertyState};
 pub use crate::core::{Param, Phase};
 pub use crate::error::{HeosError, Result};
 pub use crate::fluid::{
     CatalogueEntry, Fluid, SimpleState, TransportFlag, canonical_name, catalogue,
 };
 pub use crate::helmholtz::HelmholtzDerivatives;
+pub use crate::incomp::{
+    FractionBasis, INCOMP_P_REF, INCOMP_T_REF, IncompCatalogueEntry, IncompError, IncompFluid,
+    IncompPartials, IncompProps, IncompResult, incomp_catalogue, parse_incomp_name,
+};
 pub use crate::state::{HeosState, InputPair};
 pub use crate::tabular::{FallbackReason, TabularConfig, TabularFluid, TabularState, TabularStats};
