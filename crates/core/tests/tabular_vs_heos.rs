@@ -201,6 +201,65 @@ macro_rules! case {
     };
 }
 
+/// Every case below, as `kind/id`.
+const CASES: &[&str] = &[
+    "examples/spacecraft-radiator-panel-ammonia-loop-heat-pipe",
+    "examples/cryogenic-line-cooldown",
+    "examples/extension-cryo-tank-vent-control-transient",
+    "examples/lh2-tank-no-vent-fill",
+    "builders/chilldown2p-default",
+    "builders/chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
+    "builders/chilldown2p-n3-l60.96-p0.4257e6-dt10-end300",
+    "builders/chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
+    "builders/chilldown2p-n3-lh2-darr-hartwig-p74.97psia-dt5-end150",
+    "builders/chilldown2p-n2-l6-ttwf-dt2.5-end5",
+    "builders/chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5",
+    "builders/chilldown2p-nbs-subLN2-P61.74-flow-n3-end60",
+    "builders/chilldown2p-nbs-subLN2-P74.97-flow-n3-end100",
+    "builders/chilldown2p-nbs-satLN2-P86.73-flow-n3-end60",
+    "builders/chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60",
+    "builders/cryogenic-line-chilldown-two-phase",
+    "builders/nitrous-oxide-cavitating-venturi",
+    "builders/nitrous-oxide-cavitating-venturi-steady",
+];
+
+/// The tier covers exactly the shipped examples and golden builders that use
+/// a real fluid (default or named): a new one must get a case here, and the
+/// others (analytic fluids, INCOMP coolants such as `glycol-coolant-loop`)
+/// are skipped, because the backend choice does not reach them.
+#[test]
+fn every_real_fluid_example_and_builder_has_a_case() {
+    use openflume_core::fluid_assignment::network_uses_real_fluid;
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut real = Vec::new();
+    for (kind, dir) in [
+        ("examples", root.join("../../examples")),
+        ("builders", root.join("tests/golden/builders")),
+    ] {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "fn") {
+                continue;
+            }
+            let id = path.file_stem().unwrap().to_str().unwrap().to_string();
+            let parsed = openflume_core::text::parse_text(&std::fs::read_to_string(&path).unwrap());
+            let config = parsed
+                .config
+                .unwrap_or_else(|| panic!("{id}: {:?}", parsed.errors));
+            if network_uses_real_fluid(&config) {
+                real.push(format!("{kind}/{id}"));
+            }
+        }
+    }
+    real.sort();
+    let mut cases: Vec<String> = CASES.iter().map(|s| s.to_string()).collect();
+    cases.sort();
+    assert_eq!(
+        real, cases,
+        "real-fluid examples/builders vs the cases of this tier"
+    );
+}
+
 // ── examples ────────────────────────────────────────────────────────────
 // Measured 3.8e-8 (.conductors.ax6.heatFlux); 1 → 1 iterations.
 case!(

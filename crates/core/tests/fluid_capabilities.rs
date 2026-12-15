@@ -198,7 +198,7 @@ fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_tabular() {
     let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
     assert_eq!(m.metadata().backend, PropertyBackend::Tabular);
     assert_eq!(m.metadata().name.unwrap(), "Nitrogen");
-    for bad in ["tabular-typo", "Tabular", "HEOS", "analytic"] {
+    for bad in ["tabular-typo", "Tabular", "HEOS", "analytic", "incomp"] {
         p.insert("backend".to_string(), FluidParamValue::Text(bad.into()));
         let err = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap_err();
         assert!(
