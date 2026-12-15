@@ -36,6 +36,9 @@ pub(crate) enum LineKind {
     TLowerScaled(f64),
     /// Mass enthalpy along a fixed temperature.
     Isotherm(f64),
+    /// Mass enthalpy along a fixed temperature, gas phase imposed (below
+    /// the triple pressure, see [`sample::flash_pt_gas`]).
+    GasIsotherm(f64),
 }
 
 impl LineKind {
@@ -63,6 +66,9 @@ impl LineKind {
                 sample::flash_pt(fluid, p, t).ok().map(|(_, h)| vec![h])
             }
             LineKind::Isotherm(t) => sample::flash_pt(fluid, p, t).ok().map(|(_, h)| vec![h]),
+            LineKind::GasIsotherm(t) => {
+                sample::flash_pt_gas(fluid, p, t).ok().map(|(_, h)| vec![h])
+            }
         }
         .filter(|v| v.iter().all(|x| !x.is_infinite()))
     }
@@ -71,7 +77,7 @@ impl LineKind {
         match *self {
             LineKind::TLower => sample::t_lower(fluid, p).ok(),
             LineKind::TLowerScaled(r) => sample::t_lower(fluid, p).ok().map(|t| r * t),
-            LineKind::Isotherm(t) => Some(t),
+            LineKind::Isotherm(t) | LineKind::GasIsotherm(t) => Some(t),
             LineKind::Sat { .. } => None,
         }
     }

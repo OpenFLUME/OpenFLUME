@@ -295,6 +295,7 @@ impl Region {
                     let (l, v) = sample::flash_sat(fluid, p).ok()?;
                     Some(if comp == sample::S_HV { v } else { l })
                 }
+                LineKind::GasIsotherm(t) => sample::flash_pt_gas(fluid, p, t).ok().map(|(s, _)| s),
                 _ => {
                     let t = kind.temperature(fluid, p)?;
                     sample::flash_pt(fluid, p, t).ok().map(|(s, _)| s)

@@ -79,6 +79,27 @@ pub(crate) fn flash_pt(fluid: &Arc<Fluid>, p: f64, t: f64) -> Result<(Trp, f64)>
     ))
 }
 
+/// PT flash with the gas phase imposed, for states below the triple
+/// pressure.  HEOS's unconstrained PT flash rejects every (p < p_triple, T)
+/// input of fluids whose melting line starts at the triple point (the
+/// melting check runs first and has no curve there), while its own HmassP
+/// flash solves those states as an imposed-phase gas; this is the same
+/// evaluation.
+pub(crate) fn flash_pt_gas(fluid: &Arc<Fluid>, p: f64, t: f64) -> Result<(Trp, f64)> {
+    let mut s = HeosState::new(fluid.clone());
+    s.core.specify_phase(Phase::Gas);
+    s.update(InputPair::PT, p, t)?;
+    let h = s.hmass()?;
+    Ok((
+        Trp {
+            t: s.core.t,
+            rhomolar: s.core.rhomolar,
+            p: s.core.p,
+        },
+        h,
+    ))
+}
+
 /// Saturated liquid and vapour states at `p` from HEOS's PQ flash (one flash
 /// positions both).
 pub(crate) fn flash_sat(fluid: &Arc<Fluid>, p: f64) -> Result<(Trp, Trp)> {

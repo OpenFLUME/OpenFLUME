@@ -71,6 +71,14 @@ const PT_SAT_BAND: f64 = 4e-6;
 /// therefore left to HEOS.
 const PSEUDO_PT_BAND: f64 = 0.03;
 
+/// For pseudo-pure fluids HEOS classifies (p, h) and (p, u) states first
+/// with its h / h_lv ancillaries (± their stated maximum error) and only
+/// then with the PQ-flash saturation states the table stores, so its
+/// verdict can differ from the stored bubble/dew enthalpies by up to ~1e-3
+/// latent heats (measured for Air: 9.1e-4).  States within 1 % of a latent
+/// heat of either line are left to HEOS.
+const PSEUDO_PH_BAND: f64 = 0.01;
+
 /// The vapour region below the triple point starts 1 mK above
 /// `max(T_min, T_triple)`: HEOS refuses (p < p_triple, T ≤ that limit), so
 /// the bounding isotherm must be strictly above it.
@@ -202,7 +210,8 @@ pub enum FallbackReason {
     /// computed by HEOS.
     InvalidCell,
     /// A (p, T) input within the saturation-curve band (HEOS decides, and
-    /// rejects states on the curve).
+    /// rejects states on the curve), or a pseudo-pure (p, h) / (p, u)
+    /// input within 1 % of a latent heat of the bubble or dew line.
     PhaseBoundary,
     /// An input pair the tables do not serve.
     UnsupportedInput,
@@ -423,8 +432,8 @@ impl TabularFluid {
             let (ncols, ax) = strip_grid(x0, x1, cfg.dlnp_subtriple, 1, 0.0);
             let t_gas = fluid.t_min().max(fluid.t_triple()) + SUBTRIPLE_T_OFFSET;
             let lo = lines.len();
-            lines.push(Line::new(LineKind::Isotherm(t_gas), ax, 1, ncols + 1));
-            lines.push(Line::new(LineKind::Isotherm(tmax), ax, 1, ncols + 1));
+            lines.push(Line::new(LineKind::GasIsotherm(t_gas), ax, 1, ncols + 1));
+            lines.push(Line::new(LineKind::GasIsotherm(tmax), ax, 1, ncols + 1));
             regions.push(Region::new(
                 line_bound(lo, 0, 1),
                 line_bound(lo + 1, 0, 1),
@@ -1002,6 +1011,9 @@ impl TabularFluid {
                 let sat = self.sat_eval(x)?;
                 let (hl, hv) = (sat.v[S_HL], sat.v[S_HV]);
                 let q = (h - hl) / (hv - hl);
+                if !self.pure && (q.abs() < PSEUDO_PH_BAND || (q - 1.0).abs() < PSEUDO_PH_BAND) {
+                    return Err(FallbackReason::PhaseBoundary);
+                }
                 if q < -Q_WINDOW {
                     self.single(strip.regions[0], x, p, h, Some(&sat))
                 } else if q > 1.0 + Q_WINDOW {
@@ -1258,6 +1270,11 @@ impl TabularFluid {
                         let ul = s.v[S_HL] - p / s.v[S_RL];
                         let uv = s.v[S_HV] - p / s.v[S_RV];
                         let q = (u - ul) / (uv - ul);
+                        if !self.pure
+                            && (q.abs() < PSEUDO_PH_BAND || (q - 1.0).abs() < PSEUDO_PH_BAND)
+                        {
+                            return Err(FallbackReason::PhaseBoundary);
+                        }
                         if q < -Q_WINDOW {
                             strip.regions[0]
                         } else if q > 1.0 + Q_WINDOW {
@@ -1329,6 +1346,12 @@ impl TabularFluid {
     /// (p, T) lookup: Newton on the enthalpy through the (p, h) table.
     pub(crate) fn lookup_pt(&self, p: f64, t: f64) -> std::result::Result<Point, FallbackReason> {
         if !(t.is_finite() && t > 0.0) {
+            return Err(FallbackReason::OutOfRange);
+        }
+        // Below the triple pressure HEOS's PT flash refuses many fluids'
+        // states (see `sample::flash_pt_gas`); the table must not answer
+        // where HEOS raises, so HEOS decides.
+        if self.strip(p)?.kind == StripKind::SubTriple {
             return Err(FallbackReason::OutOfRange);
         }
         self.inverse(p, Target::LnT(math::ln(t)), Some(t))
