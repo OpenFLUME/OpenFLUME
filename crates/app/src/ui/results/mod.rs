@@ -608,13 +608,26 @@ fn run_summary(ui: &mut Ui, store: &Store, result: &SolveOutput, config: &Networ
     ui.horizontal_wrapped(|ui| {
         fact(ui, "Mode", config.settings.mode_str(), None);
         let (converged, extra): (bool, Vec<(String, String)>) = match result {
-            SolveOutput::Steady(s) => (
-                s.converged,
-                vec![
+            SolveOutput::Steady(s) => {
+                let mut v = vec![
                     ("Iterations".into(), s.iterations.to_string()),
                     ("Residual".into(), to_exponential(s.residual, 2)),
-                ],
-            ),
+                ];
+                // Worst of the global and per-node closure, relative to the
+                // network's energy throughput.
+                if let Some(c) = &s.energy_closure {
+                    v.push((
+                        "Energy closure".into(),
+                        format!(
+                            "{} of {} W (worst {})",
+                            to_exponential(c.global_relative.max(c.worst_node_relative), 2),
+                            to_exponential(c.scale_w, 2),
+                            c.worst_node.as_deref().unwrap_or("—")
+                        ),
+                    ));
+                }
+                (s.converged, v)
+            }
             SolveOutput::Transient(t) => {
                 let mut v = vec![("Steps".into(), t.times.len().to_string())];
                 if let Some(s) = &t.stats {
