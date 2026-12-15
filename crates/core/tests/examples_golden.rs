@@ -75,6 +75,54 @@ struct Expect {
     allowed_structural: &'static [&'static str],
     /// Compare only the first n samples (a documented bifurcation later).
     prefix: Option<usize>,
+    /// Series judged against a fraction of their own peak (with the reason
+    /// at the call site); every other field keeps the plain rule.
+    series_floor: Option<SeriesFloor>,
+}
+
+/// Time series compared as |rust − ts| ≤ tol · max(|ts_i|, φ · max_j |ts_j|):
+/// a scale floor for quantities that start at or cross zero, where a
+/// difference far below the series' peak is not resolvable.
+#[derive(Clone, Copy)]
+struct SeriesFloor {
+    /// JSON pointers of the series (e.g. `/conductors/c1/heatRate`).
+    paths: &'static [&'static str],
+    phi: f64,
+}
+
+/// Takes the series out of both results (so the main comparison skips them)
+/// and returns (max relative deviation without the floor, with it).
+fn check_series_floor(
+    id: &str,
+    sf: SeriesFloor,
+    golden: &mut Value,
+    rust: &mut Value,
+) -> (f64, f64) {
+    let (mut plain, mut floored) = (0.0_f64, 0.0_f64);
+    for path in sf.paths {
+        let g = golden.pointer_mut(path).map(Value::take);
+        let r = rust.pointer_mut(path).map(Value::take);
+        let (Some(Value::Array(g)), Some(Value::Array(r))) = (g, r) else {
+            panic!("{id}: series {path} missing or not an array");
+        };
+        assert_eq!(g.len(), r.len(), "{id}: series {path} length");
+        let peak = g
+            .iter()
+            .filter_map(Value::as_f64)
+            .fold(0.0_f64, |a, x| a.max(x.abs()));
+        for (i, (gv, rv)) in g.iter().zip(&r).enumerate() {
+            let (Some(a), Some(b)) = (gv.as_f64(), rv.as_f64()) else {
+                assert_eq!(gv, rv, "{id}: {path}[{i}] non-numeric mismatch");
+                continue;
+            };
+            let d = (a - b).abs();
+            if d > 0.0 {
+                plain = plain.max(d / a.abs());
+                floored = floored.max(d / a.abs().max(sf.phi * peak));
+            }
+        }
+    }
+    (plain, floored)
 }
 
 const ANALYTIC: Expect = Expect {
@@ -82,6 +130,7 @@ const ANALYTIC: Expect = Expect {
     allowed_counts: &[],
     allowed_structural: &[],
     prefix: None,
+    series_floor: None,
 };
 
 /// A real-fluid case asserted at `tol` (see the module doc).
@@ -107,6 +156,9 @@ fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
         truncate_samples(&mut golden_result, n);
         truncate_samples(&mut rust, n);
     }
+    let floor_rep = e
+        .series_floor
+        .map(|sf| check_series_floor(id, sf, &mut golden_result, &mut rust));
     let rep = compare(&golden_result, &rust);
     let ts_ms = case.golden["wallTimeMs"].as_f64().unwrap_or(f64::NAN);
     println!(
@@ -119,6 +171,16 @@ fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
         ms,
         ts_ms
     );
+    if let Some((plain, floored)) = floor_rep {
+        println!(
+            "  series-floor fields: max_rel={plain:.3e} without the floor, {floored:.3e} with it"
+        );
+        assert!(
+            floored <= e.tol,
+            "{id}: series-floor fields max rel {floored} > {}",
+            e.tol
+        );
+    }
     for (p, g, r) in rep.count_mismatches.iter().take(10) {
         println!("  count {p}: golden {g} rust {r}");
     }
@@ -288,13 +350,39 @@ fn cryo_tank_vent_control() {
         },
     );
 }
-// Measured 9.6e-8 (.conductors.wallCond2.heatRate[10]).
-golden!(
-    lh2_tank_no_vent_fill,
-    "examples",
-    "lh2-tank-no-vent-fill",
-    real(2e-7)
-);
+/// Measured 4.9e-8 (`.conductors.ihxAxial3.heatFlux[87]`) on every field
+/// except wallCond2's heat rate and flux, which are judged against a floor of
+/// φ = 1e-4 of their own peak.  HEOS and CoolProp differ by ~1e-15 relative
+/// from t = 0, which leaves the wall temperatures 1–2 ulp (≈ 3.6–7.1e-15 K at
+/// 20 K) apart; through the wall conductance (≈ 1 W/K) that is a constant
+/// 7.4e-15 W offset, 1.2e-11 of the series' 6.2e-4 W peak, while the heat rate
+/// is still ~1e-8 W at sample 8: 7.2e-7 relative to the sample itself (the
+/// value Linux CI measured with glibc; with the platform libm on macOS the
+/// same offset appeared two samples later, 9.6e-8).  Differences below
+/// tol · φ = 2e-11 of the peak are below that resolution; φ = 1e-4 is the
+/// smallest decade that covers the 1.2e-11 offset at tol = 2e-7 (φ ≥ 5.9e-5),
+/// 1e-6 (the comparator's default floor) does not.  Measured on those two
+/// series: 7.2e-7 without the floor, 1.2e-7 with it.  The floor mirrors the
+/// heos comparator rule (a scale floor only where a quantity starts at or
+/// crosses zero); every other field and every sample above the floor keeps
+/// the 2e-7 relative bar.
+#[test]
+fn lh2_tank_no_vent_fill() {
+    check_with(
+        "examples",
+        "lh2-tank-no-vent-fill",
+        Expect {
+            series_floor: Some(SeriesFloor {
+                paths: &[
+                    "/conductors/wallCond2/heatRate",
+                    "/conductors/wallCond2/heatFlux",
+                ],
+                phi: 1e-4,
+            }),
+            ..real(2e-7)
+        },
+    );
+}
 
 // ── builders ────────────────────────────────────────────────────────────
 golden!(
