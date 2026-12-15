@@ -38,12 +38,21 @@ flate2 = "1"
 name = "reference_all"
 required-features = ["scientific"]
 
+# Tabular backend against HEOS for the key fluids (builds most of their
+# tables; ~30 s on 4 threads).
+[[test]]
+name = "tabular_accuracy"
+required-features = ["scientific"]
+
 [[test]]
 name = "incomp_reference"
 required-features = ["scientific"]
 
 [[example]]
 name = "bench_flash"
+
+[[example]]
+name = "tabular_bench"
 
 [lints]
 workspace = true

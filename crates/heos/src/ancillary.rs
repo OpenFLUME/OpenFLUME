@@ -305,6 +305,15 @@ impl MeltingLine {
         })
     }
 
+    /// Pressures where `T(p)` has a slope discontinuity: the ends of every
+    /// segment of the curve \[Pa\].
+    pub(crate) fn breakpoints(&self) -> Vec<f64> {
+        let mut v: Vec<f64> = self.parts.iter().flat_map(|p| [p.pmin, p.pmax]).collect();
+        v.sort_by(f64::total_cmp);
+        v.dedup();
+        v
+    }
+
     /// Melting pressure at temperature `t` \[Pa\].
     pub fn p_of_t(&self, t: f64) -> Result<f64> {
         for part in &self.parts {
