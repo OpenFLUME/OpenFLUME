@@ -7,8 +7,11 @@
 //!
 //! ```text
 //! cargo run -p openflume-validation --release --example chill_sensitivity -- \
-//!     --row=subLN2-P61.74 [--N=3] [--dt=5] [--eps=0,1e-15,1e-13] [--out=file.json]
+//!     --row=subLN2-P61.74 [--N=3] [--dt=5] [--eps=0,1e-15,1e-13] [--backend=heos|tabular] [--out=file.json]
 //! ```
+//!
+//! `--backend` (default: the default backend) is the real-fluid backend of the
+//! network and of the knee's saturation temperature, as in the report.
 //!
 //! Prints one `RESULT {json}` line per eps; with `--out` the end-node and
 //! outlet histories are written (the TypeScript script's layout) for the
@@ -16,12 +19,13 @@
 
 use std::time::Instant;
 
-use openflume_core::fluids::{FluidModelExt, RealFluid};
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::schema::Param;
 use openflume_core::transient::{TransientOptions, solve_transient};
 use openflume_validation::chilldown_metric::{ChilldownMetricInput, predicted_chilldown_time};
 use openflume_validation::nbs_chilldown::*;
 use openflume_validation::nbs_initial_temperature::initial_wall_temperature_for_point;
+use openflume_validation::real_fluid::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend, real_fluid};
 use openflume_validation::reports::chilldown_solves::{
     SolveSpec, build_spec_config, spec_conditions,
 };
@@ -39,6 +43,9 @@ fn main() {
         s.split(',').map(|x| x.parse().unwrap()).collect()
     });
     let out = arg("out");
+    let backend = arg("backend").map_or(DEFAULT_REAL_FLUID_BACKEND, |s| {
+        PropertyBackend::parse(&s).expect("--backend=heos|tabular")
+    });
     let p = nbs_chilldown_data()
         .iter()
         .find(|x| x.id == row)
@@ -53,6 +60,7 @@ fn main() {
     let t0w = initial_wall_temperature_for_point(p).k;
     let spec = SolveSpec {
         initial_k: Some(t0w),
+        backend: Some(backend),
         ..SolveSpec::new(
             &p.id,
             n,
@@ -61,7 +69,7 @@ fn main() {
         )
     };
     let c = spec_conditions(&spec).unwrap();
-    let fluid = RealFluid::new(c.fluid_name).unwrap();
+    let fluid = real_fluid(c.fluid_name, backend).unwrap();
     let sat = |pp: f64| fluid.saturation_temperature(pp).unwrap_or(f64::NAN);
 
     for eps in eps_list {
@@ -106,7 +114,7 @@ fn main() {
         println!(
             "RESULT {}",
             json!({
-                "side": "rust", "row": row, "N": n, "dt": dt, "eps": eps,
+                "side": "rust", "backend": backend.as_str(), "row": row, "N": n, "dt": dt, "eps": eps,
                 "T0wall": t0w * (1.0 + eps),
                 "kneeS": m.time_s, "thresholdK": m.threshold_k,
                 "pLocalLatePa": m.p_local_late_pa,
