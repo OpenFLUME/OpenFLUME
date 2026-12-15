@@ -85,7 +85,7 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
         FluidModelKind::ExpandableLiquid => {
             Some((FluidPreset::WaterExpandable, "Water Expandable"))
         }
-        FluidModelKind::RealFluid => None,
+        FluidModelKind::RealFluid | FluidModelKind::IncompCoolant => None,
     }
 }
 
