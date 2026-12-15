@@ -35,8 +35,9 @@ use openflume_core::combustion::{
     combustion_gas_bounds, list_combustion_propellants, lookup_combustion_gas,
 };
 use openflume_core::config::{ConfigDecodeError, decode_network_config_owned};
+use openflume_core::fluid_assignment::set_real_fluid_backend;
 use openflume_core::fluids::{
-    CURATED_REAL_FLUIDS, FluidError, FluidModel, create_fluid_model_from_spec,
+    CURATED_REAL_FLUIDS, FluidError, FluidModel, PropertyBackend, create_fluid_model_from_spec,
 };
 use openflume_core::model_advisor::assess_model_readiness;
 use openflume_core::result_findings::{ResultRef, assess_result};
@@ -480,16 +481,28 @@ fn readiness<'py>(py: Python<'py>, config: &Bound<'py, PyAny>) -> PyResult<Bound
     to_py(py, &assess_model_readiness(&decode(py, config)?))
 }
 
-/// Validate and solve. Returns `(mode, result_dict)`.
+/// Validate and solve. Returns `(mode, result_dict)`.  `backend`
+/// (`"tabular"` / `"heos"`) overrides `params.backend` of every real fluid,
+/// like the CLI's `solve --backend`.
 #[pyfunction]
-#[pyo3(name = "solve", signature = (config, mode=None, progress=None))]
+#[pyo3(name = "solve", signature = (config, mode=None, progress=None, backend=None))]
 fn solve_py<'py>(
     py: Python<'py>,
     config: &Bound<'py, PyAny>,
     mode: Option<&str>,
     progress: Option<Bound<'py, PyAny>>,
+    backend: Option<&str>,
 ) -> PyResult<(String, Bound<'py, PyAny>)> {
-    let config = decode(py, config)?;
+    let mut config = decode(py, config)?;
+    if let Some(b) = backend {
+        let b = PropertyBackend::parse(b).ok_or_else(|| {
+            value_error(
+                py,
+                format!("unknown property backend {b:?}; expected \"tabular\" or \"heos\""),
+            )
+        })?;
+        set_real_fluid_backend(&mut config, b);
+    }
     let mode: Option<SolveMode> = match mode {
         None => None,
         Some(m) => Some(

@@ -162,3 +162,25 @@ def test_transient_solver_settings_pass_through():
     with pytest.raises(of.ConfigDecodeError) as info:
         net.validate()
     assert info.value.path == "settings.closureFluidState"
+
+
+def test_backend_passthrough_in_config_and_solve():
+    # params.backend in the config dict reaches the core unchanged, and solve(backend=...)
+    # overrides it for every real fluid without editing the config.
+    base = of.example("extension-cryo-tank-vent-control-transient")
+    base.config["settings"]["endTime"] = 2
+    pinned = of.Network(base.to_dict())
+    pinned.config["fluid"]["params"]["backend"] = "heos"
+    assert pinned.validate() == []
+    r_tab = base.solve()
+    r_heos = pinned.solve()
+    r_override = base.solve(backend="heos")
+    assert "backend" not in base.config["fluid"]["params"]
+    p = lambda r: r.node("tank")["pressure"][-1]  # noqa: E731
+    assert p(r_override) == p(r_heos)
+    assert p(r_tab) == pytest.approx(p(r_heos), rel=1e-5)
+    bad = of.Network(base.to_dict())
+    bad.config["fluid"]["params"]["backend"] = "bogus"
+    assert any("params.backend" in e for e in bad.validate())
+    with pytest.raises(ValueError, match="backend"):
+        base.solve(backend="bogus")

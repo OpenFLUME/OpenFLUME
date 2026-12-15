@@ -156,8 +156,14 @@ class Network:
         mode: SolveMode | None = None,
         *,
         progress: ProgressCallback | None = None,
+        backend: Literal["tabular", "heos"] | None = None,
     ) -> SteadyResult | TransientResult:
         """Validate and solve. ``mode`` defaults to ``settings.mode``.
+
+        ``backend`` (``"tabular"`` or ``"heos"``) evaluates every real fluid of this solve with that
+        property backend, overriding ``fluid.params.backend`` (default ``"tabular"``; user manual
+        §4.2). The config itself is not changed; to persist a choice, set
+        ``config["fluid"]["params"]["backend"]``.
 
         ``progress`` (optional) is called at most ~10 times a second, on the calling thread, with a dict:
         ``{"kind": "steady", "iteration", "residual"}`` or
@@ -169,7 +175,7 @@ class Network:
 
         Raises :class:`~openflume.ValidationError` if the model fails validation.
         """
-        solved_mode, raw = _native.solve(self.config, mode, progress)
+        solved_mode, raw = _native.solve(self.config, mode, progress, backend)
         return make_result(solved_mode, raw, self)
 
     def solve_steady(self, *, progress: ProgressCallback | None = None) -> SteadyResult:
@@ -260,11 +266,12 @@ def solve(
     mode: SolveMode | None = None,
     *,
     progress: ProgressCallback | None = None,
+    backend: Literal["tabular", "heos"] | None = None,
     session: Any = UNSET,
 ) -> SteadyResult | TransientResult:
-    """Solve a :class:`Network`, a config dict, or a model file path."""
+    """Solve a :class:`Network`, a config dict, or a model file path (``backend``: see :meth:`Network.solve`)."""
     ignore_session(session, "solve")
-    return _as_network(model).solve(mode, progress=progress)
+    return _as_network(model).solve(mode, progress=progress, backend=backend)
 
 
 def validate(model: Network | dict[str, Any] | PathLike, *, session: Any = UNSET) -> list[str]:

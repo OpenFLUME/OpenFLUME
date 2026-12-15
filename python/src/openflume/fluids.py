@@ -8,7 +8,7 @@ otherwise a numpy array (or a list when numpy is not installed).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from . import _openflume as _native
 from ._compat import UNSET, ignore_session
@@ -86,10 +86,17 @@ class Fluid:
 
     # constructors -------------------------------------------------------------
     @classmethod
-    def real(cls, name: str, *, session: Any = UNSET) -> Fluid:
-        """A Helmholtz-EOS real fluid (two-phase capable), e.g. ``"Oxygen"``, ``"Hydrogen"``."""
+    def real(cls, name: str, *, backend: Literal["tabular", "heos"] | None = None, session: Any = UNSET) -> Fluid:
+        """A Helmholtz-EOS real fluid (two-phase capable), e.g. ``"Oxygen"``, ``"Hydrogen"``.
+
+        ``backend`` selects the property backend (``params.backend``): the default ``"tabular"``
+        (bicubic tables over HEOS) or ``"heos"`` (the equation of state directly).
+        """
         ignore_session(session, "Fluid.real")
-        return cls("realFluid", params={"fluidName": name})
+        params: dict[str, float | str] = {"fluidName": name}
+        if backend is not None:
+            params["backend"] = backend
+        return cls("realFluid", params=params)
 
     @classmethod
     def ideal_gas(cls, *, R: float = 287.0, gamma: float = 1.4, mu: float = 1.8e-5, session: Any = UNSET) -> Fluid:
@@ -204,8 +211,9 @@ class Fluid:
         return self._call("criticalTemperature")
 
     def __repr__(self) -> str:
-        if self.model == "realFluid":
-            return f"Fluid.real({self.params.get('fluidName')!r})"
+        if self.model == "realFluid" and set(self.params) <= {"fluidName", "backend"}:
+            backend = f", backend={self.params['backend']!r}" if "backend" in self.params else ""
+            return f"Fluid.real({self.params.get('fluidName')!r}{backend})"
         return f"Fluid({self.model!r}, preset={self.preset!r}, params={self.params!r})"
 
 
