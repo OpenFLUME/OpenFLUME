@@ -267,17 +267,36 @@ are correct (HEOS's), only slower; the likely cause is the one-sided
 cross-partial at the strip's lower edge (no saturation curve below p_t for
 the halo).  The subcooled-LN2 builders vent to exactly that pressure.
 
-## Findings (HEOS, not changed here)
+## Findings (HEOS) and how they are handled
 
 - A reused `HeosState` can be poisoned: an Air HmassP flash at
   p_c < p < p_sat,max (e.g. p = 3.7878 MPa, h = 86.8 kJ/kg) fails with
   "unable to solve 1phase PY flash … p is not a valid number" and leaves the
-  imposed phase set; every later PT update on that state fails.  Core's pool
-  replaces states only on abort-class messages.  `TabularState` uses a fresh
-  `HeosState` per fallback.
+  imposed phase set; every later PT update on that state fails.  `TabularState`
+  uses a fresh `HeosState` per fallback.  **Handled in core (0.5.0):** the
+  `EosState` impls replace the state after any failed `update`, so a pooled
+  state never carries a failure into a later call (reproduced through
+  `RealFluid` before the fix: `state_ph` at that point, then `state_pt` at
+  1 bar / 300 K failed; test `failed_update_does_not_poison_pooled_state`).
+  The TypeScript goldens are bit-identical with the change.
 - HEOS's PT flash refuses every input below the triple pressure for fluids
   whose melting line starts there (Nitrogen: "unable to calculate melting
   line T(p) … bounds are 12523, …"), although its HmassP flash solves the
-  same states.
+  same states.  **Checked, kept:** this is CoolProp `a3c74302`, the revision
+  ported and the one coolprop-wasm (the TypeScript goldens) ran: it added
+  melting-line checks to `p_phase_determination` (superancillary liquid and
+  supercritical-pressure branches) and to `T_phase_determination`, and the
+  melting curve throws below its p_min.  The CoolProp 7.2.0 release wheel,
+  which predates those checks, solves the same states (Nitrogen 10 kPa,
+  300 K: ρ = 0.11231 kg/m³, h = 311395.2 J/kg).  The port keeps a3c74302's
+  behaviour (TypeScript parity); the tables do not answer PT there either
+  (`OutOfRange`, so HEOS raises) and serve those states through (P, h).
 - HEOS returns k = NaN (no error) for Helium in part of the dense gas
-  (e.g. 344 kPa, 5.78 K).
+  (e.g. 344 kPa, 5.78 K).  **Checked:** CoolProp 7.2.0 does the same
+  (`AbstractState("HEOS","Helium")`, PT at that state: `conductivity()` =
+  nan; `PropsSI("L", …)` fails "ungracefully"), so it is the model, not the
+  port.  **Handled in core:** the `EosState` impls turn a non-finite
+  viscosity or conductivity into `HeosError::OutOfRange`; every adapter site
+  then reports "no value" (`None` / 0 / `Err`), and no NaN leaves the fluid
+  model (before, `fresh_state_ph` returned `k = Some(NaN)`; test
+  `helium_nan_conductivity_is_a_typed_failure_not_a_value`).

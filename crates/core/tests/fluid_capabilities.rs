@@ -255,3 +255,52 @@ fn tabular_backend_matches_heos_and_counts_its_lookups() {
     heos.state_ph(1e6, 0.0).unwrap();
     assert!(get_solver_diagnostics().tabular.is_empty());
 }
+
+/// HEOS finding: Helium's conductivity correlation answers NaN (no error) in
+/// part of the dense gas, e.g. 344 kPa, 5.78 K — CoolProp 7.2.0 does the same
+/// (`AbstractState.conductivity()` = nan there), so it is the model, not the
+/// port.  Core turns it into a typed failure: no NaN leaves the fluid model,
+/// on either backend.
+#[test]
+fn helium_nan_conductivity_is_a_typed_failure_not_a_value() {
+    use openflume_core::fluids::ReportingProperty;
+    let (p, t) = (344e3, 5.78);
+    let raw = {
+        let mut s = openflume_heos::HeosState::by_name("Helium").unwrap();
+        s.update(openflume_heos::InputPair::PT, p, t).unwrap();
+        s.conductivity().unwrap()
+    };
+    assert!(
+        raw.is_nan(),
+        "HEOS now answers k = {raw}: revisit this test"
+    );
+    for backend in ["heos", "tabular"] {
+        let mut prm = indexmap::IndexMap::new();
+        prm.insert(
+            "fluidName".to_string(),
+            FluidParamValue::Text("Helium".into()),
+        );
+        prm.insert("backend".to_string(), FluidParamValue::Text(backend.into()));
+        let he = create_fluid_model(FluidModelKind::RealFluid, None, Some(&prm)).unwrap();
+        let err = he
+            .reporting_pt(p, t, ReportingProperty::ThermalConductivity)
+            .unwrap_err();
+        assert!(matches!(err, FluidError::Property(_)), "{backend}: {err}");
+        assert_eq!(he.transport_pt(p, t).unwrap().k, 0.0, "{backend}");
+        let h = he.state_pt(p, t).unwrap().h;
+        let st = he.state_ph(p, h).unwrap();
+        assert!(st.k.is_none_or(f64::is_finite), "{backend}: k = {:?}", st.k);
+        let fresh = he.fresh_state_ph(p, h).unwrap();
+        assert!(
+            fresh.k.is_none_or(f64::is_finite),
+            "{backend}: fresh k = {:?}",
+            fresh.k
+        );
+        let rep = he.reporting_ph(p, h);
+        assert!(
+            rep.thermal_conductivity.is_none_or(f64::is_finite),
+            "{backend}: reporting k = {:?}",
+            rep.thermal_conductivity
+        );
+    }
+}

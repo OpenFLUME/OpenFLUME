@@ -96,6 +96,25 @@ pub trait EosState: Send + 'static {
     fn first_saturation_deriv(&mut self, of: Param, wrt: Param) -> Result<f64, Self::Error>;
 }
 
+/// A transport read that returned a non-finite value, as an error.
+///
+/// HEOS (like CoolProp 7.2.0, checked: `AbstractState("HEOS", "Helium")` at
+/// 344 kPa, 5.78 K gives `conductivity() = nan` and `PropsSI` fails) can
+/// answer NaN without raising where a correlation is undefined, for example
+/// Helium's thermal conductivity in part of the dense gas near 5–6 K.  The
+/// state impls turn that into `HeosError::OutOfRange`, so every adapter site
+/// sees a typed failure (which they treat as "no value": `safe_conductivity`
+/// → `None`, the transport bundle → 0, `reporting_pt` → `Err`) instead of a
+/// NaN that could reach a residual.
+fn finite_transport(v: Result<f64, HeosError>, what: &str) -> Result<f64, HeosError> {
+    match v {
+        Ok(x) if !x.is_finite() => Err(HeosError::OutOfRange(format!(
+            "{what} is not finite at this state ({x}): the correlation is undefined here"
+        ))),
+        other => other,
+    }
+}
+
 impl EosSource for Fluid {
     type Error = HeosError;
 
@@ -188,11 +207,11 @@ impl EosState for HeosState {
     }
     #[inline]
     fn viscosity(&mut self) -> Result<f64, HeosError> {
-        HeosState::viscosity(self)
+        finite_transport(HeosState::viscosity(self), "viscosity")
     }
     #[inline]
     fn conductivity(&mut self) -> Result<f64, HeosError> {
-        HeosState::conductivity(self)
+        finite_transport(HeosState::conductivity(self), "thermal conductivity")
     }
     #[inline]
     fn surface_tension(&mut self) -> Result<f64, HeosError> {
@@ -320,11 +339,11 @@ impl EosState for TabularState {
     }
     #[inline]
     fn viscosity(&mut self) -> Result<f64, HeosError> {
-        TabularState::viscosity(self)
+        finite_transport(TabularState::viscosity(self), "viscosity")
     }
     #[inline]
     fn conductivity(&mut self) -> Result<f64, HeosError> {
-        TabularState::conductivity(self)
+        finite_transport(TabularState::conductivity(self), "thermal conductivity")
     }
     #[inline]
     fn surface_tension(&mut self) -> Result<f64, HeosError> {
