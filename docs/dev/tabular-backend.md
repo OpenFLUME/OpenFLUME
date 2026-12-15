@@ -240,6 +240,33 @@ complete table set (never needed in normal use).
 - Table limits: `p_t·10⁻³ … p_max`, `T_lower(p) … T_max` (the EOS's stated
   range).  HEOS answers outside.
 
+## Solved networks (core, `crates/core/tests/tabular_vs_heos.rs`)
+
+Every shipped example and golden builder that uses a real fluid is solved on
+both backends and compared field by field; per-case bounds and their basis are
+in that file.  Summary of the integration measurements (0.5.0):
+
+- 13 of 18 cases agree to ≤ 1.4e-6 relative on every field, with identical
+  iteration counts (one case −2 Newton iterations of 924).
+- `lh2-tank-no-vent-fill`: 7.7e-5 in ParaHydrogen's liquid k near 23.47 K,
+  2.52 bar, a conductivity cusp HEOS and CoolProp 7.2.0 share (critical
+  enhancement switching off) that lies near a cell edge, so the cell-centre
+  check keeps the cell.  States agree to 1e-10.
+- `nitrous-oxide-cavitating-venturi`: 2e-5 in a quality of 8.8e-5 (2e-9
+  absolute; enthalpies agree to 7e-9).
+- The three subcooled-LN2 chilldown builders bifurcate at a dome-edge step
+  (the non-smooth fixed point of docs/solver-convergence.md §2, the same
+  mechanism that separates TypeScript and HEOS in one of them); before it
+  they agree to ≤ 8.2e-7.  Newton totals +2.6 %, +6.5 %, +11.5 %.
+- Fallbacks: ≤ 0.4 % of backend updates per case.
+
+Finding: the vapour cells of the first column of the saturation strip
+(p_t ≤ p ≲ 1.04 p_t; Nitrogen: 12519.8–13000 Pa, every vapour enthalpy) fail
+the cell-centre check, so HEOS answers all of them (`InvalidCell`).  Values
+are correct (HEOS's), only slower; the likely cause is the one-sided
+cross-partial at the strip's lower edge (no saturation curve below p_t for
+the halo).  The subcooled-LN2 builders vent to exactly that pressure.
+
 ## Findings (HEOS, not changed here)
 
 - A reused `HeosState` can be poisoned: an Air HmassP flash at
