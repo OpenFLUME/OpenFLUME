@@ -10,8 +10,11 @@
 //! That build reports itself as `7.2.1dev 45cb09d9`, its npm `gitHead`, a
 //! commit outside CoolProp's public history; `a3c74302` was CoolProp's
 //! `master` head when it was published (see `data/README.md`).
-//! Mixtures, the cubic/PC-SAFT backends and tabular interpolation are out of
-//! scope.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
+//! Mixtures and the cubic/PC-SAFT backends are out of scope.  [`tabular`]
+//! adds lazily built bicubic tables over HEOS (CoolProp `BICUBIC&HEOS` in
+//! intent; design in `docs/dev/tabular-backend.md`), and
+//! [`PropertyBackend`] / [`PropertyState`] select HEOS or the tables per
+//! fluid behind `HeosState`'s method set.  All fluid data (CoolProp's `dev/fluids/*.json`) is embedded in the
 //! binary (`data/fluids.bin`, packed by `tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs`).
 //!
 //! # API

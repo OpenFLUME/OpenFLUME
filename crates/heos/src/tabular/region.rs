@@ -8,11 +8,11 @@
 //! coordinates are
 //!
 //! ```text
-//! x = ln p                       (uniform knots)
+//! x = ln p = x0 + span·a(σ)      (knots uniform in σ, see `Axis`)
 //! ξ = (h − h_lo(p)) / (h_hi(p) − h_lo(p)),   η = g⁻¹(ξ)   (uniform in η)
 //! ```
 //!
-//! with `g` a [`Stretch`].  Because the bubble/dew line *is* the region
+//! with `a` and `g` [`Stretch`] maps; the tables interpolate in (σ, η).  Because the bubble/dew line *is* the region
 //! boundary (`ξ = 1` / `ξ = 0`), no cell ever straddles the saturation
 //! dome: the nodes on that edge are the saturated states themselves, and
 //! the region on the other side of the dome is a different table.
@@ -20,7 +20,8 @@
 //! # Node data
 //!
 //! Each node stores, for every tabulated property `f` (T, ρ, cp, μ, k), the
-//! Hermite data of `F = ln f` in (x, η): `F`, `F_x`, `F_η`, `F_xη`.  `F`,
+//! Hermite data of `F = ln f` in (σ, η): `F`, `F_σ`, `F_η`, `F_ση` (written
+//! `x` below where the distinction does not matter).  `F`,
 //! `F_x`, `F_η` are HEOS's analytic (P, h) partials chained through the
 //! coordinate map (with the bound slopes of the [`Line`] knots); the cross
 //! derivative `F_xη` is the average of the second-order differences of

@@ -1,0 +1,245 @@
+# Tabular real-fluid backend (`openflume_heos::tabular`)
+
+Status: implemented in `crates/heos` (branch `eos/tabular`), not yet wired
+into core.  Decision (project owner): the tabular backend becomes the default
+real-fluid backend in 0.5.0; core switches through `PropertyBackend` /
+`PropertyState` (below).  HEOS stays available and bit-identical.
+
+## Why
+
+Every Newton iterate of a real-fluid solve runs full Helmholtz flashes
+(mostly HmassP, 4–40 µs each) per node, and core's property caches are keyed
+on exact doubles, so they rarely hit inside an iteration.  Interpolated
+tables answer the same (p, h) state with its partials in 0.3–1.1 µs.
+
+## API for core
+
+```rust
+use openflume_heos::{Fluid, PropertyBackend, PropertyState, TabularFluid};
+
+let fluid = Fluid::by_name("Nitrogen")?;
+let heos  = PropertyBackend::heos(fluid.clone());      // today's behaviour
+let tab   = PropertyBackend::tabular(&fluid)?;         // shared default tables
+let mut st: PropertyState = tab.new_state();           // per thread / pool slot
+st.update(InputPair::HmassP, h, p)?;
+st.first_partial_deriv(Param::Dmass, Param::P, Param::Hmass)?;
+```
+
+- `PropertyBackend` (`Heos(Arc<Fluid>)` | `Tabular(Arc<TabularFluid>)`):
+  cheap to clone, `fluid()`, `new_state()`.  `PropertyBackend::tabular`
+  uses `TabularFluid::shared(&fluid)`, a process-wide registry, so every
+  `RealFluid` of a fluid shares one lazily built table set.
+- `PropertyState` (`Heos(HeosState)` | `Tabular(TabularState)`) has the
+  methods core calls on `HeosState`, with identical signatures: `update`,
+  `t p q phase rhomolar rhomass molar_mass gas_constant tau delta`,
+  `hmass hmolar smass smolar umass umolar gibbsmolar cpmass cpmolar cvmass
+  cvmolar cp0mass speed_sound viscosity conductivity surface_tension`,
+  `first_partial_deriv second_partial_deriv first_saturation_deriv`,
+  `saturated_liquid_rhomolar saturated_vapor_rhomolar
+  helmholtz_derivatives melting_temperature melting_pressure fluid`.
+- The switch in core is mechanical: `pool.rs` stores a `PropertyBackend`
+  and calls `new_state()` (also in `replace_fresh` and `fresh_state_ph`);
+  `HeosState` in signatures becomes `PropertyState`; `pool.fluid()` becomes
+  `backend.fluid()` (the probe's `t_min`/`melting_line` reads stay on
+  `Fluid`).  The `Heos` variant forwards every call unchanged.
+- Diagnostics: `TabularFluid::stats()` (hits, fallbacks per
+  `FallbackReason`, tiles built / total, bytes, cell-check rejections),
+  `TabularState::last_fallback()` / `is_tabular()`.
+
+## Design
+
+### Strips in pressure
+
+| strip | range | regions (in h) |
+|---|---|---|
+| sub-triple | `p_t·10⁻³ … 0.9999·p_t` | vapour: `T_lower,gas` … `T_max` |
+| saturation | `p_t … p_s = 0.95·p_sat,max` | liquid: `T_lower(p)` … bubble line; vapour: dew line … `T_max` |
+| near-critical | `p_s … p_c2 = 1.05·p_c` | low: `T_lower(p)` … `h_bl`; **band (HEOS)**; high: `h_bh` … `T_max` |
+| refined | `p_c2 … p_c3 = 6·p_c` | low, band tabulated on a fine grid (`Δln p = 0.008`, 256 nodes), high |
+| supercritical | `p_c3 … p_max`, pieces ≤ 10× in p | dense fluid: `T_lower(p)` … `3·T_lower(p)`; gas: … `T_max` |
+
+`T_lower(p)` is the bound HEOS's HmassP flash uses (melting line above its
+minimum pressure, else `T_min`).  Strips are cut 1e-9 short of every
+melting-line segment end (slope discontinuities of `T_lower`; Water's ice
+V/VI junction even jumps by 0.8 K).  The band `[h_bl, h_bh]` is the dome's
+enthalpy range on `[p_s, p_sat,max]` (sampled) widened by 25 % of the latent
+heat at `p_s` on each side.
+
+### Coordinates and interpolation
+
+- `x = ln p` on a per-strip axis stretched (`expm1` map) towards the
+  critical end of the saturation strip and the low end of the refined strip.
+- `ξ = (h − h_lo(p)) / (h_hi(p) − h_lo(p))`, `η = g⁻¹(ξ)` uniform.  `g`
+  composes an exponential map of strength `ln(T_hi/T_lo)` of the region
+  (nodes uniform in ln T when h is roughly linear in T) with, for
+  liquid-side regions, a two-sided tanh map (dense at the cold end and at
+  the bubble line).  Node counts follow the region's ln T span (`Δln T ≈
+  0.02`, minimum 64–128).
+- Bounds are 1-D cubic Hermite curves in the axis coordinate: the
+  saturation curve (bubble/dew line) and isotherms `h(p, T)`; the dome is a
+  region *boundary*, so no bicubic cell straddles it, and the nodes on that
+  edge are the saturated states themselves.
+- Per node and property `F = ln f` for f ∈ {T, ρ, cp, μ, k}: `F`, `F_x`,
+  `F_η` from HEOS's analytic `first_partial_deriv` (transport: central
+  differences in (T, ρ) chained with analytic ∂T, ∂ρ), `F_xη` from
+  second-order differences of neighbours' first partials (one-node halo).
+  Bicubic Hermite, C1.
+- Derivatives returned are the exact derivatives of the interpolant through
+  the coordinate map (including the bound curves' slopes): verified against
+  central differences of the interpolant to ≤ 5e-8 of the log-sensitivity
+  scale.
+- u = h − p/ρ (EOS identity) so u and its partials are consistent with ρ.
+  Not tabulated (s, cv, w, Helmholtz derivatives, other partials): HEOS's EOS
+  evaluated directly at the table's (T, ρ) — no flash, same expression.
+
+### Saturation and two-phase
+
+A Hermite curve in the axis coordinate (4 knots per 2-D column) carries
+T_l, T_v, h, ρ, s, cp, μ, k of both saturated states exactly as HEOS reports
+them after a PQ flash (knot slopes: second-order differences, δ = 1e-5 in
+ln p).  Two-phase (p, h): `q = (h − h_l)/(h_v − h_l)` with HEOS's
+`[−1e-9, 1 + 1e-9]` window; T, ρ, h, s, u mixed as HEOS mixes SatL/SatV
+(pseudo-pure T = q·T_v + (1−q)·T_l).  cp, cv, μ, k inside the dome: HEOS's
+value at the bulk (T, ρ), as HEOS does (Q = 0 / 1: the curve).
+`first_saturation_deriv` at Q = 0 / 1 returns the curve's exact slopes, so it
+is consistent with the PQ values.  PQ / QT (Newton on T_sat(ln p) from HEOS's
+superancillary/ancillary guess) / PT / PU (safeguarded Newton along the
+isobar through the table) are served from the same tables.
+
+### Fallback rules (HEOS answers, counted per reason)
+
+- `CriticalBand`: `p_s ≤ p ≤ p_c2` and `h_bl < h < h_bh`; saturation inputs
+  (PQ, QT) above `p_s`.
+- `OutOfRange`: outside the strips, below `T_lower(p)` or above `T_max`
+  (HEOS's flashes extrapolate to 1.5·T_max); PT below the triple pressure
+  (HEOS's PT flash refuses those for fluids whose melting line starts at the
+  triple point, and the table must not answer where HEOS raises);
+  `(0.9999·p_t, p_t)` and 2e-9-wide gaps at melting-line breaks.
+- `InvalidCell`: a node HEOS could not compute (e.g. the degenerate liquid
+  column at the triple point), or a cell rejected by the **cell-centre
+  check**: when a tile is built each cell's interpolant is compared with a
+  HEOS flash at its centre; T, ρ, cp deviating by more than 5e-7 reject the
+  cell, μ / k by more than 1e-6 drop them from the cell (evaluated directly
+  instead).  This catches model discontinuities and cusps the data cannot
+  represent (HEOS's helium viscosity switches formula at 100 K; the
+  Olchowy–Sengers enhancement switches off with a cusp).
+- `PhaseBoundary`: PT within 4e-6 (in ln p) of the saturation curve (HEOS
+  decides, and rejects states on it); pseudo-pure (p, h)/(p, u) within 1 %
+  of a latent heat of either line (HEOS classifies pseudo-pure states with
+  its h ancillaries first; measured disagreement 9e-4 for Air).
+- `UnsupportedInput`: input pairs other than HmassP, HmolarP, PT, PQ, QT,
+  PUmass, PUmolar.
+
+Each fallback uses a fresh `HeosState` (results independent of history; see
+findings).
+
+### Lazy, deterministic, thread-safe
+
+Nothing is embedded in the binary.  `TabularFluid::new` computes only the
+strip geometry and the band (a few dozen saturation states, ~1 ms); tables
+are built in tiles of 16 × 16 cells (curves: 32 knots) behind `OnceLock`s on
+first touch.  Every node is computed on fresh HEOS states from its grid
+indices alone, and difference formulas depend only on global indices and
+node validity, so values are bit-identical regardless of build order or
+thread (tested).  Transcendentals go through `libm`
+(`tabular/math.rs`).  `TabularFluid: Send + Sync`; `TabularState` is per
+thread, like `HeosState`.
+
+## Measurements (native, Apple M-series, release)
+
+Accuracy, `tests/tabular_accuracy.rs` (`--features scientific`), relative
+errors vs HEOS on ~1400 stratified single-phase states per fluid (plus
+near-dome, band-edge, PQ/QT, PT/PU samples).  sat/2ph: saturation T, p, ρ,
+h, s and in-dome T, q, v/(v_v − v_l).  d/self: partials vs central
+differences of the interpolant; d/HEOS: partials vs HEOS partials (both in
+log-sensitivity units ∂X/∂p·p/X, ∂X/∂h·cp·T/X).  Fallback: share of the
+sampled in-domain single-phase states answered by HEOS.
+
+| fluid | T max / p99 | ρ max / p99 | cp max / p99 | μ max / p99 | k max / p99 | sat/2ph max | d/self max | d/HEOS p99 | fallback |
+|---|---|---|---|---|---|---|---|---|---|
+| Nitrogen | 7.6e-09 / 4.7e-09 | 6.4e-09 / 2.5e-09 | 1.9e-07 / 4.5e-08 | 1.7e-08 / 9.5e-09 | 1.1e-06 / 7.9e-08 | 1.6e-10 | 2.3e-08 | 1.3e-05 | 0.6 % |
+| Water | 8.7e-08 / 7.9e-09 | 2.0e-07 / 5.8e-09 | 5.2e-07 / 1.0e-07 | 3.3e-07 / 3.6e-08 | 9.5e-07 / 1.1e-07 | 6.3e-12 | 3.5e-08 | 1.6e-05 | 2.7 % |
+| ParaHydrogen | 8.4e-09 / 4.7e-09 | 8.2e-09 / 3.1e-09 | 2.0e-07 / 3.1e-08 | 2.8e-08 / 1.0e-08 | 8.9e-07 / 1.6e-08 | 1.1e-10 | 3.9e-08 | 1.3e-05 | 0.0 % |
+| Hydrogen | 1.8e-08 / 4.8e-09 | 4.8e-09 / 2.3e-09 | 8.1e-08 / 3.2e-08 | 3.4e-08 / 9.9e-09 | 2.4e-07 / 2.1e-08 | 2.0e-10 | 4.7e-08 | 8.1e-06 | 0.2 % |
+| NitrousOxide | 5.0e-09 / 3.5e-09 | 7.3e-09 / 5.7e-09 | 5.8e-07 / 5.8e-08 | no model | no model | 4.6e-11 | 3.0e-08 | 2.4e-05 | 0.3 % |
+| CarbonDioxide | 2.1e-08 / 5.1e-09 | 2.2e-08 / 6.6e-09 | 3.3e-07 / 1.2e-07 | 2.6e-08 / 1.3e-08 | 9.9e-07 / 7.9e-08 | 1.2e-10 | 3.2e-08 | 2.7e-05 | 1.8 % |
+| Oxygen | 1.0e-08 / 7.0e-09 | 1.1e-08 / 3.5e-09 | 2.3e-07 / 4.1e-08 | 3.3e-08 / 2.1e-08 | 8.2e-07 / 3.9e-08 | 1.0e-10 | 2.6e-08 | 7.0e-06 | 2.0 % |
+| Helium | 5.9e-08 / 2.0e-08 | 5.2e-09 / 2.7e-09 | 5.6e-07 / 2.8e-07 | 2.8e-07 / 1.6e-08 | 5.4e-07 / 3.5e-08 | 9.0e-10 | 4.5e-08 | 3.8e-05 | 0.9 % |
+| Methane | 2.1e-08 / 5.7e-09 | 2.2e-08 / 5.0e-09 | 4.4e-07 / 6.7e-08 | 7.4e-08 / 1.0e-08 | 1.1e-06 / 2.2e-07 | 7.2e-11 | 2.4e-08 | 8.6e-06 | 2.1 % |
+| R21 | 2.1e-08 / 1.3e-08 | 1.2e-08 / 4.5e-09 | 4.1e-07 / 1.9e-07 | no model | no model | 1.1e-11 | 2.9e-08 | 4.3e-05 | 2.7 % |
+| Ammonia | 6.7e-09 / 5.0e-09 | 1.0e-08 / 3.0e-09 | 5.6e-07 / 4.3e-08 | 1.9e-08 / 1.1e-08 | 3.1e-07 / 4.8e-08 | 2.9e-11 | 4.1e-08 | 4.2e-06 | 2.8 % |
+| Air | 8.2e-09 / 5.7e-09 | 6.7e-09 / 2.7e-09 | 3.9e-07 / 3.2e-08 | 2.3e-08 / 1.8e-08 | 5.7e-07 / 4.0e-08 | 1.8e-10 | 2.8e-08 | 1.0e-05 | 2.2 % |
+
+Phase verdicts agreed with HEOS on every near-dome sample (states
+1e-12…1e-1 latent heats from the bubble/dew lines; measured band 0, bound
+asserted 1e-8; Air: HEOS decides within 1 %).  PT/PU → h ≤ 5e-8 of cp·T.
+Results bit-identical across build order and threads for all fluids.
+
+Cost, `cargo run --release -p openflume-heos --example tabular_bench --
+--build-all` (2000 states spread over the whole domain, 20 % two-phase;
+per state: HmassP update + T, ρ, cp, u, μ, k + six (p, h) partials):
+
+| fluid | HEOS µs | tabular warm µs | speedup | tabular cold µs (first pass, builds 260–460 tiles) | full table set: build s / MB |
+|---|---|---|---|---|---|
+| Nitrogen | 12.9 | 0.57 | 23× | 1860 | 12.1 / 43 |
+| Water | 20.7 | 1.11 | 19× | 5060 | 23.2 / 41 |
+| ParaHydrogen | 6.9 | 0.41 | 17× | 1070 | 6.9 / 49 |
+| Hydrogen | 6.9 | 0.41 | 17× | 990 | 6.9 / 50 |
+| NitrousOxide | 4.4 | 0.30 | 15× | 460 | 2.2 / 26 |
+| CarbonDioxide | 20.9 | 0.66 | 32× | 2410 | 12.9 / 29 |
+| Oxygen | 9.4 | 0.46 | 20× | 1920 | 10.1 / 48 |
+| Helium | 8.5 | 0.39 | 22× | 1160 | 10.0 / 68 |
+| Methane | 12.9 | 0.48 | 27× | 2070 | 9.5 / 35 |
+| R21 | 8.9 | 0.45 | 20× | 1050 | 5.0 / 36 |
+| Ammonia | 10.4 | 0.41 | 25× | 1770 | 8.3 / 36 |
+| Air | 10.1 | 0.56 | 18× | 1550 | 8.0 / 46 |
+
+A tile (≈ 46 kB) costs 5–25 ms to build (≈ 360 node flashes with
+derivatives and transport differences, plus 256 cell-centre checks).  A
+solve touches the tiles around its operating states only — typically tens,
+i.e. 0.1–1 s and 1–3 MB per fluid natively.  wasm32 estimate: memory
+identical (f64 data), build time ~1.5–2.5× native (scalar float code in a
+wasm JIT), so 0.2–2.5 s per fluid for a typical solve and 5–60 s for a
+complete table set (never needed in normal use).
+
+## Known limitations
+
+- Accuracy is stated outside the critical band and away from HEOS model
+  singularities.  Conductivity: HEOS's k has cusps and singular lines the
+  C1 interpolant cannot follow — Olchowy–Sengers enhancement switch-off,
+  Ammonia's hardcoded critical term singular on the whole isotherm T =
+  405.4 K (|T − Tc|^−ν at any pressure).  The cell-centre check removes most
+  affected cells; residual k errors up to ~4e-4 were seen on dedicated
+  sweeps in cells where the cusp lies near an edge (≤ 0.1 % of states,
+  asserted).
+- The interpolant is C1 within a region; across region and strip
+  boundaries (and at the HEOS fallback band) it is continuous only to the
+  interpolation error (≤ 1e-6), not C1.  Exactly at the dome the
+  derivatives jump, as in HEOS.
+- Two-phase states are not tabulated beyond the saturation curve: cp, cv,
+  μ, k inside the dome are HEOS's bulk-(T, ρ) values (direct EOS evaluation,
+  ~1–5 µs); core uses its own mixture rules there.
+- `second_partial_deriv` and partials other than ∂/∂p|h, ∂/∂h|p of T, ρ, cp,
+  u are HEOS's analytic values at the table's (T, ρ), not derivatives of the
+  table.
+- PT inputs are solved by Newton through the (p, h) table (1–3 cells per
+  call; slower than PH but far below a flash).
+- Pseudo-pure fluids (Air) leave 1 % of a latent heat around the dome to
+  HEOS.
+- Table limits: `p_t·10⁻³ … p_max`, `T_lower(p) … T_max` (the EOS's stated
+  range).  HEOS answers outside.
+
+## Findings (HEOS, not changed here)
+
+- A reused `HeosState` can be poisoned: an Air HmassP flash at
+  p_c < p < p_sat,max (e.g. p = 3.7878 MPa, h = 86.8 kJ/kg) fails with
+  "unable to solve 1phase PY flash … p is not a valid number" and leaves the
+  imposed phase set; every later PT update on that state fails.  Core's pool
+  replaces states only on abort-class messages.  `TabularState` uses a fresh
+  `HeosState` per fallback.
+- HEOS's PT flash refuses every input below the triple pressure for fluids
+  whose melting line starts there (Nitrogen: "unable to calculate melting
+  line T(p) … bounds are 12523, …"), although its HmassP flash solves the
+  same states.
+- HEOS returns k = NaN (no error) for Helium in part of the dense gas
+  (e.g. 344 kPa, 5.78 K).

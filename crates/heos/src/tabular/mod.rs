@@ -5,25 +5,27 @@
 //! numbers) is in `README.md` next to this file and in
 //! `docs/dev/tabular-backend.md`.  In brief:
 //!
-//! - **Strips in pressure.**  `[p_t·10⁻ᵈ, 0.9999·p_t]` (vapour below the
-//!   triple point), `[p_t, p_s]` (liquid and vapour either side of the
-//!   dome, `p_s = (1 − ε_s)·p_sat,max`), `[p_s, p_c2]` (near-critical:
-//!   compressed liquid and hot gas, with a fixed enthalpy band around the
-//!   critical point that always falls back to HEOS, `p_c2 = (1 + ε_c)·p_c`),
-//!   and `[p_c2, p_max]` (supercritical).
-//! - **Regions in enthalpy.**  Each strip holds one or two 2-D
-//!   [`region::Region`]s whose enthalpy bounds are the bubble / dew lines,
-//!   isotherms (`T_lower(p)` = melting or minimum temperature, `T_max`) or
-//!   the band edges, so no bicubic cell ever straddles the dome.
+//! - **Strips in pressure.**  Vapour below the triple point; liquid and
+//!   vapour either side of the dome up to `p_s = 0.95·p_sat,max`; a
+//!   near-critical strip up to `p_c2 = 1.05·p_c` whose fixed enthalpy band
+//!   around the critical point falls back to HEOS; a refined strip up to
+//!   `p_c3 = 6·p_c` where that band is tabulated on a fine grid; and the
+//!   supercritical strip up to `p_max`, cut at melting-line segment ends.
+//! - **Regions in enthalpy.**  Each strip holds two or three 2-D regions
+//!   (`region.rs`) whose enthalpy bounds are the bubble / dew lines,
+//!   isotherms (`T_lower(p)` = melting or minimum temperature, `T_max`,
+//!   `3·T_lower(p)`) or the band edges, so no bicubic cell ever straddles
+//!   the dome.
 //! - **Saturation.**  A 1-D Hermite curve in `ln p` carries every
 //!   saturated quantity HEOS reports after a PQ flash; two-phase states are
 //!   mixed from it exactly as HEOS mixes its SatL / SatV states.
 //! - **Fallback.**  Anything the tables do not cover (outside the strips or
 //!   isotherms, the critical band, cells with a failed node, input pairs
 //!   other than HmassP / HmolarP / PT / PQ / QT / PUmass / PUmolar, (p, T)
-//!   within 1e-6 (relative, in p) of the saturation curve) is answered by
-//!   an embedded [`HeosState`](crate::HeosState) and counted
-//!   ([`TabularStats`]).
+//!   within 4e-6 (in ln p) of the saturation curve) is answered by
+//!   a fresh [`HeosState`](crate::HeosState) and counted
+//!   ([`TabularStats`]); a cell-centre check against HEOS rejects cells
+//!   the node data cannot represent.
 //! - **Lazy, deterministic, thread-safe.**  Nothing is embedded in the
 //!   binary.  Tables are built per fluid on first use, in 16 × 16-cell
 //!   tiles behind `OnceLock`s, so a solve only pays for the states it
@@ -134,7 +136,7 @@ pub struct TabularConfig {
     /// `r` of the supercritical split isotherm `T = r·T_lower(p)`.
     pub supercritical_split: f64,
     /// Enthalpy-node clustering of the liquid-side regions, as a multiple
-    /// of `ln(T_hi/T_lo)` of the region (see [`hermite::Stretch`]: with
+    /// of `ln(T_hi/T_lo)` of the region (see `hermite::Stretch`: with
     /// `h` roughly linear in T, a stretch of exactly `ln(T_hi/T_lo)` makes
     /// the nodes uniform in `ln T`, i.e. proportionally dense at the cold
     /// end, where liquid properties vary fastest).
