@@ -10,7 +10,8 @@ P, h over HEOS; [`docs/dev/tabular-backend.md`](../dev/tabular-backend.md)).
 The published reports are evidence for what users run, so they are generated
 on the default backend. This page records, report by report, what moves when
 the same reports are generated on HEOS instead, and whether any gate,
-verdict or flag changes.
+verdict or flag changes. The committed reports were regenerated on the
+tabular backend after these measurements.
 
 ## How the reports select a backend
 
@@ -43,14 +44,14 @@ by number as printed. "Changed" counts printed numbers whose text differs;
 the relative change is that of the printed values. Wall-clock times are left
 out.
 
-| Report | Numbers compared | Changed | Max relative change | Text / gate / flag changes | `check` across backends |
-| ------ | ---------------- | ------- | ------------------- | -------------------------- | ----------------------- |
-| benchmarks | 130 | 0 | 0 | none | pass |
-| chilldown | 1461 outside the chaotic units | 11, in 3 rows (below) | 1.94e-2 (knee times); sign of one −1.4 % error | none outside the chaotic units; inside them, see below | **fail** (the 11 numbers) |
-| choked-flow | 462 | 0 | 0 (figures: 880 SVG coordinates differ, at most 1.2e-5 px) | none | pass |
-| mrs | 709 | 1 | 6.9e-5 (TP1A N-extrapolation table, panel 5: 144.43 → 144.44 F, one unit of the last printed digit) | none | pass |
-| tank-pressurization | 96 | 0 | 0 | none | pass |
-| the eight reports without a real fluid | 3333 | 0 | 0 | none | pass |
+| Report | Numbers compared | Changed | Max relative change | Text / gate / flag changes |
+| ------ | ---------------- | ------- | ------------------- | -------------------------- |
+| benchmarks | 130 | 0 | 0 | none |
+| chilldown | 1461 outside the chaotic units of the time | 11, in 3 branch-sensitive units (below; chaotic units since) | 1.94e-2 (knee times); sign of one −1.4 % error | none outside the chaotic units; inside them, see below |
+| choked-flow | 462 | 0 | 0 (figures: 880 SVG coordinates differ, at most 1.2e-5 px) | none |
+| mrs | 709 | 1 | 6.9e-5 (TP1A N-extrapolation table, panel 5: 144.43 → 144.44 F, one unit of the last printed digit) | none |
+| tank-pressurization | 96 | 0 | 0 | none |
+| the eight reports without a real fluid | 3333 | 0 | 0 | none |
 
 Every gate, pass/fail mark and threshold outcome outside the chilldown
 report's chaotic units is identical on the two backends. All tabular
@@ -59,6 +60,14 @@ reruns reproduce the tabular reports exactly (`check --backend tabular
 report regenerated on the tabular backend is checked against tabular reruns
 with the unchanged tolerances (relative 1e-6 or one unit of the last printed
 digit). Those tolerances are not loosened.
+
+**Cross-backend bound.** Outside the chilldown report's chaotic units, every
+printed number agrees across backends within one unit of its last printed
+digit. The largest relative difference, 6.9e-5, is that one MRS digit. The
+interpolation error of the tables is ≤ 1e-6 relative in T, ρ and cp and
+≤ 1e-5 in transport properties. The HEOS cross-check therefore holds every
+such number to one printed digit or 1e-5 relative (`Tolerances::cross_backend`),
+and every text, gate, mark and flag to equality.
 
 ### Chilldown: rows outside the chaotic units
 
@@ -96,12 +105,14 @@ per backend), station-4 knee:
 The tabular backend's perturbation (≤ 1e-8 relative in the states) is
 therefore one more draw of a branch that a 1e-10 to 1e-15 perturbation of
 the initial wall temperature selects on HEOS alone. **Finding:** these two
-configurations are branch-sensitive but are not in `chilldown_check`'s list
-of chaotic units. The check has not been widened for them. On one backend
-the solves are deterministic, so the committed report and a rerun on the same
-backend agree exactly. Across backends (or platforms) these rows cannot
-agree digit by digit. CI therefore leaves the chilldown report out of the
-HEOS check (below).
+configurations are branch-sensitive. They are now chaotic units of
+`chilldown_check`, with the same treatment as the subcooled-LH₂ 86.73 psia
+N = 6 subset row: they are out of the digit comparison, and their
+measured-T₀ N = 3 values are still compared in Table 6. The per-solve
+results of both backends are checked in as
+`chill-sensitivity-results/subLH2-P111.72-N3-T300.json` and
+`chill-sensitivity-results/nbs9264-fig05-N6.json`
+(`tools/typescript-reference/overlay/scripts/rust-port/`).
 
 ### Chilldown: the subcooled-LN₂ (chaotic) units
 
@@ -173,18 +184,18 @@ default. Post-processing still ran on HEOS (`RealFluid::new`). Evidence:
 
 `.github/workflows/validation-reports.yml`:
 
-- **Pull requests:** `check --quick` (default backend) and
-  `check --quick --backend heos`. The quick reports agree digit for digit
-  across backends, so the HEOS check holds HEOS to the committed
-  default-backend evidence at the unchanged tolerances. It takes seconds.
-- **Weekly and on dispatch:** `check` (default backend). Then
-  `check --backend heos` on every report except chilldown, whose
-  branch-sensitive rows cannot agree across backends (above). Then
-  `run --backend heos chilldown`, in which every solve must run. Then the
-  ignored report tests.
+- **Pull requests:** `check --quick` on the default backend, with the exact
+  tolerances, and `check --quick --backend heos --against-default`.
+- **Weekly and on dispatch:** the same two checks on all thirteen reports,
+  then the ignored report tests. The `reports` test regenerates each report
+  on the backend its provenance line states. Its `heos_*` tests run the HEOS
+  cross-check.
 
-Until the reports are regenerated on the tabular backend, the committed
-reports are HEOS evidence (generated before 0.5.0, without a provenance
-line). `check` on the default backend then fails the chilldown report on the
-11 numbers above, and the `reports` test regenerates each report on the
-backend its committed copy states.
+`--against-default` regenerates on HEOS into a scratch directory and
+compares the result with the committed default-backend reports. Every
+gate, verdict, pass/fail mark and flag must be identical. Every number
+outside the chilldown report's chaotic units must agree within one printed
+digit or 1e-5 relative. The chilldown subcooled-LN₂ ensemble bands are
+checked on both reports. No HEOS reports are committed. A plain `check`
+refuses committed evidence of another backend, so the exact same-backend
+check cannot silently turn into a cross-backend one.
