@@ -16,7 +16,10 @@
 //! * removes the *chaotic units* (table rows, paragraphs, list items that
 //!   quote a subcooled-LN₂ solve, see [`is_chaotic`]) from the digit-by-digit
 //!   comparison, together with the representative-subset row of subcooled
-//!   LH₂ 86.73 psia, whose N = 6 knee is branch-sensitive as well; every other
+//!   LH₂ 86.73 psia, whose N = 6 knee is branch-sensitive as well, and with
+//!   two more branch-sensitive subcooled-LH₂ units (the 300 K start of
+//!   111.72 psia and the Fig. 5 trace run, found when the tabular backend
+//!   landed them on another branch than HEOS); every other
 //!   unit, including every saturated-LN₂ and LH₂ row, the other subcooled-LH₂
 //!   rows and the statistics that exclude subcooled LN₂, is still compared exactly
 //!   (`check::Tolerances`), and
@@ -116,6 +119,26 @@ const CHAOTIC_ROW_PREFIXES: &[&str] = &[
     // docs/validation/chilldown-port-changes.md).  Its N = 3 value is still
     // compared exactly in Table 6.
     "| LH₂ subcooled | 86.73 | 62 | 60 (−3.2 %) |",
+    // Initial-wall-temperature table, subcooled LH₂ 111.72 psia: its 300 K
+    // start (N = 3) is branch-sensitive.  27 perturbations of the initial
+    // wall temperature (ε = 0, ±1e-15 … ±1e-4) per backend give station-4
+    // knees on the branches 38.8, 40.0, 40.4, 41.2 and 42.0 s; HEOS reaches
+    // the tabular backend's 41.17 s at ε = −1e-10 and tabular HEOS's 40.42 s
+    // at ε = +1e-10 (`chill-sensitivity-results/subLH2-P111.72-N3-T300.json`,
+    // docs/validation/tabular-backend-impact.md).  Its measured-T₀ value is
+    // still compared exactly in Table 6.
+    "| LH₂ subcooled | 111.72 | 296.3 |",
+    // Trace run Fig. 5 (subcooled LH₂ 86.73 psia, N = 6, Δt = 1.25 s, its own
+    // measured T₀): the same branch sensitivity.  Station-4
+    // knees 50.5–52.4 s (HEOS) and 50.5–52.1 s (tabular) under 27
+    // perturbations each, ±3e-15 already switching branch
+    // (`chill-sensitivity-results/nbs9264-fig05-N6.json`); every station
+    // moves with the branch, so the pooled row and all four station rows.
+    "| Fig. 5 | subcooled LH2",
+    "| Fig. 5 | 1 |",
+    "| Fig. 5 | 2 |",
+    "| Fig. 5 | 3 |",
+    "| Fig. 5 | 4 |",
     // Outlet-pressure table of the subcooled 61.74 psia case.
     "| 3 | 101.325 |",
     "| 3 | 83.08 ",
@@ -229,6 +252,25 @@ mod tests {
         let sat2 = sat.replace("122.1 (−6.1 %)", "123.0 (−5.4 %)");
         let c = compare(&old, &format!("{sat2}\n{ROW}\n"), &Tolerances::default());
         assert_eq!(c.violations().count(), 2);
+    }
+
+    #[test]
+    fn the_branch_sensitive_subcooled_lh2_units_are_chaotic() {
+        for unit in [
+            "| LH₂ subcooled | 111.72 | 296.3 | 40.4 (−1.4 %) | 40.0 (−2.5 %) | −0.4 s |",
+            "| Fig. 5 | subcooled LH2, 5.9 atm | ParaHydrogen, N = 6, Δt = 1.25 s, T₀ = 296.5 K | yes | 63.1 | 38.2 |",
+            "| Fig. 5 | 4 | 35.4 | 56.7 | 46.3 | 58.8 | 52.1 | −6.7 s | 150.7 |",
+        ] {
+            assert!(is_chaotic(unit), "{unit}");
+        }
+        // The robust rows of the same cases are still compared.
+        for unit in [
+            "| LH₂ | subcooled | 111.72 | 41 | 45 (+9.8 %) | 40.0 (−2.5 %) | 0 | +8.6 % | — | 296 | Fig. 6 | diagnostic |",
+            "| Fig. 5 | LH2 | subcooled | 5.9 | subLH2-P86.73 | 597 | 4/4 | curveCrossingRegion | trusted |",
+            "| Fig. 5 | 86.73 | 62 | 35.4 | 58.8 (−5.2 %) | 51.1 (−17.6 %) | 58.8 (−5.2 %) |",
+        ] {
+            assert!(!is_chaotic(unit), "{unit}");
+        }
     }
 
     #[test]

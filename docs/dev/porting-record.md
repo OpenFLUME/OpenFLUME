@@ -528,7 +528,14 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   (stale `u_prev` cache across a reacting junction's product-gas swap, dual pipe-drop operation order, CEA ln(Pc) via fdlibm
   `log`). One subcooled-LH₂ cell still differs: 86.73 psia, N = 6, 51.6 s → 50.5 s. It is a branch draw: 44 perturbed solves
   (ε = 10⁻¹⁵…10⁻⁵) give 50.5–53.7 s, and 51.6 s is the most frequent branch (19 of 44). The
-  results are in `chill-sensitivity-results/subLH2-P86.73-N{6,3}.rust.json`. The
+  results are in `chill-sensitivity-results/subLH2-P86.73-N{6,3}.rust.json`. Two more subcooled-LH₂
+  units are branch-sensitive (found in 0.5.0, when the tabular backend put them on another branch than HEOS): the 300 K
+  start of 111.72 psia, N = 3 (HEOS 40.42 s, tabular 41.17 s; each backend reaches the other's value at ε = ∓1e-10), and the
+  Fig. 5 trace run, N = 6 (station 4: HEOS 52.09 s, tabular 51.84 s; HEOS gives 51.84 s at ε = ±3e-15). 27 perturbed solves
+  per backend in `chill-sensitivity-results/subLH2-P111.72-N3-T300.json` and `nbs9264-fig05-N6.json`. The Fig. 5 values
+  the tabular backend lands on (RMSE 63.8 K, station 4 153.4 K) are the ones the earlier regeneration showed, so that part of the
+  "three TS-parity bugs" attribution is a branch draw as much as a bug; the check now treats these units as chaotic
+  (`reports::chilldown_check`), like the 86.73 psia N = 6 subset row. The
   **subcooled-LN₂ rows differ** (FINDING 1 below), which also changes a few summary sentences (mean absolute error of the
   N = 30 subset 25.5 % → 25.1 % against v0.4.1; the 22.9 % figure is from an unarchived fresh TS run and is not reproducible
   from the repo; the v0.4.1 "timed out" solve now finishes, different stalled-step counts, "the converged solves" list). The

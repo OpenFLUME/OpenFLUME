@@ -183,13 +183,39 @@ These quantities are not percentages, and the table above does not cover them:
 
 ## How the check treats these rows
 
+**Two more branch-sensitive subcooled-LH₂ units (0.5.0).** When the tabular
+backend became the default, it landed two more subcooled-LH₂ units on other
+branches than HEOS:
+
+- the 300 K start of 111.72 psia (N = 3) in the initial-temperature table:
+  40.4 s on HEOS, 41.2 s on the tabular backend;
+- the Fig. 5 trace run (subcooled LH₂ 86.73 psia, N = 6): pooled RMSE 63.1
+  against 63.8 K, station 4 knee 52.1 against 51.8 s.
+
+Both are branch draws. With the same protocol (initial wall temperature
+T₀·(1 + ε), ε = 0, ±1e-15, ±3e-15, ±1e-14 … ±1e-4, 27 solves per backend),
+HEOS gives the tabular 111.72 psia value, 41.17 s, at ε = −1e-10. The tabular
+backend gives the HEOS value, 40.42 s, at ε = +1e-10. For Fig. 5, HEOS gives
+the tabular station-4 knee, 51.84 s, at ε = ±3e-15. Station-4 knees range over
+38.8–42.0 s and 50.5–52.4 s. The Fig. 5 values on the tabular backend are the
+ones the earlier regeneration showed (above), so that change was a branch
+draw as well as the bug fixes. The results of both backends are in
+`chill-sensitivity-results/subLH2-P111.72-N3-T300.json` and
+`chill-sensitivity-results/nbs9264-fig05-N6.json`. Reproduce with:
+
+```bash
+cargo run --release -p openflume-validation --example chill_sensitivity -- --row=subLH2-P111.72 --N=3 --T0=300 --backend=heos --eps=…
+cargo run --release -p openflume-validation --example chill_sensitivity -- --run=nbs9264-fig05 --backend=tabular --eps=…
+```
+
 `openflume-report check` leaves the subcooled-LN₂ rows, and every statistic or
 sentence that quotes them, out of the digit-by-digit comparison. Instead it
 checks each row's N = 3 knee against the envelope of the perturbation ensemble
 (`crates/validation/src/reports/chilldown_check.rs`; see the
 [validation overview](index.md)). For the same reason the check also leaves out
-the representative-subset row of subcooled LH₂ 86.73 psia. The 3-segment value
-of that row is still compared in Table 6.
+the representative-subset row of subcooled LH₂ 86.73 psia, the 111.72 psia
+300 K-start row and the Fig. 5 trace rows (pooled and per station). The
+3-segment, measured-T₀ values of those rows are still compared in Table 6.
 
 The slow chilldown gate checks the subcooled 74.97 psia case as an ensemble.
 Every knee must be finite and above 0.5 × experiment, the median of 11
