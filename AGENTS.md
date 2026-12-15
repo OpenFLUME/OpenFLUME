@@ -20,7 +20,12 @@ crates/python              PyO3 extension for the `openflume` Python package
 crates/app                 egui/eframe editor (native + wasm32 web build)
 examples/                  built-in example models as `.fn` files
 validation/data            digitized experimental data (CSV + provenance)
-docs/                      user documentation (markdown, built by site/)
+docs/                      user documentation (markdown, built by site/);
+                           docs/dev/ is maintainer notes and is NOT published:
+                           link to it from docs/ with its GitHub URL
+                           (https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/…),
+                           never a relative link, or the site build fails on a
+                           dead link (check with `cd site && npm ci && npm run build`)
 ```
 
 Dependencies point inward: `heos` ← `core` ← {`validation`, `cli`, `python`,
