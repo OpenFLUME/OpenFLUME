@@ -5,10 +5,12 @@
 mod support;
 
 use openflume_core::fluids::FluidModelExt;
+use openflume_core::schema::SteadyResult;
 use openflume_core::solver::{
     ENERGY_CLOSURE_REL_BOUND, build_solver_context, create_initial_state, steady_energy_closure,
 };
 use serde_json::{Value, json};
+use support::models::{example, json as to_json};
 use support::solve::{cfg, steady};
 
 /// in (boundary, 300 K) → b1 → n1 (internal, 310 K, 1 kW heat input,
@@ -151,5 +153,62 @@ fn a_converged_state_that_does_not_close_is_flagged() {
             .iter()
             .any(|w| w.starts_with("energy balance closes only to") && w.contains("dead")),
         "{warnings:?}"
+    );
+}
+
+/// The shipped glycol loop with water (HEOS) instead of INCOMP::MPG[0.4]: a
+/// closed pumped loop, 5 kW into the cold plate through a convection
+/// conductor, out through the radiator's UA = 400 W/K to a 290 K sink.
+fn water_loop() -> SteadyResult {
+    let mut v = to_json(&example("glycol-coolant-loop"));
+    v["fluid"] =
+        json!({ "model": "realFluid", "params": { "fluidName": "Water", "backend": "heos" } });
+    steady(&cfg(v))
+}
+
+/// The case the gate exists for.  Under the TypeScript soft exit (accept once
+/// the per-outer Δh < 10⁴·fluid_tol) this loop certified at outer 13 with
+/// 43.8 W unaccounted for at the pump suction — closure 2.2e-3 of the 20 kW
+/// throughput, 0.9 % of the 5 kW duty, loop temperatures 0.12 K low against
+/// the fully settled state (measured, docs/dev/porting-record.md).  Gated, it
+/// iterates on to outer 33 and closes to 8.8e-5 (1.76 W).
+#[test]
+fn closed_real_fluid_loop_converges_to_the_closure_bound() {
+    let r = water_loop();
+    assert!(r.converged);
+    let c = r
+        .energy_closure
+        .as_ref()
+        .expect("steady results carry energyClosure");
+    assert_eq!(c.bound, ENERGY_CLOSURE_REL_BOUND);
+    assert!(c.global_relative <= ENERGY_CLOSURE_REL_BOUND, "{c:?}");
+    assert!(c.worst_node_relative <= ENERGY_CLOSURE_REL_BOUND, "{c:?}");
+    assert!(r.warnings.is_none(), "{:?}", r.warnings);
+
+    // The same closure, from the reported numbers alone.  The suction node
+    // mixes the return flow with the (zero-flow) tank line, so its balance is
+    // ṁ_return·(h_radOut − h_suction); the cold plate's is
+    // ṁ·(h_discharge − h_plate) + Q_conv.  Each within the bound of the
+    // throughput (S ≈ 4 × the 5 kW duty: the duty enters both as a heat rate
+    // and as ṁΔh at the plate and at the radiator).
+    let h = |n: &str| {
+        r.nodes[n]
+            .properties
+            .enthalpy
+            .expect("real-fluid node enthalpy")
+    };
+    let mdot = r.branches["return"].mdot;
+    let s = c.scale_w;
+    assert!((s - 4.0 * 5000.0).abs() < 0.01 * s, "scale {s}");
+    let suction = mdot * (h("radOut") - h("suction"));
+    assert!(
+        suction.abs() <= ENERGY_CLOSURE_REL_BOUND * s,
+        "suction {suction} W"
+    );
+    let q_plate = r.conductors.as_ref().unwrap()["plateConv"].heat_rate;
+    let plate = r.branches["supply"].mdot * (h("discharge") - h("plate")) + q_plate;
+    assert!(
+        plate.abs() <= ENERGY_CLOSURE_REL_BOUND * s,
+        "plate {plate} W"
     );
 }
