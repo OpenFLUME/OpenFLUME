@@ -86,3 +86,78 @@ reference tables (`heos-reference.mjs`, `heos-critical-edge.mjs`,
 `heos-native-spot.sh`, `heos-near-critical.py`) with the matching CoolProp
 build, rerun `cargo test -p openflume-heos --features scientific`, and record
 the revision here, in `src/lib.rs` and in `docs/architecture.md`.
+
+# `incomp.bin` — embedded CoolProp incompressible liquids
+
+`incomp.bin` holds CoolProp's whole incompressible library (the `INCOMP`
+backend): 126 fluids, 74 pure heat-transfer fluids and 52 binary solutions
+(39 mass-based, 13 volume-based). It is embedded with `include_bytes!`
+(`src/incomp/data.rs`) and evaluated by `src/incomp/`.
+
+| | |
+| --- | --- |
+| Size | 66,589 bytes raw (67 kB); 40,283 bytes with `gzip -9n` |
+| SHA-256 | `130d310e4a63cfa83e35dd65824d1ab8cc9e80e1687e01c4e40b6a9e91402125` |
+| Fluids | 126 (CoolProp's `dev/incompressible_liquids/json/*.json`) |
+| Packer | `tools/heos-incomp-pack.py` (Python standard library only) |
+| Decoder | `src/incomp/data.rs` |
+
+## Provenance and licence
+
+The data are CoolProp's `dev/incompressible_liquids/json/*.json` at commit
+[`a3c74302`](https://github.com/CoolProp/CoolProp/tree/a3c743026521ff557f8c2e85701c726898b00e0b),
+the revision the rest of the crate follows. The INCOMP sources and data are
+identical at the `v7.2.0` tag (`git diff --stat v7.2.0 a3c74302` over
+`src/Backends/Incompressible`, `src/PolyMath.cpp`, `src/Solvers.cpp`,
+`include/{IncompressibleFluid,PolyMath,Solvers,MatrixMath}.h`,
+`src/CoolProp.cpp`, `dev/generate_headers.py` and
+`dev/incompressible_liquids/json` is empty), so the CoolProp 7.2.0 Python
+wheel (gitrevision `98b3523d`) generates the reference table
+`tests/reference_incomp/incomp.json.gz` (`tools/heos-incomp-reference.py`).
+CoolProp 8.x is not a valid reference: it refits most coefficients (e.g.
+AEG density `coeffs[3][0]` −3.72545e-09 → −3.725179e-09), adds Chebyshev
+forms (`density_cheb`, `specific_heat_cheb`), drops placeholder fits
+(Acetone, Air, DSF, Ethanol saturation pressure, ExampleDigital freezing
+curve, …), adds a fluid (LBE) and rewrites the backend.
+
+The incompressible data are part of CoolProp and covered by the same MIT
+notice in [`../LICENSE-CoolProp`](../LICENSE-CoolProp).
+
+The packer keeps what `IncompressibleBackend` evaluates: name,
+description, reference, the limits (`Tmin`, `Tmax`, `xmin`, `xmax`,
+`TminPsat`), the expansion point (`Tbase`, `xbase`), the composition basis
+and the six correlations (density, specific heat, viscosity, conductivity,
+saturation pressure, freezing temperature). It drops `mass2input`,
+`volume2input` and `mole2input` (CoolProp never evaluates them) and fit
+statistics. Numbers are reproduced bit-exactly through CoolProp's
+`json.dumps` + rapidjson normal-precision parse (37 of the 8,211 floats
+differ by an ulp from a correctly rounded parse); the format is in the
+packer's header.
+
+## Verification
+
+`cargo test -p openflume-heos --features scientific --test incomp_reference`
+compares every fluid on 10,053 valid (p, T, x) states (3 pressures, 11–14
+temperatures, 6 concentrations per solution including the limits and
+`xbase`) plus round trips, freezing and saturation curves and 5,969
+rejected states. Worst relative deviation from CoolProp 7.2.0: density
+2.4e-16, cp 3.9e-16, conductivity 2.7e-16, viscosity 5.4e-15, enthalpy
+4.6e-15, internal energy 4.7e-15, (∂ρ/∂T)_p 3.6e-14, (∂h/∂p)_T 9.4e-15,
+freezing temperature 2.4e-16, saturation pressure 1.9e-15, T(p,h) 1.4e-15
+(tolerance 1e-12); entropy 5.4e-12 and T(p,s) 1.8e-12 (tolerance 1e-11:
+CoolProp's centred entropy integral is ill-conditioned; against 60-digit
+arithmetic CoolProp and the port are both off by ~1e-12, see
+`tests/incomp_reference.rs`). Native CoolProp uses the platform libm and
+FMA contraction; the port uses `libm` (`src/incomp/math.rs`), so
+last-ulp differences are expected.
+
+## Regenerating
+
+```sh
+git clone https://github.com/CoolProp/CoolProp && git -C CoolProp checkout a3c74302
+python3 tools/heos-incomp-pack.py CoolProp/dev/incompressible_liquids/json crates/heos/data/incomp.bin
+COOLPROP_INCOMP_JSON=CoolProp/dev/incompressible_liquids/json \
+    uv run --no-project --python 3.12 --with CoolProp==7.2.0 tools/heos-incomp-reference.py
+```
+
+Both outputs are deterministic.

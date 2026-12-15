@@ -2,7 +2,7 @@ use std::any::Any;
 
 use super::{BranchComponent, ComponentResult, DropContext};
 use crate::dual::Dual;
-use crate::fluids::FluidModel;
+use crate::fluids::{FluidModel, FluidModelExt};
 use crate::js_compat::js_pow;
 use crate::scalar::Scalar;
 

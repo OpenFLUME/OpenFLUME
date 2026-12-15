@@ -10,11 +10,11 @@
 //! against a toy EOS probe by its unit tests; the cases below run it against
 //! the real fluids through the `openflume-heos` adapter.
 
-use openflume_core::fluids::{FluidModel, FluidPhase, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, FluidPhase, RealFluid};
 
 fn floor_never_decreases(name: &str) {
     let f = RealFluid::new(name).unwrap();
-    let l = f.limits();
+    let l = f.limits().unwrap();
     let mut prev = f64::NEG_INFINITY;
     for bar in [1.1, 1.5, 2.0, 3.0, 5.0, 8.0, 20.0, 50.0] {
         let p = bar * 1e5;
@@ -49,14 +49,14 @@ fn leaves_in_range_states_untouched_liquid_dome_vapor() {
         let h = f.enthalpy_pt(p, t).unwrap();
         assert_eq!(f.clamp_to_valid_ph(p, h), (p, h), "P={p} T={t}");
     }
-    let sat = f.saturation_properties(5e5).unwrap();
+    let sat = f.saturation(5e5).unwrap();
     let h_mid = 0.5 * (sat.hf + sat.hg);
     assert_eq!(f.clamp_to_valid_ph(5e5, h_mid), (5e5, h_mid));
 }
 
 fn clamped_overshoot_flashes(name: &str, bar0: f64, dbar: f64) {
     let f = RealFluid::new(name).unwrap();
-    let l = f.limits();
+    let l = f.limits().unwrap();
     let mut failures = 0;
     for i in 0..400usize {
         let p = (bar0 + dbar * i as f64) * 1e5 * 1.0003; // distinct cache keys
@@ -93,7 +93,7 @@ fn every_catalogue_fluids_clamped_overshoot_flashes() {
     let mut cases = 0;
     for e in FLUID_CATALOGUE.iter() {
         let f = RealFluid::new(e.name).unwrap();
-        let l = f.limits();
+        let l = f.limits().unwrap();
         for bar in [1.1, 2.0, 5.0, 20.0] {
             let p = bar * 1e5;
             if p >= f.critical_pressure() {

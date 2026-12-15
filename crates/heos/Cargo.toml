@@ -21,8 +21,8 @@ include = [
 
 [features]
 default = []
-# Enables the exhaustive all-fluid comparison against the CoolProp reference
-# tables (tests/reference_all.rs).
+# Enables the exhaustive all-fluid comparisons against the CoolProp reference
+# tables (tests/reference_all.rs, tests/incomp_reference.rs).
 scientific = []
 
 [dependencies]
@@ -36,6 +36,10 @@ flate2 = "1"
 
 [[test]]
 name = "reference_all"
+required-features = ["scientific"]
+
+[[test]]
+name = "incomp_reference"
 required-features = ["scientific"]
 
 [[example]]

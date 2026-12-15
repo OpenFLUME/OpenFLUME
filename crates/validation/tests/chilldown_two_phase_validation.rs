@@ -15,7 +15,7 @@ mod support;
 
 use std::sync::OnceLock;
 
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::schema::TransientResult;
 use openflume_core::validate::validate_network;
 use openflume_validation::chilldown_two_phase::{ChilldownOptions, build_chilldown_two_phase};

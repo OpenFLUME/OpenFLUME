@@ -2,7 +2,7 @@ use crate::math::DetMath;
 use std::any::Any;
 
 use super::{BranchComponent, ComponentResult, DropContext};
-use crate::fluids::{FluidModel, FluidResult};
+use crate::fluids::{FluidModel, FluidModelExt, FluidResult};
 use crate::js_compat::js_max;
 
 /// Cavitating venturi for real fluids.
@@ -51,11 +51,11 @@ impl CavitatingVenturi {
         if p_up <= 0.0 || t_up <= 0.0 {
             return Ok(0.0);
         }
-        let Some(real) = fluid.as_real() else {
+        if !fluid.capabilities().saturation {
             return Ok(0.0);
-        };
+        }
 
-        let pv = real.saturation_pressure(t_up)?;
+        let pv = fluid.saturation_pressure(t_up)?;
         let rho = fluid.density(p_up, t_up)?;
         let dp = p_up - p_down;
         let dp_cav = p_up - pv;

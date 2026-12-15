@@ -7,8 +7,9 @@
 
 use openflume_core::dual::variable;
 use openflume_core::fluids::{
-    ANALYTIC_FLUID_CAPABILITIES, ExpandableLiquid, FluidError, FluidModel, FluidPhase, IdealGas,
-    IncompressibleLiquid, REAL_FLUID_CAPABILITIES, RealFluid, create_fluid_model,
+    ANALYTIC_FLUID_CAPABILITIES, ExpandableLiquid, FluidError, FluidModel, FluidModelExt,
+    FluidPhase, IdealGas, IncompressibleLiquid, REAL_FLUID_CAPABILITIES, RealFluid,
+    create_fluid_model,
 };
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidPreset};
 
@@ -21,7 +22,7 @@ fn analytic_closures_carry_t_as_the_state_and_never_flash() {
     ];
     for m in &models {
         assert_eq!(m.capabilities(), ANALYTIC_FLUID_CAPABILITIES);
-        assert!(m.as_real().is_none());
+        assert!(m.metadata().name.is_none());
     }
 }
 
@@ -43,7 +44,7 @@ fn the_coolprop_backed_model_declares_an_enthalpy_state_with_a_dome() {
     let n2: Box<dyn FluidModel> = Box::new(RealFluid::new("Nitrogen").unwrap());
     assert_eq!(n2.capabilities(), REAL_FLUID_CAPABILITIES);
     assert!(n2.capabilities().two_phase && n2.capabilities().enthalpy_state);
-    assert!(n2.as_real().is_some());
+    assert!(n2.metadata().name.is_some());
 }
 
 #[test]
@@ -84,7 +85,7 @@ fn ideal_gas_state_ph_and_derivatives_are_consistent() {
     assert!((back - h).abs() < 1e-6 * h);
 
     // statePHDual chain rule: ρ = P/(R·h/cp) → ∂ρ/∂P = 1/(R T), ∂ρ/∂h = −ρ/(T cp)
-    assert!(air.supports_derivatives_ph());
+    assert!(air.capabilities().derivatives_ph);
     let sd = air.state_ph_dual(variable(p), variable(h)).unwrap();
     assert_eq!(sd.rho.v, st.rho);
     let want = 1.0 / (287.0 * st.t) - st.rho / (st.t * 1005.0);
@@ -97,15 +98,24 @@ fn ideal_gas_state_ph_and_derivatives_are_consistent() {
 #[test]
 fn dual_pt_properties_carry_the_pressure_derivative() {
     let air = IdealGas::air();
-    assert!(air.supports_dual_pt());
-    let d = air.density_dual(variable(2e5), 350.0).unwrap();
+    assert!(air.capabilities().dual_pt);
+    let d = air
+        .state_pt_dual(variable(2e5), 350.0)
+        .map(|s| s.rho)
+        .unwrap();
     assert_eq!(d.v, 2e5 / (287.0 * 350.0));
     assert_eq!(d.d, 1.0 / (287.0 * 350.0));
     let w = IncompressibleLiquid::water();
-    let d = w.density_dual(variable(2e5), 300.0).unwrap();
+    let d = w
+        .state_pt_dual(variable(2e5), 300.0)
+        .map(|s| s.rho)
+        .unwrap();
     assert_eq!((d.v, d.d), (998.0, 0.0));
     let e = ExpandableLiquid::water_expandable();
-    let d = e.density_dual(variable(2e5), 300.0).unwrap();
+    let d = e
+        .state_pt_dual(variable(2e5), 300.0)
+        .map(|s| s.rho)
+        .unwrap();
     assert_eq!(d.d, 0.0);
     assert_eq!(d.v, 998.0 * (1.0 - 2.07e-4 * (300.0 - 293.0)));
 }
@@ -165,5 +175,34 @@ fn real_fluid_requires_a_catalogue_name() {
     p.insert("fluidName".to_string(), FluidParamValue::Text("N2".into()));
     // An alias resolves to the canonical catalogue name.
     let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
-    assert_eq!(m.as_real().unwrap().fluid_name(), "Nitrogen");
+    assert_eq!(m.metadata().name.unwrap(), "Nitrogen");
+}
+
+#[test]
+fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_heos() {
+    use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
+    let mut p = indexmap::IndexMap::new();
+    p.insert("fluidName".to_string(), FluidParamValue::Text("N2".into()));
+    let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
+    assert_eq!(m.metadata().backend, DEFAULT_REAL_FLUID_BACKEND);
+    assert_eq!(DEFAULT_REAL_FLUID_BACKEND, PropertyBackend::Heos);
+    p.insert("backend".to_string(), FluidParamValue::Text("heos".into()));
+    let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
+    assert_eq!(m.metadata().backend, PropertyBackend::Heos);
+    for bad in ["tabular-typo", "analytic"] {
+        p.insert("backend".to_string(), FluidParamValue::Text(bad.into()));
+        let err = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap_err();
+        assert!(
+            matches!(err, FluidError::UnknownBackend { .. }),
+            "{bad}: {err}"
+        );
+        assert!(err.to_string().contains("\"heos\""), "{err}");
+    }
+    assert_eq!(
+        create_fluid_model(FluidModelKind::IdealGas, None, None)
+            .unwrap()
+            .metadata()
+            .backend,
+        PropertyBackend::Analytic
+    );
 }

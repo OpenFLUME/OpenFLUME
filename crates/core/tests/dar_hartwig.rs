@@ -64,7 +64,7 @@ mod plumbing {
         ConvectionCorrelation, CorrelationBranch, CorrelationConductor, CorrelationCtx,
         CorrelationNodeKind, CorrelationState, DarrHartwigSharedState,
     };
-    use openflume_core::fluids::RealFluidApi;
+    use openflume_core::fluids::FluidModel;
     use openflume_core::schema::CorrelationModel;
     use support::corr::{flow_area, nodes, state, with_solid};
     use support::recorded::Golden;
@@ -112,7 +112,7 @@ mod plumbing {
 
     pub fn make_state(tw: f64, xe: f64) -> CorrelationState {
         let f = fluid();
-        let sat = f.saturation_properties(P).unwrap();
+        let sat = f.saturation(P).unwrap();
         with_solid(
             state(
                 "f1",
@@ -127,12 +127,12 @@ mod plumbing {
     }
 
     pub fn h_node(xe: f64) -> f64 {
-        let sat = fluid().saturation_properties(P).unwrap();
+        let sat = fluid().saturation(P).unwrap();
         sat.hf + xe * (sat.hg - sat.hf)
     }
 
     pub fn t_sat() -> f64 {
-        fluid().saturation_properties(P).unwrap().tsat
+        fluid().saturation(P).unwrap().tsat
     }
 }
 
@@ -774,13 +774,13 @@ mod regime_selection_across_a_t_w_sweep_p1_p_16_logic {
             update_darr_hartwig_latches,
         };
         use openflume_core::dar_hartwig::DH_L_FRONT_MIN;
-        use openflume_core::fluids::{FluidModel, RealFluidApi};
+        use openflume_core::fluids::{FluidModel, FluidModelExt};
         use plumbing::*;
 
         let f = fluid();
         let mut cx = ctx(shared());
         let c = cond();
-        let sat = f.saturation_properties(P).unwrap();
+        let sat = f.saturation(P).unwrap();
         let twet = darr_hartwig_wet_temperature(
             G,
             D,
@@ -1383,7 +1383,7 @@ mod lh2_chilldown_smoke_darr_hartwig_selected {
         // Re-evaluate the correlation at every recorded state: t = 0
         // reproduces the counted clamps; every accepted state is in-envelope.
         let fluid = live("ParaHydrogen");
-        let real = fluid.as_real().unwrap();
+        let real = &*fluid;
         let (b0m, b1m) = (&res.branches["b0"].mdot, &res.branches["b1"].mdot);
         let f1n = &res.nodes["f1"];
         let sweep_at = |i: usize| {

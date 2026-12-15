@@ -13,7 +13,7 @@ mod support;
 
 use std::sync::OnceLock;
 
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModelExt, RealFluid};
 use openflume_core::schema::{NetworkConfig, Param, TransientResult};
 use openflume_validation::chilldown_metric::{
     ChilldownMetricInput, ChilldownMetricResult, predicted_chilldown_time,

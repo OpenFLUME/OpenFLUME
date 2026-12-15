@@ -5,7 +5,7 @@ use openflume_core::math::DetMath;
 
 mod support;
 
-use openflume_core::fluids::{FluidModel, IdealGas};
+use openflume_core::fluids::{FluidModelExt, IdealGas};
 use serde_json::{Value, json};
 use support::solve::{cfg, steady, transient};
 

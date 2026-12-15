@@ -185,11 +185,11 @@ fn set_internal_phases(
     targets: &[(&str, PhaseTarget)],
     mdot: f64,
 ) {
-    let real = ctx.fluid.as_real().unwrap();
+    let real = &*ctx.fluid;
     for (id, tg) in targets {
         let i = ctx.node_index[*id];
         let p = state.node_p[i];
-        let sat = real.saturation_properties(p).unwrap();
+        let sat = real.saturation(p).unwrap();
         let h = match tg {
             PhaseTarget::Liquid => sat.hf - 8000.0,
             PhaseTarget::Vapor => sat.hg + 8000.0,

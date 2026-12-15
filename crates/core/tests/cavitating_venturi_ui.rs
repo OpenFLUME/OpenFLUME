@@ -14,7 +14,7 @@ mod support;
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
-use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::schema::NetworkConfig;
 use openflume_core::validate::validate_network;
 use serde_json::{Value, json};

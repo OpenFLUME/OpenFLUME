@@ -1,0 +1,194 @@
+//! The mutable-state surface an EOS backend supplies to the
+//! [`EosFluid`](super::EosFluid) adapter.
+//!
+//! The adapter's work is EOS-independent: caches, the state pool, the HEM dome
+//! algebra, the saturation-derivative assembly, the PT two-phase guard, the
+//! clamp probes and every fallback chain.  It needs only a CoolProp
+//! `AbstractState`-like object, which this trait describes.  The method set is
+//! exactly what the adapter calls, with `openflume_heos::HeosState`'s
+//! signatures and semantics.  A backend with the same state API (the tabular
+//! P–h backend) plugs in by implementing [`EosState`] and [`EosSource`] for
+//! its types, and then gets every cache and fallback unchanged.
+//!
+//! Contract the adapter relies on (stated for `HeosState`, verified by
+//! `tests/real_fluid_threads.rs`): `update` clears every previous result, so a
+//! pooled state is interchangeable with a fresh one and results do not depend
+//! on the pool's history.
+
+use std::fmt;
+use std::sync::Arc;
+
+use openflume_heos::{Fluid, HeosError, HeosState, InputPair, Param, Phase};
+
+use crate::fluids::PropertyBackend;
+
+/// The immutable, shareable fluid data a state is built from
+/// (`openflume_heos::Fluid` for HEOS, the generated table for a tabular
+/// backend).
+pub trait EosSource: Send + Sync + fmt::Debug + 'static {
+    type Error: fmt::Display;
+
+    /// Load the fluid by canonical catalogue name.
+    fn load(name: &str) -> Result<Arc<Self>, Self::Error>;
+    /// Critical pressure \[Pa\].
+    fn p_critical(&self) -> f64;
+    /// Critical temperature \[K\].
+    fn t_critical(&self) -> f64;
+    /// Minimum valid temperature `TMIN` \[K\].
+    fn t_min(&self) -> f64;
+    /// Maximum valid temperature `TMAX` \[K\].
+    fn t_max(&self) -> f64;
+    /// Triple-point temperature `TTRIPLE` \[K\].
+    fn t_triple(&self) -> f64;
+    /// Melting temperature at `p` \[K\]: `None` when the fluid has no melting
+    /// line, `Some(Err)` when the query is rejected.
+    fn melting_temperature(&self, p: f64) -> Option<Result<f64, Self::Error>>;
+}
+
+/// A mutable EOS state (CoolProp `AbstractState`): flash with
+/// [`update`](Self::update), then read.
+pub trait EosState: Send + 'static {
+    type Source: EosSource<Error = Self::Error>;
+    type Error: fmt::Display;
+
+    /// The backend this state implements (reported by `metadata()`).
+    const BACKEND: PropertyBackend;
+
+    /// A fresh state on `source`.
+    fn new(source: Arc<Self::Source>) -> Self;
+    fn update(&mut self, pair: InputPair, v1: f64, v2: f64) -> Result<(), Self::Error>;
+    fn t(&self) -> f64;
+    fn p(&self) -> f64;
+    /// Vapour quality; outside `[0, 1]` for single-phase states.
+    fn q(&self) -> f64;
+    fn phase(&self) -> Phase;
+    fn rhomass(&self) -> f64;
+    fn hmass(&mut self) -> Result<f64, Self::Error>;
+    fn umass(&mut self) -> Result<f64, Self::Error>;
+    fn smass(&mut self) -> Result<f64, Self::Error>;
+    fn cpmass(&mut self) -> Result<f64, Self::Error>;
+    fn cvmass(&mut self) -> Result<f64, Self::Error>;
+    fn speed_sound(&mut self) -> Result<f64, Self::Error>;
+    fn viscosity(&mut self) -> Result<f64, Self::Error>;
+    fn conductivity(&mut self) -> Result<f64, Self::Error>;
+    fn surface_tension(&mut self) -> Result<f64, Self::Error>;
+    fn first_partial_deriv(
+        &mut self,
+        of: Param,
+        wrt: Param,
+        constant: Param,
+    ) -> Result<f64, Self::Error>;
+    /// Valid after a PQ or QT update.
+    fn first_saturation_deriv(&mut self, of: Param, wrt: Param) -> Result<f64, Self::Error>;
+}
+
+impl EosSource for Fluid {
+    type Error = HeosError;
+
+    fn load(name: &str) -> Result<Arc<Self>, HeosError> {
+        Fluid::by_name(name)
+    }
+    fn p_critical(&self) -> f64 {
+        Fluid::p_critical(self)
+    }
+    fn t_critical(&self) -> f64 {
+        Fluid::t_critical(self)
+    }
+    fn t_min(&self) -> f64 {
+        Fluid::t_min(self)
+    }
+    fn t_max(&self) -> f64 {
+        Fluid::t_max(self)
+    }
+    fn t_triple(&self) -> f64 {
+        Fluid::t_triple(self)
+    }
+    fn melting_temperature(&self, p: f64) -> Option<Result<f64, HeosError>> {
+        self.melting_line().map(|line| line.t_of_p(p))
+    }
+}
+
+impl EosState for HeosState {
+    type Source = Fluid;
+    type Error = HeosError;
+
+    const BACKEND: PropertyBackend = PropertyBackend::Heos;
+
+    #[inline]
+    fn new(source: Arc<Fluid>) -> Self {
+        HeosState::new(source)
+    }
+    #[inline]
+    fn update(&mut self, pair: InputPair, v1: f64, v2: f64) -> Result<(), HeosError> {
+        HeosState::update(self, pair, v1, v2)
+    }
+    #[inline]
+    fn t(&self) -> f64 {
+        HeosState::t(self)
+    }
+    #[inline]
+    fn p(&self) -> f64 {
+        HeosState::p(self)
+    }
+    #[inline]
+    fn q(&self) -> f64 {
+        HeosState::q(self)
+    }
+    #[inline]
+    fn phase(&self) -> Phase {
+        HeosState::phase(self)
+    }
+    #[inline]
+    fn rhomass(&self) -> f64 {
+        HeosState::rhomass(self)
+    }
+    #[inline]
+    fn hmass(&mut self) -> Result<f64, HeosError> {
+        HeosState::hmass(self)
+    }
+    #[inline]
+    fn umass(&mut self) -> Result<f64, HeosError> {
+        HeosState::umass(self)
+    }
+    #[inline]
+    fn smass(&mut self) -> Result<f64, HeosError> {
+        HeosState::smass(self)
+    }
+    #[inline]
+    fn cpmass(&mut self) -> Result<f64, HeosError> {
+        HeosState::cpmass(self)
+    }
+    #[inline]
+    fn cvmass(&mut self) -> Result<f64, HeosError> {
+        HeosState::cvmass(self)
+    }
+    #[inline]
+    fn speed_sound(&mut self) -> Result<f64, HeosError> {
+        HeosState::speed_sound(self)
+    }
+    #[inline]
+    fn viscosity(&mut self) -> Result<f64, HeosError> {
+        HeosState::viscosity(self)
+    }
+    #[inline]
+    fn conductivity(&mut self) -> Result<f64, HeosError> {
+        HeosState::conductivity(self)
+    }
+    #[inline]
+    fn surface_tension(&mut self) -> Result<f64, HeosError> {
+        HeosState::surface_tension(self)
+    }
+    #[inline]
+    fn first_partial_deriv(
+        &mut self,
+        of: Param,
+        wrt: Param,
+        constant: Param,
+    ) -> Result<f64, HeosError> {
+        HeosState::first_partial_deriv(self, of, wrt, constant)
+    }
+    #[inline]
+    fn first_saturation_deriv(&mut self, of: Param, wrt: Param) -> Result<f64, HeosError> {
+        HeosState::first_saturation_deriv(self, of, wrt)
+    }
+}

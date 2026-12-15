@@ -484,10 +484,14 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
   wall-clock statements (thermal sweep "about 26 s" → "5 s"; MRS solve-time column and "187.5 s of solver time" → 52.6 s).
   No gate flipped, no number outside its stated tolerance. Figures: markup identical, coordinates within 7e-11 px (worst
   2.3e-5 px). **Chilldown** (baseline: the published v0.4.1 report; every changed cell is listed in
-  `docs/validation/chilldown-port-changes.md`): the saturated-LN₂ and saturated-LH₂ rows agree to the printed digit; subcooled
-  LH₂ 86.73 psia moved (K = 5: −16.8 % → −19.4 %, Fig. 5 RMSE 63.1 → 63.8 K; not investigated); the
+  `docs/validation/chilldown-port-changes.md`): the saturated-LN₂ and saturated-LH₂ rows agree to the printed digit; the earlier
+  subcooled-LH₂ differences (K = 5: −16.8 % → −19.4 %, Fig. 5 RMSE 63.1 → 63.8 K) came from three TS-parity bugs, now fixed
+  (stale `u_prev` cache across a reacting junction's product-gas swap, dual pipe-drop operation order, CEA ln(Pc) via fdlibm
+  `log`). One subcooled-LH₂ cell still differs: 86.73 psia, N = 6, 51.6 s → 50.5 s. It is a branch draw: 44 perturbed solves
+  (ε = 10⁻¹⁵…10⁻⁵) give 50.5–53.7 s, and 51.6 s is the most frequent branch (19 of 44). The
+  results are in `chill-sensitivity-results/subLH2-P86.73-N{6,3}.rust.json`. The
   **subcooled-LN₂ rows differ** (FINDING 1 below), which also changes a few summary sentences (mean absolute error of the
-  N = 30 subset 25.5 % → 26.2 % against v0.4.1; the 22.9 % figure is from an unarchived fresh TS run and is not reproducible
+  N = 30 subset 25.5 % → 25.1 % against v0.4.1; the 22.9 % figure is from an unarchived fresh TS run and is not reproducible
   from the repo; the v0.4.1 "timed out" solve now finishes, different stalled-step counts, "the converged solves" list). The
   solver-driven test cases of the validation crate pass (the shelf rows are report content, not a CI gate).
 - **FINDING 1 — subcooled-LN₂ chilldown is a bifurcation, not a port bug (evidence, not proof).** For `subLN2-P61.74`, N = 3,

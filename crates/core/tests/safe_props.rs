@@ -15,9 +15,9 @@ use std::any::Any;
 
 use openflume_core::diagnostics::{get_solver_diagnostics, reset_solver_diagnostics};
 use openflume_core::fluids::{
-    FluidCapabilities, FluidError, FluidLimits, FluidModel, FluidPhase, FluidResult, IdealGas,
-    PHState, PropsSiOutput, RealFluid, RealFluidApi, ReportingPropertiesPH, SatProps,
-    TransportProps,
+    FluidCapabilities, FluidError, FluidLimits, FluidMetadata, FluidModel, FluidModelExt,
+    FluidPhase, FluidResult, IdealGas, PHState, PTState, RealFluid, ReportingPropertiesPH,
+    SatProps, TransportProps,
 };
 use openflume_core::solver::safe_props::{
     clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph,
@@ -48,107 +48,18 @@ impl FaultyFluid {
 }
 
 impl FluidModel for FaultyFluid {
+    fn metadata(&self) -> FluidMetadata<'_> {
+        self.inner.metadata()
+    }
+    /// No analytic partials are forwarded (`derivatives_ph` is not
+    /// delegated).
     fn capabilities(&self) -> FluidCapabilities {
-        self.inner.capabilities()
-    }
-    fn density(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.inner.density(p, t)
-    }
-    fn viscosity(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.inner.viscosity(p, t)
-    }
-    fn cp(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.inner.cp(p, t)
-    }
-    fn cv(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.inner.cv(p, t)
-    }
-    fn enthalpy(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.inner.enthalpy(p, t)
-    }
-    fn internal_energy(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.inner.internal_energy(p, t)
-    }
-    fn temperature_from_enthalpy(&self, p: f64, h: f64) -> FluidResult<f64> {
-        self.inner.temperature_from_enthalpy(p, h)
-    }
-    fn temperature_from_internal_energy(&self, p: f64, u: f64) -> FluidResult<f64> {
-        self.inner.temperature_from_internal_energy(p, u)
-    }
-    fn saturation_temperature(&self, p: f64) -> FluidResult<f64> {
-        self.inner.saturation_temperature(p)
-    }
-    fn h_sat_liquid(&self, p: f64) -> FluidResult<f64> {
-        self.inner.h_sat_liquid(p)
-    }
-    fn h_sat_vapor(&self, p: f64) -> FluidResult<f64> {
-        self.inner.h_sat_vapor(p)
-    }
-    fn rho_sat_liquid(&self, p: f64) -> FluidResult<f64> {
-        self.inner.rho_sat_liquid(p)
-    }
-    fn rho_sat_vapor(&self, p: f64) -> FluidResult<f64> {
-        self.inner.rho_sat_vapor(p)
-    }
-    fn critical_pressure(&self) -> f64 {
-        self.inner.critical_pressure()
-    }
-    fn critical_temperature(&self) -> f64 {
-        self.inner.critical_temperature()
-    }
-    fn state_ph(&self, p: f64, h: f64) -> FluidResult<PHState> {
-        match self.state_ph_error {
-            Some(msg) => Err(FluidError::property(msg)),
-            None => self.inner.state_ph(p, h),
+        FluidCapabilities {
+            derivatives_ph: false,
+            ..self.inner.capabilities()
         }
     }
-    fn enthalpy_pt(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.inner.enthalpy_pt(p, t)
-    }
-    fn enthalpy_pq(&self, p: f64, q: f64) -> FluidResult<f64> {
-        self.inner.enthalpy_pq(p, q)
-    }
-    fn internal_energy_ph(&self, p: f64, h: f64) -> FluidResult<f64> {
-        match self.internal_energy_error {
-            Some(msg) => Err(FluidError::property(msg)),
-            None => self.inner.internal_energy_ph(p, h),
-        }
-    }
-    fn enthalpy_from_internal_energy(&self, p: f64, u: f64) -> FluidResult<f64> {
-        self.inner.enthalpy_from_internal_energy(p, u)
-    }
-    fn as_real(&self) -> Option<&dyn RealFluidApi> {
-        Some(self)
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-impl RealFluidApi for FaultyFluid {
-    fn fluid_name(&self) -> &str {
-        self.inner.fluid_name()
-    }
-    fn saturation_pressure(&self, t: f64) -> FluidResult<f64> {
-        self.inner.saturation_pressure(t)
-    }
-    fn saturation_properties(&self, p: f64) -> FluidResult<SatProps> {
-        if self.saturation_works {
-            self.inner.saturation_properties(p)
-        } else {
-            Err(FluidError::property("saturation refused"))
-        }
-    }
-    fn surface_tension(&self, p: f64) -> FluidResult<f64> {
-        self.inner.surface_tension(p)
-    }
-    fn transport_props_pt(&self, p: f64, t: f64) -> FluidResult<TransportProps> {
-        self.inner.transport_props_pt(p, t)
-    }
-    fn reporting_properties_ph(&self, p: f64, h: f64) -> ReportingPropertiesPH {
-        self.inner.reporting_properties_ph(p, h)
-    }
-    fn limits(&self) -> FluidLimits {
+    fn limits(&self) -> Option<FluidLimits> {
         self.inner.limits()
     }
     fn clamp_to_valid_ph(&self, p: f64, h: f64) -> (f64, f64) {
@@ -157,22 +68,64 @@ impl RealFluidApi for FaultyFluid {
     fn clamp_to_valid_pt(&self, p: f64, t: f64) -> (f64, f64) {
         self.inner.clamp_to_valid_pt(p, t)
     }
-    fn props_si_ph(&self, o: PropsSiOutput, p: f64, h: f64) -> f64 {
-        if self.direct_calls_work {
-            self.inner.props_si_ph(o, p, h)
-        } else {
-            f64::INFINITY
+    fn state_pt(&self, p: f64, t: f64) -> FluidResult<PTState> {
+        self.inner.state_pt(p, t)
+    }
+    fn transport_pt(&self, p: f64, t: f64) -> FluidResult<TransportProps> {
+        self.inner.transport_pt(p, t)
+    }
+    fn state_ph(&self, p: f64, h: f64) -> FluidResult<PHState> {
+        match self.state_ph_error {
+            Some(msg) => Err(FluidError::property(msg)),
+            None => self.inner.state_ph(p, h),
         }
     }
-    fn props_si_pq(&self, o: PropsSiOutput, p: f64, q: f64) -> f64 {
-        if self.direct_calls_work {
-            self.inner.props_si_pq(o, p, q)
-        } else {
-            f64::INFINITY
+    fn internal_energy_ph(&self, p: f64, h: f64) -> FluidResult<f64> {
+        match self.internal_energy_error {
+            Some(msg) => Err(FluidError::property(msg)),
+            None => self.inner.internal_energy_ph(p, h),
         }
+    }
+    fn reporting_ph(&self, p: f64, h: f64) -> ReportingPropertiesPH {
+        self.inner.reporting_ph(p, h)
+    }
+    fn temperature_from_enthalpy(&self, p: f64, h: f64) -> FluidResult<f64> {
+        self.inner.temperature_from_enthalpy(p, h)
+    }
+    fn temperature_from_internal_energy(&self, p: f64, u: f64) -> FluidResult<f64> {
+        self.inner.temperature_from_internal_energy(p, u)
+    }
+    fn enthalpy_from_internal_energy(&self, p: f64, u: f64) -> FluidResult<f64> {
+        self.inner.enthalpy_from_internal_energy(p, u)
+    }
+    fn enthalpy_pq(&self, p: f64, q: f64) -> FluidResult<f64> {
+        self.inner.enthalpy_pq(p, q)
+    }
+    fn saturation(&self, p: f64) -> FluidResult<SatProps> {
+        if self.saturation_works {
+            self.inner.saturation(p)
+        } else {
+            Err(FluidError::property("saturation refused"))
+        }
+    }
+    fn saturation_pressure(&self, t: f64) -> FluidResult<f64> {
+        self.inner.saturation_pressure(t)
+    }
+    fn surface_tension(&self, p: f64) -> FluidResult<f64> {
+        self.inner.surface_tension(p)
     }
     fn fresh_state_ph(&self, p: f64, h: f64) -> FluidResult<PHState> {
         self.inner.fresh_state_ph(p, h)
+    }
+    fn direct_state_ph(&self, p: f64, h: f64) -> Option<PHState> {
+        if self.direct_calls_work {
+            self.inner.direct_state_ph(p, h)
+        } else {
+            None
+        }
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 }
 
@@ -209,7 +162,7 @@ fn a_healthy_state_passes_through_without_recording_a_fallback() {
 #[test]
 fn the_input_is_clamped_to_the_valid_box_first() {
     let f = n2();
-    let l = f.limits();
+    let l = f.limits().unwrap();
     // An overshoot far below the compressed-liquid floor still flashes.
     let st = safe_state_ph(&f, 1.5e5, l.hmin - 5e5, None).unwrap();
     assert_eq!(st.phase, FluidPhase::Liquid);
@@ -270,7 +223,7 @@ fn tier_2_props_si_recovers_a_failed_cached_path_from_direct_property_calls() {
     reset_solver_diagnostics();
     let f = FaultyFluid::new(Some("saturation solver refused"));
     // Liquid, vapor, supercritical-pressure and in-dome states.
-    let sat = f.inner.saturation_properties(P).unwrap();
+    let sat = f.inner.saturation(P).unwrap();
     let cases = [
         (
             "liquid",
@@ -340,7 +293,7 @@ fn tier_3_saturation_dome_reconstructs_an_in_dome_state_when_direct_calls_fail()
     reset_solver_diagnostics();
     let mut f = FaultyFluid::new(Some("boom"));
     f.direct_calls_work = false;
-    let sat = f.inner.saturation_properties(P).unwrap();
+    let sat = f.inner.saturation(P).unwrap();
     let x = 0.3;
     let h = sat.hf + x * (sat.hg - sat.hf);
     let st = safe_state_ph(&f, P, h, None).unwrap();

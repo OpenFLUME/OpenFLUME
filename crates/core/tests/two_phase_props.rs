@@ -6,7 +6,7 @@
 use openflume_core::math::DetMath;
 use std::time::Instant;
 
-use openflume_core::fluids::{FluidModel, FluidPhase, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, FluidPhase, RealFluid};
 use openflume_heos::{HeosState, InputPair};
 
 /// vitest `toBeCloseTo(expected, digits)`: `|a − b| < 10^−digits / 2`.

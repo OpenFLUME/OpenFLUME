@@ -21,7 +21,7 @@ use openflume_core::math::DetMath;
 
 mod support;
 
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModelExt, RealFluid};
 use openflume_core::schema::SteadyResult;
 use serde_json::{Value, json};
 use std::sync::LazyLock;

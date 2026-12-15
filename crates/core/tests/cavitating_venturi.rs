@@ -1,6 +1,6 @@
 //! Port of `cavitatingVenturi.test.ts` (scientific tier).
 //!
-//! The component needs a `RealFluidApi` (vapour pressure `Pv(T)`).  The
+//! The component needs a saturation-capable `FluidModel` (vapour pressure `Pv(T)`).  The
 //! component-level cases run against a small analytic stand-in EOS
 //! (`ToyLiquid`: constant liquid density, `Pv(T)` a steep power law) — same
 //! closure, same tolerances; `transition_smoothness_with_nitrous_oxide` runs
@@ -12,8 +12,8 @@ use std::any::Any;
 
 use openflume_core::components::CavitatingVenturi;
 use openflume_core::fluids::{
-    FluidCapabilities, FluidError, FluidLimits, FluidModel, FluidResult, IdealGas, PHState,
-    REAL_FLUID_CAPABILITIES, RealFluidApi, ReportingPropertiesPH, SatProps, TransportProps,
+    FluidCapabilities, FluidError, FluidLimits, FluidMetadata, FluidModel, FluidResult, IdealGas,
+    PHState, PTState, PropertyBackend, REAL_FLUID_CAPABILITIES,
 };
 
 const P_IN: f64 = 5.5158e6;
@@ -36,26 +36,43 @@ fn nope<T>() -> FluidResult<T> {
 }
 
 impl FluidModel for ToyLiquid {
+    fn metadata(&self) -> FluidMetadata<'_> {
+        FluidMetadata {
+            name: Some("Toy"),
+            backend: PropertyBackend::Heos,
+            critical_pressure: 7.2e6,
+            critical_temperature: 309.5,
+            ideal_gas: None,
+        }
+    }
+    /// The toy EOS has no analytic partials.
     fn capabilities(&self) -> FluidCapabilities {
-        REAL_FLUID_CAPABILITIES
+        FluidCapabilities {
+            derivatives_ph: false,
+            ..REAL_FLUID_CAPABILITIES
+        }
     }
-    fn density(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        Ok(RHO_F)
+    fn limits(&self) -> Option<FluidLimits> {
+        Some(FluidLimits {
+            pmin: 1.0,
+            pmax: 1e9,
+            hmin: 0.0,
+            hmax: 1e7,
+            tmin: 182.0,
+            tmax: 400.0,
+        })
     }
-    fn viscosity(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn cp(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn cv(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn enthalpy(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn internal_energy(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        nope()
+    /// Only the density is modelled; the other members are NaN (the toy EOS
+    /// defines nothing else, and the venturi closure reads only ρ).
+    fn state_pt(&self, _p: f64, _t: f64) -> FluidResult<PTState> {
+        Ok(PTState {
+            rho: RHO_F,
+            h: f64::NAN,
+            u: f64::NAN,
+            cp: f64::NAN,
+            cv: f64::NAN,
+            mu: f64::NAN,
+        })
     }
     fn temperature_from_enthalpy(&self, _p: f64, _h: f64) -> FluidResult<f64> {
         nope()
@@ -63,34 +80,7 @@ impl FluidModel for ToyLiquid {
     fn temperature_from_internal_energy(&self, _p: f64, _u: f64) -> FluidResult<f64> {
         nope()
     }
-    fn saturation_temperature(&self, _p: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn h_sat_liquid(&self, _p: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn h_sat_vapor(&self, _p: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn rho_sat_liquid(&self, _p: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn rho_sat_vapor(&self, _p: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn critical_pressure(&self) -> f64 {
-        7.2e6
-    }
-    fn critical_temperature(&self) -> f64 {
-        309.5
-    }
     fn state_ph(&self, _p: f64, _h: f64) -> FluidResult<PHState> {
-        nope()
-    }
-    fn enthalpy_pt(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn enthalpy_pq(&self, _p: f64, _q: f64) -> FluidResult<f64> {
         nope()
     }
     fn internal_energy_ph(&self, _p: f64, _h: f64) -> FluidResult<f64> {
@@ -99,51 +89,14 @@ impl FluidModel for ToyLiquid {
     fn enthalpy_from_internal_energy(&self, _p: f64, _u: f64) -> FluidResult<f64> {
         nope()
     }
-    fn as_real(&self) -> Option<&dyn RealFluidApi> {
-        Some(self)
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-impl RealFluidApi for ToyLiquid {
-    fn fluid_name(&self) -> &str {
-        "Toy"
-    }
     fn saturation_pressure(&self, t: f64) -> FluidResult<f64> {
         if t <= 0.0 {
             return Err(FluidError::property("Temperature must be positive"));
         }
         Ok(P_V * (t / T_IN).dpowi(10))
     }
-    fn saturation_properties(&self, _p: f64) -> FluidResult<SatProps> {
-        nope()
-    }
-    fn surface_tension(&self, _p: f64) -> FluidResult<f64> {
-        nope()
-    }
-    fn transport_props_pt(&self, _p: f64, _t: f64) -> FluidResult<TransportProps> {
-        nope()
-    }
-    fn reporting_properties_ph(&self, _p: f64, _h: f64) -> ReportingPropertiesPH {
-        ReportingPropertiesPH::default()
-    }
-    fn limits(&self) -> FluidLimits {
-        FluidLimits {
-            pmin: 1.0,
-            pmax: 1e9,
-            hmin: 0.0,
-            hmax: 1e7,
-            tmin: 182.0,
-            tmax: 400.0,
-        }
-    }
-    fn clamp_to_valid_ph(&self, p: f64, h: f64) -> (f64, f64) {
-        (p, h)
-    }
-    fn clamp_to_valid_pt(&self, p: f64, t: f64) -> (f64, f64) {
-        (p, t)
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 }
 
@@ -312,7 +265,7 @@ mod validation {
 
 mod network_nitrous_oxide {
     use openflume_core::config::decode_network_config;
-    use openflume_core::fluids::{FluidModel, RealFluid, RealFluidApi};
+    use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
     use serde_json::json;
 
     use super::{CD, P_IN, T_IN, a_throat};

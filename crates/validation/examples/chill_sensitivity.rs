@@ -16,7 +16,7 @@
 
 use std::time::Instant;
 
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModelExt, RealFluid};
 use openflume_core::schema::Param;
 use openflume_core::transient::{TransientOptions, solve_transient};
 use openflume_validation::chilldown_metric::{ChilldownMetricInput, predicted_chilldown_time};

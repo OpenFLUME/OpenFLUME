@@ -6,6 +6,7 @@ use openflume_core::math::DetMath;
 
 mod support;
 
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::validate::validate_network;
 use support::models::{builder, by_id, example, fluid_of, json, num, series};
 use support::solve::{steady, transient};

@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
 use openflume_core::fluids::{
-    FluidError, FluidModel, FluidPhase, PHDerivatives, PHState, RealFluid, RealFluidApi,
+    FluidError, FluidModel, FluidModelExt, FluidPhase, PHDerivatives, PHState, RealFluid,
 };
 use serde_json::Value;
 
@@ -156,7 +156,7 @@ fn criticals_and_limits_of_every_catalogue_fluid() {
             TOL,
             0.0,
         );
-        let l = f.limits();
+        let l = f.limits().unwrap();
         let w = &want["limits"];
         // Limits are anchored on saturation/flash values (Pmin = Psat(Ttriple),
         // hmin = h_f(Tmin), hmax = h(Tmax, ≤ 10 MPa)).  A fluid whose
@@ -314,7 +314,7 @@ fn state_ph_derivatives_internal_energy_and_reporting_match_typescript() {
                     1e-3,
                 );
             }
-            let rep = f.reporting_properties_ph(p, h);
+            let rep = f.reporting_ph(p, h);
             let w = &s["reporting"];
             let rtol = if nc { TOL_NEAR_CRITICAL } else { TOL };
             for (key, got, atol) in [
@@ -362,7 +362,7 @@ fn saturation_surface_tension_and_enthalpy_pq_match_typescript() {
             let rtol = if nc { TOL_NEAR_CRITICAL } else { TOL };
             let ctx = format!("{name} P={p:e}");
             let tag = |k: &str| format!("sat.{k}{}", if nc { " (near-critical)" } else { "" });
-            let got = f.saturation_properties(p).unwrap();
+            let got = f.saturation(p).unwrap();
             let w = &s["props"];
             for (key, g, wk) in [
                 ("tsat", got.tsat, "Tsat"),
@@ -460,7 +460,7 @@ fn single_phase_pt_path_matches_typescript() {
             let w = &s["transport"];
             if !is_error(w) {
                 let g = f
-                    .transport_props_pt(p, t)
+                    .transport_pt(p, t)
                     .unwrap_or_else(|e| panic!("{ctx}: {e}"));
                 close(
                     &tag("transport.rho"),
@@ -532,7 +532,7 @@ fn enthalpy_from_internal_energy_matches_typescript() {
 fn limits_and_clamps_match_typescript() {
     for (name, fc) in cases()["fluids"].as_object().unwrap() {
         let f = fluid(name);
-        let l = f.limits();
+        let l = f.limits().unwrap();
         let w = &fc["limits"];
         for (key, got) in [
             ("Pmin", l.pmin),
@@ -587,7 +587,7 @@ fn invalid_inputs_fail_on_both_sides() {
                 "enthalpyFromInternalEnergy P<0" => {
                     f.enthalpy_from_internal_energy(-1.0, 1e5).is_err()
                 }
-                "saturationProperties P>Pc" => f.saturation_properties(2.0 * pc).is_err(),
+                "saturationProperties P>Pc" => f.saturation(2.0 * pc).is_err(),
                 other => panic!("unknown case {other}"),
             };
             assert_eq!(rust_failed, ts_failed, "{name}: {label}");

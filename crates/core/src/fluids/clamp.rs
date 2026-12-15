@@ -5,7 +5,7 @@
 //! `PropsSI`-style queries, which an EOS backend supplies through
 //! [`EosProbe`].  Writing them once here (rather than inside the adapter)
 //! keeps the logic and its rationale with the verified code; an adapter
-//! implements `RealFluidApi::{limits, clamp_to_valid_ph, clamp_to_valid_pt}`
+//! implements `FluidModel::{limits, clamp_to_valid_ph, clamp_to_valid_pt}`
 //! by delegating to a [`PhClamper`].
 
 use std::collections::HashMap;

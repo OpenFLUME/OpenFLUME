@@ -22,7 +22,7 @@ mod support;
 use openflume_core::components::Valve;
 use openflume_core::config::decode_network_config;
 use openflume_core::controller_runtime::ControllerRuntime;
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::schema::NetworkConfig;
 use openflume_core::solver::{
     SolverContext, SteadyOptions, build_solver_context, create_initial_state, solve_steady,

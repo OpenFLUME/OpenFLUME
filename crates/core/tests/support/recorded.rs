@@ -1,4 +1,4 @@
-//! A test-only [`RealFluidApi`] replaying property calls recorded from the
+//! A test-only [`FluidModel`] replaying property calls recorded from the
 //! TypeScript `RealFluid` (CoolProp) by `golden/gen_correlation_cases.ts` into
 //! `golden/correlation_cases.json`.
 //!
@@ -18,8 +18,9 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use openflume_core::fluids::{
-    FluidCapabilities, FluidError, FluidLimits, FluidModel, FluidPhase, FluidResult, PHState,
-    REAL_FLUID_CAPABILITIES, RealFluidApi, ReportingPropertiesPH, SatProps, TransportProps,
+    FluidCapabilities, FluidError, FluidLimits, FluidMetadata, FluidModel, FluidPhase, FluidResult,
+    PHState, PTState, PropertyBackend, REAL_FLUID_CAPABILITIES, SatProperty, SatProps,
+    TransportProps,
 };
 use serde_json::Value;
 
@@ -182,27 +183,81 @@ fn unsupported<T>(what: &str) -> FluidResult<T> {
     )))
 }
 
+impl RecordedFluid {
+    /// One member of the `(P, T)` state from its own recorded scalar call
+    /// (the TypeScript records `density`, `viscosity`, … separately); `None`
+    /// when that member was never recorded at this point.
+    fn pt_member(&self, m: &str, p: f64, t: f64) -> FluidResult<Option<f64>> {
+        match self.find(m, &[p, t]) {
+            None => Ok(None),
+            Some(_) => self.scalar(m, &[p, t]).map(Some),
+        }
+    }
+}
+
 impl FluidModel for RecordedFluid {
+    fn metadata(&self) -> FluidMetadata<'_> {
+        FluidMetadata {
+            name: Some(&self.name),
+            backend: PropertyBackend::Heos,
+            critical_pressure: self.pc,
+            critical_temperature: self.tc,
+            ideal_gas: None,
+        }
+    }
+    /// No analytic partials are recorded.
     fn capabilities(&self) -> FluidCapabilities {
-        REAL_FLUID_CAPABILITIES
+        FluidCapabilities {
+            derivatives_ph: false,
+            ..REAL_FLUID_CAPABILITIES
+        }
     }
-    fn density(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.scalar("density", &[p, t])
+    fn limits(&self) -> Option<FluidLimits> {
+        Some(self.limits)
     }
-    fn viscosity(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.scalar("viscosity", &[p, t])
+    fn clamp_to_valid_ph(&self, p: f64, h: f64) -> (f64, f64) {
+        match self.find("clampPH", &[p, h]) {
+            Some(Call { r: Some(r), .. }) => (num(&r[0]), num(&r[1])),
+            _ => panic!(
+                "recorded fluid {}: no recorded clampToValidPH({p}, {h}) — extend the generator",
+                self.name
+            ),
+        }
     }
-    fn cp(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.scalar("cp", &[p, t])
+    /// The `(P, T)` state assembled from the separately recorded scalar
+    /// calls.  A recorded error is returned as such (the TypeScript scalars
+    /// share one `getProps` bundle, so they fail together); members never
+    /// recorded at this point (and `u`, `cv`, which are not recorded) are
+    /// NaN; a point with no recorded member at all is an error.
+    fn state_pt(&self, p: f64, t: f64) -> FluidResult<PTState> {
+        let rho = self.pt_member("density", p, t)?;
+        let mu = self.pt_member("viscosity", p, t)?;
+        let cp = self.pt_member("cp", p, t)?;
+        let h = self.pt_member("enthalpyPT", p, t)?;
+        if rho.is_none() && mu.is_none() && cp.is_none() && h.is_none() {
+            return Err(FluidError::property(format!(
+                "recorded fluid {}: no recorded (P,T) property at {:?}",
+                self.name,
+                [p, t]
+            )));
+        }
+        Ok(PTState {
+            rho: rho.unwrap_or(f64::NAN),
+            h: h.unwrap_or(f64::NAN),
+            u: f64::NAN,
+            cp: cp.unwrap_or(f64::NAN),
+            cv: f64::NAN,
+            mu: mu.unwrap_or(f64::NAN),
+        })
     }
-    fn cv(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        unsupported("cv")
-    }
-    fn enthalpy(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.scalar("enthalpyPT", &[p, t])
-    }
-    fn internal_energy(&self, _p: f64, _t: f64) -> FluidResult<f64> {
-        unsupported("internal energy")
+    fn transport_pt(&self, p: f64, t: f64) -> FluidResult<TransportProps> {
+        let r = self.result("transportPropsPT", &[p, t])?;
+        Ok(TransportProps {
+            rho: num(&r["rho"]),
+            mu: num(&r["mu"]),
+            cp: num(&r["cp"]),
+            k: num(&r["k"]),
+        })
     }
     fn temperature_from_enthalpy(&self, _p: f64, _h: f64) -> FluidResult<f64> {
         unsupported("temperature_from_enthalpy")
@@ -210,26 +265,38 @@ impl FluidModel for RecordedFluid {
     fn temperature_from_internal_energy(&self, _p: f64, _u: f64) -> FluidResult<f64> {
         unsupported("temperature_from_internal_energy")
     }
-    fn saturation_temperature(&self, p: f64) -> FluidResult<f64> {
-        self.scalar("saturationTemperature", &[p])
+    fn saturation(&self, p: f64) -> FluidResult<SatProps> {
+        let r = self.result("saturationProperties", &[p])?;
+        let g = |k: &str| num(&r[k]);
+        Ok(SatProps {
+            tsat: g("Tsat"),
+            hf: g("hf"),
+            hg: g("hg"),
+            rhof: g("rhof"),
+            rhog: g("rhog"),
+            muf: g("muf"),
+            mug: g("mug"),
+            uf: g("uf"),
+            ug: g("ug"),
+            cpf: g("cpf"),
+            cpg: g("cpg"),
+            kf: g("kf"),
+            kg: g("kg"),
+        })
     }
-    fn h_sat_liquid(&self, _p: f64) -> FluidResult<f64> {
-        unsupported("h_sat_liquid")
+    /// `saturationTemperature` is recorded on its own; the other scalars
+    /// were never recorded.
+    fn saturation_property(&self, p: f64, prop: SatProperty) -> FluidResult<f64> {
+        match prop {
+            SatProperty::Tsat => self.scalar("saturationTemperature", &[p]),
+            other => unsupported(&format!("{other:?}")),
+        }
     }
-    fn h_sat_vapor(&self, _p: f64) -> FluidResult<f64> {
-        unsupported("h_sat_vapor")
+    fn saturation_pressure(&self, _t: f64) -> FluidResult<f64> {
+        unsupported("saturation_pressure")
     }
-    fn rho_sat_liquid(&self, _p: f64) -> FluidResult<f64> {
-        unsupported("rho_sat_liquid")
-    }
-    fn rho_sat_vapor(&self, _p: f64) -> FluidResult<f64> {
-        unsupported("rho_sat_vapor")
-    }
-    fn critical_pressure(&self) -> f64 {
-        self.pc
-    }
-    fn critical_temperature(&self) -> f64 {
-        self.tc
+    fn surface_tension(&self, p: f64) -> FluidResult<f64> {
+        self.scalar("surfaceTension", &[p])
     }
     fn state_ph(&self, p: f64, h: f64) -> FluidResult<PHState> {
         let r = self.result("statePH", &[p, h])?;
@@ -250,9 +317,6 @@ impl FluidModel for RecordedFluid {
             phase,
         })
     }
-    fn enthalpy_pt(&self, p: f64, t: f64) -> FluidResult<f64> {
-        self.scalar("enthalpyPT", &[p, t])
-    }
     fn enthalpy_pq(&self, _p: f64, _q: f64) -> FluidResult<f64> {
         unsupported("enthalpy_pq")
     }
@@ -262,68 +326,7 @@ impl FluidModel for RecordedFluid {
     fn enthalpy_from_internal_energy(&self, _p: f64, _u: f64) -> FluidResult<f64> {
         unsupported("enthalpy_from_internal_energy")
     }
-    fn as_real(&self) -> Option<&dyn RealFluidApi> {
-        Some(self)
-    }
     fn as_any(&self) -> &dyn Any {
         self
-    }
-}
-
-impl RealFluidApi for RecordedFluid {
-    fn fluid_name(&self) -> &str {
-        &self.name
-    }
-    fn saturation_pressure(&self, _t: f64) -> FluidResult<f64> {
-        unsupported("saturation_pressure")
-    }
-    fn saturation_properties(&self, p: f64) -> FluidResult<SatProps> {
-        let r = self.result("saturationProperties", &[p])?;
-        let g = |k: &str| num(&r[k]);
-        Ok(SatProps {
-            tsat: g("Tsat"),
-            hf: g("hf"),
-            hg: g("hg"),
-            rhof: g("rhof"),
-            rhog: g("rhog"),
-            muf: g("muf"),
-            mug: g("mug"),
-            uf: g("uf"),
-            ug: g("ug"),
-            cpf: g("cpf"),
-            cpg: g("cpg"),
-            kf: g("kf"),
-            kg: g("kg"),
-        })
-    }
-    fn surface_tension(&self, p: f64) -> FluidResult<f64> {
-        self.scalar("surfaceTension", &[p])
-    }
-    fn transport_props_pt(&self, p: f64, t: f64) -> FluidResult<TransportProps> {
-        let r = self.result("transportPropsPT", &[p, t])?;
-        Ok(TransportProps {
-            rho: num(&r["rho"]),
-            mu: num(&r["mu"]),
-            cp: num(&r["cp"]),
-            k: num(&r["k"]),
-        })
-    }
-    fn reporting_properties_ph(&self, _p: f64, _h: f64) -> ReportingPropertiesPH {
-        ReportingPropertiesPH::default()
-    }
-    fn limits(&self) -> FluidLimits {
-        self.limits
-    }
-    fn clamp_to_valid_ph(&self, p: f64, h: f64) -> (f64, f64) {
-        match self.find("clampPH", &[p, h]) {
-            Some(Call { r: Some(r), .. }) => (num(&r[0]), num(&r[1])),
-            _ => panic!(
-                "recorded fluid {}: no recorded clampToValidPH({p}, {h}) — extend the generator",
-                self.name
-            ),
-        }
-    }
-    fn clamp_to_valid_pt(&self, p: f64, t: f64) -> (f64, f64) {
-        (p, t)
     }
 }

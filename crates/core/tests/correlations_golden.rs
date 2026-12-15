@@ -6,7 +6,7 @@
 //! `diagnostics.test.ts`, `darrHartwig.test.ts`, `ttWf.test.ts`,
 //! `fluidFrontTransport.test.ts` and `externalTransport.test.ts`, with a
 //! `RealFluid` that records every property call.  Here the Rust layer runs the
-//! same scenarios against a `RealFluidApi` replaying those recordings
+//! same scenarios against a `FluidModel` replaying those recordings
 //! (`support::recorded`) and must reproduce the TypeScript numbers.
 //!
 //! Tolerance: 1e-12 relative.  The layer is algebra over recorded property
@@ -265,7 +265,7 @@ mod nitrogen {
         let g = Golden::case("nitrogen.miropolskii.handCalc");
         let (p, d, a) = (num(&g["P"]), num(&g["D"]), num(&g["Aflow"]));
         let fluid = Golden::fluid("nitrogen");
-        let sat = openflume_core::fluids::RealFluidApi::saturation_properties(&fluid, p).unwrap();
+        let sat = openflume_core::fluids::FluidModel::saturation(&fluid, p).unwrap();
         for row in g["rows"].as_array().unwrap() {
             let (mdot, quality) = (num(&row["mdot"]), num(&row["quality"]));
             let c = cond(
@@ -341,7 +341,7 @@ mod nitrogen {
 
 mod para_hydrogen {
     use super::*;
-    use openflume_core::fluids::{FluidModel, RealFluidApi};
+    use openflume_core::fluids::{FluidModel, FluidModelExt};
 
     fn lh2() -> SharedFluid {
         recorded("paraH2")
@@ -381,8 +381,8 @@ mod para_hydrogen {
         }
     }
 
-    fn dh_state(fluid: &dyn RealFluidApi, tw: f64, xe: f64, mdot: f64) -> CorrelationState {
-        let sat = fluid.saturation_properties(P).unwrap();
+    fn dh_state(fluid: &dyn FluidModel, tw: f64, xe: f64, mdot: f64) -> CorrelationState {
+        let sat = fluid.saturation(P).unwrap();
         with_solid(
             state(
                 "f1",
@@ -407,7 +407,7 @@ mod para_hydrogen {
             &dh_ctx(dh_shared()),
             &dh_state(&fluid, 100.0, 0.3, mdot),
         );
-        let sat = fluid.saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let mut args = DarrHartwigHeatFluxArgs {
             p: P,
             h_node: sat.hf + 0.3 * (sat.hg - sat.hf),
@@ -467,7 +467,7 @@ mod para_hydrogen {
         let mdot = gm * flow_area(D);
         let mut ctx = dh_ctx(dh_shared());
         let c = dh_cond();
-        let sat = fluid.saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let t_wet = darr_hartwig_wet_temperature(
             gm,
             D,
@@ -586,8 +586,8 @@ mod para_hydrogen {
         ctx
     }
 
-    fn tt_state(fluid: &dyn RealFluidApi, tw: f64) -> CorrelationState {
-        let sat = fluid.saturation_properties(P).unwrap();
+    fn tt_state(fluid: &dyn FluidModel, tw: f64) -> CorrelationState {
+        let sat = fluid.saturation(P).unwrap();
         with_solid(
             state(
                 "A",
@@ -612,7 +612,7 @@ mod para_hydrogen {
         };
         let ctx = tt_ctx(Some(accepted));
         let h = eval(&tt_cond(false), &ctx, &tt_state(&fluid, 40.0));
-        let sat = fluid.saturation_properties(P).unwrap();
+        let sat = fluid.saturation(P).unwrap();
         let wall = TtWfWall::constant_cp(0.5, 385.0);
         let gexp = (0.5 * 0.01) / flow_area(D);
         close(gexp, num(&g["Gexp"]), "G");
