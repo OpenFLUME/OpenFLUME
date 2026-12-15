@@ -5,6 +5,19 @@ name: Validation reports
 # tolerances: `openflume-report check`).  Quick reports on every change to the
 # validation or core crates; the slow ones (combustion, MRS, chilldown — minutes
 # each) weekly and on demand.
+#
+# Real-fluid backend: the committed reports are evidence for the default
+# backend (tabular since 0.5.0; each report states its backend in its
+# provenance line).  `check` regenerates on the default backend;
+# `check --backend heos` regenerates on HEOS and holds it to the same
+# tolerances against the same committed reports, i.e. it checks that the two
+# backends agree to the printed precision (docs/validation/tabular-backend-impact.md).
+# The quick reports agree digit for digit, so that check runs on every pull
+# request (seconds).  The chilldown report is left out of the HEOS check: its
+# branch-sensitive rows (subcooled LH₂ 111.72 psia 300 K start, the Fig. 5
+# trace run) land on different branches of the same branch set on the two
+# backends, so its digits cannot agree across backends; the weekly job only
+# regenerates it on HEOS (every solve must run; nothing is compared).
 
 on:
   pull_request:
@@ -31,6 +44,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo run --release -p openflume-validation --bin openflume-report -- check --quick
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- check --quick --backend heos
 
   full:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -41,4 +55,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo run --release -p openflume-validation --bin openflume-report -- check
+      - run: >-
+          cargo run --release -p openflume-validation --bin openflume-report --
+          check --backend heos benchmarks choked-flow combustion compressible engine-balance
+          fluid-transient hydraulics microfluidics mrs tank-pressurization tank-transient thermal
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- run --backend heos --out /tmp/heos-reports chilldown
       - run: cargo test --release -p openflume-validation --features scientific --test reports -- --include-ignored
