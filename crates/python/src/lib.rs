@@ -589,12 +589,17 @@ fn example<'py>(py: Python<'py>, name: &str) -> PyResult<Bound<'py, PyAny>> {
     to_py(py, &loaded.config)
 }
 
-/// `{"fluids": [...], "curated": [...]}`.
+/// `{"fluids": [...], "curated": [...], "incomp": [...]}` (`incomp`: the
+/// CoolProp INCOMP coolants of the `incompCoolant` model).
 #[pyfunction]
 fn fluid_catalogue<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     to_py(
         py,
-        &json!({ "fluids": props::catalogue_json(), "curated": CURATED_REAL_FLUIDS }),
+        &json!({
+            "fluids": props::catalogue_json(),
+            "curated": CURATED_REAL_FLUIDS,
+            "incomp": props::incomp_catalogue_json(),
+        }),
     )
 }
 

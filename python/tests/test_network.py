@@ -39,6 +39,24 @@ def test_orifice_matches_hand_calc():
     assert result.node("in")["pressure"] == pytest.approx(200_000)
 
 
+def test_glycol_loop_runs_and_its_coolant_is_assignable():
+    net = of.example("glycol-coolant-loop")
+    assert net.config["fluid"] == of.Fluid.coolant("MPG", 0.4).spec
+    result = net.solve()
+    assert result.converged
+    # The plate takes 5 kW: Q = mdot * (h_plate - h_discharge), h from the same coolant model.
+    pg = of.Fluid.coolant("MPG", 0.4)
+    h = {n: pg.enthalpy(result.node(n)["pressure"], result.node(n)["temperature"]) for n in ("discharge", "plate")}
+    assert result.branch("pump")["mdot"] * (h["plate"] - h["discharge"]) == pytest.approx(5000.0, rel=1e-5)
+    # Swap in 30 % ethylene glycol by path, and by assigning the spec dict.
+    meg = net.assign({"fluid.params.fluidName": "MEG", "fluid.params.concentration": 0.3})
+    assert meg.validate() == []
+    assert meg.solve().converged
+    bad = net.copy()
+    bad.config["fluid"] = of.Fluid.coolant("MEG").spec
+    assert any("requires params.concentration" in e for e in bad.validate())
+
+
 def test_steady_result_mapping_and_frames():
     result = of.example("Three-pipe junction").solve()
     assert result.converged and result.iterations > 0
