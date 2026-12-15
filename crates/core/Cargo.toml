@@ -111,3 +111,7 @@ required-features = ["scientific"]
 [[test]]
 name = "tt_wf_network"
 required-features = ["scientific"]
+
+[[test]]
+name = "tabular_vs_heos"
+required-features = ["scientific"]

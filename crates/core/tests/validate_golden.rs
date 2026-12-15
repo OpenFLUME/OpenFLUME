@@ -12,6 +12,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use openflume_core::config::decode_network_config;
+use openflume_core::fluid_assignment::set_real_fluid_backend;
+use openflume_core::fluids::PropertyBackend;
 use openflume_core::text::parse_text_with_validator;
 use openflume_core::validate::references::validate_references;
 use openflume_core::validate::validate_network;
@@ -125,13 +127,18 @@ fn matches_the_typescript_issue_lists_exactly() {
             .iter()
             .map(|e| e.as_str().unwrap().to_string())
             .collect();
-        let config = match decode_network_config(&doc) {
+        let mut config = match decode_network_config(&doc) {
             Ok(c) => c,
             Err(e) => {
                 undecodable.push(format!("{name}: {}", e.message));
                 continue;
             }
         };
+        // TypeScript-parity tier: HEOS pinned on every real fluid, as in
+        // examples_golden.  Validation evaluates no property, so the issue
+        // list is the same on either backend; the pin keeps every
+        // TypeScript-parity suite on the backend the goldens were made with.
+        set_real_fluid_backend(&mut config, PropertyBackend::Heos);
         let mut got = validate_network(&config);
         let before = got.len();
         got.retain(|m| !RUST_ONLY_RULE_PREFIXES.iter().any(|p| m.starts_with(p)));

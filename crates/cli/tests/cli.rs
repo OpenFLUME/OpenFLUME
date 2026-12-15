@@ -1209,3 +1209,83 @@ fn ctrl_c_cancels_a_running_solve_and_writes_the_partial_result() {
     assert_eq!(v["aborted"], true);
     assert_eq!(v["converged"], false);
 }
+
+// ── property backend ───────────────────────────────────────────────────────
+
+/// `solve --backend` overrides every real fluid's backend; `--diagnostics`
+/// adds the solver diagnostics, whose `tabular` block counts the table hits
+/// and HEOS fallbacks (absent on HEOS); the stderr summary names the backend.
+#[test]
+fn solve_backend_override_and_diagnostics() {
+    let base = [
+        "example:extension-cryo-tank-vent-control-transient",
+        "--set",
+        "settings.endTime=2",
+        "--diagnostics",
+    ];
+    let mut args = base.to_vec();
+    let tab = solve_json(&args);
+    let t = &tab["diagnostics"]["tabular"];
+    assert!(f(&t["tableHits"]) > 0.0, "{t}");
+    args.extend(["--backend", "heos"]);
+    let heos = solve_json(&args);
+    assert!(
+        heos["diagnostics"].get("tabular").is_none(),
+        "{}",
+        heos["diagnostics"]
+    );
+    // Same physics to the tables' interpolation error (tabular_vs_heos.rs).
+    let p = |r: &Value| f(&r["nodes"]["tank"]["pressure"][1]);
+    let (a, b) = (p(&tab), p(&heos));
+    assert!((a - b).abs() <= 1e-5 * b, "{a} vs {b}");
+
+    let out = run(&["solve", base[0], "--set", "settings.endTime=2"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stderr.contains("property backend: ") && out.stderr.contains("tabular (default)"),
+        "{}",
+        out.stderr
+    );
+    assert!(out.stderr.contains("tabular backend: "), "{}", out.stderr);
+    let out = run(&[
+        "solve",
+        base[0],
+        "--set",
+        "settings.endTime=2",
+        "--backend",
+        "heos",
+    ]);
+    assert!(out.stderr.contains(": heos"), "{}", out.stderr);
+    assert!(!out.stderr.contains("tabular backend: "), "{}", out.stderr);
+    // Only real-fluid backends are offered (INCOMP is chosen by the model kind).
+    let out = run(&["solve", base[0], "--backend", "incomp"]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+}
+
+#[test]
+fn fluids_props_reports_and_selects_the_backend() {
+    let out = run(&[
+        "fluids", "props", "N2", "-P", "1e5", "-T", "300", "--prop", "density", "--json",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let v: Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(v["backend"], "tabular");
+    let out = run(&[
+        "fluids",
+        "props",
+        "N2",
+        "-P",
+        "1e5",
+        "-T",
+        "300",
+        "--prop",
+        "density",
+        "--json",
+        "--backend",
+        "heos",
+    ]);
+    let w: Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(w["backend"], "heos");
+    let (a, b) = (f(&v["density"]), f(&w["density"]));
+    assert!((a - b).abs() <= 1e-7 * b, "{a} vs {b}");
+}

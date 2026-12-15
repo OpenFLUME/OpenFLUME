@@ -22,7 +22,7 @@ mod support;
 use openflume_core::components::Valve;
 use openflume_core::config::decode_network_config;
 use openflume_core::controller_runtime::ControllerRuntime;
-use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
+use openflume_core::fluids::{FluidModelExt, create_fluid_model_from_spec};
 use openflume_core::schema::NetworkConfig;
 use openflume_core::solver::{
     SolverContext, SteadyOptions, build_solver_context, create_initial_state, solve_steady,
@@ -221,7 +221,9 @@ mod apply_boundary_conditions_atomic_real_fluid_updates {
         let mut st = create_initial_state(&ctx, &c).unwrap();
         apply_boundary_conditions(&ctx, &mut st, 1.0).unwrap();
         let i = ctx.node_index["A"];
-        let f = RealFluid::new("Nitrogen").unwrap();
+        // The model the solver built (the default backend), not a fresh HEOS
+        // `RealFluid`: the candidate must be that model's (P, h) state.
+        let f = create_fluid_model_from_spec(&c.fluid).unwrap();
         let h = f.enthalpy_pt(2e5, 300.0).unwrap();
         let ph = f.state_ph(2e5, h).unwrap();
         assert_eq!(st.node_p[i], 2e5);
@@ -281,7 +283,7 @@ mod apply_boundary_conditions_atomic_real_fluid_updates {
         let mut st = create_initial_state(&ctx, &c).unwrap();
         apply_boundary_conditions(&ctx, &mut st, 1.0).unwrap();
         let i = ctx.node_index["A"];
-        let f = RealFluid::new("Nitrogen").unwrap();
+        let f = create_fluid_model_from_spec(&c.fluid).unwrap();
         let expected_h = f.enthalpy_pq(150000.0, 0.25).unwrap();
         assert!((st.node_h.as_ref().unwrap()[i] - expected_h).abs() < 0.5e-6);
         let q = st.node_quality.as_ref().unwrap()[i].unwrap();

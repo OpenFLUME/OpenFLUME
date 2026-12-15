@@ -67,6 +67,17 @@ openflume solve model.fn --variant "Big orifice"
   [Addressing values](#addressing-values). `--set` is applied after `--variant`.
 - **`--variant NAME`** runs a named [variant](user-manual.md) of the model
   (matched by id or name) instead of the base network.
+- **`--backend tabular|heos`** evaluates every real fluid of the run with that
+  property backend, whatever `fluid.params.backend` says in the file
+  (user manual §4.2; the default is `tabular`). Unless `-q`, stderr names each
+  real fluid's backend before the solve and, after a solve that used the
+  tables, how many property updates HEOS answered and why (`tabular backend:
+  N property updates, M (x %) answered by HEOS (criticalBand …)`).
+- **`--diagnostics`** reports the solver diagnostics: clamp and fallback
+  counters, and for tabular fluids `tabular.tableHits` and the HEOS fallbacks
+  by reason (`outOfRange`, `criticalBand`, `invalidCell`, `phaseBoundary`,
+  `unsupportedInput`). With `--json` they are a `diagnostics` key of the
+  printed object; otherwise a block on stderr.
 
 Always check the exit code (or `converged` in the JSON): the solver returns its
 best state whether or not it converged.
@@ -161,6 +172,8 @@ Inputs are `-P` (Pa) plus at most one of `-T` (K), `-H` (J/kg) or `-Q`
 `temperatureFromEnthalpy`, `statePH`, `enthalpyPQ`, `saturationTemperature`,
 `hSatLiquid`, `hSatVapor`, `rhoSatLiquid`, `rhoSatVapor`, `criticalPressure`,
 `criticalTemperature`, …); without it a default set for the inputs is shown.
+For a real fluid the listing starts with the `backend` that evaluated it;
+`--backend heos` selects HEOS instead of the default tables.
 A property the model does not define (entropy of an incompressible liquid) is
 `n/a` in the listing, `null` in JSON, and an error (exit 2) if you asked for it
 by name.

@@ -127,6 +127,11 @@ const TOL: f64 = 1e-9;
 const TOL_DERIV: f64 = 1e-8;
 const TOL_NEAR_CRITICAL: f64 = 1e-7;
 
+/// TypeScript-parity tier: always the HEOS backend (`RealFluid` is
+/// `EosFluid<HeosState>`), never the default backend, which is tabular since
+/// 0.5.0.  These cases are the TypeScript → Rust HEOS link of the
+/// verification chain; the tables are checked against HEOS in
+/// `openflume-heos`'s `tabular_accuracy.rs` and `tabular_vs_heos.rs`.
 fn fluid(name: &str) -> RealFluid {
     RealFluid::new(name).unwrap()
 }

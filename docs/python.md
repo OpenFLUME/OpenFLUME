@@ -85,7 +85,7 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 | `net.node(id)`, `net.branch(id)`, `net.settings`                 | Live sub-dicts of `config`                                                                                        |
 | `net.validate()`                                                 | List of semantic errors (`[]` means runnable). Raises `ConfigDecodeError` for structural problems.                |
 | `net.readiness()`                                                | Model-advisor pre-run checks                                                                                      |
-| `net.solve(mode=None, progress=None)`                            | Validate then solve; `mode` defaults to `settings.mode`                                                           |
+| `net.solve(mode=None, progress=None, backend=None)`              | Validate then solve; `mode` defaults to `settings.mode`; `backend="heos"`/`"tabular"` overrides every real fluid's property backend for this solve |
 | `net.solve_steady()`, `net.solve_transient()`                    | Typed shortcuts                                                                                                   |
 | `net.to_text()`, `net.to_json()`, `net.save(path)`, `net.copy()` | Serialize; `.fn` round-trips losslessly with the app                                                              |
 | `net.assign({path: value})`                                      | A copy with paths applied (`"branches[o].component.cd"`), like the CLI's `--set`; typos raise with their path     |
@@ -120,7 +120,8 @@ Always check `converged`. The solver returns its best state either way.
 ### Fluids
 
 ```python
-lox = of.Fluid.real("Oxygen")         # CoolProp HEOS; of.fluids() lists all 124
+lox = of.Fluid.real("Oxygen")         # CoolProp HEOS fluids; of.fluids() lists all 124
+of.Fluid.real("Oxygen", backend="heos")   # the EOS directly instead of the default tables
 lox.density(2e6, 95.0)
 lox.saturation_temperature(np.linspace(1e5, 4e6, 50))   # broadcasts like numpy
 lox.state_ph(2e6, h)                  # dict: T, rho, quality, phase, ...

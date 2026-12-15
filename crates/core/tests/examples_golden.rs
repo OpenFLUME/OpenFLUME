@@ -26,6 +26,17 @@
 //! std methods are banned by `clippy.toml`), so the values below, measured
 //! on macOS arm64, are the values on Linux, Windows and wasm32 as well.
 //!
+//! # Backend pinning
+//!
+//! The goldens are TypeScript results on CoolProp HEOS, and this suite is the
+//! first link of the verification chain TypeScript → Rust HEOS → tabular.
+//! Every real fluid of every case is therefore solved with
+//! `params.backend = "heos"`, set explicitly in [`check_with`]
+//! (`set_real_fluid_backend`), not with the default backend (tabular since
+//! 0.5.0), so the tolerances above keep their meaning (HEOS-vs-CoolProp
+//! agreement).  The second link, the tabular backend against HEOS on the
+//! same cases, is `tabular_vs_heos.rs`.
+//!
 //! Solver-noise fields (`residual`, `stepResiduals*`, `ptcDeltaTau`) are
 //! reported, not asserted: at convergence they are round-off.
 //! Iteration counters must match exactly unless a case lists a `CountAllow`
@@ -35,6 +46,8 @@
 
 mod support;
 
+use openflume_core::fluid_assignment::set_real_fluid_backend;
+use openflume_core::fluids::PropertyBackend;
 use openflume_core::schema::{NodeKind, Param};
 use serde_json::Value;
 use support::golden::{GoldenCase, compare, load_case, run_case, truncate_samples};
@@ -141,7 +154,10 @@ const fn real(tol: f64) -> Expect {
 
 /// Compare one case; returns the case and the full (untruncated) Rust result.
 fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
-    let case = load_case(kind, id);
+    let mut case = load_case(kind, id);
+    // TypeScript-parity tier: pin HEOS on every real fluid (module doc,
+    // "Backend pinning"); analytic cases have none and are unaffected.
+    set_real_fluid_backend(&mut case.config, PropertyBackend::Heos);
     let (rust_full, ms) = run_case(&case);
     if let Ok(dir) = std::env::var("GOLDEN_DUMP") {
         std::fs::write(

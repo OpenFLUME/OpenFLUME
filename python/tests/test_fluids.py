@@ -99,3 +99,17 @@ def test_combustion_tables():
     assert 3400 < gas["state"]["T0"] < 3900
     assert 1700 < gas["state"]["cstar"] < 1900
     assert not gas["clampedPc"] and not gas["clampedOf"]
+
+
+def test_real_fluid_backend_selection():
+    # Default is the tabular backend; "heos" evaluates the EOS directly. Away from the
+    # critical point the tables reproduce HEOS to ~1e-7 (docs/dev/tabular-backend.md).
+    tab = of.Fluid.real("Nitrogen")
+    heos = of.Fluid.real("Nitrogen", backend="heos")
+    assert heos.params["backend"] == "heos"
+    assert repr(heos) == "Fluid.real('Nitrogen', backend='heos')"
+    for T in (90.0, 300.0):
+        a, b = tab.density(1e6, T), heos.density(1e6, T)
+        assert a == pytest.approx(b, rel=1e-6)
+    with pytest.raises(of.OpenFLUMEError, match="backend"):
+        of.Fluid.real("Nitrogen", backend="bogus").density(1e5, 300.0)

@@ -20,8 +20,13 @@ use openflume_cli::props::{self, Inputs, PropError, PropValue};
 use openflume_cli::run::{Progress, SolveOptions, mode_name, parse_mode, solve};
 use openflume_cli::serve::{self, Server, ServerConfig};
 use openflume_cli::sweep::{Combine, SweepOptions, SweepParam, SweepSpec, run_sweep};
-use openflume_core::fluids::{FluidModel, create_fluid_model};
+use openflume_core::diagnostics::{
+    SolverDiagnostics, get_solver_diagnostics, reset_solver_diagnostics,
+};
+use openflume_core::fluid_assignment::{each_fluid_spec, set_real_fluid_backend};
+use openflume_core::fluids::{FluidModel, PropertyBackend, create_fluid_model};
 use openflume_core::model_advisor::transport_model_warnings;
+use openflume_core::schema::FluidModelKind;
 use openflume_core::schema::{NetworkConfig, SolveMode};
 use openflume_core::solver::CancelToken;
 use openflume_core::validate::validate_network;
@@ -101,6 +106,15 @@ struct SolveArgs {
     /// No progress on stderr
     #[arg(long, short = 'q')]
     quiet: bool,
+    /// Property backend for every real fluid of the model, overriding the
+    /// file's `fluid.params.backend` (default: tabular)
+    #[arg(long, value_enum)]
+    backend: Option<BackendArg>,
+    /// Report the solver diagnostics (clamps, property fallbacks, tabular
+    /// table hits and HEOS fallbacks by reason): a `diagnostics` key with
+    /// --json, else a block on stderr
+    #[arg(long)]
+    diagnostics: bool,
 }
 
 #[derive(Args)]
@@ -199,6 +213,9 @@ struct PropsArgs {
     /// Properties to evaluate (comma-separated method names); default depends on the inputs
     #[arg(long, value_delimiter = ',')]
     prop: Vec<String>,
+    /// Property backend of a real fluid (default: tabular)
+    #[arg(long, value_enum, conflicts_with = "model")]
+    backend: Option<BackendArg>,
     #[arg(long)]
     json: bool,
 }
@@ -267,6 +284,23 @@ struct ServeArgs {
     /// can reach the port can then add code to your library.
     #[arg(long, env = "ALLOW_REMOTE_WRITES")]
     allow_remote_writes: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum BackendArg {
+    /// Bicubic (P, h) tables over HEOS, HEOS where the tables do not serve
+    Tabular,
+    /// The Helmholtz-energy EOS directly (CoolProp HEOS)
+    Heos,
+}
+
+impl From<BackendArg> for PropertyBackend {
+    fn from(b: BackendArg) -> PropertyBackend {
+        match b {
+            BackendArg::Tabular => PropertyBackend::Tabular,
+            BackendArg::Heos => PropertyBackend::Heos,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -513,8 +547,68 @@ impl Reporter {
 
 // ── solve ──────────────────────────────────────────────────────────────────
 
+/// `name: backend` of every real fluid of the model, as the solve will
+/// build it (`None` when the model has no real fluid).
+fn real_fluid_backends(config: &NetworkConfig) -> Option<String> {
+    let rows: Vec<String> = each_fluid_spec(config)
+        .into_iter()
+        .filter(|(_, spec)| spec.model == FluidModelKind::RealFluid)
+        .map(|(named, spec)| {
+            let fluid = spec
+                .params
+                .as_ref()
+                .and_then(|p| p.get("fluidName"))
+                .and_then(|v| v.as_text())
+                .unwrap_or("?");
+            let label = named.map_or(fluid.to_string(), |n| format!("{n} ({fluid})"));
+            let backend = match PropertyBackend::from_params(spec.params.as_ref()) {
+                Ok(b)
+                    if spec
+                        .params
+                        .as_ref()
+                        .is_some_and(|p| p.contains_key(PropertyBackend::PARAM)) =>
+                {
+                    b.as_str().to_string()
+                }
+                Ok(b) => format!("{} (default)", b.as_str()),
+                Err(_) => "invalid".to_string(),
+            };
+            format!("{label}: {backend}")
+        })
+        .collect();
+    (!rows.is_empty()).then(|| rows.join(", "))
+}
+
+/// One stderr line: how much of the solve the tables answered.
+fn tabular_summary(d: &SolverDiagnostics) -> Option<String> {
+    let t = &d.tabular;
+    if t.is_empty() {
+        return None;
+    }
+    let reasons: Vec<String> = t
+        .fallback_reasons()
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, n)| format!("{k} {n}"))
+        .collect();
+    Some(format!(
+        "tabular backend: {} property updates, {} ({:.2} %) answered by HEOS{}",
+        t.lookups(),
+        t.fallbacks(),
+        100.0 * t.fallbacks() as f64 / t.lookups() as f64,
+        if reasons.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", reasons.join(", "))
+        }
+    ))
+}
+
 fn cmd_solve(args: SolveArgs) -> Outcome {
-    let (config, issues) = prepare(&args.model)?;
+    let (mut config, issues) = prepare(&args.model)?;
+    if let Some(backend) = args.backend {
+        set_real_fluid_backend(&mut config, backend.into());
+    }
     if !issues.is_empty() {
         print_issues(&issues);
         return Ok(exit::INVALID_INPUT);
@@ -534,8 +628,15 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
             mode_name(args.mode.map_or(config.settings.mode, Into::into))
         );
     }
+    if !args.quiet
+        && let Some(backends) = real_fluid_backends(&config)
+    {
+        eprintln!("property backend: {backends}");
+    }
     let mut reporter = Reporter::new(args.quiet);
     let started = Instant::now();
+    // The counters are per thread and the solve runs on this one.
+    reset_solver_diagnostics();
     let solved = solve(
         &config,
         SolveOptions {
@@ -554,7 +655,12 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
         Err(SolveError::Solver(e)) => return Err(Failure::failed(format!("solve failed: {e}"))),
     };
 
-    let text = if args.json {
+    let diagnostics = get_solver_diagnostics();
+    let text = if args.json && args.diagnostics {
+        let mut value = solution.to_value();
+        value["diagnostics"] = serde_json::to_value(diagnostics).expect("diagnostics serialise");
+        output::value_to_json(&value, args.compact)
+    } else if args.json {
         output::to_json(&solution, args.compact)
     } else if args.csv {
         output::to_csv(&solution)
@@ -575,6 +681,15 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
                 "did NOT converge"
             },
             started.elapsed().as_secs_f64()
+        );
+        if let Some(line) = tabular_summary(&diagnostics) {
+            eprintln!("{line}");
+        }
+    }
+    if args.diagnostics && !args.json {
+        eprintln!(
+            "diagnostics: {}",
+            serde_json::to_string_pretty(&diagnostics).expect("diagnostics serialise")
         );
     }
     if cancel.is_cancelled() {
@@ -798,6 +913,12 @@ fn cmd_fluids(cmd: FluidsCmd) -> Outcome {
                     );
                 }
             }
+            if !json {
+                eprintln!(
+                    "real fluids are evaluated by the \"{}\" backend unless fluid.params.backend (or `solve --backend`) says \"heos\"",
+                    openflume_core::fluids::DEFAULT_REAL_FLUID_BACKEND.as_str()
+                );
+            }
             Ok(exit::OK)
         }
         FluidsCmd::Props(args) => cmd_props(args),
@@ -828,11 +949,16 @@ fn cmd_props(args: PropsArgs) -> Outcome {
             props::build_fluid(&props::incomp_spec(name))
         }
         (Some(name), None) => {
-            create_fluid_model(
-                openflume_core::schema::FluidModelKind::RealFluid,
-                None,
-                props::real_fluid_spec(name).params.as_ref(),
-            )
+            let mut spec = props::real_fluid_spec(name);
+            if let Some(b) = args.backend {
+                spec.params.get_or_insert_with(Default::default).insert(
+                    PropertyBackend::PARAM.to_string(),
+                    openflume_core::schema::FluidParamValue::Text(
+                        PropertyBackend::from(b).as_str().to_string(),
+                    ),
+                );
+            }
+            create_fluid_model(FluidModelKind::RealFluid, None, spec.params.as_ref())
         }
         (None, Some(model)) => {
             let params: Vec<(String, f64)> = args
@@ -947,6 +1073,13 @@ fn cmd_props(args: PropsArgs) -> Outcome {
 
     // One flat list of (name, unit, value-or-reason).
     let mut rows: Vec<(String, &'static str, Result<Value, String>)> = Vec::new();
+    if args.name.is_some() {
+        rows.push((
+            "backend".into(),
+            "",
+            Ok(Value::String(fluid.metadata().backend.as_str().into())),
+        ));
+    }
     for (method, call_args) in &calls {
         match props::evaluate(fluid.as_ref(), method, call_args) {
             Ok(PropValue::State(s)) => {

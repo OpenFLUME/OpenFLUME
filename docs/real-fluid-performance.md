@@ -15,7 +15,7 @@
 
 ## Current implementation (Rust, 0.5.0)
 
-**Property backend.** `RealFluid` (`openflume_core::fluids`) wraps
+**Property backend.** `RealFluid` (`openflume_core::fluids`, `params.backend = "heos"`) wraps
 `openflume-heos`, a pure-Rust port of CoolProp's HEOS backend (see
 [Fluid catalogue](fluid-catalogue.md) and the provenance section of
 [Architecture](architecture.md)). The structure the study motivated is kept:
@@ -78,6 +78,30 @@ timing and exact attribution counters (`openflume_core::perf`: residual
 evaluations, Jacobian builds, dense solves, custom-h evaluations, property calls)
 for any transient model, which is the tool to use for a fresh profile before
 optimising anything.
+
+**Tabular backend (default since 0.5.0).** `params.backend = "tabular"`
+(`TabularRealFluid`) answers `(P, h)` states from lazily built bicubic tables
+over HEOS (`docs/dev/tabular-backend.md`: 0.3–1.1 µs per state with its
+partials, 20–35× below a flash). The tables are built tile by tile on first
+touch (5–25 ms per tile), so the first solve of a fluid in a process pays for
+the tiles around its states. Shipped real-fluid examples, release CLI on an
+Apple M-series machine, best of 5: "cold" is one `openflume solve` process per
+run (table builds included), "warm" a repeat solve in the same process (tables
+built):
+
+| Example (fluid) | HEOS cold | tabular cold | tiles built (MB) | share of cold tabular spent building | HEOS warm | tabular warm |
+| --- | --- | --- | --- | --- | --- | --- |
+| spacecraft radiator (Ammonia, steady) | 11 ms | 69 ms | 5 (0.3) | 98 % | 4 ms | 1 ms |
+| cryo tank vent control (Nitrogen) | 26 ms | 200 ms | 16 (0.8) | 99 % | 18 ms | 2 ms |
+| LH2 tank no-vent fill (ParaHydrogen) | 179 ms | 268 ms | 19 (0.9) | 40 % | 170 ms | 156 ms |
+| cryogenic line cool-down (Hydrogen) | 2.59 s | 1.69 s | 57 (2.8) | 23 % | 2.60 s | 1.31 s |
+
+So a single short solve is slower cold (the tables cost more than the flashes
+they save), long solves and every repeat solve (sweeps, the editor's re-runs,
+Python loops) are faster, up to 9× here; the LH2 fill is dominated by its
+register/logic machinery, not by properties. The tables are process-wide
+(`TabularFluid::shared`), so every model and sweep worker of a process shares
+them. `--backend heos` gives the HEOS timings.
 
 **Derivative accuracy.** The agreement of the analytic partials with finite
 differences of `state_ph` is guarded by the `property_derivatives` and

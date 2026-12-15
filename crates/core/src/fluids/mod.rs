@@ -75,7 +75,7 @@ pub use incompressible::{INCOMP_FLUID_CAPABILITIES, IncompCoolant};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
 pub use real_fluid::{
     EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY,
-    RealFluid,
+    RealFluid, TabularRealFluid,
 };
 
 /// Failure of a fluid-property evaluation.  The TypeScript code throws; the
@@ -203,18 +203,29 @@ pub enum PropertyBackend {
     Analytic,
     /// `openflume-heos` Helmholtz-energy EOS (CoolProp HEOS compatible).
     Heos,
+    /// Bicubic `(P, h)` tables built lazily from the same HEOS equations
+    /// (`openflume_heos::tabular`), with HEOS answering the states the tables
+    /// do not serve (near-critical band, cells HEOS rejects, phase boundaries).
+    Tabular,
     /// `openflume-heos` port of CoolProp's `INCOMP` library
     /// ([`IncompCoolant`], `model: "incompCoolant"`); not selectable by
     /// `params.backend`.
     Incomp,
 }
 
-/// Backend of a `realFluid` spec without `params.backend`.  Keeps the HEOS
-/// behaviour every golden was generated with.
-pub const DEFAULT_REAL_FLUID_BACKEND: PropertyBackend = PropertyBackend::Heos;
+/// Backend of a `realFluid` spec without `params.backend`.
+///
+/// Tabular since 0.5.0: it answers a `(P, h)` state with its partials 20–35×
+/// faster than a Helmholtz flash, within ~1e-6 relative of HEOS (measured in
+/// `docs/dev/tabular-backend.md`; solved networks in
+/// `crates/core/tests/tabular_vs_heos.rs`).  The TypeScript-parity suites pin
+/// `"heos"` explicitly, because the TypeScript goldens are HEOS/CoolProp
+/// results.
+pub const DEFAULT_REAL_FLUID_BACKEND: PropertyBackend = PropertyBackend::Tabular;
 
 /// Backends a `realFluid` spec may name in `params.backend`.
-pub const REAL_FLUID_BACKENDS: &[PropertyBackend] = &[PropertyBackend::Heos];
+pub const REAL_FLUID_BACKENDS: &[PropertyBackend] =
+    &[PropertyBackend::Tabular, PropertyBackend::Heos];
 
 impl PropertyBackend {
     /// The `fluid.params` key that selects the backend.
@@ -225,6 +236,7 @@ impl PropertyBackend {
         match self {
             PropertyBackend::Analytic => "analytic",
             PropertyBackend::Heos => "heos",
+            PropertyBackend::Tabular => "tabular",
             PropertyBackend::Incomp => "incomp",
         }
     }
@@ -827,8 +839,9 @@ fn number_param(params: Option<&IndexMap<String, FluidParamValue>>, key: &str) -
 /// Construct the fluid model for a schema `fluid.model` (`createFluidModel`).
 ///
 /// Missing numeric parameters take the TypeScript defaults.  `realFluid`
-/// builds a [`RealFluid`] on `openflume-heos` (the fluid name is validated
-/// against the catalogue, as `new RealFluid` does).
+/// builds a [`TabularRealFluid`] or a [`RealFluid`] on `openflume-heos`, per
+/// `params.backend` (the fluid name is validated against the catalogue, as
+/// `new RealFluid` does).
 pub fn create_fluid_model(
     model: FluidModelKind,
     preset: Option<FluidPreset>,
@@ -891,6 +904,7 @@ pub fn create_fluid_model_from_spec(spec: &FluidSpec) -> FluidResult<Arc<dyn Flu
 fn create_real_fluid(name: &str, backend: PropertyBackend) -> FluidResult<Arc<dyn FluidModel>> {
     match backend {
         PropertyBackend::Heos => Ok(Arc::new(RealFluid::new(name)?)),
+        PropertyBackend::Tabular => Ok(Arc::new(TabularRealFluid::new(name)?)),
         PropertyBackend::Analytic | PropertyBackend::Incomp => {
             Err(unknown_backend(json_quote(backend.as_str())))
         }

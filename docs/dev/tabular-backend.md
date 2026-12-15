@@ -1,10 +1,13 @@
 # Tabular real-fluid backend (`openflume_heos::tabular`)
 
-Status: implemented in `crates/heos` (branch `eos/tabular`), not yet wired
-into core.  Decision (project owner): the tabular backend becomes the default
-real-fluid backend in 0.5.0; core plugs it in through its `EosState` /
-`EosSource` traits (below, and `docs/dev/fluid-model-api.md`).  HEOS stays
-available and unchanged.
+Status: the default real-fluid backend since 0.5.0 (project owner's
+decision), wired into core as `PropertyBackend::Tabular` /
+`TabularRealFluid` through the `EosState` / `EosSource` traits (below, and
+`docs/dev/fluid-model-api.md`).  HEOS stays available and unchanged
+(`params.backend = "heos"`).  Verification chain: the TypeScript goldens
+check Rust HEOS (pinned to `"heos"` in every TypeScript-parity suite), and
+`crates/core/tests/tabular_vs_heos.rs` checks the tabular backend against
+HEOS on every shipped example and golden builder that uses a real fluid.
 
 ## Why
 
@@ -237,17 +240,63 @@ complete table set (never needed in normal use).
 - Table limits: `p_t·10⁻³ … p_max`, `T_lower(p) … T_max` (the EOS's stated
   range).  HEOS answers outside.
 
-## Findings (HEOS, not changed here)
+## Solved networks (core, `crates/core/tests/tabular_vs_heos.rs`)
+
+Every shipped example and golden builder that uses a real fluid is solved on
+both backends and compared field by field; per-case bounds and their basis are
+in that file.  Summary of the integration measurements (0.5.0):
+
+- 13 of 18 cases agree to ≤ 1.4e-6 relative on every field, with identical
+  iteration counts (one case −2 Newton iterations of 924).
+- `lh2-tank-no-vent-fill`: 7.7e-5 in ParaHydrogen's liquid k near 23.47 K,
+  2.52 bar, a conductivity cusp HEOS and CoolProp 7.2.0 share (critical
+  enhancement switching off) that lies near a cell edge, so the cell-centre
+  check keeps the cell.  States agree to 1e-10.
+- `nitrous-oxide-cavitating-venturi`: 2e-5 in a quality of 8.8e-5 (2e-9
+  absolute; enthalpies agree to 7e-9).
+- The three subcooled-LN2 chilldown builders bifurcate at a dome-edge step
+  (the non-smooth fixed point of docs/solver-convergence.md §2, the same
+  mechanism that separates TypeScript and HEOS in one of them); before it
+  they agree to ≤ 8.2e-7.  Newton totals +2.6 %, +6.5 %, +11.5 %.
+- Fallbacks: ≤ 0.4 % of backend updates per case.
+
+Finding: the vapour cells of the first column of the saturation strip
+(p_t ≤ p ≲ 1.04 p_t; Nitrogen: 12519.8–13000 Pa, every vapour enthalpy) fail
+the cell-centre check, so HEOS answers all of them (`InvalidCell`).  Values
+are correct (HEOS's), only slower; the likely cause is the one-sided
+cross-partial at the strip's lower edge (no saturation curve below p_t for
+the halo).  The subcooled-LN2 builders vent to exactly that pressure.
+
+## Findings (HEOS) and how they are handled
 
 - A reused `HeosState` can be poisoned: an Air HmassP flash at
   p_c < p < p_sat,max (e.g. p = 3.7878 MPa, h = 86.8 kJ/kg) fails with
   "unable to solve 1phase PY flash … p is not a valid number" and leaves the
-  imposed phase set; every later PT update on that state fails.  Core's pool
-  replaces states only on abort-class messages.  `TabularState` uses a fresh
-  `HeosState` per fallback.
+  imposed phase set; every later PT update on that state fails.  `TabularState`
+  uses a fresh `HeosState` per fallback.  **Handled in core (0.5.0):** the
+  `EosState` impls replace the state after any failed `update`, so a pooled
+  state never carries a failure into a later call (reproduced through
+  `RealFluid` before the fix: `state_ph` at that point, then `state_pt` at
+  1 bar / 300 K failed; test `failed_update_does_not_poison_pooled_state`).
+  The TypeScript goldens are bit-identical with the change.
 - HEOS's PT flash refuses every input below the triple pressure for fluids
   whose melting line starts there (Nitrogen: "unable to calculate melting
   line T(p) … bounds are 12523, …"), although its HmassP flash solves the
-  same states.
+  same states.  **Checked, kept:** this is CoolProp `a3c74302`, the revision
+  ported and the one coolprop-wasm (the TypeScript goldens) ran: it added
+  melting-line checks to `p_phase_determination` (superancillary liquid and
+  supercritical-pressure branches) and to `T_phase_determination`, and the
+  melting curve throws below its p_min.  The CoolProp 7.2.0 release wheel,
+  which predates those checks, solves the same states (Nitrogen 10 kPa,
+  300 K: ρ = 0.11231 kg/m³, h = 311395.2 J/kg).  The port keeps a3c74302's
+  behaviour (TypeScript parity); the tables do not answer PT there either
+  (`OutOfRange`, so HEOS raises) and serve those states through (P, h).
 - HEOS returns k = NaN (no error) for Helium in part of the dense gas
-  (e.g. 344 kPa, 5.78 K).
+  (e.g. 344 kPa, 5.78 K).  **Checked:** CoolProp 7.2.0 does the same
+  (`AbstractState("HEOS","Helium")`, PT at that state: `conductivity()` =
+  nan; `PropsSI("L", …)` fails "ungracefully"), so it is the model, not the
+  port.  **Handled in core:** the `EosState` impls turn a non-finite
+  viscosity or conductivity into `HeosError::OutOfRange`; every adapter site
+  then reports "no value" (`None` / 0 / `Err`), and no NaN leaves the fluid
+  model (before, `fresh_state_ph` returned `k = Some(NaN)`; test
+  `helium_nan_conductivity_is_a_typed_failure_not_a_value`).

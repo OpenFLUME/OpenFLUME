@@ -580,3 +580,44 @@ fn the_about_box_credits_coolprop() {
             .is_none()
     );
 }
+
+/// Setup → Fluids offers the property backend of a real fluid: the default
+/// shows as "tabular (default)" with no `params.backend` in the model;
+/// choosing HEOS persists `params.backend = "heos"`, choosing the default
+/// again removes the key.
+#[test]
+fn the_real_fluid_card_selects_the_property_backend() {
+    use egui_kittest::kittest::Queryable;
+    let backend = |h: &Harness<'static, StudioApp>| {
+        h.state()
+            .store
+            .config()
+            .fluid
+            .params
+            .as_ref()
+            .and_then(|p| p.get("backend"))
+            .and_then(|v| v.as_text())
+            .map(str::to_string)
+    };
+    let mut store = Store::in_memory();
+    let ex = openflume_app::state::examples::example_by_slug(
+        "extension-cryo-tank-vent-control-transient",
+    )
+    .unwrap();
+    store.load_example(ex.load().unwrap());
+    store.set_active_tab(AppTab::Config);
+    store.set_settings_tab(SettingsTab::Fluids);
+    let mut h = harness(app_with(store));
+    h.run_steps(3);
+    assert_eq!(backend(&h), None);
+    h.get_by_value("tabular (default)").click();
+    h.run_steps(2);
+    h.get_by_label("heos (direct EOS)").click();
+    h.run_steps(3);
+    assert_eq!(backend(&h).as_deref(), Some("heos"));
+    h.get_by_value("heos (direct EOS)").click();
+    h.run_steps(2);
+    h.get_by_label("tabular (default)").click();
+    h.run_steps(3);
+    assert_eq!(backend(&h), None);
+}

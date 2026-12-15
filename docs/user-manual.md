@@ -362,7 +362,8 @@ The program is a Rust workspace with four kinds of part. The **core**
 equations of state, component relations, the `.fn` text projection and both
 solvers; it has no user-interface dependency. The **real-fluid backend**
 (`crates/heos`, `openflume-heos`) is a pure-Rust implementation of CoolProp's
-Helmholtz-energy equations of state, with the fluid data embedded. The
+Helmholtz-energy equations of state, with the fluid data embedded, and the
+lazily built property tables over them that real fluids use by default. The
 **editor** (`crates/app`) is one egui application that builds as a native
 desktop program and as a WebAssembly web build; it owns the canvas, panels, run
 history and a solver runner that keeps long solves off the interface thread (a
@@ -738,6 +739,14 @@ a different model; see Appendix C.
 
 Only schema version `2` is accepted. Decoding rejects unknown structure before
 validation runs, and validation runs before every solve.
+
+A `realFluid` spec (in `fluid`, in `fluids`, or in a variant's fluid
+replacement) may carry `params.backend`, which selects how its properties are
+evaluated: `"tabular"` (the default) or `"heos"` (section 4.2). It is the only
+backend-related field; a file without it, including every file written before
+0.5.0, runs on the default backend, and the `.fn` text and JSON formats are
+otherwise unchanged. In a `.fn` file the key sits in the fluid line, for
+example `fluid: {"model":"realFluid","params":{"fluidName":"Nitrogen","backend":"heos"}}`.
 
 ## 3.2 Fluid Node Properties
 
@@ -1454,7 +1463,7 @@ short-circuits `params` entirely.
 | `incompressible`   | `rho`, `mu`, `cp`                | Density kg/m³, dynamic viscosity Pa·s, specific heat J/(kg·K)                                                                      |
 | `idealGas`         | `R`, `gamma`, `mu`, `cp`         | Specific gas constant J/(kg·K), ratio of specific heats, viscosity Pa·s, specific heat J/(kg·K) — this is how helium or CO₂ is set |
 | `expandableLiquid` | `rho0`, `beta`, `T0`, `mu`, `cp` | Reference density kg/m³ at reference temperature `T0` K, volumetric expansion coefficient 1/K, viscosity, specific heat            |
-| `realFluid`        | `fluidName`                      | Canonical CoolProp HEOS name or unambiguous alias; everything else comes from the equation of state                                |
+| `realFluid`        | `fluidName`, `backend`           | Canonical CoolProp HEOS name or unambiguous alias; everything else comes from the equation of state. `backend`: `"tabular"` (default) or `"heos"`, see below |
 | `incompCoolant`    | `fluidName`, `concentration`     | CoolProp INCOMP library name (`MEG`, `MPG`, `T66`, …; `INCOMP::` prefix optional) and, for a solution, its fraction in the fluid's basis |
 
 `fluidName` is the only way a real fluid is selected — there is no `realFluid`
@@ -1507,6 +1516,35 @@ catalogue with alias canonicalization is documented in
 semantics and performance guidance (the TypeScript-era study and the current
 Rust numbers) are in
 [`docs/real-fluid-performance.md`](real-fluid-performance.md).
+
+**Property backend (`params.backend`).** Two backends evaluate the same
+equations of state:
+
+- `"tabular"` (default since 0.5.0) answers each pressure–enthalpy state from
+  bicubic tables built from HEOS on first use, in small tiles around the states
+  a solve actually visits, so it builds nothing it does not need. A lookup costs
+  0.3–1.1 µs against 4–40 µs for a Helmholtz flash. Outside the near-critical
+  band the tables reproduce HEOS to about 1e-7 relative in temperature and
+  density and 1e-6 in $c_p$, $\mu$ and $k$ (measured per fluid in
+  [`docs/dev/tabular-backend.md`](dev/tabular-backend.md)). States the tables
+  do not serve are answered by HEOS itself and counted: the near-critical band
+  ($0.95\,P_{sat,max} \le P \le 1.05\,P_c$ around the critical enthalpy),
+  cells HEOS cannot compute, states within a hair of the saturation curve, and
+  anything outside the tabulated range. Solved networks agree with HEOS to the
+  bounds listed in `crates/core/tests/tabular_vs_heos.rs`. The CLI reports how
+  many property updates fell back to HEOS, and why (`openflume solve
+  --diagnostics`).
+- `"heos"` flashes the Helmholtz-energy equation of state directly at every
+  call. Choose it for work that sits near the critical point (the tables hand
+  that band to HEOS anyway, but the joins at its edges are continuous only to
+  the interpolation error, not smooth), for reference checks against CoolProp
+  or published property data, and when a result depends on quantities the
+  tables do not tabulate (entropy, $c_v$, speed of sound and the second
+  derivatives are evaluated by HEOS at the table's state, so they inherit its
+  temperature and density error).
+
+`openflume solve --backend heos|tabular` overrides the choice for every real
+fluid of a run without editing the file.
 
 **Two-phase (HEM).** Transient two-phase flow is supported for real fluids
 through a homogeneous-equilibrium model, in which the liquid and vapour phases
