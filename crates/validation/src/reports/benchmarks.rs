@@ -356,12 +356,12 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
     Ok(())
 }
 
-fn bench_e(rows: &mut Vec<Row>) -> Result<()> {
+fn bench_e(ctx: &Ctx, rows: &mut Vec<Row>) -> Result<()> {
     let psi = 6894.757293168;
     let rank = 5.0 / 9.0;
     let lbm_hr = 0.45359237 / 3600.0;
     let cfg = models::example("lh2-tank-no-vent-fill")?;
-    let res = solve_transient(&cfg)?;
+    let res = ctx.solve_transient(&cfg)?;
     require_converged(res.converged, "E")?;
     let g = res.final_registers.as_ref().unwrap();
     let b = "E. SINDA/FLUINT Sample F, LH₂ no-vent fill (emulated with logic rules)";
@@ -430,7 +430,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     bench_b(&mut rows)?;
     bench_c(&mut rows)?;
     bench_d(&mut rows)?;
-    bench_e(&mut rows)?;
+    bench_e(ctx, &mut rows)?;
     let table = join(
         rows.iter().map(|r| {
             format!(

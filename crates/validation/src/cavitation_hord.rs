@@ -36,7 +36,8 @@ use crate::SteadySolver;
 use crate::data::{Cell, ExperimentalTable, hord1972_lh2_venturi};
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
-use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
+use crate::real_fluid::{REFERENCE_BACKEND, real_fluid};
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::schema::{NetworkConfig, SteadyResult};
 
 const N_CM2: f64 = 1e4;
@@ -153,8 +154,13 @@ pub struct HordPrepared {
 }
 
 /// Everything of [`evaluate_hord`] before the solve.
+///
+/// The reference quantities (P_v, P/P_v of the ports, ρ₀) and the solve's
+/// inputs (downstream pressure, flow guess) are evaluated on
+/// [`REFERENCE_BACKEND`]; the network's fluid is whatever backend the solver
+/// pins (see `crate::real_fluid`).
 pub fn prepare_hord(r: &HordRun) -> Result<HordPrepared> {
-    let fluid = RealFluid::new(FLUID)?;
+    let fluid = real_fluid(FLUID, REFERENCE_BACKEND)?;
     let pv = fluid.saturation_pressure(r.t0)?;
     let mut p_min = f64::INFINITY;
     let mut p_min_port = String::new();

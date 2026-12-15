@@ -3,18 +3,23 @@
 //!
 //! ```text
 //! openflume-report list
-//! openflume-report run [--out DIR] [--quick] [NAME…]   # default: all (--quick skips the slow reports)
-//! openflume-report check [--tol REL] [--docs DIR] [--quick] [NAME…]
+//! openflume-report run [--out DIR] [--quick] [--backend heos|tabular] [NAME…]   # default: all (--quick skips the slow reports)
+//! openflume-report check [--tol REL] [--docs DIR] [--quick] [--backend heos|tabular] [NAME…]
 //! ```
+//!
+//! `--backend` selects the real-fluid backend of the model under test
+//! (default: the default backend, `DEFAULT_REAL_FLUID_BACKEND`); references
+//! stay on HEOS either way (`openflume_validation::real_fluid`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use openflume_validation::real_fluid::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
 use openflume_validation::reports::{self, check::Tolerances};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: openflume-report list | run [--out DIR] [--quick] [NAME…] | check [--docs DIR] [--tol REL] [--quick] [NAME…]"
+        "usage: openflume-report list | run [--out DIR] [--quick] [--backend heos|tabular] [NAME…] | check [--docs DIR] [--tol REL] [--quick] [--backend heos|tabular] [NAME…]"
     );
     ExitCode::from(2)
 }
@@ -29,6 +34,7 @@ fn main() -> ExitCode {
     let mut docs = PathBuf::from("docs/validation");
     let mut tol = Tolerances::default();
     let mut quick = false;
+    let mut backend = DEFAULT_REAL_FLUID_BACKEND;
     let mut names: Vec<String> = Vec::new();
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -40,6 +46,10 @@ fn main() -> ExitCode {
                 None => return usage(),
             },
             "--quick" => quick = true,
+            "--backend" => match it.next().as_deref().and_then(PropertyBackend::parse) {
+                Some(b) => backend = b,
+                None => return usage(),
+            },
             s if s.starts_with("--") => return usage(),
             s => names.push(s.to_string()),
         }
@@ -64,7 +74,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "run" => {
-            let opts = reports::Options::new(&out);
+            let mut opts = reports::Options::new(&out);
+            opts.backend = backend;
+            println!("real-fluid backend: {}", backend.as_str());
             let mut failed = false;
             for n in &names {
                 match reports::run(n, &opts) {
@@ -90,9 +102,10 @@ fn main() -> ExitCode {
             let scratch =
                 std::env::temp_dir().join(format!("openflume-report-check-{}", std::process::id()));
             let mut failed = false;
+            println!("real-fluid backend: {}", backend.as_str());
             for n in &names {
                 let t0 = std::time::Instant::now();
-                match reports::check_report(n, &docs, &scratch, &tol) {
+                match reports::check_report(n, &docs, &scratch, &tol, backend) {
                     Ok(c) => {
                         println!(
                             "{} {n}: {} ({:.1} s)",

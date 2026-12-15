@@ -67,8 +67,9 @@ use crate::data::{
 };
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
+use crate::real_fluid::{REFERENCE_BACKEND, real_fluid};
 use openflume_core::fluids::real_fluid::js_to_fixed;
-use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt};
 use openflume_core::js_compat::{js_max, js_min, js_number_to_string};
 use openflume_core::schema::{NetworkConfig, SteadyResult};
 
@@ -229,20 +230,24 @@ fn bad_flag(kind: Option<&str>) -> bool {
     )
 }
 
-fn fluid_of(name: &str) -> Result<Arc<RealFluid>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Arc<RealFluid>>>> = OnceLock::new();
+/// The EOS of the transcription QC, the inlet-regime split and the
+/// experiment-derived solve inputs (vapour pressure, density and flow guess
+/// at the stated P₀, T₀): [`REFERENCE_BACKEND`], whatever backend solves the
+/// network (see `crate::real_fluid`).
+fn fluid_of(name: &str) -> Result<Arc<dyn FluidModel>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<dyn FluidModel>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(f) = guard.get(name) {
         return Ok(f.clone());
     }
-    let f = Arc::new(RealFluid::new(name)?);
+    let f = real_fluid(name, REFERENCE_BACKEND)?;
     guard.insert(name.to_string(), f.clone());
     Ok(f)
 }
 
 fn psat_check(
-    fluid: &RealFluid,
+    fluid: &dyn FluidModel,
     t0: f64,
     psat_tab: Option<f64>,
     excluded: &mut Vec<String>,
@@ -303,7 +308,7 @@ pub fn nozzle_points() -> Result<Vec<ChokedFlowPoint>> {
                 _ => None,
             };
             if let Some(t0) = t0 {
-                psat_check(&fluid, t0, psat_tab, &mut excluded)?;
+                psat_check(fluid.as_ref(), t0, psat_tab, &mut excluded)?;
             }
             out.push(ChokedFlowPoint {
                 source: spec.source,
@@ -354,7 +359,7 @@ pub fn orifice_points() -> Result<Vec<ChokedFlowPoint>> {
                 gc.unwrap_or(f64::NAN),
                 tb.unwrap_or(f64::NAN),
             );
-            psat_check(&fluid, t0, psc.map(|v| v * N_CM2), &mut excluded)?;
+            psat_check(fluid.as_ref(), t0, psc.map(|v| v * N_CM2), &mut excluded)?;
             if psc.is_none() && t0 < fluid.critical_temperature() {
                 excluded.push("Psat(T0) not tabulated".into());
             }
@@ -422,6 +427,10 @@ pub struct HemFlux {
 /// Isentropic homogeneous-equilibrium critical mass flux from (P0, T0):
 /// `max over P of ρ(P, s0)·√(2(h0 − h(P, s0)))`, by a fine scan in P followed
 /// by golden-section refinement.  Returns G* and the critical pressure.
+///
+/// A reference solution, evaluated on HEOS directly whatever backend solves
+/// the networks (`crate::real_fluid`; `PSmass` is not a tabulated input pair
+/// either).
 pub fn hem_critical_flux(fluid_name: &str, p0: f64, t0: f64) -> Result<HemFlux> {
     let mut st = HeosState::by_name(fluid_name)?;
     st.update(InputPair::PT, p0, t0)?;

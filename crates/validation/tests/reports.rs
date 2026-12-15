@@ -2,6 +2,11 @@
 //! the committed `docs/validation` copy: every number within its stated
 //! tolerance (`reports::check`), every gate and sentence identical.  The slow
 //! reports (minutes) are `#[ignore = "slow: …"]` and run in the weekly CI job.
+//!
+//! Each report is regenerated on the real-fluid backend its committed copy
+//! states (`reports::committed_backend`), so the test checks the committed
+//! evidence as generated; `openflume-report check --backend …` (CI) checks
+//! the other backend.
 
 use std::path::PathBuf;
 
@@ -20,7 +25,9 @@ fn scratch(name: &str) -> PathBuf {
 
 fn check(name: &str) {
     let dir = scratch(name);
-    let cmp = reports::check_report(name, &docs(), &dir, &Tolerances::default())
+    let backend =
+        reports::committed_backend(name, &docs()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let cmp = reports::check_report(name, &docs(), &dir, &Tolerances::default(), backend)
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(

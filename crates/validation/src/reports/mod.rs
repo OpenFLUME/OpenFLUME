@@ -28,9 +28,11 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
+use openflume_core::fluid_assignment::network_uses_real_fluid;
+use openflume_core::schema::{FluidModelKind, NetworkConfig, SteadyResult, TransientResult};
 
 use crate::error::{Error, Result};
+use crate::real_fluid::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend, REFERENCE_BACKEND};
 
 pub mod cfg;
 pub mod charts;
@@ -67,6 +69,16 @@ pub struct ReportInfo {
     pub figures: Option<&'static str>,
     /// Takes minutes (the weekly CI tier); the rest run in seconds.
     pub slow: bool,
+    /// Real fluids of the model under test (solved networks and the
+    /// post-processing of their states), evaluated on the report's
+    /// [`Options::backend`]; empty when the report solves no real-fluid
+    /// network.  Printed in the report's provenance line.
+    pub real_fluids: &'static [&'static str],
+    /// The report's real-fluid evaluations that are references, data QC or
+    /// experiment-derived solve inputs and therefore stay on
+    /// [`REFERENCE_BACKEND`] (see `crate::real_fluid`); `None` if there are
+    /// none.
+    pub heos_references: Option<&'static str>,
 }
 
 pub const REPORTS: &[ReportInfo] = &[
@@ -76,6 +88,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "benchmarks-report.md",
         figures: None,
         slow: false,
+        real_fluids: &["ParaHydrogen"],
+        heos_references: None,
     },
     ReportInfo {
         name: "chilldown",
@@ -83,6 +97,10 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "chilldown-report.md",
         figures: Some("chilldown"),
         slow: true,
+        real_fluids: &["Nitrogen", "ParaHydrogen"],
+        heos_references: Some(
+            "the saturation pressure at the measured inlet temperature of subcooled LN₂ at 61.74 psia",
+        ),
     },
     ReportInfo {
         name: "choked-flow",
@@ -90,6 +108,10 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "choked-flow-report.md",
         figures: Some("choked-flow"),
         slow: false,
+        real_fluids: &["Nitrogen", "Methane", "ParaHydrogen"],
+        heos_references: Some(
+            "the HEM reference flux, the transcription QC of the tabulated vapour pressures, the inlet-regime split, P_v/P₀ and T₀/T_c of the data points, and the vapour pressures, densities and flow guesses that set up each solve",
+        ),
     },
     ReportInfo {
         name: "combustion",
@@ -97,6 +119,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "combustion-report.md",
         figures: Some("combustion"),
         slow: true,
+        real_fluids: &[],
+        heos_references: None,
     },
     ReportInfo {
         name: "compressible",
@@ -104,6 +128,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "compressible-report.md",
         figures: Some("compressible"),
         slow: false,
+        real_fluids: &[],
+        heos_references: None,
     },
     ReportInfo {
         name: "engine-balance",
@@ -111,6 +137,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "engine-balance-report.md",
         figures: Some("engine-balance"),
         slow: false,
+        real_fluids: &[],
+        heos_references: None,
     },
     ReportInfo {
         name: "fluid-transient",
@@ -118,6 +146,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "fluid-transient-report.md",
         figures: Some("fluid-transient"),
         slow: false,
+        real_fluids: &[],
+        heos_references: None,
     },
     ReportInfo {
         name: "hydraulics",
@@ -125,6 +155,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "incompressible-hydraulics-report.md",
         figures: Some("hydraulics"),
         slow: false,
+        real_fluids: &[],
+        heos_references: None,
     },
     ReportInfo {
         name: "microfluidics",
@@ -132,6 +164,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "microfluidics-report.md",
         figures: Some("microfluidics"),
         slow: false,
+        real_fluids: &[],
+        heos_references: None,
     },
     ReportInfo {
         name: "mrs",
@@ -139,6 +173,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "mrs-report.md",
         figures: Some("mrs"),
         slow: true,
+        real_fluids: &["R21"],
+        heos_references: None,
     },
     ReportInfo {
         name: "tank-pressurization",
@@ -146,6 +182,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "tank-self-pressurization-report.md",
         figures: Some("tank-self-pressurization"),
         slow: false,
+        real_fluids: &["ParaHydrogen"],
+        heos_references: Some("the analytic homogeneous rise rate and the initial saturated state"),
     },
     ReportInfo {
         name: "tank-transient",
@@ -153,6 +191,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "tank-transient-report.md",
         figures: Some("tank"),
         slow: false,
+        real_fluids: &[],
+        heos_references: None,
     },
     ReportInfo {
         name: "thermal",
@@ -160,6 +200,8 @@ pub const REPORTS: &[ReportInfo] = &[
         output: "thermal-network-report.md",
         figures: Some("thermal"),
         slow: false,
+        real_fluids: &[],
+        heos_references: None,
     },
 ];
 
@@ -179,6 +221,9 @@ pub struct Options {
     /// `docs/validation`).
     pub out_dir: PathBuf,
     pub quiet: bool,
+    /// Real-fluid backend of the model under test (`openflume-report
+    /// --backend`); [`DEFAULT_REAL_FLUID_BACKEND`] unless asked otherwise.
+    pub backend: PropertyBackend,
 }
 
 impl Options {
@@ -186,6 +231,7 @@ impl Options {
         Options {
             out_dir: out_dir.into(),
             quiet: false,
+            backend: DEFAULT_REAL_FLUID_BACKEND,
         }
     }
 }
@@ -201,15 +247,33 @@ pub struct RunSummary {
 /// Generation context handed to a report.
 pub struct Ctx {
     pub opts: Options,
+    /// The report being generated (its provenance line).
+    pub info: &'static ReportInfo,
     files: RefCell<Vec<PathBuf>>,
 }
 
 impl Ctx {
-    pub fn new(opts: Options) -> Self {
+    pub fn new(opts: Options, info: &'static ReportInfo) -> Self {
         Ctx {
             opts,
+            info,
             files: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Real-fluid backend of the model under test.
+    pub fn backend(&self) -> PropertyBackend {
+        self.opts.backend
+    }
+
+    /// Steady solve of `cfg` with its real fluids on [`Ctx::backend`].
+    pub fn solve_steady(&self, cfg: &NetworkConfig) -> Result<SteadyResult> {
+        solve_steady(&crate::real_fluid::with_backend(cfg, self.backend()))
+    }
+
+    /// Transient solve of `cfg` with its real fluids on [`Ctx::backend`].
+    pub fn solve_transient(&self, cfg: &NetworkConfig) -> Result<TransientResult> {
+        solve_transient(&crate::real_fluid::with_backend(cfg, self.backend()))
     }
 
     pub fn log(&self, msg: impl AsRef<str>) {
@@ -229,7 +293,8 @@ impl Ctx {
 
     pub fn write_report(&self, file: &str, md: &str) -> Result<()> {
         let p = self.opts.out_dir.join(file);
-        write_file(&p, md)?;
+        let md = with_provenance(md, &provenance_line(self.info, self.backend()))?;
+        write_file(&p, &md)?;
         self.files.borrow_mut().push(p);
         self.log(format!("\nwrote docs/validation/{file}"));
         Ok(())
@@ -255,7 +320,7 @@ pub fn run(name: &str, opts: &Options) -> Result<RunSummary> {
                 .join(", ")
         ))
     })?;
-    let ctx = Ctx::new(opts.clone());
+    let ctx = Ctx::new(opts.clone(), info);
     let t0 = Instant::now();
     match info.name {
         "benchmarks" => benchmarks::generate(&ctx)?,
@@ -281,6 +346,24 @@ pub fn run(name: &str, opts: &Options) -> Result<RunSummary> {
     })
 }
 
+/// The real-fluid backend the committed copy of report `name` under
+/// `committed` was generated with, from its provenance line.  A report
+/// without the line predates it (before 0.5.0), when HEOS was the only
+/// backend.
+pub fn committed_backend(name: &str, committed: &Path) -> Result<PropertyBackend> {
+    let info = info(name).ok_or_else(|| Error::Invalid(format!("unknown report \"{name}\"")))?;
+    let text = std::fs::read_to_string(committed.join(info.output))
+        .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
+    let line = text
+        .lines()
+        .find(|l| l.starts_with(check::PROVENANCE_PREFIX));
+    Ok(match check::provenance_backend(line) {
+        "tabular" => PropertyBackend::Tabular,
+        // "none": no real fluid, the backend does not matter.
+        _ => PropertyBackend::Heos,
+    })
+}
+
 /// `--check`: regenerate `name` into `scratch` and compare it with the
 /// committed report under `committed`.
 pub fn check_report(
@@ -288,21 +371,30 @@ pub fn check_report(
     committed: &Path,
     scratch: &Path,
     tol: &check::Tolerances,
+    backend: PropertyBackend,
 ) -> Result<check::Comparison> {
     let info = info(name).ok_or_else(|| Error::Invalid(format!("unknown report \"{name}\"")))?;
     let mut opts = Options::new(scratch);
     opts.quiet = true;
+    opts.backend = backend;
     run(name, &opts)?;
     let old = std::fs::read_to_string(committed.join(info.output))
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
     let new = std::fs::read_to_string(scratch.join(info.output))
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
-    Ok(if info.name == "chilldown" {
+    let cmp = if info.name == "chilldown" {
         // The subcooled-LN₂ rows are numerically chaotic (see chilldown_check).
         chilldown_check::compare(&old, &new, tol)
     } else {
         check::compare_markdown(&old, &new, tol)
-    })
+    };
+    if cmp.provenance_new.as_deref() != Some(provenance_line(info, backend).as_str()) {
+        return Err(Error::Invalid(format!(
+            "{}: regenerated report does not state its real-fluid backend",
+            info.output
+        )));
+    }
+    Ok(cmp)
 }
 
 /// Fill the `{{k}}` slots of a template extracted from a TypeScript report.
@@ -322,14 +414,96 @@ pub fn render(template: &str, slots: &[String]) -> String {
     out
 }
 
-/// Replace `${…}` placeholder-free helpers: validate and solve a steady
-/// network (the scripts' `runSolve`).
+/// The provenance line a report carries after its "Generated by" paragraph:
+/// which backend evaluated its real fluids (see `crate::real_fluid`).
+/// `check` reads it back ([`check::PROVENANCE_PREFIX`]).
+pub fn provenance_line(info: &ReportInfo, backend: PropertyBackend) -> String {
+    use crate::real_fluid::describe;
+    if info.real_fluids.is_empty() {
+        return format!(
+            "{} none (this report solves no real-fluid network).",
+            check::PROVENANCE_PREFIX
+        );
+    }
+    let mut line = format!(
+        "{} {} for {}",
+        check::PROVENANCE_PREFIX,
+        describe(backend),
+        info.real_fluids.join(", ")
+    );
+    if let Some(r) = info.heos_references {
+        if backend == REFERENCE_BACKEND {
+            line.push_str(&format!(" (also for {r})"));
+        } else {
+            line.push_str(&format!("; {r} on {}", describe(REFERENCE_BACKEND)));
+        }
+    }
+    line.push('.');
+    line
+}
+
+/// Insert `line` as the last line of the report's "Generated by" paragraph.
+fn with_provenance(md: &str, line: &str) -> Result<String> {
+    let lines: Vec<&str> = md.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.starts_with("Generated by"))
+        .ok_or_else(|| Error::Invalid("report has no \"Generated by\" paragraph".into()))?;
+    let end = lines[start..]
+        .iter()
+        .position(|l| l.trim().is_empty())
+        .map_or(lines.len(), |i| start + i);
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len() + 1);
+    out.extend(&lines[..end]);
+    out.push(line);
+    out.extend(&lines[end..]);
+    let mut s = out.join("\n");
+    if md.ends_with('\n') {
+        s.push('\n');
+    }
+    Ok(s)
+}
+
+/// A real-fluid network must name its backend before a report solves it
+/// ([`Ctx::solve_steady`] / [`Ctx::solve_transient`] pin the report's), so
+/// that no report silently runs a backend its provenance line does not
+/// state.
+fn require_explicit_backend(cfg: &NetworkConfig) -> Result<()> {
+    if !network_uses_real_fluid(cfg) {
+        return Ok(());
+    }
+    let mut specs = vec![&cfg.fluid];
+    if let Some(f) = &cfg.fluids {
+        specs.extend(f.values());
+    }
+    for spec in specs {
+        if spec.model == FluidModelKind::RealFluid
+            && !spec
+                .params
+                .as_ref()
+                .is_some_and(|p| p.contains_key(PropertyBackend::PARAM))
+        {
+            return Err(Error::Invalid(format!(
+                "\"{}\": a report solved a real-fluid network without an explicit params.backend (use Ctx::solve_steady / Ctx::solve_transient)",
+                cfg.meta.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validate and solve a steady network (the scripts' `runSolve`).  A
+/// real-fluid network must carry an explicit backend
+/// ([`Ctx::solve_steady`]).
 pub fn solve_steady(cfg: &NetworkConfig) -> Result<SteadyResult> {
+    require_explicit_backend(cfg)?;
     openflume_core::solver::solve_steady(cfg, Default::default())
         .map_err(|e| Error::Network(e.to_string()))
 }
 
+/// Transient counterpart of [`solve_steady`].
 pub fn solve_transient(cfg: &NetworkConfig) -> Result<TransientResult> {
+    require_explicit_backend(cfg)?;
     openflume_core::transient::solve_transient(cfg, Default::default())
         .map_err(|e| Error::Network(e.to_string()))
 }

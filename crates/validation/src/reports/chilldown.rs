@@ -10,8 +10,9 @@
 
 use openflume_core::math::DetMath;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
-use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt};
 use serde::Serialize;
 
 use super::charts::{Legend, LineChart, MarkerShape, Mode, Series, colors as C};
@@ -25,6 +26,7 @@ use crate::error::{Error, Result};
 use crate::nbs_chilldown::*;
 use crate::nbs_initial_temperature::*;
 use crate::nbs_trace_corpus::*;
+use crate::real_fluid::{REFERENCE_BACKEND, real_fluid};
 use crate::station_interp::{CrossingDirection, threshold_crossing_time};
 use crate::trace_baseline::*;
 
@@ -437,7 +439,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
 
     // The solves
     let mut jobs: Vec<SolveJob> = Vec::new();
-    let mut add = |key: String, spec: SolveSpec| {
+    let backend = ctx.backend();
+    let mut add = |key: String, mut spec: SolveSpec| {
+        spec.backend = Some(backend);
         if !jobs.iter().any(|j| j.key == key) {
             jobs.push(SolveJob { key, spec });
         }
@@ -519,11 +523,13 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     };
 
     // Metrics from the histories
-    let mut fluid_objs: HashMap<String, RealFluid> = HashMap::new();
+    // Saturation temperatures at solved pressures and Mach numbers of solved
+    // states: the backend the networks ran on (`crate::real_fluid`).
+    let mut fluid_objs: HashMap<String, Arc<dyn FluidModel>> = HashMap::new();
     for n in ["Nitrogen", "ParaHydrogen"] {
-        fluid_objs.insert(n.to_string(), RealFluid::new(n)?);
+        fluid_objs.insert(n.to_string(), real_fluid(n, backend)?);
     }
-    let fluid_for = |name: &str| -> &RealFluid { &fluid_objs[name] };
+    let fluid_for = |name: &str| -> &dyn FluidModel { fluid_objs[name].as_ref() };
     let metric_time =
         |o: &SolveOut, def: &ChilldownTimeDefinition| -> Option<ChilldownMetricResult> {
             if !usable(o) {
@@ -2369,7 +2375,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         psia(p83_case),                                                          // 70
         pout_rows,                                                               // 71
         num(p83_case.subcooled_at_temperature.as_ref().unwrap().k),              // 72
-        fmt(Some(fluid_for("Nitrogen").saturation_pressure(p83_case.subcooled_at_temperature.as_ref().unwrap().k)? / 1000.0), 1), // 73
+        fmt(Some(real_fluid("Nitrogen", REFERENCE_BACKEND)?.saturation_pressure(p83_case.subcooled_at_temperature.as_ref().unwrap().k)? / 1000.0), 1), // 73
         pout30,                                                                  // 74
         fig_link(fig_pout, &format!("Subcooled LN₂ at {} psia: station-4 wall temperature at N = {CI_N} and N = {PRIMARY_N} with the outlet at 101.325 kPa (solid) and 83.08 kPa (dashed), no exit restriction, against the digitized trace.", psia(p83_case))), // 75
         data_knee_rows,                                                          // 76

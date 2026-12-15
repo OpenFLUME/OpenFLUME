@@ -40,7 +40,8 @@ use serde_json::{Map, Value, json};
 use crate::SteadySolver;
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
-use openflume_core::fluids::{FluidModelExt, RealFluid};
+use crate::real_fluid::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend, real_fluid};
+use openflume_core::fluids::FluidModelExt;
 use openflume_core::js_compat::{js_max_all, js_pow};
 use openflume_core::schema::{ConductorType, NetworkConfig, SteadyResult};
 
@@ -189,6 +190,9 @@ pub struct MrsOptions {
     pub wall_conduction: bool,
     pub tolerance: f64,
     pub max_iterations: u32,
+    /// Real-fluid backend of R21 in the network and in the closure
+    /// bookkeeping of its solved states (`crate::real_fluid`).
+    pub backend: PropertyBackend,
 }
 
 /// Defaults.  `tolerance`: solver tolerance.  The pressure-anchoring rows put
@@ -215,6 +219,7 @@ pub const MRS_DEFAULTS: MrsOptions = MrsOptions {
     wall_conduction: true,
     tolerance: 1e-10,
     max_iterations: 300,
+    backend: DEFAULT_REAL_FLUID_BACKEND,
 };
 
 /// `Partial<MrsOptions>`: the fields a caller overrides.
@@ -234,6 +239,7 @@ pub struct MrsOptionsPartial {
     pub wall_conduction: Option<bool>,
     pub tolerance: Option<f64>,
     pub max_iterations: Option<u32>,
+    pub backend: Option<PropertyBackend>,
 }
 
 impl MrsOptionsPartial {
@@ -255,6 +261,7 @@ impl MrsOptionsPartial {
             wall_conduction: self.wall_conduction.unwrap_or(d.wall_conduction),
             tolerance: self.tolerance.unwrap_or(d.tolerance),
             max_iterations: self.max_iterations.unwrap_or(d.max_iterations),
+            backend: self.backend.unwrap_or(d.backend),
         }
     }
 }
@@ -501,6 +508,14 @@ pub fn build_mrs_panel_network(
         "id": "b_out", "from": "mix", "to": "out", "component": resistance(tubes.len() as f64 * flow_area),
     }));
 
+    // `params.backend` only when the caller names one: an absent key is the
+    // default backend, which `resolve` also falls back to, so the TypeScript
+    // golden configs stay as they were.
+    let mut fluid =
+        json!({ "model": "realFluid", "params": { "fluidName": "R21", "transport": "external" } });
+    if let Some(b) = partial.backend {
+        fluid["params"]["backend"] = json!(b.as_str());
+    }
     let config = decode_config(
         "MRS panel",
         json!({
@@ -509,7 +524,7 @@ pub fn build_mrs_panel_network(
                 "mode": "steady", "tolerance": o.tolerance, "maxIterations": o.max_iterations,
                 "relaxation": 0.9,
             },
-            "fluid": { "model": "realFluid", "params": { "fluidName": "R21", "transport": "external" } },
+            "fluid": fluid,
             "nodes": nodes,
             "solidNodes": solid_nodes,
             "conductors": conductors,
@@ -560,7 +575,9 @@ pub fn mrs_panel_run_from_result(
         .nodes
         .get(&index.mix)
         .ok_or_else(|| Error::Network("MRS result has no mixing node".into()))?;
-    let fluid = RealFluid::new("R21")?;
+    // The closure is a property of the solve, so its enthalpies come from the
+    // backend the network ran on.
+    let fluid = real_fluid("R21", partial.resolve().backend)?;
     let in_node = res
         .nodes
         .get("in")
