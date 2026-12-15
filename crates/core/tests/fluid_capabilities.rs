@@ -177,3 +177,32 @@ fn real_fluid_requires_a_catalogue_name() {
     let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
     assert_eq!(m.metadata().name.unwrap(), "Nitrogen");
 }
+
+#[test]
+fn real_fluid_backend_is_selected_by_params_backend_and_defaults_to_heos() {
+    use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
+    let mut p = indexmap::IndexMap::new();
+    p.insert("fluidName".to_string(), FluidParamValue::Text("N2".into()));
+    let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
+    assert_eq!(m.metadata().backend, DEFAULT_REAL_FLUID_BACKEND);
+    assert_eq!(DEFAULT_REAL_FLUID_BACKEND, PropertyBackend::Heos);
+    p.insert("backend".to_string(), FluidParamValue::Text("heos".into()));
+    let m = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap();
+    assert_eq!(m.metadata().backend, PropertyBackend::Heos);
+    for bad in ["tabular-typo", "analytic"] {
+        p.insert("backend".to_string(), FluidParamValue::Text(bad.into()));
+        let err = create_fluid_model(FluidModelKind::RealFluid, None, Some(&p)).unwrap_err();
+        assert!(
+            matches!(err, FluidError::UnknownBackend { .. }),
+            "{bad}: {err}"
+        );
+        assert!(err.to_string().contains("\"heos\""), "{err}");
+    }
+    assert_eq!(
+        create_fluid_model(FluidModelKind::IdealGas, None, None)
+            .unwrap()
+            .metadata()
+            .backend,
+        PropertyBackend::Analytic
+    );
+}

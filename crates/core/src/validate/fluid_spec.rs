@@ -8,7 +8,7 @@ use crate::fluids::{
     FLUID_CATALOGUE_COUNT, SUPPORTED_REAL_FLUIDS, canonicalize_fluid_name,
     fluid_has_conductivity_model, fluid_has_viscosity_model,
 };
-use crate::fluids::{get_fluid_catalogue_entry, is_curated_real_fluid};
+use crate::fluids::{PropertyBackend, get_fluid_catalogue_entry, is_curated_real_fluid};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, FluidParamValue, FluidSpec, ResolvedNetworkConfig};
 
@@ -90,6 +90,9 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
         errors.push(format!(
             "{label}: params.transport must be \"{EXTERNAL_TRANSPORT}\" when present, got {got}"
         ));
+    }
+    if let Err(e) = PropertyBackend::from_params(params) {
+        errors.push(format!("{label}: params.{}: {e}", PropertyBackend::PARAM));
     }
     errors
 }

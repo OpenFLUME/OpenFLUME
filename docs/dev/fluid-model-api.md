@@ -94,7 +94,7 @@ per call, so the method is `saturation_pressure(T)`.
 | --- | --- | --- |
 | Analytic (`IncompressibleLiquid`, `IdealGas`, `ExpandableLiquid`) | `Analytic` | closed forms; `bounded = saturation = false`, `dual_pt = derivatives_ph = true` |
 | HEOS real fluid (`RealFluid`) | `Heos` (default) | `real_fluid/mod.rs`: `EosFluid<S: EosState>` with `S = HeosState`; caches, pool, dome HEM algebra, clamp probes |
-| Tabular (P,h) bicubic (to come) | `Tabular` | implement `EosState` for the tabular state (same state API as `HeosState`), so it is `EosFluid<TabularState>` and every cache and fallback is shared |
+| Tabular (P,h) bicubic (to come) | `Tabular` | implement `EosState` + `EosSource` (`real_fluid/eos_state.rs`) for the tabular state and its table, so the model is `EosFluid<TabularState>` and every cache and fallback is shared |
 | CoolProp INCOMP coolants (to come) | `Incomp` | a separate single-phase adapter: `two_phase = saturation = false`, `enthalpy_state = true`, `bounded = true` (T/x box in `limits()`), `state_ph` from h(T, x) inversion, `derivatives_ph` analytic |
 
 ## 4. Backend selection
@@ -103,23 +103,32 @@ per call, so the method is `saturation_pressure(T)`.
 `PropertyBackend::from_params`. When it is absent,
 `DEFAULT_REAL_FLUID_BACKEND` applies (`Heos`; the integration step may flip
 it). `create_fluid_model` → `create_real_fluid(name, backend)` is the single
-dispatch point, and `validate::fluid_spec` rejects unknown values. To plug in
+dispatch point. An unknown value fails construction with
+`FluidError::UnknownBackend`, and `validate::fluid_spec` reports it as
+`params.backend`. To plug in
 a new backend:
 
 1. Add the variant to `PropertyBackend` (`fluids/mod.rs`), with `as_str`,
    `parse` and `REAL_FLUID_BACKENDS`.
 2. Add its arm in `create_real_fluid` (`fluids/mod.rs`).
-3. Either implement `real_fluid::EosState` for the new state type (tabular),
-   or implement `FluidModel` directly (INCOMP), and declare honest
+3. Either implement `EosState` (with `const BACKEND`) and `EosSource` for the
+   new state and data types and construct `EosFluid::<S>::new(name)`
+   (tabular), or implement `FluidModel` directly (INCOMP, which also needs a
+   concentration parameter read from `params`), and declare honest
    `capabilities()`. The solver dispatches on capabilities, never on type.
 4. Run the property suites (`real_fluid*`, `two_phase_props`,
    `property_derivatives`, `clamp_to_valid_ph`) parameterised over the backend.
 
 ## 5. Remaining downcasts
 
-No `as_real()` remains. `as_any()` stays for concrete-type operations that are
-not property queries: the junction product-gas swap rebuilds an `IdealGas`
-from its fields (`solver/step.rs`), and tests inspect concrete models.
+No `as_real()` remains, in production code or in tests. One `as_any()`
+downcast stays in production (`solver/step.rs`, the junction product-gas
+parameter check), and it is not a property query. It compares the current
+`IdealGas`'s `R`, `γ`, `μ` and `cp` against the next combustion-gas state in
+order to rebuild the analytic model, which is an operation on the concrete
+closure. Tests also use `as_any()` to inspect concrete models. The orifice
+"is this a gas" test used to be `is::<IdealGas>()`. It now reads
+`metadata().ideal_gas`.
 
 ## 6. Migration
 
