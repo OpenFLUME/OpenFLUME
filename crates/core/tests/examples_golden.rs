@@ -6,17 +6,25 @@
 //! values; values of a time series are judged against the series' own
 //! magnitude so round-off around zero crossings is not amplified):
 //!
-//! * analytic-fluid cases: `ANALYTIC_TOL` = 1e-9.  The Rust port performs the
-//!   same floating-point operations in the same order, so most fields agree to
-//!   the last few ulp; libm vs V8 `pow`/`exp`/`log` differences (≤ 1 ulp each)
-//!   are amplified by the Newton iterations, never beyond ~1e-12.
+//! * analytic-fluid cases: `ANALYTIC_TOL` = 5e-11.  The Rust port performs the
+//!   same floating-point operations in the same order and its elementary
+//!   functions are V8's own (`openflume_core::math`), so most cases are bit
+//!   identical to TypeScript.  The exception is `pow`, which V8 takes from
+//!   the platform (Apple's, for these goldens): its portable stand-in (musl)
+//!   rounds ~0.2 % of arguments one ulp apart, amplified by the Newton
+//!   iterations to at most 1.75e-11 (`lee-martin-dt0.003-end4`).
 //! * real-fluid cases: a per-case tolerance, `real(tol)` at the call site,
-//!   about twice the measured maximum (macOS arm64, release-equivalent test
-//!   profile) rounded up to 1, 2 or 5 × 10ⁿ, never below `REAL_TOL_FLOOR`.
-//!   `openflume-heos` agrees with CoolProp 7.2 (coolprop-wasm) to ~1e-12
-//!   relative on single-phase flashes but iterative flashes converge to their
-//!   own tolerance, and transient chilldown trajectories amplify that through
-//!   the dome edge.
+//!   about twice the measured maximum rounded up to 1, 2 or 5 × 10ⁿ (kept
+//!   at the previous bar where that rule would loosen it), never below
+//!   `REAL_TOL_FLOOR`.  `openflume-heos` agrees with CoolProp 7.2
+//!   (coolprop-wasm) to ~1e-12 relative on single-phase flashes but iterative
+//!   flashes converge to their own tolerance, and transient chilldown
+//!   trajectories amplify that through the dome edge.
+//!
+//! Every measurement is platform-independent: all transcendental functions
+//! in the solver and in HEOS are deterministic (`openflume_heos::math`; the
+//! std methods are banned by `clippy.toml`), so the values below, measured
+//! on macOS arm64, are the values on Linux, Windows and wasm32 as well.
 //!
 //! Solver-noise fields (`residual`, `stepResiduals*`, `ptcDeltaTau`) are
 //! reported, not asserted: at convergence they are round-off.
@@ -31,20 +39,20 @@ use openflume_core::schema::{NodeKind, Param};
 use serde_json::Value;
 use support::golden::{GoldenCase, compare, load_case, run_case, truncate_samples};
 
-const ANALYTIC_TOL: f64 = 1e-9;
+const ANALYTIC_TOL: f64 = 5e-11;
 /// Lowest per-case real-fluid tolerance.  Below it, the measured values
-/// (5e-14 … 4e-12) are HEOS-vs-CoolProp ulps; the platform libm under HEOS
-/// (`exp`/`ln`/`powf`) adds ulps of its own on Linux and Windows, which have
-/// not been measured, so a bar of 2× the macOS value there would test the
-/// platform rather than the port.  1e-10 is still 10× tighter than the
-/// analytic bar and ≥ 25× the largest such measurement.
-const REAL_TOL_FLOOR: f64 = 1e-10;
+/// (0 … 8.6e-12) are HEOS-vs-CoolProp ulps.  It was 1e-10 while the
+/// platform libm under HEOS added unmeasured ulps of its own on Linux and
+/// Windows; with deterministic math the macOS measurement holds everywhere,
+/// so the floor is 2× the largest such case (`chilldown2p-n2-l6-ttwf-dt2.5-end5`,
+/// 8.6e-12) rounded up.
+const REAL_TOL_FLOOR: f64 = 2e-11;
 /// Long analytic transients whose pipes evaluate Swamee–Jain friction
-/// (`log10`, `pow`): libm and V8 may round those 1 ulp apart, and over
-/// hundreds of coupled steps the ulp grows to ~3e-9 relative on the decaying
-/// tail of the wall heat rates (step 1 is bit-identical; the first ulp
-/// appears at step 2).  Measured maximum 3.3e-9 (`chilldown-n15-dt1-end300`).
-const ANALYTIC_AMPLIFIED_TOL: f64 = 1e-8;
+/// (`log10`, `pow`): the one-ulp `pow` differences (see the module doc) grow
+/// over hundreds of coupled steps on the decaying tail of the wall heat
+/// rates.  Measured maximum 2.0e-9 (`chilldown-n15-p3e6-dt2-end200`); three
+/// of the five cases are bit identical to TypeScript.
+const ANALYTIC_AMPLIFIED_TOL: f64 = 5e-9;
 
 /// Iteration counters allowed to differ: every counter whose path starts
 /// with `path`, by at most `max_diff`, in at most `max_entries` places.
@@ -244,7 +252,7 @@ golden!(
 fn lox_rp1_thruster_transient() {
     check_with("examples", "lox-rp-1-thruster-transient-startup", ANALYTIC);
 }
-// Measured 8.6e-10 (.conductors.ax2.heatFlux).
+// Measured 1.1e-9 (.conductors.ax2.heatFlux); 2× would be 5e-9, kept at 2e-9.
 golden!(
     spacecraft_radiator,
     "examples",
@@ -259,9 +267,9 @@ golden!(
     real(5e-10),
     slow
 );
-/// Measured 5.3e-11 (`.branches.vent.dynamicPressure[32]`).  Six per-step
-/// Newton counts differ from TypeScript by one iteration (steps 13, 24, 29,
-/// 44, 73, 87: 10↔9 and 12↔13) — the vent's relief state sits near its
+/// Measured 4.5e-11 (`.branches.vent.dynamicPressure[75]`).  Six per-step
+/// Newton counts differ from TypeScript by one iteration (steps 4, 13, 14,
+/// 24, 58, 87: 9↔10, 10↔9, 12↔13) — the vent's relief state sits near its
 /// switching point, where the real-fluid ulps decide whether one more
 /// iteration is needed; the trajectory itself agrees to 5e-11.  Only that
 /// counter, only by ±1, at most six steps.
@@ -276,7 +284,7 @@ fn cryo_tank_vent_control() {
                 max_diff: 1.0,
                 max_entries: 6,
             }],
-            ..real(2e-10)
+            ..real(1e-10)
         },
     );
 }
@@ -411,21 +419,21 @@ fn chilldown_n10_adaptive() {
         },
     );
 }
-// Measured 1.5e-12.
+// Measured 1.0e-12.
 golden!(
     chilldown2p_default,
     "builders",
     "chilldown2p-default",
     real(REAL_TOL_FLOOR)
 );
-// Measured 3.6e-12.
+// Measured 4.1e-12.
 golden!(
     chilldown2p_n4,
     "builders",
     "chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
     real(REAL_TOL_FLOOR)
 );
-// Measured 2.4e-13.
+// Measured 2.1e-13.
 golden!(
     chilldown2p_n3,
     "builders",
@@ -445,8 +453,8 @@ golden!(
 /// (90821.36816701712 vs …709), and the adapter's reporting bundle then
 /// treats the state as single-phase liquid and publishes cp / k / sound speed
 /// (and so a Mach number) where TypeScript, 1 ulp inside the dome, omits
-/// them.  Every solved value agrees: measured 6.5e-8
-/// (`.conductors.cond2.heatFlux[18]`).  Not fixed: a 1-ulp difference of two
+/// them.  Every solved value agrees: measured 3.5e-8
+/// (`.conductors.cond2.heatRate[21]`).  Not fixed: a 1-ulp difference of two
 /// EOS implementations at a phase boundary; the four reporting fields are the
 /// only accepted structural differences.
 #[test]
@@ -461,39 +469,39 @@ fn chilldown2p_lh2_dh() {
                 "extra in rust: .nodes.f0.speedOfSound",
                 "extra in rust: .branches.pipe0.mach",
             ],
-            ..real(2e-7)
+            ..real(1e-7)
         },
     );
 }
-// Measured 3.9e-12.
+// Measured 8.6e-12.
 golden!(
     chilldown2p_ttwf,
     "builders",
     "chilldown2p-n2-l6-ttwf-dt2.5-end5",
     real(REAL_TOL_FLOOR)
 );
-// Measured 5.0e-14.
+// Measured 3.7e-14.
 golden!(
     chilldown2p_ttwf_front,
     "builders",
     "chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5",
     real(REAL_TOL_FLOOR)
 );
-// Measured 6.9e-13.
+// Measured 1.1e-12.
 golden!(
     chilldown2p_nbs_sub61,
     "builders",
     "chilldown2p-nbs-subLN2-P61.74-flow-n3-end60",
     real(REAL_TOL_FLOOR)
 );
-// Measured 6.5e-14.
+// Measured 1.5e-13.
 golden!(
     chilldown2p_nbs_sat86,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-flow-n3-end60",
     real(REAL_TOL_FLOOR)
 );
-// Measured 4.5e-13.
+// Measured 5.5e-13.
 golden!(
     chilldown2p_nbs_sat86_noinertia,
     "builders",
@@ -501,11 +509,11 @@ golden!(
     real(REAL_TOL_FLOOR)
 );
 /// Finding: a dome-edge bifurcation.  Through t = 75 s (sample 15) the
-/// trajectories agree to 6.8e-8 (measured, `.nodes.f2.enthalpy[15]`).  The
+/// trajectories agree to 6.6e-8 (measured, `.nodes.f2.enthalpy[15]`).  The
 /// hard t = 70→75 s step takes 24 outer iterations in both solvers but 387
 /// Newton iterations in Rust against 448 in TypeScript (`stepNewtonIterations[14]`,
-/// the one counter exempted, by at most 90 = 20 % of 448); its end state is
-/// inside the 6.8e-8 above.  At t = 75→80 s node f2 (quality 0.43) quenches to
+/// the one counter exempted, by exactly the measured 61); its end state is
+/// inside the 6.6e-8 above.  At t = 75→80 s node f2 (quality 0.43) quenches to
 /// 0.004 in TypeScript but stays at 0.38 in Rust; both runs certify the step
 /// (scaled residual 8.5e-10 vs 3.3e-10).  The 7e-8 input difference (HEOS vs
 /// CoolProp) selects a different branch of the non-smooth dome-edge fixed
@@ -521,7 +529,7 @@ fn chilldown2p_nbs_sub74() {
             prefix: Some(16),
             allowed_counts: &[CountAllow {
                 path: ".stepNewtonIterations[14]",
-                max_diff: 90.0,
+                max_diff: 61.0,
                 max_entries: 1,
             }],
             ..real(2e-7)
@@ -687,21 +695,21 @@ golden!(
     "gfssp-ex5-water-water-hx",
     analytic
 );
-// Measured 1.5e-12.
+// Measured 1.0e-12.
 golden!(
     cryogenic_line_chilldown_two_phase,
     "builders",
     "cryogenic-line-chilldown-two-phase",
     real(REAL_TOL_FLOOR)
 );
-// Measured 2.3e-12.
+// Measured 6.8e-12.
 golden!(
     n2o_venturi,
     "builders",
     "nitrous-oxide-cavitating-venturi",
     real(REAL_TOL_FLOOR)
 );
-// Measured 4.7e-16.
+// Bit identical (measured 0).
 golden!(
     n2o_venturi_steady,
     "builders",
