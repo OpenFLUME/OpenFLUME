@@ -59,6 +59,7 @@ pub mod analytic;
 pub mod catalogue;
 mod catalogue_data;
 pub mod clamp;
+pub mod incompressible;
 pub mod mixture;
 pub mod real_fluid;
 
@@ -70,6 +71,7 @@ pub use catalogue::{
     is_curated_real_fluid,
 };
 pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
+pub use incompressible::{INCOMP_FLUID_CAPABILITIES, IncompCoolant};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
 pub use real_fluid::{
     EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY,
@@ -106,6 +108,10 @@ pub enum FluidError {
     /// `params.backend` names no real-fluid property backend.
     #[error("Unknown real-fluid property backend {got}; expected one of {expected}")]
     UnknownBackend { got: String, expected: String },
+    /// An `incompCoolant` spec names no `INCOMP` library fluid, or its
+    /// concentration is missing, unexpected or out of range.
+    #[error("{0}")]
+    Incomp(#[from] openflume_heos::IncompError),
 }
 
 impl FluidError {
@@ -201,6 +207,10 @@ pub enum PropertyBackend {
     /// (`openflume_heos::tabular`), with HEOS answering the states the tables
     /// do not serve (near-critical band, cells HEOS rejects, phase boundaries).
     Tabular,
+    /// `openflume-heos` port of CoolProp's `INCOMP` library
+    /// ([`IncompCoolant`], `model: "incompCoolant"`); not selectable by
+    /// `params.backend`.
+    Incomp,
 }
 
 /// Backend of a `realFluid` spec without `params.backend`.
@@ -227,6 +237,7 @@ impl PropertyBackend {
             PropertyBackend::Analytic => "analytic",
             PropertyBackend::Heos => "heos",
             PropertyBackend::Tabular => "tabular",
+            PropertyBackend::Incomp => "incomp",
         }
     }
 
@@ -868,6 +879,7 @@ pub fn create_fluid_model(
             };
             create_real_fluid(&name, PropertyBackend::from_params(params)?)
         }
+        FluidModelKind::IncompCoolant => Ok(Arc::new(IncompCoolant::from_params(params)?)),
         FluidModelKind::IdealGas => {
             if preset == Some(FluidPreset::Air) {
                 return Ok(Arc::new(IdealGas::air()));
@@ -893,6 +905,8 @@ fn create_real_fluid(name: &str, backend: PropertyBackend) -> FluidResult<Arc<dy
     match backend {
         PropertyBackend::Heos => Ok(Arc::new(RealFluid::new(name)?)),
         PropertyBackend::Tabular => Ok(Arc::new(TabularRealFluid::new(name)?)),
-        PropertyBackend::Analytic => Err(unknown_backend(json_quote(backend.as_str()))),
+        PropertyBackend::Analytic | PropertyBackend::Incomp => {
+            Err(unknown_backend(json_quote(backend.as_str())))
+        }
     }
 }

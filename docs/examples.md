@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 14 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 15 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with fourteen example models, found in the toolbar's
+OpenFLUME ships with fifteen example models, found in the toolbar's
 **Examples ▾** menu in the four groups used below. The descriptions come from
 each example's canvas notes and the model files in
 [`examples/`](../examples/) (one `.fn` file per example, indexed by
@@ -175,6 +175,23 @@ timing in microfluidic circuits. See the
 [microfluidics validation report](./validation/microfluidics-report.md).
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=capillary-circuit-stop-plus-trigger-valve)
+
+### Glycol coolant loop
+
+_Steady · 40 % propylene glycol–water (`incompCoolant`, CoolProp INCOMP::MPG)_
+
+A pump circulates a glycol–water coolant through a cold plate carrying a 5 kW
+electronics load and a radiator rejecting it to a 290 K sink, with an
+expansion tank 0.5 m above the pump suction setting the loop pressure. The
+coolant's density, specific heat and viscosity come from the CoolProp
+incompressible-liquid fits, so they vary with temperature. The loop settles
+at about 0.54 kg/s and the coolant warms about 2.5 K across the cold plate.
+
+**Demonstrates:** a pumped single-phase coolant loop on a library coolant, and
+checking it by hand: Q = ṁ·cp·ΔT, the radiator's ε-NTU duty, and
+Darcy–Weisbach ΔP with the fitted viscosity.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=glycol-coolant-loop)
 
 ## Benchmarks
 

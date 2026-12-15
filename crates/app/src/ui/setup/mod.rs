@@ -2,7 +2,7 @@
 //! extensibility.  Edits belong to the active variant (recorded as a patch).
 
 mod extensibility;
-mod fluids;
+pub mod fluids;
 mod physics;
 mod solver;
 mod species;

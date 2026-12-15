@@ -52,7 +52,7 @@ Each link opens a working model in the app:
 | [Spacecraft radiator panel](https://openflume.github.io/OpenFLUME/#example=spacecraft-radiator-panel-ammonia-loop-heat-pipe) | Ammonia loop with a radiating panel                                           |
 | [Capillary circuit](https://openflume.github.io/OpenFLUME/#example=capillary-circuit-stop-plus-trigger-valve)                | Microfluidic stop and trigger valves                                          |
 
-All 14 built-in models are in the [examples gallery](./examples.md).
+All 15 built-in models are in the [examples gallery](./examples.md).
 
 ## Where it stands
 

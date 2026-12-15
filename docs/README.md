@@ -3,7 +3,7 @@
 This directory contains maintained product documentation for users and
 contributors.
 
-- [User's manual](user-manual.md) is the complete reference: network definitions, units and sign conventions, data structure, governing equations and component relations, solution methods, the interface, the fourteen shipped example problems, and the verification record. Its interface screenshots (`figures/user-manual/`) were captured from the 0.4.1 web application and have not yet been re-captured from the Rust editor.
+- [User's manual](user-manual.md) is the complete reference: network definitions, units and sign conventions, data structure, governing equations and component relations, solution methods, the interface, the fifteen shipped example problems, and the verification record. Its interface screenshots (`figures/user-manual/`) were captured from the 0.4.1 web application and have not yet been re-captured from the Rust editor.
 - [Architecture](architecture.md) describes the crate graph, public/internal APIs, configuration lifecycle, the solver runner, test tiers, remaining structural debt, and the provenance of the Rust port.
 - [Command line](cli.md) documents the `openflume` binary: `solve`, `validate`, `convert`, `examples`, `fluids`, `sweep` and `serve`, addressing values with `--set`, and exit codes.
 - [Python package](python.md) documents the pip-installable `openflume` API (models, solves, results, fluid properties), the native extension that runs the Rust core, parallel sweeps, the trust model, and the release process.

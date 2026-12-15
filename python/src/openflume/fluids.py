@@ -66,6 +66,7 @@ class Fluid:
         water = Fluid.water()                # incompressible preset
         gas = Fluid.ideal_gas(R=296.8, gamma=1.4, mu=1.78e-5)
         liq = Fluid.incompressible(rho=1140, mu=1.9e-4, cp=1700)
+        pg = Fluid.coolant("MPG", 0.4)       # CoolProp INCOMP coolant (see fluids(incomp=True))
 
     The arguments mirror the ``fluid`` block of a network config
     (``{"model": ..., "preset": ..., "params": {...}}``).
@@ -116,6 +117,18 @@ class Fluid:
         """Constant-property liquid: rho [kg/m³], mu [Pa·s], cp [J/(kg·K)]."""
         ignore_session(session, "Fluid.incompressible")
         return cls("incompressible", params={"rho": rho, "mu": mu, "cp": cp})
+
+    @classmethod
+    def coolant(cls, name: str, concentration: float | None = None, *, session: Any = UNSET) -> Fluid:
+        """A CoolProp INCOMP library liquid (model ``incompCoolant``), e.g. ``"T66"``,
+        or a solution with its concentration as a fraction in the fluid's basis:
+        ``Fluid.coolant("MEG", 0.3)`` for 30 % (mass) ethylene glycol–water.
+        ``fluids(incomp=True)`` lists the names, bases and ranges."""
+        ignore_session(session, "Fluid.coolant")
+        params: dict[str, float | str] = {"fluidName": name}
+        if concentration is not None:
+            params["concentration"] = float(concentration)
+        return cls("incompCoolant", params=params)
 
     @classmethod
     def water(cls, *, session: Any = UNSET) -> Fluid:
@@ -214,18 +227,28 @@ class Fluid:
         if self.model == "realFluid" and set(self.params) <= {"fluidName", "backend"}:
             backend = f", backend={self.params['backend']!r}" if "backend" in self.params else ""
             return f"Fluid.real({self.params.get('fluidName')!r}{backend})"
+        if self.model == "incompCoolant":
+            x = self.params.get("concentration")
+            tail = "" if x is None else f", {x!r}"
+            return f"Fluid.coolant({self.params.get('fluidName')!r}{tail})"
         return f"Fluid({self.model!r}, preset={self.preset!r}, params={self.params!r})"
 
 
-def fluids(*, curated: bool = False, session: Any = UNSET) -> list[dict[str, Any]]:
+def fluids(*, curated: bool = False, incomp: bool = False, session: Any = UNSET) -> list[dict[str, Any]]:
     """The real-fluid catalogue (CoolProp HEOS fluids, ported to Rust).
 
     Each entry has ``name``, ``aliases``, ``cas``, ``pure`` and ``transport`` flags.
 
     ``curated=True`` restricts it to the short list the app offers first.
+
+    ``incomp=True`` returns the CoolProp INCOMP coolants instead (``Fluid.coolant``):
+    ``name``, ``description``, ``basis`` (``"pure"``, ``"mass"`` or ``"volume"``),
+    ``tMin``/``tMax`` [K], ``xMin``/``xMax`` (``None`` for pure fluids) and model flags.
     """
     ignore_session(session, "fluids")
     data = _native.fluid_catalogue()
+    if incomp:
+        return list(data["incomp"])
     entries = list(data["fluids"])
     if curated:
         wanted = set(data["curated"])

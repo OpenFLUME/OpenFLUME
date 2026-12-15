@@ -87,12 +87,16 @@ pub fn build_solver_context_resolved(
     // trust region, retry cascade, convergence floors, the extended transient
     // system).  In a mixed-EOS network the conservative real-fluid strategy
     // wins, while property access and state publishing dispatch per node.
-    let is_real_fluid = config.fluid.model == FluidModelKind::RealFluid
+    // Keyed on the enthalpy-state capability of the spec kind, so an
+    // `incompCoolant` (P–h unknowns, bounded fits, no dome) takes the same
+    // P–h machinery as a HEOS fluid; for every other kind this is exactly
+    // `model == realFluid`.
+    let is_real_fluid = config.fluid.model.enthalpy_state()
         || config
             .fluids
             .iter()
             .flat_map(|f| f.values())
-            .any(|s| s.model == FluidModelKind::RealFluid);
+            .any(|s| s.model.enthalpy_state());
     let has_species = config.species.as_ref().is_some_and(|s| !s.names.is_empty());
     let species_names: Vec<String> = if has_species {
         config.species.as_ref().unwrap().names.clone()

@@ -237,6 +237,13 @@ fn editing_density(config: &NetworkConfig, node: &FluidNode) -> Option<f64> {
             Some(FluidPreset::Water) => Some(1000.0),
             _ => None,
         }),
+        FluidModelKind::IncompCoolant => {
+            use openflume_core::fluids::FluidModelExt;
+            openflume_core::fluids::IncompCoolant::from_params(fluid.params.as_ref())
+                .ok()?
+                .density(p, t)
+                .ok()
+        }
         FluidModelKind::IdealGas => match param("R") {
             Some(r) => Some(p / (r * t)),
             None if fluid.preset == Some(FluidPreset::Air) => Some(p / (287.0 * t)),

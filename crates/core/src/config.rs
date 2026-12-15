@@ -365,7 +365,7 @@ fn migrate_legacy_orifice_compressible(branch: &mut Map<String, Value>) {
 fn check_fluid_spec(spec: &Map<String, Value>, path: &str) -> Result<()> {
     let known = matches!(
         spec.get("model").and_then(Value::as_str),
-        Some("incompressible" | "idealGas" | "expandableLiquid" | "realFluid")
+        Some("incompressible" | "idealGas" | "expandableLiquid" | "realFluid" | "incompCoolant")
     );
     if !known {
         return Err(ConfigDecodeError::invalid(

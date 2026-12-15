@@ -1804,6 +1804,14 @@ fn attempt_inner(
     // Assigned (with h_relax) at the top of every outer iteration for
     // real-fluid transient solves; false otherwise.
     let mut any_node_two_phase = false;
+    // The soft convergence below exists for the strong P–T–h coupling of
+    // EOS fluids with a dome.  A network whose enthalpy-state fluids are
+    // all single-phase fits (`incompCoolant`) settles to the full fluid_tol
+    // instead: its Jacobi energy sweep converges geometrically, and the soft
+    // bound (10⁴·fluid_tol of h per outer) would otherwise certify a closed
+    // loop with a ~1 % energy imbalance.  Every network with a HEOS fluid
+    // keeps the soft rule unchanged.
+    let any_dome_fluid = ctx.node_fluid.iter().any(|f| f.capabilities().two_phase);
     // For steady real-fluid h-updates, full relaxation is stable because the
     // energy balance is linear in h when P/ṁ are frozen.  Under-relaxation was
     // causing 40+ outer iterations to hit the 1e-7 tolerance.  For transient
@@ -2921,6 +2929,7 @@ fn attempt_inner(
         // at an early outer iteration must not certify a later outer whose
         // inner loop drifted far from convergence.
         if ctx.is_real_fluid
+            && any_dome_fluid
             && !any_node_two_phase
             && outer >= 5
             && return_residual < tol * 10.0
