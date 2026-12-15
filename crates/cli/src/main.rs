@@ -155,11 +155,14 @@ enum ExamplesCmd {
 
 #[derive(Subcommand)]
 enum FluidsCmd {
-    /// List the CoolProp HEOS fluid catalogue
+    /// List the CoolProp HEOS fluid catalogue (or, with --incomp, the INCOMP coolants)
     List {
         /// Only the curated, solver-tested favourites
-        #[arg(long)]
+        #[arg(long, conflicts_with = "incomp")]
         curated: bool,
+        /// The CoolProp INCOMP library (model incompCoolant): basis, T and concentration ranges
+        #[arg(long)]
+        incomp: bool,
         #[arg(long)]
         json: bool,
     },
@@ -169,7 +172,8 @@ enum FluidsCmd {
 
 #[derive(Args)]
 struct PropsArgs {
-    /// Real fluid name or alias (e.g. Nitrogen, N2, R134a); omit with --model
+    /// Real fluid name or alias (e.g. Nitrogen, N2, R134a), or an INCOMP coolant as
+    /// INCOMP::NAME[-PCT%] (e.g. INCOMP::MPG-40%, INCOMP::T66); omit with --model
     name: Option<String>,
     /// Analytic model instead of a real fluid
     #[arg(long, value_name = "MODEL", conflicts_with = "name")]
@@ -735,7 +739,36 @@ fn cmd_examples(cmd: ExamplesCmd) -> Outcome {
 
 fn cmd_fluids(cmd: FluidsCmd) -> Outcome {
     match cmd {
-        FluidsCmd::List { curated, json } => {
+        FluidsCmd::List {
+            incomp: true, json, ..
+        } => {
+            let entries = props::incomp_catalogue_json();
+            if json {
+                let body = serde_json::to_string_pretty(&entries).expect("serialises");
+                write_output(None, &format!("{body}\n"))?;
+            } else {
+                let range = |lo: &Value, hi: &Value| match (lo.as_f64(), hi.as_f64()) {
+                    (Some(lo), Some(hi)) => format!("{lo}–{hi}"),
+                    _ => "—".to_string(),
+                };
+                println!(
+                    "{:<12}  {:<6}  {:<17}  {:<9}  description",
+                    "name", "basis", "T [K]", "x"
+                );
+                for e in &entries {
+                    println!(
+                        "{:<12}  {:<6}  {:<17}  {:<9}  {}",
+                        e["name"].as_str().unwrap_or(""),
+                        e["basis"].as_str().unwrap_or(""),
+                        range(&e["tMin"], &e["tMax"]),
+                        range(&e["xMin"], &e["xMax"]),
+                        e["description"].as_str().unwrap_or("")
+                    );
+                }
+            }
+            Ok(exit::OK)
+        }
+        FluidsCmd::List { curated, json, .. } => {
             let entries: Vec<Value> = props::catalogue_json()
                 .into_iter()
                 .filter(|e| !curated || e["curated"] == json!(true))
@@ -791,6 +824,9 @@ fn unit_of(method: &str) -> &'static str {
 
 fn cmd_props(args: PropsArgs) -> Outcome {
     let fluid: Arc<dyn FluidModel> = match (&args.name, &args.model) {
+        (Some(name), None) if name.starts_with("INCOMP::") => {
+            props::build_fluid(&props::incomp_spec(name))
+        }
         (Some(name), None) => {
             create_fluid_model(
                 openflume_core::schema::FluidModelKind::RealFluid,

@@ -613,6 +613,55 @@ fn fluids_list_shows_the_catalogue() {
     assert!(text.stdout.lines().any(|l| l.starts_with("Nitrogen")));
 }
 
+#[test]
+fn fluids_list_incomp_shows_the_coolants_with_basis_and_ranges() {
+    let out = run(&["fluids", "list", "--incomp", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let all: Vec<Value> = serde_json::from_str(&out.stdout).unwrap();
+    // CoolProp's 126 INCOMP fluids less its 6 `Example*` entries.
+    assert_eq!(all.len(), 120);
+    assert!(
+        all.iter()
+            .all(|e| !e["name"].as_str().unwrap().starts_with("Example"))
+    );
+    let mpg = all.iter().find(|e| e["name"] == "MPG").unwrap();
+    assert_eq!(mpg["basis"], "mass");
+    assert_eq!((f(&mpg["tMin"]), f(&mpg["tMax"])), (173.15, 373.15));
+    assert_eq!((f(&mpg["xMin"]), f(&mpg["xMax"])), (0.0, 0.6));
+    let t66 = all.iter().find(|e| e["name"] == "T66").unwrap();
+    assert_eq!(t66["basis"], "pure");
+    assert!(t66["xMin"].is_null());
+    let text = run(&["fluids", "list", "--incomp"]);
+    assert!(
+        text.stdout
+            .lines()
+            .any(|l| l.starts_with("MPG ") && l.contains("mass"))
+    );
+}
+
+#[test]
+fn fluids_props_evaluates_an_incomp_coolant() {
+    // Reference: openflume_heos::IncompFluid MPG[0.4] at 2 bar, 300 K
+    // (CoolProp 7.2 INCOMP::MPG-40%: ρ = 1028.3000 kg/m³, cp = 3728.7985).
+    let v = props_json(&["INCOMP::MPG-40%", "-P", "2e5", "-T", "300"]);
+    assert!((f(&v["density"]) - 1028.300024).abs() < 1e-5, "{v}");
+    assert!((f(&v["cp"]) - 3728.798505).abs() < 1e-5, "{v}");
+    assert!(v["speedOfSound"].is_null());
+    let bad = run(&[
+        "fluids",
+        "props",
+        "INCOMP::MPG-40%",
+        "-P",
+        "2e5",
+        "-T",
+        "240",
+        "--prop",
+        "density",
+    ]);
+    assert_eq!(bad.code, 2);
+    assert!(bad.stdout.contains("freezing point"), "{}", bad.stdout);
+}
+
 fn props_json(args: &[&str]) -> Value {
     let mut a = vec!["fluids", "props", "--json"];
     a.extend_from_slice(args);

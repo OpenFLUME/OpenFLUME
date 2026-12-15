@@ -138,6 +138,7 @@ chooses the exact path.
 ```bash
 openflume fluids list                      # the 124 CoolProp HEOS fluids (name, CAS, aliases)
 openflume fluids list --curated --json     # the 9 solver-tested favourites
+openflume fluids list --incomp             # the 120 INCOMP coolants: basis, T and x ranges
 
 openflume fluids props Nitrogen -P 101325 -T 300     # ρ, μ, cp, cv, h, u, s, a, k
 openflume fluids props Oxygen -P 101325              # T_sat, saturated h and ρ
@@ -146,7 +147,13 @@ openflume fluids props Water -P 101325 -Q 0.5        # two-phase state at qualit
 openflume fluids props Hydrogen -P 2e6 -H 3.5e5      # state at (P, h)
 openflume fluids props --model idealGas --param R=287 --param gamma=1.4 -P 1e5 -T 300
 openflume fluids props --model incompressible --preset water -P 1e5 -T 300 --prop density,cp --json
+openflume fluids props INCOMP::MPG-40% -P 2e5 -T 300  # 40 % propylene glycol (model incompCoolant)
 ```
+
+An `INCOMP::` name selects the CoolProp incompressible library (the
+`incompCoolant` model, user manual §4.2); give a solution's concentration in
+the name, `INCOMP::MEG-30%` or `INCOMP::MEG[0.3]`, as a fraction in the
+fluid's basis (`fluids list --incomp`).
 
 Inputs are `-P` (Pa) plus at most one of `-T` (K), `-H` (J/kg) or `-Q`
 (quality). `--prop a,b` selects methods (`density`, `viscosity`, `cp`, `cv`,
