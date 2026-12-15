@@ -4,11 +4,12 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Equation-of-state class for a fluid specification.
-pub const FLUID_MODELS: [FluidModelKind; 4] = [
+pub const FLUID_MODELS: [FluidModelKind; 5] = [
     FluidModelKind::Incompressible,
     FluidModelKind::IdealGas,
     FluidModelKind::ExpandableLiquid,
     FluidModelKind::RealFluid,
+    FluidModelKind::IncompCoolant,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -18,6 +19,13 @@ pub enum FluidModelKind {
     IdealGas,
     ExpandableLiquid,
     RealFluid,
+    /// A CoolProp `INCOMP` library liquid: a heat-transfer fluid or an
+    /// aqueous solution (glycols, brines) with fitted ρ, cp, μ, k as
+    /// functions of `T` and concentration (`fluids::IncompCoolant`).
+    /// Params: `fluidName` (library name, `INCOMP::` prefix optional) and,
+    /// for solutions, `concentration` (fraction in the fluid's mass or
+    /// volume basis).
+    IncompCoolant,
 }
 
 impl FluidModelKind {
@@ -28,6 +36,22 @@ impl FluidModelKind {
             FluidModelKind::IdealGas => "idealGas",
             FluidModelKind::ExpandableLiquid => "expandableLiquid",
             FluidModelKind::RealFluid => "realFluid",
+            FluidModelKind::IncompCoolant => "incompCoolant",
+        }
+    }
+
+    /// Whether the model this kind builds carries specific enthalpy as its
+    /// energy unknown (`FluidCapabilities::enthalpy_state`).  The solver's
+    /// global "real-fluid" numerics strategy (P–h unknowns, trust region,
+    /// convergence floors) is decided from the spec kinds before any model
+    /// is built, so it keys on this; a test pins it to the capability of the
+    /// constructed model for every kind.
+    pub fn enthalpy_state(self) -> bool {
+        match self {
+            FluidModelKind::RealFluid | FluidModelKind::IncompCoolant => true,
+            FluidModelKind::Incompressible
+            | FluidModelKind::IdealGas
+            | FluidModelKind::ExpandableLiquid => false,
         }
     }
 }
@@ -77,6 +101,8 @@ pub struct FluidSpec {
     /// network carries its own transport: validation then accepts the fluid and
     /// rejects any branch component or convection conductor that would need the
     /// missing viscosity or conductivity (`validate::external_transport`).
+    /// `incompCoolant` takes `fluidName` and `concentration` (see
+    /// [`FluidModelKind::IncompCoolant`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<IndexMap<String, FluidParamValue>>,
 }

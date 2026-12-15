@@ -22,7 +22,7 @@ fn close(a: f64, e: f64, digits: i32) -> bool {
     (a - e).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
-const ALL: [&str; 14] = [
+const ALL: [&str; 15] = [
     "sanity-orifice-hand-calc",
     "three-pipe-junction",
     "tank-blowdown",
@@ -32,6 +32,7 @@ const ALL: [&str; 14] = [
     "lox-rp-1-thruster-combustor",
     "lox-rp-1-thruster-transient-startup",
     "capillary-circuit-stop-plus-trigger-valve",
+    "glycol-coolant-loop",
     "cryogenic-line-cooldown",
     "entrapped-air-line",
     "extension-cryo-tank-vent-control-transient",

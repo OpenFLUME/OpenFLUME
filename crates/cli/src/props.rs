@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use openflume_core::fluids::incompressible::incomp_coolant_catalogue;
 use openflume_core::fluids::{
     FLUID_CATALOGUE, FluidError, FluidModel, FluidModelExt, PHState, Transport, create_fluid_model,
     is_curated_real_fluid,
@@ -175,6 +176,49 @@ pub fn real_fluid_spec(name: &str) -> FluidSpec {
     }
 }
 
+/// The spec for a CoolProp INCOMP library fluid from its CoolProp string
+/// (`"INCOMP::MPG-40%"`, `"MPG[0.4]"`, `"T66"`).
+pub fn incomp_spec(name: &str) -> FluidSpec {
+    FluidSpec {
+        model: FluidModelKind::IncompCoolant,
+        preset: None,
+        params: Some(
+            [(
+                "fluidName".to_string(),
+                FluidParamValue::Text(name.to_string()),
+            )]
+            .into_iter()
+            .collect(),
+        ),
+    }
+}
+
+/// The CoolProp INCOMP library without the documentation examples, as JSON
+/// objects: `{name, description, reference, basis, tMin, tMax, xMin, xMax,
+/// viscosity, conductivity, saturationPressure, freezingCurve}` (x bounds
+/// are `null` for pure fluids).
+pub fn incomp_catalogue_json() -> Vec<Value> {
+    incomp_coolant_catalogue()
+        .map(|e| {
+            let pure = e.basis.as_str() == "pure";
+            json!({
+                "name": e.name,
+                "description": e.description,
+                "reference": e.reference,
+                "basis": e.basis.as_str(),
+                "tMin": e.t_min,
+                "tMax": e.t_max,
+                "xMin": (!pure).then_some(e.x_min),
+                "xMax": (!pure).then_some(e.x_max),
+                "viscosity": e.has_viscosity,
+                "conductivity": e.has_conductivity,
+                "saturationPressure": e.has_saturation_pressure,
+                "freezingCurve": e.has_freezing_curve,
+            })
+        })
+        .collect()
+}
+
 /// The spec for an analytic model from CLI-style names.
 pub fn analytic_spec(
     model: &str,
@@ -182,7 +226,7 @@ pub fn analytic_spec(
     params: &[(String, f64)],
 ) -> Result<FluidSpec, String> {
     let model: FluidModelKind = serde_json::from_value(json!(model))
-        .map_err(|_| format!("unknown fluid model \"{model}\" (incompressible, idealGas, expandableLiquid, realFluid)"))?;
+        .map_err(|_| format!("unknown fluid model \"{model}\" (incompressible, idealGas, expandableLiquid, realFluid, incompCoolant)"))?;
     let preset: Option<FluidPreset> = match preset {
         None => None,
         Some(p) => Some(

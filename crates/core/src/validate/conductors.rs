@@ -152,7 +152,20 @@ pub fn validate_conductors(
                             }
                         }
                     } else {
-                        if conv_fluid_model != FluidModelKind::RealFluid {
+                        if conv_fluid_model == FluidModelKind::IncompCoolant {
+                            // Dittus–Boelter needs only the single-phase
+                            // μ, cp, k the INCOMP fits carry; the boiling
+                            // and chilldown models need a saturation curve.
+                            if corr.model != CorrelationModel::DittusBoelter {
+                                errors.push(format!(
+                                    "Conductor {id} correlation {} needs a saturation curve; \
+                                     an incompCoolant fluid supports dittusBoelter or custom",
+                                    crate::validate::external_transport::correlation_model_name(
+                                        corr.model
+                                    )
+                                ));
+                            }
+                        } else if conv_fluid_model != FluidModelKind::RealFluid {
                             errors.push(format!(
                                 "Conductor {id} correlation requires realFluid fluid model"
                             ));

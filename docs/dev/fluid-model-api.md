@@ -95,7 +95,7 @@ per call, so the method is `saturation_pressure(T)`.
 | Analytic (`IncompressibleLiquid`, `IdealGas`, `ExpandableLiquid`) | `Analytic` | closed forms; `bounded = saturation = false`, `dual_pt = derivatives_ph = true` |
 | HEOS real fluid (`RealFluid`) | `Heos` (default) | `real_fluid/mod.rs`: `EosFluid<S: EosState>` with `S = HeosState`; caches, pool, dome HEM algebra, clamp probes |
 | Tabular (P,h) bicubic (to come) | `Tabular` | implement `EosState` + `EosSource` (`real_fluid/eos_state.rs`) for the tabular state and its table, so the model is `EosFluid<TabularState>` and every cache and fallback is shared |
-| CoolProp INCOMP coolants (to come) | `Incomp` | a separate single-phase adapter: `two_phase = saturation = false`, `enthalpy_state = true`, `bounded = true` (T/x box in `limits()`), `state_ph` from h(T, x) inversion, `derivatives_ph` analytic |
+| CoolProp INCOMP coolants (`model: "incompCoolant"`) | `Incomp` | `fluids/incompressible.rs`: `IncompCoolant` implements `FluidModel` directly over `openflume_heos::IncompFluid`: `two_phase = saturation = false`, `enthalpy_state = bounded = true` (T box in `limits()`, p-dependent h bounds and a `p ≥ p_sat` lift in the clamp), `state_ph` from the library's `T(p, h)`, `derivatives_ph` by the chain rule on the exact h and ρ partials (cp frozen), exact zero frozen-T duals (`dual_pt = true`). Selected by the model kind, not by `params.backend` |
 
 ## 4. Backend selection
 

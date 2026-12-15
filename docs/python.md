@@ -79,7 +79,7 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 | Call                                                             | Purpose                                                                                                           |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `of.load(path)`                                                  | Load `.fn` text (what the app saves) or `.json`                                                                   |
-| `of.example(name)`, `of.examples()`                              | The built-in examples (14), by display name or slug                                                               |
+| `of.example(name)`, `of.examples()`                              | The built-in examples (15), by display name or slug                                                               |
 | `Network.from_dict(d)`, `.from_json(s)`, `.from_text(s)`         | Construct from a `NetworkConfig` dict, JSON, or `.fn` text                                                        |
 | `net.config`                                                     | The live `NetworkConfig` dict (schema v2, `docs/user-manual.md` §3). Edit it freely; it is decoded on every call. |
 | `net.node(id)`, `net.branch(id)`, `net.settings`                 | Live sub-dicts of `config`                                                                                        |
@@ -126,6 +126,8 @@ lox.saturation_temperature(np.linspace(1e5, 4e6, 50))   # broadcasts like numpy
 lox.state_ph(2e6, h)                  # dict: T, rho, quality, phase, ...
 of.Fluid.air(); of.Fluid.water(); of.Fluid.ideal_gas(R=..., gamma=..., mu=...)
 of.Fluid.incompressible(rho=..., mu=..., cp=...)
+of.Fluid.coolant("MPG", 0.4)          # CoolProp INCOMP coolant; of.fluids(incomp=True) lists 120
+net.config["fluid"] = of.Fluid.coolant("MEG", 0.3).spec   # use it as a network's fluid
 of.combustion_gas("lox-rp1", pc=7e6, of=2.6)   # CEA equilibrium tables
 ```
 

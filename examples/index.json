@@ -64,6 +64,13 @@
       "file": "capillary-circuit-stop-plus-trigger-valve.fn"
     },
     {
+      "slug": "glycol-coolant-loop",
+      "name": "Glycol coolant loop",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "glycol-coolant-loop.fn"
+    },
+    {
       "slug": "water-water-counterflow-heat-exchanger",
       "name": "Water-water counterflow heat exchanger",
       "group": "Benchmarks",

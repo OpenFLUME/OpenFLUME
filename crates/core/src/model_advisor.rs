@@ -14,7 +14,8 @@
 //!
 //! * [`transport_model_warnings`] (Rust-side addition) flags real fluids that
 //!   the solver will run with a zero transport fallback; it feeds a readiness
-//!   check and the CLI's `warning:` lines.
+//!   check and the CLI's `warning:` lines.  `validate::incomp::
+//!   incomp_coolant_warnings` does the same for `incompCoolant` fit limits.
 //!
 //! Both are heuristics: they must never claim physics the solver does not have
 //! (no shock capture, no acoustics) and must stay cheap enough to run on every
@@ -636,6 +637,32 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
             "Check fluid transport properties",
             ReadinessStatus::Warning,
             transport
+                .iter()
+                .map(|w| w.message.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            Some(targets),
+        ));
+    }
+
+    // 4c. (Rust-side addition) incompCoolant fit limits: states near the
+    // freezing point and library fluids without a viscosity fit.  Pushed
+    // only when there is something to report, like 4b.
+    let coolant = crate::validate::incomp::incomp_coolant_warnings(config);
+    if !coolant.is_empty() {
+        let mut targets: Vec<ReadinessTarget> = Vec::new();
+        for w in &coolant {
+            for t in &w.targets {
+                if !targets.contains(t) {
+                    targets.push(t.clone());
+                }
+            }
+        }
+        checks.push(check(
+            "coolant-limits",
+            "Check coolant limits",
+            ReadinessStatus::Warning,
+            coolant
                 .iter()
                 .map(|w| w.message.as_str())
                 .collect::<Vec<_>>()
