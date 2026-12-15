@@ -7,6 +7,7 @@ numbers and the figure come from live solves of the current solver. The case
 is defined in `src/validation/tankSelfPressurization.ts`; the CI gate is
 `src/validation/__tests__/tankSelfPressurization.test.ts` (scientific tier,
 `npm run test:all`).
+Real-fluid properties: tabular backend (bicubic in P, h) over HEOS (openflume-heos, CoolProp a3c74302 port) for ParaHydrogen; the analytic homogeneous rise rate and the initial saturated state on HEOS (openflume-heos, CoolProp a3c74302 port).
 
 ## Abstract
 

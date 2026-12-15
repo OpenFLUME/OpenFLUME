@@ -10,6 +10,7 @@ QC and models are defined once in `src/validation/chokedFlow.ts` and
 `src/validation/__tests__/cavitationHord.test.ts` (scientific tier,
 `npm run test:all`) and `src/validation/__tests__/experimentalData.test.ts`
 (source hash, fast tier).
+Real-fluid properties: tabular backend (bicubic in P, h) over HEOS (openflume-heos, CoolProp a3c74302 port) for Nitrogen, Methane, ParaHydrogen; the HEM reference flux, the transcription QC of the tabulated vapour pressures, the inlet-regime split, P_v/P₀ and T₀/T_c of the data points, and the vapour pressures, densities and flow guesses that set up each solve on HEOS (openflume-heos, CoolProp a3c74302 port).
 
 ## Abstract
 

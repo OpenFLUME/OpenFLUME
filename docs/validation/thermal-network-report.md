@@ -8,6 +8,7 @@ come from live solves of the current solver. The corresponding CI gates are
 `src/core/__tests__/solidThermalTransient.test.ts`, and, for case 6,
 `src/validation/__tests__/schumann.test.ts` and
 `src/validation/__tests__/schumannConjugate.test.ts`.
+Real-fluid properties: none (this report solves no real-fluid network).
 
 ## Abstract
 
@@ -29,7 +30,7 @@ exponential within 0.18 % of the temperature span at dt = τ/100
 and exhibits the expected first-order time-step convergence of backward Euler
 (error ratio 4.01 for a 4× step refinement); the heated
 pipe reproduces the exponential wall-temperature approach to
-3.6e-14 %; and the 20-segment heat exchanger predicts
+1.8e-14 %; and the 20-segment heat exchanger predicts
 effectiveness within 2.62 % and both outlet temperatures within
 1.730 K of the ε–NTU
 solution, with the residual discrepancy shown to be finite-segmentation error
@@ -284,7 +285,7 @@ error. No boiling or any other closure is involved.
 | 2 — radiation–convection | equilibrium T over 6-point q sweep | 1.2e-14 % | balance residual ≤ 2.3e-14 % of q |
 | 3 — lumped transient (dt = τ/25) | T(t) vs exponential | 0.72 % of span | backward Euler, first order |
 | 3 — lumped transient (dt = τ/100) | T(t) vs exponential | 0.18 % of span | error ratio 4.01 vs 4 expected |
-| 4 — heated pipe (10 segments) | axial T profile, 10 nodes | 3.6e-14 % | outlet within 5.68e-14 K |
+| 4 — heated pipe (10 segments) | axial T profile, 10 nodes | 1.8e-14 % | outlet within 5.68e-14 K |
 | 5 — counterflow HX (N = 20) | effectiveness ε | 2.62 % | outlets within 1.730 K; segmentation error, first order in 1/N |
 | 6 — Anzelius–Schumann (b = 0.94, N = 40, Δt = 0.03125 s) | wall T at 3 stations, t ≤ 150 s | 2.96e-3 of ΔT₀ | first order, observed 0.99 |
 | 6 — Anzelius–Schumann (b = 4, N = 40, Δt = 0.03125 s) | wall T at 3 stations, t ≤ 150 s | 1.03e-2 of ΔT₀ | first order, observed 0.97 |
@@ -367,7 +368,7 @@ rate is ṁ = 0.36218 kg/s, giving a total
 NTU = 1.651 and an expected outlet approach of
 ε = 80.8 % of the wall–inlet difference. The
 axial profile follows the analytic exponential at all 10 nodes to within
-3.6e-14 %, with the outlet at 340.403 K against
+1.8e-14 %, with the outlet at 340.403 K against
 the analytic 340.403 K (Figure 6). Agreement at this level
 is expected rather than remarkable (the branch model applies the same
 per-segment effectiveness relation the analytic solution composes), but it
@@ -434,7 +435,7 @@ neighbouring wall nodes. All 42 solves of the sweep converged
 with 0 stalled steps, and the global energy balance (change of
 wall and fluid enthalpy against the enthalpy carried out of the tube) closed to
 at most 1.2e-11 in relative terms. The sweep of
-42 solves takes about 5 s in total.
+42 solves takes about 4 s in total.
 
 Maximum error, b = 0.94 1/m (total NTU 0.62)
 
@@ -518,7 +519,7 @@ moves the radiated share from 33.4 % to
 follows the lumped-capacitance exponential within 0.72 % of span
 at dt = τ/25 and converges at first order, its documented accuracy. Conjugate
 coupling is verified in both directions: heated-pipe branches reproduce the
-exponential wall-temperature approach to 3.6e-14 %, and the
+exponential wall-temperature approach to 1.8e-14 %, and the
 wall-coupled counterflow heat exchanger matches ε–NTU effectiveness within
 2.62 % at twenty segments, with the remaining discrepancy
 demonstrated to be first-order segmentation error that shrinks monotonically

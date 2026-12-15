@@ -7,6 +7,7 @@ live solves of the current solver. The CI gates are in
 `src/ui/tests/gfssp-benchmarks.test.ts` (A–C), `leeMartin.test.ts` (D),
 `lh2StorageTank.test.ts` (E) and `nureth.test.ts` (F); those tests log the
 same achieved values.
+Real-fluid properties: tabular backend (bicubic in P, h) over HEOS (openflume-heos, CoolProp a3c74302 port) for ParaHydrogen.
 
 ## Abstract
 
