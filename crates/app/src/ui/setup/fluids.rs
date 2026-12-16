@@ -1,9 +1,14 @@
-use egui::{Id, RichText, TextEdit, Ui};
+//! Setup → Fluids: the default fluid and the named continua, each a form
+//! section with the same editor (model, then preset / custom constants, the
+//! CoolProp catalogue, or the INCOMP coolant picker).
+
+use egui::{Id, TextEdit, Ui, vec2};
 use openflume_core::fluids::catalogue::{
-    CURATED_REAL_FLUIDS, FLUID_CATALOGUE, Transport, canonicalize_fluid_name,
+    CURATED_REAL_FLUIDS, CatalogueEntry, FLUID_CATALOGUE, Transport, canonicalize_fluid_name,
+    get_fluid_catalogue_entry,
 };
 use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
-use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidSpec};
+use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidSpec, NetworkConfig};
 
 use crate::state::fluids_ui::{
     coolant_row_of, coolant_rows, coolant_spec_issues, fluid_param_defs, fluid_spec_label,
@@ -11,11 +16,14 @@ use crate::state::fluids_ui::{
 };
 use crate::state::store::Store;
 use crate::state::units::format_number;
-use crate::ui::form::Number;
-use crate::ui::icons::{Icon, icon_text_button};
-use crate::ui::inspector::widgets::{self, section, select};
-use crate::ui::setup::number;
+use crate::ui::components::{self, ButtonKind, ControlSize};
+use crate::ui::form::{self, Number, Row};
+use crate::ui::icons::Icon;
 use crate::ui::theme;
+use crate::ui::tokens::size;
+
+/// Height of the catalogue and coolant lists: eight rows.
+const LIST_HEIGHT: f32 = size::CONTROL_XS * 8.0;
 
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
@@ -23,10 +31,7 @@ enum Target {
     Named(String),
 }
 
-fn spec_of<'a>(
-    cfg: &'a openflume_core::schema::NetworkConfig,
-    t: &Target,
-) -> Option<&'a FluidSpec> {
+fn spec_of<'a>(cfg: &'a NetworkConfig, t: &Target) -> Option<&'a FluidSpec> {
     match t {
         Target::Default => Some(&cfg.fluid),
         Target::Named(n) => cfg.fluids.as_ref()?.get(n),
@@ -44,7 +49,35 @@ fn set_spec(store: &mut Store, t: &Target, spec: FluidSpec) {
     }
 }
 
-fn card(ui: &mut Ui, store: &mut Store, t: Target) {
+const MODELS: [(FluidModelKind, &str); 5] = [
+    (FluidModelKind::Incompressible, "Incompressible"),
+    (FluidModelKind::IdealGas, "Ideal Gas"),
+    (FluidModelKind::ExpandableLiquid, "Expandable Liquid"),
+    (FluidModelKind::RealFluid, "Real fluid (CoolProp)"),
+    (
+        FluidModelKind::IncompCoolant,
+        "Incompressible coolant (CoolProp INCOMP)",
+    ),
+];
+
+/// The help of the Model select: what the chosen equation of state is.
+fn model_help(m: FluidModelKind) -> &'static str {
+    match m {
+        FluidModelKind::Incompressible => "Constant density, viscosity and cp.",
+        FluidModelKind::IdealGas => "P = ρRT with constant γ, viscosity and cp.",
+        FluidModelKind::ExpandableLiquid => {
+            "Density ρ₀ (1 − β (T − T₀)): a liquid with thermal expansion."
+        }
+        FluidModelKind::RealFluid => {
+            "NIST-grade properties from the CoolProp Helmholtz equations of state."
+        }
+        FluidModelKind::IncompCoolant => {
+            "CoolProp's INCOMP fits for heat-transfer fluids and aqueous solutions."
+        }
+    }
+}
+
+fn fluid(ui: &mut Ui, store: &mut Store, t: Target) {
     let Some(spec) = spec_of(store.config(), &t).cloned() else {
         return;
     };
@@ -52,54 +85,68 @@ fn card(ui: &mut Ui, store: &mut Store, t: Target) {
         Target::Default => "default".to_string(),
         Target::Named(n) => n.clone(),
     };
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.horizontal(|ui| match &t {
-            Target::Default => {
-                ui.label(RichText::new("Default fluid").strong());
-                ui.label(RichText::new(fluid_spec_label(&spec)).color(theme::TEXT_3));
-            }
-            Target::Named(name) => {
-                if let Some(next) =
-                    widgets::text_commit(ui, Id::new(("fluid-name", &key)), name, 130.0, "name")
-                {
-                    store.rename_named_fluid(name, &next);
-                }
-                if icon_text_button(ui, Icon::Delete, "Delete")
-                    .on_hover_text(format!("Delete {name}"))
-                    .clicked()
-                {
-                    store.remove_named_fluid(name);
-                }
-            }
-        });
-        let models = [
-            (FluidModelKind::Incompressible, "Incompressible"),
-            (FluidModelKind::IdealGas, "Ideal Gas"),
-            (FluidModelKind::ExpandableLiquid, "Expandable Liquid"),
-            (FluidModelKind::RealFluid, "Real fluid (CoolProp)"),
-            (
-                FluidModelKind::IncompCoolant,
-                "Incompressible coolant (CoolProp INCOMP)",
-            ),
-        ];
-        if let Some(m) = select(
+    let (title, description) = match &t {
+        Target::Default => (
+            "Default fluid".to_string(),
+            "Nodes with no fluid assignment.".to_string(),
+        ),
+        Target::Named(n) => (
+            n.clone(),
+            format!("Named fluid · {}", fluid_spec_label(&spec)),
+        ),
+    };
+    form::section(ui, &title, Some(&description), |ui| {
+        if let Target::Named(name) = &t
+            && let Some(next) =
+                Row::new("Name").text(ui, Id::new(("fluid-name", &key)), name, "name")
+        {
+            store.rename_named_fluid(name, &next);
+            return;
+        }
+        if let Some(m) = Row::new("Model").help(model_help(spec.model)).select(
             ui,
             Id::new(("fluid-model", &key)),
-            "Model",
             &spec.model,
-            &models,
+            &MODELS,
         ) {
             set_spec(store, &t, spec_for_model(m));
             return;
         }
-        if spec.model == FluidModelKind::RealFluid {
-            real_fluid(ui, store, &t, &key, &spec);
-        } else if spec.model == FluidModelKind::IncompCoolant {
-            incomp_coolant(ui, store, &t, &key, &spec);
-        } else {
-            analytic(ui, store, &t, &key, &spec);
+        match spec.model {
+            FluidModelKind::RealFluid => real_fluid(ui, store, &t, &key, &spec),
+            FluidModelKind::IncompCoolant => incomp_coolant(ui, store, &t, &key, &spec),
+            _ => analytic(ui, store, &t, &key, &spec),
+        }
+        if let Target::Named(name) = &t {
+            form::aligned(ui, |ui| {
+                if components::button(
+                    ui,
+                    ButtonKind::DangerGhost,
+                    ControlSize::Xs,
+                    Some(Icon::Delete),
+                    "Delete fluid",
+                )
+                .on_hover_text(format!("Delete {name}"))
+                .clicked()
+                {
+                    store.remove_named_fluid(name);
+                }
+            });
         }
     });
+}
+
+/// The SI unit of an analytic fluid constant (they are typed and stored in
+/// SI, not converted to the display units).
+fn param_unit(key: &str) -> &'static str {
+    match key {
+        "rho" | "rho0" => "kg/m³",
+        "mu" => "Pa·s",
+        "cp" | "R" => "J/(kg·K)",
+        "beta" => "1/K",
+        "T0" => "K",
+        _ => "",
+    }
 }
 
 fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
@@ -109,13 +156,10 @@ fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidS
         (false, preset.map_or("Preset", |(_, l)| l)),
         (true, "Custom"),
     ];
-    if let Some(is_custom) = select(
-        ui,
-        Id::new(("fluid-preset", key)),
-        "Preset",
-        &custom,
-        &choices,
-    ) {
+    if let Some(is_custom) = Row::new("Preset")
+        .help("Custom starts from the preset's constants.")
+        .select(ui, Id::new(("fluid-preset", key)), &custom, &choices)
+    {
         if is_custom {
             // Seed the preset constants into editable fields.
             let seeded: indexmap::IndexMap<String, FluidParamValue> =
@@ -144,10 +188,9 @@ fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidS
                 .as_ref()
                 .and_then(|p| p.get(def.key))
                 .and_then(FluidParamValue::as_number);
-            if let Some(Some(v)) = number(
+            if let Some(Some(v)) = Row::new(def.label).unit(param_unit(def.key)).number(
                 ui,
                 Id::new(("fluid-param", key, def.key)),
-                def.label,
                 Number::plain(cur, "").required(),
             ) {
                 let mut next = spec.clone();
@@ -158,14 +201,52 @@ fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidS
             }
         }
     } else {
-        for (_, label, value) in preset_params(spec.model, spec.preset) {
-            ui.label(
-                RichText::new(format!("{label}: {}", format_number(value)))
-                    .small()
-                    .color(theme::TEXT_2),
-            );
+        for (k, label, value) in preset_params(spec.model, spec.preset) {
+            Row::new(label)
+                .unit(param_unit(k))
+                .value(ui, &format_number(value));
         }
     }
+}
+
+/// A search field and a scrolled list in the control column; `rows` draws
+/// the list and returns the pick.
+fn picker<T>(
+    ui: &mut Ui,
+    search_id: Id,
+    list_id: (&str, &str),
+    hint: &str,
+    rows: impl FnOnce(&mut Ui, &str) -> Option<T>,
+) -> Option<T> {
+    let mut search: String = ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
+    // never below a select's width, never past the help line cap
+    let w = theme::FORM_HELP_MAX_WIDTH.min(ui.available_width().max(theme::FORM_CONTROL_WIDTH));
+    let out = form::aligned(ui, |ui| {
+        let w = w.min(ui.available_width());
+        ui.add(
+            TextEdit::singleline(&mut search)
+                .id(search_id.with("field"))
+                .hint_text(hint)
+                .desired_width(w)
+                .min_size(vec2(w, size::CONTROL_XS)),
+        );
+        egui::ScrollArea::vertical()
+            .max_height(LIST_HEIGHT)
+            .max_width(w)
+            .id_salt(list_id)
+            .show(ui, |ui| {
+                ui.set_width(w);
+                rows(ui, &search)
+            })
+            .inner
+    });
+    ui.data_mut(|d| d.insert_temp(search_id, search));
+    form::gap(ui, theme::FORM_GAP_ROW);
+    out
+}
+
+fn list_heading(ui: &mut Ui, text: &str) {
+    ui.label(theme::form_caption(text));
 }
 
 fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
@@ -177,77 +258,92 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
         .unwrap_or("")
         .to_string();
     let canonical = canonicalize_fluid_name(&current);
-    let search_id = Id::new(("fluid-search", key));
-    let mut search: String = ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("CoolProp fluid").small().color(theme::TEXT_2));
-        match canonical {
-            Some(n) => ui.label(RichText::new(n).strong()),
-            None => ui.label(
-                RichText::new(format!("{current:?} is not in the catalogue")).color(theme::DANGER),
-            ),
-        };
-    });
-    property_backend(ui, store, t, key, spec);
-    ui.add(
-        TextEdit::singleline(&mut search)
-            .hint_text("Search name, alias or CAS…")
-            .desired_width(220.0),
-    );
-    ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
-    let q = search.trim().to_lowercase();
-    let matches = |e: &openflume_core::fluids::catalogue::CatalogueEntry| {
+    let entry = canonical.and_then(get_fluid_catalogue_entry);
+    let row = Row::new("CoolProp fluid");
+    match (canonical, entry) {
+        (None, _) => {
+            let shown = if current.is_empty() {
+                "(none)"
+            } else {
+                current.as_str()
+            };
+            row.value(ui, shown);
+            form::error(
+                ui,
+                &format!(
+                    "Saved fluid \"{shown}\" is not a CoolProp HEOS fluid: pick one from the \
+                     list to fix the configuration."
+                ),
+            );
+        }
+        (Some(n), e) => {
+            let row = if e.is_some_and(|e| !e.pure) {
+                row.help("A pseudo-pure mixture.")
+            } else {
+                row
+            };
+            row.value(ui, n);
+        }
+    }
+    let matches = |e: &CatalogueEntry, q: &str| {
         q.is_empty()
-            || e.name.to_lowercase().contains(&q)
-            || e.cas.to_lowercase().contains(&q)
-            || e.aliases.iter().any(|a| a.to_lowercase().contains(&q))
+            || e.name.to_lowercase().contains(q)
+            || e.cas.to_lowercase().contains(q)
+            || e.aliases.iter().any(|a| a.to_lowercase().contains(q))
     };
-    let mut pick: Option<&'static str> = None;
-    egui::ScrollArea::vertical()
-        .max_height(180.0)
-        .id_salt(("fluid-list", key))
-        .show(ui, |ui| {
-            let mut row = |ui: &mut Ui, e: &openflume_core::fluids::catalogue::CatalogueEntry| {
+    let pick = picker(
+        ui,
+        Id::new(("fluid-search", key)),
+        ("fluid-list", key),
+        "Search name, alias or CAS…",
+        |ui, search| {
+            let q = search.trim().to_lowercase();
+            let mut pick: Option<&'static str> = None;
+            // A favourite is listed twice (Favorites, All fluids): the
+            // row id carries the list it is in.
+            let mut row = |ui: &mut Ui, list: &str, e: &CatalogueEntry| {
                 let no_transport =
                     e.viscosity != Transport::Yes || e.conductivity != Transport::Yes;
-                let text = if no_transport {
-                    format!("{} ⚠ no transport model", e.name)
-                } else {
-                    e.name.to_string()
-                };
-                if ui
-                    .selectable_label(canonical == Some(e.name), text)
-                    .clicked()
+                let selected = canonical == Some(e.name);
+                if components::list_row(
+                    ui,
+                    ui.id().with(("fluid-row", list, e.name)),
+                    0,
+                    no_transport.then_some(Icon::Warning),
+                    e.name,
+                    no_transport.then_some("no transport model"),
+                    selected,
+                )
+                .clicked()
                 {
                     pick = Some(e.name);
                 }
             };
             if q.is_empty() {
-                ui.label(RichText::new("Favorites").size(10.0).color(theme::TEXT_3));
+                list_heading(ui, "Favorites");
                 for fav in CURATED_REAL_FLUIDS {
                     if let Some(e) = FLUID_CATALOGUE.iter().find(|e| e.name == fav) {
-                        row(ui, e);
+                        row(ui, "favorites", e);
                     }
                 }
-                ui.label(
-                    RichText::new(format!("All fluids ({})", FLUID_CATALOGUE.len()))
-                        .size(10.0)
-                        .color(theme::TEXT_3),
-                );
+                list_heading(ui, &format!("All fluids ({})", FLUID_CATALOGUE.len()));
             }
-            for e in FLUID_CATALOGUE.iter().filter(|e| matches(e)) {
-                row(ui, e);
+            for e in FLUID_CATALOGUE.iter().filter(|e| matches(e, &q)) {
+                row(ui, "all", e);
             }
-        });
+            pick
+        },
+    );
     if let Some(name) = pick {
         let mut next = spec.clone();
         next.params
             .get_or_insert_with(Default::default)
             .insert("fluidName".into(), FluidParamValue::Text(name.to_string()));
         set_spec(store, t, next);
+        return;
     }
-    if let Some(entry) =
-        canonical.and_then(openflume_core::fluids::catalogue::get_fluid_catalogue_entry)
+    property_backend(ui, store, t, key, spec);
+    if let Some(entry) = entry
         && (entry.viscosity != Transport::Yes || entry.conductivity != Transport::Yes)
     {
         let external = spec
@@ -256,7 +352,17 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
             .and_then(|p| p.get("transport"))
             .and_then(FluidParamValue::as_text)
             == Some("external");
-        if let Some(on) = widgets::checkbox(
+        let what = if entry.conductivity != Transport::Yes {
+            "viscosity or thermal-conductivity"
+        } else {
+            "viscosity"
+        };
+        let help = format!(
+            "{} has no {what} model in CoolProp HEOS: without external transport a solve \
+             would use zero transport (no friction, no convection).",
+            entry.name
+        );
+        if let Some(on) = Row::new("Transport").help(&help).checkbox(
             ui,
             "Network carries its own transport (transport: external)",
             external,
@@ -270,10 +376,13 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
             }
             set_spec(store, t, next);
         }
-        widgets::error_line(
-            ui,
-            "This fluid has no built-in viscosity / conductivity model; declare external transport or choose another fluid.",
-        );
+        if !external {
+            form::error(
+                ui,
+                "This fluid has no built-in viscosity / conductivity model; declare external \
+                 transport or choose another fluid.",
+            );
+        }
     }
 }
 
@@ -287,10 +396,20 @@ fn property_backend(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec:
         (PropertyBackend::Tabular, "tabular (default)"),
         (PropertyBackend::Heos, "heos (direct EOS)"),
     ];
-    if let Some(b) = select(
+    let help = match current {
+        PropertyBackend::Tabular => {
+            "Bicubic (P, h) tables built from HEOS around the visited states: 0.3–1.1 µs per \
+             lookup against 4–40 µs, within about 1e-7 in T and ρ. The near-critical band \
+             goes to HEOS."
+        }
+        _ => {
+            "HEOS flashes the equation of state at every call: for near-critical work and \
+             reference checks. Slower than the tables."
+        }
+    };
+    if let Some(b) = Row::new("Property backend").help(help).select(
         ui,
         Id::new(("fluid-backend", key)),
-        "Property backend",
         &current,
         &choices,
     ) && b != current
@@ -307,12 +426,6 @@ fn property_backend(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec:
         }
         set_spec(store, t, next);
     }
-    if current == PropertyBackend::Heos {
-        widgets::hint(
-            ui,
-            "HEOS flashes the equation of state at every call: for near-critical work and reference checks. Slower than the tables.",
-        );
-    }
 }
 
 /// The INCOMP coolant picker: search over names and descriptions, the
@@ -321,66 +434,59 @@ fn property_backend(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec:
 /// range, and the spec's validation messages.
 fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
     let current = coolant_row_of(spec);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Coolant").small().color(theme::TEXT_2));
-        ui.label(RichText::new(fluid_spec_label(spec)).strong());
+    let row = Row::new("Coolant");
+    let help = current.as_ref().map(|r| {
+        format!(
+            "{} · T {}–{} K",
+            r.description,
+            format_number(r.t_range.0),
+            format_number(r.t_range.1)
+        )
     });
-    if let Some(row) = &current {
-        widgets::hint(
-            ui,
-            &format!(
-                "{} · T {}–{} K",
-                row.description,
-                format_number(row.t_range.0),
-                format_number(row.t_range.1)
-            ),
-        );
+    match &help {
+        Some(h) => row.help(h),
+        None => row,
     }
-    let search_id = Id::new(("coolant-search", key));
-    let mut search: String = ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
-    ui.add(
-        TextEdit::singleline(&mut search)
-            .hint_text("Search coolants (MEG, glycol, Therminol…)")
-            .desired_width(220.0),
-    );
-    ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
-    let rows = coolant_rows(&search);
-    let mut pick = None;
-    egui::ScrollArea::vertical()
-        .max_height(180.0)
-        .id_salt(("coolant-list", key))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(format!("Incompressible coolants ({})", rows.len()))
-                    .size(10.0)
-                    .color(theme::TEXT_3),
-            );
+    .value(ui, &fluid_spec_label(spec));
+    let pick = picker(
+        ui,
+        Id::new(("coolant-search", key)),
+        ("coolant-list", key),
+        "Search coolants (MEG, glycol, Therminol…)",
+        |ui, search| {
+            let rows = coolant_rows(search);
+            let mut pick = None;
+            list_heading(ui, &format!("Incompressible coolants ({})", rows.len()));
             let mut pure_header = false;
             for row in &rows {
                 if row.basis.is_none() && !pure_header {
                     pure_header = true;
-                    ui.label(
-                        RichText::new("Pure heat-transfer fluids")
-                            .size(10.0)
-                            .color(theme::TEXT_3),
-                    );
+                    list_heading(ui, "Pure heat-transfer fluids");
                 }
                 let selected = current.as_ref().is_some_and(|c| c.name == row.name);
-                let text = format!("{} — {}", row.name, row.description);
-                if ui
-                    .selectable_label(selected, text)
-                    .on_hover_text(format!(
-                        "{}; T {}–{} K",
-                        row.concentration_hint(),
-                        format_number(row.t_range.0),
-                        format_number(row.t_range.1)
-                    ))
-                    .clicked()
+                if components::list_row(
+                    ui,
+                    ui.id().with(("coolant-row", row.name)),
+                    0,
+                    None,
+                    row.name,
+                    Some(row.description),
+                    selected,
+                )
+                .on_hover_text(format!(
+                    "{}; T {}–{} K",
+                    row.concentration_hint(),
+                    format_number(row.t_range.0),
+                    format_number(row.t_range.1)
+                ))
+                .clicked()
                 {
                     pick = Some(row.clone());
                 }
             }
-        });
+            pick
+        },
+    );
     if let Some(row) = pick {
         set_spec(store, t, pick_coolant(spec, &row));
         return;
@@ -393,10 +499,10 @@ fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &
             .and_then(FluidParamValue::as_number);
         let label = format!("Concentration ({})", row.basis.unwrap_or("fraction"));
         let hint = row.concentration_hint();
-        if let Some(Some(v)) = number(
+        let help = format!("Fraction, not percent: {hint}");
+        if let Some(Some(v)) = Row::new(&label).help(&help).number(
             ui,
             Id::new(("coolant-x", key)),
-            &label,
             Number::plain(cur, &hint).required(),
         ) {
             let mut next = spec.clone();
@@ -405,19 +511,19 @@ fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &
                 .insert("concentration".into(), FluidParamValue::Number(v));
             set_spec(store, t, next);
         }
-        widgets::hint(
-            ui,
-            &format!("Fraction, not percent: {}", row.concentration_hint()),
-        );
     }
     for issue in coolant_spec_issues(spec) {
-        widgets::error_line(ui, &issue);
+        form::error(ui, &issue);
     }
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store) {
-    section(ui, "Fluid roster");
-    card(ui, store, Target::Default);
+    form::description(
+        ui,
+        "Named fluids are isolated continua: a branch may only join nodes of the same fluid. \
+         Couple unlike fluids through a solid wall; a node picks its fluid in the inspector.",
+    );
+    fluid(ui, store, Target::Default);
     let names: Vec<String> = store
         .config()
         .fluids
@@ -425,19 +531,20 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         .flat_map(|f| f.keys().cloned())
         .collect();
     for n in names {
-        ui.add_space(4.0);
-        card(ui, store, Target::Named(n));
+        fluid(ui, store, Target::Named(n));
     }
-    ui.add_space(6.0);
-    if icon_text_button(ui, Icon::Add, "Add fluid")
-        .on_hover_text("Append a named, isolated fluid continuum")
-        .clicked()
+    form::gap(ui, theme::FORM_GAP_SECTION);
+    if components::button(
+        ui,
+        ButtonKind::Secondary,
+        ControlSize::Xs,
+        Some(Icon::Add),
+        "Add fluid",
+    )
+    .on_hover_text("Append a named, isolated fluid continuum")
+    .clicked()
     {
         let name = next_named_fluid_name(store.config());
         store.set_named_fluid(&name, spec_for_model(FluidModelKind::Incompressible));
     }
-    widgets::hint(
-        ui,
-        "Unlike fluids couple only thermally, through solids. A node picks its fluid in the inspector.",
-    );
 }

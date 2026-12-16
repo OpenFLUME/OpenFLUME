@@ -1,52 +1,49 @@
-use egui::{Id, RichText, Ui};
+//! Setup → Units: the display preset and the per-quantity units.  Display
+//! only: the model is stored and solved in SI.
+
+use egui::{Id, Ui};
 
 use crate::state::store::Store;
 use crate::state::units::{ALL_QUANTITIES, PRESET_NAMES, active_unit_preset, units};
-use crate::ui::inspector::widgets::section;
-use crate::ui::theme;
+use crate::ui::components::{self, TagKind};
+use crate::ui::form::{self, Row};
 
 pub fn show(ui: &mut Ui, store: &mut Store) {
-    section(ui, "Presets");
-    ui.horizontal(|ui| {
-        let active = active_unit_preset(&store.prefs.units);
-        for name in PRESET_NAMES {
-            if ui.selectable_label(active == name, name).clicked() {
-                store.set_unit_preset(name);
+    form::section(
+        ui,
+        "Preset",
+        Some("Display only: the model is always stored and solved in SI."),
+        |ui| {
+            let active = active_unit_preset(&store.prefs.units);
+            Row::new("Units")
+                .help("Inputs convert to SI on commit. Changing one quantity below makes the preset Custom.")
+                .show(ui, |ui, _| {
+                    let mut picked = active;
+                    let options: Vec<(&str, &str)> =
+                        PRESET_NAMES.iter().map(|n| (*n, *n)).collect();
+                    if components::segmented(ui, &mut picked, &options).is_some()
+                        && picked != active
+                    {
+                        store.set_unit_preset(picked);
+                    }
+                    if active == "Custom" {
+                        components::tag(ui, TagKind::Gray, "Custom");
+                    }
+                });
+        },
+    );
+    form::section(ui, "Per-quantity units", None, |ui| {
+        for kind in ALL_QUANTITIES {
+            let current = store.prefs.units.get(kind).to_string();
+            let options: Vec<(&str, &str)> = units(kind).iter().map(|u| (u.id, u.symbol)).collect();
+            if let Some(id) = Row::new(kind.label()).select(
+                ui,
+                Id::new(("unit-select", kind as u8)),
+                &current.as_str(),
+                &options,
+            ) {
+                store.set_unit_preference(kind, id);
             }
-        }
-        if active == "Custom" {
-            ui.label(RichText::new("Custom").color(theme::TEXT_3));
         }
     });
-    ui.label(
-        RichText::new("Display only: the stored model is always SI. Inputs convert on commit.")
-            .small()
-            .color(theme::TEXT_3),
-    );
-    section(ui, "Per-quantity units");
-    egui::Grid::new("unit-grid")
-        .num_columns(2)
-        .spacing([16.0, 6.0])
-        .show(ui, |ui| {
-            for kind in ALL_QUANTITIES {
-                ui.label(kind.label());
-                let current = store.prefs.units.get(kind).to_string();
-                let shown = units(kind)
-                    .iter()
-                    .find(|u| u.id == current)
-                    .map_or(current.clone(), |u| u.symbol.to_string());
-                egui::ComboBox::from_id_salt(Id::new(("unit-select", kind as u8)))
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        for u in units(kind) {
-                            if ui.selectable_label(u.id == current, u.symbol).clicked()
-                                && u.id != current
-                            {
-                                store.set_unit_preference(kind, u.id);
-                            }
-                        }
-                    });
-                ui.end_row();
-            }
-        });
 }

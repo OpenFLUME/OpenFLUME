@@ -88,7 +88,18 @@ fn issues_are_the_validation_messages_without_the_label() {
 fn harness(store: Store) -> Harness<'static, Store> {
     let mut h = Harness::builder()
         .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(|ui, store: &mut Store| fluids::show(ui, store), store);
+        .build_ui_state(
+            |ui, store: &mut Store| {
+                // The page uses the design system's fonts, which bind on
+                // the pass after `theme::apply` (as StudioApp does).
+                if ui.ctx().cumulative_pass_nr() == 0 {
+                    openflume_app::ui::theme::apply(ui.ctx());
+                    return;
+                }
+                fluids::show(ui, store)
+            },
+            store,
+        );
     h.run_steps(2);
     h
 }
@@ -105,7 +116,7 @@ fn the_card_shows_the_list_concentration_and_issues_and_persists_picks() {
         "params.concentration 0.9 is outside the INCOMP::MPG fit range [0, 0.6] (mass fraction)",
     );
     // A row near the top of the (scrolled) list: Antifrogen N, volume basis.
-    h.get_by_label("AN — Antifrogen N, Ethylene Glycol").click();
+    h.get_by_label("AN").click();
     h.run_steps(2);
     let spec = h.state().config().fluid.clone();
     assert_eq!(spec.model, FluidModelKind::IncompCoolant);

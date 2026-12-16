@@ -216,6 +216,15 @@ fn ux_setup_pages() {
         });
         s
     };
+    // the thruster with its flux flags off: the advisor suggests them
+    let suggested = || {
+        let mut s = example("lox-rp-1-thruster-combustor");
+        s.update_settings(|st| {
+            st.momentum_flux = None;
+            st.kinetic_energy = None;
+        });
+        s
+    };
     let numerics = || {
         let mut s = example("tank-blowdown");
         // a non-default Newton strategy, so the group shows open
@@ -239,6 +248,11 @@ fn ux_setup_pages() {
             Box::new(|| example("tank-blowdown")),
         ),
         ("physics-central", SettingsTab::Physics, Box::new(central)),
+        (
+            "physics-suggested",
+            SettingsTab::Physics,
+            Box::new(suggested),
+        ),
         (
             "solver",
             SettingsTab::Solver,
@@ -273,7 +287,10 @@ fn ux_setup_pages() {
             Box::new(|| example("extension-cryo-tank-vent-control-transient")),
         ),
     ];
-    for (name, tab, make) in &cases {
+    // `OPENFLUME_UX_ONLY=physics` renders only the cases whose name starts
+    // with it (a quicker loop while editing one page).
+    let only = std::env::var("OPENFLUME_UX_ONLY").unwrap_or_default();
+    for (name, tab, make) in cases.iter().filter(|c| c.0.starts_with(only.as_str())) {
         for (w, hgt, tag) in SIZES.into_iter().chain([(760.0, 520.0, "small")]) {
             let mut store = make();
             store.set_active_tab(AppTab::Config);
