@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
-use super::glyphs::{draw_branch, draw_conductor, draw_node};
+use super::glyphs::{EdgePath, draw_branch, draw_conductor, draw_node};
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
 use crate::state::canvas_geometry::edge_glyph_scale;
@@ -139,6 +139,44 @@ pub struct LabelScratch {
     /// Node glyphs: a label never covers another element's node.
     glyphs: Vec<Rect>,
     pub placed: Vec<PlacedLabel>,
+}
+
+/// The edges drawn last frame as screen polylines (one buffer, reused):
+/// what the layout tests check for overlaps, and the painter's scratch.
+#[derive(Debug, Default)]
+pub struct DrawnEdges {
+    pts: Vec<Pos2>,
+    /// Per edge, in scene order: its id and its range in `pts`.
+    spans: Vec<(String, usize, usize)>,
+}
+
+impl DrawnEdges {
+    /// Every drawn edge: its id and its polyline (screen).
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &[Pos2])> {
+        self.spans
+            .iter()
+            .map(|(id, a, b)| (id.as_str(), &self.pts[*a..*b]))
+    }
+
+    fn clear(&mut self) {
+        self.pts.clear();
+    }
+
+    /// Record edge `i` of the scene; returns its range in `pts`.
+    fn record(&mut self, i: usize, e: &SceneEdge, c: &PaintCtx) -> (usize, usize) {
+        let start = self.pts.len();
+        let zoom = c.view.zoom;
+        e.flatten(zoom, |p| self.pts.push(c.s(p)));
+        let end = self.pts.len();
+        if self.spans.len() <= i {
+            self.spans.resize(i + 1, (String::new(), 0, 0));
+        }
+        let span = &mut self.spans[i];
+        span.0.clone_from(&e.id);
+        span.1 = start;
+        span.2 = end;
+        (start, end)
+    }
 }
 
 /// How far below a node's outline its name sits while the node shows its
@@ -358,9 +396,9 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
 }
 
 /// Where a connection's label sits: `off` px along the run's normal `n`,
-/// centred; beside a (near) vertical run it starts a few px off the line
-/// instead, so the text never straddles it.
-fn edge_label_anchor(mid: Pos2, n: Vec2, off: f32) -> (Pos2, Align2) {
+/// centred; beside a (near) vertical run it starts `beside` px off the line
+/// instead (clear of the symbol), so the text never straddles it.
+fn edge_label_anchor(mid: Pos2, n: Vec2, off: f32, beside: f32) -> (Pos2, Align2) {
     if n.x.abs() > 2.0 * n.y.abs() {
         let side = if n.x > 0.0 { 1.0 } else { -1.0 };
         let align = if n.x > 0.0 {
@@ -368,7 +406,7 @@ fn edge_label_anchor(mid: Pos2, n: Vec2, off: f32) -> (Pos2, Align2) {
         } else {
             Align2::RIGHT_CENTER
         };
-        (mid + vec2(side * 8.0, 0.0), align)
+        (mid + vec2(side * beside, 0.0), align)
     } else {
         (mid + n * off, Align2::CENTER_CENTER)
     }
@@ -388,7 +426,7 @@ fn faded_painter(painter: &egui::Painter, opacity: f32) -> egui::Painter {
     p
 }
 
-pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
+pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn: &mut DrawnEdges) {
     let zoom = c.view.zoom;
     let dense = scene.element_count() >= crate::state::zoom_tiers::DENSE_ELEMENT_COUNT;
     let tier = zoom_tier(zoom as f64, dense);
@@ -468,11 +506,27 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
     }
 
     // Conductors under branches, branches under nodes.
+    drawn.clear();
+    drawn.spans.truncate(scene.edges.len());
     let mut ordered: Vec<(usize, &SceneEdge)> = scene.edges.iter().enumerate().collect();
     ordered.sort_by_key(|(_, e)| matches!(e.kind, EdgeKind::Branch(_)));
     for (ei, e) in ordered {
         let (a, b) = e.run();
-        let (sa, sb) = (c.s(a), c.s(b));
+        let (start, end) = drawn.record(ei, e, c);
+        let (dir, normal) = e.frame();
+        let path = EdgePath {
+            pts: &drawn.pts[start..end],
+            mid: c.s(e.mid_point()),
+            dir,
+        };
+        // Labels sit on the outside of a bowed curve, and beside a straight
+        // run on the side away from the curves fanned out around it.
+        let n = if e.bow < 0.0 || (e.bow == 0.0 && e.label_side < 0.0) {
+            -normal
+        } else {
+            normal
+        };
+        let mid = path.mid;
         let opacity = scene.edge_opacity(e);
         let faded = faded_painter(painter, opacity);
         let painter = &faded;
@@ -484,20 +538,19 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 let scale = edge_glyph_scale(run) as f32;
                 let tint = c.tint(ChannelEntity::Branch, &e.id);
                 draw_branch(
-                    painter, sa, sb, component, scale, zoom, selected, hovered, tint,
+                    painter, path, component, scale, zoom, selected, hovered, tint,
                 );
                 let forced = selected || hovered;
                 if c.show_labels && (tier >= ZoomTier::Names || forced) {
-                    let mid = sa + (sb - sa) * 0.5;
-                    let d = (sb - sa).normalized();
-                    let n = vec2(-d.y, d.x);
                     let off = 22.0 + if scale > 0.0 { 6.0 } else { 0.0 };
                     let color = if selected {
                         theme::SELECT
                     } else {
                         theme::TEXT_2
                     };
-                    let (at, align) = edge_label_anchor(mid, n, off);
+                    // The symbol's half-width plus a gap.
+                    let beside = (11.0 * zoom * scale + 4.0).max(8.0);
+                    let (at, align) = edge_label_anchor(mid, n, off, beside);
                     push(
                         LabelOwner::Edge(ei),
                         false,
@@ -509,7 +562,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         color,
                         opacity,
                     );
-                    let (at, align) = edge_label_anchor(mid, n, off + 12.0);
+                    let (at, align) = edge_label_anchor(mid, n, off + 12.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         true,
@@ -526,13 +579,12 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
             EdgeKind::Conductor(kind) => {
                 let selected = c.selected(EntityKind::Conductor, &e.id);
                 let tint = c.tint(ChannelEntity::Conductor, &e.id);
-                draw_conductor(painter, sa, sb, kind, zoom, selected, hovered, tint);
+                draw_conductor(painter, path, kind, zoom, selected, hovered, tint);
                 let forced = selected || hovered;
                 if c.show_labels && (tier >= ZoomTier::Full || forced) {
-                    let mid = sa + (sb - sa) * 0.5;
-                    let d = (sb - sa).normalized();
-                    let n = vec2(-d.y, d.x);
-                    let (at, align) = edge_label_anchor(mid, n, 18.0);
+                    // Clear of the kind's mark (6 px per unit zoom across).
+                    let beside = (6.0 * zoom + 4.0).max(8.0);
+                    let (at, align) = edge_label_anchor(mid, n, 18.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         false,
@@ -544,7 +596,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         theme::TEXT_3,
                         opacity,
                     );
-                    let (at, align) = edge_label_anchor(mid, n, 30.0);
+                    let (at, align) = edge_label_anchor(mid, n, 30.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         true,

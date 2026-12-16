@@ -1,6 +1,7 @@
 //! P&ID glyphs: node shapes and the on-line component symbols.
 //!
-//! Runs are straight with no arrowheads.  The symbol vocabulary follows the
+//! Runs are straight, or curved where the edge router fans overlapping
+//! edges out (see `route.rs`), with no arrowheads.  The symbol vocabulary follows the
 //! conventional process-schematic shapes: valve = bow-tie, check valve =
 //! triangle + bar, pump = circle with a delta, orifice = two plates, and so on.
 //! Unknown / advanced components fall back to a compact labelled box.
@@ -85,12 +86,58 @@ pub fn draw_node(
     }
 }
 
-/// Draw the straight run of a fluid branch with its component symbol at the
-/// midpoint (`glyph_scale` of 0 omits the symbol on runs too short to carry it).
+/// A drawn edge in screen space: its polyline (two points when straight),
+/// the curve's middle and the tangent there.
+#[derive(Debug, Clone, Copy)]
+pub struct EdgePath<'a> {
+    pub pts: &'a [Pos2],
+    pub mid: Pos2,
+    pub dir: Vec2,
+}
+
+impl<'a> EdgePath<'a> {
+    /// A straight run from `a` to `b` (`buf` holds its two points).
+    pub fn straight(a: Pos2, b: Pos2, buf: &'a mut [Pos2; 2]) -> Self {
+        *buf = [a, b];
+        EdgePath {
+            pts: buf,
+            mid: a + (b - a) * 0.5,
+            dir: (b - a).normalized(),
+        }
+    }
+}
+
+/// The part of the polyline `pts` between arc lengths `from` and `to`.
+fn sub_path(pts: &[Pos2], from: f32, to: f32) -> Vec<Pos2> {
+    let mut out = Vec::with_capacity(pts.len());
+    let mut s = 0.0;
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = (b - a).length();
+        let (s0, s1) = (s, s + len);
+        s = s1;
+        if s1 < from || s0 > to || len <= 0.0 {
+            continue;
+        }
+        let at = |x: f32| a + (b - a) * ((x - s0) / len).clamp(0.0, 1.0);
+        if out.is_empty() {
+            out.push(at(from.max(s0)));
+        }
+        out.push(at(to.min(s1)));
+    }
+    out
+}
+
+fn path_length(pts: &[Pos2]) -> f32 {
+    pts.windows(2).map(|w| (w[1] - w[0]).length()).sum()
+}
+
+/// Draw the run of a fluid branch along `path` with its component symbol
+/// at the curve's middle, turned to its tangent (`glyph_scale` of 0 omits
+/// the symbol on runs too short to carry it).
 pub fn draw_branch(
     painter: &Painter,
-    a: Pos2,
-    b: Pos2,
+    path: EdgePath,
     component: &str,
     glyph_scale: f32,
     zoom: f32,
@@ -106,24 +153,34 @@ pub fn draw_branch(
         tint.unwrap_or(theme::EDGE_BRANCH)
     };
     let w = if selected { 2.5 } else { 2.0 };
-    let dir = (b - a).normalized();
-    let mid = a + (b - a) * 0.5;
+    let (dir, mid) = (path.dir, path.mid);
     let sym = 11.0 * zoom * glyph_scale;
+    let line = |pts: Vec<Pos2>| match pts[..] {
+        [] | [_] => {}
+        [a, b] => {
+            painter.line_segment([a, b], theme::stroke(w, color));
+        }
+        _ => {
+            painter.add(Shape::line(pts, theme::stroke(w, color)));
+        }
+    };
     if glyph_scale > 0.0 && symbol_interrupts_run(component) {
-        painter.line_segment([a, mid - dir * sym], theme::stroke(w, color));
-        painter.line_segment([mid + dir * sym, b], theme::stroke(w, color));
+        let len = path_length(path.pts);
+        line(sub_path(path.pts, 0.0, len / 2.0 - sym));
+        line(sub_path(path.pts, len / 2.0 + sym, len));
     } else {
-        painter.line_segment([a, b], theme::stroke(w, color));
+        line(path.pts.to_vec());
     }
     if glyph_scale > 0.0 {
         draw_symbol(painter, component, mid, dir, sym, color, w);
     }
 }
 
+/// Draw a conductor's dashed run along `path` with its kind's mark at the
+/// curve's middle, turned to its tangent.
 pub fn draw_conductor(
     painter: &Painter,
-    a: Pos2,
-    b: Pos2,
+    path: EdgePath,
     kind: &str,
     zoom: f32,
     selected: bool,
@@ -148,9 +205,8 @@ pub fn draw_conductor(
         "convection" => (3.0, 3.0),
         _ => (9.0, 3.0),
     };
-    painter.extend(Shape::dashed_line(&[a, b], stroke, dash, gap));
-    let mid = a + (b - a) * 0.5;
-    let dir = (b - a).normalized();
+    painter.extend(Shape::dashed_line(path.pts, stroke, dash, gap));
+    let (mid, dir) = (path.mid, path.dir);
     let n = vec2(-dir.y, dir.x);
     let s = 6.0 * zoom;
     match kind {
