@@ -461,3 +461,24 @@ fn dragging_the_plot_cursor_scrubs_the_time_index() {
         "the cursor is drawn where it was dropped"
     );
 }
+
+// ── extra: the dock header's time control leaves room for its buttons ──
+
+#[test]
+fn the_dock_time_label_clears_the_header_buttons_beside_the_inspector() {
+    let mut h = solved("cryogenic-line-cooldown", 1024.0, 700.0);
+    h.state_mut()
+        .store
+        .set_selection(openflume_app::state::selection::Selection::Node(
+            "n7".into(),
+        ));
+    h.run_steps(4);
+    let time = h.get_by_label_contains("t = 80").rect();
+    for b in ["Collapse results", "Open in the Results tab"] {
+        let r = h.get_by_label(b).rect();
+        assert!(
+            !r.intersects(time),
+            "{b} {r:?} covers the time label {time:?}"
+        );
+    }
+}

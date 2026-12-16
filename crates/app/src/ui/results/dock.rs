@@ -160,7 +160,12 @@ fn header(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, shown: Option<&Dis
     outcome(ui, store, shown);
     if shown.is_some_and(|d| !d.is_live && matches!(*d.shown, SolveOutput::Transient(_))) {
         ui.separator();
-        super::time_control::show(ui, store, &mut st.playback);
+        // Room for ⌄, ⤢ and a findings count on the right.
+        let findings = shown
+            .and_then(super::findings_of)
+            .is_some_and(|f| !f.is_empty());
+        let reserve = 2.0 * 28.0 + 12.0 + if findings { 80.0 } else { 0.0 };
+        super::time_control::show(ui, store, &mut st.playback, reserve);
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if icon_button(
