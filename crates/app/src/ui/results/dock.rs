@@ -262,7 +262,7 @@ fn body(
             .id_salt("dock-plot")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                super::plots_for(ui, store, st, d, steady, Some(bottom), out)
+                super::plots_for(ui, store, st, d, steady, Some(bottom), true, out)
             });
     }
 }

@@ -106,6 +106,9 @@ pub struct PlotsInput<'a> {
     /// Fit the charts above this screen y (the dock's bottom) instead of
     /// sizing them from the window.
     pub fit_bottom: Option<f32>,
+    /// Drawn in the dock (straight on the tool window) rather than on the
+    /// Results tab's page (as a card).
+    pub docked: bool,
 }
 
 /// Store an edited copy of the plot on screen.  An edit to the series of a
@@ -639,7 +642,7 @@ fn plot_column(
     let spec: Option<&ChartSpec> = view.chart.as_ref();
     // The dock is a tool window: the chart sits on it directly (its height
     // is the chart's); the Results tab's page frames it as a card.
-    let card = if inp.fit_bottom.is_some() {
+    let card = if inp.docked {
         egui::Frame::new()
     } else {
         theme::card_frame()
@@ -704,9 +707,7 @@ fn plot_column(
                     (n > 0).then(|| spec.x[fr.time_index.unwrap_or(n - 1).min(n - 1)])
                 })
                 .flatten();
-            let cap = inp
-                .fit_bottom
-                .map(|bottom| bottom - ui.cursor().top() - 8.0);
+            let cap = inp.fit_bottom.map(|bottom| bottom - ui.cursor().top());
             chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, &mut outcome);
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time

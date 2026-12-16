@@ -390,3 +390,41 @@ fn the_findings_item_names_its_finding_and_shows_it_on_the_diagram() {
         "Select shows the finding's element"
     );
 }
+
+// ── layout ──────────────────────────────────────────────────────────────
+
+#[test]
+fn the_results_tab_plot_fills_the_page_above_its_collapsed_sections() {
+    for (w, hgt) in [(1440.0, 900.0), (1024.0, 700.0)] {
+        let mut h = solved("cryogenic-line-cooldown", w, hgt);
+        h.state_mut().store.set_active_tab(AppTab::Results);
+        h.run_steps(6);
+        let last = h.get_by_label_contains("Run history").rect();
+        // the status bar is the window's last 24 px; on a short window the
+        // plot keeps its minimum and the sections scroll
+        let gap = hgt - 24.0 - last.bottom();
+        assert!(
+            (0.0..60.0).contains(&gap) || (hgt < 800.0 && gap < 0.0),
+            "{w}: the last section ends {gap} px above the status bar"
+        );
+        let plot = chart(&h).plot_rects()[0];
+        assert!(
+            plot.height() > (hgt * 0.35).min(200.0),
+            "{w}: plot {plot:?}"
+        );
+    }
+}
+
+#[test]
+fn the_dock_chart_fills_the_dock() {
+    let mut h = solved("tank-blowdown", 1440.0, 900.0);
+    h.run_steps(4);
+    let plot = chart(&h).plot_rects()[0];
+    // under the plot: its x axis (ticks and title), the dock's margin,
+    // then the 24 px status bar
+    assert!(
+        900.0 - 24.0 - plot.bottom() < 64.0,
+        "plot ends at {}",
+        plot.bottom()
+    );
+}

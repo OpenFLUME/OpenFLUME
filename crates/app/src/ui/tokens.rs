@@ -671,6 +671,14 @@ pub mod plot {
     /// The plot stops this short of its container's right edge, so the
     /// last x label is whole.
     pub const RIGHT_INSET: f32 = super::space::S05;
+    /// The shortest a stacked plot gets when it fills its room.
+    pub const MIN_HEIGHT: f32 = 96.0;
+    /// A plot on the Results tab fills the page down to where the
+    /// collapsed sections below it begin, but never less than this.
+    pub const PAGE_MIN_HEIGHT: f32 = 320.0;
+    /// The time control (play, step, a usable slider, step, the time) on
+    /// one line; with less room left on its row it starts the next.
+    pub const TIME_CONTROL_MIN_WIDTH: f32 = 360.0;
 }
 
 /// Stroke widths.

@@ -904,12 +904,15 @@ pub fn plots(
     let link = Id::new(("chart-link", id_salt, st.reset_nonce));
     let n_groups = spec.groups.len();
     let window_h = ui.ctx().content_rect().height();
-    // In the dock the automatic height fits the stack into the dock.
-    let auto = default_plot_height(window_h, n_groups);
-    let auto = height_cap.map_or(auto, |cap| {
-        let gaps = theme::SPACE_SM * n_groups.saturating_sub(1) as f32;
-        auto.min(((cap - gaps) / n_groups.max(1) as f32).max(90.0))
-    });
+    // Given the room (the dock, the Results tab's page), the automatic
+    // height fills it: the stack shares it, each plot at least readable.
+    let auto = height_cap.map_or_else(
+        || default_plot_height(window_h, n_groups),
+        |cap| {
+            let gaps = theme::SPACE_SM * n_groups.saturating_sub(1) as f32;
+            ((cap - gaps) / n_groups.max(1) as f32).max(plot_tokens::MIN_HEIGHT)
+        },
+    );
     let height = st.height.unwrap_or(auto);
     let markers = st.markers_on(spec);
     let zoom = st.pending_zoom.take();
