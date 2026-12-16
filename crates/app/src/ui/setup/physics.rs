@@ -1,65 +1,84 @@
-use egui::{Id, RichText, Ui};
-use openflume_core::schema::{ClosureParams, MomentumFluxScheme, SolveMode};
+//! Setup → Physics: the branch momentum / energy formulation, transonic
+//! handling, and (under Advanced) the closure calibration constants.
+//!
+//! Order follows use: the two flux flags are what most models change, the
+//! scheme and the audit only matter once momentum flux is on, and the
+//! closure constants are a calibration surface few users ever touch.
+
+use egui::{Id, Ui};
+use openflume_core::closure_params::DEFAULT_CLOSURE_PARAMS;
+use openflume_core::model_advisor::suggest_solver_settings;
+use openflume_core::schema::{ClosureParams, MomentumFluxScheme, NetworkConfig};
 use serde_json::{Map, Value};
 
+use crate::state::setup_summary::{
+    SuggestionPage, closure_overrides, formulation_summary, overrides_status, page_suggestion,
+    physics_applicability, suggestion_label,
+};
 use crate::state::store::Store;
-use crate::ui::form::Number;
-use crate::ui::inspector::widgets::{self, section, select};
-use crate::ui::setup::number;
-use crate::ui::theme;
+use crate::state::units::format_number;
+use crate::ui::form::{self, Number, Row, Suggestion};
 
-/// One calibration constant: group key, field key, label, published default.
-type Closure = (&'static str, &'static str, &'static str, f64);
+/// One closure correlation: its persisted group key, title, a note with the
+/// correlation, and its constants (field key, label).
+struct Correlation {
+    group: &'static str,
+    title: &'static str,
+    note: &'static str,
+    keys: &'static [(&'static str, &'static str)],
+}
 
-const DITTUS: [Closure; 3] = [
-    (
-        "dittusBoelter",
-        "leadingCoefficient",
-        "Leading coefficient C",
-        0.023,
-    ),
-    (
-        "dittusBoelter",
-        "reynoldsExponent",
-        "Reynolds exponent m",
-        0.8,
-    ),
-    (
-        "dittusBoelter",
-        "prandtlExponent",
-        "Prandtl exponent n",
-        0.4,
-    ),
+const CORRELATIONS: [Correlation; 3] = [
+    Correlation {
+        group: "dittusBoelter",
+        title: "Dittus–Boelter",
+        note: "Single-phase forced convection: Nu = C · Re^m · Pr^n.",
+        keys: &[
+            ("leadingCoefficient", "Leading coefficient C"),
+            ("reynoldsExponent", "Reynolds exponent m"),
+            ("prandtlExponent", "Prandtl exponent n"),
+        ],
+    },
+    Correlation {
+        group: "miropolskii",
+        title: "Miropolskii",
+        note: "Dispersed-flow film boiling (cryogenic chilldown): \
+               Nu = C · [Re_g (x + (ρg/ρf)(1 − x))]^m · Pr_g^n · Y, \
+               with Y = 1 − c_Y · (ρf/ρg − 1)^a · (1 − x)^b.",
+        keys: &[
+            ("leadingCoefficient", "Leading coefficient C"),
+            ("reynoldsExponent", "Reynolds exponent m"),
+            ("prandtlExponent", "Prandtl exponent n"),
+            ("yCoefficient", "Y coefficient c_Y"),
+            ("yDensityExponent", "Y density exponent a"),
+            ("yQualityExponent", "Y quality exponent b"),
+        ],
+    },
+    Correlation {
+        group: "swameeJain",
+        title: "Swamee–Jain",
+        note: "Explicit Colebrook–White approximation of the Darcy factor: \
+               f = C / log₁₀(ε/(d·D) + c_Re / Re^m)².",
+        keys: &[
+            ("leadingCoefficient", "Leading coefficient C"),
+            ("roughnessDivisor", "Roughness divisor d"),
+            ("reynoldsCoefficient", "Reynolds coefficient c_Re"),
+            ("reynoldsExponent", "Reynolds exponent m"),
+        ],
+    },
 ];
-const MIROPOLSKII: [Closure; 6] = [
-    (
-        "miropolskii",
-        "leadingCoefficient",
-        "Leading coefficient",
-        0.023,
-    ),
-    ("miropolskii", "reynoldsExponent", "Reynolds exponent", 0.8),
-    ("miropolskii", "prandtlExponent", "Prandtl exponent", 0.8),
-    ("miropolskii", "yCoefficient", "Y coefficient", 1.0),
-    ("miropolskii", "yDensityExponent", "Y density exponent", 0.0),
-    ("miropolskii", "yQualityExponent", "Y quality exponent", 0.0),
-];
-const SWAMEE: [Closure; 4] = [
-    (
-        "swameeJain",
-        "leadingCoefficient",
-        "Leading coefficient",
-        0.25,
-    ),
-    ("swameeJain", "roughnessDivisor", "Roughness divisor", 3.7),
-    (
-        "swameeJain",
-        "reynoldsCoefficient",
-        "Reynolds coefficient",
-        5.74,
-    ),
-    ("swameeJain", "reynoldsExponent", "Reynolds exponent", 0.9),
-];
+
+/// The published value of a closure constant, read from the solver's own
+/// defaults so the placeholder can never drift from what an empty field
+/// means.
+fn published(group: &str, key: Option<&str>) -> Option<f64> {
+    let v = serde_json::to_value(DEFAULT_CLOSURE_PARAMS).ok()?;
+    let g = v.get(group)?;
+    match key {
+        Some(k) => g.get(k)?.as_f64(),
+        None => g.as_f64(),
+    }
+}
 
 /// Set or clear ONE closure constant.  Clearing the last member of a group drops
 /// the group and dropping the last group removes `closureParams` entirely, so an
@@ -106,108 +125,163 @@ fn set_closure(store: &mut Store, group: &str, key: Option<&str>, value: Option<
     });
 }
 
-fn closure_value(
-    cfg: &openflume_core::schema::NetworkConfig,
-    group: &str,
-    key: &str,
-) -> Option<f64> {
+fn closure_value(cfg: &NetworkConfig, group: &str, key: Option<&str>) -> Option<f64> {
     let v = serde_json::to_value(cfg.closure_params.as_ref()?).ok()?;
-    v.get(group)?.get(key)?.as_f64()
+    let g = v.get(group)?;
+    match key {
+        Some(k) => g.get(k)?.as_f64(),
+        None => g.as_f64(),
+    }
 }
 
-fn closure_group(ui: &mut Ui, store: &mut Store, title: &str, rows: &[Closure]) {
-    ui.label(RichText::new(title).small().color(theme::TEXT_2));
-    for (group, key, label, default) in rows {
-        let cur = closure_value(store.config(), group, key);
-        let hint = format!("{default} (published)");
-        if let Some(v) = number(
-            ui,
-            Id::new(("closure", group, key)),
-            label,
-            Number::plain(cur, &hint),
-        ) {
-            set_closure(store, group, Some(key), v);
-        }
+/// One closure constant: blank shows (and means) the published value; an
+/// override names the published value beside the field.
+fn closure_row(ui: &mut Ui, store: &mut Store, group: &str, key: Option<&str>, label: &str) {
+    let cur = closure_value(store.config(), group, key);
+    let default = published(group, key).map(format_number).unwrap_or_default();
+    let unit = if cur.is_some() {
+        format!("published {default}")
+    } else {
+        String::new()
+    };
+    if let Some(v) = Row::new(label).unit(unit).number(
+        ui,
+        Id::new(("closure", group, key.unwrap_or(""))),
+        Number::plain(cur, &default),
+    ) {
+        set_closure(store, group, key, v);
+    }
+}
+
+fn suggestions(ui: &mut Ui, store: &mut Store) {
+    let s = page_suggestion(
+        &suggest_solver_settings(store.config()),
+        SuggestionPage::Physics,
+    );
+    let items: Vec<Suggestion<'_>> = s
+        .rationale
+        .iter()
+        .map(|r| Suggestion {
+            label: suggestion_label(&r.field),
+            value: &r.suggestion,
+            reason: &r.reason,
+        })
+        .collect();
+    if form::suggestions(ui, &items, "Apply suggestions") {
+        let patch = s.patch.clone();
+        store.update_settings(|st| patch.apply_to(st));
     }
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store) {
-    let s = store.config().settings.clone();
-    section(ui, "Compressible formulation");
-    if let Some(on) = widgets::checkbox(
-        ui,
-        "Momentum flux (convective-acceleration term)",
-        s.momentum_flux == Some(true),
-    ) {
-        store.update_settings(|st| st.momentum_flux = on.then_some(true));
-    }
-    if let Some(on) = widgets::checkbox(
-        ui,
-        "Kinetic energy (stagnation-enthalpy transport)",
-        s.kinetic_energy == Some(true),
-    ) {
-        store.update_settings(|st| st.kinetic_energy = on.then_some(true));
-    }
-    let name = match (
-        s.momentum_flux == Some(true),
-        s.kinetic_energy == Some(true),
-    ) {
-        (true, true) => "Quasi-1-D compressible: momentum flux + kinetic energy",
-        (true, false) => "Momentum flux only (no kinetic-energy term)",
-        (false, true) => "Kinetic energy only (no momentum-flux term)",
-        (false, false) => "Algebraic momentum + static enthalpy (default)",
-    };
-    ui.label(RichText::new(name).small().color(theme::TEXT_2));
+    let cfg = store.config().clone();
+    let s = &cfg.settings;
+    let summary = formulation_summary(&cfg);
+    form::summary(ui, &summary.headline, &summary.detail);
+    suggestions(ui, store);
 
-    ui.add_enabled_ui(s.momentum_flux == Some(true), |ui| {
-        let scheme = s.momentum_flux_scheme.unwrap_or(MomentumFluxScheme::Upwind);
-        if let Some(m) = select(
-            ui,
-            Id::new("settings-momentum-scheme"),
-            "Momentum-flux scheme",
-            &scheme,
-            &[
-                (MomentumFluxScheme::Upwind, "Limited upwind (default)"),
-                (MomentumFluxScheme::Central, "Central"),
-            ],
-        ) {
-            store.update_settings(|st| {
-                st.momentum_flux_scheme = (m != MomentumFluxScheme::Upwind).then_some(m)
-            });
-        }
-    });
-    let central_steady = s.momentum_flux == Some(true)
-        && s.momentum_flux_scheme == Some(MomentumFluxScheme::Central)
-        && s.mode == SolveMode::Steady;
-    ui.add_enabled_ui(central_steady, |ui| {
-        if let Some(on) = widgets::checkbox(
-            ui,
-            "Second-law admissibility audit (transonic)",
-            s.transonic_admissibility != Some(false),
-        ) {
-            store.update_settings(|st| st.transonic_admissibility = (!on).then_some(false));
-        }
-    });
-
-    section(ui, "Closure calibration");
-    let any = store.config().closure_params.is_some();
-    ui.label(
-        RichText::new(if any {
-            "Custom constants set"
-        } else {
-            "All published values"
-        })
-        .small()
-        .color(theme::TEXT_3),
+    let applies = physics_applicability(s);
+    form::section(
+        ui,
+        "Momentum and energy",
+        Some("Which flux terms each branch carries."),
+        |ui| {
+            if let Some(on) = Row::new("Momentum flux")
+                .help(
+                    "Convective acceleration ΔP = (ṁ/A)² · (1/ρ_out − 1/ρ_in). \
+                     Identically zero at constant density.",
+                )
+                .checkbox(ui, "Include momentum flux", s.momentum_flux == Some(true))
+            {
+                store.update_settings(|st| st.momentum_flux = on.then_some(true));
+            }
+            if let Some(on) = Row::new("Kinetic energy")
+                .help(
+                    "Branches transport ṁ · (h + V²/2). Required by reacting junctions; \
+                     it is what gives real fluids their Mach coupling.",
+                )
+                .checkbox(ui, "Include kinetic energy", s.kinetic_energy == Some(true))
+            {
+                store.update_settings(|st| st.kinetic_energy = on.then_some(true));
+            }
+        },
     );
-    egui::CollapsingHeader::new("Closure constants").id_salt("settings-closure").default_open(any).show(ui, |ui| {
-        closure_group(ui, store, "Dittus–Boelter", &DITTUS);
-        closure_group(ui, store, "Miropolskii", &MIROPOLSKII);
-        closure_group(ui, store, "Swamee–Jain", &SWAMEE);
-        let cur = store.config().closure_params.as_ref().and_then(|c| c.solid_cp_scale);
-        if let Some(v) = number(ui, Id::new("closure-cpscale"), "Solid cp scale", Number::plain(cur, "1 (published)")) {
-            set_closure(store, "solidCpScale", None, v);
-        }
-        widgets::hint(ui, "Each field shows its published default; clearing a field returns to it. Solver numerics are not reachable from here.");
-    });
+
+    form::section(
+        ui,
+        "Transonic handling",
+        Some("How the momentum-flux term is discretised where the flow nears sonic speed."),
+        |ui| {
+            let scheme = s.momentum_flux_scheme.unwrap_or(MomentumFluxScheme::Upwind);
+            if let Some(m) = Row::new("Flux scheme")
+                .help(
+                    "Limited upwind has no expansion-shock roots by construction and is \
+                     seed-robust; its choked flow lands 2–6 % above the isentrope. Central is \
+                     more accurate (< 1 %) where it converges to the physical root.",
+                )
+                .no_effect(applies.scheme)
+                .select(
+                    ui,
+                    Id::new("settings-momentum-scheme"),
+                    &scheme,
+                    &[
+                        (MomentumFluxScheme::Upwind, "Limited upwind (default)"),
+                        (MomentumFluxScheme::Central, "Central"),
+                    ],
+                )
+            {
+                store.update_settings(|st| {
+                    st.momentum_flux_scheme = (m != MomentumFluxScheme::Upwind).then_some(m)
+                });
+            }
+            if let Some(on) = Row::new("Admissibility")
+                .help(
+                    "Checks every converged ideal-gas branch: Δs = cp ln(T₂/T₁) − R ln(P₂/P₁) \
+                     may not fall below the heat-extraction allowance. A violating root is \
+                     re-seeded and re-solved. A clean residual is not proof of a physical \
+                     answer here: leave it on.",
+                )
+                .no_effect(applies.audit)
+                .checkbox(
+                    ui,
+                    "Second-law audit",
+                    s.transonic_admissibility != Some(false),
+                )
+            {
+                // On is the default, so only the opt-out is persisted.
+                store.update_settings(|st| st.transonic_admissibility = (!on).then_some(false));
+            }
+        },
+    );
+
+    let overrides = closure_overrides(&cfg);
+    form::advanced(
+        ui,
+        "settings-closure",
+        "Closure calibration",
+        &overrides_status(overrides, "All published values"),
+        overrides > 0,
+        |ui| {
+            form::description(
+                ui,
+                "Empirical constants of the physical correlations. Leave a field blank to use \
+                 the published value. Solver numerics are structurally unreachable from here.",
+            );
+            for c in &CORRELATIONS {
+                form::subheading(ui, c.title, Some(c.note));
+                for (key, label) in c.keys {
+                    closure_row(ui, store, c.group, Some(key), label);
+                }
+            }
+            form::subheading(
+                ui,
+                "Solid heat capacity",
+                Some(
+                    "A material property, not a closure constant: a uniform multiplier on every \
+                     solid node's cp (constants and T-curves alike).",
+                ),
+            );
+            closure_row(ui, store, "solidCpScale", None, "cp scale");
+        },
+    );
 }
