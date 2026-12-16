@@ -13,7 +13,8 @@
 //! branch-heat closure call as the energy update of the path that owns the
 //! node (coupled h-system row in `kernel.rs`, segregated real-fluid balance in
 //! `step/real_fluid_energy.rs`, legacy T balance in `step/legacy_energy.rs`).
-//! Pump work does not appear because no energy row carries it.  R_i is not normalised by an enthalpy: enthalpy
+//! Pump work does not appear because no energy row carries it.  R_i is not
+//! normalised by an enthalpy: enthalpy
 //! offsets are arbitrary (the reference state of each EOS), so a relative
 //! closure built on |ṁ h| would be offset-dependent.  The scale is instead
 //! the network's energy THROUGHPUT, built only from offset-free magnitudes:
