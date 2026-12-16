@@ -5,7 +5,7 @@
 //! and "all node pressures" is wallpaper, not a plot.  The rule below picks at
 //! most [`DEFAULT_SERIES_CAP`] series, deterministically, from the captured
 //! config and the result alone, so the same run always opens on the same plot
-//! and the rule can be written next to the plot ("Auto: …").
+//! and the rule can be shown next to the plot ("Auto: …").
 //!
 //! **The rule** ([`default_series`]), for one quantity (pressure, temperature,
 //! mass flow or quality) of a transient result:
@@ -69,7 +69,7 @@ pub struct DefaultSeries {
     pub series: Vec<ChannelId>,
     /// Constant boundaries drawn as grey dashed reference lines.
     pub references: Vec<ChannelId>,
-    /// The rule as applied, for the plot corner ("Auto: …").
+    /// The rule as applied, for the legend row's "Auto" note ("Auto: …").
     pub rule: String,
 }
 

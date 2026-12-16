@@ -563,6 +563,7 @@ fn plot_column(
                 &chart::LegendEdit {
                     removable: &|id: &str| own.iter().any(|k| k == id),
                     preview: fr.preview,
+                    rule: fr.rule,
                 },
                 &mut outcome,
                 |ui, cs, outcome| tools(ui, store, picker, cs, fr, outcome),
@@ -579,7 +580,7 @@ fn plot_column(
             let cap = inp
                 .fit_bottom
                 .map(|bottom| bottom - ui.cursor().top() - 24.0);
-            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, fr.rule, &mut outcome);
+            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, &mut outcome);
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time
                 && let Some(i) = nearest_index(&spec.x, x)

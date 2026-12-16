@@ -67,6 +67,10 @@ pub struct LegendEdit<'a> {
     pub removable: &'a dyn Fn(&str) -> bool,
     /// The previewed series, which gets Keep instead of ×.
     pub preview: Option<&'a str>,
+    /// The default-series rule in use ("Auto: …"), for a view that follows
+    /// it: an "Auto" note closes the chip row, the rule in its tooltip, so it
+    /// never sits over the curves.
+    pub rule: Option<&'a str>,
 }
 
 /// Per-plot chart state (session only).
@@ -100,6 +104,8 @@ pub struct ChartState {
     /// per stacked plot, so a press on it starts a scrub.
     pub cursor_x: Option<f64>,
     cursor_screen: Vec<(egui::Rect, f32)>,
+    /// The data area of each stacked plot as last drawn (layout tests).
+    plot_rects: Vec<egui::Rect>,
     /// A drag that started on the time cursor is scrubbing.
     scrubbing: bool,
 }
@@ -122,12 +128,23 @@ impl Default for ChartState {
             hovered_series: None,
             cursor_x: None,
             cursor_screen: Vec::new(),
+            plot_rects: Vec::new(),
             scrubbing: false,
         }
     }
 }
 
 impl ChartState {
+    /// The data area of each stacked plot, as last drawn.
+    pub fn plot_rects(&self) -> &[egui::Rect] {
+        &self.plot_rects
+    }
+
+    /// The time cursor's screen x in each stacked plot, as last drawn.
+    pub fn cursor_screen_x(&self) -> Vec<f32> {
+        self.cursor_screen.iter().map(|(_, x)| *x).collect()
+    }
+
     /// Request a zoom of the x range about its centre (`> 1` zooms in), applied
     /// on the next frame.
     pub fn zoom(&mut self, factor: f32) {
@@ -438,6 +455,24 @@ pub fn legend(
                         }
                     }
                 }
+                if let Some(rule) = edit.rule {
+                    let r = ui.add(
+                        egui::Label::new(
+                            RichText::new(Icon::Info.with("Auto"))
+                                .small()
+                                .color(theme::TEXT_3),
+                        )
+                        .sense(Sense::hover()),
+                    );
+                    let label = rule.to_string();
+                    r.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label)
+                    });
+                    r.on_hover_text(format!(
+                        "{rule}.\nThe default-series rule picked these; editing them hands \
+                         the view to you."
+                    ));
+                }
             });
         });
 }
@@ -470,7 +505,6 @@ pub fn plots(
     st: &mut ChartState,
     cursor_x: Option<f64>,
     height_cap: Option<f32>,
-    corner: Option<&str>,
     out: &mut ChartOutcome,
 ) {
     let link = Id::new(("chart-link", id_salt, st.reset_nonce));
@@ -517,6 +551,7 @@ pub fn plots(
     // zooms, a double-click fits.
     let shift = ui.input(|i| i.modifiers.shift);
     let mut cursor_screen = Vec::new();
+    st.plot_rects.clear();
 
     for (gi, g) in spec.groups.iter().enumerate() {
         let mut click_x: Option<f64> = None;
@@ -671,25 +706,7 @@ pub fn plots(
         if resp.response.double_clicked() {
             st.zoomed = false;
         }
-        if gi == 0
-            && let Some(note) = corner
-        {
-            // The rule in use, written in the plot's corner.
-            let r = resp.response.rect;
-            let text = ui.painter().text(
-                r.right_top() + egui::vec2(-8.0, 6.0),
-                egui::Align2::RIGHT_TOP,
-                note,
-                egui::FontId::proportional(11.0),
-                theme::TEXT_3,
-            );
-            let label = note.to_string();
-            ui.interact(text, Id::new(("chart-rule", id_salt)), Sense::hover())
-                .on_hover_text(
-                    "The default-series rule picked these; editing them hands the view to you",
-                )
-                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
-        }
+        st.plot_rects.push(resp.response.rect);
         if let Some(cx) = cursor_x {
             let x = resp
                 .transform

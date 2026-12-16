@@ -227,3 +227,31 @@ fn run_on_an_invalid_model_says_what_blocks_it() {
     h.get_by_label_contains("Run failed —");
     h.get_by_label("Status: Connect the nodes: drag from a port");
 }
+
+// ── 4. the default-series rule stays off the curves ────────────────────
+
+fn chart_of(h: &H) -> openflume_app::ui::results::ChartState {
+    let r = h.state().store.results();
+    let id = r.active_plot_id.clone().expect("an active view");
+    h.state()
+        .results_ui_for_tests()
+        .chart_state(&id)
+        .expect("the chart was drawn")
+        .clone()
+}
+
+#[test]
+fn the_rule_note_sits_outside_the_plot_area() {
+    for (w, hgt) in [(1440.0, 900.0), (1024.0, 700.0)] {
+        let h = solved("cryogenic-line-cooldown", w, hgt);
+        let note = h.get_by_label_contains("Auto: 5 stations").rect();
+        let plots = chart_of(&h).plot_rects().to_vec();
+        assert!(!plots.is_empty());
+        for p in plots {
+            assert!(
+                !p.intersects(note),
+                "the rule note {note:?} is clear of the data area {p:?} at {w}×{hgt}"
+            );
+        }
+    }
+}

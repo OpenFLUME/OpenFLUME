@@ -3056,7 +3056,8 @@ each:
 | **Custom**             | Any channels on any axis (**+** creates one; rename by double-click)   |
 
 A quantity view never opens empty. Its series are chosen by the
-**default-series rule**, written in the plot's corner ("Auto: …"):
+**default-series rule**; an **ⓘ Auto** note at the end of the legend row shows
+the rule as applied ("Auto: …") when you point at it:
 
 1. Elements whose value does not change during the run are never series; a
    constant boundary (a fixed-pressure reservoir, an ambient sink) is drawn as
