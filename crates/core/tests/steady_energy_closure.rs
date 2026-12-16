@@ -5,6 +5,7 @@
 mod support;
 
 use openflume_core::fluids::FluidModelExt;
+use openflume_core::schema::NodeId;
 use openflume_core::schema::SteadyResult;
 use openflume_core::solver::{
     ENERGY_CLOSURE_REL_BOUND, build_solver_context, create_initial_state, steady_energy_closure,
@@ -143,7 +144,7 @@ fn a_converged_state_that_does_not_close_is_flagged() {
     })));
     let c = r.energy_closure.as_ref().unwrap();
     assert!(r.converged, "{c:?}");
-    assert_eq!(c.worst_node.as_deref(), Some("dead"));
+    assert_eq!(c.worst_node.as_ref().map(NodeId::as_str), Some("dead"));
     // The full 100 W, to the solid's settle tolerance.
     assert!((c.worst_node_w - 100.0).abs() < 1e-3, "{c:?}");
     assert!(c.worst_node_relative > ENERGY_CLOSURE_REL_BOUND);

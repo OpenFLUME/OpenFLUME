@@ -254,7 +254,7 @@ fn chilldown_4_energy_conservation_within_8_percent() {
     // Fluid energy change (internal nodes only)
     let mut d_e_fluid = 0.0;
     for i in 1..N {
-        let nd = &res.nodes[&format!("f{i}")];
+        let nd = &res.nodes[format!("f{i}").as_str()];
         let (p0, t0) = (nd.pressure[0], nd.temperature[0]);
         let (pf, tf) = (
             *nd.pressure.last().unwrap(),
@@ -267,9 +267,9 @@ fn chilldown_4_energy_conservation_within_8_percent() {
 
     // Net enthalpy flux integral using the actual upwind temperatures
     let mdot_in = &res.branches["pipe0"].mdot;
-    let mdot_out = &res.branches[&format!("pipe{}", N - 1)].mdot;
+    let mdot_out = &res.branches[format!("pipe{}", N - 1).as_str()].mdot;
     let h_in = cp * T_INLET;
-    let t_out = &res.nodes[&format!("f{}", N - 1)].temperature;
+    let t_out = &res.nodes[format!("f{}", N - 1).as_str()].temperature;
     let mut q_fluid = 0.0;
     for k in 1..res.times.len() {
         let dt = res.times[k] - res.times[k - 1];
@@ -305,7 +305,7 @@ fn chilldown_5_robustness_no_dome_error_no_nan_final_temps_near_steady_profile()
     assert!(st.converged);
     for sid in station_solid_ids(N) {
         let tt = *solid(res, &sid).last().unwrap();
-        let ts = st.solid_nodes.as_ref().unwrap()[&sid].temperature;
+        let ts = st.solid_nodes.as_ref().unwrap()[sid.as_str()].temperature;
         println!(
             "{sid} transient={tt:.2}K steady={ts:.2}K diff={:.2}K",
             (tt - ts).abs()

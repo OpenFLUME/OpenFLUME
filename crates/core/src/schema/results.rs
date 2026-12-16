@@ -3,6 +3,8 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use super::ids::{BranchId, ConductorId, NodeId};
+
 /// NaN-tolerant numeric deserialisation.
 ///
 /// `JSON.stringify` writes NaN and ±Infinity as `null`, and the solvers use NaN
@@ -344,8 +346,8 @@ pub struct CapillaryEvent {
     #[serde(deserialize_with = "nan::scalar")]
     pub time: f64,
     pub kind: CapillaryEventKind,
-    pub branch: String,
-    pub node: String,
+    pub branch: BranchId,
+    pub node: NodeId,
 }
 
 /// Which end a capillary liquid column entered from (serialised as
@@ -372,9 +374,9 @@ pub struct NodeWetness {
 /// Capillary state at one instant (steady result / transient t = 0).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CapillarySnapshot {
-    pub branches: IndexMap<String, CapillaryBranchState>,
+    pub branches: IndexMap<BranchId, CapillaryBranchState>,
     /// Wetness of every node touched by a capillary channel.
-    pub nodes: IndexMap<String, NodeWetness>,
+    pub nodes: IndexMap<NodeId, NodeWetness>,
     pub events: Vec<CapillaryEvent>,
 }
 
@@ -396,8 +398,8 @@ pub struct NodeWetnessHistory {
 /// `TransientResult.times`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CapillaryHistory {
-    pub branches: IndexMap<String, CapillaryBranchHistory>,
-    pub nodes: IndexMap<String, NodeWetnessHistory>,
+    pub branches: IndexMap<BranchId, CapillaryBranchHistory>,
+    pub nodes: IndexMap<NodeId, NodeWetnessHistory>,
     pub events: Vec<CapillaryEvent>,
 }
 
@@ -520,7 +522,7 @@ pub struct EnergyClosureResult {
     pub global_relative: f64,
     /// Node with the largest |R| (absent when no node was checked).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worst_node: Option<String>,
+    pub worst_node: Option<NodeId>,
     /// R of `worstNode` \[W\].
     #[serde(deserialize_with = "nan::scalar")]
     pub worst_node_w: f64,
@@ -558,16 +560,16 @@ pub struct SteadyResult {
     /// only when the network declares reacting junctions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub junctions: Option<IndexMap<String, JunctionSummary>>,
-    pub nodes: IndexMap<String, SteadyNodeResult>,
-    pub branches: IndexMap<String, SteadyBranchResult>,
+    pub nodes: IndexMap<NodeId, SteadyNodeResult>,
+    pub branches: IndexMap<BranchId, SteadyBranchResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub solid_nodes: Option<IndexMap<String, SolidSteadyResult>>,
+    pub solid_nodes: Option<IndexMap<NodeId, SolidSteadyResult>>,
     /// Capillary-channel state (present only when the network has
     /// capillaryChannel branches).  Steady solves hold the initial state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capillary: Option<CapillarySnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub conductors: Option<IndexMap<String, ConductorSteadyResult>>,
+    pub conductors: Option<IndexMap<ConductorId, ConductorSteadyResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aborted: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -802,10 +804,10 @@ pub struct TransientResult {
     pub converged: bool,
     #[serde(deserialize_with = "nan::vec")]
     pub times: Vec<f64>,
-    pub nodes: IndexMap<String, TransientNodeResult>,
-    pub branches: IndexMap<String, TransientBranchResult>,
+    pub nodes: IndexMap<NodeId, TransientNodeResult>,
+    pub branches: IndexMap<BranchId, TransientBranchResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub solid_nodes: Option<IndexMap<String, SolidTransientResult>>,
+    pub solid_nodes: Option<IndexMap<NodeId, SolidTransientResult>>,
     /// Per-junction reporting-summary trajectories, keyed by
     /// `JunctionConfig.id` — present only when the network declares reacting
     /// junctions.  Transient analogue of `SteadyResult.junctions`; see
@@ -813,7 +815,7 @@ pub struct TransientResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub conductors: Option<IndexMap<String, ConductorTransientResult>>,
+    pub conductors: Option<IndexMap<ConductorId, ConductorTransientResult>>,
     /// Per-step inner-Newton residual norms (raw mixed-unit and row-floor
     /// scaled).  Present for fixed-stepping solves.  The scaled series is the
     /// per-step convergence measure for stiff real-fluid steps: it is
@@ -854,13 +856,13 @@ pub struct TransientResult {
     /// only when the network configures ttWf conductors; optional and
     /// backward-compatible).  See [`TtWfConductorHistory`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tt_wf: Option<IndexMap<String, TtWfConductorHistory>>,
+    pub tt_wf: Option<IndexMap<ConductorId, TtWfConductorHistory>>,
     /// Fluid-front accepted-step state histories, keyed by INTERNAL fluid node
     /// id (present only when at least one ttWf conductor opts in via
     /// `correlation.fluidFront`; optional and backward-compatible).  See
     /// [`FluidFrontNodeHistory`] and docs/fluid-front-transport.md.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fluid_front: Option<IndexMap<String, FluidFrontNodeHistory>>,
+    pub fluid_front: Option<IndexMap<NodeId, FluidFrontNodeHistory>>,
     /// Capillary fill / wetting trajectories and the event log — present only
     /// when the network has capillaryChannel branches.
     #[serde(default, skip_serializing_if = "Option::is_none")]

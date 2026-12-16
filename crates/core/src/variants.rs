@@ -458,7 +458,7 @@ pub fn diff_variant_checked(
                 let new: Vec<_> = resolved
                     .nodes
                     .iter()
-                    .filter(|e| is_new(&e.id))
+                    .filter(|e| is_new(e.id.as_str()))
                     .cloned()
                     .collect();
                 if !new.is_empty() {
@@ -469,7 +469,7 @@ pub fn diff_variant_checked(
                 let new: Vec<_> = resolved
                     .branches
                     .iter()
-                    .filter(|e| is_new(&e.id))
+                    .filter(|e| is_new(e.id.as_str()))
                     .cloned()
                     .collect();
                 if !new.is_empty() {
@@ -481,7 +481,7 @@ pub fn diff_variant_checked(
                     .solid_nodes
                     .iter()
                     .flatten()
-                    .filter(|e| is_new(&e.id))
+                    .filter(|e| is_new(e.id.as_str()))
                     .cloned()
                     .collect();
                 if !new.is_empty() {
@@ -493,7 +493,7 @@ pub fn diff_variant_checked(
                     .conductors
                     .iter()
                     .flatten()
-                    .filter(|e| is_new(&e.id))
+                    .filter(|e| is_new(e.id.as_str()))
                     .cloned()
                     .collect();
                 if !new.is_empty() {
@@ -563,10 +563,10 @@ pub fn describe_variant_changes(spec: &VariantSpec) -> Vec<String> {
             .nodes
             .iter()
             .flatten()
-            .map(|e| &e.id)
-            .chain(added.branches.iter().flatten().map(|e| &e.id))
-            .chain(added.solid_nodes.iter().flatten().map(|e| &e.id))
-            .chain(added.conductors.iter().flatten().map(|e| &e.id))
+            .map(|e| e.id.as_str())
+            .chain(added.branches.iter().flatten().map(|e| e.id.as_str()))
+            .chain(added.solid_nodes.iter().flatten().map(|e| e.id.as_str()))
+            .chain(added.conductors.iter().flatten().map(|e| e.id.as_str()))
         {
             lines.push(format!("added {id}"));
         }

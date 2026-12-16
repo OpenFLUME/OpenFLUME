@@ -29,9 +29,9 @@ use crate::fluids::{FluidModelExt, IdealGasMixture, MassFractions, create_fluid_
 use crate::logic_runtime::{LogicStateScope, StateRecord};
 use crate::param_bindings::resolve_network_parameters_or_err;
 use crate::schema::{
-    BranchComponent as BranchSpec, ConductionK, ConductorType, CorrelationModel, FluidModelKind,
-    MomentumFluxScheme, NetworkConfig, NodeKind, OptParamExt, ResolvedNetworkConfig, SolidKind,
-    SolidPropertySpec,
+    BranchComponent as BranchSpec, BranchId, ConductionK, ConductorType, CorrelationModel,
+    FluidModelKind, MomentumFluxScheme, NetworkConfig, NodeId, NodeKind, OptParamExt,
+    ResolvedNetworkConfig, SolidKind, SolidPropertySpec,
 };
 use crate::solid_properties::{
     PiecewiseLinearProperty, ResolvedSolidProperty, SolidProperty, resolve_solid_property,
@@ -263,11 +263,11 @@ fn build_species(config: &NetworkConfig) -> SolverResult<SpeciesSetup> {
 /// The fluid nodes and their index tables.
 struct NodeTables {
     nodes: Vec<SolverNode>,
-    node_index: HashMap<String, usize>,
+    node_index: HashMap<NodeId, usize>,
     internal_nodes: Vec<usize>,
     boundary_nodes: Vec<usize>,
-    internal_ids: Vec<String>,
-    boundary_ids: Vec<String>,
+    internal_ids: Vec<NodeId>,
+    boundary_ids: Vec<NodeId>,
 }
 
 /// Index the fluid nodes (internal nodes get consecutive pressure columns in
@@ -323,8 +323,8 @@ fn build_fluid_nodes(config: &NetworkConfig) -> NodeTables {
 fn build_branches(
     resolved: &ResolvedNetworkConfig,
     closure_params: &ResolvedClosureParams,
-    node_index: &HashMap<String, usize>,
-) -> SolverResult<(Vec<SolverBranch>, HashMap<String, usize>)> {
+    node_index: &HashMap<NodeId, usize>,
+) -> SolverResult<(Vec<SolverBranch>, HashMap<BranchId, usize>)> {
     let built = build_branch_components(resolved, closure_params)?;
     let mut branches = Vec::with_capacity(built.len());
     let mut branch_index = HashMap::new();
@@ -417,7 +417,7 @@ fn build_fluid_assignment(
         .iter()
         .map(|n| {
             fluid_assignment
-                .node(&n.id)
+                .node(n.id.as_str())
                 .cloned()
                 .map_err(SolverError::from)
         })
@@ -426,7 +426,7 @@ fn build_fluid_assignment(
         .iter()
         .map(|b| {
             fluid_assignment
-                .branch(&b.id)
+                .branch(b.id.as_str())
                 .cloned()
                 .map_err(SolverError::from)
         })
@@ -442,8 +442,8 @@ fn build_fluid_assignment(
 /// Reacting junctions: inlet roles, model and product fluid.
 fn build_junctions(
     config: &NetworkConfig,
-    branch_index: &HashMap<String, usize>,
-    node_index: &HashMap<String, usize>,
+    branch_index: &HashMap<BranchId, usize>,
+    node_index: &HashMap<NodeId, usize>,
 ) -> SolverResult<Vec<SolverJunctionEntry>> {
     let mut junctions = Vec::new();
     for jn in config.junctions.iter().flatten() {
@@ -491,8 +491,8 @@ fn build_junctions(
 /// The solid nodes and their index tables.
 struct SolidTables {
     solid_nodes: Vec<SolverSolidNode>,
-    solid_node_index: HashMap<String, usize>,
-    solid_ids: Vec<String>,
+    solid_node_index: HashMap<NodeId, usize>,
+    solid_ids: Vec<NodeId>,
     solid_unknowns: Vec<usize>,
     solid_index: Vec<Option<usize>>,
 }
@@ -539,10 +539,10 @@ fn build_solid_nodes(config: &NetworkConfig) -> SolidTables {
 /// curves and correlation records.
 fn build_conductors(
     config: &NetworkConfig,
-    node_index: &HashMap<String, usize>,
-    solid_node_index: &HashMap<String, usize>,
+    node_index: &HashMap<NodeId, usize>,
+    solid_node_index: &HashMap<NodeId, usize>,
 ) -> SolverResult<Vec<ConductorEntry>> {
-    let temp_ref = |id: &str| -> TempRef {
+    let temp_ref = |id: &NodeId| -> TempRef {
         if let Some(&k) = solid_node_index.get(id) {
             TempRef::Solid(k)
         } else if let Some(&i) = node_index.get(id) {
@@ -632,9 +632,10 @@ fn build_dar_hartwig_state(config: &NetworkConfig) -> DarrHartwigSharedState {
         } = &c.spec
             && corr.model == CorrelationModel::DarrHartwig
         {
-            dar_hartwig
-                .axial_position
-                .insert(c.id.clone(), corr.axial_position.resolved().unwrap_or(0.0));
+            dar_hartwig.axial_position.insert(
+                c.id.to_string(),
+                corr.axial_position.resolved().unwrap_or(0.0),
+            );
         }
     }
     dar_hartwig
@@ -668,7 +669,7 @@ fn compile_custom_expressions(config: &NetworkConfig) -> Arc<CustomExpressionCac
                 },
             };
             if let Some(compiled) = compiled {
-                custom_expressions.insert(&c.id, compiled);
+                custom_expressions.insert(c.id.as_str(), compiled);
             }
         }
     }
@@ -717,8 +718,8 @@ fn build_solid_cp_curves(
 /// resolved — possibly cpScale-scaled — cp curve, or cp·T for constant cp).
 fn build_tt_wf_state(
     config: &NetworkConfig,
-    node_index: &HashMap<String, usize>,
-    solid_node_index: &HashMap<String, usize>,
+    node_index: &HashMap<NodeId, usize>,
+    solid_node_index: &HashMap<NodeId, usize>,
     solid_nodes: &[SolverSolidNode],
     solid_cp_curves: &[Option<PiecewiseLinearProperty>],
     cp_scale: f64,
@@ -731,9 +732,10 @@ fn build_tt_wf_state(
         } = &c.spec
             && corr.model == CorrelationModel::TtWf
         {
-            tt_wf
-                .axial_position
-                .insert(c.id.clone(), corr.axial_position.resolved().unwrap_or(0.0));
+            tt_wf.axial_position.insert(
+                c.id.to_string(),
+                corr.axial_position.resolved().unwrap_or(0.0),
+            );
             let fluid_node_id = if node_index.contains_key(&c.from) {
                 &c.from
             } else {
@@ -753,7 +755,7 @@ fn build_tt_wf_state(
             {
                 if let Some(cp_curve) = solid_cp_curves[k].clone() {
                     tt_wf.wall.insert(
-                        c.id.clone(),
+                        c.id.to_string(),
                         TtWfWall::new(m / dz, move |t| cp_curve.integral(t)),
                     );
                 } else {
@@ -766,7 +768,7 @@ fn build_tt_wf_state(
                     if cp > 0.0 {
                         tt_wf
                             .wall
-                            .insert(c.id.clone(), TtWfWall::new(m / dz, move |t| cp * t));
+                            .insert(c.id.to_string(), TtWfWall::new(m / dz, move |t| cp * t));
                     }
                 }
             }
@@ -779,7 +781,7 @@ fn build_tt_wf_state(
 /// conductor opts in via correlation.fluidFront.
 fn build_fluid_front(
     config: &NetworkConfig,
-    internal_ids: &[String],
+    internal_ids: &[NodeId],
 ) -> Option<FluidFrontSharedState> {
     let front_enabled = config.conductors.iter().flatten().any(|c| {
         matches!(&c.spec, ConductorType::Convection { correlation: Some(corr), .. }
@@ -791,13 +793,13 @@ fn build_fluid_front(
             if node.node_type == NodeKind::Boundary
                 && let Some(v) = node.fluid_front_inlet
             {
-                boundary.insert(node.id.clone(), v);
+                boundary.insert(node.id.to_string(), v);
             }
         }
         Some(FluidFrontSharedState {
             a: IndexMap::new(),
             boundary,
-            node_ids: internal_ids.to_vec(),
+            node_ids: internal_ids.iter().map(NodeId::to_string).collect(),
             prev_mass: IndexMap::new(),
         })
     } else {
@@ -808,7 +810,7 @@ fn build_fluid_front(
 /// Static incidence tables.  Branch order within each list is the contract
 /// that keeps the replaced scans' summation order intact.
 fn build_incidence_tables(
-    node_index: &HashMap<String, usize>,
+    node_index: &HashMap<NodeId, usize>,
     nodes: &[SolverNode],
     branches: &[SolverBranch],
     conductors: &[ConductorEntry],
@@ -825,9 +827,9 @@ fn build_incidence_tables(
         if !cond.is_convection() {
             continue;
         }
-        let mut ends = vec![cond.from.as_str()];
+        let mut ends = vec![&cond.from];
         if cond.to != cond.from {
-            ends.push(cond.to.as_str());
+            ends.push(&cond.to);
         }
         for id in ends {
             if let Some(&i) = node_index.get(id) {
@@ -867,11 +869,11 @@ fn build_correlation_ctx(
         is_real_fluid,
         branches
             .iter()
-            .map(|b| CorrelationBranch::new(&b.id, &b.from, &b.to))
+            .map(|b| CorrelationBranch::new(b.id.as_str(), b.from.as_str(), b.to.as_str()))
             .collect(),
         nodes.iter().map(|n| {
             (
-                n.id.clone(),
+                n.id.to_string(),
                 if n.kind == NodeKind::Internal {
                     CorrelationNodeKind::Internal
                 } else {
@@ -1031,9 +1033,9 @@ pub fn build_logic_scope(ctx: &SolverContext, state: &StepState) -> Arc<dyn Logi
 }
 
 struct LogicScope {
-    node_index: HashMap<String, usize>,
-    branch_index: HashMap<String, usize>,
-    solid_index: HashMap<String, usize>,
+    node_index: HashMap<NodeId, usize>,
+    branch_index: HashMap<BranchId, usize>,
+    solid_index: HashMap<NodeId, usize>,
     state: StepState,
 }
 

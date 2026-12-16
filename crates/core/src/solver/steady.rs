@@ -362,7 +362,7 @@ fn pack_steady_result(
     {
         let worst = c
             .worst_node
-            .map_or_else(|| "-".to_string(), |i| ctx.nodes[i].id.clone());
+            .map_or_else(|| "-".to_string(), |i| ctx.nodes[i].id.to_string());
         warnings.get_or_insert_with(Vec::new).push(format!(
             "energy balance closes only to {} of the {} W throughput (global {} W, worst node {} {} W; bound {}) \u{2014} the converged state is not a steady energy balance to the solver's accuracy; tighten settings.tolerance or check the energy coupling of that node",
             to_exp(c.global_rel().max(c.worst_node_rel())),

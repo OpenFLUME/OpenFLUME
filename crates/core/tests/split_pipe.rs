@@ -185,7 +185,7 @@ mod physics_equivalence_one_pipe_vs_ten_segments {
         }
         for k in 1..=9 {
             let want = P_IN - ((P_IN - P_OUT) / 10.0) * k as f64;
-            assert!(rel_diff(resplit.nodes[&format!("m{k}")].pressure, want) < EQUIV_TOL);
+            assert!(rel_diff(resplit.nodes[format!("m{k}").as_str()].pressure, want) < EQUIV_TOL);
         }
     }
 }
@@ -266,7 +266,7 @@ mod structure_and_id_allocation {
         let out = split(&cfg(&raw), "main", 4);
         let mut sum = 0.0;
         for b in &out.config.branches {
-            let dz = component_fields(&out.config, &b.id)["elevationChange"]
+            let dz = component_fields(&out.config, b.id.as_str())["elevationChange"]
                 .as_f64()
                 .unwrap();
             assert_eq!(dz, 0.6 / 4.0);
@@ -374,7 +374,7 @@ mod heated_pipe_support {
         let got = &out.config;
         assert_eq!(got.branches.len(), 4);
         for b in &got.branches {
-            let c = component_fields(got, &b.id);
+            let c = component_fields(got, b.id.as_str());
             assert_eq!(c["type"], "heatedPipe");
             assert_eq!(c["length"], json!(0.5));
             assert_eq!(c["elevationChange"], json!(0.2));
@@ -401,7 +401,11 @@ mod heated_pipe_support {
             .config
             .branches
             .iter()
-            .map(|b| component_fields(&out.config, &b.id)["ua"].as_f64().unwrap())
+            .map(|b| {
+                component_fields(&out.config, b.id.as_str())["ua"]
+                    .as_f64()
+                    .unwrap()
+            })
             .sum();
         assert!((sum - 25.0).abs() < 1e-12);
 
@@ -410,7 +414,7 @@ mod heated_pipe_support {
         let out = split(&hp_line(json!({ "expr": "20 + 5" }), None), "hp", 4);
         for b in &out.config.branches {
             assert_eq!(
-                component_fields(&out.config, &b.id)["ua"],
+                component_fields(&out.config, b.id.as_str())["ua"],
                 json!({ "expr": "(20 + 5) / 4" })
             );
         }
@@ -468,7 +472,7 @@ mod link_params {
     fn defaults_to_false_literal_segment_copies() {
         let out = split(&pressure_line(), "main", 3);
         for b in &out.config.branches {
-            let c = component_fields(&out.config, &b.id);
+            let c = component_fields(&out.config, b.id.as_str());
             for field in ["length", "diameter", "roughness"] {
                 assert!(c[field].is_number(), "{} {field}", b.id);
             }
@@ -725,7 +729,7 @@ mod downstream_node_attachments {
         assert_eq!(conductor_by_id(got, "c1").to, "J");
         // …and none of the new nodes picked up a stray attachment.
         for b in &got.branches {
-            if b.id == "main" || b.id.starts_with("main_seg") {
+            if b.id == "main" || b.id.as_str().starts_with("main_seg") {
                 continue;
             }
             assert!(b.from != "m1" && b.from != "m2");

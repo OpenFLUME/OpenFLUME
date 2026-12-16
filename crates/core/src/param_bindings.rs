@@ -654,7 +654,7 @@ fn pipe_fields(c: &BranchComponent) -> Option<(&Param, &Param, &Param, Option<&P
 }
 
 fn pipe_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
-    let id = &b.id;
+    let id = b.id.as_str();
     let Some((length, diameter, roughness, elevation)) = pipe_fields(&b.component) else {
         return Err(eval_err(type_mismatch_text("pipe", id, b.component.kind())));
     };
@@ -708,7 +708,7 @@ fn pipe_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
 }
 
 fn heated_pipe_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
-    let id = &b.id;
+    let id = b.id.as_str();
     let BranchComponent::HeatedPipe {
         ua,
         wall_temperature,
@@ -742,7 +742,7 @@ fn heated_pipe_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionE
 }
 
 fn bend_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
-    let id = &b.id;
+    let id = b.id.as_str();
     let BranchComponent::Bend {
         diameter,
         angle,
@@ -788,7 +788,7 @@ fn bend_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
 /// `branch('id')`: statically STORED numeric component properties only.
 fn branch_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
     let bindable = b.component.kind().bindable_fields();
-    let id = &b.id;
+    let id = b.id.as_str();
     let mut v = ViewBuilder::new();
     for (key, value) in b.component.stored_fields() {
         match value {
@@ -830,7 +830,7 @@ fn position_view(
 }
 
 fn node_getters(ctx: &Ctx, n: &FluidNode) -> ViewBuilder {
-    let id = &n.id;
+    let id = n.id.as_str();
     let mut v = ViewBuilder::new();
     for (key, p) in [
         ("pressure", &n.pressure),
@@ -879,7 +879,7 @@ fn node_getters(ctx: &Ctx, n: &FluidNode) -> ViewBuilder {
 }
 
 fn conductor_getters(ctx: &Ctx, c: &Conductor) -> ViewBuilder {
-    let id = &c.id;
+    let id = c.id.as_str();
     let field = |name: &str, literal: Option<&Param>| {
         ctx.field(
             conductor_path(id, name),
@@ -957,7 +957,7 @@ fn correlation_param<'a>(corr: &'a Correlation, name: &str) -> Option<&'a Param>
 }
 
 fn solid_getters(ctx: &Ctx, s: &SolidNode) -> ViewBuilder {
-    let id = &s.id;
+    let id = s.id.as_str();
     let mut v = ViewBuilder::new();
     v.num(
         "temperature",

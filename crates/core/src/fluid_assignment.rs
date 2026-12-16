@@ -25,15 +25,17 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::fluids::PropertyBackend;
-use crate::schema::{FluidModelKind, FluidNode, FluidParamValue, FluidSpec, NetworkConfig};
+use crate::schema::{
+    BranchId, FluidModelKind, FluidNode, FluidParamValue, FluidSpec, NetworkConfig, NodeId,
+};
 
 /// A lookup used an id outside the network.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FluidAssignmentError {
     #[error("FluidAssignment: unknown node \"{0}\"")]
-    UnknownNode(String),
+    UnknownNode(NodeId),
     #[error("FluidAssignment: unknown branch \"{0}\"")]
-    UnknownBranch(String),
+    UnknownBranch(BranchId),
 }
 
 /// Optional per-node / per-branch maps for multi-fluid networks.
@@ -42,9 +44,9 @@ pub struct FluidAssignmentMaps<M> {
     /// Named fluid models keyed by `config.fluids` name.
     pub named: HashMap<String, M>,
     /// nodeId → named fluid key (absent → default).
-    pub node_fluid: HashMap<String, String>,
+    pub node_fluid: HashMap<NodeId, String>,
     /// branchId → from-node id (used to resolve branch fluid).
-    pub branch_from: HashMap<String, String>,
+    pub branch_from: HashMap<BranchId, NodeId>,
 }
 
 impl<M> Default for FluidAssignmentMaps<M> {
@@ -61,8 +63,8 @@ impl<M> Default for FluidAssignmentMaps<M> {
 #[derive(Debug, Clone)]
 pub struct FluidAssignment<M> {
     fluid: M,
-    node_ids: HashSet<String>,
-    branch_ids: HashSet<String>,
+    node_ids: HashSet<NodeId>,
+    branch_ids: HashSet<BranchId>,
     maps: Option<FluidAssignmentMaps<M>>,
 }
 
@@ -79,8 +81,8 @@ pub fn create_fluid_assignment<M, N, B, S1, S2>(
 where
     N: IntoIterator<Item = S1>,
     B: IntoIterator<Item = S2>,
-    S1: Into<String>,
-    S2: Into<String>,
+    S1: Into<NodeId>,
+    S2: Into<BranchId>,
 {
     FluidAssignment {
         fluid,
@@ -110,7 +112,7 @@ impl<M> FluidAssignment<M> {
     /// Fluid serving the given fluid node.
     pub fn node(&self, id: &str) -> Result<&M, FluidAssignmentError> {
         if !self.node_ids.contains(id) {
-            return Err(FluidAssignmentError::UnknownNode(id.to_string()));
+            return Err(FluidAssignmentError::UnknownNode(id.into()));
         }
         Ok(self.fluid_for_node(id))
     }
@@ -132,12 +134,12 @@ impl<M> FluidAssignment<M> {
     /// Fluid serving the given branch.
     pub fn branch(&self, id: &str) -> Result<&M, FluidAssignmentError> {
         if !self.branch_ids.contains(id) {
-            return Err(FluidAssignmentError::UnknownBranch(id.to_string()));
+            return Err(FluidAssignmentError::UnknownBranch(id.into()));
         }
         if let Some(maps) = &self.maps
             && let Some(from) = maps.branch_from.get(id)
         {
-            return Ok(self.fluid_for_node(from));
+            return Ok(self.fluid_for_node(from.as_str()));
         }
         Ok(&self.fluid)
     }

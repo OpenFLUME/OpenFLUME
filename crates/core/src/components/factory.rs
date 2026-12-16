@@ -18,7 +18,8 @@ use super::BranchComponent;
 use super::registry::{ConstructEnv, construct_branch_component};
 use crate::closure_params::ResolvedClosureParams;
 use crate::schema::{
-    self, ComponentSourceFormat, NetworkConfig, ResolvedNetworkConfig, UserComponentLibraryEntry,
+    self, BranchId, ComponentSourceFormat, NetworkConfig, NodeId, ResolvedNetworkConfig,
+    UserComponentLibraryEntry,
 };
 use crate::usercode::sandbox::{
     UserCodeError, UserComponentDefinition, compile_inline_pressure_drop, compile_user_component,
@@ -27,15 +28,15 @@ use crate::usercode::sandbox::{
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum FactoryError {
     #[error("Branch {branch}: unknown componentLibrary entry \"{component}\"")]
-    UnknownLibraryEntry { branch: String, component: String },
+    UnknownLibraryEntry { branch: BranchId, component: String },
     #[error(transparent)]
     UserCode(#[from] UserCodeError),
 }
 
 pub struct BuiltBranch {
-    pub id: String,
-    pub from: String,
-    pub to: String,
+    pub id: BranchId,
+    pub from: NodeId,
+    pub to: NodeId,
     pub component: Box<dyn BranchComponent>,
     pub inertia: Option<bool>,
 }
@@ -110,7 +111,7 @@ pub fn build_branch_components(
     let user_definition = |name: &str| instantiate_user_definition(config, name);
     let mut out = Vec::with_capacity(config.branches.len());
     for b in &config.branches {
-        let env = ConstructEnv::new(&b.id, closure_params, &user_definition);
+        let env = ConstructEnv::new(b.id.as_str(), closure_params, &user_definition);
         let built = construct_branch_component(&b.component, &env)?;
         out.push(BuiltBranch {
             id: b.id.clone(),

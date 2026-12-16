@@ -214,7 +214,7 @@ mod fixed_step_3_segment_lh2_chilldown_line {
     fn initializes_warm_dry_walls_unwetted_at_t_0() {
         let res = &run().res;
         for i in 1..=N {
-            let h = &res.tt_wf.as_ref().unwrap()[&format!("conv{i}")];
+            let h = &res.tt_wf.as_ref().unwrap()[format!("conv{i}").as_str()];
             // 300 K wall ≫ T_wet ≈ 32.5 K: unlatched, fWet = 0.
             assert!(!h.rewet_latched[0]);
             assert_eq!(h.f_wet[0], 0.0);
@@ -230,7 +230,7 @@ mod fixed_step_3_segment_lh2_chilldown_line {
         let e_fluid = |k: usize| -> f64 {
             (1..=N)
                 .map(|i| {
-                    let nd = &res.nodes[&format!("f{i}")];
+                    let nd = &res.nodes[format!("f{i}").as_str()];
                     vol()
                         * (nd.density[k] * nd.properties.enthalpy.as_ref().unwrap()[k]
                             - nd.pressure[k])
@@ -242,7 +242,7 @@ mod fixed_step_3_segment_lh2_chilldown_line {
                 .map(|i| {
                     m_seg()
                         * CP_CU
-                        * res.solid_nodes.as_ref().unwrap()[&format!("s{i}")].temperature[k]
+                        * res.solid_nodes.as_ref().unwrap()[format!("s{i}").as_str()].temperature[k]
                 })
                 .sum()
         };
@@ -250,7 +250,7 @@ mod fixed_step_3_segment_lh2_chilldown_line {
         // Boundary enthalpy flux INTO the domain (upwind convention).
         let flux_into = |k: usize| -> f64 {
             let m0 = res.branches["pipe0"].mdot[k];
-            let m_n = res.branches[&format!("pipe{N}")].mdot[k];
+            let m_n = res.branches[format!("pipe{N}").as_str()].mdot[k];
             let in0 = m0
                 * if m0 >= 0.0 {
                     h_b("f0", k)
@@ -288,11 +288,11 @@ mod fixed_step_3_segment_lh2_chilldown_line {
         for i in 1..=N {
             // The wall has no conduction neighbours or heatInput: m·cp·ΔT = ∫Q dt
             // with the implicit (end-of-step) Q.
-            let heat = &res.conductors.as_ref().unwrap()[&format!("conv{i}")].heat_rate;
+            let heat = &res.conductors.as_ref().unwrap()[format!("conv{i}").as_str()].heat_rate;
             let q_int: f64 = (0..n_t - 1)
                 .map(|k| heat[k + 1] * (res.times[k + 1] - res.times[k]))
                 .sum();
-            let t = &res.solid_nodes.as_ref().unwrap()[&format!("s{i}")].temperature;
+            let t = &res.solid_nodes.as_ref().unwrap()[format!("s{i}").as_str()].temperature;
             let d_w = m_seg() * CP_CU * (t[n_t - 1] - t[0]);
             // TS measured ≤ 2.4e-3 (one-outer-iteration lag of the recorded h-map).
             assert!((d_w - q_int).abs() / d_w.abs().max(1.0) < 1e-2, "conv{i}");
@@ -304,7 +304,7 @@ mod fixed_step_3_segment_lh2_chilldown_line {
         let res = &run().res;
         let (mut t_set, mut t_half) = (Vec::new(), Vec::new());
         for i in 1..=N {
-            let h = &res.tt_wf.as_ref().unwrap()[&format!("conv{i}")];
+            let h = &res.tt_wf.as_ref().unwrap()[format!("conv{i}").as_str()];
             assert!(h.f_wet.iter().all(|f| (0.0..=1.0).contains(f)));
             let ts = first_time(&res.times, &h.rewet_latched, |v| v)
                 .unwrap_or_else(|| panic!("conv{i} latch never set"));
@@ -356,7 +356,7 @@ fn d_h_also_cools_the_wall_fronts_inlet_to_outlet_no_magnitude_claims() {
         .map(|i| {
             first_time(
                 &dh.times,
-                &dh.solid_nodes.as_ref().unwrap()[&format!("s{i}")].temperature,
+                &dh.solid_nodes.as_ref().unwrap()[format!("s{i}").as_str()].temperature,
                 |v| v <= 40.0,
             )
             .unwrap_or_else(|| panic!("s{i} never crossed 40 K"))
@@ -439,21 +439,21 @@ mod adaptive_run_with_rejected_trials {
         let n_t = res.times.len();
         let mut checked = 0;
         for (id, hist) in tt {
-            let (fid, wid) = (&fluid_node[id], &wall_node[id]);
+            let (fid, wid) = (&fluid_node[id.as_str()], &wall_node[id.as_str()]);
             for k in 0..n_t - 1 {
                 // L from the START-of-step accepted latches (frozen step semantics).
                 let zq_f = tt
                     .iter()
                     .filter(|(_, oh)| oh.rewet_latched[k])
-                    .map(|(oid, _)| z_of[oid])
+                    .map(|(oid, _)| z_of[oid.as_str()])
                     .fold(f64::NEG_INFINITY, f64::max);
-                let z = z_of[id];
+                let z = z_of[id.as_str()];
                 let l = if zq_f > f64::NEG_INFINITY {
                     z - zq_f
                 } else {
                     z
                 };
-                let nd = &res.nodes[fid];
+                let nd = &res.nodes[fid.as_str()];
                 let p = nd.pressure[k + 1];
                 let h_node = clamp_to_valid_ph_for(
                     &*fluid,
@@ -462,12 +462,12 @@ mod adaptive_run_with_rejected_trials {
                 )
                 .1;
                 let t_node = nd.temperature[k + 1];
-                let tw = res.solid_nodes.as_ref().unwrap()[wid].temperature[k + 1];
+                let tw = res.solid_nodes.as_ref().unwrap()[wid.as_str()].temperature[k + 1];
                 // Documented G convention: ½·Σ|ṁ| over attached branches / flow area.
                 let i: usize = fid[1..].parse().unwrap();
                 let g = (0.5
-                    * (res.branches[&format!("pipe{}", i - 1)].mdot[k + 1].abs()
-                        + res.branches[&format!("pipe{i}")].mdot[k + 1].abs()))
+                    * (res.branches[format!("pipe{}", i - 1).as_str()].mdot[k + 1].abs()
+                        + res.branches[format!("pipe{i}").as_str()].mdot[k + 1].abs()))
                     / a_fluid();
                 let dt = res.times[k + 1] - res.times[k];
                 let out = tt_wf_heat_flux(

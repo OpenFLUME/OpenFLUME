@@ -18,6 +18,7 @@ use indexmap::IndexMap;
 use crate::components::{FlowSource, Valve};
 use crate::js_compat::{js_max, js_min, js_number_to_string};
 use crate::logic_runtime::LogicRuntime;
+use crate::schema::{BranchId, NodeId};
 use crate::schema::{
     ControllerConfig, ControllerOutputTarget, ControllerSense, NetworkConfig, NodeQuantity,
     OutputLimits,
@@ -37,9 +38,9 @@ enum OutputKind {
 enum Target {
     Valve(usize),
     FlowSource(usize),
-    BoundaryPressure(String),
-    BoundaryTemperature(String),
-    HeatInput(String),
+    BoundaryPressure(NodeId),
+    BoundaryTemperature(NodeId),
+    HeatInput(NodeId),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -94,13 +95,22 @@ pub enum ControllerError {
     #[error("Controller {controller} produced a non-positive boundary temperature ({} K)", js_number_to_string(*.value))]
     NonPositiveBoundaryTemperature { controller: String, value: f64 },
     #[error("Controller {controller}: output target \"{target}\" is not a valve branch")]
-    OutputTargetNotValve { controller: String, target: String },
+    OutputTargetNotValve {
+        controller: String,
+        target: BranchId,
+    },
     #[error("Controller {controller}: output target \"{target}\" is not a flowSource branch")]
-    OutputTargetNotFlowSource { controller: String, target: String },
+    OutputTargetNotFlowSource {
+        controller: String,
+        target: BranchId,
+    },
     #[error("Controller {controller}: unknown sense node \"{node}\"")]
-    UnknownSenseNode { controller: String, node: String },
+    UnknownSenseNode { controller: String, node: NodeId },
     #[error("Controller {controller}: unknown sense branch \"{branch}\"")]
-    UnknownSenseBranch { controller: String, branch: String },
+    UnknownSenseBranch {
+        controller: String,
+        branch: BranchId,
+    },
     #[error(
         "Controllers \"{first}\" and \"{second}\" both write output target \"{target}\" (duplicate actuation targets are not supported)"
     )]

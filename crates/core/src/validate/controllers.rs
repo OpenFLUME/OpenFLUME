@@ -14,13 +14,14 @@ use crate::schema::{
     Branch, BranchComponent, ComponentKind, ControllerConfig, ControllerOutputTarget,
     ControllerSense, NodeKind, OutputLimits, ResolvedNetworkConfig, SolidKind, SolveMode,
 };
+use crate::schema::{BranchId, NodeId};
 
 /// Id sets built by the earlier validation sections.
 pub struct ControllerValidationIds<'a> {
-    pub node_ids: &'a HashSet<String>,
-    pub boundary_ids: &'a HashSet<String>,
-    pub branch_ids: &'a HashSet<String>,
-    pub all_node_ids: &'a HashSet<&'a str>,
+    pub node_ids: &'a HashSet<NodeId>,
+    pub boundary_ids: &'a HashSet<NodeId>,
+    pub branch_ids: &'a HashSet<BranchId>,
+    pub all_node_ids: &'a HashSet<&'a NodeId>,
 }
 
 pub fn validate_controllers(
@@ -153,7 +154,7 @@ pub fn validate_controllers(
                 }
             }
             ControllerOutputTarget::HeatInput { id } => {
-                if !all_node_ids.contains(id.as_str()) {
+                if !all_node_ids.contains(id) {
                     errors.push(ValidationIssue::ControllerOutputMissingNode {
                         id: cid.to_string(),
                         target: id.clone(),

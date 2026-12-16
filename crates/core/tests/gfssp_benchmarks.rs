@@ -162,7 +162,7 @@ mod benchmark_a {
         let q_cold = -last(&cond["c_cold_s0"].heat_rate);
         let q_hot = -last(&cond["c_s4_hot"].heat_rate);
         let q_conv: f64 = (0..5)
-            .map(|i| last(&cond[&format!("c_s{i}_air")].heat_rate))
+            .map(|i| last(&cond[format!("c_s{i}_air").as_str()].heat_rate))
             .sum();
         let imbalance = (q_hot - (q_cold + q_conv)).abs() / q_hot;
         println!(
@@ -199,7 +199,7 @@ mod benchmark_a {
         for i in 0..5 {
             let id = format!("s{i}");
             let tt = last(solid_t(res, &id));
-            let ts = st.solid_nodes.as_ref().unwrap()[&id].temperature;
+            let ts = st.solid_nodes.as_ref().unwrap()[id.as_str()].temperature;
             assert!((tt - ts).abs() / ts < 0.005, "{id}: {tt} vs {ts}");
         }
     }
@@ -286,8 +286,8 @@ mod benchmark_b {
             assert!(wall(i) >= wall(i + 1) - 0.01, "w{i}");
         }
         for i in 1..=5 {
-            let th = last(&res.nodes[&format!("h{i}")].temperature);
-            let tc = last(&res.nodes[&format!("c{i}")].temperature);
+            let th = last(&res.nodes[format!("h{i}").as_str()].temperature);
+            let tc = last(&res.nodes[format!("c{i}").as_str()].temperature);
             let tw = wall(i);
             assert!(tw >= f64::min(th, tc) - 0.01, "w{i}");
             assert!(tw <= f64::max(th, tc) + 0.01, "w{i}");
@@ -462,10 +462,13 @@ mod benchmark_c {
             let (tt, ts) = if id.starts_with('w') {
                 (
                     last(solid_t(res, &id)),
-                    st.solid_nodes.as_ref().unwrap()[&id].temperature,
+                    st.solid_nodes.as_ref().unwrap()[id.as_str()].temperature,
                 )
             } else {
-                (last(&res.nodes[&id].temperature), st.nodes[&id].temperature)
+                (
+                    last(&res.nodes[id.as_str()].temperature),
+                    st.nodes[id.as_str()].temperature,
+                )
             };
             assert!((tt - ts).abs() / ts < 0.005, "{id}: {tt} vs {ts}");
         }

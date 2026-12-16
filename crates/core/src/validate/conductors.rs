@@ -9,6 +9,7 @@ use super::expressions::check_expression;
 use super::issue::{EntityKind, ParamRule, ValidationIssue};
 use crate::fluid_assignment::resolve_fluid_spec;
 use crate::js_compat::js_number_to_string;
+use crate::schema::ConductorId;
 use crate::schema::{
     ConductionK, ConductorKind, ConductorType, CorrelationModel, FluidModelKind, FluidNode, Param,
     ResolvedNetworkConfig, SolidKind, SolidPropertySpec, SolveMode,
@@ -25,7 +26,7 @@ pub fn validate_conductors(
     topology: &TopologyModel,
 ) -> Vec<ValidationIssue> {
     let mut errors: Vec<ValidationIssue> = Vec::new();
-    let mut conductor_ids: HashSet<&str> = HashSet::new();
+    let mut conductor_ids: HashSet<&ConductorId> = HashSet::new();
     let transient = config.settings.mode == SolveMode::Transient;
 
     let mut first_node: HashMap<&str, &FluidNode> = HashMap::new();
@@ -38,7 +39,7 @@ pub fn validate_conductors(
         if !conductor_ids.insert(id) {
             errors.push(ValidationIssue::DuplicateId {
                 entity: EntityKind::Conductor,
-                id: id.clone(),
+                id: id.to_string(),
             });
         }
 

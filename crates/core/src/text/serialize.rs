@@ -113,7 +113,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
             format!("node:{id}"),
             format!(
                 "node {} {ty} @ ({}, {}) data: {}",
-                js_string(&id),
+                js_string(id.as_str()),
                 coord(x),
                 coord(y),
                 js_stringify(&Value::Object(data))
@@ -138,7 +138,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
             format!("solid:{}", solid.id),
             format!(
                 "solid {} {ty} @ ({}, {}) data: {}",
-                js_string(&solid.id),
+                js_string(solid.id.as_str()),
                 coord(x),
                 coord(y),
                 js_stringify(&Value::Object(data))
@@ -163,9 +163,9 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
             format!("branch:{}", branch.id),
             format!(
                 "branch {}: {} -> {} {ty} data: {}",
-                js_string(&branch.id),
-                js_string(&branch.from),
-                js_string(&branch.to),
+                js_string(branch.id.as_str()),
+                js_string(branch.from.as_str()),
+                js_string(branch.to.as_str()),
                 js_stringify(&Value::Object(data))
             ),
         );
@@ -191,9 +191,9 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
             format!("conductor:{}", conductor.id),
             format!(
                 "conductor {}: {} -> {} {kind} data: {}",
-                js_string(&conductor.id),
-                js_string(&conductor.from),
-                js_string(&conductor.to),
+                js_string(conductor.id.as_str()),
+                js_string(conductor.from.as_str()),
+                js_string(conductor.to.as_str()),
                 js_stringify(&Value::Object(data))
             ),
         );

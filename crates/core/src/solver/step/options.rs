@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::schema::{ClosureFluidState, Globalization, JacobianKind, SteadySolverKind};
 
+use crate::schema::NodeId;
 use crate::solver::energy_closure::EnergyClosure;
 use crate::solver::types::{SolverContext, StepState};
 
@@ -148,7 +149,7 @@ pub struct SolveStepResult {
     pub ptc_delta_tau: Option<f64>,
     pub ptc_shrinks: Option<u32>,
     /// Internal nodes whose reaction sub-step integration failed.
-    pub chemistry_failed: Vec<String>,
+    pub chemistry_failed: Vec<NodeId>,
     /// Last-resort property fallbacks during this step.
     pub property_fallbacks: u64,
     /// Steady solves: energy closure of the returned state

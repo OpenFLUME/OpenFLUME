@@ -196,14 +196,15 @@ fn chokes_within_the_upwind_schemes_documented_margin_monotone_to_a_supersonic_e
     // Static pressure falls monotonically chamber → exit.
     for i in 1..ZS.len() {
         assert!(
-            res.nodes[&station_id(i)].pressure < res.nodes[&station_id(i - 1)].pressure,
+            res.nodes[station_id(i).as_str()].pressure
+                < res.nodes[station_id(i - 1).as_str()].pressure,
             "{i}"
         );
     }
     let n2 = RealFluid::new("Nitrogen").unwrap();
     let mdot = res.branches["seg1"].mdot;
     let mach_at = |i: usize| {
-        let nd = &res.nodes[&station_id(i)];
+        let nd = &res.nodes[station_id(i).as_str()];
         let v = mdot / (nd.density * area_of(contour_d(ZS[i])));
         v / n2.speed_of_sound(nd.pressure, nd.temperature).unwrap()
     };
@@ -224,7 +225,8 @@ fn reaches_the_same_choked_root_from_a_flat_adversarial_seed() {
     assert!((mf - mr).abs() / mr < 1e-3, "{mf} vs {mr}");
     for i in 1..ZS.len() {
         assert!(
-            flat.nodes[&station_id(i)].pressure < flat.nodes[&station_id(i - 1)].pressure,
+            flat.nodes[station_id(i).as_str()].pressure
+                < flat.nodes[station_id(i - 1).as_str()].pressure,
             "{i}"
         );
     }
@@ -240,11 +242,11 @@ fn transports_stagnation_enthalpy_through_the_transonic_crossing() {
     let n2 = RealFluid::new("Nitrogen").unwrap();
     let mdot = res.branches["seg1"].mdot;
     let h_static = |i: usize| {
-        let nd = &res.nodes[&station_id(i)];
+        let nd = &res.nodes[station_id(i).as_str()];
         n2.enthalpy_pt(nd.pressure, nd.temperature).unwrap()
     };
     let h0 = |i: usize| {
-        let nd = &res.nodes[&station_id(i)];
+        let nd = &res.nodes[station_id(i).as_str()];
         let v = mdot / (nd.density * area_of(contour_d(ZS[i])));
         h_static(i) + 0.5 * v * v
     };

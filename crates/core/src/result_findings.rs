@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::js_compat::{js_number_to_string, js_round};
+use crate::schema::BranchId;
 use crate::schema::{NetworkConfig, NodeKind, SteadyResult, TransientResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,7 +107,7 @@ fn last_finite(values: &[f64]) -> Option<f64> {
 }
 
 /// Steady scalar, or the last finite sample of a transient history.
-fn branch_scalar(result: ResultRef<'_>, id: &str, field: Field) -> Option<f64> {
+fn branch_scalar(result: ResultRef<'_>, id: &BranchId, field: Field) -> Option<f64> {
     match result {
         ResultRef::Steady(r) => {
             let b = r.branches.get(id)?;
@@ -268,7 +269,7 @@ pub fn assess_result(
     let mut findings: Vec<ResultFinding> = Vec::new();
     let branches = &config.branches;
     let nodes = &config.nodes;
-    let at = |id: &str, field: Field| branch_scalar(result, id, field);
+    let at = |id: &BranchId, field: Field| branch_scalar(result, id, field);
     let label_of = |id: &str| -> String {
         match branches
             .iter()
@@ -428,7 +429,7 @@ pub fn assess_result(
             }
             if net.abs() / through > IMBALANCE_FRACTION {
                 worst.push(Imbalance {
-                    id: &node.id,
+                    id: node.id.as_str(),
                     net,
                     through,
                 });

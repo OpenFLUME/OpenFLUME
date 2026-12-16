@@ -8,6 +8,7 @@ use crate::fluids::MassFractions;
 use crate::js_compat::{js_max, js_min};
 use crate::stiff_ode::{Bdf1Options, integrate_bdf1};
 
+use crate::schema::NodeId;
 use crate::solver::types::{SolverContext, StepState};
 
 /// Species transport update (operator-split, once per outer iteration):
@@ -118,7 +119,7 @@ pub(super) fn run_chemistry_sub_step(
     ctx: &SolverContext,
     state: &mut StepState,
     dt: Option<f64>,
-) -> Vec<String> {
+) -> Vec<NodeId> {
     let mut failed = Vec::new();
     let (Some(dt), true, Some(reactions), Some(mix)) = (
         dt,

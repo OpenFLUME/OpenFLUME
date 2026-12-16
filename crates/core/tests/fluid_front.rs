@@ -13,6 +13,7 @@
 //! live real fluid.
 
 use openflume_core::math::DetMath;
+use openflume_core::schema::NodeId;
 
 mod support;
 
@@ -879,8 +880,8 @@ mod network {
         cfg.branches
             .iter()
             .map(|b| FluidFrontBranch {
-                from: &b.from,
-                to: &b.to,
+                from: b.from.as_str(),
+                to: b.to.as_str(),
             })
             .collect()
     }
@@ -966,7 +967,7 @@ mod network {
 
         // records per-node front histories aligned 1:1 with times, a(t=0)=0
         let ff = res.fluid_front.as_ref().unwrap();
-        let mut keys: Vec<&String> = ff.keys().collect();
+        let mut keys: Vec<&NodeId> = ff.keys().collect();
         keys.sort();
         assert_eq!(keys, ["f1", "f2", "f3"]);
         for h in ff.values() {
@@ -1055,22 +1056,22 @@ mod network {
         );
         for i in 1..=N {
             let c = format!("conv{i}");
-            assert_eq!(gc[&c].heat_transfer_coeff.as_ref().unwrap()[0], 0.0);
-            assert_eq!(gc[&c].heat_rate[0].abs(), 0.0);
-            assert!(uc[&c].heat_transfer_coeff.as_ref().unwrap()[0] > 0.0);
+            assert_eq!(gc[c.as_str()].heat_transfer_coeff.as_ref().unwrap()[0], 0.0);
+            assert_eq!(gc[c.as_str()].heat_rate[0].abs(), 0.0);
+            assert!(uc[c.as_str()].heat_transfer_coeff.as_ref().unwrap()[0] > 0.0);
             let s = format!("s{i}");
             // The gate is frozen within a step: walls are exactly 300 K at k = 1.
-            assert_eq!(gs[&s].temperature[1], 300.0);
-            assert!(us[&s].temperature[1] < 299.9);
+            assert_eq!(gs[s.as_str()].temperature[1], 300.0);
+            assert!(us[s.as_str()].temperature[1] < 299.9);
             // Once the front has arrived the gated line completes chilldown.
-            assert!(*gs[&s].temperature.last().unwrap() < 30.0);
+            assert!(*gs[s.as_str()].temperature.last().unwrap() < 30.0);
         }
 
         // front/wetting distinction: a arrives before any fWet motion/latch
         let tt = res.tt_wf.as_ref().unwrap();
         for i in 1..=N {
             let a_hist = fraction(&res, &format!("f{i}"));
-            let h = &tt[&format!("conv{i}")];
+            let h = &tt[format!("conv{i}").as_str()];
             let t_a = first_crossing(&res.times, a_hist, 0.5).unwrap();
             let latch: Vec<f64> = h
                 .rewet_latched
@@ -1088,7 +1089,10 @@ mod network {
             }
             // a is not the equilibrium quality: the node is still vapor
             // (quality 1) at some point before the front half-crossing.
-            let q = res.nodes[&format!("f{i}")].quality.as_ref().unwrap();
+            let q = res.nodes[format!("f{i}").as_str()]
+                .quality
+                .as_ref()
+                .unwrap();
             let k_a = a_hist.iter().position(|v| *v > 0.5).unwrap();
             assert!(q[..k_a].contains(&1.0));
         }

@@ -16,6 +16,7 @@ use super::types::{
     ConductorEntry, ConductorKind, SolverContext, SolverError, SolverResult, StepState,
 };
 use crate::js_compat::{js_max, js_min, js_pow};
+use crate::schema::NodeId;
 
 pub const STEFAN_BOLTZMANN: f64 = 5.670374419e-8;
 
@@ -252,7 +253,7 @@ fn assemble(
 /// Result of [`probe_thermal_subsystem`].
 #[derive(Debug, Clone)]
 pub struct ThermalProbe {
-    pub ids: Vec<String>,
+    pub ids: Vec<NodeId>,
     pub f: Vec<f64>,
     pub j: Matrix,
 }

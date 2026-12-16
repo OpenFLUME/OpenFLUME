@@ -202,9 +202,9 @@ impl CorrelationConductor {
                 area,
                 correlation,
             } => Some(CorrelationConductor {
-                id: c.id.clone(),
-                from: c.from.clone(),
-                to: c.to.clone(),
+                id: c.id.to_string(),
+                from: c.from.to_string(),
+                to: c.to.to_string(),
                 h: h.resolved(),
                 area: area.resolved(),
                 correlation: correlation

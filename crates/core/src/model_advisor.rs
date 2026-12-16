@@ -31,6 +31,7 @@ use crate::fluids::{
     fluid_has_viscosity_model, is_curated_real_fluid,
 };
 use crate::js_compat::{js_max, js_number_to_string};
+use crate::schema::NodeId;
 use crate::schema::{
     AdaptiveSettings, BranchComponent, ConductorType, FluidModelKind, FluidPreset, FluidSpec,
     NetworkConfig, NodeKind, Pair, Settings, SolveMode, TimeStepping,
@@ -526,7 +527,7 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
                     .iter()
                     .map(|n| ReadinessTarget {
                         kind: ReadinessTargetKind::Node,
-                        id: n.id.clone(),
+                        id: n.id.to_string(),
                     })
                     .collect()
             }),
@@ -535,7 +536,7 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
 
     // 3. Everything connected (no orphan elements).
     if element_count > 0 {
-        let mut touched: HashSet<&str> = HashSet::new();
+        let mut touched: HashSet<&NodeId> = HashSet::new();
         for b in branches {
             touched.insert(&b.from);
             touched.insert(&b.to);
@@ -544,14 +545,8 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
             touched.insert(&c.from);
             touched.insert(&c.to);
         }
-        let orphan_nodes: Vec<_> = nodes
-            .iter()
-            .filter(|n| !touched.contains(n.id.as_str()))
-            .collect();
-        let orphan_solids: Vec<_> = solids
-            .iter()
-            .filter(|n| !touched.contains(n.id.as_str()))
-            .collect();
+        let orphan_nodes: Vec<_> = nodes.iter().filter(|n| !touched.contains(&n.id)).collect();
+        let orphan_solids: Vec<_> = solids.iter().filter(|n| !touched.contains(&n.id)).collect();
         let orphans = orphan_nodes.len() + orphan_solids.len();
         checks.push(check(
             "connectivity",
@@ -574,11 +569,11 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
                     .iter()
                     .map(|n| ReadinessTarget {
                         kind: ReadinessTargetKind::Node,
-                        id: n.id.clone(),
+                        id: n.id.to_string(),
                     })
                     .chain(orphan_solids.iter().map(|n| ReadinessTarget {
                         kind: ReadinessTargetKind::SolidNode,
-                        id: n.id.clone(),
+                        id: n.id.to_string(),
                     }))
                     .collect()
             }),
@@ -796,7 +791,7 @@ pub fn transport_model_warnings(config: &NetworkConfig) -> Vec<TransportWarning>
                     .filter(|b| node_ids.contains(&b.from.as_str()))
                     .map(|b| ReadinessTarget {
                         kind: ReadinessTargetKind::Branch,
-                        id: b.id.clone(),
+                        id: b.id.to_string(),
                     }),
             );
             let n = node_ids.len();

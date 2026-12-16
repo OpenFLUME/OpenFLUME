@@ -354,7 +354,7 @@ mod cryo_golden {
             assert_eq!(seg.to, format!("n{i}"), "seg{i}.to");
             let conv = conductor_by_id(got, &format!("conv{i}"));
             assert_eq!(
-                (conv.from.clone(), conv.to.clone()),
+                (conv.from.to_string(), conv.to.to_string()),
                 (format!("wall{i}"), format!("n{i}")),
                 "conv{i}"
             );
@@ -1601,7 +1601,7 @@ mod multi_node_unit {
             .config
             .branches
             .iter()
-            .map(|b| (b.id.clone(), b.from.clone(), b.to.clone()))
+            .map(|b| (b.id.to_string(), b.from.to_string(), b.to.to_string()))
             .collect();
         let want = [
             ("seg1", "a", "n1"),

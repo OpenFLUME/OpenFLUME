@@ -203,7 +203,10 @@ fn spacecraft_radiator_panel_ammonia_loop_heat_pipe_steady_converges_and_invaria
     let mut same: Vec<String> = vec!["evapCore".into(), "vaporLine".into(), "liquidLine".into()];
     same.extend((1..=15).map(|i| format!("p{i}")));
     for b in &same {
-        assert!((res.branches[b].mdot - mdot).abs() / mdot < 1e-6, "{b}");
+        assert!(
+            (res.branches[b.as_str()].mdot - mdot).abs() / mdot < 1e-6,
+            "{b}"
+        );
     }
     // Circulation is evaporation-limited: the wick passes only what the applied
     // heat can boil, ~Q/h_fg (what separates a heat pipe from a pumped loop).
@@ -251,7 +254,7 @@ fn spacecraft_radiator_panel_ammonia_loop_heat_pipe_steady_converges_and_invaria
     assert!(close(q_evap, q_applied, 0), "{q_evap}");
     let mut q_rad = 0.0;
     for (cid, c) in conductors {
-        if cid.starts_with("rad") {
+        if cid.as_str().starts_with("rad") {
             assert!(c.heat_rate > 0.0, "{cid}");
             q_rad += c.heat_rate;
         }
@@ -394,7 +397,7 @@ fn cryogenic_line_cooldown_transient_converges_and_invariants_hold() {
             .map_or(f64::INFINITY, |i| res.times[i])
     };
     for i in 1..=20 {
-        let ts = &solids[&format!("wall{i}")].temperature;
+        let ts = &solids[format!("wall{i}").as_str()].temperature;
         assert_eq!(ts[0], 300.0);
         assert!(*ts.last().unwrap() < 300.0, "wall{i}");
     }

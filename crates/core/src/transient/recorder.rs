@@ -20,6 +20,7 @@ use crate::schema::{
     NodeWetnessHistory, SolidTransientResult, TransientBranchResult, TransientNodeResult,
     TransientResult, TtWfConductorHistory, TtWfRegime,
 };
+use crate::schema::{BranchId, ConductorId, NodeId};
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
 use crate::solver::derived_properties::{
     BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
@@ -140,10 +141,10 @@ fn append_junction(h: &mut JunctionSummaryHistory, s: &JunctionSummary) {
 #[derive(Debug, Clone)]
 pub struct Accumulators {
     pub times: Vec<f64>,
-    pub nodes: IndexMap<String, TransientNodeResult>,
-    pub branches: IndexMap<String, TransientBranchResult>,
-    pub solids: IndexMap<String, SolidTransientResult>,
-    pub conductors: IndexMap<String, ConductorTransientResult>,
+    pub nodes: IndexMap<NodeId, TransientNodeResult>,
+    pub branches: IndexMap<BranchId, TransientBranchResult>,
+    pub solids: IndexMap<NodeId, SolidTransientResult>,
+    pub conductors: IndexMap<ConductorId, ConductorTransientResult>,
     pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
 }
 
@@ -342,8 +343,8 @@ fn sl_gen<T: Clone>(v: &[T], n: usize) -> Vec<T> {
 /// TT-WF / fluid-front / capillary histories.
 #[derive(Debug, Clone, Default)]
 pub struct HistoryRecorders {
-    tt_wf: IndexMap<String, TtWfConductorHistory>,
-    fluid_front: IndexMap<String, FluidFrontNodeHistory>,
+    tt_wf: IndexMap<ConductorId, TtWfConductorHistory>,
+    fluid_front: IndexMap<NodeId, FluidFrontNodeHistory>,
     capillary: Option<CapillaryHistory>,
     capillary_times: Vec<f64>,
 }
@@ -362,14 +363,14 @@ impl HistoryRecorders {
     pub fn record_tt_wf(&mut self, snap: Option<IndexMap<String, TtWfStepSnapshot>>) {
         let Some(snap) = snap else { return };
         for (id, s) in snap {
-            let h = self
-                .tt_wf
-                .entry(id)
-                .or_insert_with(|| TtWfConductorHistory {
-                    f_wet: Vec::new(),
-                    rewet_latched: Vec::new(),
-                    regime: Vec::new(),
-                });
+            let h =
+                self.tt_wf
+                    .entry(ConductorId::from(id))
+                    .or_insert_with(|| TtWfConductorHistory {
+                        f_wet: Vec::new(),
+                        rewet_latched: Vec::new(),
+                        regime: Vec::new(),
+                    });
             h.f_wet.push(s.f_wet);
             h.rewet_latched.push(s.rewet_latched);
             h.regime.push(regime(s.regime));
@@ -380,7 +381,7 @@ impl HistoryRecorders {
         let Some(snap) = snap else { return };
         for (id, a) in snap {
             self.fluid_front
-                .entry(id)
+                .entry(NodeId::from(id))
                 .or_insert_with(|| FluidFrontNodeHistory {
                     fraction: Vec::new(),
                 })
@@ -477,11 +478,11 @@ impl HistoryRecorders {
         })
     }
 
-    pub fn tt_wf_result(&self) -> Option<IndexMap<String, TtWfConductorHistory>> {
+    pub fn tt_wf_result(&self) -> Option<IndexMap<ConductorId, TtWfConductorHistory>> {
         (!self.tt_wf.is_empty()).then(|| self.tt_wf.clone())
     }
 
-    pub fn fluid_front_result(&self) -> Option<IndexMap<String, FluidFrontNodeHistory>> {
+    pub fn fluid_front_result(&self) -> Option<IndexMap<NodeId, FluidFrontNodeHistory>> {
         (!self.fluid_front.is_empty()).then(|| self.fluid_front.clone())
     }
 }

@@ -7,6 +7,7 @@
 mod support;
 
 use openflume_core::config::decode_network_config;
+use openflume_core::schema::{BranchId, NodeId};
 use openflume_core::text::{parse_text, serialize_text};
 use openflume_core::validate::validate_network;
 use serde_json::{Value, json};
@@ -119,26 +120,38 @@ mod groups_solver_equivalence {
         let close =
             |a: f64, b: f64, what: &str| assert!((a - b).abs() < 5e-13, "{what}: {a} vs {b}");
 
-        let mut fn_ids: Vec<&String> = f.nodes.keys().collect();
-        let mut gn_ids: Vec<&String> = g.nodes.keys().collect();
+        let mut fn_ids: Vec<&NodeId> = f.nodes.keys().collect();
+        let mut gn_ids: Vec<&NodeId> = g.nodes.keys().collect();
         fn_ids.sort();
         gn_ids.sort();
         assert_eq!(gn_ids, fn_ids);
         for id in fn_ids {
-            close(g.nodes[id].pressure, f.nodes[id].pressure, id);
-            close(g.nodes[id].temperature, f.nodes[id].temperature, id);
-            close(g.nodes[id].density, f.nodes[id].density, id);
+            close(g.nodes[id].pressure, f.nodes[id].pressure, id.as_str());
+            close(
+                g.nodes[id].temperature,
+                f.nodes[id].temperature,
+                id.as_str(),
+            );
+            close(g.nodes[id].density, f.nodes[id].density, id.as_str());
         }
-        let mut fb: Vec<&String> = f.branches.keys().collect();
-        let mut gb: Vec<&String> = g.branches.keys().collect();
+        let mut fb: Vec<&BranchId> = f.branches.keys().collect();
+        let mut gb: Vec<&BranchId> = g.branches.keys().collect();
         fb.sort();
         gb.sort();
         assert_eq!(gb, fb);
         for id in fb {
-            close(g.branches[id].mdot, f.branches[id].mdot, id);
-            close(g.branches[id].velocity, f.branches[id].velocity, id);
-            close(g.branches[id].d_p, f.branches[id].d_p, id);
-            close(g.branches[id].reynolds, f.branches[id].reynolds, id);
+            close(g.branches[id].mdot, f.branches[id].mdot, id.as_str());
+            close(
+                g.branches[id].velocity,
+                f.branches[id].velocity,
+                id.as_str(),
+            );
+            close(g.branches[id].d_p, f.branches[id].d_p, id.as_str());
+            close(
+                g.branches[id].reynolds,
+                f.branches[id].reynolds,
+                id.as_str(),
+            );
         }
     }
 }

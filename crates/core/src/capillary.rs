@@ -54,6 +54,7 @@ use crate::schema::{
     Branch, BranchComponent, CapillaryBranchState, CapillaryChannelStatus, CapillaryEvent,
     CapillaryEventKind, CapillarySnapshot, ChannelEnd, FluidNode, NodeWetness,
 };
+use crate::schema::{BranchId, NodeId};
 use crate::solver::pressure_drop::component_pressure_drop;
 use crate::solver::types::{MomentumClosure, SolverBranch, SolverContext, StepState};
 
@@ -61,9 +62,9 @@ use crate::solver::types::{MomentumClosure, SolverBranch, SolverContext, StepSta
 /// `initiallyWet` when given; otherwise a node is dry exactly when every
 /// branch touching it is a capillaryChannel.  Nodes no capillary channel
 /// touches are absent.  Ordered like `nodes` (the TS map insertion order).
-pub fn initial_node_wetness(nodes: &[FluidNode], branches: &[Branch]) -> IndexMap<String, bool> {
-    let mut touches_ordinary: HashSet<&str> = HashSet::new();
-    let mut touches_capillary: HashSet<&str> = HashSet::new();
+pub fn initial_node_wetness(nodes: &[FluidNode], branches: &[Branch]) -> IndexMap<NodeId, bool> {
+    let mut touches_ordinary: HashSet<&NodeId> = HashSet::new();
+    let mut touches_capillary: HashSet<&NodeId> = HashSet::new();
     for b in branches {
         let set = if matches!(b.component, BranchComponent::CapillaryChannel { .. }) {
             &mut touches_capillary
@@ -75,13 +76,13 @@ pub fn initial_node_wetness(nodes: &[FluidNode], branches: &[Branch]) -> IndexMa
     }
     let mut wet = IndexMap::new();
     for n in nodes {
-        if !touches_capillary.contains(n.id.as_str()) {
+        if !touches_capillary.contains(&n.id) {
             continue;
         }
         wet.insert(
             n.id.clone(),
             n.initially_wet
-                .unwrap_or_else(|| touches_ordinary.contains(n.id.as_str())),
+                .unwrap_or_else(|| touches_ordinary.contains(&n.id)),
         );
     }
     wet
@@ -91,9 +92,9 @@ pub fn initial_node_wetness(nodes: &[FluidNode], branches: &[Branch]) -> IndexMa
 struct CapBranch {
     /// Index into the solver's branch arrays (StepState.mdots).
     j: usize,
-    id: String,
-    from: String,
-    to: String,
+    id: BranchId,
+    from: NodeId,
+    to: NodeId,
 }
 
 /// Target meniscus travel per RK4 sub-step, as a fraction of L.
@@ -161,7 +162,7 @@ fn side_of(end_is_from: bool) -> FillSide {
 #[derive(Debug, Clone)]
 pub struct CapillaryNetworkSnapshot {
     channels: Vec<(f64, FillSide, CapillaryChannelStatus)>,
-    wet: Vec<(String, bool)>,
+    wet: Vec<(NodeId, bool)>,
     events: usize,
 }
 
@@ -169,15 +170,15 @@ pub struct CapillaryNetworkSnapshot {
 pub struct CapillaryNetwork {
     channels: Vec<CapBranch>,
     /// Wetness of every node touched by a capillary channel.
-    pub wet: IndexMap<String, bool>,
+    pub wet: IndexMap<NodeId, bool>,
     /// Event log (time-ordered).
     pub events: Vec<CapillaryEvent>,
-    incident: HashMap<String, Vec<usize>>,
+    incident: HashMap<NodeId, Vec<usize>>,
 }
 
 struct WetRequest {
-    node: String,
-    branch: String,
+    node: NodeId,
+    branch: BranchId,
     time: Option<f64>,
 }
 
@@ -196,7 +197,7 @@ impl CapillaryNetwork {
                 });
             }
         }
-        let mut incident: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut incident: HashMap<NodeId, Vec<usize>> = HashMap::new();
         for (k, cb) in channels.iter().enumerate() {
             for n in [&cb.from, &cb.to] {
                 incident.entry(n.clone()).or_default().push(k);
@@ -252,7 +253,7 @@ impl CapillaryNetwork {
             }
         }
         // Dry channels starting at an initially wet node.
-        let wet_nodes: Vec<String> = self
+        let wet_nodes: Vec<NodeId> = self
             .wet
             .iter()
             .filter(|(_, w)| **w)
@@ -288,16 +289,16 @@ impl CapillaryNetwork {
             } else {
                 ChannelEnd::From
             };
-            let wi = node_index[wet_end.as_str()];
-            let p_from = state.node_p[node_index[cb.from.as_str()]];
-            let p_to = state.node_p[node_index[cb.to.as_str()]];
+            let wi = node_index[wet_end];
+            let p_from = state.node_p[node_index[&cb.from]];
+            let p_to = state.node_p[node_index[&cb.to]];
             let rho = state.node_rho[wi];
             let dp_wet = dir * (p_from - p_to);
-            let ev = |time: f64, kind, node: &str| CapillaryEvent {
+            let ev = |time: f64, kind, node: &NodeId| CapillaryEvent {
                 time,
                 kind,
                 branch: cb.id.clone(),
-                node: node.to_string(),
+                node: node.clone(),
             };
             match c.status {
                 CapillaryChannelStatus::Filling => {
@@ -401,7 +402,7 @@ impl CapillaryNetwork {
         state: &StepState,
         dt: f64,
         t: f64,
-    ) -> HashMap<String, f64> {
+    ) -> HashMap<BranchId, f64> {
         let mut out = HashMap::new();
         let filling: Vec<&CapBranch> = self
             .channels
@@ -412,7 +413,7 @@ impl CapillaryNetwork {
             return out;
         }
         let n = ctx.n_int;
-        let idx = |id: &str| ctx.internal_index(id);
+        let idx = |id: &NodeId| ctx.internal_index(id);
         if filling
             .iter()
             .all(|cb| idx(&cb.from).is_none() && idx(&cb.to).is_none())
@@ -505,11 +506,11 @@ impl CapillaryNetwork {
         }
     }
 
-    fn on_node_wetted(&mut self, branches: &mut [SolverBranch], node: &str, t: f64) {
+    fn on_node_wetted(&mut self, branches: &mut [SolverBranch], node: &NodeId, t: f64) {
         let list = self.incident.get(node).cloned().unwrap_or_default();
         for k in list {
             let cb = self.channels[k].clone();
-            let here_from = cb.from == node;
+            let here_from = cb.from == *node;
             let here = side_of(here_from);
             let other = if here_from { &cb.to } else { &cb.from };
             let other_wet = self.wet.get(other).copied().unwrap_or(false);
@@ -555,12 +556,12 @@ impl CapillaryNetwork {
         }
     }
 
-    fn log(&mut self, time: f64, kind: CapillaryEventKind, branch: &str, node: &str) {
+    fn log(&mut self, time: f64, kind: CapillaryEventKind, branch: &BranchId, node: &NodeId) {
         self.events.push(CapillaryEvent {
             time,
             kind,
-            branch: branch.to_string(),
-            node: node.to_string(),
+            branch: branch.clone(),
+            node: node.clone(),
         });
     }
 
