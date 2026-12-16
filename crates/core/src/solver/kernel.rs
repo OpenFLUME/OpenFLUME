@@ -663,7 +663,10 @@ impl NewtonKernel {
             }
             self.u_prev = Some(v);
         }
-        Ok(self.u_prev.as_ref().unwrap()[internal])
+        Ok(self
+            .u_prev
+            .as_ref()
+            .expect("u_prev was filled above when it was empty")[internal])
     }
 
     // ── the residual ─────────────────────────────────────────────────────
@@ -2177,13 +2180,13 @@ pub fn probe_jacobians(
             let dof = &kernel.dof;
             let mut xv = vec![0.0; dof.n_var];
             for &node in &ctx.internal_nodes {
-                xv[dof.pressure_col(node).unwrap()] = state.node_p[node];
+                xv[dof.internal_pressure_col(node)] = state.node_p[node];
             }
             for j in 0..ctx.n_branch {
                 xv[dof.mdot_col(j)] = state.mdots[j];
             }
             for &node in &dof.energy_nodes {
-                xv[dof.energy_col(node).unwrap()] = if dof.energy_kind(node) == EnergyKind::H {
+                xv[dof.energy_col_of(node)] = if dof.energy_kind(node) == EnergyKind::H {
                     match state.h(node) {
                         Some(h) => h,
                         None => ctx.node_fluid[node]

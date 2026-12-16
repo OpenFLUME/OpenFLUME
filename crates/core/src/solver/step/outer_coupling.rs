@@ -83,7 +83,7 @@ impl OuterLoop<'_> {
         };
         for i in 0..n_int {
             let node = ctx.internal_nodes[i];
-            let p_curr = self.x[self.kernel.dof.pressure_col(node).unwrap()];
+            let p_curr = self.x[self.kernel.dof.internal_pressure_col(node)];
             match self.update_node_energy(ctx, state, node, p_curr, old_t[node])? {
                 EnergyDelta::Enthalpy(d) => deltas.max_delta_h = js_max(deltas.max_delta_h, d),
                 EnergyDelta::Temperature(d) => deltas.max_delta_t = js_max(deltas.max_delta_t, d),
@@ -112,7 +112,7 @@ impl OuterLoop<'_> {
         let fluid = &ctx.node_fluid[node];
         if self.cfg.use_coupled_h || self.cfg.use_extended_system {
             // h was solved in the inner Newton — publish it directly.
-            let h_curr = self.x[self.kernel.dof.energy_col(node).unwrap()];
+            let h_curr = self.x[self.kernel.dof.energy_col_of(node)];
             if fluid.capabilities().enthalpy_state {
                 Ok(EnergyDelta::Enthalpy(sync_extended_node(
                     ctx, state, node, p_curr, h_curr,
@@ -242,7 +242,7 @@ impl OuterLoop<'_> {
             for &node in &self.kernel.dof.energy_nodes {
                 let named = ctx.nodes[node].config.fluid.as_deref();
                 if named.is_some_and(|n| lag.swapped.iter().any(|s| s == n)) {
-                    self.x[self.kernel.dof.energy_col(node).unwrap()] = state.h_or_nan(node);
+                    self.x[self.kernel.dof.energy_col_of(node)] = state.h_or_nan(node);
                 }
             }
         }

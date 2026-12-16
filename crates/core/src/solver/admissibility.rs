@@ -219,8 +219,10 @@ pub fn audit_second_law(
             TOL_BASE_R
         }) * r;
 
-        let a_don = area_at(ctx, j, donor).unwrap();
-        let a_dwn = area_at(ctx, j, dwn).unwrap();
+        // Always present: branches without a flow area were skipped above.
+        let (Some(a_don), Some(a_dwn)) = (area_at(ctx, j, donor), area_at(ctx, j, dwn)) else {
+            continue;
+        };
         let rho_don = state.node_rho[donor];
         let rho_dwn = state.node_rho[dwn];
         let mach_donor = mdot.abs() / (rho_don * a_don * (gamma * r * t_don).sqrt());

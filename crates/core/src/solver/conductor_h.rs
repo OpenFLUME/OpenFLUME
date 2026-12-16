@@ -201,10 +201,10 @@ pub fn compute_conductor_h_map(
         let ConductorKind::Convection { .. } = cond.kind else {
             continue;
         };
-        let cc = cond
-            .correlation_conductor
-            .as_ref()
-            .expect("convection conductor has a correlation view");
+        let cc = cond.correlation_conductor.as_ref().expect(
+            "convection conductor has a correlation view (set for every Convection \
+conductor by context build)",
+        );
         let prev_h = prev_map.and_then(|m| m[k]);
         map[k] = Some(evaluate_convection_h(
             cc,

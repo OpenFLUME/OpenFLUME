@@ -168,7 +168,7 @@ pub(super) fn seed_node_enthalpies(ctx: &SolverContext, state: &mut StepState) -
 pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &DofMap) -> Vec<f64> {
     let mut x = vec![0.0; dof.n_var];
     for &node in &ctx.internal_nodes {
-        x[dof.pressure_col(node).unwrap()] = state.node_p[node];
+        x[dof.internal_pressure_col(node)] = state.node_p[node];
     }
     for j in 0..ctx.n_branch {
         x[dof.mdot_col(j)] = state.mdots[j];
@@ -252,10 +252,10 @@ pub(super) fn seed_coupled_enthalpies(
         let f = &ctx.node_fluid[node];
         let (_, ch) = clamp_to_valid_ph_for(
             &**f,
-            x[dof.pressure_col(node).unwrap()],
+            x[dof.internal_pressure_col(node)],
             state.h_or_nan(node),
         );
-        x[dof.energy_col(node).unwrap()] = ch;
+        x[dof.energy_col_of(node)] = ch;
     }
 }
 
@@ -292,8 +292,8 @@ pub(super) fn seed_extended_enthalpies(
         let dt_local = cfg.dt.unwrap_or(0.0);
         let rhs = m_prev * u_prev + dt_local * q;
         let h_guess = rhs / m_prev + p_prev / ph_prev.rho;
-        let (_, ch) = clamp_to_valid_ph_for(&**fluid, x[dof.pressure_col(node).unwrap()], h_guess);
-        x[dof.energy_col(node).unwrap()] = ch;
+        let (_, ch) = clamp_to_valid_ph_for(&**fluid, x[dof.internal_pressure_col(node)], h_guess);
+        x[dof.energy_col_of(node)] = ch;
     }
     Ok(())
 }
@@ -315,7 +315,7 @@ pub(super) fn apply_energy_warm_start(
         }
         let (_, ch) = clamp_to_valid_ph_for(
             &*ctx.node_fluid[node],
-            x[dof.pressure_col(node).unwrap()],
+            x[dof.internal_pressure_col(node)],
             h,
         );
         x[col] = ch;

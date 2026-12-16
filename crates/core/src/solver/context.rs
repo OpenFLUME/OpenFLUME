@@ -240,15 +240,14 @@ struct SpeciesSetup {
 
 /// Species names and, for an ideal-gas network, the mixture model.
 fn build_species(config: &NetworkConfig) -> SolverResult<SpeciesSetup> {
-    let has_species = config.species.as_ref().is_some_and(|s| !s.names.is_empty());
-    let species_names: Vec<String> = if has_species {
-        config.species.as_ref().unwrap().names.clone()
-    } else {
-        Vec::new()
-    };
+    // A network "has species" only when the declaration lists at least one.
+    let species = config.species.as_ref().filter(|s| !s.names.is_empty());
+    let has_species = species.is_some();
+    let species_names: Vec<String> = species.map(|s| s.names.clone()).unwrap_or_default();
     let mut mixture_fluid = None;
-    if has_species && config.fluid.model == FluidModelKind::IdealGas {
-        let sp = config.species.as_ref().unwrap();
+    if let Some(sp) = species
+        && config.fluid.model == FluidModelKind::IdealGas
+    {
         let names: Vec<&str> = sp.names.iter().map(String::as_str).collect();
         mixture_fluid = Some(IdealGasMixture::new(
             &names,

@@ -253,7 +253,7 @@ impl Newton<'_> {
             if !gas {
                 continue;
             }
-            let c = self.kernel.dof.pressure_col(node).unwrap();
+            let c = self.kernel.dof.internal_pressure_col(node);
             let floor = (1.0 - STEADY_ORIFICE_MAX_P_DROP) * self.x[c];
             if xt[c] < floor {
                 xt[c] = floor;
@@ -266,7 +266,7 @@ impl Newton<'_> {
         self.bound_orifice_pressure_drop(io, xt);
         let dof = &self.kernel.dof;
         for &node in &io.ctx.internal_nodes {
-            let c = dof.pressure_col(node).unwrap();
+            let c = dof.internal_pressure_col(node);
             xt[c] = js_max(P_BOX_MIN, js_min(P_BOX_MAX, xt[c]));
         }
         for j in 0..io.ctx.n_branch {
@@ -277,10 +277,10 @@ impl Newton<'_> {
             if dof.energy_kind(node) != EnergyKind::H {
                 continue;
             }
-            let hc = dof.energy_col(node).unwrap();
+            let hc = dof.energy_col_of(node);
             let (_, ch) = clamp_to_valid_ph_for(
                 &*io.ctx.node_fluid[node],
-                xt[dof.pressure_col(node).unwrap()],
+                xt[dof.internal_pressure_col(node)],
                 xt[hc],
             );
             xt[hc] = ch;
@@ -333,19 +333,19 @@ impl Newton<'_> {
         self.bound_orifice_pressure_drop(io, &mut xt);
         let dof = &self.kernel.dof;
         for &node in &io.ctx.internal_nodes {
-            let c = dof.pressure_col(node).unwrap();
+            let c = dof.internal_pressure_col(node);
             xt[c] = js_max(P_BOX_MIN, js_min(P_BOX_MAX, xt[c]));
         }
         for &node in &dof.energy_nodes {
             // Keep the energy unknown physical: T in [1, 1e5] K directly;
             // an h column gets the SAME temperature box mapped through
             // the node fluid's own h(P, T), or the real-fluid envelope.
-            let c = dof.energy_col(node).unwrap();
+            let c = dof.energy_col_of(node);
             if dof.energy_kind(node) == EnergyKind::T {
                 xt[c] = js_max(T_BOX_MIN, js_min(T_BOX_MAX, xt[c]));
             } else {
                 let f = &io.ctx.node_fluid[node];
-                let p_trial = xt[dof.pressure_col(node).unwrap()];
+                let p_trial = xt[dof.internal_pressure_col(node)];
                 if f.capabilities().bounded {
                     xt[c] = clamp_to_valid_ph_for(&**f, p_trial, xt[c]).1;
                 } else {
