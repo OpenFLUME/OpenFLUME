@@ -27,7 +27,7 @@ use crate::ui::components;
 use crate::ui::icons::Icon;
 use crate::ui::inspector::widgets::text_commit;
 use crate::ui::theme;
-use crate::ui::tokens::{color, radius, size, space, stroke};
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
 /// Whether the form lays rows out as `label | control` (else stacked).
 pub fn is_wide(ui: &Ui) -> bool {
@@ -345,7 +345,8 @@ impl<'a> Row<'a> {
     }
 
     /// Disabled with a dimmed label but no reason of its own: the reason
-    /// is shared by its group ([`inactive_note`]).
+    /// is shared by its group ([`inactive_note`]), and its help is left out
+    /// (it describes a setting that does nothing now).
     pub fn inactive(mut self, inactive: bool) -> Self {
         self.inactive = inactive;
         self
@@ -447,7 +448,7 @@ impl<'a> Row<'a> {
                 indent,
                 theme::form_help(&Icon::Info.with(&format!("No effect now: {reason}"))),
             );
-        } else if let Some(h) = self.help {
+        } else if let Some(h) = self.help.filter(|_| !self.inactive) {
             help_line(ui, indent, theme::form_help(h));
         }
         if let Some(e) = &self.error {
@@ -522,6 +523,22 @@ impl<'a> Row<'a> {
             }
             r
         })
+    }
+
+    /// A read-only value (`MONO`), centred in a control-height row so it
+    /// lines up with the label like a control would.
+    pub fn value(self, ui: &mut Ui, text: &str) {
+        self.show(ui, |ui, _| {
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), size::CONTROL_XS),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    // as wide as a number field, so units line up
+                    ui.set_min_size(vec2(theme::FORM_NUMBER_WIDTH, size::CONTROL_XS));
+                    ui.label(font::MONO.rich(text).color(color::TEXT_PRIMARY))
+                },
+            );
+        });
     }
 
     /// A committed single-line text field.
