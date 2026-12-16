@@ -500,7 +500,11 @@ pub mod colormap {
 
     /// The map's colour at `t` (clamped: out-of-range values keep the ends).
     pub fn sample(map: ColorMap, t: f64) -> Color32 {
-        let c = map.sample(t);
+        rgb(map.sample(t))
+    }
+
+    /// A data colour computed headless (`state::color_data`) for painting.
+    pub fn rgb(c: crate::state::color_data::Rgb) -> Color32 {
         Color32::from_rgb(c.0, c.1, c.2)
     }
 

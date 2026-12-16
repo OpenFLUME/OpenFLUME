@@ -3,3 +3,27 @@
 # layout), never for solved or published numbers, so the deterministic-math
 # ban (see ../../clippy.toml) does not apply here. Keep any other workspace
 # clippy settings in sync with this file.
+
+# Design tokens (docs/dev/design-system.md): colours, type sizes and radii
+# are defined in src/ui/tokens.rs only (it carries the one `allow`).
+# OPT-IN until the screens are migrated: src/lib.rs allows the lint unless
+# the `design-lint` feature is on, so the migration branch runs
+#   cargo clippy -p openflume-app --all-targets --features design-lint -- -D warnings
+# and switches the feature on by default once it is clean.  The numeric
+# spacing literals clippy cannot see are covered by tests/design_lint.rs.
+disallowed-methods = [
+  { path = "egui::Color32::from_rgb", reason = "name a role: ui::tokens::color::*" },
+  { path = "egui::Color32::from_rgb_additive", reason = "name a role: ui::tokens::color::*" },
+  { path = "egui::Color32::from_rgba_premultiplied", reason = "name a role: ui::tokens::color::*" },
+  { path = "egui::Color32::from_rgba_unmultiplied", reason = "name a role (tokens::color::with_alpha for a tint)" },
+  { path = "egui::Color32::from_rgba_unmultiplied_const", reason = "name a role: ui::tokens::color::*" },
+  { path = "egui::Color32::from_gray", reason = "name a role: ui::tokens::color::*" },
+  { path = "egui::Color32::from_black_alpha", reason = "name a role: ui::tokens::color::OVERLAY / elevation" },
+  { path = "egui::Color32::from_white_alpha", reason = "name a role: ui::tokens::color::BACKGROUND_HOVER" },
+  { path = "egui::Color32::from_additive_luminance", reason = "name a role: ui::tokens::color::*" },
+  { path = "egui::FontId::new", reason = "use a type style: ui::tokens::font::*.font_id()" },
+  { path = "egui::FontId::proportional", reason = "use a type style: ui::tokens::font::*.font_id() (icons: font::icon)" },
+  { path = "egui::FontId::monospace", reason = "use ui::tokens::font::MONO / MONO_SMALL" },
+  { path = "egui::RichText::size", reason = "use a type style: ui::tokens::font::*.rich()" },
+  { path = "egui::CornerRadius::same", reason = "use ui::tokens::radius::CONTROL or SURFACE" },
+]

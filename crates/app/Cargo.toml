@@ -23,6 +23,11 @@ path = "src/main.rs"
 name = "openflume-worker"
 path = "src/worker_main.rs"
 
+[features]
+# Enforce the design tokens: clippy's colour / font / radius bans
+# (clippy.toml) and the spacing-literal test (tests/design_lint.rs).
+design-lint = []
+
 [dependencies]
 openflume-core = { workspace = true }
 serde = { workspace = true, features = ["rc"] }
