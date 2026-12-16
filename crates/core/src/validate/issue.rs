@@ -1,0 +1,464 @@
+//! The typed form of a semantic validation problem.
+//!
+//! The validators build [`ValidationIssue`]s; `validate_network` and the other
+//! string entry points render them with `Display`, so the user-facing wording
+//! (pinned by the TypeScript golden corpus and the unit tests) lives in one
+//! `#[error("...")]` per variant.  Front ends that need to know *what* a
+//! message is about (the `.fn` text parser attributes a message to the line
+//! of the entity or the singleton field it concerns) ask the issue
+//! ([`ValidationIssue::subject`], [`ValidationIssue::field`]) instead of
+//! taking the sentence apart again.
+//!
+//! Typed variants exist for the branch, conductor and controller checks and
+//! for the reference and id checks.  The remaining modules (junctions,
+//! species, capillary, incompCoolant, solid-property specs, ...) produce
+//! [`ValidationIssue::Other`] (no attribution) or [`ValidationIssue::Field`]
+//! (attributed to a singleton field line) around their message text.
+
+use std::fmt;
+
+use thiserror::Error;
+
+use crate::schema::{ComponentKind, ConductorKind, FluidModelKind};
+
+/// The kind of document entity an issue can be attributed to.  Each kind has
+/// a record line in the `.fn` text (`LineMap` key `"<line_key>:<id>"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EntityKind {
+    Node,
+    SolidNode,
+    Branch,
+    Conductor,
+    Group,
+    Note,
+}
+
+impl EntityKind {
+    /// The prefix of this kind's `LineMap` keys in the `.fn` text projection.
+    pub fn line_key(self) -> &'static str {
+        match self {
+            EntityKind::Node => "node",
+            EntityKind::SolidNode => "solid",
+            EntityKind::Branch => "branch",
+            EntityKind::Conductor => "conductor",
+            EntityKind::Group => "group",
+            EntityKind::Note => "note",
+        }
+    }
+
+    /// The noun of the "Duplicate <noun> id" message.  Fluid and thermal
+    /// nodes share one id namespace, hence one noun.
+    fn id_noun(self) -> &'static str {
+        match self {
+            EntityKind::Node | EntityKind::SolidNode => "node",
+            other => other.line_key(),
+        }
+    }
+}
+
+/// A singleton field of the document that issues are attributed to (the line
+/// of `logic: [...]`, `controllers: [...]`, ...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IssueField {
+    Settings,
+    Logic,
+    Controllers,
+    Junctions,
+    ComponentLibrary,
+    Registers,
+    Species,
+    Fluids,
+}
+
+impl IssueField {
+    /// The persisted field key (the `.fn` text writes `<key>: ...`).
+    pub fn key(self) -> &'static str {
+        match self {
+            IssueField::Settings => "settings",
+            IssueField::Logic => "logic",
+            IssueField::Controllers => "controllers",
+            IssueField::Junctions => "junctions",
+            IssueField::ComponentLibrary => "componentLibrary",
+            IssueField::Registers => "registers",
+            IssueField::Species => "species",
+            IssueField::Fluids => "fluids",
+        }
+    }
+}
+
+/// What is wrong with a numeric field: the text that follows the field name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamRule {
+    Positive,
+    NonNegative,
+    PositiveIfProvided,
+    PositiveFinite,
+    NonNegativeFinite,
+    FiniteNonNegative,
+    Finite,
+    /// `[0,1]`
+    UnitClosed,
+    /// `(0,1]`
+    UnitHalfOpen,
+    /// `(0,180]`
+    AngleDegrees,
+}
+
+impl fmt::Display for ParamRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ParamRule::Positive => "must be positive",
+            ParamRule::NonNegative => "must be non-negative",
+            ParamRule::PositiveIfProvided => "must be positive if provided",
+            ParamRule::PositiveFinite => "must be a positive finite number",
+            ParamRule::NonNegativeFinite => "must be a non-negative finite number",
+            ParamRule::FiniteNonNegative => "must be a finite non-negative number",
+            ParamRule::Finite => "must be a finite number",
+            ParamRule::UnitClosed => "must be in [0,1]",
+            ParamRule::UnitHalfOpen => "must be in (0,1]",
+            ParamRule::AngleDegrees => "must be in (0,180]",
+        })
+    }
+}
+
+/// What is wrong with one branch component: the text that follows
+/// `"<component label> <branch id> "` in the message.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ComponentProblem {
+    #[error("{field} {rule}")]
+    Param {
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error("{field} times must be non-decreasing")]
+    ScheduleTimes { field: &'static str },
+    #[error("positionSchedule values must be in [0,1]")]
+    ValvePositionScheduleValues,
+    #[error("fullOpenPressure must exceed crackPressure")]
+    FullOpenNotAboveCrack,
+    #[error("requires realFluid fluid model with saturation support")]
+    NeedsRealFluid,
+    #[error("curve must be a non-empty array of [flow, rise] points")]
+    PumpCurveEmpty,
+    #[error("curve must have monotonically decreasing rise")]
+    PumpCurveRiseIncreases,
+    #[error("curve flow points must be strictly increasing")]
+    PumpCurveFlowNotIncreasing,
+    #[error("points must be an array of at least 2 [mdot, dP] points")]
+    DpTableTooShort,
+    #[error("points must be finite numbers")]
+    DpTableNotFinite,
+    #[error("point mdot values must be strictly increasing")]
+    DpTableMdotNotIncreasing,
+    #[error("kTable must have at least 2 [Re, K] points")]
+    KTableTooShort,
+    #[error("kTable Re/K values must be finite and non-negative")]
+    KTableValuesInvalid,
+    #[error("kTable Re values must be strictly increasing")]
+    KTableReNotIncreasing,
+    #[error("requires positive diameter when kTable is used (Re length scale)")]
+    KTableNeedsDiameter,
+    #[error("component (library name) must be a non-empty string")]
+    LibraryNameEmpty,
+    #[error("param \"{key}\" must be a finite number")]
+    NonFiniteParam { key: String },
+}
+
+/// One semantic validation problem.  `Display` is the user-facing message.
+///
+/// New variants may be added as more validators are typed.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum ValidationIssue {
+    // ---- whole document ----
+    #[error("No nodes defined")]
+    NoNodes,
+    #[error("No boundary nodes defined")]
+    NoBoundaryNodes,
+    #[error("No branches defined")]
+    NoBranches,
+
+    // ---- ids and references ----
+    #[error("Duplicate {} id: {id}", .entity.id_noun())]
+    DuplicateId { entity: EntityKind, id: String },
+    #[error("Branch {branch} references missing node: {node}")]
+    BranchMissingNode { branch: String, node: String },
+    #[error("Conductor {conductor} references missing node: {node}")]
+    ConductorMissingNode { conductor: String, node: String },
+    #[error("Node {node} references unknown group: {group}")]
+    NodeUnknownGroup { node: String, group: String },
+    #[error("Solid node {node} references unknown group: {group}")]
+    SolidNodeUnknownGroup { node: String, group: String },
+    #[error("Note {note} references unknown group: {group}")]
+    NoteUnknownGroup { note: String, group: String },
+    #[error("User component {branch} references unknown componentLibrary entry: {entry}")]
+    UnknownLibraryEntry { branch: String, entry: String },
+
+    // ---- branches ----
+    #[error("Branch {id} must connect two different fluid nodes")]
+    BranchSelfLoop { id: String },
+    #[error(
+        "Branch {id} connects different fluids (\"{from}\" and \"{to}\"); unlike fluids may only couple through a solid wall or a reacting-junction inlet"
+    )]
+    BranchFluidMismatch {
+        id: String,
+        from: String,
+        to: String,
+    },
+    #[error("Branch {id} initialMdot must be a finite number")]
+    BranchInitialMdot { id: String },
+    #[error("{} {id} {problem}", .kind.issue_label())]
+    Component {
+        kind: ComponentKind,
+        id: String,
+        problem: ComponentProblem,
+    },
+    #[error(
+        "Capillary channel {id} requires an incompressible network fluid (the liquid); got {}",
+        .model.as_str()
+    )]
+    CapillaryFluidModel { id: String, model: FluidModelKind },
+
+    // ---- conductors ----
+    #[error("Conductor {id} must connect two different nodes")]
+    ConductorSelfLoop { id: String },
+    #[error("Conductor {id} {field} {rule}")]
+    ConductorParam {
+        id: String,
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error(
+        "Conductor {id}: k timeTable is only supported in transient mode (a time-varying property has no steady-state meaning)"
+    )]
+    ConductorKTimeTableSteady { id: String },
+    #[error("Conductor {id} {} endpoints must be solid or ambient nodes", .kind.as_str())]
+    ConductorEndpointsNotSolid { id: String, kind: ConductorKind },
+    #[error("Conductor {id} convection must have exactly one fluid endpoint")]
+    ConvectionFluidEndpoints { id: String },
+    #[error("Conductor {id} custom correlation param \"{key}\" must be a finite number")]
+    CorrelationNonFiniteParam { id: String, key: String },
+    #[error(
+        "Conductor {id} correlation {model} needs a saturation curve; an incompCoolant fluid supports dittusBoelter or custom"
+    )]
+    CorrelationNeedsSaturationCurve { id: String, model: &'static str },
+    #[error("Conductor {id} correlation requires realFluid fluid model")]
+    CorrelationNeedsRealFluid { id: String },
+    #[error("Conductor {id} correlation expression is only supported for the custom model")]
+    CorrelationExpressionNotCustom { id: String },
+    #[error("Conductor {id} correlation params are only supported for the custom model")]
+    CorrelationParamsNotCustom { id: String },
+    #[error(
+        "Conductor {id} darrHartwig correlation requires axialPosition >= 0 (m from pipe inlet)"
+    )]
+    DarrHartwigAxialPosition { id: String },
+    #[error("Conductor {id} darrHartwig inletLiquidReynolds must be positive if provided")]
+    DarrHartwigInletReynolds { id: String },
+    #[error(
+        "Conductor {id} ttWf correlation requires transient mode (the wetted-fraction state advances per accepted step)"
+    )]
+    TtWfNeedsTransient { id: String },
+    #[error("Conductor {id} ttWf correlation requires axialPosition >= 0 (m from pipe inlet)")]
+    TtWfAxialPosition { id: String },
+    #[error(
+        "Conductor {id} ttWf correlation requires segmentLength > 0 (axial segment length Δz, m)"
+    )]
+    TtWfSegmentLength { id: String },
+    #[error("Conductor {id} ttWf inletLiquidReynolds must be positive if provided")]
+    TtWfInletReynolds { id: String },
+    /// `got` is the value as JavaScript would print it.
+    #[error("Conductor {id} ttWf frontEnergyFactor (C_q) must be in [0.25, 4] (got {got})")]
+    TtWfFrontEnergyFactor { id: String, got: String },
+    /// `got` is the value as JavaScript would print it.
+    #[error("Conductor {id} ttWf rewetHysteresisOffsetK (ΔT_h) must be in [0, 5] K (got {got})")]
+    TtWfRewetHysteresisOffset { id: String, got: String },
+    #[error(
+        "Conductor {id} ttWf correlation requires a solid (non-ambient) wall endpoint with thermal mass"
+    )]
+    TtWfWallEndpoint { id: String },
+    #[error("Conductor {id}: fluidFront gate is only supported for the ttWf correlation model")]
+    FluidFrontNotTtWf { id: String },
+
+    // ---- controllers ----
+    #[error(
+        "Controllers require settings.mode \"transient\" (steady solves do not support controllers)"
+    )]
+    ControllersNeedTransient,
+    #[error("Duplicate controller id: {id}")]
+    DuplicateControllerId { id: String },
+    #[error("Controller {id} register must be a non-empty string")]
+    ControllerRegisterEmpty { id: String },
+    #[error("Controller {id} sense references missing node: {target}")]
+    ControllerSenseMissingNode { id: String, target: String },
+    #[error("Controller {id} sense references missing branch: {target}")]
+    ControllerSenseMissingBranch { id: String, target: String },
+    #[error("Controller {id} setpoint must be a finite number")]
+    ControllerSetpointNotFinite { id: String },
+    #[error("Controller {id} gains.{gain} must be a finite number")]
+    ControllerGainNotFinite { id: String, gain: &'static str },
+    #[error("Controller {id} output references missing branch: {target}")]
+    ControllerOutputMissingBranch { id: String, target: String },
+    #[error("Controller {id} output references missing node: {target}")]
+    ControllerOutputMissingNode { id: String, target: String },
+    /// `expected` is the component type the output needs, `got` the one found.
+    #[error("Controller {id} output \"{target}\" must be a {} branch (got {})", .expected.as_str(), .got.as_str())]
+    ControllerOutputWrongBranch {
+        id: String,
+        target: String,
+        expected: ComponentKind,
+        got: ComponentKind,
+    },
+    #[error("Controller {id} output \"{target}\" must be a boundary node")]
+    ControllerOutputNotBoundary { id: String, target: String },
+    #[error(
+        "Controller {id} heatInput output \"{target}\" must be an internal fluid node or finite-capacity solid node"
+    )]
+    ControllerHeatInputTarget { id: String, target: String },
+    #[error("Controllers \"{first}\" and \"{second}\" both write output target \"{target}\"")]
+    ControllerTargetCollision {
+        first: String,
+        second: String,
+        target: String,
+    },
+    #[error("Controller {id} limits.min and limits.max must be finite numbers")]
+    ControllerLimitsNotFinite { id: String },
+    #[error("Controller {id} limits.min must be <= limits.max")]
+    ControllerLimitsOrder { id: String },
+    #[error("Controller {id} valvePosition limits must stay within [0,1]")]
+    ControllerValveLimits { id: String },
+    /// `kind` is the output kind (`boundaryPressure` or `boundaryTemperature`).
+    #[error("Controller {id} {kind} limits must remain positive")]
+    ControllerBoundaryLimits { id: String, kind: &'static str },
+    #[error("Controller {id} initialOutput must be a finite number")]
+    ControllerInitialOutputNotFinite { id: String },
+
+    // ---- everything else ----
+    /// A message attributed to the singleton field `field` rather than to an
+    /// entity (the text parser shows it on that field's line).
+    #[error("{message}")]
+    Field { field: IssueField, message: String },
+    /// A message with no attribution (whole-document or not yet typed).
+    #[error("{0}")]
+    Other(String),
+}
+
+impl ValidationIssue {
+    /// An unattributed message.
+    pub fn other(message: impl Into<String>) -> Self {
+        ValidationIssue::Other(message.into())
+    }
+
+    /// Unattributed messages, in order.
+    pub fn others(messages: Vec<String>) -> Vec<ValidationIssue> {
+        messages.into_iter().map(ValidationIssue::Other).collect()
+    }
+
+    /// A message attributed to a singleton field.
+    pub fn in_field(field: IssueField, message: impl Into<String>) -> Self {
+        ValidationIssue::Field {
+            field,
+            message: message.into(),
+        }
+    }
+
+    /// The document entity this issue is attributed to, with its id.
+    ///
+    /// Only dangling references name their referencing entity here; every
+    /// other message is attributed to a field ([`field`](Self::field)) or to
+    /// no line at all.
+    pub fn subject(&self) -> Option<(EntityKind, &str)> {
+        match self {
+            ValidationIssue::BranchMissingNode { branch, .. } => Some((EntityKind::Branch, branch)),
+            ValidationIssue::ConductorMissingNode { conductor, .. } => {
+                Some((EntityKind::Conductor, conductor))
+            }
+            ValidationIssue::NodeUnknownGroup { node, .. } => Some((EntityKind::Node, node)),
+            ValidationIssue::SolidNodeUnknownGroup { node, .. } => {
+                Some((EntityKind::SolidNode, node))
+            }
+            ValidationIssue::UnknownLibraryEntry { branch, .. } => {
+                Some((EntityKind::Branch, branch))
+            }
+            _ => None,
+        }
+    }
+
+    /// The singleton document field this issue is attributed to.
+    pub fn field(&self) -> Option<IssueField> {
+        match self {
+            ValidationIssue::ControllersNeedTransient
+            | ValidationIssue::ControllerRegisterEmpty { .. }
+            | ValidationIssue::ControllerSenseMissingNode { .. }
+            | ValidationIssue::ControllerSenseMissingBranch { .. }
+            | ValidationIssue::ControllerSetpointNotFinite { .. }
+            | ValidationIssue::ControllerGainNotFinite { .. }
+            | ValidationIssue::ControllerOutputMissingBranch { .. }
+            | ValidationIssue::ControllerOutputMissingNode { .. }
+            | ValidationIssue::ControllerOutputWrongBranch { .. }
+            | ValidationIssue::ControllerOutputNotBoundary { .. }
+            | ValidationIssue::ControllerHeatInputTarget { .. }
+            | ValidationIssue::ControllerTargetCollision { .. }
+            | ValidationIssue::ControllerLimitsNotFinite { .. }
+            | ValidationIssue::ControllerLimitsOrder { .. }
+            | ValidationIssue::ControllerValveLimits { .. }
+            | ValidationIssue::ControllerBoundaryLimits { .. }
+            | ValidationIssue::ControllerInitialOutputNotFinite { .. } => {
+                Some(IssueField::Controllers)
+            }
+            ValidationIssue::Field { field, .. } => Some(*field),
+            _ => None,
+        }
+    }
+}
+
+impl ComponentKind {
+    /// The capitalised noun that opens a component's validation messages
+    /// ("Pipe p1 length must be positive").
+    fn issue_label(self) -> &'static str {
+        match self {
+            ComponentKind::Pipe => "Pipe",
+            ComponentKind::Orifice => "Orifice",
+            ComponentKind::CavitatingVenturi => "Cavitating venturi",
+            ComponentKind::Resistance => "Resistance",
+            ComponentKind::Valve => "Valve",
+            ComponentKind::CheckValve => "Check valve",
+            ComponentKind::DynamicCheckValve => "Dynamic check valve",
+            ComponentKind::ReliefValve => "Relief valve",
+            ComponentKind::Pump => "Pump",
+            ComponentKind::Bend => "Bend",
+            ComponentKind::AreaChange => "Area change",
+            ComponentKind::FlowSource => "Flow source",
+            ComponentKind::Regulator => "Regulator",
+            ComponentKind::HeatedPipe => "Heated pipe",
+            ComponentKind::DpTable => "DpTable",
+            ComponentKind::CustomResistance => "Custom resistance",
+            ComponentKind::RectChannel => "Rect channel",
+            ComponentKind::CapillaryChannel => "Capillary channel",
+            ComponentKind::UserComponent => "User component",
+        }
+    }
+}
+
+/// Render typed issues as the legacy message strings.
+pub fn issue_messages(issues: Vec<ValidationIssue>) -> Vec<String> {
+    issues.into_iter().map(|i| i.to_string()).collect()
+}
+
+/// Pushing untyped messages onto a list of issues, for the modules whose
+/// messages are not individually typed.
+pub(crate) trait IssueList {
+    /// Push a message attributed to the singleton field `field`.
+    fn push_field(&mut self, field: IssueField, message: impl Into<String>);
+    /// Push a message with no attribution.
+    fn push_other(&mut self, message: impl Into<String>);
+}
+
+impl IssueList for Vec<ValidationIssue> {
+    fn push_field(&mut self, field: IssueField, message: impl Into<String>) {
+        self.push(ValidationIssue::in_field(field, message));
+    }
+
+    fn push_other(&mut self, message: impl Into<String>) {
+        self.push(ValidationIssue::other(message));
+    }
+}

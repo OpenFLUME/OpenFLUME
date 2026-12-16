@@ -6,10 +6,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::expressions::check_expression;
+use super::issue::{EntityKind, ParamRule, ValidationIssue};
 use crate::fluid_assignment::resolve_fluid_spec;
 use crate::js_compat::js_number_to_string;
 use crate::schema::{
-    ConductionK, ConductorType, CorrelationModel, FluidModelKind, FluidNode, Param,
+    ConductionK, ConductorKind, ConductorType, CorrelationModel, FluidModelKind, FluidNode, Param,
     ResolvedNetworkConfig, SolidKind, SolidPropertySpec, SolveMode,
 };
 use crate::solid_properties::{SolidProperty, is_time_table_spec, validate_solid_property_spec};
@@ -22,8 +23,8 @@ fn pos(p: &Param) -> f64 {
 pub fn validate_conductors(
     config: &ResolvedNetworkConfig,
     topology: &TopologyModel,
-) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = Vec::new();
     let mut conductor_ids: HashSet<&str> = HashSet::new();
     let transient = config.settings.mode == SolveMode::Transient;
 
@@ -35,25 +36,28 @@ pub fn validate_conductors(
     for cond in config.conductors.iter().flatten() {
         let id = &cond.id;
         if !conductor_ids.insert(id) {
-            errors.push(format!("Duplicate conductor id: {id}"));
+            errors.push(ValidationIssue::DuplicateId {
+                entity: EntityKind::Conductor,
+                id: id.clone(),
+            });
         }
 
         let from_class = classify_endpoint(topology, &cond.from);
         let to_class = classify_endpoint(topology, &cond.to);
         if from_class == EndpointClass::Missing {
-            errors.push(format!(
-                "Conductor {id} references missing node: {}",
-                cond.from
-            ));
+            errors.push(ValidationIssue::ConductorMissingNode {
+                conductor: id.clone(),
+                node: cond.from.clone(),
+            });
         }
         if to_class == EndpointClass::Missing {
-            errors.push(format!(
-                "Conductor {id} references missing node: {}",
-                cond.to
-            ));
+            errors.push(ValidationIssue::ConductorMissingNode {
+                conductor: id.clone(),
+                node: cond.to.clone(),
+            });
         }
         if cond.from == cond.to {
-            errors.push(format!("Conductor {id} must connect two different nodes"));
+            errors.push(ValidationIssue::ConductorSelfLoop { id: id.clone() });
         }
 
         let from_fluid = from_class == EndpointClass::Fluid;
@@ -64,21 +68,25 @@ pub fn validate_conductors(
                 match k {
                     ConductionK::Property(SolidPropertySpec::Constant(k)) => {
                         if *k <= 0.0 {
-                            errors.push(format!("Conductor {id} k must be positive"));
+                            errors.push(ValidationIssue::ConductorParam {
+                                id: id.clone(),
+                                field: "k",
+                                rule: ParamRule::Positive,
+                            });
                         }
                     }
                     ConductionK::Property(spec) => {
-                        errors.extend(validate_solid_property_spec(
+                        errors.extend(ValidationIssue::others(validate_solid_property_spec(
                             Some(spec),
                             SolidProperty::K,
                             &format!("Conductor {id}"),
-                        ));
+                        )));
                         // Time-varying k has no steady meaning — reject it
                         // explicitly (never silently evaluate at t = 0).
                         if !transient && is_time_table_spec(Some(spec)) {
-                            errors.push(format!(
-                                "Conductor {id}: k timeTable is only supported in transient mode (a time-varying property has no steady-state meaning)"
-                            ));
+                            errors.push(ValidationIssue::ConductorKTimeTableSteady {
+                                id: id.clone(),
+                            });
                         }
                     }
                     ConductionK::Formula { .. } => {
@@ -86,15 +94,24 @@ pub fn validate_conductors(
                     }
                 }
                 if pos(area) <= 0.0 {
-                    errors.push(format!("Conductor {id} area must be positive"));
+                    errors.push(ValidationIssue::ConductorParam {
+                        id: id.clone(),
+                        field: "area",
+                        rule: ParamRule::Positive,
+                    });
                 }
                 if pos(length) <= 0.0 {
-                    errors.push(format!("Conductor {id} length must be positive"));
+                    errors.push(ValidationIssue::ConductorParam {
+                        id: id.clone(),
+                        field: "length",
+                        rule: ParamRule::Positive,
+                    });
                 }
                 if from_fluid || to_fluid {
-                    errors.push(format!(
-                        "Conductor {id} conduction endpoints must be solid or ambient nodes"
-                    ));
+                    errors.push(ValidationIssue::ConductorEndpointsNotSolid {
+                        id: id.clone(),
+                        kind: ConductorKind::Conduction,
+                    });
                 }
             }
             ConductorType::Convection {
@@ -130,25 +147,30 @@ pub fn validate_conductors(
                             corr.expression.as_deref(),
                             &format!("Conductor {id} custom correlation expression"),
                         ) {
-                            errors.push(e);
+                            errors.push(ValidationIssue::Other(e));
                         }
                         // diameter/flowArea are OPTIONAL for custom but
                         // positive when set.
                         if corr.diameter.as_ref().is_some_and(|d| !(pos(d) > 0.0)) {
-                            errors.push(format!(
-                                "Conductor {id} correlation diameter must be positive"
-                            ));
+                            errors.push(ValidationIssue::ConductorParam {
+                                id: id.clone(),
+                                field: "correlation diameter",
+                                rule: ParamRule::Positive,
+                            });
                         }
                         if corr.flow_area.as_ref().is_some_and(|a| !(pos(a) > 0.0)) {
-                            errors.push(format!(
-                                "Conductor {id} correlation flowArea must be positive"
-                            ));
+                            errors.push(ValidationIssue::ConductorParam {
+                                id: id.clone(),
+                                field: "correlation flowArea",
+                                rule: ParamRule::Positive,
+                            });
                         }
                         for (key, value) in corr.params.iter().flatten() {
                             if !value.is_finite() {
-                                errors.push(format!(
-                                    "Conductor {id} custom correlation param \"{key}\" must be a finite number"
-                                ));
+                                errors.push(ValidationIssue::CorrelationNonFiniteParam {
+                                    id: id.clone(),
+                                    key: key.clone(),
+                                });
                             }
                         }
                     } else {
@@ -157,38 +179,42 @@ pub fn validate_conductors(
                             // μ, cp, k the INCOMP fits carry; the boiling
                             // and chilldown models need a saturation curve.
                             if corr.model != CorrelationModel::DittusBoelter {
-                                errors.push(format!(
-                                    "Conductor {id} correlation {} needs a saturation curve; \
-                                     an incompCoolant fluid supports dittusBoelter or custom",
-                                    crate::validate::external_transport::correlation_model_name(
-                                        corr.model
-                                    )
-                                ));
+                                errors.push(ValidationIssue::CorrelationNeedsSaturationCurve {
+                                    id: id.clone(),
+                                    model:
+                                        crate::validate::external_transport::correlation_model_name(
+                                            corr.model,
+                                        ),
+                                });
                             }
                         } else if conv_fluid_model != FluidModelKind::RealFluid {
-                            errors.push(format!(
-                                "Conductor {id} correlation requires realFluid fluid model"
-                            ));
+                            errors.push(ValidationIssue::CorrelationNeedsRealFluid {
+                                id: id.clone(),
+                            });
                         }
                         if corr.diameter.as_ref().is_none_or(|d| pos(d) <= 0.0) {
-                            errors.push(format!(
-                                "Conductor {id} correlation diameter must be positive"
-                            ));
+                            errors.push(ValidationIssue::ConductorParam {
+                                id: id.clone(),
+                                field: "correlation diameter",
+                                rule: ParamRule::Positive,
+                            });
                         }
                         if corr.flow_area.as_ref().is_some_and(|a| pos(a) <= 0.0) {
-                            errors.push(format!(
-                                "Conductor {id} correlation flowArea must be positive"
-                            ));
+                            errors.push(ValidationIssue::ConductorParam {
+                                id: id.clone(),
+                                field: "correlation flowArea",
+                                rule: ParamRule::Positive,
+                            });
                         }
                         if corr.expression.is_some() {
-                            errors.push(format!(
-                                "Conductor {id} correlation expression is only supported for the custom model"
-                            ));
+                            errors.push(ValidationIssue::CorrelationExpressionNotCustom {
+                                id: id.clone(),
+                            });
                         }
                         if corr.params.is_some() {
-                            errors.push(format!(
-                                "Conductor {id} correlation params are only supported for the custom model"
-                            ));
+                            errors.push(ValidationIssue::CorrelationParamsNotCustom {
+                                id: id.clone(),
+                            });
                         }
                     }
                     let axial = corr.axial_position.as_ref().map(pos);
@@ -198,14 +224,12 @@ pub fn validate_conductors(
                         // needs the conductor's axial coordinate — no
                         // defensible default exists.
                         if !axial.is_some_and(|z| z >= 0.0) {
-                            errors.push(format!(
-                                "Conductor {id} darrHartwig correlation requires axialPosition >= 0 (m from pipe inlet)"
-                            ));
+                            errors
+                                .push(ValidationIssue::DarrHartwigAxialPosition { id: id.clone() });
                         }
                         if inlet_re.is_some_and(|re| !(re > 0.0)) {
-                            errors.push(format!(
-                                "Conductor {id} darrHartwig inletLiquidReynolds must be positive if provided"
-                            ));
+                            errors
+                                .push(ValidationIssue::DarrHartwigInletReynolds { id: id.clone() });
                         }
                     }
                     if corr.model == CorrelationModel::TtWf {
@@ -215,24 +239,16 @@ pub fn validate_conductors(
                         // per ACCEPTED transient step, so the model is only
                         // defined in transient mode.
                         if !transient {
-                            errors.push(format!(
-                                "Conductor {id} ttWf correlation requires transient mode (the wetted-fraction state advances per accepted step)"
-                            ));
+                            errors.push(ValidationIssue::TtWfNeedsTransient { id: id.clone() });
                         }
                         if !axial.is_some_and(|z| z >= 0.0) {
-                            errors.push(format!(
-                                "Conductor {id} ttWf correlation requires axialPosition >= 0 (m from pipe inlet)"
-                            ));
+                            errors.push(ValidationIssue::TtWfAxialPosition { id: id.clone() });
                         }
                         if !corr.segment_length.as_ref().is_some_and(|l| pos(l) > 0.0) {
-                            errors.push(format!(
-                                "Conductor {id} ttWf correlation requires segmentLength > 0 (axial segment length Δz, m)"
-                            ));
+                            errors.push(ValidationIssue::TtWfSegmentLength { id: id.clone() });
                         }
                         if inlet_re.is_some_and(|re| !(re > 0.0)) {
-                            errors.push(format!(
-                                "Conductor {id} ttWf inletLiquidReynolds must be positive if provided"
-                            ));
+                            errors.push(ValidationIssue::TtWfInletReynolds { id: id.clone() });
                         }
                         // Globally-fixed PHYSICAL parameters with
                         // pre-registered hard bounds (design §"Candidate
@@ -241,18 +257,18 @@ pub fn validate_conductors(
                         if let Some(v) = corr.front_energy_factor.as_ref().map(pos)
                             && !(v.is_finite() && v >= 0.25 && v <= 4.0)
                         {
-                            errors.push(format!(
-                                "Conductor {id} ttWf frontEnergyFactor (C_q) must be in [0.25, 4] (got {})",
-                                js_number_to_string(v)
-                            ));
+                            errors.push(ValidationIssue::TtWfFrontEnergyFactor {
+                                id: id.clone(),
+                                got: js_number_to_string(v),
+                            });
                         }
                         if let Some(v) = corr.rewet_hysteresis_offset_k.as_ref().map(pos)
                             && !(v.is_finite() && v >= 0.0 && v <= 5.0)
                         {
-                            errors.push(format!(
-                                "Conductor {id} ttWf rewetHysteresisOffsetK (ΔT_h) must be in [0, 5] K (got {})",
-                                js_number_to_string(v)
-                            ));
+                            errors.push(ValidationIssue::TtWfRewetHysteresisOffset {
+                                id: id.clone(),
+                                got: js_number_to_string(v),
+                            });
                         }
                         // Wall thermal mass: the non-fluid endpoint must be a
                         // solid node (ambient nodes are infinite reservoirs —
@@ -267,35 +283,39 @@ pub fn validate_conductors(
                             .find(|s| s.id == *wall_id)
                             .is_some_and(|s| s.solid_type == SolidKind::Solid);
                         if !wall_is_solid {
-                            errors.push(format!(
-                                "Conductor {id} ttWf correlation requires a solid (non-ambient) wall endpoint with thermal mass"
-                            ));
+                            errors.push(ValidationIssue::TtWfWallEndpoint { id: id.clone() });
                         }
                     }
                     // Fluid-front transport gate (docs/fluid-front-transport.md):
                     // the transported front fraction is a TT-WF-model state —
                     // the flag is meaningless on any other correlation model.
                     if corr.fluid_front.is_some() && corr.model != CorrelationModel::TtWf {
-                        errors.push(format!(
-                            "Conductor {id}: fluidFront gate is only supported for the ttWf correlation model"
-                        ));
+                        errors.push(ValidationIssue::FluidFrontNotTtWf { id: id.clone() });
                     }
                     if h.is_some_and(|h| h <= 0.0) {
-                        errors.push(format!(
-                            "Conductor {id} h (fallback floor) must be positive if provided"
-                        ));
+                        errors.push(ValidationIssue::ConductorParam {
+                            id: id.clone(),
+                            field: "h (fallback floor)",
+                            rule: ParamRule::PositiveIfProvided,
+                        });
                     }
                 } else if !h.is_some_and(|h| h > 0.0) {
-                    errors.push(format!("Conductor {id} h must be positive"));
+                    errors.push(ValidationIssue::ConductorParam {
+                        id: id.clone(),
+                        field: "h",
+                        rule: ParamRule::Positive,
+                    });
                 }
                 if pos(area) <= 0.0 {
-                    errors.push(format!("Conductor {id} area must be positive"));
+                    errors.push(ValidationIssue::ConductorParam {
+                        id: id.clone(),
+                        field: "area",
+                        rule: ParamRule::Positive,
+                    });
                 }
                 let fluid_count = usize::from(from_fluid) + usize::from(to_fluid);
                 if fluid_count != 1 {
-                    errors.push(format!(
-                        "Conductor {id} convection must have exactly one fluid endpoint"
-                    ));
+                    errors.push(ValidationIssue::ConvectionFluidEndpoints { id: id.clone() });
                 }
             }
             ConductorType::Radiation {
@@ -305,19 +325,32 @@ pub fn validate_conductors(
             } => {
                 let e = pos(emissivity);
                 if e <= 0.0 || e > 1.0 {
-                    errors.push(format!("Conductor {id} emissivity must be in (0,1]"));
+                    errors.push(ValidationIssue::ConductorParam {
+                        id: id.clone(),
+                        field: "emissivity",
+                        rule: ParamRule::UnitHalfOpen,
+                    });
                 }
                 if pos(area) <= 0.0 {
-                    errors.push(format!("Conductor {id} area must be positive"));
+                    errors.push(ValidationIssue::ConductorParam {
+                        id: id.clone(),
+                        field: "area",
+                        rule: ParamRule::Positive,
+                    });
                 }
                 let vf = pos(view_factor);
                 if vf <= 0.0 || vf > 1.0 {
-                    errors.push(format!("Conductor {id} viewFactor must be in (0,1]"));
+                    errors.push(ValidationIssue::ConductorParam {
+                        id: id.clone(),
+                        field: "viewFactor",
+                        rule: ParamRule::UnitHalfOpen,
+                    });
                 }
                 if from_fluid || to_fluid {
-                    errors.push(format!(
-                        "Conductor {id} radiation endpoints must be solid or ambient nodes"
-                    ));
+                    errors.push(ValidationIssue::ConductorEndpointsNotSolid {
+                        id: id.clone(),
+                        kind: ConductorKind::Radiation,
+                    });
                 }
             }
         }

@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexSet;
 
+use super::issue::{IssueField, IssueList, ValidationIssue};
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::schema::{
     Branch, FluidModelKind, FluidNode, JunctionModelConfig, ResolvedNetworkConfig,
@@ -44,8 +45,8 @@ fn model_type(model: &JunctionModelConfig) -> &'static str {
 pub fn validate_junctions(
     config: &ResolvedNetworkConfig,
     ids: &JunctionValidationIds,
-) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = Vec::new();
     let Some(junctions) = config.junctions.as_ref().filter(|j| !j.is_empty()) else {
         return errors;
     };
@@ -56,13 +57,13 @@ pub fn validate_junctions(
     } = ids;
 
     if config.settings.kinetic_energy != Some(true) {
-        errors.push(
+        errors.push_field(IssueField::Junctions,
             "Junctions require settings.kineticEnergy (the junction closure replaces a coupled-enthalpy energy row, which exists only in that system)"
                 .to_string(),
         );
     }
     if config.species.as_ref().is_some_and(|s| !s.names.is_empty()) {
-        errors.push(
+        errors.push_field(IssueField::Junctions,
             "Junctions cannot be combined with species transport (species networks use the segregated energy path, which carries no junction closure row)"
                 .to_string(),
         );
@@ -80,24 +81,27 @@ pub fn validate_junctions(
 
     for junction in junctions {
         if !junction_ids.insert(&junction.id) {
-            errors.push(format!("Duplicate junction id: {}", junction.id));
+            errors.push_field(
+                IssueField::Junctions,
+                format!("Duplicate junction id: {}", junction.id),
+            );
         }
         let jid = junction.id.as_str();
 
         // -- Junction node: existence, kind, product fluid ------------------
         let node = node_by_id.get(junction.node.as_str()).copied();
         if !node_ids.contains(&junction.node) {
-            errors.push(format!(
-                "Junction {jid} references missing node: {}",
-                junction.node
-            ));
+            errors.push_field(
+                IssueField::Junctions,
+                format!("Junction {jid} references missing node: {}", junction.node),
+            );
         } else if boundary_ids.contains(&junction.node) {
-            errors.push(format!(
-                "Junction {jid} node \"{}\" must be internal",
-                junction.node
-            ));
+            errors.push_field(
+                IssueField::Junctions,
+                format!("Junction {jid} node \"{}\" must be internal", junction.node),
+            );
         } else if let Some(owner) = junction_nodes.get(junction.node.as_str()) {
-            errors.push(format!(
+            errors.push_field(IssueField::Junctions, format!(
                 "Junctions \"{owner}\" and \"{jid}\" both claim node \"{}\" (one junction per node)",
                 junction.node
             ));
@@ -107,15 +111,16 @@ pub fn validate_junctions(
 
         let product = &junction.product_fluid;
         if product.is_empty() {
-            errors.push(format!(
-                "Junction {jid} productFluid must be a non-empty string"
-            ));
+            errors.push_field(
+                IssueField::Junctions,
+                format!("Junction {jid} productFluid must be a non-empty string"),
+            );
         } else {
             match config.fluids.as_ref().and_then(|f| f.get(product)) {
-                None => errors.push(format!(
+                None => errors.push_field(IssueField::Junctions, format!(
                     "Junction {jid} productFluid references unknown fluid \"{product}\" (must be a named entry in fluids — the solver swaps its params between outer iterations)"
                 )),
-                Some(spec) if spec.model != FluidModelKind::IdealGas => errors.push(format!(
+                Some(spec) if spec.model != FluidModelKind::IdealGas => errors.push_field(IssueField::Junctions, format!(
                     "Junction {jid} productFluid \"{product}\" model must be \"idealGas\" (got \"{}\")",
                     spec.model.as_str()
                 )),
@@ -125,7 +130,7 @@ pub fn validate_junctions(
         if let Some(node) = node {
             let node_fluid_name = resolved_fluid_name(node);
             if node_fluid_name != Some(product.as_str()) {
-                errors.push(format!(
+                errors.push_field(IssueField::Junctions, format!(
                     "Junction {jid} node \"{}\" fluid (\"{}\") must match productFluid (\"{product}\")",
                     node.id,
                     node_fluid_name.unwrap_or("<default>")
@@ -133,36 +138,46 @@ pub fn validate_junctions(
             }
             let model = resolve_fluid_spec(config, node).model;
             if model != FluidModelKind::IdealGas {
-                errors.push(format!(
-                    "Junction {jid} node \"{}\" fluid model must be \"idealGas\" (got \"{}\")",
-                    node.id,
-                    model.as_str()
-                ));
+                errors.push_field(
+                    IssueField::Junctions,
+                    format!(
+                        "Junction {jid} node \"{}\" fluid model must be \"idealGas\" (got \"{}\")",
+                        node.id,
+                        model.as_str()
+                    ),
+                );
             }
         }
 
         // -- Inlets: existence, orientation, uniqueness ----------------------
         if junction.inlets.is_empty() {
-            errors.push(format!("Junction {jid} must declare at least one inlet"));
+            errors.push_field(
+                IssueField::Junctions,
+                format!("Junction {jid} must declare at least one inlet"),
+            );
         }
         let mut roles_seen: IndexSet<&str> = IndexSet::new();
         for inlet in &junction.inlets {
             if inlet.role.is_empty() {
-                errors.push(format!(
-                    "Junction {jid} inlet role must be a non-empty string"
-                ));
+                errors.push_field(
+                    IssueField::Junctions,
+                    format!("Junction {jid} inlet role must be a non-empty string"),
+                );
             } else {
                 roles_seen.insert(&inlet.role);
             }
             if !branch_ids.contains(&inlet.branch) {
-                errors.push(format!(
-                    "Junction {jid} inlet references missing branch: {}",
-                    inlet.branch
-                ));
+                errors.push_field(
+                    IssueField::Junctions,
+                    format!(
+                        "Junction {jid} inlet references missing branch: {}",
+                        inlet.branch
+                    ),
+                );
                 continue;
             }
             if let Some(owner) = claimed_inlet_branches.get(inlet.branch.as_str()) {
-                errors.push(format!(
+                errors.push_other(format!(
                     "Branch \"{}\" is claimed as an inlet by junctions \"{owner}\" and \"{jid}\" (or twice by the same junction)",
                     inlet.branch
                 ));
@@ -172,7 +187,7 @@ pub fn validate_junctions(
             if let Some(branch) = branch_by_id.get(inlet.branch.as_str())
                 && branch.to != junction.node
             {
-                errors.push(format!(
+                errors.push_field(IssueField::Junctions, format!(
                     "Junction {jid} inlet branch \"{}\" must END at the junction node \"{}\" (its \"to\" endpoint is \"{}\")",
                     inlet.branch, junction.node, branch.to
                 ));
@@ -184,14 +199,17 @@ pub fn validate_junctions(
         let mtype = model_type(&junction.model);
         for role in required {
             if !roles_seen.contains(role) {
-                errors.push(format!(
-                    "Junction {jid} model \"{mtype}\" requires an inlet with role \"{role}\""
-                ));
+                errors.push_field(
+                    IssueField::Junctions,
+                    format!(
+                        "Junction {jid} model \"{mtype}\" requires an inlet with role \"{role}\""
+                    ),
+                );
             }
         }
         for role in &roles_seen {
             if !required.contains(role) {
-                errors.push(format!(
+                errors.push_field(IssueField::Junctions, format!(
                     "Junction {jid} inlet role \"{role}\" is not consumed by model \"{mtype}\" (expected: {})",
                     required.join(", ")
                 ));
@@ -201,9 +219,10 @@ pub fn validate_junctions(
         if let Some(eff) = efficiency
             && (!eff.is_finite() || *eff <= 0.0 || *eff > 1.0)
         {
-            errors.push(format!(
-                "Junction {jid} model.efficiency must be a finite number in (0, 1]"
-            ));
+            errors.push_field(
+                IssueField::Junctions,
+                format!("Junction {jid} model.efficiency must be a finite number in (0, 1]"),
+            );
         }
 
         // -- Outflow path: the mass balance Σṁ = 0 needs a product stream ----
@@ -215,7 +234,7 @@ pub fn validate_junctions(
                     && (b.from == junction.node || b.to == junction.node)
             });
             if !has_outflow_branch {
-                errors.push(format!(
+                errors.push_field(IssueField::Junctions, format!(
                     "Junction {jid} node \"{}\" has no product-stream branch (every attached branch is a declared inlet — the mass balance cannot close)",
                     junction.node
                 ));

@@ -9,9 +9,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::issue::ValidationIssue;
 use crate::schema::{
-    Branch, BranchComponent, ControllerConfig, ControllerOutputTarget, ControllerSense, NodeKind,
-    OutputLimits, ResolvedNetworkConfig, SolidKind, SolveMode,
+    Branch, BranchComponent, ComponentKind, ControllerConfig, ControllerOutputTarget,
+    ControllerSense, NodeKind, OutputLimits, ResolvedNetworkConfig, SolidKind, SolveMode,
 };
 
 /// Id sets built by the earlier validation sections.
@@ -25,8 +26,8 @@ pub struct ControllerValidationIds<'a> {
 pub fn validate_controllers(
     config: &ResolvedNetworkConfig,
     ids: &ControllerValidationIds,
-) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = Vec::new();
     let Some(controllers) = &config.controllers else {
         return errors;
     };
@@ -38,10 +39,7 @@ pub fn validate_controllers(
     } = ids;
 
     if !controllers.is_empty() && config.settings.mode != SolveMode::Transient {
-        errors.push(
-            "Controllers require settings.mode \"transient\" (steady solves do not support controllers)"
-                .to_string(),
-        );
+        errors.push(ValidationIssue::ControllersNeedTransient);
     }
 
     let mut controller_ids: HashSet<&str> = HashSet::new();
@@ -53,15 +51,17 @@ pub fn validate_controllers(
     for ctrl in controllers {
         let cid = ctrl.id();
         if !controller_ids.insert(cid) {
-            errors.push(format!("Duplicate controller id: {cid}"));
+            errors.push(ValidationIssue::DuplicateControllerId {
+                id: cid.to_string(),
+            });
         }
 
         match ctrl {
             ControllerConfig::Register(reg) => {
                 if reg.register.is_empty() {
-                    errors.push(format!(
-                        "Controller {cid} register must be a non-empty string"
-                    ));
+                    errors.push(ValidationIssue::ControllerRegisterEmpty {
+                        id: cid.to_string(),
+                    });
                 }
             }
             ControllerConfig::Pid(pid) => {
@@ -69,22 +69,26 @@ pub fn validate_controllers(
                 match &pid.sense {
                     ControllerSense::Node { id, .. } => {
                         if !node_ids.contains(id) {
-                            errors.push(format!(
-                                "Controller {cid} sense references missing node: {id}"
-                            ));
+                            errors.push(ValidationIssue::ControllerSenseMissingNode {
+                                id: cid.to_string(),
+                                target: id.clone(),
+                            });
                         }
                     }
                     ControllerSense::Branch { id, .. } => {
                         if !branch_ids.contains(id) {
-                            errors.push(format!(
-                                "Controller {cid} sense references missing branch: {id}"
-                            ));
+                            errors.push(ValidationIssue::ControllerSenseMissingBranch {
+                                id: cid.to_string(),
+                                target: id.clone(),
+                            });
                         }
                     }
                 }
                 // Setpoint + gains.
                 if !pid.setpoint.is_finite() {
-                    errors.push(format!("Controller {cid} setpoint must be a finite number"));
+                    errors.push(ValidationIssue::ControllerSetpointNotFinite {
+                        id: cid.to_string(),
+                    });
                 }
                 for (name, g) in [
                     ("kp", pid.gains.kp),
@@ -92,9 +96,10 @@ pub fn validate_controllers(
                     ("kd", pid.gains.kd),
                 ] {
                     if !g.is_finite() {
-                        errors.push(format!(
-                            "Controller {cid} gains.{name} must be a finite number"
-                        ));
+                        errors.push(ValidationIssue::ControllerGainNotFinite {
+                            id: cid.to_string(),
+                            gain: name,
+                        });
                     }
                 }
             }
@@ -104,55 +109,65 @@ pub fn validate_controllers(
         let out = ctrl.output();
         match out {
             ControllerOutputTarget::ValvePosition { id } => match branch_by_id.get(id.as_str()) {
-                None => errors.push(format!(
-                    "Controller {cid} output references missing branch: {id}"
-                )),
+                None => errors.push(ValidationIssue::ControllerOutputMissingBranch {
+                    id: cid.to_string(),
+                    target: id.clone(),
+                }),
                 Some(branch) if !matches!(branch.component, BranchComponent::Valve { .. }) => {
-                    errors.push(format!(
-                        "Controller {cid} output \"{id}\" must be a valve branch (got {})",
-                        branch.component.type_name()
-                    ));
+                    errors.push(ValidationIssue::ControllerOutputWrongBranch {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                        expected: ComponentKind::Valve,
+                        got: branch.component.kind(),
+                    });
                 }
                 Some(_) => {}
             },
             ControllerOutputTarget::FlowRate { id } => match branch_by_id.get(id.as_str()) {
-                None => errors.push(format!(
-                    "Controller {cid} output references missing branch: {id}"
-                )),
+                None => errors.push(ValidationIssue::ControllerOutputMissingBranch {
+                    id: cid.to_string(),
+                    target: id.clone(),
+                }),
                 Some(branch) if !matches!(branch.component, BranchComponent::FlowSource { .. }) => {
-                    errors.push(format!(
-                        "Controller {cid} output \"{id}\" must be a flowSource branch (got {})",
-                        branch.component.type_name()
-                    ));
+                    errors.push(ValidationIssue::ControllerOutputWrongBranch {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                        expected: ComponentKind::FlowSource,
+                        got: branch.component.kind(),
+                    });
                 }
                 Some(_) => {}
             },
             ControllerOutputTarget::BoundaryPressure { id }
             | ControllerOutputTarget::BoundaryTemperature { id } => {
                 if !node_ids.contains(id) {
-                    errors.push(format!(
-                        "Controller {cid} output references missing node: {id}"
-                    ));
+                    errors.push(ValidationIssue::ControllerOutputMissingNode {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                    });
                 } else if !boundary_ids.contains(id) {
-                    errors.push(format!(
-                        "Controller {cid} output \"{id}\" must be a boundary node"
-                    ));
+                    errors.push(ValidationIssue::ControllerOutputNotBoundary {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                    });
                 }
             }
             ControllerOutputTarget::HeatInput { id } => {
                 if !all_node_ids.contains(id.as_str()) {
-                    errors.push(format!(
-                        "Controller {cid} output references missing node: {id}"
-                    ));
+                    errors.push(ValidationIssue::ControllerOutputMissingNode {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                    });
                 } else {
                     let fluid_node = config.nodes.iter().find(|n| n.id == *id);
                     let solid_node = config.solid_nodes.iter().flatten().find(|n| n.id == *id);
                     if fluid_node.is_some_and(|n| n.node_type != NodeKind::Internal)
                         || solid_node.is_some_and(|n| n.solid_type != SolidKind::Solid)
                     {
-                        errors.push(format!(
-                            "Controller {cid} heatInput output \"{id}\" must be an internal fluid node or finite-capacity solid node"
-                        ));
+                        errors.push(ValidationIssue::ControllerHeatInputTarget {
+                            id: cid.to_string(),
+                            target: id.clone(),
+                        });
                     }
                 }
             }
@@ -160,9 +175,11 @@ pub fn validate_controllers(
         let kind = out.kind_name();
         let target_key = format!("{kind}:{}", out.id());
         match controller_targets.get(&target_key) {
-            Some(owner) => errors.push(format!(
-                "Controllers \"{owner}\" and \"{cid}\" both write output target \"{target_key}\""
-            )),
+            Some(owner) => errors.push(ValidationIssue::ControllerTargetCollision {
+                first: owner.to_string(),
+                second: cid.to_string(),
+                target: target_key,
+            }),
             None => {
                 controller_targets.insert(target_key, cid);
             }
@@ -175,27 +192,30 @@ pub fn validate_controllers(
         };
         if let Some(limits) = limits {
             if !limits.min.is_finite() || !limits.max.is_finite() {
-                errors.push(format!(
-                    "Controller {cid} limits.min and limits.max must be finite numbers"
-                ));
+                errors.push(ValidationIssue::ControllerLimitsNotFinite {
+                    id: cid.to_string(),
+                });
             } else if limits.min > limits.max {
-                errors.push(format!("Controller {cid} limits.min must be <= limits.max"));
+                errors.push(ValidationIssue::ControllerLimitsOrder {
+                    id: cid.to_string(),
+                });
             } else {
                 match out {
                     ControllerOutputTarget::ValvePosition { .. }
                         if limits.min < 0.0 || limits.max > 1.0 =>
                     {
-                        errors.push(format!(
-                            "Controller {cid} valvePosition limits must stay within [0,1]"
-                        ));
+                        errors.push(ValidationIssue::ControllerValveLimits {
+                            id: cid.to_string(),
+                        });
                     }
                     ControllerOutputTarget::BoundaryPressure { .. }
                     | ControllerOutputTarget::BoundaryTemperature { .. }
                         if limits.min <= 0.0 =>
                     {
-                        errors.push(format!(
-                            "Controller {cid} {kind} limits must remain positive"
-                        ));
+                        errors.push(ValidationIssue::ControllerBoundaryLimits {
+                            id: cid.to_string(),
+                            kind,
+                        });
                     }
                     _ => {}
                 }
@@ -204,9 +224,9 @@ pub fn validate_controllers(
         if let ControllerConfig::Pid(pid) = ctrl
             && pid.initial_output.is_some_and(|v| !v.is_finite())
         {
-            errors.push(format!(
-                "Controller {cid} initialOutput must be a finite number"
-            ));
+            errors.push(ValidationIssue::ControllerInitialOutputNotFinite {
+                id: cid.to_string(),
+            });
         }
     }
     errors

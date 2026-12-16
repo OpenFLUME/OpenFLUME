@@ -3,6 +3,7 @@
 //! between them).
 
 use super::external_transport::EXTERNAL_TRANSPORT;
+use super::issue::{IssueField, IssueList, ValidationIssue};
 use super::json_string;
 use crate::fluids::{
     FLUID_CATALOGUE_COUNT, SUPPORTED_REAL_FLUIDS, canonicalize_fluid_name,
@@ -101,19 +102,21 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
 }
 
 /// Validate `config.fluid` and every entry of `config.fluids`.
-pub fn validate_fluids(config: &ResolvedNetworkConfig) -> Vec<String> {
-    let mut errors = validate_fluid_spec(&config.fluid, None);
+pub fn validate_fluids(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = validate_fluid_spec(&config.fluid, None)
+        .into_iter()
+        .map(ValidationIssue::Other)
+        .collect();
     if let Some(fluids) = &config.fluids {
         for (name, spec) in fluids {
             if name.is_empty() {
-                errors.push("Named fluid keys must be non-empty".to_string());
+                errors.push_field(IssueField::Fluids, "Named fluid keys must be non-empty");
                 continue;
             }
-            errors.extend(validate_fluid_spec(spec, Some(name)));
-            // Mixing EOS classes (e.g. an idealGas hot side with a realFluid
-            // coolant) is allowed: the branch rule already guarantees unlike
-            // fluids couple only through solid walls, and the solver
-            // dispatches property access per node.
+            // Every message about a named fluid opens with its label.
+            for message in validate_fluid_spec(spec, Some(name)) {
+                errors.push_field(IssueField::Fluids, message);
+            }
         }
     }
     errors

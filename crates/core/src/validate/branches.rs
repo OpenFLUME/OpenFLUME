@@ -5,22 +5,46 @@
 use std::collections::{HashMap, HashSet};
 
 use super::capillary::capillary_channel_param_errors;
+use super::issue::{ComponentProblem, EntityKind, ParamRule, ValidationIssue};
 use super::junctions::junction_inlet_branch_nodes;
 use super::times_non_decreasing;
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::schema::{
-    BranchComponent, FluidModelKind, FluidNode, Param, ResistanceK, ResolvedNetworkConfig,
+    BranchComponent, ComponentKind, FluidModelKind, FluidNode, Param, ResistanceK,
+    ResolvedNetworkConfig,
 };
 use crate::topology::{TopologyModel, is_fluid_node};
 
 pub struct BranchValidation {
-    pub errors: Vec<String>,
+    pub errors: Vec<ValidationIssue>,
     pub branch_ids: HashSet<String>,
 }
 
 /// `key || "default"` of the same-fluid message.
 fn shown(key: &str) -> &str {
     if key.is_empty() { "default" } else { key }
+}
+
+/// Collects the issues of one branch's component, stamping each with its
+/// component kind and branch id.
+struct ComponentSink<'a> {
+    errors: &'a mut Vec<ValidationIssue>,
+    kind: ComponentKind,
+    id: &'a str,
+}
+
+impl ComponentSink<'_> {
+    fn problem(&mut self, problem: ComponentProblem) {
+        self.errors.push(ValidationIssue::Component {
+            kind: self.kind,
+            id: self.id.to_string(),
+            problem,
+        });
+    }
+
+    fn issue(&mut self, issue: ValidationIssue) {
+        self.errors.push(issue);
+    }
 }
 
 fn pos(p: &Param) -> f64 {
@@ -31,9 +55,9 @@ pub fn validate_branches(
     config: &ResolvedNetworkConfig,
     topology: &TopologyModel,
 ) -> BranchValidation {
-    let mut errors: Vec<String> = Vec::new();
+    let mut errors: Vec<ValidationIssue> = Vec::new();
     if config.branches.is_empty() {
-        errors.push("No branches defined".to_string());
+        errors.push(ValidationIssue::NoBranches);
     }
 
     // Reacting-junction inlet branches (branch id → junction node id) are the
@@ -51,26 +75,27 @@ pub fn validate_branches(
     for branch in &config.branches {
         let id = &branch.id;
         if branch_ids.contains(id) {
-            errors.push(format!("Duplicate branch id: {id}"));
+            errors.push(ValidationIssue::DuplicateId {
+                entity: EntityKind::Branch,
+                id: id.clone(),
+            });
         }
         branch_ids.insert(id.clone());
 
         if !is_fluid_node(topology, &branch.from) {
-            errors.push(format!(
-                "Branch {id} references missing node: {}",
-                branch.from
-            ));
+            errors.push(ValidationIssue::BranchMissingNode {
+                branch: id.clone(),
+                node: branch.from.clone(),
+            });
         }
         if !is_fluid_node(topology, &branch.to) {
-            errors.push(format!(
-                "Branch {id} references missing node: {}",
-                branch.to
-            ));
+            errors.push(ValidationIssue::BranchMissingNode {
+                branch: id.clone(),
+                node: branch.to.clone(),
+            });
         }
         if branch.from == branch.to {
-            errors.push(format!(
-                "Branch {id} must connect two different fluid nodes"
-            ));
+            errors.push(ValidationIssue::BranchSelfLoop { id: id.clone() });
         }
 
         let from_node = first_node.get(branch.from.as_str()).copied();
@@ -80,11 +105,11 @@ pub fn validate_branches(
             let to_key = resolved_fluid_name(to_node).unwrap_or("");
             let is_junction_inlet = junction_inlets.get(id.as_str()) == Some(&branch.to.as_str());
             if from_key != to_key && !is_junction_inlet {
-                errors.push(format!(
-                    "Branch {id} connects different fluids (\"{}\" and \"{}\"); unlike fluids may only couple through a solid wall or a reacting-junction inlet",
-                    shown(from_key),
-                    shown(to_key)
-                ));
+                errors.push(ValidationIssue::BranchFluidMismatch {
+                    id: id.clone(),
+                    from: shown(from_key).to_string(),
+                    to: shown(to_key).to_string(),
+                });
             }
         }
         let branch_fluid_model = match from_node {
@@ -95,10 +120,16 @@ pub fn validate_branches(
         if let Some(m) = branch.initial_mdot
             && !m.is_finite()
         {
-            errors.push(format!("Branch {id} initialMdot must be a finite number"));
+            errors.push(ValidationIssue::BranchInitialMdot { id: id.clone() });
         }
 
-        let mut push = |msg: String| errors.push(msg);
+        let kind = branch.component.kind();
+        let mut sink = ComponentSink {
+            errors: &mut errors,
+            kind,
+            id,
+        };
+        let param = |field: &'static str, rule: ParamRule| ComponentProblem::Param { field, rule };
         match &branch.component {
             BranchComponent::Pipe {
                 length,
@@ -109,27 +140,23 @@ pub fn validate_branches(
                 ..
             } => {
                 if pos(length) <= 0.0 {
-                    push(format!("Pipe {id} length must be positive"));
+                    sink.problem(param("length", ParamRule::Positive));
                 }
                 if pos(diameter) <= 0.0 {
-                    push(format!("Pipe {id} diameter must be positive"));
+                    sink.problem(param("diameter", ParamRule::Positive));
                 }
                 if pos(roughness) < 0.0 {
-                    push(format!("Pipe {id} roughness must be non-negative"));
+                    sink.problem(param("roughness", ParamRule::NonNegative));
                 }
                 if let Some(f) = friction_factor
                     && (!f.is_finite() || *f < 0.0)
                 {
-                    push(format!(
-                        "Pipe {id} frictionFactor must be a non-negative finite number"
-                    ));
+                    sink.problem(param("frictionFactor", ParamRule::NonNegativeFinite));
                 }
                 if let Some(d) = diameter_out
                     && (!d.is_finite() || *d <= 0.0)
                 {
-                    push(format!(
-                        "Pipe {id} diameterOut must be a positive finite number"
-                    ));
+                    sink.problem(param("diameterOut", ParamRule::PositiveFinite));
                 }
             }
             BranchComponent::Orifice { area, cd } => {
@@ -139,35 +166,31 @@ pub fn validate_branches(
                 // separate declared type to validate against a required
                 // fluid model.
                 if pos(area) <= 0.0 {
-                    push(format!("Orifice {id} area must be positive"));
+                    sink.problem(param("area", ParamRule::Positive));
                 }
                 if pos(cd) <= 0.0 {
-                    push(format!("Orifice {id} cd must be positive"));
+                    sink.problem(param("cd", ParamRule::Positive));
                 }
             }
             BranchComponent::CavitatingVenturi {
                 throat_area, cd, ..
             } => {
                 if pos(throat_area) <= 0.0 {
-                    push(format!(
-                        "Cavitating venturi {id} throatArea must be positive"
-                    ));
+                    sink.problem(param("throatArea", ParamRule::Positive));
                 }
                 if pos(cd) <= 0.0 {
-                    push(format!("Cavitating venturi {id} cd must be positive"));
+                    sink.problem(param("cd", ParamRule::Positive));
                 }
                 if branch_fluid_model != FluidModelKind::RealFluid {
-                    push(format!(
-                        "Cavitating venturi {id} requires realFluid fluid model with saturation support"
-                    ));
+                    sink.problem(ComponentProblem::NeedsRealFluid);
                 }
             }
             BranchComponent::Resistance { k, area } => {
                 if pos(k) < 0.0 {
-                    push(format!("Resistance {id} k must be non-negative"));
+                    sink.problem(param("k", ParamRule::NonNegative));
                 }
                 if pos(area) <= 0.0 {
-                    push(format!("Resistance {id} area must be positive"));
+                    sink.problem(param("area", ParamRule::Positive));
                 }
             }
             BranchComponent::Valve {
@@ -177,36 +200,34 @@ pub fn validate_branches(
                 position_schedule,
             } => {
                 if pos(area) <= 0.0 {
-                    push(format!("Valve {id} area must be positive"));
+                    sink.problem(param("area", ParamRule::Positive));
                 }
                 if pos(cd) <= 0.0 {
-                    push(format!("Valve {id} cd must be positive"));
+                    sink.problem(param("cd", ParamRule::Positive));
                 }
                 let position = pos(position);
                 if position < 0.0 || position > 1.0 {
-                    push(format!("Valve {id} position must be in [0,1]"));
+                    sink.problem(param("position", ParamRule::UnitClosed));
                 }
                 if let Some(schedule) = position_schedule
                     && schedule.len() > 1
                 {
                     if !times_non_decreasing(schedule) {
-                        push(format!(
-                            "Valve {id} positionSchedule times must be non-decreasing"
-                        ));
+                        sink.problem(ComponentProblem::ScheduleTimes {
+                            field: "positionSchedule",
+                        });
                     }
                     if schedule.iter().any(|[_, p]| *p < 0.0 || *p > 1.0) {
-                        push(format!(
-                            "Valve {id} positionSchedule values must be in [0,1]"
-                        ));
+                        sink.problem(ComponentProblem::ValvePositionScheduleValues);
                     }
                 }
             }
             BranchComponent::CheckValve { area, cd } => {
                 if pos(area) <= 0.0 {
-                    push(format!("Check valve {id} area must be positive"));
+                    sink.problem(param("area", ParamRule::Positive));
                 }
                 if pos(cd) <= 0.0 {
-                    push(format!("Check valve {id} cd must be positive"));
+                    sink.problem(param("cd", ParamRule::Positive));
                 }
             }
             BranchComponent::DynamicCheckValve {
@@ -221,44 +242,34 @@ pub fn validate_branches(
                 initial_position,
             } => {
                 if pos(area) <= 0.0 {
-                    push(format!("Dynamic check valve {id} area must be positive"));
+                    sink.problem(param("area", ParamRule::Positive));
                 }
                 if pos(cd) <= 0.0 {
-                    push(format!("Dynamic check valve {id} cd must be positive"));
+                    sink.problem(param("cd", ParamRule::Positive));
                 }
                 if disc_area.as_ref().is_some_and(|d| pos(d) <= 0.0) {
-                    push(format!(
-                        "Dynamic check valve {id} discArea must be positive"
-                    ));
+                    sink.problem(param("discArea", ParamRule::Positive));
                 }
                 if !(pos(mass) > 0.0) {
-                    push(format!("Dynamic check valve {id} mass must be positive"));
+                    sink.problem(param("mass", ParamRule::Positive));
                 }
                 if !(pos(spring_rate) > 0.0) {
-                    push(format!(
-                        "Dynamic check valve {id} springRate must be positive"
-                    ));
+                    sink.problem(param("springRate", ParamRule::Positive));
                 }
                 if pos(preload) < 0.0 {
-                    push(format!(
-                        "Dynamic check valve {id} preload must be non-negative"
-                    ));
+                    sink.problem(param("preload", ParamRule::NonNegative));
                 }
                 if pos(damping) < 0.0 {
-                    push(format!(
-                        "Dynamic check valve {id} damping must be non-negative"
-                    ));
+                    sink.problem(param("damping", ParamRule::NonNegative));
                 }
                 if !(pos(stroke) > 0.0) {
-                    push(format!("Dynamic check valve {id} stroke must be positive"));
+                    sink.problem(param("stroke", ParamRule::Positive));
                 }
                 if initial_position
                     .as_ref()
                     .is_some_and(|p| pos(p) < 0.0 || pos(p) > 1.0)
                 {
-                    push(format!(
-                        "Dynamic check valve {id} initialPosition must be in [0,1]"
-                    ));
+                    sink.problem(param("initialPosition", ParamRule::UnitClosed));
                 }
             }
             BranchComponent::ReliefValve {
@@ -268,40 +279,30 @@ pub fn validate_branches(
                 cd,
             } => {
                 if pos(area) <= 0.0 {
-                    push(format!("Relief valve {id} area must be positive"));
+                    sink.problem(param("area", ParamRule::Positive));
                 }
                 if pos(cd) <= 0.0 {
-                    push(format!("Relief valve {id} cd must be positive"));
+                    sink.problem(param("cd", ParamRule::Positive));
                 }
                 if pos(crack_pressure) < 0.0 {
-                    push(format!(
-                        "Relief valve {id} crackPressure must be non-negative"
-                    ));
+                    sink.problem(param("crackPressure", ParamRule::NonNegative));
                 }
                 if pos(full_open_pressure) <= pos(crack_pressure) {
-                    push(format!(
-                        "Relief valve {id} fullOpenPressure must exceed crackPressure"
-                    ));
+                    sink.problem(ComponentProblem::FullOpenNotAboveCrack);
                 }
             }
             BranchComponent::Pump { curve } => {
                 if curve.is_empty() {
-                    push(format!(
-                        "Pump {id} curve must be a non-empty array of [flow, rise] points"
-                    ));
+                    sink.problem(ComponentProblem::PumpCurveEmpty);
                 } else {
                     if curve.windows(2).any(|w| w[1][1] > w[0][1]) {
-                        push(format!(
-                            "Pump {id} curve must have monotonically decreasing rise"
-                        ));
+                        sink.problem(ComponentProblem::PumpCurveRiseIncreases);
                     }
                     // Pump.interpolate assumes flow points sorted ascending
                     // (segment scan + end-slope extrapolation are both wrong
                     // on unsorted input).
                     if curve.windows(2).any(|w| w[1][0] <= w[0][0]) {
-                        push(format!(
-                            "Pump {id} curve flow points must be strictly increasing"
-                        ));
+                        sink.problem(ComponentProblem::PumpCurveFlowNotIncreasing);
                     }
                 }
             }
@@ -312,24 +313,24 @@ pub fn validate_branches(
                 roughness,
             } => {
                 if pos(diameter) <= 0.0 {
-                    push(format!("Bend {id} diameter must be positive"));
+                    sink.problem(param("diameter", ParamRule::Positive));
                 }
                 if *angle <= 0.0 || *angle > 180.0 {
-                    push(format!("Bend {id} angle must be in (0,180]"));
+                    sink.problem(param("angle", ParamRule::AngleDegrees));
                 }
                 if pos(r_over_d) < 0.0 {
-                    push(format!("Bend {id} rOverD must be non-negative"));
+                    sink.problem(param("rOverD", ParamRule::NonNegative));
                 }
                 if roughness.as_ref().is_some_and(|r| pos(r) < 0.0) {
-                    push(format!("Bend {id} roughness must be non-negative"));
+                    sink.problem(param("roughness", ParamRule::NonNegative));
                 }
             }
             BranchComponent::AreaChange { area_in, area_out } => {
                 if pos(area_in) <= 0.0 {
-                    push(format!("Area change {id} areaIn must be positive"));
+                    sink.problem(param("areaIn", ParamRule::Positive));
                 }
                 if pos(area_out) <= 0.0 {
-                    push(format!("Area change {id} areaOut must be positive"));
+                    sink.problem(param("areaOut", ParamRule::Positive));
                 }
             }
             BranchComponent::FlowSource {
@@ -339,9 +340,9 @@ pub fn validate_branches(
                     && schedule.len() > 1
                     && !times_non_decreasing(schedule)
                 {
-                    push(format!(
-                        "Flow source {id} massFlowSchedule times must be non-decreasing"
-                    ));
+                    sink.problem(ComponentProblem::ScheduleTimes {
+                        field: "massFlowSchedule",
+                    });
                 }
             }
             BranchComponent::Regulator {
@@ -349,10 +350,10 @@ pub fn validate_branches(
                 max_cd_a,
             } => {
                 if pos(max_cd_a) <= 0.0 {
-                    push(format!("Regulator {id} maxCdA must be positive"));
+                    sink.problem(param("maxCdA", ParamRule::Positive));
                 }
                 if pos(set_pressure) <= 0.0 {
-                    push(format!("Regulator {id} setPressure must be positive"));
+                    sink.problem(param("setPressure", ParamRule::Positive));
                 }
             }
             BranchComponent::HeatedPipe {
@@ -363,73 +364,57 @@ pub fn validate_branches(
                 ..
             } => {
                 if pos(length) <= 0.0 {
-                    push(format!("Heated pipe {id} length must be positive"));
+                    sink.problem(param("length", ParamRule::Positive));
                 }
                 if pos(diameter) <= 0.0 {
-                    push(format!("Heated pipe {id} diameter must be positive"));
+                    sink.problem(param("diameter", ParamRule::Positive));
                 }
                 if pos(roughness) < 0.0 {
-                    push(format!("Heated pipe {id} roughness must be non-negative"));
+                    sink.problem(param("roughness", ParamRule::NonNegative));
                 }
                 if pos(ua) < 0.0 {
-                    push(format!("Heated pipe {id} ua must be non-negative"));
+                    sink.problem(param("ua", ParamRule::NonNegative));
                 }
             }
             BranchComponent::DpTable { points, .. } => {
                 if points.len() < 2 {
-                    push(format!(
-                        "DpTable {id} points must be an array of at least 2 [mdot, dP] points"
-                    ));
+                    sink.problem(ComponentProblem::DpTableTooShort);
                 } else if points.iter().any(|[m, d]| !m.is_finite() || !d.is_finite()) {
-                    push(format!("DpTable {id} points must be finite numbers"));
+                    sink.problem(ComponentProblem::DpTableNotFinite);
                 } else if points.windows(2).any(|w| w[1][0] <= w[0][0]) {
-                    push(format!(
-                        "DpTable {id} point mdot values must be strictly increasing"
-                    ));
+                    sink.problem(ComponentProblem::DpTableMdotNotIncreasing);
                 }
             }
             BranchComponent::CustomResistance { k, area, diameter } => {
                 if pos(area) <= 0.0 {
-                    push(format!("Custom resistance {id} area must be positive"));
+                    sink.problem(param("area", ParamRule::Positive));
                 }
                 match k {
                     ResistanceK::Constant(k) => {
                         if !k.is_finite() || *k < 0.0 {
-                            push(format!(
-                                "Custom resistance {id} k must be a finite non-negative number"
-                            ));
+                            sink.problem(param("k", ParamRule::FiniteNonNegative));
                         }
                     }
                     ResistanceK::Table { k_table } => {
                         if k_table.len() < 2 {
-                            push(format!(
-                                "Custom resistance {id} kTable must have at least 2 [Re, K] points"
-                            ));
+                            sink.problem(ComponentProblem::KTableTooShort);
                         } else {
                             if k_table.iter().any(|[re, kv]| {
                                 !re.is_finite() || *re < 0.0 || !kv.is_finite() || *kv < 0.0
                             }) {
-                                push(format!(
-                                    "Custom resistance {id} kTable Re/K values must be finite and non-negative"
-                                ));
+                                sink.problem(ComponentProblem::KTableValuesInvalid);
                             }
                             if k_table.windows(2).any(|w| w[1][0] <= w[0][0]) {
-                                push(format!(
-                                    "Custom resistance {id} kTable Re values must be strictly increasing"
-                                ));
+                                sink.problem(ComponentProblem::KTableReNotIncreasing);
                             }
                         }
                         if !diameter.as_ref().is_some_and(|d| pos(d) > 0.0) {
-                            push(format!(
-                                "Custom resistance {id} requires positive diameter when kTable is used (Re length scale)"
-                            ));
+                            sink.problem(ComponentProblem::KTableNeedsDiameter);
                         }
                     }
                 }
                 if diameter.as_ref().is_some_and(|d| !(pos(d) > 0.0)) {
-                    push(format!(
-                        "Custom resistance {id} diameter must be positive if provided"
-                    ));
+                    sink.problem(param("diameter", ParamRule::PositiveIfProvided));
                 }
             }
             BranchComponent::RectChannel {
@@ -442,33 +427,33 @@ pub fn validate_branches(
                 for (name, v) in [("width", width), ("height", height), ("length", length)] {
                     let v = pos(v);
                     if !(v.is_finite() && v > 0.0) {
-                        push(format!("Rect channel {id} {name} must be positive"));
+                        sink.problem(param(name, ParamRule::Positive));
                     }
                 }
                 if roughness
                     .as_ref()
                     .is_some_and(|r| !(pos(r).is_finite() && pos(r) >= 0.0))
                 {
-                    push(format!(
-                        "Rect channel {id} roughness must be a non-negative finite number"
-                    ));
+                    sink.problem(param("roughness", ParamRule::NonNegativeFinite));
                 }
                 if elevation_change
                     .as_ref()
                     .is_some_and(|e| !pos(e).is_finite())
                 {
-                    push(format!(
-                        "Rect channel {id} elevationChange must be a finite number"
-                    ));
+                    sink.problem(param("elevationChange", ParamRule::Finite));
                 }
             }
             BranchComponent::CapillaryChannel { .. } => {
-                errors.extend(capillary_channel_param_errors(id, &branch.component));
+                sink.errors
+                    .extend(ValidationIssue::others(capillary_channel_param_errors(
+                        id,
+                        &branch.component,
+                    )));
                 if branch_fluid_model != FluidModelKind::Incompressible {
-                    errors.push(format!(
-                        "Capillary channel {id} requires an incompressible network fluid (the liquid); got {}",
-                        branch_fluid_model.as_str()
-                    ));
+                    sink.issue(ValidationIssue::CapillaryFluidModel {
+                        id: id.clone(),
+                        model: branch_fluid_model,
+                    });
                 }
             }
             BranchComponent::UserComponent {
@@ -477,9 +462,7 @@ pub fn validate_branches(
                 area,
             } => {
                 if component.is_empty() {
-                    push(format!(
-                        "User component {id} component (library name) must be a non-empty string"
-                    ));
+                    sink.problem(ComponentProblem::LibraryNameEmpty);
                 } else if !config
                     .component_library
                     .as_ref()
@@ -487,20 +470,17 @@ pub fn validate_branches(
                 {
                     // Own keys only: prototype members such as "toString" or
                     // "constructor" must not resolve as library entries.
-                    push(format!(
-                        "User component {id} references unknown componentLibrary entry: {component}"
-                    ));
+                    sink.issue(ValidationIssue::UnknownLibraryEntry {
+                        branch: id.clone(),
+                        entry: component.clone(),
+                    });
                 }
                 if area.as_ref().is_some_and(|a| !(pos(a) > 0.0)) {
-                    push(format!(
-                        "User component {id} area must be positive if provided"
-                    ));
+                    sink.problem(param("area", ParamRule::PositiveIfProvided));
                 }
                 for (key, value) in params.iter().flatten() {
                     if !value.is_finite() {
-                        push(format!(
-                            "User component {id} param \"{key}\" must be a finite number"
-                        ));
+                        sink.problem(ComponentProblem::NonFiniteParam { key: key.clone() });
                     }
                 }
             }

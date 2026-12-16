@@ -113,7 +113,9 @@ use indexmap::IndexMap;
 
 use crate::schema::NetworkConfig;
 
-pub use parse::{parse_text, parse_text_with_options, parse_text_with_validator};
+pub use parse::{
+    parse_text, parse_text_with_issue_validator, parse_text_with_options, parse_text_with_validator,
+};
 pub use serialize::{serialize_text, serialize_text_with_line_map, serialize_text_with_options};
 
 /// Unit-preset reference accepted for API compatibility with the UI unit
