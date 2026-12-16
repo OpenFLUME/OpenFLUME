@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use egui::{Pos2, pos2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use openflume_app::state::examples::example_by_slug;
 use openflume_app::state::store::Store;
 use openflume_app::ui::StudioApp;
@@ -131,4 +132,34 @@ fn dense_canvas_labels_never_overlap_and_the_hovered_label_is_drawn() {
         );
     }
     assert_no_overlap(&placed);
+}
+
+// ── 2. the inspector's Results rows ─────────────────────────────────────
+
+#[test]
+fn inspector_result_rows_name_the_quantity_not_the_element() {
+    let mut h = solved("three-pipe-junction", 1440.0, 900.0);
+    h.state_mut()
+        .store
+        .set_selection(openflume_app::state::selection::Selection::Branch(
+            "b1".into(),
+        ));
+    h.run_steps(4);
+    let value = h.get_by_label("3.6 kg/s").rect();
+    let row: Vec<_> = h
+        .query_all_by_label("Mass flow")
+        .map(|n| n.rect())
+        .filter(|r| (r.center().y - value.center().y).abs() < 4.0 && r.right() <= value.left())
+        .collect();
+    assert_eq!(row.len(), 1, "the 3.6 kg/s row is labelled Mass flow");
+    for q in ["Pressure drop", "Velocity", "Reynolds"] {
+        assert!(
+            h.query_all_by_label(q).any(|n| n.rect().left() > 1000.0),
+            "{q} is listed in the inspector"
+        );
+    }
+    assert!(
+        h.query_all_by_label_contains("Pipe 1 ·").next().is_none(),
+        "rows no longer repeat the element name"
+    );
 }
