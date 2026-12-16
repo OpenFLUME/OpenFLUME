@@ -356,3 +356,21 @@ fn the_colour_legend_stays_in_the_header_at_every_width() {
         );
     }
 }
+
+// ── the toolbar stays on one row at 1024 px ─────────────────────────────
+
+#[test]
+fn the_toolbar_never_wraps_at_1024() {
+    let h = solved("three-pipe-junction", 1024.0, 700.0);
+    let row = h.get_by_label("New").rect().center().y;
+    for label in ["Save", "Load", "Examples", "Run"] {
+        let y = h.get_by_label(label).rect().center().y;
+        assert!((y - row).abs() < 3.0, "{label} sits on the toolbar row");
+    }
+    let pill = h.get_by_label_contains("Status: Converged").rect();
+    assert!(
+        (pill.center().y - row).abs() < 3.0,
+        "the status pill {pill:?} stays beside Run, not on a second row"
+    );
+    assert!(pill.right() <= 1024.0);
+}

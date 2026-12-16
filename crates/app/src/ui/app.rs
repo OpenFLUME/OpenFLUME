@@ -47,6 +47,9 @@ use crate::state::units::{PRESET_NAMES, active_unit_preset};
 use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, is_authored};
 use crate::state::workspace::{AppTab, show_canvas_sidebars};
 
+/// Window width below which the toolbar uses its compact form.
+const TOOLBAR_COMPACT_BELOW: f32 = 1240.0;
+
 /// The tabs of the left dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeftTab {
@@ -688,6 +691,20 @@ impl StudioApp {
     // ── layout ──────────────────────────────────────────────────────────
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
+        // Below this window width New / Save / Load / Examples drop their words
+        // and the name field narrows, so the toolbar stays on one row at
+        // 1024 px (the status pill would otherwise wrap onto a second row).
+        let compact = ui.ctx().content_rect().width() < TOOLBAR_COMPACT_BELOW;
+        // An icon-only button keeps its word as its accessible label.
+        let file_button = |ui: &mut egui::Ui, icon: Icon, word: &str| {
+            if compact {
+                let r = ui.add(egui::Button::new(icon.glyph()).min_size(egui::vec2(26.0, 0.0)));
+                relabel(&r, egui::WidgetType::Button, word, None);
+                r
+            } else {
+                icon_text_button(ui, icon, word)
+            }
+        };
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new("OpenFLUME")
@@ -705,7 +722,7 @@ impl StudioApp {
             let r = ui.add(
                 egui::TextEdit::singleline(&mut buf)
                     .id(Id::new("network-name"))
-                    .desired_width(170.0)
+                    .desired_width(if compact { 130.0 } else { 170.0 })
                     .hint_text("Network name (used as the save-file name)"),
             );
             if r.has_focus() && escape {
@@ -741,19 +758,19 @@ impl StudioApp {
                 }
             }
             ui.separator();
-            if icon_text_button(ui, Icon::New, "New")
+            if file_button(ui, Icon::New, "New")
                 .on_hover_text("New model")
                 .clicked()
             {
                 self.new_model = Some(NewModelState::default());
             }
-            if icon_text_button(ui, Icon::Save, "Save")
+            if file_button(ui, Icon::Save, "Save")
                 .on_hover_text("Save model (.fn) — Ctrl/Cmd+S")
                 .clicked()
             {
                 self.save();
             }
-            if icon_text_button(ui, Icon::Open, "Load")
+            if file_button(ui, Icon::Open, "Load")
                 .on_hover_text("Load model (.fn)")
                 .clicked()
             {
@@ -782,7 +799,12 @@ impl StudioApp {
                 self.store.redo();
             }
             ui.separator();
-            ui.menu_button(Icon::Examples.with("Examples"), |ui| {
+            let examples = if compact {
+                Icon::Examples.glyph().to_string()
+            } else {
+                Icon::Examples.with("Examples")
+            };
+            let r = ui.menu_button(examples, |ui| {
                 for (group, list) in example_groups() {
                     ui.label(RichText::new(group).small().color(theme::TEXT_3));
                     for e in list {
@@ -793,6 +815,10 @@ impl StudioApp {
                     }
                 }
             });
+            relabel(&r.response, egui::WidgetType::Button, "Examples", None);
+            if compact {
+                r.response.on_hover_text("Examples: open a shipped model");
+            }
             let preset = active_unit_preset(&self.store.prefs.units);
             egui::ComboBox::from_id_salt("toolbar-unit-preset")
                 .selected_text(preset)
