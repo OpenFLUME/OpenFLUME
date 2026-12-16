@@ -6,14 +6,13 @@ use egui::{Id, RichText, Sense, Ui};
 use openflume_core::schema::{NetworkConfig, SolidKind};
 
 use super::ResultsAction;
-use super::chart::{self, ChartOutcome, ChartState, CursorInfo, CursorMove};
+use super::chart::{self, ChartOutcome, ChartState, CursorMove};
 use crate::state::channel_explorer::{format_channel_value, matches_query};
 use crate::state::channels::{
     ChannelDescriptor, ChannelEntity, ResultMode, group_channels_by_quantity, resolve_channel_at,
     selection_for_channel,
 };
 use crate::state::chart_export::ChartSpec;
-use crate::state::chart_math::split_unit;
 use crate::state::default_series::{
     DefaultSeries, PROFILE_RULE, ViewChannels, default_series, opening_view, profile_channels,
     result_view_kinds, view_channels,
@@ -33,45 +32,29 @@ use crate::state::run_history::RunRecord;
 use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
 use crate::ui::icons::{
-    self, Icon, SMALL_BUTTON_SIZE, icon_button, icon_button_small, icon_menu, icon_selectable,
-    icon_toggle, relabel,
+    self, Icon, icon_button, icon_button_small, icon_menu, icon_selectable, relabel,
 };
 use crate::ui::{canvas_glyph, theme};
 
-/// Below this panel width the channel list folds above the plot.
-const NARROW_WIDTH: f32 = 620.0;
-/// Width of the channel panel beside the plot.
-const PANEL_WIDTH: f32 = 320.0;
-/// The channel panel never gets narrower than this beside the plot.
-const PANEL_MIN_WIDTH: f32 = 240.0;
 /// Height of a row of the channel list.
 const ROW_HEIGHT: f32 = 22.0;
 
-pub struct PlotsState {
+/// The "+ Add" picker's controls.
+#[derive(Default)]
+pub struct Picker {
     pub query: String,
     /// Restrict the picker to one element kind.
     pub filter: Option<ChannelEntity>,
     /// Sort the picker by element rather than quantity.
     pub by_element: bool,
-    pub rename: Option<(String, String)>,
-    pub charts: std::collections::HashMap<String, ChartState>,
-    /// The channel list beside the plot (a toolbar toggle).
-    pub panel_open: bool,
-    pub cache: RuleCache,
 }
 
-impl Default for PlotsState {
-    fn default() -> Self {
-        PlotsState {
-            query: String::new(),
-            filter: None,
-            by_element: false,
-            rename: None,
-            charts: std::collections::HashMap::new(),
-            panel_open: true,
-            cache: RuleCache::default(),
-        }
-    }
+#[derive(Default)]
+pub struct PlotsState {
+    pub picker: Picker,
+    pub rename: Option<(String, String)>,
+    pub charts: std::collections::HashMap<String, ChartState>,
+    pub cache: RuleCache,
 }
 
 fn glyph_for(config: &NetworkConfig, d: &ChannelDescriptor) -> GlyphSpec {
@@ -149,6 +132,44 @@ struct Frame<'a> {
     sig: usize,
     /// The rule in use ("Auto: …"), for a view that follows it.
     rule: Option<&'a str>,
+    /// The previewed channel (the canvas selection's), if any.
+    preview: Option<&'a str>,
+}
+
+/// The series a single canvas selection previews on a time plot: on a
+/// quantity view the element's channel of that quantity, on a custom view
+/// the element's primary channel.  A profile, a spatial custom view, a
+/// steady result or a multi-selection previews nothing.
+fn preview_channel(
+    plot: &ResultPlot,
+    selection: &crate::state::selection::Selection,
+    inventory: &[ChannelDescriptor],
+    mode: ResultMode,
+) -> Option<String> {
+    use crate::state::selection::Selection;
+    if mode != ResultMode::Transient || plot.x_axis != PlotXAxis::Time {
+        return None;
+    }
+    let (entity, id) = match selection {
+        Selection::Node(id) => (ChannelEntity::Node, id),
+        Selection::Branch(id) => (ChannelEntity::Branch, id),
+        Selection::SolidNode(id) => (ChannelEntity::SolidNode, id),
+        Selection::Conductor(id) => (ChannelEntity::Conductor, id),
+        _ => return None,
+    };
+    match plot.kind {
+        PlotKind::Quantity(q) => inventory
+            .iter()
+            .find(|d| {
+                d.channel.entity == entity && &d.channel.id == id && d.channel.field == q.field()
+            })
+            .map(|d| d.key.clone()),
+        PlotKind::Custom => {
+            crate::state::channels::primary_channel_for_selection(inventory, selection)
+                .map(|d| d.key.clone())
+        }
+        PlotKind::Profile => None,
+    }
 }
 
 pub fn show(
@@ -200,7 +221,11 @@ pub fn show(
     let vc = st.cache.view_channels(&stored, inp);
     let mut plot = stored.clone();
     plot.channels = vc.series.clone();
+    // The canvas selection's series, previewed dashed until kept.
+    let preview = preview_channel(&plot, store.selection(), inp.inventory, mode)
+        .filter(|k| !plot.channels.contains(k) && !vc.references.contains(k));
     let mut drawn_plot = plot.clone();
+    drawn_plot.channels.extend(preview.iter().cloned());
     drawn_plot.channels.extend(
         vc.references
             .iter()
@@ -243,7 +268,7 @@ pub fn show(
         &mut view,
         &SeriesDecor {
             references: &vc.references,
-            preview: None,
+            preview: preview.as_deref(),
             element_labels: matches!(plot.kind, PlotKind::Quantity(_)),
             inventory: inp.inventory,
         },
@@ -269,47 +294,10 @@ pub fn show(
         units: &units,
         sig,
         rule: vc.rule.as_deref(),
+        preview: preview.as_deref(),
     };
 
-    let total_w = ui.available_width();
-    if total_w < NARROW_WIDTH {
-        // Narrow window: the channel list folds above the plot.
-        egui::CollapsingHeader::new(
-            RichText::new(Icon::List.with(&format!("Channels ({} plotted)", plot.channels.len())))
-                .strong(),
-        )
-        .id_salt("plot-channels-fold")
-        .default_open(plot.channels.is_empty())
-        .show(ui, |ui| channel_panel(ui, store, st, &fr));
-        ui.add_space(theme::SPACE_SM);
-        plot_column(ui, store, st, &fr, out);
-    } else if st.panel_open {
-        let panel_w = (total_w * 0.38).clamp(PANEL_MIN_WIDTH, PANEL_WIDTH);
-        let gap = theme::SPACE_LG;
-        let plot_w = total_w - panel_w - gap;
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(
-                egui::vec2(panel_w, 4000.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    theme::card_frame().show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        channel_panel(ui, store, st, &fr);
-                    });
-                },
-            );
-            ui.allocate_ui_with_layout(
-                egui::vec2(plot_w, 4000.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    plot_column(ui, store, st, &fr, out);
-                },
-            );
-        });
-    } else {
-        plot_column(ui, store, st, &fr, out);
-    }
+    plot_column(ui, store, st, &fr, out);
 }
 
 // ── views ───────────────────────────────────────────────────────────────
@@ -432,20 +420,6 @@ pub(super) fn views_row(
             store.update_result_plot(copy);
             store.choose_result_plot(&id);
         }
-        if !table_on {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_toggle(
-                    ui,
-                    Icon::Sidebar,
-                    st.panel_open,
-                    "Channel list: pick the channels to plot",
-                )
-                .clicked()
-                {
-                    st.panel_open = !st.panel_open;
-                }
-            });
-        }
     });
 }
 
@@ -551,7 +525,6 @@ fn plot_column(
         let cs = st.charts.entry(plot.id.clone()).or_default();
         let mut outcome = ChartOutcome::default();
         let config = inp.config;
-        let cursor = spec.and_then(|s| cursor_info(s, fr.time_index));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
             if plot.kind == PlotKind::Custom {
@@ -587,7 +560,6 @@ fn plot_column(
                 ui,
                 spec,
                 cs,
-                cursor.as_ref(),
                 &|| provenance_comment_lines(config, &iso_now()),
                 &|| provenance_footer(config, &iso_now()),
                 inp.model_name,
@@ -598,6 +570,9 @@ fn plot_column(
         if let Some(m) = &view.empty_message {
             super::widgets::empty_state(ui, Icon::Chart, m);
         }
+        if spec.is_none() {
+            add_menu(ui, store, &mut st.picker, fr);
+        }
         for note in [&view.skipped_note, &view.cap_note, &view.ordinal_note]
             .into_iter()
             .flatten()
@@ -605,7 +580,19 @@ fn plot_column(
             ui.label(RichText::new(note).small().color(theme::TEXT_3));
         }
         if let Some(spec) = spec {
-            chart::legend(ui, spec, cs, &mut outcome);
+            let own = &plot.channels;
+            let picker = &mut st.picker;
+            chart::legend(
+                ui,
+                spec,
+                cs,
+                &chart::LegendEdit {
+                    removable: &|id: &str| own.iter().any(|k| k == id),
+                    preview: fr.preview,
+                },
+                &mut outcome,
+                |ui| add_menu(ui, store, picker, fr),
+            );
             ui.add_space(theme::SPACE_SM);
             // The transient cursor is the scrubber's sample.
             let cursor_x = spec
@@ -619,6 +606,13 @@ fn plot_column(
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time
                 && let Some(i) = nearest_index(&spec.x, x)
+            {
+                store.set_time_index(Some(i));
+            }
+            if let Some(x) = outcome.scrub_x
+                && spec.x_is_time
+                && let Some(i) = nearest_index(&spec.x, x)
+                && Some(i) != fr.time_index
             {
                 store.set_time_index(Some(i));
             }
@@ -636,6 +630,12 @@ fn plot_column(
                 store.set_time_index(Some(next));
             }
         }
+        if let Some(key) = outcome.remove.take() {
+            commit(store, toggle_plot_channel(plot, &key), fr);
+        }
+        if let Some(key) = outcome.keep.take() {
+            commit(store, _add(plot, &[key]), fr);
+        }
         if let Some(sel) = outcome.locate {
             out.push(ResultsAction::Locate(sel));
         }
@@ -651,24 +651,6 @@ fn plot_column(
             });
         }
     });
-}
-
-fn cursor_info(spec: &ChartSpec, time_index: Option<usize>) -> Option<CursorInfo> {
-    let n = spec.x.len();
-    if !spec.x_is_time || n == 0 {
-        return None;
-    }
-    let index = time_index.unwrap_or(n - 1).min(n - 1);
-    let (name, unit) = split_unit(&spec.x_label);
-    Some(CursorInfo {
-        index,
-        count: n,
-        text: format!(
-            "{name} {}{}",
-            crate::state::format::format_sig(spec.x[index], 4),
-            unit.map(|u| format!(" {u}")).unwrap_or_default()
-        ),
-    })
 }
 
 fn nearest_index(xs: &[f64], x: f64) -> Option<usize> {
@@ -828,19 +810,23 @@ fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
 
 // ── the channel panel ───────────────────────────────────────────────────
 
-/// Colour and dash of the series a channel draws, when it is one (time plots).
-fn series_of<'a>(
-    spec: Option<&'a ChartSpec>,
-    key: &str,
-) -> Option<&'a crate::state::chart_export::ChartSeries> {
-    spec?
-        .groups
-        .iter()
-        .flat_map(|g| g.series.iter())
-        .find(|s| s.id == key)
+/// "+ Add": the channel picker (search, element filter, sort, whole sets and
+/// the list) as a popover on the legend row.  A row adds or removes its
+/// channel, and on an auto view that hands the view to the user.
+fn add_menu(ui: &mut Ui, store: &mut Store, pk: &mut Picker, fr: &Frame<'_>) {
+    let r = ui.add(egui::Button::new(RichText::new(Icon::Add.with("Add")).small()).small());
+    relabel(&r, egui::WidgetType::Button, "Add series", None);
+    let r = r.on_hover_text("Add series: search every result channel");
+    egui::Popup::menu(&r)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .width(340.0)
+        .show(|ui| {
+            ui.set_min_width(320.0);
+            picker(ui, store, pk, fr);
+        });
 }
 
-fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame<'_>) {
+fn picker(ui: &mut Ui, store: &mut Store, st: &mut Picker, fr: &Frame<'_>) {
     let (inp, plot) = (fr.inp, fr.plot);
     let value_text = |d: &ChannelDescriptor| -> String {
         match resolve_channel_at(Some(inp.result), &d.channel, fr.time_index) {
@@ -848,17 +834,14 @@ fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame
             None => "—".into(),
         }
     };
-    let spec = fr.view.chart.as_ref();
     ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-
-    // Plotted block.
     let plotted = plot_channels(plot, inp.inventory);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Plotted ({})", plotted.len())).strong());
+        ui.label(RichText::new(format!("Shown ({})", plotted.len())).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_enabled_ui(!plotted.is_empty(), |ui| {
                 if icons::icon_text_button(ui, Icon::Delete, "Clear")
-                    .on_hover_text("Remove every channel from this plot")
+                    .on_hover_text("Remove every series from this view")
                     .clicked()
                 {
                     commit(store, set_plot_channels(plot, &[]), fr);
@@ -866,25 +849,6 @@ fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame
             });
         });
     });
-    if plotted.is_empty() {
-        ui.label(
-            RichText::new("Nothing plotted yet. Pick channels below.")
-                .small()
-                .color(theme::TEXT_3),
-        );
-    } else {
-        egui::ScrollArea::vertical()
-            .id_salt("plotted-list")
-            .max_height((plotted.len() as f32 * 28.0).min(200.0))
-            .auto_shrink([true, true])
-            .show(ui, |ui| {
-                for d in plotted.iter() {
-                    plotted_row(ui, store, st, fr, d, spec, &value_text(d));
-                }
-            });
-    }
-    ui.separator();
-
     // Picker controls.
     ui.add(
         egui::TextEdit::singleline(&mut st.query)
@@ -982,89 +946,6 @@ fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame
         );
     }
     let _ = _add;
-}
-
-/// A plotted channel: series swatch, name, value, show/hide and remove.
-fn plotted_row(
-    ui: &mut Ui,
-    store: &mut Store,
-    st: &mut PlotsState,
-    fr: &Frame<'_>,
-    d: &ChannelDescriptor,
-    spec: Option<&ChartSpec>,
-    value: &str,
-) {
-    let plot = fr.plot;
-    let series = series_of(spec, &d.key);
-    let hidden = st
-        .charts
-        .get(&plot.id)
-        .is_some_and(|c| c.hidden.contains(&d.key));
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let w = ui.available_width();
-        match series {
-            Some(s) => {
-                icons::swatch(ui, chart::color32(&s.color), s.dashed, hidden);
-            }
-            None => {
-                ui.add_space(20.0);
-            }
-        }
-        let label_w = (w - 20.0 - 64.0 - SMALL_BUTTON_SIZE * 2.0 - 4.0 * 4.0 - 2.0).max(60.0);
-        ui.allocate_ui_with_layout(
-            egui::vec2(label_w, 18.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.set_min_size(egui::vec2(label_w, 18.0));
-                ui.add(
-                    egui::Label::new(RichText::new(&d.label).small().color(if hidden {
-                        theme::TEXT_3
-                    } else {
-                        theme::TEXT_1
-                    }))
-                    .truncate(),
-                )
-                .on_hover_text(&d.label);
-            },
-        );
-        ui.allocate_ui_with_layout(
-            egui::vec2(64.0, 18.0),
-            egui::Layout::right_to_left(egui::Align::Center),
-            |ui| {
-                ui.set_min_size(egui::vec2(64.0, 18.0));
-                ui.add(
-                    egui::Label::new(RichText::new(value).small().color(theme::TEXT_3)).truncate(),
-                );
-            },
-        );
-        if series.is_some() {
-            let (icon, tip) = if hidden {
-                (Icon::EyeOff, format!("Show {}", d.label))
-            } else {
-                (Icon::Eye, format!("Hide {}", d.label))
-            };
-            if icon_button_small(ui, icon, &tip).clicked() {
-                let cs = st.charts.entry(plot.id.clone()).or_default();
-                if hidden {
-                    cs.hidden.remove(&d.key);
-                } else {
-                    cs.hidden.insert(d.key.clone());
-                }
-            }
-        } else {
-            ui.add_space(SMALL_BUTTON_SIZE);
-        }
-        if icon_button_small(
-            ui,
-            Icon::Close,
-            &format!("Remove {} from this plot", d.label),
-        )
-        .clicked()
-        {
-            commit(store, toggle_plot_channel(plot, &d.key), fr);
-        }
-    });
 }
 
 /// One row of the channel list: glyph, name, value; a click adds or removes

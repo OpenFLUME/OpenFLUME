@@ -52,6 +52,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
     if !dock_visible(store) {
         return out;
     }
+    super::time_control::tick(ui, store, &mut st.playback);
     let total_h = ui.available_height();
     let too_short = total_h < DOCK_MIN_TOTAL;
     if store.results().dock_collapsed || too_short {
@@ -69,9 +70,11 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
         .frame(theme::dock_frame())
         .show_inside(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            let hovered = ui.rect_contains_pointer(ui.max_rect());
+            super::time_control::keys(ui, store, &mut st.playback, hovered);
             let shown = super::displayed(store);
             ui.horizontal(|ui| {
-                header(ui, store, shown.as_ref());
+                header(ui, store, st, shown.as_ref());
             });
             ui.separator();
             body(ui, store, st, shown.as_ref(), &mut out);
@@ -126,9 +129,13 @@ fn strip(ui: &mut Ui, store: &mut Store, too_short: bool) {
     });
 }
 
-fn header(ui: &mut Ui, store: &mut Store, shown: Option<&Displayed>) {
+fn header(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, shown: Option<&Displayed>) {
     ui.label(RichText::new("Results").strong().color(theme::TEXT_2));
     outcome(ui, store, shown);
+    if shown.is_some_and(|d| !d.is_live && matches!(*d.shown, SolveOutput::Transient(_))) {
+        ui.separator();
+        super::time_control::show(ui, store, &mut st.playback);
+    }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if icon_button(
             ui,

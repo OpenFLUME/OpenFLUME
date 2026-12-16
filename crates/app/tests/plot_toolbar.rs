@@ -74,16 +74,12 @@ fn the_toolbar_controls_are_found_by_what_they_do() {
         "Legend",
         "Show all",
         "Hide all",
-        "Cursor to the first sample",
-        "Cursor one sample back",
-        "Cursor one sample forward",
-        "Cursor to the last sample",
         "Copy CSV",
         "Export chart",
         "Plot settings",
         "New custom view",
         "Duplicate view",
-        "Channel list",
+        "Add series",
         "Compare runs",
     ] {
         // `Compare runs` only exists with another run to compare.
@@ -156,7 +152,7 @@ fn hide_all_and_show_all_drive_the_hidden_series() {
 }
 
 #[test]
-fn a_legend_chip_toggles_its_series_and_the_channel_row_mirrors_it() {
+fn a_legend_chip_toggles_its_series_and_its_cross_removes_it() {
     let mut h = results_harness();
     // One legend chip per series is a checkbox, labelled by the series.
     let chips = h
@@ -167,34 +163,24 @@ fn a_legend_chip_toggles_its_series_and_the_channel_row_mirrors_it() {
         .click();
     h.run_steps(2);
     assert_eq!(chart(&h).hidden.len(), 1, "the clicked series is hidden");
-    // the Plotted list offers the same series' visibility toggle
-    h.get_by_label("Show Tank · Pressure").click();
+    h.get_by_role_and_label(Role::CheckBox, "Tank · Pressure")
+        .click();
     h.run_steps(2);
     assert!(chart(&h).hidden.is_empty());
-    h.get_by_label("Hide Tank · Pressure").click();
-    h.run_steps(2);
-    assert_eq!(chart(&h).hidden.len(), 1);
 }
 
 #[test]
-fn the_cursor_stepper_moves_the_time_index() {
+fn the_time_control_steps_the_time_index() {
     let mut h = results_harness();
-    h.get_by_label("Cursor to the first sample").click();
+    h.state_mut().store.set_time_index(Some(5));
     h.run_steps(2);
-    assert_eq!(h.state().store.results().time_index, Some(0));
-    h.get_by_label("Cursor one sample forward").click();
+    h.get_by_label("Step forward").click();
     h.run_steps(2);
-    assert_eq!(h.state().store.results().time_index, Some(1));
-    h.get_by_label("Cursor to the last sample").click();
+    assert_eq!(h.state().store.results().time_index, Some(6));
+    h.get_by_label("Step back").click();
+    h.get_by_label("Step back").click();
     h.run_steps(2);
-    let last = h.state().store.results().time_index.unwrap();
-    assert!(
-        last > 100,
-        "a 5 s run at dt = 0.01 has ~500 samples, got {last}"
-    );
-    h.get_by_label("Cursor one sample back").click();
-    h.run_steps(2);
-    assert_eq!(h.state().store.results().time_index, Some(last - 1));
+    assert_eq!(h.state().store.results().time_index, Some(4));
 }
 
 #[test]
@@ -244,20 +230,7 @@ fn custom_views_add_duplicate_and_close() {
 }
 
 #[test]
-fn the_channel_list_toggle_hides_and_shows_the_panel() {
-    let mut h = results_harness();
-    assert!(h.state().results_ui_for_tests().channel_panel_open());
-    h.get_by_label("Channel list").click();
-    h.run_steps(3);
-    assert!(!h.state().results_ui_for_tests().channel_panel_open());
-    assert_eq!(h.query_all_by_label_contains("Plotted (").count(), 0);
-    h.get_by_label("Channel list").click();
-    h.run_steps(3);
-    assert!(h.query_all_by_label_contains("Plotted (").count() > 0);
-}
-
-#[test]
-fn removing_a_channel_from_the_plotted_list_updates_the_plot() {
+fn removing_a_series_by_its_chip_and_clearing_through_add_update_the_plot() {
     let mut h = results_harness();
     let id = active_plot(&h);
     let before = h
@@ -271,7 +244,7 @@ fn removing_a_channel_from_the_plotted_list_updates_the_plot() {
         .channels
         .len();
     assert_eq!(before, 4);
-    h.get_by_label("Remove Tank · Pressure from this plot")
+    h.get_by_label("Remove Tank · Pressure from this view")
         .click();
     h.run_steps(3);
     let after = h
@@ -285,6 +258,8 @@ fn removing_a_channel_from_the_plotted_list_updates_the_plot() {
         .channels
         .len();
     assert_eq!(after, 3);
+    h.get_by_label("Add series").click();
+    h.run_steps(3);
     h.get_by_label("Clear").click();
     h.run_steps(3);
     let cleared = h

@@ -9,6 +9,7 @@ mod findings;
 mod history;
 mod plots;
 mod tables;
+pub(crate) mod time_control;
 pub(crate) mod widgets;
 
 use std::collections::HashMap;
@@ -68,18 +69,20 @@ pub struct ResultsUi {
     status: Option<String>,
     /// Set by the run-history "Diary" button: open the diary section next frame.
     show_diary: Option<String>,
+    /// The time control's playback (one for the dock and the tab).
+    playback: time_control::Playback,
 }
 
 impl ResultsUi {
+    /// Test hook: whether the time control is playing.
+    pub fn playing(&self) -> bool {
+        self.playback.playing
+    }
+
     /// Test hook: the chart state (zoom nonce, drag mode, toggles, hidden
     /// series) of a plot, once it has been drawn.
     pub fn chart_state(&self, plot_id: &str) -> Option<&ChartState> {
         self.plots.charts.get(plot_id)
-    }
-
-    /// Test hook: whether the channel list beside the plot is open.
-    pub fn channel_panel_open(&self) -> bool {
-        self.plots.panel_open
     }
 }
 
@@ -254,6 +257,8 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
 }
 
 fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<ResultsAction>) {
+    time_control::tick(ui, store, &mut st.playback);
+    time_control::keys(ui, store, &mut st.playback, true);
     let r = store.results();
     let status = r.run_status;
     let running = status == RunStatus::Running;
@@ -634,6 +639,10 @@ fn explorer_header(
         }
         if is_live && running {
             pill(ui, "live", theme::INFO);
+        }
+        if !is_live {
+            ui.separator();
+            time_control::show(ui, store, &mut st.playback);
         }
         ui.add_space(theme::SPACE_SM);
         ui.separator();

@@ -82,13 +82,6 @@ pub struct CanvasState {
     editing_note: Option<String>,
     /// Inspect mode (rail toggle): read every result property of the selection.
     pub inspect: bool,
-    /// Time scrubber playback.
-    playing: bool,
-    play_accum: f32,
-    /// The result the scrubber last showed (its `Arc` address; a new result
-    /// stops playback) and the width of its widest time label.
-    scrub_result: usize,
-    scrub_label: Option<(String, usize, f32)>,
     /// Element being dragged in from the rail.
     pub placing: Option<overlays::PlaceKind>,
     pub rect: Rect,
@@ -108,10 +101,6 @@ impl Default for CanvasState {
             connect_error: None,
             editing_note: None,
             inspect: false,
-            playing: false,
-            play_accum: 0.0,
-            scrub_result: 0,
-            scrub_label: None,
             placing: None,
             rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             last_focus_nonce: 0,
@@ -814,7 +803,6 @@ pub fn show(
     // Overlays: rail, selection menu, chooser, banners, minimap, note editor.
     overlays::show_overlays(ui, store, st, &scene, group_tab, rect, requests);
     result_panels::color_panel(ui, store, color_data.as_ref(), rect, group_tab);
-    result_panels::scrubber(ui, store, st, rect, group_tab);
     result_panels::inspect_panel(ui, store, st, rect, group_tab);
     overlays::note_editor(ui, store, st, &scene, rect, group_tab);
 

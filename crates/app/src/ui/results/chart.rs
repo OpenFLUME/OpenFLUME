@@ -6,7 +6,7 @@
 //!   box-zoom mode, zoom in / out, reset zoom, crosshair readout, sample
 //!   markers, log scale, grid, legend, show / hide all series, the time-cursor
 //!   stepper, copy and export, and the settings popover.
-//! * [`legend`]: one chip per series (colour swatch, name, a locate button);
+//! * [`legend`]: one chip per series (colour swatch, name, × or Keep);
 //!   a click shows or hides the series, hovering one highlights its line.
 //! * [`plots`]: one plot per quantity, stacked, with the x axis (and its zoom)
 //!   linked between them.
@@ -35,8 +35,7 @@ use crate::state::chart_math::{
 use crate::state::ids::safe_filename;
 use crate::state::selection::Selection;
 use crate::ui::icons::{
-    self, Icon, icon_button, icon_button_small, icon_button_state, icon_menu, icon_text_button,
-    icon_toggle, relabel,
+    self, Icon, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle, relabel,
 };
 use crate::ui::theme;
 
@@ -58,6 +57,20 @@ pub struct ChartOutcome {
     pub export: Option<(String, String, &'static str, &'static str)>,
     /// Text for the clipboard (the visible series as CSV).
     pub copy: Option<String>,
+    /// A legend chip's × : remove this series (channel key) from the view.
+    pub remove: Option<String>,
+    /// The preview chip's Keep: pin this series (channel key) to the view.
+    pub keep: Option<String>,
+    /// The time cursor was dragged to this x (display units).
+    pub scrub_x: Option<f64>,
+}
+
+/// What the legend chips may do beyond show / hide.
+pub struct LegendEdit<'a> {
+    /// Series with a × (the view's own series; not references or overlays).
+    pub removable: &'a dyn Fn(&str) -> bool,
+    /// The previewed series, which gets Keep instead of ×.
+    pub preview: Option<&'a str>,
 }
 
 /// What a primary-button drag does.
@@ -95,6 +108,12 @@ pub struct ChartState {
     hover_x: Option<f64>,
     /// The series whose legend chip is hovered (its line is highlighted).
     hovered_series: Option<String>,
+    /// The time cursor's x (display units) as last drawn, and its screen x
+    /// per stacked plot, so a press on it starts a scrub.
+    pub cursor_x: Option<f64>,
+    cursor_screen: Vec<(egui::Rect, f32)>,
+    /// A drag that started on the time cursor is scrubbing.
+    scrubbing: bool,
 }
 
 impl Default for ChartState {
@@ -113,6 +132,9 @@ impl Default for ChartState {
             pending_zoom: None,
             hover_x: None,
             hovered_series: None,
+            cursor_x: None,
+            cursor_screen: Vec::new(),
+            scrubbing: false,
         }
     }
 }
@@ -127,14 +149,6 @@ impl ChartState {
     fn markers_on(&self, spec: &ChartSpec) -> bool {
         self.markers.unwrap_or(!spec.x_is_time)
     }
-}
-
-/// The time cursor as the toolbar shows it.
-#[derive(Debug, Clone)]
-pub struct CursorInfo {
-    pub index: usize,
-    pub count: usize,
-    pub text: String,
 }
 
 pub fn color32(hex: &str) -> Color32 {
@@ -303,13 +317,12 @@ pub fn display_tools(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState)
     }
 }
 
-/// The data half of the toolbar: show / hide all, the time-cursor stepper, copy,
+/// The data half of the toolbar: show / hide all, copy,
 /// export and the settings popover.
 pub fn data_tools(
     ui: &mut Ui,
     spec: Option<&ChartSpec>,
     st: &mut ChartState,
-    cursor: Option<&CursorInfo>,
     provenance: &dyn Fn() -> Vec<String>,
     footer: &dyn Fn() -> String,
     file_stem: &str,
@@ -325,62 +338,6 @@ pub fn data_tools(
         && let Some(s) = spec
     {
         st.hidden = all_ids(s);
-    }
-    if let (Some(c), Some(spec)) = (cursor, spec)
-        && spec.x_is_time
-    {
-        group_gap(ui);
-        let last = c.count.saturating_sub(1);
-        let (can_back, can_forward) = (c.index > 0, c.index < last);
-        if icon_button_state(
-            ui,
-            Icon::StepBack,
-            "Cursor to the first sample (Home)",
-            can_back,
-        )
-        .clicked()
-            && can_back
-        {
-            out.cursor_move = Some(CursorMove::Home);
-        }
-        if icon_button_state(ui, Icon::CaretLeft, "Cursor one sample back (←)", can_back).clicked()
-            && can_back
-        {
-            out.cursor_move = Some(CursorMove::Left);
-        }
-        if icon_button_state(
-            ui,
-            Icon::CaretRight,
-            "Cursor one sample forward (→)",
-            can_forward,
-        )
-        .clicked()
-            && can_forward
-        {
-            out.cursor_move = Some(CursorMove::Right);
-        }
-        if icon_button_state(
-            ui,
-            Icon::StepForward,
-            "Cursor to the last sample (End)",
-            can_forward,
-        )
-        .clicked()
-            && can_forward
-        {
-            out.cursor_move = Some(CursorMove::End);
-        }
-        ui.label(
-            RichText::new(&c.text)
-                .small()
-                .monospace()
-                .color(theme::SELECT),
-        )
-        .on_hover_text(format!(
-            "Time cursor: sample {} of {}. Click a plot to move it; the model's colour-by view follows.",
-            c.index + 1,
-            c.count
-        ));
     }
     group_gap(ui);
     if icon_button(
@@ -446,11 +403,19 @@ pub fn data_tools(
 
 // ── legend ──────────────────────────────────────────────────────────────
 
-/// One chip per series: swatch, name, and a locate button.  Click toggles the
+/// One chip per series: swatch, name, and × (or Keep on the preview).  Click toggles the
 /// series; hover highlights its line.
-pub fn legend(ui: &mut Ui, spec: &ChartSpec, st: &mut ChartState, out: &mut ChartOutcome) {
+pub fn legend(
+    ui: &mut Ui,
+    spec: &ChartSpec,
+    st: &mut ChartState,
+    edit: &LegendEdit<'_>,
+    out: &mut ChartOutcome,
+    trailing: impl FnOnce(&mut Ui),
+) {
     st.hovered_series = None;
     if !st.legend {
+        trailing(ui);
         return;
     }
     // Many series (a whole-network preset) must not push the plots off screen:
@@ -524,18 +489,37 @@ pub fn legend(ui: &mut Ui, spec: &ChartSpec, st: &mut ChartState, out: &mut Char
                                 st.hidden.insert(s.id.clone());
                             }
                         }
-                        if let Some(sel) = &s.locate
+                        if edit.preview == Some(s.id.as_str()) {
+                            let r = ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(Icon::Pin.with("Keep")).small(),
+                                    )
+                                    .small(),
+                                )
+                                .on_hover_text("Keep this series on the view");
+                            relabel(
+                                &r,
+                                egui::WidgetType::Button,
+                                &format!("Keep {}", s.label.trim_end_matches(" (preview)")),
+                                None,
+                            );
+                            if r.clicked() {
+                                out.keep = Some(s.id.clone());
+                            }
+                        } else if (edit.removable)(&s.id)
                             && icon_button_small(
                                 ui,
-                                Icon::Locate,
-                                &format!("Locate {} on the diagram", s.label),
+                                Icon::Close,
+                                &format!("Remove {} from this view", s.label),
                             )
                             .clicked()
                         {
-                            out.locate = Some(sel.clone());
+                            out.remove = Some(s.id.clone());
                         }
                     }
                 }
+                trailing(ui);
             });
         });
 }
@@ -577,6 +561,33 @@ pub fn plots(
     let zoom = st.pending_zoom.take();
     let prev_hover = st.hover_x;
     let mut hover_now: Option<f64> = None;
+    // A press within a few pixels of the time cursor drags the cursor (the
+    // shared time index) instead of panning or zooming the plot.
+    const CURSOR_GRAB: f32 = 6.0;
+    let (pressed, origin, down, pointer) = ui.input(|i| {
+        (
+            i.pointer.primary_pressed(),
+            i.pointer.press_origin(),
+            i.pointer.primary_down(),
+            i.pointer.latest_pos(),
+        )
+    });
+    let near_cursor = |p: egui::Pos2| {
+        st.cursor_screen
+            .iter()
+            .any(|(r, x)| r.contains(p) && (p.x - x).abs() <= CURSOR_GRAB)
+    };
+    if cursor_x.is_some() && pressed && origin.is_some_and(near_cursor) {
+        st.scrubbing = true;
+    }
+    if !down {
+        st.scrubbing = false;
+    }
+    if cursor_x.is_some() && (st.scrubbing || pointer.is_some_and(near_cursor)) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    let scrubbing = st.scrubbing && cursor_x.is_some();
+    let mut cursor_screen = Vec::new();
 
     for (gi, g) in spec.groups.iter().enumerate() {
         let mut click_x: Option<f64> = None;
@@ -586,8 +597,8 @@ pub fn plots(
             .height(height)
             .allow_scroll(false)
             .allow_double_click_reset(true)
-            .allow_drag(st.drag == DragMode::Pan)
-            .allow_boxed_zoom(true)
+            .allow_drag(st.drag == DragMode::Pan && !scrubbing)
+            .allow_boxed_zoom(!scrubbing)
             .boxed_zoom_pointer_button(if st.drag == DragMode::BoxZoom {
                 PointerButton::Primary
             } else {
@@ -727,6 +738,19 @@ pub fn plots(
         if click_x.is_some() {
             out.clicked_x = click_x;
         }
+        if let Some(cx) = cursor_x {
+            let x = resp
+                .transform
+                .position_from_point(&PlotPoint::new(cx, 0.0))
+                .x;
+            cursor_screen.push((resp.response.rect, x));
+            if scrubbing
+                && let Some(p) = pointer
+                && resp.response.rect.x_range().contains(p.x)
+            {
+                out.scrub_x = Some(resp.transform.value_from_position(p).x);
+            }
+        }
         if resp.response.hovered() && crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
             let keys = ui.input(|i| {
                 [
@@ -762,6 +786,8 @@ pub fn plots(
         ui.ctx().request_repaint();
     }
     st.hover_x = hover_now;
+    st.cursor_x = cursor_x;
+    st.cursor_screen = cursor_screen;
 }
 
 /// Grid marks in 1-2-5 steps.  `egui_plot` calls the spacer both for the grid

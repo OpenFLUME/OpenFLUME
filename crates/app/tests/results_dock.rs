@@ -245,8 +245,7 @@ fn switching_views_keeps_each_views_edits() {
     run(&mut h);
     h.run_steps(3);
     // remove the rule's pick from the pressure view: the view is now the user's
-    h.get_by_label("Remove Tank · Pressure from this plot")
-        .click();
+    h.get_by_label("Remove Tank from this view").click();
     h.run_steps(3);
     let p = active_plot(&h);
     assert!(!p.auto && p.channels.is_empty());
@@ -289,4 +288,133 @@ fn the_steady_dock_switches_between_its_tables_and_the_profile() {
     h.get_by_label("Table").click();
     h.run_steps(3);
     h.get_by_label_contains("Junction: P (kPa)");
+}
+
+// ── one time control, plotting from the canvas ──────────────────────────
+
+fn chart_of(h: &Harness<'static, StudioApp>) -> openflume_app::ui::results::ChartState {
+    let id = active_plot(h).id;
+    h.state()
+        .results_ui_for_tests()
+        .chart_state(&id)
+        .expect("the chart was drawn")
+        .clone()
+}
+
+#[test]
+fn selecting_an_element_previews_it_and_keep_pins_it_as_a_chip() {
+    use egui::accesskit::Role;
+    let mut h = harness(app_for("cryogenic-line-cooldown"));
+    h.run_steps(2);
+    run(&mut h);
+    h.run_steps(2);
+    // the selection (as a canvas click makes it) previews Wall 7's temperature
+    h.state_mut()
+        .store
+        .set_selection(Selection::SolidNode("wall7".into()));
+    h.run_steps(3);
+    let label = {
+        let c = h.state().store.config();
+        c.solid_nodes
+            .iter()
+            .flatten()
+            .find(|n| n.id == "wall7")
+            .and_then(|n| n.label.clone())
+            .unwrap_or("wall7".into())
+    };
+    h.get_by_role_and_label(Role::CheckBox, &format!("{label} (preview)"));
+    assert!(active_plot(&h).auto, "a preview is not an edit");
+    h.get_by_label(&format!("Keep {label}")).click();
+    h.run_steps(3);
+    let p = active_plot(&h);
+    assert!(!p.auto, "Keep hands the view to the user");
+    assert_eq!(p.channels.len(), 6, "five walls by rule, plus the kept one");
+    h.get_by_role_and_label(Role::CheckBox, &label);
+    assert!(h.query_by_label(&format!("Keep {label}")).is_none());
+    // × removes it again
+    h.get_by_label(&format!("Remove {label} from this view"))
+        .click();
+    h.run_steps(3);
+    assert_eq!(active_plot(&h).channels.len(), 5);
+    // a deselection drops the preview
+    h.state_mut().store.set_selection(Selection::None);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("(preview)").is_none());
+}
+
+#[test]
+fn the_dock_time_control_drives_the_canvas_colouring_and_the_plot_cursor() {
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(2);
+    run(&mut h);
+    h.run_steps(3);
+    // at the last sample the tank has blown down: the legend's top is low
+    let cursor_end = chart_of(&h).cursor_x.expect("a cursor on the time plot");
+    assert!(h.query_by_label("500").is_none());
+    // drag the dock's slider to the start
+    let slider = h.get_by_label("Time index").rect();
+    let at = slider.left_center() + egui::vec2(1.0, 0.0);
+    h.hover_at(at);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(3);
+    assert_eq!(h.state().store.results().time_index, Some(0));
+    // the canvas colour legend now spans the initial 500 kPa tank
+    h.get_by_label("500");
+    // and the plot cursor moved to t = 0
+    let cursor_start = chart_of(&h).cursor_x.unwrap();
+    assert!(cursor_start < cursor_end, "{cursor_start} vs {cursor_end}");
+    assert_eq!(cursor_start, 0.0);
+}
+
+#[test]
+fn space_over_the_dock_plays_and_pauses_and_playback_goes_idle_at_the_end() {
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(2);
+    run(&mut h);
+    h.run_steps(3);
+    let slider = h.get_by_label("Time index").rect();
+    h.hover_at(slider.center() + egui::vec2(0.0, 80.0));
+    h.run_steps(2);
+    h.key_press(egui::Key::Space);
+    h.run_steps(2);
+    assert!(h.state().results_ui_for_tests().playing(), "Space plays");
+    assert_eq!(
+        h.state().store.results().time_index.map(|i| i < 30),
+        Some(true)
+    );
+    h.key_press(egui::Key::Space);
+    h.run_steps(2);
+    assert!(!h.state().results_ui_for_tests().playing(), "Space pauses");
+    let idx = h.state().store.results().time_index;
+    h.run_steps(20);
+    assert_eq!(
+        h.state().store.results().time_index,
+        idx,
+        "paused means still"
+    );
+    // played to the end, nothing keeps repainting
+    h.get_by_label("Play").click();
+    for _ in 0..600 {
+        h.step();
+        if !h.state().results_ui_for_tests().playing() {
+            break;
+        }
+    }
+    assert!(!h.state().results_ui_for_tests().playing());
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let frames = h.try_run().expect("idle after playback");
+    assert!(frames <= 10, "{frames} frames");
 }

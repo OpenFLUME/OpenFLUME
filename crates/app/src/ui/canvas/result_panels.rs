@@ -1,7 +1,8 @@
 //! Result overlays of the canvas: the colour quantity chips with the inline
-//! legend and its range sliders (§2.11), the transient time scrubber (§2.12) and the inspect panel
-//! (§2.13).  All state lives in the store (`results()`) except the inspect toggle
-//! and the play head, which are canvas session state.
+//! legend and its range sliders (§2.11) and the inspect panel (§2.13).  The
+//! time control (§2.12) lives in the results dock (`ui::results::time_control`).
+//! All state lives in the store (`results()`) except the inspect toggle, which
+//! is canvas session state.
 
 use egui::{Area, Color32, Frame, Id, Order, Rect, RichText, Ui, vec2};
 
@@ -14,15 +15,9 @@ use crate::state::color_data::{
 };
 use crate::state::format::{format_sig, resolve_scale};
 use crate::state::selection_inspect::{channels_for_selection, has_inspectable_result};
-use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
-use crate::ui::icons::{
-    Icon, icon_button, icon_button_small, icon_text_button, icon_toggle, relabel,
-};
+use crate::ui::icons::{Icon, icon_button_small, icon_text_button, icon_toggle, relabel};
 use crate::ui::theme;
-
-/// Frames of the time scrubber per second of playback: a whole run plays in ~6 s.
-const PLAY_SECONDS: f32 = 6.0;
 
 fn rgb(c: crate::state::color_data::Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
@@ -242,152 +237,6 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
             let field = store.results().color_by;
             store.set_color_domain_override(field, None);
         }
-    }
-}
-
-/// The transient time scrubber (bottom centre).
-pub fn scrubber(
-    ui: &mut Ui,
-    store: &mut Store,
-    st: &mut CanvasState,
-    rect: Rect,
-    group_tab: Option<&str>,
-) {
-    let (n, times, key) = match store.results().result.as_ref() {
-        Some(r) => match r.as_ref() {
-            SolveOutput::Transient(t) if t.times.len() >= 2 => (
-                t.times.len(),
-                t.times.clone(),
-                std::sync::Arc::as_ptr(r) as *const () as usize,
-            ),
-            _ => {
-                st.playing = false;
-                return;
-            }
-        },
-        None => {
-            st.playing = false;
-            return;
-        }
-    };
-    if key != st.scrub_result {
-        // A new result starts paused, with its own label width.
-        st.scrub_result = key;
-        st.playing = false;
-        st.play_accum = 0.0;
-        st.scrub_label = None;
-    }
-    let stored = store.results().time_index;
-    let mut idx = stored.unwrap_or(n - 1).min(n - 1);
-    // Compared with the index the frame started from, so the play head's
-    // own advance below is written back too.
-    let initial = idx;
-    if st.playing {
-        let dt = ui.input(|i| i.stable_dt).min(0.1);
-        st.play_accum += dt * (n as f32 / PLAY_SECONDS);
-        let steps = st.play_accum.floor() as usize;
-        if steps > 0 {
-            st.play_accum -= steps as f32;
-            idx = (idx + steps).min(n - 1);
-            if idx == n - 1 {
-                st.playing = false;
-            }
-        }
-        ui.ctx().request_repaint();
-    }
-    let scale = resolve_scale(
-        &times,
-        crate::state::units::QuantityKind::Time,
-        Some(
-            store
-                .prefs
-                .units
-                .get(crate::state::units::QuantityKind::Time),
-        ),
-    );
-    let sig = store.prefs.sig_figs;
-    let time_text = |i: usize| {
-        format!(
-            "t = {} {}",
-            format_sig(scale.convert(times[i]), sig),
-            scale.unit_label()
-        )
-    };
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    // The label is as wide as the widest sample's, so the panel (pivoted on
-    // its centre) does not shift under the pointer as the digits change.
-    let unit = scale.unit_label().to_string();
-    let label_width = match &st.scrub_label {
-        Some((u, s, w)) if *u == unit && *s == sig => *w,
-        _ => {
-            let w = ui.fonts_mut(|f| {
-                (0..n)
-                    .map(|i| {
-                        f.layout_no_wrap(time_text(i), font.clone(), Color32::WHITE)
-                            .size()
-                            .x
-                    })
-                    .fold(0.0_f32, f32::max)
-            });
-            let w = w.ceil();
-            st.scrub_label = Some((unit, sig, w));
-            w
-        }
-    };
-    Area::new(Id::new(("canvas-scrubber", group_tab)))
-        .order(Order::Foreground)
-        .fixed_pos(rect.center_bottom() + vec2(0.0, -10.0))
-        .pivot(egui::Align2::CENTER_BOTTOM)
-        .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if icon_button(
-                        ui,
-                        if st.playing { Icon::Pause } else { Icon::Play },
-                        if st.playing { "Pause" } else { "Play" },
-                    )
-                    .clicked()
-                    {
-                        if !st.playing && idx == n - 1 {
-                            idx = 0;
-                        }
-                        st.playing = !st.playing;
-                        st.play_accum = 0.0;
-                    }
-                    if icon_button(ui, Icon::StepBack, "Step back").clicked() {
-                        idx = idx.saturating_sub(1);
-                        st.playing = false;
-                    }
-                    let mut f = idx as f64;
-                    let r = ui.add(
-                        egui::Slider::new(&mut f, 0.0..=(n - 1) as f64)
-                            .integer()
-                            .show_value(false),
-                    );
-                    r.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, "Time index")
-                    });
-                    if r.changed() {
-                        idx = f.round() as usize;
-                        st.playing = false;
-                    }
-                    if icon_button(ui, Icon::StepForward, "Step forward").clicked() {
-                        idx = (idx + 1).min(n - 1);
-                        st.playing = false;
-                    }
-                    ui.allocate_ui_with_layout(
-                        vec2(label_width, ui.spacing().interact_size.y),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.set_min_width(label_width);
-                            ui.label(RichText::new(time_text(idx)).small());
-                        },
-                    );
-                });
-            });
-        });
-    if idx != initial {
-        store.set_time_index(Some(idx));
     }
 }
 
