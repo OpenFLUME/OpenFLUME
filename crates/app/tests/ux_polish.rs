@@ -374,3 +374,26 @@ fn the_toolbar_never_wraps_at_1024() {
     );
     assert!(pill.right() <= 1024.0);
 }
+
+// ── 8. the dock's chart has room at 1024×700 ───────────────────────────
+
+#[test]
+fn the_dock_chart_has_a_usable_data_area_at_1024_by_700() {
+    for slug in ["tank-blowdown", "cryogenic-line-cooldown"] {
+        let mut h = solved(slug, 1024.0, 700.0);
+        h.run_steps(4);
+        let canvas = h.state_mut().canvas_for_tests().rect;
+        let plots = chart_of(&h).plot_rects().to_vec();
+        let data_h: f32 = plots.iter().map(|r| r.height()).sum();
+        println!("{slug}: canvas {canvas:?} plots {plots:?}");
+        assert!(
+            data_h >= 180.0,
+            "{slug}: the chart's data area is {data_h} px tall"
+        );
+        assert!(
+            canvas.height() >= 200.0,
+            "{slug}: the canvas keeps {} px",
+            canvas.height()
+        );
+    }
+}

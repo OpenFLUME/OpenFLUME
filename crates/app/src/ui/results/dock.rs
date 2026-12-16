@@ -32,6 +32,13 @@ const DOCK_MIN_TOTAL: f32 = 380.0;
 /// The canvas never gets shorter than this beside an open dock.
 const CANVAS_MIN_HEIGHT: f32 = 200.0;
 const ROW_HEIGHT: f32 = 20.0;
+/// The dock height a transient view needs for a readable chart: its header,
+/// the view chips, one legend row and the x axis (about 200 px together)
+/// around a data area of about 180 px.  Short windows give the dock this
+/// much (the canvas keeps [`CANVAS_MIN_HEIGHT`]); tall ones a third or more.
+const DOCK_FOR_CHART: f32 = 395.0;
+/// The dock's share of the central height on a tall window.
+const DOCK_SHARE: f32 = 0.38;
 /// Width of a numeric column of the compact tables.
 const VALUE_COL: f32 = 76.0;
 
@@ -63,9 +70,14 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
         return out;
     }
     let max_h = (total_h - CANVAS_MIN_HEIGHT).max(160.0);
-    egui::TopBottomPanel::bottom(Id::new("results-dock"))
+    // A chart needs more height than the steady tables: the two forms are
+    // separate panels, so each opens at its own height and keeps its own
+    // resize.
+    let chart = super::displayed(store)
+        .is_some_and(|d| !matches!(*d.shown, SolveOutput::Steady(_)) || store.results().dock_plot);
+    egui::TopBottomPanel::bottom(Id::new(("results-dock", chart)))
         .resizable(true)
-        .default_height((total_h * 0.38).clamp(180.0, max_h))
+        .default_height(dock_default_height(total_h, chart))
         .height_range(140.0..=max_h)
         .frame(theme::dock_frame())
         .show_inside(ui, |ui| {
@@ -80,6 +92,20 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
             body(ui, store, st, shown.as_ref(), &mut out);
         });
     out
+}
+
+/// The dock's opening height for a central area `total_h` tall: a third or
+/// more of it, at least enough for a readable chart when it shows one, and
+/// never so much that the canvas drops below [`CANVAS_MIN_HEIGHT`].
+pub fn dock_default_height(total_h: f32, chart: bool) -> f32 {
+    let max_h = (total_h - CANVAS_MIN_HEIGHT).max(160.0);
+    let want = total_h * DOCK_SHARE;
+    let want = if chart {
+        want.max(DOCK_FOR_CHART)
+    } else {
+        want
+    };
+    want.clamp(180.0, max_h)
 }
 
 /// The run's title and outcome pill, as the Results tab shows them.

@@ -3016,7 +3016,8 @@ labeled as partial.
 ### The results dock
 
 Every Run opens the **results dock** under the canvas, at about a third of its
-height; drag its top edge to resize it. **▾** collapses it to a one-line strip
+height on a tall window and at least tall enough for a readable chart on a
+short one (the canvas keeps a usable height); drag its top edge to resize it. **▾** collapses it to a one-line strip
 with the run's outcome and **Show results**, and the dock then stays collapsed
 for every later run of the session until you expand it. **⤢** opens the
 **Results** tab, which is the maximised dock. The header names the displayed
