@@ -425,6 +425,14 @@ fn state_header(ui: &mut Ui, first: f32, cell: f32, states: &[State]) {
     });
 }
 
+/// A fixed-size cell of a state grid, its content left-aligned and centred.
+fn cell_at(ui: &mut Ui, w: f32, h: f32, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(vec2(w, h), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(vec2(w, h));
+        add(ui);
+    });
+}
+
 fn row_label(ui: &mut Ui, w: f32, h: f32, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     ui.painter().text(
@@ -456,8 +464,6 @@ fn controls(ui: &mut Ui, st: &mut SpecimenState) {
             ui.horizontal(|ui| {
                 row_label(ui, first, sz.height(), &format!("{kn} · {sn}"));
                 for s in STATES {
-                    let (cell_rect, _) =
-                        ui.allocate_exact_size(vec2(cell, sz.height()), Sense::hover());
                     let label = if kind == ButtonKind::Primary {
                         "Run"
                     } else if matches!(kind, ButtonKind::Danger | ButtonKind::DangerGhost) {
@@ -466,11 +472,8 @@ fn controls(ui: &mut Ui, st: &mut SpecimenState) {
                         "Export"
                     };
                     let icon = (kind == ButtonKind::Primary).then_some(Icon::Play);
-                    ui.put(cell_rect, |ui: &mut Ui| {
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            c::button_preview(ui, kind, sz, icon, label, s)
-                        })
-                        .inner
+                    cell_at(ui, cell, sz.height(), |ui| {
+                        c::button_preview(ui, kind, sz, icon, label, s);
                     });
                 }
             });
@@ -486,11 +489,9 @@ fn controls(ui: &mut Ui, st: &mut SpecimenState) {
             ui.horizontal(|ui| {
                 row_label(ui, space::S09 * 2.0, sz.height(), sn);
                 for s in STATES {
-                    let (r, _) = ui.allocate_exact_size(vec2(cellw, sz.height()), Sense::hover());
-                    ui.put(
-                        Rect::from_min_size(r.min, vec2(sz.height(), sz.height())),
-                        |ui: &mut Ui| c::icon_button_preview(ui, sz, Icon::Fit, s),
-                    );
+                    cell_at(ui, cellw, sz.height(), |ui| {
+                        c::icon_button_preview(ui, sz, Icon::Fit, s);
+                    });
                 }
             });
         }
@@ -513,12 +514,8 @@ fn controls(ui: &mut Ui, st: &mut SpecimenState) {
             ui.horizontal(|ui| {
                 row_label(ui, space::S09 * 2.0, size::CONTROL_XS, n);
                 for s in states {
-                    let (r, _) = ui.allocate_exact_size(vec2(cw, size::CONTROL_XS), Sense::hover());
-                    ui.put(r, |ui: &mut Ui| {
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            c::checkbox_preview(ui, on, "Entrapped gas", s)
-                        })
-                        .inner
+                    cell_at(ui, cw, size::CONTROL_XS, |ui| {
+                        c::checkbox_preview(ui, on, "Entrapped gas", s);
                     });
                 }
             });

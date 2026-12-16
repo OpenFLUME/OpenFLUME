@@ -103,11 +103,16 @@ behind `cfg(not(target_arch = "wasm32"))`; web-only ones behind `wasm32`.
 validation state and all presentation state (canvas camera, dialogs, text
 buffers). It implements `eframe::App`.
 
-* `theme`: colours and egui style, plus the spacing scale and shared frames
-  (`dock_frame`, `bar_frame`, `dialog_frame`, `card_frame`, `page_frame`) and
-  `tab_page`, the scroll area + margins that the Setup, Sweep and Results tabs
-  all sit in.  `icons`: the icon font and the `icon_button` /
-  `icon_toggle` / `icon_text_button` / `icon_menu` helpers (see "Icons").
+* `tokens`: the design tokens, the only place colours, type, spacing, radii,
+  strokes and control sizes are defined (see "Design system").  `theme`: the
+  egui style built from them, the fonts, the shared frames (`dock_frame`,
+  `bar_frame`, `dialog_frame`, `card_frame`, `page_frame`), `tab_page` (the
+  scroll area + margins that the Setup, Sweep and Results tabs sit in), the
+  `form_*` styling of `form`, and the legacy colour names, now aliases of
+  roles.  `components`: the design system's widgets.  `specimen`: the
+  developer page that renders them.  `icons`: the icon font and the
+  `icon_button` / `icon_toggle` / `icon_text_button` / `icon_menu` helpers
+  (see "Icons").
 * `outline`: left dock (variant picker, filter, sections, "M" override marks,
   status icons, hover cards, drag reorder).
 * `canvas/`: `scene` builds a plain description of what to draw from the
@@ -166,18 +171,37 @@ with its tooltip's head (`"Reset zoom: back to the full range"` is found as
 wrap-safe (no nested `Ui`), so the wrapped toolbars of the Results tab fold
 instead of overflowing.
 
-Text falls back through `theme::FALLBACK_FONTS` (appended to both the
-proportional and monospace chains) for characters egui's bundled faces lack,
-such as `ṁ` and `ˣ`. Today that is one face, `assets/fonts/noto-sans-fallback.ttf`
-(~60 KiB): Noto Sans Light, SIL OFL 1.1, whose licence is
+Text is **Atkinson Hyperlegible Next** (Regular, SemiBold) and **Atkinson
+Hyperlegible Mono** (Regular), SIL OFL 1.1 (`assets/fonts/OFL.txt`, fetched
+by `assets/fonts/fetch-fonts.py`). Every chain is the Atkinson face, the
+icon font, `theme::FALLBACK_FONTS`, then egui's Hack (▲ ● ▾), Ubuntu and
+emoji faces, for characters Atkinson lacks such as `ṁ`, `ˣ`, Greek and
+sub/superscripts. Today the fallback list is one face,
+`assets/fonts/noto-sans-fallback.ttf` (~60 KiB): Noto Sans Regular, SIL OFL 1.1, whose licence is
 `assets/fonts/LICENSE-noto-sans.txt` and must travel with the font. It is
 subset to whole Unicode blocks by `assets/fonts/subset-fallback.py`.
 `tests/glyph_coverage.rs` scans the string and char literals of the app and
 core crates, the examples and the fluid and coolant catalogues, and fails
 when a shown character has no glyph.
 
-The spacing scale lives in `ui::theme` (`SPACE_*`, `DOCK_MARGIN`,
-`PAGE_MARGIN_*`, `CARD_*`).  The Setup, Sweep and Results tabs render inside
+## Design system
+
+The editor's look is IBM Carbon (g100 / g90, productive type, spacing, `sm` /
+`xs` sizes; Apache-2.0 notice in `LICENSE-Carbon`) with OpenFLUME's accent
+from the logo, Atkinson Hyperlegible, 4 / 6 px radii, two control heights
+(32, 24) and per-quantity colour maps (`state::colormap`: magnitude,
+temperature, quality). The spec, with token tables, contrast ratios, the
+IDE calibration and component rules, is
+[`docs/dev/design-system.md`](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/design-system.md).
+The specimen opens from the palette ("Design system specimen") or with
+`cargo run -p openflume-app -- --specimen`. Token bans (raw colours, font
+sizes, radii, spacing literals) are opt-in until the screens migrate:
+`cargo clippy -p openflume-app --all-targets --features design-lint` and
+`cargo test -p openflume-app --features design-lint --test design_lint`.
+
+The spacing scale is `ui::tokens::space` (Carbon `S01…S09`); the older names
+in `ui::theme` (`SPACE_*`, `DOCK_MARGIN`, `PAGE_MARGIN_*`, `CARD_*`) map onto
+it.  The Setup, Sweep and Results tabs render inside
 `theme::tab_page` instead of ad-hoc margins; the docks truncate long names
 instead of widening, and their default width follows the window.
 `docs/dev/ui-polish/` holds before / after screenshots of the pass
@@ -405,8 +429,8 @@ Other deliberate differences from the TypeScript app:
   explode. Completion offsets are byte offsets (the TypeScript used UTF-16).
 * Unit choice is per quantity from the preferences; there is no per-field unit
   select.
-* egui's bundled fonts lack some symbols the React UI used (`ṁ`, `✕`, `⧉`); the
-  UI uses plain-text equivalents, and controls use the icon font (below).
+* Some symbols the React UI used (`✕`, `⧉`) are drawn with the icon font;
+  text glyphs come from Atkinson and its fallbacks (see "Icons and theme").
 
 ## Custom component library (§12)
 
@@ -540,4 +564,7 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `render_polish` | developer aid: `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish` renders Model, Setup, Sweep and Results of four examples at wide, mid and narrow widths |
 | `ux_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_snapshots` renders the results states (steady, blowdown, chilldown: after Run, a selection, the Results tab) at 1440 × 900 and 1024 × 700 |
 | `docs_figures` | developer aid: `OPENFLUME_DOCS_FIGURES=$PWD/docs/figures/user-manual cargo test -p openflume-app --test docs_figures` retakes the user-manual figures (1400 × 920 at 2×) |
+| `design_tokens` | WCAG contrast of the colour roles on their surfaces, the accent scale's derivation, colour-map lightness and CVD (Machado 2009) behaviour, the categorical palette under CVD, the type / spacing scales, 24 px stock controls, the font chains and glyph coverage, the specimen without ID clashes |
+| `design_lint` | the spacing-literal / raw-colour scanner (opt-in: `--features design-lint` fails on any hit; `OPENFLUME_DESIGN_LINT_REPORT=1` prints the count per file) |
+| `design_system_render` | developer aid: `OPENFLUME_DESIGN_DIR=/abs/dir cargo test -p openflume-app --test design_system_render` renders the specimen pages, the window-frame mock and the Model tab on the tokens |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

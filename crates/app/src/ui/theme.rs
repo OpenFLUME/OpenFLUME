@@ -232,7 +232,7 @@ pub fn section_header(ui: &mut Ui, title: &str) {
 /// Fallback faces, in order, for characters the primary face (Atkinson
 /// Hyperlegible) and the icon font lack (`ṁ`, `ˣ`, Greek, sub/superscripts,
 /// arrows, math operators).  Every chain is the primary face, the icon font,
-/// these, then egui's bundled faces ([`EGUI_FALLBACKS`]), so a fallback never
+/// these, then egui's bundled faces (Hack, Ubuntu, emoji), so a fallback never
 /// replaces a glyph the primary face has; switching the primary face (or
 /// adding a script) is a matter of this list.  `tests/glyph_coverage.rs`
 /// fails when any character the UI shows has no glyph in the chain.

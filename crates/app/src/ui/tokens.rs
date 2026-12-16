@@ -103,9 +103,9 @@ pub mod accent {
 
 /// Colour roles (Carbon g100 names; the values are g100's unless noted).
 ///
-/// Surfaces: the canvas and the tab pages sit on [`BACKGROUND`]; docks,
-/// toolbars, the status bar and cards on [`LAYER_01`]; floating surfaces
-/// (menus, popovers, tooltips, dialogs) on [`LAYER_02`], which is g90's
+/// Surfaces: the canvas and the tab pages sit on [`BACKGROUND`](color::BACKGROUND); docks,
+/// toolbars, the status bar and cards on [`LAYER_01`](color::LAYER_01); floating surfaces
+/// (menus, popovers, tooltips, dialogs) on [`LAYER_02`](color::LAYER_02), which is g90's
 /// `layer-01`: "g100 for the app, g90 for what floats above it".
 pub mod color {
     use super::{Color32, accent, carbon::*, hex, rgba};
