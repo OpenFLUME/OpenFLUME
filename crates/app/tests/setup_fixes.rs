@@ -120,8 +120,9 @@ fn a_transient_model_can_select_trust_region() {
     on_setup(&mut store, SettingsTab::Solver);
     let mut h = harness(store);
     h.run_steps(3);
-    h.get_by_label("Advanced numerics — Newton strategy")
-        .click();
+    h.get_by_label_contains("Newton strategy").click();
+    h.run_steps(3);
+    h.get_by_value("Line search (default)").scroll_to_me();
     h.run_steps(3);
     h.get_by_value("Line search (default)").click();
     h.run_steps(2);
