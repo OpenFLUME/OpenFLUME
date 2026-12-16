@@ -397,3 +397,67 @@ fn the_dock_chart_has_a_usable_data_area_at_1024_by_700() {
         );
     }
 }
+
+// ── 9. dragging the plot's time cursor scrubs ───────────────────────────
+
+#[test]
+fn dragging_the_plot_cursor_scrubs_the_time_index() {
+    use egui::{Modifiers, PointerButton};
+    let mut h = solved("tank-blowdown", 1440.0, 900.0);
+    h.run_steps(4);
+    let chart = chart_of(&h);
+    let plot = chart.plot_rects()[0];
+    let x = chart.cursor_screen_x()[0];
+    assert!(
+        plot.x_range().contains(x) && x > plot.center().x,
+        "the cursor opens on the last step"
+    );
+    let n = match h.state().store.results().result.as_deref() {
+        Some(openflume_app::state::solve::SolveOutput::Transient(t)) => t.times.len(),
+        _ => panic!("a transient result"),
+    };
+    let from = pos2(x - 1.0, plot.center().y);
+    let to = pos2(plot.left() + plot.width() * 0.3, plot.center().y);
+    h.hover_at(from);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    let mut seen = Vec::new();
+    for i in 1..=10 {
+        h.hover_at(from + (to - from) * (i as f32 / 10.0));
+        h.step();
+        seen.push(h.state().store.results().time_index);
+    }
+    h.event(egui::Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+    let ti = h
+        .state()
+        .store
+        .results()
+        .time_index
+        .expect("the drag set a time index");
+    assert!(
+        ti > 0 && ti < n / 2,
+        "the cursor follows the pointer back to about 30 % of the run: index {ti} of {n}"
+    );
+    assert!(
+        seen.windows(2).any(|w| w[0] != w[1]),
+        "the time index moves while dragging, not only on release: {seen:?}"
+    );
+    assert!(!chart_of(&h).zoomed, "a cursor drag does not zoom the plot");
+    let x = chart_of(&h).cursor_screen_x()[0];
+    assert!(
+        (x - to.x).abs() < 4.0,
+        "the cursor is drawn where it was dropped"
+    );
+}
