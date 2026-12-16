@@ -9,8 +9,8 @@
 //! rebuilds what it needs, in memory, from the user's own font: every
 //! cmap-mapped glyph is outlined through `ttf-parser` with the variations
 //! applied and written back as a simple glyph (composites flattened, CFF
-//! cubics approximated by quadratics), with its varied advance.  Nothing
-//! is written to disk or shipped.
+//! cubics approximated by quadratics), with its varied advance.  Nothing is
+//! shipped; `fonts::system` caches the result in the user's cache dir.
 
 use std::collections::BTreeMap;
 

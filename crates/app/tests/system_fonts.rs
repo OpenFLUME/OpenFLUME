@@ -255,3 +255,43 @@ fn sf_pro_rebuilds_at_the_text_instance_when_present() {
     assert!(mono.source.starts_with("SF Mono"));
     eprintln!("system fonts loaded in {elapsed:?}: {}", found.describe());
 }
+
+/// The rebuilt-face cache is keyed by the font file's path, size and mtime
+/// (and the instance): replacing the file, or asking for another weight,
+/// misses the cache.
+#[test]
+fn the_font_cache_key_follows_the_file_and_the_instance() {
+    let p = Path::new("/System/Library/Fonts/SFNS.ttf");
+    let wght = |w: f32| [(*b"wght", w)];
+    let k = system::cache_key(p, (100, 7), 0, &wght(400.0));
+    assert_eq!(k, system::cache_key(p, (100, 7), 0, &wght(400.0)));
+    assert_ne!(k, system::cache_key(p, (101, 7), 0, &wght(400.0)), "size");
+    assert_ne!(k, system::cache_key(p, (100, 8), 0, &wght(400.0)), "mtime");
+    assert_ne!(
+        k,
+        system::cache_key(Path::new("/x.ttf"), (100, 7), 0, &wght(400.0)),
+        "path"
+    );
+    assert_ne!(
+        k,
+        system::cache_key(p, (100, 7), 0, &wght(590.0)),
+        "instance"
+    );
+}
+
+/// On a Mac the second load reads SF Pro's rebuilt faces from the cache
+/// (the same bytes the rebuild wrote).
+#[test]
+fn sf_pro_rebuilds_once_then_loads_from_the_cache() {
+    if std::env::consts::OS != "macos" || !Path::new("/System/Library/Fonts/SFNS.ttf").exists() {
+        return;
+    }
+    let first = system::load(&system::RealEnv);
+    let t0 = std::time::Instant::now();
+    let second = system::load(&system::RealEnv);
+    let warm = t0.elapsed();
+    let (a, b) = (first.sans.unwrap(), second.sans.unwrap());
+    assert_eq!(a.0.bytes, b.0.bytes);
+    assert_eq!(a.1.bytes, b.1.bytes);
+    eprintln!("system fonts from the cache in {warm:?}");
+}

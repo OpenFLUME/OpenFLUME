@@ -22,6 +22,41 @@ pub trait Env {
     /// `fc-match -f '%{file}\n%{index}' <pattern>`: the matched file and
     /// face index.
     fn fc_match(&self, pattern: &str) -> Option<(PathBuf, u32)>;
+    /// A file's size and modification time (seconds), the cache's stamp.
+    fn stamp(&self, _path: &Path) -> Option<(u64, u64)> {
+        None
+    }
+    /// A rebuilt face cached under `key`, if any.
+    fn cache_get(&self, _key: &str) -> Option<Vec<u8>> {
+        None
+    }
+    /// Cache a rebuilt face under `key` (best effort).
+    fn cache_put(&self, _key: &str, _bytes: &[u8]) {}
+}
+
+/// Bump when the rebuild's output changes, so old cache entries are not read.
+pub const CACHE_VERSION: u32 = 1;
+
+/// The cache key of a rebuilt face: the file's path, size and mtime, the
+/// face index, the coordinates and [`CACHE_VERSION`].
+pub fn cache_key(path: &Path, stamp: (u64, u64), index: u32, coords: &[([u8; 4], f32)]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(format!(
+        "v{CACHE_VERSION}|{}|{}|{}|{index}",
+        path.display(),
+        stamp.0,
+        stamp.1
+    ));
+    for (tag, v) in coords {
+        h.update(tag);
+        h.update(v.to_le_bytes());
+    }
+    h.finalize()
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The real machine.
@@ -40,6 +75,33 @@ impl Env for RealEnv {
         std::env::var(name).ok()
     }
 
+    fn stamp(&self, path: &Path) -> Option<(u64, u64)> {
+        let m = std::fs::metadata(path).ok()?;
+        let mtime = m
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        Some((m.len(), mtime))
+    }
+
+    fn cache_get(&self, key: &str) -> Option<Vec<u8>> {
+        std::fs::read(cache_dir()?.join(format!("{key}.ttf"))).ok()
+    }
+
+    fn cache_put(&self, key: &str, bytes: &[u8]) {
+        if let Some(dir) = cache_dir()
+            && std::fs::create_dir_all(&dir).is_ok()
+        {
+            // Write then rename, so a crash never leaves half a font.
+            let tmp = dir.join(format!("{key}.tmp"));
+            if std::fs::write(&tmp, bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, dir.join(format!("{key}.ttf")));
+            }
+        }
+    }
+
     fn fc_match(&self, pattern: &str) -> Option<(PathBuf, u32)> {
         let out = run_with_timeout(
             std::process::Command::new("fc-match")
@@ -50,6 +112,12 @@ impl Env for RealEnv {
         )?;
         parse_fc_match(&out)
     }
+}
+
+/// `<platform cache dir>/openflume/fonts` (`~/Library/Caches` on macOS,
+/// `%LOCALAPPDATA%` on Windows, `$XDG_CACHE_HOME` on Linux).
+fn cache_dir() -> Option<PathBuf> {
+    Some(dirs::cache_dir()?.join("openflume").join("fonts"))
 }
 
 /// `fc-match`'s `file\nindex` output.  The index's high 16 bits name a
@@ -227,7 +295,26 @@ fn prepare(env: &dyn Env, source: &Source, weight: f32, key: &'static str) -> Op
             line_em,
         });
     }
+    // A rebuilt face is cached by the file's path, size and mtime: an OS
+    // update that replaces the font invalidates it.
+    let ck = env
+        .stamp(&path)
+        .map(|st| cache_key(&path, st, index, &coords));
+    if let Some(bytes) = ck.as_deref().and_then(|k| env.cache_get(k))
+        && let Some(line_em) = instance::line_em(&bytes, 0)
+    {
+        return Some(Face {
+            key,
+            source,
+            bytes: Arc::new(bytes),
+            index: 0,
+            line_em,
+        });
+    }
     let built = instance::instance(&data, index, &coords)?;
+    if let Some(k) = &ck {
+        env.cache_put(k, &built.bytes);
+    }
     Some(Face {
         key,
         source,

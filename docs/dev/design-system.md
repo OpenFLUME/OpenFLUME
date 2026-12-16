@@ -256,8 +256,10 @@ outlined through `ttf-parser` at the chosen coordinates (gvar and HVAR
 applied, composites flattened, CFF cubics approximated by quadratics) and
 written back as a simple TrueType glyph; the `tnum` substitutions are baked
 into the cmap; the GPOS kerning of printable ASCII becomes a `kern` table.
-SF Pro and SF Mono rebuild in about 30 ms. Nothing is written to disk or
-shipped. A static face with tabular digits (Segoe UI) is used unchanged.
+SF Pro and SF Mono rebuild in about 30 ms; the rebuilt faces are cached
+in `<platform cache dir>/openflume/fonts`, keyed by the font file's path,
+size and mtime and the instance, so later starts load them in about 1 ms
+and an OS update that replaces the font rebuilds it. Nothing is shipped. A static face with tabular digits (Segoe UI) is used unchanged.
 
 **The fallback: Inter, not Plex.** One face is bundled, for the web build
 (egui rasterises its own text and cannot read system fonts), the headless
