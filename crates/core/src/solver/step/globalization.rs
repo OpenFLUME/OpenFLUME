@@ -1,0 +1,332 @@
+//! Globalization of the Newton step: line search and trust region.
+
+use crate::fluids::FluidModelExt;
+use crate::fluids::FluidPhase;
+use crate::js_compat::{js_max, js_min};
+
+use super::newton_system::Newton;
+use super::thresholds::STEADY_ORIFICE_MAX_P_DROP;
+use crate::solver::dof_map::{DofKind, EnergyKind};
+use crate::solver::kernel::KernelIo;
+use crate::solver::linalg::{dot, mat_vec, mat_vec_trans, norm2};
+use crate::solver::props::clamp_to_valid_ph_for;
+use crate::solver::types::SolverResult;
+
+pub(super) struct TrialResult {
+    pub(super) trial_norm: f64,
+    pub(super) xtrial: Vec<f64>,
+    pub(super) reduced: bool,
+    pub(super) rtrial: Option<Vec<f64>>,
+    pub(super) threw: bool,
+}
+
+pub(super) const TR_MAX_DELTA: f64 = 1e6;
+pub(super) const TR_MIN_DELTA: f64 = 1e-12;
+pub(super) const TR_MAX_RETRIES: usize = 2;
+
+impl Newton<'_> {
+    pub(super) fn bound_orifice_pressure_drop(&self, io: &KernelIo<'_>, xt: &mut [f64]) {
+        for &node in &self.orifice_nodes {
+            let f = &io.ctx.node_fluid[node];
+            let gas = f.metadata().ideal_gas.is_some()
+                || (f.capabilities().two_phase && io.state.phase(node) != Some(FluidPhase::Liquid));
+            if !gas {
+                continue;
+            }
+            let c = self.kernel.dof.pressure_col(node).unwrap();
+            let floor = (1.0 - STEADY_ORIFICE_MAX_P_DROP) * self.x[c];
+            if xt[c] < floor {
+                xt[c] = floor;
+            }
+        }
+    }
+
+    /// Project a trial iterate back into the physically admissible box.
+    pub(super) fn clamp_trial_to_bounds(&self, io: &KernelIo<'_>, xt: &mut [f64]) {
+        self.bound_orifice_pressure_drop(io, xt);
+        let dof = &self.kernel.dof;
+        for &node in &io.ctx.internal_nodes {
+            let c = dof.pressure_col(node).unwrap();
+            xt[c] = js_max(1.0, js_min(1e9, xt[c]));
+        }
+        for j in 0..io.ctx.n_branch {
+            let c = dof.mdot_col(j);
+            xt[c] = js_max(-1e3, js_min(1e3, xt[c]));
+        }
+        for &node in &dof.energy_nodes {
+            if dof.energy_kind(node) != EnergyKind::H {
+                continue;
+            }
+            let hc = dof.energy_col(node).unwrap();
+            let (_, ch) = clamp_to_valid_ph_for(
+                &*io.ctx.node_fluid[node],
+                xt[dof.pressure_col(node).unwrap()],
+                xt[hc],
+            );
+            xt[hc] = ch;
+        }
+    }
+
+    /// Try a step from the current X with a given dX and return the best
+    /// trial (`tryStep`).
+    pub(super) fn try_step(
+        &mut self,
+        io: &KernelIo<'_>,
+        dx_try: &[f64],
+    ) -> SolverResult<TrialResult> {
+        let n = self.x.len();
+        if !self.is_real_fluid {
+            let mut xt = self.x.clone();
+            for k in 0..n {
+                let mut step = 1.0 * self.relax * dx_try[k];
+                if self.kinetic_energy {
+                    // Compressible mode: the discrete equations of a near-choked
+                    // duct admit spurious mixed subsonic/supersonic roots.  An
+                    // unclamped Newton step can throw an interior node's pressure
+                    // across the sonic transition into the wrong root's basin (and
+                    // the residual there is just as small, so it certifies).  Limit
+                    // each iteration to a 20 % pressure move, a bounded ṁ move and
+                    // a 20 % temperature move — pure damping, the converged
+                    // solution is unchanged.
+                    let kind = self.kernel.dof.kind_of(k);
+                    if kind == DofKind::P {
+                        let max_step = 0.2 * js_max(self.x[k].abs(), 1e3);
+                        step = js_max(-max_step, js_min(max_step, step));
+                    } else if kind == DofKind::Mdot {
+                        let max_step = js_max(self.x[k].abs(), 0.1) * 0.5;
+                        step = js_max(-max_step, js_min(max_step, step));
+                    } else {
+                        let max_step = 0.2 * js_max(self.x[k].abs(), 50.0);
+                        step = js_max(-max_step, js_min(max_step, step));
+                    }
+                }
+                xt[k] += step;
+            }
+            self.bound_orifice_pressure_drop(io, &mut xt);
+            let dof = &self.kernel.dof;
+            for &node in &io.ctx.internal_nodes {
+                let c = dof.pressure_col(node).unwrap();
+                xt[c] = js_max(1.0, js_min(1e9, xt[c]));
+            }
+            for &node in &dof.energy_nodes {
+                // Keep the energy unknown physical: T in [1, 1e5] K directly;
+                // an h column gets the SAME temperature box mapped through
+                // the node fluid's own h(P, T), or the real-fluid envelope.
+                let c = dof.energy_col(node).unwrap();
+                if dof.energy_kind(node) == EnergyKind::T {
+                    xt[c] = js_max(1.0, js_min(1e5, xt[c]));
+                } else {
+                    let f = &io.ctx.node_fluid[node];
+                    let p_trial = xt[dof.pressure_col(node).unwrap()];
+                    if f.capabilities().bounded {
+                        xt[c] = clamp_to_valid_ph_for(&**f, p_trial, xt[c]).1;
+                    } else {
+                        let h_min = f.enthalpy_pt(p_trial, 1.0)?;
+                        let h_max = f.enthalpy_pt(p_trial, 1e5)?;
+                        xt[c] = js_max(h_min, js_min(h_max, xt[c]));
+                    }
+                }
+            }
+            let mut rtrial = Vec::new();
+            if self.kernel.compute_residual(io, &xt, &mut rtrial).is_err() {
+                return Ok(TrialResult {
+                    trial_norm: self.res_norm,
+                    xtrial: xt,
+                    reduced: false,
+                    rtrial: None,
+                    threw: true,
+                });
+            }
+            let tn = self.merit_norm(&rtrial);
+            return Ok(TrialResult {
+                trial_norm: tn,
+                xtrial: xt,
+                reduced: tn < self.res_norm,
+                rtrial: Some(rtrial),
+                threw: false,
+            });
+        }
+        let mut alpha = 1.0;
+        let mut best_trial_norm = 1e99;
+        let mut best_xtrial = self.x.clone();
+        let mut best_rtrial: Option<Vec<f64>> = None;
+        for _ in 0..8 {
+            let mut xt = self.x.clone();
+            for k in 0..n {
+                let mut step = alpha * self.relax * dx_try[k];
+                let kind = self.kernel.dof.kind_of(k);
+                if kind == DofKind::P {
+                    // No clamp for P — the line search controls the step size
+                } else if kind == DofKind::Mdot {
+                    let max_step = js_min(js_max(self.x[k].abs(), 0.1) * 0.5, 10.0);
+                    step = js_max(-max_step, js_min(max_step, step));
+                } else if !self.use_extended_system {
+                    // For extended-system h variables (the branch below) the
+                    // backtracking line search controls the step size rather
+                    // than this small fixed bound: the h equation can be stiff
+                    // (dh ~1e5 J/kg needed), and clamping to 5e3 forces
+                    // hundreds of iterations.  The bounds check below and the
+                    // line search backtrack provide the necessary safeguards.
+                    let max_step = js_min(self.x[k].abs() * 0.05, 5000.0);
+                    step = js_max(-max_step, js_min(max_step, step));
+                } else {
+                    // Extended system: clamp h-step to avoid overshooting
+                    // across the dome, but allow larger steps than the
+                    // segregated path.  Use a floor so that when h is near
+                    // zero the solver can still escape the clamped region
+                    // (e.g. crossing from positive h to negative h in the
+                    // two-phase dome).
+                    let max_step = js_min(js_max(self.x[k].abs(), 1000.0) * 0.5, 50000.0);
+                    step = js_max(-max_step, js_min(max_step, step));
+                }
+                xt[k] += step;
+            }
+            self.clamp_trial_to_bounds(io, &mut xt);
+            let mut rtrial = Vec::new();
+            if self.kernel.compute_residual(io, &xt, &mut rtrial).is_err() {
+                alpha *= 0.5;
+                continue;
+            }
+            let tn = self.merit_norm(&rtrial);
+            if tn < best_trial_norm {
+                best_trial_norm = tn;
+                best_xtrial = xt.clone();
+                best_rtrial = Some(rtrial.clone());
+            }
+            if tn < self.res_norm {
+                return Ok(TrialResult {
+                    trial_norm: tn,
+                    xtrial: xt,
+                    reduced: true,
+                    rtrial: Some(rtrial),
+                    threw: false,
+                });
+            }
+            alpha *= 0.5;
+        }
+        if best_trial_norm < 1e99 {
+            return Ok(TrialResult {
+                trial_norm: best_trial_norm,
+                xtrial: best_xtrial,
+                reduced: best_trial_norm < self.res_norm,
+                rtrial: best_rtrial,
+                threw: false,
+            });
+        }
+        Ok(TrialResult {
+            trial_norm: 1e99,
+            xtrial: self.x.clone(),
+            reduced: false,
+            rtrial: None,
+            threw: false,
+        })
+    }
+
+    /// Single trial step (no backtracking), used by the trust region.
+    pub(super) fn evaluate_trial(
+        &mut self,
+        io: &KernelIo<'_>,
+        dx_try: &[f64],
+    ) -> (f64, Vec<f64>, Vec<f64>, bool) {
+        let mut xt = self.x.clone();
+        for k in 0..xt.len() {
+            xt[k] += dx_try[k];
+        }
+        self.clamp_trial_to_bounds(io, &mut xt);
+        let mut rtrial = Vec::new();
+        if self.kernel.compute_residual(io, &xt, &mut rtrial).is_err() {
+            // Rtrial stands in for the model comparison only (zero actual
+            // reduction ⇒ rejected); it is NOT the residual at Xt.
+            return (1e99, xt, self.r.clone(), true);
+        }
+        let tn = self.merit_norm(&rtrial);
+        (tn, xt, rtrial, false)
+    }
+
+    /// Trust-region dogleg trial in scaled space.  On acceptance returns the
+    /// trial norm, point and residual.
+    pub(super) fn dogleg_trial(
+        &mut self,
+        io: &KernelIo<'_>,
+        dy: &[f64],
+        jsc: &[Vec<f64>],
+    ) -> Option<(f64, Vec<f64>, Vec<f64>)> {
+        let n_var = self.kernel.dof.n_var;
+        let g = mat_vec_trans(jsc, &self.rscaled);
+        let norm_g = norm2(&g);
+        let jg = if norm_g > 0.0 {
+            mat_vec(jsc, &g)
+        } else {
+            Vec::new()
+        };
+        let norm_jg = norm2(&jg);
+        let alpha = if norm_g > 0.0 && norm_jg > 0.0 {
+            (norm_g * norm_g) / (norm_jg * norm_jg)
+        } else {
+            0.0
+        };
+        let dy_c: Vec<f64> = g.iter().map(|v| -alpha * v).collect();
+        let norm_dy_n = norm2(dy);
+        let norm_dy_c = norm2(&dy_c);
+        let normr = norm2(&self.rscaled);
+        let norm_r2 = normr * normr;
+        for _ in 0..TR_MAX_RETRIES {
+            let dy_try: Vec<f64> = if norm_dy_n <= self.trust_region_delta {
+                dy.to_vec()
+            } else if norm_dy_c >= self.trust_region_delta {
+                dy_c.iter()
+                    .map(|v| v * (self.trust_region_delta / norm_dy_c))
+                    .collect()
+            } else {
+                let a: Vec<f64> = dy.iter().zip(&dy_c).map(|(v, c)| v - c).collect();
+                let b = &dy_c;
+                let a_dot_b = dot(&a, b);
+                let a_norm2 = dot(&a, &a);
+                let b_norm2 = dot(b, b);
+                let c = b_norm2 - self.trust_region_delta * self.trust_region_delta;
+                let disc = 4.0 * a_dot_b * a_dot_b - 4.0 * a_norm2 * c;
+                let mut tau = 0.0;
+                if disc >= 0.0 && a_norm2 > 0.0 {
+                    tau = (-2.0 * a_dot_b + disc.sqrt()) / (2.0 * a_norm2);
+                    // TS: `if (tau < 0) tau = 0; if (tau > 1) tau = 1;`.
+                    // `f64::clamp` is that exactly (NaN and −0 pass through;
+                    // constant bounds, so it cannot panic); `js_clamp` is
+                    // not: its `Math.max(-0, 0)` turns −0 into +0.
+                    tau = tau.clamp(0.0, 1.0);
+                }
+                a.iter().zip(b).map(|(v, bi)| bi + tau * v).collect()
+            };
+            let dx_try: Vec<f64> = dy_try.iter().zip(&self.sx).map(|(v, s)| v * s).collect();
+            let (tn, xt, rtrial, threw) = self.evaluate_trial(io, &dx_try);
+            let rtrial_scaled: Vec<f64> = rtrial.iter().zip(&self.sr).map(|(v, s)| v / s).collect();
+            let model_res = mat_vec(jsc, &dy_try);
+            let mut model_norm2 = 0.0;
+            for i in 0..n_var {
+                let v = self.rscaled[i] + model_res[i];
+                model_norm2 += v * v;
+            }
+            let pred_val = 0.5 * (norm_r2 - model_norm2);
+            let nrt = norm2(&rtrial_scaled);
+            let ared_val = 0.5 * (norm_r2 - nrt * nrt);
+            let mut rho = if pred_val > 0.0 {
+                ared_val / pred_val
+            } else {
+                -1.0
+            };
+            if !rho.is_finite() {
+                rho = -1.0;
+            }
+            if rho >= 0.1 && !threw {
+                if rho > 0.75 && norm2(&dy_try) >= 0.9 * self.trust_region_delta {
+                    self.trust_region_delta = js_min(self.trust_region_delta * 2.0, TR_MAX_DELTA);
+                }
+                return Some((tn, xt, rtrial));
+            }
+            self.trust_region_delta *= 0.25;
+            if self.trust_region_delta < TR_MIN_DELTA {
+                break;
+            }
+        }
+        None
+    }
+}
