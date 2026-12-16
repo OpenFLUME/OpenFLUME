@@ -140,9 +140,11 @@ buffers). It implements `eframe::App`.
 * `results/`: the results dock and the Results tab (the maximised dock):
   `dock` the dock under the canvas (strip, header, compact tables); `mod`
   banners, run strip, disclosures; `time_control` the one time control;
-  `plots` the view chips, the "+ Add" picker, preview / Keep, the ⋯ menu,
-  axis / path / compare controls; `chart` Fit, the ⋯ items, legend chips and
-  the `egui_plot` charts; `tables`; `diary`; `history`; `findings`.
+  `plots` the view chips (the active custom view's ⋯, "+ New view", the
+  rule's ⓘ, the profile's quantity chips), the Add series picker, preview /
+  Keep, the plot's ⋯ menu, axis / path / compare controls; `chart` Fit, the ⋯
+  items, the one-row legend (values at the cursor, "+N more") and the
+  `egui_plot` charts; `tables`; `diary`; `history`; `findings`.
   `canvas/result_panels` is the colour chips and inline legend on the right of
   the canvas header; the
   inspector's `results` section lists the selection's solved values (it
@@ -278,15 +280,21 @@ two lock each other out (see "Parameter sweeps").
   (`result_tables::compact_result_tables`), a row selects; transient: the
   plot, with the time control in the header.
 * **Views** (`result_plots::PlotKind`): Pressure / Temperature / Mass flow /
-  Quality (two-phase only) quantity views, the Profile along path, and Custom
-  views (free-form plots). A view with `auto` set draws the default-series
-  rule's picks (`state::default_series`, rule in its module note) plus grey
-  dashed reference lines for constant boundaries; editing its series clears
-  `auto`, "Reset to auto" sets it. `kind` and `auto` have serde defaults, so a
+  Quality (two-phase only) quantity views, the Profile (one quantity,
+  `ResultPlot::profile_quantity`, of every element on the main flow path:
+  `default_series::profile_channels`), and Custom views (free-form plots; a
+  steady one starts on the main path's pressures and is created from the
+  plot's ⋯). A steady dock offers Table and Profile. A view with `auto` set
+  draws the default-series rule's picks (`state::default_series`, rule in its
+  module note); constant boundaries are `ChartReference`s of their group:
+  labelled reference lines drawn only inside the visible series' range,
+  never series, never in the bounds. Editing a view's series clears `auto`,
+  "Reset to auto" (beside the view chips) sets it. `kind` and `auto` have serde defaults, so a
   plot serialised before views reads back as a Custom view unchanged
   (`tests/default_series.rs`). The single canvas selection is previewed
-  dashed with Keep (`plots::preview_channel`, derived from the selection, not
-  stored).
+  white and dashed (`chart_math::PREVIEW_COLOR`, never a series colour) with
+  Keep (`plots::preview_channel`, derived from the selection, not stored).
+  Series take the categorical palette in `chart_math::SERIES_ORDER`.
 * **Time**: one control (`results::time_control`) writes the store's
   `time_index`, which the canvas colouring and labels, the inspector and the
   plot cursor read; dragging the plot cursor scrubs; Space plays / pauses over
@@ -294,24 +302,34 @@ two lock each other out (see "Parameter sweeps").
 * **Plots**: a plot is an x axis and channels. Time plots draw one series per
   channel; spatial axes (station along a flow path, position X/Y/Z, element
   order) draw one line per quantity across the network, one stacked chart per
-  quantity sharing the x axis. The pinned baseline and up to four compared runs
-  overlay dashed in the mirrored channel's colour, each resolved against its own
-  captured config and interpolated onto the primary grid (no extrapolation).
+  quantity sharing the x axis. A time series is placed on the run's own
+  steps by time (a series with gaps, like quality, is NaN where it has no
+  sample). The pinned baseline and up to four compared runs overlay in the
+  mirrored channel's colour, each in its own dash
+  (`plot_view::overlay_pattern`), resolved against its own captured config
+  and interpolated onto the primary grid (no extrapolation).
 * **Charts** are `egui_plot` with gestures instead of tool modes: a primary drag
   zooms a box (as the TypeScript chart did), Shift + drag pans, Ctrl + scroll
   or pinch zooms, a double-click (or *Fit*, shown only while zoomed) fits, a
   drag that starts on the time cursor scrubs, and the hover readout (a rule
   through every stacked plot at the nearest sample, a marker on each series and
-  values with units) is always on; ←/→/Home/End over the plot step the cursor
-  and a click sets it. The ⋯ menu holds *Compare runs*, the exports (Copy CSV,
+  values with units, also shown in the legend) is always on; ←/→/Home/End
+  over the plot step the cursor and a click sets it. The time cursor is drawn
+  under the series (`plot_grid::show_with_cursor`), 1 px, with a handle; a
+  time axis has no margin. The plot fills the dock, and on the Results tab
+  the page above the collapsed sections. The ⋯ menu holds *Compare runs*, the exports (Copy CSV,
   CSV, SVG dark / light, channels CSV of the view / all) and the plot options
-  (log scale for positive quantities, sample markers, grid, legend, show /
-  hide all, line width, height). The x axes of the stacked plots are linked.
-  The legend is one chip per series (swatch, click to show / hide, hover to
-  highlight, × to remove, Keep on the preview); + Add, Fit and ⋯ lead its row.
-  Ticks come from a 1-2-5 spacer (`state::chart_math::nice_grid_marks`).
+  (log scale for positive quantities, sample markers, grid, boundary values,
+  legend, show / hide all, line width, height). The x axes of the stacked
+  plots are linked. The legend is one row: the read-out x, then an item per
+  series (swatch, name, value at the cursor or the hovered sample; click to
+  hide, Alt-click to solo, × on hover), "+N more", the preview last; Add
+  series, Fit and ⋯ at the right. Ticks and grid lines are one rule,
+  `chart_math::axis_ticks` (1-2-5 steps, labels never touching), installed by
+  `plot_grid::ticked`; there is no minor grid.
 * **Exports**: channel CSV (this plot / all channels, display units, provenance),
-  chart CSV and **SVG** (dark and light), table CSV, the time-series CSV, the
+  chart CSV and **SVG** (dark and light; the view on screen:
+  `chart_export::chart_svg_view`), table CSV, the time-series CSV, the
   comparison CSV, the diary as JSON / text, the `.runs.json` sidecar (shared
   with the TypeScript app: the file format and the channel keys are identical).
   **PNG** chart export is not ported.

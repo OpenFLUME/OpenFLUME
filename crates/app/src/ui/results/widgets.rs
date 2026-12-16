@@ -108,6 +108,12 @@ pub fn fact(ui: &mut Ui, label: &str, value: &str, color: Option<Color32>) {
 /// A centred placeholder: the design system's empty state (an icon and
 /// one line of guidance; the line is also its headline's place).
 pub fn empty_state(ui: &mut Ui, icon: Icon, message: &str) {
+    empty_state_with(ui, icon, message, |_| {});
+}
+
+/// [`empty_state`] with its action centred under the line (a view with no
+/// series: "Add series").
+pub fn empty_state_with(ui: &mut Ui, icon: Icon, message: &str, action: impl FnOnce(&mut Ui)) {
     ui.add_space(crate::ui::tokens::space::S04);
     ui.vertical_centered(|ui| {
         ui.label(
@@ -123,6 +129,8 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, message: &str) {
             message,
             crate::ui::tokens::color::TEXT_HELPER,
         ));
+        ui.add_space(crate::ui::tokens::space::S03);
+        action(ui);
     });
     ui.add_space(crate::ui::tokens::space::S04);
 }

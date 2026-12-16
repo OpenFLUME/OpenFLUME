@@ -58,8 +58,10 @@ at the end the status pill reads **Converged** with the accepted step count
 The run ends on the **Model** tab with the results dock open under the canvas
 (manual §6.8).
 
-1. The **Pressure** view is already plotted: tank pressure falls from 500 kPa,
-   and the ambient boundary is the flat grey dashed reference at 101 325 Pa.
+1. The **Pressure** view is already plotted: tank pressure falls from 500 kPa
+   towards the 101 325 Pa ambient (a boundary reference, labelled on the
+   plot when it lies inside the plotted range; here the axis stays on the
+   tank's range).
 2. Click **Temperature**: tank temperature falls well below 300 K.
 3. Click **Mass flow** to see the vent flow decay.
 

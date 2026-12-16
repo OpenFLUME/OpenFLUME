@@ -333,14 +333,21 @@ pub mod color {
     pub const TAG_RED_TEXT: Color32 = ios::RED_ACCESSIBLE;
 
     // ── plots: the grid recedes, the series and the cursor carry the plot ──
-    /// Labelled grid lines (`separator`).
+    /// Grid lines, one at each labelled tick and none between (`separator`).
     pub const PLOT_GRID_MAJOR: Color32 = ios::SEPARATOR;
-    /// The lines between them (`separator` at half its alpha).
-    pub const PLOT_GRID_MINOR: Color32 = rgba(84, 84, 88, 0.3);
     /// Tick labels and axis titles (`secondaryLabel`).
     pub const PLOT_AXIS_LABEL: Color32 = ios::SECONDARY_LABEL;
     /// The time cursor: the accent, at the focus stroke's width.
     pub const PLOT_CURSOR: Color32 = accent::A40;
+    /// A boundary reference line and its label (`systemGray`: neutral, so
+    /// it never reads as one of the categorical series).
+    pub const PLOT_REFERENCE: Color32 = ios::SYSTEM_GRAY;
+    /// Behind a label drawn inside the plot area (a reference's name), so
+    /// it reads over the curves without blotting them out.
+    pub const PLOT_LABEL_BACKDROP: Color32 = rgba(0, 0, 0, 0.7);
+    /// The previewed series (the canvas selection's, dashed): `label`
+    /// white, never a series colour (`state::chart_math::PREVIEW_COLOR`).
+    pub const PLOT_PREVIEW: Color32 = ios::LABEL;
 
     // ── the diagram (OpenFLUME): hue says which NETWORK, never a magnitude ──
     pub const DIAGRAM_FLUID: Color32 = TEAL_50;
@@ -662,6 +669,57 @@ pub mod diagram {
     pub const EDGE_FLATTEN_TOLERANCE: f32 = 0.2;
 }
 
+/// The results plots' own geometry: lines, marks, the time cursor, ticks.
+pub mod plot {
+    /// A series line (the ⋯ menu's line width starts here).
+    pub const LINE_WIDTH: f32 = 1.8;
+    /// A boundary reference: 1 px, dashed on whole pixels.
+    pub const REFERENCE_DASH: f32 = 4.0;
+    pub const REFERENCE_GAP: f32 = 3.0;
+    /// Dashed lines: the preview and the first overlaid run, then dotted,
+    /// short and long dashes for the next runs (gaps 0.62 of a dash).
+    pub const DASH: f32 = 10.0;
+    pub const DASH_SHORT: f32 = 4.0;
+    pub const DASH_LONG: f32 = 18.0;
+    pub const DOT_SPACING: f32 = 5.0;
+    /// The fewest points between two x ticks (and so grid lines); wider
+    /// labels push them further apart (`state::chart_math::axis_ticks`).
+    pub const X_TICK_MIN_SPACING: f32 = 64.0;
+    /// The fewest points between two y ticks.
+    pub const Y_TICK_MIN_SPACING: f32 = 40.0;
+    /// The clear space between two x tick labels.
+    pub const TICK_LABEL_GAP: f32 = super::space::S04;
+    /// A log axis labels (and draws) its 2× and 5× ticks only when they
+    /// are this far apart.
+    pub const LOG_MINOR_MIN_SPACING: f32 = 20.0;
+    /// The y axis' tick column (five digits and a sign at 13 px).
+    pub const Y_AXIS_WIDTH: f32 = 58.0;
+    /// A press this close to the time cursor drags it.
+    pub const CURSOR_GRAB: f32 = 6.0;
+    /// The time cursor's handle at the top of the plot, and its size while
+    /// the pointer is on the cursor.
+    pub const CURSOR_HANDLE: f32 = 10.0;
+    pub const CURSOR_HANDLE_HOT: f32 = 14.0;
+    /// The y axis' room above and below the data (a fraction of the span);
+    /// a spatial x axis keeps a little at its ends for the markers.  A time
+    /// axis fits the run exactly.
+    pub const Y_MARGIN: f32 = 0.05;
+    pub const SPATIAL_X_MARGIN: f32 = 0.02;
+    /// The plot stops this short of its container's right edge, so the
+    /// last x label is whole.
+    pub const RIGHT_INSET: f32 = super::space::S05;
+    /// The shortest a stacked plot gets when it fills its room.
+    pub const MIN_HEIGHT: f32 = 96.0;
+    /// A plot on the Results tab fills the page down to where the
+    /// collapsed sections below it begin, but never less than this.
+    pub const PAGE_MIN_HEIGHT: f32 = 320.0;
+    /// Each plot of a stack on the Results tab keeps this much.
+    pub const PAGE_GROUP_MIN_HEIGHT: f32 = 200.0;
+    /// The time control (play, step, a usable slider, step, the time) on
+    /// one line; with less room left on its row it starts the next.
+    pub const TIME_CONTROL_MIN_WIDTH: f32 = 360.0;
+}
+
 /// Stroke widths.
 pub mod stroke {
     use super::{Color32, Stroke};
@@ -861,9 +919,11 @@ pub mod colormap {
         out
     };
 
-    /// Series `i`'s colour (wraps after 14).
+    /// The `i`-th series colour a chart assigns: the palette in
+    /// `state::chart_math::SERIES_ORDER` (wraps after 13).
     pub fn series(i: usize) -> Color32 {
-        CATEGORICAL[i % CATEGORICAL.len()].1
+        let order = crate::state::chart_math::SERIES_ORDER;
+        CATEGORICAL[order[i % order.len()]].1
     }
 }
 

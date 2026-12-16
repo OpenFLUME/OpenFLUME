@@ -86,7 +86,7 @@ fn the_toolbar_is_gestures_plus_fit_and_more() {
             "{gone} left the toolbar"
         );
     }
-    for label in ["More", "New custom view", "Duplicate view", "Add series"] {
+    for label in ["More", "New view", "Add series"] {
         let n = h.query_all_by_label(label).count();
         assert_eq!(n, 1, "{label}: expected one control, found {n}");
     }
@@ -142,8 +142,8 @@ fn the_plot_options_flip_their_state() {
 fn fit_appears_once_zoomed_and_a_double_click_fits() {
     use egui::{Modifiers, PointerButton};
     let mut h = results_harness();
-    let more = h.get_by_label("More").rect();
-    let a = egui::pos2(more.center().x + 200.0, more.bottom() + 120.0);
+    let plot = chart(&h).plot_rects()[0];
+    let a = plot.lerp_inside(egui::vec2(0.3, 0.3));
     let b = a + egui::vec2(160.0, 40.0);
     // a primary drag zooms a box
     h.hover_at(a);
@@ -264,7 +264,7 @@ fn the_time_control_steps_the_time_index() {
 fn custom_views_add_duplicate_and_close() {
     let mut h = results_harness();
     let n = h.state().store.results().plots.len();
-    h.get_by_label("New custom view").click();
+    h.get_by_label("New view").click();
     h.run_steps(2);
     assert_eq!(h.state().store.results().plots.len(), n + 1);
     let active = active_plot(&h);
@@ -276,7 +276,7 @@ fn custom_views_add_duplicate_and_close() {
             .iter()
             .any(|p| p.id == active && p.channels.is_empty())
     );
-    // the seeded plot is the second tab: duplicate it
+    // the seeded plot: duplicate it from its tab's ⋯
     let seeded = h
         .state()
         .store
@@ -288,20 +288,21 @@ fn custom_views_add_duplicate_and_close() {
         .clone();
     h.state_mut().store.set_active_result_plot(&seeded.id);
     h.run_steps(2);
-    h.get_by_label("Duplicate view").click();
+    h.get_by_label(&format!("View actions: {}", seeded.name))
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Duplicate").click();
     h.run_steps(2);
     let plots = h.state().store.results().plots.clone();
     assert_eq!(plots.len(), n + 2);
     let copy = plots.last().unwrap();
     assert_ne!(copy.id, seeded.id);
     assert_eq!(copy.channels, seeded.channels);
-    // close the duplicate through its tab's close button
-    let name = copy.name.clone();
-    let closers: Vec<_> = h
-        .query_all_by_label(Box::leak(format!("Close {name}").into_boxed_str()))
-        .collect();
-    assert!(!closers.is_empty());
-    closers.last().unwrap().click();
+    // close the duplicate from its ⋯
+    h.get_by_label(&format!("View actions: {}", copy.name))
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Close view").click();
     h.run_steps(2);
     assert_eq!(h.state().store.results().plots.len(), n + 1);
 }

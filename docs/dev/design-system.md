@@ -418,18 +418,25 @@ the low end stays visible on the black canvas (2.1:1 / 1.7:1 against it; colour
 fills sit inside an outlined glyph). Viridis under tritanopia has a nearly
 flat stretch in hue but keeps rising in lightness, which carries the order.
 
-**Categorical** (plot series): Carbon dark 14 in order. Minimum pairwise
-OKLab distance among the first n:
+**Categorical** (plot series): Carbon dark 14, taken in
+`state::chart_math::SERIES_ORDER`: Carbon's first four (purple-60,
+cyan-40, teal-60, magenta-40), then yellow-40, orange-60, green-30,
+cyan-20, red-50, blue-50, teal-40, purple-30, magenta-60. Carbon's own
+order puts magenta-40 and red-50 fourth and fifth (0.133 apart: the pink
+and red walls of a five-series chilldown looked alike) and blue-50 eighth,
+next to cyan-40; red-10, its near-white, is left out because white is the
+**preview**'s colour (`PLOT_PREVIEW`, dashed), so a previewed series never
+looks like a plotted one. Minimum pairwise OKLab distance among the first
+n (Carbon's order in brackets):
 
-| | n = 4 | n = 6 | n = 8 | n = 14 |
+| | n = 4 | n = 5 | n = 6 | n = 8 |
 | --- | --- | --- | --- | --- |
-| normal | .230 | .133 | .105 | .097 |
-| deuteranopia | .153 | .126 | .062 (purple-60 ~ blue-50) | .057 |
-| protanopia | .108 | .053 (teal-60 ~ red-50) | .053 | .053 |
-| tritanopia | .111 | .111 | .072 | .024 (cyan-40 ~ teal-40) |
+| normal | .230 (.230) | .229 (.133) | .207 (.133) | .176 (.105) |
+| every CVD | .108 (.108) | .073 (.053) | .073 (.053) | .072 (.053) |
 
-The first eight stay ≥ 0.05 apart under every CVD (tested); beyond eight,
-series also need dashes or direct labels.
+The first eight stay ≥ 0.07 apart under every CVD and ≥ 0.17 for normal
+vision (tested, and on the colours a chilldown plot actually assigns);
+beyond eight, series also need dashes or direct labels.
 
 **Series colours are per element, in order.** `state::chart_math::SeriesSlots`
 (session-only) gives each element the next categorical colour the first
@@ -438,7 +445,9 @@ same colour in the Pressure and Temperature views, in the dock and in the
 Results tab. So the first elements a user sees get the CVD-safe first
 eight. Two different elements of one chart never share a colour while a
 slot is free; overlays (baseline, compared runs) take their primary's
-colour, dashed; boundary references are gray 50, dashed. The table lives in
+colour, each run in its own dash; the preview is white, dashed; boundary
+references are `PLOT_REFERENCE` (`systemGray`), a 1 px line dashed on whole
+pixels with a labelled value, never a series. The table lives in
 `state::colormap::CATEGORICAL` (the headless plot model needs it);
 `tokens::colormap::CATEGORICAL` is the same table as `Color32`.
 

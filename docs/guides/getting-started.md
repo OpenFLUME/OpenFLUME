@@ -89,9 +89,11 @@ fixed 0.01 s time step.
 1. Click **Run**. The toolbar shows live `t = … s / … s` progress; at the end
    the status pill reports **Converged** with the number of accepted steps.
 2. Without another click, the network is coloured by pressure and the results
-   dock under the canvas plots the tank's pressure (with the constant ambient
-   as a grey dashed reference). Tank pressure falls smoothly and monotonically
-   from 500 kPa.
+   dock under the canvas plots the tank's pressure, its value at the time
+   cursor in the legend. The constant 101 kPa ambient is a boundary
+   reference, drawn only when it falls inside the plotted range, so the axis
+   stays on the tank's 226–500 kPa. Tank pressure falls smoothly and
+   monotonically from 500 kPa.
 3. Click **Temperature** in the dock. Tank temperature drops well below
    300 K: the model captures adiabatic expansion cooling.
 4. Press play (▶) in the dock header, or drag its time slider, to replay the

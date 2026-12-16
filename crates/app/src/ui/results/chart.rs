@@ -23,19 +23,20 @@
 use std::collections::HashSet;
 
 use egui::{Color32, Id, PointerButton, RichText, Sense, Ui, Vec2, Vec2b};
-use egui_plot::{AxisHints, GridMark, Line, LineStyle, Plot, PlotPoint, PlotPoints, Points, VLine};
+use egui_plot::{AxisHints, Line, LineStyle, Plot, PlotPoint, PlotPoints, Points, VLine};
 
-use crate::state::chart_export::{ChartGroup, ChartSeries, ChartSpec, chart_csv, chart_svg};
+use crate::state::chart_export::{
+    ChartGroup, ChartSeries, ChartSpec, SvgView, chart_csv, chart_svg_view, finite_range,
+};
 use crate::state::chart_math::{
-    default_plot_height, hex_rgb, log_grid_marks, log_scale_allowed, log10_values, nice_grid_marks,
-    split_unit, tick_decimals,
+    default_plot_height, hex_rgb, log_scale_allowed, log10_values, split_unit, tick_text,
 };
 use crate::state::ids::safe_filename;
 use crate::state::selection::Selection;
 use crate::ui::components as c;
-use crate::ui::icons::{self, Icon, icon_button_small, icon_text_button, relabel};
+use crate::ui::icons::{self, Icon, icon_text_button, relabel};
 use crate::ui::theme;
-use crate::ui::tokens::{color, font, radius, size, space, stroke};
+use crate::ui::tokens::{color, font, plot as plot_tokens, radius, size, space, stroke};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CursorMove {
@@ -63,16 +64,17 @@ pub struct ChartOutcome {
     pub scrub_x: Option<f64>,
 }
 
-/// What the legend chips may do beyond show / hide.
+/// What the legend may do beyond show / hide, and where it reads values.
 pub struct LegendEdit<'a> {
-    /// Series with a × (the view's own series; not references or overlays).
+    /// Series with a × (the view's own series; not overlays).
     pub removable: &'a dyn Fn(&str) -> bool,
     /// The previewed series, which gets Keep instead of ×.
     pub preview: Option<&'a str>,
-    /// The default-series rule in use ("Auto: …"), for a view that follows
-    /// it: an "Auto" note closes the chip row, the rule in its tooltip, so it
-    /// never sits over the curves.
-    pub rule: Option<&'a str>,
+    /// The sample the values are read at while nothing is hovered (the time
+    /// cursor's); `None` shows values only while the pointer is on the plot.
+    pub cursor: Option<usize>,
+    /// Display precision (significant figures).
+    pub sig: usize,
 }
 
 /// Per-plot chart state (session only).
@@ -87,6 +89,9 @@ pub struct ChartState {
     /// Logarithmic y axes (only where the data is positive).
     pub log_y: bool,
     pub grid: bool,
+    /// Constant boundaries as labelled reference lines (where they fall
+    /// inside the plotted range).
+    pub references: bool,
     pub legend: bool,
     /// Sample markers; `None` follows the axis (on for station / position plots,
     /// where a series is a handful of points, off for time histories).
@@ -108,8 +113,39 @@ pub struct ChartState {
     cursor_screen: Vec<(egui::Rect, f32)>,
     /// The data area of each stacked plot as last drawn (layout tests).
     plot_rects: Vec<egui::Rect>,
+    /// Each stacked plot's bounds as last drawn: `(min, max)` in plot units.
+    plot_bounds: Vec<([f64; 2], [f64; 2])>,
+    /// The x ticks (labels and grid lines) of the last stacked plot, in
+    /// screen x, as last drawn.
+    x_ticks: Vec<f32>,
+    /// The y ticks of the first plot, in display units, as last drawn.
+    y_ticks: Vec<f64>,
+    /// Whether the time cursor was inside the (possibly zoomed) view.
+    cursor_visible: bool,
+    /// Each stacked plot's y axis title, as last drawn.
+    y_titles: Vec<String>,
     /// A drag that started on the time cursor is scrubbing.
     scrubbing: bool,
+    /// The series as last drawn (tests).
+    drawn: Vec<DrawnSeries>,
+    /// The boundary references as last drawn: (label, its line was drawn).
+    drawn_references: Vec<(String, bool)>,
+    /// The legend as last drawn.
+    legend_items: Vec<LegendItem>,
+    /// The station names drawn along the top of a profile.
+    drawn_names: Vec<String>,
+}
+
+/// A series as the chart last drew it (a test hook).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnSeries {
+    pub id: String,
+    pub label: String,
+    /// `#rrggbb`.
+    pub color: String,
+    pub dashed: bool,
+    /// The dash pattern of a dashed line.
+    pub pattern: u8,
 }
 
 impl Default for ChartState {
@@ -120,6 +156,7 @@ impl Default for ChartState {
             zoomed: false,
             log_y: false,
             grid: true,
+            references: true,
             legend: true,
             markers: None,
             line_width: 1.8,
@@ -131,7 +168,16 @@ impl Default for ChartState {
             cursor_x: None,
             cursor_screen: Vec::new(),
             plot_rects: Vec::new(),
+            plot_bounds: Vec::new(),
+            x_ticks: Vec::new(),
+            y_ticks: Vec::new(),
+            cursor_visible: false,
+            y_titles: Vec::new(),
             scrubbing: false,
+            drawn: Vec::new(),
+            drawn_references: Vec::new(),
+            legend_items: Vec::new(),
+            drawn_names: Vec::new(),
         }
     }
 }
@@ -140,6 +186,87 @@ impl ChartState {
     /// The data area of each stacked plot, as last drawn.
     pub fn plot_rects(&self) -> &[egui::Rect] {
         &self.plot_rects
+    }
+
+    /// The series as last drawn, every stacked plot in order.
+    pub fn drawn_series(&self) -> &[DrawnSeries] {
+        &self.drawn
+    }
+
+    /// Each drawn series' dash pattern (`None`: solid).
+    pub fn drawn_patterns(&self) -> Vec<Option<u8>> {
+        self.drawn
+            .iter()
+            .map(|s| s.dashed.then_some(s.pattern))
+            .collect()
+    }
+
+    /// The boundary references as last drawn: each one's label, and
+    /// whether its line was drawn (it lies inside the plotted range).
+    pub fn drawn_references(&self) -> &[(String, bool)] {
+        &self.drawn_references
+    }
+
+    /// Whether `id` is drawn: a series not hidden, a reference while the
+    /// references are on.
+    fn shows(&self, spec: &ChartSpec, id: &str) -> bool {
+        if spec
+            .groups
+            .iter()
+            .any(|g| g.references.iter().any(|r| r.id == id))
+        {
+            return self.references && !self.hidden.contains(id);
+        }
+        !self.hidden.contains(id)
+    }
+
+    /// The station names drawn along the top of a profile, as last drawn.
+    pub fn drawn_names(&self) -> &[String] {
+        &self.drawn_names
+    }
+
+    /// The legend as last drawn: each item's name, value and state.
+    pub fn legend_items(&self) -> &[LegendItem] {
+        &self.legend_items
+    }
+
+    /// Each stacked plot's bounds as last drawn, `(min, max)`: x, then y
+    /// (log10 on a log axis).
+    pub fn plot_bounds(&self) -> &[([f64; 2], [f64; 2])] {
+        &self.plot_bounds
+    }
+
+    /// The y ticks of the first plot (each a label and a grid line), in
+    /// display units, as last drawn.
+    pub fn y_ticks(&self) -> &[f64] {
+        &self.y_ticks
+    }
+
+    /// What an SVG export shows: the zoomed x range, the log scale.
+    pub fn svg_view(&self) -> SvgView {
+        SvgView {
+            x_range: self
+                .zoomed
+                .then(|| self.plot_bounds.first().map(|(lo, hi)| (lo[0], hi[0])))
+                .flatten(),
+            log_y: self.log_y,
+        }
+    }
+
+    /// Each stacked plot's y axis title, as last drawn.
+    pub fn y_titles(&self) -> &[String] {
+        &self.y_titles
+    }
+
+    /// Whether the time cursor was drawn: inside the (zoomed) view.
+    pub fn cursor_visible(&self) -> bool {
+        self.cursor_visible
+    }
+
+    /// The x ticks of the bottom plot (each a label and a grid line), in
+    /// screen x, as last drawn.
+    pub fn x_ticks(&self) -> &[f32] {
+        &self.x_ticks
     }
 
     /// The time cursor's screen x in each stacked plot, as last drawn.
@@ -161,10 +288,6 @@ impl ChartState {
 pub fn color32(hex: &str) -> Color32 {
     crate::ui::tokens::colormap::from_rgb(hex_rgb(hex))
 }
-
-/// The tallest the legend grows (about four rows of XS chips) before it
-/// scrolls.
-const LEGEND_MAX_HEIGHT: f32 = 4.0 * size::CONTROL_XS + 3.0 * space::S02;
 
 /// Line pieces of a series: contiguous finite runs (a NaN breaks the line);
 /// stairs hold each value until the next sample.
@@ -263,6 +386,12 @@ pub fn options_items(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState)
         }
     }
     crate::ui::components::checkbox(ui, &mut st.grid, "Grid lines");
+    if spec.is_some_and(|s| s.groups.iter().any(|g| !g.references.is_empty())) {
+        crate::ui::components::checkbox(ui, &mut st.references, "Boundary values").on_hover_text(
+            "Constant boundaries (a reservoir, the ambient) as labelled reference lines, \
+                 where they fall inside the plotted range",
+        );
+    }
     crate::ui::components::checkbox(ui, &mut st.legend, "Legend");
     ui.horizontal(|ui| {
         if ui.button("Show all").clicked() {
@@ -314,22 +443,22 @@ pub fn export_items(
         .on_hover_text("The visible series to the clipboard")
         .clicked()
     {
-        out.copy = Some(chart_csv(s, &|id| st.hidden.contains(id), &provenance()));
+        out.copy = Some(chart_csv(s, &|id| !st.shows(s, id), &provenance()));
         ui.close();
     }
     if icon_text_button(ui, Icon::Csv, "CSV")
         .on_hover_text("The visible series (display units, provenance header)")
         .clicked()
     {
-        let text = chart_csv(s, &|id| st.hidden.contains(id), &provenance());
+        let text = chart_csv(s, &|id| !st.shows(s, id), &provenance());
         out.export = Some((format!("{stem}.csv"), text, "CSV", "csv"));
         ui.close();
     }
     if icon_text_button(ui, Icon::Svg, "SVG")
-        .on_hover_text("An SVG with legend and provenance footer")
+        .on_hover_text("The view as shown (zoom, log scale), with legend and provenance footer")
         .clicked()
     {
-        let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), true);
+        let text = chart_svg_view(s, &|id| !st.shows(s, id), &footer(), true, &st.svg_view());
         out.export = Some((format!("{stem}.svg"), text, "SVG image", "svg"));
         ui.close();
     }
@@ -337,7 +466,7 @@ pub fn export_items(
         .on_hover_text("Light background, for reports")
         .clicked()
     {
-        let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), false);
+        let text = chart_svg_view(s, &|id| !st.shows(s, id), &footer(), false, &st.svg_view());
         out.export = Some((format!("{stem}-light.svg"), text, "SVG image", "svg"));
         ui.close();
     }
@@ -345,167 +474,510 @@ pub fn export_items(
 
 // ── legend ──────────────────────────────────────────────────────────────
 
-/// One chip per series: swatch, name, and × (or Keep on the preview).  Click toggles the
-/// series; hover highlights its line.
+/// One legend item as last drawn (a test hook).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegendItem {
+    pub id: String,
+    pub label: String,
+    /// The value shown with its unit ("" when there is none to show).
+    pub value: String,
+    pub hidden: bool,
+    /// In the "+N more" list rather than the row.
+    pub overflowed: bool,
+}
+
+/// What one item shows.
+struct Item<'a> {
+    s: &'a ChartSeries,
+    name: String,
+    value: String,
+    /// Room kept for the value, so the row does not shift while scrubbing.
+    value_w: f32,
+    preview: bool,
+    /// A preview squeezed by a narrow row: no "Preview:" prefix, Keep as
+    /// an icon (the italic name and the white dash still say it).
+    compact: bool,
+}
+
+fn value_text(v: Option<f64>, unit: Option<&str>, sig: usize) -> String {
+    match v {
+        Some(v) if v.is_finite() => format!(
+            "{}{}",
+            crate::state::format::format_sig(v, sig),
+            unit.map(|u| format!(" {u}")).unwrap_or_default()
+        ),
+        Some(_) => "—".into(),
+        None => String::new(),
+    }
+}
+
+/// The legend: one row, the read-out x on the left ("t = 42 s": the time
+/// cursor, or the hovered sample), then one item per series (swatch, name,
+/// value at that x with its unit), "+N more" for what does not fit, the
+/// preview last (italic, with Keep); `tools` (Add series, Fit, ⋯) on the
+/// right.  A click hides or shows a series, Alt-click shows only it (again:
+/// all), hovering an item highlights its line and shows its ×.
 pub fn legend(
     ui: &mut Ui,
     spec: &ChartSpec,
     st: &mut ChartState,
     edit: &LegendEdit<'_>,
     out: &mut ChartOutcome,
-    leading: impl FnOnce(&mut Ui, &mut ChartState, &mut ChartOutcome),
+    tools: impl FnOnce(&mut Ui, &mut ChartState, &mut ChartOutcome),
 ) {
     st.hovered_series = None;
-    // With the legend off the row keeps only the tools, in the same
-    // container (so an open ⋯ menu keeps its id).
-    let show_chips = st.legend;
-    // Many series (a whole-network preset) must not push the plots off screen:
-    // the legend scrolls inside about four rows.
-    egui::ScrollArea::vertical()
-        .id_salt(("chart-legend", spec.title.as_str()))
-        .max_height(LEGEND_MAX_HEIGHT)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(space::S02, space::S02);
-                // The tools lead the row, so they never move as chips come
-                // and go (an open ⋯ menu stays open).
-                leading(ui, st, out);
-                for g in spec.groups.iter().filter(|_| show_chips) {
-                    for s in &g.series {
-                        let hidden = st.hidden.contains(&s.id);
-                        let color = color32(&s.color);
-                        // A legend item: an XS ghost chip, swatch then
-                        // `LABEL` name; hover lights it, a hidden series is
-                        // struck through in the helper role.
-                        let text_color = if hidden {
-                            color::TEXT_HELPER
-                        } else {
-                            color::TEXT_SECONDARY
-                        };
-                        let galley = ui.painter().layout_no_wrap(
-                            s.label.clone(),
-                            font::LABEL.font_id(),
-                            text_color,
-                        );
-                        let pad = space::S02;
-                        let swatch_w = size::ICON + space::S02;
-                        let chip = egui::vec2(
-                            pad * 2.0 + swatch_w + space::S02 + galley.size().x,
-                            size::CONTROL_XS,
-                        );
-                        let (rect, r) = ui.allocate_exact_size(chip, Sense::click());
-                        if r.hovered() {
-                            st.hovered_series = Some(s.id.clone());
-                        }
-                        if r.hovered() {
-                            ui.painter().rect_filled(
-                                rect,
-                                radius::CONTROL,
-                                color::BACKGROUND_HOVER,
-                            );
-                        }
-                        let sw = egui::Rect::from_min_size(
-                            egui::pos2(rect.left() + pad, rect.center().y - space::S03 / 2.0),
-                            egui::vec2(swatch_w, space::S03),
-                        );
-                        swatch_at(ui, sw, color, s.dashed, hidden);
-                        let text_pos = egui::pos2(
-                            sw.right() + space::S02,
-                            rect.center().y - galley.size().y / 2.0,
-                        );
-                        ui.painter().galley(text_pos, galley.clone(), text_color);
-                        if hidden {
-                            let y = rect.center().y;
-                            ui.painter().line_segment(
-                                [
-                                    egui::pos2(text_pos.x, y),
-                                    egui::pos2(text_pos.x + galley.size().x, y),
-                                ],
-                                stroke::border(color::TEXT_HELPER),
-                            );
-                        }
-                        c::focus_ring(ui, &r, rect, radius::CONTROL);
-                        relabel(&r, egui::WidgetType::Checkbox, &s.label, Some(!hidden));
-                        let r = r.on_hover_text(if hidden {
-                            format!("{} (hidden): click to show", s.label)
-                        } else {
-                            format!("{}: click to hide", s.label)
-                        });
-                        if r.clicked() {
-                            if hidden {
-                                st.hidden.remove(&s.id);
-                            } else {
-                                st.hidden.insert(s.id.clone());
-                            }
-                        }
-                        if edit.preview == Some(s.id.as_str()) {
-                            let r = c::button(
-                                ui,
-                                c::ButtonKind::Ghost,
-                                c::ControlSize::Xs,
-                                Some(Icon::Pin),
-                                "Keep",
-                            )
-                            .on_hover_text("Keep this series on the view");
-                            relabel(
-                                &r,
-                                egui::WidgetType::Button,
-                                &format!("Keep {}", s.label.trim_end_matches(" (preview)")),
-                                None,
-                            );
-                            if r.clicked() {
-                                out.keep = Some(s.id.clone());
-                            }
-                        } else if (edit.removable)(&s.id)
-                            && icon_button_small(
-                                ui,
-                                Icon::Close,
-                                &format!("Remove {} from this view", s.label),
-                            )
-                            .clicked()
-                        {
-                            out.remove = Some(s.id.clone());
-                        }
-                    }
-                }
-                if let Some(rule) = edit.rule {
-                    let r = c::tag(ui, c::TagKind::Gray, &Icon::Info.with("Auto"));
-                    let label = rule.to_string();
-                    r.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label)
-                    });
-                    r.on_hover_text(format!(
-                        "{rule}.\nThe default-series rule picked these; editing them hands \
-                         the view to you."
-                    ));
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), size::CONTROL_XS),
+        Sense::hover(),
+    );
+    // The tools first, right-aligned, so they never move as items come and
+    // go (an open ⋯ menu keeps its id).
+    let mut right = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("legend-tools")
+            .max_rect(row)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    right.spacing_mut().item_spacing = egui::vec2(space::S02, space::S02);
+    tools(&mut right, st, out);
+    let tools_left = right.min_rect().left().min(row.right());
+    st.legend_items.clear();
+    if !st.legend {
+        return;
+    }
+    let left = egui::Rect::from_min_max(
+        row.min,
+        egui::pos2((tools_left - space::S03).max(row.left()), row.bottom()),
+    );
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("legend-items")
+            .max_rect(left)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    ui.set_clip_rect(left.intersect(ui.clip_rect()));
+    ui.spacing_mut().item_spacing = egui::vec2(space::S03, space::S02);
+
+    // Where the values are read: the hovered sample, else the cursor's.
+    let hovered = st.hover_x.and_then(|x| nearest(&spec.x, x));
+    let at = hovered.or(edit.cursor);
+    let (x_name, x_unit) = split_unit(&spec.x_label);
+    if let Some(i) = at
+        && let Some(x) = spec.x.get(i)
+    {
+        let name = if spec.x_is_time { "t =" } else { x_name };
+        let text = format!(
+            "{name} {}{}",
+            fmt(*x),
+            x_unit.map(|u| format!(" {u}")).unwrap_or_default()
+        );
+        let c = if hovered.is_some() {
+            color::TEXT_PRIMARY
+        } else {
+            color::TEXT_SECONDARY
+        };
+        ui.label(theme::text(&font::LABEL, &text, c))
+            .on_hover_text(if hovered.is_some() {
+                "The values at the sample under the pointer"
+            } else {
+                "The values at the time cursor"
+            });
+    }
+
+    let sig = edit.sig;
+    let all: Vec<String> = spec
+        .groups
+        .iter()
+        .flat_map(|g| g.series.iter().map(|s| s.id.clone()))
+        .collect();
+    let mut items: Vec<Item> = Vec::new();
+    for g in &spec.groups {
+        let (_, unit) = split_unit(&g.y_label);
+        for s in &g.series {
+            let v = at.map(|i| s.values.get(i).copied().unwrap_or(f64::NAN));
+            let value = value_text(v, unit, sig);
+            // The widest value the series can show at this precision.
+            let n = s.values.len();
+            let stride = (n / 24).max(1);
+            let value_w = if at.is_some() {
+                s.values
+                    .iter()
+                    .step_by(stride)
+                    .chain(s.values.last())
+                    .map(|v| value_text(Some(*v), unit, sig))
+                    .chain(std::iter::once(value.clone()))
+                    .map(|t| text_w(&ui, &t))
+                    .fold(0.0_f32, f32::max)
+            } else {
+                0.0
+            };
+            let preview = edit.preview == Some(s.id.as_str());
+            items.push(Item {
+                s,
+                name: if preview {
+                    format!("Preview: {}", s.label.trim_end_matches(" (preview)"))
+                } else {
+                    s.label.clone()
+                },
+                value,
+                value_w,
+                preview,
+                compact: false,
+            });
+        }
+    }
+    let width_of = |ui: &Ui, it: &Item| {
+        let keep = match (it.preview, it.compact) {
+            (false, _) => 0.0,
+            (true, false) => space::S03 + text_w(ui, "Keep") + size::ICON + space::S05,
+            (true, true) => space::S03 + size::CONTROL_XS,
+        };
+        item_w(ui, &it.name, it.value_w) + keep
+    };
+    // On a narrow row the preview gives up its prefix and Keep's text
+    // before the series give up their places.
+    let row_w = ui.available_width();
+    let needed: f32 = items.iter().map(|it| width_of(&ui, it) + space::S03).sum();
+    if needed > row_w
+        && let Some(it) = items.iter_mut().find(|it| it.preview)
+    {
+        it.compact = true;
+        it.name = it.s.label.trim_end_matches(" (preview)").to_string();
+    }
+    // The preview always shows; the others fill the row in order, the rest
+    // go to "+N more".
+    let gap = space::S03;
+    let mut avail = ui.available_width();
+    let preview_w = items
+        .iter()
+        .find(|it| it.preview)
+        .map_or(0.0, |it| width_of(&ui, it) + gap);
+    avail -= preview_w;
+    let others: Vec<usize> = (0..items.len()).filter(|i| !items[*i].preview).collect();
+    let total: f32 = others.iter().map(|i| width_of(&ui, &items[*i]) + gap).sum();
+    let mut shown: Vec<usize> = others.clone();
+    if total > avail {
+        let more_w = text_w(&ui, "+99 more") + 2.0 * space::S03 + gap;
+        let mut used = 0.0;
+        shown = others
+            .iter()
+            .copied()
+            .take_while(|i| {
+                used += width_of(&ui, &items[*i]) + gap;
+                used <= avail - more_w
+            })
+            .collect();
+    }
+    let overflow: Vec<usize> = others
+        .iter()
+        .copied()
+        .filter(|i| !shown.contains(i))
+        .collect();
+    for &i in &shown {
+        legend_item(&mut ui, st, &items[i], edit, out, false, &all);
+    }
+    if !overflow.is_empty() {
+        let label = format!("+{} more", overflow.len());
+        let r = c::button(
+            &mut ui,
+            c::ButtonKind::Ghost,
+            c::ControlSize::Xs,
+            None,
+            &label,
+        )
+        .on_hover_text("The series that do not fit on this row");
+        egui::Popup::menu(&r)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(space::S03, space::S01);
+                for &i in &overflow {
+                    ui.horizontal(|ui| legend_item(ui, st, &items[i], edit, out, true, &all));
                 }
             });
-        });
+    }
+    if let Some(it) = items.iter().find(|it| it.preview) {
+        legend_item(&mut ui, st, it, edit, out, false, &all);
+    }
+    // Overflowed items are only drawn while their list is open; record them.
+    for &i in &overflow {
+        if !st.legend_items.iter().any(|l| l.id == items[i].s.id) {
+            st.legend_items.push(LegendItem {
+                id: items[i].s.id.clone(),
+                label: items[i].name.clone(),
+                value: items[i].value.clone(),
+                hidden: st.hidden.contains(&items[i].s.id),
+                overflowed: true,
+            });
+        }
+    }
 }
 
-fn swatch_at(ui: &Ui, rect: egui::Rect, color: Color32, dashed: bool, hidden: bool) {
-    let y = rect.center().y;
-    let (x0, x1) = (rect.left(), rect.right());
-    let color = if hidden { color::TEXT_HELPER } else { color };
-    let stroke = egui::Stroke::new(
-        if hidden {
-            stroke::BORDER
-        } else {
-            stroke::FOCUS
-        },
-        color,
-    );
-    if dashed {
-        let seg = (x1 - x0) / 5.0;
-        for i in 0..3 {
-            let a = x0 + seg * (2 * i) as f32;
-            ui.painter()
-                .line_segment([egui::pos2(a, y), egui::pos2(a + seg, y)], stroke);
-        }
+fn text_w(ui: &Ui, t: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(t.to_string(), font::LABEL.font_id(), color::TEXT_PRIMARY)
+        .size()
+        .x
+}
+
+/// An item's width: padding, swatch, name, value cell.
+fn item_w(ui: &Ui, name: &str, value_w: f32) -> f32 {
+    let value = if value_w > 0.0 {
+        space::S02 + value_w
     } else {
+        0.0
+    };
+    2.0 * space::S02 + SWATCH_W + space::S02 + text_w(ui, name) + value
+}
+
+const SWATCH_W: f32 = size::INDICATOR;
+
+fn legend_item(
+    ui: &mut Ui,
+    st: &mut ChartState,
+    it: &Item<'_>,
+    edit: &LegendEdit<'_>,
+    out: &mut ChartOutcome,
+    in_list: bool,
+    all: &[String],
+) {
+    let s = it.s;
+    let hidden = st.hidden.contains(&s.id);
+    let text_color = if hidden {
+        color::TEXT_DISABLED
+    } else {
+        color::TEXT_SECONDARY
+    };
+    let name_style = if it.preview {
+        theme::text(&font::LABEL, &it.name, text_color).italics()
+    } else {
+        theme::text(&font::LABEL, &it.name, text_color)
+    };
+    let name = egui::WidgetText::from(name_style).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Small,
+    );
+    let w = item_w(ui, &it.name, it.value_w);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(w, size::CONTROL_XS), Sense::click());
+    let removable = !it.preview && (edit.removable)(&s.id);
+    let hot = ui.rect_contains_pointer(rect);
+    if hot {
+        st.hovered_series = Some(s.id.clone());
         ui.painter()
-            .line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], stroke);
+            .rect_filled(rect, radius::CONTROL, color::BACKGROUND_HOVER);
+    }
+    let pad = space::S02;
+    let sw = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + pad, rect.center().y - space::S03 / 2.0),
+        egui::vec2(SWATCH_W, space::S03),
+    );
+    swatch_pattern(
+        ui,
+        sw,
+        color32(&s.color),
+        s.dashed.then_some(s.pattern),
+        hidden,
+    );
+    let name_pos = egui::pos2(
+        sw.right() + space::S02,
+        rect.center().y - name.size().y / 2.0,
+    );
+    let name_w = name.size().x;
+    ui.painter().galley(name_pos, name, text_color);
+    if hidden {
+        ui.painter().line_segment(
+            [
+                egui::pos2(name_pos.x, rect.center().y),
+                egui::pos2(name_pos.x + name_w, rect.center().y),
+            ],
+            stroke::border(color::TEXT_DISABLED),
+        );
+    }
+    if !it.value.is_empty() {
+        // Right-aligned in its cell: the digits stay put as the value moves.
+        let vc = if hidden {
+            color::TEXT_DISABLED
+        } else {
+            color::TEXT_PRIMARY
+        };
+        let g = ui
+            .painter()
+            .layout_no_wrap(it.value.clone(), font::LABEL.font_id(), vc);
+        ui.painter().galley(
+            egui::pos2(
+                rect.right() - pad - g.size().x,
+                rect.center().y - g.size().y / 2.0,
+            ),
+            g,
+            vc,
+        );
+    }
+    c::focus_ring(ui, &r, rect, radius::CONTROL);
+    relabel(&r, egui::WidgetType::Checkbox, &s.label, Some(!hidden));
+    let r = r.on_hover_text(format!(
+        "{}{}: click to {} · Alt-click to show only this series",
+        s.label,
+        if it.value.is_empty() {
+            String::new()
+        } else {
+            format!(" = {}", it.value)
+        },
+        if hidden { "show" } else { "hide" }
+    ));
+    if r.clicked() {
+        if ui.input(|i| i.modifiers.alt) {
+            solo(st, &s.id, all);
+        } else if hidden {
+            st.hidden.remove(&s.id);
+        } else {
+            st.hidden.insert(s.id.clone());
+        }
+    }
+    st.legend_items.push(LegendItem {
+        id: s.id.clone(),
+        label: it.name.clone(),
+        value: it.value.clone(),
+        hidden,
+        overflowed: in_list,
+    });
+    // × at the item's end, shown while the item is hovered (a list row in
+    // "+N more" always shows it); its place is always there for keyboards
+    // and screen readers.
+    if removable {
+        let x_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - pad - size::ICON / 2.0, rect.center().y),
+            egui::Vec2::splat(size::ICON),
+        );
+        let xr = ui.interact(x_rect, r.id.with("remove"), Sense::click());
+        if hot || in_list || xr.has_focus() {
+            ui.painter()
+                .rect_filled(x_rect.expand(space::S01), radius::CONTROL, color::LAYER_01);
+            ui.painter().rect_filled(
+                x_rect.expand(space::S01),
+                radius::CONTROL,
+                if xr.hovered() {
+                    color::BACKGROUND_HOVER
+                } else {
+                    color::TRANSPARENT
+                },
+            );
+            icons::paint(ui, x_rect, Icon::Close, size::ICON, color::ICON_PRIMARY);
+        }
+        relabel(
+            &xr,
+            egui::WidgetType::Button,
+            &format!("Remove {} from this view", s.label),
+            None,
+        );
+        if xr
+            .on_hover_text(format!("Remove {} from this view", s.label))
+            .clicked()
+        {
+            out.remove = Some(s.id.clone());
+        }
+    }
+    if it.preview {
+        let r = if it.compact {
+            icons::icon_button(ui, Icon::Pin, "Keep this series on the view")
+        } else {
+            c::button(
+                ui,
+                c::ButtonKind::Ghost,
+                c::ControlSize::Xs,
+                Some(Icon::Pin),
+                "Keep",
+            )
+            .on_hover_text("Keep this series on the view")
+        };
+        relabel(
+            &r,
+            egui::WidgetType::Button,
+            &format!("Keep {}", s.label.trim_end_matches(" (preview)")),
+            None,
+        );
+        if r.clicked() {
+            out.keep = Some(s.id.clone());
+        }
+    }
+}
+
+/// Alt-click: show only `id`; on the series already shown alone, show all.
+pub fn solo(st: &mut ChartState, id: &str, all: &[String]) {
+    let alone = !st.hidden.contains(id)
+        && all
+            .iter()
+            .filter(|k| *k != id)
+            .all(|k| st.hidden.contains(k));
+    if alone {
+        st.hidden.clear();
+    } else {
+        st.hidden = all.iter().filter(|k| *k != id).cloned().collect();
+    }
+}
+
+/// The plot line style of a dash pattern (`ChartSeries::pattern`).
+pub fn line_style(pattern: u8) -> LineStyle {
+    match pattern {
+        2 => LineStyle::Dotted {
+            spacing: plot_tokens::DOT_SPACING,
+        },
+        3 => LineStyle::Dashed {
+            length: plot_tokens::DASH_SHORT,
+        },
+        4 => LineStyle::Dashed {
+            length: plot_tokens::DASH_LONG,
+        },
+        _ => LineStyle::Dashed {
+            length: plot_tokens::DASH,
+        },
+    }
+}
+
+/// A line sample in a legend: solid (`None`) or the series' dash pattern.
+pub fn swatch_pattern(
+    ui: &Ui,
+    rect: egui::Rect,
+    color: Color32,
+    pattern: Option<u8>,
+    hidden: bool,
+) {
+    let y = rect.center().y;
+    let (a, b) = (egui::pos2(rect.left(), y), egui::pos2(rect.right(), y));
+    let color = if hidden { color::TEXT_DISABLED } else { color };
+    let w = if hidden {
+        stroke::BORDER
+    } else {
+        stroke::FOCUS
+    };
+    let p = ui.painter();
+    // A swatch is short: its dashes are scaled to show the pattern twice.
+    let scale = rect.width() / (2.0 * plot_tokens::DASH_LONG);
+    match pattern {
+        None => {
+            p.line_segment([a, b], egui::Stroke::new(w, color));
+        }
+        Some(2) => {
+            p.extend(egui::Shape::dotted_line(
+                &[a, b],
+                color,
+                plot_tokens::DOT_SPACING * 0.6,
+                w / 2.0 + 0.5,
+            ));
+        }
+        Some(pat) => {
+            let len = match pat {
+                3 => plot_tokens::DASH_SHORT,
+                4 => plot_tokens::DASH_LONG,
+                _ => plot_tokens::DASH,
+            } * scale.max(0.3);
+            p.extend(egui::Shape::dashed_line(
+                &[a, b],
+                egui::Stroke::new(w, color),
+                len,
+                len * 0.62,
+            ));
+        }
     }
 }
 
@@ -518,18 +990,21 @@ pub fn plots(
     id_salt: &str,
     st: &mut ChartState,
     cursor_x: Option<f64>,
-    height_cap: Option<f32>,
+    height_cap: Option<(f32, f32)>,
     out: &mut ChartOutcome,
 ) {
     let link = Id::new(("chart-link", id_salt, st.reset_nonce));
     let n_groups = spec.groups.len();
     let window_h = ui.ctx().content_rect().height();
-    // In the dock the automatic height fits the stack into the dock.
-    let auto = default_plot_height(window_h, n_groups);
-    let auto = height_cap.map_or(auto, |cap| {
-        let gaps = theme::SPACE_SM * n_groups.saturating_sub(1) as f32;
-        auto.min(((cap - gaps) / n_groups.max(1) as f32).max(90.0))
-    });
+    // Given the room (the dock, the Results tab's page), the automatic
+    // height fills it: the stack shares it, each plot at least readable.
+    let auto = height_cap.map_or_else(
+        || default_plot_height(window_h, n_groups),
+        |(cap, min)| {
+            let gaps = theme::SPACE_SM * n_groups.saturating_sub(1) as f32;
+            ((cap - gaps) / n_groups.max(1) as f32).max(min)
+        },
+    );
     let height = st.height.unwrap_or(auto);
     let markers = st.markers_on(spec);
     let zoom = st.pending_zoom.take();
@@ -537,7 +1012,6 @@ pub fn plots(
     let mut hover_now: Option<f64> = None;
     // A press within a few pixels of the time cursor drags the cursor (the
     // shared time index) instead of panning or zooming the plot.
-    const CURSOR_GRAB: f32 = 6.0;
     let (pressed, origin, down, pointer) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
@@ -549,7 +1023,7 @@ pub fn plots(
     let near_cursor = |p: egui::Pos2| {
         st.cursor_screen
             .iter()
-            .any(|(r, x)| r.contains(p) && (p.x - x).abs() <= CURSOR_GRAB)
+            .any(|(r, x)| r.contains(p) && (p.x - x).abs() <= plot_tokens::CURSOR_GRAB)
     };
     if cursor_x.is_some() && pressed && origin.is_some_and(near_cursor) {
         st.scrubbing = true;
@@ -557,15 +1031,32 @@ pub fn plots(
     if !down {
         st.scrubbing = false;
     }
-    if cursor_x.is_some() && (st.scrubbing || pointer.is_some_and(near_cursor)) {
+    let cursor_hot = cursor_x.is_some() && (st.scrubbing || pointer.is_some_and(near_cursor));
+    if cursor_hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     let scrubbing = st.scrubbing && cursor_x.is_some();
     // Gestures: a drag zooms a box, Shift + drag pans, Ctrl + wheel or pinch
     // zooms, a double-click fits.
     let shift = ui.input(|i| i.modifiers.shift);
+    let (tick_x, tick_y) = crate::ui::plot_grid::spacing(ui);
     let mut cursor_screen = Vec::new();
     st.plot_rects.clear();
+    st.plot_bounds.clear();
+    st.drawn_references.clear();
+    st.y_titles = spec.groups.iter().map(|g| g.y_label.clone()).collect();
+    st.drawn = spec
+        .groups
+        .iter()
+        .flat_map(|g| &g.series)
+        .map(|s| DrawnSeries {
+            id: s.id.clone(),
+            label: s.label.clone(),
+            color: s.color.clone(),
+            dashed: s.dashed,
+            pattern: s.pattern,
+        })
+        .collect();
 
     for (gi, g) in spec.groups.iter().enumerate() {
         let mut click_x: Option<f64> = None;
@@ -573,6 +1064,9 @@ pub fn plots(
         let log = st.log_y && group_log_ok(g);
         let mut plot = Plot::new(Id::new(("chart", id_salt, gi, st.reset_nonce)))
             .height(height)
+            // Room at the right for the last tick label and the cursor at
+            // the end of the run.
+            .width((ui.available_width() - plot_tokens::RIGHT_INSET).max(0.0))
             .allow_scroll(false)
             .allow_double_click_reset(true)
             .allow_drag(shift && !scrubbing)
@@ -581,12 +1075,30 @@ pub fn plots(
             .show_x(false)
             .show_y(false)
             .link_axis(link, Vec2b::new(true, false))
-            .show_axes([true, true]);
-        // Tick labels may sit closer than egui_plot's default 60 px on the x axis
-        // (a 900 s run on a half-width plot would otherwise show only "0").
+            .show_axes([true, true])
+            // A time axis fits the run exactly (the cursor at the end sits
+            // on the last sample, not in padding); a spatial one keeps a
+            // little room so its end markers are whole.
+            .set_margin_fraction(Vec2::new(
+                if spec.x_is_time {
+                    0.0
+                } else {
+                    plot_tokens::SPATIAL_X_MARGIN
+                },
+                plot_tokens::Y_MARGIN,
+            ));
+        // A time axis spans the whole run even where every series is
+        // undefined (quality before the fluid turns two-phase).
+        if spec.x_is_time
+            && let (Some(a), Some(b)) = (spec.x.first(), spec.x.last())
+        {
+            plot = plot.include_x(*a).include_x(*b);
+        }
+        // Labels sit at the ticks `plot_grid::ticked` places (never closer
+        // than they fit), always at full strength.
         let mut x_hints = AxisHints::new_x()
-            .label_spacing(36.0..=80.0)
-            .formatter(tick_label);
+            .label_spacing(1.0..=2.0)
+            .formatter(|mark, _| tick_text(mark.value, mark.step_size));
         if last {
             x_hints = x_hints.label(spec.x_label.clone());
         }
@@ -596,29 +1108,15 @@ pub fn plots(
             } else {
                 g.y_label.clone()
             })
-            .min_thickness(58.0)
-            .label_spacing(24.0..=60.0)
-            .formatter(tick_label);
+            .min_thickness(plot_tokens::Y_AXIS_WIDTH)
+            .label_spacing(1.0..=2.0)
+            .formatter(|mark, _| tick_text(mark.value, mark.step_size));
         if log {
             y_hints = y_hints.formatter(|mark, _| fmt(10f64.powf(mark.value)));
-            plot = plot.y_grid_spacer(|input| {
-                log_grid_marks(input.bounds.0, input.bounds.1)
-                    .into_iter()
-                    .map(|(value, decade)| GridMark {
-                        value,
-                        step_size: if decade { 1.0 } else { 0.3 },
-                    })
-                    .collect()
-            });
         }
-        plot = plot
-            .grid_spacing(30.0..=120.0)
-            .x_grid_spacer(|input| nice_marks(&input, 1.3))
+        plot = crate::ui::plot_grid::ticked(plot, tick_x, tick_y, log)
             .custom_x_axes(vec![x_hints])
             .custom_y_axes(vec![y_hints]);
-        if !log {
-            plot = plot.y_grid_spacer(|input| nice_marks(&input, 1.3));
-        }
 
         let line_width = st.line_width;
         let grid_on = st.grid;
@@ -629,7 +1127,10 @@ pub fn plots(
             (true, false) => crate::ui::plot_grid::Grid::Linear,
             (true, true) => crate::ui::plot_grid::Grid::LogY,
         };
-        let resp = crate::ui::plot_grid::show(ui, plot, grid, |plot_ui| {
+        // The cursor goes under the series (plot_grid paints it with the
+        // background), so it never hides the samples it sits on.
+        let cursor = cursor_x.map(|x| (x, cursor_hot));
+        let resp = crate::ui::plot_grid::show_with_cursor(ui, plot, grid, cursor, |plot_ui| {
             if gi == 0
                 && let Some(f) = zoom
             {
@@ -654,7 +1155,7 @@ pub fn plots(
                         .width(line_width)
                         .highlight(highlighted);
                     if s.dashed {
-                        line = line.style(LineStyle::dashed_loose());
+                        line = line.style(line_style(s.pattern));
                     }
                     plot_ui.line(line);
                 }
@@ -673,13 +1174,6 @@ pub fn plots(
                             .filled(!s.dashed),
                     );
                 }
-            }
-            if let Some(cx) = cursor_x {
-                plot_ui.vline(
-                    VLine::new("time cursor", cx)
-                        .color(crate::ui::tokens::color::PLOT_CURSOR)
-                        .width(crate::ui::tokens::stroke::FOCUS),
-                );
             }
             if st.crosshair
                 && let Some(hx) = prev_hover
@@ -726,12 +1220,78 @@ pub fn plots(
             st.zoomed = false;
         }
         st.plot_rects.push(resp.response.rect);
+        if gi == 0 && !spec.x_names.is_empty() {
+            st.drawn_names = paint_x_names(ui, &resp.transform, &spec.x_names);
+        }
+        let b = resp.transform.bounds();
+        st.plot_bounds.push((b.min(), b.max()));
+        if gi == 0 {
+            let h = f64::from(resp.transform.frame().height());
+            st.y_ticks = if log {
+                crate::ui::plot_grid::log_marks(b.min()[1], b.max()[1], h)
+                    .into_iter()
+                    .map(|(v, _)| 10f64.powf(v))
+                    .collect()
+            } else {
+                crate::state::chart_math::axis_ticks(b.min()[1], b.max()[1], h, tick_y).1
+            };
+        }
+        if last {
+            let frame = *resp.transform.frame();
+            st.x_ticks = crate::state::chart_math::axis_ticks(
+                b.min()[0],
+                b.max()[0],
+                f64::from(frame.width()),
+                tick_x,
+            )
+            .1
+            .into_iter()
+            .map(|v| resp.transform.position_from_point_x(v))
+            .collect();
+        }
+        if !g.references.is_empty() {
+            let shown: Vec<&ChartSeries> = g
+                .series
+                .iter()
+                .filter(|s| !st.hidden.contains(&s.id))
+                .collect();
+            let range = finite_range(shown.iter().flat_map(|s| s.values.iter()));
+            let (_, unit) = split_unit(&g.y_label);
+            let b = resp.transform.bounds();
+            let mut placed = Vec::new();
+            for r in &g.references {
+                let inside = st.references
+                    && !st.hidden.contains(&r.id)
+                    && range.is_some_and(|(lo, hi)| g.references_in(lo, hi).any(|x| x.id == r.id));
+                let v = if log { r.value.log10() } else { r.value };
+                let drawn = inside && v >= b.min()[1] && v <= b.max()[1];
+                if drawn {
+                    let y = resp.transform.position_from_point_y(v);
+                    let text = format!(
+                        "{} {}{}",
+                        r.label,
+                        fmt(r.value),
+                        unit.map(|u| format!(" {u}")).unwrap_or_default()
+                    );
+                    paint_reference(ui, *resp.transform.frame(), y, text, &mut placed);
+                }
+                st.drawn_references.push((r.label.clone(), drawn));
+            }
+        }
         if let Some(cx) = cursor_x {
             let x = resp
                 .transform
                 .position_from_point(&PlotPoint::new(cx, 0.0))
                 .x;
             cursor_screen.push((resp.response.rect, x));
+            let frame = *resp.transform.frame();
+            let visible = (frame.left() - 1.0..=frame.right() + 1.0).contains(&x);
+            if gi == 0 {
+                st.cursor_visible = visible;
+                if visible {
+                    paint_cursor_handle(ui, frame, x, cursor_hot);
+                }
+            }
             if scrubbing
                 && let Some(p) = pointer
                 && resp.response.rect.x_range().contains(p.x)
@@ -778,30 +1338,120 @@ pub fn plots(
     st.cursor_screen = cursor_screen;
 }
 
-/// Grid marks in 1-2-5 steps.  `egui_plot` calls the spacer both for the grid
-/// lines (base step = its `grid_spacing` minimum, in data units) and for the
-/// axis labels (base step = the axis' `label_spacing` minimum); both minima are
-/// 24-36 px here, so `label_ratio` only keeps labelled marks clear of each other.
-fn nice_marks(input: &egui_plot::GridInput, label_ratio: f64) -> Vec<GridMark> {
-    nice_grid_marks(
-        input.bounds.0,
-        input.bounds.1,
-        input.base_step_size,
-        label_ratio,
-    )
-    .into_iter()
-    .map(|(value, step_size)| GridMark { value, step_size })
-    .collect()
+/// A profile's station names along the top of its first plot, each over a
+/// short tick at its station, skipping those that would touch a neighbour
+/// (the first and the last are placed first, so the path's ends are
+/// always named).  Returns the names drawn.
+fn paint_x_names(ui: &Ui, t: &egui_plot::PlotTransform, names: &[(f64, String)]) -> Vec<String> {
+    let frame = *t.frame();
+    let p = ui.painter().with_clip_rect(frame);
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    if names.len() > 1 {
+        order.swap(1, names.len() - 1);
+    }
+    let mut placed: Vec<(egui::Rect, usize)> = Vec::new();
+    for i in order {
+        let (x, name) = &names[i];
+        let sx = t.position_from_point_x(*x);
+        if !(frame.left() - 0.5..=frame.right() + 0.5).contains(&sx) {
+            continue;
+        }
+        let g = p.layout_no_wrap(name.clone(), font::LABEL.font_id(), color::TEXT_HELPER);
+        let sz = g.size();
+        let left =
+            (sx - sz.x / 2.0).clamp(frame.left() + space::S01, frame.right() - space::S01 - sz.x);
+        let r = egui::Rect::from_min_size(egui::pos2(left, frame.top() + space::S02), sz);
+        if placed
+            .iter()
+            .any(|(q, _)| q.expand(space::S02).intersects(r))
+        {
+            continue;
+        }
+        let x = p.round_to_pixel_center(sx);
+        p.line_segment(
+            [
+                egui::pos2(x, frame.top()),
+                egui::pos2(x, frame.top() + space::S02),
+            ],
+            stroke::border(color::TEXT_HELPER),
+        );
+        p.rect_filled(
+            r.expand(space::S01),
+            radius::CONTROL,
+            color::PLOT_LABEL_BACKDROP,
+        );
+        p.galley(r.min, g, color::TEXT_HELPER);
+        placed.push((r, i));
+    }
+    placed.sort_by_key(|(_, i)| *i);
+    placed
+        .into_iter()
+        .map(|(_, i)| names[i].1.clone())
+        .collect()
 }
 
-/// A tick label with the decimals its step needs (egui_plot's default rounds a
-/// 0.5 step to a whole number).
-fn tick_label(mark: GridMark, _range: &std::ops::RangeInclusive<f64>) -> String {
-    if mark.value.abs() >= 1e6 {
-        return fmt(mark.value);
+/// The time cursor's handle: a small accent tab at the top of the data
+/// area, kept inside it at either end of the run, larger while the
+/// pointer is on the cursor (it can be dragged).
+fn paint_cursor_handle(ui: &Ui, frame: egui::Rect, x: f32, hot: bool) {
+    let w = if hot {
+        plot_tokens::CURSOR_HANDLE_HOT
+    } else {
+        plot_tokens::CURSOR_HANDLE
+    };
+    let half = w / 2.0;
+    let cx = x.clamp(frame.left() + half, frame.right() - half);
+    let top = frame.top();
+    let p = ui.painter().with_clip_rect(frame);
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(cx - half, top),
+            egui::pos2(cx + half, top),
+            egui::pos2(cx + half, top + half),
+            egui::pos2(x.clamp(frame.left(), frame.right()), top + w),
+            egui::pos2(cx - half, top + half),
+        ],
+        color::PLOT_CURSOR,
+        egui::Stroke::NONE,
+    ));
+}
+
+/// A boundary reference: a 1 px line dashed on whole pixels (so the dashes
+/// never alias into a broken pattern) across the data area, its name and
+/// value at the right edge, above the line (below it when another label is
+/// there), on a backdrop that keeps it readable over the curves.
+fn paint_reference(ui: &Ui, frame: egui::Rect, y: f32, text: String, placed: &mut Vec<egui::Rect>) {
+    let p = ui.painter().with_clip_rect(frame);
+    let y = p.round_to_pixel_center(y);
+    let line = stroke::border(color::PLOT_REFERENCE);
+    let mut x = {
+        use egui::emath::GuiRounding as _;
+        frame.left().round_to_pixels(p.pixels_per_point())
+    };
+    while x < frame.right() {
+        let end = (x + plot_tokens::REFERENCE_DASH).min(frame.right());
+        p.line_segment([egui::pos2(x, y), egui::pos2(end, y)], line);
+        x += plot_tokens::REFERENCE_DASH + plot_tokens::REFERENCE_GAP;
     }
-    let v = if mark.value == 0.0 { 0.0 } else { mark.value };
-    format!("{:.*}", tick_decimals(mark.step_size), v)
+    let galley = p.layout_no_wrap(text, font::LABEL.font_id(), color::PLOT_REFERENCE);
+    let sz = galley.size();
+    let above = egui::Rect::from_min_size(
+        egui::pos2(frame.right() - space::S02 - sz.x, y - space::S01 - sz.y),
+        sz,
+    );
+    let below = above.translate(egui::vec2(0.0, sz.y + 2.0 * space::S01));
+    if let Some(r) = [above, below]
+        .into_iter()
+        .find(|r| frame.contains_rect(*r) && !placed.iter().any(|q: &egui::Rect| q.intersects(*r)))
+    {
+        p.rect_filled(
+            r.expand(space::S01),
+            radius::CONTROL,
+            color::PLOT_LABEL_BACKDROP,
+        );
+        p.galley(r.min, galley, color::PLOT_REFERENCE);
+        placed.push(r);
+    }
 }
 
 /// The hover readout: the sample's x, then each visible series' value and unit.
