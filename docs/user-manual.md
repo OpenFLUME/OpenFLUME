@@ -481,7 +481,7 @@ As a new user, you should first read section 1.4 (sign conventions), work throug
 ## 2.1 Prerequisites
 
 The editor runs as a native desktop program or in a browser. Building from source
-needs a stable Rust toolchain (1.90 or newer; [rustup](https://rustup.rs)). The
+needs a stable Rust toolchain (1.92 or newer; [rustup](https://rustup.rs)). The
 web build additionally needs the `wasm32-unknown-unknown` target and
 [trunk](https://trunkrs.dev), and is used from a current Chromium-, Firefox-, or
 WebKit-based browser. For the Python package, `pip install openflume` needs

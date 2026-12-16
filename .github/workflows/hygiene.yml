@@ -30,10 +30,8 @@ env:
 
 jobs:
   # `cargo +VERSION` rather than a toolchain override: rust-toolchain.toml
-  # pins `stable` for everything else. openflume-app is left out because
-  # rfd 0.18 declares rustc 1.92, above the workspace `rust-version`; raise
-  # `rust-version` to 1.92 or pin rfd to an older release, then drop the
-  # `--exclude`.
+  # pins `stable` for everything else. The whole workspace, the editor
+  # included, must build on `rust-version` (1.92: rfd 0.18 needs it).
   msrv:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,7 +52,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: msrv
-      - run: cargo +${{ steps.msrv.outputs.version }} check --workspace --exclude openflume-app --all-targets
+      - run: cargo +${{ steps.msrv.outputs.version }} check --workspace --all-targets
 
   deny:
     runs-on: ubuntu-latest

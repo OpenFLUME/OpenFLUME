@@ -43,7 +43,7 @@ It is a lumped-parameter code. With `momentumFlux` and `kineticEnergy` enabled, 
 
 ## Quick Start
 
-Requires a stable Rust toolchain (1.90 or newer; install with [rustup](https://rustup.rs)).
+Requires a stable Rust toolchain (1.92 or newer; install with [rustup](https://rustup.rs)).
 
 ```bash
 git clone https://github.com/OpenFLUME/OpenFLUME.git
