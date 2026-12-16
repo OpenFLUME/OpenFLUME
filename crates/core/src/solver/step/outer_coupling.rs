@@ -242,8 +242,7 @@ impl OuterLoop<'_> {
             for &node in &self.kernel.dof.energy_nodes {
                 let named = ctx.nodes[node].config.fluid.as_deref();
                 if named.is_some_and(|n| lag.swapped.iter().any(|s| s == n)) {
-                    self.x[self.kernel.dof.energy_col(node).unwrap()] =
-                        state.h(node).unwrap_or(f64::NAN);
+                    self.x[self.kernel.dof.energy_col(node).unwrap()] = state.h_or_nan(node);
                 }
             }
         }

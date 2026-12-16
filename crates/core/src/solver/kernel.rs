@@ -57,6 +57,7 @@ use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
 use super::types::{
     ConductorKind, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
+    area_or_nan,
 };
 use crate::components::{BranchEnd, DropContext, kinetic_end_area, orifice_kappa};
 use crate::dual::Dual;
@@ -813,7 +814,7 @@ impl NewtonKernel {
                 }
                 let b = &ctx.branches[j];
                 let mdot_j = x[n_int + j];
-                let a_in = b.component.area().unwrap_or(f64::NAN);
+                let a_in = area_or_nan(b.component.as_ref());
                 let a_out = b.component.area_out().unwrap_or(a_in);
                 let donor = if mdot_j.value() >= 0.0 {
                     b.from_idx
@@ -855,7 +856,7 @@ impl NewtonKernel {
                 }
                 let b = &ctx.branches[j];
                 let mdot_j = x[n_int + j];
-                let a_in = b.component.area().unwrap_or(f64::NAN);
+                let a_in = area_or_nan(b.component.as_ref());
                 let a_out = b.component.area_out().unwrap_or(a_in);
                 let dwn = if mdot_j.value() >= 0.0 {
                     b.to_idx
@@ -1026,7 +1027,7 @@ impl NewtonKernel {
                 let a_down = if mdot.value() >= 0.0 {
                     comp.area_out().or_else(|| comp.area()).unwrap_or(f64::NAN)
                 } else {
-                    comp.area().unwrap_or(f64::NAN)
+                    area_or_nan(comp)
                 };
                 let ts_down = Self::static_t_from_stag(
                     self.node_stag_t(io, down_node),

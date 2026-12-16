@@ -15,7 +15,7 @@ pub(super) fn any_two_phase_node(ctx: &SolverContext, state: &StepState) -> Solv
         if !fluid.capabilities().two_phase {
             continue;
         }
-        let h = state.h(node).unwrap_or(f64::NAN);
+        let h = state.h_or_nan(node);
         let ph = safe_state_ph(&**fluid, state.node_p[node], h)?;
         if matches!(ph.quality, Some(q) if q > 0.0 && q < 1.0) {
             return Ok(true);
@@ -54,7 +54,7 @@ pub(super) fn sync_extended_node(
     p_curr: f64,
     h_curr: f64,
 ) -> SolverResult<f64> {
-    let delta_h = (h_curr - state.h(node).unwrap_or(f64::NAN)).abs();
+    let delta_h = (h_curr - state.h_or_nan(node)).abs();
     set_h(state, node, h_curr);
     let ph = safe_state_ph(&*ctx.node_fluid[node], p_curr, h_curr)?;
     publish_ph(state, node, &ph);
@@ -73,7 +73,7 @@ pub(super) fn refresh_node_properties(
         let t = state.node_t[node];
         let fluid = &ctx.node_fluid[node];
         if fluid.capabilities().enthalpy_state {
-            let (_, clamped) = fluid.clamp_to_valid_ph(p, state.h(node).unwrap_or(f64::NAN));
+            let (_, clamped) = fluid.clamp_to_valid_ph(p, state.h_or_nan(node));
             set_h(state, node, clamped);
             if let Ok(ph) = safe_state_ph(&**fluid, p, clamped) {
                 state.node_rho[node] = ph.rho;

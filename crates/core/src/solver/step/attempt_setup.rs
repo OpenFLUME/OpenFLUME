@@ -253,7 +253,7 @@ pub(super) fn seed_coupled_enthalpies(
         let (_, ch) = clamp_to_valid_ph_for(
             &**f,
             x[dof.pressure_col(node).unwrap()],
-            state.h(node).unwrap_or(f64::NAN),
+            state.h_or_nan(node),
         );
         x[dof.energy_col(node).unwrap()] = ch;
     }
@@ -282,8 +282,8 @@ pub(super) fn seed_extended_enthalpies(
         let n = &ctx.nodes[node];
         let fluid = &ctx.node_fluid[node];
         let (h_prev, p_prev) = match cfg.prev_state {
-            Some(p) => (p.h(node).unwrap_or(f64::NAN), p.node_p[node]),
-            None => (state.h(node).unwrap_or(f64::NAN), state.node_p[node]),
+            Some(p) => (p.h_or_nan(node), p.node_p[node]),
+            None => (state.h_or_nan(node), state.node_p[node]),
         };
         let ph_prev = safe_state_ph(&**fluid, p_prev, h_prev)?;
         let m_prev = ph_prev.rho * n.volume;

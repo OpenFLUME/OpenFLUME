@@ -120,6 +120,14 @@ pub struct SolverBranch {
     pub pipe_inertia: Option<(f64, f64)>,
 }
 
+/// Flow area \[m²\] of a component, or NaN when it has none — the same
+/// deliberate NaN as [`StepState::h_or_nan`] (TypeScript `undefined`
+/// arithmetic), so an areal formula applied to an arealess component
+/// poisons the result rather than reading as zero area.
+pub fn area_or_nan(component: &dyn BranchComponent) -> f64 {
+    component.area().unwrap_or(f64::NAN)
+}
+
 impl SolverBranch {
     /// The concrete component of a branch classified as `closure`.  The
     /// classification ([`MomentumClosure::classify`]) guarantees the downcast
@@ -499,6 +507,16 @@ impl StepState {
     #[inline]
     pub fn h(&self, i: usize) -> Option<f64> {
         self.node_h.as_ref().map(|v| v[i])
+    }
+
+    /// Enthalpy of node `i`, or NaN when the state tracks none.  The NaN is
+    /// deliberate: it mirrors the TypeScript solver, where reading a missing
+    /// `nodeH` entry gives `undefined` and every arithmetic expression built
+    /// on it becomes NaN, so a missing enthalpy poisons the result (and is
+    /// caught by the finite checks) instead of silently acting as 0 J/kg.
+    #[inline]
+    pub fn h_or_nan(&self, i: usize) -> f64 {
+        self.h(i).unwrap_or(f64::NAN)
     }
 
     #[inline]

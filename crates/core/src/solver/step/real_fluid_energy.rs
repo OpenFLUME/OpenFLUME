@@ -64,7 +64,7 @@ pub(super) fn update_segregated_real_fluid_node(
             "segregated real-fluid update on an analytic node",
         ));
     }
-    let h_curr = state.h(node).unwrap_or(f64::NAN);
+    let h_curr = state.h_or_nan(node);
     let ph_curr = safe_state_ph(fluid, p_curr, h_curr)?;
     let q_conv = convection_heat_rate(ctx, state, h_map, node, ph_curr.t);
     let (mut h_sum, sum_out) = branch_enthalpy_flows(ctx, state, x, node);
@@ -77,9 +77,7 @@ pub(super) fn update_segregated_real_fluid_node(
         let rho_prev = prev_state.map_or(rho_curr, |p| p.node_rho[node]);
         let m_prev = rho_prev * n.volume;
         let u_prev = match prev_state {
-            Some(p) => {
-                safe_internal_energy_ph(fluid, p.node_p[node], p.h(node).unwrap_or(f64::NAN))?
-            }
+            Some(p) => safe_internal_energy_ph(fluid, p.node_p[node], p.h_or_nan(node))?,
             None => safe_internal_energy_ph(fluid, p_curr, h_curr)?,
         };
         let balance = ImplicitEnergyBalance {
@@ -149,9 +147,9 @@ fn branch_enthalpy_flows(
         let b = &ctx.branches[j];
         let mdot = x[n_int + j];
         if b.to_idx == node && mdot > 0.0 {
-            h_sum += mdot * state.h(b.from_idx).unwrap_or(f64::NAN);
+            h_sum += mdot * state.h_or_nan(b.from_idx);
         } else if b.from_idx == node && mdot < 0.0 {
-            h_sum += -mdot * state.h(b.to_idx).unwrap_or(f64::NAN);
+            h_sum += -mdot * state.h_or_nan(b.to_idx);
         } else if b.from_idx == node && mdot > 0.0 {
             sum_out += mdot;
         } else if b.to_idx == node && mdot < 0.0 {
@@ -182,7 +180,7 @@ fn add_branch_heat(
             if dn == node {
                 let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
                 let p_up = state.node_p[up];
-                let h_up = state.h(up).unwrap_or(f64::NAN);
+                let h_up = state.h_or_nan(up);
                 // (The TS evaluates the upstream state with THIS node's fluid.)
                 let ph_up = safe_state_ph(fluid, p_up, h_up)?;
                 h_sum += b.component.branch_heat(

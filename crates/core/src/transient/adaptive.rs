@@ -120,8 +120,8 @@ impl AdaptiveLimits {
             sum_sq += js_pow(diff_p / scale_p, 2.0);
             n_vars += 1;
             if ctx.node_fluid[i].capabilities().enthalpy_state {
-                let y2h = s2.h(i).unwrap_or(f64::NAN);
-                let diff_h = y2h - s1.h(i).unwrap_or(f64::NAN);
+                let y2h = s2.h_or_nan(i);
+                let diff_h = y2h - s1.h_or_nan(i);
                 let scale_h = ABS_TOL_H + rel_tol * y2h.abs();
                 sum_sq += js_pow(diff_h / scale_h, 2.0);
             } else {

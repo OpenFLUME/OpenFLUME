@@ -285,7 +285,7 @@ pub(super) fn dome_exit_warm_start(
         let sat = f.saturation(p)?;
         let x = match state.quality(node) {
             Some(q) => q,
-            None => (state.h(node).unwrap_or(f64::NAN) - sat.hf) / (sat.hg - sat.hf),
+            None => (state.h_or_nan(node) - sat.hf) / (sat.hg - sat.hf),
         };
         let margin = DOME_EXIT_MARGIN * (sat.hg - sat.hf);
         out.push((
