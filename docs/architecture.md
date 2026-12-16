@@ -388,7 +388,11 @@ names the seam that already exists and the shape of the change; none is a bug.
   sentence is taken apart again); binding failures are `BindingError`s;
   `branch('id')` reads typed component fields instead of serialising the
   component to JSON; `FluidSpec.params` is read through `FluidConfig`; and the
-  variant patcher returns `VariantError` instead of panicking.
+  variant patcher returns `VariantError` instead of panicking. Element ids
+  are `NodeId` / `BranchId` / `ConductorId` (transparent over the persisted
+  string) in the schema, the results, the solver context and the editor's
+  selection, so passing a branch id where a node id is expected is a compile
+  error.
 
 **Still true:**
 
