@@ -47,6 +47,7 @@ is valid) is unit-tested without a window.
 | --- | --- |
 | `store/` | The document store (`store.ts`): `mod` (struct, boot, `commit_config`, invariants), `edit` (field edits), `structural` (add/remove/duplicate/repeat/split/group), `variants`, `session` (new/load/example, text sync), `view` (selection, tabs, view prefs, 3D view and camera), `place`, `clipboard`, `library` (library snapshot, library tools, embed / update-from-local). |
 | `canvas_geometry`, `canvas_layout`, `connection_geometry`, `connection_rules` | Shared sizes, snapping, layout normalisation, connect-handle sides, topology rules. |
+| `parts` | The Parts panel catalogue (groups, keywords, shortcuts) and the type chip's short list; the canvas, the palette and the panel share it. |
 | `repeat_selection`, `formula_completion`, `formula_binding`, `fields` | Repeat/split analysis, formula completion and chips, JSON-round-trip component field access. |
 | `units`, `format`, `js_fmt` | Unit presets and conversion; the significant-figure formatter, with JavaScript number formatting reproduced exactly. |
 | `entity_summary`, `validation`, `palette`, `text_sync`, `zoom_tiers`, `workspace`, `schedule_parse`, `settings_json` | Hover cards, live validation / health pill / error → element matching, command list, text-view diagnostics, label density, tabs, clipboard schedule parsing, extensibility JSON. |
@@ -110,9 +111,15 @@ buffers). It implements `eframe::App`.
   status icons, hover cards, drag reorder).
 * `canvas/`: `scene` builds a plain description of what to draw from the
   config, `paint`/`glyphs` draw it, `mod` is the interaction state machine
-  (pan, zoom, move, marquee, connect, orbit), `overlays` has the rail, selection
-  menu, connect chooser, minimap and note editor, `physical` places the scene in
-  the 3D view and draws the axis triad and camera presets.
+  (there are no modes: scroll / Space-drag / middle-drag pan, pinch or
+  Ctrl/Cmd+scroll zoom, a plain drag draws a selection box, move, port drags
+  that connect or extend into a new node, orbit, the canvas shortcuts),
+  `overlays` has the view cluster, the selection bar, the type chip, the member
+  picker, the context menu, banners, minimap and note editor, `physical` places
+  the scene in the 3D view and draws the axis triad and camera presets.
+* `parts`: the Parts panel, a tab of the left dock beside the outline: the
+  searchable, grouped catalogue of `state::parts`, drag to place / click then
+  click, flow parts arm a tool or retype the connection they are dropped on.
 * `inspector/`: contextual editor for every entity and component type;
   `widgets` holds the unit-aware number field, formula field, schedule editor.
 * `library`: the New-component dialog and the component library window.
@@ -123,7 +130,9 @@ buffers). It implements `eframe::App`.
   tabs, channel panel, axis / path / compare controls; `chart` the plot
   toolbar, legend chips and the `egui_plot` charts; `tables`; `diary`;
   `history`; `findings`).
-  `canvas/result_panels` is the colour legend, time scrubber and inspect panel.
+  `canvas/result_panels` is the colour legend and time scrubber; the
+  inspector's `results` section lists the selection's solved values (it
+  replaced the canvas's Inspect mode).
 * `sweep/`: the Sweep tab (`mod` the definition card, `jobs` the job cards,
   variants table and diary window, `chart` the summary chart and the sparkline).
   The outline lists the session's sweeps under "Sweeps".
@@ -415,7 +424,7 @@ User components are Rhai scripts (`*.component.rhai`, `docs/usercode.md`).
 
 ## 3D view (§2.8)
 
-"3D view" in the rail projects the same model onto its physical `position`
+"3D view" in the canvas's view cluster projects the same model onto its physical `position`
 (metres): per-axis fallback to the schematic, inferred axes on the authored
 scale, orthographic camera with Iso / Front / Top / Side presets. A primary
 drag orbits (0.4° per pixel), middle / right drag pans, node dragging and the
@@ -430,7 +439,7 @@ does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
 | § | Area | Status |
 | --- | --- | --- |
 | 1 | Shell: toolbar, outline, workspace tabs, command palette, health pill | done: Run / Cancel (locked while a sweep runs), the outline's Sweeps rows, Docs opens the site |
-| 2.1–2.7, 2.9, 2.10, 2.14, 2.16 | Canvas: rail, node placement, branch / conductor connect, selection and marquee, duplicate / repeat / split, labels and zoom tiers, notes, grid and snapping, subnetworks, hints, view options | done. Ghost ports in subnetwork tabs are parked within 220 px of the member centroid |
+| 2.1–2.7, 2.9, 2.10, 2.14, 2.16 | Canvas: node placement, branch / conductor connect, selection and marquee, duplicate / repeat / split, labels and zoom tiers, notes, grid and snapping, subnetworks, hints, view options | done, then redesigned (no modes, the Parts panel replaces the rail, port drags connect without the "Connect with" chooser, see `docs/user-manual.md` §6.3–6.4). Ghost ports in subnetwork tabs are parked within 220 px of the member centroid |
 | 2.8 | 3D / physical layout view | done: toggle, presets, orbit, pan, triad, readout, depth fade |
 | 2.11–2.13 | Colour by result (picker, ramps, legend with min / max sliders and reset, initial-values note), time scrubber (play / pause / step / slider, `Slider` keys), inspect mode and the "Selected properties" panel, result readouts under element names | done |
 | 2.15 | P&ID glyphs | simple painted glyphs for each component family (deliberately not the `PidSymbol.tsx` artwork: a glyph set that is legible at every zoom tier is what the canvas needs, and the symbol geometry has no behavioural contract) |
@@ -444,7 +453,7 @@ does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
 | 10 | Persistence, files, sessions | New / Load / Save `.fn`, autosave, document token, dirty tracking, the provenance hash and trusted-source storage; the results mirror, Save writing `<name>.runs.json` beside the model, Load sniffing a runs sidecar and importing it (no confirmation), results discard with confirmation |
 | 11 | Examples, templates, links | done (`--example`, `#example=`) |
 | 12 | Custom component library | done (see "Custom component library"); no companion server: the platform supplies the library |
-| 13 | Shortcuts | Ctrl/Cmd+K, Z, Shift+Z, D, S, `\`, Delete, copy/paste on the canvas; Run and Cancel through the palette (the TypeScript app has no Run shortcut); chart ←/→/Home/End; scrubber and legend sliders take the arrow keys |
+| 13 | Shortcuts | Ctrl/Cmd+K, Z, Shift+Z, D, S, `\`, Delete, copy/paste on the canvas; on the canvas also Ctrl/Cmd+Enter (Run), B N S A T (place at the pointer), P V O (arm), `/` (search parts), F (fit), Space-drag (pan); Cancel through the palette; chart ←/→/Home/End; scrubber and legend sliders take the arrow keys. Bare keys never act while a field has focus or a dialog is open (`ui::ctx::shortcuts_allowed`) |
 | 14, 15 | Invariants and constants | state tests; constants live next to the code that uses them |
 
 The run preflight now uses core's real `validate_network`: an empty model, or
@@ -486,5 +495,7 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, scrubber, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
 | `icons`, `plot_toolbar` | the icon font (every `Icon` has a glyph in the subset), the plot toolbar through `egui_kittest` (every control found by label and clicked: drag mode, toggles, zoom reset, show / hide all, legend chips, cursor stepper, tabs add / duplicate / close, channel panel, export reaching the platform, settings) and the shared page frame's margins on Setup / Sweep / Results |
 | `ui_interactions` | interaction regressions through `egui_kittest`, frame by frame: the command palette's dismissal (click outside, Escape, window blur, after a command, clean reopen), the time scrubber's playback and stable layout, idle repaint with the pointer on a chart, keys not reaching the canvas behind a dialog or while typing, menus that stay open while used, clicking a formula suggestion |
+| `canvas_ux`, `parts` | the modeless canvas through `egui_kittest` (box selection, Shift-add, Space / middle-drag and scroll pan, Ctrl/Cmd+scroll zoom, click to select and inspect), the Parts panel (search, drag-to-place, click-to-place, arming), port drags (to a node, into empty space), the type chip, the remembered type, shortcuts and typing, undo of every gesture, layout at 760 × 520, idle frames; and the pure catalogue |
+| `ux_canvas_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_canvas_snapshots` renders the canvas states at 1440 × 900, 1024 × 700 and 760 × 520 |
 | `render_polish` | developer aid: `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish` renders Model, Setup, Sweep and Results of four examples at wide, mid and narrow widths |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

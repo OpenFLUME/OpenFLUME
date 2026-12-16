@@ -52,7 +52,7 @@ a canvas note states the expected answer.
 1. Click **Run**. The status pill at the right of the toolbar should read
    **Converged**, with an iteration count and final residual.
 2. Click the orifice branch. Its solved mass flow appears in the **Results**
-   block at the bottom of the property panel.
+   section at the top of the property panel.
 
 By hand, for an incompressible orifice:
 

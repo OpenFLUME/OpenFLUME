@@ -527,7 +527,7 @@ is known in closed form.
    orifice branch, with the expected answer written on the canvas as a note.
 2. Click **Run**. The status pill reports **Converged** with an iteration count
    and final residual.
-3. Select the orifice branch. The **Results** block at the bottom of the property
+3. Select the orifice branch. The **Results** section at the top of the property
    panel shows the solved mass flow rate. It should agree with
    $C_d A\sqrt{2\rho\Delta P} \approx 0.8485$ kg/s to within 0.5 %.
 
@@ -535,7 +535,7 @@ is known in closed form.
 
 _Figure 2-1. The orifice sanity check after a converged run. The status pill
 (top right) reports the iteration count and final residual; the property
-panel's **Results** block reports the solved mass flow of 848.5 g/s against
+panel's **Results** section reports the solved mass flow of 848.5 g/s against
 the hand-calculated 0.849 kg/s._
 
 Then run a transient:
@@ -2526,10 +2526,11 @@ each a self-contained script with no imports or exports that declares a
 `metadata` map and a `pressure_drop(args)` function (and optionally
 `heat(args)`). The desktop application discovers them in its library directory
 (`$LIBRARY_DIR`, the folder chosen in the library window, or
-`library/components`), lists them as named palette entries, and lets branches
-reference them by name with declared parameter defaults; the web build offers
-the four bundled components plus files you import. The **+ Create custom
-component** entry in the connection chooser opens an authoring form that
+`library/components`), lists them under **Library components** in the
+**Parts** panel, and lets branches reference them by name with declared
+parameter defaults; the web build offers the four bundled components plus files
+you import. **New component…** (beside that heading, or under **More canvas
+tools**) opens an authoring form that
 validates and previews the generated source and then creates the file; the
 library never overwrites an existing one. Four worked templates ship in
 [`library/`](../library/).
@@ -2638,27 +2639,47 @@ means the model has been edited since the displayed result was computed.
 
 ## 6.3 Canvas Tools
 
-The left rail is organized in sections.
+The canvas has no modes. A click selects, a drag on empty canvas draws a
+selection box, a drag on an element moves it, and a drag from a node's port
+connects. What you add comes from the **Parts** panel, and the view controls sit
+in a small cluster at the bottom left.
 
-**Canvas tools.** **Select** enables marquee multi-selection; **Pan** is the
-default drag behavior. **Inspect properties** reads every available result
-property off the selection after a converged steady or transient run.
-**Schematic view** / **3D view** toggles
-between the P&ID layout and placement by physical position; the 3-D view adds
-**Iso**, **Front**, **Top**, and **Side** presets, with drag to orbit and
-right-drag to pan. **Hide labels** / **Show labels** toggles names and solved
-readouts. **View options** filters what is drawn — fluid nodes, thermal nodes,
-fluid branches, and conduction, convection, or radiation ties independently —
-which is how a large conjugate model becomes legible.
+**Parts panel.** The left dock has two tabs, **Parts** and **Outline**
+(section 6.11). **Parts** opens for an empty model and **Outline** for a built
+one; the choice is then kept for the session, and Ctrl/Cmd+\ hides the dock.
+Parts are grouped as **Nodes** (Boundary, Volume node, Text note), **Pipes and
+fittings**, **Valves and orifices**, **Pumps and turbomachinery**, **Thermal:
+solids and conductors** (Solid node, Ambient, and the Conduction, Convection and
+Radiation ties) and **Library components** (your local components, with **New
+component…**, refresh and **Component library…** beside the heading). Each flow
+section lists its common components and folds the advanced ones under
+**+ N more**. **Search parts** (or `/`) filters every section at once by name
+and by keyword: "valve" lists the valves, "elbow" finds Bend. A badge shows a
+part's keyboard shortcut (section 6.13).
 
-**Fluid nodes.** **Internal node** and **Boundary node**.
+- **Nodes, solids, ambients and notes**: drag the part onto the canvas to place
+  it at the pointer, or click it and then click the canvas. A clicked part
+  follows the pointer until it is placed or Escape releases it.
+- **Flow components and thermal ties**: click the part to arm it for
+  click-then-click connecting (below); click it again, or press Escape, to
+  release it. Dragging a flow part onto an existing branch changes that branch's
+  type (a thermal tie retypes a conductor the same way).
 
-**Thermal nodes.** **Solid node** and **Ambient node**.
+**Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
+Space-drag and middle-drag also pan (so does right-drag). Pinch, or
+Ctrl/Cmd + scroll, zooms about the pointer. **F** fits the model to the view.
 
-**Annotations.** **Text note**.
-
-**Model views.** **Text view** and **Table view** open the corresponding dialogs
-(section 6.10).
+**View cluster** (bottom left, icon-only, each with a tooltip): **Zoom out**,
+the zoom level and **Zoom in** (hidden on a narrow canvas), **Fit to view**,
+**3D view**, which projects the model onto its physical positions and adds the
+**Iso**, **Front**, **Top** and **Side** presets with drag to orbit and
+right-drag to pan, **Labels** (`Aa`, names and solved readouts on or off),
+**View options**, which filters what is drawn (fluid nodes, thermal nodes, fluid
+branches, and conduction, convection or radiation ties independently) and is how
+a large conjugate model becomes legible, **Global map**, an overview of the whole
+network at the bottom right that is collapsed by default, and **More canvas
+tools**, with **Text view** and **Table view** (section 6.10), **New
+component…** and **Component library…**.
 
 At the top right, **Color by** selects the quantity painted onto the diagram.
 The list is generated from the same channel registry that feeds the plots and
@@ -2673,8 +2694,7 @@ flux**, **Heat transfer coeff** and **Wetted fraction** for conductors — plus
 the selector showing the quantity, unit, and domain; elements to which the
 quantity does not apply are muted. Before a run, or when a result is stale,
 colors show initial and boundary conditions; after a steady run they show the
-converged field; after a transient run they follow the time scrubber. A
-**Global map** overview at the bottom right can be expanded or collapsed.
+converged field; after a transient run they follow the time scrubber.
 
 ![A conjugate model colored by temperature, with the colormap legend at top right](figures/user-manual/regen-cooling-canvas.png)
 
@@ -2683,29 +2703,46 @@ colormap legend at the top right._
 
 ## 6.4 Building a Circuit
 
-**To place a node,** click its rail tool — the element appears at the viewport
-center, snapped to the grid — or drag the tool onto the canvas to place it at the
-pointer.
+**To place a node,** drag it from **Parts** onto the canvas, or click it in
+**Parts** and then click the canvas; either way it lands at the pointer, snapped
+to the grid. The keyboard shortcuts **B**, **N**, **S**, **A** and **T** place a
+boundary, volume node, solid, ambient or note at the pointer (section 6.13).
 
-**To create a branch or conductor,** there are two gestures, and which one you
-use decides when the component type is chosen.
+**To create a branch or conductor,** drag from a node's port. Ports are the four
+small circles around a node; they appear when the pointer comes within 24 px of
+the node (and on the selected node), and a port grabs within 12 px. There is no
+chooser:
 
-**Drag from a handle.** Drag from one node's connection handle to another. On
-release, a **Connect with** chooser lists the available component types grouped
-as **common flow**, **advanced flow**, **custom flow**, and **Thermal ties**,
-plus **+ Create custom component** and a refresh control for local components.
-Choosing an entry creates the connection with that component's default
-parameters and selects it for editing. **Cancel** or **Escape** dismisses the
-chooser. The chooser appears only when **no** palette tool is armed — arming a
-tool has already answered the question it asks.
+- **Drop on another node** (or within 24 px of one) to join the two. Two fluid
+  nodes get a branch of the **last-used component type**, a **Pipe** the first
+  time. A fluid and a thermal node get a **Convection** tie, two thermal nodes a
+  **Conduction** tie (the first tie the connection rules allow).
+- **Drop on empty canvas** to add a new node there together with the
+  connection, in one undo step: a volume node and a branch from a fluid node, a
+  solid node and a conduction tie from a thermal node. A label beside the
+  pointer says what releasing will create. Chaining drags from each new node's
+  port draws a line of pipes. (In the 3D view a drop must land on a node.)
+- **Escape** during the drag cancels it.
 
-**Click, then click.** Arm a component in the palette, then click a source node
-and click a target node; the connection is created immediately with the armed
-component's defaults, and the tool stays armed for the next one. A hint banner
-appears at the top of the canvas — first _click a source node, then click a
-target node to connect_, then, once a source is taken, _now click the target
-node_ — so the pending endpoint is always visible. Clicking the armed source
-node a second time releases it.
+The new connection is selected and carries a **type chip** ("Pipe ▾") just above
+its midpoint. One click on the chip lists the five most common types (Pipe,
+Valve, Orifice, Pump, Check Valve) with a search field (type to filter all
+types, Enter takes the first match) and **All N components…**; picking one
+changes the type in place, keeping the endpoints, the label and the parameters
+the two types share, as one undo step. The chosen type becomes the one the next
+port drag creates. For a conductor the chip lists the tie kinds the two
+endpoints allow. The chip fades out once you select something else. To change a
+type later, right-click the connection and choose **Change type…**,
+double-click it, or use **Component Type** in the property panel.
+
+**Click, then click.** Arm a component (click it in **Parts**, or press **P**,
+**V** or **O** for a pipe, valve or orifice), then click a source node and click
+a target node; the connection is created immediately with the armed component's
+defaults, and the tool stays armed for the next one. A hint banner at the bottom
+of the canvas reads first _click a source node, then click a target node to
+connect_ and then, once a source is taken, _now click the target node_, so the
+pending endpoint is always visible. Clicking the armed source node a second time
+releases it. A port drag while a tool is armed creates that tool's component.
 
 While a tool is armed, the connection handles on **eligible** nodes only — not
 every node — grow from 5 px to 7 px and take a gold outline (`--select`,
@@ -2714,10 +2751,10 @@ source is picked, eligible means "can start this kind of connection"; after
 one is picked, it means "is a legal partner for that source". Ineligible nodes
 are left alone, so the highlight is a live map of where the connection may go.
 
-**Escape** unwinds one level at a time, in order: an open chooser, then a
-member picker, then the pending source node, then the armed tool itself.
-Clicking empty canvas also drops a pending source (and clears the selection)
-but leaves the tool armed.
+**Escape** unwinds one level at a time, in order: an open type list, then a
+member picker, then a context menu, then a part waiting to be placed, then the
+pending source node, then the armed tool itself. Clicking empty canvas also
+drops a pending source (and clears the selection) but leaves the tool armed.
 
 Connection rules are enforced on creation, with a red banner explaining any
 rejection: fluid branches join only fluid nodes; conduction and radiation
@@ -2729,11 +2766,16 @@ Dropping or clicking a connection onto a group container prompts with **Select
 member node** when more than one member qualifies, and connects straight
 through when exactly one does.
 
-**To select,** click an element; shift-click adds to the selection, and the
-**Select** tool allows marquee selection. A selection-actions menu offers
-**Duplicate**, **Repeat…** (chain the selected unit into N series instances —
-section 3.13), **Split…** (divide a selected pipe or heated pipe into N equal
-series segments — section 3.13), **Create subnetwork**, and **Delete**.
+**To select,** click an element; the property panel shows it at once, and after
+a converged run its solved values head the panel (section 6.5). A drag on empty
+canvas draws a selection box around the nodes it touches. Shift-click toggles an
+element in or out of the selection and Shift-drag adds a box to it; clicking
+empty canvas clears it. A small bar just above the selection offers
+**Duplicate** and **Delete**, and **More selection actions** holds **Repeat…**
+(chain the selected unit into N series instances — section 3.13), **Split…**
+(divide a selected pipe or heated pipe into N equal series segments — section
+3.13) and **Create subnetwork**. Right-clicking an element opens the same
+actions, plus **Change type…** on a connection.
 
 **Groups.** Select two or more nodes and create a subnetwork; a colored container
 appears. Double-click the container — or use **Open Tab** in its property panel —
@@ -2753,6 +2795,14 @@ inside a subnetwork tab stay pinned there.
 With nothing selected the panel reads _Select a node, branch, or group to edit
 properties._ Otherwise it is titled for the selection — **Node**, **Solid Node**,
 **Branch**, **Conductor**, **Subnetwork**, **Note**, or **N selected**.
+
+**Results.** After a converged steady run, or a transient run with at least two
+time steps, a **Results (N)** section opens at the top of the panel with every
+solved value of the selection (for a multi-selection, of each element in it): a
+node's pressure, temperature, density and the other node quantities, a branch's
+mass flow, pressure drop, velocity, Reynolds number and so on, in your display
+units. For a transient result the values are those at the time scrubber's step.
+A result computed before the model was last edited is marked **stale**.
 
 **Fluid node.** **Label**, **Type** (Internal / Boundary), **Subnetwork**,
 **Fluid** when named fluids exist, **Position (m)** as **X**/**Y**/**Z**, then
@@ -3103,8 +3153,9 @@ including a searchable **Notes** table, with a validation summary pill.
 
 ## 6.11 Project Outline
 
-The left panel is a searchable tree over the whole project. `Ctrl`/`Cmd`+`\`
-hides and shows it; a filter box narrows every section at once.
+The **Outline** tab of the left dock (beside **Parts**, section 6.3) is a
+searchable tree over the whole project. `Ctrl`/`Cmd`+`\` hides and shows the
+dock; a filter box narrows every section at once.
 
 At the top sits the **variant picker** (§6.12), which both switches the active
 variant and labels everything below it as belonging to that variant. Beneath
@@ -3201,13 +3252,27 @@ value, with the swept field as its patch, and files the run under it.
 | Ctrl/Cmd+Shift+Z   | Global        | Redo                                                 |
 | Ctrl/Cmd+D         | Global        | Duplicate selection                                  |
 | Ctrl/Cmd+K         | Global        | Open the command palette                             |
-| Ctrl/Cmd+\         | Global        | Show or hide the project outline                     |
+| Ctrl/Cmd+\         | Global        | Show or hide the left dock (Parts and Outline)       |
+| Ctrl/Cmd+Enter     | Canvas        | Run                                                  |
+| B / N / S / A / T  | Canvas        | Place a boundary, volume node, solid, ambient or note at the pointer |
+| P / V / O          | Canvas        | Arm a pipe, valve or orifice for click-then-click connecting |
+| /                  | Canvas        | Search the Parts panel                               |
+| F                  | Canvas        | Fit the model to the view                            |
+| Space + drag       | Canvas        | Pan                                                  |
+| Ctrl/Cmd + scroll  | Canvas        | Zoom about the pointer (pinch zooms too)             |
 | Ctrl/Cmd+G         | Canvas        | Create subnetwork from selection                     |
 | Delete / Backspace | Canvas        | Delete selection                                     |
-| Escape             | Canvas        | Cancel connection chooser, picker, or pending action |
+| Escape             | Canvas        | Unwind one level: type list, picker, part to place, pending source, armed tool; cancel a port drag |
 | Escape             | Dialogs       | Close dialog                                         |
 | Ctrl/Cmd+Enter     | Model Text    | Apply edits                                          |
 | Arrow keys         | Focused chart | Step the chart cursor                                |
+
+The canvas shortcuts act only while no text field has keyboard focus and no
+dialog or the command palette is open, so typing a name or a value never places
+a part. They are listed in the tooltips of the Parts panel and the view
+cluster, and in the command palette beside the matching commands (**Place
+boundary node**, **Add part…**, **Connect with a pipe**, **Fit the canvas to
+the model** and so on).
 
 Within a text field, Ctrl/Cmd+Z applies to that field rather than to model
 history.

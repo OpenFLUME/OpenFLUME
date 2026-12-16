@@ -91,11 +91,12 @@ equations of state, manual §4.2), so selecting a real fluid loads nothing.
 
 ## Step 2: place the nodes
 
-From the left rail, under **Fluid nodes**:
+From the **Parts** panel on the left, under **Nodes**:
 
-1. Click **Boundary node**, select it, and in the **Properties** panel set
+1. Drag **Boundary** onto the canvas (or click it, then click the canvas). It
+   is selected; in the **Properties** panel set
    **Label** `LOX tank`, **Pressure** `2000000`, and **Temperature** `90`.
-2. Add two **Internal node**s, `Valve inlet` and `Injector manifold`, with
+2. Add two **Volume node**s, `Valve inlet` and `Injector manifold`, with
    pressure guesses `1900000` and `1800000` and temperature `90`. These only
    seed the Newton iteration, but a sensible guess is the best help for a hard
    real-fluid case (manual §3.2).
@@ -111,19 +112,26 @@ subcooled liquid.
 
 ## Step 3: connect the branches
 
-Drag from the tank's connection handle to `Valve inlet`. On release, the
-**Connect with** chooser opens; pick **Pipe**. The new branch is selected with
-default parameters; set **Length** `3`, **Diameter** `0.02`, and **Roughness**
+Drag from one of the tank's ports (the small circles that appear around a node
+as the pointer nears it) to `Valve inlet`. On release a **Pipe** is created
+(the first port drag always makes a pipe; later ones repeat the last type
+used). The new branch is selected with default parameters and a **Pipe ▾**
+chip over it; set **Length** `3`, **Diameter** `0.02`, and **Roughness**
 `1.5e-6`, and leave **Friction** on **Correlation (Swamee–Jain)**.
 
 Repeat for the other two branches:
 
-- `Valve inlet` → `Injector manifold`: **Valve**, area `3e-4`, Cd `0.9`,
+- `Valve inlet` → `Injector manifold`: drag between the ports, then click the
+  new branch's **Pipe ▾** chip and pick **Valve**; set area `3e-4`, Cd `0.9`,
   position `1` (fully open; position runs from 0 to 1).
-- `Injector manifold` → `Chamber`: **Orifice**, area `3e-5`, Cd `0.7`.
+- `Injector manifold` → `Chamber`: the next drag makes a **Valve** (the last
+  type used); change it to **Orifice** with its chip, then set area `3e-5`,
+  Cd `0.7`.
 
-To make several connections of one type, arm the component in the palette,
-then click a source node and a target node. The tool stays armed for the next
+Dragging from a port into empty canvas adds a new node and the branch in one
+move, which is the quickest way to draw a line. To make several connections of
+one type, click the component in **Parts** (or press **P**, **V** or **O**),
+then click a source node and a target node; the tool stays armed for the next
 connection (manual §6.4).
 
 The status pill should now read **Ready to solve**. If it shows **N issue(s)

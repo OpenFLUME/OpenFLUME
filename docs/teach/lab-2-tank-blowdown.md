@@ -153,10 +153,12 @@ To make a gas tank nearly isothermal, tie it to a fixed-temperature reservoir
 with a convection conductor whose `hA` is much larger than 10⁴ W/K (user
 manual §3.6).
 
-1. On the **Model** tab, place an **Ambient node** from the left rail
-   (_Thermal nodes_). Set its **Temperature** to 300 K.
-2. Drag from the **Tank** node's handle to the ambient node. In
-   **Connect with**, under **Thermal ties**, choose **Convection**.
+1. On the **Model** tab, drag an **Ambient** from the **Parts** panel
+   (_Thermal: solids and conductors_) onto the canvas. Set its
+   **Temperature** to 300 K.
+2. Drag from one of the **Tank** node's ports to the ambient node. A fluid
+   node and a thermal node can only be joined by a **Convection** tie, so that
+   is what is created.
 3. In the conductor's property panel, leave **Heat-transfer model** on
    **Specified h (constant or equation)**, and set **h** to 10000 W/(m²·K) and **Area** to 10 m², so
    that `hA = 10⁵ W/K`.

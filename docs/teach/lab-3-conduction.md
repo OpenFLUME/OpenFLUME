@@ -147,11 +147,13 @@ to the other wall (`k = 50`, `A = 0.05 m²`, `L = 0.1 m`).
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI**. The left rail places **Boundary node**, **Solid
-node**, and **Ambient node**. To connect nodes, drag from one node's handle to
-another and choose from **Connect with**; conductors are under **Thermal
-ties**. The canvas rejects illegal connections with a red banner (for example,
-convection must have exactly one fluid end; manual §6.4).
+Set **Units ▾** to **SI**. The **Parts** panel places **Boundary**, **Solid
+node** and **Ambient** (drag onto the canvas, or press **B**, **S** or **A**).
+To connect nodes, drag from one node's port to another: two thermal nodes get a
+**Conduction** tie, a fluid and a thermal node a **Convection** tie. To make a
+**Radiation** tie instead, click the new tie's type chip (or right-click it,
+**Change type…**) and pick it. The canvas rejects illegal connections with a red
+banner (for example, convection must have exactly one fluid end; manual §6.4).
 
 ### Part A: Composite wall
 
