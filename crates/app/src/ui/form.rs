@@ -25,7 +25,6 @@ use crate::state::units::{
 };
 use crate::ui::components;
 use crate::ui::icons::Icon;
-use crate::ui::inspector::widgets::text_commit;
 use crate::ui::theme;
 use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
@@ -544,9 +543,40 @@ impl<'a> Row<'a> {
     /// A committed single-line text field.
     pub fn text(self, ui: &mut Ui, id: Id, model: &str, hint: &str) -> Option<String> {
         self.show(ui, |ui, _| {
-            text_commit(ui, id, model, theme::FORM_CONTROL_WIDTH, hint)
+            text_input(ui, id, model, theme::FORM_CONTROL_WIDTH, hint)
         })
     }
+}
+
+/// A single-line text field that commits on Enter or blur and reverts on
+/// Escape, `CONTROL_XS` tall like every other control (also for table
+/// cells, where a stock field would shrink to its text).
+pub fn text_input(ui: &mut Ui, id: Id, model: &str, width: f32, hint: &str) -> Option<String> {
+    let buf_id = id.with("buf");
+    let mut buf: String = ui
+        .data_mut(|d| d.get_temp(buf_id))
+        .unwrap_or_else(|| model.to_string());
+    if !ui.memory(|m| m.has_focus(id)) {
+        buf = model.to_string();
+    }
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut buf)
+            .id(id)
+            .desired_width(width)
+            .min_size(vec2(width, size::CONTROL_XS))
+            .vertical_align(Align::Center)
+            .hint_text(hint),
+    );
+    let mut out = None;
+    if resp.has_focus() && escape {
+        buf = model.to_string();
+        resp.surrender_focus();
+    } else if resp.lost_focus() && buf != model {
+        out = Some(buf.clone());
+    }
+    ui.data_mut(|d| d.insert_temp(buf_id, buf));
+    out
 }
 
 /// Text typed into a number field that the model does not hold: an entry
