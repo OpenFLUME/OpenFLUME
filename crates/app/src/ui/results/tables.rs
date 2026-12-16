@@ -1,17 +1,33 @@
 //! Result tables: sortable headers, copy-CSV and download-CSV (display units,
 //! provenance header).  The data is built by `state::result_tables`.
 
+use egui::text::{LayoutJob, TextFormat};
 use egui::{RichText, Ui};
 use openflume_core::schema::NetworkConfig;
 
 use super::ResultsAction;
 use crate::state::ids::safe_filename;
-use crate::state::result_tables::ResultTableData;
+use crate::state::result_tables::{DETAIL_SEPARATOR, ResultTableData, TableCell};
 use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
 use crate::ui::tokens::space;
 
 pub type SortState = Option<(usize, bool)>;
+
+/// A cell's text in `color`, then its detail (a repeated name's id) muted:
+/// how every result table, the dock's and the Results tab's, shows a cell.
+pub fn cell_job(cell: &TableCell, color: egui::Color32, font: &egui::FontId) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.append(&cell.text, 0.0, TextFormat::simple(font.clone(), color));
+    if let Some(d) = &cell.detail {
+        job.append(
+            &format!("{DETAIL_SEPARATOR}{d}"),
+            0.0,
+            TextFormat::simple(font.clone(), theme::TEXT_3),
+        );
+    }
+    job
+}
 
 pub fn show(
     ui: &mut Ui,
@@ -23,6 +39,7 @@ pub fn show(
     out: &mut Vec<ResultsAction>,
 ) {
     let order = table.sorted_order(*sort);
+    let font = egui::TextStyle::Small.resolve(ui.style());
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(format!("{} rows", table.rows.len()))
@@ -85,7 +102,7 @@ pub fn show(
                     ui.end_row();
                     for &ri in &order {
                         for (ci, cell) in table.rows[ri].iter().enumerate() {
-                            let text = RichText::new(&cell.text).small();
+                            let text = cell_job(cell, ui.visuals().text_color(), &font);
                             // Numbers in Plex Sans too: its figures are
                             // tabular, so a right-aligned column lines up
                             // (the last column would take the rest of the

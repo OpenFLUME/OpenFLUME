@@ -66,7 +66,23 @@ pub struct TableCell {
     pub sort: Option<f64>,
     /// Hover text.
     pub title: Option<String>,
+    /// Shown muted after the text, never in the CSV or the sort: the
+    /// element's id on a Name cell whose name repeats in its table.
+    pub detail: Option<String>,
 }
+
+impl TableCell {
+    /// What the cell shows: the text, then ` · detail` when there is one.
+    pub fn shown(&self) -> String {
+        match &self.detail {
+            Some(d) => format!("{}{DETAIL_SEPARATOR}{d}", self.text),
+            None => self.text.clone(),
+        }
+    }
+}
+
+/// Between a cell's text and its detail.
+pub const DETAIL_SEPARATOR: &str = " · ";
 
 impl TableCell {
     fn text(text: impl Into<String>) -> Self {
@@ -76,6 +92,7 @@ impl TableCell {
             text,
             sort: None,
             title: None,
+            detail: None,
         }
     }
 }
@@ -253,11 +270,26 @@ fn name_id_columns(
             numeric: false,
         },
     ];
+    let names: Vec<String> = rows
+        .iter()
+        .map(|r| label_of(config, entity, &r.id))
+        .collect();
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    for n in &names {
+        *seen.entry(n.as_str()).or_default() += 1;
+    }
+    // The one rule of every result table (the dock's, which has no ID
+    // column, and the Results tab's): a name that repeats in its table
+    // carries the element's id.
     let cells = rows
         .iter()
-        .map(|r| {
-            let mut name = TableCell::text(label_of(config, entity, &r.id));
+        .zip(&names)
+        .map(|(r, n)| {
+            let mut name = TableCell::text(n.clone());
             name.title = Some(r.id.clone());
+            if seen[n.as_str()] > 1 {
+                name.detail = Some(r.id.clone());
+            }
             vec![name, TableCell::text(r.id.clone())]
         })
         .collect();
@@ -287,12 +319,14 @@ fn value_column(
                 csv: openflume_core::js_compat::js_number_to_string(scale.convert(*v)),
                 sort: Some(*v),
                 title: None,
+                detail: None,
             },
             None => TableCell {
                 text: "—".into(),
                 csv: String::new(),
                 sort: None,
                 title: None,
+                detail: None,
             },
         })
         .collect();
@@ -321,12 +355,14 @@ fn plain_column(
                 csv: openflume_core::js_compat::js_number_to_string(*v),
                 sort: Some(*v),
                 title: None,
+                detail: None,
             },
             None => TableCell {
                 text: "—".into(),
                 csv: String::new(),
                 sort: None,
                 title: None,
+                detail: None,
             },
         })
         .collect();
@@ -366,12 +402,14 @@ fn delta_column(
                         "Baseline: {} {unit}",
                         format_sig(scale.convert(b), ctx.sig_figs)
                     )),
+                    detail: None,
                 },
                 _ => TableCell {
                     text: "—".into(),
                     csv: String::new(),
                     sort: None,
                     title: Some("Not present in the baseline run".into()),
+                    detail: None,
                 },
             }
         })

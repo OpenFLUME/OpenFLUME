@@ -451,14 +451,15 @@ fn compact_table(
             let (x, w) = col_x(k);
             let cell =
                 egui::Rect::from_min_size(rect.min + egui::vec2(x, 0.0), egui::vec2(w, ROW_HEIGHT));
-            paint_cell(ui, cell, &row[ci].text, k > 0, theme::TEXT_1, &font);
+            let job = tables::cell_job(&row[ci], theme::TEXT_1, &font);
+            paint_job(ui, cell, job, k > 0);
         }
         let values: Vec<String> = shown
             .iter()
             .skip(1)
             .map(|&ci| format!("{} {}", t.columns[ci].header, row[ci].text))
             .collect();
-        let name = &row[shown[0]].text;
+        let name = row[shown[0]].shown();
         relabel(
             &r,
             egui::WidgetType::SelectableLabel,
@@ -480,10 +481,14 @@ fn paint_cell(
     color: egui::Color32,
     font: &egui::FontId,
 ) {
+    let job = egui::text::LayoutJob::simple_singleline(text.to_string(), font.clone(), color);
+    paint_job(ui, cell, job, right);
+}
+
+fn paint_job(ui: &Ui, cell: egui::Rect, job: egui::text::LayoutJob, right: bool) {
     let inner = cell.shrink2(egui::vec2(6.0, 0.0));
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), font.clone(), color);
+    let color = theme::TEXT_1;
+    let galley = ui.painter().layout_job(job);
     let x = if right {
         inner.right() - galley.size().x
     } else {

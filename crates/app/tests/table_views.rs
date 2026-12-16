@@ -207,3 +207,77 @@ fn the_text_view_uses_the_window_height_and_fits_with_problems() {
         }
     }
 }
+
+/// One rule for every result table, dock and Results tab: a name that
+/// repeats within its table carries the element's id as a muted suffix
+/// ("Convergent · conv1"); a unique name stands alone.  (The dock has no ID
+/// column, so the combustor's 15 "Convergent" rows were indistinguishable.)
+#[test]
+fn repeated_names_carry_their_id_in_every_result_table() {
+    use openflume_app::state::workspace::AppTab;
+    let mut h = harness("lox-rp-1-thruster-combustor", 1440.0, 900.0);
+    h.state_mut().set_run_for_tests(true);
+    h.run_steps(6);
+    let cfg = h.state().store.config().clone();
+    let name = |n: &openflume_core::schema::FluidNode| n.label.clone().unwrap_or(n.id.clone());
+    let count = |l: &str| cfg.nodes.iter().filter(|n| name(n) == l).count();
+    let dup = cfg.nodes.iter().find(|n| count(&name(n)) > 1).unwrap();
+    let solo = cfg.nodes.iter().find(|n| count(&name(n)) == 1).unwrap();
+    let dup_label = format!("{} · {}", name(dup), dup.id);
+    // The dock: each row's accessible label leads with its shown name.
+    assert!(
+        h.query_by_label_contains(&format!("{dup_label}: "))
+            .is_some(),
+        "dock row {dup_label:?}"
+    );
+    assert!(
+        h.query_all_by_label_contains(&format!("{}: ", name(solo)))
+            .any(|n| n
+                .accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with(&format!("{}: ", name(solo))))),
+        "dock row of the unique {:?} has no suffix",
+        name(solo)
+    );
+    // The data: the id is display only, never in the CSV or the name sort.
+    {
+        use openflume_app::state::result_tables::{TableContext, result_tables};
+        let store = &h.state().store;
+        let r = store.results().result.clone().expect("a result");
+        let tables = result_tables(
+            &r,
+            &TableContext {
+                config: &cfg,
+                units: &store.prefs.units,
+                sig_figs: store.prefs.sig_figs,
+                baseline: None,
+            },
+        );
+        let nodes = &tables[0];
+        let order = nodes.sorted_order(None);
+        let csv = nodes.csv_body(&order);
+        assert!(!csv.contains(" · "), "the CSV keeps plain names");
+        let row = nodes.rows.iter().find(|r| r[1].text == dup.id).unwrap();
+        assert_eq!(row[0].shown(), dup_label);
+        assert_eq!(row[0].text, name(dup));
+    }
+    // The Results tab's full tables (a tall window, so the "Result tables"
+    // disclosure is on screen to click).
+    let mut h = harness("lox-rp-1-thruster-combustor", 1440.0, 3000.0);
+    h.state_mut().set_run_for_tests(true);
+    h.run_steps(6);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(3);
+    h.get_by_label_contains("Result tables").click();
+    h.run_steps(3);
+    assert!(
+        h.query_by_label(&dup_label).is_some(),
+        "Results tab {dup_label:?}"
+    );
+    assert!(h.query_by_label(&name(solo)).is_some());
+    assert!(
+        h.query_by_label(&format!("{} · {}", name(solo), solo.id))
+            .is_none(),
+        "a unique name has no suffix"
+    );
+}
