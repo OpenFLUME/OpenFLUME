@@ -1,5 +1,10 @@
 # Setup forms: diagnosis
 
+**Status (ux/ds-setup):** every Setup page is now built from `ui/form.rs` on
+the design tokens, as planned at the end of this note; the findings below
+describe the pages before that migration. Regressions:
+`crates/app/tests/setup_pages.rs`.
+
 Input to the design-system work. It records why the Setup pages (Physics and
 Solver first) read badly, with evidence from renders and code, and the
 structural components ready for the new tokens. It doesn't pick tokens: colour,
