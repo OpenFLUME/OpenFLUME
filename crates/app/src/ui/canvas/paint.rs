@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
-use super::glyphs::{draw_branch, draw_conductor, draw_node};
+use super::glyphs::{EdgePath, draw_branch, draw_conductor, draw_node};
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
 use crate::state::canvas_geometry::edge_glyph_scale;
@@ -13,7 +13,7 @@ use crate::state::ground_grid::{GridLineKind, GridPiece, canvas_grid_spacing};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::zoom_tiers::{ZoomTier, shows_node_name, zoom_tier};
 use crate::ui::theme;
-use crate::ui::tokens::{color, font};
+use crate::ui::tokens::{color, diagram, font, space};
 
 /// What the pointer is over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,6 +141,50 @@ pub struct LabelScratch {
     pub placed: Vec<PlacedLabel>,
 }
 
+/// The edges drawn last frame as screen polylines (one buffer, reused):
+/// what the layout tests check for overlaps, and the painter's scratch.
+#[derive(Debug, Default)]
+pub struct DrawnEdges {
+    pts: Vec<Pos2>,
+    /// Per edge, in scene order: its id and its range in `pts`.
+    spans: Vec<(String, usize, usize)>,
+}
+
+impl DrawnEdges {
+    /// Every drawn edge: its id and its polyline (screen).
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &[Pos2])> {
+        self.spans
+            .iter()
+            .map(|(id, a, b)| (id.as_str(), &self.pts[*a..*b]))
+    }
+
+    fn clear(&mut self) {
+        self.pts.clear();
+    }
+
+    /// The polyline of scene edge `i`, if it was drawn this frame.
+    fn path(&self, i: usize) -> Option<&[Pos2]> {
+        let (_, a, b) = self.spans.get(i)?;
+        self.pts.get(*a..*b)
+    }
+
+    /// Record edge `i` of the scene; returns its range in `pts`.
+    fn record(&mut self, i: usize, e: &SceneEdge, c: &PaintCtx) -> (usize, usize) {
+        let start = self.pts.len();
+        let zoom = c.view.zoom;
+        e.flatten(zoom, |p| self.pts.push(c.s(p)));
+        let end = self.pts.len();
+        if self.spans.len() <= i {
+            self.spans.resize(i + 1, (String::new(), 0, 0));
+        }
+        let span = &mut self.spans[i];
+        span.0.clone_from(&e.id);
+        span.1 = start;
+        span.2 = end;
+        (start, end)
+    }
+}
+
 /// How far below a node's outline its name sits while the node shows its
 /// ports: clear of the bottom port (drawn 9 px out, up to 5 px in radius).
 const PORT_CLEARANCE: f32 = 15.0;
@@ -258,7 +302,7 @@ fn label_text<'a>(
 
 /// Draw the candidates in priority order, skipping any that would overlap a
 /// label already drawn (forced ones are always drawn).
-fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
+fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn: &DrawnEdges) {
     let LabelScratch {
         cands,
         glyphs,
@@ -333,7 +377,38 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 let pushed_out = || {
                     !glyphs.iter().any(|g| overlaps(*g, first)) && blockers(first).all(|p| p.forced)
                 };
-                if l.forced || fits(first) {
+                // A node's name crossed by one of its own edges (one leaving
+                // straight down, a fan curving out under it) tries above,
+                // right and left, in that order; the default stays put
+                // whenever no edge of its own crosses it.
+                // A spot clear of every edge is preferred to one clear of
+                // the node's own only; a crossed name with neither spot is
+                // left out like any other that does not fit, unless it is
+                // forced or pinned.
+                let crossed = |rect: Rect, any: bool| match l.owner {
+                    LabelOwner::Node(i) if !l.value => scene
+                        .nodes
+                        .get(i)
+                        .is_some_and(|n| edge_crosses(scene, drawn, c, n, rect, any)),
+                    _ => false,
+                };
+                let crossed_first = crossed(first, false);
+                let moved = if crossed_first {
+                    let spots = node_name_spots(c, scene, l, size);
+                    [true, false].into_iter().find_map(|any| {
+                        spots
+                            .into_iter()
+                            .flatten()
+                            .find(|(r, _)| fits(*r) && !crossed(*r, any))
+                    })
+                } else {
+                    None
+                };
+                if let Some(spot) = moved {
+                    spot
+                } else if crossed_first && !l.forced && l.alt.is_none() {
+                    continue;
+                } else if l.forced || fits(first) {
                     (first, false)
                 } else if let Some((at, align)) = l.alt
                     && pushed_out()
@@ -357,10 +432,104 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
     }
 }
 
+/// A node name's other spots, after the default below the node: above,
+/// right, left (screen rect, and whether its readout stacks above it).
+fn node_name_spots(
+    c: &PaintCtx,
+    scene: &Scene,
+    l: &LabelCand,
+    size: Vec2,
+) -> [Option<(Rect, bool)>; 3] {
+    let LabelOwner::Node(i) = l.owner else {
+        return [None; 3];
+    };
+    let Some(n) = scene.nodes.get(i) else {
+        return [None; 3];
+    };
+    let ctr = c.s(n.center());
+    let ports = c.ports.contains(&n.id);
+    let gap = if ports { PORT_CLEARANCE } else { 3.0 };
+    let half = n.size() * c.view.zoom / 2.0 + gap;
+    let side = half + space::S01;
+    [
+        Some((
+            Align2::CENTER_BOTTOM.anchor_size(ctr - vec2(0.0, half), size),
+            true,
+        )),
+        Some((
+            Align2::LEFT_CENTER.anchor_size(ctr + vec2(side, 0.0), size),
+            false,
+        )),
+        Some((
+            Align2::RIGHT_CENTER.anchor_size(ctr - vec2(side, 0.0), size),
+            false,
+        )),
+    ]
+}
+
+/// Does an edge of node `n` (or with `any`, any edge) cross `rect`
+/// (screen) within [`NODE_LABEL_EDGE_REACH`](diagram::NODE_LABEL_EDGE_REACH)
+/// of the node's glyph?
+fn edge_crosses(
+    scene: &Scene,
+    drawn: &DrawnEdges,
+    c: &PaintCtx,
+    n: &super::scene::SceneNode,
+    rect: Rect,
+    any: bool,
+) -> bool {
+    let key = super::scene::id_key(&n.id);
+    let ctr = c.s(n.center());
+    let reach = n.size() * c.view.zoom / 2.0 + diagram::NODE_LABEL_EDGE_REACH;
+    scene.edges.iter().enumerate().any(|(i, e)| {
+        if !any && e.a.owner != key && e.b.owner != key {
+            return false;
+        }
+        let Some(pts) = drawn.path(i) else {
+            return false;
+        };
+        pts.windows(2).any(|w| {
+            // Another node's edge counts wherever it crosses; the node's
+            // own only near the node (they all end there).
+            (any || (w[0] - ctr).length() < reach || (w[1] - ctr).length() < reach)
+                && segment_hits_rect(w[0], w[1], rect)
+        })
+    })
+}
+
+/// Does the segment `a`–`b` touch `r` (Liang–Barsky clipping)?
+fn segment_hits_rect(a: Pos2, b: Pos2, r: Rect) -> bool {
+    let d = b - a;
+    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
+    for (p, q) in [
+        (-d.x, a.x - r.min.x),
+        (d.x, r.max.x - a.x),
+        (-d.y, a.y - r.min.y),
+        (d.y, r.max.y - a.y),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Where a connection's label sits: `off` px along the run's normal `n`,
-/// centred; beside a (near) vertical run it starts a few px off the line
-/// instead, so the text never straddles it.
-fn edge_label_anchor(mid: Pos2, n: Vec2, off: f32) -> (Pos2, Align2) {
+/// centred; beside a (near) vertical run it starts `beside` px off the line
+/// instead (clear of the symbol), so the text never straddles it.
+fn edge_label_anchor(mid: Pos2, n: Vec2, off: f32, beside: f32) -> (Pos2, Align2) {
     if n.x.abs() > 2.0 * n.y.abs() {
         let side = if n.x > 0.0 { 1.0 } else { -1.0 };
         let align = if n.x > 0.0 {
@@ -368,7 +537,7 @@ fn edge_label_anchor(mid: Pos2, n: Vec2, off: f32) -> (Pos2, Align2) {
         } else {
             Align2::RIGHT_CENTER
         };
-        (mid + vec2(side * 8.0, 0.0), align)
+        (mid + vec2(side * beside, 0.0), align)
     } else {
         (mid + n * off, Align2::CENTER_CENTER)
     }
@@ -388,7 +557,7 @@ fn faded_painter(painter: &egui::Painter, opacity: f32) -> egui::Painter {
     p
 }
 
-pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
+pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn: &mut DrawnEdges) {
     let zoom = c.view.zoom;
     let dense = scene.element_count() >= crate::state::zoom_tiers::DENSE_ELEMENT_COUNT;
     let tier = zoom_tier(zoom as f64, dense);
@@ -468,11 +637,27 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
     }
 
     // Conductors under branches, branches under nodes.
+    drawn.clear();
+    drawn.spans.truncate(scene.edges.len());
     let mut ordered: Vec<(usize, &SceneEdge)> = scene.edges.iter().enumerate().collect();
     ordered.sort_by_key(|(_, e)| matches!(e.kind, EdgeKind::Branch(_)));
     for (ei, e) in ordered {
         let (a, b) = e.run();
-        let (sa, sb) = (c.s(a), c.s(b));
+        let (start, end) = drawn.record(ei, e, c);
+        let (dir, normal) = e.frame();
+        let path = EdgePath {
+            pts: &drawn.pts[start..end],
+            mid: c.s(e.mid_point()),
+            dir,
+        };
+        // Labels sit on the outside of a bowed curve, and beside a straight
+        // run on the side away from the curves fanned out around it.
+        let n = if e.bow < 0.0 || (e.bow == 0.0 && e.label_side < 0.0) {
+            -normal
+        } else {
+            normal
+        };
+        let mid = path.mid;
         let opacity = scene.edge_opacity(e);
         let faded = faded_painter(painter, opacity);
         let painter = &faded;
@@ -484,20 +669,19 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 let scale = edge_glyph_scale(run) as f32;
                 let tint = c.tint(ChannelEntity::Branch, &e.id);
                 draw_branch(
-                    painter, sa, sb, component, scale, zoom, selected, hovered, tint,
+                    painter, path, component, scale, zoom, selected, hovered, tint,
                 );
                 let forced = selected || hovered;
                 if c.show_labels && (tier >= ZoomTier::Names || forced) {
-                    let mid = sa + (sb - sa) * 0.5;
-                    let d = (sb - sa).normalized();
-                    let n = vec2(-d.y, d.x);
                     let off = 22.0 + if scale > 0.0 { 6.0 } else { 0.0 };
                     let color = if selected {
                         theme::SELECT
                     } else {
                         theme::TEXT_2
                     };
-                    let (at, align) = edge_label_anchor(mid, n, off);
+                    // The symbol's half-width plus a gap.
+                    let beside = (11.0 * zoom * scale + 4.0).max(8.0);
+                    let (at, align) = edge_label_anchor(mid, n, off, beside);
                     push(
                         LabelOwner::Edge(ei),
                         false,
@@ -509,7 +693,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         color,
                         opacity,
                     );
-                    let (at, align) = edge_label_anchor(mid, n, off + 12.0);
+                    let (at, align) = edge_label_anchor(mid, n, off + 12.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         true,
@@ -526,13 +710,12 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
             EdgeKind::Conductor(kind) => {
                 let selected = c.selected(EntityKind::Conductor, &e.id);
                 let tint = c.tint(ChannelEntity::Conductor, &e.id);
-                draw_conductor(painter, sa, sb, kind, zoom, selected, hovered, tint);
+                draw_conductor(painter, path, kind, zoom, selected, hovered, tint);
                 let forced = selected || hovered;
                 if c.show_labels && (tier >= ZoomTier::Full || forced) {
-                    let mid = sa + (sb - sa) * 0.5;
-                    let d = (sb - sa).normalized();
-                    let n = vec2(-d.y, d.x);
-                    let (at, align) = edge_label_anchor(mid, n, 18.0);
+                    // Clear of the kind's mark (6 px per unit zoom across).
+                    let beside = (6.0 * zoom + 4.0).max(8.0);
+                    let (at, align) = edge_label_anchor(mid, n, 18.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         false,
@@ -544,7 +727,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         theme::TEXT_3,
                         opacity,
                     );
-                    let (at, align) = edge_label_anchor(mid, n, 30.0);
+                    let (at, align) = edge_label_anchor(mid, n, 30.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         true,
@@ -692,7 +875,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
     }
 
     // Names and readouts go over every glyph, under the notes.
-    place_labels(c, scene, labels);
+    place_labels(c, scene, labels, drawn);
 
     for n in &scene.notes {
         if c.editing_note == Some(n.id.as_str()) {

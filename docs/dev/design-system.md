@@ -298,6 +298,10 @@ bundled chain, which is the one CI can see.
 | `size::VALUE_NUMBER_WIDTH` / `VALUE_UNIT_WIDTH` | 96 / 64 (a read-only value's number cell, and the room kept for its unit) |
 | `font::diagram(zoom)` | text that is part of the drawing (a note's text): `LABEL` × zoom, clamped to 8–16 px; the one text allowed under 12 px, because it is a zoomed-out picture, not UI |
 | `stroke::BORDER` / `FOCUS` / `NOTIFICATION_BAR` | 1 / 2 / 3 |
+| `diagram::EDGE_BOW_SPACING` / `EDGE_BOW_MAX_FRACTION` | 14 screen px between the lanes of a fan of overlapping edges / a bow never deeper than 0.45 of its edge (`ui/canvas/route.rs`) |
+| `diagram::EDGE_GLYPH_CLEARANCE` / `EDGE_OVERLAP_DISTANCE` / `EDGE_OVERLAP_MIN_RUN` / `EDGE_COLLINEAR_DEGREES` | 6 px kept round a node a curve bends past / edges closer than 4 px along 12 px, at under 6°, overlap |
+| `diagram::EDGE_SIDE_HYSTERESIS` / `EDGE_FLATTEN_TOLERANCE` | 14 px a curve pays to change sides (no flip-flop while dragging) / 0.2 px tessellation error |
+| `diagram::NODE_LABEL_EDGE_REACH` | 48 px beyond a node's glyph within which its own edges keep its name off them (the name tries above, right, left) |
 | `elevation::*` | per level, §3a |
 
 egui mapping (`theme::style`): item spacing 8 × 4; button padding 8 × (24 −

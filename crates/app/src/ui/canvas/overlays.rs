@@ -434,7 +434,7 @@ fn chooser_popup(ui: &mut Ui, store: &mut Store, st: &mut CanvasState) {
 
 // ── the type chip ───────────────────────────────────────────────────────
 
-/// Screen midpoint of a connection's run.
+/// Screen middle of a connection's drawn curve.
 fn edge_mid(
     scene: &Scene,
     st: &mut CanvasState,
@@ -443,9 +443,8 @@ fn edge_mid(
     group: Option<&str>,
 ) -> Option<Pos2> {
     let e = scene.edges.iter().find(|e| e.id == id)?;
-    let (a, b) = e.run();
     let v = *st.view_for(group);
-    Some(v.to_screen(rect.min, a + (b - a) * 0.5))
+    Some(v.to_screen(rect.min, e.mid_point()))
 }
 
 /// The display name of a connection's current type ("Pipe", "Radiation").
@@ -1043,8 +1042,7 @@ fn selection_bounds(
             super::scene::EdgeKind::Conductor(_) => crate::state::selection::EntityKind::Conductor,
         };
         if store.selection().contains(kind, &e.id) {
-            let (a, b) = e.run();
-            add(Rect::from_two_pos(a, b));
+            add(e.bounds());
         }
     }
     let w = world?;

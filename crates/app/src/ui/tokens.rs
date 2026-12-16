@@ -638,6 +638,41 @@ pub mod size {
     pub const FORM_STACK_BELOW: f32 = 560.0;
 }
 
+/// The network drawing's edge routing (`ui/canvas/route.rs`): how edges
+/// that would draw on top of each other, or through an unrelated node, fan
+/// out into curves.  Distances are screen px, so a fan reads the same at
+/// every zoom.
+pub mod diagram {
+    /// The gap between neighbouring lanes of a fan: lane k of a bundle bows
+    /// k × this at the edge's middle (half-lanes for an even bundle, so it
+    /// stays symmetric about the straight line).
+    pub const EDGE_BOW_SPACING: f32 = 14.0;
+    /// The largest bow as a fraction of the edge's length: a fan on a short
+    /// edge stays a lens, never a loop.
+    pub const EDGE_BOW_MAX_FRACTION: f32 = 0.45;
+    /// The room a curve keeps between itself and a node glyph it bends
+    /// around (beyond the glyph's own radius).
+    pub const EDGE_GLYPH_CLEARANCE: f32 = 6.0;
+    /// Two edges overlap where they run closer than this to each other...
+    pub const EDGE_OVERLAP_DISTANCE: f32 = 4.0;
+    /// ...along at least this much of their length (a crossing is shorter).
+    pub const EDGE_OVERLAP_MIN_RUN: f32 = 12.0;
+    /// Two straight edges at less than this angle (degrees) are collinear
+    /// for the overlap test.
+    pub const EDGE_COLLINEAR_DEGREES: f32 = 6.0;
+    /// What a curve pays to switch to the other side of its line (in px of
+    /// bow): an edge keeps its side while a node is dragged, and flips only
+    /// when the other side is at least this much shallower.
+    pub const EDGE_SIDE_HYSTERESIS: f32 = 14.0;
+    /// The most a curve's straight-segment tessellation strays from the true
+    /// curve: smooth at any zoom with a dozen segments for a deep bow.
+    pub const EDGE_FLATTEN_TOLERANCE: f32 = 0.2;
+    /// How far out from its node (beyond the glyph) an edge keeps the
+    /// node's own name off it: a name crossed there moves above, right or
+    /// left of the node.
+    pub const NODE_LABEL_EDGE_REACH: f32 = 48.0;
+}
+
 /// The results plots' own geometry: lines, marks, the time cursor, ticks.
 pub mod plot {
     /// A series line (the ⋯ menu's line width starts here).

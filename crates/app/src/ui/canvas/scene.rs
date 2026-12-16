@@ -98,6 +98,21 @@ pub enum EdgeKind {
 pub struct Anchor {
     pub center: Pos2,
     pub half: Vec2,
+    /// [`id_key`] of what the edge attaches to: the node, ghost or the
+    /// collapsed container standing in for a grouped node.  Two edges
+    /// between the same two bodies share both keys.
+    pub owner: u64,
+}
+
+/// A stable 64-bit key for an element id (the edge router compares and
+/// orders endpoints by it without holding the strings).
+pub fn id_key(id: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    // `DefaultHasher::new` has fixed keys: the same id gives the same key
+    // on every run and platform, so routing is deterministic.
+    let mut h = std::hash::DefaultHasher::new();
+    id.hash(&mut h);
+    h.finish()
 }
 
 impl Anchor {
@@ -118,6 +133,15 @@ pub struct SceneEdge {
     pub a: Anchor,
     pub b: Anchor,
     pub label: String,
+    /// How far the drawn curve bows from the straight run at its middle,
+    /// world px along the run's left normal `(-d.y, d.x)` (negative: the
+    /// other side); 0 is straight.  Set each frame by the edge router
+    /// (`route.rs`); everything that draws or hits the edge follows it.
+    pub bow: f32,
+    /// Which side of a straight run its label takes: +1 along the left
+    /// normal, −1 away from curves fanned out beside it (the router's call;
+    /// a bowed edge labels the outside of its curve).
+    pub label_side: f32,
 }
 
 impl SceneEdge {
@@ -136,6 +160,93 @@ impl SceneEdge {
             self.b.side_point(o.target_side),
         )
     }
+
+    /// The run's unit direction and left normal (zero for a degenerate run).
+    pub fn frame(&self) -> (Vec2, Vec2) {
+        let (a, b) = self.run();
+        let d = (b - a).normalized();
+        if !d.x.is_finite() || !d.y.is_finite() {
+            return (Vec2::ZERO, Vec2::ZERO);
+        }
+        (d, vec2(-d.y, d.x))
+    }
+
+    /// The quadratic Bézier's control point: twice the bow off the run's
+    /// middle, so the curve's own middle is `bow` off it.  The control
+    /// point sits on the perpendicular bisector, so the curve is symmetric:
+    /// its parameter 0.5 is its arc-length middle and the tangent there is
+    /// the run's direction.
+    pub fn control(&self) -> Pos2 {
+        let (a, b) = self.run();
+        let (_, n) = self.frame();
+        a + (b - a) * 0.5 + n * (2.0 * self.bow)
+    }
+
+    /// The drawn curve's middle (world): where the symbol and label go.
+    pub fn mid_point(&self) -> Pos2 {
+        let (a, b) = self.run();
+        let (_, n) = self.frame();
+        a + (b - a) * 0.5 + n * self.bow
+    }
+
+    /// The drawn curve as a polyline, in world px, through `push`: two
+    /// points when straight, else as many segments as keep the polyline
+    /// within the flattening tolerance of the curve at `zoom`.
+    pub fn flatten(&self, zoom: f32, mut push: impl FnMut(Pos2)) {
+        let (a, b) = self.run();
+        let n = segments_for(self.bow * zoom);
+        if n == 1 {
+            push(a);
+            push(b);
+            return;
+        }
+        let c = self.control();
+        for i in 0..=n {
+            push(quad(a, c, b, i as f32 / n as f32));
+        }
+    }
+
+    /// The drawn curve's world bounds.
+    pub fn bounds(&self) -> Rect {
+        let (a, b) = self.run();
+        Rect::from_two_pos(a, b).union(Rect::from_pos(self.mid_point()))
+    }
+
+    /// Is `p` (world) within `tol` (world) of the drawn curve?
+    pub fn near(&self, p: Pos2, tol: f32, zoom: f32) -> bool {
+        if !self.bounds().expand(tol).contains(p) {
+            return false;
+        }
+        let mut prev: Option<Pos2> = None;
+        let mut hit = false;
+        self.flatten(zoom, |q| {
+            if let Some(o) = prev {
+                hit |= super::glyphs::near_segment(p, o, q, tol);
+            }
+            prev = Some(q);
+        });
+        hit
+    }
+}
+
+/// The point at `t` of the quadratic Bézier `a`, `c`, `b`.
+pub fn quad(a: Pos2, c: Pos2, b: Pos2, t: f32) -> Pos2 {
+    let u = 1.0 - t;
+    (a.to_vec2() * (u * u) + c.to_vec2() * (2.0 * u * t) + b.to_vec2() * (t * t)).to_pos2()
+}
+
+/// Segments for a symmetric quadratic of peak offset `bow_px` (screen): a
+/// uniform-parameter polyline of n segments strays at most `bow / n²` from
+/// it (the curve's second derivative is 8 × bow), so n = √(bow / tol).
+pub fn segments_for(bow_px: f32) -> usize {
+    let h = bow_px.abs();
+    if h < 0.05 {
+        return 1;
+    }
+    let n = (h / crate::ui::tokens::diagram::EDGE_FLATTEN_TOLERANCE)
+        .sqrt()
+        .ceil();
+    (n as usize).clamp(2, 64)
 }
 
 /// A node of another subnetwork shown in a subnetwork tab as a port.
@@ -330,6 +441,7 @@ impl Scene {
                 return Some(Anchor {
                     center: n.center(),
                     half: vec2(half, half),
+                    owner: id_key(&n.id),
                 });
             }
             match group_tab {
@@ -339,6 +451,7 @@ impl Scene {
                     Some(Anchor {
                         center: g.rect().center(),
                         half: vec2(GROUP_WIDTH as f32 / 2.0, GROUP_HEIGHT as f32 / 2.0),
+                        owner: id_key(&g.id),
                     })
                 }
                 Some(_) => {
@@ -370,6 +483,7 @@ impl Scene {
                     Some(Anchor {
                         center: g.pos + vec2(half, half),
                         half: vec2(half, half),
+                        owner: id_key(&g.id),
                     })
                 }
             }
@@ -397,6 +511,8 @@ impl Scene {
                     a,
                     b: c,
                     label: label_of(&b.label, &b.id),
+                    bow: 0.0,
+                    label_side: 1.0,
                 });
             }
         }
@@ -428,6 +544,8 @@ impl Scene {
                 a,
                 b: c,
                 label: label_of(&k.label, &k.id),
+                bow: 0.0,
+                label_side: 1.0,
             });
         }
         scene.edges = edges;

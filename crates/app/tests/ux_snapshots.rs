@@ -387,6 +387,72 @@ fn ux_setup_pages() {
     }
 }
 
+/// Overlapping edges fanned out (the owner's report): the overlap fixture
+/// (see `common::edge_overlap`), plain and with a bowed conductor selected,
+/// and the dense shipped examples, at the wide size.  Files are
+/// `edges-<case>-after.png` (the `-before` renders were taken from the
+/// commit before edge routing with this same test).
+#[test]
+fn ux_edge_routing() {
+    use openflume_app::state::store::CanvasView;
+    let Some(dir) = dir() else { return };
+    let (w, hgt) = (1440.0, 900.0);
+    let mut store = Store::in_memory();
+    store.new_network_from(edge_overlap());
+    let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+    let mut h = harness(app, w, hgt);
+    shot(&mut h, &dir, "edges-overlap-after");
+    h.state_mut()
+        .store
+        .set_selection(Selection::Conductor("h3".into()));
+    shot(&mut h, &dir, "edges-overlap-selected-after");
+    // Close up: the curves, dashes and symbols at 250 %.
+    {
+        let st = h.state_mut().canvas_for_tests();
+        let size = st.rect.size();
+        let v = st.view_for(None);
+        v.zoom = 2.5;
+        v.center_on(egui::pos2(315.0, 250.0), size);
+    }
+    h.state_mut().store.set_selection(Selection::None);
+    shot(&mut h, &dir, "edges-overlap-zoom-after");
+    for (slug, short) in [
+        ("lox-rp-1-thruster-transient-startup", "lox"),
+        ("cryogenic-line-cooldown", "cryo"),
+        (
+            "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
+            "radiator",
+        ),
+    ] {
+        let app = StudioApp::with_store(Box::new(TestPlatform::default()), example(slug));
+        let mut h = harness(app, w, hgt);
+        shot(&mut h, &dir, &format!("edges-{short}-after"));
+        if short == "lox" {
+            // Close up on one wall column of the convergent section.
+            let n = h
+                .state()
+                .store
+                .config()
+                .solid_nodes
+                .iter()
+                .flatten()
+                .find(|n| n.id == "conv5Fin")
+                .map(|n| egui::pos2(n.x as f32 + 13.0, n.y as f32 + 13.0))
+                .unwrap();
+            let st = h.state_mut().canvas_for_tests();
+            let size = st.rect.size();
+            let v = st.view_for(None);
+            v.zoom = 1.5;
+            v.center_on(n, size);
+            shot(&mut h, &dir, "edges-lox-zoom-after");
+        }
+        if short == "radiator" {
+            h.state_mut().store.set_canvas_view(CanvasView::Physical);
+            shot(&mut h, &dir, &format!("edges-{short}-3d-after"));
+        }
+    }
+}
+
 /// The steady happy path: the dock's table and profile, a custom view, and
 /// the Results tab, on a small, a combustor and an incompressible-coolant
 /// example at the three sizes.  Files are

@@ -11,6 +11,7 @@ mod overlays;
 mod paint;
 mod physical;
 mod result_panels;
+mod route;
 mod scene;
 mod view;
 
@@ -20,7 +21,7 @@ use egui::{CursorIcon, Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, vec2
 
 pub use overlays::{CanvasRequest, ChooserState, PlaceKind, TypeChip};
 use paint::{
-    Hit, LabelScratch, PaintCtx, draw_grid, draw_ground_grid, draw_handles, draw_scene,
+    DrawnEdges, Hit, LabelScratch, PaintCtx, draw_grid, draw_ground_grid, draw_handles, draw_scene,
     handle_points,
 };
 pub use paint::{LabelOwner, PlacedLabel};
@@ -126,6 +127,10 @@ pub struct CanvasState {
     ground: Vec<GridPiece>,
     /// How many 2D grid lines were drawn last frame.
     grid_lines_2d: usize,
+    /// The edge router's buffers and side memory.
+    router: route::EdgeRouter,
+    /// The edges drawn last frame (screen polylines).
+    edge_paths: DrawnEdges,
 }
 
 impl Default for CanvasState {
@@ -152,6 +157,8 @@ impl Default for CanvasState {
             labels: LabelScratch::default(),
             ground: Vec::new(),
             grid_lines_2d: 0,
+            router: route::EdgeRouter::default(),
+            edge_paths: DrawnEdges::default(),
         }
     }
 }
@@ -182,6 +189,17 @@ impl CanvasState {
     pub fn drawn_labels(&self) -> &[PlacedLabel] {
         &self.labels.placed
     }
+
+    /// The edges drawn last frame: id and screen polyline (two points for
+    /// a straight edge), after routing (layout tests).
+    pub fn drawn_edges(&self) -> impl Iterator<Item = (&str, &[Pos2])> {
+        self.edge_paths.iter()
+    }
+
+    /// How many edge bundles the router curved last frame.
+    pub fn bowed_bundles(&self) -> usize {
+        self.router.bowed
+    }
 }
 
 fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> Option<Hit> {
@@ -207,8 +225,7 @@ fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> O
     if kind_filter_edges {
         let tol = EDGE_INTERACTION_WIDTH as f32 / 2.0 / zoom;
         for e in scene.edges.iter().rev() {
-            let (a, b) = e.run();
-            if glyphs::near_segment(world, a, b, tol.max(6.0 / zoom)) {
+            if e.near(world, tol.max(6.0 / zoom), zoom) {
                 return Some(match e.kind {
                     EdgeKind::Branch(_) => Hit::Branch(e.id.clone()),
                     EdgeKind::Conductor(_) => Hit::Conductor(e.id.clone()),
@@ -411,7 +428,7 @@ pub fn show(
         _ => HashMap::new(),
     };
     let vis = store.prefs.canvas_visibility;
-    let scene = Scene::build(
+    let mut scene = Scene::build(
         store.config(),
         group_tab,
         &vis,
@@ -548,6 +565,11 @@ pub fn show(
     if response.dragged_by(PointerButton::Middle) || response.dragged_by(PointerButton::Secondary) {
         view.pan += response.drag_delta();
     }
+
+    // Fan overlapping edges out for this frame's view, before anything
+    // hit-tests or draws them.
+    st.router.route(&mut scene, view, rect.min);
+    let scene = scene;
 
     let pointer = response
         .hover_pos()
@@ -943,7 +965,7 @@ pub fn show(
             editing_note: st.editing_note.as_deref(),
             ports: &port_nodes,
         };
-        draw_scene(&pc, &scene, &mut st.labels);
+        draw_scene(&pc, &scene, &mut st.labels, &mut st.edge_paths);
     }
 
     for id in &port_nodes {
@@ -960,12 +982,14 @@ pub fn show(
 
     // Rubber band / marquee.
     match &st.drag {
-        Some(Drag::Connect { from_center, .. }) => {
+        Some(Drag::Connect {
+            from, from_center, ..
+        }) => {
             if let Some(cur) = pointer {
                 let a = view.to_screen(rect.min, *from_center);
                 match drop_target(&scene, view, rect, cur) {
                     Some(Hit::Node(id) | Hit::Ghost(id)) => {
-                        painter.line_segment([a, cur], theme::stroke(2.0, theme::SELECT));
+                        draw_preview(&painter, &scene, from, &id, a, cur);
                         if let Some(n) = scene.nodes.iter().find(|n| n.id == id) {
                             painter.circle_stroke(
                                 view.to_screen(rect.min, n.center()),
@@ -1078,6 +1102,35 @@ pub fn show(
             }
         }
     }
+}
+
+/// The port-drag line onto node `to`: straight, or, when `from` and `to`
+/// are joined already, bowed out to where the new edge's lane of the
+/// bundle will be, so the drag shows the fan it is about to make.
+fn draw_preview(painter: &egui::Painter, scene: &Scene, from: &str, to: &str, a: Pos2, b: Pos2) {
+    let (kf, kt) = (scene::id_key(from), scene::id_key(to));
+    let joined = scene
+        .edges
+        .iter()
+        .filter(|e| {
+            let (x, y) = (e.a.owner, e.b.owner);
+            (x == kf && y == kt) || (x == kt && y == kf)
+        })
+        .count();
+    let stroke = theme::stroke(2.0, theme::SELECT);
+    if joined == 0 {
+        painter.line_segment([a, b], stroke);
+        return;
+    }
+    // A bundle of `joined + 1` keeps lanes ±joined/2 apart from its centre.
+    let bow = joined as f32 / 2.0 * crate::ui::tokens::diagram::EDGE_BOW_SPACING;
+    let dir = (b - a).normalized();
+    let ctrl = a + (b - a) * 0.5 + vec2(-dir.y, dir.x) * (2.0 * bow);
+    let n = scene::segments_for(bow);
+    let pts: Vec<Pos2> = (0..=n)
+        .map(|i| scene::quad(a, ctrl, b, i as f32 / n as f32))
+        .collect();
+    painter.add(egui::Shape::line(pts, stroke));
 }
 
 /// Replace (or with `additive`, extend) the selection with `items`.
@@ -1283,10 +1336,14 @@ pub fn drop_position(st: &mut CanvasState, group: Option<&str>) -> (f64, f64) {
 /// `component` on a short run across `rect`.
 pub fn paint_flow_icon(painter: &egui::Painter, rect: Rect, component: &str) {
     let y = rect.center().y;
+    let mut buf = [Pos2::ZERO; 2];
     glyphs::draw_branch(
         painter,
-        egui::pos2(rect.left(), y),
-        egui::pos2(rect.right(), y),
+        glyphs::EdgePath::straight(
+            egui::pos2(rect.left(), y),
+            egui::pos2(rect.right(), y),
+            &mut buf,
+        ),
         component,
         1.0,
         0.62,
