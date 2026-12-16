@@ -18,6 +18,7 @@ use crate::solver::conductor_h::compute_conductor_h_map;
 use crate::solver::dof_map::DofMap;
 use crate::solver::energy_closure::steady_energy_closure;
 use crate::solver::kernel::{KernelIo, NewtonKernel};
+use crate::solver::matrix::Matrix;
 use crate::solver::types::{SolverContext, SolverResult, StepState};
 
 use super::attempt_setup::{
@@ -236,7 +237,7 @@ impl<'a> OuterLoop<'a> {
             cancel: options.cancel,
         };
         let inner = InnerCarry {
-            jac: Vec::new(),
+            jac: Matrix::default(),
             ptc: PseudoTransient::new(cfg.ptc_active),
             roundoff_floor: f64::INFINITY,
             newton_iters: 0,

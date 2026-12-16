@@ -312,8 +312,8 @@ fn run_probe(ctx: &SolverContext, state: &StepState, dt: f64) -> ProbeOutcome {
     let mu_b = compute_mu_bounds(ctx, &p.x);
     ProbeOutcome {
         x: p.x,
-        hybrid: p.hybrid,
-        fd: p.fd,
+        hybrid: p.hybrid.to_rows(),
+        fd: p.fd.to_rows(),
         row_scale,
         mu_b,
     }

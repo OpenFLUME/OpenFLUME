@@ -10,6 +10,7 @@ use crate::js_compat::js_max;
 use crate::solver::dof_map::DofKind;
 use crate::solver::kernel::NewtonKernel;
 use crate::solver::linalg::{norm2, solve_dense};
+use crate::solver::matrix::Matrix;
 
 use super::inner_newton::InnerProgress;
 use super::thresholds::{CERTIFY_FLOOR_MASS, CERTIFY_FLOOR_POWER};
@@ -52,7 +53,11 @@ pub(super) struct Newton<'k> {
     /// Merit norm of `r` (the weighted ‖R‖₂).
     pub(super) res_norm: f64,
     /// Scaled Jacobian (J ∘ col_scale / row_scale).
-    pub(super) j_scaled: Vec<Vec<f64>>,
+    pub(super) j_scaled: Matrix,
+    /// Workspace: `j_scaled` with the PTC shift and the singular-column
+    /// regularisation applied (valid only when `scale_and_solve` reported
+    /// `shifted`).
+    pub(super) j_shifted: Matrix,
     /// Trust-region radius in scaled space; persists across outer iterations.
     pub(super) trust_region_delta: f64,
     /// Best iterate of this inner solve so far.
@@ -95,7 +100,8 @@ impl<'k> Newton<'k> {
             r: Vec::new(),
             r_scaled: Vec::new(),
             res_norm: 0.0,
-            j_scaled: Vec::new(),
+            j_scaled: Matrix::default(),
+            j_shifted: Matrix::default(),
             trust_region_delta,
             best,
             pending_r: None,
@@ -114,7 +120,7 @@ impl Newton<'_> {
     /// share the column layout (mass rows sit opposite P columns, momentum
     /// opposite ṁ, energy rows opposite the energy block), so one kind lookup
     /// serves both.
-    pub(super) fn scale_system(&mut self, jac: &[Vec<f64>]) {
+    pub(super) fn scale_system(&mut self, jac: &Matrix) {
         let dof = &self.kernel.dof;
         let n_var = dof.n_var;
         self.col_scale = vec![1.0; n_var];
@@ -154,17 +160,12 @@ impl Newton<'_> {
             .zip(&self.row_scale)
             .map(|(v, s)| v / s)
             .collect();
-        self.j_scaled = jac
-            .iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let mut out = vec![0.0; n_var];
-                for k in 0..n_var {
-                    out[k] = (row[k] * self.col_scale[k]) / self.row_scale[i];
-                }
-                out
-            })
-            .collect();
+        self.j_scaled.reset(n_var, n_var);
+        for (i, row) in jac.rows().enumerate() {
+            for k in 0..n_var {
+                self.j_scaled[(i, k)] = (row[k] * self.col_scale[k]) / self.row_scale[i];
+            }
+        }
     }
 
     /// Residual norm used for stopping and step acceptance: ‖R‖₂ with the
@@ -185,15 +186,13 @@ impl Newton<'_> {
     }
 
     /// Solve the scaled Newton system for the step.  Returns the unscaled
-    /// step, the scaled step and the scaled Jacobian actually solved
-    /// (including the PTC shift, which is part of this step's linear model).
-    pub(super) fn scale_and_solve(
-        &self,
-        ptc_tau: Option<f64>,
-    ) -> (Vec<f64>, Vec<f64>, Option<Vec<Vec<f64>>>) {
-        let dof = &self.kernel.dof;
-        let n_var = dof.n_var;
-        let mut j_solved: Option<Vec<Vec<f64>>> = None;
+    /// step, the scaled step and whether the scaled Jacobian actually solved
+    /// was the shifted copy `j_shifted` (PTC shift and/or singular-column
+    /// regularisation, which are part of this step's linear model) rather
+    /// than `j_scaled`.
+    pub(super) fn scale_and_solve(&mut self, ptc_tau: Option<f64>) -> (Vec<f64>, Vec<f64>, bool) {
+        let n_var = self.kernel.dof.n_var;
+        let mut shifted = false;
         // Genuine PTC: add 1/Δτ to scaled diagonals that are
         // structurally small or zero (pressure mass-balance rows and any
         // stiff momentum rows).  Well-conditioned rows (|diag| >= 1) are
@@ -210,17 +209,17 @@ impl Newton<'_> {
         if let Some(tau) = ptc_tau
             && tau > 0.0
         {
-            let mut m = self.j_scaled.clone();
+            self.j_shifted.copy_from(&self.j_scaled);
+            shifted = true;
             for i in 0..n_var {
-                if self.j_scaled[i][i].abs() < 1.0 {
-                    m[i][i] += (if dof.kind_of(i) == DofKind::P {
+                if self.j_scaled[(i, i)].abs() < 1.0 {
+                    self.j_shifted[(i, i)] += (if self.kernel.dof.kind_of(i) == DofKind::P {
                         -1.0
                     } else {
                         1.0
                     }) / tau;
                 }
             }
-            j_solved = Some(m);
         }
         // A pressure column with no entry at all: no residual depends on this
         // node's pressure (a node whose every incident branch is a compressible
@@ -233,24 +232,32 @@ impl Newton<'_> {
         // inflow (by at most ~one column scale per iteration).  Only a column
         // the solver would hit as a zero pivot anyway is touched.
         for k in 0..n_var {
-            if dof.kind_of(k) != DofKind::P {
+            if self.kernel.dof.kind_of(k) != DofKind::P {
                 continue;
             }
             let mut col_max = 0.0;
             for i in 0..n_var {
-                let v = self.j_scaled[i][k].abs();
+                let v = self.j_scaled[(i, k)].abs();
                 if v > col_max {
                     col_max = v;
                 }
             }
             if col_max < 1e-14 {
-                let m = j_solved.get_or_insert_with(|| self.j_scaled.clone());
-                m[k][k] = -1.0;
+                if !shifted {
+                    self.j_shifted.copy_from(&self.j_scaled);
+                    shifted = true;
+                }
+                self.j_shifted[(k, k)] = -1.0;
             }
         }
         let rhs: Vec<f64> = self.r_scaled.iter().map(|v| -v).collect();
-        let dy = solve_dense(j_solved.as_ref().unwrap_or(&self.j_scaled), &rhs);
+        let j_solved = if shifted {
+            &self.j_shifted
+        } else {
+            &self.j_scaled
+        };
+        let dy = solve_dense(j_solved, &rhs);
         let dx: Vec<f64> = dy.iter().zip(&self.col_scale).map(|(v, s)| v * s).collect();
-        (dx, dy, j_solved)
+        (dx, dy, shifted)
     }
 }

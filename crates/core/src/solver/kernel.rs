@@ -52,6 +52,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::conductor_h::{HMap, compute_conductor_h_map, effective_h};
 use super::dof_map::{DofKind, DofMap, EnergyKind};
+use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
 use super::types::{
@@ -1797,7 +1798,7 @@ impl NewtonKernel {
         x: &[f64],
         k: usize,
         r0: &[f64],
-        jac: &mut [Vec<f64>],
+        jac: &mut Matrix,
     ) -> SolverResult<()> {
         let ctx = io.ctx;
         let n = x.len();
@@ -1917,7 +1918,7 @@ impl NewtonKernel {
         io: &KernelIo<'_>,
         x: &[f64],
         r0: Option<&[f64]>,
-        jac: &mut Vec<Vec<f64>>,
+        jac: &mut Matrix,
     ) -> SolverResult<()> {
         let track = perf_enabled();
         if track {
@@ -1935,10 +1936,10 @@ impl NewtonKernel {
         io: &KernelIo<'_>,
         x: &[f64],
         r0_in: Option<&[f64]>,
-        jac: &mut Vec<Vec<f64>>,
+        jac: &mut Matrix,
     ) -> SolverResult<()> {
         let n = x.len();
-        reset_matrix(jac, n);
+        jac.reset(n, n);
         let owned;
         let r0: &[f64] = match r0_in {
             Some(r) => r,
@@ -2034,7 +2035,7 @@ impl NewtonKernel {
         io: &KernelIo<'_>,
         x: &[f64],
         r0: Option<&[f64]>,
-        jac: &mut Vec<Vec<f64>>,
+        jac: &mut Matrix,
     ) -> SolverResult<()> {
         let track = perf_enabled();
         if track {
@@ -2052,7 +2053,7 @@ impl NewtonKernel {
         io: &KernelIo<'_>,
         x: &[f64],
         r0_in: Option<&[f64]>,
-        jac: &mut Vec<Vec<f64>>,
+        jac: &mut Matrix,
     ) -> SolverResult<()> {
         let n = x.len();
         let mut cache: Vec<Option<DualPropEntry>> = Vec::new();
@@ -2065,7 +2066,7 @@ impl NewtonKernel {
         if self.dual_path_unsupported(io) {
             return self.numerical_jacobian(io, x, r0_in, jac);
         }
-        reset_matrix(jac, n);
+        jac.reset(n, n);
 
         // One seed vector for the whole build: each pass sets exactly one
         // component's derivative to 1 and clears it once the column has been
@@ -2125,7 +2126,7 @@ impl NewtonKernel {
                 },
             };
             if let Some(r0) = r0 {
-                let mut jfd = vec![vec![0.0; n]; n];
+                let mut jfd = Matrix::square(n);
                 for &k in &fd_cols {
                     self.fd_jacobian_column(io, x, k, r0, &mut jfd)?;
                     for (&row, cols) in &fd_rows {
@@ -2140,20 +2141,12 @@ impl NewtonKernel {
     }
 }
 
-fn reset_matrix(j: &mut Vec<Vec<f64>>, n: usize) {
-    j.resize_with(n, Vec::new);
-    for row in j.iter_mut() {
-        row.clear();
-        row.resize(n, 0.0);
-    }
-}
-
 /// Result of [`probe_jacobians`].
 #[derive(Debug, Clone)]
 pub struct JacobianProbeResult {
     pub x: Vec<f64>,
-    pub hybrid: Vec<Vec<f64>>,
-    pub fd: Vec<Vec<f64>>,
+    pub hybrid: Matrix,
+    pub fd: Matrix,
     /// Base residual at x (`None` if the base residual evaluation failed).
     pub r0: Option<Vec<f64>>,
 }
@@ -2220,9 +2213,9 @@ pub fn probe_jacobians(
         }
     };
     let r0 = kernel.residual(&io, &x).ok();
-    let mut hybrid = Vec::new();
+    let mut hybrid = Matrix::default();
     kernel.hybrid_jacobian(&io, &x, r0.as_deref(), &mut hybrid)?;
-    let mut fd = Vec::new();
+    let mut fd = Matrix::default();
     kernel.numerical_jacobian(&io, &x, r0.as_deref(), &mut fd)?;
     Ok(JacobianProbeResult { x, hybrid, fd, r0 })
 }

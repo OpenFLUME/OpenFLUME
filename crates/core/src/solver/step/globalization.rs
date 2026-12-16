@@ -21,7 +21,8 @@ use super::newton_system::Newton;
 use super::thresholds::STEADY_ORIFICE_MAX_P_DROP;
 use crate::solver::dof_map::{DofKind, EnergyKind};
 use crate::solver::kernel::KernelIo;
-use crate::solver::linalg::{dot, mat_vec, mat_vec_trans, norm2};
+use crate::solver::linalg::{dot, norm2};
+use crate::solver::matrix::Matrix;
 use crate::solver::props::clamp_to_valid_ph_for;
 use crate::solver::types::SolverResult;
 
@@ -206,9 +207,8 @@ impl Newton<'_> {
         ptc: &mut PseudoTransient,
     ) -> Option<AcceptedStep> {
         for ptc_retry in 0..=PTC_MAX_RETRIES {
-            let (_, dy, j_solved) = self.scale_and_solve(ptc.shift_for_retry(ptc_retry));
-            let j_solved = j_solved.unwrap_or_else(|| self.j_scaled.clone());
-            if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &j_solved) {
+            let (_, dy, shifted) = self.scale_and_solve(ptc.shift_for_retry(ptc_retry));
+            if let Some((tn, xt, rt)) = self.dogleg_with_solved_jacobian(io, &dy, shifted) {
                 ptc.grow(self.res_norm / tn);
                 return Some(AcceptedStep {
                     trial_norm: tn,
@@ -224,9 +224,8 @@ impl Newton<'_> {
 
     /// Non-PTC real-fluid path with trust region.
     fn trust_region_direct(&mut self, io: &KernelIo<'_>) -> SolverResult<Option<AcceptedStep>> {
-        let (dx, dy, j_solved) = self.scale_and_solve(None);
-        let j_solved = j_solved.unwrap_or_else(|| self.j_scaled.clone());
-        if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &j_solved) {
+        let (dx, dy, shifted) = self.scale_and_solve(None);
+        if let Some((tn, xt, rt)) = self.dogleg_with_solved_jacobian(io, &dy, shifted) {
             Ok(Some(AcceptedStep {
                 trial_norm: tn,
                 x_trial: xt,
@@ -482,19 +481,43 @@ impl Newton<'_> {
         (tn, xt, rtrial, false)
     }
 
+    /// [`dogleg_trial`](Self::dogleg_trial) with the Jacobian the Newton step
+    /// was solved with: the shifted copy when `shifted`, else `j_scaled`.  The
+    /// matrix is moved out of the workspace for the call (the trial evaluation
+    /// needs `&mut self`) and put back afterwards.
+    fn dogleg_with_solved_jacobian(
+        &mut self,
+        io: &KernelIo<'_>,
+        dy: &[f64],
+        shifted: bool,
+    ) -> Option<(f64, Vec<f64>, Vec<f64>)> {
+        let j = if shifted {
+            std::mem::take(&mut self.j_shifted)
+        } else {
+            std::mem::take(&mut self.j_scaled)
+        };
+        let trial = self.dogleg_trial(io, dy, &j);
+        if shifted {
+            self.j_shifted = j;
+        } else {
+            self.j_scaled = j;
+        }
+        trial
+    }
+
     /// Trust-region dogleg trial in scaled space.  On acceptance returns the
     /// trial norm, point and residual.
     pub(super) fn dogleg_trial(
         &mut self,
         io: &KernelIo<'_>,
         dy: &[f64],
-        j_solved: &[Vec<f64>],
+        j_solved: &Matrix,
     ) -> Option<(f64, Vec<f64>, Vec<f64>)> {
         let n_var = self.kernel.dof.n_var;
-        let g = mat_vec_trans(j_solved, &self.r_scaled);
+        let g = j_solved.mat_vec_trans(&self.r_scaled);
         let norm_g = norm2(&g);
         let jg = if norm_g > 0.0 {
-            mat_vec(j_solved, &g)
+            j_solved.mat_vec(&g)
         } else {
             Vec::new()
         };
@@ -546,7 +569,7 @@ impl Newton<'_> {
                 .zip(&self.row_scale)
                 .map(|(v, s)| v / s)
                 .collect();
-            let model_res = mat_vec(j_solved, &dy_try);
+            let model_res = j_solved.mat_vec(&dy_try);
             let mut model_norm2 = 0.0;
             for i in 0..n_var {
                 let v = self.r_scaled[i] + model_res[i];

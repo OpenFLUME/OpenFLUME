@@ -18,6 +18,7 @@
 use crate::js_compat::{js_max, js_min};
 use crate::solver::kernel::KernelIo;
 use crate::solver::linalg::norm2;
+use crate::solver::matrix::Matrix;
 use crate::solver::types::SolverResult;
 
 use super::certification::certifying_scaled_norm;
@@ -49,7 +50,7 @@ pub(super) struct InnerSettings<'a> {
 /// State that carries over from one outer iteration's inner solve to the next.
 pub(super) struct InnerCarry {
     /// Jacobian workspace (rebuilt every Newton iteration).
-    pub(super) jac: Vec<Vec<f64>>,
+    pub(super) jac: Matrix,
     pub(super) ptc: PseudoTransient,
     /// Smallest raw norm at which an earlier inner solve of this attempt hit
     /// its round-off floor (see [`InnerExit::RoundoffFloor`]); ∞ until then.

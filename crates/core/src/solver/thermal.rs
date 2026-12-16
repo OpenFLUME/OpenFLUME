@@ -11,6 +11,7 @@
 
 use super::conductor_h::{HMap, effective_h};
 use super::linalg::solve_dense;
+use super::matrix::Matrix;
 use super::types::{
     ConductorEntry, ConductorKind, SolverContext, SolverError, SolverResult, StepState,
 };
@@ -120,17 +121,13 @@ fn assemble(
     h_map: Option<&HMap>,
     t_vec: Option<&[f64]>,
     f: &mut [f64],
-    jac: &mut [Vec<f64>],
+    jac: &mut Matrix,
 ) -> SolverResult<()> {
     let n = ctx.n_solid;
     for v in f.iter_mut() {
         *v = 0.0;
     }
-    for row in jac.iter_mut() {
-        for v in row.iter_mut() {
-            *v = 0.0;
-        }
-    }
+    jac.fill(0.0);
     let temp_of_solid = |k: usize| -> f64 {
         match (ctx.solid_index[k], t_vec) {
             (Some(si), Some(tv)) => tv[si],
@@ -260,7 +257,7 @@ fn assemble(
 pub struct ThermalProbe {
     pub ids: Vec<String>,
     pub f: Vec<f64>,
-    pub j: Vec<Vec<f64>>,
+    pub j: Matrix,
 }
 
 /// TEST/PROBE HOOK: the solid-thermal residual f and its exact analytic
@@ -275,7 +272,7 @@ pub fn probe_thermal_subsystem(
 ) -> SolverResult<ThermalProbe> {
     let n = ctx.n_solid;
     let mut f = vec![0.0; n];
-    let mut j = vec![vec![0.0; n]; n];
+    let mut j = Matrix::square(n);
     assemble(ctx, state, options, h_map, t_override, &mut f, &mut j)?;
     Ok(ThermalProbe {
         ids: ctx.solid_ids.clone(),
@@ -312,7 +309,7 @@ pub fn solve_thermal_subsystem(
     let mut converged = false;
     let mut max_delta_t = 0.0;
     let mut f = vec![0.0; n];
-    let mut jac = vec![vec![0.0; n]; n];
+    let mut jac = Matrix::square(n);
     let mut rhs = vec![0.0; n];
     for _ in 0..max_iter {
         assemble(ctx, state, options, h_map, None, &mut f, &mut jac)?;

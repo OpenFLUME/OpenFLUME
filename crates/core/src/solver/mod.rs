@@ -34,6 +34,7 @@ pub mod energy_closure;
 pub mod junction_summary;
 pub mod kernel;
 pub mod linalg;
+pub mod matrix;
 pub mod outer_cycle;
 pub mod pressure_drop;
 pub mod props;
