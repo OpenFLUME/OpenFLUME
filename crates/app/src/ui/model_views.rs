@@ -1,6 +1,6 @@
 //! The Model Text and Model Table full-workspace views.
 
-use egui::{Id, Key, Modal, RichText, TextEdit, Ui};
+use egui::{Id, Key, RichText, TextEdit, Ui};
 use openflume_core::text::ParseErrorSeverity;
 
 use crate::platform::Platform;
@@ -60,7 +60,12 @@ pub fn show(
     };
     let screen = ctx.content_rect();
     let width = (screen.width() * 0.8).clamp(420.0, 1200.0);
-    let m = Modal::new(Id::new("model-view-dialog")).show(ctx, |ui| {
+    let m = crate::ui::surface::modal_dialog(
+        ctx,
+        Id::new("model-view-dialog"),
+        crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
+    )
+    .show(ctx, |ui| {
         ui.set_width(width);
         ui.horizontal(|ui| {
             ui.heading(title);
@@ -222,24 +227,28 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
             .id_salt("text-diags")
             .max_height(DIAGNOSTICS_HEIGHT)
             .show(ui, |ui| {
-                for d in store.text_diagnostics() {
-                    let sev = if d.severity == ParseErrorSeverity::Error {
-                        "error"
-                    } else {
-                        "warning"
-                    };
-                    let text = match d.line {
-                        Some(l) => format!("{sev} at line {l}: {}", d.message),
-                        None => format!("{sev}: {}", d.message),
-                    };
-                    ui.label(RichText::new(text).small().color(
-                        if d.severity == ParseErrorSeverity::Error {
-                            theme::DANGER
-                        } else {
-                            theme::WARN
-                        },
-                    ));
-                }
+                // The line number in its own right-aligned column, so the
+                // messages start at one x.
+                egui::Grid::new("text-diags-grid")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        for d in store.text_diagnostics() {
+                            let error = d.severity == ParseErrorSeverity::Error;
+                            let tone = if error { theme::DANGER } else { theme::WARN };
+                            let line = d.line.map_or(String::new(), |l| format!("line {l}"));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| ui.label(RichText::new(line).small().color(theme::TEXT_3)),
+                            );
+                            let sev = if error { "error" } else { "warning" };
+                            ui.label(
+                                RichText::new(format!("{sev}: {}", d.message))
+                                    .small()
+                                    .color(tone),
+                            );
+                            ui.end_row();
+                        }
+                    });
             });
     }
     let _ = entity_at_line;
@@ -250,9 +259,54 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
 struct Table {
     title: &'static str,
     kind: crate::state::selection::EntityKind,
-    headers: Vec<&'static str>,
+    headers: Vec<Col>,
     /// (entity id, cells)
     rows: Vec<(String, Vec<Cell>)>,
+}
+
+/// A column: its name, and for a number its quantity (the unit is in the
+/// header, so the cells are bare, right-aligned numbers that line up).
+struct Col {
+    name: &'static str,
+    numeric: bool,
+    quantity: Option<QuantityKind>,
+}
+
+/// A text column.
+fn col(name: &'static str) -> Col {
+    Col {
+        name,
+        numeric: false,
+        quantity: None,
+    }
+}
+
+/// A numeric column of `q`, its unit in the header.
+fn qcol(name: &'static str, q: QuantityKind) -> Col {
+    Col {
+        name,
+        numeric: true,
+        quantity: Some(q),
+    }
+}
+
+/// A numeric column without a unit (a note's position).
+fn ncol(name: &'static str) -> Col {
+    Col {
+        name,
+        numeric: true,
+        quantity: None,
+    }
+}
+
+impl Col {
+    /// "Pressure (Pa)": the header with the displayed unit.
+    fn header(&self, store: &Store) -> String {
+        match self.quantity.map(|q| store.prefs.units.unit(q).symbol) {
+            Some(sym) if !sym.is_empty() => format!("{} ({sym})", self.name),
+            _ => self.name.to_string(),
+        }
+    }
 }
 
 /// One cell: its text and, for a number, the SI value it sorts by (the text
@@ -296,18 +350,12 @@ const CELL_MAX_CHARS: usize = 48;
 fn value_cell(store: &Store, v: Option<f64>, q: QuantityKind) -> Cell {
     match v {
         Some(x) => {
-            let unit = store.prefs.units.unit(q);
+            // The unit is in the column's header.
             Cell::number(
-                format!(
-                    "{} {}",
-                    format_sig(
-                        convert_from_si(q, x, store.prefs.units.get(q)),
-                        store.prefs.sig_figs
-                    ),
-                    unit.symbol
-                )
-                .trim()
-                .to_string(),
+                format_sig(
+                    convert_from_si(q, x, store.prefs.units.get(q)),
+                    store.prefs.sig_figs,
+                ),
                 x,
             )
         }
@@ -331,14 +379,14 @@ fn build_tables(store: &Store) -> Vec<Table> {
         title: "Fluid Nodes",
         kind: K::Node,
         headers: vec![
-            "ID",
-            "Name",
-            "Type",
-            "Pressure",
-            "Temperature",
-            "Volume",
-            "Heat input",
-            "Subnetwork",
+            col("ID"),
+            col("Name"),
+            col("Type"),
+            qcol("Pressure", QuantityKind::Pressure),
+            qcol("Temperature", QuantityKind::Temperature),
+            qcol("Volume", QuantityKind::Volume),
+            qcol("Heat input", QuantityKind::Power),
+            col("Subnetwork"),
         ],
         rows: c
             .nodes
@@ -364,7 +412,14 @@ fn build_tables(store: &Store) -> Vec<Table> {
         title: "Branches",
         kind: K::Branch,
         headers: vec![
-            "ID", "Name", "Type", "From", "To", "Length", "Diameter", "Area",
+            col("ID"),
+            col("Name"),
+            col("Type"),
+            col("From"),
+            col("To"),
+            qcol("Length", QuantityKind::Length),
+            qcol("Diameter", QuantityKind::Length),
+            qcol("Area", QuantityKind::Area),
         ],
         rows: c
             .branches
@@ -397,7 +452,14 @@ fn build_tables(store: &Store) -> Vec<Table> {
     out.push(Table {
         title: "Solid Nodes",
         kind: K::SolidNode,
-        headers: vec!["ID", "Name", "Type", "Temperature", "Mass", "Heat input"],
+        headers: vec![
+            col("ID"),
+            col("Name"),
+            col("Type"),
+            qcol("Temperature", QuantityKind::Temperature),
+            qcol("Mass", QuantityKind::Dimensionless),
+            qcol("Heat input", QuantityKind::Power),
+        ],
         rows: c
             .solid_nodes
             .iter()
@@ -424,7 +486,14 @@ fn build_tables(store: &Store) -> Vec<Table> {
     out.push(Table {
         title: "Conductors",
         kind: K::Conductor,
-        headers: vec!["ID", "Name", "Kind", "From", "To", "Area"],
+        headers: vec![
+            col("ID"),
+            col("Name"),
+            col("Kind"),
+            col("From"),
+            col("To"),
+            qcol("Area", QuantityKind::Area),
+        ],
         rows: c
             .conductors
             .iter()
@@ -447,7 +516,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
     out.push(Table {
         title: "Notes",
         kind: K::Note,
-        headers: vec!["ID", "Text", "X", "Y"],
+        headers: vec![col("ID"), col("Text"), ncol("X"), ncol("Y")],
         rows: c
             .notes
             .iter()
@@ -485,7 +554,7 @@ fn table_csv(store: &Store, t: &Table) -> String {
     s.push_str(
         &t.headers
             .iter()
-            .map(|h| csv_cell(h))
+            .map(|h| csv_cell(&h.header(store)))
             .collect::<Vec<_>>()
             .join(","),
     );
@@ -615,28 +684,37 @@ fn table_view(
                 });
                 egui::Grid::new(("mt", t.title))
                     .striped(true)
-                    .num_columns(t.headers.len() + 1)
+                    // The Open column, the table's, and an empty last one that takes
+                    // the rest of the row so a numeric last column right-aligns.
+                    .num_columns(t.headers.len() + 2)
                     .spacing([14.0, 3.0])
                     .show(ui, |ui| {
                         ui.label("");
                         for (i, h) in t.headers.iter().enumerate() {
+                            let h = h.header(store);
                             let arrow = match &st.sort {
                                 Some((title, col, asc)) if *title == t.title && *col == i => {
                                     if *asc { " ▲" } else { " ▼" }
                                 }
                                 _ => "",
                             };
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(format!("{h}{arrow}"))
-                                            .small()
-                                            .color(theme::TEXT_2),
-                                    )
-                                    .frame(false),
+                            let button = egui::Button::new(
+                                RichText::new(format!("{h}{arrow}"))
+                                    .small()
+                                    .color(theme::TEXT_2),
+                            )
+                            .frame(false);
+                            // A numeric column's header aligns with its numbers.
+                            let r = if t.headers[i].numeric {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| ui.add(button),
                                 )
-                                .clicked()
-                            {
+                                .inner
+                            } else {
+                                ui.add(button)
+                            };
+                            if r.clicked() {
                                 st.sort = match &st.sort {
                                     Some((title, col, asc)) if *title == t.title && *col == i => {
                                         Some((title.clone(), *col, !asc))
@@ -645,6 +723,7 @@ fn table_view(
                                 };
                             }
                         }
+                        ui.label("");
                         ui.end_row();
                         for (id, cells) in rows {
                             if icon_text_button(ui, Icon::Open, "Open")
@@ -653,7 +732,7 @@ fn table_view(
                             {
                                 jump = Some(Selection::of(t.kind, id.clone()));
                             }
-                            for cell in cells {
+                            for (ci, cell) in cells.iter().enumerate() {
                                 let text = &cell.text;
                                 let formula = text.starts_with("= ");
                                 let shown = if text.chars().count() > CELL_MAX_CHARS {
@@ -663,11 +742,22 @@ fn table_view(
                                     text.clone()
                                 };
                                 let clipped = shown != *text;
-                                let r = ui.label(RichText::new(shown).small().color(if formula {
+                                let label = RichText::new(shown).small().color(if formula {
                                     theme::INFO
                                 } else {
                                     theme::TEXT_1
-                                }));
+                                });
+                                // Numbers right-aligned: tabular figures, so
+                                // the column lines up (as the result tables).
+                                let r = if t.headers[ci].numeric {
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| ui.label(label),
+                                    )
+                                    .inner
+                                } else {
+                                    ui.label(label)
+                                };
                                 if formula {
                                     r.on_hover_text(format!(
                                         "Formula: {} — edit in the inspector",
@@ -677,6 +767,7 @@ fn table_view(
                                     r.on_hover_text(text);
                                 }
                             }
+                            ui.label("");
                             ui.end_row();
                         }
                     });

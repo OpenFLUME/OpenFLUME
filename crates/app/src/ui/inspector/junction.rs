@@ -38,12 +38,13 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
 
     section(ui, "Reacting junction");
     let mut checked = junction.is_some();
-    let toggled = ui
-        .add_enabled(
-            junction.is_some() || can_create,
-            egui::Checkbox::new(&mut checked, "Reacting junction (combustor)"),
-        )
-        .changed();
+    let toggled = crate::ui::components::checkbox_enabled(
+        ui,
+        &mut checked,
+        "Reacting junction (combustor)",
+        junction.is_some() || can_create,
+    )
+    .changed();
     if toggled {
         if checked {
             if let Some(j) = new_junction(ctx.config, id) {

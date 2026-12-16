@@ -9,7 +9,7 @@ use crate::state::workspace::AppTab;
 use crate::ui::components::{self as c, ListRow};
 use crate::ui::icons::Icon;
 use crate::ui::theme;
-use crate::ui::tokens::{color, elevation, font, radius, size, space};
+use crate::ui::tokens::{color, font, size, space};
 
 /// The palette's width (the spec: centred, 560 px).
 const PALETTE_WIDTH: f32 = 560.0;
@@ -80,18 +80,10 @@ pub fn show(
     let mut close = escape || blurred;
     // A modal: its backdrop swallows the click that dismisses it, so a click
     // outside closes the palette and never reaches the widget underneath.
-    let modal = egui::Modal::new(Id::new("command-palette"))
+    let modal = super::surface::modal_dialog(ctx, Id::new("command-palette"), space::m(space::S03))
         .area(
             egui::Modal::default_area(Id::new("command-palette"))
                 .anchor(Align2::CENTER_TOP, [0.0, space::S09 + space::S07]),
-        )
-        .backdrop_color(color::OVERLAY)
-        .frame(
-            egui::Frame::popup(&ctx.style())
-                .fill(color::LAYER_02)
-                .shadow(elevation::FLOATING)
-                .corner_radius(radius::SURFACE)
-                .inner_margin(space::m(space::S03)),
         )
         .show(ctx, |ui| {
             ui.set_width(PALETTE_WIDTH.min(ctx.content_rect().width() - 2.0 * space::S05));

@@ -251,20 +251,19 @@ pub fn options_items(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState)
     ));
     let log_ok = spec.is_some_and(|s| s.groups.iter().any(group_log_ok));
     let mut log_on = st.log_y && log_ok;
-    let r = ui
-        .add_enabled(log_ok, egui::Checkbox::new(&mut log_on, "Log scale"))
+    let r = crate::ui::components::checkbox_enabled(ui, &mut log_on, "Log scale", log_ok)
         .on_disabled_hover_text("Log scale needs a quantity that stays positive");
     if r.changed() {
         st.log_y = log_on;
     }
     if let Some(s) = spec {
         let mut markers = st.markers_on(s);
-        if ui.checkbox(&mut markers, "Sample markers").changed() {
+        if crate::ui::components::checkbox(ui, &mut markers, "Sample markers").changed() {
             st.markers = Some(markers);
         }
     }
-    ui.checkbox(&mut st.grid, "Grid lines");
-    ui.checkbox(&mut st.legend, "Legend");
+    crate::ui::components::checkbox(ui, &mut st.grid, "Grid lines");
+    crate::ui::components::checkbox(ui, &mut st.legend, "Legend");
     ui.horizontal(|ui| {
         if ui.button("Show all").clicked() {
             st.hidden.clear();
@@ -277,7 +276,7 @@ pub fn options_items(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState)
     });
     ui.add(egui::Slider::new(&mut st.line_width, 1.0..=4.0).text("Line width"));
     let mut auto = st.height.is_none();
-    if ui.checkbox(&mut auto, "Automatic height").changed() {
+    if crate::ui::components::checkbox(ui, &mut auto, "Automatic height").changed() {
         st.height = if auto { None } else { Some(240.0) };
     }
     if let Some(h) = &mut st.height {
@@ -581,7 +580,6 @@ pub fn plots(
             .boxed_zoom_pointer_button(PointerButton::Primary)
             .show_x(false)
             .show_y(false)
-            .show_grid(Vec2b::new(st.grid, st.grid))
             .link_axis(link, Vec2b::new(true, false))
             .show_axes([true, true]);
         // Tick labels may sit closer than egui_plot's default 60 px on the x axis
@@ -623,9 +621,15 @@ pub fn plots(
         }
 
         let line_width = st.line_width;
+        let grid_on = st.grid;
         let hovered_series = st.hovered_series.clone();
         let hidden = &st.hidden;
-        let resp = plot.show(ui, |plot_ui| {
+        let grid = match (grid_on, log) {
+            (false, _) => crate::ui::plot_grid::Grid::None,
+            (true, false) => crate::ui::plot_grid::Grid::Linear,
+            (true, true) => crate::ui::plot_grid::Grid::LogY,
+        };
+        let resp = crate::ui::plot_grid::show(ui, plot, grid, |plot_ui| {
             if gi == 0
                 && let Some(f) = zoom
             {
@@ -673,8 +677,8 @@ pub fn plots(
             if let Some(cx) = cursor_x {
                 plot_ui.vline(
                     VLine::new("time cursor", cx)
-                        .color(theme::SELECT)
-                        .width(1.2_f32),
+                        .color(crate::ui::tokens::color::PLOT_CURSOR)
+                        .width(crate::ui::tokens::stroke::FOCUS),
                 );
             }
             if st.crosshair

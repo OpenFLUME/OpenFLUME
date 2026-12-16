@@ -399,16 +399,18 @@ fn compact_picker(
     chosen: &mut Option<Option<ChannelField>>,
 ) {
     let text = current.map_or("None", chip_label);
-    let r = egui::ComboBox::from_id_salt(("color-by-compact", group_tab))
-        .selected_text(if width < PICKER_W {
-            text.to_string()
-        } else {
-            format!("Colour: {text}")
-        })
-        .width(width - space::S03)
-        .truncate()
-        .icon(c::caret_icon)
-        .show_ui(ui, |ui| {
+    let r = crate::ui::components::combo(
+        ui,
+        egui::ComboBox::from_id_salt(("color-by-compact", group_tab))
+            .selected_text(if width < PICKER_W {
+                text.to_string()
+            } else {
+                format!("Colour: {text}")
+            })
+            .width(width - space::S03)
+            .truncate()
+            .icon(c::caret_icon),
+        |ui| {
             for f in primary {
                 let on = current == Some(*f);
                 let r = ui.selectable_label(on, chip_label(*f));
@@ -424,8 +426,9 @@ fn compact_picker(
             }
             ui.separator();
             more_list(ui, current, chosen);
-        })
-        .response;
+        },
+    )
+    .response;
     relabel(&r, egui::WidgetType::ComboBox, "Colour quantity", None);
 }
 

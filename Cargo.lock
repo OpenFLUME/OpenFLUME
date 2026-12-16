@@ -2573,6 +2573,7 @@ dependencies = [
  "js-sys",
  "log",
  "openflume-core",
+ "owned_ttf_parser",
  "rfd",
  "serde",
  "serde_json",

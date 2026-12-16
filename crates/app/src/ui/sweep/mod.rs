@@ -514,11 +514,13 @@ fn target_picker(ui: &mut Ui, store: &Store, st: &mut SweepUi) {
         let groups = group_sweep_targets(&shown);
         let selected_label = selected.map_or("—".to_string(), |d| d.label().to_string());
         let mut chosen: Option<SweepTargetDescriptor> = None;
-        egui::ComboBox::from_id_salt("sweep-target")
-            .selected_text(selected_label)
-            .width(340.0)
-            .height(380.0)
-            .show_ui(ui, |ui| {
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt("sweep-target")
+                .selected_text(selected_label)
+                .width(340.0)
+                .height(380.0),
+            |ui| {
                 for g in &groups {
                     ui.label(RichText::new(g.label).small().strong().color(theme::TEXT_3));
                     for d in &g.targets {
@@ -531,7 +533,8 @@ fn target_picker(ui: &mut Ui, store: &Store, st: &mut SweepUi) {
                         }
                     }
                 }
-            });
+            },
+        );
         if let Some(d) = chosen {
             st.touched = true;
             st.apply_descriptor(store, &d);
@@ -566,7 +569,7 @@ fn option_picker(
         let is_current = d.current_option_id.as_deref() == Some(option.id.as_str());
         ui.horizontal_wrapped(|ui| {
             let mut checked = st.option_ids.iter().any(|x| x == &option.id);
-            if ui.checkbox(&mut checked, "").changed() {
+            if crate::ui::components::checkbox(ui, &mut checked, "").changed() {
                 st.touched = true;
                 st.option_ids = toggle_option_id(&st.option_ids, &option.id);
             }

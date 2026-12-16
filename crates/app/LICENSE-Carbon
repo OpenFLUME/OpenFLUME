@@ -1,17 +1,18 @@
 OpenFLUME's design tokens (crates/app/src/ui/tokens) adopt values from the
 IBM Carbon Design System, https://github.com/carbon-design-system/carbon :
 
-  @carbon/themes 11.87.0  (g100 and g90 theme tokens, button / tag /
-                           notification component tokens)
-  @carbon/colors 11.63.0  (the colour palette)
+  @carbon/themes 11.87.0  (theme and component token names)
+  @carbon/colors 11.63.0  (gray, teal, orange and warm-gray steps)
   @carbon/layout 11.64.0  (spacing scale, control sizes)
   @carbon/type   11.72.0  (productive type styles)
   @carbon/charts 1.27.28  (dark-theme categorical data-visualisation palette)
 
 read from the published npm packages (repository main at
 c7999bc3aef6181325a117f1c84b63fcdc239e69, 2026-12-16).  OpenFLUME replaces
-Carbon's blue accent with its own (derived from its logo), softens corners
-and uses its own typeface; see docs/dev/design-system.md.
+Carbon's surface, text, border and support colours with Apple's dark-mode
+system colours, its blue accent with its own (derived from its logo),
+softens corners and uses the platform's typeface; see
+docs/dev/design-system.md.
 
 Copyright 2015 IBM Corp.  Licensed under the Apache License, Version 2.0:
 

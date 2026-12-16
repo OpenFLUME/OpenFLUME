@@ -4,17 +4,17 @@
 //! `radius::CONTROL`, `size::CONTROL_XS`), never a literal.  The rules, the
 //! sources and the rationale are in `docs/dev/design-system.md`.
 //!
-//! The base system is IBM Carbon (Apache-2.0, `crates/app/LICENSE-Carbon`):
-//! the dark themes g100 (the app) and g90 (floating layers), the productive
-//! type set, the spacing scale and the `sm` / `xs` control sizes, taken from
-//! the published packages `@carbon/themes` 11.87.0, `@carbon/colors`
-//! 11.63.0, `@carbon/layout` 11.64.0, `@carbon/type` 11.72.0 and the dark
-//! categorical palette of `@carbon/charts` 1.27.28.  OpenFLUME's own
-//! decisions: the accent ([`accent`], from the logo blue), the typeface
-//! (IBM Plex Sans and Mono, Carbon's own, with a 13 px body), softened
-//! corners ([`radius`]),
-//! editor density (two control heights, [`size`]) and the per-quantity
-//! colour maps ([`colormap`]).
+//! The structure is IBM Carbon's (Apache-2.0, `crates/app/LICENSE-Carbon`):
+//! its role names, the productive type set, the spacing scale and the `sm`
+//! / `xs` control sizes, from the published packages `@carbon/themes`
+//! 11.87.0, `@carbon/layout` 11.64.0, `@carbon/type` 11.72.0 and the dark
+//! categorical palette of `@carbon/charts` 1.27.28.  The surfaces, labels,
+//! fills, separators and status tints are Apple's dark-mode system colours
+//! ([`ios`]), stacked by [`elevation`].  OpenFLUME's own decisions: the
+//! accent ([`accent`], from the logo blue), the platform's UI font
+//! (`ui::fonts`) with a 13 px body, softened corners ([`radius`]), editor
+//! density (two control heights, [`size`]) and the per-quantity colour maps
+//! ([`colormap`]).
 
 // The tokens are where colours, fonts and radii are constructed; the
 // `crates/app/clippy.toml` bans apply everywhere else.
@@ -30,8 +30,10 @@ const fn rgba(r: u8, g: u8, b: u8, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied_const(r, g, b, (alpha * 255.0 + 0.5) as u8)
 }
 
-/// Carbon's raw palette steps that the roles below are built from.  Use a role,
-/// not a step; the steps are public for the specimen and the tests.
+/// Carbon's raw palette steps still in use: the diagram's network hues and
+/// the note paper, and the gray scale the accent's lightness steps were
+/// derived from.  Use a role, not a step; the steps are public for the
+/// specimen and the tests.
 pub mod carbon {
     use super::{Color32, hex};
 
@@ -101,14 +103,95 @@ pub mod accent {
     ];
 }
 
-/// Colour roles (Carbon g100 names; the values are g100's unless noted).
+/// Apple's dark-mode system colours, the values the roles below are built
+/// from.  Use a role, not a value; the values are public for the specimen
+/// and the tests.  Sources (read 2026-12-16): the tints and grays from the
+/// Human Interface Guidelines' Color page (Specifications, "Default (dark)"
+/// and "Increased contrast (dark)"); the fills, `opaqueSeparator` and
+/// `link` resolved from UIKit on this Mac (Mac Catalyst 26, identical to
+/// iOS); the backgrounds, labels and `separator`, which UIKit resolves per
+/// idiom and the HIG shows only as pictures, from the published iOS UIKit
+/// dump (iOS 13+, `NGSystemColorComparison`) and WWDC19 session 214 for the
+/// elevated set.  The spec has the table.
+pub mod ios {
+    use super::{Color32, hex, rgba};
+
+    // ── backgrounds: base, then the elevated set (popovers, sheets) ──
+    pub const SYSTEM_BACKGROUND: Color32 = hex(0x000000);
+    pub const SYSTEM_BACKGROUND_ELEVATED: Color32 = hex(0x1c1c1e);
+    pub const SECONDARY_SYSTEM_BACKGROUND: Color32 = hex(0x1c1c1e);
+    pub const SECONDARY_SYSTEM_BACKGROUND_ELEVATED: Color32 = hex(0x2c2c2e);
+    pub const TERTIARY_SYSTEM_BACKGROUND: Color32 = hex(0x2c2c2e);
+    pub const TERTIARY_SYSTEM_BACKGROUND_ELEVATED: Color32 = hex(0x3a3a3c);
+    pub const SYSTEM_GROUPED_BACKGROUND: Color32 = hex(0x000000);
+    pub const SECONDARY_SYSTEM_GROUPED_BACKGROUND: Color32 = hex(0x1c1c1e);
+    pub const TERTIARY_SYSTEM_GROUPED_BACKGROUND: Color32 = hex(0x2c2c2e);
+
+    // ── fills (translucent: they read the same on every level) ──
+    /// Thin and small shapes (a switch track, a slider's rail).
+    pub const SYSTEM_FILL: Color32 = rgba(120, 120, 128, 0.36);
+    /// Medium shapes (a secondary button).
+    pub const SECONDARY_SYSTEM_FILL: Color32 = rgba(120, 120, 128, 0.32);
+    /// Large shapes (text fields, search fields, a pressed ghost).
+    pub const TERTIARY_SYSTEM_FILL: Color32 = rgba(118, 118, 128, 0.24);
+    /// Large complex areas (row hover, a hovered ghost).
+    pub const QUATERNARY_SYSTEM_FILL: Color32 = rgba(118, 118, 128, 0.18);
+
+    // ── separators ──
+    pub const SEPARATOR: Color32 = rgba(84, 84, 88, 0.6);
+    pub const OPAQUE_SEPARATOR: Color32 = hex(0x38383a);
+
+    // ── labels ──
+    pub const LABEL: Color32 = hex(0xffffff);
+    pub const SECONDARY_LABEL: Color32 = rgba(235, 235, 245, 0.6);
+    pub const TERTIARY_LABEL: Color32 = rgba(235, 235, 245, 0.3);
+    pub const QUATERNARY_LABEL: Color32 = rgba(235, 235, 245, 0.18);
+    pub const PLACEHOLDER_TEXT: Color32 = rgba(235, 235, 245, 0.3);
+
+    // ── grays ──
+    pub const SYSTEM_GRAY: Color32 = hex(0x8e8e93);
+    pub const SYSTEM_GRAY_2: Color32 = hex(0x636366);
+    pub const SYSTEM_GRAY_3: Color32 = hex(0x48484a);
+    pub const SYSTEM_GRAY_4: Color32 = hex(0x3a3a3c);
+    pub const SYSTEM_GRAY_5: Color32 = hex(0x2c2c2e);
+    pub const SYSTEM_GRAY_6: Color32 = hex(0x1c1c1e);
+    /// `systemGray`, increased contrast.
+    pub const SYSTEM_GRAY_ACCESSIBLE: Color32 = hex(0xaeaeb2);
+
+    // ── tints (HIG 2025 "unified" dark values) ──
+    pub const RED: Color32 = hex(0xff4245);
+    pub const ORANGE: Color32 = hex(0xff9230);
+    pub const YELLOW: Color32 = hex(0xffd600);
+    pub const GREEN: Color32 = hex(0x30d158);
+    pub const TEAL: Color32 = hex(0x00d2e0);
+    pub const BLUE: Color32 = hex(0x0091ff);
+    /// The increased-contrast tints, for text (≥ 4.5:1 where the default
+    /// tint is not).
+    pub const RED_ACCESSIBLE: Color32 = hex(0xff6165);
+    pub const GREEN_ACCESSIBLE: Color32 = hex(0x4ad968);
+    pub const ORANGE_ACCESSIBLE: Color32 = hex(0xffa056);
+    pub const YELLOW_ACCESSIBLE: Color32 = hex(0xfedf43);
+    /// [`RED_ACCESSIBLE`] a step lighter (20 % toward white): error text on
+    /// the popover level (`#3a3a3c`), where the accessible red is 3.9:1.
+    pub const RED_ACCESSIBLE_RAISED: Color32 = hex(0xff8285);
+    /// `systemRed`, increased contrast, light appearance: a red that white
+    /// text reads on (4.6:1).
+    pub const RED_FILL: Color32 = hex(0xe9152d);
+}
+
+/// Colour roles (Carbon's role names, Apple's dark-mode values).
 ///
-/// Surfaces: the canvas and the tab pages sit on [`BACKGROUND`](color::BACKGROUND); docks,
-/// toolbars, the status bar and cards on [`LAYER_01`](color::LAYER_01); floating surfaces
-/// (menus, popovers, tooltips, dialogs) on [`LAYER_02`](color::LAYER_02), which is g90's
-/// `layer-01`: "g100 for the app, g90 for what floats above it".
+/// Surfaces climb in lightness with elevation, as iOS's dark mode does
+/// (§ "Dimensional order" in the spec; [`elevation`] has the stack):
+/// the canvas and the tab pages are the content plane, [`BACKGROUND`](color::BACKGROUND) (`systemBackground`);
+/// the docked tool windows, toolbar and status bar sit one level up on [`LAYER_01`](color::LAYER_01)
+/// (`secondarySystemBackground`); floating canvas controls and modal dialogs on
+/// [`LAYER_02`](color::LAYER_02) (`tertiarySystemBackground`, = the elevated
+/// `secondarySystemBackground` a presented sheet takes); menus, popovers, combo
+/// lists and tooltips on [`LAYER_03`](color::LAYER_03) (the elevated `tertiarySystemBackground`).
+/// Controls on any of them are translucent fills, so they read the same on each.
 pub mod color {
-    use super::{Color32, accent, carbon::*, hex, rgba};
+    use super::{Color32, accent, carbon::*, hex, ios, rgba};
 
     /// No paint (a ghost control at rest).
     pub const TRANSPARENT: Color32 = Color32::TRANSPARENT;
@@ -116,104 +199,148 @@ pub mod color {
     /// painter is given" (a galley laid out once, drawn in a state's role).
     pub const UNSET: Color32 = Color32::PLACEHOLDER;
 
-    // ── surfaces ──
-    pub const BACKGROUND: Color32 = GRAY_100;
-    pub const BACKGROUND_HOVER: Color32 = rgba(141, 141, 141, 0.16);
-    pub const BACKGROUND_ACTIVE: Color32 = rgba(141, 141, 141, 0.40);
-    pub const LAYER_01: Color32 = GRAY_90;
-    pub const LAYER_02: Color32 = GRAY_80;
-    pub const LAYER_03: Color32 = GRAY_70;
-    pub const LAYER_HOVER_01: Color32 = GRAY_90_HOVER;
-    pub const LAYER_HOVER_02: Color32 = GRAY_80_HOVER;
-    pub const LAYER_ACTIVE_01: Color32 = GRAY_70;
-    pub const LAYER_ACTIVE_02: Color32 = GRAY_60;
-    /// A field on [`BACKGROUND`] or [`LAYER_01`]: inset, one step below the
-    /// layer it sits on, so a field never reads as a button.  (OpenFLUME:
-    /// Carbon's fields are one step above; see the spec.)
-    pub const FIELD: Color32 = GRAY_100;
-    pub const FIELD_HOVER: Color32 = GRAY_90;
+    // ── surfaces (strictly lighter with each level; tests/design_tokens.rs) ──
+    /// Level 0, the content plane: the canvas, tab pages, plot areas.
+    pub const BACKGROUND: Color32 = ios::SYSTEM_BACKGROUND;
+    /// A ghost control hovered, on any level.
+    pub const BACKGROUND_HOVER: Color32 = ios::QUATERNARY_SYSTEM_FILL;
+    /// A ghost control pressed, on any level.
+    pub const BACKGROUND_ACTIVE: Color32 = ios::TERTIARY_SYSTEM_FILL;
+    /// Level 1: docked tool windows, the toolbar, editor tabs, the status bar,
+    /// cards on a page.
+    pub const LAYER_01: Color32 = ios::SECONDARY_SYSTEM_BACKGROUND;
+    /// Level 2: floating canvas controls, modal dialogs, the command palette.
+    pub const LAYER_02: Color32 = ios::TERTIARY_SYSTEM_BACKGROUND;
+    /// Level 3: menus, popovers, combo lists, tooltips, toasts.
+    pub const LAYER_03: Color32 = ios::TERTIARY_SYSTEM_BACKGROUND_ELEVATED;
+    /// The surfaces in elevation order.
+    pub const SURFACES: [(&str, Color32); 4] = [
+        ("background", BACKGROUND),
+        ("layer-01", LAYER_01),
+        ("layer-02", LAYER_02),
+        ("layer-03", LAYER_03),
+    ];
+    /// A row hovered (outline, parts, tables, menus), on any level.
+    pub const LAYER_HOVER_01: Color32 = ios::QUATERNARY_SYSTEM_FILL;
+    pub const LAYER_HOVER_02: Color32 = ios::QUATERNARY_SYSTEM_FILL;
+    pub const LAYER_ACTIVE_01: Color32 = ios::TERTIARY_SYSTEM_FILL;
+    pub const LAYER_ACTIVE_02: Color32 = ios::TERTIARY_SYSTEM_FILL;
+    /// A text field, select or checkbox box: a sunken fill
+    /// (`tertiarySystemFill`, iOS's field fill) with an inner top shadow
+    /// (`ui::surface`), no resting edge.
+    pub const FIELD: Color32 = ios::TERTIARY_SYSTEM_FILL;
+    pub const FIELD_HOVER: Color32 = ios::SECONDARY_SYSTEM_FILL;
+    /// A field on the floating and modal levels (`#2c2c2e`): the field fill
+    /// a step fainter than `quaternarySystemFill` (15 %, which is not a row
+    /// hover's 18 %), so a unit inside it stays ≥ 4.5:1 (4.4:1 with the
+    /// docked step).  Hovered: 17 %.
+    pub const FIELD_RAISED: Color32 = rgba(118, 118, 128, 0.15);
+    pub const FIELD_RAISED_HOVER: Color32 = rgba(118, 118, 128, 0.17);
+    /// The scrim behind a modal dialog.
     pub const OVERLAY: Color32 = rgba(0, 0, 0, 0.6);
 
-    // ── borders ──
-    /// Dividers on [`BACKGROUND`] (`border-subtle-00`).
-    pub const BORDER_SUBTLE_00: Color32 = GRAY_80;
-    /// Dividers on [`LAYER_01`] and [`LAYER_02`] (`border-subtle-01`).
-    pub const BORDER_SUBTLE_01: Color32 = GRAY_70;
-    /// The edge of a field, checkbox or select (`border-strong-01`, ≥ 3:1 on
-    /// [`LAYER_01`]).
-    pub const BORDER_STRONG_01: Color32 = GRAY_60;
-    /// The edge of a control on [`LAYER_02`] or hovered (`border-strong-02`).
-    pub const BORDER_STRONG_02: Color32 = GRAY_50;
+    // ── separators and edges ──
+    /// A hairline where iOS would draw one (between list sections, above a
+    /// menu's destructive group, under a section header): `separator`.
+    pub const BORDER_SUBTLE_00: Color32 = ios::SEPARATOR;
+    pub const BORDER_SUBTLE_01: Color32 = ios::SEPARATOR;
+    /// The edge of a checkbox box or radio ring, the one control without a
+    /// fill to show it (`systemGray`, ≥ 3:1 on every level).
+    pub const BORDER_STRONG_01: Color32 = ios::SYSTEM_GRAY;
+    /// That edge hovered (`systemGray`, increased contrast).
+    pub const BORDER_STRONG_02: Color32 = ios::SYSTEM_GRAY_ACCESSIBLE;
     pub const BORDER_INTERACTIVE: Color32 = accent::A50;
-    pub const BORDER_DISABLED: Color32 = rgba(141, 141, 141, 0.5);
+    pub const BORDER_DISABLED: Color32 = ios::TERTIARY_LABEL;
 
-    // ── text ──
-    pub const TEXT_PRIMARY: Color32 = GRAY_10;
-    pub const TEXT_SECONDARY: Color32 = GRAY_30;
-    /// Helper text, captions, units, weak labels (`text-helper`).
-    pub const TEXT_HELPER: Color32 = GRAY_40;
-    pub const TEXT_PLACEHOLDER: Color32 = rgba(244, 244, 244, 0.4);
-    pub const TEXT_DISABLED: Color32 = rgba(244, 244, 244, 0.25);
-    pub const TEXT_ON_COLOR: Color32 = WHITE;
-    pub const TEXT_INVERSE: Color32 = GRAY_100;
-    /// Error text (`text-error`, red 40).
-    pub const TEXT_ERROR: Color32 = hex(0xff8389);
+    // ── text (labels) ──
+    /// Body text, values, titles (`label`).
+    pub const TEXT_PRIMARY: Color32 = ios::LABEL;
+    /// Field labels, inactive tabs, secondary content (`secondaryLabel`).
+    pub const TEXT_SECONDARY: Color32 = ios::SECONDARY_LABEL;
+    /// Helper text, captions, units (`secondaryLabel`: iOS has no level
+    /// between it and the 2.3:1 `tertiaryLabel`; helper text is set a size
+    /// smaller instead).
+    pub const TEXT_HELPER: Color32 = ios::SECONDARY_LABEL;
+    pub const TEXT_PLACEHOLDER: Color32 = ios::PLACEHOLDER_TEXT;
+    /// Disabled and no-effect content: a label level down (`tertiaryLabel`).
+    pub const TEXT_DISABLED: Color32 = ios::TERTIARY_LABEL;
+    pub const TEXT_ON_COLOR: Color32 = ios::LABEL;
+    pub const TEXT_INVERSE: Color32 = ios::SYSTEM_BACKGROUND;
+    /// Error text (`systemRed`, increased contrast: the default red is
+    /// 4.1:1 on the floating level).
+    pub const TEXT_ERROR: Color32 = ios::RED_ACCESSIBLE;
     pub const LINK_PRIMARY: Color32 = accent::A40;
     pub const LINK_PRIMARY_HOVER: Color32 = accent::A30;
 
     // ── icons ──
-    pub const ICON_PRIMARY: Color32 = GRAY_10;
-    pub const ICON_SECONDARY: Color32 = GRAY_30;
-    pub const ICON_DISABLED: Color32 = rgba(244, 244, 244, 0.25);
+    pub const ICON_PRIMARY: Color32 = ios::LABEL;
+    pub const ICON_SECONDARY: Color32 = ios::SECONDARY_LABEL;
+    pub const ICON_DISABLED: Color32 = ios::TERTIARY_LABEL;
 
-    // ── interaction (OpenFLUME accent in place of Carbon blue) ──
+    // ── interaction (the OpenFLUME accent) ──
     /// Checked / on states, slider fills, the selected tab's indicator.
     pub const INTERACTIVE: Color32 = accent::A50;
-    /// The keyboard focus ring and a focused field's border (Carbon g100 uses
-    /// white; ours is the accent, ≥ 6.8:1 on every surface).
-    pub const FOCUS: Color32 = accent::A30;
-    pub const FOCUS_INSET: Color32 = GRAY_100;
-    /// Selected rows and chips, text selection.
-    pub const HIGHLIGHT: Color32 = accent::A80;
+    /// The keyboard focus ring and a focused field's edge (≥ 8.6:1 on every
+    /// level, 5.9:1 on [`HIGHLIGHT`]).
+    pub const FOCUS: Color32 = accent::A20;
+    pub const FOCUS_INSET: Color32 = ios::SYSTEM_BACKGROUND;
+    /// Selected rows and chips, text selection (accent 70: visible on every
+    /// level, where accent 80 vanished into the menu level).
+    pub const HIGHLIGHT: Color32 = accent::A70;
     /// Text and icons on [`HIGHLIGHT`] (egui draws a selected label in the
-    /// selection stroke's colour, which is also the focused field's border,
-    /// hence the same step as [`FOCUS`]).
-    pub const TEXT_ON_HIGHLIGHT: Color32 = accent::A30;
+    /// selection stroke's colour, which is also the focused field's edge,
+    /// hence the same step as [`FOCUS`]; 5.9:1).
+    pub const TEXT_ON_HIGHLIGHT: Color32 = accent::A20;
     /// The canvas's selection and pending-connect halo.
     pub const SELECTION: Color32 = accent::A40;
 
-    // ── buttons (Carbon component tokens) ──
+    // ── buttons ──
+    /// The one primary action (Run): the logo blue, white text 4.6:1.
     pub const BUTTON_PRIMARY: Color32 = accent::A60;
     pub const BUTTON_PRIMARY_HOVER: Color32 = accent::A60_HOVER;
     pub const BUTTON_PRIMARY_ACTIVE: Color32 = accent::A80;
-    /// Secondary buttons are a raised layer (OpenFLUME: Carbon's gray 60 is
-    /// too heavy at editor density, so secondary is `layer-02` + a border).
-    pub const BUTTON_SECONDARY: Color32 = GRAY_80;
-    pub const BUTTON_SECONDARY_HOVER: Color32 = GRAY_80_HOVER;
-    pub const BUTTON_SECONDARY_ACTIVE: Color32 = GRAY_70;
-    pub const BUTTON_DANGER: Color32 = hex(0xda1e28);
-    pub const BUTTON_DANGER_HOVER: Color32 = hex(0xb81921);
-    pub const BUTTON_DANGER_ACTIVE: Color32 = hex(0x750e13);
-    /// Danger ghost text (`button-danger-secondary`).
-    pub const BUTTON_DANGER_TEXT: Color32 = hex(0xfa4d56);
-    pub const BUTTON_DISABLED: Color32 = rgba(141, 141, 141, 0.3);
+    /// Secondary buttons are fills, not outlines (iOS's gray button:
+    /// `secondarySystemFill`, hovered `systemFill`, pressed `systemGray3`).
+    pub const BUTTON_SECONDARY: Color32 = ios::SECONDARY_SYSTEM_FILL;
+    pub const BUTTON_SECONDARY_HOVER: Color32 = ios::SYSTEM_FILL;
+    pub const BUTTON_SECONDARY_ACTIVE: Color32 = ios::SYSTEM_GRAY_3;
+    /// A destructive button in a dialog: white on `systemRed` is 3.4:1, so
+    /// the fill is Apple's increased-contrast (light) red, 4.6:1; hover and
+    /// press darken it (15 %, 35 % black over it).
+    pub const BUTTON_DANGER: Color32 = ios::RED_FILL;
+    pub const BUTTON_DANGER_HOVER: Color32 = hex(0xc61226);
+    pub const BUTTON_DANGER_ACTIVE: Color32 = hex(0x970e1d);
+    /// Danger ghost text (an inline or menu "Delete").
+    pub const BUTTON_DANGER_TEXT: Color32 = ios::RED_ACCESSIBLE;
+    pub const BUTTON_DISABLED: Color32 = ios::QUATERNARY_SYSTEM_FILL;
 
     // ── support (status) ──
-    pub const SUPPORT_ERROR: Color32 = hex(0xfa4d56);
-    pub const SUPPORT_SUCCESS: Color32 = hex(0x42be65);
-    pub const SUPPORT_WARNING: Color32 = hex(0xf1c21b);
-    pub const SUPPORT_CAUTION: Color32 = ORANGE_40;
+    pub const SUPPORT_ERROR: Color32 = ios::RED;
+    pub const SUPPORT_SUCCESS: Color32 = ios::GREEN;
+    pub const SUPPORT_WARNING: Color32 = ios::YELLOW;
+    pub const SUPPORT_CAUTION: Color32 = ios::ORANGE;
+    /// Info is the accent (`systemBlue` would be a second, competing blue).
     pub const SUPPORT_INFO: Color32 = accent::A50;
 
-    // ── tags (Carbon tag tokens; blue → accent) ──
-    pub const TAG_GRAY_BG: Color32 = GRAY_70;
-    pub const TAG_GRAY_TEXT: Color32 = GRAY_10;
+    // ── tags: tinted fills, as iOS's tinted buttons ──
+    pub const TAG_GRAY_BG: Color32 = ios::SYSTEM_FILL;
+    pub const TAG_GRAY_TEXT: Color32 = ios::LABEL;
     pub const TAG_ACCENT_BG: Color32 = accent::A70;
     pub const TAG_ACCENT_TEXT: Color32 = accent::A10;
-    pub const TAG_GREEN_BG: Color32 = hex(0x0e6027);
-    pub const TAG_GREEN_TEXT: Color32 = hex(0xa7f0ba);
-    pub const TAG_RED_BG: Color32 = hex(0xa2191f);
-    pub const TAG_RED_TEXT: Color32 = hex(0xffd7d9);
+    pub const TAG_GREEN_BG: Color32 = rgba(48, 209, 88, 0.16);
+    pub const TAG_GREEN_TEXT: Color32 = ios::GREEN_ACCESSIBLE;
+    pub const TAG_RED_BG: Color32 = rgba(255, 66, 69, 0.16);
+    pub const TAG_RED_TEXT: Color32 = ios::RED_ACCESSIBLE;
+
+    // ── plots: the grid recedes, the series and the cursor carry the plot ──
+    /// Labelled grid lines (`separator`).
+    pub const PLOT_GRID_MAJOR: Color32 = ios::SEPARATOR;
+    /// The lines between them (`separator` at half its alpha).
+    pub const PLOT_GRID_MINOR: Color32 = rgba(84, 84, 88, 0.3);
+    /// Tick labels and axis titles (`secondaryLabel`).
+    pub const PLOT_AXIS_LABEL: Color32 = ios::SECONDARY_LABEL;
+    /// The time cursor: the accent, at the focus stroke's width.
+    pub const PLOT_CURSOR: Color32 = accent::A40;
 
     // ── the diagram (OpenFLUME): hue says which NETWORK, never a magnitude ──
     pub const DIAGRAM_FLUID: Color32 = TEAL_50;
@@ -223,20 +350,21 @@ pub mod color {
     pub const DIAGRAM_AMBIENT: Color32 = ORANGE_70;
     pub const DIAGRAM_CONDUCTOR: Color32 = ORANGE_30;
     pub const DIAGRAM_RADIATION: Color32 = ORANGE_40;
-    pub const DIAGRAM_OUTLINE: Color32 = GRAY_100;
-    pub const DIAGRAM_GHOST: Color32 = GRAY_50;
-    pub const DIAGRAM_GROUP_FILL: Color32 = GRAY_90;
-    pub const DIAGRAM_GROUP_LINE: Color32 = GRAY_60;
-    pub const DIAGRAM_GRID_MINOR: Color32 = GRAY_90;
-    pub const DIAGRAM_GRID_MAJOR: Color32 = GRAY_80;
+    /// The knock-out ring around glyphs: the canvas's own colour.
+    pub const DIAGRAM_OUTLINE: Color32 = BACKGROUND;
+    pub const DIAGRAM_GHOST: Color32 = ios::SYSTEM_GRAY;
+    pub const DIAGRAM_GROUP_FILL: Color32 = ios::SYSTEM_GRAY_6;
+    pub const DIAGRAM_GROUP_LINE: Color32 = ios::SYSTEM_GRAY_2;
+    pub const DIAGRAM_GRID_MINOR: Color32 = ios::SYSTEM_GRAY_6;
+    pub const DIAGRAM_GRID_MAJOR: Color32 = ios::SYSTEM_GRAY_5;
     /// The 3D ground grid's major lines, a step brighter (it fades with depth).
-    pub const DIAGRAM_GRID_MAJOR_3D: Color32 = GRAY_70;
+    pub const DIAGRAM_GRID_MAJOR_3D: Color32 = ios::SYSTEM_GRAY_4;
     /// The 3D view's axis triad and ground axes: X red, Y green, Z blue,
-    /// the CAD convention every 3D tool shares (Carbon red 50, green 40,
-    /// blue 50; their letters are [`TEXT_INVERSE`]).
-    pub const DIAGRAM_AXIS_X: Color32 = hex(0xfa4d56);
-    pub const DIAGRAM_AXIS_Y: Color32 = hex(0x42be65);
-    pub const DIAGRAM_AXIS_Z: Color32 = hex(0x4589ff);
+    /// the CAD convention every 3D tool shares (`systemRed`, `systemGreen`,
+    /// `systemBlue`; their letters are [`TEXT_INVERSE`]).
+    pub const DIAGRAM_AXIS_X: Color32 = ios::RED;
+    pub const DIAGRAM_AXIS_Y: Color32 = ios::GREEN;
+    pub const DIAGRAM_AXIS_Z: Color32 = ios::BLUE;
     pub const NOTE_PAPER: Color32 = WARM_GRAY_90;
     pub const NOTE_LINE: Color32 = WARM_GRAY_80;
     pub const NOTE_EDGE: Color32 = WARM_GRAY_50;
@@ -247,13 +375,13 @@ pub mod color {
     }
 }
 
-/// Type styles: Carbon's productive set in IBM Plex Sans and Plex Mono,
-/// Carbon's own typeface.  Four sizes in all (12, 13, 16, 20 px), nothing
-/// below 12.  OpenFLUME sets the 14 px Carbon styles (body, heading-01,
-/// code-02) at 13 px: Plex's x-height is 0.516 em, so 13 px Plex (6.7 px)
-/// sets as large as the 13 px Inter / SF / Segoe UI of the IDEs the editor is
-/// calibrated against (6.6–7.1 px), where 14 px (7.2 px) read a size too big
-/// beside the 12 px labels (see the spec).
+/// Type styles: Carbon's productive set, drawn in the platform's UI font
+/// (SF Pro, Segoe UI, the fontconfig match; the bundled Inter on the web;
+/// `ui::fonts`).  Four sizes in all (12, 13, 16, 20 px), nothing below 12.
+/// The 14 px Carbon styles (body, heading-01, code-02) are set at 13 px,
+/// the macOS and Windows UI body size and the IDEs' (see the spec).  No
+/// letter spacing: Carbon's tracking was for Plex, and the system faces
+/// are spaced for their sizes (SF Pro's Text optical size).
 pub mod font {
     use super::{FontFamily, FontId, RichText};
 
@@ -300,11 +428,24 @@ pub mod font {
                 .extra_letter_spacing(self.letter_spacing)
         }
 
+        /// `text` as a paragraph that may wrap: [`Self::rich`] with Carbon's
+        /// line height, so wrapped help does not set at the face's tighter
+        /// line box (Inter's and SF's are 1.18–1.21 em).
+        pub fn paragraph(&self, text: impl Into<String>) -> RichText {
+            self.rich(text).line_height(Some(self.line_height))
+        }
+
         /// The height of one line of this style in egui (the font's own
-        /// ascent + descent: 1.3 em for Plex), which the control heights
-        /// centre.
+        /// ascent − descent + line gap: 1.21 em for the bundled Inter), which
+        /// the control heights centre.
         pub fn row_height(&self) -> f32 {
-            self.size * super::size::FONT_ROW_EM
+            self.row_height_em(super::size::FONT_ROW_EM)
+        }
+
+        /// [`Self::row_height`] for a face whose line box is `line_em` em
+        /// (the system font's, measured when it is loaded).
+        pub fn row_height_em(&self, line_em: f32) -> f32 {
+            self.size * line_em
         }
     }
 
@@ -316,7 +457,7 @@ pub mod font {
         line_height: 16.0,
         weight: Weight::Regular,
         mono: false,
-        letter_spacing: 0.32,
+        letter_spacing: 0.0,
     };
     /// Helper and error text under a field (`helper-text-01`), in
     /// `TEXT_HELPER` / `TEXT_ERROR`.
@@ -334,7 +475,7 @@ pub mod font {
         line_height: 18.0,
         weight: Weight::Regular,
         mono: false,
-        letter_spacing: 0.16,
+        letter_spacing: 0.0,
     };
     /// Tool-window titles, section headers, emphasised body
     /// (`heading-compact-01`).
@@ -365,9 +506,10 @@ pub mod font {
         letter_spacing: 0.0,
     };
     /// Code, formulas, the model text and identifiers (`code-02`, at 13 px
-    /// like [`BODY`]).  Not for numbers: Plex Sans's figures are already
-    /// tabular, and Plex Mono's zero is dotted, which reads as a symbol in an
-    /// engineering UI, so values and columns use the proportional styles.
+    /// like [`BODY`]).  Not for numbers: the sans faces' figures are made
+    /// tabular when they are loaded (`ui::fonts`), and the system mono faces
+    /// slash their zero (SF Mono, Menlo, Consolas), which reads as Ø beside
+    /// engineering units, so values and columns use the proportional styles.
     pub const MONO: TypeStyle = TypeStyle {
         name: "mono",
         carbon: "code-02",
@@ -461,8 +603,9 @@ pub mod size {
     pub const ICON: f32 = 16.0;
     /// The box of a checkbox / radio and the select chevron's cell.
     pub const INDICATOR: f32 = 14.0;
-    /// IBM Plex's line box (hhea ascent 1025 + descent 275 per 1000 em).
-    pub const FONT_ROW_EM: f32 = 1.3;
+    /// The bundled Inter's line box (ascender 1984 + descender 494 per
+    /// 2048 em); a system face reports its own (`ui::fonts::line_em`).
+    pub const FONT_ROW_EM: f32 = crate::ui::fonts::BUNDLED_LINE_EM;
     /// The tallest a select's or menu's list grows before it scrolls.
     pub const MENU_MAX_HEIGHT: f32 = 320.0;
     /// A readable form column on wide windows.
@@ -472,6 +615,12 @@ pub mod size {
     /// The label column of the inspector's property sheet (the spec's
     /// 96–128 px: a dock of 240–560 px keeps room for its editors).
     pub const INSPECTOR_LABEL_WIDTH: f32 = 128.0;
+    /// The number cell of a read-only value (`components::value`): ten
+    /// tabular figures at 13 px, so a column of values lines up.
+    pub const VALUE_NUMBER_WIDTH: f32 = 96.0;
+    /// The room a value keeps for its unit when the dock is narrow
+    /// (`kJ/(kg·K)` at 13 px).
+    pub const VALUE_UNIT_WIDTH: f32 = 64.0;
     /// Selects and text controls in a form.
     pub const FORM_CONTROL_WIDTH: f32 = 192.0;
     /// Number fields in a form.
@@ -502,16 +651,145 @@ pub mod stroke {
     }
 }
 
-/// Elevation.  Carbon's dark themes separate layers by lightness, not shadow;
-/// floating surfaces get one soft shadow (Carbon's `0 2px 6px rgba(0,0,0,.3)`).
+/// Elevation: the dimensional order of the editor's surfaces (the spec's
+/// § "Dimensional order").  Six levels, each a fill (iOS's dark mode makes
+/// what is higher lighter), an edge light and a shadow:
+///
+/// | Level | What | Fill | Rim / top light | Shadow |
+/// | --- | --- | --- | --- | --- |
+/// | 0 `Base` | canvas, tab pages | `BACKGROUND` | | |
+/// | 1 `Docked` | tool windows, toolbar, tabs, status bar, cards | `LAYER_01` | top 6 % | |
+/// | 2 `Floating` | canvas header chips, selection bar, view cluster, map, legend | `LAYER_02` | 6 % / +10 % | 0 2 6, 40 % |
+/// | 3 `Modal` | dialogs, command palette, tool windows that float (+ scrim) | `LAYER_02` | 6 % / +10 % | 0 4 12, 45 % |
+/// | 4 `Popover` | menus, popovers, combo lists, the colour-range editor | `LAYER_03` | 8 % / +14 % | 0 6 16, 50 % |
+/// | 5 `Tooltip` | tooltips, toasts | `LAYER_03` | 8 % / +14 % | as 4 (egui draws both with `popup_shadow`) |
+///
+/// The light is white at those alphas: a 1 px rim inside the edge (the
+/// frame's stroke) and a brighter 1 px line along the top, light from
+/// above.  Sunken surfaces (fields) get a 1 px inner shadow along the top
+/// instead.  `ui::surface` paints both.
 pub mod elevation {
-    use super::{Shadow, rgba};
+    use super::{Color32, Shadow, color, rgba};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum Level {
+        Base,
+        Docked,
+        Floating,
+        Modal,
+        Popover,
+        Tooltip,
+    }
+
+    impl Level {
+        pub const ALL: [Level; 6] = [
+            Level::Base,
+            Level::Docked,
+            Level::Floating,
+            Level::Modal,
+            Level::Popover,
+            Level::Tooltip,
+        ];
+
+        pub const fn name(self) -> &'static str {
+            match self {
+                Level::Base => "0 base",
+                Level::Docked => "1 docked",
+                Level::Floating => "2 floating",
+                Level::Modal => "3 modal",
+                Level::Popover => "4 popover",
+                Level::Tooltip => "5 tooltip",
+            }
+        }
+
+        pub const fn fill(self) -> Color32 {
+            match self {
+                Level::Base => color::BACKGROUND,
+                Level::Docked => color::LAYER_01,
+                Level::Floating | Level::Modal => color::LAYER_02,
+                Level::Popover | Level::Tooltip => color::LAYER_03,
+            }
+        }
+
+        /// The 1 px rim inside the edge (none for the plane and the docks,
+        /// which meet their neighbours edge to edge).
+        pub const fn rim(self) -> Color32 {
+            match self {
+                Level::Base | Level::Docked => Color32::TRANSPARENT,
+                Level::Floating | Level::Modal => RIM_2,
+                Level::Popover | Level::Tooltip => RIM_3,
+            }
+        }
+
+        /// The extra light along the top edge.
+        pub const fn top_light(self) -> Color32 {
+            match self {
+                Level::Base => Color32::TRANSPARENT,
+                Level::Docked => TOP_1,
+                Level::Floating | Level::Modal => TOP_2,
+                Level::Popover | Level::Tooltip => TOP_3,
+            }
+        }
+
+        /// Error and destructive text on this level: the accessible red,
+        /// a step lighter from the popover level up (`tests/design_tokens.rs`
+        /// holds every step to 4.5:1 on its level).
+        pub const fn error_text(self) -> Color32 {
+            match self {
+                Level::Popover | Level::Tooltip => super::ios::RED_ACCESSIBLE_RAISED,
+                _ => color::TEXT_ERROR,
+            }
+        }
+
+        /// A field's fill on this level, at rest and hovered.
+        pub const fn field(self) -> (Color32, Color32) {
+            match self {
+                Level::Base | Level::Docked => (color::FIELD, color::FIELD_HOVER),
+                Level::Floating | Level::Modal => (color::FIELD_RAISED, color::FIELD_RAISED_HOVER),
+                // On the lightest level a translucent fill cannot keep a
+                // unit readable: the field is the level below, opaque (a
+                // sunken well, as a menu's search field).
+                Level::Popover | Level::Tooltip => (color::LAYER_02, color::LAYER_02),
+            }
+        }
+
+        pub const fn shadow(self) -> Shadow {
+            match self {
+                Level::Base | Level::Docked => Shadow::NONE,
+                Level::Floating => FLOATING,
+                Level::Modal => MODAL,
+                Level::Popover | Level::Tooltip => POPOVER,
+            }
+        }
+    }
+
+    pub const TOP_1: Color32 = rgba(255, 255, 255, 0.06);
+    pub const RIM_2: Color32 = rgba(255, 255, 255, 0.06);
+    pub const TOP_2: Color32 = rgba(255, 255, 255, 0.10);
+    pub const RIM_3: Color32 = rgba(255, 255, 255, 0.08);
+    pub const TOP_3: Color32 = rgba(255, 255, 255, 0.14);
+    /// A sunken surface's inner shadow: a 1 px line along its top inside
+    /// edge, then a fainter one below it.
+    pub const INSET: Color32 = rgba(0, 0, 0, 0.45);
+    pub const INSET_SOFT: Color32 = rgba(0, 0, 0, 0.18);
 
     pub const FLOATING: Shadow = Shadow {
         offset: [0, 2],
         blur: 6,
         spread: 0,
-        color: rgba(0, 0, 0, 0.3),
+        color: rgba(0, 0, 0, 0.40),
+    };
+    pub const MODAL: Shadow = Shadow {
+        offset: [0, 4],
+        blur: 12,
+        spread: 0,
+        color: rgba(0, 0, 0, 0.45),
+    };
+    pub const POPOVER: Shadow = Shadow {
+        offset: [0, 6],
+        blur: 16,
+        spread: 0,
+        color: rgba(0, 0, 0, 0.50),
     };
     pub const NONE: Shadow = Shadow::NONE;
 }

@@ -218,6 +218,7 @@ pub fn advanced<R>(
         Align::Center,
     );
     let out = egui::CollapsingHeader::new(job)
+        .icon(super::components::disclosure_icon)
         .id_salt(id_salt)
         .default_open(default_open)
         .show_unindented(ui, |ui| {
@@ -474,12 +475,14 @@ impl<'a> Row<'a> {
                 .find(|(v, _)| v == current)
                 .map_or("—", |(_, l)| *l);
             let mut out = None;
-            let r = egui::ComboBox::from_id_salt(id)
-                .selected_text(shown)
-                .width(theme::FORM_CONTROL_WIDTH)
-                .truncate()
-                .icon(components::caret_icon)
-                .show_ui(ui, |ui| {
+            let r = crate::ui::components::combo(
+                ui,
+                egui::ComboBox::from_id_salt(id)
+                    .selected_text(shown)
+                    .width(theme::FORM_CONTROL_WIDTH)
+                    .truncate()
+                    .icon(components::caret_icon),
+                |ui| {
                     for (value, text) in options {
                         if ui.selectable_label(value == current, *text).clicked()
                             && value != current
@@ -487,7 +490,8 @@ impl<'a> Row<'a> {
                             out = Some(value.clone());
                         }
                     }
-                });
+                },
+            );
             if let Some(l) = label {
                 let _ = r.response.labelled_by(l);
             }
@@ -661,6 +665,22 @@ pub fn number_error(ui: &Ui, id: Id) -> Option<String> {
 ///
 /// Returns `Some(Some(si))` / `Some(None)` (cleared) for an accepted commit.
 pub fn number_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<Option<f64>> {
+    number_input_in(ui, id, n, width, Align::LEFT)
+}
+
+/// [`number_input`] in a table column: right-aligned, so the column lines
+/// up (the numeric-column rule).
+pub fn number_cell_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<Option<f64>> {
+    number_input_in(ui, id, n, width, Align::RIGHT)
+}
+
+fn number_input_in(
+    ui: &mut Ui,
+    id: Id,
+    n: &Number<'_>,
+    width: f32,
+    align: Align,
+) -> Option<Option<f64>> {
     let model = n.model_text();
     let buf_id = id.with("buf");
     let mut draft: Option<Draft> = ui
@@ -682,6 +702,7 @@ pub fn number_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<O
             .desired_width(width)
             .min_size(vec2(width, size::CONTROL_XS))
             .vertical_align(Align::Center)
+            .horizontal_align(align)
             .hint_text(n.placeholder),
     );
     let mut out = None;

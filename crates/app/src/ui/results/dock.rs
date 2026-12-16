@@ -26,7 +26,7 @@ use crate::state::workspace::AppTab;
 use crate::ui::components as c;
 use crate::ui::icons::{Icon, icon_button, icon_text_button, relabel};
 use crate::ui::theme;
-use crate::ui::tokens::{color, font, size, space};
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
 /// Below this central height the dock only ever shows its strip: the canvas
 /// must keep room to be usable.
@@ -418,9 +418,10 @@ fn compact_table(
                 r.scroll_to_me(None);
             }
             ui.painter()
-                .rect_filled(rect, 2.0, theme::with_alpha(theme::ACCENT, 70));
+                .rect_filled(rect, radius::CONTROL, color::HIGHLIGHT);
         } else if r.hovered() {
-            ui.painter().rect_filled(rect, 2.0, theme::BG_3);
+            ui.painter()
+                .rect_filled(rect, radius::CONTROL, color::LAYER_HOVER_01);
         }
         for (k, &ci) in shown.iter().enumerate() {
             let (x, w) = col_x(k);
@@ -452,7 +453,15 @@ fn compact_table(
         ROW_HEIGHT,
     );
     let rect = header_slot.translate(egui::vec2(0.0, top - header_slot.top()));
-    ui.painter().rect_filled(rect, 2.0, theme::BG_2);
+    // Pinned or not, the header is the dock's own surface (opaque, so rows
+    // scroll under it) with a separator under it, as an iOS list header.
+    ui.painter()
+        .rect_filled(rect, radius::NONE, color::LAYER_01);
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - stroke::BORDER / 2.0,
+        stroke::border(color::BORDER_SUBTLE_01),
+    );
     for (k, &ci) in shown.iter().enumerate() {
         let (x, w) = col_x(k);
         let cell =

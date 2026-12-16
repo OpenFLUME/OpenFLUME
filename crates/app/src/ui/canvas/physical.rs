@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Align2, Area, Color32, Frame, Id, Order, Pos2, Rect, RichText, Ui, vec2};
+use egui::{Align2, Area, Color32, Id, Order, Pos2, Rect, RichText, Ui, vec2};
 use openflume_core::schema::NetworkConfig;
 
 use crate::state::ground_grid::{GroundFrame, ground_frame};
@@ -149,52 +149,54 @@ pub fn controls(ui: &mut Ui, rect: Rect, camera: Camera3D) -> Option<ViewPreset>
         .pivot(Align2::LEFT_BOTTOM)
         .fixed_pos(rect.left_bottom() + vec2(8.0, -48.0))
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    triad(ui, camera);
-                    ui.vertical(|ui| {
-                        // Iso, then the axis views in opposite pairs: one
-                        // click to any of the six sides.
-                        let mut chip = |ui: &mut Ui, preset: ViewPreset| {
-                            if ui
-                                .selectable_label(active == Some(preset), preset.label())
-                                .on_hover_text(preset.description())
-                                .clicked()
-                            {
-                                picked = Some(preset);
-                            }
-                        };
-                        egui::Grid::new("canvas-3d-presets")
-                            .num_columns(1 + VIEW_PRESET_PAIRS.len())
-                            .show(ui, |ui| {
-                                chip(ui, ViewPreset::Iso);
-                                for (a, _) in VIEW_PRESET_PAIRS {
-                                    chip(ui, a);
+            crate::ui::surface::floating(ui.style())
+                .inner_margin(6.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        triad(ui, camera);
+                        ui.vertical(|ui| {
+                            // Iso, then the axis views in opposite pairs: one
+                            // click to any of the six sides.
+                            let mut chip = |ui: &mut Ui, preset: ViewPreset| {
+                                if ui
+                                    .selectable_label(active == Some(preset), preset.label())
+                                    .on_hover_text(preset.description())
+                                    .clicked()
+                                {
+                                    picked = Some(preset);
                                 }
-                                ui.end_row();
-                                ui.label("");
-                                for (_, b) in VIEW_PRESET_PAIRS {
-                                    chip(ui, b);
-                                }
-                                ui.end_row();
-                            });
-                        ui.label(
-                            RichText::new(if is_front_camera(camera) {
-                                "Front · matches 2D".to_string()
-                            } else {
-                                camera_readout(camera)
-                            })
-                            .small()
-                            .color(theme::TEXT_2),
-                        );
-                        ui.label(
-                            RichText::new("Drag to orbit · right-drag to pan")
+                            };
+                            egui::Grid::new("canvas-3d-presets")
+                                .num_columns(1 + VIEW_PRESET_PAIRS.len())
+                                .show(ui, |ui| {
+                                    chip(ui, ViewPreset::Iso);
+                                    for (a, _) in VIEW_PRESET_PAIRS {
+                                        chip(ui, a);
+                                    }
+                                    ui.end_row();
+                                    ui.label("");
+                                    for (_, b) in VIEW_PRESET_PAIRS {
+                                        chip(ui, b);
+                                    }
+                                    ui.end_row();
+                                });
+                            ui.label(
+                                RichText::new(if is_front_camera(camera) {
+                                    "Front · matches 2D".to_string()
+                                } else {
+                                    camera_readout(camera)
+                                })
                                 .small()
-                                .color(theme::TEXT_3),
-                        );
+                                .color(theme::TEXT_2),
+                            );
+                            ui.label(
+                                RichText::new("Drag to orbit · right-drag to pan")
+                                    .small()
+                                    .color(theme::TEXT_3),
+                            );
+                        });
                     });
                 });
-            });
         });
     picked
 }

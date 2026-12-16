@@ -171,14 +171,23 @@ with its tooltip's head (`"Reset zoom: back to the full range"` is found as
 wrap-safe (no nested `Ui`), so the wrapped toolbars of the Results tab fold
 instead of overflowing.
 
-Text is **IBM Plex Sans** (Regular, SemiBold) and **IBM Plex Mono**
-(Regular), the unmodified files of the IBM Plex release, SIL OFL 1.1 with the
-Reserved Font Name "Plex" (`assets/fonts/LICENSE-plex.txt`, which must travel
-with the fonts; fetched and checksum-pinned by `assets/fonts/fetch-fonts.py`).
-Plex Sans's figures are tabular by default, so numbers use it, and Plex Mono
-is for code only. Every chain is the Plex face, the icon font,
-`theme::FALLBACK_FONTS`, then egui's Hack (▲ ● ▾), Ubuntu and emoji faces, for
-characters Plex lacks such as `ˣ`, `⋯` and (in Mono) Greek. Today the fallback list is one face,
+Text is set in **the platform's UI font**, read from the user's system at
+startup and never bundled (`ui::fonts`): SF Pro and SF Mono on macOS
+(Helvetica Neue and Menlo if absent), Segoe UI and Consolas / Cascadia Mono on
+Windows, the fontconfig `system-ui` / `sans-serif` / `monospace` matches on
+Linux (`fc-match` with a 2 s timeout, then Cantarell, Noto Sans, DejaVu Sans).
+egui draws a variable font only at its default instance and does no shaping,
+so a system face is rebuilt in memory at the Text optical size and the
+Regular / Semibold instances, with its tabular figures baked into the cmap
+and its ASCII kerning as a `kern` table (`ui::fonts::instance`). The web
+build, the headless renders and a system without a UI font use the one
+bundled face, **Inter 4.1** Regular and SemiBold (`assets/fonts/inter-*.ttf`,
+~46 KiB each: a subset with `tnum` and kerning baked in by
+`assets/fonts/fetch-fonts.py`; SIL OFL 1.1 without a Reserved Font Name,
+`assets/fonts/LICENSE-inter.txt`, which must travel with the fonts), and
+egui's Hack for code. Every chain is the primary face, the icon font, Inter,
+`theme::FALLBACK_FONTS`, then egui's Hack (▲ ● ▾), Ubuntu and emoji faces.
+Today the fallback list is one face,
 `assets/fonts/noto-sans-fallback.ttf` (~60 KiB): Noto Sans Regular, SIL OFL 1.1, whose licence is
 `assets/fonts/LICENSE-noto-sans.txt` and must travel with the font. It is
 subset to whole Unicode blocks by `assets/fonts/subset-fallback.py`.
@@ -188,11 +197,13 @@ when a shown character has no glyph.
 
 ## Design system
 
-The editor's look is IBM Carbon (g100 / g90, productive type, spacing, `sm` /
-`xs` sizes; Apache-2.0 notice in `LICENSE-Carbon`) with OpenFLUME's accent
-from the logo, IBM Plex with a 13 px body, 4 / 6 px radii, two control heights
-(32, 24) and per-quantity colour maps (`state::colormap`: magnitude,
-temperature, quality). The spec, with token tables, contrast ratios, the
+The editor's look is Apple's dark-mode system colours stacked by elevation
+(six levels, lighter as they rise, with a lit top edge and a shadow per
+level; `ui::surface`) on IBM Carbon's structure (role names, productive
+type, spacing, `sm` / `xs` sizes; Apache-2.0 notice in `LICENSE-Carbon`),
+with OpenFLUME's accent from the logo, the system UI font with a 13 px body,
+4 / 6 px radii, two control heights (32, 24) and per-quantity colour maps
+(`state::colormap`: magnitude, temperature, quality). The spec, with token tables, contrast ratios, the
 IDE calibration and component rules, is
 [`docs/dev/design-system.md`](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/design-system.md).
 The specimen opens from the palette ("Design system specimen") or with
@@ -433,7 +444,7 @@ Other deliberate differences from the TypeScript app:
 * Unit choice is per quantity from the preferences; there is no per-field unit
   select.
 * Some symbols the React UI used (`✕`, `⧉`) are drawn with the icon font;
-  text glyphs come from IBM Plex and its fallbacks (see "Icons and theme").
+  text glyphs come from the UI font and its fallbacks (see "Icons and theme").
 
 ## Custom component library (§12)
 

@@ -1,7 +1,7 @@
 //! The component library UI: the structured "New component" dialog
 //! (`ComponentEditorDialog.tsx`) and the library window.
 
-use egui::{Id, Modal, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Id, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::state::component_authoring::{
     ComponentDraft, DraftField, DraftValidation, default_draft, preview_component_source,
@@ -100,7 +100,12 @@ pub fn component_editor(
     };
     let file_name = suggested_component_file_name(&st.draft.name);
     let mut create_clicked = false;
-    let modal = Modal::new(Id::new("component-editor-dialog")).show(ctx, |ui| {
+    let modal = crate::ui::surface::modal_dialog(
+        ctx,
+        Id::new("component-editor-dialog"),
+        crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
+    )
+    .show(ctx, |ui| {
         ui.set_width(640.0);
         ui.horizontal(|ui| {
             ui.heading("New local component");
@@ -172,18 +177,20 @@ pub fn component_editor(
                 "Return heat rate in W. Leave empty to omit heat().",
             );
             ui.add_space(space::S02);
-            egui::CollapsingHeader::new("Generated source preview").show(ui, |ui| {
-                let mut preview = preview_component_source(d).unwrap_or_else(|_| {
-                    "Complete valid parameter JSON to preview the source.".into()
+            egui::CollapsingHeader::new("Generated source preview")
+                .icon(super::components::disclosure_icon)
+                .show(ui, |ui| {
+                    let mut preview = preview_component_source(d).unwrap_or_else(|_| {
+                        "Complete valid parameter JSON to preview the source.".into()
+                    });
+                    ui.add(
+                        TextEdit::multiline(&mut preview)
+                            .code_editor()
+                            .desired_rows(10)
+                            .desired_width(f32::INFINITY)
+                            .interactive(false),
+                    );
                 });
-                ui.add(
-                    TextEdit::multiline(&mut preview)
-                        .code_editor()
-                        .desired_rows(10)
-                        .desired_width(f32::INFINITY)
-                        .interactive(false),
-                );
-            });
         });
         if let Some(e) = &st.save_error {
             ui.label(RichText::new(e).color(theme::DANGER));
@@ -247,6 +254,7 @@ pub fn library_window(
 ) -> Option<LibraryAction> {
     let mut action = None;
     egui::Window::new("Component library")
+        .frame(super::theme::window_frame(ctx))
         .open(open)
         .default_width(460.0)
         .show(ctx, |ui| {

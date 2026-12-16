@@ -1,7 +1,7 @@
 //! The canvas header (Fluid and Mode chips, the next-step pill) and the
 //! empty-canvas start card.
 
-use egui::{Align2, Area, Frame, Id, Order, Rect, Ui, WidgetType, vec2};
+use egui::{Align2, Area, Id, Order, Rect, Ui, WidgetType, vec2};
 use openflume_core::schema::{FluidModelKind, FluidSpec, SolveMode};
 
 use super::CanvasRequest;
@@ -202,7 +202,7 @@ pub fn start_card(ui: &mut Ui, rect: Rect, requests: &mut Vec<CanvasRequest>) {
         .fixed_pos(rect.center())
         .constrain_to(rect)
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style())
+            crate::ui::surface::floating(ui.style())
                 .inner_margin(margin)
                 .corner_radius(radius::SURFACE)
                 .show(ui, |ui| {

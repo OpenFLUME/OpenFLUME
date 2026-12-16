@@ -15,6 +15,7 @@ use egui::{
 };
 
 use super::icons::Icon;
+use super::surface::Level;
 use super::tokens::{color, font, radius, size, space, stroke};
 
 /// The two control heights.
@@ -120,7 +121,7 @@ impl State {
     }
 }
 
-fn button_look(kind: ButtonKind, state: State) -> Look {
+fn button_look(kind: ButtonKind, state: State, level: Level) -> Look {
     let none = color::TRANSPARENT;
     if state == State::Disabled {
         let fill = match kind {
@@ -155,11 +156,7 @@ fn button_look(kind: ButtonKind, state: State) -> Look {
                 color::BUTTON_SECONDARY_HOVER,
                 color::BUTTON_SECONDARY_ACTIVE,
             ),
-            border: pick(
-                color::BORDER_STRONG_01,
-                color::BORDER_STRONG_02,
-                color::BORDER_STRONG_02,
-            ),
+            border: none,
             text: color::TEXT_PRIMARY,
         },
         ButtonKind::Ghost if state == State::Selected => Look {
@@ -187,7 +184,8 @@ fn button_look(kind: ButtonKind, state: State) -> Look {
             text: if lit {
                 color::TEXT_ON_COLOR
             } else {
-                color::BUTTON_DANGER_TEXT
+                // The red step of the surface it sits on (a menu's is lighter).
+                level.error_text()
             },
         },
     }
@@ -272,7 +270,7 @@ pub fn chip(ui: &mut Ui, selected: bool, icon: Option<Icon>, label: &str) -> Res
         if selected && state == State::Hover {
             state = State::Selected;
         }
-        let look = button_look(ButtonKind::Ghost, state);
+        let look = button_look(ButtonKind::Ghost, state, super::surface::level_of(ui));
         paint_look(ui, rect, look);
         let mut x = rect.left() + pad;
         if let Some(i) = icon {
@@ -355,7 +353,7 @@ fn button_impl(
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
     if ui.is_rect_visible(rect) {
         let state = force.unwrap_or_else(|| State::of(&r, false));
-        let look = button_look(kind, state);
+        let look = button_look(kind, state, super::surface::level_of(ui));
         paint_look(ui, rect, look);
         let mut x = rect.left() + pad;
         if let Some(i) = icon {
@@ -495,7 +493,7 @@ fn icon_button_kind(
     });
     if ui.is_rect_visible(rect) {
         let state = force.unwrap_or_else(|| State::of(&r, on == Some(true)));
-        let mut look = button_look(kind, state);
+        let mut look = button_look(kind, state, super::surface::level_of(ui));
         if on == Some(false) && enabled {
             look.text = color::ICON_SECONDARY;
         }
@@ -662,6 +660,8 @@ pub fn segmented_labelled<T: PartialEq + Copy>(
     let mut clicked = None;
     let mut x = outer.left();
     let p = ui.painter().clone();
+    // The track: a sunken fill (iOS's segmented control), no outline.
+    p.rect_filled(outer, radius::CONTROL, color::FIELD);
     for (i, ((value, shown, label), text)) in options.iter().zip(texts).enumerate() {
         let rect = Rect::from_min_size(egui::pos2(x, outer.top()), vec2(widths[i], outer.height()));
         x += widths[i];
@@ -672,7 +672,11 @@ pub fn segmented_labelled<T: PartialEq + Copy>(
         if label != shown {
             r = r.on_hover_text(*label);
         }
-        let look = button_look(ButtonKind::Ghost, State::of(&r, selected));
+        let look = button_look(
+            ButtonKind::Ghost,
+            State::of(&r, selected),
+            super::surface::level_of(ui),
+        );
         let corner = match (i == 0, i + 1 == options.len()) {
             (true, true) => radius::CONTROL,
             (true, false) => CornerRadius {
@@ -706,12 +710,6 @@ pub fn segmented_labelled<T: PartialEq + Copy>(
             clicked = Some(r);
         }
     }
-    p.rect_stroke(
-        outer,
-        radius::CONTROL,
-        stroke::border(color::BORDER_STRONG_01),
-        StrokeKind::Inside,
-    );
     clicked
 }
 
@@ -876,7 +874,7 @@ fn tag_colors(kind: TagKind) -> (Color32, Color32) {
 }
 
 /// The button of a select-like menu (the canvas header's Fluid and Mode): a
-/// field's look (inset fill, strong edge, `CONTROL` radius) with the caret,
+/// field's look (sunken fill, `CONTROL` radius, no edge) with the caret,
 /// for `egui::containers::menu::MenuButton::from_button`.
 pub fn select_button(text: &str) -> egui::Button<'static> {
     let mut job = egui::text::LayoutJob::default();
@@ -892,7 +890,7 @@ pub fn select_button(text: &str) -> egui::Button<'static> {
     );
     egui::Button::new(job)
         .fill(color::FIELD)
-        .stroke(stroke::border(color::BORDER_STRONG_01))
+        .stroke(egui::Stroke::NONE)
         .corner_radius(radius::CONTROL)
 }
 
@@ -1056,6 +1054,63 @@ pub fn property_row<R>(
     .inner
 }
 
+/// A read-only value with its unit (`"225.6 kPa"`): the number
+/// right-aligned in a [`size::VALUE_NUMBER_WIDTH`] cell, the unit after it,
+/// so a column of values lines up on the units digit (the figures are
+/// tabular, `ui::fonts`) and the units start at one x.  Text that is not a
+/// number keeps the cell's left edge.
+pub fn value(ui: &mut Ui, text: &str, c: Color32) -> Response {
+    let (number, unit) = split_value(text);
+    let full = vec2(ui.available_width(), size::CONTROL_XS);
+    let (rect, r) = ui.allocate_exact_size(full, Sense::hover());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    let p = ui.painter_at(rect);
+    let y = rect.center().y;
+    // A missing value ("—") stands where its number would.
+    let number = number.or((text == "—").then_some(text));
+    let Some(number) = number else {
+        let g = galley(ui, text, &font::BODY);
+        p.galley(egui::pos2(rect.left(), y - g.size().y / 2.0), g, c);
+        return r;
+    };
+    // The same cell on every row of a dock (its width is the dock's), with
+    // room left for a unit on a narrow one.
+    let ng = galley(ui, number, &font::BODY);
+    let cell = size::VALUE_NUMBER_WIDTH
+        .min(rect.width() - size::VALUE_UNIT_WIDTH)
+        .max(ng.size().x);
+    let right = rect.left() + cell;
+    p.galley(
+        egui::pos2(right - ng.size().x, y - ng.size().y / 2.0),
+        ng,
+        c,
+    );
+    if !unit.is_empty() {
+        let ug = galley(ui, unit, &font::BODY);
+        p.galley(
+            egui::pos2(right + space::S02, y - ug.size().y / 2.0),
+            ug,
+            color::TEXT_SECONDARY,
+        );
+    }
+    r
+}
+
+/// `"225.6 kPa"` → (`Some("225.6")`, `"kPa"`); `"—"` → (`None`, `""`).
+pub fn split_value(text: &str) -> (Option<&str>, &str) {
+    let (head, tail) = text.split_once(' ').unwrap_or((text, ""));
+    let numeric = head
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '−' | '+' | '.'))
+        && head.chars().any(|c| c.is_ascii_digit());
+    if numeric {
+        (Some(head), tail)
+    } else {
+        (None, "")
+    }
+}
+
 /// A text field (Carbon "text input" at XS): optional label above, an
 /// inset [`color::FIELD`] box with a strong border, an optional unit inside
 /// on the right, and helper or error text below.
@@ -1073,6 +1128,9 @@ pub struct Field<'a> {
     pub enabled: bool,
     /// Draw in this state regardless of the pointer (the specimen).
     pub preview: Option<State>,
+    /// A number in a table or grid column: right-aligned, so the column
+    /// lines up (the numeric-column rule).
+    pub numeric: bool,
 }
 
 impl Default for Field<'_> {
@@ -1087,11 +1145,18 @@ impl Default for Field<'_> {
             width: None,
             enabled: true,
             preview: None,
+            numeric: false,
         }
     }
 }
 
 impl<'a> Field<'a> {
+    /// Right-align the number (a table or grid cell).
+    pub fn numeric(mut self) -> Self {
+        self.numeric = true;
+        self
+    }
+
     pub fn new(label: &'a str) -> Self {
         Field {
             label: Some(label),
@@ -1174,7 +1239,7 @@ impl<'a> Field<'a> {
                     ui.label(
                         font::HELPER
                             .rich(format!("{}  {e}", Icon::Warning.glyph()))
-                            .color(color::TEXT_ERROR),
+                            .color(super::surface::level_of(ui).error_text()),
                     );
                 } else if let Some(h) = self.helper {
                     ui.label(font::HELPER.rich(h).color(color::TEXT_HELPER));
@@ -1202,6 +1267,9 @@ impl<'a> Field<'a> {
             .vertical_align(Align::Center)
             .min_size(edit_rect.size())
             .desired_width(edit_rect.width());
+        if self.numeric {
+            edit = edit.horizontal_align(Align::RIGHT);
+        }
         if let Some(id) = self.id {
             edit = edit.id(id);
         }
@@ -1213,16 +1281,19 @@ impl<'a> Field<'a> {
         }
         let r = ui.put(edit_rect, |ui: &mut Ui| ui.add_enabled(self.enabled, edit));
         let state = self.preview.unwrap_or_else(|| State::of(&r, false));
+        // The fill step of the level the field sits on (a raised level's is
+        // lighter, so the unit inside stays readable).
+        let (rest, hover) = super::surface::level_of(ui).field();
         let (fill, edge, width) = if !self.enabled {
-            (color::FIELD, color::BORDER_DISABLED, stroke::BORDER)
+            (rest, color::TRANSPARENT, stroke::BORDER)
         } else if state == State::Focus || r.has_focus() {
-            (color::FIELD, color::FOCUS, stroke::FOCUS)
+            (rest, color::FOCUS, stroke::FOCUS)
         } else if self.error.is_some() || state == State::Error {
-            (color::FIELD, color::SUPPORT_ERROR, stroke::FOCUS)
+            (rest, color::SUPPORT_ERROR, stroke::FOCUS)
         } else if matches!(state, State::Hover | State::Active) {
-            (color::FIELD_HOVER, color::BORDER_STRONG_02, stroke::BORDER)
+            (hover, color::TRANSPARENT, stroke::BORDER)
         } else {
-            (color::FIELD, color::BORDER_STRONG_01, stroke::BORDER)
+            (rest, color::TRANSPARENT, stroke::BORDER)
         };
         ui.painter().set(
             bg,
@@ -1266,24 +1337,64 @@ pub fn select<T: PartialEq + Clone>(
         .map_or("—", |(_, l)| *l)
         .to_owned();
     let mut picked = None;
-    let r = egui::ComboBox::from_id_salt(id)
-        .width(width)
-        .truncate()
-        .selected_text(font::BODY.rich(selected.clone()))
-        .icon(caret_icon)
-        .show_ui(ui, |ui| {
+    let r = crate::ui::components::combo(
+        ui,
+        egui::ComboBox::from_id_salt(id)
+            .width(width)
+            .truncate()
+            .selected_text(font::BODY.rich(selected.clone())),
+        |ui| {
             for (v, l) in options {
                 if ui.selectable_label(v == current, *l).clicked() {
                     picked = Some(v.clone());
                 }
             }
-        })
-        .response;
+        },
+    )
+    .response;
     if let Some(v) = picked {
         *current = v;
     }
     r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &selected));
     r
+}
+
+/// Every combo box (a select): the button takes the field's look of its
+/// level (a sunken fill, so the edge-light pass gives it the inset shadow),
+/// the icon font's caret, `BODY` text; the list is a popover.
+pub fn combo<R>(
+    ui: &mut Ui,
+    combo: egui::ComboBox,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    ui.scope(|ui| {
+        let (rest, hover) = super::surface::level_of(ui).field();
+        let w = &mut ui.visuals_mut().widgets;
+        w.inactive.weak_bg_fill = rest;
+        for s in [&mut w.hovered, &mut w.active, &mut w.open] {
+            s.weak_bg_fill = hover;
+        }
+        combo.icon(caret_icon).show_ui(ui, add)
+    })
+    .inner
+}
+
+/// The disclosure caret of a collapsing header (egui's default is a filled
+/// triangle): the icon font's caret, right when closed and down when open,
+/// in the header's text colour.  For `CollapsingHeader::icon`.
+pub fn disclosure_icon(ui: &mut Ui, openness: f32, r: &Response) {
+    let icon = if openness > 0.5 {
+        Icon::CaretDown
+    } else {
+        Icon::CaretRight
+    };
+    ui.painter().text(
+        r.rect.center(),
+        Align2::CENTER_CENTER,
+        icon.glyph(),
+        font::icon(size::INDICATOR),
+        ui.style().interact(r).fg_stroke.color,
+    );
 }
 
 /// The select chevron: the icon font's caret at [`size::INDICATOR`] in the
@@ -1366,7 +1477,7 @@ pub fn status_button(ui: &mut Ui, icon: Option<Icon>, text: &str, c: Color32) ->
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
     if ui.is_rect_visible(rect) {
         let state = State::of(&r, false);
-        let look = button_look(ButtonKind::Ghost, state);
+        let look = button_look(ButtonKind::Ghost, state, super::surface::level_of(ui));
         ui.painter().rect_filled(rect, radius::CONTROL, look.fill);
         ui.painter().galley(
             egui::pos2(rect.left() + space::S02, rect.center().y - g.size().y / 2.0),

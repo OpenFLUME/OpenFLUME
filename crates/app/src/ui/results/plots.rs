@@ -651,16 +651,18 @@ fn axis_controls(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
     ui.label(Icon::Axes.text().color(theme::TEXT_3))
         .on_hover_text("X axis: what the plot is drawn against");
     let mut axis = plot.x_axis;
-    egui::ComboBox::from_id_salt(("plot-x-axis", &plot.id))
-        .selected_text(plot.x_axis.label())
-        .show_ui(ui, |ui| {
+    crate::ui::components::combo(
+        ui,
+        egui::ComboBox::from_id_salt(("plot-x-axis", &plot.id)).selected_text(plot.x_axis.label()),
+        |ui| {
             for a in x_axes_for(mode) {
                 ui.selectable_value(&mut axis, a.id, a.label)
                     .on_hover_text(a.hint);
             }
-        })
-        .response
-        .on_hover_text("X axis: what the plot is drawn against");
+        },
+    )
+    .response
+    .on_hover_text("X axis: what the plot is drawn against");
     if axis != plot.x_axis {
         commit(
             store,
@@ -685,9 +687,11 @@ fn path_control(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
             .iter()
             .find(|p| Some(&p.id) == view.path_id.as_ref());
         let mut chosen: Option<String> = None;
-        egui::ComboBox::from_id_salt(("plot-path", &plot.id))
-            .selected_text(current.map_or("—".to_string(), path_label))
-            .show_ui(ui, |ui| {
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt(("plot-path", &plot.id))
+                .selected_text(current.map_or("—".to_string(), path_label)),
+            |ui| {
                 for p in &view.paths {
                     if ui
                         .selectable_label(Some(&p.id) == view.path_id.as_ref(), path_label(p))
@@ -696,9 +700,10 @@ fn path_control(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
                         chosen = Some(p.id.clone());
                     }
                 }
-            })
-            .response
-            .on_hover_text("Flow path the station axis follows");
+            },
+        )
+        .response
+        .on_hover_text("Flow path the station axis follows");
         if let Some(id) = chosen {
             commit(
                 store,
@@ -782,11 +787,12 @@ fn overflow_menu(
                 for r in compar {
                     let mut on = plot.compare_run_ids.contains(&r.id);
                     let was = on;
-                    let resp = ui
-                        .add_enabled(on || !at_cap, egui::Checkbox::new(&mut on, &r.name))
-                        .on_disabled_hover_text(format!(
-                            "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
-                        ));
+                    let enabled = on || !at_cap;
+                    let resp =
+                        crate::ui::components::checkbox_enabled(ui, &mut on, &r.name, enabled)
+                            .on_disabled_hover_text(format!(
+                                "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
+                            ));
                     if resp.changed() && on != was {
                         commit(store, toggle_compare_run(plot, &r.id), fr);
                     }
@@ -900,7 +906,8 @@ fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
 /// the list) as a popover on the legend row.  A row adds or removes its
 /// channel, and on an auto view that hands the view to the user.
 fn add_menu(ui: &mut Ui, store: &mut Store, pk: &mut Picker, fr: &Frame<'_>) {
-    let r = ui.add(egui::Button::new(RichText::new(Icon::Add.with("Add")).small()).small());
+    // The toolbar's ghost action, like the row's other controls.
+    let r = crate::ui::icons::icon_text_button(ui, Icon::Add, "Add");
     relabel(&r, egui::WidgetType::Button, "Add series", None);
     let r = r.on_hover_text("Add series: search every result channel");
     egui::Popup::menu(&r)
@@ -942,40 +949,49 @@ fn picker(ui: &mut Ui, store: &mut Store, st: &mut Picker, fr: &Frame<'_>) {
             .desired_width(f32::INFINITY),
     );
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("picker-filter")
-            .selected_text(st.filter.map_or("All types", |e| e.group_label()))
-            .width(120.0)
-            .show_ui(ui, |ui| {
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt("picker-filter")
+                .selected_text(st.filter.map_or("All types", |e| e.group_label()))
+                .width(120.0),
+            |ui| {
                 ui.selectable_value(&mut st.filter, None, "All types");
                 for e in crate::state::channels::ENTITY_KINDS {
                     ui.selectable_value(&mut st.filter, Some(e), e.group_label());
                 }
-            })
-            .response
-            .on_hover_text("Filter by element type");
-        egui::ComboBox::from_id_salt("picker-sort")
-            .selected_text(if st.by_element { "Element" } else { "Quantity" })
-            .width(90.0)
-            .show_ui(ui, |ui| {
+            },
+        )
+        .response
+        .on_hover_text("Filter by element type");
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt("picker-sort")
+                .selected_text(if st.by_element { "Element" } else { "Quantity" })
+                .width(90.0),
+            |ui| {
                 ui.selectable_value(&mut st.by_element, false, "Quantity");
                 ui.selectable_value(&mut st.by_element, true, "Element");
-            })
-            .response
-            .on_hover_text("Sort the list by quantity or by element");
+            },
+        )
+        .response
+        .on_hover_text("Sort the list by quantity or by element");
     });
     let presets = available_presets(inp.inventory, fr.mode);
     if !presets.is_empty() {
         let mut chosen = None;
-        egui::ComboBox::from_id_salt("plot-channel-preset")
-            .selected_text("or plot a whole set…")
-            .width(ui.available_width() - 8.0)
-            .show_ui(ui, |ui| {
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt("plot-channel-preset")
+                .selected_text("or plot a whole set…")
+                .width(ui.available_width() - 8.0),
+            |ui| {
                 for p in &presets {
                     if ui.selectable_label(false, p.label).clicked() {
                         chosen = Some(*p);
                     }
                 }
-            });
+            },
+        );
         if let Some(p) = chosen {
             commit(
                 store,

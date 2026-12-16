@@ -13,9 +13,9 @@ use super::components::{
     self as c, ButtonKind, ControlSize, Field, NotificationKind, State, TagKind,
 };
 use super::icons::Icon;
+use super::surface::Level;
 use super::tokens::{
-    accent, carbon, color, colormap, colormap::ColorMap, elevation, font, metrics, radius, size,
-    space, stroke,
+    accent, carbon, color, colormap, colormap::ColorMap, font, metrics, radius, size, space, stroke,
 };
 
 /// The specimen's pages.
@@ -107,6 +107,7 @@ pub fn window(ctx: &egui::Context, st: &mut SpecimenState) -> bool {
     let mut open = true;
     let screen = ctx.content_rect();
     egui::Window::new("Design system specimen")
+        .frame(super::theme::window_frame(ctx))
         .open(&mut open)
         .default_rect(screen.shrink(space::S07))
         .collapsible(false)
@@ -166,87 +167,118 @@ fn caption(ui: &mut Ui, text: &str) {
 
 // ── Foundations ─────────────────────────────────────────────────────────
 
-const ROLE_GROUPS: &[(&str, &[(&str, Color32)])] = &[
+/// (role, the iOS colour it is, value)
+type Role = (&'static str, &'static str, Color32);
+
+const ROLE_GROUPS: &[(&str, &[Role])] = &[
     (
         "Surfaces",
         &[
-            ("background", color::BACKGROUND),
-            ("layer-01", color::LAYER_01),
-            ("layer-02 (g90 layer)", color::LAYER_02),
-            ("layer-03", color::LAYER_03),
-            ("layer-hover-01", color::LAYER_HOVER_01),
-            ("layer-hover-02", color::LAYER_HOVER_02),
-            ("field", color::FIELD),
-            ("highlight", color::HIGHLIGHT),
+            ("background", "systemBackground", color::BACKGROUND),
+            ("layer-01", "secondarySystemBackground", color::LAYER_01),
+            ("layer-02", "tertiarySystemBackground", color::LAYER_02),
+            ("layer-03", "tertiary…Background elevated", color::LAYER_03),
+            ("highlight", "accent 70", color::HIGHLIGHT),
         ],
     ),
     (
-        "Borders",
+        "Fills",
         &[
-            ("border-subtle-00", color::BORDER_SUBTLE_00),
-            ("border-subtle-01", color::BORDER_SUBTLE_01),
-            ("border-strong-01", color::BORDER_STRONG_01),
-            ("border-strong-02", color::BORDER_STRONG_02),
-            ("border-interactive", color::BORDER_INTERACTIVE),
-            ("focus", color::FOCUS),
+            ("field", "tertiarySystemFill", color::FIELD),
+            (
+                "button-secondary",
+                "secondarySystemFill",
+                color::BUTTON_SECONDARY,
+            ),
+            ("…-hover", "systemFill", color::BUTTON_SECONDARY_HOVER),
+            (
+                "row / ghost hover",
+                "quaternarySystemFill",
+                color::LAYER_HOVER_01,
+            ),
+            ("tag-gray", "systemFill", color::TAG_GRAY_BG),
         ],
     ),
     (
-        "Text and icons",
+        "Labels",
         &[
-            ("text-primary", color::TEXT_PRIMARY),
-            ("text-secondary", color::TEXT_SECONDARY),
-            ("text-helper", color::TEXT_HELPER),
-            ("text-placeholder", color::TEXT_PLACEHOLDER),
-            ("text-disabled", color::TEXT_DISABLED),
-            ("text-error", color::TEXT_ERROR),
-            ("text-on-highlight", color::TEXT_ON_HIGHLIGHT),
-            ("link-primary", color::LINK_PRIMARY),
+            ("text-primary", "label", color::TEXT_PRIMARY),
+            ("text-secondary", "secondaryLabel", color::TEXT_SECONDARY),
+            ("text-helper", "secondaryLabel", color::TEXT_HELPER),
+            ("text-disabled", "tertiaryLabel", color::TEXT_DISABLED),
+            (
+                "text-placeholder",
+                "placeholderText",
+                color::TEXT_PLACEHOLDER,
+            ),
+            ("text-error", "systemRed, accessible", color::TEXT_ERROR),
+            ("link-primary", "accent 40", color::LINK_PRIMARY),
+            ("text-on-highlight", "accent 20", color::TEXT_ON_HIGHLIGHT),
+        ],
+    ),
+    (
+        "Separators and edges",
+        &[
+            ("border-subtle", "separator", color::BORDER_SUBTLE_01),
+            ("checkbox edge", "systemGray", color::BORDER_STRONG_01),
+            ("…-hover", "systemGray, accessible", color::BORDER_STRONG_02),
+            ("focus", "accent 20", color::FOCUS),
         ],
     ),
     (
         "Interaction",
         &[
-            ("interactive", color::INTERACTIVE),
-            ("button-primary", color::BUTTON_PRIMARY),
-            ("button-primary-hover", color::BUTTON_PRIMARY_HOVER),
-            ("button-primary-active", color::BUTTON_PRIMARY_ACTIVE),
-            ("button-secondary", color::BUTTON_SECONDARY),
-            ("button-danger", color::BUTTON_DANGER),
-            ("selection (canvas)", color::SELECTION),
+            ("interactive", "accent 50", color::INTERACTIVE),
+            ("button-primary", "accent 60 (logo)", color::BUTTON_PRIMARY),
+            ("…-hover", "accent 60 hover", color::BUTTON_PRIMARY_HOVER),
+            ("…-active", "accent 80", color::BUTTON_PRIMARY_ACTIVE),
+            (
+                "button-danger",
+                "systemRed, light acc.",
+                color::BUTTON_DANGER,
+            ),
+            ("selection (canvas)", "accent 40", color::SELECTION),
         ],
     ),
     (
         "Support",
         &[
-            ("support-error", color::SUPPORT_ERROR),
-            ("support-warning", color::SUPPORT_WARNING),
-            ("support-caution", color::SUPPORT_CAUTION),
-            ("support-success", color::SUPPORT_SUCCESS),
-            ("support-info", color::SUPPORT_INFO),
+            ("support-error", "systemRed", color::SUPPORT_ERROR),
+            ("support-warning", "systemYellow", color::SUPPORT_WARNING),
+            ("support-caution", "systemOrange", color::SUPPORT_CAUTION),
+            ("support-success", "systemGreen", color::SUPPORT_SUCCESS),
+            ("support-info", "accent 50", color::SUPPORT_INFO),
         ],
     ),
     (
         "Diagram",
         &[
-            ("diagram-fluid", color::DIAGRAM_FLUID),
-            ("diagram-boundary", color::DIAGRAM_BOUNDARY),
-            ("diagram-branch", color::DIAGRAM_BRANCH),
-            ("diagram-solid", color::DIAGRAM_SOLID),
-            ("diagram-ambient", color::DIAGRAM_AMBIENT),
-            ("diagram-conductor", color::DIAGRAM_CONDUCTOR),
-            ("diagram-radiation", color::DIAGRAM_RADIATION),
-            ("note-paper", color::NOTE_PAPER),
+            ("diagram-fluid", "Carbon teal 50", color::DIAGRAM_FLUID),
+            (
+                "diagram-boundary",
+                "Carbon teal 30",
+                color::DIAGRAM_BOUNDARY,
+            ),
+            (
+                "diagram-branch",
+                "Carbon cool gray 40",
+                color::DIAGRAM_BRANCH,
+            ),
+            ("diagram-solid", "Carbon orange 50", color::DIAGRAM_SOLID),
+            (
+                "diagram-conductor",
+                "Carbon orange 30",
+                color::DIAGRAM_CONDUCTOR,
+            ),
+            ("note-paper", "Carbon warm gray 90", color::NOTE_PAPER),
         ],
     ),
 ];
 
-fn swatch_row(ui: &mut Ui, name: &str, c: Color32) {
-    c::row(ui, size::CONTROL_XS, |ui| {
-        let (r, _) = ui.allocate_exact_size(
-            vec2(size::CONTROL_XS, size::CONTROL_XS - space::S02),
-            Sense::hover(),
-        );
+fn swatch_row(ui: &mut Ui, (name, ios, c): Role) {
+    c::row(ui, size::CONTROL_SM, |ui| {
+        let (r, _) =
+            ui.allocate_exact_size(vec2(size::CONTROL_XS, size::CONTROL_XS), Sense::hover());
         let p = ui.painter();
         p.rect_filled(r, radius::CONTROL, c);
         p.rect_stroke(
@@ -255,15 +287,93 @@ fn swatch_row(ui: &mut Ui, name: &str, c: Color32) {
             stroke::border(color::BORDER_SUBTLE_01),
             StrokeKind::Inside,
         );
-        ui.label(font::LABEL.rich(name).color(color::TEXT_SECONDARY));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            let [_, _, _, a] = c.to_srgba_unmultiplied();
+            let value = if a == u8::MAX {
+                metrics::hex(c)
+            } else {
+                format!("{:.0} %", f32::from(a) / 2.55)
+            };
             ui.label(
-                font::MONO_SMALL
-                    .rich(metrics::hex(metrics::over(c, color::BACKGROUND)))
-                    .color(color::TEXT_HELPER),
+                font::LABEL
+                    .rich(format!("{name}  {value}"))
+                    .color(color::TEXT_PRIMARY),
             );
+            ui.label(font::LABEL.rich(ios).color(color::TEXT_SECONDARY));
         });
     });
+}
+
+/// The elevation stack: one tile per level on the content plane, each its
+/// level's surface (fill, rim, shadow; the top light comes from
+/// `surface::light_edges`, as for every surface), with the label roles and
+/// a sunken field on it.
+fn elevation_stack(ui: &mut Ui) {
+    title(ui, "Elevation");
+    caption(
+        ui,
+        "Higher is lighter (iOS dark mode). Raised: a 1 px rim, a lit top edge, a shadow that grows. Sunken fields: an inner top shadow.",
+    );
+    ui.add_space(space::S03);
+    // The column's width (the type samples above may run past it).
+    let w = ui
+        .max_rect()
+        .width()
+        .min(ui.clip_rect().right() - ui.max_rect().left() - space::S06);
+    let (area, _) = ui.allocate_exact_size(vec2(w, space::S09 * 3.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(area, radius::NONE, color::BACKGROUND);
+    let n = Level::ALL.len() as f32;
+    let gap = space::S04;
+    let tile = vec2((w - gap * (n + 1.0)) / n, area.height() - 2.0 * gap);
+    for (i, level) in Level::ALL.into_iter().enumerate() {
+        let rect = Rect::from_min_size(area.min + vec2(gap + (tile.x + gap) * i as f32, gap), tile);
+        if level != Level::Base {
+            p.add(super::surface::frame(level).paint(rect));
+        }
+        let what = match level {
+            Level::Base => "canvas, pages",
+            Level::Docked => "tool windows",
+            Level::Floating => "canvas controls",
+            Level::Modal => "dialogs",
+            Level::Popover => "menus, popovers",
+            Level::Tooltip => "tooltips",
+        };
+        let lines: [(&font::TypeStyle, &str, Color32); 4] = [
+            (&font::HEADING_01, level.name(), color::TEXT_PRIMARY),
+            (&font::LABEL, what, color::TEXT_SECONDARY),
+            (&font::LABEL, "disabled", color::TEXT_DISABLED),
+            (&font::LABEL, "", color::TEXT_DISABLED),
+        ];
+        let mut y = rect.top() + space::S03;
+        for (s, text, c) in lines {
+            p.text(
+                pos2(rect.left() + space::S03, y),
+                egui::Align2::LEFT_TOP,
+                text,
+                s.font_id(),
+                c,
+            );
+            y += s.line_height;
+        }
+        let field = Rect::from_min_size(
+            pos2(
+                rect.left() + space::S03,
+                rect.bottom() - space::S03 - size::CONTROL_XS,
+            ),
+            vec2(rect.width() - 2.0 * space::S03, size::CONTROL_XS),
+        );
+        p.rect_filled(field, radius::CONTROL, color::FIELD);
+        p.text(
+            field.left_center() + vec2(space::S03, 0.0),
+            egui::Align2::LEFT_CENTER,
+            "225.6",
+            font::BODY.font_id(),
+            color::TEXT_PRIMARY,
+        );
+    }
 }
 
 fn foundations(ui: &mut Ui) {
@@ -272,27 +382,27 @@ fn foundations(ui: &mut Ui) {
         title(ui, "Colour roles");
         caption(
             ui,
-            "Carbon g100 (app) and g90 (floating layers), OpenFLUME accent in place of blue.",
+            "Apple's dark-mode system colours on Carbon's role names; the logo blue is the accent.",
         );
         ui.add_space(space::S03);
         ui.columns(3, |cc| {
             for (i, (group, roles)) in ROLE_GROUPS.iter().enumerate() {
-                let ui = &mut cc[i % 3];
+                let ui = &mut cc[[0, 0, 1, 1, 2, 2, 2][i]];
                 ui.push_id(group, |ui| {
                     ui.label(font::HEADING_01.rich(*group).color(color::TEXT_PRIMARY));
-                    for (n, c) in *roles {
-                        swatch_row(ui, n, *c);
+                    ui.add_space(space::S02);
+                    for r in *roles {
+                        swatch_row(ui, *r);
                     }
-                    ui.add_space(space::S05);
+                    ui.add_space(space::S04);
                 });
             }
         });
-
         let ui = &mut cols[1];
         title(ui, "Type");
         caption(
             ui,
-            "IBM Plex Sans and Mono, Carbon productive styles, body at 13 px. Nothing below 12 px.",
+            "The system UI font (SF Pro, Segoe UI, fontconfig; Inter on the web and here), body at 13 px. Nothing below 12 px.",
         );
         ui.add_space(space::S03);
         for s in font::ALL {
@@ -315,7 +425,7 @@ fn foundations(ui: &mut Ui) {
         ui.add_space(space::S03);
         caption(
             ui,
-            "Figures are tabular in Plex Sans: values line up without the Mono face (its zero is dotted; Mono is for code).",
+            "Figures are tabular (tnum baked in when the font loads), right-aligned in columns; Mono is for code.",
         );
         ui.horizontal(|ui| {
             for style in [font::BODY, font::LABEL] {
@@ -339,44 +449,33 @@ fn foundations(ui: &mut Ui) {
                     }
                 });
             }
+            ui.vertical(|ui| {
+                for v in ["225.6 kPa", "239 K", "3.288 kg/m³", "221,800", "—"] {
+                    c::value(ui, v, color::TEXT_PRIMARY);
+                }
+            });
         });
         ui.add_space(space::S05);
-        title(ui, "Spacing");
-        for (n, v) in space::ALL {
-            ui.horizontal(|ui| {
-                ui.label(
-                    font::MONO_SMALL
-                        .rich(format!("{n} {v:>2}"))
-                        .color(color::TEXT_HELPER),
-                );
-                let (r, _) = ui.allocate_exact_size(vec2(v, space::S03), Sense::hover());
-                ui.painter()
-                    .rect_filled(r, radius::NONE, color::INTERACTIVE);
-            });
-        }
+        elevation_stack(ui);
         ui.add_space(space::S05);
-        title(ui, "Radius, height, stroke, elevation");
+        title(ui, "Spacing, radius, height, stroke");
         ui.horizontal(|ui| {
-            for (n, r) in [
-                ("radius-control 4", radius::CONTROL),
-                ("radius-surface 6", radius::SURFACE),
-            ] {
+            for (n, v) in space::ALL {
                 ui.vertical(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(vec2(space::S09 * 2.0, space::S09), Sense::hover());
-                    ui.painter().rect_filled(rect, r, color::LAYER_02);
-                    ui.painter().rect_stroke(
-                        rect,
-                        r,
-                        stroke::border(color::BORDER_STRONG_01),
-                        StrokeKind::Inside,
-                    );
-                    caption(ui, n);
+                    let (r, _) = ui.allocate_exact_size(vec2(v, space::S03), Sense::hover());
+                    ui.painter()
+                        .rect_filled(r, radius::NONE, color::INTERACTIVE);
+                    caption(ui, &format!("{n} {v}"));
                 });
             }
-            for (n, h) in [
-                ("control-sm 32", size::CONTROL_SM),
-                ("control-xs 24", size::CONTROL_XS),
+        });
+        ui.add_space(space::S03);
+        ui.horizontal(|ui| {
+            for (n, r, h) in [
+                ("radius-control 4", radius::CONTROL, size::CONTROL_XS),
+                ("radius-surface 6", radius::SURFACE, space::S09),
+                ("control-sm 32", radius::CONTROL, size::CONTROL_SM),
+                ("control-xs 24", radius::CONTROL, size::CONTROL_XS),
             ] {
                 ui.vertical(|ui| {
                     let (rect, _) =
@@ -385,44 +484,27 @@ fn foundations(ui: &mut Ui) {
                         pos2(rect.left(), rect.bottom() - h),
                         vec2(rect.width(), h),
                     );
-                    ui.painter()
-                        .rect_filled(b, radius::CONTROL, color::LAYER_02);
-                    ui.painter().rect_stroke(
-                        b,
-                        radius::CONTROL,
-                        stroke::border(color::BORDER_STRONG_01),
-                        StrokeKind::Inside,
+                    ui.painter().rect_filled(b, r, color::BUTTON_SECONDARY);
+                    caption(ui, n);
+                });
+            }
+            for (n, w) in [
+                ("border 1", stroke::BORDER),
+                ("focus 2", stroke::FOCUS),
+                ("bar 3", stroke::NOTIFICATION_BAR),
+            ] {
+                ui.vertical(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(space::S09, space::S09), Sense::hover());
+                    ui.painter().hline(
+                        r.x_range(),
+                        r.center().y,
+                        Stroke::new(w, color::TEXT_SECONDARY),
                     );
                     caption(ui, n);
                 });
             }
-            ui.vertical(|ui| {
-                let (rect, _) =
-                    ui.allocate_exact_size(vec2(space::S09 * 2.0, space::S09), Sense::hover());
-                ui.painter()
-                    .add(elevation::FLOATING.as_shape(rect, radius::SURFACE));
-                ui.painter()
-                    .rect_filled(rect, radius::SURFACE, color::LAYER_02);
-                caption(ui, "floating: layer-02 + shadow");
-            });
         });
-        ui.add_space(space::S03);
-        ui.horizontal(|ui| {
-            for (n, w) in [
-                ("border 1", stroke::BORDER),
-                ("focus 2", stroke::FOCUS),
-                ("notification bar 3", stroke::NOTIFICATION_BAR),
-            ] {
-                let (r, _) = ui.allocate_exact_size(vec2(space::S09, space::S05), Sense::hover());
-                ui.painter().hline(
-                    r.x_range(),
-                    r.center().y,
-                    Stroke::new(w, color::TEXT_SECONDARY),
-                );
-                caption(ui, n);
-                ui.add_space(space::S05);
-            }
-        });
+
     });
 }
 
@@ -601,7 +683,7 @@ fn controls(ui: &mut Ui, st: &mut SpecimenState) {
         title(ui, "Fields");
         caption(
             ui,
-            "Inset field, strong border, unit inside, helper or error below.",
+            "Sunken fill (no edge at rest; the edge is for focus and errors), unit inside, helper or error below.",
         );
         let fw = space::S09 * 4.0;
         let cases = [
@@ -1063,33 +1145,35 @@ fn data(ui: &mut Ui) {
 
         let ui = &mut cols[1];
         title(ui, "Accent scale (OKLCH, logo = 60)");
-        caption(ui, "Contrast on background / layer-01 / layer-02, and of white text on the step.");
+        caption(ui, "Contrast on background / layer-01 / layer-02 / layer-03, and of white text on the step.");
         for (n, c) in accent::SCALE {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(space::S09 * 2.0, size::CONTROL_XS), Sense::hover());
                 ui.painter().rect_filled(r, radius::CONTROL, c);
                 ui.label(font::MONO_SMALL.rich(format!(
-                    "{n:>3} {}  {:>5.2} {:>5.2} {:>5.2}  white {:>5.2}",
+                    "{n:>3} {}  {:>5.2} {:>5.2} {:>5.2} {:>5.2}  white {:>5.2}",
                     metrics::hex(c),
                     metrics::contrast(c, color::BACKGROUND),
                     metrics::contrast(c, color::LAYER_01),
                     metrics::contrast(c, color::LAYER_02),
+                    metrics::contrast(c, color::LAYER_03),
                     metrics::contrast(carbon::WHITE, c),
                 )).color(color::TEXT_SECONDARY));
             });
         }
         ui.add_space(space::S05);
-        title(ui, "Text roles on their surfaces");
+        title(ui, "Label roles on every surface level");
         for (n, fg) in [
-            ("text-primary", color::TEXT_PRIMARY),
-            ("text-secondary", color::TEXT_SECONDARY),
-            ("text-helper", color::TEXT_HELPER),
+            ("label", color::TEXT_PRIMARY),
+            ("secondaryLabel", color::TEXT_SECONDARY),
+            ("tertiaryLabel", color::TEXT_DISABLED),
             ("text-error", color::TEXT_ERROR),
             ("link-primary", color::LINK_PRIMARY),
         ] {
             ui.horizontal(|ui| {
-                for bg in [color::BACKGROUND, color::LAYER_01, color::LAYER_02] {
-                    let (r, _) = ui.allocate_exact_size(vec2(space::S09 * 3.0, size::CONTROL_XS), Sense::hover());
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for (_, bg) in color::SURFACES {
+                    let (r, _) = ui.allocate_exact_size(vec2(space::S09 * 2.5, size::CONTROL_XS), Sense::hover());
                     ui.painter().rect_filled(r, radius::NONE, bg);
                     ui.painter().text(
                         r.left_center() + vec2(space::S03, 0.0),
@@ -1539,7 +1623,7 @@ fn frame_mock(ui: &mut Ui, st: &mut SpecimenState) {
                         ("Enthalpy", "240.2 kJ/kg"),
                     ] {
                         c::property_row(ui, l, lw, |ui| {
-                            ui.label(font::BODY.rich(v).color(color::TEXT_PRIMARY));
+                            c::value(ui, v, color::TEXT_PRIMARY);
                         });
                     }
                 });
@@ -1613,5 +1697,6 @@ impl eframe::App for SpecimenApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::BACKGROUND))
             .show(ctx, |ui| page(ui, &mut self.state));
+        super::surface::light_edges(ctx);
     }
 }

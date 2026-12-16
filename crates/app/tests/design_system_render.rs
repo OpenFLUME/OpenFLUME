@@ -26,6 +26,11 @@ fn harness(app: StudioApp, w: f32, h: f32) -> Harness<'static, StudioApp> {
 
 fn dir() -> Option<std::path::PathBuf> {
     let dir = std::path::PathBuf::from(std::env::var_os("OPENFLUME_DESIGN_DIR")?);
+    // `OPENFLUME_SYSTEM_FONTS=1`: render in this machine's UI font (the
+    // native app's), not the bundled Inter the CI renders use.
+    if std::env::var_os("OPENFLUME_SYSTEM_FONTS").is_some() {
+        openflume_app::ui::fonts::use_system_fonts();
+    }
     std::fs::create_dir_all(&dir).unwrap();
     Some(dir)
 }

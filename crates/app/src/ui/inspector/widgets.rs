@@ -69,6 +69,22 @@ pub fn text_commit(
     width: f32,
     hint_text: &str,
 ) -> Option<String> {
+    text_commit_in(ui, id, model, width, hint_text, false)
+}
+
+/// [`text_commit`] for a number in a grid column: right-aligned.
+pub fn number_commit(ui: &mut Ui, id: Id, model: &str, width: f32) -> Option<String> {
+    text_commit_in(ui, id, model, width, "", true)
+}
+
+fn text_commit_in(
+    ui: &mut Ui,
+    id: Id,
+    model: &str,
+    width: f32,
+    hint_text: &str,
+    numeric: bool,
+) -> Option<String> {
     let buf_id = id.with("buf");
     let mut buf: String = ui
         .data_mut(|d| d.get_temp(buf_id))
@@ -77,11 +93,11 @@ pub fn text_commit(
         buf = model.to_string();
     }
     let escape = ui.input(|i| i.key_pressed(Key::Escape));
-    let resp = c::Field::bare()
-        .id(id)
-        .width(width)
-        .placeholder(hint_text)
-        .show(ui, &mut buf);
+    let mut field = c::Field::bare().id(id).width(width).placeholder(hint_text);
+    if numeric {
+        field = field.numeric();
+    }
+    let resp = field.show(ui, &mut buf);
     let mut out = None;
     if resp.has_focus() && escape {
         buf = model.to_string();
@@ -709,6 +725,7 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
     let mut open = true;
     let mut picked: Option<String> = None;
     let mut window = egui::Window::new("Build a formula")
+        .frame(crate::ui::theme::window_frame(ctx))
         .id(Id::new(("formula-browser-window", open_state.nonce)))
         .open(&mut open)
         .default_width(placement.width as f32)
@@ -829,7 +846,9 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
         });
         ui.separator();
         hint(ui, FORMULA_SEMANTICS_HELP);
-        ui.collapsing("Scope", |ui| hint(ui, FORMULA_SCOPE_HELP));
+        egui::CollapsingHeader::new("Scope")
+            .icon(c::disclosure_icon)
+            .show(ui, |ui| hint(ui, FORMULA_SCOPE_HELP));
     });
     if let Some(text) = picked {
         ctx.data_mut(|d| d.insert_temp(Id::new("formula-insert"), (open_state.field, text)));
@@ -865,18 +884,21 @@ pub fn select<T: Clone + PartialEq>(
             .iter()
             .find(|(v, _)| v == current)
             .map_or("—", |(_, l)| *l);
-        egui::ComboBox::from_id_salt(id)
-            .selected_text(font::BODY.rich(shown))
-            .width(ui.available_width().min(size::FORM_CONTROL_WIDTH))
-            .truncate()
-            .icon(c::caret_icon)
-            .show_ui(ui, |ui| {
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(font::BODY.rich(shown))
+                .width(ui.available_width().min(size::FORM_CONTROL_WIDTH))
+                .truncate()
+                .icon(c::caret_icon),
+            |ui| {
                 for (value, text) in options {
                     if ui.selectable_label(value == current, *text).clicked() && value != current {
                         out = Some(value.clone());
                     }
                 }
-            });
+            },
+        );
     });
     out
 }
@@ -931,7 +953,7 @@ pub fn schedule_editor(
                 for (col, (kind, unit)) in [(left.1, &lu), (right.1, &ru)].into_iter().enumerate() {
                     let model = display_text(row[col], kind, unit);
                     if let Some(text) =
-                        text_commit(ui, id.with(("cell", i, col)), &model, GRID_CELL_WIDTH, "")
+                        number_commit(ui, id.with(("cell", i, col)), &model, GRID_CELL_WIDTH)
                         && let Some(si) = parse_literal(&text, kind, unit)
                     {
                         working[i][col] = si;

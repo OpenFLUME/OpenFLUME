@@ -32,7 +32,7 @@ pub(crate) fn number_cell(
     n: &Number<'_>,
     width: f32,
 ) -> Option<Option<f64>> {
-    let out = form::number_input(ui, id, n, width);
+    let out = form::number_cell_input(ui, id, n, width);
     if let Some(e) = form::number_error(ui, id) {
         form::wrapped(ui, theme::form_error(&e));
     }

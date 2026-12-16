@@ -6,8 +6,8 @@ UI font lacks (`theme::FALLBACK_FONTS`).
 
 The source is Noto Sans from google/fonts (`ofl/notosans`, SIL Open Font
 Licence 1.1, LICENSE-noto-sans.txt). The variable font is pinned to the
-Regular weight and normal width, to sit beside the primary face (IBM Plex
-Sans Regular), and subset to the Unicode blocks below. The blocks are whole ranges, not the
+Regular weight and normal width, to sit beside the primary face (the system
+UI font or the bundled Inter Regular), and subset to the Unicode blocks below. The blocks are whole ranges, not the
 glyphs used today, so new labels with a modifier letter, accented Latin,
 super/subscript or math symbol keep rendering without a rebuild.
 `cargo test -p openflume-app --test glyph_coverage` fails when any shown

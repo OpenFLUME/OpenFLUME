@@ -35,6 +35,11 @@ fn shot(h: &mut H, dir: &std::path::Path, name: &str) {
 
 fn dir() -> Option<std::path::PathBuf> {
     let d = std::path::PathBuf::from(std::env::var_os("OPENFLUME_UX_DIR")?);
+    // `OPENFLUME_SYSTEM_FONTS=1`: render in this machine's UI font (the
+    // native app's), not the bundled Inter the CI renders use.
+    if std::env::var_os("OPENFLUME_SYSTEM_FONTS").is_some() {
+        openflume_app::ui::fonts::use_system_fonts();
+    }
     std::fs::create_dir_all(&d).unwrap();
     Some(d)
 }

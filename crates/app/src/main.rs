@@ -8,6 +8,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     env_logger::init();
+    // The platform's UI font (read and rebuilt once, before the window).
+    openflume_app::ui::fonts::use_system_fonts();
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1360.0, 860.0])
         .with_min_inner_size([760.0, 520.0])
