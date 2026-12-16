@@ -19,7 +19,10 @@ use std::collections::{HashMap, HashSet};
 use egui::{CursorIcon, Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, vec2};
 
 pub use overlays::{CanvasRequest, ChooserState, PlaceKind, TypeChip};
-use paint::{Hit, LabelScratch, PaintCtx, draw_grid, draw_handles, draw_scene, handle_points};
+use paint::{
+    Hit, LabelScratch, PaintCtx, draw_grid, draw_ground_grid, draw_handles, draw_scene,
+    handle_points,
+};
 pub use paint::{LabelOwner, PlacedLabel};
 use scene::{EdgeKind, Scene};
 pub use view::View;
@@ -28,6 +31,7 @@ use view::p;
 use crate::state::canvas_geometry::*;
 use crate::state::canvas_readouts::build_readouts;
 use crate::state::color_data::{ColorInputs, resolve_color_data, resolve_snapshot};
+use crate::state::ground_grid::{GridPiece, ground_grid};
 use crate::state::parts::{PartKind, part_for_shortcut, parts_catalog};
 use crate::state::selection::{EntityKind, MultiItem, Selection};
 use crate::state::store::{CanvasView, Placement, Store};
@@ -118,6 +122,8 @@ pub struct CanvasState {
     last_focus_nonce: u64,
     /// The label declutter pass's buffers and what it drew last frame.
     labels: LabelScratch,
+    /// The 3D ground grid drawn last frame (a buffer reused every frame).
+    ground: Vec<GridPiece>,
 }
 
 impl Default for CanvasState {
@@ -142,6 +148,7 @@ impl Default for CanvasState {
             cluster_rect: Rect::NOTHING,
             last_focus_nonce: 0,
             labels: LabelScratch::default(),
+            ground: Vec::new(),
         }
     }
 }
@@ -157,6 +164,12 @@ impl CanvasState {
 
     /// The names and readouts drawn on the canvas in the last frame, after
     /// decluttering (layout tests).
+    /// The pieces of the 3D ground grid drawn last frame (empty in 2D or
+    /// with the grid off).
+    pub fn ground_grid_pieces(&self) -> &[GridPiece] {
+        &self.ground
+    }
+
     pub fn drawn_labels(&self) -> &[PlacedLabel] {
         &self.labels.placed
     }
@@ -851,7 +864,20 @@ pub fn show(
         }
     }
     // ── painting ────────────────────────────────────────────────────────
-    draw_grid(&painter, rect, view);
+    let show_grid = store.prefs.show_grid;
+    draw_grid(&painter, rect, view, show_grid && projected.is_none());
+    match &projected {
+        Some(p) if show_grid => {
+            ground_grid(
+                &p.ground,
+                store.view.camera3d,
+                f64::from(view.zoom),
+                &mut st.ground,
+            );
+            draw_ground_grid(&painter, rect, view, &st.ground);
+        }
+        _ => st.ground.clear(),
+    }
     let eligible: Option<HashSet<String>> = overlays::eligible_targets(store, &scene);
     // Result colouring and readouts (editing values until a fresh result exists).
     let (color_data, readouts) = {
@@ -1182,6 +1208,9 @@ fn keys(
     let pressed = |ui: &mut Ui, key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
     if pressed(ui, Key::F) {
         st.refit = true;
+    }
+    if pressed(ui, Key::G) {
+        store.set_show_grid(!store.prefs.show_grid);
     }
     if pressed(ui, Key::Slash) {
         st.parts.focus_search = true;

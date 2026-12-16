@@ -452,7 +452,12 @@ User components are Rhai scripts (`*.component.rhai`, `docs/usercode.md`).
 scale, orthographic camera with Iso / Front / Top / Side presets. A primary
 drag orbits (0.4° per pixel), middle / right drag pans, node dragging and the
 marquee are disabled, connect handles still work. Depth fades far elements and
-stacks near ones above. The view and the camera are session state in the store
+stacks near ones above. The grid becomes a ground grid (`state::ground_grid`):
+a horizontal plane under the model (z = 0, or the lowest element when the
+model reaches below it) projected with the model's camera, on decade spacing
+picked per zoom with the minor lines cross-fading, faded radially, with depth
+and as the plane turns edge-on, with the world x and y axes drawn in the
+triad's colours. The Grid toggle (G) hides it, as it hides the 2D grid. The view and the camera are session state in the store
 (never dirty the document); a new document resets the camera (a variant switch
 does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
 3D, as in the web build.
@@ -476,7 +481,7 @@ does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
 | 10 | Persistence, files, sessions | New / Load / Save `.fn`, autosave, document token, dirty tracking, the provenance hash and trusted-source storage; the results mirror, Save writing `<name>.runs.json` beside the model, Load sniffing a runs sidecar and importing it (no confirmation), results discard with confirmation |
 | 11 | Examples, templates, links | done (`--example`, `#example=`) |
 | 12 | Custom component library | done (see "Custom component library"); no companion server: the platform supplies the library |
-| 13 | Shortcuts | Ctrl/Cmd+K, Z, Shift+Z, D, S, `\`, Delete, copy/paste on the canvas; on the canvas also Ctrl/Cmd+Enter (Run), B N S A T (place at the pointer), P V O (arm), `/` (search parts), F (fit), Space-drag (pan); Cancel through the palette; chart ←/→/Home/End; scrubber and legend sliders take the arrow keys. Bare keys never act while a field has focus or a dialog is open (`ui::ctx::shortcuts_allowed`) |
+| 13 | Shortcuts | Ctrl/Cmd+K, Z, Shift+Z, D, S, `\`, Delete, copy/paste on the canvas; on the canvas also Ctrl/Cmd+Enter (Run), B N S A T (place at the pointer), P V O (arm), `/` (search parts), F (fit), G (grid), Space-drag (pan); Cancel through the palette; chart ←/→/Home/End; scrubber and legend sliders take the arrow keys. Bare keys never act while a field has focus or a dialog is open (`ui::ctx::shortcuts_allowed`) |
 | 14, 15 | Invariants and constants | state tests; constants live next to the code that uses them |
 
 The run preflight now uses core's real `validate_network`: an empty model, or

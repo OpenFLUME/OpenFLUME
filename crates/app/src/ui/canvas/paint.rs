@@ -9,6 +9,7 @@ use crate::state::canvas_geometry::{CANVAS_GRID_SIZE, edge_glyph_scale};
 use crate::state::canvas_readouts::Readouts;
 use crate::state::channels::ChannelEntity;
 use crate::state::color_data::{ColorData, color_for_value};
+use crate::state::ground_grid::{GridLineKind, GridPiece};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::zoom_tiers::{ZoomTier, shows_node_name, zoom_tier};
 use crate::ui::theme;
@@ -147,8 +148,12 @@ const PORT_CLEARANCE: f32 = 15.0;
 /// Horizontal breathing room between two labels (screen px).
 const LABEL_GAP: f32 = 4.0;
 
-pub fn draw_grid(painter: &Painter, rect: Rect, view: View) {
+/// The canvas background, and the 2D grid on it when `show` is set.
+pub fn draw_grid(painter: &Painter, rect: Rect, view: View, show: bool) {
     painter.rect_filled(rect, 0.0, theme::BG_0);
+    if !show {
+        return;
+    }
     let step = CANVAS_GRID_SIZE as f32 * view.zoom;
     if step < 6.0 {
         return;
@@ -176,6 +181,27 @@ pub fn draw_grid(painter: &Painter, rect: Rect, view: View) {
     };
     draw(step, theme::GRID_MINOR);
     draw(major, theme::GRID_MAJOR);
+}
+
+/// The 3D view's ground grid (see [`crate::state::ground_grid`]): `pieces`
+/// are in world pixels, like the projected nodes.
+pub fn draw_ground_grid(painter: &Painter, rect: Rect, view: View, pieces: &[GridPiece]) {
+    for p in pieces {
+        let color = match p.kind {
+            GridLineKind::Minor => theme::GRID_MAJOR,
+            GridLineKind::Major => theme::GRID_MAJOR_3D,
+            GridLineKind::AxisX => super::physical::AXIS_X,
+            GridLineKind::AxisY => super::physical::AXIS_Y,
+        };
+        let a = view.to_screen(rect.min, Pos2::new(p.a.0 as f32, p.a.1 as f32));
+        let b = view.to_screen(rect.min, Pos2::new(p.b.0 as f32, p.b.1 as f32));
+        let alpha = if matches!(p.kind, GridLineKind::AxisX | GridLineKind::AxisY) {
+            p.alpha * 0.7
+        } else {
+            p.alpha
+        };
+        painter.line_segment([a, b], Stroke::new(1.0_f32, color.gamma_multiply(alpha)));
+    }
 }
 
 /// The text of a label candidate.

@@ -15,6 +15,7 @@ use egui::{
 };
 use openflume_core::schema::NetworkConfig;
 
+use crate::state::ground_grid::{GroundFrame, ground_frame};
 use crate::state::physical_layout::{
     FluidElement, PositionedElement, physical_layout, project_layout,
 };
@@ -38,6 +39,8 @@ pub struct Projected {
     pub tops: HashMap<String, Pos2>,
     /// Normalised depth (0 nearest … 1 farthest) per node.
     pub depth: HashMap<String, f32>,
+    /// The ground plane under the model, for the 3D grid.
+    pub ground: GroundFrame,
 }
 
 pub fn project_config(cfg: &NetworkConfig, camera: Camera3D) -> Projected {
@@ -67,6 +70,7 @@ pub fn project_config(cfg: &NetworkConfig, camera: Camera3D) -> Projected {
         .collect();
     let layout = physical_layout(&nodes, &solids);
     let screen = project_layout(&layout, camera);
+    let ground = ground_frame(&layout);
     let mut tops = HashMap::new();
     let mut depth = HashMap::new();
     for (id, placed) in screen {
@@ -80,7 +84,11 @@ pub fn project_config(cfg: &NetworkConfig, camera: Camera3D) -> Projected {
         );
         depth.insert(id, placed.t as f32);
     }
-    Projected { tops, depth }
+    Projected {
+        tops,
+        depth,
+        ground,
+    }
 }
 
 /// The axis triad.  Axes are drawn back-to-front by depth so the one pointing at

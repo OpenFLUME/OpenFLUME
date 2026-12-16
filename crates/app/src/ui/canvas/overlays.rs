@@ -823,7 +823,7 @@ pub fn finish_placing(
 
 // ── the view cluster ────────────────────────────────────────────────────
 
-/// Bottom-left, icon-only: zoom − / % / + / Fit, 3D, labels, view options
+/// Bottom-left, icon-only: zoom − / % / + / Fit, 3D, labels, grid, view options
 /// (visibility), the global map and an overflow with the model views and the
 /// component library.
 fn view_cluster(
@@ -909,6 +909,21 @@ fn view_cluster(
                     .clicked()
                     {
                         store.set_show_labels(!labels);
+                    }
+                    let grid = store.prefs.show_grid;
+                    if icon_toggle(
+                        ui,
+                        Icon::Grid,
+                        grid,
+                        if grid {
+                            "Grid: hide the canvas grid (G)"
+                        } else {
+                            "Grid: show the canvas grid (G)"
+                        },
+                    )
+                    .clicked()
+                    {
+                        store.set_show_grid(!grid);
                     }
                     // A check list: toggling a box keeps it open; a click outside
                     // or Escape closes it (§2.1).

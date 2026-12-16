@@ -41,6 +41,9 @@ pub const GROUP_FILL: Color32 = Color32::from_rgb(0x1c, 0x2a, 0x32);
 pub const GROUP_LINE: Color32 = Color32::from_rgb(0x3d, 0x62, 0x73);
 pub const GRID_MINOR: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
 pub const GRID_MAJOR: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+/// The 3D ground grid's major lines: a step brighter, since the grid is
+/// faded with distance and viewing angle.
+pub const GRID_MAJOR_3D: Color32 = Color32::from_rgb(0x4c, 0x4c, 0x4c);
 pub const NOTE_PAPER: Color32 = Color32::from_rgb(0x26, 0x23, 0x20);
 pub const NOTE_LINE: Color32 = Color32::from_rgb(0x3f, 0x38, 0x2e);
 pub const NOTE_EDGE: Color32 = Color32::from_rgb(0x8a, 0x75, 0x50);

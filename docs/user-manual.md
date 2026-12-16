@@ -2702,6 +2702,8 @@ the zoom level and **Zoom in** (hidden on a narrow canvas), **Fit to view**,
 **3D view**, which projects the model onto its physical positions and adds the
 **Iso**, **Front**, **Top** and **Side** presets with drag to orbit and
 right-drag to pan, **Labels** (`Aa`, names and solved readouts on or off),
+**Grid** (**G**, also in the command palette; remembered between sessions),
+which shows or hides the background grid in 2D and the ground grid in 3D,
 **View options**, which filters what is drawn (fluid nodes, thermal nodes, fluid
 branches, and conduction, convection or radiation ties independently) and is how
 a large conjugate model becomes legible, **Global map**, an overview of the whole
