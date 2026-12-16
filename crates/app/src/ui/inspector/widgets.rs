@@ -362,6 +362,17 @@ pub fn param_field(
                 }
             }
             let escape = ui.input(|i| i.key_pressed(Key::Escape));
+            // A click on the suggestion list takes focus from the field (egui
+            // surrenders it on a click elsewhere) before the list is drawn;
+            // the list's rect from the last frame tells that click apart from
+            // a click away, so the field neither commits the half-typed text
+            // nor drops the list under the pointer.
+            let rect_id = id.with("suggest-rect");
+            let pointer_on_popup = popup_open
+                && ui
+                    .data(|d| d.get_temp::<egui::Rect>(rect_id))
+                    .zip(ui.input(|i| i.pointer.interact_pos()))
+                    .is_some_and(|(r, p)| r.contains(p));
             let width = if matches!(value, Some(Param::Expr { .. })) || focused {
                 200.0
             } else {
@@ -379,6 +390,8 @@ pub fn param_field(
             if resp.has_focus() && escape {
                 buf = model.clone();
                 resp.surrender_focus();
+            } else if resp.lost_focus() && pointer_on_popup {
+                ui.memory_mut(|m| m.request_focus(id));
             } else if resp.lost_focus() && buf != model {
                 change = commit_param_text(&buf, def, &unit_id, degrees);
             }
@@ -408,16 +421,20 @@ pub fn param_field(
             }
             if let Some((_, c)) = completion
                 .as_ref()
-                .filter(|_| popup_open && resp.has_focus())
+                .filter(|_| popup_open && (resp.has_focus() || pointer_on_popup))
             {
                 let mut clicked = None;
-                suggestion_popup(ui.ctx(), id, resp.rect, c, state.selected, &mut clicked);
+                let rect =
+                    suggestion_popup(ui.ctx(), id, resp.rect, c, state.selected, &mut clicked);
+                ui.data_mut(|d| d.insert_temp(rect_id, rect));
                 if let Some(i) = clicked {
                     let (text, caret) = apply_formula_completion(&buf, c, &c.suggestions[i]);
                     buf = text;
                     set_caret(ui.ctx(), id, &buf, caret);
                     ui.memory_mut(|m| m.request_focus(id));
                 }
+            } else {
+                ui.data_mut(|d| d.remove::<egui::Rect>(rect_id));
             }
             ui.data_mut(|d| {
                 d.insert_temp(buf_id, buf.clone());
@@ -584,7 +601,7 @@ fn suggestion_popup(
     completion: &crate::state::formula_completion::FormulaCompletion,
     selected: usize,
     clicked: &mut Option<usize>,
-) {
+) -> egui::Rect {
     egui::Area::new(id.with("suggest"))
         .order(egui::Order::Foreground)
         .fixed_pos(field.left_bottom() + egui::vec2(0.0, 2.0))
@@ -618,7 +635,9 @@ fn suggestion_popup(
                         .color(theme::TEXT_3),
                 );
             });
-        });
+        })
+        .response
+        .rect
 }
 
 /// The open `f(x)` browser: which field it inserts into and where it anchors.

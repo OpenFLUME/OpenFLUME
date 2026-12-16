@@ -131,6 +131,11 @@ buffers). It implements `eframe::App`.
 
 ## Icons and theme
 
+The window and macOS Dock icon is the OpenFLUME "O" mark: `assets/icon-256.png`,
+rendered from `docs/public/favicon.svg` by `uv run tools/render-app-icon.py`
+(`platform::window_icon`); the web build's favicon is the same SVG
+(`assets/favicon.svg`, kept identical by `tests/icons.rs`).
+
 Controls carry icons from a **subsetted Phosphor Regular** font
 (`assets/fonts/phosphor-subset.ttf`, ~20 KiB; the full font is 488 KiB).  Phosphor
 Icons are MIT licensed (© 2020-2021 Phosphor Icons, `assets/fonts/LICENSE-phosphor.txt`
@@ -480,5 +485,6 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `junction_ui` | `junctionUi.test.tsx`: the store actions, the editor (through the inspector) and the junction results at a time step |
 | `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, scrubber, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
 | `icons`, `plot_toolbar` | the icon font (every `Icon` has a glyph in the subset), the plot toolbar through `egui_kittest` (every control found by label and clicked: drag mode, toggles, zoom reset, show / hide all, legend chips, cursor stepper, tabs add / duplicate / close, channel panel, export reaching the platform, settings) and the shared page frame's margins on Setup / Sweep / Results |
+| `ui_interactions` | interaction regressions through `egui_kittest`, frame by frame: the command palette's dismissal (click outside, Escape, window blur, after a command, clean reopen), the time scrubber's playback and stable layout, idle repaint with the pointer on a chart, keys not reaching the canvas behind a dialog or while typing, menus that stay open while used, clicking a formula suggestion |
 | `render_polish` | developer aid: `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish` renders Model, Setup, Sweep and Results of four examples at wide, mid and narrow widths |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

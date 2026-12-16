@@ -1,6 +1,6 @@
 //! Command palette overlay (Ctrl/Cmd+K): a flat, filterable list.
 
-use egui::{Align2, Id, Key, RichText, TextEdit};
+use egui::{Align2, Color32, Id, Key, RichText, TextEdit};
 
 use crate::state::palette::{Command, CommandAction, build_commands, filter_commands};
 use crate::state::selection::Selection;
@@ -59,59 +59,68 @@ pub fn show(
         st.active = (st.active + filtered.len() - 1) % filtered.len();
     }
     let mut run: Option<Command> = None;
-    let mut close = escape;
-    egui::Area::new(Id::new("command-palette"))
-        .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_TOP, [0.0, 80.0])
+    // Closes on Escape and when the window loses focus, like the TypeScript
+    // overlay (Escape is also consumed before the canvas sees it, in the shell).
+    let blurred = ctx.input(|i| {
+        i.events
+            .iter()
+            .any(|e| matches!(e, egui::Event::WindowFocused(false)))
+    });
+    let mut close = escape || blurred;
+    // A modal: its backdrop swallows the click that dismisses it, so a click
+    // outside closes the palette and never reaches the widget underneath.
+    let modal = egui::Modal::new(Id::new("command-palette"))
+        .area(
+            egui::Modal::default_area(Id::new("command-palette"))
+                .anchor(Align2::CENTER_TOP, [0.0, 80.0]),
+        )
+        .backdrop_color(Color32::from_black_alpha(60))
+        .frame(egui::Frame::popup(&ctx.style()).inner_margin(10.0))
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
-                .inner_margin(10.0)
+            ui.set_width(460.0);
+            let resp = ui.add(
+                TextEdit::singleline(&mut st.query)
+                    .hint_text("Type a command or an element id…")
+                    .desired_width(f32::INFINITY)
+                    .id(Id::new("palette-input")),
+            );
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Search commands")
+            });
+            resp.request_focus();
+            if resp.changed() {
+                st.active = 0;
+            }
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
                 .show(ui, |ui| {
-                    ui.set_width(460.0);
-                    let resp = ui.add(
-                        TextEdit::singleline(&mut st.query)
-                            .hint_text("Type a command or an element id…")
-                            .desired_width(f32::INFINITY)
-                            .id(Id::new("palette-input")),
-                    );
-                    resp.request_focus();
-                    if resp.changed() {
-                        st.active = 0;
+                    if filtered.is_empty() {
+                        ui.label(RichText::new("No matching commands.").color(theme::TEXT_3));
                     }
-                    ui.add_space(4.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(320.0)
-                        .show(ui, |ui| {
-                            if filtered.is_empty() {
-                                ui.label(
-                                    RichText::new("No matching commands.").color(theme::TEXT_3),
+                    for (i, c) in filtered.iter().enumerate() {
+                        let r = ui.horizontal(|ui| {
+                            let r = ui.selectable_label(i == st.active, &c.label);
+                            if let Some(h) = &c.hint {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| ui.label(RichText::new(h).small().color(theme::TEXT_3)),
                                 );
                             }
-                            for (i, c) in filtered.iter().enumerate() {
-                                let r = ui.horizontal(|ui| {
-                                    let r = ui.selectable_label(i == st.active, &c.label);
-                                    if let Some(h) = &c.hint {
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                ui.label(
-                                                    RichText::new(h).small().color(theme::TEXT_3),
-                                                )
-                                            },
-                                        );
-                                    }
-                                    r
-                                });
-                                if r.inner.clicked() {
-                                    run = Some(c.clone());
-                                }
-                                if i == st.active && (down || up) {
-                                    r.inner.scroll_to_me(None);
-                                }
-                            }
+                            r
                         });
+                        if r.inner.clicked() {
+                            run = Some(c.clone());
+                        }
+                        if i == st.active && (down || up) {
+                            r.inner.scroll_to_me(None);
+                        }
+                    }
                 });
         });
+    if modal.backdrop_response.clicked() {
+        close = true;
+    }
     if enter && run.is_none() {
         run = filtered.get(st.active).cloned();
     }

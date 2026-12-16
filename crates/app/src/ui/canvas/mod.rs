@@ -85,6 +85,10 @@ pub struct CanvasState {
     /// Time scrubber playback.
     playing: bool,
     play_accum: f32,
+    /// The result the scrubber last showed (its `Arc` address; a new result
+    /// stops playback) and the width of its widest time label.
+    scrub_result: usize,
+    scrub_label: Option<(String, usize, f32)>,
     /// Element being dragged in from the rail.
     pub placing: Option<overlays::PlaceKind>,
     pub rect: Rect,
@@ -106,6 +110,8 @@ impl Default for CanvasState {
             inspect: false,
             playing: false,
             play_accum: 0.0,
+            scrub_result: 0,
+            scrub_label: None,
             placing: None,
             rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             last_focus_nonce: 0,
@@ -633,7 +639,7 @@ pub fn show(
     }
 
     // Keyboard (never while a text field has focus).
-    if !ui.ctx().wants_keyboard_input() {
+    if crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
         let (delete, escape) = ui.input(|i| {
             (
                 i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
@@ -817,7 +823,7 @@ pub fn show(
 
     // Copy / cut / paste through the system clipboard.
     let events = ui.input(|i| i.events.clone());
-    if !ui.ctx().wants_keyboard_input() {
+    if crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
         for ev in events {
             match ev {
                 egui::Event::Copy | egui::Event::Cut => {

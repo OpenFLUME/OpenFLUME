@@ -180,18 +180,35 @@ pub fn scrubber(
     rect: Rect,
     group_tab: Option<&str>,
 ) {
-    let n = match store.results().result.as_deref() {
-        Some(SolveOutput::Transient(t)) if t.times.len() >= 2 => t.times.len(),
-        _ => {
+    let (n, times, key) = match store.results().result.as_ref() {
+        Some(r) => match r.as_ref() {
+            SolveOutput::Transient(t) if t.times.len() >= 2 => (
+                t.times.len(),
+                t.times.clone(),
+                std::sync::Arc::as_ptr(r) as *const () as usize,
+            ),
+            _ => {
+                st.playing = false;
+                return;
+            }
+        },
+        None => {
             st.playing = false;
             return;
         }
     };
-    let times: Vec<f64> = match store.results().result.as_deref() {
-        Some(SolveOutput::Transient(t)) => t.times.clone(),
-        _ => return,
-    };
-    let mut idx = store.results().time_index.unwrap_or(n - 1).min(n - 1);
+    if key != st.scrub_result {
+        // A new result starts paused, with its own label width.
+        st.scrub_result = key;
+        st.playing = false;
+        st.play_accum = 0.0;
+        st.scrub_label = None;
+    }
+    let stored = store.results().time_index;
+    let mut idx = stored.unwrap_or(n - 1).min(n - 1);
+    // Compared with the index the frame started from, so the play head's
+    // own advance below is written back too.
+    let initial = idx;
     if st.playing {
         let dt = ui.input(|i| i.stable_dt).min(0.1);
         st.play_accum += dt * (n as f32 / PLAY_SECONDS);
@@ -205,7 +222,45 @@ pub fn scrubber(
         }
         ui.ctx().request_repaint();
     }
-    let before = idx;
+    let scale = resolve_scale(
+        &times,
+        crate::state::units::QuantityKind::Time,
+        Some(
+            store
+                .prefs
+                .units
+                .get(crate::state::units::QuantityKind::Time),
+        ),
+    );
+    let sig = store.prefs.sig_figs;
+    let time_text = |i: usize| {
+        format!(
+            "t = {} {}",
+            format_sig(scale.convert(times[i]), sig),
+            scale.unit_label()
+        )
+    };
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    // The label is as wide as the widest sample's, so the panel (pivoted on
+    // its centre) does not shift under the pointer as the digits change.
+    let unit = scale.unit_label().to_string();
+    let label_width = match &st.scrub_label {
+        Some((u, s, w)) if *u == unit && *s == sig => *w,
+        _ => {
+            let w = ui.fonts_mut(|f| {
+                (0..n)
+                    .map(|i| {
+                        f.layout_no_wrap(time_text(i), font.clone(), Color32::WHITE)
+                            .size()
+                            .x
+                    })
+                    .fold(0.0_f32, f32::max)
+            });
+            let w = w.ceil();
+            st.scrub_label = Some((unit, sig, w));
+            w
+        }
+    };
     Area::new(Id::new(("canvas-scrubber", group_tab)))
         .order(Order::Foreground)
         .fixed_pos(rect.center_bottom() + vec2(0.0, -10.0))
@@ -247,28 +302,18 @@ pub fn scrubber(
                         idx = (idx + 1).min(n - 1);
                         st.playing = false;
                     }
-                    let scale = resolve_scale(
-                        &times,
-                        crate::state::units::QuantityKind::Time,
-                        Some(
-                            store
-                                .prefs
-                                .units
-                                .get(crate::state::units::QuantityKind::Time),
-                        ),
-                    );
-                    ui.label(
-                        RichText::new(format!(
-                            "t = {} {}",
-                            format_sig(scale.convert(times[idx]), store.prefs.sig_figs),
-                            scale.unit_label()
-                        ))
-                        .small(),
+                    ui.allocate_ui_with_layout(
+                        vec2(label_width, ui.spacing().interact_size.y),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(label_width);
+                            ui.label(RichText::new(time_text(idx)).small());
+                        },
                     );
                 });
             });
         });
-    if idx != before || store.results().time_index.is_none() && st.playing {
+    if idx != initial {
         store.set_time_index(Some(idx));
     }
 }

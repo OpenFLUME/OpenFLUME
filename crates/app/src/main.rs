@@ -7,11 +7,16 @@
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     env_logger::init();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1360.0, 860.0])
+        .with_min_inner_size([760.0, 520.0])
+        .with_title("OpenFLUME");
+    // Also the macOS Dock icon: eframe sets the application icon from it.
+    if let Some(icon) = openflume_app::platform::window_icon() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1360.0, 860.0])
-            .with_min_inner_size([760.0, 520.0])
-            .with_title("OpenFLUME"),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(

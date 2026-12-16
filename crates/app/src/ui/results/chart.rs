@@ -727,7 +727,7 @@ pub fn plots(
         if click_x.is_some() {
             out.clicked_x = click_x;
         }
-        if resp.response.hovered() {
+        if resp.response.hovered() && crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
             let keys = ui.input(|i| {
                 [
                     (egui::Key::ArrowLeft, CursorMove::Left),
@@ -756,12 +756,12 @@ pub fn plots(
             ui.add_space(theme::SPACE_SM);
         }
     }
-    st.hover_x = hover_now;
-    if hover_now.is_some() {
-        // The rule follows the pointer one frame behind; keep frames coming
-        // while it moves.
+    if hover_now != prev_hover {
+        // The rule follows the pointer one frame behind: one more frame when
+        // the nearest sample changes, none while the pointer rests.
         ui.ctx().request_repaint();
     }
+    st.hover_x = hover_now;
 }
 
 /// Grid marks in 1-2-5 steps.  `egui_plot` calls the spacer both for the grid

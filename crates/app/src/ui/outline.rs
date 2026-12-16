@@ -695,82 +695,91 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
         .active_variant()
         .and_then(|v| store.variant(v))
         .map_or("Base".to_string(), |v| v.name.clone());
-    ui.menu_button(
-        RichText::new(Icon::Stack.with(&format!("Variant: {active_name}"))),
-        |ui| {
-            ui.set_min_width(240.0);
-            ui.label(
-                RichText::new("Simulation variants")
-                    .small()
-                    .color(theme::TEXT_3),
-            );
-            let mut choices: Vec<(Option<String>, String)> = vec![(None, "Base".to_string())];
-            choices.extend(
-                store
-                    .variants()
-                    .iter()
-                    .map(|v| (Some(v.id.clone()), v.name.clone())),
-            );
-            for (id, name) in choices {
-                ui.horizontal(|ui| {
-                    let active = store.active_variant() == id.as_deref();
-                    let changes = id
-                        .as_ref()
-                        .and_then(|i| store.variant(i))
-                        .map(count_variant_changes);
-                    let label = match changes {
-                        Some(n) => format!("{name}  ({n} change{})", if n == 1 { "" } else { "s" }),
-                        None => name.clone(),
-                    };
-                    if let Some((rid, buf)) = &mut st.renaming
-                        && Some(rid.as_str()) == id.as_deref()
-                    {
-                        let r = ui.add(egui::TextEdit::singleline(buf).desired_width(120.0));
-                        r.request_focus();
-                        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            let (rid, buf) = (rid.clone(), buf.clone());
-                            store.rename_variant(&rid, &buf);
-                            st.renaming = None;
-                        } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                            st.renaming = None;
-                        }
-                    } else if ui.selectable_label(active, label).clicked() {
-                        store.set_active_variant(id.as_deref());
-                        ui.close();
-                    }
-                    if icon_button_small(ui, Icon::Duplicate, "Duplicate variant").clicked() {
-                        store.duplicate_variant(id.as_deref());
-                        ui.close();
-                    }
-                    if let Some(vid) = &id {
-                        if icon_button_small(ui, Icon::Rename, "Rename variant").clicked() {
-                            st.renaming = Some((vid.clone(), name.clone()));
-                        }
-                        if icon_button_small(ui, Icon::Delete, "Delete this variant").clicked() {
-                            store.delete_variant(vid);
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            ui.separator();
+    // Clicks inside the picker (Rename, typing in the name fields) must not
+    // close it; every action that should close it calls `ui.close()`.
+    let config = egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let (_, open) = egui::containers::menu::MenuButton::new(RichText::new(
+        Icon::Stack.with(&format!("Variant: {active_name}")),
+    ))
+    .config(config)
+    .ui(ui, |ui| {
+        ui.set_min_width(240.0);
+        ui.label(
+            RichText::new("Simulation variants")
+                .small()
+                .color(theme::TEXT_3),
+        );
+        let mut choices: Vec<(Option<String>, String)> = vec![(None, "Base".to_string())];
+        choices.extend(
+            store
+                .variants()
+                .iter()
+                .map(|v| (Some(v.id.clone()), v.name.clone())),
+        );
+        for (id, name) in choices {
             ui.horizontal(|ui| {
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut st.new_variant)
-                        .hint_text("New variant name")
-                        .desired_width(130.0),
-                );
-                let go = icon_text_button(ui, Icon::Add, "New variant from current").clicked()
-                    || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if go && !st.new_variant.trim().is_empty() {
-                    let name = st.new_variant.trim().to_string();
-                    store.create_variant(&name);
-                    st.new_variant.clear();
+                let active = store.active_variant() == id.as_deref();
+                let changes = id
+                    .as_ref()
+                    .and_then(|i| store.variant(i))
+                    .map(count_variant_changes);
+                let label = match changes {
+                    Some(n) => format!("{name}  ({n} change{})", if n == 1 { "" } else { "s" }),
+                    None => name.clone(),
+                };
+                if let Some((rid, buf)) = &mut st.renaming
+                    && Some(rid.as_str()) == id.as_deref()
+                {
+                    let r = ui.add(egui::TextEdit::singleline(buf).desired_width(120.0));
+                    r.request_focus();
+                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        let (rid, buf) = (rid.clone(), buf.clone());
+                        store.rename_variant(&rid, &buf);
+                        st.renaming = None;
+                    } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        st.renaming = None;
+                    }
+                } else if ui.selectable_label(active, label).clicked() {
+                    store.set_active_variant(id.as_deref());
                     ui.close();
                 }
+                if icon_button_small(ui, Icon::Duplicate, "Duplicate variant").clicked() {
+                    store.duplicate_variant(id.as_deref());
+                    ui.close();
+                }
+                if let Some(vid) = &id {
+                    if icon_button_small(ui, Icon::Rename, "Rename variant").clicked() {
+                        st.renaming = Some((vid.clone(), name.clone()));
+                    }
+                    if icon_button_small(ui, Icon::Delete, "Delete this variant").clicked() {
+                        store.delete_variant(vid);
+                        ui.close();
+                    }
+                }
             });
-        },
-    );
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut st.new_variant)
+                    .hint_text("New variant name")
+                    .desired_width(130.0),
+            );
+            let go = icon_text_button(ui, Icon::Add, "New variant from current").clicked()
+                || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+            if go && !st.new_variant.trim().is_empty() {
+                let name = st.new_variant.trim().to_string();
+                store.create_variant(&name);
+                st.new_variant.clear();
+                ui.close();
+            }
+        });
+    });
+    if open.is_none() {
+        // A rename abandoned by closing the picker is not resumed on reopen.
+        st.renaming = None;
+    }
     let _: Option<Color32> = None;
 }
 
