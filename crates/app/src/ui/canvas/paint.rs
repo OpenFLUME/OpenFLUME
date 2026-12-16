@@ -13,7 +13,7 @@ use crate::state::ground_grid::{GridLineKind, GridPiece, canvas_grid_spacing};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::zoom_tiers::{ZoomTier, shows_node_name, zoom_tier};
 use crate::ui::theme;
-use crate::ui::tokens::{color, font};
+use crate::ui::tokens::{color, diagram, font, space};
 
 /// What the pointer is over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +162,12 @@ impl DrawnEdges {
         self.pts.clear();
     }
 
+    /// The polyline of scene edge `i`, if it was drawn this frame.
+    fn path(&self, i: usize) -> Option<&[Pos2]> {
+        let (_, a, b) = self.spans.get(i)?;
+        self.pts.get(*a..*b)
+    }
+
     /// Record edge `i` of the scene; returns its range in `pts`.
     fn record(&mut self, i: usize, e: &SceneEdge, c: &PaintCtx) -> (usize, usize) {
         let start = self.pts.len();
@@ -296,7 +302,7 @@ fn label_text<'a>(
 
 /// Draw the candidates in priority order, skipping any that would overlap a
 /// label already drawn (forced ones are always drawn).
-fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
+fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn: &DrawnEdges) {
     let LabelScratch {
         cands,
         glyphs,
@@ -371,7 +377,38 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 let pushed_out = || {
                     !glyphs.iter().any(|g| overlaps(*g, first)) && blockers(first).all(|p| p.forced)
                 };
-                if l.forced || fits(first) {
+                // A node's name crossed by one of its own edges (one leaving
+                // straight down, a fan curving out under it) tries above,
+                // right and left, in that order; the default stays put
+                // whenever no edge of its own crosses it.
+                // A spot clear of every edge is preferred to one clear of
+                // the node's own only; a crossed name with neither spot is
+                // left out like any other that does not fit, unless it is
+                // forced or pinned.
+                let crossed = |rect: Rect, any: bool| match l.owner {
+                    LabelOwner::Node(i) if !l.value => scene
+                        .nodes
+                        .get(i)
+                        .is_some_and(|n| edge_crosses(scene, drawn, c, n, rect, any)),
+                    _ => false,
+                };
+                let crossed_first = crossed(first, false);
+                let moved = if crossed_first {
+                    let spots = node_name_spots(c, scene, l, size);
+                    [true, false].into_iter().find_map(|any| {
+                        spots
+                            .into_iter()
+                            .flatten()
+                            .find(|(r, _)| fits(*r) && !crossed(*r, any))
+                    })
+                } else {
+                    None
+                };
+                if let Some(spot) = moved {
+                    spot
+                } else if crossed_first && !l.forced && l.alt.is_none() {
+                    continue;
+                } else if l.forced || fits(first) {
                     (first, false)
                 } else if let Some((at, align)) = l.alt
                     && pushed_out()
@@ -393,6 +430,100 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
             forced: l.forced,
         });
     }
+}
+
+/// A node name's other spots, after the default below the node: above,
+/// right, left (screen rect, and whether its readout stacks above it).
+fn node_name_spots(
+    c: &PaintCtx,
+    scene: &Scene,
+    l: &LabelCand,
+    size: Vec2,
+) -> [Option<(Rect, bool)>; 3] {
+    let LabelOwner::Node(i) = l.owner else {
+        return [None; 3];
+    };
+    let Some(n) = scene.nodes.get(i) else {
+        return [None; 3];
+    };
+    let ctr = c.s(n.center());
+    let ports = c.ports.contains(&n.id);
+    let gap = if ports { PORT_CLEARANCE } else { 3.0 };
+    let half = n.size() * c.view.zoom / 2.0 + gap;
+    let side = half + space::S01;
+    [
+        Some((
+            Align2::CENTER_BOTTOM.anchor_size(ctr - vec2(0.0, half), size),
+            true,
+        )),
+        Some((
+            Align2::LEFT_CENTER.anchor_size(ctr + vec2(side, 0.0), size),
+            false,
+        )),
+        Some((
+            Align2::RIGHT_CENTER.anchor_size(ctr - vec2(side, 0.0), size),
+            false,
+        )),
+    ]
+}
+
+/// Does an edge of node `n` (or with `any`, any edge) cross `rect`
+/// (screen) within [`NODE_LABEL_EDGE_REACH`](diagram::NODE_LABEL_EDGE_REACH)
+/// of the node's glyph?
+fn edge_crosses(
+    scene: &Scene,
+    drawn: &DrawnEdges,
+    c: &PaintCtx,
+    n: &super::scene::SceneNode,
+    rect: Rect,
+    any: bool,
+) -> bool {
+    let key = super::scene::id_key(&n.id);
+    let ctr = c.s(n.center());
+    let reach = n.size() * c.view.zoom / 2.0 + diagram::NODE_LABEL_EDGE_REACH;
+    scene.edges.iter().enumerate().any(|(i, e)| {
+        if !any && e.a.owner != key && e.b.owner != key {
+            return false;
+        }
+        let Some(pts) = drawn.path(i) else {
+            return false;
+        };
+        pts.windows(2).any(|w| {
+            // Another node's edge counts wherever it crosses; the node's
+            // own only near the node (they all end there).
+            (any || (w[0] - ctr).length() < reach || (w[1] - ctr).length() < reach)
+                && segment_hits_rect(w[0], w[1], rect)
+        })
+    })
+}
+
+/// Does the segment `a`–`b` touch `r` (Liang–Barsky clipping)?
+fn segment_hits_rect(a: Pos2, b: Pos2, r: Rect) -> bool {
+    let d = b - a;
+    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
+    for (p, q) in [
+        (-d.x, a.x - r.min.x),
+        (d.x, r.max.x - a.x),
+        (-d.y, a.y - r.min.y),
+        (d.y, r.max.y - a.y),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Where a connection's label sits: `off` px along the run's normal `n`,
@@ -744,7 +875,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
     }
 
     // Names and readouts go over every glyph, under the notes.
-    place_labels(c, scene, labels);
+    place_labels(c, scene, labels, drawn);
 
     for n in &scene.notes {
         if c.editing_note == Some(n.id.as_str()) {

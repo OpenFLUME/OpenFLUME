@@ -2727,7 +2727,10 @@ on both sides. A connection that would run along another one, or pass
 straight through a node it does not connect, curves around it. Each
 connection keeps its side while you drag nodes, and one with nothing in its
 way stays straight. The symbol, the label, the selection highlight and the
-click target all follow the curve. In the 3D view, only connections between
+click target all follow the curve. A node's name sits under the node unless
+one of the node's own connections leaves through it; then it moves above,
+right or left of the node, to the first spot clear of connections and other
+names. In the 3D view, only connections between
 the same two nodes fan out; the others stay straight, because the camera
 changes what lines up with what.
 

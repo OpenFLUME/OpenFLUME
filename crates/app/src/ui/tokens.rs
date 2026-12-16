@@ -667,6 +667,10 @@ pub mod diagram {
     /// The most a curve's straight-segment tessellation strays from the true
     /// curve: smooth at any zoom with a dozen segments for a deep bow.
     pub const EDGE_FLATTEN_TOLERANCE: f32 = 0.2;
+    /// How far out from its node (beyond the glyph) an edge keeps the
+    /// node's own name off it: a name crossed there moves above, right or
+    /// left of the node.
+    pub const NODE_LABEL_EDGE_REACH: f32 = 48.0;
 }
 
 /// The results plots' own geometry: lines, marks, the time cursor, ticks.

@@ -353,3 +353,39 @@ fn the_lox_thruster_frame_stays_in_budget() {
     );
     assert!(per_frame < 16.0, "{per_frame:.2} ms per frame");
 }
+
+/// A node's name moves off the edges fanning out of it: in the overlap
+/// fixture the orifice, h1, h2 and h3 all leave "Top" downwards, through
+/// the default spot under it, so the name goes elsewhere, clear of every
+/// drawn edge.  A node whose own edges leave its name alone keeps the
+/// spot under it.
+#[test]
+fn a_node_name_avoids_its_own_edges() {
+    let mut h = overlap_app();
+    assert_eq!(h.state().store.config().nodes[0].id, "top");
+    let nodes = glyphs(&mut h);
+    let (_, top, top_r) = nodes.iter().find(|n| n.0 == "top").cloned().unwrap();
+    let (_, bot, bot_r) = nodes.iter().find(|n| n.0 == "bot").cloned().unwrap();
+    let labels = h.state_mut().canvas_for_tests().drawn_labels().to_vec();
+    // Scene order: the fluid nodes in config order, then the solids.
+    let name = |i: usize| {
+        labels
+            .iter()
+            .find(|l| l.owner == LabelOwner::Node(i) && !l.value)
+            .map(|l| l.rect)
+            .unwrap_or_else(|| panic!("node {i}'s name is drawn"))
+    };
+    let top_name = name(0);
+    assert!(
+        (top_name.center() - top).length() < top_r + 40.0,
+        "Top's name stays by Top ({top_name:?})"
+    );
+    for (id, pts) in paths(&mut h) {
+        let hit = resample(&pts).iter().any(|p| top_name.contains(*p));
+        assert!(!hit, "{id} crosses Top's name {top_name:?}");
+    }
+    // Bottom's edges arrive from above: its name stays under it.
+    let bot_name = name(1);
+    assert!(bot_name.top() > bot.y + bot_r - 0.5, "{bot_name:?}");
+    assert!((bot_name.center().x - bot.x).abs() < 1.0);
+}
