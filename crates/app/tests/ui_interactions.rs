@@ -18,6 +18,8 @@ fn harness(app: StudioApp) -> Harness<'static, StudioApp> {
         .with_size(egui::vec2(1360.0, 860.0))
         // a 60 Hz display, so frame-counted playback reads in real seconds
         .with_step_dt(1.0 / 60.0)
+        // `try_run` fails past this: a continuous repaint, not a slow settle
+        .with_max_steps(120)
         .build_state(
             |ctx, app: &mut StudioApp| {
                 let mut frame = eframe::Frame::_new_kittest();
@@ -286,4 +288,36 @@ fn a_new_run_starts_paused() {
         h.query_by_label("Play").is_some(),
         "a fresh result starts paused"
     );
+}
+
+// ── repaint when idle ──────────────────────────────────────────────────
+
+/// Frames rendered until egui stops asking for one, after the live
+/// validation debounce (300 ms of wall clock) has had time to expire.
+fn idle_frames(h: &mut Harness<'static, StudioApp>) -> Result<u64, String> {
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    h.try_run().map_err(|e| format!("{e:?}"))
+}
+
+#[test]
+fn a_pointer_resting_on_a_results_chart_does_not_repaint_continuously() {
+    use openflume_app::state::workspace::AppTab;
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(2);
+    h.get_by_label("Run").click();
+    h.run_steps(4);
+    h.state_mut().seed_plot_for_tests();
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(4);
+    let reset = h.get_by_label("Reset zoom").rect();
+    // A point inside the first chart, under the plot toolbar.
+    let on_chart = pos2(reset.center().x, reset.bottom() + 120.0);
+    h.hover_at(on_chart);
+    h.run_steps(3);
+    let frames = idle_frames(&mut h).expect("the app goes idle with the pointer on a chart");
+    // a tooltip fading in is a handful of frames, not a stream
+    assert!(frames <= 10, "{frames} frames");
+    // Moving still repaints (the crosshair rule follows the pointer).
+    h.hover_at(on_chart + egui::vec2(60.0, 0.0));
+    assert!(h.try_run().is_ok());
 }
