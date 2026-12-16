@@ -657,6 +657,20 @@ pub mod plot {
     pub const LOG_MINOR_MIN_SPACING: f32 = 20.0;
     /// The y axis' tick column (five digits and a sign at 13 px).
     pub const Y_AXIS_WIDTH: f32 = 58.0;
+    /// A press this close to the time cursor drags it.
+    pub const CURSOR_GRAB: f32 = 6.0;
+    /// The time cursor's handle at the top of the plot, and its size while
+    /// the pointer is on the cursor.
+    pub const CURSOR_HANDLE: f32 = 10.0;
+    pub const CURSOR_HANDLE_HOT: f32 = 14.0;
+    /// The y axis' room above and below the data (a fraction of the span);
+    /// a spatial x axis keeps a little at its ends for the markers.  A time
+    /// axis fits the run exactly.
+    pub const Y_MARGIN: f32 = 0.05;
+    pub const SPATIAL_X_MARGIN: f32 = 0.02;
+    /// The plot stops this short of its container's right edge, so the
+    /// last x label is whole.
+    pub const RIGHT_INSET: f32 = super::space::S05;
 }
 
 /// Stroke widths.

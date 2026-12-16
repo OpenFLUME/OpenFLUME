@@ -165,3 +165,27 @@ fn x_ticks_are_few_and_never_crowd_at_any_width() {
         );
     }
 }
+
+// ── the x range and the time cursor ─────────────────────────────────────
+
+#[test]
+fn a_time_axis_fits_the_run_exactly_and_the_cursor_ends_on_the_last_sample() {
+    let h = solved("tank-blowdown", 1440.0, 900.0);
+    let c = chart(&h);
+    let (lo, hi) = c.plot_bounds()[0];
+    let times = match h.state().store.results().result.as_deref() {
+        Some(openflume_app::state::solve::SolveOutput::Transient(t)) => t.times.clone(),
+        _ => panic!("a transient result"),
+    };
+    let (t0, t1) = (times[0], *times.last().unwrap());
+    assert!(
+        (lo[0] - t0).abs() < 1e-9 && (hi[0] - t1).abs() < 1e-9,
+        "x {}..{} is the run {t0}..{t1}",
+        lo[0],
+        hi[0]
+    );
+    // at the end of the run the cursor is the plot's right edge
+    let plot = c.plot_rects()[0];
+    let x = c.cursor_screen_x()[0];
+    assert!((x - plot.right()).abs() < 1.5, "cursor {x} at {plot:?}");
+}

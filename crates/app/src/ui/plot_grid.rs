@@ -109,6 +109,19 @@ pub fn show<'a, R>(
     grid: Grid,
     add: impl FnOnce(&mut PlotUi<'a>) -> R + 'a,
 ) -> PlotResponse<R> {
+    show_with_cursor(ui, plot, grid, None, add)
+}
+
+/// [`show`] with a time cursor at `cursor = (x, hot)`: an accent line under
+/// the series (1 px, 2 while `hot`), kept a whole pixel inside the data area
+/// so it shows at either end of the run.
+pub fn show_with_cursor<'a, R>(
+    ui: &mut Ui,
+    plot: Plot<'a>,
+    grid: Grid,
+    cursor: Option<(f64, bool)>,
+    add: impl FnOnce(&mut PlotUi<'a>) -> R + 'a,
+) -> PlotResponse<R> {
     let (sx, sy) = spacing(ui);
     let slot = ui.painter().add(Shape::Noop);
     let resp = ui
@@ -150,6 +163,24 @@ pub fn show<'a, R>(
                     line,
                 ));
             }
+        }
+    }
+    if let Some((x, hot)) = cursor {
+        let w = if hot { stroke::FOCUS } else { stroke::BORDER };
+        let p = ui.painter();
+        let x = t
+            .position_from_point_x(x)
+            .clamp(frame.left() + w / 2.0, frame.right() - w / 2.0);
+        let x = if hot {
+            x.round()
+        } else {
+            p.round_to_pixel_center(x)
+        };
+        if (frame.left() - 1.0..=frame.right() + 1.0).contains(&x) {
+            shapes.push(Shape::line_segment(
+                [Pos2::new(x, frame.top()), Pos2::new(x, frame.bottom())],
+                egui::Stroke::new(w, color::PLOT_CURSOR),
+            ));
         }
     }
     ui.painter().set(slot, Shape::Vec(shapes));

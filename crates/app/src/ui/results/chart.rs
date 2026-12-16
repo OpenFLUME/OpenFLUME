@@ -607,7 +607,6 @@ pub fn plots(
     let mut hover_now: Option<f64> = None;
     // A press within a few pixels of the time cursor drags the cursor (the
     // shared time index) instead of panning or zooming the plot.
-    const CURSOR_GRAB: f32 = 6.0;
     let (pressed, origin, down, pointer) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
@@ -619,7 +618,7 @@ pub fn plots(
     let near_cursor = |p: egui::Pos2| {
         st.cursor_screen
             .iter()
-            .any(|(r, x)| r.contains(p) && (p.x - x).abs() <= CURSOR_GRAB)
+            .any(|(r, x)| r.contains(p) && (p.x - x).abs() <= plot_tokens::CURSOR_GRAB)
     };
     if cursor_x.is_some() && pressed && origin.is_some_and(near_cursor) {
         st.scrubbing = true;
@@ -627,7 +626,8 @@ pub fn plots(
     if !down {
         st.scrubbing = false;
     }
-    if cursor_x.is_some() && (st.scrubbing || pointer.is_some_and(near_cursor)) {
+    let cursor_hot = cursor_x.is_some() && (st.scrubbing || pointer.is_some_and(near_cursor));
+    if cursor_hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     let scrubbing = st.scrubbing && cursor_x.is_some();
@@ -657,6 +657,9 @@ pub fn plots(
         let log = st.log_y && group_log_ok(g);
         let mut plot = Plot::new(Id::new(("chart", id_salt, gi, st.reset_nonce)))
             .height(height)
+            // Room at the right for the last tick label and the cursor at
+            // the end of the run.
+            .width((ui.available_width() - plot_tokens::RIGHT_INSET).max(0.0))
             .allow_scroll(false)
             .allow_double_click_reset(true)
             .allow_drag(shift && !scrubbing)
@@ -665,7 +668,18 @@ pub fn plots(
             .show_x(false)
             .show_y(false)
             .link_axis(link, Vec2b::new(true, false))
-            .show_axes([true, true]);
+            .show_axes([true, true])
+            // A time axis fits the run exactly (the cursor at the end sits
+            // on the last sample, not in padding); a spatial one keeps a
+            // little room so its end markers are whole.
+            .set_margin_fraction(Vec2::new(
+                if spec.x_is_time {
+                    0.0
+                } else {
+                    plot_tokens::SPATIAL_X_MARGIN
+                },
+                plot_tokens::Y_MARGIN,
+            ));
         // Labels sit at the ticks `plot_grid::ticked` places (never closer
         // than they fit), always at full strength.
         let mut x_hints = AxisHints::new_x()
@@ -699,7 +713,10 @@ pub fn plots(
             (true, false) => crate::ui::plot_grid::Grid::Linear,
             (true, true) => crate::ui::plot_grid::Grid::LogY,
         };
-        let resp = crate::ui::plot_grid::show(ui, plot, grid, |plot_ui| {
+        // The cursor goes under the series (plot_grid paints it with the
+        // background), so it never hides the samples it sits on.
+        let cursor = cursor_x.map(|x| (x, cursor_hot));
+        let resp = crate::ui::plot_grid::show_with_cursor(ui, plot, grid, cursor, |plot_ui| {
             if gi == 0
                 && let Some(f) = zoom
             {
@@ -743,13 +760,6 @@ pub fn plots(
                             .filled(!s.dashed),
                     );
                 }
-            }
-            if let Some(cx) = cursor_x {
-                plot_ui.vline(
-                    VLine::new("time cursor", cx)
-                        .color(crate::ui::tokens::color::PLOT_CURSOR)
-                        .width(crate::ui::tokens::stroke::FOCUS),
-                );
             }
             if st.crosshair
                 && let Some(hx) = prev_hover
@@ -846,6 +856,9 @@ pub fn plots(
                 .position_from_point(&PlotPoint::new(cx, 0.0))
                 .x;
             cursor_screen.push((resp.response.rect, x));
+            if gi == 0 {
+                paint_cursor_handle(ui, *resp.transform.frame(), x, cursor_hot);
+            }
             if scrubbing
                 && let Some(p) = pointer
                 && resp.response.rect.x_range().contains(p.x)
@@ -890,6 +903,32 @@ pub fn plots(
     st.hover_x = hover_now;
     st.cursor_x = cursor_x;
     st.cursor_screen = cursor_screen;
+}
+
+/// The time cursor's handle: a small accent tab at the top of the data
+/// area, kept inside it at either end of the run, larger while the
+/// pointer is on the cursor (it can be dragged).
+fn paint_cursor_handle(ui: &Ui, frame: egui::Rect, x: f32, hot: bool) {
+    let w = if hot {
+        plot_tokens::CURSOR_HANDLE_HOT
+    } else {
+        plot_tokens::CURSOR_HANDLE
+    };
+    let half = w / 2.0;
+    let cx = x.clamp(frame.left() + half, frame.right() - half);
+    let top = frame.top();
+    let p = ui.painter().with_clip_rect(frame);
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(cx - half, top),
+            egui::pos2(cx + half, top),
+            egui::pos2(cx + half, top + half),
+            egui::pos2(x.clamp(frame.left(), frame.right()), top + w),
+            egui::pos2(cx - half, top + half),
+        ],
+        color::PLOT_CURSOR,
+        egui::Stroke::NONE,
+    ));
 }
 
 /// A boundary reference: a 1 px line dashed on whole pixels (so the dashes
