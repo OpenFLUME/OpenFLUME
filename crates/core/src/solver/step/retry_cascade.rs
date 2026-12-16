@@ -11,6 +11,173 @@ use super::outer_loop::attempt_inner;
 use super::thresholds::{DOME_EXIT_MARGIN, DOME_EXIT_MAX_P_RATIO, MAX_OUTER_DEFAULT};
 use crate::solver::types::{SolverContext, SolverResult, StepState};
 
+/// Newton iterations allowed per inner solve in every retry tier after the
+/// first.  Retry tiers run with a capped budget: a step that converges under a
+/// different step-control does so quickly (observed ~20–40 inner iterations,
+/// < 5 outer iterations), while a hopeless step burns the full configured
+/// budget per tier (the emergent-venturi no-root case costs ~10–30 s per
+/// uncapped tier).
+const RETRY_TIER_MAX_ITERATIONS: usize = 35;
+/// Outer iterations allowed per attempt in every retry tier after the first
+/// (see [`RETRY_TIER_MAX_ITERATIONS`]) and in the dome-exit restart.
+const RETRY_TIER_MAX_OUTER: usize = 6;
+
+/// Invariant message: at least one tier ran (`tier_attempt_order` is never
+/// empty) and a non-converged attempt always becomes the first `best`.
+const BEST_IS_SET: &str = "the tier loop runs at least once and keeps its first result";
+
+/// One tier of the cascade: how the Newton step is globalized and relaxed.
+#[derive(Clone, Copy)]
+struct Tier {
+    /// `None` keeps the configured default.
+    globalization: Option<Globalization>,
+    relaxation: f64,
+}
+
+/// The distinct tiers of the cascade, in nominal order.
+fn cascade_tiers(options: &SolveStepOptions<'_>) -> Vec<Tier> {
+    let tiers = [
+        // Tier 0: exactly as configured.
+        Tier {
+            globalization: options.globalization,
+            relaxation: options.relaxation,
+        },
+        // Tier 1: undamped line search.
+        Tier {
+            globalization: Some(Globalization::LineSearch),
+            relaxation: 1.0,
+        },
+        // Tier 2: trust region at the configured relaxation.
+        Tier {
+            globalization: Some(Globalization::TrustRegion),
+            relaxation: options.relaxation,
+        },
+    ];
+    let mut seen: Vec<String> = Vec::new();
+    let mut unique: Vec<Tier> = Vec::new();
+    for t in tiers {
+        let key = format!(
+            "{}@{}",
+            match t.globalization {
+                None => "default",
+                Some(Globalization::LineSearch) => "lineSearch",
+                Some(Globalization::TrustRegion) => "trustRegion",
+            },
+            js_number_to_string(t.relaxation)
+        );
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        unique.push(t);
+    }
+    unique
+}
+
+/// The order in which the tiers are tried.  Adaptive tier ordering: hard
+/// dome-edge steps cluster within a run, and the step-control that converged
+/// the previous hard step is likely to converge the next one.  Try it first;
+/// on success, keep it first.  On failure, the full tier set is still
+/// attempted (order is the only thing that changes — the candidate solvers are
+/// identical).
+fn tier_attempt_order(last_good: usize, n_tiers: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..n_tiers).collect();
+    match order.iter().position(|&i| i == last_good) {
+        Some(p) => {
+            order.remove(p);
+        }
+        // `splice(indexOf(x) = -1, 1)` removes the LAST element.
+        None => {
+            order.pop();
+        }
+    }
+    order.insert(0, last_good);
+    order
+}
+
+/// Iteration counts summed over the attempts of the cascade, reported on
+/// whichever result it returns.
+struct CascadeTally {
+    newton_iterations: usize,
+    outer_iterations: usize,
+    hit_outer_cap: bool,
+    configured_max_outer: usize,
+}
+
+impl CascadeTally {
+    fn new(options: &SolveStepOptions<'_>) -> Self {
+        CascadeTally {
+            newton_iterations: 0,
+            outer_iterations: 0,
+            hit_outer_cap: false,
+            configured_max_outer: options.max_outer.unwrap_or(MAX_OUTER_DEFAULT),
+        }
+    }
+
+    /// Add one attempt that ran with an outer budget of `budget_outer`.  Only
+    /// an attempt that exhausted the CONFIGURED budget counts as hitting the
+    /// outer cap; a capped retry tier running out is expected.
+    fn add(&mut self, res: &SolveStepResult, budget_outer: usize) {
+        self.newton_iterations += res.newton_iterations;
+        self.outer_iterations += res.outer_iterations;
+        if res.hit_outer_cap && budget_outer >= self.configured_max_outer {
+            self.hit_outer_cap = true;
+        }
+    }
+
+    fn report(&self, res: SolveStepResult) -> SolveStepResult {
+        SolveStepResult {
+            newton_iterations: self.newton_iterations,
+            outer_iterations: self.outer_iterations,
+            hit_outer_cap: self.hit_outer_cap,
+            ..res
+        }
+    }
+}
+
+/// The best-residual attempt of the cascade so far, with the state it left.
+struct BestAttempt {
+    result: SolveStepResult,
+    state: StepState,
+}
+
+impl BestAttempt {
+    /// Keep `res` (and the state it left) if it beats the best so far.
+    fn offer(best: &mut Option<BestAttempt>, res: SolveStepResult, state: &StepState) {
+        if best
+            .as_ref()
+            .is_none_or(|b| res.residual < b.result.residual)
+        {
+            *best = Some(BestAttempt {
+                result: res,
+                state: state.clone(),
+            });
+        }
+    }
+}
+
+/// Overrides of tier `tier_idx` and its outer-iteration budget.
+fn tier_overrides(
+    options: &SolveStepOptions<'_>,
+    tiers: &[Tier],
+    tier_idx: usize,
+    configured_max_outer: usize,
+) -> (AttemptOverrides, usize) {
+    let mut ov = AttemptOverrides::default();
+    let budget_outer = if tier_idx == 0 {
+        configured_max_outer
+    } else {
+        ov.max_iterations = Some(options.max_iterations.min(RETRY_TIER_MAX_ITERATIONS));
+        ov.max_outer = Some(configured_max_outer.min(RETRY_TIER_MAX_OUTER));
+        configured_max_outer.min(RETRY_TIER_MAX_OUTER)
+    };
+    if let Some(t) = tiers.get(tier_idx) {
+        ov.globalization = Some(t.globalization);
+        ov.relaxation = Some(t.relaxation);
+    }
+    (ov, budget_outer)
+}
+
 /// Retry cascade for hard transient real-fluid steps (`solveStateStep`).
 ///
 /// The extended-system Newton can stall on dome-edge steps under one
@@ -34,108 +201,30 @@ pub fn solve_state_step(
         return attempt(ctx, state, options, &AttemptOverrides::default());
     }
 
-    let tiers: [(Option<Globalization>, f64); 3] = [
-        // Tier 0: exactly as configured.
-        (options.globalization, options.relaxation),
-        // Tier 1: undamped line search.
-        (Some(Globalization::LineSearch), 1.0),
-        // Tier 2: trust region at the configured relaxation.
-        (Some(Globalization::TrustRegion), options.relaxation),
-    ];
-    let mut seen: Vec<String> = Vec::new();
-    let mut unique: Vec<(Option<Globalization>, f64)> = Vec::new();
-    for t in tiers {
-        let key = format!(
-            "{}@{}",
-            match t.0 {
-                None => "default",
-                Some(Globalization::LineSearch) => "lineSearch",
-                Some(Globalization::TrustRegion) => "trustRegion",
-            },
-            js_number_to_string(t.1)
-        );
-        if seen.contains(&key) {
-            continue;
-        }
-        seen.push(key);
-        unique.push(t);
-    }
-
+    let tiers = cascade_tiers(options);
     let entry = state.clone();
-    let mut best: Option<SolveStepResult> = None;
-    let mut best_state: Option<StepState> = None;
-    let mut cascade_newton = 0usize;
-    let mut cascade_outer = 0usize;
-    let configured_max_outer = options.max_outer.unwrap_or(MAX_OUTER_DEFAULT);
-    let mut cascade_hit_cap = false;
-    let mut tally = |res: &SolveStepResult, budget: usize| {
-        cascade_newton += res.newton_iterations;
-        cascade_outer += res.outer_iterations;
-        if res.hit_outer_cap && budget >= configured_max_outer {
-            cascade_hit_cap = true;
-        }
-    };
-    // Adaptive tier ordering: hard dome-edge steps cluster within a run, and
-    // the step-control that converged the previous hard step is likely to
-    // converge the next one.  Try it first; on success, keep it first.  On
-    // failure, the full tier set is still attempted (order is the only thing
-    // that changes — the candidate solvers are identical).
+    let mut best: Option<BestAttempt> = None;
+    let mut tally = CascadeTally::new(options);
     let last_good = ctx.last_good_cascade_tier.unwrap_or(0);
-    let mut order: Vec<usize> = (0..unique.len()).collect();
-    match order.iter().position(|&i| i == last_good) {
-        Some(p) => {
-            order.remove(p);
-        }
-        // `splice(indexOf(x) = -1, 1)` removes the LAST element.
-        None => {
-            order.pop();
-        }
-    }
-    order.insert(0, last_good);
-    for tier_idx in order {
+    for tier_idx in tier_attempt_order(last_good, tiers.len()) {
         state.copy_from(&entry);
-        // Retry tiers run with a capped budget: a step that converges under a
-        // different step-control does so quickly (observed ~20–40 inner
-        // iterations, < 5 outer iterations), while a hopeless step burns the
-        // full configured budget per tier (the emergent-venturi no-root case
-        // costs ~10–30 s per uncapped tier).
-        let mut ov = AttemptOverrides::default();
-        let budget_outer = if tier_idx == 0 {
-            options.max_outer.unwrap_or(MAX_OUTER_DEFAULT)
-        } else {
-            ov.max_iterations = Some(options.max_iterations.min(35));
-            ov.max_outer = Some(configured_max_outer.min(6));
-            configured_max_outer.min(6)
-        };
-        if let Some(&(g, r)) = unique.get(tier_idx) {
-            ov.globalization = Some(g);
-            ov.relaxation = Some(r);
-        }
+        let (ov, budget_outer) =
+            tier_overrides(options, &tiers, tier_idx, tally.configured_max_outer);
         let res = attempt(ctx, state, options, &ov)?;
-        tally(&res, budget_outer);
+        tally.add(&res, budget_outer);
         if res.converged {
             ctx.last_good_cascade_tier = Some(tier_idx);
-            return Ok(SolveStepResult {
-                newton_iterations: cascade_newton,
-                outer_iterations: cascade_outer,
-                hit_outer_cap: cascade_hit_cap,
-                ..res
-            });
+            return Ok(tally.report(res));
         }
         if options.should_abort() {
-            return Ok(SolveStepResult {
-                newton_iterations: cascade_newton,
-                outer_iterations: cascade_outer,
-                hit_outer_cap: cascade_hit_cap,
+            return Ok(tally.report(SolveStepResult {
                 aborted: true,
                 ..res
-            });
+            }));
         }
-        if best.as_ref().is_none_or(|b| res.residual < b.residual) {
-            best = Some(res);
-            best_state = Some(state.clone());
-        }
+        BestAttempt::offer(&mut best, res, state);
     }
+
     // Dome-exit restart.  The tiers above differ only in step control and all
     // start from the same predictor, so they share its basin of attraction.
     // At a dome edge that basin can hold a spurious local minimum of the
@@ -148,38 +237,26 @@ pub fn solve_state_step(
     // the edge converges quadratically.  One more attempt therefore starts
     // every node the best attempt left inside the dome just outside its
     // nearer saturation edge.
-    let flip = dome_exit_warm_start(ctx, best_state.as_ref().unwrap())?;
+    let flip = dome_exit_warm_start(ctx, &best.as_ref().expect(BEST_IS_SET).state)?;
     if !flip.is_empty() {
         state.copy_from(&entry);
         let ov = AttemptOverrides {
-            globalization: Some(unique[0].0),
-            relaxation: Some(unique[0].1),
-            max_iterations: Some(options.max_iterations.min(35)),
-            max_outer: Some(configured_max_outer.min(6)),
+            globalization: Some(tiers[0].globalization),
+            relaxation: Some(tiers[0].relaxation),
+            max_iterations: Some(options.max_iterations.min(RETRY_TIER_MAX_ITERATIONS)),
+            max_outer: Some(tally.configured_max_outer.min(RETRY_TIER_MAX_OUTER)),
             energy_warm_start: Some(flip),
         };
         let res = attempt(ctx, state, options, &ov)?;
-        tally(&res, configured_max_outer.min(6));
+        tally.add(&res, tally.configured_max_outer.min(RETRY_TIER_MAX_OUTER));
         if res.converged {
-            return Ok(SolveStepResult {
-                newton_iterations: cascade_newton,
-                outer_iterations: cascade_outer,
-                hit_outer_cap: cascade_hit_cap,
-                ..res
-            });
+            return Ok(tally.report(res));
         }
-        if res.residual < best.as_ref().unwrap().residual {
-            best = Some(res);
-            best_state = Some(state.clone());
-        }
+        BestAttempt::offer(&mut best, res, state);
     }
-    state.copy_from(best_state.as_ref().unwrap());
-    Ok(SolveStepResult {
-        newton_iterations: cascade_newton,
-        outer_iterations: cascade_outer,
-        hit_outer_cap: cascade_hit_cap,
-        ..best.unwrap()
-    })
+    let best = best.expect(BEST_IS_SET);
+    state.copy_from(&best.state);
+    Ok(tally.report(best.result))
 }
 
 /// Enthalpy warm start for the dome-exit restart: every real-fluid internal

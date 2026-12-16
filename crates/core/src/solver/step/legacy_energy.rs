@@ -1,4 +1,19 @@
-//! Legacy (ideal-gas / incompressible) outer temperature update.
+//! Legacy (ideal-gas / incompressible / species-mixture) outer temperature
+//! update.
+//!
+//! When the Newton system carries only [P, ṁ], each internal node's
+//! temperature is updated once per outer iteration from its own energy
+//! balance with P and ṁ frozen at the inner Newton's values.
+//!
+//! Transient: the implicit internal-energy balance over dt, linear in T_new:
+//!
+//! ```text
+//! (m/dt)·cv·T_new + Σṁ_out·cp·T_new + Σ h·A·T_new
+//!     = (m_prev/dt)·u(T_start) + Q + Σṁ_in·h_in + Σ h·A·T_wall + …
+//! ```
+//!
+//! Steady: the enthalpy balance `Σṁ_out·h_node = Σṁ_in·h_in + Q + Σ h·A·ΔT`,
+//! inverted for T through the node's own fluid.
 
 use crate::components::{BranchEnd, kinetic_end_area};
 use crate::fluids::MassFractions;
@@ -126,11 +141,31 @@ pub(super) fn kinetic_energy_at(
 /// solves): `(last raw delta, relaxation)`.
 pub(super) type TPicardDamp = IndexMap<usize, (f64, f64)>;
 
+/// Denominators \[W/K or kg/s\] below this make the node's balance
+/// degenerate (no storage, no outflow, no convection to fix T): T is left
+/// alone.
+const MIN_BALANCE_DENOM: f64 = 1e-12;
+/// settings.kineticEnergy steady update: the outflow kinetic energy depends on
+/// the node's own temperature (through ρ), so h is iterated to a fixed point;
+/// at most this many rounds, stopping when the relative change of h falls
+/// below `KE_FIXED_POINT_REL_TOL`.
+const KE_FIXED_POINT_MAX_ITERS: usize = 60;
+const KE_FIXED_POINT_REL_TOL: f64 = 1e-10;
+/// Adaptive T-Picard relaxation (settings.kineticEnergy): starts at, and
+/// recovers up to, `T_PICARD_RELAX_MAX`; halves on a sign flip of the raw
+/// update, down to `T_PICARD_RELAX_MIN`; grows by `T_PICARD_RECOVERY` per
+/// same-sign step.
+const T_PICARD_RELAX_MAX: f64 = 0.5;
+const T_PICARD_RELAX_MIN: f64 = 0.02;
+const T_PICARD_BACKOFF: f64 = 0.5;
+const T_PICARD_RECOVERY: f64 = 1.2;
+
 /// Legacy (ideal-gas / incompressible / species-mixture) outer T-update for
 /// one internal node: solve the nodal energy balance for T with P and ṁ
-/// frozen at the inner Newton's values.  Returns the applied |ΔT| against
+/// frozen at the inner Newton's values.  Returns the applied |ΔT| \[K\] against
 /// `old_t` (the node's T at the start of this outer iteration), or 0 when the
-/// balance is degenerate.
+/// balance is degenerate.  `tn_start` is the node's T at the start of the step
+/// (the storage term's reference state).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_legacy_node(
     ctx: &SolverContext,
@@ -145,9 +180,6 @@ pub(super) fn update_legacy_node(
     prev_state: Option<&StepState>,
     t_picard_damp: Option<&mut TPicardDamp>,
 ) -> SolverResult<f64> {
-    let n_int = ctx.n_int;
-    let n = &ctx.nodes[node];
-    let incident = &ctx.incident_branches[node];
     let t_curr = state.node_t[node];
     let props = LegacyProps {
         ctx,
@@ -159,7 +191,42 @@ pub(super) fn update_legacy_node(
     };
     let cp = props.cp(state, node, p_curr, t_curr)?;
     let rho_curr = props.density(state, node, p_curr, t_curr)?;
+    let (conv_coeff, conv_rhs) = convection_coupling(ctx, state, h_map, node);
+    let balance = NodeBalance {
+        ctx,
+        state,
+        x,
+        props,
+        node,
+        p_curr,
+        t_curr,
+        cp,
+        rho_curr,
+        conv_coeff,
+        conv_rhs,
+    };
+    let new_t = match dt {
+        Some(dt) => balance.transient_temperature(dt, tn_start, prev_state)?,
+        None => balance.steady_temperature(old_t, t_picard_damp)?,
+    };
+    match new_t {
+        Some(new_t) => {
+            state.node_t[node] = new_t;
+            Ok((new_t - old_t).abs())
+        }
+        None => Ok(0.0),
+    }
+}
 
+/// Convection into the node, as the linear form `Σ h·A·(T_other − T_node)`:
+/// returns `(Σ h·A [W/K], Σ h·A·T_other [W])`.
+fn convection_coupling(
+    ctx: &SolverContext,
+    state: &StepState,
+    h_map: &HMap,
+    node: usize,
+) -> (f64, f64) {
+    let n = &ctx.nodes[node];
     let mut conv_coeff = 0.0;
     let mut conv_rhs = 0.0;
     for &k in &ctx.convection_conductors[node] {
@@ -176,24 +243,76 @@ pub(super) fn update_legacy_node(
         conv_coeff += g;
         conv_rhs += g * other.temperature(state);
     }
+    (conv_coeff, conv_rhs)
+}
 
-    if let Some(dt) = dt {
-        let v_total = n.volume;
-        let mut v = v_total;
-        let mut m_curr = rho_curr * v;
-        let m_prev;
-        if let (Some((vg0, poly)), Some(prev)) = (n.gas_cushion, prev_state) {
-            let p0 = n.pressure.unwrap_or(p_curr);
-            let c = p0 * js_pow(vg0, poly);
-            let vg_curr = js_pow(c / p_curr, 1.0 / poly);
-            let vg_prev = js_pow(c / prev.node_p[node], 1.0 / poly);
-            v = v_total - vg_curr;
-            m_curr = rho_curr * v;
-            m_prev = prev.node_rho[node] * (v_total - vg_prev);
-        } else {
-            let rho_prev = prev_state.map_or(rho_curr, |p| p.node_rho[node]);
-            m_prev = rho_prev * v;
+/// The inputs of one node's temperature balance, evaluated at the inner
+/// Newton's pressure.
+struct NodeBalance<'a> {
+    ctx: &'a SolverContext,
+    state: &'a StepState,
+    /// The inner Newton's unknowns (ṁ of every branch after the pressures).
+    x: &'a [f64],
+    props: LegacyProps<'a>,
+    node: usize,
+    p_curr: f64,
+    t_curr: f64,
+    /// cp \[J/(kg·K)\] and ρ \[kg/m³\] at (p_curr, t_curr).
+    cp: f64,
+    rho_curr: f64,
+    /// Convection coupling, see [`convection_coupling`].
+    conv_coeff: f64,
+    conv_rhs: f64,
+}
+
+impl NodeBalance<'_> {
+    /// Heat \[W\] that HeatedPipe-type branches deliver into this node, one
+    /// entry per such branch in incident order (the callers accumulate them
+    /// one by one into their running sums, which fixes the summation order).
+    /// Non-real path: the branch fluid and the available upstream
+    /// pressure/state are handed to the heat closure.
+    fn branch_heats(&self) -> SolverResult<Vec<f64>> {
+        let ctx = self.ctx;
+        let n_int = ctx.n_int;
+        let mut heats = Vec::new();
+        for &j in &ctx.incident_branches[self.node] {
+            let b = &ctx.branches[j];
+            let mdot = self.x[n_int + j];
+            if b.component.has_branch_heat() {
+                let dn = if mdot >= 0.0 { b.to_idx } else { b.from_idx };
+                if dn == self.node {
+                    let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
+                    let bf = &ctx.branch_fluid[j];
+                    let t_up = self.state.node_t[up];
+                    let p_up = self.state.node_p[up];
+                    let cp_up = bf.cp(p_up, t_up)?;
+                    heats.push(b.component.branch_heat(
+                        mdot,
+                        t_up,
+                        cp_up,
+                        Some(bf),
+                        Some(p_up),
+                        None,
+                    )?);
+                }
+            }
         }
+        Ok(heats)
+    }
+
+    /// Transient: implicit internal-energy balance over `dt`, linear in the
+    /// new temperature.  `None` when the denominator is degenerate.
+    fn transient_temperature(
+        &self,
+        dt: f64,
+        tn_start: f64,
+        prev_state: Option<&StepState>,
+    ) -> SolverResult<Option<f64>> {
+        let (ctx, state, x, props) = (self.ctx, self.state, self.x, &self.props);
+        let (node, p_curr, t_curr, cp, rho_curr) =
+            (self.node, self.p_curr, self.t_curr, self.cp, self.rho_curr);
+        let n_int = ctx.n_int;
+        let (m_curr, m_prev) = self.node_masses(prev_state);
         let tn = tn_start;
         let cv = props.cv(state, node, p_curr, t_curr)?;
         let coeff_storage = (m_curr * cv) / dt;
@@ -201,7 +320,7 @@ pub(super) fn update_legacy_node(
         let mut outflow_h = 0.0;
         let mut rhs = (m_prev / dt) * props.internal_energy(state, node, p_curr, tn)?
             + ctx.heat_input_of_node(node);
-        for &j in incident {
+        for &j in &ctx.incident_branches[node] {
             let b = &ctx.branches[j];
             let mdot = x[n_int + j];
             if b.to_idx == node && mdot > 0.0 {
@@ -222,156 +341,184 @@ pub(super) fn update_legacy_node(
                 outflow_h += -mdot * kinetic_energy_at(ctx, j, BranchEnd::To, mdot, rho_curr);
             }
         }
-        for &j in incident {
-            let b = &ctx.branches[j];
-            let mdot = x[n_int + j];
-            if b.component.has_branch_heat() {
-                let dn = if mdot >= 0.0 { b.to_idx } else { b.from_idx };
-                if dn == node {
-                    let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
-                    // Non-real path: still hand the branch fluid and the
-                    // available upstream pressure/state to the heat closure.
-                    let bf = &ctx.branch_fluid[j];
-                    let t_up = state.node_t[up];
-                    let p_up = state.node_p[up];
-                    let cp_up = bf.cp(p_up, t_up)?;
-                    rhs +=
-                        b.component
-                            .branch_heat(mdot, t_up, cp_up, Some(bf), Some(p_up), None)?;
-                }
-            }
+        for qb in self.branch_heats()? {
+            rhs += qb;
         }
-        let denom = coeff_storage + coeff_out + conv_coeff;
-        if denom > 1e-12 {
+        let denom = coeff_storage + coeff_out + self.conv_coeff;
+        if denom > MIN_BALANCE_DENOM {
             let u_k = props.internal_energy(state, node, p_curr, t_curr)?;
             let rhs_adj = rhs - (m_curr / dt) * u_k - outflow_h
                 + (m_curr / dt) * cv * t_curr
                 + coeff_out * t_curr;
-            let new_t = (rhs_adj + conv_rhs) / denom;
-            state.node_t[node] = new_t;
-            return Ok((new_t - old_t).abs());
+            return Ok(Some((rhs_adj + self.conv_rhs) / denom));
         }
-        return Ok(0.0);
+        Ok(None)
     }
 
-    let mut sum_out = 0.0;
-    let mut sum_in = 0.0;
-    let mut branch_heat_in = false;
-    let mut h_sum = 0.0;
-    // Kinetic energy leaving with the outflows at THIS node's state —
-    // subtracted so the solved h is the STATIC enthalpy.
-    let mut ke_out = 0.0;
-    for &j in incident {
-        let b = &ctx.branches[j];
-        let mdot = x[n_int + j];
-        if b.to_idx == node && mdot > 0.0 {
-            sum_in += mdot;
-            let up = b.from_idx;
-            h_sum += mdot * props.enthalpy(state, up, state.node_p[up], state.node_t[up])?;
-            h_sum += mdot * kinetic_energy_at(ctx, j, BranchEnd::From, mdot, state.node_rho[up]);
-        } else if b.from_idx == node && mdot < 0.0 {
-            sum_in += -mdot;
-            let up = b.to_idx;
-            h_sum += -mdot * props.enthalpy(state, up, state.node_p[up], state.node_t[up])?;
-            h_sum += -mdot * kinetic_energy_at(ctx, j, BranchEnd::To, mdot, state.node_rho[up]);
-        } else if b.from_idx == node && mdot > 0.0 {
-            sum_out += mdot;
-            ke_out += mdot * kinetic_energy_at(ctx, j, BranchEnd::From, mdot, rho_curr);
-        } else if b.to_idx == node && mdot < 0.0 {
-            sum_out += -mdot;
-            ke_out += -mdot * kinetic_energy_at(ctx, j, BranchEnd::To, mdot, rho_curr);
+    /// Fluid mass in the node \[kg\] at the current and the previous state.  A
+    /// gas-cushion node (settings: entrapped gas of polytropic exponent
+    /// `poly`) holds liquid in the volume the gas does not occupy.
+    fn node_masses(&self, prev_state: Option<&StepState>) -> (f64, f64) {
+        let n = &self.ctx.nodes[self.node];
+        let (node, p_curr, rho_curr) = (self.node, self.p_curr, self.rho_curr);
+        let v_total = n.volume;
+        let mut v = v_total;
+        let mut m_curr = rho_curr * v;
+        let m_prev;
+        if let (Some((vg0, poly)), Some(prev)) = (n.gas_cushion, prev_state) {
+            let p0 = n.pressure.unwrap_or(p_curr);
+            let c = p0 * js_pow(vg0, poly);
+            let vg_curr = js_pow(c / p_curr, 1.0 / poly);
+            let vg_prev = js_pow(c / prev.node_p[node], 1.0 / poly);
+            v = v_total - vg_curr;
+            m_curr = rho_curr * v;
+            m_prev = prev.node_rho[node] * (v_total - vg_prev);
+        } else {
+            let rho_prev = prev_state.map_or(rho_curr, |p| p.node_rho[node]);
+            m_prev = rho_prev * v;
         }
+        (m_curr, m_prev)
     }
-    for &j in incident {
-        let b = &ctx.branches[j];
-        let mdot = x[n_int + j];
-        if b.component.has_branch_heat() {
-            let dn = if mdot >= 0.0 { b.to_idx } else { b.from_idx };
-            if dn == node {
-                let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
-                let bf = &ctx.branch_fluid[j];
-                let t_up = state.node_t[up];
-                let p_up = state.node_p[up];
-                let cp_up = bf.cp(p_up, t_up)?;
-                let qb = b
-                    .component
-                    .branch_heat(mdot, t_up, cp_up, Some(bf), Some(p_up), None)?;
-                h_sum += qb;
-                if qb != 0.0 {
-                    branch_heat_in = true;
-                }
+
+    /// Steady: enthalpy balance inverted for T.  `None` when the balance is
+    /// degenerate; otherwise the (damped, with settings.kineticEnergy) new T.
+    fn steady_temperature(
+        &self,
+        old_t: f64,
+        t_picard_damp: Option<&mut TPicardDamp>,
+    ) -> SolverResult<Option<f64>> {
+        let (ctx, state, x, props) = (self.ctx, self.state, self.x, &self.props);
+        let (node, p_curr, cp, rho_curr) = (self.node, self.p_curr, self.cp, self.rho_curr);
+        let (conv_coeff, conv_rhs) = (self.conv_coeff, self.conv_rhs);
+        let n_int = ctx.n_int;
+        let incident = &ctx.incident_branches[node];
+        let mut sum_out = 0.0;
+        let mut sum_in = 0.0;
+        let mut branch_heat_in = false;
+        let mut h_sum = 0.0;
+        // Kinetic energy leaving with the outflows at THIS node's state —
+        // subtracted so the solved h is the STATIC enthalpy.
+        let mut ke_out = 0.0;
+        for &j in incident {
+            let b = &ctx.branches[j];
+            let mdot = x[n_int + j];
+            if b.to_idx == node && mdot > 0.0 {
+                sum_in += mdot;
+                let up = b.from_idx;
+                h_sum += mdot * props.enthalpy(state, up, state.node_p[up], state.node_t[up])?;
+                h_sum +=
+                    mdot * kinetic_energy_at(ctx, j, BranchEnd::From, mdot, state.node_rho[up]);
+            } else if b.from_idx == node && mdot < 0.0 {
+                sum_in += -mdot;
+                let up = b.to_idx;
+                h_sum += -mdot * props.enthalpy(state, up, state.node_p[up], state.node_t[up])?;
+                h_sum += -mdot * kinetic_energy_at(ctx, j, BranchEnd::To, mdot, state.node_rho[up]);
+            } else if b.from_idx == node && mdot > 0.0 {
+                sum_out += mdot;
+                ke_out += mdot * kinetic_energy_at(ctx, j, BranchEnd::From, mdot, rho_curr);
+            } else if b.to_idx == node && mdot < 0.0 {
+                sum_out += -mdot;
+                ke_out += -mdot * kinetic_energy_at(ctx, j, BranchEnd::To, mdot, rho_curr);
             }
         }
-    }
-    let q = ctx.heat_input_of_node(node);
-    // No enthalpy enters the node at all — no inflow, no heat, no
-    // convection — so the steady balance does not determine its T: with only
-    // an outflow it returns h = −keOut/ṁ_out ≤ 0, i.e. T ≈ 0 K.  That is what
-    // a dead end at its zero-flow root sees once a round-off ṁ ~ 1e-14 kg/s
-    // happens to leave it (the next outer then evaluates ρ(P, 0 K) = ∞).
-    // Hold T instead.
-    if sum_in == 0.0 && q == 0.0 && !branch_heat_in && conv_coeff == 0.0 {
-        return Ok(0.0);
-    }
-    let denom = sum_out * cp + conv_coeff;
-    if denom > 1e-12 {
-        let mut h_node = (h_sum + q + conv_rhs - ke_out) / (sum_out + conv_coeff / cp);
-        if ctx.kinetic_energy && ke_out != 0.0 {
-            // The outflow kinetic energy depends on this node's own temperature
-            // (through ρ), so solve the scalar energy balance self-consistently
-            // instead of lagging KE one outer iteration — at high subsonic Mach
-            // the lag destabilises the T-Picard loop.  The fixed point is
-            // contractive for subsonic flow (|d(KE)/dh| = (γ−1)M² < 1 for an
-            // ideal gas), so a few iterations settle it.
-            for _ in 0..60 {
-                let t_try = props.temperature_from_enthalpy(state, node, p_curr, h_node)?;
-                let rho_try = props.density(state, node, p_curr, t_try)?;
-                let mut ke_out_try = 0.0;
-                for &j in incident {
-                    let b = &ctx.branches[j];
-                    let mdot = x[n_int + j];
-                    if b.from_idx == node && mdot > 0.0 {
-                        ke_out_try +=
-                            mdot * kinetic_energy_at(ctx, j, BranchEnd::From, mdot, rho_try);
-                    } else if b.to_idx == node && mdot < 0.0 {
-                        ke_out_try +=
-                            -mdot * kinetic_energy_at(ctx, j, BranchEnd::To, mdot, rho_try);
-                    }
-                }
-                let h_next = (h_sum + q + conv_rhs - ke_out_try) / (sum_out + conv_coeff / cp);
-                let settled = (h_next - h_node).abs() <= 1e-10 * js_max(1.0, h_node.abs());
-                h_node = h_next;
-                if settled {
-                    break;
-                }
+        for qb in self.branch_heats()? {
+            h_sum += qb;
+            if qb != 0.0 {
+                branch_heat_in = true;
             }
         }
-        let mut new_t = props.temperature_from_enthalpy(state, node, p_curr, h_node)?;
-        if ctx.kinetic_energy {
-            // Damp the outer T-Picard.  The stagnation-enthalpy coupling closes a
-            // T → ρ → V → T feedback loop through the momentum solve which
-            // limit-cycles undamped near choking (per-outer |ΔT| plateaus above
-            // the settle bar and the solve never certifies).  The damping is
-            // ADAPTIVE per node: a sign flip of the raw update means the local
-            // Picard slope is < −1, so the relaxation is halved until the damped
-            // map contracts (λ < 2/(1+|slope|)); steady same-sign progress lets it
-            // recover.  The fixed point is unchanged.
-            let raw_delta = new_t - old_t;
-            let mut relax_t = 0.5;
-            if let Some(damp) = t_picard_damp {
-                if let Some(&(last, relax)) = damp.get(&node) {
-                    relax_t = if last * raw_delta < 0.0 {
-                        js_max(0.02, relax * 0.5)
-                    } else {
-                        js_min(0.5, relax * 1.2)
-                    };
-                }
-                damp.insert(node, (raw_delta, relax_t));
-            }
-            new_t = old_t + relax_t * raw_delta;
+        let q = ctx.heat_input_of_node(node);
+        // No enthalpy enters the node at all — no inflow, no heat, no
+        // convection — so the steady balance does not determine its T: with only
+        // an outflow it returns h = −keOut/ṁ_out ≤ 0, i.e. T ≈ 0 K.  That is what
+        // a dead end at its zero-flow root sees once a round-off ṁ ~ 1e-14 kg/s
+        // happens to leave it (the next outer then evaluates ρ(P, 0 K) = ∞).
+        // Hold T instead.
+        if sum_in == 0.0 && q == 0.0 && !branch_heat_in && conv_coeff == 0.0 {
+            return Ok(None);
         }
-        state.node_t[node] = new_t;
-        return Ok((new_t - old_t).abs());
+        let denom = sum_out * cp + conv_coeff;
+        if denom > MIN_BALANCE_DENOM {
+            let mut h_node = (h_sum + q + conv_rhs - ke_out) / (sum_out + conv_coeff / cp);
+            if ctx.kinetic_energy && ke_out != 0.0 {
+                h_node = self.settle_outflow_kinetic_energy(h_node, h_sum, q, sum_out)?;
+            }
+            let mut new_t = props.temperature_from_enthalpy(state, node, p_curr, h_node)?;
+            if ctx.kinetic_energy {
+                new_t = damp_t_picard(node, old_t, new_t, t_picard_damp);
+            }
+            return Ok(Some(new_t));
+        }
+        Ok(None)
     }
-    Ok(0.0)
+
+    /// The outflow kinetic energy depends on this node's own temperature
+    /// (through ρ), so solve the scalar energy balance self-consistently
+    /// instead of lagging KE one outer iteration — at high subsonic Mach the
+    /// lag destabilises the T-Picard loop.  The fixed point is contractive for
+    /// subsonic flow (|d(KE)/dh| = (γ−1)M² < 1 for an ideal gas), so a few
+    /// iterations settle it.  Returns the settled static enthalpy.
+    fn settle_outflow_kinetic_energy(
+        &self,
+        h_start: f64,
+        h_sum: f64,
+        q: f64,
+        sum_out: f64,
+    ) -> SolverResult<f64> {
+        let (ctx, state, x, props) = (self.ctx, self.state, self.x, &self.props);
+        let (node, p_curr, cp) = (self.node, self.p_curr, self.cp);
+        let n_int = ctx.n_int;
+        let mut h_node = h_start;
+        for _ in 0..KE_FIXED_POINT_MAX_ITERS {
+            let t_try = props.temperature_from_enthalpy(state, node, p_curr, h_node)?;
+            let rho_try = props.density(state, node, p_curr, t_try)?;
+            let mut ke_out_try = 0.0;
+            for &j in &ctx.incident_branches[node] {
+                let b = &ctx.branches[j];
+                let mdot = x[n_int + j];
+                if b.from_idx == node && mdot > 0.0 {
+                    ke_out_try += mdot * kinetic_energy_at(ctx, j, BranchEnd::From, mdot, rho_try);
+                } else if b.to_idx == node && mdot < 0.0 {
+                    ke_out_try += -mdot * kinetic_energy_at(ctx, j, BranchEnd::To, mdot, rho_try);
+                }
+            }
+            let h_next =
+                (h_sum + q + self.conv_rhs - ke_out_try) / (sum_out + self.conv_coeff / cp);
+            let settled =
+                (h_next - h_node).abs() <= KE_FIXED_POINT_REL_TOL * js_max(1.0, h_node.abs());
+            h_node = h_next;
+            if settled {
+                break;
+            }
+        }
+        Ok(h_node)
+    }
+}
+
+/// Damp the outer T-Picard.  The stagnation-enthalpy coupling closes a
+/// T → ρ → V → T feedback loop through the momentum solve which limit-cycles
+/// undamped near choking (per-outer |ΔT| plateaus above the settle bar and the
+/// solve never certifies).  The damping is ADAPTIVE per node: a sign flip of
+/// the raw update means the local Picard slope is < −1, so the relaxation is
+/// halved until the damped map contracts (λ < 2/(1+|slope|)); steady same-sign
+/// progress lets it recover.  The fixed point is unchanged.
+fn damp_t_picard(
+    node: usize,
+    old_t: f64,
+    new_t: f64,
+    t_picard_damp: Option<&mut TPicardDamp>,
+) -> f64 {
+    let raw_delta = new_t - old_t;
+    let mut relax_t = T_PICARD_RELAX_MAX;
+    if let Some(damp) = t_picard_damp {
+        if let Some(&(last, relax)) = damp.get(&node) {
+            relax_t = if last * raw_delta < 0.0 {
+                js_max(T_PICARD_RELAX_MIN, relax * T_PICARD_BACKOFF)
+            } else {
+                js_min(T_PICARD_RELAX_MAX, relax * T_PICARD_RECOVERY)
+            };
+        }
+        damp.insert(node, (raw_delta, relax_t));
+    }
+    old_t + relax_t * raw_delta
 }
