@@ -41,6 +41,8 @@ const DOCK_FOR_CHART: f32 = 395.0;
 const DOCK_SHARE: f32 = 0.38;
 /// Width of a numeric column of the compact tables.
 const VALUE_COL: f32 = 76.0;
+/// The name column of a compact table is never narrower than this.
+const NAME_MIN: f32 = 80.0;
 
 /// True when the dock has something to show: a run in flight, a displayed or
 /// live result, or a failed / cancelled run to explain.
@@ -338,9 +340,13 @@ fn compact_table(
     selection: &Selection,
 ) -> Option<Selection> {
     let id_col = t.columns.iter().position(|c| c.key == "id")?;
-    let shown: Vec<usize> = (0..t.columns.len()).filter(|&i| i != id_col).collect();
+    let mut shown: Vec<usize> = (0..t.columns.len()).filter(|&i| i != id_col).collect();
     let width = ui.available_width();
-    let name_w = (width - VALUE_COL * (shown.len().saturating_sub(1)) as f32).max(80.0);
+    // A narrow table keeps the name and the value columns that fit; the
+    // rest stay in the Results tab's full tables.
+    let fit = ((width - NAME_MIN) / VALUE_COL).floor().max(1.0) as usize;
+    shown.truncate(1 + fit);
+    let name_w = (width - VALUE_COL * (shown.len().saturating_sub(1)) as f32).max(NAME_MIN);
     let col_x = |k: usize| -> (f32, f32) {
         // (left, width) of the k-th shown column, relative to the row.
         if k == 0 {

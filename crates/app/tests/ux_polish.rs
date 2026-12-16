@@ -512,3 +512,38 @@ fn a_selected_nodes_name_sits_below_its_ports() {
         name.rect
     );
 }
+
+// ── extra: narrow compact tables drop columns instead of overlapping ───
+
+#[test]
+fn narrow_dock_tables_never_overlap_each_other() {
+    use egui_kittest::kittest::NodeT;
+    let mut h = solved("three-pipe-junction", 1024.0, 700.0);
+    h.state_mut()
+        .store
+        .set_selection(openflume_app::state::selection::Selection::Branch(
+            "b1".into(),
+        ));
+    h.run_steps(4);
+    // the Nodes table's rows end before the Branches table's rows begin
+    let node_row = h.get_by_label_contains("Junction: P (kPa)").rect();
+    let branch_row = h.get_by_label_contains("Pipe 2: Flow (kg/s)").rect();
+    assert!(
+        node_row.right() <= branch_row.left(),
+        "{node_row:?} runs into {branch_row:?}"
+    );
+    let value_cols = h
+        .get_by_label_contains("Junction: P (kPa)")
+        .accesskit_node()
+        .label()
+        .unwrap_or_default()
+        .matches(", ")
+        .count()
+        + 1;
+    let fit = ((node_row.width() - 80.0) / 76.0).floor() as usize;
+    assert!(
+        value_cols <= fit,
+        "{value_cols} value columns in {} px",
+        node_row.width()
+    );
+}
