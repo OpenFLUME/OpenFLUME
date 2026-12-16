@@ -11,15 +11,50 @@ fn fnv1a_u32(text: &str) -> u32 {
     h
 }
 
-/// Okabe-Ito-ish series palette, tuned for the dark console.
-pub const SERIES_PALETTE: [&str; 8] = [
-    "#56b4e9", "#e69f00", "#7ac74f", "#cc79a7", "#f0e442", "#0072b2", "#d55e00", "#999999",
+/// The series palette: the design system's categorical colours
+/// (`state::colormap::CATEGORICAL`, Carbon's dark 14), in their order.
+pub const SERIES_PALETTE: [&str; 14] = [
+    "#8a3ffc", "#33b1ff", "#007d79", "#ff7eb6", "#fa4d56", "#fff1f1", "#6fdc8c", "#4589ff",
+    "#d02670", "#d2a106", "#08bdba", "#bae6ff", "#ba4e00", "#d4bbff",
 ];
 
-/// Stable series colour: the same series id lands on the same palette slot on
-/// every chart (FNV-1a hash → index), so "tank" is the same colour everywhere.
+/// A stable colour for a series id with no slot (a hash into the palette):
+/// the fallback when nothing has registered the series.
 pub fn series_color(id: &str) -> &'static str {
     SERIES_PALETTE[(fnv1a_u32(id) as usize) % SERIES_PALETTE.len()]
+}
+
+/// What a series' colour belongs to: the ELEMENT of a channel series
+/// (`node:tank`), so a node's pressure and temperature are one colour in
+/// every view; any other series id is its own key.
+pub fn series_element_key(id: &str) -> String {
+    match crate::state::channels::parse_channel_key(id) {
+        Some(c) => format!("{}:{}", c.entity.as_str(), c.id),
+        None => id.to_string(),
+    }
+}
+
+/// The session's palette slots: each element takes the next categorical
+/// colour the first time any view plots it, and keeps it in every view
+/// after (the dock, the Results tab, overlays).  So colours come in the
+/// palette's order (its first eight are the CVD-safe ones) and the same
+/// element is the same colour everywhere.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeriesSlots {
+    order: Vec<String>,
+}
+
+impl SeriesSlots {
+    /// The slot of `element` (registered on first use).
+    pub fn slot(&mut self, element: &str) -> usize {
+        match self.order.iter().position(|e| e == element) {
+            Some(i) => i,
+            None => {
+                self.order.push(element.to_string());
+                self.order.len() - 1
+            }
+        }
+    }
 }
 
 pub struct SeriesColorInput<'a> {
@@ -28,29 +63,42 @@ pub struct SeriesColorInput<'a> {
     pub match_color_of: Option<&'a str>,
 }
 
-/// Per-chart colour assignment: stable per series id ACROSS charts, but hash
-/// collisions are resolved WITHIN a chart so two visible series never share a
-/// colour (a deterministic forward walk through the palette).  Followers take
-/// exactly their primary's resolved colour, so a dashed overlay is always bound
-/// to its solid primary.
+/// Per-chart colour assignment in palette order (first series, first
+/// colour), with no session registry: see [`assign_series_colors_in`].
 pub fn assign_series_colors(
     series: &[SeriesColorInput<'_>],
 ) -> std::collections::HashMap<String, &'static str> {
+    assign_series_colors_in(series, &mut SeriesSlots::default())
+}
+
+/// Per-chart colour assignment through the session's `slots`: each series
+/// takes its element's slot (stable across charts); when two DIFFERENT
+/// elements of one chart land on the same colour (more than 14 registered),
+/// the later walks forward through the palette, so two visible elements
+/// never share a colour while a palette slot is free.  Series of one element
+/// share its colour.  Followers take exactly their primary's resolved colour,
+/// so a dashed overlay is always bound to its solid primary.
+pub fn assign_series_colors_in(
+    series: &[SeriesColorInput<'_>],
+    slots: &mut SeriesSlots,
+) -> std::collections::HashMap<String, &'static str> {
     let mut out = std::collections::HashMap::new();
-    let mut used: Vec<&'static str> = Vec::new();
+    // colour → the element that holds it in this chart
+    let mut used: Vec<(&'static str, String)> = Vec::new();
+    let n = SERIES_PALETTE.len();
     for s in series.iter().filter(|s| s.match_color_of.is_none()) {
-        let mut c = series_color(s.id);
-        if used.contains(&c) {
-            let start = SERIES_PALETTE.iter().position(|p| *p == c).unwrap_or(0);
-            if let Some(found) = (1..SERIES_PALETTE.len())
-                .map(|k| SERIES_PALETTE[(start + k) % SERIES_PALETTE.len()])
-                .find(|cand| !used.contains(cand))
-            {
-                c = found;
-            }
+        let element = series_element_key(s.id);
+        if let Some((c, _)) = used.iter().find(|(_, e)| *e == element) {
+            out.insert(s.id.to_string(), *c);
+            continue;
         }
+        let start = slots.slot(&element) % n;
+        let c = (0..n)
+            .map(|k| SERIES_PALETTE[(start + k) % n])
+            .find(|cand| !used.iter().any(|(u, _)| u == cand))
+            .unwrap_or(SERIES_PALETTE[start]);
         out.insert(s.id.to_string(), c);
-        used.push(c);
+        used.push((c, element));
     }
     for s in series {
         if let Some(m) = s.match_color_of {

@@ -271,6 +271,7 @@ pub fn show(
         baseline,
         comparable: &compar,
         primary_run_name: inp.primary_run_name,
+        slots: Some(&store.view.series_slots),
     });
     decorate_view_series(
         &mut view,
@@ -524,9 +525,10 @@ fn plot_column(
     let view = fr.view;
     let inp = fr.inp;
     let spec: Option<&ChartSpec> = view.chart.as_ref();
-    // The dock is short: a tighter card leaves the chart more height.
+    // The dock is a tool window: the chart sits on it directly (its height
+    // is the chart's); the Results tab's page frames it as a card.
     let card = if inp.fit_bottom.is_some() {
-        theme::card_frame().inner_margin(egui::Margin::same(theme::CARD_MARGIN - 4))
+        egui::Frame::new()
     } else {
         theme::card_frame()
     };
