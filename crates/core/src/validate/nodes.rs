@@ -9,19 +9,20 @@ use super::issue::{EntityKind, IssueList, ValidationIssue};
 use super::times_non_decreasing;
 use crate::fluid_assignment::resolve_fluid_spec;
 use crate::js_compat::js_number_to_string;
+use crate::schema::NodeId;
 use crate::schema::{FluidModelKind, NodeKind, ResolvedNetworkConfig, SolveMode};
 
 pub struct NodeValidation {
     pub errors: Vec<ValidationIssue>,
-    pub node_ids: HashSet<String>,
-    pub boundary_ids: HashSet<String>,
+    pub node_ids: HashSet<NodeId>,
+    pub boundary_ids: HashSet<NodeId>,
     pub group_ids: HashSet<String>,
 }
 
 pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
     let mut errors: Vec<ValidationIssue> = Vec::new();
-    let mut node_ids: HashSet<String> = HashSet::new();
-    let mut boundary_ids: HashSet<String> = HashSet::new();
+    let mut node_ids: HashSet<NodeId> = HashSet::new();
+    let mut boundary_ids: HashSet<NodeId> = HashSet::new();
     let mut group_ids: HashSet<String> = HashSet::new();
     for g in config.groups.iter().flatten() {
         if group_ids.contains(&g.id) {
@@ -57,7 +58,7 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
         if node_ids.contains(&node.id) {
             errors.push(ValidationIssue::DuplicateId {
                 entity: EntityKind::Node,
-                id: node.id.clone(),
+                id: node.id.to_string(),
             });
         }
         node_ids.insert(node.id.clone());

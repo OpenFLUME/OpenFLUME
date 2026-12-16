@@ -14,8 +14,12 @@
 //! are user-facing and part of the UI contract.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::fmt;
+use std::hash::Hash;
+
+use crate::schema::NodeId;
 
 /// Thermal-conductor kinds (mirrors `Conductor.type.kind` in the schema).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -49,6 +53,9 @@ pub const CONDUCTOR_KINDS: [ConductorKind; 3] = [
     ConductorKind::Radiation,
 ];
 
+/// The rules take a [`NodeId`] or its text; a branch or conductor id does not
+/// compile.
+///
 /// Minimal model shape the rules need: the fluid-node ids and the
 /// thermal-node (solid/ambient) ids. The two namespaces are disjoint in any
 /// valid network (validation enforces id uniqueness across both).
@@ -57,33 +64,33 @@ pub const CONDUCTOR_KINDS: [ConductorKind; 3] = [
 /// `Set`) because [`compatible_conductor_node_ids`] reports in that order.
 #[derive(Clone, Debug, Default)]
 pub struct TopologyModel {
-    fluid_order: Vec<String>,
-    thermal_order: Vec<String>,
-    fluid: HashSet<String>,
-    thermal: HashSet<String>,
+    fluid_order: Vec<NodeId>,
+    thermal_order: Vec<NodeId>,
+    fluid: HashSet<NodeId>,
+    thermal: HashSet<NodeId>,
 }
 
 impl TopologyModel {
     /// Fluid-node ids in insertion order.
-    pub fn fluid_node_ids(&self) -> &[String] {
+    pub fn fluid_node_ids(&self) -> &[NodeId] {
         &self.fluid_order
     }
 
     /// Thermal-node ids in insertion order.
-    pub fn thermal_node_ids(&self) -> &[String] {
+    pub fn thermal_node_ids(&self) -> &[NodeId] {
         &self.thermal_order
     }
 }
 
-fn collect_ids<I, S>(ids: I) -> (Vec<String>, HashSet<String>)
+fn collect_ids<I, S>(ids: I) -> (Vec<NodeId>, HashSet<NodeId>)
 where
     I: IntoIterator<Item = S>,
-    S: Into<String>,
+    S: Into<NodeId>,
 {
     let mut order = Vec::new();
     let mut set = HashSet::new();
     for id in ids {
-        let id: String = id.into();
+        let id: NodeId = id.into();
         if set.insert(id.clone()) {
             order.push(id);
         }
@@ -96,8 +103,8 @@ pub fn create_topology_model<F, T, S1, S2>(fluid_node_ids: F, thermal_node_ids: 
 where
     F: IntoIterator<Item = S1>,
     T: IntoIterator<Item = S2>,
-    S1: Into<String>,
-    S2: Into<String>,
+    S1: Into<NodeId>,
+    S2: Into<NodeId>,
 {
     let (fluid_order, fluid) = collect_ids(fluid_node_ids);
     let (thermal_order, thermal) = collect_ids(thermal_node_ids);
@@ -117,7 +124,11 @@ pub enum EndpointClass {
 }
 
 /// Classify an endpoint id against the model.
-pub fn classify_endpoint(model: &TopologyModel, id: &str) -> EndpointClass {
+pub fn classify_endpoint<Q>(model: &TopologyModel, id: &Q) -> EndpointClass
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     if model.fluid.contains(id) {
         EndpointClass::Fluid
     } else if model.thermal.contains(id) {
@@ -127,20 +138,32 @@ pub fn classify_endpoint(model: &TopologyModel, id: &str) -> EndpointClass {
     }
 }
 
-pub fn is_fluid_node(model: &TopologyModel, id: &str) -> bool {
+pub fn is_fluid_node<Q>(model: &TopologyModel, id: &Q) -> bool
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     model.fluid.contains(id)
 }
 
-pub fn is_thermal_node(model: &TopologyModel, id: &str) -> bool {
+pub fn is_thermal_node<Q>(model: &TopologyModel, id: &Q) -> bool
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     model.thermal.contains(id)
 }
 
 /// `None` when a fluid branch may connect `from` → `to`; otherwise the reason.
-pub fn fluid_branch_endpoint_error(
+pub fn fluid_branch_endpoint_error<Q>(
     model: &TopologyModel,
-    from: &str,
-    to: &str,
-) -> Option<&'static str> {
+    from: &Q,
+    to: &Q,
+) -> Option<&'static str>
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     if from == to {
         return Some("A fluid branch requires two different fluid nodes");
     }
@@ -151,12 +174,16 @@ pub fn fluid_branch_endpoint_error(
 }
 
 /// `None` when a conductor of `kind` may connect `from` → `to`; otherwise the reason.
-pub fn conductor_endpoint_error(
+pub fn conductor_endpoint_error<Q>(
     model: &TopologyModel,
     kind: ConductorKind,
-    from: &str,
-    to: &str,
-) -> Option<&'static str> {
+    from: &Q,
+    to: &Q,
+) -> Option<&'static str>
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     if from == to {
         return Some("A thermal conductor requires two different nodes");
     }
@@ -185,17 +212,21 @@ pub fn conductor_endpoint_error(
 /// Ids that may serve as the OTHER endpoint of a `kind` conductor started at
 /// `opposite_id`. Iteration order: fluid ids first, then thermal ids (the
 /// historical UI ordering).
-pub fn compatible_conductor_node_ids(
+pub fn compatible_conductor_node_ids<Q>(
     model: &TopologyModel,
     kind: ConductorKind,
-    opposite_id: &str,
-) -> Vec<String> {
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut ids: Vec<String> = Vec::new();
+    opposite_id: &Q,
+) -> Vec<NodeId>
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
+    let mut seen: HashSet<&NodeId> = HashSet::new();
+    let mut ids: Vec<NodeId> = Vec::new();
     for id in model.fluid_order.iter().chain(model.thermal_order.iter()) {
-        if id != opposite_id
-            && conductor_endpoint_error(model, kind, opposite_id, id).is_none()
-            && seen.insert(id.as_str())
+        if id.borrow() != opposite_id
+            && conductor_endpoint_error(model, kind, opposite_id, id.borrow()).is_none()
+            && seen.insert(id)
         {
             ids.push(id.clone());
         }
@@ -204,11 +235,11 @@ pub fn compatible_conductor_node_ids(
 }
 
 /// Conductor kinds allowed between two endpoints (subset, in [`CONDUCTOR_KINDS`] order).
-pub fn compatible_conductor_kinds(
-    model: &TopologyModel,
-    from: &str,
-    to: &str,
-) -> Vec<ConductorKind> {
+pub fn compatible_conductor_kinds<Q>(model: &TopologyModel, from: &Q, to: &Q) -> Vec<ConductorKind>
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     CONDUCTOR_KINDS
         .iter()
         .copied()
@@ -217,12 +248,20 @@ pub fn compatible_conductor_kinds(
 }
 
 /// May a fluid branch be started (or its endpoint dropped) on `id`?
-pub fn can_start_fluid_branch(model: &TopologyModel, id: &str) -> bool {
+pub fn can_start_fluid_branch<Q>(model: &TopologyModel, id: &Q) -> bool
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     is_fluid_node(model, id)
 }
 
 /// May a `kind` conductor be started (or its endpoint dropped) on `id`?
-pub fn can_start_conductor(model: &TopologyModel, kind: ConductorKind, id: &str) -> bool {
+pub fn can_start_conductor<Q>(model: &TopologyModel, kind: ConductorKind, id: &Q) -> bool
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
     if kind == ConductorKind::Convection {
         return is_fluid_node(model, id) || is_thermal_node(model, id);
     }

@@ -191,7 +191,7 @@ mod n2o_cavitating_venturi {
 
         // Recovery: downstream single-phase, T rise within [0, 5] K
         for n in &config.nodes {
-            if n.id.starts_with('d') {
+            if n.id.as_str().starts_with('d') {
                 let nd = &res.nodes[&n.id];
                 let q = nd.quality.as_ref().map(|q| q[fin]);
                 // TS `quality` is `undefined` outside the dome; the Rust result carries that as NaN

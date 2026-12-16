@@ -22,7 +22,9 @@
 //! TypeScript maps are always populated for every node (or absent as a whole),
 //! which is exactly what an optional `Vec` represents.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -41,7 +43,10 @@ use crate::fluid_assignment::{FluidAssignment, FluidAssignmentError};
 use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions};
 use crate::js_compat::js_number_to_string;
 use crate::param_bindings::ParameterBindingsError;
-use crate::schema::{ArrheniusReaction, FluidNode, MomentumFluxScheme, NodeKind, SolidNode};
+use crate::schema::{
+    ArrheniusReaction, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId, NodeKind,
+    SolidNode,
+};
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
 use crate::usercode::expression::ExpressionError;
 
@@ -90,7 +95,7 @@ pub enum SolverError {
     /// A branch component's pressure drop failed; names the branch.
     #[error("branch {branch}: {source}")]
     BranchPressureDrop {
-        branch: String,
+        branch: BranchId,
         #[source]
         source: ComponentError,
     },
@@ -103,7 +108,7 @@ pub enum SolverError {
         js_number_to_string(*.temperature)
     )]
     BoundaryFluidUpdate {
-        node: String,
+        node: NodeId,
         t: f64,
         p: f64,
         temperature: f64,
@@ -112,11 +117,11 @@ pub enum SolverError {
     },
 
     #[error("branch {branch}: unknown node {node}")]
-    UnknownBranchNode { branch: String, node: String },
+    UnknownBranchNode { branch: BranchId, node: NodeId },
     #[error("junction {junction}: unknown node {node}")]
-    UnknownJunctionNode { junction: String, node: String },
+    UnknownJunctionNode { junction: String, node: NodeId },
     #[error("buildSolverContext: junction {junction} inlet references missing branch \"{branch}\"")]
-    JunctionMissingBranch { junction: String, branch: String },
+    JunctionMissingBranch { junction: String, branch: BranchId },
     /// A formula-bound conductor `k` reached the solver unresolved.
     #[error("unresolved formula parameter {{ expr: {expr:?} }} reached the solver")]
     UnresolvedFormula { expr: String },
@@ -124,7 +129,7 @@ pub enum SolverError {
     /// branch was built by hand with an inconsistent `closure`.
     #[error("branch {branch}: classified as {closure:?} but its component is a different type")]
     ClosureComponentMismatch {
-        branch: String,
+        branch: BranchId,
         closure: MomentumClosure,
     },
 
@@ -139,16 +144,16 @@ pub enum SolverError {
     #[error(
         "conductor {conductor}: k timeTable requires a transient solve time (no steady-state meaning)"
     )]
-    ConductorTimeTableWithoutTime { conductor: String },
+    ConductorTimeTableWithoutTime { conductor: ConductorId },
     /// `cp: { timeTable }` has no steady-state meaning.
     #[error(
         "solid node {node}: cp timeTable requires a transient solve time (no steady-state meaning)"
     )]
-    SolidTimeTableWithoutTime { node: String },
+    SolidTimeTableWithoutTime { node: NodeId },
     /// Radiation is the T⁴ law, handled explicitly by both callers of
     /// `conductance`, never as a linear conductance.
     #[error("conductor {conductor}: getConductance is undefined for kind \"radiation\"")]
-    RadiationConductance { conductor: String },
+    RadiationConductance { conductor: ConductorId },
 
     /// Transient energy storage was evaluated without the previous step's
     /// state.
@@ -213,9 +218,9 @@ impl MomentumClosure {
 /// One branch resolved to solver indices.
 #[derive(Debug)]
 pub struct SolverBranch {
-    pub id: String,
-    pub from: String,
-    pub to: String,
+    pub id: BranchId,
+    pub from: NodeId,
+    pub to: NodeId,
     /// Node indices of the two endpoints.
     pub from_idx: usize,
     pub to_idx: usize,
@@ -276,7 +281,7 @@ impl SolverBranch {
 pub struct SolverJunctionEntry {
     pub id: String,
     /// Internal product node whose energy row carries the closure.
-    pub node_id: String,
+    pub node_id: NodeId,
     pub node_idx: usize,
     /// Inlet branch indices per reactant role (per-role |ṁ| sums feed the
     /// model), in config order.
@@ -351,9 +356,9 @@ pub enum ConductorKind {
 
 #[derive(Debug, Clone)]
 pub struct ConductorEntry {
-    pub id: String,
-    pub from: String,
-    pub to: String,
+    pub id: ConductorId,
+    pub from: NodeId,
+    pub to: NodeId,
     pub from_ref: TempRef,
     pub to_ref: TempRef,
     pub kind: ConductorKind,
@@ -393,7 +398,7 @@ impl ConductorEntry {
 /// A fluid node with its resolved numbers.
 #[derive(Debug, Clone)]
 pub struct SolverNode {
-    pub id: String,
+    pub id: NodeId,
     pub kind: NodeKind,
     /// Column of the node's pressure (= index among internal nodes).
     pub internal: Option<usize>,
@@ -413,7 +418,7 @@ pub struct SolverNode {
 /// A solid or ambient node with its resolved numbers.
 #[derive(Debug, Clone)]
 pub struct SolverSolidNode {
-    pub id: String,
+    pub id: NodeId,
     pub ambient: bool,
     pub mass: Option<f64>,
     /// Constant cp (`typeof node.cp === "number"`).
@@ -457,15 +462,15 @@ pub struct SolverContext {
     pub reactions: Option<Vec<ArrheniusReaction>>,
     /// Fluid nodes in config order.
     pub nodes: Vec<SolverNode>,
-    pub node_index: HashMap<String, usize>,
+    pub node_index: HashMap<NodeId, usize>,
     /// Node indices of the internal nodes, in config order (pressure column
     /// order).
     pub internal_nodes: Vec<usize>,
     pub boundary_nodes: Vec<usize>,
-    pub internal_ids: Vec<String>,
-    pub boundary_ids: Vec<String>,
+    pub internal_ids: Vec<NodeId>,
+    pub boundary_ids: Vec<NodeId>,
     pub branches: Vec<SolverBranch>,
-    pub branch_index: HashMap<String, usize>,
+    pub branch_index: HashMap<BranchId, usize>,
     pub n_int: usize,
     pub n_branch: usize,
     /// Static branch incidence: per node index, the indices of the branches
@@ -481,10 +486,10 @@ pub struct SolverContext {
     // Thermal subsystem
     /// Every solid node (solid and ambient) in config order.
     pub solid_nodes: Vec<SolverSolidNode>,
-    pub solid_node_index: HashMap<String, usize>,
+    pub solid_node_index: HashMap<NodeId, usize>,
     /// Non-ambient solid nodes: their index into `solid_nodes`, in config
     /// order (the thermal Newton's unknown order).
-    pub solid_ids: Vec<String>,
+    pub solid_ids: Vec<NodeId>,
     pub solid_unknowns: Vec<usize>,
     /// `solid_nodes` index → thermal unknown index (non-ambient only).
     pub solid_index: Vec<Option<usize>>,
@@ -516,9 +521,9 @@ pub struct SolverContext {
     /// Controller actuation overrides keyed by node id (applied by
     /// `apply_boundary_conditions` after the base schedules; `heat_input_of`
     /// reads the heat-input overrides).
-    pub boundary_pressure_override: HashMap<String, f64>,
-    pub boundary_temperature_override: HashMap<String, f64>,
-    pub heat_input_override: HashMap<String, f64>,
+    pub boundary_pressure_override: HashMap<NodeId, f64>,
+    pub boundary_temperature_override: HashMap<NodeId, f64>,
+    pub heat_input_override: HashMap<NodeId, f64>,
     /// Reacting junctions resolved to solver indices.
     pub junctions: Vec<SolverJunctionEntry>,
     /// True when the network declares named fluids (the live named-model map
@@ -538,18 +543,31 @@ impl std::fmt::Debug for SolverContext {
 }
 
 impl SolverContext {
-    /// Node index of a fluid node id.
-    pub fn node_idx(&self, id: &str) -> Option<usize> {
+    /// Node index of a fluid node id.  The lookups take a [`NodeId`] or its
+    /// text; a [`BranchId`] or [`ConductorId`] does not compile.
+    pub fn node_idx<Q>(&self, id: &Q) -> Option<usize>
+    where
+        NodeId: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
         self.node_index.get(id).copied()
     }
 
     /// Pressure column of a node (internal nodes only).
-    pub fn internal_index(&self, id: &str) -> Option<usize> {
+    pub fn internal_index<Q>(&self, id: &Q) -> Option<usize>
+    where
+        NodeId: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
         self.node_idx(id).and_then(|i| self.nodes[i].internal)
     }
 
     /// Index into `solid_nodes`.
-    pub fn solid_idx(&self, id: &str) -> Option<usize> {
+    pub fn solid_idx<Q>(&self, id: &Q) -> Option<usize>
+    where
+        NodeId: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
         self.solid_node_index.get(id).copied()
     }
 
@@ -577,12 +595,12 @@ impl SolverContext {
     /// layer's lookup) after a named fluid model was swapped.
     pub fn refresh_fluid_tables(&mut self) {
         for (i, n) in self.nodes.iter().enumerate() {
-            if let Ok(f) = self.fluid_assignment.node(&n.id) {
+            if let Ok(f) = self.fluid_assignment.node(n.id.as_str()) {
                 self.node_fluid[i] = f.clone();
             }
         }
         for (j, b) in self.branches.iter().enumerate() {
-            if let Ok(f) = self.fluid_assignment.branch(&b.id) {
+            if let Ok(f) = self.fluid_assignment.branch(b.id.as_str()) {
                 self.branch_fluid[j] = f.clone();
             }
         }

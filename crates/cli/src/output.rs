@@ -209,7 +209,7 @@ pub fn to_summary(solution: &Solution) -> String {
                     "energy closure: global {:.3e} W ({:.2e}), worst node {} {:.3e} W ({:.2e}) of {:.4e} W throughput; bound {:.0e}",
                     c.global_w,
                     c.global_relative,
-                    c.worst_node.as_deref().unwrap_or("-"),
+                    c.worst_node.as_ref().map_or("-", |n| n.as_str()),
                     c.worst_node_w,
                     c.worst_node_relative,
                     c.scale_w,

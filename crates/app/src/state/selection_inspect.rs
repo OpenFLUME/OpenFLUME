@@ -51,17 +51,17 @@ pub fn channels_for_selection(
             .map(|i| {
                 use super::selection::MultiItem as M;
                 match i {
-                    M::Node(id) => (ChannelEntity::Node, id.clone()),
-                    M::Branch(id) => (ChannelEntity::Branch, id.clone()),
-                    M::SolidNode(id) => (ChannelEntity::SolidNode, id.clone()),
-                    M::Conductor(id) => (ChannelEntity::Conductor, id.clone()),
+                    M::Node(id) => (ChannelEntity::Node, id.to_string()),
+                    M::Branch(id) => (ChannelEntity::Branch, id.to_string()),
+                    M::SolidNode(id) => (ChannelEntity::SolidNode, id.to_string()),
+                    M::Conductor(id) => (ChannelEntity::Conductor, id.to_string()),
                 }
             })
             .collect(),
-        Selection::Node(id) => vec![(ChannelEntity::Node, id.clone())],
-        Selection::Branch(id) => vec![(ChannelEntity::Branch, id.clone())],
-        Selection::SolidNode(id) => vec![(ChannelEntity::SolidNode, id.clone())],
-        Selection::Conductor(id) => vec![(ChannelEntity::Conductor, id.clone())],
+        Selection::Node(id) => vec![(ChannelEntity::Node, id.to_string())],
+        Selection::Branch(id) => vec![(ChannelEntity::Branch, id.to_string())],
+        Selection::SolidNode(id) => vec![(ChannelEntity::SolidNode, id.to_string())],
+        Selection::Conductor(id) => vec![(ChannelEntity::Conductor, id.to_string())],
         _ => inferred_items(config, canvas_selection),
     };
     list_channels(config, result)

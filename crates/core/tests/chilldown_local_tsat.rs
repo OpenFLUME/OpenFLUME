@@ -51,8 +51,8 @@ fn converges_and_every_wall_stays_at_or_above_local_tsat_at_all_time_steps() {
     const TOL: f64 = 0.25;
     for i in 0..=N {
         for k in 0..res.times.len() {
-            let t_wall = res.solid_nodes.as_ref().unwrap()[&format!("s{i}")].temperature[k];
-            let p_local = res.nodes[&format!("f{i}")].pressure[k];
+            let t_wall = res.solid_nodes.as_ref().unwrap()[format!("s{i}").as_str()].temperature[k];
+            let p_local = res.nodes[format!("f{i}").as_str()].pressure[k];
             let t_sat = tsat(p_local);
             assert!(
                 t_wall >= t_sat - TOL,
@@ -68,7 +68,7 @@ fn interior_fluid_nodes_end_two_phase_and_pinned_at_local_tsat() {
     let res = result();
     let last = res.times.len() - 1;
     for i in 1..N {
-        let f = &res.nodes[&format!("f{i}")];
+        let f = &res.nodes[format!("f{i}").as_str()];
         let q = f.quality.as_ref().unwrap()[last];
         let (p_local, t_fluid) = (f.pressure[last], f.temperature[last]);
         assert!(q > 0.0 && q < 1.0, "f{i} quality {q}");
@@ -91,8 +91,8 @@ fn walls_approach_local_fluid_temperature_from_above() {
     let res = result();
     let last = res.times.len() - 1;
     for i in 1..N {
-        let t_wall = res.solid_nodes.as_ref().unwrap()[&format!("s{i}")].temperature[last];
-        let t_fluid = res.nodes[&format!("f{i}")].temperature[last];
+        let t_wall = res.solid_nodes.as_ref().unwrap()[format!("s{i}").as_str()].temperature[last];
+        let t_fluid = res.nodes[format!("f{i}").as_str()].temperature[last];
         assert!(t_wall >= t_fluid - 0.05, "s{i}");
     }
 }

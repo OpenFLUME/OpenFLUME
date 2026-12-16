@@ -50,7 +50,7 @@ pub fn build_correlation_state(
     fluid_state: Option<&StepState>,
 ) -> CorrelationState {
     let fs = fluid_state.unwrap_or(state);
-    let ids = || ctx.nodes.iter().map(|n| n.id.clone());
+    let ids = || ctx.nodes.iter().map(|n| n.id.to_string());
     let map = |v: &[f64]| -> HashMap<String, f64> { ids().zip(v.iter().copied()).collect() };
     CorrelationState {
         node_p: map(&fs.node_p),
@@ -70,7 +70,7 @@ pub fn build_correlation_state(
         solid_t: Some(
             ctx.solid_nodes
                 .iter()
-                .map(|s| s.id.clone())
+                .map(|s| s.id.to_string())
                 .zip(state.solid_t.iter().copied())
                 .collect(),
         ),
@@ -134,8 +134,8 @@ pub fn update_fluid_front_states(
         .branches
         .iter()
         .map(|b| FluidFrontBranch {
-            from: &b.from,
-            to: &b.to,
+            from: b.from.as_str(),
+            to: b.to.as_str(),
         })
         .collect();
     let commit_one = |ff: &mut crate::fluid_front::FluidFrontSharedState,

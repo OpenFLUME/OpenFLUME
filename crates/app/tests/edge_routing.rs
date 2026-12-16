@@ -73,7 +73,7 @@ fn glyphs(h: &mut H) -> Vec<(String, Pos2, f32)> {
     };
     for n in &cfg.nodes {
         add(
-            &n.id,
+            n.id.as_str(),
             n.x,
             n.y,
             openflume_app::state::canvas_geometry::fluid_node_size(n.node_type),
@@ -81,7 +81,7 @@ fn glyphs(h: &mut H) -> Vec<(String, Pos2, f32)> {
     }
     for n in cfg.solid_nodes.iter().flatten() {
         add(
-            &n.id,
+            n.id.as_str(),
             n.x,
             n.y,
             openflume_app::state::canvas_geometry::SOLID_NODE_SIZE,
@@ -93,7 +93,7 @@ fn glyphs(h: &mut H) -> Vec<(String, Pos2, f32)> {
 fn endpoints(h: &H, id: &str) -> (String, String) {
     let c = h.state().store.config();
     if let Some(b) = c.branches.iter().find(|b| b.id == id) {
-        return (b.from.clone(), b.to.clone());
+        return (b.from.to_string(), b.to.to_string());
     }
     let k = c
         .conductors
@@ -101,7 +101,7 @@ fn endpoints(h: &H, id: &str) -> (String, String) {
         .flatten()
         .find(|k| k.id == id)
         .expect("edge exists");
-    (k.from.clone(), k.to.clone())
+    (k.from.to_string(), k.to.to_string())
 }
 
 fn dist(p: Pos2, pts: &[Pos2]) -> f32 {

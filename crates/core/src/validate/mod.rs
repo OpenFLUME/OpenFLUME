@@ -73,6 +73,7 @@ use crate::param_bindings::resolve_network_parameters_typed;
 use crate::schema::{NetworkConfig, ResolvedNetworkConfig};
 use crate::topology::create_topology_model;
 
+use crate::schema::NodeId;
 pub use issue::{EntityKind, IssueField, ValidationIssue};
 
 /// Semantically validate a decoded network configuration: "can the solver
@@ -153,10 +154,7 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
 
     // Endpoint classification is single-sourced in `topology` (shared with
     // the UI connection rules): fluid-node ids vs thermal-node ids.
-    let topology = create_topology_model(
-        node_ids.iter().map(String::as_str),
-        solid_node_ids.iter().map(String::as_str),
-    );
+    let topology = create_topology_model(node_ids.iter().cloned(), solid_node_ids.iter().cloned());
 
     if boundary_ids.is_empty() {
         errors.push(ValidationIssue::NoBoundaryNodes);
@@ -178,11 +176,7 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
 
     errors.extend(logic::validate_registers_and_logic(config));
 
-    let all_node_ids: HashSet<&str> = node_ids
-        .iter()
-        .chain(solid_node_ids.iter())
-        .map(String::as_str)
-        .collect();
+    let all_node_ids: HashSet<&NodeId> = node_ids.iter().chain(solid_node_ids.iter()).collect();
     errors.extend(controllers::validate_controllers(
         config,
         &controllers::ControllerValidationIds {

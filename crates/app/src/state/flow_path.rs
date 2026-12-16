@@ -96,23 +96,23 @@ fn orient_branches(
     for b in branches {
         let mdot = resolve_channel_at(
             result,
-            &ChannelId::new(ChannelEntity::Branch, &b.id, ChannelField::Mdot),
+            &ChannelId::new(ChannelEntity::Branch, b.id.as_str(), ChannelField::Mdot),
             time_index,
         )
         .unwrap_or(0.0);
         let reversed = mdot < -FLOW_EPS;
         flows.insert(
-            b.id.clone(),
+            b.id.to_string(),
             Flow {
                 from: if reversed {
-                    b.to.clone()
+                    b.to.to_string()
                 } else {
-                    b.from.clone()
+                    b.from.to_string()
                 },
                 to: if reversed {
-                    b.from.clone()
+                    b.from.to_string()
                 } else {
-                    b.to.clone()
+                    b.to.to_string()
                 },
                 reversed,
                 magnitude: mdot.abs(),
@@ -316,7 +316,7 @@ fn to_flow_path(walk: &Walk, index: &Index, kind: FlowPathKind) -> Option<FlowPa
                 .label
                 .as_deref()
                 .filter(|l| !l.is_empty())
-                .unwrap_or(&branch.id)
+                .unwrap_or(branch.id.as_str())
                 .to_string(),
             component: branch.component.type_name().to_string(),
             from: walk.nodes[i].clone(),
@@ -402,7 +402,12 @@ pub fn list_flow_paths(
     // seed a path from every one.
     let net: HashMap<&str, f64> = nodes
         .iter()
-        .map(|n| (n.id.as_str(), net_outflow(&n.id, &adj, &index.flows)))
+        .map(|n| {
+            (
+                n.id.as_str(),
+                net_outflow(n.id.as_str(), &adj, &index.flows),
+            )
+        })
         .collect();
     let pick = |source: bool, boundary_only: bool| -> Vec<String> {
         let mut picked: Vec<&FluidNode> = nodes
@@ -418,7 +423,7 @@ pub fn list_flow_paths(
             let bv = net.get(b.id.as_str()).copied().unwrap_or(0.0).abs();
             bv.total_cmp(&av)
         });
-        picked.into_iter().map(|n| n.id.clone()).collect()
+        picked.into_iter().map(|n| n.id.to_string()).collect()
     };
     let mut sources = pick(true, true);
     if sources.is_empty() {
@@ -450,13 +455,13 @@ pub fn list_flow_paths(
     if paths.is_empty() {
         // No boundary-to-boundary run: the dominant circuit, seeded from the
         // strongest-flowing branch's upstream node.
-        let best = branches.iter().filter_map(|b| index.flows.get(&b.id)).fold(
-            None::<&Flow>,
-            |best, f| match best {
+        let best = branches
+            .iter()
+            .filter_map(|b| index.flows.get(b.id.as_str()))
+            .fold(None::<&Flow>, |best, f| match best {
                 Some(b) if b.magnitude >= f.magnitude => Some(b),
                 _ => Some(f),
-            },
-        );
+            });
         if let Some(best) = best.filter(|b| b.magnitude > FLOW_EPS)
             && let Some(walk) = circuit_walk(&best.from, &adj, &index.flows)
         {

@@ -515,7 +515,7 @@ fn a_selected_branch_changes_type_from_the_selection_bar_in_one_undo_step() {
     use openflume_app::state::selection::Selection;
     let mut h = ready("tank-blowdown");
     let id = h.state().store.config().branches[0].id.clone();
-    assert_eq!(branch_type(&h, &id), "orifice");
+    assert_eq!(branch_type(&h, id.as_str()), "orifice");
     // a plain selection (a click), not the context menu
     h.state_mut()
         .store
@@ -531,7 +531,7 @@ fn a_selected_branch_changes_type_from_the_selection_bar_in_one_undo_step() {
     let depth = h.state().store.undo_depth();
     h.get_by_label("Pipe").click();
     h.run_steps(3);
-    assert_eq!(branch_type(&h, &id), "pipe");
+    assert_eq!(branch_type(&h, id.as_str()), "pipe");
     assert_eq!(h.state().store.undo_depth(), depth + 1, "one undo step");
     assert_eq!(
         h.state().store.selection(),
@@ -540,7 +540,7 @@ fn a_selected_branch_changes_type_from_the_selection_bar_in_one_undo_step() {
     );
     h.state_mut().store.undo();
     h.run_steps(2);
-    assert_eq!(branch_type(&h, &id), "orifice");
+    assert_eq!(branch_type(&h, id.as_str()), "orifice");
 }
 
 #[test]

@@ -54,11 +54,11 @@ pub fn inbound_branches(config: &NetworkConfig, node: &str) -> Vec<(String, Stri
         .filter(|b| b.to == node)
         .map(|b| {
             (
-                b.id.clone(),
+                b.id.to_string(),
                 b.label
                     .clone()
                     .filter(|l| !l.is_empty())
-                    .unwrap_or_else(|| b.id.clone()),
+                    .unwrap_or_else(|| b.id.to_string()),
             )
         })
         .collect()
@@ -93,7 +93,7 @@ pub fn new_junction(config: &NetworkConfig, node_id: &str) -> Option<JunctionCon
     Some(JunctionConfig {
         id,
         label: None,
-        node: node_id.to_string(),
+        node: node_id.into(),
         inlets: Vec::new(),
         model: JunctionModelConfig::CeaTable {
             propellants: propellant_choices()[0],
@@ -113,7 +113,7 @@ pub fn with_role(junction: &JunctionConfig, branch: &str, role: Option<&str>) ->
     next.inlets.retain(|i| i.branch != branch);
     if let Some(role) = role.filter(|r| !r.is_empty()) {
         next.inlets.push(JunctionInletConfig {
-            branch: branch.to_string(),
+            branch: branch.into(),
             role: role.to_string(),
         });
     }

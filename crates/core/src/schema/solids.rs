@@ -5,6 +5,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use super::ids::{ConductorId, NodeId};
 use super::nodes::PhysicalPosition;
 use super::param::{Pair, Param};
 
@@ -206,7 +207,7 @@ impl SolidKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SolidNode {
-    pub id: String,
+    pub id: NodeId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     pub x: f64,
@@ -426,11 +427,11 @@ impl ConductorType {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Conductor {
-    pub id: String,
+    pub id: ConductorId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    pub from: String,
-    pub to: String,
+    pub from: NodeId,
+    pub to: NodeId,
     /// Serialised as `type` (the conductor kind and its fields).
     #[serde(rename = "type")]
     pub spec: ConductorType,

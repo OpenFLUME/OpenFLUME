@@ -381,8 +381,8 @@ fn expected_patched_entries(ctx: &SolverContext, x: &[f64]) -> Vec<(usize, usize
         {
             let row = n_int + j;
             for c in std::iter::once(n_int + j)
-                .chain(cols_for_node(&b.from))
-                .chain(cols_for_node(&b.to))
+                .chain(cols_for_node(b.from.as_str()))
+                .chain(cols_for_node(b.to.as_str()))
             {
                 out.push((row, c));
             }
@@ -392,7 +392,7 @@ fn expected_patched_entries(ctx: &SolverContext, x: &[f64]) -> Vec<(usize, usize
             if let Some(di) = ctx.internal_index(dn) {
                 let up = if mdot >= 0.0 { &b.from } else { &b.to };
                 let row = n_int + n_branch + di;
-                for c in std::iter::once(n_int + j).chain(cols_for_node(up)) {
+                for c in std::iter::once(n_int + j).chain(cols_for_node(up.as_str())) {
                     out.push((row, c));
                 }
             }

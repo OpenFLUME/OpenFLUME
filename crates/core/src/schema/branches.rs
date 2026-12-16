@@ -3,6 +3,7 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use super::ids::{BranchId, NodeId};
 use super::param::{Pair, Param};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -727,11 +728,11 @@ impl BranchComponent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Branch {
-    pub id: String,
+    pub id: BranchId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    pub from: String,
-    pub to: String,
+    pub from: NodeId,
+    pub to: NodeId,
     /// Initial mass-flow guess [kg/s] for the Newton solver (steady solves
     /// and the first transient step).  Purely a warm start — it does not
     /// constrain the converged solution.  Strongly-compressible networks

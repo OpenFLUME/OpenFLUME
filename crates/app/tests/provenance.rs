@@ -97,7 +97,7 @@ fn config_hash_ignores_entity_array_order_a_reorder_is_not_a_new_model() {
     assert_eq!(config_hash(&reordered), config_hash(&base));
     // Renaming an element is still a content change.
     let mut renamed = base.clone();
-    renamed.nodes[0].id = format!("{}-x", renamed.nodes[0].id);
+    renamed.nodes[0].id = format!("{}-x", renamed.nodes[0].id).into();
     assert_ne!(config_hash(&renamed), config_hash(&base));
 }
 

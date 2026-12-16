@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ids::{BranchId, NodeId};
+
 /// One reactant stream feeding a reacting junction.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -10,7 +12,7 @@ pub struct JunctionInletConfig {
     /// (`to === junction.node`); its `from` endpoint carries the reactant
     /// fluid — junction inlets are the one place a branch may connect two
     /// unlike fluids.
-    pub branch: String,
+    pub branch: BranchId,
     /// Reactant role consumed by the thermochemistry model.  The `ceaTable`
     /// model requires "oxidizer" and "fuel".  Multiple inlets may share a
     /// role; their mass flows sum.
@@ -86,7 +88,7 @@ pub struct JunctionConfig {
     pub label: Option<String>,
     /// INTERNAL node on the product fluid where the reactant streams react
     /// (e.g. the rocket chamber).  Its solved pressure drives the model.
-    pub node: String,
+    pub node: NodeId,
     /// Reactant streams (≥ 1 branch per role the model requires).
     pub inlets: Vec<JunctionInletConfig>,
     /// Thermochemistry closure producing T0 and the product-gas properties.

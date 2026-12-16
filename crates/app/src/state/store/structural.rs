@@ -54,14 +54,18 @@ impl Store {
         let gid = group.id.clone();
         self.edit(|c| {
             c.groups.get_or_insert_with(Vec::new).push(group);
-            for n in c.nodes.iter_mut().filter(|n| node_ids.contains(&n.id)) {
+            for n in c
+                .nodes
+                .iter_mut()
+                .filter(|n| node_ids.iter().any(|v| *v == n.id))
+            {
                 n.group = Some(gid.clone());
             }
             for n in c
                 .solid_nodes
                 .iter_mut()
                 .flatten()
-                .filter(|n| node_ids.contains(&n.id))
+                .filter(|n| node_ids.iter().any(|v| *v == n.id))
             {
                 n.group = Some(gid.clone());
             }
@@ -109,14 +113,18 @@ impl Store {
     pub fn move_nodes_to_group(&mut self, node_ids: &[String], group: Option<&str>) -> bool {
         self.edit(|c| {
             let g = group.map(str::to_string);
-            for n in c.nodes.iter_mut().filter(|n| node_ids.contains(&n.id)) {
+            for n in c
+                .nodes
+                .iter_mut()
+                .filter(|n| node_ids.iter().any(|v| *v == n.id))
+            {
                 n.group = g.clone();
             }
             for n in c
                 .solid_nodes
                 .iter_mut()
                 .flatten()
-                .filter(|n| node_ids.contains(&n.id))
+                .filter(|n| node_ids.iter().any(|v| *v == n.id))
             {
                 n.group = g.clone();
             }
@@ -287,7 +295,7 @@ impl Store {
             && let Selection::Node(id) | Selection::SolidNode(id) = &self.selection
             && (node_ids.contains(id.as_str()) || solid_ids.contains(id.as_str()))
         {
-            target_ids = vec![id.clone()];
+            target_ids = vec![id.to_string()];
         }
 
         // Single selected branch: duplicate as a parallel branch (endpoints are
@@ -297,20 +305,24 @@ impl Store {
                 return None;
             };
             let src = self.config.branches.iter().find(|b| &b.id == bid)?.clone();
-            let taken: HashSet<String> =
-                self.config.branches.iter().map(|b| b.id.clone()).collect();
+            let taken: HashSet<String> = self
+                .config
+                .branches
+                .iter()
+                .map(|b| b.id.to_string())
+                .collect();
             let new_id = create_id("b", &taken);
             let mut copy = src.clone();
-            copy.id = new_id.clone();
+            copy.id = new_id.as_str().into();
             copy.label = Some(format!(
                 "{} copy",
                 src.label
                     .as_deref()
                     .filter(|l| !l.is_empty())
-                    .unwrap_or(&src.id)
+                    .unwrap_or(src.id.as_str())
             ));
             self.edit(|c| c.branches.push(copy));
-            self.set_selection(Selection::Branch(new_id));
+            self.set_selection(Selection::Branch(new_id.into()));
             self.notice = "Duplicated 1 branch".into();
             return Some(DuplicateCounts {
                 nodes: 0,
@@ -386,9 +398,9 @@ impl Store {
         self.canvas_selection = created.to_vec();
         if let [only] = created {
             let sel = if self.config.nodes.iter().any(|n| &n.id == only) {
-                Selection::Node(only.clone())
+                Selection::Node(only.clone().into())
             } else {
-                Selection::SolidNode(only.clone())
+                Selection::SolidNode(only.clone().into())
             };
             self.selection = sel;
         }
@@ -501,18 +513,18 @@ impl Store {
         let mut group_ids: Vec<String> = Vec::new();
         match &sel {
             Selection::None => {}
-            Selection::Node(id) | Selection::SolidNode(id) => node_ids.push(id.clone()),
-            Selection::Branch(id) => branch_ids.push(id.clone()),
-            Selection::Conductor(id) => conductor_ids.push(id.clone()),
+            Selection::Node(id) | Selection::SolidNode(id) => node_ids.push(id.to_string()),
+            Selection::Branch(id) => branch_ids.push(id.to_string()),
+            Selection::Conductor(id) => conductor_ids.push(id.to_string()),
             Selection::Note(id) => note_ids.push(id.clone()),
             Selection::Group(id) => group_ids.push(id.clone()),
             Selection::Multi(items) => {
                 use crate::state::selection::MultiItem as M;
                 for item in items {
                     match item {
-                        M::Node(id) | M::SolidNode(id) => node_ids.push(id.clone()),
-                        M::Branch(id) => branch_ids.push(id.clone()),
-                        M::Conductor(id) => conductor_ids.push(id.clone()),
+                        M::Node(id) | M::SolidNode(id) => node_ids.push(id.to_string()),
+                        M::Branch(id) => branch_ids.push(id.to_string()),
+                        M::Conductor(id) => conductor_ids.push(id.to_string()),
                     }
                 }
             }
@@ -552,22 +564,24 @@ impl Store {
         groups: &[String],
     ) -> bool {
         self.edit(|c: &mut NetworkConfig| {
-            c.nodes.retain(|n| !nodes.contains(&n.id));
+            c.nodes.retain(|n| !nodes.iter().any(|v| *v == n.id));
             if let Some(s) = c.solid_nodes.as_mut() {
-                s.retain(|n| !nodes.contains(&n.id));
+                s.retain(|n| !nodes.iter().any(|v| *v == n.id));
             }
             c.branches.retain(|b| {
-                !branches.contains(&b.id) && !nodes.contains(&b.from) && !nodes.contains(&b.to)
+                !branches.iter().any(|v| *v == b.id)
+                    && !nodes.iter().any(|v| *v == b.from)
+                    && !nodes.iter().any(|v| *v == b.to)
             });
             if let Some(k) = c.conductors.as_mut() {
                 k.retain(|k| {
-                    !conductors.contains(&k.id)
-                        && !nodes.contains(&k.from)
-                        && !nodes.contains(&k.to)
+                    !conductors.iter().any(|v| *v == k.id)
+                        && !nodes.iter().any(|v| *v == k.from)
+                        && !nodes.iter().any(|v| *v == k.to)
                 });
             }
             if let Some(j) = c.junctions.as_mut() {
-                j.retain(|j| !nodes.contains(&j.node));
+                j.retain(|j| !nodes.iter().any(|v| *v == j.node));
                 if j.is_empty() {
                     c.junctions = None;
                 }

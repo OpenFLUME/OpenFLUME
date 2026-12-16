@@ -5,29 +5,30 @@ use std::collections::HashSet;
 
 use super::issue::{EntityKind, IssueList, ValidationIssue};
 use super::times_non_decreasing;
+use crate::schema::NodeId;
 use crate::schema::{ResolvedNetworkConfig, SolidKind, SolidPropertySpec, SolveMode};
 use crate::solid_properties::{SolidProperty, is_time_table_spec, validate_solid_property_spec};
 
 pub struct SolidNodeValidation {
     pub errors: Vec<ValidationIssue>,
-    pub solid_node_ids: HashSet<String>,
-    pub ambient_ids: HashSet<String>,
+    pub solid_node_ids: HashSet<NodeId>,
+    pub ambient_ids: HashSet<NodeId>,
 }
 
 pub fn validate_solid_nodes(
     config: &ResolvedNetworkConfig,
-    node_ids: &HashSet<String>,
+    node_ids: &HashSet<NodeId>,
     group_ids: &HashSet<String>,
 ) -> SolidNodeValidation {
     let mut errors: Vec<ValidationIssue> = Vec::new();
-    let mut solid_node_ids: HashSet<String> = HashSet::new();
-    let mut ambient_ids: HashSet<String> = HashSet::new();
+    let mut solid_node_ids: HashSet<NodeId> = HashSet::new();
+    let mut ambient_ids: HashSet<NodeId> = HashSet::new();
     let transient = config.settings.mode == SolveMode::Transient;
     for s_node in config.solid_nodes.iter().flatten() {
         if node_ids.contains(&s_node.id) || solid_node_ids.contains(&s_node.id) {
             errors.push(ValidationIssue::DuplicateId {
                 entity: EntityKind::Node,
-                id: s_node.id.clone(),
+                id: s_node.id.to_string(),
             });
         }
         solid_node_ids.insert(s_node.id.clone());

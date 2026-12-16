@@ -84,7 +84,7 @@ fn one_d_conduction_rod_steady_temperatures_linear_within_1e_9_heat_rate_exact()
     for i in 0..n_solids {
         let expected = t_hot - ((i + 1) as f64 / (n_solids + 1) as f64) * (t_hot - t_cold);
         close(
-            res.solid_nodes.as_ref().unwrap()[&format!("s{}", i + 1)].temperature,
+            res.solid_nodes.as_ref().unwrap()[format!("s{}", i + 1).as_str()].temperature,
             expected,
             9,
         );
@@ -281,15 +281,16 @@ fn counterflow_heat_exchanger_duty_within_5_percent_of_eps_ntu_and_increases_wit
     for n_seg in [1usize, 3] {
         let res = steady(&cfg(build_hx(n_seg)));
         assert!(res.converged);
-        let th_out = res.nodes[&format!("h{n_seg}")].temperature;
+        let th_out = res.nodes[format!("h{n_seg}").as_str()].temperature;
         let tc_out = res.nodes["c1"].temperature;
         let duty = (c * (400.0 - th_out) + c * (tc_out - 300.0)) / 2.0;
         let ntu = (n_seg as f64 * ua_seg) / c;
         let expected = (ntu / (1.0 + ntu)) * c * (400.0 - 300.0);
         assert!((duty - expected).abs() / expected < 0.05, "nSeg {n_seg}");
     }
-    let duty =
-        |n: usize| c * (400.0 - steady(&cfg(build_hx(n))).nodes[&format!("h{n}")].temperature);
+    let duty = |n: usize| {
+        c * (400.0 - steady(&cfg(build_hx(n))).nodes[format!("h{n}").as_str()].temperature)
+    };
     assert!(duty(3) > duty(1));
 }
 

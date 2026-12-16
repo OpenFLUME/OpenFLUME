@@ -9,6 +9,7 @@ use super::issue::{ComponentProblem, EntityKind, ParamRule, ValidationIssue};
 use super::junctions::junction_inlet_branch_nodes;
 use super::times_non_decreasing;
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
+use crate::schema::BranchId;
 use crate::schema::{
     BranchComponent, ComponentKind, FluidModelKind, FluidNode, Param, ResistanceK,
     ResolvedNetworkConfig,
@@ -17,7 +18,7 @@ use crate::topology::{TopologyModel, is_fluid_node};
 
 pub struct BranchValidation {
     pub errors: Vec<ValidationIssue>,
-    pub branch_ids: HashSet<String>,
+    pub branch_ids: HashSet<BranchId>,
 }
 
 /// `key || "default"` of the same-fluid message.
@@ -30,14 +31,14 @@ fn shown(key: &str) -> &str {
 struct ComponentSink<'a> {
     errors: &'a mut Vec<ValidationIssue>,
     kind: ComponentKind,
-    id: &'a str,
+    id: &'a BranchId,
 }
 
 impl ComponentSink<'_> {
     fn problem(&mut self, problem: ComponentProblem) {
         self.errors.push(ValidationIssue::Component {
             kind: self.kind,
-            id: self.id.to_string(),
+            id: self.id.clone(),
             problem,
         });
     }
@@ -71,13 +72,13 @@ pub fn validate_branches(
         first_node.entry(n.id.as_str()).or_insert(n);
     }
 
-    let mut branch_ids: HashSet<String> = HashSet::new();
+    let mut branch_ids: HashSet<BranchId> = HashSet::new();
     for branch in &config.branches {
         let id = &branch.id;
         if branch_ids.contains(id) {
             errors.push(ValidationIssue::DuplicateId {
                 entity: EntityKind::Branch,
-                id: id.clone(),
+                id: id.to_string(),
             });
         }
         branch_ids.insert(id.clone());
@@ -446,7 +447,7 @@ pub fn validate_branches(
             BranchComponent::CapillaryChannel { .. } => {
                 sink.errors
                     .extend(ValidationIssue::others(capillary_channel_param_errors(
-                        id,
+                        id.as_str(),
                         &branch.component,
                     )));
                 if branch_fluid_model != FluidModelKind::Incompressible {

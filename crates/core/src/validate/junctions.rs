@@ -21,12 +21,13 @@ use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::schema::{
     Branch, FluidModelKind, FluidNode, JunctionModelConfig, ResolvedNetworkConfig,
 };
+use crate::schema::{BranchId, NodeId};
 
 /// Id sets built by the earlier validation sections.
 pub struct JunctionValidationIds<'a> {
-    pub node_ids: &'a HashSet<String>,
-    pub boundary_ids: &'a HashSet<String>,
-    pub branch_ids: &'a HashSet<String>,
+    pub node_ids: &'a HashSet<NodeId>,
+    pub boundary_ids: &'a HashSet<NodeId>,
+    pub branch_ids: &'a HashSet<BranchId>,
 }
 
 /// Roles each model type requires at least one inlet branch for.
@@ -76,8 +77,8 @@ pub fn validate_junctions(
         config.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
 
     let mut junction_ids: HashSet<&str> = HashSet::new();
-    let mut junction_nodes: HashMap<&str, &str> = HashMap::new();
-    let mut claimed_inlet_branches: HashMap<&str, &str> = HashMap::new();
+    let mut junction_nodes: HashMap<&NodeId, &str> = HashMap::new();
+    let mut claimed_inlet_branches: HashMap<&BranchId, &str> = HashMap::new();
 
     for junction in junctions {
         if !junction_ids.insert(&junction.id) {
@@ -100,7 +101,7 @@ pub fn validate_junctions(
                 IssueField::Junctions,
                 format!("Junction {jid} node \"{}\" must be internal", junction.node),
             );
-        } else if let Some(owner) = junction_nodes.get(junction.node.as_str()) {
+        } else if let Some(owner) = junction_nodes.get(&junction.node) {
             errors.push_field(IssueField::Junctions, format!(
                 "Junctions \"{owner}\" and \"{jid}\" both claim node \"{}\" (one junction per node)",
                 junction.node
@@ -176,7 +177,7 @@ pub fn validate_junctions(
                 );
                 continue;
             }
-            if let Some(owner) = claimed_inlet_branches.get(inlet.branch.as_str()) {
+            if let Some(owner) = claimed_inlet_branches.get(&inlet.branch) {
                 errors.push_other(format!(
                     "Branch \"{}\" is claimed as an inlet by junctions \"{owner}\" and \"{jid}\" (or twice by the same junction)",
                     inlet.branch

@@ -66,6 +66,13 @@ OpenFLUME's value is its verification record. Every change must keep it valid.
   `Display` is the user-facing message), formula-binding failures are
   `BindingError`s, and code that needs to know what an issue is about asks
   the issue instead of parsing its sentence.
+- Element ids are typed: `NodeId` (fluid and solid nodes share one
+  namespace), `BranchId`, `ConductorId` (`schema::ids`). They serialise as
+  plain strings and hash, compare and order like them, so maps keyed by them
+  look up by `&str`. Lookups that take an id are generic over `Q` with
+  `NodeId: Borrow<Q>`, so a node id or its text compiles and a branch id does
+  not. The pure TypeScript-ported kernels (correlations, fluid front, repeat,
+  the graph helpers) stay string-keyed; convert at their boundary.
 - Text that reaches the app from outside (clipboard, files) is untrusted: look
   keys up with `get`, never index a map with it.
 - `openflume-heos` and `openflume-cli` warn on `clippy::must_use_candidate`:

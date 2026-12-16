@@ -21,6 +21,7 @@ use crate::fluids::incompressible::{
 use crate::fluids::{FluidError, IncompConcentration, IncompCoolant, IncompParams};
 use crate::js_compat::js_number_to_string;
 use crate::model_advisor::{ReadinessTarget, ReadinessTargetKind, TransportWarning};
+use crate::schema::NodeId;
 use crate::schema::{FluidModelKind, FluidNode, FluidSpec, NetworkConfig, OptParamExt, Pair};
 
 /// Margin above the freezing point inside which a node state draws a
@@ -228,7 +229,7 @@ pub fn validate_incomp_nodes(config: &NetworkConfig) -> Vec<String> {
 /// fluid without one).
 pub fn incomp_coolant_warnings(config: &NetworkConfig) -> Vec<TransportWarning> {
     let mut out = Vec::new();
-    let node_target = |id: &str| ReadinessTarget {
+    let node_target = |id: &NodeId| ReadinessTarget {
         kind: ReadinessTargetKind::Node,
         id: id.to_string(),
     };

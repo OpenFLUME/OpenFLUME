@@ -9,6 +9,8 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use super::ids::{BranchId, NodeId};
+
 /// Lifecycle events at which logic rules / controllers may fire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,11 +131,11 @@ pub enum BranchQuantity {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ControllerSense {
     Node {
-        id: String,
+        id: NodeId,
         quantity: NodeQuantity,
     },
     Branch {
-        id: String,
+        id: BranchId,
         quantity: BranchQuantity,
     },
 }
@@ -152,11 +154,11 @@ pub enum ControllerSense {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ControllerOutputTarget {
-    ValvePosition { id: String },
-    FlowRate { id: String },
-    BoundaryPressure { id: String },
-    BoundaryTemperature { id: String },
-    HeatInput { id: String },
+    ValvePosition { id: BranchId },
+    FlowRate { id: BranchId },
+    BoundaryPressure { id: NodeId },
+    BoundaryTemperature { id: NodeId },
+    HeatInput { id: NodeId },
 }
 
 impl ControllerOutputTarget {
@@ -175,10 +177,10 @@ impl ControllerOutputTarget {
     pub fn id(&self) -> &str {
         match self {
             ControllerOutputTarget::ValvePosition { id }
-            | ControllerOutputTarget::FlowRate { id }
-            | ControllerOutputTarget::BoundaryPressure { id }
+            | ControllerOutputTarget::FlowRate { id } => id.as_str(),
+            ControllerOutputTarget::BoundaryPressure { id }
             | ControllerOutputTarget::BoundaryTemperature { id }
-            | ControllerOutputTarget::HeatInput { id } => id,
+            | ControllerOutputTarget::HeatInput { id } => id.as_str(),
         }
     }
 }

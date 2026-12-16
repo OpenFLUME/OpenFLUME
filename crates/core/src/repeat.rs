@@ -540,7 +540,7 @@ fn clone_fluid_node(
     ctx: &CloneContext<'_>,
 ) -> Result<FluidNode, RepeatError> {
     let mut clone = node.clone();
-    clone.id = new_id.to_string();
+    clone.id = new_id.into();
     if let Some(label) = instance_label(node.label.as_deref(), ctx.i, ctx.id_map) {
         clone.label = Some(label);
     }
@@ -553,7 +553,7 @@ fn clone_fluid_node(
     let node_id = node.id.clone();
     with_json_object(&mut clone, |holder| {
         for field in BINDABLE_NODE_FIELDS {
-            let link = format!("node({}).{field}", quoted(&node_id));
+            let link = format!("node({}).{field}", quoted(node_id.as_str()));
             retarget_field(holder, field, ctx.id_map, ctx.link_params.then_some(&*link));
         }
         // gasCushion fields can hold `{ expr }` (param_bindings visits them)
@@ -573,7 +573,7 @@ fn clone_solid_node(
     ctx: &CloneContext<'_>,
 ) -> Result<SolidNode, RepeatError> {
     let mut clone = node.clone();
-    clone.id = new_id.to_string();
+    clone.id = new_id.into();
     if let Some(label) = instance_label(node.label.as_deref(), ctx.i, ctx.id_map) {
         clone.label = Some(label);
     }
@@ -586,7 +586,7 @@ fn clone_solid_node(
     let node_id = node.id.clone();
     with_json_object(&mut clone, |holder| {
         for field in BINDABLE_SOLID_FIELDS {
-            let link = format!("solid({}).{field}", quoted(&node_id));
+            let link = format!("solid({}).{field}", quoted(node_id.as_str()));
             retarget_field(holder, field, ctx.id_map, ctx.link_params.then_some(&*link));
         }
     })?;
@@ -601,18 +601,18 @@ fn clone_branch(
     ctx: &CloneContext<'_>,
 ) -> Result<Branch, RepeatError> {
     let mut clone = branch.clone();
-    clone.id = new_id.to_string();
+    clone.id = new_id.into();
     if let Some(label) = instance_label(branch.label.as_deref(), ctx.i, ctx.id_map) {
         clone.label = Some(label);
     }
-    clone.from = from.to_string();
-    clone.to = to.to_string();
+    clone.from = from.into();
+    clone.to = to.into();
     let kind = branch.component.kind();
     let accessor = branch_accessor(kind);
     let allowlist = kind.bindable_fields();
     with_json_object(&mut clone.component, |holder| {
         for field in allowlist {
-            let link = format!("{accessor}({}).{field}", quoted(&branch.id));
+            let link = format!("{accessor}({}).{field}", quoted(branch.id.as_str()));
             retarget_field(holder, field, ctx.id_map, ctx.link_params.then_some(&*link));
         }
     })?;
@@ -627,17 +627,17 @@ fn clone_conductor(
     ctx: &CloneContext<'_>,
 ) -> Result<Conductor, RepeatError> {
     let mut clone = conductor.clone();
-    clone.id = new_id.to_string();
+    clone.id = new_id.into();
     if let Some(label) = instance_label(conductor.label.as_deref(), ctx.i, ctx.id_map) {
         clone.label = Some(label);
     }
-    clone.from = from.to_string();
-    clone.to = to.to_string();
+    clone.from = from.into();
+    clone.to = to.into();
     let kind = conductor.spec.conductor_kind();
     let allowlist = kind.bindable_fields();
     with_json_object(&mut clone.spec, |holder| {
         for field in allowlist {
-            let link = format!("conductor({}).{field}", quoted(&conductor.id));
+            let link = format!("conductor({}).{field}", quoted(conductor.id.as_str()));
             retarget_field(holder, field, ctx.id_map, ctx.link_params.then_some(&*link));
         }
         // Conduction k is a SolidPropertySpec OR a constant `{ expr }` formula
@@ -650,7 +650,10 @@ fn clone_conductor(
             && let Some(Value::Object(correlation)) = holder.get_mut("correlation")
         {
             for field in BINDABLE_CORRELATION_FIELDS {
-                let link = format!("conductor({}).correlation.{field}", quoted(&conductor.id));
+                let link = format!(
+                    "conductor({}).correlation.{field}",
+                    quoted(conductor.id.as_str())
+                );
                 retarget_field(
                     correlation,
                     field,
@@ -781,10 +784,10 @@ fn analyze_members<'a>(
         note_kind(id, "solid node");
     }
     for b in &induced_branches {
-        note_kind(&b.id, "branch");
+        note_kind(b.id.as_str(), "branch");
     }
     for c in &induced_conductors {
-        note_kind(&c.id, "conductor");
+        note_kind(c.id.as_str(), "conductor");
     }
     for (id, kinds) in &kinds_by_id {
         if kinds.len() > 1 {
@@ -798,7 +801,7 @@ fn analyze_members<'a>(
 
     // Seam derivation: exactly one entry crossing is unambiguous.
     let (seam_branch, seam_error) = match entry_crossings.len() {
-        1 => (Some(entry_crossings[0].id.clone()), None),
+        1 => (Some(entry_crossings[0].id.to_string()), None),
         0 => (None, Some("no branch enters the unit".to_string())),
         _ => (
             None,
@@ -820,11 +823,11 @@ fn analyze_members<'a>(
             .iter()
             .all(|b| b.from == exit_crossings[0].from)
     {
-        (Some(exit_crossings[0].from.clone()), None)
+        (Some(exit_crossings[0].from.to_string()), None)
     } else {
         let sinks: Vec<&String> = node_ids
             .iter()
-            .filter(|id| induced_branches.iter().all(|b| &b.from != *id))
+            .filter(|id| induced_branches.iter().all(|b| b.from != ***id))
             .collect();
         match sinks.len() {
             1 => (Some(sinks[0].clone()), None),
@@ -874,13 +877,21 @@ pub fn analyze_repeat_unit(
     members: &RepeatMembers,
 ) -> Result<RepeatAnalysis, RepeatError> {
     let a = analyze_members(config, members)?;
-    let ids = |v: &[&Branch]| v.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+    let ids = |v: &[&Branch]| v.iter().map(|b| b.id.to_string()).collect::<Vec<_>>();
     Ok(RepeatAnalysis {
         induced_branches: ids(&a.induced_branches),
-        induced_conductors: a.induced_conductors.iter().map(|c| c.id.clone()).collect(),
+        induced_conductors: a
+            .induced_conductors
+            .iter()
+            .map(|c| c.id.to_string())
+            .collect(),
         entry_crossings: ids(&a.entry_crossings),
         exit_crossings: ids(&a.exit_crossings),
-        crossing_conductors: a.crossing_conductors.iter().map(|c| c.id.clone()).collect(),
+        crossing_conductors: a
+            .crossing_conductors
+            .iter()
+            .map(|c| c.id.to_string())
+            .collect(),
         seam_branch: a.seam_branch,
         seam_error: a.seam_error,
         exit_node: a.exit_node,
@@ -1047,7 +1058,7 @@ pub fn validate_repeat_unit<'a>(
     }
 
     Ok(RepeatUnitValidation {
-        seam_branch: Some(seam.id.clone()),
+        seam_branch: Some(seam.id.to_string()),
         exit_node: analysis.exit_node.clone(),
         analysis,
     })
@@ -1111,10 +1122,10 @@ pub fn repeat_unit(config: &NetworkConfig, opts: &RepeatOptions) -> RepeatResult
     let mut taken: HashSet<String> = cfg
         .nodes
         .iter()
-        .map(|n| n.id.clone())
-        .chain(cfg.solid_nodes.iter().flatten().map(|s| s.id.clone()))
-        .chain(cfg.branches.iter().map(|b| b.id.clone()))
-        .chain(cfg.conductors.iter().flatten().map(|c| c.id.clone()))
+        .map(|n| n.id.to_string())
+        .chain(cfg.solid_nodes.iter().flatten().map(|s| s.id.to_string()))
+        .chain(cfg.branches.iter().map(|b| b.id.to_string()))
+        .chain(cfg.conductors.iter().flatten().map(|c| c.id.to_string()))
         .collect();
     // Under "firstFree" (Duplicate's legacy naming), cloned edges take the
     // FIXED prefixes the pre-repeat store used — branches via
@@ -1152,23 +1163,26 @@ pub fn repeat_unit(config: &NetworkConfig, opts: &RepeatOptions) -> RepeatResult
         //    expression rewriting sees every new id of the instance.
         let mut id_map = IdMap::default();
         for n in &analysis.member_nodes {
-            id_map.insert(&n.id, allocate(Kind::Node, &n.id, i));
+            id_map.insert(n.id.as_str(), allocate(Kind::Node, n.id.as_str(), i));
         }
         for s in &analysis.member_solids {
-            id_map.insert(&s.id, allocate(Kind::Node, &s.id, i));
+            id_map.insert(s.id.as_str(), allocate(Kind::Node, s.id.as_str(), i));
         }
         for b in &analysis.induced_branches {
-            id_map.insert(&b.id, allocate(Kind::Branch, &b.id, i));
+            id_map.insert(b.id.as_str(), allocate(Kind::Branch, b.id.as_str(), i));
         }
         for c in &analysis.induced_conductors {
-            id_map.insert(&c.id, allocate(Kind::Conductor, &c.id, i));
+            id_map.insert(c.id.as_str(), allocate(Kind::Conductor, c.id.as_str(), i));
         }
         if let Some(seam) = seam {
-            id_map.insert(&seam.id, allocate(Kind::Branch, &seam.id, i));
+            id_map.insert(
+                seam.id.as_str(),
+                allocate(Kind::Branch, seam.id.as_str(), i),
+            );
         }
         if share_crossings {
             for c in &analysis.crossing_conductors {
-                id_map.insert(&c.id, allocate(Kind::Conductor, &c.id, i));
+                id_map.insert(c.id.as_str(), allocate(Kind::Conductor, c.id.as_str(), i));
             }
         }
         let ctx = CloneContext {
@@ -1188,47 +1202,68 @@ pub fn repeat_unit(config: &NetworkConfig, opts: &RepeatOptions) -> RepeatResult
         // 2–5. Clone members, induced edges, the seam, and shared crossings.
         let mut instance_ids: Vec<String> = Vec::new();
         for n in &analysis.member_nodes {
-            let clone = clone_fluid_node(n, &mapped(&n.id), &ctx)?;
-            created.nodes.push(clone.id.clone());
-            instance_ids.push(clone.id.clone());
+            let clone = clone_fluid_node(n, &mapped(n.id.as_str()), &ctx)?;
+            created.nodes.push(clone.id.to_string());
+            instance_ids.push(clone.id.to_string());
             cfg.nodes.push(clone);
         }
         for s in &analysis.member_solids {
-            let clone = clone_solid_node(s, &mapped(&s.id), &ctx)?;
-            created.solid_nodes.push(clone.id.clone());
-            instance_ids.push(clone.id.clone());
+            let clone = clone_solid_node(s, &mapped(s.id.as_str()), &ctx)?;
+            created.solid_nodes.push(clone.id.to_string());
+            instance_ids.push(clone.id.to_string());
             cfg.solid_nodes.get_or_insert_with(Vec::new).push(clone);
         }
         for b in &analysis.induced_branches {
-            let clone = clone_branch(b, &mapped(&b.id), &mapped(&b.from), &mapped(&b.to), &ctx)?;
-            created.branches.push(clone.id.clone());
-            instance_ids.push(clone.id.clone());
+            let clone = clone_branch(
+                b,
+                &mapped(b.id.as_str()),
+                &mapped(b.from.as_str()),
+                &mapped(b.to.as_str()),
+                &ctx,
+            )?;
+            created.branches.push(clone.id.to_string());
+            instance_ids.push(clone.id.to_string());
             cfg.branches.push(clone);
         }
         if let Some(seam) = seam {
             let from = prev_exit_id.clone().expect("chained mode has an exit node");
-            let clone = clone_branch(seam, &mapped(&seam.id), &from, &mapped(&seam.to), &ctx)?;
-            created.branches.push(clone.id.clone());
-            instance_ids.push(clone.id.clone());
+            let clone = clone_branch(
+                seam,
+                &mapped(seam.id.as_str()),
+                &from,
+                &mapped(seam.to.as_str()),
+                &ctx,
+            )?;
+            created.branches.push(clone.id.to_string());
+            instance_ids.push(clone.id.to_string());
             cfg.branches.push(clone);
         }
         for c in &analysis.induced_conductors {
-            let clone = clone_conductor(c, &mapped(&c.id), &mapped(&c.from), &mapped(&c.to), &ctx)?;
-            created.conductors.push(clone.id.clone());
-            instance_ids.push(clone.id.clone());
+            let clone = clone_conductor(
+                c,
+                &mapped(c.id.as_str()),
+                &mapped(c.from.as_str()),
+                &mapped(c.to.as_str()),
+                &ctx,
+            )?;
+            created.conductors.push(clone.id.to_string());
+            instance_ids.push(clone.id.to_string());
             cfg.conductors.get_or_insert_with(Vec::new).push(clone);
         }
         if share_crossings {
             for c in &analysis.crossing_conductors {
                 // Remap only the member endpoint.
                 let from = id_map
-                    .get(&c.from)
+                    .get(c.from.as_str())
                     .cloned()
-                    .unwrap_or_else(|| c.from.clone());
-                let to = id_map.get(&c.to).cloned().unwrap_or_else(|| c.to.clone());
-                let clone = clone_conductor(c, &mapped(&c.id), &from, &to, &ctx)?;
-                created.conductors.push(clone.id.clone());
-                instance_ids.push(clone.id.clone());
+                    .unwrap_or_else(|| c.from.to_string());
+                let to = id_map
+                    .get(c.to.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| c.to.to_string());
+                let clone = clone_conductor(c, &mapped(c.id.as_str()), &from, &to, &ctx)?;
+                created.conductors.push(clone.id.to_string());
+                instance_ids.push(clone.id.to_string());
                 cfg.conductors.get_or_insert_with(Vec::new).push(clone);
             }
         }
@@ -1255,7 +1290,7 @@ pub fn repeat_unit(config: &NetworkConfig, opts: &RepeatOptions) -> RepeatResult
                 continue;
             }
             if let Some(target) = cfg.branches.iter_mut().find(|x| x.id == b.id) {
-                target.from = final_exit_id.clone();
+                target.from = final_exit_id.as_str().into();
             }
         }
     }
@@ -1368,10 +1403,10 @@ pub fn split_pipe_branch(
     let mut taken: HashSet<String> = cfg
         .nodes
         .iter()
-        .map(|n| n.id.clone())
-        .chain(cfg.solid_nodes.iter().flatten().map(|s| s.id.clone()))
-        .chain(cfg.branches.iter().map(|b| b.id.clone()))
-        .chain(cfg.conductors.iter().flatten().map(|c| c.id.clone()))
+        .map(|n| n.id.to_string())
+        .chain(cfg.solid_nodes.iter().flatten().map(|s| s.id.to_string()))
+        .chain(cfg.branches.iter().map(|b| b.id.to_string()))
+        .chain(cfg.conductors.iter().flatten().map(|c| c.id.to_string()))
         .collect();
     let mut k = 1;
     while taken.contains(&format!("m{k}")) {
@@ -1454,7 +1489,7 @@ pub fn split_pipe_branch(
         &from
     };
     let mid_node = FluidNode {
-        id: mid_id.clone(),
+        id: mid_id.as_str().into(),
         label: None,
         node_type: NodeKind::Internal,
         x: from.x + step_x,
@@ -1480,8 +1515,8 @@ pub fn split_pipe_branch(
     // Seam pipe: a 1/segments clone of the branch covering from → m1. The
     // original branch keeps its id and becomes the LAST segment (m1 → to).
     let mut seam = cfg.branches[branch_ix].clone();
-    seam.id = seam_id.clone();
-    seam.to = mid_id.clone();
+    seam.id = seam_id.as_str().into();
+    seam.to = mid_id.as_str().into();
     set_extensive(
         &mut seam.component,
         &divided_length,
@@ -1493,7 +1528,7 @@ pub fn split_pipe_branch(
     );
     {
         let branch = &mut cfg.branches[branch_ix];
-        branch.from = mid_id.clone();
+        branch.from = mid_id.as_str().into();
         set_extensive(
             &mut branch.component,
             &divided_length,

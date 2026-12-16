@@ -32,6 +32,7 @@ use super::types::{MomentumClosure, SolverContext, SolverResult, StepState, Temp
 use crate::components::Pump;
 use crate::fluids::FluidModelExt;
 use crate::js_compat::js_min;
+use crate::schema::{BranchId, NodeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViolationKind {
@@ -41,9 +42,9 @@ pub enum ViolationKind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdmissibilityViolation {
-    pub branch_id: String,
-    pub donor: String,
-    pub downwind: String,
+    pub branch_id: BranchId,
+    pub donor: NodeId,
+    pub downwind: NodeId,
     pub donor_idx: usize,
     pub downwind_idx: usize,
     /// Flow entropy change donor → downwind \[J/(kg·K)\].

@@ -595,7 +595,7 @@ mod mini_chilldown_sanity {
         let hs: Vec<f64> = segs
             .iter()
             .map(|(id, _, _)| {
-                *res.conductors.as_ref().unwrap()[&format!("c{}", &id[1..])]
+                *res.conductors.as_ref().unwrap()[format!("c{}", &id[1..]).as_str()]
                     .heat_transfer_coeff
                     .as_ref()
                     .unwrap()

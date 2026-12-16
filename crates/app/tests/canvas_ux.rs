@@ -646,7 +646,7 @@ fn a_port_dragged_into_empty_space_adds_a_node_and_a_branch_in_one_step() {
     let w = screen_to_world(&mut h, to);
     let c = pos2(new.x as f32 + 11.0, new.y as f32 + 11.0);
     assert!((c - w).length() < 25.0, "the node lands at the drop point");
-    let b = branch_between(&h, "B1", &new.id).expect("joined to the new node");
+    let b = branch_between(&h, "B1", new.id.as_str()).expect("joined to the new node");
     assert_eq!(b.component.type_name(), "pipe");
     assert_eq!(
         h.state().store.undo_depth(),
@@ -774,7 +774,7 @@ fn the_type_chip_changes_the_type_in_place_and_is_remembered() {
     drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
     let new = h.state().store.config().nodes.last().unwrap().id.clone();
     assert_eq!(
-        branch_between(&h, "N1", &new)
+        branch_between(&h, "N1", new.as_str())
             .unwrap()
             .component
             .type_name(),

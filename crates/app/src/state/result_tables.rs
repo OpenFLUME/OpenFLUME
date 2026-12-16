@@ -21,6 +21,7 @@ use super::format::{ScaleChoice, clamp_display_delta, format_sig, resolve_scale}
 use super::provenance::provenance_comment_lines;
 use super::solve::SolveOutput;
 use super::units::{QuantityKind, UnitPreferences};
+use openflume_core::schema::{BranchId, NodeId};
 
 /// Published quantities each table appends beyond its hand-written core columns,
 /// in column order.
@@ -479,16 +480,16 @@ struct Ids {
 fn ids(result: &SolveOutput) -> Ids {
     match result {
         SolveOutput::Steady(r) => Ids {
-            nodes: ids_of(r.nodes.keys().cloned()),
-            branches: ids_of(r.branches.keys().cloned()),
-            solids: ids_of(r.solid_nodes.iter().flatten().map(|(k, _)| k.clone())),
-            conductors: ids_of(r.conductors.iter().flatten().map(|(k, _)| k.clone())),
+            nodes: ids_of(r.nodes.keys().map(ToString::to_string)),
+            branches: ids_of(r.branches.keys().map(ToString::to_string)),
+            solids: ids_of(r.solid_nodes.iter().flatten().map(|(k, _)| k.to_string())),
+            conductors: ids_of(r.conductors.iter().flatten().map(|(k, _)| k.to_string())),
         },
         SolveOutput::Transient(r) => Ids {
-            nodes: ids_of(r.nodes.keys().cloned()),
-            branches: ids_of(r.branches.keys().cloned()),
-            solids: ids_of(r.solid_nodes.iter().flatten().map(|(k, _)| k.clone())),
-            conductors: ids_of(r.conductors.iter().flatten().map(|(k, _)| k.clone())),
+            nodes: ids_of(r.nodes.keys().map(ToString::to_string)),
+            branches: ids_of(r.branches.keys().map(ToString::to_string)),
+            solids: ids_of(r.solid_nodes.iter().flatten().map(|(k, _)| k.to_string())),
+            conductors: ids_of(r.conductors.iter().flatten().map(|(k, _)| k.to_string())),
         },
     }
 }
@@ -835,11 +836,10 @@ pub fn time_series_csv(
     let SolveOutput::Transient(r) = result else {
         return None;
     };
-    let node_ids: Vec<&String> = r.nodes.keys().collect();
-    let branch_ids: Vec<&String> = r.branches.keys().collect();
-    let all = |f: &dyn Fn(&&String) -> Vec<f64>, ids: &[&String]| {
-        ids.iter().flat_map(f).collect::<Vec<f64>>()
-    };
+    let node_ids: Vec<&str> = r.nodes.keys().map(NodeId::as_str).collect();
+    let branch_ids: Vec<&str> = r.branches.keys().map(BranchId::as_str).collect();
+    let all =
+        |f: &dyn Fn(&&str) -> Vec<f64>, ids: &[&str]| ids.iter().flat_map(f).collect::<Vec<f64>>();
     let p_scale = resolve_scale(
         &all(&|id| r.nodes[*id].pressure.clone(), &node_ids),
         QuantityKind::Pressure,

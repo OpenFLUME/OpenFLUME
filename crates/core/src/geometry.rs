@@ -379,8 +379,8 @@ fn elevation_from_positions(branch: &Branch, node_of: &HashMap<&str, &FluidNode>
         physical_position(node_of.get(id).and_then(|n| n.position.as_ref()))
             .and_then(|p| finite_opt(p.z))
     };
-    let from_z = z_of(&branch.from)?;
-    let to_z = z_of(&branch.to)?;
+    let from_z = z_of(branch.from.as_str())?;
+    let to_z = z_of(branch.to.as_str())?;
     Some(to_z - from_z)
 }
 
@@ -418,7 +418,7 @@ pub fn with_derived_geometry(config: &NetworkConfig) -> Cow<'_, NetworkConfig> {
         let Some(derived) = elevation_from_positions(branch, &index.node_of) else {
             continue;
         };
-        elev_by_branch.insert(&branch.id, derived);
+        elev_by_branch.insert(branch.id.as_str(), derived);
     }
 
     let mut axial_by_cond: HashMap<&str, f64> = HashMap::new();
@@ -444,13 +444,13 @@ pub fn with_derived_geometry(config: &NetworkConfig) -> Cow<'_, NetworkConfig> {
             && let Some(z) = derived.axial_position
             && z >= 0.0
         {
-            axial_by_cond.insert(&conductor.id, z);
+            axial_by_cond.insert(conductor.id.as_str(), z);
         }
         if needs_segment
             && let Some(dz) = derived.segment_length
             && dz > 0.0
         {
-            seg_by_cond.insert(&conductor.id, dz);
+            seg_by_cond.insert(conductor.id.as_str(), dz);
         }
     }
 

@@ -64,9 +64,9 @@ fn run_fixed_transient(config: &NetworkConfig, initial_mdots: Option<&[f64]>) ->
                 .pressure
                 .as_ref()
                 .map(|p| p.resolved())
-                .unwrap_or_else(|| node_p(ctx, st, &n.id));
+                .unwrap_or_else(|| node_p(ctx, st, n.id.as_str()));
             let c = p0 * vg0.dpowf(poly);
-            (c / node_p(ctx, st, &n.id)).dpowf(1.0 / poly)
+            (c / node_p(ctx, st, n.id.as_str())).dpowf(1.0 / poly)
         })
     };
     let mut run = FixedRun {
@@ -81,15 +81,18 @@ fn run_fixed_transient(config: &NetworkConfig, initial_mdots: Option<&[f64]>) ->
                   st: &openflume_core::solver::StepState| {
         for n in &config.nodes {
             run.pressure
-                .entry(n.id.clone())
+                .entry(n.id.to_string())
                 .or_default()
-                .push(node_p(ctx, st, &n.id));
+                .push(node_p(ctx, st, n.id.as_str()));
             if let Some(v) = gas_vol(ctx, st, n) {
-                run.gas_volume.entry(n.id.clone()).or_default().push(v);
+                run.gas_volume.entry(n.id.to_string()).or_default().push(v);
             }
         }
         for (j, b) in ctx.branches.iter().enumerate() {
-            run.mdot.entry(b.id.clone()).or_default().push(st.mdots[j]);
+            run.mdot
+                .entry(b.id.to_string())
+                .or_default()
+                .push(st.mdots[j]);
         }
     };
     record(&mut run, &ctx, &state);

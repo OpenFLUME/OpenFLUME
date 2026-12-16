@@ -87,13 +87,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             store.update_conductor(id, |k| k.label = label);
         }
     });
-    if let Some(from) = endpoint(ui, ctx, &salt, "From", &c.from, &c.to, kind) {
-        store.update_conductor(id, |k| k.from = from);
+    if let Some(from) = endpoint(ui, ctx, &salt, "From", c.from.as_str(), c.to.as_str(), kind) {
+        store.update_conductor(id, |k| k.from = from.into());
     }
-    if let Some(to) = endpoint(ui, ctx, &salt, "To", &c.to, &c.from, kind) {
-        store.update_conductor(id, |k| k.to = to);
+    if let Some(to) = endpoint(ui, ctx, &salt, "To", c.to.as_str(), c.from.as_str(), kind) {
+        store.update_conductor(id, |k| k.to = to.into());
     }
-    let allowed = compatible_conductor_kinds(ctx.config, &c.from, &c.to);
+    let allowed = compatible_conductor_kinds(ctx.config, c.from.as_str(), c.to.as_str());
     let kinds: Vec<(String, &str)> = CONDUCTORS
         .iter()
         .filter(|d| kind_of(d.id).is_some_and(|k| allowed.contains(&k)) || d.id == kind_name)

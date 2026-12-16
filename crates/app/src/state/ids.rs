@@ -1,15 +1,21 @@
 //! Id minting, file-name hygiene and placement of new canvas elements
 //! (the pure half of `src/ui/utils.ts`).
 
+use std::borrow::Borrow;
 use std::collections::HashSet;
+use std::hash::Hash;
 
-/// First free `<prefix><n>` (n from 1).
-pub fn create_id(prefix: &str, existing: &HashSet<String>) -> String {
+/// First free `<prefix><n>` (n from 1), of the same id type as `existing`
+/// (a `NodeId` among node ids, a `String` for notes and groups).
+pub fn create_id<T>(prefix: &str, existing: &HashSet<T>) -> T
+where
+    T: Borrow<str> + Hash + Eq + From<String>,
+{
     let mut i = 1;
-    while existing.contains(&format!("{prefix}{i}")) {
+    while existing.contains(format!("{prefix}{i}").as_str()) {
         i += 1;
     }
-    format!("{prefix}{i}")
+    T::from(format!("{prefix}{i}"))
 }
 
 /// Filesystem-safe file name stem: keeps word chars / dots / dashes, collapses

@@ -3,6 +3,7 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use super::ids::NodeId;
 use super::param::{Pair, Param};
 
 /// Gravity acceleration vector [m/s²] in the network's physical (x, y, z)
@@ -130,7 +131,7 @@ pub struct GasCushion {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FluidNode {
-    pub id: String,
+    pub id: NodeId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// Serialised as `type`.

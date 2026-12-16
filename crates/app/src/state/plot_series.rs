@@ -123,11 +123,11 @@ fn coordinate_of(
         // An edge spans two nodes: its midpoint is the honest single coordinate.
         ChannelEntity::Branch => {
             let e = config.branches.iter().find(|b| b.id == id)?;
-            Some((node_pos(&e.from)? + node_pos(&e.to)?) / 2.0)
+            Some((node_pos(e.from.as_str())? + node_pos(e.to.as_str())?) / 2.0)
         }
         ChannelEntity::Conductor => {
             let e = config.conductors.iter().flatten().find(|c| c.id == id)?;
-            Some((node_pos(&e.from)? + node_pos(&e.to)?) / 2.0)
+            Some((node_pos(e.from.as_str())? + node_pos(e.to.as_str())?) / 2.0)
         }
     }
 }
@@ -137,19 +137,19 @@ fn element_order(config: &NetworkConfig) -> HashMap<(ChannelEntity, String), usi
     let mut order = HashMap::new();
     let mut i = 0;
     for n in &config.nodes {
-        order.insert((ChannelEntity::Node, n.id.clone()), i);
+        order.insert((ChannelEntity::Node, n.id.to_string()), i);
         i += 1;
     }
     for s in config.solid_nodes.iter().flatten() {
-        order.insert((ChannelEntity::SolidNode, s.id.clone()), i);
+        order.insert((ChannelEntity::SolidNode, s.id.to_string()), i);
         i += 1;
     }
     for b in &config.branches {
-        order.insert((ChannelEntity::Branch, b.id.clone()), i);
+        order.insert((ChannelEntity::Branch, b.id.to_string()), i);
         i += 1;
     }
     for c in config.conductors.iter().flatten() {
-        order.insert((ChannelEntity::Conductor, c.id.clone()), i);
+        order.insert((ChannelEntity::Conductor, c.id.to_string()), i);
         i += 1;
     }
     order

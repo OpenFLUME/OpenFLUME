@@ -83,10 +83,10 @@ impl ChannelEntity {
 
     pub fn selection(self, id: &str) -> Selection {
         match self {
-            ChannelEntity::Node => Selection::Node(id.to_string()),
-            ChannelEntity::Branch => Selection::Branch(id.to_string()),
-            ChannelEntity::SolidNode => Selection::SolidNode(id.to_string()),
-            ChannelEntity::Conductor => Selection::Conductor(id.to_string()),
+            ChannelEntity::Node => Selection::Node(id.into()),
+            ChannelEntity::Branch => Selection::Branch(id.into()),
+            ChannelEntity::SolidNode => Selection::SolidNode(id.into()),
+            ChannelEntity::Conductor => Selection::Conductor(id.into()),
         }
     }
 }
@@ -705,27 +705,27 @@ fn element_ids(config: &NetworkConfig) -> Vec<(ChannelEntity, String)> {
         config
             .nodes
             .iter()
-            .map(|n| (ChannelEntity::Node, n.id.clone())),
+            .map(|n| (ChannelEntity::Node, n.id.to_string())),
     );
     out.extend(
         config
             .branches
             .iter()
-            .map(|b| (ChannelEntity::Branch, b.id.clone())),
+            .map(|b| (ChannelEntity::Branch, b.id.to_string())),
     );
     out.extend(
         config
             .solid_nodes
             .iter()
             .flatten()
-            .map(|s| (ChannelEntity::SolidNode, s.id.clone())),
+            .map(|s| (ChannelEntity::SolidNode, s.id.to_string())),
     );
     out.extend(
         config
             .conductors
             .iter()
             .flatten()
-            .map(|c| (ChannelEntity::Conductor, c.id.clone())),
+            .map(|c| (ChannelEntity::Conductor, c.id.to_string())),
     );
     out
 }
@@ -742,16 +742,16 @@ pub fn build_label_map(
         );
     };
     for n in &config.nodes {
-        put(ChannelEntity::Node, &n.id, n.label.as_deref());
+        put(ChannelEntity::Node, n.id.as_str(), n.label.as_deref());
     }
     for b in &config.branches {
-        put(ChannelEntity::Branch, &b.id, b.label.as_deref());
+        put(ChannelEntity::Branch, b.id.as_str(), b.label.as_deref());
     }
     for s in config.solid_nodes.iter().flatten() {
-        put(ChannelEntity::SolidNode, &s.id, s.label.as_deref());
+        put(ChannelEntity::SolidNode, s.id.as_str(), s.label.as_deref());
     }
     for c in config.conductors.iter().flatten() {
-        put(ChannelEntity::Conductor, &c.id, c.label.as_deref());
+        put(ChannelEntity::Conductor, c.id.as_str(), c.label.as_deref());
     }
     map
 }
@@ -760,55 +760,55 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
     let mut out = Vec::new();
     match result {
         SolveOutput::Steady(r) => {
-            out.extend(r.nodes.keys().map(|k| (ChannelEntity::Node, k.clone())));
+            out.extend(r.nodes.keys().map(|k| (ChannelEntity::Node, k.to_string())));
             out.extend(
                 r.branches
                     .keys()
-                    .map(|k| (ChannelEntity::Branch, k.clone())),
+                    .map(|k| (ChannelEntity::Branch, k.to_string())),
             );
             out.extend(
                 r.solid_nodes
                     .iter()
                     .flatten()
-                    .map(|(k, _)| (ChannelEntity::SolidNode, k.clone())),
+                    .map(|(k, _)| (ChannelEntity::SolidNode, k.to_string())),
             );
             out.extend(
                 r.conductors
                     .iter()
                     .flatten()
-                    .map(|(k, _)| (ChannelEntity::Conductor, k.clone())),
+                    .map(|(k, _)| (ChannelEntity::Conductor, k.to_string())),
             );
         }
         SolveOutput::Transient(r) => {
-            out.extend(r.nodes.keys().map(|k| (ChannelEntity::Node, k.clone())));
+            out.extend(r.nodes.keys().map(|k| (ChannelEntity::Node, k.to_string())));
             out.extend(
                 r.fluid_front
                     .iter()
                     .flatten()
-                    .map(|(k, _)| (ChannelEntity::Node, k.clone())),
+                    .map(|(k, _)| (ChannelEntity::Node, k.to_string())),
             );
             out.extend(
                 r.branches
                     .keys()
-                    .map(|k| (ChannelEntity::Branch, k.clone())),
+                    .map(|k| (ChannelEntity::Branch, k.to_string())),
             );
             out.extend(
                 r.solid_nodes
                     .iter()
                     .flatten()
-                    .map(|(k, _)| (ChannelEntity::SolidNode, k.clone())),
+                    .map(|(k, _)| (ChannelEntity::SolidNode, k.to_string())),
             );
             out.extend(
                 r.conductors
                     .iter()
                     .flatten()
-                    .map(|(k, _)| (ChannelEntity::Conductor, k.clone())),
+                    .map(|(k, _)| (ChannelEntity::Conductor, k.to_string())),
             );
             out.extend(
                 r.tt_wf
                     .iter()
                     .flatten()
-                    .map(|(k, _)| (ChannelEntity::Conductor, k.clone())),
+                    .map(|(k, _)| (ChannelEntity::Conductor, k.to_string())),
             );
         }
     }
@@ -1028,10 +1028,10 @@ pub const DEFAULT_CHANNEL_LIMIT: usize = 8;
 
 fn selection_entity_id(selection: &Selection) -> Option<(ChannelEntity, &str)> {
     match selection {
-        Selection::Node(id) => Some((ChannelEntity::Node, id)),
-        Selection::Branch(id) => Some((ChannelEntity::Branch, id)),
-        Selection::SolidNode(id) => Some((ChannelEntity::SolidNode, id)),
-        Selection::Conductor(id) => Some((ChannelEntity::Conductor, id)),
+        Selection::Node(id) => Some((ChannelEntity::Node, id.as_str())),
+        Selection::Branch(id) => Some((ChannelEntity::Branch, id.as_str())),
+        Selection::SolidNode(id) => Some((ChannelEntity::SolidNode, id.as_str())),
+        Selection::Conductor(id) => Some((ChannelEntity::Conductor, id.as_str())),
         _ => None,
     }
 }

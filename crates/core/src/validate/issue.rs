@@ -19,7 +19,7 @@ use std::fmt;
 
 use thiserror::Error;
 
-use crate::schema::{ComponentKind, ConductorKind, FluidModelKind};
+use crate::schema::{BranchId, ComponentKind, ConductorId, ConductorKind, FluidModelKind, NodeId};
 
 /// The kind of document entity an issue can be attributed to.  Each kind has
 /// a record line in the `.fn` text (`LineMap` key `"<line_key>:<id>"`).
@@ -182,102 +182,111 @@ pub enum ValidationIssue {
     #[error("Duplicate {} id: {id}", .entity.id_noun())]
     DuplicateId { entity: EntityKind, id: String },
     #[error("Branch {branch} references missing node: {node}")]
-    BranchMissingNode { branch: String, node: String },
+    BranchMissingNode { branch: BranchId, node: NodeId },
     #[error("Conductor {conductor} references missing node: {node}")]
-    ConductorMissingNode { conductor: String, node: String },
+    ConductorMissingNode {
+        conductor: ConductorId,
+        node: NodeId,
+    },
     #[error("Node {node} references unknown group: {group}")]
-    NodeUnknownGroup { node: String, group: String },
+    NodeUnknownGroup { node: NodeId, group: String },
     #[error("Solid node {node} references unknown group: {group}")]
-    SolidNodeUnknownGroup { node: String, group: String },
+    SolidNodeUnknownGroup { node: NodeId, group: String },
     #[error("Note {note} references unknown group: {group}")]
     NoteUnknownGroup { note: String, group: String },
     #[error("User component {branch} references unknown componentLibrary entry: {entry}")]
-    UnknownLibraryEntry { branch: String, entry: String },
+    UnknownLibraryEntry { branch: BranchId, entry: String },
 
     // ---- branches ----
     #[error("Branch {id} must connect two different fluid nodes")]
-    BranchSelfLoop { id: String },
+    BranchSelfLoop { id: BranchId },
     #[error(
         "Branch {id} connects different fluids (\"{from}\" and \"{to}\"); unlike fluids may only couple through a solid wall or a reacting-junction inlet"
     )]
     BranchFluidMismatch {
-        id: String,
+        id: BranchId,
         from: String,
         to: String,
     },
     #[error("Branch {id} initialMdot must be a finite number")]
-    BranchInitialMdot { id: String },
+    BranchInitialMdot { id: BranchId },
     #[error("{} {id} {problem}", .kind.issue_label())]
     Component {
         kind: ComponentKind,
-        id: String,
+        id: BranchId,
         problem: ComponentProblem,
     },
     #[error(
         "Capillary channel {id} requires an incompressible network fluid (the liquid); got {}",
         .model.as_str()
     )]
-    CapillaryFluidModel { id: String, model: FluidModelKind },
+    CapillaryFluidModel { id: BranchId, model: FluidModelKind },
 
     // ---- conductors ----
     #[error("Conductor {id} must connect two different nodes")]
-    ConductorSelfLoop { id: String },
+    ConductorSelfLoop { id: ConductorId },
     #[error("Conductor {id} {field} {rule}")]
     ConductorParam {
-        id: String,
+        id: ConductorId,
         field: &'static str,
         rule: ParamRule,
     },
     #[error(
         "Conductor {id}: k timeTable is only supported in transient mode (a time-varying property has no steady-state meaning)"
     )]
-    ConductorKTimeTableSteady { id: String },
+    ConductorKTimeTableSteady { id: ConductorId },
     #[error("Conductor {id} {} endpoints must be solid or ambient nodes", .kind.as_str())]
-    ConductorEndpointsNotSolid { id: String, kind: ConductorKind },
+    ConductorEndpointsNotSolid {
+        id: ConductorId,
+        kind: ConductorKind,
+    },
     #[error("Conductor {id} convection must have exactly one fluid endpoint")]
-    ConvectionFluidEndpoints { id: String },
+    ConvectionFluidEndpoints { id: ConductorId },
     #[error("Conductor {id} custom correlation param \"{key}\" must be a finite number")]
-    CorrelationNonFiniteParam { id: String, key: String },
+    CorrelationNonFiniteParam { id: ConductorId, key: String },
     #[error(
         "Conductor {id} correlation {model} needs a saturation curve; an incompCoolant fluid supports dittusBoelter or custom"
     )]
-    CorrelationNeedsSaturationCurve { id: String, model: &'static str },
+    CorrelationNeedsSaturationCurve {
+        id: ConductorId,
+        model: &'static str,
+    },
     #[error("Conductor {id} correlation requires realFluid fluid model")]
-    CorrelationNeedsRealFluid { id: String },
+    CorrelationNeedsRealFluid { id: ConductorId },
     #[error("Conductor {id} correlation expression is only supported for the custom model")]
-    CorrelationExpressionNotCustom { id: String },
+    CorrelationExpressionNotCustom { id: ConductorId },
     #[error("Conductor {id} correlation params are only supported for the custom model")]
-    CorrelationParamsNotCustom { id: String },
+    CorrelationParamsNotCustom { id: ConductorId },
     #[error(
         "Conductor {id} darrHartwig correlation requires axialPosition >= 0 (m from pipe inlet)"
     )]
-    DarrHartwigAxialPosition { id: String },
+    DarrHartwigAxialPosition { id: ConductorId },
     #[error("Conductor {id} darrHartwig inletLiquidReynolds must be positive if provided")]
-    DarrHartwigInletReynolds { id: String },
+    DarrHartwigInletReynolds { id: ConductorId },
     #[error(
         "Conductor {id} ttWf correlation requires transient mode (the wetted-fraction state advances per accepted step)"
     )]
-    TtWfNeedsTransient { id: String },
+    TtWfNeedsTransient { id: ConductorId },
     #[error("Conductor {id} ttWf correlation requires axialPosition >= 0 (m from pipe inlet)")]
-    TtWfAxialPosition { id: String },
+    TtWfAxialPosition { id: ConductorId },
     #[error(
         "Conductor {id} ttWf correlation requires segmentLength > 0 (axial segment length Δz, m)"
     )]
-    TtWfSegmentLength { id: String },
+    TtWfSegmentLength { id: ConductorId },
     #[error("Conductor {id} ttWf inletLiquidReynolds must be positive if provided")]
-    TtWfInletReynolds { id: String },
+    TtWfInletReynolds { id: ConductorId },
     /// `got` is the value as JavaScript would print it.
     #[error("Conductor {id} ttWf frontEnergyFactor (C_q) must be in [0.25, 4] (got {got})")]
-    TtWfFrontEnergyFactor { id: String, got: String },
+    TtWfFrontEnergyFactor { id: ConductorId, got: String },
     /// `got` is the value as JavaScript would print it.
     #[error("Conductor {id} ttWf rewetHysteresisOffsetK (ΔT_h) must be in [0, 5] K (got {got})")]
-    TtWfRewetHysteresisOffset { id: String, got: String },
+    TtWfRewetHysteresisOffset { id: ConductorId, got: String },
     #[error(
         "Conductor {id} ttWf correlation requires a solid (non-ambient) wall endpoint with thermal mass"
     )]
-    TtWfWallEndpoint { id: String },
+    TtWfWallEndpoint { id: ConductorId },
     #[error("Conductor {id}: fluidFront gate is only supported for the ttWf correlation model")]
-    FluidFrontNotTtWf { id: String },
+    FluidFrontNotTtWf { id: ConductorId },
 
     // ---- controllers ----
     #[error(
@@ -289,31 +298,31 @@ pub enum ValidationIssue {
     #[error("Controller {id} register must be a non-empty string")]
     ControllerRegisterEmpty { id: String },
     #[error("Controller {id} sense references missing node: {target}")]
-    ControllerSenseMissingNode { id: String, target: String },
+    ControllerSenseMissingNode { id: String, target: NodeId },
     #[error("Controller {id} sense references missing branch: {target}")]
-    ControllerSenseMissingBranch { id: String, target: String },
+    ControllerSenseMissingBranch { id: String, target: BranchId },
     #[error("Controller {id} setpoint must be a finite number")]
     ControllerSetpointNotFinite { id: String },
     #[error("Controller {id} gains.{gain} must be a finite number")]
     ControllerGainNotFinite { id: String, gain: &'static str },
     #[error("Controller {id} output references missing branch: {target}")]
-    ControllerOutputMissingBranch { id: String, target: String },
+    ControllerOutputMissingBranch { id: String, target: BranchId },
     #[error("Controller {id} output references missing node: {target}")]
-    ControllerOutputMissingNode { id: String, target: String },
+    ControllerOutputMissingNode { id: String, target: NodeId },
     /// `expected` is the component type the output needs, `got` the one found.
     #[error("Controller {id} output \"{target}\" must be a {} branch (got {})", .expected.as_str(), .got.as_str())]
     ControllerOutputWrongBranch {
         id: String,
-        target: String,
+        target: BranchId,
         expected: ComponentKind,
         got: ComponentKind,
     },
     #[error("Controller {id} output \"{target}\" must be a boundary node")]
-    ControllerOutputNotBoundary { id: String, target: String },
+    ControllerOutputNotBoundary { id: String, target: NodeId },
     #[error(
         "Controller {id} heatInput output \"{target}\" must be an internal fluid node or finite-capacity solid node"
     )]
-    ControllerHeatInputTarget { id: String, target: String },
+    ControllerHeatInputTarget { id: String, target: NodeId },
     #[error("Controllers \"{first}\" and \"{second}\" both write output target \"{target}\"")]
     ControllerTargetCollision {
         first: String,
@@ -368,16 +377,20 @@ impl ValidationIssue {
     /// no line at all.
     pub fn subject(&self) -> Option<(EntityKind, &str)> {
         match self {
-            ValidationIssue::BranchMissingNode { branch, .. } => Some((EntityKind::Branch, branch)),
-            ValidationIssue::ConductorMissingNode { conductor, .. } => {
-                Some((EntityKind::Conductor, conductor))
+            ValidationIssue::BranchMissingNode { branch, .. } => {
+                Some((EntityKind::Branch, branch.as_str()))
             }
-            ValidationIssue::NodeUnknownGroup { node, .. } => Some((EntityKind::Node, node)),
+            ValidationIssue::ConductorMissingNode { conductor, .. } => {
+                Some((EntityKind::Conductor, conductor.as_str()))
+            }
+            ValidationIssue::NodeUnknownGroup { node, .. } => {
+                Some((EntityKind::Node, node.as_str()))
+            }
             ValidationIssue::SolidNodeUnknownGroup { node, .. } => {
-                Some((EntityKind::SolidNode, node))
+                Some((EntityKind::SolidNode, node.as_str()))
             }
             ValidationIssue::UnknownLibraryEntry { branch, .. } => {
-                Some((EntityKind::Branch, branch))
+                Some((EntityKind::Branch, branch.as_str()))
             }
             _ => None,
         }

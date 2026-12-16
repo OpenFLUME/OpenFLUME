@@ -78,7 +78,7 @@ fn bench_a(rows: &mut Vec<Row>) -> Result<()> {
     let devs: Vec<f64> = (0..5)
         .map(|i| {
             let x_ft = ((i as f64 + 0.5) * l) / 5.0 / 0.3048;
-            last(&solids[&format!("s{i}")].temperature) - analytical_t(x_ft)
+            last(&solids[format!("s{i}").as_str()].temperature) - analytical_t(x_ft)
         })
         .collect();
     let k = 16.27;
@@ -91,7 +91,7 @@ fn bench_a(rows: &mut Vec<Row>) -> Result<()> {
     let q_hot = -last(&cond["c_s4_hot"].heat_rate);
     let mut q_conv = 0.0;
     for i in 0..5 {
-        q_conv += last(&cond[&format!("c_s{i}_air")].heat_rate);
+        q_conv += last(&cond[format!("c_s{i}_air").as_str()].heat_rate);
     }
     let imbalance = (q_hot - (q_cold + q_conv)).abs() / q_hot;
     let mut worst = devs[0];

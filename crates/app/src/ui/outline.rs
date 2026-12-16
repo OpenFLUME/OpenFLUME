@@ -318,8 +318,8 @@ pub fn show(
                             ui,
                             store,
                             EntityKind::Node,
-                            &n.id,
-                            &label_of(&n.label, &n.id),
+                            n.id.as_str(),
+                            &label_of(&n.label, n.id.as_str()),
                             &format!("{:?}", n.node_type),
                             i,
                             Some(Reorderable::Node),
@@ -342,8 +342,8 @@ pub fn show(
                             ui,
                             store,
                             EntityKind::Branch,
-                            &b.id,
-                            &label_of(&b.label, &b.id),
+                            b.id.as_str(),
+                            &label_of(&b.label, b.id.as_str()),
                             &extra,
                             i,
                             Some(Reorderable::Branch),
@@ -366,8 +366,8 @@ pub fn show(
                             ui,
                             store,
                             EntityKind::SolidNode,
-                            &n.id,
-                            &label_of(&n.label, &n.id),
+                            n.id.as_str(),
+                            &label_of(&n.label, n.id.as_str()),
                             "",
                             i,
                             Some(Reorderable::SolidNode),
@@ -390,8 +390,8 @@ pub fn show(
                             ui,
                             store,
                             EntityKind::Conductor,
-                            &c.id,
-                            &label_of(&c.label, &c.id),
+                            c.id.as_str(),
+                            &label_of(&c.label, c.id.as_str()),
                             c.spec.kind(),
                             i,
                             Some(Reorderable::Conductor),
@@ -653,13 +653,13 @@ fn override_ids(store: &Store) -> Overrides {
     }
     if let Some(a) = &patch.added {
         out.ids
-            .extend(a.nodes.iter().flatten().map(|e| e.id.clone()));
+            .extend(a.nodes.iter().flatten().map(|e| e.id.to_string()));
         out.ids
-            .extend(a.branches.iter().flatten().map(|e| e.id.clone()));
+            .extend(a.branches.iter().flatten().map(|e| e.id.to_string()));
         out.ids
-            .extend(a.solid_nodes.iter().flatten().map(|e| e.id.clone()));
+            .extend(a.solid_nodes.iter().flatten().map(|e| e.id.to_string()));
         out.ids
-            .extend(a.conductors.iter().flatten().map(|e| e.id.clone()));
+            .extend(a.conductors.iter().flatten().map(|e| e.id.to_string()));
     }
     out.settings = patch.settings.is_some();
     out.fluid = patch.fluid.is_some();

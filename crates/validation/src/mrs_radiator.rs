@@ -573,7 +573,7 @@ pub fn mrs_panel_run_from_result(
 ) -> Result<MrsPanelRun> {
     let mix = res
         .nodes
-        .get(&index.mix)
+        .get(index.mix.as_str())
         .ok_or_else(|| Error::Network("MRS result has no mixing node".into()))?;
     // The closure is a property of the solve, so its enthalpies come from the
     // backend the network ran on.

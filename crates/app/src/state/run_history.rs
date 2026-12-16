@@ -148,12 +148,12 @@ struct IdSets {
 fn result_id_sets(r: &SolveOutput) -> IdSets {
     match r {
         SolveOutput::Steady(r) => IdSets {
-            nodes: r.nodes.keys().cloned().collect(),
-            branches: r.branches.keys().cloned().collect(),
+            nodes: r.nodes.keys().map(ToString::to_string).collect(),
+            branches: r.branches.keys().map(ToString::to_string).collect(),
         },
         SolveOutput::Transient(r) => IdSets {
-            nodes: r.nodes.keys().cloned().collect(),
-            branches: r.branches.keys().cloned().collect(),
+            nodes: r.nodes.keys().map(ToString::to_string).collect(),
+            branches: r.branches.keys().map(ToString::to_string).collect(),
         },
     }
 }

@@ -730,7 +730,7 @@ fn assert_physical_trajectory(case: &GoldenCase, r: &Value) {
         .branches
         .iter()
         .filter_map(|b| {
-            let sign = match (is_internal(&b.from), is_internal(&b.to)) {
+            let sign = match (is_internal(b.from.as_str()), is_internal(b.to.as_str())) {
                 (false, true) => 1.0,
                 (true, false) => -1.0,
                 _ => return None,

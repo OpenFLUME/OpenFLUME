@@ -260,7 +260,7 @@ pub fn summarize_entity(
             let node = config.nodes.iter().find(|n| n.id == id)?;
             let j = as_map(serde_json::to_value(node).ok()?);
             let mut rows = Vec::new();
-            labelled(&node.label, &node.id, &mut rows);
+            labelled(&node.label, node.id.as_str(), &mut rows);
             rows.push(SummaryRow {
                 label: "Fluid".into(),
                 value: node
@@ -296,7 +296,7 @@ pub fn summarize_entity(
             }
             let boundary = node.node_type == openflume_core::schema::NodeKind::Boundary;
             Some(EntitySummary {
-                title: node.id.clone(),
+                title: node.id.to_string(),
                 subtitle: if boundary {
                     "Boundary node"
                 } else {
@@ -310,7 +310,7 @@ pub fn summarize_entity(
         EntityKind::Branch => {
             let branch = config.branches.iter().find(|b| b.id == id)?;
             let mut rows = Vec::new();
-            labelled(&branch.label, &branch.id, &mut rows);
+            labelled(&branch.label, branch.id.as_str(), &mut rows);
             rows.push(SummaryRow {
                 label: "From → to".into(),
                 value: format!("{} → {}", branch.from, branch.to),
@@ -320,7 +320,7 @@ pub fn summarize_entity(
                 prefs,
             ));
             Some(EntitySummary {
-                title: branch.id.clone(),
+                title: branch.id.to_string(),
                 subtitle: component_label(branch.component.type_name()).into(),
                 glyph: GlyphSpec::Branch {
                     component: branch.component.type_name().into(),
@@ -332,7 +332,7 @@ pub fn summarize_entity(
             let node = config.solid_nodes.iter().flatten().find(|n| n.id == id)?;
             let j = as_map(serde_json::to_value(node).ok()?);
             let mut rows = Vec::new();
-            labelled(&node.label, &node.id, &mut rows);
+            labelled(&node.label, node.id.as_str(), &mut rows);
             push(
                 &mut rows,
                 "Temperature",
@@ -352,7 +352,7 @@ pub fn summarize_entity(
             push(&mut rows, "Heat input", j.get("heatInput"), Q::Power, prefs);
             let ambient = node.solid_type == openflume_core::schema::SolidKind::Ambient;
             Some(EntitySummary {
-                title: node.id.clone(),
+                title: node.id.to_string(),
                 subtitle: if ambient {
                     "Ambient node"
                 } else {
@@ -366,7 +366,7 @@ pub fn summarize_entity(
         EntityKind::Conductor => {
             let c = config.conductors.iter().flatten().find(|c| c.id == id)?;
             let mut rows = Vec::new();
-            labelled(&c.label, &c.id, &mut rows);
+            labelled(&c.label, c.id.as_str(), &mut rows);
             rows.push(SummaryRow {
                 label: "Between".into(),
                 value: format!("{} ↔ {}", c.from, c.to),
@@ -374,7 +374,7 @@ pub fn summarize_entity(
             let spec = as_map(serde_json::to_value(&c.spec).ok()?);
             rows.extend(conductor_parameter_rows(&spec, prefs));
             Some(EntitySummary {
-                title: c.id.clone(),
+                title: c.id.to_string(),
                 subtitle: format!("{} tie", conductor_label(c.spec.kind())),
                 glyph: GlyphSpec::Conductor {
                     kind: c.spec.kind().into(),

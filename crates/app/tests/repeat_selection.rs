@@ -1065,7 +1065,7 @@ fn uncloned_warnings_use_plain_wording_and_entity_labels() {
 fn wiring(c: &NetworkConfig) -> std::collections::BTreeMap<String, (String, String)> {
     c.branches
         .iter()
-        .map(|b| (b.id.clone(), (b.from.clone(), b.to.clone())))
+        .map(|b| (b.id.to_string(), (b.from.to_string(), b.to.to_string())))
         .collect()
 }
 fn w(pairs: &[(&str, &str, &str)]) -> std::collections::BTreeMap<String, (String, String)> {

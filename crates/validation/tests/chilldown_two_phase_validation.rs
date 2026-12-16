@@ -10,6 +10,7 @@
 //! Tolerances are the TypeScript ones.
 
 use openflume_core::math::DetMath;
+use openflume_core::schema::{ConductorId, NodeId};
 
 mod support;
 
@@ -416,7 +417,7 @@ mod build_chilldown_two_phase_correlation_model_tt_wf_plumbing {
         assert!(res.converged);
         assert_no_nan(&res);
         let tt = res.tt_wf.as_ref().expect("ttWf histories");
-        let mut ids: Vec<&String> = tt.keys().collect();
+        let mut ids: Vec<&ConductorId> = tt.keys().collect();
         ids.sort();
         assert_eq!(ids, ["conv0", "conv1", "conv2"]);
         for h in tt.values() {
@@ -514,7 +515,7 @@ mod build_chilldown_two_phase_correlation_model_tt_wf_plumbing {
         assert_no_nan(&res);
         // Front histories exist for the INTERNAL fluid nodes only (f1 of N = 2).
         let ff = res.fluid_front.as_ref().expect("fluidFront");
-        let mut ids: Vec<&String> = ff.keys().collect();
+        let mut ids: Vec<&NodeId> = ff.keys().collect();
         ids.sort();
         assert_eq!(ids, ["f1"]);
         let h = &ff["f1"];
@@ -522,7 +523,7 @@ mod build_chilldown_two_phase_correlation_model_tt_wf_plumbing {
         assert_eq!(h.fraction[0], 0.0); // warm-filled line at t = 0
         assert!(h.fraction.iter().all(|a| (0.0..=1.0).contains(a)));
         // TT-WF histories still record alongside.
-        let mut tt: Vec<&String> = res.tt_wf.as_ref().unwrap().keys().collect();
+        let mut tt: Vec<&ConductorId> = res.tt_wf.as_ref().unwrap().keys().collect();
         tt.sort();
         assert_eq!(tt, ["conv0", "conv1", "conv2"]);
     }
@@ -607,7 +608,7 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
         let (mut worst_rel, mut worst_k, mut imb, mut thru) = (0.0f64, 0usize, 0.0f64, 0.0f64);
         for k in steps - 10..steps {
             let m_in = res.branches["pipe0"].mdot[k];
-            let m_out = res.branches[&format!("pipe{}", n_sub - 1)].mdot[k];
+            let m_out = res.branches[format!("pipe{}", n_sub - 1).as_str()].mdot[k];
             let in_flux = if m_in >= 0.0 {
                 m_in * h("f0", k)
             } else {
@@ -620,13 +621,13 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
             };
             let wall_heat: f64 = cv_conds
                 .iter()
-                .map(|c| res.conductors.as_ref().unwrap()[c].heat_rate[k])
+                .map(|c| res.conductors.as_ref().unwrap()[c.as_str()].heat_rate[k])
                 .sum();
             let storage: f64 = internal
                 .iter()
                 .map(|id| {
-                    (res.nodes[id].density[k] * vol * u(id, k)
-                        - res.nodes[id].density[k - 1] * vol * u(id, k - 1))
+                    (res.nodes[id.as_str()].density[k] * vol * u(id, k)
+                        - res.nodes[id.as_str()].density[k - 1] * vol * u(id, k - 1))
                         / dt
                 })
                 .sum();
@@ -652,7 +653,7 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
         // downstream wall must actually chill (physics, not bookkeeping).
         let fin = steps - 1;
         let t_sat_local = nitrogen()
-            .saturation_temperature(res.nodes[&format!("f{}", n_sub - 1)].pressure[fin])
+            .saturation_temperature(res.nodes[format!("f{}", n_sub - 1).as_str()].pressure[fin])
             .unwrap();
         assert!(solid(&res, &format!("s{n_sub}"))[fin] < t_sat_local + 15.0);
     }

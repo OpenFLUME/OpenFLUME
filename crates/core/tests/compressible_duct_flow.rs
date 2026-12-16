@@ -294,7 +294,7 @@ fn compare_profiles(
         if tol.m_skip_above.is_some_and(|s| a.m > s) {
             continue;
         }
-        let node = &res.nodes[&format!("n{i}")];
+        let node = &res.nodes[format!("n{i}").as_str()];
         let m = node_mach(mdot, node.density, node.temperature, (d.d)(xs[i]));
         let at = format!("x={:.2} m (analytic M={:.3})", xs[i], a.m);
         assert!(
@@ -429,7 +429,7 @@ mod case_1_fanno_flow {
         let mdot = fx.res.branches["b0"].mdot;
         let t0_in = t1() * (1.0 + ((GAMMA - 1.0) / 2.0) * M1 * M1);
         for i in 1..fx.xs.len() - 1 {
-            let node = &fx.res.nodes[&format!("n{i}")];
+            let node = &fx.res.nodes[format!("n{i}").as_str()];
             let m = node_mach(mdot, node.density, node.temperature, D_PIPE);
             let t0 = node.temperature * (1.0 + ((GAMMA - 1.0) / 2.0) * m * m);
             assert!((t0 - t0_in).abs() / t0_in < 0.01, "i={i}");
@@ -440,7 +440,7 @@ mod case_1_fanno_flow {
     fn reports_branch_mach_numbers_rising_toward_1_at_the_exit() {
         let fx = fixture();
         let machs: Vec<f64> = (0..fx.xs.len() - 1)
-            .map(|j| fx.res.branches[&format!("b{j}")].mach.unwrap())
+            .map(|j| fx.res.branches[format!("b{j}").as_str()].mach.unwrap())
             .collect();
         assert!(machs.iter().all(|m| *m > 0.0));
         for j in 1..machs.len() {
@@ -478,7 +478,7 @@ mod case_1_fanno_flow {
             // Subsonic everywhere inside the duct, Mach rising monotonically.
             let mut prev = 0.0;
             for i in 1..20 {
-                let n = &r.nodes[&format!("n{i}")];
+                let n = &r.nodes[format!("n{i}").as_str()];
                 let m = node_mach(mdot, n.density, n.temperature, D_PIPE);
                 assert!(m < 1.0 && m > prev, "relax {relaxation} i={i}: M={m}");
                 prev = m;
@@ -578,7 +578,7 @@ mod case_2_rayleigh_flow {
         let fx = fixture();
         let mdot = fx.res.branches["b0"].mdot;
         let i = 10;
-        let node = &fx.res.nodes[&format!("n{i}")];
+        let node = &fx.res.nodes[format!("n{i}").as_str()];
         let m = node_mach(mdot, node.density, node.temperature, D_PIPE);
         let t0 = node.temperature * (1.0 + ((GAMMA - 1.0) / 2.0) * m * m);
         assert!((t0 - fx.analytic[i].t0).abs() / fx.analytic[i].t0 < 0.02);
@@ -782,7 +782,7 @@ mod case_4_nozzle_flow_with_friction_adiabatic {
         let fx = nozzle_fixture(0.0);
         let mdot = fx.res.branches["b0"].mdot;
         let mach_at = |i: usize| {
-            let node = &fx.res.nodes[&format!("n{i}")];
+            let node = &fx.res.nodes[format!("n{i}").as_str()];
             node_mach(mdot, node.density, node.temperature, (fx.duct.d)(fx.xs[i]))
         };
         let i_throat = fx
@@ -839,7 +839,7 @@ mod case_5_nozzle_flow_with_friction_and_heat {
         let fx = nozzle_fixture(Q);
         let mdot = fx.res.branches["b0"].mdot;
         let i_ex = fx.xs.len() - 2;
-        let node = &fx.res.nodes[&format!("n{i_ex}")];
+        let node = &fx.res.nodes[format!("n{i_ex}").as_str()];
         let m = node_mach(
             mdot,
             node.density,

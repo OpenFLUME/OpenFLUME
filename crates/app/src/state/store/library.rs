@@ -110,21 +110,26 @@ impl Store {
         if let Some(err) = fluid_branch_endpoint_error(&self.config, from, to) {
             return Err(err.to_string());
         }
-        let taken = self.config.branches.iter().map(|b| b.id.clone()).collect();
+        let taken = self
+            .config
+            .branches
+            .iter()
+            .map(|b| b.id.to_string())
+            .collect();
         let id = create_id("b", &taken);
         let component = component_instance_defaults(&local);
         self.add_branch(
             Branch {
-                id: id.clone(),
+                id: id.as_str().into(),
                 label: None,
-                from: from.to_string(),
-                to: to.to_string(),
+                from: from.into(),
+                to: to.into(),
                 initial_mdot: None,
                 component,
             },
             Some((local.key.clone(), local.library_entry())),
         );
-        self.set_selection(Selection::Branch(id.clone()));
+        self.set_selection(Selection::Branch(id.clone().into()));
         Ok(id)
     }
 }

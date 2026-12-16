@@ -24,49 +24,57 @@ fn label_map(r: &RunRecord) -> HashMap<String, String> {
         );
     };
     for n in &c.nodes {
-        put(&n.id, n.label.as_deref());
+        put(n.id.as_str(), n.label.as_deref());
     }
     for b in &c.branches {
-        put(&b.id, b.label.as_deref());
+        put(b.id.as_str(), b.label.as_deref());
     }
     for s in c.solid_nodes.iter().flatten() {
-        put(&s.id, s.label.as_deref());
+        put(s.id.as_str(), s.label.as_deref());
     }
     for k in c.conductors.iter().flatten() {
-        put(&k.id, k.label.as_deref());
+        put(k.id.as_str(), k.label.as_deref());
     }
     m
 }
 
 fn ids(r: &SolveOutput, entity: ChannelEntity) -> Vec<String> {
     match (r, entity) {
-        (SolveOutput::Steady(s), ChannelEntity::Node) => s.nodes.keys().cloned().collect(),
-        (SolveOutput::Steady(s), ChannelEntity::Branch) => s.branches.keys().cloned().collect(),
+        (SolveOutput::Steady(s), ChannelEntity::Node) => {
+            s.nodes.keys().map(ToString::to_string).collect()
+        }
+        (SolveOutput::Steady(s), ChannelEntity::Branch) => {
+            s.branches.keys().map(ToString::to_string).collect()
+        }
         (SolveOutput::Steady(s), ChannelEntity::SolidNode) => s
             .solid_nodes
             .iter()
             .flatten()
-            .map(|(k, _)| k.clone())
+            .map(|(k, _)| k.to_string())
             .collect(),
         (SolveOutput::Steady(s), ChannelEntity::Conductor) => s
             .conductors
             .iter()
             .flatten()
-            .map(|(k, _)| k.clone())
+            .map(|(k, _)| k.to_string())
             .collect(),
-        (SolveOutput::Transient(t), ChannelEntity::Node) => t.nodes.keys().cloned().collect(),
-        (SolveOutput::Transient(t), ChannelEntity::Branch) => t.branches.keys().cloned().collect(),
+        (SolveOutput::Transient(t), ChannelEntity::Node) => {
+            t.nodes.keys().map(ToString::to_string).collect()
+        }
+        (SolveOutput::Transient(t), ChannelEntity::Branch) => {
+            t.branches.keys().map(ToString::to_string).collect()
+        }
         (SolveOutput::Transient(t), ChannelEntity::SolidNode) => t
             .solid_nodes
             .iter()
             .flatten()
-            .map(|(k, _)| k.clone())
+            .map(|(k, _)| k.to_string())
             .collect(),
         (SolveOutput::Transient(t), ChannelEntity::Conductor) => t
             .conductors
             .iter()
             .flatten()
-            .map(|(k, _)| k.clone())
+            .map(|(k, _)| k.to_string())
             .collect(),
     }
 }

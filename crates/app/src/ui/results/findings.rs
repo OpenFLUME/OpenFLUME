@@ -14,10 +14,10 @@ fn target(f: &ResultFinding) -> Option<Selection> {
     f.targets.first().map(|t| {
         let id = t.id.clone();
         match t.kind {
-            FindingTargetKind::Node => Selection::Node(id),
-            FindingTargetKind::Branch => Selection::Branch(id),
-            FindingTargetKind::SolidNode => Selection::SolidNode(id),
-            FindingTargetKind::Conductor => Selection::Conductor(id),
+            FindingTargetKind::Node => Selection::Node(id.into()),
+            FindingTargetKind::Branch => Selection::Branch(id.into()),
+            FindingTargetKind::SolidNode => Selection::SolidNode(id.into()),
+            FindingTargetKind::Conductor => Selection::Conductor(id.into()),
         }
     })
 }
@@ -126,10 +126,10 @@ pub fn show(ui: &mut Ui, findings: &[ResultFinding]) -> Option<Selection> {
                 {
                     let id = t.id.clone();
                     select = Some(match t.kind {
-                        FindingTargetKind::Node => Selection::Node(id),
-                        FindingTargetKind::Branch => Selection::Branch(id),
-                        FindingTargetKind::SolidNode => Selection::SolidNode(id),
-                        FindingTargetKind::Conductor => Selection::Conductor(id),
+                        FindingTargetKind::Node => Selection::Node(id.into()),
+                        FindingTargetKind::Branch => Selection::Branch(id.into()),
+                        FindingTargetKind::SolidNode => Selection::SolidNode(id.into()),
+                        FindingTargetKind::Conductor => Selection::Conductor(id.into()),
                     });
                 }
             });

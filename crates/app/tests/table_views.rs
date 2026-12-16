@@ -219,7 +219,7 @@ fn repeated_names_carry_their_id_in_every_result_table() {
     h.state_mut().set_run_for_tests(true);
     h.run_steps(6);
     let cfg = h.state().store.config().clone();
-    let name = |n: &openflume_core::schema::FluidNode| n.label.clone().unwrap_or(n.id.clone());
+    let name = |n: &openflume_core::schema::FluidNode| n.label.clone().unwrap_or(n.id.to_string());
     let count = |l: &str| cfg.nodes.iter().filter(|n| name(n) == l).count();
     let dup = cfg.nodes.iter().find(|n| count(&name(n)) > 1).unwrap();
     let solo = cfg.nodes.iter().find(|n| count(&name(n)) == 1).unwrap();

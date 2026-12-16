@@ -87,9 +87,9 @@ pub fn preselect_target<'a>(
 ) -> Option<&'a SweepTargetDescriptor> {
     let matches = |d: &&SweepTargetDescriptor| match (selection, d.target()) {
         (Selection::Node(id), SweepTarget::Node { id: t, .. })
-        | (Selection::SolidNode(id), SweepTarget::SolidNode { id: t, .. })
-        | (Selection::Branch(id), SweepTarget::Branch { id: t, .. })
-        | (Selection::Conductor(id), SweepTarget::Conductor { id: t, .. }) => id == t,
+        | (Selection::SolidNode(id), SweepTarget::SolidNode { id: t, .. }) => id == t,
+        (Selection::Branch(id), SweepTarget::Branch { id: t, .. }) => id == t,
+        (Selection::Conductor(id), SweepTarget::Conductor { id: t, .. }) => id == t,
         _ => false,
     };
     descriptors

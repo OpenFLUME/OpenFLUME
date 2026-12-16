@@ -471,7 +471,7 @@ fn b5_heated_flow_string_node_temperatures_match_analytical_cumulative_heating_w
     let mut t_sum = t_in;
     for (i, qi) in q.iter().enumerate() {
         t_sum += qi / (mdot * cp);
-        let t_node = res.nodes[&format!("N{}", i + 1)].temperature;
+        let t_node = res.nodes[format!("N{}", i + 1).as_str()].temperature;
         assert!((t_node - t_sum).abs() / t_sum < 0.002, "N{}", i + 1);
     }
 }
@@ -616,17 +616,17 @@ fn b7_scalability_ladder_network_30_internal_nodes_61_branches_converges_in_unde
     // Mass balance everywhere < 1e-8 relative.
     let max_mdot = branches
         .iter()
-        .map(|b| res.branches[&b.0].mdot.abs())
+        .map(|b| res.branches[b.0.as_str()].mdot.abs())
         .fold(0.0, f64::max);
     for i in 1..=n_pairs {
         for nid in [format!("T{i}"), format!("B{i}")] {
             let mut sum = 0.0;
             for (id, from, to) in &branches {
                 if *from == nid {
-                    sum -= res.branches[id].mdot;
+                    sum -= res.branches[id.as_str()].mdot;
                 }
                 if *to == nid {
-                    sum += res.branches[id].mdot;
+                    sum += res.branches[id.as_str()].mdot;
                 }
             }
             assert!(sum.abs() / max_mdot < 1e-8, "{nid}");
@@ -635,7 +635,7 @@ fn b7_scalability_ladder_network_30_internal_nodes_61_branches_converges_in_unde
     // Strictly decreasing (by > 1 Pa) pressure along both rails.
     for prefix in ["T", "B"] {
         let mut p = vec![res.nodes["HP"].pressure];
-        p.extend((1..=n_pairs).map(|i| res.nodes[&format!("{prefix}{i}")].pressure));
+        p.extend((1..=n_pairs).map(|i| res.nodes[format!("{prefix}{i}").as_str()].pressure));
         p.push(res.nodes["LP"].pressure);
         for i in 0..p.len() - 1 {
             assert!(p[i] > p[i + 1] + 1.0, "{prefix} rail i={i}");
