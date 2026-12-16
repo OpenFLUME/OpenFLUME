@@ -36,10 +36,28 @@ use crate::schema::{
 };
 use crate::text::js::js_stringify;
 
-/// Applying a patch produced a document that is not a valid `NetworkConfig`.
+/// Why a variant could not be resolved or diffed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("variant resolves to an invalid network: {0}")]
-pub struct VariantError(#[source] pub ConfigDecodeError);
+#[non_exhaustive]
+pub enum VariantError {
+    /// Applying a patch produced a document that is not a valid
+    /// `NetworkConfig`.
+    #[error("variant resolves to an invalid network: {0}")]
+    InvalidNetwork(#[source] ConfigDecodeError),
+    /// A schema value did not serialise to JSON (not expected for any
+    /// `NetworkConfig`: a defence instead of a panic).
+    #[error("a network value could not be serialised to JSON: {0}")]
+    Serialize(String),
+    /// A `NetworkConfig` did not serialise to a JSON object.
+    #[error("a network did not serialise to a JSON object")]
+    NotAnObject,
+}
+
+impl From<serde_json::Error> for VariantError {
+    fn from(e: serde_json::Error) -> Self {
+        VariantError::Serialize(e.to_string())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EntityKey {
@@ -151,8 +169,12 @@ pub struct VariantResolution {
     pub dangling_ids: Vec<String>,
 }
 
-fn to_value(config: &NetworkConfig) -> Value {
-    serde_json::to_value(config).expect("a NetworkConfig always serialises to JSON")
+/// The document form of a config: the JSON object the patch model edits.
+fn to_document(config: &NetworkConfig) -> Result<Map<String, Value>, VariantError> {
+    match serde_json::to_value(config)? {
+        Value::Object(doc) => Ok(doc),
+        _ => Err(VariantError::NotAnObject),
+    }
 }
 
 fn entity_list_mut(doc: &mut Map<String, Value>, key: EntityKey) -> Option<&mut Vec<Value>> {
@@ -180,9 +202,7 @@ pub fn resolve_variant(
         });
     };
 
-    let Value::Object(mut doc) = to_value(&out) else {
-        unreachable!("a NetworkConfig serialises to a JSON object");
-    };
+    let mut doc = to_document(&out)?;
     let mut dangling: Vec<String> = Vec::new();
 
     // 1. Removals. A removed node takes its incident branches and conductors
@@ -238,10 +258,7 @@ pub fn resolve_variant(
         apply_fields(base_settings, settings);
     }
     if let Some(fluid) = &patch.fluid {
-        doc.insert(
-            "fluid".into(),
-            serde_json::to_value(fluid).expect("FluidSpec serialises"),
-        );
+        doc.insert("fluid".into(), serde_json::to_value(fluid)?);
     }
     if let Some(fields) = &patch.fields {
         for key in VARIANT_DOCUMENT_FIELDS {
@@ -280,29 +297,15 @@ pub fn resolve_variant(
     // 4. Additions, appended in patch order.
     if let Some(added) = &patch.added {
         let additions: [(EntityKey, Vec<Value>); 4] = [
-            (
-                EntityKey::Nodes,
-                added.nodes.as_deref().map(to_values).unwrap_or_default(),
-            ),
-            (
-                EntityKey::Branches,
-                added.branches.as_deref().map(to_values).unwrap_or_default(),
-            ),
+            (EntityKey::Nodes, to_values(added.nodes.as_deref())?),
+            (EntityKey::Branches, to_values(added.branches.as_deref())?),
             (
                 EntityKey::SolidNodes,
-                added
-                    .solid_nodes
-                    .as_deref()
-                    .map(to_values)
-                    .unwrap_or_default(),
+                to_values(added.solid_nodes.as_deref())?,
             ),
             (
                 EntityKey::Conductors,
-                added
-                    .conductors
-                    .as_deref()
-                    .map(to_values)
-                    .unwrap_or_default(),
+                to_values(added.conductors.as_deref())?,
             ),
         ];
         for (key, additions) in additions {
@@ -330,17 +333,19 @@ pub fn resolve_variant(
         }
     }
 
-    let config = decode_network_config_owned(Value::Object(doc)).map_err(VariantError)?;
+    let config =
+        decode_network_config_owned(Value::Object(doc)).map_err(VariantError::InvalidNetwork)?;
     Ok(VariantResolution {
         config,
         dangling_ids: dangling,
     })
 }
 
-fn to_values<T: serde::Serialize>(items: &[T]) -> Vec<Value> {
+fn to_values<T: serde::Serialize>(items: Option<&[T]>) -> Result<Vec<Value>, VariantError> {
     items
+        .unwrap_or_default()
         .iter()
-        .map(|i| serde_json::to_value(i).expect("schema types serialise"))
+        .map(|i| serde_json::to_value(i).map_err(VariantError::from))
         .collect()
 }
 
@@ -355,12 +360,20 @@ pub fn apply_variant(
 /// The patch that turns `base` into `resolved` — the inverse of
 /// [`apply_variant`].  Returns `None` when the two describe the same network,
 /// so an unmodified variant carries no patch at all.
+///
+/// A config that cannot be serialised (not expected for any `NetworkConfig`)
+/// is reported as "no patch"; [`diff_variant_checked`] returns the error.
 pub fn diff_variant(base: &NetworkConfig, resolved: &NetworkConfig) -> Option<VariantPatch> {
+    diff_variant_checked(base, resolved).unwrap_or(None)
+}
+
+/// [`diff_variant`] that reports a serialisation failure instead of `None`.
+pub fn diff_variant_checked(
+    base: &NetworkConfig,
+    resolved: &NetworkConfig,
+) -> Result<Option<VariantPatch>, VariantError> {
     let mut patch = VariantPatch::default();
-    let (Value::Object(base_doc), Value::Object(next_doc)) = (to_value(base), to_value(resolved))
-    else {
-        unreachable!("a NetworkConfig serialises to a JSON object");
-    };
+    let (base_doc, next_doc) = (to_document(base)?, to_document(resolved)?);
 
     let as_map = |doc: &Map<String, Value>, key: &str| match doc.get(key) {
         Some(Value::Object(m)) => m.clone(),
@@ -496,7 +509,7 @@ pub fn diff_variant(base: &NetworkConfig, resolved: &NetworkConfig) -> Option<Va
         patch.added = Some(added);
     }
 
-    (patch != VariantPatch::default()).then_some(patch)
+    Ok((patch != VariantPatch::default()).then_some(patch))
 }
 
 /// How many distinct things a variant changes — the outline's "3 changes".
