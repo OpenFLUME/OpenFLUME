@@ -66,3 +66,39 @@ fn a_ragged_species_file_is_reported_and_editable_without_a_panic() {
     assert_eq!(sp.molecular_weights.len(), 2);
     ok(&h.state().store);
 }
+
+/// An empty Relaxation field means the solver's default, which is 1.0 for
+/// steady and transient solves (`step_controls`, as `stepControls.ts`), not
+/// the 0.9 new models are seeded with; the page says so.
+#[test]
+fn the_relaxation_help_states_the_solver_default() {
+    use openflume_app::state::setup_summary::{
+        DEFAULT_RELAXATION, relaxation_help, relaxation_placeholder,
+    };
+    use openflume_core::solver::step_controls::{steady_step_controls, transient_step_controls};
+    let mut settings = cfg("t").settings;
+    settings.relaxation = None;
+    assert_eq!(
+        steady_step_controls(&settings).relaxation,
+        DEFAULT_RELAXATION
+    );
+    assert_eq!(
+        transient_step_controls(&settings).relaxation,
+        DEFAULT_RELAXATION
+    );
+    assert_eq!(relaxation_placeholder(), "1 (default)");
+    assert!(relaxation_help().contains("Empty uses 1 (full steps) for steady and transient"));
+    // new documents are seeded with 0.9, which the help mentions as such
+    assert_eq!(Store::in_memory().config().settings.relaxation, Some(0.9));
+
+    let mut store = store_with({
+        let mut c = cfg("t");
+        c.settings.relaxation = None;
+        c
+    });
+    on_setup(&mut store, SettingsTab::Solver);
+    let mut h = harness(store);
+    h.run_steps(3);
+    h.get_by_label(&relaxation_help());
+    assert!(h.query_by_label("0.9 (default)").is_none());
+}

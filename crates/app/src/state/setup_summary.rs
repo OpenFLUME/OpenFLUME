@@ -145,8 +145,28 @@ pub fn default_globalization(mode: SolveMode) -> Globalization {
 }
 
 /// The relaxation a solve uses when the setting is absent (no
-/// under-relaxation), as in `step_controls`.
+/// under-relaxation): `settings.relaxation ?? 1.0` in both
+/// `steady_step_controls` and `transient_step_controls` (as in
+/// `stepControls.ts`).  New models are seeded with an explicit 0.9 (the
+/// store's blank document, as in the TypeScript `store.ts`), which is why
+/// the field often shows 0.9; that is a starting value, not the default.
 pub const DEFAULT_RELAXATION: f64 = 1.0;
+
+/// The Relaxation field's placeholder: what an empty field means.
+pub fn relaxation_placeholder() -> String {
+    format!("{} (default)", format_number(DEFAULT_RELAXATION))
+}
+
+/// The Relaxation field's help: what the factor does and what applies when
+/// it is unset.
+pub fn relaxation_help() -> String {
+    format!(
+        "Scales every Newton step, in (0, 1]. Empty uses {} (full steps) for steady and \
+         transient solves alike; new models start at 0.9. While a real-fluid transient has a \
+         node in the two-phase dome, its enthalpy update uses the smaller of this and 0.1.",
+        format_number(DEFAULT_RELAXATION)
+    )
+}
 
 /// How many of the Newton-strategy settings differ from their defaults: the
 /// count the collapsed "Advanced numerics" header shows.

@@ -4,6 +4,7 @@ use openflume_core::schema::{
     Globalization, JacobianKind, SolveMode, SteadySolverKind, TimeStepping,
 };
 
+use crate::state::setup_summary::{relaxation_help, relaxation_placeholder};
 use crate::state::store::Store;
 use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::inspector::widgets::{self, plain_number, section, select};
@@ -91,10 +92,11 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         Id::new("settings-relax"),
         "Relaxation",
         s.relaxation,
-        "0.9 (default)",
+        &relaxation_placeholder(),
     ) {
         store.update_settings(|st| st.relaxation = v.filter(|r| *r > 0.0 && *r <= 1.0));
     }
+    widgets::hint(ui, &relaxation_help());
 
     section(ui, "Time stepping");
     if s.mode == SolveMode::Steady {
