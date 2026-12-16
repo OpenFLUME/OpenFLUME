@@ -8,8 +8,8 @@ use egui::{Area, Color32, Frame, Id, Order, Rect, RichText, Ui, vec2};
 
 use crate::state::channels::ChannelField;
 use crate::state::color_data::{
-    ColorData, DataMode, color_by_groups, commit_legend_bound, move_slider_edge, nudge_slider_edge,
-    primary_color_fields, ramp_color_at, ramp_end_colors, slider_fraction,
+    ColorData, DataMode, Ramp, color_by_groups, commit_legend_bound, move_slider_edge,
+    nudge_slider_edge, primary_color_fields, ramp_color_at, ramp_end_colors, slider_fraction,
     slider_value_from_fraction,
 };
 use crate::state::format::{format_sig, resolve_scale};
@@ -151,6 +151,8 @@ pub fn color_panel(
     let primary = primary_color_fields(store.results().result.as_deref());
     let font = egui::TextStyle::Button.resolve(ui.style());
     let small = egui::TextStyle::Small.resolve(ui.style());
+    // A chip is its text, the button padding on both sides and the strip's gap.
+    let chip_pad = 2.0 * ui.spacing().button_padding.x + 4.0;
     let chips_w: f32 = ui.fonts_mut(|f| {
         primary
             .iter()
@@ -158,10 +160,15 @@ pub fn color_panel(
                 f.layout_no_wrap(chip_label(*p).to_string(), font.clone(), Color32::WHITE)
                     .size()
                     .x
-                    + 12.0
+                    + chip_pad
             })
             .sum::<f32>()
     }) + 50.0;
+    // The widths above are estimates; when the laid-out strip overran them
+    // the overrun is remembered and added, so the fit converges on the real
+    // width whatever the type and padding tokens are.
+    let slack_id = Id::new(("canvas-header-slack", group_tab));
+    let slack = ui.data(|d| d.get_temp::<f32>(slack_id).unwrap_or(0.0));
     let has_legend = color.is_some_and(|c| c.has_data);
     let legend_w = color.filter(|_| has_legend).map(|cd| {
         let texts = legend_texts(store, cd);
@@ -176,8 +183,9 @@ pub fn color_panel(
                 })
                 .sum()
         });
-        // the texts, the ⇔ toggle, the gaps around the bar
-        let rest = 6.0 + text_w + 26.0 + 8.0;
+        // the texts, the ⇔ toggle, the gaps around the bar, and what the
+        // estimate missed last frame (see `slack_id` below)
+        let rest = 6.0 + text_w + 26.0 + 8.0 + slack;
         (rest + BAR_FULL, rest + BAR_SHORT)
     });
     let row1 = header.right() - 8.0 - used_right - 12.0;
@@ -228,6 +236,12 @@ pub fn color_panel(
     if let (Some(cd), Some(bar)) = (color, plan.bar) {
         child.add_space(6.0);
         legend_row(&mut child, store, cd, bar, &mut show_ranges);
+    }
+    let over = child.min_rect().right() - strip.right();
+    if over > 0.5 {
+        ui.data_mut(|d| d.insert_temp(slack_id, slack + over.ceil()));
+        ui.ctx()
+            .request_discard("the canvas header's colour strip overran its estimate");
     }
     // The range editor is a popover the user opened with ⇔.
     if show_ranges && let Some(cd) = color {
@@ -403,7 +417,7 @@ fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges:
     let hi = texts.next().unwrap_or_default();
     ui.label(RichText::new(lo).small().color(readout));
     let (rect, bar_r) = ui.allocate_exact_size(vec2(bar, 10.0), egui::Sense::click());
-    paint_ramp(ui, cd.signed, rect);
+    paint_ramp(ui, cd.ramp(), rect);
     if bar_r
         .on_hover_text(if cd.domain_is_override {
             "Colour range pinned: click to edit"
@@ -431,7 +445,7 @@ fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges:
 }
 
 /// The whole ramp stretched over `rect`.
-fn paint_ramp(ui: &Ui, signed: bool, rect: Rect) {
+fn paint_ramp(ui: &Ui, ramp: Ramp, rect: Rect) {
     let n = 48;
     for i in 0..n {
         let x0 = rect.left() + rect.width() * i as f32 / n as f32;
@@ -443,7 +457,7 @@ fn paint_ramp(ui: &Ui, signed: bool, rect: Rect) {
                 egui::pos2(x1 + 0.5, rect.bottom()),
             ),
             0.0,
-            rgb(ramp_color_at(signed, t)),
+            rgb(ramp_color_at(ramp, t)),
         );
     }
 }
@@ -579,7 +593,7 @@ fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
     let x_of = |v: f64| track.left() + track.width() * slider_fraction(natural, v) as f32;
     let (x_min, x_max) = (x_of(cd.domain.0), x_of(cd.domain.1));
     // Outside the knobs every value is pegged to an end colour: paint it so.
-    let (lo_c, hi_c) = ramp_end_colors(cd.signed);
+    let (lo_c, hi_c) = ramp_end_colors(cd.ramp());
     let painter = ui.painter();
     painter.rect_filled(
         Rect::from_min_max(track.min, egui::pos2(x_min, track.bottom())),
@@ -594,7 +608,7 @@ fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
     if x_max > x_min {
         paint_ramp(
             ui,
-            cd.signed,
+            cd.ramp(),
             Rect::from_min_max(
                 egui::pos2(x_min, track.top()),
                 egui::pos2(x_max, track.bottom()),

@@ -36,7 +36,9 @@ const ROW_HEIGHT: f32 = 20.0;
 /// the view chips, one legend row and the x axis (about 200 px together)
 /// around a data area of about 180 px.  Short windows give the dock this
 /// much (the canvas keeps [`CANVAS_MIN_HEIGHT`]); tall ones a third or more.
-const DOCK_FOR_CHART: f32 = 395.0;
+/// (400 since the design-system type: its 14 / 12 px Atkinson sets the
+/// dock's chrome about 5 px taller than egui's default face did.)
+const DOCK_FOR_CHART: f32 = 400.0;
 /// The dock's share of the central height on a tall window.
 const DOCK_SHARE: f32 = 0.38;
 /// Width of a numeric column of the compact tables.

@@ -62,7 +62,7 @@ impl PaintCtx<'_> {
     /// The ramp colour of an element, or `None` when colouring is off.
     fn tint(&self, entity: ChannelEntity, id: &str) -> Option<Color32> {
         let c = self.colors?;
-        let rgb = color_for_value(c.value_of(entity, id), c.domain, c.signed);
+        let rgb = color_for_value(c.value_of(entity, id), c.domain, c.ramp());
         Some(Color32::from_rgb(rgb.0, rgb.1, rgb.2))
     }
     fn readout(&self, entity: ChannelEntity, id: &str) -> Option<&str> {

@@ -482,8 +482,13 @@ fn an_element_outside_the_pinned_range_takes_the_end_colour() {
         .set_color_domain_override(Some(ChannelField::Temperature), Some((lo, hi)));
     h.run_steps(2);
     let cd = canvas_colors(&h);
-    let (cold, hot) = ramp_end_colors(false);
-    let paint = |v: f64| color_for_value(Some(v), cd.domain, cd.signed);
+    let (cold, hot) = ramp_end_colors(cd.ramp());
+    assert_eq!(
+        cd.map,
+        openflume_app::state::colormap::ColorMap::Temperature,
+        "temperature draws with the diverging cold → warm map"
+    );
+    let paint = |v: f64| color_for_value(Some(v), cd.domain, cd.ramp());
     assert_eq!(
         paint(tank.min(ambient)),
         cold,

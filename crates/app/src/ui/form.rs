@@ -23,9 +23,11 @@ use egui::{Align, FontSelection, Id, Label, Layout, Margin, RichText, Ui, vec2};
 use crate::state::units::{
     QuantityKind, UnitPreferences, convert_from_si, convert_to_si, format_number,
 };
+use crate::ui::components;
 use crate::ui::icons::Icon;
 use crate::ui::inspector::widgets::text_commit;
 use crate::ui::theme;
+use crate::ui::tokens::size;
 
 /// Whether the form lays rows out as `label | control` (else stacked).
 pub fn is_wide(ui: &Ui) -> bool {
@@ -395,6 +397,8 @@ impl<'a> Row<'a> {
             let r = egui::ComboBox::from_id_salt(id)
                 .selected_text(shown)
                 .width(theme::FORM_CONTROL_WIDTH)
+                .truncate()
+                .icon(components::caret_icon)
                 .show_ui(ui, |ui| {
                     for (value, text) in options {
                         if ui.selectable_label(value == current, *text).clicked()
@@ -418,12 +422,9 @@ impl<'a> Row<'a> {
         let enabled = self.no_effect.is_none();
         self.show(ui, |ui, _| {
             let mut v = checked;
-            let text = if enabled {
-                RichText::new(text)
-            } else {
-                theme::form_label_inactive(text)
-            };
-            ui.checkbox(&mut v, text).changed().then_some(v)
+            components::checkbox_enabled(ui, &mut v, text, enabled && ui.is_enabled())
+                .changed()
+                .then_some(v)
         })
     }
 
@@ -548,6 +549,8 @@ pub fn number_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<O
         egui::TextEdit::singleline(&mut buf)
             .id(id)
             .desired_width(width)
+            .min_size(vec2(width, size::CONTROL_XS))
+            .vertical_align(Align::Center)
             .hint_text(n.placeholder),
     );
     let mut out = None;

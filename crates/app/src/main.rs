@@ -1,6 +1,7 @@
 //! Entry point.
 //!
-//! * native: `cargo run -p openflume-app [-- --example <slug>]`
+//! * native: `cargo run -p openflume-app [-- --example <slug>]`; `-- --specimen`
+//!   opens the design-system specimen instead of the editor
 //! * web: `trunk serve` / `trunk build --release` in `crates/app` (the same
 //!   `StudioApp` on a `<canvas>`, persistence in `localStorage`, `#example=<slug>`).
 
@@ -19,6 +20,13 @@ fn main() -> eframe::Result {
         viewport,
         ..Default::default()
     };
+    if std::env::args().any(|a| a == "--specimen") {
+        return eframe::run_native(
+            "OpenFLUME design system",
+            options,
+            Box::new(|_cc| Ok(Box::<openflume_app::ui::specimen::SpecimenApp>::default())),
+        );
+    }
     eframe::run_native(
         "OpenFLUME",
         options,

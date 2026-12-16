@@ -5,6 +5,7 @@ mod common;
 use common::decode;
 use openflume_app::state::channels::*;
 use openflume_app::state::color_data::*;
+use openflume_app::state::colormap::ColorMap;
 use openflume_app::state::solve::SolveOutput;
 use openflume_app::state::units::QuantityKind;
 use openflume_core::schema::NetworkConfig;
@@ -404,66 +405,81 @@ fn metadata_label_unit_and_sign() {
 
 // ── ramps and legend math ───────────────────────────────────────────────
 
+// The ramps are the design system's per-quantity colour maps
+// (`state::colormap`), not the TypeScript app's five-stop palette, so the
+// assertions name the map's samples instead of the TypeScript's literals.
+const MAG: Ramp = Ramp::new(ColorMap::Magnitude, false);
+const MAG_SIGNED: Ramp = Ramp::new(ColorMap::Magnitude, true);
+const TEMP: Ramp = Ramp::new(ColorMap::Temperature, false);
+
 #[test]
-fn unsigned_ramp_matches_the_five_stop_palette() {
+fn unsigned_ramp_samples_the_quantity_map_over_min_max() {
     assert_eq!(
-        color_for_value(Some(0.0), (0.0, 10.0), false).css(),
-        "rgb(25, 124, 180)"
+        color_for_value(Some(0.0), (0.0, 10.0), MAG),
+        ColorMap::Magnitude.sample(0.0)
     );
     assert_eq!(
-        color_for_value(Some(10.0), (0.0, 10.0), false).css(),
-        "rgb(215, 25, 28)"
+        color_for_value(Some(10.0), (0.0, 10.0), MAG),
+        ColorMap::Magnitude.sample(1.0)
     );
     assert_eq!(
-        color_for_value(Some(5.0), (0.0, 10.0), false).css(),
-        "rgb(255, 255, 191)"
+        color_for_value(Some(5.0), (0.0, 10.0), MAG),
+        ColorMap::Magnitude.sample(0.5)
     );
     assert_eq!(
-        color_for_value(Some(3.0), (3.0, 3.0), false).css(),
-        "rgb(255, 255, 191)"
+        color_for_value(Some(3.0), (3.0, 3.0), MAG),
+        ColorMap::Magnitude.sample(0.5)
     );
-    assert_eq!(color_for_value(None, (0.0, 1.0), false), RAMP_MUTED);
+    assert_eq!(color_for_value(None, (0.0, 1.0), MAG), RAMP_MUTED);
+    assert_eq!(color_for_value(Some(f64::NAN), (0.0, 1.0), MAG), RAMP_MUTED);
+    // temperature is the diverging cold → warm map: blue is cold
+    let (cold, warm) = ramp_end_colors(TEMP);
+    assert!(cold.2 > cold.0, "the cold end is blue: {cold:?}");
+    assert!(warm.0 > warm.2, "the warm end is red: {warm:?}");
+}
+
+#[test]
+fn each_quantity_has_its_map() {
     assert_eq!(
-        color_for_value(Some(f64::NAN), (0.0, 1.0), false),
-        RAMP_MUTED
+        ColorMap::for_field(ChannelField::Temperature),
+        ColorMap::Temperature
     );
+    assert_eq!(
+        ColorMap::for_field(ChannelField::Quality),
+        ColorMap::Quality
+    );
+    for f in [ChannelField::Pressure, ChannelField::Mdot, ChannelField::DP] {
+        assert_eq!(ColorMap::for_field(f), ColorMap::Magnitude, "{f:?}");
+    }
 }
 
 #[test]
 fn signed_ramp_anchors_at_zero() {
+    let at = |t| ColorMap::Magnitude.sample(t);
+    assert_eq!(color_for_value(Some(0.0), (-5.0, 5.0), MAG_SIGNED), at(0.5));
+    assert_eq!(color_for_value(Some(5.0), (-5.0, 5.0), MAG_SIGNED), at(1.0));
     assert_eq!(
-        color_for_value(Some(0.0), (-5.0, 5.0), true).css(),
-        "rgb(247, 247, 247)"
+        color_for_value(Some(-5.0), (-5.0, 5.0), MAG_SIGNED),
+        at(0.0)
     );
-    assert_eq!(
-        color_for_value(Some(5.0), (-5.0, 5.0), true).css(),
-        "rgb(224, 130, 20)"
-    );
-    assert_eq!(
-        color_for_value(Some(-5.0), (-5.0, 5.0), true).css(),
-        "rgb(22, 99, 140)"
-    );
-    assert_eq!(
-        color_for_value(Some(0.0), (-1.0, 3.0), true).css(),
-        "rgb(247, 247, 247)"
-    );
-    assert_eq!(
-        color_for_value(Some(3.0), (-1.0, 3.0), true).css(),
-        "rgb(224, 130, 20)"
-    );
+    assert_eq!(color_for_value(Some(0.0), (-1.0, 3.0), MAG_SIGNED), at(0.5));
+    assert_eq!(color_for_value(Some(3.0), (-1.0, 3.0), MAG_SIGNED), at(1.0));
 }
 
 #[test]
-fn gradient_stops_follow_ramp_polarity_and_end_colors_match_the_extremes() {
-    assert_eq!(ramp_gradient_stops(false)[0].1.css(), "rgb(25, 124, 180)");
+fn gradient_stops_are_the_map_and_end_colors_match_the_extremes() {
     assert_eq!(
-        ramp_gradient_stops(true).last().unwrap().1.css(),
-        "rgb(224, 130, 20)"
+        ramp_gradient_stops(MAG)[0].1,
+        ColorMap::Magnitude.sample(0.0)
     );
-    let (lo, hi) = ramp_end_colors(false);
-    assert_eq!(lo, color_for_value(Some(0.0), (0.0, 1.0), false));
-    assert_eq!(hi, color_for_value(Some(1.0), (0.0, 1.0), false));
-    assert_ne!(ramp_end_colors(false), ramp_end_colors(true));
+    assert_eq!(
+        ramp_gradient_stops(TEMP).last().unwrap().1,
+        ColorMap::Temperature.sample(1.0)
+    );
+    let (lo, hi) = ramp_end_colors(MAG);
+    assert_eq!(lo, color_for_value(Some(0.0), (0.0, 1.0), MAG));
+    assert_eq!(hi, color_for_value(Some(1.0), (0.0, 1.0), MAG));
+    assert_ne!(ramp_end_colors(MAG), ramp_end_colors(TEMP));
 }
 
 #[test]
@@ -492,16 +508,16 @@ fn slider_math() {
 fn fill_for_canvas_prefers_data_then_muted_then_base() {
     let base = Rgb(1, 2, 3);
     assert_eq!(
-        fill_for_canvas(None, Some(1.0), Some((0.0, 2.0)), false, base),
+        fill_for_canvas(None, Some(1.0), Some((0.0, 2.0)), MAG, base),
         base
     );
     assert_eq!(
-        fill_for_canvas(P, None, Some((0.0, 2.0)), false, base),
+        fill_for_canvas(P, None, Some((0.0, 2.0)), MAG, base),
         RAMP_MUTED
     );
     assert_eq!(
-        fill_for_canvas(P, Some(0.0), Some((0.0, 2.0)), false, base).css(),
-        "rgb(25, 124, 180)"
+        fill_for_canvas(P, Some(0.0), Some((0.0, 2.0)), MAG, base),
+        ColorMap::Magnitude.sample(0.0)
     );
 }
 
@@ -564,8 +580,10 @@ fn snapshots() {
 
 mod range_editor {
     use openflume_app::state::color_data::{
-        commit_legend_bound, nudge_slider_edge, ramp_color_at, ramp_end_colors, slider_fraction,
+        Ramp, commit_legend_bound, nudge_slider_edge, ramp_color_at, ramp_end_colors,
+        slider_fraction,
     };
+    use openflume_app::state::colormap::ColorMap;
 
     #[test]
     fn knob_positions_are_fractions_of_the_data_range_clamped() {
@@ -611,10 +629,13 @@ mod range_editor {
 
     #[test]
     fn the_track_gradient_ends_in_the_clamp_colours() {
-        for signed in [false, true] {
-            let (lo, hi) = ramp_end_colors(signed);
-            assert_eq!(ramp_color_at(signed, 0.0), lo);
-            assert_eq!(ramp_color_at(signed, 1.0), hi);
+        for map in ColorMap::ALL {
+            for signed in [false, true] {
+                let ramp = Ramp::new(map, signed);
+                let (lo, hi) = ramp_end_colors(ramp);
+                assert_eq!(ramp_color_at(ramp, 0.0), lo);
+                assert_eq!(ramp_color_at(ramp, 1.0), hi);
+            }
         }
     }
 }

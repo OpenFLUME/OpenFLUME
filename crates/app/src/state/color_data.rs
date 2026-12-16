@@ -18,6 +18,7 @@ use super::channels::{
     ChannelEntity, ChannelField, ChannelFieldInfo, ChannelId, channel_field_info, field_meta,
     list_channel_fields, resolve_channel_at,
 };
+use super::colormap::ColorMap;
 use super::solve::SolveOutput;
 use super::units::QuantityKind;
 
@@ -149,13 +150,20 @@ pub struct ColorData {
     /// Legend title; empty for "none".
     pub label: String,
     pub has_data: bool,
-    /// Signed quantities use the diverging ramp anchored at 0.
+    /// Signed quantities span a domain centred on 0 (see [`Ramp`]).
     pub signed: bool,
+    /// The quantity's colour map.
+    pub map: ColorMap,
     pub data_mode: DataMode,
     pub domain_is_override: bool,
 }
 
 impl ColorData {
+    /// The ramp this colouring draws with.
+    pub fn ramp(&self) -> Ramp {
+        Ramp::new(self.map, self.signed)
+    }
+
     pub fn value_of(&self, entity: ChannelEntity, id: &str) -> Option<f64> {
         match entity {
             ChannelEntity::Node => self.node_values.get(id),
@@ -176,61 +184,56 @@ impl Rgb {
     }
 }
 
-/// 5-stop perceptual ramp for unsigned quantities (cyan → pale → orange → red);
-/// the cold stop is the accent colour so colour-by pressure starts in the same
-/// family as the fluid network.
-const UNSIGNED_STOPS: [Rgb; 5] = [
-    Rgb(0x19, 0x7c, 0xb4),
-    Rgb(0x62, 0xc2, 0xd2),
-    Rgb(0xff, 0xff, 0xbf),
-    Rgb(0xfd, 0xae, 0x61),
-    Rgb(0xd7, 0x19, 0x1c),
-];
-/// Diverging cyan–white–orange ramp for signed quantities (anchored at 0).
-const SIGNED_LO: Rgb = Rgb(0x16, 0x63, 0x8c);
-const SIGNED_MID: Rgb = Rgb(0xf7, 0xf7, 0xf7);
-const SIGNED_HI: Rgb = Rgb(0xe0, 0x82, 0x14);
-
-pub const RAMP_MUTED: Rgb = Rgb(0x6b, 0x72, 0x80);
-
-/// JS `Math.round` (ties toward +∞).
-fn js_round(x: f64) -> f64 {
-    (x + 0.5).floor()
+/// The ramp a colour-by draws with: the quantity's colour map
+/// ([`ColorMap::for_field`]: magnitude, temperature or quality) and whether
+/// the quantity is signed.  Signed quantities keep a domain centred on zero
+/// (`[-m, +m]`, `m = max|domain|`), so zero sits mid-map and the sign reads
+/// as which half; the map itself is the quantity's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ramp {
+    pub map: ColorMap,
+    pub signed: bool,
 }
 
-fn lerp_stops(stops: &[Rgb], t: f64) -> Rgb {
-    let x = t.clamp(0.0, 1.0) * (stops.len() - 1) as f64;
-    let i = ((stops.len() - 2) as f64).min(x.floor()) as usize;
-    let f = x - i as f64;
-    let (a, b) = (stops[i], stops[i + 1]);
-    let ch = |a: u8, b: u8| js_round(f64::from(a) + (f64::from(b) - f64::from(a)) * f) as u8;
-    Rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
+impl Ramp {
+    pub const fn new(map: ColorMap, signed: bool) -> Self {
+        Ramp { map, signed }
+    }
+
+    /// The ramp of a colour-by field (`None`: the magnitude map).
+    pub fn for_field(field: ColorBy, signed: bool) -> Self {
+        Ramp::new(
+            field.map_or(ColorMap::Magnitude, ColorMap::for_field),
+            signed,
+        )
+    }
 }
 
-/// Map a value to a display colour.  Unsigned quantities use the 5-stop ramp
-/// over `[min, max]`; signed ones the diverging ramp over `[-m, +m]` with
-/// `m = max|domain|`.  Degenerate domains return the mid stop.
-pub fn color_for_value(value: Option<f64>, domain: (f64, f64), signed: bool) -> Rgb {
+/// No value for an element that should have one (Carbon gray 60, the
+/// `border-strong-01` step: visibly "not a map colour" on the canvas).
+pub const RAMP_MUTED: Rgb = Rgb(0x6f, 0x6f, 0x6f);
+
+/// Map a value to a display colour.  Unsigned quantities span `[min, max]`;
+/// signed ones `[-m, +m]` with `m = max|domain|`.  Out-of-range values keep
+/// the end colours; degenerate domains return the middle of the map.
+pub fn color_for_value(value: Option<f64>, domain: (f64, f64), ramp: Ramp) -> Rgb {
     let Some(v) = value.filter(|v| v.is_finite()) else {
         return RAMP_MUTED;
     };
     let (min, max) = domain;
-    if signed {
+    let t = if ramp.signed {
         let m = min.abs().max(max.abs());
         if m == 0.0 {
-            return SIGNED_MID;
-        }
-        let t = (v / m).clamp(-1.0, 1.0);
-        return if t >= 0.0 {
-            lerp_stops(&[SIGNED_MID, SIGNED_HI], t)
+            0.5
         } else {
-            lerp_stops(&[SIGNED_MID, SIGNED_LO], -t)
-        };
-    }
-    if min == max {
-        return lerp_stops(&UNSIGNED_STOPS, 0.5);
-    }
-    lerp_stops(&UNSIGNED_STOPS, ((v - min) / (max - min)).clamp(0.0, 1.0))
+            0.5 + 0.5 * (v / m).clamp(-1.0, 1.0)
+        }
+    } else if min == max {
+        0.5
+    } else {
+        ((v - min) / (max - min)).clamp(0.0, 1.0)
+    };
+    ramp.map.sample(t)
 }
 
 /// Fraction (0..1 along the track) → value within `bounds`, clamped.
@@ -287,37 +290,27 @@ pub fn commit_legend_bound(domain: (f64, f64), edge_is_min: bool, si: f64) -> Op
     (next.0 < next.1).then_some(next)
 }
 
-/// The legend ramp at fraction `t` (0..1) of its gradient: the colours
-/// [`ramp_gradient_stops`] lists, interpolated.
-pub fn ramp_color_at(signed: bool, t: f64) -> Rgb {
-    if signed {
-        lerp_stops(&[SIGNED_LO, SIGNED_MID, SIGNED_HI], t)
-    } else {
-        lerp_stops(&UNSIGNED_STOPS, t)
-    }
+/// The legend ramp at fraction `t` (0..1) of its gradient (clamped).
+pub fn ramp_color_at(ramp: Ramp, t: f64) -> Rgb {
+    ramp.map.sample(t)
 }
 
-/// The stops of the legend gradient: `(fraction, colour)`, matching
-/// [`color_for_value`].
-pub fn ramp_gradient_stops(signed: bool) -> Vec<(f64, Rgb)> {
-    if signed {
-        return vec![(0.0, SIGNED_LO), (0.5, SIGNED_MID), (1.0, SIGNED_HI)];
-    }
-    UNSIGNED_STOPS
+/// The stops of the legend gradient: `(fraction, colour)`, the map's own
+/// stops, matching [`color_for_value`].
+pub fn ramp_gradient_stops(ramp: Ramp) -> Vec<(f64, Rgb)> {
+    let stops = ramp.map.stops();
+    let n = (stops.len() - 1) as f64;
+    stops
         .iter()
         .enumerate()
-        .map(|(i, c)| (i as f64 / (UNSIGNED_STOPS.len() - 1) as f64, *c))
+        .map(|(i, c)| (i as f64 / n, *c))
         .collect()
 }
 
 /// The flat colours at the very ends of the ramp — what every out-of-domain value
 /// is clamped to.
-pub fn ramp_end_colors(signed: bool) -> (Rgb, Rgb) {
-    if signed {
-        (SIGNED_LO, SIGNED_HI)
-    } else {
-        (UNSIGNED_STOPS[0], UNSIGNED_STOPS[UNSIGNED_STOPS.len() - 1])
-    }
+pub fn ramp_end_colors(ramp: Ramp) -> (Rgb, Rgb) {
+    (ramp.map.sample(0.0), ramp.map.sample(1.0))
 }
 
 /// Element fill: data-driven when colouring is active and a value exists, muted
@@ -326,14 +319,14 @@ pub fn fill_for_canvas(
     color_by: ColorBy,
     value: Option<f64>,
     domain: Option<(f64, f64)>,
-    signed: bool,
+    ramp: Ramp,
     base: Rgb,
 ) -> Rgb {
     if color_by.is_none() {
         return base;
     }
     match (value, domain) {
-        (Some(v), Some(d)) => color_for_value(Some(v), d, signed),
+        (Some(v), Some(d)) => color_for_value(Some(v), d, ramp),
         _ => RAMP_MUTED,
     }
 }
@@ -433,6 +426,7 @@ fn finalize(
         label: info.as_ref().map_or("", |i| i.label).to_string(),
         has_data: !all.is_empty(),
         signed: info.as_ref().is_some_and(|i| i.signed),
+        map: color_by.map_or(ColorMap::Magnitude, ColorMap::for_field),
         data_mode: if all.is_empty() {
             DataMode::None
         } else {

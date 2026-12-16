@@ -7,6 +7,9 @@
 //! catalogue names), the shipped examples (notes, labels) and the fluid
 //! catalogue; the test scans them all.
 
+// Probes the font chain directly, below the type tokens.
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

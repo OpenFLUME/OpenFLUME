@@ -17,6 +17,7 @@
 use egui::{Align2, Color32, FontFamily, FontId, Response, RichText, Ui, WidgetInfo, WidgetType};
 
 use crate::ui::theme;
+use crate::ui::tokens;
 
 /// The subsetted Phosphor Regular font (see the module note).
 pub const FONT_BYTES: &[u8] = include_bytes!("../../assets/fonts/phosphor-subset.ttf");
@@ -272,7 +273,11 @@ pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
 /// A pressed / unpressed icon button (a tool mode, a visibility toggle).
 /// Returns the response; the caller flips its own state on `clicked()`.
 pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response {
-    let color = if on { theme::TEXT_1 } else { theme::TEXT_2 };
+    let color = if on {
+        tokens::color::TEXT_ON_HIGHLIGHT
+    } else {
+        theme::TEXT_2
+    };
     let mut b = egui::Button::new(
         RichText::new(icon.glyph())
             .font(icon_font(15.0))
@@ -283,9 +288,7 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
     // or "on" would only show as a slightly brighter glyph.
     .frame_when_inactive(on);
     if on {
-        b = b
-            .fill(theme::with_alpha(theme::ACCENT, 110))
-            .stroke(theme::stroke(1.0, theme::LINE_FOCUS));
+        b = b.fill(tokens::color::HIGHLIGHT).stroke(egui::Stroke::NONE);
     }
     let r = compact(ui, |ui| ui.add(b));
     relabel(&r, WidgetType::Button, accessible_label(tooltip), Some(on));

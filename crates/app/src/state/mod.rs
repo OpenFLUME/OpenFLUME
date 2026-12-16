@@ -13,6 +13,7 @@ pub mod channels;
 pub mod chart_export;
 pub mod chart_math;
 pub mod color_data;
+pub mod colormap;
 pub mod component_authoring;
 pub mod component_library;
 pub mod component_registry;

@@ -1,6 +1,9 @@
 //! The icon font: every named icon has a glyph in the embedded subset, and the
 //! subset stays small (the web build ships it in the wasm).
 
+// Probes the font chain directly, below the type tokens.
+#![allow(clippy::disallowed_methods)]
+
 use egui::FontId;
 use openflume_app::ui::icons::{FONT_BYTES, Icon};
 

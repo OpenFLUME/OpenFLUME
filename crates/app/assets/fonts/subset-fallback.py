@@ -6,8 +6,8 @@ UI font lacks (`theme::FALLBACK_FONTS`).
 
 The source is Noto Sans from google/fonts (`ofl/notosans`, SIL Open Font
 Licence 1.1, LICENSE-noto-sans.txt). The variable font is pinned to the
-Light weight and normal width, to sit beside egui's Ubuntu-Light, and
-subset to the Unicode blocks below. The blocks are whole ranges, not the
+Regular weight and normal width, to sit beside the primary face (Atkinson
+Hyperlegible Next Regular), and subset to the Unicode blocks below. The blocks are whole ranges, not the
 glyphs used today, so new labels with a modifier letter, accented Latin,
 super/subscript or math symbol keep rendering without a rebuild.
 `cargo test -p openflume-app --test glyph_coverage` fails when any shown
@@ -33,10 +33,10 @@ if len(sys.argv) != 2:
 here = os.path.dirname(os.path.abspath(__file__))
 out = os.path.join(here, "noto-sans-fallback.ttf")
 with tempfile.TemporaryDirectory() as tmp:
-    static = os.path.join(tmp, "light.ttf")
+    static = os.path.join(tmp, "regular.ttf")
     subprocess.check_call(
         [sys.executable, "-m", "fontTools.varLib.instancer", sys.argv[1],
-         "wght=300", "wdth=100", "--static", "-o", static]
+         "wght=400", "wdth=100", "--static", "-o", static]
     )
     subprocess.check_call(
         [sys.executable, "-m", "fontTools.subset", static,
