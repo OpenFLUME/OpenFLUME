@@ -281,3 +281,87 @@ fn repeated_names_carry_their_id_in_every_result_table() {
         "a unique name has no suffix"
     );
 }
+
+/// The visible part of the first node whose label starts with `prefix`.
+fn visible_of(h: &H, prefix: &str) -> (egui::Rect, egui::Rect) {
+    let visible = visible_rects(h);
+    let n = h
+        .get_all_by(|n| {
+            // Buttons carry a label, plain labels a value.
+            n.label()
+                .or(n.value())
+                .is_some_and(|l| l.starts_with(prefix))
+        })
+        .next()
+        .unwrap_or_else(|| panic!("{prefix:?}"));
+    let full = n.rect();
+    let r = visible
+        .get(&n.accesskit_node().id().0)
+        .map_or(full, |v| v.intersect(full));
+    (full, r)
+}
+
+/// The dock's tables keep their header row pinned while the rows scroll
+/// under it, in the same columns as before scrolling.
+#[test]
+fn the_dock_table_header_stays_pinned_and_aligned() {
+    for (w, ht) in SIZES {
+        let mut h = harness("lox-rp-1-thruster-combustor", w, ht);
+        h.state_mut().set_run_for_tests(true);
+        h.run_steps(6);
+        // A selection opens the inspector, which narrows the dock: select
+        // the first branch (no scroll) for the reference columns.
+        let first = h.state().store.config().branches[0].id.clone();
+        h.state_mut().store.set_selection(Selection::Branch(first));
+        h.run_steps(4);
+        let (before, _) = visible_of(&h, "Sort by Flow");
+        let last = h.state().store.config().branches.last().unwrap().id.clone();
+        h.state_mut().store.set_selection(Selection::Branch(last));
+        h.run_steps(4);
+        let (full, shown) = visible_of(&h, "Sort by Flow");
+        assert!(
+            shown.height() > 0.0 && shown.width() > 0.0,
+            "{w}: the header scrolled away ({full:?})"
+        );
+        assert_eq!(full.x_range(), before.x_range(), "{w}: same columns");
+    }
+}
+
+/// The Results tab's tables keep their header row pinned to the top of the
+/// page while their rows scroll under it, with the grid's columns.
+#[test]
+fn the_results_tab_table_header_stays_pinned_and_aligned() {
+    use openflume_app::state::workspace::AppTab;
+    for (w, ht) in SIZES {
+        let mut h = harness("lox-rp-1-thruster-combustor", w, ht);
+        h.state_mut().set_run_for_tests(true);
+        h.run_steps(6);
+        h.state_mut().store.set_active_tab(AppTab::Results);
+        h.run_steps(3);
+        let screen = h.ctx.content_rect();
+        let wheel = |h: &mut H, dy: f32| {
+            h.hover_at(screen.center());
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -dy),
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(6);
+        };
+        // Bring the "Result tables" disclosure on screen and open it.
+        let at = h.get_by_label_contains("Result tables").rect();
+        wheel(&mut h, at.top() - screen.center().y);
+        h.get_by_label_contains("Result tables").click();
+        h.run_steps(3);
+        let (before, _) = visible_of(&h, "Pressure (");
+        // Scroll on until the nodes table's header has passed the top.
+        wheel(&mut h, before.top() - screen.top() + 200.0);
+        let (full, shown) = visible_of(&h, "Pressure (");
+        assert!(
+            shown.height() > 0.0 && shown.width() > 0.0,
+            "{w}: the header scrolled away ({full:?} from {before:?})"
+        );
+        assert!(full.top() >= screen.top(), "{w}: on screen");
+        assert_eq!(full.x_range(), before.x_range(), "{w}: same columns");
+    }
+}

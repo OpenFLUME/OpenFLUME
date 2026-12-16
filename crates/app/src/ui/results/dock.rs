@@ -401,34 +401,9 @@ fn compact_table(
     };
     ui.label(RichText::new(t.title).strong());
     let font = egui::TextStyle::Small.resolve(ui.style());
-    // Header.
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(rect, 2.0, theme::BG_2);
-    for (k, &ci) in shown.iter().enumerate() {
-        let (x, w) = col_x(k);
-        let cell =
-            egui::Rect::from_min_size(rect.min + egui::vec2(x, 0.0), egui::vec2(w, ROW_HEIGHT));
-        let r = ui.interact(cell, Id::new(("dock-th", &t.name, ci)), Sense::click());
-        let arrow = match *sort {
-            Some((i, true)) if i == ci => " ▲",
-            Some((i, false)) if i == ci => " ▼",
-            _ => "",
-        };
-        let text = format!("{}{arrow}", t.columns[ci].header);
-        paint_cell(ui, cell, &text, k > 0, theme::TEXT_3, &font);
-        relabel(
-            &r,
-            egui::WidgetType::Button,
-            &format!("Sort by {}", t.columns[ci].header),
-            None,
-        );
-        if r.clicked() {
-            *sort = match *sort {
-                Some((i, true)) if i == ci => Some((ci, false)),
-                _ => Some((ci, true)),
-            };
-        }
-    }
+    // The header's place; it is drawn after the rows, pinned to the top of
+    // the dock's scroll area while its rows scroll under it.
+    let (header_slot, _) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::hover());
     let mut clicked = None;
     for ri in t.sorted_order(*sort) {
         let row = &t.rows[ri];
@@ -468,6 +443,39 @@ fn compact_table(
         );
         if r.clicked() {
             clicked = Some(sel);
+        }
+    }
+    let top = tables::pinned_top(
+        header_slot.top(),
+        ui.clip_rect().top(),
+        ui.min_rect().bottom(),
+        ROW_HEIGHT,
+    );
+    let rect = header_slot.translate(egui::vec2(0.0, top - header_slot.top()));
+    ui.painter().rect_filled(rect, 2.0, theme::BG_2);
+    for (k, &ci) in shown.iter().enumerate() {
+        let (x, w) = col_x(k);
+        let cell =
+            egui::Rect::from_min_size(rect.min + egui::vec2(x, 0.0), egui::vec2(w, ROW_HEIGHT));
+        let r = ui.interact(cell, Id::new(("dock-th", &t.name, ci)), Sense::click());
+        let arrow = match *sort {
+            Some((i, true)) if i == ci => " ▲",
+            Some((i, false)) if i == ci => " ▼",
+            _ => "",
+        };
+        let text = format!("{}{arrow}", t.columns[ci].header);
+        paint_cell(ui, cell, &text, k > 0, theme::TEXT_3, &font);
+        relabel(
+            &r,
+            egui::WidgetType::Button,
+            &format!("Sort by {}", t.columns[ci].header),
+            None,
+        );
+        if r.clicked() {
+            *sort = match *sort {
+                Some((i, true)) if i == ci => Some((ci, false)),
+                _ => Some((ci, true)),
+            };
         }
     }
     clicked

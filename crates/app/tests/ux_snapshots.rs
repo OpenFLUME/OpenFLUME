@@ -174,7 +174,7 @@ fn ux_view_tweaks() {
 /// The table views: the Model table (⋯ → Table view) and, for a steady
 /// run, the dock's tables with a selection far down the list, on a small, a
 /// long and a large example at both reference sizes.  Files are
-/// `table-<model|text|dock>-<case>-<size>.png` (the Text view is the
+/// `table-<model|text|dock|results>-<case>-<size>.png` (the Text view is the
 /// Model table's sibling dialog).
 #[test]
 fn ux_table_views() {
@@ -213,6 +213,33 @@ fn ux_table_views() {
                 h.state_mut().store.set_selection(Selection::Branch(b));
             }
             shot(&mut h, &dir, &format!("table-dock-{short}-{tag}"));
+            // The Results tab's tables, scrolled so the nodes table's
+            // header is pinned over its rows.
+            h.state_mut().store.set_selection(Selection::None);
+            h.state_mut().store.set_active_tab(AppTab::Results);
+            h.run_steps(3);
+            let screen = h.ctx.content_rect();
+            let wheel = |h: &mut H, dy: f32| {
+                h.hover_at(screen.center());
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -dy),
+                    modifiers: egui::Modifiers::NONE,
+                });
+                h.run_steps(6);
+            };
+            let at = h.get_by_label_contains("Result tables").rect();
+            wheel(&mut h, at.top() - screen.center().y);
+            h.get_by_label_contains("Result tables").click();
+            h.run_steps(3);
+            let header = h
+                .get_all_by(|n| n.value().is_some_and(|v| v.starts_with("Pressure (")))
+                .next()
+                .map(|n| n.rect());
+            if let Some(r) = header {
+                wheel(&mut h, r.top() - screen.top() + 240.0);
+            }
+            shot(&mut h, &dir, &format!("table-results-{short}-{tag}"));
         }
     }
 }
