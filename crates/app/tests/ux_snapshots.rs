@@ -174,7 +174,8 @@ fn ux_view_tweaks() {
 /// The table views: the Model table (⋯ → Table view) and, for a steady
 /// run, the dock's tables with a selection far down the list, on a small, a
 /// long and a large example at both reference sizes.  Files are
-/// `table-<model|dock>-<case>-<size>.png`.
+/// `table-<model|text|dock>-<case>-<size>.png` (the Text view is the
+/// Model table's sibling dialog).
 #[test]
 fn ux_table_views() {
     let Some(dir) = dir() else { return };
@@ -191,6 +192,10 @@ fn ux_table_views() {
             h.run_steps(3);
             h.get_by_label("Table view").click();
             shot(&mut h, &dir, &format!("table-model-{short}-{tag}"));
+            h.key_press(egui::Key::Escape);
+            h.run_steps(2);
+            h.state_mut().request_model_view_for_tests(true);
+            shot(&mut h, &dir, &format!("table-text-{short}-{tag}"));
             h.key_press(egui::Key::Escape);
             if short == "cryo" {
                 continue;

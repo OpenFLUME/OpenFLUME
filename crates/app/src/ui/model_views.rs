@@ -17,7 +17,7 @@ use crate::state::units::{QuantityKind, convert_from_si, format_number};
 use crate::ui::components::{self as c, ButtonKind};
 use crate::ui::icons::{Icon, icon_button, icon_text_button, icon_text_button_kind};
 use crate::ui::theme;
-use crate::ui::tokens::space;
+use crate::ui::tokens::{size, space};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelView {
@@ -41,6 +41,8 @@ pub struct TableState {
 }
 
 const LINE_HEIGHT: f32 = 16.0;
+/// The tallest the Text view's "Text problems" list grows before it scrolls.
+const DIAGNOSTICS_HEIGHT: f32 = 120.0;
 
 /// Show the active model view; returns false when it was closed.
 pub fn show(
@@ -159,9 +161,17 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
         }
     }
 
-    let mut scroll = egui::ScrollArea::vertical()
+    // As the Model table: both ways, and held at `height` past the dialog's
+    // 400 px first frame; the "Text problems" list below takes its share.
+    let height = if store.text_diagnostics().is_empty() {
+        height
+    } else {
+        height - DIAGNOSTICS_HEIGHT - size::CONTROL_SM
+    };
+    let mut scroll = egui::ScrollArea::both()
         .id_salt("model-text-scroll")
         .max_height(height)
+        .min_scrolled_height(height)
         .auto_shrink([false, false]);
     if let Some(y) = st.pending_scroll.take() {
         scroll = scroll.vertical_scroll_offset(y);
@@ -210,7 +220,7 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
         c::section_header(ui, "Text problems");
         egui::ScrollArea::vertical()
             .id_salt("text-diags")
-            .max_height(120.0)
+            .max_height(DIAGNOSTICS_HEIGHT)
             .show(ui, |ui| {
                 for d in store.text_diagnostics() {
                     let sev = if d.severity == ParseErrorSeverity::Error {

@@ -172,3 +172,38 @@ fn the_dock_table_scrolls_to_the_canvas_selection() {
         );
     }
 }
+
+/// The Text view, the Model table's sibling dialog, uses most of the window
+/// too (it was held at egui's 400 px first-frame area), and still fits when
+/// the "Text problems" list shows under it.
+#[test]
+fn the_text_view_uses_the_window_height_and_fits_with_problems() {
+    for slug in ["three-pipe-junction", "lox-rp-1-thruster-combustor"] {
+        for (w, ht) in SIZES {
+            let mut h = harness(slug, w, ht);
+            h.state_mut().request_model_view_for_tests(true);
+            h.run_steps(4);
+            let screen = h.ctx.content_rect();
+            let area = |h: &H| {
+                h.ctx
+                    .memory(|m| m.area_rect(egui::Id::new("model-view-dialog")))
+                    .expect("the dialog's area")
+            };
+            let a = area(&h);
+            assert!(screen.contains_rect(a), "{slug} {w}: {a:?} overflows");
+            assert!(
+                a.height() > 0.6 * screen.height(),
+                "{slug} {w}: text view only {} px tall",
+                a.height()
+            );
+            h.state_mut().store.set_model_text("this is not a model");
+            h.run_steps(4);
+            assert!(!h.state().store.text_diagnostics().is_empty());
+            let a = area(&h);
+            assert!(
+                screen.contains_rect(a),
+                "{slug} {w}: with problems {a:?} overflows {screen:?}"
+            );
+        }
+    }
+}
