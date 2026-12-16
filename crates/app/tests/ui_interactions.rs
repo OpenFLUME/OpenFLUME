@@ -459,3 +459,82 @@ fn the_canvas_view_options_stay_open_while_toggling_and_close_outside() {
         "closed by Escape"
     );
 }
+
+// ── formula autocomplete ───────────────────────────────────────────────
+
+mod formula_popup {
+    use super::*;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT;
+    use openflume_app::state::selection::Selection;
+    use openflume_core::schema::{BranchComponent, Param};
+
+    const EXPR: &str = "pipe('b1').diameter * 2";
+
+    fn field_with_typed(suffix: &str) -> Harness<'static, StudioApp> {
+        let mut s = store();
+        s.update_branch("b1", |b| {
+            if let BranchComponent::Pipe { length, .. } = &mut b.component {
+                *length = Param::Expr { expr: EXPR.into() };
+            }
+        });
+        s.set_selection(Selection::Branch("b1".into()));
+        let mut h = harness(StudioApp::with_store(Box::new(TestPlatform::default()), s));
+        h.run_steps(4);
+        h.query_all_by_role(Role::TextInput)
+            .find(|n| n.value().as_deref() == Some(EXPR))
+            .expect("the length field")
+            .click();
+        h.run_steps(3);
+        h.key_press(Key::End);
+        h.run_steps(1);
+        h.event(egui::Event::Text(suffix.into()));
+        h.run_steps(3);
+        h
+    }
+
+    fn field_text(h: &Harness<'static, StudioApp>) -> String {
+        h.query_all_by_role(Role::TextInput)
+            .find_map(|n| n.value().filter(|v| v.starts_with(EXPR)))
+            .expect("the field")
+    }
+
+    fn model_length(h: &Harness<'static, StudioApp>) -> String {
+        match &h.state().store.config().branches[0].component {
+            BranchComponent::Pipe {
+                length: Param::Expr { expr },
+                ..
+            } => expr.clone(),
+            other => panic!("not a formula: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn clicking_a_suggestion_inserts_it_like_tab_and_commits_nothing() {
+        // Tab accepts the first suggestion: the reference result.
+        let mut by_tab = field_with_typed(" + pip");
+        by_tab.key_press(Key::Tab);
+        by_tab.run_steps(3);
+        let want = field_text(&by_tab);
+        assert_ne!(want, format!("{EXPR} + pip"), "Tab completed something");
+
+        let mut h = field_with_typed(" + pip");
+        let row = h
+            .get_all_by_label("pipe  ")
+            .find(|n| n.accesskit_node().role() != Role::TextInput)
+            .expect("the suggestion row")
+            .rect()
+            .center();
+        click_at(&mut h, row);
+        assert_eq!(field_text(&h), want, "the click inserted the suggestion");
+        assert_eq!(
+            model_length(&h),
+            EXPR,
+            "the half-typed text was not committed to the model"
+        );
+        assert!(h.ctx.wants_keyboard_input(), "the field keeps focus");
+        // a click away still commits what is in the field
+        click_at(&mut h, pos2(700.0, 650.0));
+        assert!(!h.ctx.wants_keyboard_input());
+    }
+}
