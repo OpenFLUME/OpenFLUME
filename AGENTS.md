@@ -59,6 +59,14 @@ OpenFLUME's value is its verification record. Every change must keep it valid.
   be clean.
 - Errors are typed (`thiserror`); library code does not panic on user input.
   Panics are reserved for violated internal invariants.
+- Text that reaches the app from outside (clipboard, files) is untrusted: look
+  keys up with `get`, never index a map with it.
+- `openflume-heos` and `openflume-cli` warn on `clippy::must_use_candidate`:
+  a pure public function carries `#[must_use]`.
+- Dependencies shared by several crates are declared once in
+  `[workspace.dependencies]`. `deny.toml` (licences, advisories, sources) and
+  `cargo machete --with-metadata` are checked by `.github/workflows/hygiene.yml`,
+  together with a build on the workspace `rust-version`.
 - Persisted model types use `serde` with camelCase field names; the `.fn` text
   format and JSON field names are the user-facing contract documented in
   `docs/user-manual.md` §3.
