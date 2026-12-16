@@ -247,13 +247,13 @@ pub mod color {
     }
 }
 
-/// Type styles: Carbon's productive set in IBM Plex Sans and Plex Mono,
-/// Carbon's own typeface.  Four sizes in all (12, 13, 16, 20 px), nothing
-/// below 12.  OpenFLUME sets the 14 px Carbon styles (body, heading-01,
-/// code-02) at 13 px: Plex's x-height is 0.516 em, so 13 px Plex (6.7 px)
-/// sets as large as the 13 px Inter / SF / Segoe UI of the IDEs the editor is
-/// calibrated against (6.6–7.1 px), where 14 px (7.2 px) read a size too big
-/// beside the 12 px labels (see the spec).
+/// Type styles: Carbon's productive set, drawn in the platform's UI font
+/// (SF Pro, Segoe UI, the fontconfig match; the bundled Inter on the web;
+/// `ui::fonts`).  Four sizes in all (12, 13, 16, 20 px), nothing below 12.
+/// The 14 px Carbon styles (body, heading-01, code-02) are set at 13 px,
+/// the macOS and Windows UI body size and the IDEs' (see the spec).  No
+/// letter spacing: Carbon's tracking was for Plex, and the system faces
+/// are spaced for their sizes (SF Pro's Text optical size).
 pub mod font {
     use super::{FontFamily, FontId, RichText};
 
@@ -301,10 +301,16 @@ pub mod font {
         }
 
         /// The height of one line of this style in egui (the font's own
-        /// ascent + descent: 1.3 em for Plex), which the control heights
-        /// centre.
+        /// ascent − descent + line gap: 1.21 em for the bundled Inter), which
+        /// the control heights centre.
         pub fn row_height(&self) -> f32 {
-            self.size * super::size::FONT_ROW_EM
+            self.row_height_em(super::size::FONT_ROW_EM)
+        }
+
+        /// [`Self::row_height`] for a face whose line box is `line_em` em
+        /// (the system font's, measured when it is loaded).
+        pub fn row_height_em(&self, line_em: f32) -> f32 {
+            self.size * line_em
         }
     }
 
@@ -316,7 +322,7 @@ pub mod font {
         line_height: 16.0,
         weight: Weight::Regular,
         mono: false,
-        letter_spacing: 0.32,
+        letter_spacing: 0.0,
     };
     /// Helper and error text under a field (`helper-text-01`), in
     /// `TEXT_HELPER` / `TEXT_ERROR`.
@@ -334,7 +340,7 @@ pub mod font {
         line_height: 18.0,
         weight: Weight::Regular,
         mono: false,
-        letter_spacing: 0.16,
+        letter_spacing: 0.0,
     };
     /// Tool-window titles, section headers, emphasised body
     /// (`heading-compact-01`).
@@ -365,9 +371,10 @@ pub mod font {
         letter_spacing: 0.0,
     };
     /// Code, formulas, the model text and identifiers (`code-02`, at 13 px
-    /// like [`BODY`]).  Not for numbers: Plex Sans's figures are already
-    /// tabular, and Plex Mono's zero is dotted, which reads as a symbol in an
-    /// engineering UI, so values and columns use the proportional styles.
+    /// like [`BODY`]).  Not for numbers: the sans faces' figures are made
+    /// tabular when they are loaded (`ui::fonts`), and the system mono faces
+    /// slash their zero (SF Mono, Menlo, Consolas), which reads as Ø beside
+    /// engineering units, so values and columns use the proportional styles.
     pub const MONO: TypeStyle = TypeStyle {
         name: "mono",
         carbon: "code-02",
@@ -461,8 +468,9 @@ pub mod size {
     pub const ICON: f32 = 16.0;
     /// The box of a checkbox / radio and the select chevron's cell.
     pub const INDICATOR: f32 = 14.0;
-    /// IBM Plex's line box (hhea ascent 1025 + descent 275 per 1000 em).
-    pub const FONT_ROW_EM: f32 = 1.3;
+    /// The bundled Inter's line box (ascender 1984 + descender 494 per
+    /// 2048 em); a system face reports its own (`ui::fonts::line_em`).
+    pub const FONT_ROW_EM: f32 = crate::ui::fonts::BUNDLED_LINE_EM;
     /// The tallest a select's or menu's list grows before it scrolls.
     pub const MENU_MAX_HEIGHT: f32 = 320.0;
     /// A readable form column on wide windows.

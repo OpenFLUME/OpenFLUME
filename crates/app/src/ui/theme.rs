@@ -243,87 +243,13 @@ pub fn section_header(ui: &mut Ui, title: &str) {
     super::components::section_header(ui, title);
 }
 
-/// Fallback faces, in order, for characters the primary face (IBM Plex) and
-/// the icon font lack (`ˣ`, `⋯` and other math operators; Greek in the Mono
-/// face).  Every chain is the primary face, the icon font,
-/// these, then egui's bundled faces (Hack, Ubuntu, emoji), so a fallback never
-/// replaces a glyph the primary face has; switching the primary face (or
-/// adding a script) is a matter of this list.  `tests/glyph_coverage.rs`
-/// fails when any character the UI shows has no glyph in the chain.
-///
-/// `noto-sans-fallback`: Noto Sans Regular (SIL OFL 1.1,
-/// `assets/fonts/LICENSE-noto-sans.txt`), subset to whole Unicode blocks by
-/// `assets/fonts/subset-fallback.py`, at the primary face's regular weight.
-pub const FALLBACK_FONTS: &[(&str, &[u8])] = &[(
-    "noto-sans-fallback",
-    include_bytes!("../../assets/fonts/noto-sans-fallback.ttf"),
-)];
+pub use super::fonts::FALLBACK_FONTS;
 
-/// egui's bundled faces, last: Hack for the geometric shapes (▲ ● ▾) Noto
-/// Sans lacks, then Ubuntu and the emoji faces.
-const EGUI_FALLBACKS: [&str; 4] = [
-    "Hack",
-    "Ubuntu-Light",
-    "NotoEmoji-Regular",
-    "emoji-icon-font",
-];
-
-const PLEX_SANS_REGULAR: &str = "plex-sans-regular";
-const PLEX_SANS_SEMIBOLD: &str = "plex-sans-semibold";
-const PLEX_MONO_REGULAR: &str = "plex-mono-regular";
-
-/// The primary faces: IBM Plex Sans and Mono, the unmodified release files
-/// (SIL OFL 1.1, Reserved Font Name "Plex", `assets/fonts/LICENSE-plex.txt`;
-/// fetched and pinned by `assets/fonts/fetch-fonts.py`).
-pub const FONT_FILES: [(&str, &[u8]); 3] = [
-    (
-        PLEX_SANS_REGULAR,
-        include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"),
-    ),
-    (
-        PLEX_SANS_SEMIBOLD,
-        include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
-    ),
-    (
-        PLEX_MONO_REGULAR,
-        include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf"),
-    ),
-];
-
-/// The font definitions: IBM Plex Sans (regular and semibold families) and
-/// Plex Mono, each followed by the icon font, [`FALLBACK_FONTS`] and egui's
-/// faces.
+/// The font definitions in use: the system's UI faces when the native app
+/// asked for them (`fonts::use_system_fonts`), the bundled Inter otherwise
+/// (see `ui::fonts`).
 pub fn font_definitions() -> egui::FontDefinitions {
-    let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        super::icons::FONT_NAME.to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(super::icons::FONT_BYTES)),
-    );
-    for (name, bytes) in FONT_FILES.iter().chain(FALLBACK_FONTS) {
-        fonts.font_data.insert(
-            (*name).to_owned(),
-            std::sync::Arc::new(egui::FontData::from_static(bytes)),
-        );
-    }
-    let chain = |primary: &str| {
-        [primary, super::icons::FONT_NAME]
-            .into_iter()
-            .chain(FALLBACK_FONTS.iter().map(|(n, _)| *n))
-            .chain(EGUI_FALLBACKS)
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    fonts
-        .families
-        .insert(FontFamily::Proportional, chain(PLEX_SANS_REGULAR));
-    fonts.families.insert(
-        FontFamily::Name(font::FAMILY_SEMIBOLD.into()),
-        chain(PLEX_SANS_SEMIBOLD),
-    );
-    fonts
-        .families
-        .insert(FontFamily::Monospace, chain(PLEX_MONO_REGULAR));
-    fonts
+    super::fonts::definitions(super::fonts::system())
 }
 
 fn font_id(style: &font::TypeStyle) -> FontId {
@@ -400,13 +326,12 @@ pub fn style(base: &egui::Style) -> egui::Style {
     // A one-line control is `CONTROL_XS` tall: the padding brings a text row
     // to just under it and `interact_size` (which buttons and combo boxes
     // both take as their minimum height) makes up the rest.  egui lays a
-    // text row on whole pixels (13 px Plex: 16.9 → 17) and a button's frame
-    // margin is whole pixels too, so the padding rounds down (3 px), never
-    // up to a 25 px button.
-    sp.button_padding = egui::vec2(
-        space::S03,
-        ((size::CONTROL_XS - font::BODY.row_height().ceil()) / 2.0).floor(),
-    );
+    // text row on whole pixels (13 px Inter: 15.7 → 16; SF Pro 15.3 → 16;
+    // Segoe UI 17.3 → 18) and a button's frame margin is whole pixels too,
+    // so the padding is computed from the face in use and rounds down
+    // (4 px, 3 px for Segoe), never up to a 25 px button.
+    let row = font::BODY.row_height_em(super::fonts::line_em(super::fonts::system()));
+    sp.button_padding = egui::vec2(space::S03, ((size::CONTROL_XS - row.ceil()) / 2.0).floor());
     sp.interact_size = egui::vec2(space::S08, size::CONTROL_XS);
     sp.icon_width = size::INDICATOR;
     sp.icon_width_inner = space::S03;

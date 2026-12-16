@@ -349,6 +349,7 @@ pub const ABOUT_CREDITS: &[&str] = &[
     "OpenFLUME is free software under the MIT licence.",
     "Fluid properties: pure-Rust port of CoolProp's HEOS (MIT, Bell et al.).",
     "Icons: Phosphor Icons (MIT).",
+    "Text: your system's UI font; on the web, Inter and Noto Sans (SIL OFL 1.1).",
     "Combustion tables: generated with NASA CEA.",
 ];
 

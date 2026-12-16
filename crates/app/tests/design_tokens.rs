@@ -415,17 +415,31 @@ fn a_stock_button_and_combo_box_are_exactly_control_xs_tall() {
 // ── fonts ───────────────────────────────────────────────────────────────
 
 #[test]
-fn plex_leads_every_chain_with_the_icon_font_and_fallbacks_after_it() {
+fn the_bundled_face_leads_after_the_icon_font_with_fallbacks_after_it() {
+    // No system font asked for (tests, headless renders): the icon font,
+    // then Inter (Hack for code), the Noto symbols, egui's faces.
     let defs = openflume_app::ui::theme::font_definitions();
-    for fam in [
-        egui::FontFamily::Proportional,
-        egui::FontFamily::Monospace,
-        egui::FontFamily::Name(font::FAMILY_SEMIBOLD.into()),
+    for (fam, primary) in [
+        (egui::FontFamily::Proportional, "inter-regular"),
+        (
+            egui::FontFamily::Name(font::FAMILY_SEMIBOLD.into()),
+            "inter-semibold",
+        ),
+        (egui::FontFamily::Monospace, "Hack"),
     ] {
         let chain = &defs.families[&fam];
-        assert!(chain[0].starts_with("plex-"), "{fam:?}: {chain:?}");
-        assert_eq!(chain[1], openflume_app::ui::icons::FONT_NAME);
-        assert!(chain.iter().any(|n| n == "noto-sans-fallback"));
+        let at = |n: &str| chain.iter().position(|c| c == n);
+        assert_eq!(
+            chain[0],
+            if primary == "Hack" {
+                "Hack"
+            } else {
+                openflume_app::ui::icons::FONT_NAME
+            },
+            "{fam:?}: {chain:?}"
+        );
+        assert!(at(primary).is_some(), "{fam:?} has {primary}");
+        assert!(at("noto-sans-fallback") > at(primary), "{fam:?}: {chain:?}");
         assert!(
             chain.iter().any(|n| n == "Hack"),
             "the symbol fallback stays"
@@ -434,6 +448,12 @@ fn plex_leads_every_chain_with_the_icon_font_and_fallbacks_after_it() {
             assert!(defs.font_data.contains_key(n), "{n} is loaded");
         }
     }
+    // The bundled line box is what the control heights were sized with.
+    let face =
+        owned_ttf_parser::Face::parse(openflume_app::ui::fonts::BUNDLED_REGULAR.1, 0).unwrap();
+    let em = f32::from(face.ascender() - face.descender() + face.line_gap())
+        / f32::from(face.units_per_em());
+    assert!((em - size::FONT_ROW_EM).abs() < 1e-6, "{em}");
 }
 
 #[test]
@@ -454,10 +474,10 @@ fn the_ui_symbols_have_glyphs_in_every_style() {
     }
 }
 
-/// Plex Sans's default figures are tabular (IBM Plex 3.006: every digit
-/// advances 600 / 1000 em), so numbers in columns line up in every style
-/// without OpenType `tnum`, which egui cannot select.  If a font update
-/// made them proportional, aligned numbers would need the Mono face again.
+/// The bundled Inter's digits map to its tabular figures (`tnum` baked in
+/// by `assets/fonts/fetch-fonts.py`; the system faces get the same at load,
+/// `tests/system_fonts.rs`), so numbers in columns line up in every style
+/// without OpenType shaping, which egui does not do.
 #[test]
 fn the_digits_are_tabular_in_every_style() {
     let ctx = egui::Context::default();
