@@ -79,6 +79,9 @@ Designed around the most common path: open or draw a network, run it, read press
 - **Shortcuts**: B, N, S, A and T place parts; P, V and O arm a component; `/` searches parts; F fits the view; Ctrl/Cmd+Enter runs. None fire while typing.
 - **Next step.** Fluid and Mode chips and a next-step pill sit above the canvas, and an empty canvas offers an example, a template or three steps to start.
 - The canvas tools no longer overlap the tab strip at the minimum window size.
+- Canvas labels declutter: on dense networks, names and readouts that would overlap are skipped by priority (selected and hovered first, then boundaries and tanks), and selected and hovered elements always show their full labels.
+- One status rule: the toolbar pill follows the canvas header's next step and then shows the run outcome; Run on an empty model opens Parts, and a refused run says why.
+- The results dock opens tall enough for a readable chart on short windows, and the canvas refits when it opens unless you have moved the view.
 
 ### Fixed (editor, since the first 0.5.0 review)
 
