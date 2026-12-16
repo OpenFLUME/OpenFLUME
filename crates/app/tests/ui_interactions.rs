@@ -321,3 +321,70 @@ fn a_pointer_resting_on_a_results_chart_does_not_repaint_continuously() {
     h.hover_at(on_chart + egui::vec2(60.0, 0.0));
     assert!(h.try_run().is_ok());
 }
+
+// ── keys behind dialogs and while typing ───────────────────────────────
+
+#[test]
+fn delete_and_undo_do_not_reach_the_canvas_behind_a_dialog() {
+    use openflume_app::state::selection::Selection;
+    let mut h = harness(app_for("three-pipe-junction"));
+    h.run_steps(3);
+    let id = h.state().store.config().nodes[0].id.clone();
+    h.state_mut().store.set_selection(Selection::Node(id));
+    h.run_steps(2);
+    let nodes = h.state().store.config().nodes.len();
+    h.get_by_label("About OpenFLUME").click();
+    h.run_steps(3);
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    h.key_press(Key::Backspace);
+    h.run_steps(2);
+    assert_eq!(
+        h.state().store.config().nodes.len(),
+        nodes,
+        "Delete behind the About dialog must not delete the selection"
+    );
+    let undo = h.state().store.can_undo();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!(h.state().store.can_undo(), undo, "no undo behind a dialog");
+    // closed, the same key acts again (the guard is the dialog, not the key)
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    assert_eq!(h.state().store.config().nodes.len(), nodes - 1);
+}
+
+#[test]
+fn the_chart_arrow_keys_do_not_fire_while_typing_in_a_field() {
+    use openflume_app::state::workspace::AppTab;
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(2);
+    h.get_by_label("Run").click();
+    h.run_steps(4);
+    h.state_mut().seed_plot_for_tests();
+    h.state_mut().store.set_time_index(Some(10));
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(4);
+    let reset = h.get_by_label("Reset zoom").rect();
+    let on_chart = pos2(reset.center().x, reset.bottom() + 120.0);
+    // the probe is real: over the chart, ArrowRight steps the cursor
+    h.hover_at(on_chart);
+    h.run_steps(2);
+    h.key_press(Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!(h.state().store.results().time_index, Some(11));
+    // typing in the network name with the pointer resting on the chart
+    h.ctx
+        .memory_mut(|m| m.request_focus(egui::Id::new("network-name")));
+    h.run_steps(2);
+    assert!(h.ctx.wants_keyboard_input(), "the name field has focus");
+    h.key_press(Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!(
+        h.state().store.results().time_index,
+        Some(11),
+        "the arrow key moved the text caret, not the time cursor"
+    );
+}

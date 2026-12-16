@@ -639,7 +639,7 @@ pub fn show(
     }
 
     // Keyboard (never while a text field has focus).
-    if !ui.ctx().wants_keyboard_input() {
+    if crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
         let (delete, escape) = ui.input(|i| {
             (
                 i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
@@ -823,7 +823,7 @@ pub fn show(
 
     // Copy / cut / paste through the system clipboard.
     let events = ui.input(|i| i.events.clone());
-    if !ui.ctx().wants_keyboard_input() {
+    if crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
         for ev in events {
             match ev {
                 egui::Event::Copy | egui::Event::Cut => {

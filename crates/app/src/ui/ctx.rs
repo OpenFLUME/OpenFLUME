@@ -13,3 +13,12 @@ pub struct FieldCtx<'a> {
     pub prefs: &'a UnitPreferences,
     pub catalog: &'a FormulaCatalog,
 }
+
+/// Whether a bare-key or document shortcut (Delete, Escape on the canvas,
+/// Ctrl/Cmd+Z, the chart's arrow keys…) may act: not while a text field has
+/// keyboard focus, and not while a modal dialog or the command palette is
+/// open, because the canvas and the shell read keys before the dialogs are
+/// drawn and would act on the document hidden behind them.
+pub fn shortcuts_allowed(ctx: &egui::Context) -> bool {
+    !ctx.wants_keyboard_input() && ctx.memory(|m| m.top_modal_layer().is_none())
+}

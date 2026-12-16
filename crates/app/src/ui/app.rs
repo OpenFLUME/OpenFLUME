@@ -609,8 +609,8 @@ impl StudioApp {
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Backslash)) {
             self.outline_open = !self.outline_open;
         }
-        // Everything below is ignored while typing in a field.
-        if ctx.wants_keyboard_input() {
+        // Everything below is ignored while typing in a field or in a dialog.
+        if !crate::ui::ctx::shortcuts_allowed(ctx) {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {

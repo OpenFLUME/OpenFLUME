@@ -727,7 +727,7 @@ pub fn plots(
         if click_x.is_some() {
             out.clicked_x = click_x;
         }
-        if resp.response.hovered() {
+        if resp.response.hovered() && crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
             let keys = ui.input(|i| {
                 [
                     (egui::Key::ArrowLeft, CursorMove::Left),
