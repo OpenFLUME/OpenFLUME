@@ -446,6 +446,21 @@ fn edge_mid(
     Some(v.to_screen(rect.min, a + (b - a) * 0.5))
 }
 
+/// The display name of a connection's current type ("Pipe", "Radiation").
+fn edge_type_label(store: &Store, id: &str, conductor: bool) -> Option<String> {
+    if conductor {
+        store
+            .config()
+            .conductors
+            .iter()
+            .flatten()
+            .find(|c| c.id == id)
+            .map(|c| conductor_label(c.spec.kind()).to_string())
+    } else {
+        branch_tool_of(store, id).map(|t| branch_tool_label(store, &t))
+    }
+}
+
 /// The chip over a fresh (or re-opened) connection and its type list.
 fn type_chip(
     ui: &mut Ui,
@@ -488,18 +503,7 @@ fn type_chip(
         st.type_chip = Some(chip);
         return;
     }
-    let current_label = if chip.conductor {
-        store
-            .config()
-            .conductors
-            .iter()
-            .flatten()
-            .find(|c| c.id == chip.edge)
-            .map(|c| conductor_label(c.spec.kind()).to_string())
-    } else {
-        branch_tool_of(store, &chip.edge).map(|t| branch_tool_label(store, &t))
-    };
-    let Some(current_label) = current_label else {
+    let Some(current_label) = edge_type_label(store, &chip.edge, chip.conductor) else {
         st.type_chip = None;
         return;
     };
@@ -1093,8 +1097,10 @@ fn selection_bar_top(bounds: Rect, rect: Rect, prefer_below: bool) -> f32 {
     )
 }
 
-/// A small bar just above the selection: Duplicate, Delete and an overflow
-/// with Repeat, Split and Create subnetwork.  Kept inside the canvas.
+/// A small bar just above the selection: for one connection its type
+/// ("Pipe ▾", which opens the type chip's list), then Duplicate, Delete and
+/// an overflow with Repeat, Split and Create subnetwork.  Kept inside the
+/// canvas.
 fn selection_menu(
     ui: &mut Ui,
     store: &mut Store,
@@ -1120,6 +1126,16 @@ fn selection_menu(
     // Above the selection, or below it when there is no room; a fresh
     // connection's type chip sits above its run, so the bar goes below it.
     let chip = st.type_chip.is_some();
+    let single_edge = match store.selection() {
+        Selection::Branch(id) if store.canvas_selection().is_empty() => Some((id.clone(), false)),
+        Selection::Conductor(id) if store.canvas_selection().is_empty() => Some((id.clone(), true)),
+        _ => None,
+    };
+    let chip_shown = st
+        .type_chip
+        .as_ref()
+        .zip(single_edge.as_ref())
+        .is_some_and(|(c, (id, _))| &c.edge == id);
     let anchor = egui::pos2(
         bounds.center().x.clamp(
             rect.left() + 60.0,
@@ -1136,6 +1152,34 @@ fn selection_menu(
             Frame::popup(ui.style()).inner_margin(2.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
+                    // One connection: its type leads the bar.  The list is the
+                    // type chip's (short list first, then all), so the chip
+                    // opens over the run; while a chip already shows for this
+                    // connection it is the control and the bar leaves it out.
+                    if let Some((id, conductor)) = single_edge
+                        && !chip_shown
+                        && let Some(label) = edge_type_label(store, &id, conductor)
+                    {
+                        let r = ui.add(
+                            egui::Button::new(
+                                RichText::new(format!("{label}  {}", Icon::CaretDown.glyph()))
+                                    .size(12.0),
+                            )
+                            .frame_when_inactive(false),
+                        );
+                        relabel(
+                            &r,
+                            WidgetType::Button,
+                            &format!("Change type: {label}"),
+                            None,
+                        );
+                        if r.on_hover_text("Change type (keeps its endpoints)")
+                            .clicked()
+                        {
+                            st.type_chip = Some(TypeChip::new(&id, conductor, true));
+                        }
+                        ui.separator();
+                    }
                     if icon_button(ui, Icon::Duplicate, "Duplicate (Ctrl/Cmd+D)").clicked() {
                         store.duplicate_selection();
                     }

@@ -146,6 +146,12 @@ fn ux_view_tweaks() {
         .store
         .choose_color_by(Some(ChannelField::Temperature));
     h.run_steps(3);
+    // the selection bar of a branch, led by its type
+    let b = h.state().store.config().branches[0].id.clone();
+    h.state_mut().store.set_selection(Selection::Branch(b));
+    shot(&mut h, &dir, "tweaks-change-type");
+    h.state_mut().store.set_selection(Selection::None);
+    h.run_steps(3);
     h.get_by_label("Colour range").click();
     shot(&mut h, &dir, "tweaks-range-slider-auto");
     // a pinned sub-range part-way through the run

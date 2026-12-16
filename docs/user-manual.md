@@ -2788,8 +2788,10 @@ changes the type in place, keeping the endpoints, the label and the parameters
 the two types share, as one undo step. The chosen type becomes the one the next
 port drag creates. For a conductor the chip lists the tie kinds the two
 endpoints allow. The chip fades out once you select something else. To change a
-type later, right-click the connection and choose **Change type…**,
-double-click it, or use **Component Type** in the property panel.
+type later, click the connection and use the type button that leads the bar
+above it (for example **Orifice ▾**), which opens the same list; or
+right-click it and choose **Change type…**, double-click it, or use
+**Component Type** in the property panel.
 
 **Click, then click.** Arm a component (click it in **Parts**, or press **P**,
 **V** or **O** for a pipe, valve or orifice), then click a source node and click
@@ -2826,7 +2828,8 @@ through when exactly one does.
 a converged run its solved values head the panel (section 6.5). A drag on empty
 canvas draws a selection box around the nodes it touches. Shift-click toggles an
 element in or out of the selection and Shift-drag adds a box to it; clicking
-empty canvas clears it. A small bar just above the selection offers
+empty canvas clears it. A small bar just above the selection offers, for a
+single connection, its type (**Pipe ▾**: change it in place), then
 **Duplicate** and **Delete**, and **More selection actions** holds **Repeat…**
 (chain the selected unit into N series instances — section 3.13), **Split…**
 (divide a selected pipe or heated pipe into N equal series segments — section

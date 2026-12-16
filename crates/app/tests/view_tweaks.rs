@@ -468,3 +468,60 @@ fn an_element_outside_the_pinned_range_takes_the_end_colour() {
     );
     assert_eq!(paint(tank.max(ambient)), hot, "above the maximum: red end");
 }
+
+// ── 5. Change type on the selection bar ─────────────────────────────────
+
+fn branch_type(h: &H, id: &str) -> String {
+    h.state()
+        .store
+        .config()
+        .branches
+        .iter()
+        .find(|b| b.id == id)
+        .map(|b| b.component.type_name().to_string())
+        .expect("branch")
+}
+
+#[test]
+fn a_selected_branch_changes_type_from_the_selection_bar_in_one_undo_step() {
+    use openflume_app::state::selection::Selection;
+    let mut h = ready("tank-blowdown");
+    let id = h.state().store.config().branches[0].id.clone();
+    assert_eq!(branch_type(&h, &id), "orifice");
+    // a plain selection (a click), not the context menu
+    h.state_mut()
+        .store
+        .set_selection(Selection::Branch(id.clone()));
+    h.run_steps(3);
+    let bar = h.get_by_label("Change type: Orifice").rect();
+    let dup = h.get_by_label("Duplicate").rect();
+    assert!(bar.center().x < dup.center().x, "it leads the bar");
+    h.get_by_label("Change type: Orifice").click();
+    h.run_steps(3);
+    // the type chip's short list, with its search and "All … components"
+    assert!(h.query_by_label_contains("components…").is_some());
+    let depth = h.state().store.undo_depth();
+    h.get_by_label("Pipe").click();
+    h.run_steps(3);
+    assert_eq!(branch_type(&h, &id), "pipe");
+    assert_eq!(h.state().store.undo_depth(), depth + 1, "one undo step");
+    assert_eq!(
+        h.state().store.selection(),
+        &Selection::Branch(id.clone()),
+        "still selected"
+    );
+    h.state_mut().store.undo();
+    h.run_steps(2);
+    assert_eq!(branch_type(&h, &id), "orifice");
+}
+
+#[test]
+fn change_type_is_only_offered_for_one_connection() {
+    use openflume_app::state::selection::Selection;
+    let mut h = ready("tank-blowdown");
+    let node = h.state().store.config().nodes[0].id.clone();
+    h.state_mut().store.set_selection(Selection::Node(node));
+    h.run_steps(3);
+    h.get_by_label("Duplicate");
+    assert!(h.query_by_label_contains("Change type").is_none());
+}
