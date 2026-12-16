@@ -14,7 +14,8 @@ What it does (see docs/dev/design-system.md):
   logo's chroma or the sRGB gamut edge, whichever is lower.  The logo itself
   lands on step 60 (its lightness matches Carbon gray 60), which is the step
   Carbon uses for `button-primary`, so it is kept exactly;
-* WCAG 2.x contrast of every accent step on the Carbon g100 / g90 surfaces;
+* WCAG 2.x contrast of every accent step on the four surface levels (Apple's
+  dark-mode backgrounds, `tokens::color::SURFACES`);
 * the colour maps, resampled to 33 stops from their published data:
   viridis and magma (matplotlib `_cm_listed.py`, CC0, van der Walt & Smith),
   Moreland's smooth cool-warm (computed in Msh space from the paper's
@@ -50,8 +51,11 @@ GRAY = {
     10: "#f4f4f4", 20: "#e0e0e0", 30: "#c6c6c6", 40: "#a8a8a8", 50: "#8d8d8d",
     60: "#6f6f6f", 70: "#525252", 80: "#393939", 90: "#262626", 100: "#161616",
 }
-# Surfaces the accent must work on (g100 background, layer 01/02; g90 layer 01).
-SURFACES = {"background": "#161616", "layer-01": "#262626", "layer-02": "#393939"}
+# The surface levels the accent must work on: iOS dark systemBackground,
+# secondarySystemBackground, tertiarySystemBackground and its elevated form.
+SURFACES = {
+    "background": "#000000", "layer-01": "#1c1c1e", "layer-02": "#2c2c2e", "layer-03": "#3a3a3c",
+}
 # Carbon charts 1.27.28 `$dark-theme-colors` '14' palette, in order.
 CATEGORICAL = [
     ("purple-60", "#8a3ffc"), ("cyan-40", "#33b1ff"), ("teal-60", "#007d79"),
@@ -322,7 +326,7 @@ def main() -> None:
         Ls = [oklab(c)[0] for c in stops]
         mono = all(b > a for a, b in zip(Ls, Ls[1:]))
         print(f"\n{name}: OKLab L {Ls[0]:.3f} → {Ls[-1]:.3f}, monotonic={mono}, "
-              f"low end vs canvas {contrast(stops[0], hex_rgb('#161616')):.2f}:1")
+              f"low end vs canvas {contrast(stops[0], hex_rgb(SURFACES['background'])):.2f}:1")
         for kind in KINDS:
             sim = [simulate(c, kind) for c in stops]
             d = min(dist(a, b) for a, b in zip(sim, sim[1:]))
