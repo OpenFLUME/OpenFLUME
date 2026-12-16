@@ -65,6 +65,21 @@ OpenFLUME is rewritten in Rust. The physics, tolerances, iteration limits and fa
 - **Editor**: PNG chart export is not ported (charts export SVG and CSV), and the chart box-zoom is a secondary-button drag. The Sweep tab is ported (linear ranges and option lists, CSV and JSON export; [user manual §6.9](docs/user-manual.md#_6-9-parameter-sweeps)). The companion server `scripts/serve.ts` is replaced by `openflume serve`.
 - `npm` scripts, Vite, Vitest, Playwright, ESLint and Prettier are gone from the code base; the documentation site (`site/`) is the only remaining Node project.
 
+### Editor redesign (canvas and results)
+
+Designed around the most common path: open or draw a network, run it, read pressure, flow and temperature on the network or over time.
+
+- **Results on the canvas.** Run stays on the Model tab, colours the network by pressure and opens a results dock under the canvas: compact node and branch tables for a steady run, a plot for a transient one. The dock opens on every Run unless you collapsed it in this session. Colour chips (Pressure, Temperature, Mass flow, ΔP, Quality when two-phase) switch the colouring in one click.
+- **Quantity views replace the plot tabs**: Pressure, Temperature, Mass flow, Quality (two-phase only), Profile along path and Custom. A quantity view picks its series by a stated rule: tanks and driven boundaries first, then about five stations evenly spaced along long chains, at most six series. Older plots open as Custom views.
+- **One time control.** The scrubber, with play and pause, lives in the dock and drives the canvas colouring, the labels and the plot cursor.
+- **Plot from the canvas.** Selecting an element previews its series dashed on the plot; Keep pins it and × removes it. The plot toolbar is gestures plus Fit and a ⋯ menu (compare runs, SVG and CSV export, plot options).
+- **Parts panel.** A searchable, grouped Parts panel (a tab beside the Outline) replaces the 17-button canvas rail. Drag a part onto the canvas, or click it and then the canvas. View toggles sit in a small cluster at the bottom left.
+- **No canvas modes.** Dragging on empty canvas draws a selection box (Shift adds); scroll, Space-drag or middle-drag pans; pinch or Ctrl/Cmd+scroll zooms. A plain mouse wheel now pans (it zoomed before). A click selects and shows the element's results at the top of the inspector.
+- **Connecting by dragging.** Dragging from a node's port connects with the last-used component type (Pipe at first), with no chooser; dropping on empty canvas adds a node too, in one undo step. A "Pipe ▾" chip on the new branch changes the type.
+- **Shortcuts**: B, N, S, A and T place parts; P, V and O arm a component; `/` searches parts; F fits the view; Ctrl/Cmd+Enter runs. None fire while typing.
+- **Next step.** Fluid and Mode chips and a next-step pill sit above the canvas, and an empty canvas offers an example, a template or three steps to start.
+- The canvas tools no longer overlap the tab strip at the minimum window size.
+
 ### Fixed (editor, since the first 0.5.0 review)
 
 - The command palette closes on a click outside, on Escape, when the window loses focus and after running a command; the dismissing click no longer reaches the widget underneath.
