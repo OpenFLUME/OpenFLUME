@@ -61,6 +61,7 @@ pub mod schedule_parse;
 pub mod selection;
 pub mod selection_inspect;
 pub mod settings_json;
+pub mod setup_summary;
 pub mod solid_property_ui;
 pub mod solve;
 pub mod solver_runner;
