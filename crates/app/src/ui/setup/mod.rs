@@ -8,13 +8,15 @@ mod solver;
 mod species;
 mod units;
 
-use egui::{RichText, Ui};
+use egui::Ui;
 
 use crate::state::store::Store;
 use crate::state::workspace::SETTINGS_TABS;
+use crate::ui::components;
 use crate::ui::form::{self, Number};
 use crate::ui::inspector::widgets;
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 /// A labelled Setup number, in the inspector's label-above layout, with
 /// the form commit rules ([`form::number_input`]): a rejected entry is not
@@ -45,29 +47,27 @@ pub(crate) fn number_cell(
 pub fn show(ui: &mut Ui, store: &mut Store) {
     theme::tab_page(ui, "setup", Some(theme::FORM_MAX_WIDTH), |ui| {
         ui.horizontal_wrapped(|ui| {
-            for t in SETTINGS_TABS {
-                let selected = store.view.settings_tab == t.id;
-                if ui
-                    .selectable_label(selected, t.label)
-                    .on_hover_text(t.title)
-                    .clicked()
-                {
-                    store.set_settings_tab(t.id);
-                }
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let mut tab = store.view.settings_tab;
+            let options: Vec<_> = SETTINGS_TABS
+                .iter()
+                .map(|t| (t.id, None, t.label))
+                .collect();
+            if components::tabs(ui, &mut tab, &options).is_some() {
+                store.set_settings_tab(tab);
             }
         });
-        ui.add_space(theme::SPACE_SM);
-        ui.separator();
-        ui.add_space(theme::SPACE_SM);
         if let Some(v) = store.active_variant() {
-            ui.label(
-                RichText::new(format!(
-                    "Editing variant {v}: setup edits are recorded in its patch."
-                ))
-                .small()
-                .color(theme::INFO),
+            form::gap(ui, space::S05);
+            components::inline_notification(
+                ui,
+                components::NotificationKind::Info,
+                &format!("Editing variant {v}"),
+                Some("Setup edits are recorded in its patch."),
+                None,
             );
         }
+        form::gap(ui, space::S05);
         match store.view.settings_tab {
             crate::state::workspace::SettingsTab::Solver => solver::show(ui, store),
             crate::state::workspace::SettingsTab::Physics => physics::show(ui, store),

@@ -27,7 +27,7 @@ use crate::ui::components;
 use crate::ui::icons::Icon;
 use crate::ui::inspector::widgets::text_commit;
 use crate::ui::theme;
-use crate::ui::tokens::size;
+use crate::ui::tokens::{color, radius, size, space, stroke};
 
 /// Whether the form lays rows out as `label | control` (else stacked).
 pub fn is_wide(ui: &Ui) -> bool {
@@ -57,12 +57,10 @@ pub fn callout<R>(ui: &mut Ui, tone: Tone, add: impl FnOnce(&mut Ui) -> R) -> R 
         Tone::Suggest => theme::FORM_SUGGEST_ACCENT,
     };
     let m = theme::FORM_CALLOUT_MARGIN;
-    let width = ui
-        .available_width()
-        .min(theme::FORM_LABEL_WIDTH + theme::FORM_HELP_MAX_WIDTH + 60.0);
+    let width = ui.available_width().min(row_width());
     let shown = egui::Frame::new()
         .fill(theme::with_alpha(color, theme::FORM_CALLOUT_TINT_ALPHA))
-        .corner_radius(egui::CornerRadius::same(theme::FORM_CALLOUT_RADIUS))
+        .corner_radius(radius::SURFACE)
         .inner_margin(Margin::same(m))
         .show(ui, |ui| {
             ui.set_width(width - 2.0 * f32::from(m));
@@ -71,7 +69,10 @@ pub fn callout<R>(ui: &mut Ui, tone: Tone, add: impl FnOnce(&mut Ui) -> R) -> R 
         });
     let r = shown.response.rect;
     ui.painter().rect_filled(
-        egui::Rect::from_min_max(r.left_top(), egui::pos2(r.left() + 3.0, r.bottom())),
+        egui::Rect::from_min_max(
+            r.left_top(),
+            egui::pos2(r.left() + stroke::NOTIFICATION_BAR, r.bottom()),
+        ),
         egui::CornerRadius {
             nw: theme::FORM_CALLOUT_RADIUS,
             sw: theme::FORM_CALLOUT_RADIUS,
@@ -81,6 +82,68 @@ pub fn callout<R>(ui: &mut Ui, tone: Tone, add: impl FnOnce(&mut Ui) -> R) -> R 
         color,
     );
     shown.inner
+}
+
+/// The width of a wide row: the label column plus a help line.  Callouts
+/// and tables span it, so the page has one right edge.
+pub fn row_width() -> f32 {
+    theme::FORM_LABEL_WIDTH + theme::FORM_HELP_MAX_WIDTH
+}
+
+/// One suggestion of [`suggestions`]: the setting's label, the suggested
+/// value and the rule's reason.
+pub struct Suggestion<'a> {
+    pub label: &'a str,
+    pub value: &'a str,
+    pub reason: &'a str,
+}
+
+/// The "Suggested for this model" callout: each suggestion as
+/// `Label → value` with its reason, and one action that applies them all.
+/// Returns true when the action was clicked.  Draws nothing for an empty
+/// list (the advisor never nags).
+pub fn suggestions(ui: &mut Ui, items: &[Suggestion<'_>], action: &str) -> bool {
+    if items.is_empty() {
+        return false;
+    }
+    gap(ui, theme::FORM_GAP_ROW);
+    callout(ui, Tone::Suggest, |ui| {
+        ui.label(theme::form_callout_title("Suggested for this model"));
+        for s in items {
+            gap(ui, theme::FORM_GAP_HELP);
+            let mut job = LayoutJob::default();
+            for rich in [
+                theme::form_label(s.label).color(color::TEXT_PRIMARY),
+                theme::form_caption("  →  "),
+                theme::form_label(s.value).color(color::TEXT_PRIMARY),
+            ] {
+                rich.append_to(&mut job, ui.style(), FontSelection::Default, Align::Center);
+            }
+            ui.label(job);
+            wrapped(ui, theme::form_help(s.reason));
+        }
+        gap(ui, theme::FORM_GAP_ROW);
+        components::button(
+            ui,
+            components::ButtonKind::Secondary,
+            components::ControlSize::Xs,
+            Some(Icon::Check),
+            action,
+        )
+        .clicked()
+    })
+}
+
+/// A "No effect now" line in the control column, for a group of rows that
+/// share one reason (each row then uses [`Row::inactive`]).
+pub fn inactive_note(ui: &mut Ui, reason: &str) {
+    aligned(ui, |ui| {
+        wrapped(
+            ui,
+            theme::form_help(&Icon::Info.with(&format!("No effect now: {reason}"))),
+        )
+    });
+    gap(ui, theme::FORM_GAP_ROW);
 }
 
 /// A page summary: the current configuration in one bold line and its
@@ -164,7 +227,7 @@ pub fn advanced<R>(
 /// A sub-heading inside a section (one correlation of the closure group,
 /// one reaction): label-sized, bright, with an optional note.
 pub fn subheading(ui: &mut Ui, title: &str, note: Option<&str>) {
-    gap(ui, theme::FORM_GAP_SECTION);
+    gap(ui, space::S05);
     ui.label(theme::form_label(title).strong());
     if let Some(n) = note {
         wrapped(ui, theme::form_help(n));
@@ -265,6 +328,7 @@ pub struct Row<'a> {
     error: Option<String>,
     unit: Option<String>,
     help_indent: f32,
+    inactive: bool,
 }
 
 impl<'a> Row<'a> {
@@ -276,7 +340,19 @@ impl<'a> Row<'a> {
             error: None,
             unit: None,
             help_indent: 0.0,
+            inactive: false,
         }
+    }
+
+    /// Disabled with a dimmed label but no reason of its own: the reason
+    /// is shared by its group ([`inactive_note`]).
+    pub fn inactive(mut self, inactive: bool) -> Self {
+        self.inactive = inactive;
+        self
+    }
+
+    fn enabled(&self) -> bool {
+        self.no_effect.is_none() && !self.inactive
     }
 
     /// Help under the control.
@@ -302,7 +378,7 @@ impl<'a> Row<'a> {
     /// Draw the row around a custom control.  `add` receives the label's id
     /// (for `Response::labelled_by`) when there is a label.
     pub fn show<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui, Option<Id>) -> R) -> R {
-        let enabled = self.no_effect.is_none();
+        let enabled = self.enabled();
         let label_text = if enabled {
             theme::form_label(self.label)
         } else {
@@ -350,7 +426,7 @@ impl<'a> Row<'a> {
         label_id: Option<Id>,
         add: impl FnOnce(&mut Ui, Option<Id>) -> R,
     ) -> R {
-        let enabled = self.no_effect.is_none();
+        let enabled = self.enabled();
         ui.spacing_mut().item_spacing.y = theme::FORM_GAP_HELP;
         let out = ui
             .add_enabled_ui(enabled, |ui| {
@@ -419,7 +495,7 @@ impl<'a> Row<'a> {
     /// row's own label (often empty) names the group in the label column.
     pub fn checkbox(mut self, ui: &mut Ui, text: &str, checked: bool) -> Option<bool> {
         self.help_indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
-        let enabled = self.no_effect.is_none();
+        let enabled = self.enabled();
         self.show(ui, |ui, _| {
             let mut v = checked;
             components::checkbox_enabled(ui, &mut v, text, enabled && ui.is_enabled())
@@ -603,7 +679,7 @@ fn label_top_pad(ui: &Ui) -> f32 {
 }
 
 fn help_line(ui: &mut Ui, indent: f32, text: RichText) {
-    let w = (ui.available_width() - indent).min(theme::FORM_HELP_MAX_WIDTH);
+    let w = (ui.available_width() - indent).min(theme::FORM_HELP_MAX_WIDTH - indent);
     ui.horizontal_top(|ui| {
         if indent > 0.0 {
             ui.add_space(indent);

@@ -273,7 +273,10 @@ fn ux_setup_pages() {
             Box::new(|| example("extension-cryo-tank-vent-control-transient")),
         ),
     ];
-    for (name, tab, make) in &cases {
+    // `OPENFLUME_UX_ONLY=physics` renders only the cases whose name starts
+    // with it (a quicker loop while editing one page).
+    let only = std::env::var("OPENFLUME_UX_ONLY").unwrap_or_default();
+    for (name, tab, make) in cases.iter().filter(|c| c.0.starts_with(only.as_str())) {
         for (w, hgt, tag) in SIZES.into_iter().chain([(760.0, 520.0, "small")]) {
             let mut store = make();
             store.set_active_tab(AppTab::Config);
