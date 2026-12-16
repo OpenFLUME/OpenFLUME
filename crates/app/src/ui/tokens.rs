@@ -645,6 +645,12 @@ pub mod plot {
     /// A boundary reference: 1 px, dashed on whole pixels.
     pub const REFERENCE_DASH: f32 = 4.0;
     pub const REFERENCE_GAP: f32 = 3.0;
+    /// Dashed lines: the preview and the first overlaid run, then dotted,
+    /// short and long dashes for the next runs (gaps 0.62 of a dash).
+    pub const DASH: f32 = 10.0;
+    pub const DASH_SHORT: f32 = 4.0;
+    pub const DASH_LONG: f32 = 18.0;
+    pub const DOT_SPACING: f32 = 5.0;
     /// The fewest points between two x ticks (and so grid lines); wider
     /// labels push them further apart (`state::chart_math::axis_ticks`).
     pub const X_TICK_MIN_SPACING: f32 = 64.0;

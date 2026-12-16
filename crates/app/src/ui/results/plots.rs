@@ -1022,39 +1022,65 @@ fn overflow_menu(
     );
 }
 
-/// The runs on this plot: the displayed run, the pinned baseline, the compared
-/// runs (each removable), and the popover that picks more.
+/// The runs on this plot, each with the line it is drawn in: the displayed
+/// run solid, the pinned baseline and the compared runs each in its own
+/// dash (`plot_view::overlay_pattern`), a compared run with its ×.
 fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
+    use crate::state::plot_view::overlay_pattern;
+    use crate::ui::tokens::{color, font, size, space};
     let (plot, inp, compar, view) = (fr.plot, fr.inp, fr.compar, fr.view);
+    let run_key = |ui: &mut Ui, pattern: Option<u8>, name: &str, tip: &str| {
+        let (rect, r) = ui.allocate_exact_size(
+            egui::vec2(size::ICON + space::S02, size::CONTROL_XS),
+            Sense::hover(),
+        );
+        let sw = egui::Rect::from_center_size(rect.center(), egui::vec2(rect.width(), space::S03));
+        chart::swatch_pattern(ui, sw, color::TEXT_SECONDARY, pattern, false);
+        r.on_hover_text(tip);
+        ui.label(theme::text(&font::LABEL, name, color::TEXT_PRIMARY))
+            .on_hover_text(tip);
+    };
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-        ui.label(RichText::new("Runs").small().color(theme::TEXT_3));
+        ui.label(theme::text(&font::LABEL, "Runs", color::TEXT_SECONDARY));
         if let Some(n) = inp.primary_run_name {
-            super::widgets::pill(ui, n, theme::ACCENT_HOVER).on_hover_text("The displayed run");
+            run_key(ui, None, n, "The displayed run: solid lines");
         }
+        let mut k = 0;
         if let Some(b) = inp.baseline {
-            super::widgets::pill(ui, &Icon::Pin.with(&b.name), theme::INFO)
-                .on_hover_text("Pinned baseline, overlaid dashed on every plot");
+            run_key(
+                ui,
+                Some(overlay_pattern(k)),
+                &Icon::Pin.with(&b.name),
+                "The pinned baseline, overlaid on every plot",
+            );
+            k += 1;
         }
         for id in &plot.compare_run_ids {
             let Some(run) = compar.iter().find(|r| &r.id == id) else {
                 continue;
             };
-            super::widgets::pill(ui, &run.name, theme::INFO).on_hover_text("Compared run (dashed)");
+            run_key(
+                ui,
+                Some(overlay_pattern(k)),
+                &run.name,
+                "A compared run: its lines take this dash",
+            );
+            k += 1;
             if icon_button_small(ui, Icon::Close, &format!("Stop comparing {}", run.name)).clicked()
             {
                 commit(store, toggle_compare_run(plot, id), fr);
             }
         }
         if !view.empty_overlays.is_empty() {
-            ui.label(
-                RichText::new(format!(
+            ui.label(theme::text(
+                &font::LABEL,
+                format!(
                     "{} has nothing to draw on this axis.",
                     view.empty_overlays.join(", ")
-                ))
-                .small()
-                .color(theme::WARN),
-            );
+                ),
+                color::SUPPORT_WARNING,
+            ));
         }
     });
 }

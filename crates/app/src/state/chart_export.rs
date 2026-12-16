@@ -14,6 +14,9 @@ pub struct ChartSeries {
     /// Display colour `#rrggbb`.
     pub color: String,
     pub dashed: bool,
+    /// The dash of a dashed line: 0 or 1 dashed, 2 dotted, 3 short
+    /// dashes, 4 long dashes (`plot_view::overlay_pattern`).
+    pub pattern: u8,
     /// Stairs rather than a line.
     pub step: bool,
     /// Display-unit values (NaN where the series has no point).
@@ -245,7 +248,12 @@ pub fn chart_svg(
                 "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.6\"{}/>\n",
                 ser.color,
                 if ser.dashed {
-                    " stroke-dasharray=\"6 4\" opacity=\"0.75\""
+                    match ser.pattern {
+                        2 => " stroke-dasharray=\"1.6 4\" stroke-linecap=\"round\"",
+                        3 => " stroke-dasharray=\"4 2.5\"",
+                        4 => " stroke-dasharray=\"18 11\"",
+                        _ => " stroke-dasharray=\"10 6\"",
+                    }
                 } else {
                     ""
                 }

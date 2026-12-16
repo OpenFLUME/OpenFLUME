@@ -101,6 +101,13 @@ struct Overlay<'a> {
     _run: &'a ComparableRun<'a>,
 }
 
+/// The line pattern of the `k`-th overlaid run (the baseline first): a
+/// different dash for each, so compared runs of one element (one colour)
+/// stay apart.  1 dashed, 2 dotted, 3 short dashes, 4 long dashes.
+pub fn overlay_pattern(k: usize) -> u8 {
+    (k % 4) as u8 + 1
+}
+
 /// What an empty view says (its empty state holds the Add series action).
 pub const EMPTY_VIEW: &str = "No series on this view yet: add channels to plot them.";
 
@@ -242,12 +249,24 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
             color_inputs.push((s.id.clone(), None));
         }
     }
+    // A time series on a run comparison is named by its element (the y
+    // axis names the quantity) and its run.
+    let element_label = |id: &str| -> Option<&str> {
+        (plot.x_axis == PlotXAxis::Time)
+            .then(|| drawn.iter().find(|d| d.key == id))
+            .flatten()
+            .map(|d| d.element_label.as_str())
+    };
     let mut groups_raw: Vec<RawGroup> = Vec::new();
     for axis in &data.axes {
         let mut series: Vec<(ChartSeriesDraft, Vec<f64>)> = Vec::new();
         for s in &axis.series {
             let label = if !overlays.is_empty() && inp.primary_run_name.is_some() {
-                format!("{} · {}", s.label, inp.primary_run_name.unwrap_or(""))
+                format!(
+                    "{} · {}",
+                    element_label(&s.id).unwrap_or(&s.label),
+                    inp.primary_run_name.unwrap_or("")
+                )
             } else {
                 s.label.clone()
             };
@@ -261,23 +280,30 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
                     label,
                     step: s.step,
                     dashed: false,
+                    pattern: 0,
                     mirrors: None,
                     locate,
                 },
                 s.values.clone(),
             ));
         }
-        for o in &overlays {
+        for (k, o) in overlays.iter().enumerate() {
             let Some(group) = o.data.axes.iter().find(|a| a.quantity == axis.quantity) else {
                 continue;
             };
-            for s in &group.series {
+            // A constant boundary is a reference in every run: no overlay.
+            for s in group
+                .series
+                .iter()
+                .filter(|s| !(plot.x_axis == PlotXAxis::Time && inp.references.contains(&s.id)))
+            {
                 series.push((
                     ChartSeriesDraft {
                         id: format!("{}:{}", o.key, s.id),
-                        label: format!("{} · {}", s.label, o.name),
+                        label: format!("{} · {}", element_label(&s.id).unwrap_or(&s.label), o.name),
                         step: s.step,
                         dashed: true,
+                        pattern: overlay_pattern(k),
                         mirrors: Some(s.id.clone()),
                         locate: None,
                     },
@@ -334,6 +360,7 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
                         id: d.id,
                         label: d.label,
                         dashed: d.dashed,
+                        pattern: d.pattern,
                         step: d.step,
                         values: v.iter().map(|x| scale.convert(*x)).collect(),
                         locate: d.locate,
@@ -375,6 +402,7 @@ struct ChartSeriesDraft {
     label: String,
     step: bool,
     dashed: bool,
+    pattern: u8,
     mirrors: Option<String>,
     locate: Option<Selection>,
 }
@@ -423,6 +451,12 @@ pub fn decorate_view_series(view: &mut PlotView, d: &SeriesDecor<'_>) {
     if !chart.x_is_time {
         return;
     }
+    // With runs compared, a primary keeps its run's name ("Tank · Run 3").
+    let compared = chart.groups.iter().any(|g| {
+        g.series
+            .iter()
+            .any(|s| s.id.starts_with("run:") || s.id.starts_with("baseline:"))
+    });
     for g in &mut chart.groups {
         for s in &mut g.series {
             let element = d
@@ -432,6 +466,7 @@ pub fn decorate_view_series(view: &mut PlotView, d: &SeriesDecor<'_>) {
                 .map(|c| c.element_label.clone());
             if d.element_labels
                 && let Some(e) = &element
+                && !compared
             {
                 s.label = e.clone();
             }

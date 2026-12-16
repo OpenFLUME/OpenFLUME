@@ -441,3 +441,50 @@ fn the_results_tab_never_runs_off_a_small_window() {
     let plot = chart(&h).plot_rects()[0];
     assert!(plot.right() <= 760.0, "{plot:?}");
 }
+
+// ── compared runs ───────────────────────────────────────────────────────
+
+#[test]
+fn compared_runs_each_take_their_own_dash_and_name() {
+    use openflume_core::schema::Param;
+    let mut h = solved("tank-blowdown", 1440.0, 900.0);
+    for p0 in [400_000.0, 300_000.0] {
+        h.state_mut().store.edit(|c| {
+            if let Some(n) = c.nodes.iter_mut().find(|n| n.id == "tank") {
+                n.pressure = Some(Param::Value(p0));
+            }
+        });
+        h.state_mut().set_run_for_tests(true);
+        h.run_steps(6);
+    }
+    let ids: Vec<String> = h
+        .state()
+        .store
+        .results()
+        .run_history
+        .iter()
+        .map(|r| r.id.clone())
+        .collect();
+    let mut p = active(&h);
+    p.compare_run_ids = ids[..2].to_vec();
+    h.state_mut().store.update_result_plot(p);
+    h.run_steps(4);
+    let c = chart(&h);
+    let labels: Vec<&str> = c.drawn_series().iter().map(|s| s.label.as_str()).collect();
+    assert_eq!(
+        labels.len(),
+        3,
+        "the tank in three runs, no ambient overlays: {labels:?}"
+    );
+    assert!(
+        labels.iter().all(|l| l.starts_with("Tank · Run ")),
+        "{labels:?}"
+    );
+    let spec_patterns = c.drawn_patterns();
+    assert_eq!(
+        spec_patterns,
+        vec![None, Some(1), Some(2)],
+        "solid, dashed, dotted"
+    );
+    h.get_by_label("Stop comparing Run 1");
+}

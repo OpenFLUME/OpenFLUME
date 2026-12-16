@@ -108,6 +108,11 @@ impl ResultsUi {
     pub fn chart_state(&self, plot_id: &str) -> Option<&ChartState> {
         self.plots.charts.get(plot_id)
     }
+
+    /// The chart state of a plot (created when it was not drawn yet).
+    pub fn chart_state_mut(&mut self, plot_id: &str) -> &mut ChartState {
+        self.plots.charts.entry(plot_id.to_string()).or_default()
+    }
 }
 
 /// The displayed run, resolved once per frame for the tab and the dock.

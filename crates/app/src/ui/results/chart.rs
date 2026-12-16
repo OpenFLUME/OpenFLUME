@@ -138,6 +138,8 @@ pub struct DrawnSeries {
     /// `#rrggbb`.
     pub color: String,
     pub dashed: bool,
+    /// The dash pattern of a dashed line.
+    pub pattern: u8,
 }
 
 impl Default for ChartState {
@@ -180,6 +182,14 @@ impl ChartState {
     /// The series as last drawn, every stacked plot in order.
     pub fn drawn_series(&self) -> &[DrawnSeries] {
         &self.drawn
+    }
+
+    /// Each drawn series' dash pattern (`None`: solid).
+    pub fn drawn_patterns(&self) -> Vec<Option<u8>> {
+        self.drawn
+            .iter()
+            .map(|s| s.dashed.then_some(s.pattern))
+            .collect()
     }
 
     /// The boundary references as last drawn: each one's label, and
@@ -726,7 +736,13 @@ fn legend_item(
         egui::pos2(rect.left() + pad, rect.center().y - space::S03 / 2.0),
         egui::vec2(SWATCH_W, space::S03),
     );
-    swatch_at(ui, sw, color32(&s.color), s.dashed, hidden);
+    swatch_pattern(
+        ui,
+        sw,
+        color32(&s.color),
+        s.dashed.then_some(s.pattern),
+        hidden,
+    );
     let name_pos = egui::pos2(
         sw.right() + space::S02,
         rect.center().y - name.size().y / 2.0,
@@ -864,28 +880,68 @@ pub fn solo(st: &mut ChartState, id: &str, all: &[String]) {
     }
 }
 
-fn swatch_at(ui: &Ui, rect: egui::Rect, color: Color32, dashed: bool, hidden: bool) {
-    let y = rect.center().y;
-    let (x0, x1) = (rect.left(), rect.right());
-    let color = if hidden { color::TEXT_DISABLED } else { color };
-    let stroke = egui::Stroke::new(
-        if hidden {
-            stroke::BORDER
-        } else {
-            stroke::FOCUS
+/// The plot line style of a dash pattern (`ChartSeries::pattern`).
+pub fn line_style(pattern: u8) -> LineStyle {
+    match pattern {
+        2 => LineStyle::Dotted {
+            spacing: plot_tokens::DOT_SPACING,
         },
-        color,
-    );
-    if dashed {
-        let seg = (x1 - x0) / 5.0;
-        for i in 0..3 {
-            let a = x0 + seg * (2 * i) as f32;
-            ui.painter()
-                .line_segment([egui::pos2(a, y), egui::pos2(a + seg, y)], stroke);
-        }
+        3 => LineStyle::Dashed {
+            length: plot_tokens::DASH_SHORT,
+        },
+        4 => LineStyle::Dashed {
+            length: plot_tokens::DASH_LONG,
+        },
+        _ => LineStyle::Dashed {
+            length: plot_tokens::DASH,
+        },
+    }
+}
+
+/// A line sample in a legend: solid (`None`) or the series' dash pattern.
+pub fn swatch_pattern(
+    ui: &Ui,
+    rect: egui::Rect,
+    color: Color32,
+    pattern: Option<u8>,
+    hidden: bool,
+) {
+    let y = rect.center().y;
+    let (a, b) = (egui::pos2(rect.left(), y), egui::pos2(rect.right(), y));
+    let color = if hidden { color::TEXT_DISABLED } else { color };
+    let w = if hidden {
+        stroke::BORDER
     } else {
-        ui.painter()
-            .line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], stroke);
+        stroke::FOCUS
+    };
+    let p = ui.painter();
+    // A swatch is short: its dashes are scaled to show the pattern twice.
+    let scale = rect.width() / (2.0 * plot_tokens::DASH_LONG);
+    match pattern {
+        None => {
+            p.line_segment([a, b], egui::Stroke::new(w, color));
+        }
+        Some(2) => {
+            p.extend(egui::Shape::dotted_line(
+                &[a, b],
+                color,
+                plot_tokens::DOT_SPACING * 0.6,
+                w / 2.0 + 0.5,
+            ));
+        }
+        Some(pat) => {
+            let len = match pat {
+                3 => plot_tokens::DASH_SHORT,
+                4 => plot_tokens::DASH_LONG,
+                _ => plot_tokens::DASH,
+            } * scale.max(0.3);
+            p.extend(egui::Shape::dashed_line(
+                &[a, b],
+                egui::Stroke::new(w, color),
+                len,
+                len * 0.62,
+            ));
+        }
     }
 }
 
@@ -961,6 +1017,7 @@ pub fn plots(
             label: s.label.clone(),
             color: s.color.clone(),
             dashed: s.dashed,
+            pattern: s.pattern,
         })
         .collect();
 
@@ -1054,7 +1111,7 @@ pub fn plots(
                         .width(line_width)
                         .highlight(highlighted);
                     if s.dashed {
-                        line = line.style(LineStyle::dashed_loose());
+                        line = line.style(line_style(s.pattern));
                     }
                     plot_ui.line(line);
                 }
