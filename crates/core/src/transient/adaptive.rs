@@ -226,7 +226,7 @@ pub(super) fn run_adaptive(
         .settings
         .adaptive
         .clone()
-        .ok_or_else(|| SolverError::msg("adaptive time stepping requires settings.adaptive"))?;
+        .ok_or(SolverError::MissingAdaptiveSettings)?;
     let limits = AdaptiveLimits::new(&a);
     let dt_initial = a
         .dt_initial

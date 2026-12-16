@@ -60,7 +60,7 @@ pub(super) fn update_segregated_real_fluid_node(
     let n = &ctx.nodes[node];
     let fluid: &dyn FluidModel = &*ctx.node_fluid[node];
     if !fluid.capabilities().bounded {
-        return Err(SolverError::msg(
+        return Err(SolverError::Invariant(
             "segregated real-fluid update on an analytic node",
         ));
     }
@@ -237,10 +237,9 @@ impl ImplicitEnergyBalance<'_> {
     /// ≫ 1), so the root is bracketed and bisected from a good initial guess.
     /// `m_curr` is the fluid mass at the current h.
     fn solve(&self, h_curr: f64, m_curr: f64) -> SolverResult<f64> {
-        let limits = self
-            .fluid
-            .limits()
-            .ok_or_else(|| SolverError::msg("bounded fluid without validity limits"))?;
+        let limits = self.fluid.limits().ok_or(SolverError::Invariant(
+            "bounded fluid without validity limits",
+        ))?;
         let mut h_new = h_curr;
         let f_curr = self.residual(h_curr)?;
         if f_curr.abs() < ENERGY_BALANCE_SOLVED {

@@ -53,10 +53,6 @@ pub struct SteadyOptions<'a> {
     pub cancel: Option<CancelToken>,
 }
 
-fn logic_err(e: impl std::fmt::Display) -> SolverError {
-    SolverError::msg(e.to_string())
-}
-
 /// Solve a steady-state thermal-fluid network to convergence (`solveSteady`).
 ///
 /// Picard iteration with an inner Newton–Raphson solver: hybrid
@@ -77,16 +73,14 @@ pub fn solve_steady(
     // stepAccepted once per OUTER iteration; converged once after the loop
     // when converged; solveEnd once at the end.  A stop rule turns into an
     // early (aborted) exit.
-    let logic: RefCell<Option<LogicRuntime>> =
-        RefCell::new(create_logic_runtime(config).map_err(logic_err)?);
+    let logic: RefCell<Option<LogicRuntime>> = RefCell::new(create_logic_runtime(config)?);
     let logic_error: RefCell<Option<SolverError>> = RefCell::new(None);
     if let Some(l) = logic.borrow_mut().as_mut() {
         l.fire(
             HookEvent::Init,
             &build_logic_scope(&ctx, &state),
             LogicEventInfo::default(),
-        )
-        .map_err(logic_err)?;
+        )?;
     }
     let has_logic = logic.borrow().is_some();
 
@@ -110,7 +104,7 @@ pub fn solve_steady(
             )
             && logic_error.borrow().is_none()
         {
-            *logic_error.borrow_mut() = Some(logic_err(e));
+            *logic_error.borrow_mut() = Some(SolverError::from(e));
         }
         if let Some(cb) = on_progress.as_mut() {
             cb(SteadyProgress {
@@ -156,11 +150,9 @@ pub fn solve_steady(
             residual: Some(res.residual),
         };
         if res.converged {
-            l.fire(HookEvent::Converged, &build_logic_scope(&ctx, &state), info)
-                .map_err(logic_err)?;
+            l.fire(HookEvent::Converged, &build_logic_scope(&ctx, &state), info)?;
         }
-        l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)
-            .map_err(logic_err)?;
+        l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)?;
     }
 
     pack_steady_result(

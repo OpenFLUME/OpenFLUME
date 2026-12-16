@@ -39,13 +39,9 @@ use crate::solid_properties::{
 };
 use crate::usercode::expression::{CompiledExpression, ExpressionError, compile_expression};
 
-fn err(e: impl std::fmt::Display) -> SolverError {
-    SolverError::msg(e.to_string())
-}
-
 /// Resolve static parameter bindings (`resolveNetworkParametersOrThrow`).
 pub fn resolve_config(config: &NetworkConfig, caller: &str) -> SolverResult<ResolvedNetworkConfig> {
-    resolve_network_parameters_or_err(config, caller).map_err(err)
+    Ok(resolve_network_parameters_or_err(config, caller)?)
 }
 
 /// Build the immutable per-solve context.  Static parameter bindings are
@@ -329,16 +325,22 @@ fn build_branches(
     closure_params: &ResolvedClosureParams,
     node_index: &HashMap<String, usize>,
 ) -> SolverResult<(Vec<SolverBranch>, HashMap<String, usize>)> {
-    let built = build_branch_components(resolved, closure_params).map_err(err)?;
+    let built = build_branch_components(resolved, closure_params)?;
     let mut branches = Vec::with_capacity(built.len());
     let mut branch_index = HashMap::new();
     for (j, b) in built.into_iter().enumerate() {
         let from_idx = *node_index
             .get(&b.from)
-            .ok_or_else(|| SolverError::msg(format!("branch {}: unknown node {}", b.id, b.from)))?;
+            .ok_or_else(|| SolverError::UnknownBranchNode {
+                branch: b.id.clone(),
+                node: b.from.clone(),
+            })?;
         let to_idx = *node_index
             .get(&b.to)
-            .ok_or_else(|| SolverError::msg(format!("branch {}: unknown node {}", b.id, b.to)))?;
+            .ok_or_else(|| SolverError::UnknownBranchNode {
+                branch: b.id.clone(),
+                node: b.to.clone(),
+            })?;
         branch_index.insert(b.id.clone(), j);
         let closure = MomentumClosure::classify(b.component.as_ref());
         let pipe_inertia = if b.inertia == Some(true) {
@@ -413,11 +415,21 @@ fn build_fluid_assignment(
     );
     let node_fluid: Vec<SharedFluid> = nodes
         .iter()
-        .map(|n| fluid_assignment.node(&n.id).cloned().map_err(err))
+        .map(|n| {
+            fluid_assignment
+                .node(&n.id)
+                .cloned()
+                .map_err(SolverError::from)
+        })
         .collect::<SolverResult<_>>()?;
     let branch_fluid: Vec<SharedFluid> = branches
         .iter()
-        .map(|b| fluid_assignment.branch(&b.id).cloned().map_err(err))
+        .map(|b| {
+            fluid_assignment
+                .branch(&b.id)
+                .cloned()
+                .map_err(SolverError::from)
+        })
         .collect::<SolverResult<_>>()?;
     Ok(AssignedFluids {
         has_named_fluids,
@@ -439,10 +451,10 @@ fn build_junctions(
         let mut inlet_branch_idx = HashSet::new();
         for inlet in &jn.inlets {
             let idx = *branch_index.get(&inlet.branch).ok_or_else(|| {
-                SolverError::msg(format!(
-                    "buildSolverContext: junction {} inlet references missing branch \"{}\"",
-                    jn.id, inlet.branch
-                ))
+                SolverError::JunctionMissingBranch {
+                    junction: jn.id.clone(),
+                    branch: inlet.branch.clone(),
+                }
             })?;
             inlet_branch_idx.insert(idx);
             role_branches
@@ -455,9 +467,13 @@ fn build_junctions(
                 efficiency.unwrap_or(1.0)
             }
         };
-        let node_idx = *node_index.get(&jn.node).ok_or_else(|| {
-            SolverError::msg(format!("junction {}: unknown node {}", jn.id, jn.node))
-        })?;
+        let node_idx =
+            *node_index
+                .get(&jn.node)
+                .ok_or_else(|| SolverError::UnknownJunctionNode {
+                    junction: jn.id.clone(),
+                    node: jn.node.clone(),
+                })?;
         junctions.push(SolverJunctionEntry {
             id: jn.id.clone(),
             node_id: jn.node.clone(),
@@ -545,9 +561,7 @@ fn build_conductors(
                 let kc = match k {
                     ConductionK::Property(SolidPropertySpec::Constant(v)) => Some(*v),
                     ConductionK::Formula { expr } => {
-                        return Err(SolverError::msg(format!(
-                            "unresolved formula parameter {{ expr: {expr:?} }} reached the solver"
-                        )));
+                        return Err(SolverError::UnresolvedFormula { expr: expr.clone() });
                     }
                     ConductionK::Property(spec) => {
                         // `{ timeTable }` resolves to a TIME-domain curve
@@ -556,12 +570,11 @@ fn build_conductors(
                         // curves via the shared resolver.
                         let owner = format!("conductor {}", c.id);
                         if let Some(kt) =
-                            resolve_solid_time_property(spec, SolidProperty::K, &owner)
-                                .map_err(err)?
+                            resolve_solid_time_property(spec, SolidProperty::K, &owner)?
                         {
                             k_time_curve = Some(kt);
                         } else if let ResolvedSolidProperty::Curve(r) =
-                            resolve_solid_property(spec, SolidProperty::K, &owner).map_err(err)?
+                            resolve_solid_property(spec, SolidProperty::K, &owner)?
                         {
                             k_curve = Some(r);
                         }
@@ -676,7 +689,7 @@ fn build_solid_cp_curves(
             return Ok(c);
         }
         let knots: Vec<[f64; 2]> = c.knots().iter().map(|k| [k[0], k[1] * cp_scale]).collect();
-        PiecewiseLinearProperty::new(&knots).map_err(err)
+        Ok(PiecewiseLinearProperty::new(&knots)?)
     };
     let mut solid_cp_curves = vec![None; solid_nodes.len()];
     let mut solid_cp_time_curves = vec![None; solid_nodes.len()];
@@ -685,14 +698,12 @@ fn build_solid_cp_curves(
             && !matches!(spec, SolidPropertySpec::Constant(_))
         {
             let owner = format!("solid node {}", s.id);
-            if let Some(cp_time) =
-                resolve_solid_time_property(spec, SolidProperty::Cp, &owner).map_err(err)?
-            {
+            if let Some(cp_time) = resolve_solid_time_property(spec, SolidProperty::Cp, &owner)? {
                 solid_cp_time_curves[k] = Some(scale_curve(cp_time)?);
                 continue;
             }
             if let ResolvedSolidProperty::Curve(r) =
-                resolve_solid_property(spec, SolidProperty::Cp, &owner).map_err(err)?
+                resolve_solid_property(spec, SolidProperty::Cp, &owner)?
             {
                 solid_cp_curves[k] = Some(scale_curve(r)?);
             }

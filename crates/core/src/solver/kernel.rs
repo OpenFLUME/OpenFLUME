@@ -199,7 +199,7 @@ impl Mode<Dual> for DualMode<'_> {
     fn ph(&mut self, _io: &KernelIo<'_>, node: usize, p: Dual, h: Dual) -> SolverResult<PhS<Dual>> {
         let e = self.cache[node]
             .as_ref()
-            .ok_or_else(|| SolverError::msg("dual property cache miss"))?;
+            .ok_or(SolverError::Invariant("dual property cache miss"))?;
         let pd = p.d;
         let hd = h.d;
         Ok(PhS {
@@ -647,14 +647,10 @@ impl NewtonKernel {
     fn u_prev(&mut self, io: &KernelIo<'_>, internal: usize) -> SolverResult<f64> {
         if self.u_prev.is_none() {
             let ctx = io.ctx;
-            let prev = io
-                .prev_state
-                .ok_or_else(|| SolverError::msg("transient storage without prevState"))?;
+            let prev = io.prev_state.ok_or(SolverError::MissingPrevState)?;
             let mut v = Vec::with_capacity(ctx.n_int);
             for &node in &ctx.internal_nodes {
-                let h_prev = prev
-                    .h(node)
-                    .ok_or_else(|| SolverError::msg("prevState carries no enthalpy"))?;
+                let h_prev = prev.h(node).ok_or(SolverError::PrevStateWithoutEnthalpy)?;
                 v.push(safe_internal_energy_ph(
                     &*ctx.node_fluid[node],
                     prev.node_p[node],
@@ -1461,12 +1457,7 @@ impl NewtonKernel {
                         }
                         by_role.insert(role.clone(), sum);
                     }
-                    let t0 = jn
-                        .model
-                        .evaluate(p_curr.value(), &by_role)
-                        .map_err(|e| SolverError::msg(e.to_string()))?
-                        .gas
-                        .t0;
+                    let t0 = jn.model.evaluate(p_curr.value(), &by_role)?.gas.t0;
                     let h_target =
                         ctx.node_fluid[node].enthalpy_pt(p_curr.value(), jn.efficiency * t0)?;
                     let h_ref = js_max(state.h(node).unwrap_or(h_target).abs(), 1e4);
@@ -1807,7 +1798,9 @@ impl NewtonKernel {
                 // avoid crossing the dome edge where dρ/dh jumps ~50×.
                 let fluid = &ctx.node_fluid[h_node];
                 if !fluid.capabilities().saturation {
-                    return Err(SolverError::msg("two-phase node without a real fluid"));
+                    return Err(SolverError::Invariant(
+                        "two-phase node without a real fluid",
+                    ));
                 }
                 let sat = fluid.saturation(p_node)?;
                 let (hf, hg) = (sat.hf, sat.hg);

@@ -5,7 +5,7 @@
 
 use indexmap::IndexMap;
 
-use super::types::{SolverContext, SolverError, SolverResult, StepState};
+use super::types::{SolverContext, SolverResult, StepState};
 use crate::schema::JunctionSummary;
 
 pub fn compute_junction_summaries(
@@ -28,10 +28,7 @@ pub fn compute_junction_summaries(
             mdot_total += sum;
         }
         let pc = state.node_p[jn.node_idx];
-        let ev = jn
-            .model
-            .evaluate(pc, &mdot_by_role)
-            .map_err(|e| SolverError::msg(e.to_string()))?;
+        let ev = jn.model.evaluate(pc, &mdot_by_role)?;
         out.insert(
             jn.id.clone(),
             JunctionSummary {

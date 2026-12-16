@@ -29,19 +29,34 @@ use indexmap::IndexMap;
 
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::ResolvedClosureParams;
+use crate::combustion::combustion_gas::CombustionError;
 use crate::combustion::model::CombustionModel;
+use crate::components::factory::FactoryError;
 use crate::components::{
     BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Orifice, Regulator, SharedFluid,
 };
+use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
-use crate::fluid_assignment::FluidAssignment;
+use crate::fluid_assignment::{FluidAssignment, FluidAssignmentError};
 use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions};
+use crate::js_compat::js_number_to_string;
+use crate::param_bindings::ParameterBindingsError;
 use crate::schema::{ArrheniusReaction, FluidNode, MomentumFluxScheme, NodeKind, SolidNode};
-use crate::solid_properties::PiecewiseLinearProperty;
+use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
+use crate::usercode::expression::ExpressionError;
 
 /// A solver failure.  The TypeScript code throws; every `catch` of the
 /// solver is an `Err` arm here.
+///
+/// The `Display` text of every variant is the user-facing message of the
+/// TypeScript solver (the CLI, the Python exceptions and the editor print it,
+/// and tests pin it).  Where the cause is another typed error it is kept as
+/// that error (`#[from]` / `#[source]`), so a caller can match on it instead
+/// of parsing the sentence.  Python maps [`Fluid`](SolverError::Fluid) and
+/// [`Component`](SolverError::Component) to their own exception classes and
+/// every other variant to `SolverError`.
 #[derive(Debug, Clone, thiserror::Error)]
+#[non_exhaustive]
 pub enum SolverError {
     #[error(transparent)]
     Fluid(#[from] FluidError),
@@ -49,14 +64,106 @@ pub enum SolverError {
     Component(#[from] ComponentError),
     #[error(transparent)]
     TransientSteps(#[from] crate::transient::TransientStepCountError),
-    #[error("{0}")]
-    Message(String),
-}
 
-impl SolverError {
-    pub fn msg(m: impl Into<String>) -> Self {
-        SolverError::Message(m.into())
-    }
+    /// A user logic rule or register expression failed to compile or run.
+    #[error(transparent)]
+    Logic(#[from] ExpressionError),
+    /// A reacting junction's thermochemistry model rejected its inputs.
+    #[error(transparent)]
+    Combustion(#[from] CombustionError),
+    #[error(transparent)]
+    Controller(#[from] ControllerError),
+    /// Formula bindings did not resolve (defense in depth: validation
+    /// already rejects them, the solver entry points check again).
+    #[error(transparent)]
+    ParameterBindings(#[from] ParameterBindingsError),
+    /// A branch component could not be built (unknown library entry, user
+    /// code that does not compile).
+    #[error(transparent)]
+    Factory(#[from] FactoryError),
+    #[error(transparent)]
+    FluidAssignment(#[from] FluidAssignmentError),
+    /// A solid-property specification is malformed or cannot be sampled.
+    #[error(transparent)]
+    SolidProperty(#[from] SolidPropertyError),
+
+    /// A branch component's pressure drop failed; names the branch.
+    #[error("branch {branch}: {source}")]
+    BranchPressureDrop {
+        branch: String,
+        #[source]
+        source: ComponentError,
+    },
+    /// The real-fluid state of a boundary node could not be evaluated at the
+    /// boundary's (P, T) or (P, quality).
+    #[error(
+        "applyBoundaryConditions: real-fluid update failed for boundary node \"{node}\" at t={} (P={}, T={}): {source}",
+        js_number_to_string(*.t),
+        js_number_to_string(*.p),
+        js_number_to_string(*.temperature)
+    )]
+    BoundaryFluidUpdate {
+        node: String,
+        t: f64,
+        p: f64,
+        temperature: f64,
+        #[source]
+        source: FluidError,
+    },
+
+    #[error("branch {branch}: unknown node {node}")]
+    UnknownBranchNode { branch: String, node: String },
+    #[error("junction {junction}: unknown node {node}")]
+    UnknownJunctionNode { junction: String, node: String },
+    #[error("buildSolverContext: junction {junction} inlet references missing branch \"{branch}\"")]
+    JunctionMissingBranch { junction: String, branch: String },
+    /// A formula-bound conductor `k` reached the solver unresolved.
+    #[error("unresolved formula parameter {{ expr: {expr:?} }} reached the solver")]
+    UnresolvedFormula { expr: String },
+    /// A branch's component is not the type its [`MomentumClosure`] says: the
+    /// branch was built by hand with an inconsistent `closure`.
+    #[error("branch {branch}: classified as {closure:?} but its component is a different type")]
+    ClosureComponentMismatch {
+        branch: String,
+        closure: MomentumClosure,
+    },
+
+    #[error("Transient simulation requires settings.dt > 0")]
+    NonPositiveDt,
+    #[error("Transient simulation requires settings.endTime > 0")]
+    NonPositiveEndTime,
+    #[error("adaptive time stepping requires settings.adaptive")]
+    MissingAdaptiveSettings,
+
+    /// `k: { timeTable }` has no steady-state meaning.
+    #[error(
+        "conductor {conductor}: k timeTable requires a transient solve time (no steady-state meaning)"
+    )]
+    ConductorTimeTableWithoutTime { conductor: String },
+    /// `cp: { timeTable }` has no steady-state meaning.
+    #[error(
+        "solid node {node}: cp timeTable requires a transient solve time (no steady-state meaning)"
+    )]
+    SolidTimeTableWithoutTime { node: String },
+    /// Radiation is the T⁴ law, handled explicitly by both callers of
+    /// `conductance`, never as a linear conductance.
+    #[error("conductor {conductor}: getConductance is undefined for kind \"radiation\"")]
+    RadiationConductance { conductor: String },
+
+    /// Transient energy storage was evaluated without the previous step's
+    /// state.
+    #[error("transient storage without prevState")]
+    MissingPrevState,
+    /// The previous step's state has no node enthalpies (a real-fluid
+    /// transient needs them).
+    #[error("prevState carries no enthalpy")]
+    PrevStateWithoutEnthalpy,
+
+    /// A solver-internal consistency check failed: a precondition the
+    /// caller guarantees (a cached property that must exist, a capability
+    /// the fluid model must report).  A bug, not a user error.
+    #[error("{0}")]
+    Invariant(&'static str),
 }
 
 pub type SolverResult<T> = Result<T, SolverError>;
@@ -135,10 +242,10 @@ impl SolverBranch {
     /// inconsistent `closure`, and is reported as an error rather than a panic.
     fn typed_component<T: 'static>(&self, closure: MomentumClosure) -> SolverResult<&T> {
         self.component.as_any().downcast_ref::<T>().ok_or_else(|| {
-            SolverError::msg(format!(
-                "branch {}: classified as {closure:?} but its component is a different type",
-                self.id
-            ))
+            SolverError::ClosureComponentMismatch {
+                branch: self.id.clone(),
+                closure,
+            }
         })
     }
 

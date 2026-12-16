@@ -196,8 +196,12 @@ pub fn branch_derived_properties(
             p_from: Some(p_from),
             p_to: Some(p_to),
         };
-        let mut dp = component_pressure_drop(mdot, rho, mu, comp, &dctx)
-            .map_err(|e| SolverError::msg(format!("branch {}: {e}", b.id)))?;
+        let mut dp = component_pressure_drop(mdot, rho, mu, comp, &dctx).map_err(|source| {
+            SolverError::BranchPressureDrop {
+                branch: b.id.clone(),
+                source,
+            }
+        })?;
         if ctx.momentum_flux {
             let mut inertia = 0.0;
             if let (Some((prev, dt)), Some((l, area))) = (prev, b.pipe_inertia) {

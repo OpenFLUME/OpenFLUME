@@ -76,9 +76,7 @@ pub(super) fn run_fixed(
     let dt = match config.settings.dt {
         Some(dt) if dt > 0.0 => dt,
         _ => {
-            return Err(SolverError::msg(
-                "Transient simulation requires settings.dt > 0",
-            ));
+            return Err(SolverError::NonPositiveDt);
         }
     };
     let steps = fixed_step_count(end_time, dt)?;
