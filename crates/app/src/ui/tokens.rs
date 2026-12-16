@@ -333,10 +333,8 @@ pub mod color {
     pub const TAG_RED_TEXT: Color32 = ios::RED_ACCESSIBLE;
 
     // ── plots: the grid recedes, the series and the cursor carry the plot ──
-    /// Labelled grid lines (`separator`).
+    /// Grid lines, one at each labelled tick and none between (`separator`).
     pub const PLOT_GRID_MAJOR: Color32 = ios::SEPARATOR;
-    /// The lines between them (`separator` at half its alpha).
-    pub const PLOT_GRID_MINOR: Color32 = rgba(84, 84, 88, 0.3);
     /// Tick labels and axis titles (`secondaryLabel`).
     pub const PLOT_AXIS_LABEL: Color32 = ios::SECONDARY_LABEL;
     /// The time cursor: the accent, at the focus stroke's width.
@@ -647,6 +645,18 @@ pub mod plot {
     /// A boundary reference: 1 px, dashed on whole pixels.
     pub const REFERENCE_DASH: f32 = 4.0;
     pub const REFERENCE_GAP: f32 = 3.0;
+    /// The fewest points between two x ticks (and so grid lines); wider
+    /// labels push them further apart (`state::chart_math::axis_ticks`).
+    pub const X_TICK_MIN_SPACING: f32 = 64.0;
+    /// The fewest points between two y ticks.
+    pub const Y_TICK_MIN_SPACING: f32 = 40.0;
+    /// The clear space between two x tick labels.
+    pub const TICK_LABEL_GAP: f32 = super::space::S04;
+    /// A log axis labels (and draws) its 2× and 5× ticks only when they
+    /// are this far apart.
+    pub const LOG_MINOR_MIN_SPACING: f32 = 20.0;
+    /// The y axis' tick column (five digits and a sign at 13 px).
+    pub const Y_AXIS_WIDTH: f32 = 58.0;
 }
 
 /// Stroke widths.

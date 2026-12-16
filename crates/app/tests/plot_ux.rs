@@ -140,3 +140,28 @@ fn references_inside_the_range_are_drawn_and_the_toggle_hides_them() {
     assert!(!chart(&h).references);
     assert!(chart(&h).drawn_references().iter().all(|(_, d)| !d));
 }
+
+// ── grid and ticks ──────────────────────────────────────────────────────
+
+#[test]
+fn x_ticks_are_few_and_never_crowd_at_any_width() {
+    for (w, hgt) in [(1440.0, 900.0), (1024.0, 700.0), (760.0, 520.0)] {
+        let mut h = solved("cryogenic-line-cooldown", w, hgt);
+        h.state_mut().store.set_active_tab(AppTab::Results);
+        h.run_steps(4);
+        let c = chart(&h);
+        let ticks = c.x_ticks().to_vec();
+        let plot = *c.plot_rects().last().unwrap();
+        assert!(ticks.len() >= 3, "{w}: {ticks:?}");
+        assert!(
+            ticks.windows(2).all(|p| p[1] - p[0] >= 63.5),
+            "{w}: ticks {ticks:?} closer than 64 px"
+        );
+        assert!(
+            ticks.len() as f32 <= plot.width() / 64.0 + 1.0,
+            "{w}: {} ticks on {} px",
+            ticks.len(),
+            plot.width()
+        );
+    }
+}

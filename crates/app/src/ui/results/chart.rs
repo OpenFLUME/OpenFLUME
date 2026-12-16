@@ -23,14 +23,13 @@
 use std::collections::HashSet;
 
 use egui::{Color32, Id, PointerButton, RichText, Sense, Ui, Vec2, Vec2b};
-use egui_plot::{AxisHints, GridMark, Line, LineStyle, Plot, PlotPoint, PlotPoints, Points, VLine};
+use egui_plot::{AxisHints, Line, LineStyle, Plot, PlotPoint, PlotPoints, Points, VLine};
 
 use crate::state::chart_export::{
     ChartGroup, ChartSeries, ChartSpec, chart_csv, chart_svg, finite_range,
 };
 use crate::state::chart_math::{
-    default_plot_height, hex_rgb, log_grid_marks, log_scale_allowed, log10_values, nice_grid_marks,
-    split_unit, tick_decimals,
+    default_plot_height, hex_rgb, log_scale_allowed, log10_values, split_unit, tick_text,
 };
 use crate::state::ids::safe_filename;
 use crate::state::selection::Selection;
@@ -115,6 +114,9 @@ pub struct ChartState {
     plot_rects: Vec<egui::Rect>,
     /// Each stacked plot's bounds as last drawn: `(min, max)` in plot units.
     plot_bounds: Vec<([f64; 2], [f64; 2])>,
+    /// The x ticks (labels and grid lines) of the last stacked plot, in
+    /// screen x, as last drawn.
+    x_ticks: Vec<f32>,
     /// A drag that started on the time cursor is scrubbing.
     scrubbing: bool,
     /// The series as last drawn (tests).
@@ -154,6 +156,7 @@ impl Default for ChartState {
             cursor_screen: Vec::new(),
             plot_rects: Vec::new(),
             plot_bounds: Vec::new(),
+            x_ticks: Vec::new(),
             scrubbing: false,
             drawn: Vec::new(),
             drawn_references: Vec::new(),
@@ -195,6 +198,12 @@ impl ChartState {
     /// (log10 on a log axis).
     pub fn plot_bounds(&self) -> &[([f64; 2], [f64; 2])] {
         &self.plot_bounds
+    }
+
+    /// The x ticks of the bottom plot (each a label and a grid line), in
+    /// screen x, as last drawn.
+    pub fn x_ticks(&self) -> &[f32] {
+        &self.x_ticks
     }
 
     /// The time cursor's screen x in each stacked plot, as last drawn.
@@ -625,6 +634,7 @@ pub fn plots(
     // Gestures: a drag zooms a box, Shift + drag pans, Ctrl + wheel or pinch
     // zooms, a double-click fits.
     let shift = ui.input(|i| i.modifiers.shift);
+    let (tick_x, tick_y) = crate::ui::plot_grid::spacing(ui);
     let mut cursor_screen = Vec::new();
     st.plot_rects.clear();
     st.plot_bounds.clear();
@@ -656,11 +666,11 @@ pub fn plots(
             .show_y(false)
             .link_axis(link, Vec2b::new(true, false))
             .show_axes([true, true]);
-        // Tick labels may sit closer than egui_plot's default 60 px on the x axis
-        // (a 900 s run on a half-width plot would otherwise show only "0").
+        // Labels sit at the ticks `plot_grid::ticked` places (never closer
+        // than they fit), always at full strength.
         let mut x_hints = AxisHints::new_x()
-            .label_spacing(36.0..=80.0)
-            .formatter(tick_label);
+            .label_spacing(1.0..=2.0)
+            .formatter(|mark, _| tick_text(mark.value, mark.step_size));
         if last {
             x_hints = x_hints.label(spec.x_label.clone());
         }
@@ -670,29 +680,15 @@ pub fn plots(
             } else {
                 g.y_label.clone()
             })
-            .min_thickness(58.0)
-            .label_spacing(24.0..=60.0)
-            .formatter(tick_label);
+            .min_thickness(plot_tokens::Y_AXIS_WIDTH)
+            .label_spacing(1.0..=2.0)
+            .formatter(|mark, _| tick_text(mark.value, mark.step_size));
         if log {
             y_hints = y_hints.formatter(|mark, _| fmt(10f64.powf(mark.value)));
-            plot = plot.y_grid_spacer(|input| {
-                log_grid_marks(input.bounds.0, input.bounds.1)
-                    .into_iter()
-                    .map(|(value, decade)| GridMark {
-                        value,
-                        step_size: if decade { 1.0 } else { 0.3 },
-                    })
-                    .collect()
-            });
         }
-        plot = plot
-            .grid_spacing(30.0..=120.0)
-            .x_grid_spacer(|input| nice_marks(&input, 1.3))
+        plot = crate::ui::plot_grid::ticked(plot, tick_x, tick_y, log)
             .custom_x_axes(vec![x_hints])
             .custom_y_axes(vec![y_hints]);
-        if !log {
-            plot = plot.y_grid_spacer(|input| nice_marks(&input, 1.3));
-        }
 
         let line_width = st.line_width;
         let grid_on = st.grid;
@@ -802,6 +798,19 @@ pub fn plots(
         st.plot_rects.push(resp.response.rect);
         let b = resp.transform.bounds();
         st.plot_bounds.push((b.min(), b.max()));
+        if last {
+            let frame = *resp.transform.frame();
+            st.x_ticks = crate::state::chart_math::axis_ticks(
+                b.min()[0],
+                b.max()[0],
+                f64::from(frame.width()),
+                tick_x,
+            )
+            .1
+            .into_iter()
+            .map(|v| resp.transform.position_from_point_x(v))
+            .collect();
+        }
         if !g.references.is_empty() {
             let shown: Vec<&ChartSeries> = g
                 .series
@@ -919,32 +928,6 @@ fn paint_reference(ui: &Ui, frame: egui::Rect, y: f32, text: String, placed: &mu
         p.galley(r.min, galley, color::PLOT_REFERENCE);
         placed.push(r);
     }
-}
-
-/// Grid marks in 1-2-5 steps.  `egui_plot` calls the spacer both for the grid
-/// lines (base step = its `grid_spacing` minimum, in data units) and for the
-/// axis labels (base step = the axis' `label_spacing` minimum); both minima are
-/// 24-36 px here, so `label_ratio` only keeps labelled marks clear of each other.
-fn nice_marks(input: &egui_plot::GridInput, label_ratio: f64) -> Vec<GridMark> {
-    nice_grid_marks(
-        input.bounds.0,
-        input.bounds.1,
-        input.base_step_size,
-        label_ratio,
-    )
-    .into_iter()
-    .map(|(value, step_size)| GridMark { value, step_size })
-    .collect()
-}
-
-/// A tick label with the decimals its step needs (egui_plot's default rounds a
-/// 0.5 step to a whole number).
-fn tick_label(mark: GridMark, _range: &std::ops::RangeInclusive<f64>) -> String {
-    if mark.value.abs() >= 1e6 {
-        return fmt(mark.value);
-    }
-    let v = if mark.value == 0.0 { 0.0 } else { mark.value };
-    format!("{:.*}", tick_decimals(mark.step_size), v)
 }
 
 /// The hover readout: the sample's x, then each visible series' value and unit.
