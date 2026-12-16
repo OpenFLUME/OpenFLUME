@@ -558,3 +558,173 @@ mod store_view {
         );
     }
 }
+
+// ── the ground grid (Rust addition) ────────────────────────────────────
+
+mod ground {
+    use super::*;
+    use openflume_app::state::ground_grid::*;
+
+    fn frame() -> GroundFrame {
+        GroundFrame {
+            z: 0.0,
+            center: (0.0, 0.0),
+            radius: 20.0,
+            pivot: pt(0.0, 0.0, 5.0),
+            origin: (400.0, 300.0),
+            pixels_per_metre: 20.0,
+        }
+    }
+
+    #[test]
+    fn the_spacing_is_the_smallest_decade_at_least_eight_pixels_apart() {
+        // 20 px per metre: 1 m is 20 px
+        let (minor, major, fade) = grid_spacing(20.0);
+        close(minor, 1.0, 1e-12);
+        close(major, 10.0, 1e-12);
+        assert!(fade > 0.0 && fade < 1.0, "{fade}");
+        // zoomed out to 2 px per metre: 10 m minor, 100 m major
+        let (minor, major, _) = grid_spacing(2.0);
+        close(minor, 10.0, 1e-9);
+        close(major, 100.0, 1e-9);
+        // zoomed in: 0.1 m
+        close(grid_spacing(100.0).0, 0.1, 1e-12);
+        // degenerate scales never panic
+        let _ = grid_spacing(0.0);
+        let _ = grid_spacing(f64::NAN);
+    }
+
+    #[test]
+    fn the_2d_grid_steps_by_powers_of_ten_of_the_snapping_grid() {
+        // 100 %: the 15 px snapping grid at full strength, majors at 150 px
+        let (minor, major, fade) = canvas_grid_spacing(1.0);
+        close(minor, 15.0, 1e-12);
+        close(major, 150.0, 1e-12);
+        close(fade, 1.0, 1e-12);
+        // max zoom keeps the snapping grid
+        close(canvas_grid_spacing(4.0).0, 15.0, 1e-12);
+        // min zoom (20 %): 15 px would be 3 px on screen, so 150 px minors
+        let (minor, _, fade) = canvas_grid_spacing(0.2);
+        close(minor, 150.0, 1e-9);
+        assert!(fade > 0.0);
+        // seamless switch at 6 px
+        let z = MIN_MINOR_PX_2D / 15.0;
+        let (m_above, _, f_above) = canvas_grid_spacing(z + 1e-9);
+        let (m_below, _, f_below) = canvas_grid_spacing(z - 1e-9);
+        close(m_above, 15.0, 1e-12);
+        close(m_below, 150.0, 1e-9);
+        assert!(f_above < 1e-6);
+        close(f_below, 1.0, 1e-9);
+        let _ = canvas_grid_spacing(0.0);
+        let _ = canvas_grid_spacing(f64::NAN);
+    }
+
+    #[test]
+    fn the_minor_lines_fade_in_continuously_across_a_decade_switch() {
+        // just above the switch the minor lines are invisible; just below it
+        // the previous major lines (10 × the threshold apart) are full minors
+        let (m_above, _, f_above) = grid_spacing(MIN_MINOR_PX + 1e-6);
+        let (m_below, _, f_below) = grid_spacing(MIN_MINOR_PX - 1e-6);
+        close(m_above, 1.0, 1e-12);
+        close(m_below, 10.0, 1e-12);
+        assert!(f_above < 1e-6);
+        close(f_below, 1.0, 1e-9);
+    }
+
+    #[test]
+    fn lines_sit_on_world_multiples_and_turn_with_the_camera() {
+        let mut out = Vec::new();
+        let camera = ViewPreset::Top.camera();
+        ground_grid(&frame(), camera, 1.0, &mut out);
+        assert!(!out.is_empty());
+        // from the top, a major line along y at x = 10 m is a vertical
+        // screen line at origin.x + (10 - pivot.x) * 20 px
+        assert!(
+            out.iter().any(|p| p.kind == GridLineKind::Major
+                && (p.a.0 - 600.0).abs() < 1e-6
+                && (p.b.0 - 600.0).abs() < 1e-6),
+            "a major line at x = 10 m"
+        );
+        assert!(out.iter().any(|p| p.kind == GridLineKind::AxisX));
+        assert!(out.iter().any(|p| p.kind == GridLineKind::AxisY));
+        let mut orbited = Vec::new();
+        ground_grid(&frame(), orbit(camera, 30.0, 0.0), 1.0, &mut orbited);
+        assert_ne!(out, orbited);
+    }
+
+    #[test]
+    fn the_grid_fades_out_edge_on_and_towards_its_edge() {
+        let mut out = Vec::new();
+        ground_grid(&frame(), ViewPreset::Front.camera(), 1.0, &mut out);
+        assert!(out.is_empty(), "edge-on: nothing");
+        close(plane_visibility(ViewPreset::Top.camera()), 1.0, 1e-12);
+        let grazing = Camera3D {
+            yaw: 0.0,
+            pitch: 8.0,
+        };
+        assert!(plane_visibility(grazing) < plane_visibility(ViewPreset::Iso.camera()));
+        ground_grid(&frame(), ViewPreset::Top.camera(), 1.0, &mut out);
+        // pieces near the disc's rim are dimmer than at its centre
+        // the axis piece whose midpoint is nearest `r` metres from the centre
+        let at = |r: f64| {
+            out.iter()
+                .filter(|p| p.kind == GridLineKind::AxisX)
+                .map(|p| (((p.a.0 + p.b.0) / 2.0 - 400.0).abs() / 20.0, p.alpha))
+                .min_by(|a, b| (a.0 - r).abs().total_cmp(&(b.0 - r).abs()))
+                .unwrap()
+                .1
+        };
+        assert!(at(18.0) < at(2.0));
+    }
+
+    #[test]
+    fn the_buffer_is_reused_and_bounded() {
+        let mut out = Vec::with_capacity(4096);
+        // the deepest zoom: the per-family line cap keeps the count bounded
+        ground_grid(&frame(), ViewPreset::Iso.camera(), 4.0, &mut out);
+        let n = out.len();
+        assert!(n > 0 && n <= 2 * 2 * (2 * 60 + 1) * 8 + 2 * 8, "{n}");
+        let cap = out.capacity();
+        ground_grid(&frame(), ViewPreset::Iso.camera(), 4.0, &mut out);
+        assert_eq!(out.capacity(), cap, "no reallocation frame to frame");
+    }
+
+    #[test]
+    fn the_ground_is_under_the_model() {
+        let layout = physical_layout(
+            &[
+                FluidElement {
+                    element: PositionedElement {
+                        id: "a".into(),
+                        x: 0.0,
+                        y: 0.0,
+                        position: None,
+                    },
+                    kind: NodeKind::Internal,
+                },
+                FluidElement {
+                    element: PositionedElement {
+                        id: "b".into(),
+                        x: 200.0,
+                        y: 400.0,
+                        position: None,
+                    },
+                    kind: NodeKind::Internal,
+                },
+            ],
+            &[],
+        );
+        let f = ground_frame(&layout);
+        // inferred z is minus the schematic y: the lower node is the floor
+        let lowest = layout
+            .placements
+            .values()
+            .map(|p| p.point.z)
+            .fold(f64::INFINITY, f64::min);
+        close(f.z, lowest, 1e-9);
+        assert!(f.radius > 0.0);
+        // an empty model still has a floor
+        let empty = ground_frame(&physical_layout(&[], &[]));
+        close(empty.z, 0.0, 1e-12);
+    }
+}

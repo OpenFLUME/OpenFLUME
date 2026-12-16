@@ -5,6 +5,7 @@
 mod common;
 
 use common::*;
+use egui_kittest::kittest::Queryable;
 use openflume_app::state::selection::Selection;
 use openflume_app::state::store::Store;
 use openflume_app::state::workspace::AppTab;
@@ -90,4 +91,75 @@ fn ux_results_states() {
             shot(&mut h, &dir, &format!("{short}-3-results-{tag}"));
         }
     }
+}
+
+/// The view tweaks: the 3D view's ground grid, the view options' eye
+/// toggles, the view cluster (grid and global-map icons) and the colour
+/// range popover, at the wide size.
+#[test]
+fn ux_view_tweaks() {
+    use openflume_app::state::channels::ChannelField;
+    use openflume_app::state::store::CanvasView;
+    let Some(dir) = dir() else { return };
+    let load = |slug: &str| {
+        let mut store = Store::in_memory();
+        store.load_example(
+            openflume_app::state::examples::example_by_slug(slug)
+                .unwrap()
+                .load()
+                .unwrap(),
+        );
+        StudioApp::with_store(Box::new(TestPlatform::default()), store)
+    };
+    let (w, hgt) = (1440.0, 900.0);
+
+    let mut h = harness(
+        load("spacecraft-radiator-panel-ammonia-loop-heat-pipe"),
+        w,
+        hgt,
+    );
+    h.run_steps(3);
+    h.state_mut().store.set_canvas_view(CanvasView::Physical);
+    shot(&mut h, &dir, "tweaks-3d-grid");
+    h.state_mut().store.orbit_camera(-60.0, 60.0);
+    shot(&mut h, &dir, "tweaks-3d-grid-orbited");
+    h.state_mut().store.set_canvas_view(CanvasView::Schematic);
+    shot(&mut h, &dir, "tweaks-2d-grid");
+    let mut vis = h.state().store.prefs.canvas_visibility;
+    vis.radiation = false;
+    h.state_mut().store.set_canvas_visibility(vis);
+    h.get_by_label_contains("View options").click();
+    h.run_steps(3);
+    shot(&mut h, &dir, "tweaks-eye-toggles");
+    h.state_mut()
+        .store
+        .set_canvas_visibility(Default::default());
+    h.key_press(egui::Key::Escape);
+    h.state_mut().store.set_global_map_open(true);
+    shot(&mut h, &dir, "tweaks-map-icon");
+    h.state_mut().store.set_global_map_open(false);
+
+    let mut h = harness(load("tank-blowdown"), w, hgt);
+    h.state_mut().set_run_for_tests(true);
+    h.run_steps(6);
+    h.state_mut()
+        .store
+        .choose_color_by(Some(ChannelField::Temperature));
+    h.run_steps(3);
+    // the selection bar of a branch, led by its type
+    let b = h.state().store.config().branches[0].id.clone();
+    h.state_mut().store.set_selection(Selection::Branch(b));
+    shot(&mut h, &dir, "tweaks-change-type");
+    h.state_mut().store.set_selection(Selection::None);
+    h.run_steps(3);
+    h.get_by_label("Colour range").click();
+    shot(&mut h, &dir, "tweaks-range-slider-auto");
+    // a pinned sub-range part-way through the run
+    let natural = h.state().store.results().result.is_some();
+    assert!(natural);
+    h.state_mut().store.set_time_index(Some(250));
+    h.state_mut()
+        .store
+        .set_color_domain_override(Some(ChannelField::Temperature), Some((255.0, 290.0)));
+    shot(&mut h, &dir, "tweaks-range-slider");
 }

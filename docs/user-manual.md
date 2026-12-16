@@ -1141,7 +1141,7 @@ line must be subdivided into enough segments to resolve it. Many models are
 therefore one pattern repeated — a cryogenic transfer line resolved as N
 identical segments of pipe, node volume, wall mass, and convection conductor
 (the shipped chilldown example of section 7.11 is exactly that: twenty
-segments over 61 m). The **Repeat** and **Split** commands do the mechanical
+segments over 61 m). The **Repeat as chain** and **Split** commands do the mechanical
 part of building such a model. Both are ordinary edits — one undo step each —
 and neither changes the `.fn` file format.
 
@@ -1154,9 +1154,12 @@ the selection it is the seam; when several do, the menu action stays disabled
 in the selection — a shift-click or marquee selection may carry one branch
 alongside the nodes.
 
-**Repeat.** With the unit selected, **Repeat…** in the canvas
-selection-actions menu asks for the _total_ instance count — the original plus
-the copies, so 20 builds the chilldown line from one segment. The seam branch
+**Repeat as chain.** With the unit selected, **Repeat as chain…** in the
+canvas selection-actions menu (or the right-click menu) asks for the _total_
+instance count — the original plus the copies, so 20 builds the chilldown line
+from one segment, and the dialog's button says so (**Repeat ×20**). It is not
+**Duplicate** (Ctrl/Cmd+D), which makes one unconnected copy of the selection
+beside it. The seam branch
 is cloned once per added instance, chaining the previous instance's exit node
 to the new one, and every branch that left the unit _from the unit's exit
 node_ is rewired to leave from the last instance: the result is a series
@@ -1207,7 +1210,7 @@ Linking interacts with two other features worth knowing about:
 
 **Split pipe.** For the common case — one pipe that needs more resolution and
 nothing else — select the pipe and choose **Split…** from the canvas
-selection-actions menu (the same menu as **Duplicate** and **Repeat…**). The
+selection-actions menu or the right-click menu (beside **Repeat as chain…**). The
 dialog asks for the segment count and splits a selected pipe or heated pipe
 into N equal series segments in place: N−1 internal nodes
 and N−1 new pipes are inserted, and the original branch keeps its id as the
@@ -1228,7 +1231,7 @@ volume to its own upstream pipe, so a split line stays transient-ready.
   retargeted.** They are top-level records keyed by id (sections 3.8 and
   3.9.2), and Repeat touches only nodes, solid nodes, branches, and
   conductors — a copied valve arrives uncontrolled, and a copy of a combustor
-  node is a plain internal node. The Repeat dialog and the Split dialog warn
+  node is a plain internal node. The Repeat as chain dialog and the Split dialog warn
   when the unit you are about to copy is actually referenced by one of these
   records; the copies themselves are always left out of them.
 - **Discretize on Base.** Repeating or splitting while a named variant is
@@ -2702,8 +2705,11 @@ the zoom level and **Zoom in** (hidden on a narrow canvas), **Fit to view**,
 **3D view**, which projects the model onto its physical positions and adds the
 **Iso**, **Front**, **Top** and **Side** presets with drag to orbit and
 right-drag to pan, **Labels** (`Aa`, names and solved readouts on or off),
-**View options**, which filters what is drawn (fluid nodes, thermal nodes, fluid
-branches, and conduction, convection or radiation ties independently) and is how
+**Grid** (**G**, also in the command palette; remembered between sessions),
+which shows or hides the background grid in 2D and the ground grid in 3D,
+**View options**, which filters what is drawn (an eye per kind: fluid nodes,
+thermal nodes, fluid branches, and conduction, convection or radiation ties,
+each hidden or shown on its own; a hidden kind's name is dimmed) and is how
 a large conjugate model becomes legible, **Global map**, an overview of the whole
 network at the bottom right that is collapsed by default, and **More canvas
 tools**, with **Text view** and **Table view** (section 6.10), **New
@@ -2721,8 +2727,21 @@ branches; **Heat rate**, **Heat flux**, **Heat transfer coeff** and **Wetted
 fraction** for conductors) and **None**. Pressure and temperature colour the
 nodes, mass flow and ΔP the branches; elements a quantity does not apply to are
 muted. The legend sits inline beside the chips (minimum, the blue-to-red
-colormap, maximum and unit); its **⇔** toggle shows the range sliders that pin
-the legend's minimum and maximum. The legend always stays in the header, never
+colormap, maximum and unit). Its **⇔** toggle, or a click on the colormap,
+opens the **colour range**: the quantity and unit (for example
+**TEMPERATURE (K)**), one bar spanning the whole range of the values on the
+diagram at the displayed time, with two knobs that set the minimum and
+maximum of the colormap within it (drag them, or focus one and use the arrow
+keys; they cannot cross), and below it the minimum, the midpoint and the
+maximum, in your display units. Type a minimum or maximum to pin it exactly
+(it may lie outside the data); a value that is not a number, or that would
+put the minimum at or above the maximum, is rejected. Values outside the
+pinned range are painted in the end colour (blue below, red above), and the
+bar shows those parts in the end colours too. The pinned range belongs to
+the quantity: it stays while you scrub through time and across runs for the
+rest of the session, and the header readout turns blue while it is pinned.
+**auto** (shown while a range is pinned) returns to the automatic range,
+which follows the data at each time step. The legend always stays in the header, never
 over the diagram: on a narrower canvas the gradient shortens, **More** shrinks
 to **+**, the chips fold into one **Colour** picker, and when even that does not
 fit beside Fluid and Mode the colour controls take a second header row.
@@ -2772,8 +2791,10 @@ changes the type in place, keeping the endpoints, the label and the parameters
 the two types share, as one undo step. The chosen type becomes the one the next
 port drag creates. For a conductor the chip lists the tie kinds the two
 endpoints allow. The chip fades out once you select something else. To change a
-type later, right-click the connection and choose **Change type…**,
-double-click it, or use **Component Type** in the property panel.
+type later, click the connection and use the type button that leads the bar
+above it (for example **Orifice ▾**), which opens the same list; or
+right-click it and choose **Change type…**, double-click it, or use
+**Component Type** in the property panel.
 
 **Click, then click.** Arm a component (click it in **Parts**, or press **P**,
 **V** or **O** for a pipe, valve or orifice), then click a source node and click
@@ -2810,12 +2831,14 @@ through when exactly one does.
 a converged run its solved values head the panel (section 6.5). A drag on empty
 canvas draws a selection box around the nodes it touches. Shift-click toggles an
 element in or out of the selection and Shift-drag adds a box to it; clicking
-empty canvas clears it. A small bar just above the selection offers
-**Duplicate** and **Delete**, and **More selection actions** holds **Repeat…**
-(chain the selected unit into N series instances — section 3.13), **Split…**
+empty canvas clears it. A small bar just above the selection offers, for a
+single connection, its type (**Pipe ▾**: change it in place), then
+**Duplicate** (Ctrl/Cmd+D: one copy of the selection, offset beside it) and
+**Delete**, and **More selection actions** holds **Repeat as chain…** (chain the
+selected unit into N series instances — section 3.13), **Split…**
 (divide a selected pipe or heated pipe into N equal series segments — section
 3.13) and **Create subnetwork**. Right-clicking an element opens the same
-actions, plus **Change type…** on a connection.
+actions, with **Change type…** first on a connection.
 
 **Groups.** Select two or more nodes and create a subnetwork; a colored container
 appears. Double-click the container — or use **Open Tab** in its property panel —

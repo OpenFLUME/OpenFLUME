@@ -34,6 +34,7 @@ pub mod formula_binding;
 pub mod formula_browser_layout;
 pub mod formula_chip_edit;
 pub mod formula_completion;
+pub mod ground_grid;
 pub mod ids;
 pub mod js_fmt;
 pub mod junction_ui;

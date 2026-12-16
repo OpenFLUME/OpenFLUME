@@ -252,6 +252,11 @@ impl Store {
         self.prefs.save_global_map(self.storage.as_ref());
     }
 
+    pub fn set_show_grid(&mut self, show: bool) {
+        self.prefs.show_grid = show;
+        self.prefs.save_show_grid(self.storage.as_ref());
+    }
+
     /// Remember the branch type a port drag creates next.
     pub fn set_last_component(&mut self, tool: &str) {
         if self.prefs.last_component.as_deref() == Some(tool) {

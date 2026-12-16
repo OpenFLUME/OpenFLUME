@@ -558,3 +558,63 @@ fn snapshots() {
     let r = resolve_snapshot(&cfg, None, Some(&live), true, None);
     assert_eq!(r.branches["b1"].mdot, Some(0.5));
 }
+
+// ── the range editor's arithmetic (FlowCanvas.tsx `LegendRangeSlider` /
+// `ColorLegend`) ─────────────────────────────────────────────────────────
+
+mod range_editor {
+    use openflume_app::state::color_data::{
+        commit_legend_bound, nudge_slider_edge, ramp_color_at, ramp_end_colors, slider_fraction,
+    };
+
+    #[test]
+    fn knob_positions_are_fractions_of_the_data_range_clamped() {
+        assert_eq!(slider_fraction((100.0, 300.0), 150.0), 0.25);
+        assert_eq!(slider_fraction((100.0, 300.0), 50.0), 0.0);
+        assert_eq!(slider_fraction((100.0, 300.0), 900.0), 1.0);
+        // a collapsed track (denominator `|| 1` in the TypeScript)
+        assert_eq!(slider_fraction((5.0, 5.0), 5.0), 0.0);
+    }
+
+    #[test]
+    fn arrow_keys_step_two_percent_of_the_track_and_clamp() {
+        assert_eq!(
+            nudge_slider_edge((100.0, 300.0), (0.0, 1000.0), true, 1.0),
+            (120.0, 300.0)
+        );
+        assert_eq!(
+            nudge_slider_edge((100.0, 300.0), (0.0, 1000.0), false, -1.0),
+            (100.0, 280.0)
+        );
+        let (min, max) = nudge_slider_edge((295.0, 300.0), (0.0, 1000.0), true, 1.0);
+        assert!(min < max, "clamped against the other knob");
+    }
+
+    #[test]
+    fn a_typed_bound_rejects_inversion_collapse_and_non_numbers() {
+        assert_eq!(
+            commit_legend_bound((100.0, 300.0), true, 150.0),
+            Some((150.0, 300.0))
+        );
+        assert_eq!(
+            commit_legend_bound((100.0, 300.0), false, 500.0),
+            Some((100.0, 500.0))
+        );
+        assert_eq!(commit_legend_bound((100.0, 300.0), true, 300.0), None);
+        assert_eq!(commit_legend_bound((100.0, 300.0), false, 50.0), None);
+        assert_eq!(commit_legend_bound((100.0, 300.0), true, f64::NAN), None);
+        assert_eq!(
+            commit_legend_bound((100.0, 300.0), true, f64::INFINITY),
+            None
+        );
+    }
+
+    #[test]
+    fn the_track_gradient_ends_in_the_clamp_colours() {
+        for signed in [false, true] {
+            let (lo, hi) = ramp_end_colors(signed);
+            assert_eq!(ramp_color_at(signed, 0.0), lo);
+            assert_eq!(ramp_color_at(signed, 1.0), hi);
+        }
+    }
+}
