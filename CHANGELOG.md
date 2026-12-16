@@ -91,9 +91,23 @@ Designed around the most common path: open or draw a network, run it, read press
 - **Design system.** The editor takes its structure (roles, spacing, type scale, form and component rules) from IBM Carbon and its surfaces from iOS dark mode, with a handful of OpenFLUME decisions: the logo blue `#197cb4` as the accent; your system's UI font (SF Pro, Segoe UI or the fontconfig default; the web build bundles an Inter subset), 13 px body text and nothing below 12 px; six elevation levels (canvas, docked panels, floating canvas controls, dialogs, menus, tooltips), each lighter than the one below, with lit edges and soft shadows, and fills instead of outlines for buttons and fields; numbers in tables and the inspector right-aligned in tabular digits; two control heights (32 and 24 px, calibrated against VS Code, JetBrains and Zed), one corner radius, and perceptual colour maps chosen per quantity (viridis for pressure, mass flow and ΔP; a cold-to-warm diverging map for temperature; magma for quality), all checked for colour-vision deficiency. Every colour, size, spacing and radius comes from one token module, and a lint fails the build on any other ([design system](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/design-system.md)).
 - **IDE-style window**: editor tabs, a status bar (run state, issues, fluid and mode, save state, units), tool-window headers on the docks, a tree outline with indentation guides, a property-sheet inspector and a restyled command palette.
 - Plot series use Carbon's categorical palette, and each element keeps its colour across views and quantities.
+- **Results plots.**
+  - **Legend:** one row showing each series' value at the time cursor or at the hovered time, with units; extra series collapse to "+N more"; × appears on hover; Alt-click shows one series alone. Hovering the plot shows every series' value at that time.
+  - **Boundaries:** constant boundary values are labelled reference lines, drawn only inside the plotted range (⋯ → Boundary values to hide them). They no longer stretch the axis or appear as series.
+  - **Grid and axes:** major gridlines sit only at "nice" 1-2-5 ticks spaced so labels never touch, and the time axis fits the run exactly. The time cursor is a thin accent line drawn under the data, with a drag handle.
+  - **Layout:** plots fill the results dock and the Results tab.
+  - **Steady results** open on Table and Profile. Profile has quantity chips, follows the main flow path (most throughput, then most stations), shown as "Path: A → B" with station names along the top. Custom views live under ⋯ and start with series; an empty view offers an Add series button.
+  - **View tabs:** one ⋯ menu per view (Rename / Duplicate / Close) and a "+ New view" tab.
+  - **Findings:** "⚠ N finding(s)" in the dock header names each finding and selects it on click (findings belong to the run; the status bar's issues to the model).
+  - **Compared runs** each take their own line style and are named "element · run". Series colours are reordered so neighbours never look alike, and the selection preview is white.
+  - The SVG export matches the view on screen (zoom, log scale, ticks).
 - **Setup pages redesigned** (Physics, Solver, Fluids, Units, Species, Extensibility): a label column with the help under each control, "No effect now" reasons on controls that don't apply, a live summary at the top of Physics and Solver, the model advisor's suggestions where they exist, and Advanced groups that show what has been changed from the published values. The 0.4 help text the port had dropped is back. Time fields use the display time unit, and choosing Adaptive stepping stores the adaptive settings shown.
 
 ### Fixed (editor, since the first 0.5.0 review)
+
+- Plotted series with gaps (quality, which is defined only in two-phase states) were placed by sample index instead of time, so they appeared at the wrong times.
+- Steady profiles drew only the first 40 channels of a path (the LOX/RP-1 nozzle profile started at 21 cm); they now cover the whole path.
+- The Results tab overflowed a 760 px window.
 
 - The Miropolskii closure fields showed wrong published values as placeholders (0.8/1/0/0 instead of 0.4/0.1/0.4/0.4).
 - A wrongly shaped Extensibility JSON cleared the whole section instead of being rejected.
