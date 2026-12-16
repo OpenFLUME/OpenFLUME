@@ -388,3 +388,43 @@ fn the_chart_arrow_keys_do_not_fire_while_typing_in_a_field() {
         "the arrow key moved the text caret, not the time cursor"
     );
 }
+
+// ── outline variant picker ─────────────────────────────────────────────
+
+#[test]
+fn renaming_a_variant_keeps_the_picker_open_and_is_not_resumed_after_closing() {
+    let mut store = Store::in_memory();
+    store.load_example(example_by_slug("tank-blowdown").unwrap().load().unwrap());
+    let vid = store.create_variant("V1");
+    store.set_active_variant(None);
+    let mut h = harness(StudioApp::with_store(
+        Box::new(TestPlatform::default()),
+        store,
+    ));
+    h.run_steps(3);
+    h.get_by_label_contains("Variant: Base").click();
+    h.run_steps(3);
+    h.get_by_label("Rename variant").click();
+    h.run_steps(3);
+    assert!(
+        h.query_by_label("Rename variant").is_some(),
+        "the picker stays open after Rename"
+    );
+    assert!(h.ctx.wants_keyboard_input(), "the name field has focus");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(egui::Event::Text("Hot day".into()));
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().store.variant(&vid).unwrap().name, "Hot day");
+    // start a rename, then click outside: the picker closes and a reopen
+    // shows the list again, not a stale name field
+    h.get_by_label("Rename variant").click();
+    h.run_steps(3);
+    click_at(&mut h, pos2(800.0, 600.0));
+    assert!(h.query_by_label("Rename variant").is_none(), "closed");
+    h.get_by_label_contains("Variant: Base").click();
+    h.run_steps(3);
+    assert!(!h.ctx.wants_keyboard_input(), "no rename resumed on reopen");
+    assert!(h.query_by_label_contains("Hot day").is_some());
+}
