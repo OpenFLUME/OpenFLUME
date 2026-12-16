@@ -103,7 +103,7 @@ fn toggle(store: &mut Store, pb: &mut Playback) {
 }
 
 /// The control itself (nothing for a steady result).
-pub fn show(ui: &mut Ui, store: &mut Store, pb: &mut Playback) {
+pub fn show(ui: &mut Ui, store: &mut Store, pb: &mut Playback, reserve_right: f32) {
     let Some((n, times)) = samples(store, pb) else {
         return;
     };
@@ -163,7 +163,10 @@ pub fn show(ui: &mut Ui, store: &mut Store, pb: &mut Playback) {
         pb.playing = false;
     }
     let mut f = idx as f64;
-    ui.spacing_mut().slider_width = 180.0;
+    // The slider takes what the step button, the time label and the
+    // `reserve_right` px of controls after it leave, up to 180 px.
+    let after = 28.0 + label_width + 3.0 * ui.spacing().item_spacing.x + reserve_right;
+    ui.spacing_mut().slider_width = (ui.available_width() - after).clamp(48.0, 180.0);
     let r = ui.add(
         egui::Slider::new(&mut f, 0.0..=(n - 1) as f64)
             .integer()

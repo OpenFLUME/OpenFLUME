@@ -1012,10 +1012,64 @@ fn selection_bounds(
         }
     }
     let w = world?;
-    Some(Rect::from_two_pos(
+    let mut screen = Rect::from_two_pos(
         view.to_screen(rect.min, w.min),
         view.to_screen(rect.min, w.max),
-    ))
+    );
+    // The selection's own names and readouts belong to it too: the bar must
+    // not cover them.
+    for l in st.drawn_labels() {
+        let mine = match l.owner {
+            super::LabelOwner::Node(i) => scene.nodes.get(i).is_some_and(|n| keys.contains(&n.id)),
+            super::LabelOwner::Edge(i) => scene.edges.get(i).is_some_and(|e| {
+                let kind = match e.kind {
+                    super::scene::EdgeKind::Branch(_) => {
+                        crate::state::selection::EntityKind::Branch
+                    }
+                    super::scene::EdgeKind::Conductor(_) => {
+                        crate::state::selection::EntityKind::Conductor
+                    }
+                };
+                store.selection().contains(kind, &e.id)
+            }),
+            super::LabelOwner::Ghost(_) => false,
+        };
+        if mine {
+            screen = screen.union(l.rect);
+        }
+    }
+    Some(screen)
+}
+
+/// Height of the selection bar (its frame and one row of icon buttons).
+const SELECTION_BAR_H: f32 = 30.0;
+/// Gap between the selection (with its labels) and the bar.
+const SELECTION_BAR_GAP: f32 = 6.0;
+
+/// The top of the selection bar for a selection spanning `bounds` (screen,
+/// labels included) in the canvas `rect`: above it, or below it when the
+/// type chip sits above the run or there is no room; whichever side fits,
+/// else the roomier one, kept inside the canvas.
+fn selection_bar_top(bounds: Rect, rect: Rect, prefer_below: bool) -> f32 {
+    let above = bounds.top() - SELECTION_BAR_GAP - SELECTION_BAR_H;
+    let below = bounds.bottom() + SELECTION_BAR_GAP;
+    let fits_above = above >= rect.top() + 4.0;
+    let fits_below = below + SELECTION_BAR_H <= rect.bottom() - 4.0;
+    let y = match (prefer_below, fits_above, fits_below) {
+        (true, _, true) | (false, false, true) => below,
+        (false, true, _) | (true, true, false) => above,
+        _ => {
+            if bounds.top() - rect.top() > rect.bottom() - bounds.bottom() {
+                above
+            } else {
+                below
+            }
+        }
+    };
+    y.clamp(
+        rect.top() + 4.0,
+        (rect.bottom() - SELECTION_BAR_H - 4.0).max(rect.top() + 4.0),
+    )
 }
 
 /// A small bar just above the selection: Duplicate, Delete and an overflow
@@ -1045,21 +1099,12 @@ fn selection_menu(
     // Above the selection, or below it when there is no room; a fresh
     // connection's type chip sits above its run, so the bar goes below it.
     let chip = st.type_chip.is_some();
-    let above = bounds.top() - 34.0 > rect.top() + 4.0 && !chip;
-    let anchor = if above {
-        egui::pos2(bounds.center().x, bounds.top() - 34.0)
-    } else {
-        egui::pos2(bounds.center().x, bounds.bottom() + 26.0)
-    };
     let anchor = egui::pos2(
-        anchor.x.clamp(
+        bounds.center().x.clamp(
             rect.left() + 60.0,
             (rect.right() - 60.0).max(rect.left() + 60.0),
         ),
-        anchor.y.clamp(
-            rect.top() + 4.0,
-            (rect.bottom() - 40.0).max(rect.top() + 4.0),
-        ),
+        selection_bar_top(bounds, rect, chip),
     );
     Area::new(Id::new(("selection-menu", group_tab)))
         .order(Order::Foreground)

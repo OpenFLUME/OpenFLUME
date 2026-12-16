@@ -5,7 +5,7 @@
 //! and "all node pressures" is wallpaper, not a plot.  The rule below picks at
 //! most [`DEFAULT_SERIES_CAP`] series, deterministically, from the captured
 //! config and the result alone, so the same run always opens on the same plot
-//! and the rule can be written next to the plot ("Auto: …").
+//! and the rule can be shown next to the plot ("Auto: …").
 //!
 //! **The rule** ([`default_series`]), for one quantity (pressure, temperature,
 //! mass flow or quality) of a transient result:
@@ -22,6 +22,10 @@
 //!    (tanks, plenums, chambers), largest first; then *driven boundaries*, the
 //!    boundaries whose value moves during the run (a schedule, a controller).
 //!    For mass flow the anchors are the branches touching an anchor node.
+//!    One anchor per place: an anchor whose label matches an earlier one's
+//!    (ignoring case and a trailing parenthetical, so "Chamber" and "Chamber
+//!    (reacting junction)" match), or that sits at the same physical
+//!    position, is skipped and the next distinct one taken.
 //! 3. **Long chains are sampled, not dumped**: when the flow path with the
 //!    most stations holds [`CHAIN_MIN`] or more candidates, up to five stations
 //!    at indices `round(k·(n−1)/4)`, k = 0…4, are taken (skipping anchors).  For
@@ -69,7 +73,7 @@ pub struct DefaultSeries {
     pub series: Vec<ChannelId>,
     /// Constant boundaries drawn as grey dashed reference lines.
     pub references: Vec<ChannelId>,
-    /// The rule as applied, for the plot corner ("Auto: …").
+    /// The rule as applied, for the legend row's "Auto" note ("Auto: …").
     pub rule: String,
 }
 
@@ -164,8 +168,10 @@ fn candidates(config: &NetworkConfig, result: &SolveOutput, view: QuantityView) 
         .collect()
 }
 
-/// Storage nodes (largest volume first), then driven boundaries.
-fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
+/// The storage nodes of `config` (tanks, plenums, chambers): the internal
+/// nodes whose volume is at least 10 × the median internal-node volume,
+/// largest first.  The canvas gives their labels the boundaries' priority.
+pub fn storage_nodes(config: &NetworkConfig) -> Vec<String> {
     let internal: Vec<(&str, f64)> = config
         .nodes
         .iter()
@@ -191,6 +197,12 @@ fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
         storage.sort_by(|a, b| b.1.total_cmp(&a.1));
         out.extend(storage.into_iter().map(|(id, _)| id.to_string()));
     }
+    out
+}
+
+/// Storage nodes (largest volume first), then driven boundaries.
+fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
+    let mut out = storage_nodes(config);
     // Driven boundaries: a boundary whose pressure or temperature moves.
     for n in config
         .nodes
@@ -216,6 +228,76 @@ fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
         }
     }
     out
+}
+
+/// What makes two anchors the same place: a label that reads the same once
+/// a trailing parenthetical is dropped ("Chamber" and "Chamber (reacting
+/// junction)"), or the same physical position.
+struct AnchorIdentity {
+    labels: Vec<String>,
+    position: Option<[f64; 3]>,
+}
+
+impl AnchorIdentity {
+    fn of_node(config: &NetworkConfig, id: &str) -> AnchorIdentity {
+        let node = config.nodes.iter().find(|n| n.id == id);
+        let label = node
+            .and_then(|n| n.label.as_deref())
+            .filter(|l| !l.trim().is_empty())
+            .unwrap_or(id);
+        let position = node.and_then(|n| n.position.as_ref()).and_then(|p| {
+            Some([
+                number(p.x.as_ref())?,
+                number(p.y.as_ref())?,
+                number(p.z.as_ref())?,
+            ])
+        });
+        AnchorIdentity {
+            labels: vec![base_label(label)],
+            position,
+        }
+    }
+
+    fn same_place(&self, other: &AnchorIdentity) -> bool {
+        self.labels.iter().any(|l| other.labels.contains(l))
+            || matches!((self.position, other.position), (Some(a), Some(b)) if a == b)
+    }
+}
+
+/// A label without a trailing parenthetical, trimmed and lower-cased.
+fn base_label(label: &str) -> String {
+    let t = label.trim();
+    let t = match t.rfind(" (") {
+        Some(i) if t.ends_with(')') => &t[..i],
+        _ => t,
+    };
+    t.trim().to_lowercase()
+}
+
+/// The element label of a channel (its id when unlabelled).
+fn element_label(config: &NetworkConfig, c: &ChannelId) -> String {
+    let label = match c.entity {
+        ChannelEntity::Node => config
+            .nodes
+            .iter()
+            .find(|n| n.id == c.id)
+            .and_then(|n| n.label.clone()),
+        ChannelEntity::Branch => config
+            .branches
+            .iter()
+            .find(|b| b.id == c.id)
+            .and_then(|b| b.label.clone()),
+        ChannelEntity::SolidNode => config
+            .solid_nodes
+            .iter()
+            .flatten()
+            .find(|n| n.id == c.id)
+            .and_then(|n| n.label.clone()),
+        ChannelEntity::Conductor => None,
+    };
+    label
+        .filter(|l| !l.trim().is_empty())
+        .unwrap_or_else(|| c.id.clone())
 }
 
 /// Solid nodes tied to each fluid node by a convection conductor (first tie
@@ -284,12 +366,18 @@ pub fn default_series(
     };
     let mut parts: Vec<String> = Vec::new();
 
-    // 2. anchors
+    // 2. anchors, one per place: a second anchor named like a first, or at
+    // the same physical position, would only draw a look-alike line
     let anchors = anchor_nodes(config, result);
     let mut n_anchor = 0;
+    let mut seen: Vec<AnchorIdentity> = Vec::new();
     for a in &anchors {
         if n_anchor >= ANCHOR_CAP {
             break;
+        }
+        let identity = AnchorIdentity::of_node(config, a);
+        if seen.iter().any(|s| s.same_place(&identity)) {
+            continue;
         }
         let hit: Option<ChannelId> = if view == QuantityView::MassFlow {
             config
@@ -300,10 +388,24 @@ pub fn default_series(
         } else {
             find(ChannelEntity::Node, a).cloned()
         };
+        // For mass flow the line is a branch: its own name must be new too.
+        let hit_label = hit
+            .as_ref()
+            .filter(|c| c.entity == ChannelEntity::Branch)
+            .map(|c| base_label(&element_label(config, c)));
+        if hit_label
+            .as_ref()
+            .is_some_and(|l| seen.iter().any(|s| s.labels.contains(l)))
+        {
+            continue;
+        }
         if let Some(c) = hit
             && push(&c, &mut picked)
         {
             n_anchor += 1;
+            let mut identity = identity;
+            identity.labels.extend(hit_label);
+            seen.push(identity);
         }
     }
     if n_anchor > 0 {

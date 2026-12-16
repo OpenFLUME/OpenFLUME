@@ -524,7 +524,13 @@ fn plot_column(
     let view = fr.view;
     let inp = fr.inp;
     let spec: Option<&ChartSpec> = view.chart.as_ref();
-    theme::card_frame().show(ui, |ui| {
+    // The dock is short: a tighter card leaves the chart more height.
+    let card = if inp.fit_bottom.is_some() {
+        theme::card_frame().inner_margin(egui::Margin::same(theme::CARD_MARGIN - 4))
+    } else {
+        theme::card_frame()
+    };
+    card.show(ui, |ui| {
         ui.set_width(ui.available_width());
         if !plot.compare_run_ids.is_empty() || inp.baseline.is_some() {
             compare_row(ui, store, fr);
@@ -563,6 +569,7 @@ fn plot_column(
                 &chart::LegendEdit {
                     removable: &|id: &str| own.iter().any(|k| k == id),
                     preview: fr.preview,
+                    rule: fr.rule,
                 },
                 &mut outcome,
                 |ui, cs, outcome| tools(ui, store, picker, cs, fr, outcome),
@@ -578,8 +585,8 @@ fn plot_column(
                 .flatten();
             let cap = inp
                 .fit_bottom
-                .map(|bottom| bottom - ui.cursor().top() - 24.0);
-            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, fr.rule, &mut outcome);
+                .map(|bottom| bottom - ui.cursor().top() - 8.0);
+            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, &mut outcome);
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time
                 && let Some(i) = nearest_index(&spec.x, x)

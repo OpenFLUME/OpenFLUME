@@ -47,7 +47,7 @@ is valid) is unit-tested without a window.
 | --- | --- |
 | `store/` | The document store (`store.ts`): `mod` (struct, boot, `commit_config`, invariants), `edit` (field edits), `structural` (add/remove/duplicate/repeat/split/group), `variants`, `session` (new/load/example, text sync), `view` (selection, tabs, view prefs, 3D view and camera), `place`, `clipboard`, `library` (library snapshot, library tools, embed / update-from-local). |
 | `canvas_geometry`, `canvas_layout`, `connection_geometry`, `connection_rules` | Shared sizes, snapping, layout normalisation, connect-handle sides, topology rules. |
-| `next_step` | The canvas header's next-step pill: the first blocking validation issue phrased as an action (via the readiness checklist), or "Ready — Run". Reads validation, never adds any. |
+| `next_step` | The canvas header's next-step pill: the first blocking validation issue phrased as an action (via the readiness checklist), or "Ready — Run". Reads validation, never adds any. The toolbar's status pill (`status_pill`) reads the same step, adding the run outcome once the model is ready. |
 | `parts` | The Parts panel catalogue (groups, keywords, shortcuts) and the type chip's short list; the canvas, the palette and the panel share it. |
 | `repeat_selection`, `formula_completion`, `formula_binding`, `fields` | Repeat/split analysis, formula completion and chips, JSON-round-trip component field access. |
 | `units`, `format`, `js_fmt` | Unit presets and conversion; the significant-figure formatter, with JavaScript number formatting reproduced exactly. |

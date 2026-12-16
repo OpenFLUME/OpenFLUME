@@ -111,3 +111,61 @@ fn other_issues_are_shown_as_fix_with_a_count() {
     let long = vec!["x".repeat(200)];
     assert!(next_step(&c, &long, false).text.chars().count() < 60);
 }
+
+// ── the toolbar's status pill reads the same next step ─────────────────
+
+#[test]
+fn the_status_pill_follows_the_next_step() {
+    use openflume_app::state::next_step::status_pill;
+    use openflume_app::state::validation::{PillTone, RunState};
+    let empty = net(json!([]), json!([]));
+    let step = next_step(&empty, &live_issues(&empty), false);
+    let p = status_pill(&step, RunState::Idle, false, None, false);
+    assert_eq!(
+        p.text, step.text,
+        "one rule: the empty model asks for a part"
+    );
+    assert_eq!(
+        (p.tone, p.action.clone()),
+        (PillTone::Warn, NextAction::ShowParts)
+    );
+    let p = status_pill(&step, RunState::Idle, false, None, true);
+    assert_eq!(p.text, "Nothing to solve yet — add a part to start");
+    // a ready model: ready to solve, then the run's outcome
+    let ready = openflume_app::state::next_step::NextStep {
+        text: "Ready — Run".into(),
+        tone: NextTone::Ready,
+        action: NextAction::Run,
+    };
+    assert_eq!(
+        status_pill(&ready, RunState::Idle, false, None, false).text,
+        "Ready to solve"
+    );
+    let done = RunState::Done {
+        converged: true,
+        count: 12,
+        residual: Some(3.2e-9),
+        transient: false,
+    };
+    let p = status_pill(&ready, done, true, None, false);
+    assert_eq!(p.text, "Converged · 12 iter · residual 3.20e-9");
+    assert!(p.stale);
+    // a run the preflight refused explains itself
+    let p = status_pill(
+        &ready,
+        RunState::Idle,
+        false,
+        Some("No nodes defined"),
+        false,
+    );
+    assert_eq!(p.text, "Run blocked: No nodes defined");
+    assert_eq!(p.action, NextAction::ShowIssues);
+    // issues outrank the last outcome, in the next step's words
+    let c = net(
+        json!([{ "id": "B1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 }]),
+        json!([]),
+    );
+    let step = next_step(&c, &live_issues(&c), false);
+    let p = status_pill(&step, done, false, None, false);
+    assert_eq!(p.text, "Connect the nodes: drag from a port");
+}

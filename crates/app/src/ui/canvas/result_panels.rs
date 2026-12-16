@@ -28,27 +28,114 @@ fn chip_label(field: ChannelField) -> &'static str {
     }
 }
 
-/// Width of the inline legend: min, the bar, max, unit and the ⇔ toggle.
-const LEGEND_W: f32 = 300.0;
+/// Gradient bar of the legend: full, and the short form for a tight header.
+const BAR_FULL: f32 = 130.0;
+const BAR_SHORT: f32 = 56.0;
+/// Width of the "More" picker, full and abbreviated ("+").
+const MORE_FULL: f32 = 86.0;
+const MORE_SHORT: f32 = 58.0;
+/// Width of the one-picker form ("Colour: Pressure ▾").
+const PICKER_W: f32 = 150.0;
 
-/// How the colour controls fit the free right side of the canvas header.
-#[derive(Clone, Copy, PartialEq)]
-enum Fit {
-    /// Chips and the legend in the header.
-    Full,
-    /// Chips in the header, the legend just below it.
+/// The colour quantity controls.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Controls {
+    /// The chips and "More ▾".
     Chips,
-    /// One "Colour" picker in the header, the legend below.
-    Compact,
+    /// The chips and an abbreviated "+ ▾".
+    ChipsShortMore,
+    /// One "Colour: … ▾" picker.
+    Picker,
 }
 
-/// The colour controls on the right of the canvas header: the chips
-/// Pressure · Temperature · Mass flow · ΔP (+ Quality for a two-phase result)
-/// and More ▾ for every other quantity (and None), with the legend inline and
-/// its range sliders behind ⇔.  On a narrow canvas the chips fold into one
-/// picker and the legend drops just below the header.  A click is the user's
-/// choice, which Run then keeps for the session.  `used_right` is where the
-/// header's own content (Fluid, Mode, next step) ends.
+/// How the colour controls sit in the canvas header: on its first row
+/// beside Fluid, Mode and the next step, or on a second row of their own.
+/// The legend is always in the header, never over the canvas.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct HeaderFit {
+    controls: Controls,
+    /// The legend's bar width (`None`: no legend to show).
+    bar: Option<f32>,
+    /// 1 or 2.
+    pub rows: u8,
+    width: f32,
+    /// Width of the one-picker form.
+    picker: f32,
+}
+
+/// The rows the canvas header needs for its colour controls, remembered
+/// from the previous frame (the header is laid out before the controls).
+pub(super) fn header_rows(ui: &Ui, group_tab: Option<&str>) -> u8 {
+    ui.data(|d| d.get_temp::<u8>(rows_id(group_tab)).unwrap_or(1))
+}
+
+fn rows_id(group_tab: Option<&str>) -> Id {
+    Id::new(("canvas-header-rows", group_tab))
+}
+
+/// The first arrangement that fits, trying the roomiest first: chips and the
+/// full legend, a shorter gradient, an abbreviated "More", one picker; on the
+/// header's first row if it fits there, else on a second row.
+fn fit(row1: f32, row2: f32, chips_w: f32, legend_w: Option<(f32, f32)>) -> HeaderFit {
+    let controls_w = |c: Controls| match c {
+        Controls::Chips => chips_w + MORE_FULL,
+        Controls::ChipsShortMore => chips_w + MORE_SHORT,
+        Controls::Picker => PICKER_W,
+    };
+    let options: Vec<(Controls, Option<f32>, f32)> = match legend_w {
+        Some((full, short)) => vec![
+            (Controls::Chips, Some(BAR_FULL), full),
+            (Controls::Chips, Some(BAR_SHORT), short),
+            (Controls::ChipsShortMore, Some(BAR_SHORT), short),
+            (Controls::Picker, Some(BAR_FULL), full),
+            (Controls::Picker, Some(BAR_SHORT), short),
+        ],
+        None => vec![
+            (Controls::Chips, None, 0.0),
+            (Controls::ChipsShortMore, None, 0.0),
+            (Controls::Picker, None, 0.0),
+        ],
+    };
+    for (rows, avail) in [(1u8, row1), (2, row2)] {
+        for &(controls, bar, lw) in &options {
+            let width = controls_w(controls) + lw;
+            if width <= avail {
+                return HeaderFit {
+                    controls,
+                    bar,
+                    rows,
+                    width,
+                    picker: PICKER_W,
+                };
+            }
+        }
+    }
+    // A very narrow canvas: a narrower picker, then a shorter gradient.
+    let short = legend_w.map(|(_, short)| short);
+    let picker = (row2 - short.unwrap_or(0.0)).clamp(90.0, PICKER_W);
+    let bar = short.map(|lw| (BAR_SHORT - (picker + lw - row2).max(0.0)).max(24.0));
+    let legend = match (short, bar) {
+        (Some(lw), Some(b)) => lw - BAR_SHORT + b,
+        _ => 0.0,
+    };
+    HeaderFit {
+        controls: Controls::Picker,
+        bar,
+        rows: 2,
+        width: picker + legend,
+        picker,
+    }
+}
+
+/// The colour controls of the canvas header: the chips Pressure ·
+/// Temperature · Mass flow · ΔP (+ Quality for a two-phase result) and
+/// More ▾ for every other quantity (and None), with the legend inline and its
+/// range sliders behind ⇔.  When the header's first row is too short they
+/// compress (a shorter gradient, an abbreviated More, one picker) and then
+/// move to a second header row: the legend never floats over the canvas.  A
+/// click is the user's choice, which Run then keeps for the session.
+/// `used_right` is where the header's own content (Fluid, Mode, next step)
+/// ends.
 pub fn color_panel(
     ui: &mut Ui,
     store: &mut Store,
@@ -61,6 +148,7 @@ pub fn color_panel(
     let current = store.results().color_by;
     let primary = primary_color_fields(store.results().result.as_deref());
     let font = egui::TextStyle::Button.resolve(ui.style());
+    let small = egui::TextStyle::Small.resolve(ui.style());
     let chips_w: f32 = ui.fonts_mut(|f| {
         primary
             .iter()
@@ -71,26 +159,43 @@ pub fn color_panel(
                     + 12.0
             })
             .sum::<f32>()
-    }) + 50.0
-        + 86.0;
+    }) + 50.0;
     let has_legend = color.is_some_and(|c| c.has_data);
-    let avail = header.right() - 8.0 - used_right - 12.0;
-    let fit = if avail >= chips_w + if has_legend { LEGEND_W } else { 0.0 } {
-        Fit::Full
-    } else if avail >= chips_w {
-        Fit::Chips
-    } else {
-        Fit::Compact
-    };
-    let width = match fit {
-        Fit::Full => chips_w + if has_legend { LEGEND_W } else { 0.0 },
-        Fit::Chips => chips_w,
-        Fit::Compact => avail.clamp(60.0, 150.0),
-    };
+    let legend_w = color.filter(|_| has_legend).map(|cd| {
+        let texts = legend_texts(store, cd);
+        let text_w: f32 = ui.fonts_mut(|f| {
+            texts
+                .iter()
+                .map(|t| {
+                    f.layout_no_wrap(t.clone(), small.clone(), Color32::WHITE)
+                        .size()
+                        .x
+                        + 4.0
+                })
+                .sum()
+        });
+        // the texts, the ⇔ toggle, the gaps around the bar
+        let rest = 6.0 + text_w + 26.0 + 8.0;
+        (rest + BAR_FULL, rest + BAR_SHORT)
+    });
+    let row1 = header.right() - 8.0 - used_right - 12.0;
+    let row2 = header.width() - 16.0;
+    let plan = fit(row1, row2, chips_w, legend_w);
+    let row_h = super::header::HEADER_HEIGHT;
+    let top = header.top() + row_h * f32::from(plan.rows - 1);
     let strip = Rect::from_min_max(
-        egui::pos2(header.right() - 8.0 - width, header.top()),
-        egui::pos2(header.right() - 8.0, header.bottom()),
+        egui::pos2(
+            (header.right() - 8.0 - plan.width).max(header.left() + 8.0),
+            top,
+        ),
+        egui::pos2(header.right() - 8.0, top + row_h),
     );
+    let prev_rows = header_rows(ui, group_tab);
+    if prev_rows != plan.rows {
+        ui.data_mut(|d| d.insert_temp(rows_id(group_tab), plan.rows));
+        ui.ctx()
+            .request_discard("the canvas header changed its row count");
+    }
     let mut chosen: Option<Option<ChannelField>> = None;
     let mut show_ranges = ui.data(|d| d.get_temp::<bool>(ranges_id).unwrap_or(false));
     let mut child = ui.new_child(
@@ -100,45 +205,38 @@ pub fn color_panel(
     );
     child.set_clip_rect(strip);
     child.spacing_mut().item_spacing = vec2(4.0, 4.0);
-    if fit == Fit::Compact {
-        compact_picker(&mut child, current, &primary, group_tab, &mut chosen);
-    } else {
-        chips(&mut child, current, &primary, group_tab, &mut chosen);
+    match plan.controls {
+        Controls::Picker => compact_picker(
+            &mut child,
+            current,
+            &primary,
+            group_tab,
+            plan.picker,
+            &mut chosen,
+        ),
+        Controls::Chips | Controls::ChipsShortMore => chips(
+            &mut child,
+            current,
+            &primary,
+            group_tab,
+            plan.controls == Controls::ChipsShortMore,
+            &mut chosen,
+        ),
     }
-    if fit == Fit::Full
-        && let Some(cd) = color
-    {
+    if let (Some(cd), Some(bar)) = (color, plan.bar) {
         child.add_space(6.0);
-        legend_row(&mut child, store, cd, &mut show_ranges);
+        legend_row(&mut child, store, cd, bar, &mut show_ranges);
     }
-    // What does not fit the header hangs just below it, on the right.
-    let below_legend = fit != Fit::Full && has_legend;
-    let initial = color.is_some_and(|c| c.data_mode == DataMode::Initial && c.has_data);
-    if below_legend || show_ranges || initial {
+    // The range sliders are a popover the user opened with ⇔.
+    if show_ranges && let Some(cd) = color {
         Area::new(Id::new(("canvas-colour-legend", group_tab)))
             .order(Order::Foreground)
-            .fixed_pos(header.right_bottom() + vec2(-8.0, 6.0))
+            .fixed_pos(egui::pos2(header.right() - 8.0, strip.bottom() + 6.0))
             .pivot(egui::Align2::RIGHT_TOP)
             .show(ui.ctx(), |ui| {
                 Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                    ui.set_max_width(LEGEND_W + 20.0);
-                    if let Some(cd) = color {
-                        if below_legend {
-                            ui.horizontal(|ui| legend_row(ui, store, cd, &mut show_ranges));
-                        }
-                        if show_ranges {
-                            ranges(ui, store, cd);
-                        }
-                        if initial {
-                            ui.label(
-                                RichText::new(
-                                    "Showing initial values; run the model to colour by results.",
-                                )
-                                .small()
-                                .color(theme::TEXT_3),
-                            );
-                        }
-                    }
+                    ui.set_max_width(320.0);
+                    ranges(ui, store, cd);
                 });
             });
     }
@@ -147,6 +245,30 @@ pub fn color_panel(
         store.choose_color_by(c);
     }
 }
+
+/// The legend's texts: (initial-values tag,) minimum, maximum, unit.
+fn legend_texts(store: &Store, cd: &ColorData) -> Vec<String> {
+    let units = &store.prefs.units;
+    let sig = store.prefs.sig_figs;
+    let scale = resolve_scale(
+        &[cd.domain.0, cd.domain.1],
+        cd.unit_kind,
+        Some(units.get(cd.unit_kind)),
+    );
+    let mut out = Vec::with_capacity(4);
+    if cd.data_mode == DataMode::Initial {
+        out.push(INITIAL_TAG.to_string());
+    }
+    out.push(format_sig(scale.convert(cd.domain.0), sig));
+    out.push(format_sig(scale.convert(cd.domain.1), sig));
+    if scale.unit_label() != "-" {
+        out.push(scale.unit_label().to_string());
+    }
+    out
+}
+
+/// The legend's tag while it shows initial values (before any run).
+const INITIAL_TAG: &str = "initial";
 
 fn more_list(
     ui: &mut Ui,
@@ -174,6 +296,7 @@ fn chips(
     current: Option<ChannelField>,
     primary: &[ChannelField],
     group_tab: Option<&str>,
+    short_more: bool,
     chosen: &mut Option<Option<ChannelField>>,
 ) {
     ui.label(RichText::new("Colour").size(11.0).color(theme::TEXT_3));
@@ -193,14 +316,18 @@ fn chips(
         }
     }
     let other = current.filter(|f| !primary.contains(f));
-    let more = other.map_or("More".to_string(), |f| chip_label(f).to_string());
+    let more = match (other, short_more) {
+        (Some(f), _) => chip_label(f).to_string(),
+        (None, false) => "More".to_string(),
+        (None, true) => "+".to_string(),
+    };
     let r = egui::ComboBox::from_id_salt(("color-by-more", group_tab))
         .selected_text(RichText::new(more).color(if other.is_some() {
             theme::ACCENT_HOVER
         } else {
             theme::TEXT_1
         }))
-        .width(70.0)
+        .width(if short_more { 28.0 } else { 70.0 })
         .show_ui(ui, |ui| more_list(ui, current, chosen))
         .response;
     relabel(
@@ -217,12 +344,18 @@ fn compact_picker(
     current: Option<ChannelField>,
     primary: &[ChannelField],
     group_tab: Option<&str>,
+    width: f32,
     chosen: &mut Option<Option<ChannelField>>,
 ) {
     let text = current.map_or("None", chip_label);
     let r = egui::ComboBox::from_id_salt(("color-by-compact", group_tab))
-        .selected_text(format!("Colour: {text}"))
-        .width(ui.available_width() - 8.0)
+        .selected_text(if width < PICKER_W {
+            text.to_string()
+        } else {
+            format!("Colour: {text}")
+        })
+        .width(width - 8.0)
+        .truncate()
         .show_ui(ui, |ui| {
             for f in primary {
                 let on = current == Some(*f);
@@ -244,32 +377,30 @@ fn compact_picker(
     relabel(&r, egui::WidgetType::ComboBox, "Colour quantity", None);
 }
 
-/// The inline legend: min, the gradient bar, max, unit, and the ⇔ toggle of
-/// the range sliders.
-fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, show_ranges: &mut bool) {
-    let units = store.prefs.units.clone();
-    let sig = store.prefs.sig_figs;
-    let scale = resolve_scale(
-        &[cd.domain.0, cd.domain.1],
-        cd.unit_kind,
-        Some(units.get(cd.unit_kind)),
-    );
+/// The inline legend: min, the gradient bar (`bar` px), max, unit, and the
+/// ⇔ toggle of the range sliders; before a run an "initial" tag says the
+/// colours are the initial values.
+fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges: &mut bool) {
     if !cd.has_data {
         return;
     }
     ui.spacing_mut().item_spacing.x = 4.0;
-    ui.label(RichText::new(format_sig(scale.convert(cd.domain.0), sig)).small());
-    let bar = ui
-        .allocate_exact_size(vec2(130.0, 10.0), egui::Sense::hover())
+    let mut texts = legend_texts(store, cd).into_iter();
+    if cd.data_mode == DataMode::Initial {
+        let tag = texts.next().unwrap_or_default();
+        ui.label(RichText::new(tag).small().color(theme::WARN))
+            .on_hover_text("Showing initial values; run the model to colour by results.");
+    }
+    let lo = texts.next().unwrap_or_default();
+    let hi = texts.next().unwrap_or_default();
+    ui.label(RichText::new(lo).small());
+    let rect = ui
+        .allocate_exact_size(vec2(bar, 10.0), egui::Sense::hover())
         .0;
-    gradient(ui, cd, bar);
-    ui.label(RichText::new(format_sig(scale.convert(cd.domain.1), sig)).small());
-    if scale.unit_label() != "-" {
-        ui.label(
-            RichText::new(scale.unit_label())
-                .small()
-                .color(theme::TEXT_3),
-        );
+    gradient(ui, cd, rect);
+    ui.label(RichText::new(hi).small());
+    if let Some(unit) = texts.next() {
+        ui.label(RichText::new(unit).small().color(theme::TEXT_3));
     }
     if icon_toggle(
         ui,

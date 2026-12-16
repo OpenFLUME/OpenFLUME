@@ -1,6 +1,6 @@
 //! Painting of a [`Scene`] onto the canvas.
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
 use super::glyphs::{draw_branch, draw_conductor, draw_node};
 use super::scene::{EdgeKind, Scene, SceneEdge};
@@ -53,6 +53,8 @@ pub struct PaintCtx<'a> {
     pub colors: Option<&'a ColorData>,
     /// Result readouts shown under element names (`None` while editing).
     pub readouts: Option<&'a Readouts>,
+    /// Nodes drawing their connect ports this frame.
+    pub ports: &'a [String],
 }
 
 impl PaintCtx<'_> {
@@ -77,6 +79,73 @@ impl PaintCtx<'_> {
                 && self.canvas_selection.iter().any(|c| c == id))
     }
 }
+
+/// Whose label a canvas label is: an index into the scene's lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LabelOwner {
+    Node(usize),
+    Edge(usize),
+    Ghost(usize),
+}
+
+/// A label the declutter pass drew this frame (screen rect of its text).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacedLabel {
+    pub rect: Rect,
+    pub owner: LabelOwner,
+    /// A result readout under the name, not the name itself.
+    pub value: bool,
+    /// The name took its second spot (above the node); its readout stacks
+    /// on that side too.
+    flipped: bool,
+    /// Drawn for the selection or the pointer, whatever it covers.
+    forced: bool,
+}
+
+/// A label asking to be drawn.  `rank` orders the declutter pass: lower
+/// first (see [`LabelScratch`]).
+#[derive(Debug, Clone, Copy)]
+struct LabelCand {
+    rank: (u8, u32),
+    owner: LabelOwner,
+    value: bool,
+    forced: bool,
+    pos: Pos2,
+    align: Align2,
+    /// A second spot for a boundary's, ambient's or storage node's name
+    /// whose first one a forced label took: above the node.
+    alt: Option<(Pos2, Align2)>,
+    size: f32,
+    color: Color32,
+    opacity: f32,
+}
+
+/// Label decluttering, kept across frames so its buffers are reused.
+///
+/// Every label of the scene is a candidate; one pass in priority order draws
+/// a label only when its rect overlaps no label drawn before it.  Priority:
+/// the selected and hovered elements (always drawn, name and readout), then
+/// boundary, ambient and storage-node names, other node names, branch names,
+/// then the readouts in the same order; conductor names and readouts come
+/// last (a wall's temperature says more than the name of its convection
+/// link).  A boundary, ambient or storage-node name pushed out by a
+/// selected or hovered label tries the spot above its node; a readout is
+/// drawn only stacked on its own drawn name.  Ties keep scene (outline) order, so the same view always
+/// shows the same labels.
+#[derive(Debug, Default)]
+pub struct LabelScratch {
+    cands: Vec<LabelCand>,
+    /// Node glyphs: a label never covers another element's node.
+    glyphs: Vec<Rect>,
+    pub placed: Vec<PlacedLabel>,
+}
+
+/// How far below a node's outline its name sits while the node shows its
+/// ports: clear of the bottom port (drawn 9 px out, up to 5 px in radius).
+const PORT_CLEARANCE: f32 = 15.0;
+
+/// Horizontal breathing room between two labels (screen px).
+const LABEL_GAP: f32 = 4.0;
 
 pub fn draw_grid(painter: &Painter, rect: Rect, view: View) {
     painter.rect_filled(rect, 0.0, theme::BG_0);
@@ -109,14 +178,168 @@ pub fn draw_grid(painter: &Painter, rect: Rect, view: View) {
     draw(major, theme::GRID_MAJOR);
 }
 
-fn label(painter: &Painter, at: Pos2, text: &str, color: Color32) {
-    painter.text(
-        at,
-        Align2::CENTER_TOP,
-        text,
-        FontId::proportional(11.0),
-        color,
+/// The text of a label candidate.
+fn label_text<'a>(
+    scene: &'a Scene,
+    readouts: Option<&'a Readouts>,
+    owner: LabelOwner,
+    value: bool,
+) -> Option<std::borrow::Cow<'a, str>> {
+    use std::borrow::Cow;
+    match owner {
+        LabelOwner::Node(i) => {
+            let n = scene.nodes.get(i)?;
+            if value {
+                let entity = if n.shape.is_thermal() {
+                    ChannelEntity::SolidNode
+                } else {
+                    ChannelEntity::Node
+                };
+                readouts?.get(entity, &n.id).map(Cow::Borrowed)
+            } else {
+                Some(Cow::Borrowed(n.label.as_str()))
+            }
+        }
+        LabelOwner::Edge(i) => {
+            let e = scene.edges.get(i)?;
+            if value {
+                let entity = match e.kind {
+                    EdgeKind::Branch(_) => ChannelEntity::Branch,
+                    EdgeKind::Conductor(_) => ChannelEntity::Conductor,
+                };
+                readouts?.get(entity, &e.id).map(Cow::Borrowed)
+            } else {
+                Some(Cow::Borrowed(e.label.as_str()))
+            }
+        }
+        LabelOwner::Ghost(i) => {
+            let g = scene.ghosts.get(i)?;
+            (!value).then(|| Cow::Owned(format!("↗ {}", g.label)))
+        }
+    }
+}
+
+/// Draw the candidates in priority order, skipping any that would overlap a
+/// label already drawn (forced ones are always drawn).
+fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
+    let LabelScratch {
+        cands,
+        glyphs,
+        placed,
+    } = labels;
+    placed.clear();
+    glyphs.clear();
+    glyphs.extend(
+        scene
+            .nodes
+            .iter()
+            .map(|n| Rect::from_center_size(c.s(n.center()), Vec2::splat(n.size() * c.view.zoom))),
     );
+    cands.sort_unstable_by_key(|l| l.rank);
+    for l in cands.iter() {
+        // A readout stacks under (or, for a label above its line, over) its
+        // own name, so it is drawn only where its name was.
+        let name = placed
+            .iter()
+            .find(|p| p.owner == l.owner && !p.value)
+            .map(|p| (p.rect, p.flipped));
+        if l.value && name.is_none() {
+            continue;
+        }
+        let Some(text) = label_text(scene, c.readouts, l.owner, l.value) else {
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let galley =
+            c.painter
+                .layout_no_wrap(text.into_owned(), FontId::proportional(l.size), l.color);
+        let size = galley.size();
+        let blockers = |rect: Rect| {
+            let probe = rect.expand2(vec2(LABEL_GAP / 2.0, 0.0));
+            placed
+                .iter()
+                .filter(move |p| overlaps(p.rect.expand2(vec2(LABEL_GAP / 2.0, 0.0)), probe))
+        };
+        let fits = |rect: Rect| {
+            c.rect.intersects(rect)
+                && blockers(rect).next().is_none()
+                && !glyphs.iter().any(|g| overlaps(*g, rect))
+        };
+        let (rect, flipped) = match name {
+            Some((n, flipped)) if l.value => {
+                let x = if l.align.x() == egui::Align::Min {
+                    n.left()
+                } else if l.align.x() == egui::Align::Max {
+                    n.right() - size.x
+                } else {
+                    n.center().x - size.x / 2.0
+                };
+                let below = if flipped {
+                    l.pos.y + 0.5 < n.center().y
+                } else {
+                    l.pos.y + 0.5 >= n.center().y
+                };
+                let y = if below { n.bottom() } else { n.top() - size.y };
+                let rect = Rect::from_min_size(Pos2::new(x, y), size);
+                if !l.forced && !fits(rect) {
+                    continue;
+                }
+                (rect, flipped)
+            }
+            _ => {
+                let first = l.align.anchor_size(l.pos, size);
+                // The second spot is only for a name that a selected or
+                // hovered label pushed out: a dense view stays one row per
+                // kind rather than interleaving names above and below.
+                let pushed_out = || {
+                    !glyphs.iter().any(|g| overlaps(*g, first)) && blockers(first).all(|p| p.forced)
+                };
+                if l.forced || fits(first) {
+                    (first, false)
+                } else if let Some((at, align)) = l.alt
+                    && pushed_out()
+                    && fits(align.anchor_size(at, size))
+                {
+                    (align.anchor_size(at, size), true)
+                } else {
+                    continue;
+                }
+            }
+        };
+        let painter = faded_painter(c.painter, l.opacity);
+        painter.galley(rect.min, galley, l.color);
+        placed.push(PlacedLabel {
+            rect,
+            owner: l.owner,
+            value: l.value,
+            flipped,
+            forced: l.forced,
+        });
+    }
+}
+
+/// Where a connection's label sits: `off` px along the run's normal `n`,
+/// centred; beside a (near) vertical run it starts a few px off the line
+/// instead, so the text never straddles it.
+fn edge_label_anchor(mid: Pos2, n: Vec2, off: f32) -> (Pos2, Align2) {
+    if n.x.abs() > 2.0 * n.y.abs() {
+        let side = if n.x > 0.0 { 1.0 } else { -1.0 };
+        let align = if n.x > 0.0 {
+            Align2::LEFT_CENTER
+        } else {
+            Align2::RIGHT_CENTER
+        };
+        (mid + vec2(side * 8.0, 0.0), align)
+    } else {
+        (mid + n * off, Align2::CENTER_CENTER)
+    }
+}
+
+/// True when two rects share area (touching edges do not count).
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
 }
 
 /// The painter at `opacity` (the 3D view's depth fade).
@@ -128,11 +351,43 @@ fn faded_painter(painter: &egui::Painter, opacity: f32) -> egui::Painter {
     p
 }
 
-pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
+pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
     let zoom = c.view.zoom;
     let dense = scene.element_count() >= crate::state::zoom_tiers::DENSE_ELEMENT_COUNT;
     let tier = zoom_tier(zoom as f64, dense);
     let painter = c.painter;
+    labels.cands.clear();
+    // `class` orders the declutter pass (0 is reserved for forced labels);
+    // within a class the owner keeps scene order.
+    let mut push = |owner: LabelOwner,
+                    value: bool,
+                    forced: bool,
+                    class: u8,
+                    pos: Pos2,
+                    align: Align2,
+                    alt: Option<(Pos2, Align2)>,
+                    size: f32,
+                    color: Color32,
+                    opacity: f32| {
+        let (kind, i) = match owner {
+            LabelOwner::Node(i) => (0u32, i),
+            LabelOwner::Ghost(i) => (1, i),
+            LabelOwner::Edge(i) => (2, i),
+        };
+        let order = ((i as u32).min(u32::MAX / 8) << 3) | (kind << 1) | u32::from(value);
+        labels.cands.push(LabelCand {
+            rank: (if forced { 0 } else { class }, order),
+            owner,
+            value,
+            forced,
+            pos,
+            align,
+            alt,
+            size,
+            color,
+            opacity,
+        });
+    };
 
     // Subnetwork containers sit under everything.
     for g in &scene.groups {
@@ -178,12 +433,13 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
     }
 
     // Conductors under branches, branches under nodes.
-    let mut ordered: Vec<&SceneEdge> = scene.edges.iter().collect();
-    ordered.sort_by_key(|e| matches!(e.kind, EdgeKind::Branch(_)));
-    for e in ordered {
+    let mut ordered: Vec<(usize, &SceneEdge)> = scene.edges.iter().enumerate().collect();
+    ordered.sort_by_key(|(_, e)| matches!(e.kind, EdgeKind::Branch(_)));
+    for (ei, e) in ordered {
         let (a, b) = e.run();
         let (sa, sb) = (c.s(a), c.s(b));
-        let faded = faded_painter(painter, scene.edge_opacity(e));
+        let opacity = scene.edge_opacity(e);
+        let faded = faded_painter(painter, opacity);
         let painter = &faded;
         let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) if h == &e.id);
         match &e.kind {
@@ -195,70 +451,94 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
                 draw_branch(
                     painter, sa, sb, component, scale, zoom, selected, hovered, tint,
                 );
-                if c.show_labels && (tier >= ZoomTier::Names || selected) {
+                let forced = selected || hovered;
+                if c.show_labels && (tier >= ZoomTier::Names || forced) {
                     let mid = sa + (sb - sa) * 0.5;
                     let d = (sb - sa).normalized();
                     let n = vec2(-d.y, d.x);
                     let off = 22.0 + if scale > 0.0 { 6.0 } else { 0.0 };
-                    painter.text(
-                        mid + n * off,
-                        Align2::CENTER_CENTER,
-                        &e.label,
-                        FontId::proportional(10.5),
-                        if selected {
-                            theme::SELECT
-                        } else {
-                            theme::TEXT_2
-                        },
+                    let color = if selected {
+                        theme::SELECT
+                    } else {
+                        theme::TEXT_2
+                    };
+                    let (at, align) = edge_label_anchor(mid, n, off);
+                    push(
+                        LabelOwner::Edge(ei),
+                        false,
+                        forced,
+                        3,
+                        at,
+                        align,
+                        None,
+                        10.5,
+                        color,
+                        opacity,
                     );
-                    if let Some(text) = c.readout(ChannelEntity::Branch, &e.id) {
-                        painter.text(
-                            mid + n * (off + 12.0),
-                            Align2::CENTER_CENTER,
-                            text,
-                            FontId::proportional(10.0),
-                            theme::TEXT_3,
-                        );
-                    }
+                    let (at, align) = edge_label_anchor(mid, n, off + 12.0);
+                    push(
+                        LabelOwner::Edge(ei),
+                        true,
+                        forced,
+                        6,
+                        at,
+                        align,
+                        None,
+                        10.0,
+                        theme::TEXT_3,
+                        opacity,
+                    );
                 }
             }
             EdgeKind::Conductor(kind) => {
                 let selected = c.selected(EntityKind::Conductor, &e.id);
                 let tint = c.tint(ChannelEntity::Conductor, &e.id);
                 draw_conductor(painter, sa, sb, kind, zoom, selected, hovered, tint);
-                if c.show_labels && (tier >= ZoomTier::Full || selected) {
+                let forced = selected || hovered;
+                if c.show_labels && (tier >= ZoomTier::Full || forced) {
                     let mid = sa + (sb - sa) * 0.5;
                     let d = (sb - sa).normalized();
                     let n = vec2(-d.y, d.x);
-                    painter.text(
-                        mid + n * 18.0,
-                        Align2::CENTER_CENTER,
-                        &e.label,
-                        FontId::proportional(10.0),
+                    let (at, align) = edge_label_anchor(mid, n, 18.0);
+                    push(
+                        LabelOwner::Edge(ei),
+                        false,
+                        forced,
+                        7,
+                        at,
+                        align,
+                        None,
+                        10.0,
                         theme::TEXT_3,
+                        opacity,
                     );
-                    if let Some(text) = c.readout(ChannelEntity::Conductor, &e.id) {
-                        painter.text(
-                            mid + n * 30.0,
-                            Align2::CENTER_CENTER,
-                            text,
-                            FontId::proportional(10.0),
-                            theme::TEXT_3,
-                        );
-                    }
+                    let (at, align) = edge_label_anchor(mid, n, 30.0);
+                    push(
+                        LabelOwner::Edge(ei),
+                        true,
+                        forced,
+                        8,
+                        at,
+                        align,
+                        None,
+                        10.0,
+                        theme::TEXT_3,
+                        opacity,
+                    );
                 }
             }
         }
     }
 
     // Painter's algorithm in the 3D view: `scene.nodes` is nearest first.
-    let nodes: Vec<&super::scene::SceneNode> = if scene.is_physical() {
-        scene.nodes.iter().rev().collect()
+    let nodes: Vec<(usize, &super::scene::SceneNode)> = if scene.is_physical() {
+        scene.nodes.iter().enumerate().rev().collect()
     } else {
-        scene.nodes.iter().collect()
+        scene.nodes.iter().enumerate().collect()
     };
-    for n in nodes {
-        let faded = faded_painter(painter, scene.node_opacity(&n.id));
+    for (ni, n) in nodes {
+        let opacity = scene.node_opacity(&n.id);
+        let faded = faded_painter(painter, opacity);
         let painter = &faded;
         let ctr = c.s(n.center());
         let kind = if n.shape.is_thermal() {
@@ -303,29 +583,56 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
             n.shape,
             super::scene::NodeShape::Boundary | super::scene::NodeShape::Ambient
         );
-        if shows_node_name(tier, c.show_labels, selected, hovered, pinned, false) {
-            label(
-                painter,
-                ctr + vec2(0.0, n.size() * zoom / 2.0 + 3.0),
-                &n.label,
+        let forced = c.show_labels && (selected || hovered);
+        if forced || shows_node_name(tier, c.show_labels, selected, hovered, pinned, false) {
+            // A node showing its connect ports drops its name below the
+            // bottom port.
+            let ports = c.ports.contains(&n.id);
+            let below = ctr
+                + vec2(
+                    0.0,
+                    n.size() * zoom / 2.0 + if ports { PORT_CLEARANCE } else { 3.0 },
+                );
+            let above = ctr
+                - vec2(
+                    0.0,
+                    n.size() * zoom / 2.0 + if ports { PORT_CLEARANCE } else { 3.0 },
+                );
+            let (name_class, value_class) = if n.pinned { (1, 4) } else { (2, 5) };
+            push(
+                LabelOwner::Node(ni),
+                false,
+                forced,
+                name_class,
+                below,
+                Align2::CENTER_TOP,
+                n.pinned.then_some((above, Align2::CENTER_BOTTOM)),
+                11.0,
                 if selected {
                     theme::SELECT
                 } else {
                     theme::TEXT_1
                 },
+                opacity,
             );
-            if let Some(text) = c.readout(entity, &n.id) {
-                label(
-                    painter,
-                    ctr + vec2(0.0, n.size() * zoom / 2.0 + 16.0),
-                    text,
+            if c.readout(entity, &n.id).is_some() {
+                push(
+                    LabelOwner::Node(ni),
+                    true,
+                    forced,
+                    value_class,
+                    below + vec2(0.0, 13.0),
+                    Align2::CENTER_TOP,
+                    None,
+                    11.0,
                     theme::TEXT_3,
+                    opacity,
                 );
             }
         }
     }
 
-    for g in &scene.ghosts {
+    for (gi, g) in scene.ghosts.iter().enumerate() {
         let size = g.shape.size();
         let ctr = c.s(g.pos + vec2(size / 2.0, size / 2.0));
         draw_node(
@@ -338,13 +645,26 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene) {
             true,
             None,
         );
-        label(
-            painter,
+        let hovered = c.hover == Some(&Hit::Ghost(g.id.clone()));
+        push(
+            LabelOwner::Ghost(gi),
+            false,
+            hovered,
+            1,
             ctr + vec2(0.0, size * zoom / 2.0 + 3.0),
-            &format!("↗ {}", g.label),
+            Align2::CENTER_TOP,
+            Some((
+                ctr - vec2(0.0, size * zoom / 2.0 + 3.0),
+                Align2::CENTER_BOTTOM,
+            )),
+            11.0,
             theme::NODE_GHOST,
+            1.0,
         );
     }
+
+    // Names and readouts go over every glyph, under the notes.
+    place_labels(c, scene, labels);
 
     for n in &scene.notes {
         if c.editing_note == Some(n.id.as_str()) {

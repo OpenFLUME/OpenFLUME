@@ -636,7 +636,7 @@ fn explorer_header(
         }
         if !is_live {
             ui.separator();
-            time_control::show(ui, store, &mut st.playback);
+            time_control::show(ui, store, &mut st.playback, 0.0);
         }
         if inventory.is_empty() {
             ui.label(

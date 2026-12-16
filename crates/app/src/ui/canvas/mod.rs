@@ -19,7 +19,8 @@ use std::collections::{HashMap, HashSet};
 use egui::{CursorIcon, Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, vec2};
 
 pub use overlays::{CanvasRequest, ChooserState, PlaceKind, TypeChip};
-use paint::{Hit, PaintCtx, draw_grid, draw_handles, draw_scene, handle_points};
+use paint::{Hit, LabelScratch, PaintCtx, draw_grid, draw_handles, draw_scene, handle_points};
+pub use paint::{LabelOwner, PlacedLabel};
 use scene::{EdgeKind, Scene};
 pub use view::View;
 use view::p;
@@ -89,6 +90,9 @@ pub struct CanvasState {
     /// `(epoch, physical)` each tab was last fitted for: a wholesale
     /// replacement and entering / leaving the 3D view both refit.
     fitted_epoch: HashMap<Option<String>, (u64, bool)>,
+    /// The automatic fit of each tab and the canvas size it was made for,
+    /// while the user has not moved the view since (see `show`).
+    auto_fit: HashMap<Option<String>, (View, Vec2)>,
     /// A camera preset or view toggle asked for a refit.
     pub refit: bool,
     drag: Option<Drag>,
@@ -112,6 +116,8 @@ pub struct CanvasState {
     /// Where the view cluster was drawn (layout tests).
     pub cluster_rect: Rect,
     last_focus_nonce: u64,
+    /// The label declutter pass's buffers and what it drew last frame.
+    labels: LabelScratch,
 }
 
 impl Default for CanvasState {
@@ -119,6 +125,7 @@ impl Default for CanvasState {
         CanvasState {
             views: HashMap::new(),
             fitted_epoch: HashMap::new(),
+            auto_fit: HashMap::new(),
             refit: false,
             drag: None,
             hover: None,
@@ -134,6 +141,7 @@ impl Default for CanvasState {
             rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             cluster_rect: Rect::NOTHING,
             last_focus_nonce: 0,
+            labels: LabelScratch::default(),
         }
     }
 }
@@ -145,6 +153,12 @@ fn tab_key(group: Option<&str>) -> Option<String> {
 impl CanvasState {
     pub fn view_for(&mut self, group: Option<&str>) -> &mut View {
         self.views.entry(tab_key(group)).or_default()
+    }
+
+    /// The names and readouts drawn on the canvas in the last frame, after
+    /// decluttering (layout tests).
+    pub fn drawn_labels(&self) -> &[PlacedLabel] {
+        &self.labels.placed
     }
 }
 
@@ -343,7 +357,10 @@ pub fn show(
     requests: &mut Vec<CanvasRequest>,
 ) {
     let full = ui.available_rect_before_wrap();
-    let header_rect = Rect::from_min_size(full.min, vec2(full.width(), header::HEADER_HEIGHT));
+    // A second header row when the colour controls do not fit beside the
+    // Fluid / Mode / next-step chips (decided by the previous frame).
+    let header_h = header::HEADER_HEIGHT * f32::from(result_panels::header_rows(ui, group_tab));
+    let header_rect = Rect::from_min_size(full.min, vec2(full.width(), header_h));
     let rect = Rect::from_min_max(egui::pos2(full.min.x, header_rect.max.y), full.max);
     let header_used = header::show(
         &mut ui.new_child(egui::UiBuilder::new().max_rect(header_rect)),
@@ -392,6 +409,25 @@ pub fn show(
             .map(|b| View::fit(b, rect.size()))
             .unwrap_or_default();
         st.views.insert(key.clone(), v);
+        st.auto_fit.insert(key.clone(), (v, rect.size()));
+    } else if let Some((fitted, size)) = st.auto_fit.get(&key).copied() {
+        // The canvas got shorter or taller (the results dock opened or was
+        // resized, the header took a second row) and the user has not moved
+        // the view since it was fitted: fit again, so the network stays in
+        // view.  A width change (the inspector opening on a selection) keeps
+        // the view: selecting must not move the diagram.
+        let current = st.views.get(&key).copied();
+        if current != Some(fitted) {
+            st.auto_fit.remove(&key);
+        } else if (size.y - rect.height()).abs() > 0.5 {
+            let v = scene
+                .bounds()
+                .map(|b| View::fit(b, vec2(size.x, rect.height())))
+                .unwrap_or_default();
+            st.views.insert(key.clone(), v);
+            st.auto_fit
+                .insert(key.clone(), (v, vec2(size.x, rect.height())));
+        }
     }
     // Focus requests ("jump to").
     if let Some(req) = store.view.canvas_focus_request.clone()
@@ -796,6 +832,24 @@ pub fn show(
         }
     }
 
+    // Ports: on the node the pointer is near (within PORT_REVEAL of its
+    // outline), on the selected node, and on the source of a port drag.
+    let mut port_nodes: Vec<String> = Vec::new();
+    if let Some(Drag::Connect { from, .. }) = &st.drag {
+        port_nodes.push(from.clone());
+    } else if !any_tool && !space && !matches!(st.drag, Some(Drag::Move { moved: true, .. })) {
+        if response.hovered()
+            && let Some(cur) = pointer
+            && let Some(n) = nearest_node(&scene, view, rect, cur, PORT_REVEAL + 9.0)
+        {
+            port_nodes.push(n);
+        }
+        if let Selection::Node(id) | Selection::SolidNode(id) = store.selection()
+            && !port_nodes.contains(id)
+        {
+            port_nodes.push(id.clone());
+        }
+    }
     // ── painting ────────────────────────────────────────────────────────
     draw_grid(&painter, rect, view);
     let eligible: Option<HashSet<String>> = overlays::eligible_targets(store, &scene);
@@ -852,28 +906,11 @@ pub fn show(
                 .as_deref()
                 .or(store.view.pending_conductor_source_id.as_deref()),
             editing_note: st.editing_note.as_deref(),
+            ports: &port_nodes,
         };
-        draw_scene(&pc, &scene);
+        draw_scene(&pc, &scene, &mut st.labels);
     }
 
-    // Ports: on the node the pointer is near (within PORT_REVEAL of its
-    // outline), on the selected node, and on the source of a port drag.
-    let mut port_nodes: Vec<String> = Vec::new();
-    if let Some(Drag::Connect { from, .. }) = &st.drag {
-        port_nodes.push(from.clone());
-    } else if !any_tool && !space && !matches!(st.drag, Some(Drag::Move { moved: true, .. })) {
-        if response.hovered()
-            && let Some(cur) = pointer
-            && let Some(n) = nearest_node(&scene, view, rect, cur, PORT_REVEAL + 9.0)
-        {
-            port_nodes.push(n);
-        }
-        if let Selection::Node(id) | Selection::SolidNode(id) = store.selection()
-            && !port_nodes.contains(id)
-        {
-            port_nodes.push(id.clone());
-        }
-    }
     for id in &port_nodes {
         if let Some(n) = scene.nodes.iter().find(|n| &n.id == id) {
             let c = view.to_screen(rect.min, n.center());

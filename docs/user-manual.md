@@ -2634,9 +2634,15 @@ even with the project outline hidden.
 or `t = … s / … s · dt = … s` for transient.
 
 A status pill to the right reports the current health of the model and the last
-run: **Ready to solve**, **N issue(s) to fix**, **Solving…**, **Converged** or
-**Not converged** with iteration count or step count, or **Cancelled**. A **stale** suffix
-means the model has been edited since the displayed result was computed.
+run. It follows the same rule as the canvas header's next-step pill (§6.3), so
+the two always agree: while the model is not ready it names the next step
+(**Add a part to start**, **Connect the nodes**, **Set the pressure and
+temperature of …**, **Fix: …**) and a click does it; once the model is ready it
+reads **Ready to solve**, **Solving…**, **Converged** or **Not converged** with
+iteration count or step count, or **Cancelled**. A **stale** suffix means the
+model has been edited since the displayed result was computed. **Run** on an
+empty model opens the Parts panel and the pill reads **Nothing to solve yet**;
+a run the pre-run checks refuse reads **Run blocked: …** with the first reason.
 
 ## 6.3 Canvas Tools
 
@@ -2716,8 +2722,10 @@ fraction** for conductors) and **None**. Pressure and temperature colour the
 nodes, mass flow and ΔP the branches; elements a quantity does not apply to are
 muted. The legend sits inline beside the chips (minimum, the blue-to-red
 colormap, maximum and unit); its **⇔** toggle shows the range sliders that pin
-the legend's minimum and maximum. On a narrow canvas the chips fold into one
-**Colour** picker and the legend hangs just below the header.
+the legend's minimum and maximum. The legend always stays in the header, never
+over the diagram: on a narrower canvas the gradient shortens, **More** shrinks
+to **+**, the chips fold into one **Colour** picker, and when even that does not
+fit beside Fluid and Mode the colour controls take a second header row.
 
 **Run colours the network for you.** After a run the diagram is coloured by
 pressure (by temperature when the result has no pressure variation, as in a
@@ -3008,7 +3016,8 @@ labeled as partial.
 ### The results dock
 
 Every Run opens the **results dock** under the canvas, at about a third of its
-height; drag its top edge to resize it. **▾** collapses it to a one-line strip
+height on a tall window and at least tall enough for a readable chart on a
+short one (the canvas keeps a usable height); drag its top edge to resize it. **▾** collapses it to a one-line strip
 with the run's outcome and **Show results**, and the dock then stays collapsed
 for every later run of the session until you expand it. **⤢** opens the
 **Results** tab, which is the maximised dock. The header names the displayed
@@ -3050,14 +3059,18 @@ each:
 | **Custom**             | Any channels on any axis (**+** creates one; rename by double-click)   |
 
 A quantity view never opens empty. Its series are chosen by the
-**default-series rule**, written in the plot's corner ("Auto: …"):
+**default-series rule**; an **ⓘ Auto** note at the end of the legend row shows
+the rule as applied ("Auto: …") when you point at it:
 
 1. Elements whose value does not change during the run are never series; a
    constant boundary (a fixed-pressure reservoir, an ambient sink) is drawn as
    a grey dashed **reference line** instead (at most two).
 2. **Anchors first**, at most three: storage nodes (internal nodes at least ten
    times the median internal-node volume: tanks, plenums, chambers) and
-   boundaries whose value moves (a schedule or a controller).
+   boundaries whose value moves (a schedule or a controller). One anchor per
+   place: an anchor named like an earlier one (ignoring a trailing
+   parenthetical, so "Chamber" and "Chamber (reacting junction)" match) or at
+   the same physical position is skipped for the next distinct one.
 3. **Long chains are sampled**: when the flow path with the most stations
    holds eight or more candidates, five stations evenly spaced along it are
    plotted. For temperature, the walls tied to those stations are sampled, so

@@ -189,3 +189,37 @@ fn a_quantity_view_round_trips() {
     );
     assert_eq!(serde_json::from_str::<ResultPlot>(&text).unwrap(), v);
 }
+
+/// The thruster's three chamber volumes ("Chamber" twice and "Chamber
+/// (reacting junction)") are one place: the rule draws one of them and
+/// takes the next distinct anchors instead.
+#[test]
+fn the_thruster_anchors_are_distinct_places() {
+    let (c, r) = solve("lox-rp-1-thruster-transient-startup");
+    let base = |l: &str| {
+        let l = l.trim();
+        let l = match l.rfind(" (") {
+            Some(i) if l.ends_with(')') => &l[..i],
+            _ => l,
+        };
+        l.to_lowercase()
+    };
+    for q in quantity_views(&r) {
+        let d = default_series(&c, &r, q);
+        let names = labels(&c, &d.series);
+        let anchors: Vec<String> = names.iter().take(3).map(|l| base(l)).collect();
+        let mut unique = anchors.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(
+            unique.len(),
+            anchors.len(),
+            "{q:?}: look-alike anchors {names:?}"
+        );
+        assert_eq!(
+            names.iter().filter(|l| base(l) == "chamber").count(),
+            1,
+            "{q:?}: one chamber line, not three: {names:?}"
+        );
+    }
+}
