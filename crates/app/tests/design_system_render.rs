@@ -51,6 +51,50 @@ fn render_app_model_tab() {
         .unwrap();
 }
 
+/// The canvas with the view-tweaks controls on the tokens: temperature on
+/// the diverging map with the range popover open, a selected branch (the
+/// selection bar with Change type), and View options open with its eye rows.
+#[test]
+fn render_app_canvas_controls() {
+    use egui_kittest::kittest::Queryable;
+    use openflume_app::state::channels::ChannelField;
+    let Some(dir) = dir() else { return };
+    let mut store = Store::in_memory();
+    store.load_example(example_by_slug("tank-blowdown").unwrap().load().unwrap());
+    let mut app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+    app.set_run_for_tests(true);
+    let mut h = harness(app, 1440.0, 900.0);
+    h.run_steps(8);
+    h.state_mut()
+        .store
+        .choose_color_by(Some(ChannelField::Temperature));
+    let branch = h
+        .state()
+        .store
+        .config()
+        .branches
+        .first()
+        .map(|b| b.id.clone());
+    if let Some(id) = branch {
+        h.state_mut().store.set_selection(Selection::Branch(id));
+    }
+    h.run_steps(4);
+    h.get_by_label("Colour range").click();
+    h.run_steps(4);
+    h.render()
+        .expect("render")
+        .save(dir.join("app-tokens-only-canvas.png"))
+        .unwrap();
+    h.get_by_label("Colour range").click();
+    h.run_steps(2);
+    h.get_by_label_contains("View options").click();
+    h.run_steps(4);
+    h.render()
+        .expect("render")
+        .save(dir.join("app-tokens-only-view-options.png"))
+        .unwrap();
+}
+
 fn specimen_harness(page: Page) -> Harness<'static, SpecimenApp> {
     Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))

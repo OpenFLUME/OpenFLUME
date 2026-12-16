@@ -25,15 +25,17 @@ pub enum Page {
     Foundations,
     Controls,
     Patterns,
+    Setup,
     Data,
     Frame,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [
+    pub const ALL: [Page; 6] = [
         Page::Foundations,
         Page::Controls,
         Page::Patterns,
+        Page::Setup,
         Page::Data,
         Page::Frame,
     ];
@@ -43,6 +45,7 @@ impl Page {
             Page::Foundations => "Foundations",
             Page::Controls => "Controls",
             Page::Patterns => "Patterns",
+            Page::Setup => "Setup form",
             Page::Data => "Data colour",
             Page::Frame => "Window frame",
         }
@@ -54,6 +57,7 @@ impl Page {
             Page::Foundations => "foundations",
             Page::Controls => "controls",
             Page::Patterns => "patterns",
+            Page::Setup => "setup",
             Page::Data => "data",
             Page::Frame => "frame",
         }
@@ -72,6 +76,10 @@ pub struct SpecimenState {
     tab: u8,
     left_tab: u8,
     fluid: u8,
+    toggles: [bool; 3],
+    momentum_flux: bool,
+    kinetic: bool,
+    scheme: u8,
 }
 
 impl Default for SpecimenState {
@@ -86,6 +94,10 @@ impl Default for SpecimenState {
             tab: 0,
             left_tab: 1,
             fluid: 0,
+            toggles: [true, false, true],
+            momentum_flux: false,
+            kinetic: true,
+            scheme: 0,
         }
     }
 }
@@ -134,6 +146,7 @@ pub fn page(ui: &mut Ui, st: &mut SpecimenState) {
                         Page::Foundations => foundations(ui),
                         Page::Controls => controls(ui, st),
                         Page::Patterns => patterns(ui, st),
+                        Page::Setup => setup_preview(ui, st),
                         Page::Data => data(ui),
                         Page::Frame => {}
                     }
@@ -524,6 +537,40 @@ fn controls(ui: &mut Ui, st: &mut SpecimenState) {
                 },
             );
         });
+        ui.add_space(space::S05);
+        title(ui, "Toggles in the app today (ui::icons)");
+        caption(
+            ui,
+            "Pressed when on (highlight fill); View options' eye rows.",
+        );
+        ui.horizontal(|ui| {
+            for (i, (icon, tip)) in [
+                (Icon::Grid, "Grid (G)"),
+                (Icon::Map, "Minimap"),
+                (Icon::Text, "Labels"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if super::icons::icon_toggle(ui, icon, st.toggles[i], tip).clicked() {
+                    st.toggles[i] = !st.toggles[i];
+                }
+            }
+            ui.add_space(space::S05);
+            for (i, l) in [(0, "Fluid nodes"), (1, "Thermal network")] {
+                if super::icons::eye_toggle(ui, st.toggles[i], l).clicked() {
+                    st.toggles[i] = !st.toggles[i];
+                }
+            }
+            caption(
+                ui,
+                if st.visible {
+                    "series shown"
+                } else {
+                    "series hidden"
+                },
+            );
+        });
 
         let ui = &mut cols[1];
         title(ui, "Fields");
@@ -800,6 +847,103 @@ fn patterns(ui: &mut Ui, st: &mut SpecimenState) {
                     c::checkbox(ui, &mut st.check, "Enabled");
                 });
             });
+    });
+}
+
+// ── Setup form (ui::form on the tokens) ────────────────────────────────
+
+/// The Physics page laid out with `ui::form`, as a preview of the Setup
+/// migration (the real page is not migrated here).
+fn setup_preview(ui: &mut Ui, st: &mut SpecimenState) {
+    use super::form::{self, Number, Row, Tone};
+    use egui::Id;
+    ui.set_max_width(super::theme::FORM_MAX_WIDTH);
+    ui.label(font::HEADING_03.rich("Physics").color(color::TEXT_PRIMARY));
+    form::summary(
+        ui,
+        if st.momentum_flux {
+            "Quasi-1-D compressible: momentum flux + kinetic energy"
+        } else {
+            "Algebraic momentum + static enthalpy (default)"
+        },
+        "Fast and robust for liquids and low-Mach gas flow; add momentum flux for high-speed gas.",
+    );
+    form::section(
+        ui,
+        "Momentum and energy",
+        Some("How each branch treats inertia and kinetic energy."),
+        |ui| {
+            if let Some(v) = Row::new("Momentum flux")
+                .help("Adds the ρu² term along each branch: needed above about Mach 0.3.")
+                .checkbox(ui, "Include momentum flux", st.momentum_flux)
+            {
+                st.momentum_flux = v;
+            }
+            if let Some(v) = Row::new("Kinetic energy")
+                .help("Total rather than static enthalpy at the nodes.")
+                .checkbox(ui, "Include kinetic energy", st.kinetic)
+            {
+                st.kinetic = v;
+            }
+            let reason = (!st.momentum_flux).then_some("momentum flux is off");
+            if let Some(v) = Row::new("Flux scheme")
+                .help("Upwind is robust; central is second order but can oscillate.")
+                .no_effect(reason)
+                .select(
+                    ui,
+                    Id::new("spec-scheme"),
+                    &st.scheme,
+                    &[(0, "Upwind"), (1, "Central")],
+                )
+            {
+                st.scheme = v;
+            }
+        },
+    );
+    form::section(ui, "Gravity", None, |ui| {
+        let _ = Row::new("Gravitational acceleration")
+            .unit("m/s²")
+            .help("Static head from the nodes' elevation (z).")
+            .number(
+                ui,
+                Id::new("spec-gravity"),
+                Number::plain(Some(9.80665), "9.80665").check(form::positive),
+            );
+    });
+    form::advanced(
+        ui,
+        "spec-closures",
+        "Closure constants",
+        "All published values",
+        true,
+        |ui| {
+            form::subheading(
+                ui,
+                "Dittus–Boelter",
+                Some("Nu = C · Re^m · Pr^n, single-phase convection"),
+            );
+            for (k, (l, v)) in [
+                ("Leading coefficient C", 0.023),
+                ("Reynolds exponent m", 0.8),
+                ("Prandtl exponent n", 0.4),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let _ = Row::new(l).number(
+                    ui,
+                    Id::new(("spec-dittus", k)),
+                    Number::plain(None, &format!("{v}")),
+                );
+            }
+        },
+    );
+    form::callout(ui, Tone::Suggest, |ui| {
+        ui.label(super::theme::form_callout_title("Suggested for this model"));
+        form::wrapped(
+            ui,
+            super::theme::form_help("The tank vents gas near sonic speed: include momentum flux."),
+        );
     });
 }
 
