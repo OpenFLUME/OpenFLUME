@@ -58,6 +58,10 @@ pub const MAX_CASES: usize = 1_000_000;
 #[error("{0}")]
 pub struct SweepError(pub String);
 
+fn too_many_cases() -> SweepError {
+    SweepError(format!("the sweep exceeds {MAX_CASES} cases"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Combine {
@@ -88,6 +92,10 @@ impl Range {
     pub fn points(&self) -> Result<Vec<f64>, SweepError> {
         if self.num == 0 {
             return Err(SweepError("range: num must be at least 1".into()));
+        }
+        // Before the allocation below: `num` comes straight from the user.
+        if self.num > MAX_CASES {
+            return Err(too_many_cases());
         }
         if !self.start.is_finite() || !self.stop.is_finite() {
             return Err(SweepError("range: start and stop must be finite".into()));
@@ -226,11 +234,20 @@ impl SweepSpec {
         if self.parameters.is_empty() {
             return Err(SweepError("a sweep needs at least one parameter".into()));
         }
-        let axes: Vec<Vec<Value>> = self
-            .parameters
-            .iter()
-            .map(SweepParam::expand)
-            .collect::<Result<_, _>>()?;
+        // The cap is applied axis by axis, so an oversized sweep is refused
+        // before the remaining axes are expanded.
+        let mut axes: Vec<Vec<Value>> = Vec::with_capacity(self.parameters.len());
+        let mut total: usize = 1;
+        for param in &self.parameters {
+            let axis = param.expand()?;
+            total = match self.combine {
+                Combine::Product => total.checked_mul(axis.len()),
+                Combine::Zip => Some(axis.len()),
+            }
+            .filter(|t| *t <= MAX_CASES)
+            .ok_or_else(too_many_cases)?;
+            axes.push(axis);
+        }
         match self.combine {
             Combine::Zip => {
                 let n = axes[0].len();
@@ -244,15 +261,6 @@ impl SweepSpec {
                     .collect())
             }
             Combine::Product => {
-                let mut total: usize = 1;
-                for a in &axes {
-                    total = total
-                        .checked_mul(a.len())
-                        .filter(|t| *t <= MAX_CASES)
-                        .ok_or_else(|| {
-                            SweepError(format!("the sweep exceeds {MAX_CASES} cases"))
-                        })?;
-                }
                 let mut cases = Vec::with_capacity(total);
                 for index in 0..total {
                     // First parameter slowest.
@@ -569,15 +577,31 @@ pub fn run_sweep(
             }
         }
     };
+    // The workers pull cases from a shared counter, so fewer threads than
+    // asked for still finish every case; only having none is an error.
     std::thread::scope(|scope| {
+        let mut started = 0;
+        let mut spawn_failure = None;
         for k in 0..threads {
-            std::thread::Builder::new()
+            let spawned = std::thread::Builder::new()
                 .name(format!("openflume-sweep-{k}"))
                 .stack_size(WORKER_STACK_BYTES)
-                .spawn_scoped(scope, work)
-                .expect("spawn sweep worker");
+                .spawn_scoped(scope, work);
+            match spawned {
+                Ok(_) => started += 1,
+                Err(e) => {
+                    spawn_failure = Some(e);
+                    break;
+                }
+            }
         }
-    });
+        match spawn_failure {
+            Some(e) if started == 0 => Err(SweepError(format!(
+                "could not start a sweep worker thread: {e}"
+            ))),
+            _ => Ok(()),
+        }
+    })?;
 
     let rows = rows
         .into_inner()
@@ -778,5 +802,49 @@ mod tests {
         assert!(Selector::parse("pressure").is_err());
         assert!(Selector::parse("zones.a.b").is_err());
         assert!(Selector::parse("nodes.a.b:median").is_err());
+    }
+
+    #[test]
+    fn a_range_longer_than_the_case_cap_is_refused_before_it_is_allocated() {
+        // Past the cap, and (for the CLI form) far past what memory could hold.
+        let over = Range {
+            start: 0.0,
+            stop: 1.0,
+            num: MAX_CASES + 1,
+            scale: Scale::Linear,
+        };
+        assert_eq!(
+            over.points().unwrap_err().to_string(),
+            format!("the sweep exceeds {MAX_CASES} cases")
+        );
+        let err = SweepParam::parse_cli("a=lin:0:1:99999999999")
+            .unwrap()
+            .expand()
+            .unwrap_err();
+        assert!(err.to_string().contains("exceeds"), "{err}");
+        assert!(
+            Range {
+                num: MAX_CASES,
+                ..over
+            }
+            .points()
+            .is_ok(),
+            "the cap itself is allowed"
+        );
+    }
+
+    #[test]
+    fn a_zip_sweep_is_capped_like_a_product() {
+        let long = |path| SweepParam::list(path, vec![json!(0); MAX_CASES + 1]);
+        let spec = SweepSpec {
+            parameters: vec![long("a"), long("b")],
+            combine: Combine::Zip,
+            ..Default::default()
+        };
+        let err = spec.cases().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("the sweep exceeds {MAX_CASES} cases")
+        );
     }
 }
