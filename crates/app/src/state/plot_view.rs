@@ -399,6 +399,7 @@ pub fn decorate_view_series(view: &mut PlotView, d: &SeriesDecor<'_>) {
                 s.label = format!("{} (boundary)", s.label);
             } else if d.preview == Some(s.id.as_str()) {
                 s.dashed = true;
+                s.color = super::chart_math::PREVIEW_COLOR.into();
                 s.label = format!("{} (preview)", s.label);
             }
         }

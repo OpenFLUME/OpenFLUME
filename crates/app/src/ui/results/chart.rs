@@ -110,6 +110,18 @@ pub struct ChartState {
     plot_rects: Vec<egui::Rect>,
     /// A drag that started on the time cursor is scrubbing.
     scrubbing: bool,
+    /// The series as last drawn (tests).
+    drawn: Vec<DrawnSeries>,
+}
+
+/// A series as the chart last drew it (a test hook).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnSeries {
+    pub id: String,
+    pub label: String,
+    /// `#rrggbb`.
+    pub color: String,
+    pub dashed: bool,
 }
 
 impl Default for ChartState {
@@ -132,6 +144,7 @@ impl Default for ChartState {
             cursor_screen: Vec::new(),
             plot_rects: Vec::new(),
             scrubbing: false,
+            drawn: Vec::new(),
         }
     }
 }
@@ -140,6 +153,11 @@ impl ChartState {
     /// The data area of each stacked plot, as last drawn.
     pub fn plot_rects(&self) -> &[egui::Rect] {
         &self.plot_rects
+    }
+
+    /// The series as last drawn, every stacked plot in order.
+    pub fn drawn_series(&self) -> &[DrawnSeries] {
+        &self.drawn
     }
 
     /// The time cursor's screen x in each stacked plot, as last drawn.
@@ -566,6 +584,17 @@ pub fn plots(
     let shift = ui.input(|i| i.modifiers.shift);
     let mut cursor_screen = Vec::new();
     st.plot_rects.clear();
+    st.drawn = spec
+        .groups
+        .iter()
+        .flat_map(|g| &g.series)
+        .map(|s| DrawnSeries {
+            id: s.id.clone(),
+            label: s.label.clone(),
+            color: s.color.clone(),
+            dashed: s.dashed,
+        })
+        .collect();
 
     for (gi, g) in spec.groups.iter().enumerate() {
         let mut click_x: Option<f64> = None;

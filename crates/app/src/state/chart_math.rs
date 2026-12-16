@@ -18,10 +18,31 @@ pub const SERIES_PALETTE: [&str; 14] = [
     "#d02670", "#d2a106", "#08bdba", "#bae6ff", "#ba4e00", "#d4bbff",
 ];
 
+/// The order series take the palette in (indices into [`SERIES_PALETTE`]).
+///
+/// Carbon's order puts magenta-40 next to red-50 (slots 4 and 5: 0.133
+/// apart in OKLab, the pink and red walls of a chilldown) and cyan-40 near
+/// blue-50; this order keeps Carbon's first four and then takes the hues
+/// furthest from them, so every prefix of five to eight is at least 0.176
+/// apart for normal vision (Carbon: 0.105–0.133) and 0.072 under every
+/// colour-vision deficiency (Carbon: 0.053).  red-10, Carbon's near-white,
+/// is left out: white is the preview's colour ([`PREVIEW_COLOR`]), so a
+/// previewed series never looks like a plotted one.
+pub const SERIES_ORDER: [usize; 13] = [0, 1, 2, 3, 9, 12, 6, 11, 4, 7, 10, 13, 8];
+
+/// The previewed series' colour (`label` white), dashed: it never reuses a
+/// series colour.  `ui::tokens::color::PLOT_PREVIEW` is the same colour.
+pub const PREVIEW_COLOR: &str = "#ffffff";
+
+/// The `k`-th colour a chart assigns (wraps after 13).
+pub fn series_color_at(k: usize) -> &'static str {
+    SERIES_PALETTE[SERIES_ORDER[k % SERIES_ORDER.len()]]
+}
+
 /// A stable colour for a series id with no slot (a hash into the palette):
 /// the fallback when nothing has registered the series.
 pub fn series_color(id: &str) -> &'static str {
-    SERIES_PALETTE[(fnv1a_u32(id) as usize) % SERIES_PALETTE.len()]
+    series_color_at(fnv1a_u32(id) as usize)
 }
 
 /// What a series' colour belongs to: the ELEMENT of a channel series
@@ -37,7 +58,7 @@ pub fn series_element_key(id: &str) -> String {
 /// The session's palette slots: each element takes the next categorical
 /// colour the first time any view plots it, and keeps it in every view
 /// after (the dock, the Results tab, overlays).  So colours come in the
-/// palette's order (its first eight are the CVD-safe ones) and the same
+/// [`SERIES_ORDER`] (whose first eight stay apart under every CVD) and the same
 /// element is the same colour everywhere.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SeriesSlots {
@@ -63,7 +84,7 @@ pub struct SeriesColorInput<'a> {
     pub match_color_of: Option<&'a str>,
 }
 
-/// Per-chart colour assignment in palette order (first series, first
+/// Per-chart colour assignment in [`SERIES_ORDER`] (first series, first
 /// colour), with no session registry: see [`assign_series_colors_in`].
 pub fn assign_series_colors(
     series: &[SeriesColorInput<'_>],
@@ -85,7 +106,7 @@ pub fn assign_series_colors_in(
     let mut out = std::collections::HashMap::new();
     // colour → the element that holds it in this chart
     let mut used: Vec<(&'static str, String)> = Vec::new();
-    let n = SERIES_PALETTE.len();
+    let n = SERIES_ORDER.len();
     for s in series.iter().filter(|s| s.match_color_of.is_none()) {
         let element = series_element_key(s.id);
         if let Some((c, _)) = used.iter().find(|(_, e)| *e == element) {
@@ -94,9 +115,9 @@ pub fn assign_series_colors_in(
         }
         let start = slots.slot(&element) % n;
         let c = (0..n)
-            .map(|k| SERIES_PALETTE[(start + k) % n])
+            .map(|k| series_color_at(start + k))
             .find(|cand| !used.iter().any(|(u, _)| u == cand))
-            .unwrap_or(SERIES_PALETTE[start]);
+            .unwrap_or(series_color_at(start));
         out.insert(s.id.to_string(), c);
         used.push((c, element));
     }

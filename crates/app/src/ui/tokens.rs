@@ -341,6 +341,9 @@ pub mod color {
     pub const PLOT_AXIS_LABEL: Color32 = ios::SECONDARY_LABEL;
     /// The time cursor: the accent, at the focus stroke's width.
     pub const PLOT_CURSOR: Color32 = accent::A40;
+    /// The previewed series (the canvas selection's, dashed): `label`
+    /// white, never a series colour (`state::chart_math::PREVIEW_COLOR`).
+    pub const PLOT_PREVIEW: Color32 = ios::LABEL;
 
     // ── the diagram (OpenFLUME): hue says which NETWORK, never a magnitude ──
     pub const DIAGRAM_FLUID: Color32 = TEAL_50;
@@ -830,9 +833,11 @@ pub mod colormap {
         out
     };
 
-    /// Series `i`'s colour (wraps after 14).
+    /// The `i`-th series colour a chart assigns: the palette in
+    /// `state::chart_math::SERIES_ORDER` (wraps after 13).
     pub fn series(i: usize) -> Color32 {
-        CATEGORICAL[i % CATEGORICAL.len()].1
+        let order = crate::state::chart_math::SERIES_ORDER;
+        CATEGORICAL[order[i % order.len()]].1
     }
 }
 
