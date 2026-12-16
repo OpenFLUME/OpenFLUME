@@ -9,12 +9,15 @@ use egui::{Key, Modifiers, PointerButton, Pos2, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use openflume_app::state::examples::example_by_slug;
+use openflume_app::state::solve::SolveOutput;
 use openflume_app::state::store::Store;
 use openflume_app::ui::StudioApp;
 
 fn harness(app: StudioApp) -> Harness<'static, StudioApp> {
     Harness::builder()
         .with_size(egui::vec2(1360.0, 860.0))
+        // a 60 Hz display, so frame-counted playback reads in real seconds
+        .with_step_dt(1.0 / 60.0)
         .build_state(
             |ctx, app: &mut StudioApp| {
                 let mut frame = eframe::Frame::_new_kittest();
@@ -186,4 +189,101 @@ fn the_palette_toolbar_button_toggles_and_does_not_reopen_on_the_same_click() {
     assert!(palette_open(&h), "the toolbar button opens the palette");
     h.run_steps(3);
     assert!(palette_open(&h), "and it stays open");
+}
+
+// ── time scrubber (the "animate" control) ─────────────────────────────
+
+fn transient_on_canvas() -> (Harness<'static, StudioApp>, usize) {
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(2);
+    h.get_by_label("Run").click();
+    h.run_steps(4);
+    let n = match h.state().store.results().result.as_deref() {
+        Some(SolveOutput::Transient(t)) => t.times.len(),
+        _ => panic!("tank-blowdown is transient"),
+    };
+    (h, n)
+}
+
+#[test]
+fn play_advances_the_time_index_every_frame_and_stops_at_the_end() {
+    let (mut h, n) = transient_on_canvas();
+    h.get_by_label("Play").click();
+    h.step();
+    assert_eq!(
+        h.state().store.results().time_index,
+        Some(0),
+        "Play at the end restarts"
+    );
+    // the icon is drawn before the click toggles it: Pause from the next frame
+    h.step();
+    let mut last = 0;
+    let mut frames = 0;
+    while h.query_by_label("Pause").is_some() {
+        h.step();
+        frames += 1;
+        let idx = h.state().store.results().time_index.unwrap();
+        assert!(idx >= last, "the play head never runs backwards");
+        last = idx;
+        assert!(
+            frames < 2000,
+            "playback must finish (stuck at {idx} of {n})"
+        );
+    }
+    assert_eq!(last, n - 1, "playback ends on the last sample");
+    // ~6 s at the harness' 60 fps, give or take a frame of rounding.
+    assert!((340..=380).contains(&frames), "{frames} frames");
+    h.get_by_label("Play");
+}
+
+#[test]
+fn the_scrubber_does_not_move_under_the_pointer_while_playing() {
+    let (mut h, _) = transient_on_canvas();
+    let play = h.get_by_label("Play").rect();
+    h.get_by_label("Play").click();
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        h.step();
+        let r = h
+            .query_by_label("Pause")
+            .or_else(|| h.query_by_label("Play"))
+            .unwrap()
+            .rect();
+        seen.push(r);
+    }
+    assert!(
+        seen.iter().all(|r| *r == play),
+        "the play button stays where it was clicked: {play:?} vs {:?}",
+        seen.iter().find(|r| **r != play)
+    );
+}
+
+#[test]
+fn pause_stops_the_play_head_and_the_frames() {
+    let (mut h, _) = transient_on_canvas();
+    h.get_by_label("Play").click();
+    h.run_steps(30);
+    h.get_by_label("Pause").click();
+    h.run_steps(2);
+    let idx = h.state().store.results().time_index;
+    h.run_steps(30);
+    assert_eq!(
+        h.state().store.results().time_index,
+        idx,
+        "paused means still"
+    );
+    assert!(h.query_by_label("Play").is_some());
+}
+
+#[test]
+fn a_new_run_starts_paused() {
+    let (mut h, _) = transient_on_canvas();
+    h.get_by_label("Play").click();
+    h.run_steps(10);
+    h.get_by_label("Run").click();
+    h.run_steps(4);
+    assert!(
+        h.query_by_label("Play").is_some(),
+        "a fresh result starts paused"
+    );
 }
