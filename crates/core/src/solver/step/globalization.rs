@@ -1,4 +1,17 @@
-//! Globalization of the Newton step: line search and trust region.
+//! Globalization of the Newton step: what to do with the full Newton step
+//! `dx = −J⁻¹R` when the linear model is not trustworthy.
+//!
+//! Two strategies, selected per attempt (`AttemptConfig::use_trust_region`):
+//!   - backtracking **line search** ([`Newton::try_step`]) with box clamps —
+//!     the only strategy for ideal-gas / incompressible networks and for the
+//!     retry-cascade tier that asks for it;
+//!   - **trust-region dogleg** ([`Newton::dogleg_trial`]) in scaled space —
+//!     the default for real fluids.
+//!
+//! Steady real-fluid solves may additionally wrap either strategy in
+//! **pseudo-transient continuation** ([`PseudoTransient`]): a 1/Δτ shift on
+//! the weak diagonals of the Jacobian, retried with smaller Δτ when no step
+//! reduces the merit norm.  [`Newton::globalized_step`] picks the combination.
 
 use crate::fluids::FluidModelExt;
 use crate::fluids::FluidPhase;
@@ -11,6 +24,81 @@ use crate::solver::kernel::KernelIo;
 use crate::solver::linalg::{dot, mat_vec, mat_vec_trans, norm2};
 use crate::solver::props::clamp_to_valid_ph_for;
 use crate::solver::types::SolverResult;
+
+/// A trial point the globalization accepted as the next iterate.
+pub(super) struct AcceptedStep {
+    /// Merit norm at `x_trial`.
+    pub(super) trial_norm: f64,
+    pub(super) x_trial: Vec<f64>,
+    /// R(x_trial), when the trial evaluation produced it (it becomes the next
+    /// iteration's base residual).
+    pub(super) r_trial: Option<Vec<f64>>,
+}
+
+/// Pseudo-transient continuation (PTC) state for steady real-fluid solves.
+/// Adds 1/Δτ directly to each scaled diagonal to regularize stiff/choked-
+/// flow cases.  Global Δτ ensures pressure variables (structural zero
+/// diagonal, zero residual by mass conservation) grow alongside the
+/// momentum variables, rather than staying pinned at the initial small
+/// value.  Δτ grows via SER (switched evolution relaxation: Δτ scales with
+/// the residual reduction) as the residual drops, recovering exact Newton
+/// at Δτ → ∞.
+pub(super) struct PseudoTransient {
+    pub(super) active: bool,
+    /// Current pseudo-time step Δτ (0 when inactive).
+    pub(super) delta_tau: f64,
+    /// Number of retries that reduced Δτ; reported in the step result.
+    pub(super) shrinks: u32,
+}
+
+/// Initial Δτ: 1/Δτ = 20, dominant for weak diagonals.
+const PTC_INITIAL_DELTA_TAU: f64 = 0.05;
+/// Hard floor on Δτ, to prevent the freezing death spiral.
+const PTC_MIN_DELTA_TAU: f64 = 0.005;
+const PTC_MAX_DELTA_TAU: f64 = 1e12;
+/// Largest factor by which one accepted step may grow Δτ.
+const PTC_GROWTH_CAP: f64 = 5.0;
+/// Factor applied to Δτ when a shifted solve fails to reduce the residual.
+const PTC_SHRINK_FACTOR: f64 = 0.2;
+/// Shifted retries after the unshifted Newton step fails.
+const PTC_MAX_RETRIES: usize = 5;
+
+impl PseudoTransient {
+    pub(super) fn new(active: bool) -> Self {
+        PseudoTransient {
+            active,
+            delta_tau: if active { PTC_INITIAL_DELTA_TAU } else { 0.0 },
+            shrinks: 0,
+        }
+    }
+
+    /// SER growth after an accepted step; `ratio` = ‖R‖ before / after.
+    fn grow(&mut self, ratio: f64) {
+        self.delta_tau = js_min(
+            self.delta_tau * js_min(PTC_GROWTH_CAP, js_max(1.0, ratio)),
+            PTC_MAX_DELTA_TAU,
+        );
+    }
+
+    /// A shifted retry did not reduce the residual: shorten Δτ (more shift).
+    fn shrink(&mut self) {
+        let new_tau = js_max(self.delta_tau * PTC_SHRINK_FACTOR, PTC_MIN_DELTA_TAU);
+        if new_tau < self.delta_tau {
+            self.shrinks += 1;
+        }
+        self.delta_tau = new_tau;
+    }
+
+    /// The Δτ of retry `ptc_retry`: the first attempt is the plain Newton
+    /// step (no shift).
+    fn shift_for_retry(&self, ptc_retry: usize) -> Option<f64> {
+        if ptc_retry > 0 {
+            Some(self.delta_tau)
+        } else {
+            None
+        }
+    }
+}
 
 pub(super) struct TrialResult {
     pub(super) trial_norm: f64,
@@ -25,8 +113,120 @@ pub(super) const TR_MIN_DELTA: f64 = 1e-12;
 pub(super) const TR_MAX_RETRIES: usize = 2;
 
 impl Newton<'_> {
+    /// One globalized Newton step from the current iterate, or `None` when
+    /// no acceptable step was found (the inner loop then stops).
+    ///
+    /// The four combinations (strategy × PTC) differ in what "acceptable"
+    /// means: with PTC, a step must reduce the merit norm, else Δτ is shrunk
+    /// and the solve retried; without PTC the line search accepts anything
+    /// it could evaluate, and the trust region falls back to the line search
+    /// and accepts unconditionally (the legacy non-PTC behaviour).
+    pub(super) fn globalized_step(
+        &mut self,
+        io: &KernelIo<'_>,
+        use_trust_region: bool,
+        ptc: &mut PseudoTransient,
+    ) -> SolverResult<Option<AcceptedStep>> {
+        match (use_trust_region, ptc.active) {
+            (false, true) => self.line_search_with_ptc(io, ptc),
+            (false, false) => self.line_search_direct(io),
+            (true, true) => Ok(self.trust_region_with_ptc(io, ptc)),
+            (true, false) => self.trust_region_direct(io),
+        }
+    }
+
+    /// Legacy line-search path with pseudo-transient continuation.
+    fn line_search_with_ptc(
+        &mut self,
+        io: &KernelIo<'_>,
+        ptc: &mut PseudoTransient,
+    ) -> SolverResult<Option<AcceptedStep>> {
+        for ptc_retry in 0..=PTC_MAX_RETRIES {
+            let (dx, _, _) = self.scale_and_solve(ptc.shift_for_retry(ptc_retry));
+            let result = self.try_step(io, &dx)?;
+            if result.reduced {
+                ptc.grow(self.res_norm / result.trial_norm);
+                return Ok(Some(AcceptedStep {
+                    trial_norm: result.trial_norm,
+                    x_trial: result.xtrial,
+                    r_trial: result.rtrial,
+                }));
+            } else if ptc_retry > 0 {
+                ptc.shrink();
+            }
+        }
+        Ok(None)
+    }
+
+    /// Legacy line-search / direct-step path, no PTC.
+    fn line_search_direct(&mut self, io: &KernelIo<'_>) -> SolverResult<Option<AcceptedStep>> {
+        let (dx, _, _) = self.scale_and_solve(None);
+        let result = self.try_step(io, &dx)?;
+        if result.threw {
+            // The trial's residual could not be evaluated, so its norm is
+            // unknown.  Accepting it would move X to a point nothing has
+            // measured and record the CURRENT norm as that point's — the
+            // iteration then either grinds on a worse iterate or fails at the
+            // top of the next one and reverts to best_x anyway.  Rejecting
+            // lands on that same best_x one iteration earlier.
+            Ok(None)
+        } else {
+            Ok(Some(AcceptedStep {
+                trial_norm: result.trial_norm,
+                x_trial: result.xtrial,
+                r_trial: result.rtrial,
+            }))
+        }
+    }
+
+    /// Trust-region dogleg path (scaled space) with pseudo-transient
+    /// continuation.
+    fn trust_region_with_ptc(
+        &mut self,
+        io: &KernelIo<'_>,
+        ptc: &mut PseudoTransient,
+    ) -> Option<AcceptedStep> {
+        for ptc_retry in 0..=PTC_MAX_RETRIES {
+            let (_, dy, jsc) = self.scale_and_solve(ptc.shift_for_retry(ptc_retry));
+            let jsc = jsc.unwrap_or_else(|| self.jscaled.clone());
+            if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &jsc) {
+                ptc.grow(self.res_norm / tn);
+                return Some(AcceptedStep {
+                    trial_norm: tn,
+                    x_trial: xt,
+                    r_trial: Some(rt),
+                });
+            } else if ptc_retry > 0 {
+                ptc.shrink();
+            }
+        }
+        None
+    }
+
+    /// Non-PTC real-fluid path with trust region.
+    fn trust_region_direct(&mut self, io: &KernelIo<'_>) -> SolverResult<Option<AcceptedStep>> {
+        let (dx, dy, jsc) = self.scale_and_solve(None);
+        let jsc = jsc.unwrap_or_else(|| self.jscaled.clone());
+        if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &jsc) {
+            Ok(Some(AcceptedStep {
+                trial_norm: tn,
+                x_trial: xt,
+                r_trial: Some(rt),
+            }))
+        } else {
+            // Fallback to the legacy line search; preserve legacy
+            // unconditional acceptance for the non-PTC path.
+            let result = self.try_step(io, &dx)?;
+            Ok(Some(AcceptedStep {
+                trial_norm: result.trial_norm,
+                x_trial: result.xtrial,
+                r_trial: result.rtrial,
+            }))
+        }
+    }
+
     pub(super) fn bound_orifice_pressure_drop(&self, io: &KernelIo<'_>, xt: &mut [f64]) {
-        for &node in &self.orifice_nodes {
+        for &node in self.orifice_nodes {
             let f = &io.ctx.node_fluid[node];
             let gas = f.metadata().ideal_gas.is_some()
                 || (f.capabilities().two_phase && io.state.phase(node) != Some(FluidPhase::Liquid));

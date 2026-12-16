@@ -123,3 +123,11 @@ pub(super) const DOME_EXIT_MARGIN: f64 = 0.05;
 /// Nodes above this fraction of the critical pressure are left alone: the
 /// dome closes there and the two edges are no longer distinct branches.
 pub(super) const DOME_EXIT_MAX_P_RATIO: f64 = 0.95;
+
+/// Sentinel for "no usable residual": larger than any real norm, so a
+/// comparison `norm < NO_RESIDUAL` means "a residual was evaluated".
+pub(super) const NO_RESIDUAL: f64 = 1e99;
+/// Under-relaxation of the segregated real-fluid h update while any node sits
+/// inside the two-phase dome of a transient solve: the Picard loop is
+/// unstable there (spectral radius ≫ 1), so the update is heavily damped.
+pub(super) const TWO_PHASE_H_RELAX_MAX: f64 = 0.1;

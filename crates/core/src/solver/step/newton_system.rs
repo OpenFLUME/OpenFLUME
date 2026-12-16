@@ -1,31 +1,169 @@
 //! The scaled Newton system of one inner iteration.
+//!
+//! [`Newton`] is the workspace of ONE inner Newton solve (one outer
+//! iteration): the current iterate x, its residual, the row/column scaling
+//! and the scaled Jacobian.  The loop itself is in `inner_newton`, the step
+//! globalization in `globalization`; this file holds what is common to both:
+//! the merit norm, the scaling, and the (optionally PTC-shifted) linear solve.
 
+use crate::js_compat::js_max;
 use crate::solver::dof_map::DofKind;
 use crate::solver::kernel::NewtonKernel;
 use crate::solver::linalg::{norm2, solve_dense};
 
-/// Inner-loop linearisation state shared by the step-trial helpers.
+use super::inner_newton::InnerProgress;
+use super::thresholds::{CERTIFY_FLOOR_MASS, CERTIFY_FLOOR_POWER};
+
+/// Scale floors of the Newton COLUMN scaling, the characteristic magnitude of
+/// what a column holds: pressure \[Pa\], enthalpy \[J/kg\], mass flow \[kg/s\].
+/// (Temperature is its own characteristic scale, floored at 1 K.)
+const COLUMN_SCALE_FLOOR_P: f64 = 1e5;
+const COLUMN_SCALE_FLOOR_H: f64 = 1e6;
+const COLUMN_SCALE_FLOOR_MDOT: f64 = 0.1;
+
+/// Workspace of one inner Newton solve over x = [P, ṁ (, h or T)].
+///
+/// Scaled quantities (`rscaled`, `jscaled`, and the step `dy`) live in the
+/// space where column k is divided by `sx[k]` and row i by `sr[i]`, so the
+/// Newton system `jscaled·dy = −rscaled` is dimensionless; the unscaled step
+/// is `dx = sx ∘ dy`.
 pub(super) struct Newton<'k> {
     pub(super) kernel: &'k mut NewtonKernel,
+    /// Step under-relaxation factor of the line search.
     pub(super) relax: f64,
     pub(super) is_real_fluid: bool,
     pub(super) kinetic_energy: bool,
     pub(super) use_extended_system: bool,
-    pub(super) row_weight: Option<Vec<f64>>,
-    pub(super) orifice_nodes: Vec<usize>,
+    /// Per-row weights of the merit norm (flow-scaled mass rows); `None` when
+    /// every weight is 1.
+    pub(super) row_weight: Option<&'k [f64]>,
+    /// Steady solves: internal nodes on a compressible-orifice branch.
+    pub(super) orifice_nodes: &'k [usize],
+    /// The current iterate.
     pub(super) x: Vec<f64>,
+    /// Column scale factors.
     pub(super) sx: Vec<f64>,
+    /// Row scale factors.
     pub(super) sr: Vec<f64>,
+    /// Residual R(x).
     pub(super) r: Vec<f64>,
+    /// Scaled residual R/sr.
     pub(super) rscaled: Vec<f64>,
+    /// Merit norm of `r` (the weighted ‖R‖₂).
     pub(super) res_norm: f64,
+    /// Scaled Jacobian (J ∘ sx / sr).
     pub(super) jscaled: Vec<Vec<f64>>,
+    /// Trust-region radius in scaled space; persists across outer iterations.
     pub(super) trust_region_delta: f64,
+    /// Best iterate of this inner solve so far.
+    pub(super) best: InnerProgress,
+    /// Residual at the accepted trial point.  The trial evaluation already
+    /// computed R(xtrial) and X then BECOMES xtrial, so this is the next
+    /// iteration's base residual; recomputing it would spend a full residual
+    /// evaluation (and, for a real fluid, a round of property flashes) per
+    /// inner iteration on a bit-identical result.  Left None whenever X
+    /// moves by any route that did not evaluate its residual.
+    pub(super) pending_r: Option<Vec<f64>>,
+}
+
+impl<'k> Newton<'k> {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        kernel: &'k mut NewtonKernel,
+        relax: f64,
+        is_real_fluid: bool,
+        kinetic_energy: bool,
+        use_extended_system: bool,
+        row_weight: Option<&'k [f64]>,
+        orifice_nodes: &'k [usize],
+        x: Vec<f64>,
+        trust_region_delta: f64,
+    ) -> Self {
+        let best = InnerProgress::new(x.clone());
+        Newton {
+            kernel,
+            relax,
+            is_real_fluid,
+            kinetic_energy,
+            use_extended_system,
+            row_weight,
+            orifice_nodes,
+            x,
+            sx: Vec::new(),
+            sr: Vec::new(),
+            r: Vec::new(),
+            rscaled: Vec::new(),
+            res_norm: 0.0,
+            jscaled: Vec::new(),
+            trust_region_delta,
+            best,
+            pending_r: None,
+        }
+    }
 }
 
 impl Newton<'_> {
+    /// Scale the Jacobian `jac` built at the current (x, r): fill `sx`, `sr`,
+    /// `rscaled` and `jscaled`.
+    ///
+    /// Scaling factors depend on X and R, which are fixed during a single
+    /// inner-loop iteration.  They are computed once so the PTC retry loop can
+    /// reuse them with different Jacobians.  Column scaling by what the column
+    /// HOLDS, and row scaling by the conservation law the row expresses — rows
+    /// share the column layout (mass rows sit opposite P columns, momentum
+    /// opposite ṁ, energy rows opposite the energy block), so one kind lookup
+    /// serves both.
+    pub(super) fn scale_system(&mut self, jac: &[Vec<f64>]) {
+        let dof = &self.kernel.dof;
+        let n_var = dof.n_var;
+        self.sx = vec![1.0; n_var];
+        self.sr = vec![1.0; n_var];
+        for k in 0..n_var {
+            self.sx[k] = match dof.kind_of(k) {
+                DofKind::P => js_max(js_max(1.0, self.x[k].abs()), COLUMN_SCALE_FLOOR_P),
+                DofKind::H => js_max(js_max(1e3, self.x[k].abs()), COLUMN_SCALE_FLOOR_H),
+                // Absolute temperature is its own characteristic scale.
+                DofKind::T => js_max(1.0, self.x[k].abs()),
+                DofKind::Mdot => js_max(js_max(1e-6, self.x[k].abs()), COLUMN_SCALE_FLOOR_MDOT),
+            };
+        }
+        for i in 0..n_var {
+            self.sr[i] = match dof.kind_of(i) {
+                // Mass rows [kg/s].
+                DofKind::P => js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS),
+                // Coupled-compressible energy rows are already divided by the
+                // node's stagnation-enthalpy throughput in the kernel, so they
+                // arrive dimensionless and O(1).  The 1e4 floor the momentum
+                // rows need would flatten them against every other row.
+                DofKind::T => js_max(1.0, self.r[i].abs()),
+                DofKind::H => {
+                    if self.kernel.use_coupled_h {
+                        js_max(1.0, self.r[i].abs())
+                    } else {
+                        js_max(js_max(1.0, self.r[i].abs()), CERTIFY_FLOOR_POWER)
+                    }
+                }
+                // Momentum rows [Pa].
+                DofKind::Mdot => js_max(js_max(1.0, self.r[i].abs()), CERTIFY_FLOOR_POWER),
+            };
+        }
+        self.rscaled = self.r.iter().zip(&self.sr).map(|(v, s)| v / s).collect();
+        self.jscaled = jac
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let mut out = vec![0.0; n_var];
+                for k in 0..n_var {
+                    out[k] = (row[k] * self.sx[k]) / self.sr[i];
+                }
+                out
+            })
+            .collect();
+    }
+
     /// Residual norm used for stopping and step acceptance: ‖R‖₂ with the
-    /// mass-flow rows weighted.
+    /// mass-flow rows weighted (mixed units; see the module documentation of
+    /// `step` on why this is only a stopping rule, not a certification).
     pub(super) fn merit_norm(&self, r: &[f64]) -> f64 {
         match &self.row_weight {
             None => norm2(r),

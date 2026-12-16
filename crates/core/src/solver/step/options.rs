@@ -76,10 +76,6 @@ impl SolveStepOptions<'_> {
     pub(super) fn should_abort(&self) -> bool {
         self.should_abort.is_some_and(|f| f()) || self.cancel.is_some_and(CancelToken::is_cancelled)
     }
-
-    pub(super) fn cancelled(&self) -> bool {
-        self.cancel.is_some_and(CancelToken::is_cancelled)
-    }
 }
 
 /// Per-attempt overrides of the retry cascade.

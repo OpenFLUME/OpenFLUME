@@ -27,12 +27,17 @@
 //! Convergence certification, stall/hopeless-step detection and their
 //! calibration are documented inline and in docs/solver-convergence.md.
 
+mod attempt_setup;
+mod certification;
+mod convergence;
 mod globalization;
+mod inner_newton;
 mod legacy_energy;
 mod limit_cycle;
 mod newton_system;
 mod node_properties;
 mod options;
+mod outer_coupling;
 mod outer_loop;
 mod real_fluid_energy;
 mod retry_cascade;
