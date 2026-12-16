@@ -1141,7 +1141,7 @@ line must be subdivided into enough segments to resolve it. Many models are
 therefore one pattern repeated — a cryogenic transfer line resolved as N
 identical segments of pipe, node volume, wall mass, and convection conductor
 (the shipped chilldown example of section 7.11 is exactly that: twenty
-segments over 61 m). The **Repeat** and **Split** commands do the mechanical
+segments over 61 m). The **Repeat as chain** and **Split** commands do the mechanical
 part of building such a model. Both are ordinary edits — one undo step each —
 and neither changes the `.fn` file format.
 
@@ -1154,9 +1154,12 @@ the selection it is the seam; when several do, the menu action stays disabled
 in the selection — a shift-click or marquee selection may carry one branch
 alongside the nodes.
 
-**Repeat.** With the unit selected, **Repeat…** in the canvas
-selection-actions menu asks for the _total_ instance count — the original plus
-the copies, so 20 builds the chilldown line from one segment. The seam branch
+**Repeat as chain.** With the unit selected, **Repeat as chain…** in the
+canvas selection-actions menu (or the right-click menu) asks for the _total_
+instance count — the original plus the copies, so 20 builds the chilldown line
+from one segment, and the dialog's button says so (**Repeat ×20**). It is not
+**Duplicate** (Ctrl/Cmd+D), which makes one unconnected copy of the selection
+beside it. The seam branch
 is cloned once per added instance, chaining the previous instance's exit node
 to the new one, and every branch that left the unit _from the unit's exit
 node_ is rewired to leave from the last instance: the result is a series
@@ -1207,7 +1210,7 @@ Linking interacts with two other features worth knowing about:
 
 **Split pipe.** For the common case — one pipe that needs more resolution and
 nothing else — select the pipe and choose **Split…** from the canvas
-selection-actions menu (the same menu as **Duplicate** and **Repeat…**). The
+selection-actions menu or the right-click menu (beside **Repeat as chain…**). The
 dialog asks for the segment count and splits a selected pipe or heated pipe
 into N equal series segments in place: N−1 internal nodes
 and N−1 new pipes are inserted, and the original branch keeps its id as the
@@ -1228,7 +1231,7 @@ volume to its own upstream pipe, so a split line stays transient-ready.
   retargeted.** They are top-level records keyed by id (sections 3.8 and
   3.9.2), and Repeat touches only nodes, solid nodes, branches, and
   conductors — a copied valve arrives uncontrolled, and a copy of a combustor
-  node is a plain internal node. The Repeat dialog and the Split dialog warn
+  node is a plain internal node. The Repeat as chain dialog and the Split dialog warn
   when the unit you are about to copy is actually referenced by one of these
   records; the copies themselves are always left out of them.
 - **Discretize on Base.** Repeating or splitting while a named variant is
@@ -2830,11 +2833,12 @@ canvas draws a selection box around the nodes it touches. Shift-click toggles an
 element in or out of the selection and Shift-drag adds a box to it; clicking
 empty canvas clears it. A small bar just above the selection offers, for a
 single connection, its type (**Pipe ▾**: change it in place), then
-**Duplicate** and **Delete**, and **More selection actions** holds **Repeat…**
-(chain the selected unit into N series instances — section 3.13), **Split…**
+**Duplicate** (Ctrl/Cmd+D: one copy of the selection, offset beside it) and
+**Delete**, and **More selection actions** holds **Repeat as chain…** (chain the
+selected unit into N series instances — section 3.13), **Split…**
 (divide a selected pipe or heated pipe into N equal series segments — section
 3.13) and **Create subnetwork**. Right-clicking an element opens the same
-actions, plus **Change type…** on a connection.
+actions, with **Change type…** first on a connection.
 
 **Groups.** Select two or more nodes and create a subnetwork; a colored container
 appears. Double-click the container — or use **Open Tab** in its property panel —

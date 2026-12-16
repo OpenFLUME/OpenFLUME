@@ -22,8 +22,8 @@ use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_sel
 use crate::state::selection::Selection;
 use crate::state::store::{CanvasView, Placement, Store};
 use crate::ui::icons::{
-    Icon, eye_toggle, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle,
-    relabel,
+    Icon, eye_toggle, icon_button, icon_button_small, icon_menu, icon_text_button,
+    icon_text_button_with, icon_toggle, relabel,
 };
 use crate::ui::theme;
 
@@ -643,11 +643,13 @@ fn type_chip(
     st.type_chip = Some(chip);
 }
 
-/// Right-click menu on an element.
+/// Right-click menu on an element: Change type… on a connection, Duplicate,
+/// Delete, then the same structural actions as the selection bar's overflow.
 fn context_menu(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut CanvasState,
+    group_tab: Option<&str>,
     rect: Rect,
     requests: &mut Vec<CanvasRequest>,
 ) {
@@ -664,7 +666,7 @@ fn context_menu(
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(160.0);
                 if let Hit::Branch(id) | Hit::Conductor(id) = &menu.hit
-                    && ui.button("Change type…").clicked()
+                    && icon_text_button(ui, Icon::Rename, "Change type…").clicked()
                 {
                     st.type_chip = Some(TypeChip::new(
                         id,
@@ -673,22 +675,22 @@ fn context_menu(
                     ));
                     close = true;
                 }
-                if let Hit::Branch(id) = &menu.hit
-                    && ui.button("Split…").clicked()
+                if icon_text_button(ui, Icon::Duplicate, "Duplicate")
+                    .on_hover_text("Duplicate (Ctrl/Cmd+D): one copy beside the original")
+                    .clicked()
                 {
-                    requests.push(CanvasRequest::Split(id.clone()));
-                    close = true;
-                }
-                if ui.button("Duplicate").on_hover_text("Ctrl/Cmd+D").clicked() {
                     store.duplicate_selection();
                     close = true;
                 }
-                if ui
-                    .button(RichText::new("Delete").color(theme::DANGER))
+                if icon_text_button_with(ui, Icon::Delete, "Delete", None, Some(theme::DANGER))
                     .on_hover_text("Delete / Backspace")
                     .clicked()
                 {
                     store.delete_selection();
+                    close = true;
+                }
+                ui.separator();
+                if structural_actions(ui, store, group_tab, requests) {
                     close = true;
                 }
             });
@@ -1097,10 +1099,70 @@ fn selection_bar_top(bounds: Rect, rect: Rect, prefer_below: bool) -> f32 {
     )
 }
 
+/// The selection's structural actions beyond Duplicate and Delete, shared by
+/// the selection bar's overflow and the right-click menu: "Repeat as chain…"
+/// (N chained instances, a different operation from Duplicate's one copy),
+/// "Split…" for a pipe, "Create subnetwork".  Returns whether one was taken.
+fn structural_actions(
+    ui: &mut Ui,
+    store: &mut Store,
+    group_tab: Option<&str>,
+    requests: &mut Vec<CanvasRequest>,
+) -> bool {
+    let cfg = store.config();
+    let repeat = analyze_repeat_selection(cfg, store.selection(), store.canvas_selection());
+    let split = analyze_split_selection(cfg, store.selection(), store.canvas_selection());
+    let eligible = store.eligible_subnetwork_members();
+    let mut acted = false;
+    if group_tab.is_none() {
+        let r = ui
+            .add_enabled_ui(repeat.can_repeat, |ui| {
+                icon_text_button(ui, Icon::Stack, REPEAT_AS_CHAIN)
+            })
+            .inner;
+        if repeat.can_repeat {
+            if r.on_hover_text(REPEAT_AS_CHAIN_TIP).clicked() {
+                requests.push(CanvasRequest::Repeat);
+                acted = true;
+            }
+        } else {
+            r.on_disabled_hover_text(repeat.reason.clone().unwrap_or_default());
+        }
+    }
+    if let Some(branch) = &split.branch_id
+        && icon_text_button(ui, Icon::Pipe, "Split…")
+            .on_hover_text("Divide this pipe into N equal series segments")
+            .clicked()
+    {
+        requests.push(CanvasRequest::Split(branch.clone()));
+        acted = true;
+    }
+    if group_tab.is_none() {
+        let r = ui
+            .add_enabled_ui(eligible.len() >= 2, |ui| {
+                icon_text_button(ui, Icon::Tree, "Create subnetwork")
+            })
+            .inner;
+        if eligible.len() >= 2 {
+            if r.on_hover_text("Ctrl/Cmd+G").clicked() {
+                store.create_subnetwork();
+                acted = true;
+            }
+        } else {
+            r.on_disabled_hover_text("Select at least two ungrouped nodes");
+        }
+    }
+    acted
+}
+
+/// The name of the chain-repeat action everywhere it appears.
+pub const REPEAT_AS_CHAIN: &str = "Repeat as chain…";
+const REPEAT_AS_CHAIN_TIP: &str =
+    "Chain the selected unit into N series instances (Duplicate makes one copy)";
+
 /// A small bar just above the selection: for one connection its type
 /// ("Pipe ▾", which opens the type chip's list), then Duplicate, Delete and
-/// an overflow with Repeat, Split and Create subnetwork.  Kept inside the
-/// canvas.
+/// an overflow with the structural actions.  Kept inside the canvas.
 fn selection_menu(
     ui: &mut Ui,
     store: &mut Store,
@@ -1119,10 +1181,6 @@ fn selection_menu(
     let Some(bounds) = selection_bounds(store, scene, st, group_tab, rect) else {
         return;
     };
-    let cfg = store.config().clone();
-    let repeat = analyze_repeat_selection(&cfg, store.selection(), store.canvas_selection());
-    let split = analyze_split_selection(&cfg, store.selection(), store.canvas_selection());
-    let eligible = store.eligible_subnetwork_members();
     // Above the selection, or below it when there is no room; a fresh
     // connection's type chip sits above its run, so the bar goes below it.
     let chip = st.type_chip.is_some();
@@ -1194,41 +1252,8 @@ fn selection_menu(
                         store.delete_selection();
                     }
                     icon_menu(ui, Icon::More, "More selection actions", false, |ui| {
-                        if group_tab.is_none() {
-                            let r = ui
-                                .add_enabled_ui(repeat.can_repeat, |ui| {
-                                    icon_text_button(ui, Icon::Stack, "Repeat…")
-                                })
-                                .inner;
-                            if repeat.can_repeat {
-                                if r.clicked() {
-                                    requests.push(CanvasRequest::Repeat);
-                                    ui.close();
-                                }
-                            } else {
-                                r.on_disabled_hover_text(repeat.reason.clone().unwrap_or_default());
-                            }
-                        }
-                        if let Some(branch) = &split.branch_id
-                            && icon_text_button(ui, Icon::Pipe, "Split…").clicked()
-                        {
-                            requests.push(CanvasRequest::Split(branch.clone()));
+                        if structural_actions(ui, store, group_tab, requests) {
                             ui.close();
-                        }
-                        if group_tab.is_none() {
-                            let r = ui
-                                .add_enabled_ui(eligible.len() >= 2, |ui| {
-                                    icon_text_button(ui, Icon::Tree, "Create subnetwork")
-                                })
-                                .inner;
-                            if eligible.len() >= 2 {
-                                if r.on_hover_text("Ctrl/Cmd+G").clicked() {
-                                    store.create_subnetwork();
-                                    ui.close();
-                                }
-                            } else {
-                                r.on_disabled_hover_text("Select at least two ungrouped nodes");
-                            }
                         }
                     });
                 });
@@ -1395,7 +1420,7 @@ pub fn show_overlays(
     selection_menu(ui, store, st, scene, group_tab, rect, requests);
     type_chip(ui, store, st, scene, group_tab, rect);
     chooser_popup(ui, store, st);
-    context_menu(ui, store, st, rect, requests);
+    context_menu(ui, store, st, group_tab, rect, requests);
     if store.view.canvas_view == CanvasView::Physical
         && let Some(preset) = super::physical::controls(ui, rect, store.view.camera3d)
     {

@@ -182,8 +182,8 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
     let mut keep = true;
     let m = Modal::new(Id::new("repeat-dialog")).frame(theme::dialog_frame(ctx)).show(ctx, |ui| {
         ui.set_width(420.0);
-        ui.heading("Repeat selection");
-        ui.label(RichText::new(format!("Chains the selected unit into N total instances (original included), {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}.")).small().color(theme::TEXT_3));
+        ui.heading("Repeat as chain");
+        ui.label(RichText::new(format!("Chains the selected unit into N total instances in series (original included), {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}. For one plain copy, use Duplicate (Ctrl/Cmd+D).")).small().color(theme::TEXT_3));
         if let Some(reason) = &r.reason {
             ui.label(RichText::new(reason).color(theme::DANGER));
         }
@@ -205,7 +205,7 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
             });
             ui.end_row();
         });
-        ui.checkbox(&mut st.draft.link_params, "Link parameters");
+        ui.checkbox(&mut st.draft.link_params, "Link parameters to the first instance");
         ui.label(RichText::new(if st.draft.link_params { "Copies follow instance 1: edit the first segment to retune them all." } else { "Copies are independent literals." }).small().color(theme::TEXT_3));
         match &parsed {
             Ok(args) => {
@@ -229,7 +229,13 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
                 keep = false;
             }
             let enabled = r.can_repeat && parsed.is_ok();
-            let go = ui.add_enabled_ui(enabled, |ui| icon_text_button_with(ui, Icon::Duplicate, "Repeat", Some(theme::ACCENT), None)).inner.clicked();
+            // The count is in the button so it reads as N chained instances,
+            // never as Duplicate's single copy.
+            let go_label = match &parsed {
+                Ok(args) => format!("Repeat ×{}", args.count),
+                Err(_) => "Repeat".to_string(),
+            };
+            let go = ui.add_enabled_ui(enabled, |ui| icon_text_button_with(ui, Icon::Stack, &go_label, Some(theme::ACCENT), None)).inner.clicked();
             let enter = enabled && ui.input(|i| i.key_pressed(Key::Enter));
             if (go || enter)
                 && let Ok(args) = &parsed

@@ -525,3 +525,111 @@ fn change_type_is_only_offered_for_one_connection() {
     h.get_by_label("Duplicate");
     assert!(h.query_by_label_contains("Change type").is_none());
 }
+
+// ── 6. Duplicate vs Repeat as chain ─────────────────────────────────────
+
+fn line_app() -> StudioApp {
+    let cfg = decode(serde_json::json!({
+        "meta": { "name": "Line", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "B1", "type": "boundary", "x": 100, "y": 200, "pressure": 2e5, "temperature": 293, "label": "B1" },
+            { "id": "n1", "type": "internal", "x": 300, "y": 200, "pressure": 101325, "temperature": 293, "volume": 0.1, "label": "n1" }
+        ],
+        "branches": [
+            { "id": "p1", "from": "B1", "to": "n1", "label": "p1",
+              "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } }
+        ]
+    }));
+    let mut store = Store::in_memory();
+    store.new_network_from(cfg);
+    StudioApp::with_store(Box::new(TestPlatform::default()), store)
+}
+
+fn select_unit(h: &mut H) {
+    use openflume_app::state::selection::{MultiItem, Selection};
+    // as a box selection leaves it: the nodes on the canvas, all items in
+    // the selection
+    h.state_mut().store.set_canvas_selection(vec!["n1".into()]);
+    h.state_mut().store.set_selection(Selection::Multi(vec![
+        MultiItem::Node("n1".into()),
+        MultiItem::Branch("p1".into()),
+    ]));
+    h.run_steps(3);
+}
+
+#[test]
+fn duplicate_and_repeat_as_chain_are_named_apart_on_every_surface() {
+    let mut h = harness(line_app());
+    h.run_steps(4);
+    select_unit(&mut h);
+    // the selection bar: Duplicate, and the chain repeat in its overflow
+    h.get_by_label("Duplicate");
+    h.get_by_label("More selection actions").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Repeat…").is_none(), "no bare Repeat");
+    h.get_by_label("Repeat as chain…").click();
+    h.run_steps(3);
+    // the dialog says what it builds, and its button carries the count
+    assert!(
+        h.query_by_label("Repeat as chain").is_some(),
+        "dialog title"
+    );
+    h.get_by_label("Repeat ×2");
+    h.get_by_label("Link parameters to the first instance");
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Repeat ×2").is_none());
+}
+
+#[test]
+fn the_context_menu_offers_both_actions_and_duplicate_is_one_code_path() {
+    let mut h = harness(line_app());
+    h.run_steps(4);
+    let nodes = |h: &H| h.state().store.config().nodes.len();
+    let n0 = nodes(&h);
+    // Ctrl/Cmd+D duplicates the selection once
+    select_unit(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::D);
+    h.run_steps(3);
+    assert_eq!(nodes(&h), n0 + 1);
+    h.state_mut().store.undo();
+    h.run_steps(2);
+    // the bar's Duplicate: the same one copy
+    select_unit(&mut h);
+    h.get_by_label("Duplicate").click();
+    h.run_steps(3);
+    assert_eq!(nodes(&h), n0 + 1);
+    h.state_mut().store.undo();
+    h.run_steps(2);
+    // the right-click menu: Duplicate and the chain repeat
+    let at = {
+        let st = h.state_mut().canvas_for_tests();
+        let rect = st.rect;
+        st.view_for(None)
+            .to_screen(rect.min, egui::pos2(300.0 + 10.0, 200.0 + 10.0))
+    };
+    h.hover_at(at);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+    h.get_by_label("Repeat as chain…");
+    h.get_by_label("Create subnetwork");
+    let dups = h.query_all_by_label("Duplicate").count();
+    assert!(dups >= 1, "Duplicate in the context menu");
+    h.get_all_by_label("Duplicate").last().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(nodes(&h), n0 + 1, "one copy, whichever surface");
+}
