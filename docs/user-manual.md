@@ -2719,6 +2719,18 @@ network at the bottom right that is collapsed by default, and **More canvas
 tools**, with **Text view** and **Table view** (section 6.10), **New
 component…** and **Component library…**.
 
+**Overlapping connections.** A branch or conductor is drawn as a straight
+line unless that line would hide another one. Connections between the same
+two nodes fan out into curves a fixed screen distance apart: with an odd
+number, the middle one stays straight; with an even number, they sit evenly
+on both sides. A connection that would run along another one, or pass
+straight through a node it does not connect, curves around it. Each
+connection keeps its side while you drag nodes, and one with nothing in its
+way stays straight. The symbol, the label, the selection highlight and the
+click target all follow the curve. In the 3D view, only connections between
+the same two nodes fan out; the others stay straight, because the camera
+changes what lines up with what.
+
 **Colour chips.** The right side of the canvas header picks the quantity
 painted onto the diagram: **Pressure**, **Temperature**, **Mass flow** and
 **ΔP**, plus **Quality** when the result is two-phase, and **More ▾** for every

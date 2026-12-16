@@ -116,7 +116,10 @@ buffers). It implements `eframe::App`.
 * `outline`: left dock (variant picker, filter, sections, "M" override marks,
   status icons, hover cards, drag reorder).
 * `canvas/`: `scene` builds a plain description of what to draw from the
-  config, `paint`/`glyphs` draw it, `mod` is the interaction state machine
+  config, `route` fans overlapping edges out into curves (screen-space
+  bundles, collinear overlaps and pass-throughs, with side memory; spacing
+  and thresholds are `tokens::diagram`), `paint`/`glyphs` draw it, `mod` is
+  the interaction state machine
   (there are no modes: scroll / Space-drag / middle-drag pan, pinch or
   Ctrl/Cmd+scroll zoom, a plain drag draws a selection box, move, port drags
   that connect or extend into a new node, orbit, the canvas shortcuts),
@@ -577,9 +580,10 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `icons`, `plot_toolbar` | the icon font (every `Icon` has a glyph in the subset), the plot toolbar through `egui_kittest` (gone controls, the ⋯ menu's items, plot options, Fit after a box zoom and the double-click fit, show / hide all, legend chips, the time control's steps, custom views add / duplicate / close, × and + Add → Clear, export reaching the platform) and the shared page frame's margins on Setup / Sweep / Results |
 | `ui_interactions` | interaction regressions through `egui_kittest`, frame by frame: the command palette's dismissal (click outside, Escape, window blur, after a command, clean reopen), the time control's playback and stable layout, idle repaint with the pointer on a chart, keys not reaching the canvas behind a dialog or while typing, menus that stay open while used, clicking a formula suggestion |
 | `canvas_ux`, `parts`, `next_step` | the modeless canvas through `egui_kittest` (box selection, Shift-add, Space / middle-drag and scroll pan, Ctrl/Cmd+scroll zoom, click to select and inspect), the Parts panel (search, drag-to-place, click-to-place, arming), port drags (to a node, into empty space), the type chip, the remembered type, shortcuts and typing, the start card, the canvas header and status pill, undo of every gesture, layout at 760 × 520, idle frames; and the pure catalogue |
+| `edge_routing` | overlapping edges through `egui_kittest`: the owner's stacked column draws every edge apart and clear of other nodes, a lone edge stays straight, a click on a curve selects it, labels sit outside their curves, box selection with curves, the LOX thruster's frame budget (the router's rules are unit-tested in `ui/canvas/route.rs`) |
 | `ux_canvas_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_canvas_snapshots` renders the canvas states at 1440 × 900, 1024 × 700 and 760 × 520 |
 | `render_polish` | developer aid: `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish` renders Model, Setup, Sweep and Results of four examples at wide, mid and narrow widths |
-| `ux_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_snapshots` renders the results states (steady, blowdown, chilldown: after Run, a selection, the Results tab) at 1440 × 900 and 1024 × 700, and (`ux_setup_pages`) every Setup page at those sizes and 760 × 520; `OPENFLUME_UX_ONLY=<prefix>` limits the Setup pages rendered |
+| `ux_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_snapshots` renders the results states (steady, blowdown, chilldown: after Run, a selection, the Results tab) at 1440 × 900 and 1024 × 700, (`ux_edge_routing`) the overlapping-edges fixture and the LOX, cryo and radiator examples as `edges-*-after.png`, and (`ux_setup_pages`) every Setup page at those sizes and 760 × 520; `OPENFLUME_UX_ONLY=<prefix>` limits the Setup pages rendered |
 | `docs_figures` | developer aid: `OPENFLUME_DOCS_FIGURES=$PWD/docs/figures/user-manual cargo test -p openflume-app --test docs_figures` retakes the user-manual figures (1400 × 920 at 2×) |
 | `design_tokens` | WCAG contrast of the colour roles on their surfaces, the accent scale's derivation, colour-map lightness and CVD (Machado 2009) behaviour, the categorical palette under CVD, the type / spacing scales, 24 px stock controls, the font chains and glyph coverage, the specimen without ID clashes |
 | `design_lint` | the spacing-literal / raw-colour scanner (fails on any hit outside `ui/tokens.rs`; `OPENFLUME_DESIGN_LINT_REPORT=1` prints the count per file) |
