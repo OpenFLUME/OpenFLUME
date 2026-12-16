@@ -547,3 +547,40 @@ fn narrow_dock_tables_never_overlap_each_other() {
         node_row.width()
     );
 }
+
+// ── extra: the dock opening keeps the fitted network in view ───────────
+
+#[test]
+fn opening_the_dock_refits_an_untouched_view() {
+    // fitted to the full-height canvas first, then Run opens the dock
+    let mut h = harness_sized(
+        app_for("spacecraft-radiator-panel-ammonia-loop-heat-pipe"),
+        1400.0,
+        920.0,
+    );
+    h.run_steps(3);
+    h.state_mut().set_run_for_tests(true);
+    h.run_steps(6);
+    assert!(
+        h.query_by_label("Collapse results").is_some(),
+        "the dock is open"
+    );
+    let canvas = h.state_mut().canvas_for_tests().rect;
+    for id in scene_node_ids(&h) {
+        let p = node_screen(&mut h, &id);
+        assert!(
+            canvas.contains(p),
+            "{id} at {p:?} is outside the canvas {canvas:?}"
+        );
+    }
+    // a view the user moved stays where they put it
+    let before = {
+        let st = h.state_mut().canvas_for_tests();
+        let v = st.view_for(None);
+        v.pan += egui::vec2(40.0, 0.0);
+        *v
+    };
+    h.state_mut().store.set_dock_collapsed(true);
+    h.run_steps(4);
+    assert_eq!(*h.state_mut().canvas_for_tests().view_for(None), before);
+}

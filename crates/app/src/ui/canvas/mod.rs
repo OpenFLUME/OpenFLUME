@@ -90,6 +90,9 @@ pub struct CanvasState {
     /// `(epoch, physical)` each tab was last fitted for: a wholesale
     /// replacement and entering / leaving the 3D view both refit.
     fitted_epoch: HashMap<Option<String>, (u64, bool)>,
+    /// The automatic fit of each tab and the canvas size it was made for,
+    /// while the user has not moved the view since (see `show`).
+    auto_fit: HashMap<Option<String>, (View, Vec2)>,
     /// A camera preset or view toggle asked for a refit.
     pub refit: bool,
     drag: Option<Drag>,
@@ -122,6 +125,7 @@ impl Default for CanvasState {
         CanvasState {
             views: HashMap::new(),
             fitted_epoch: HashMap::new(),
+            auto_fit: HashMap::new(),
             refit: false,
             drag: None,
             hover: None,
@@ -405,6 +409,25 @@ pub fn show(
             .map(|b| View::fit(b, rect.size()))
             .unwrap_or_default();
         st.views.insert(key.clone(), v);
+        st.auto_fit.insert(key.clone(), (v, rect.size()));
+    } else if let Some((fitted, size)) = st.auto_fit.get(&key).copied() {
+        // The canvas got shorter or taller (the results dock opened or was
+        // resized, the header took a second row) and the user has not moved
+        // the view since it was fitted: fit again, so the network stays in
+        // view.  A width change (the inspector opening on a selection) keeps
+        // the view: selecting must not move the diagram.
+        let current = st.views.get(&key).copied();
+        if current != Some(fitted) {
+            st.auto_fit.remove(&key);
+        } else if (size.y - rect.height()).abs() > 0.5 {
+            let v = scene
+                .bounds()
+                .map(|b| View::fit(b, vec2(size.x, rect.height())))
+                .unwrap_or_default();
+            st.views.insert(key.clone(), v);
+            st.auto_fit
+                .insert(key.clone(), (v, vec2(size.x, rect.height())));
+        }
     }
     // Focus requests ("jump to").
     if let Some(req) = store.view.canvas_focus_request.clone()
