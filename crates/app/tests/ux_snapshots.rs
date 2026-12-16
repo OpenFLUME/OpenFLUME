@@ -135,6 +135,21 @@ fn ux_setup_pages() {
         s.update_settings(|st| {
             st.momentum_flux_scheme = Some(openflume_core::schema::MomentumFluxScheme::Central)
         });
+        // one closure override, so the calibration group shows open
+        s.edit(|c| {
+            c.closure_params = serde_json::from_value(serde_json::json!({
+                "dittusBoelter": { "leadingCoefficient": 0.025 }
+            }))
+            .ok()
+        });
+        s
+    };
+    let numerics = || {
+        let mut s = example("tank-blowdown");
+        // a non-default Newton strategy, so the group shows open
+        s.update_settings(|st| {
+            st.globalization = Some(openflume_core::schema::Globalization::TrustRegion)
+        });
         s
     };
     let adaptive = || {
@@ -144,7 +159,8 @@ fn ux_setup_pages() {
         });
         s
     };
-    let cases: Vec<(&str, SettingsTab, Box<dyn Fn() -> Store>)> = vec![
+    type Case = (&'static str, SettingsTab, Box<dyn Fn() -> Store>);
+    let cases: Vec<Case> = vec![
         (
             "physics",
             SettingsTab::Physics,
@@ -162,6 +178,7 @@ fn ux_setup_pages() {
             Box::new(|| example("tank-blowdown")),
         ),
         ("solver-adaptive", SettingsTab::Solver, Box::new(adaptive)),
+        ("solver-numerics", SettingsTab::Solver, Box::new(numerics)),
         (
             "fluids",
             SettingsTab::Fluids,
