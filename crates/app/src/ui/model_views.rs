@@ -14,8 +14,10 @@ use crate::state::text_sync::{
     line_start_offsets, offset_for_line, selection_for_caret_line,
 };
 use crate::state::units::{QuantityKind, convert_from_si, format_number};
-use crate::ui::icons::{Icon, icon_button, icon_text_button, icon_text_button_with};
+use crate::ui::components::{self as c, ButtonKind};
+use crate::ui::icons::{Icon, icon_button, icon_text_button, icon_text_button_kind};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelView {
@@ -97,7 +99,7 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
         crate::ui::inspector::widgets::pill(ui, label, color);
         let apply = ui
             .add_enabled_ui(draft != model_text, |ui| {
-                icon_text_button_with(ui, Icon::Check, "Apply", Some(theme::ACCENT), None)
+                icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, "Apply")
             })
             .inner
             .on_hover_text("Ctrl/Cmd+Enter")
@@ -199,12 +201,8 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
     }
     // Diagnostics of the last apply attempt, attributed to lines.
     if !store.text_diagnostics().is_empty() {
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new("TEXT PROBLEMS")
-                .size(10.0)
-                .color(theme::TEXT_3),
-        );
+        ui.add_space(space::S02);
+        c::section_header(ui, "Text problems");
         egui::ScrollArea::vertical()
             .id_salt("text-diags")
             .max_height(120.0)
@@ -551,7 +549,7 @@ fn table_view(
                         if *asc { ord } else { ord.reverse() }
                     });
                 }
-                ui.add_space(6.0);
+                ui.add_space(space::S03);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("{} ({})", t.title, t.rows.len())).strong());
                     if icon_text_button(ui, Icon::Csv, "CSV")

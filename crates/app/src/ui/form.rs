@@ -62,7 +62,7 @@ pub fn callout<R>(ui: &mut Ui, tone: Tone, add: impl FnOnce(&mut Ui) -> R) -> R 
         .min(theme::FORM_LABEL_WIDTH + theme::FORM_HELP_MAX_WIDTH + 60.0);
     let shown = egui::Frame::new()
         .fill(theme::with_alpha(color, theme::FORM_CALLOUT_TINT_ALPHA))
-        .corner_radius(egui::CornerRadius::same(theme::FORM_CALLOUT_RADIUS))
+        .corner_radius(theme::FORM_CALLOUT_RADIUS)
         .inner_margin(Margin::same(m))
         .show(ui, |ui| {
             ui.set_width(width - 2.0 * f32::from(m));

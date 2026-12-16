@@ -367,10 +367,12 @@ fn the_toolbar_never_wraps_at_1024() {
         let y = h.get_by_label(label).rect().center().y;
         assert!((y - row).abs() < 3.0, "{label} sits on the toolbar row");
     }
+    // The run state moved from the toolbar's pill to the status bar (the
+    // design system's IDE frame): one 24 px row along the window's bottom.
     let pill = h.get_by_label_contains("Status: Converged").rect();
     assert!(
-        (pill.center().y - row).abs() < 3.0,
-        "the status pill {pill:?} stays beside Run, not on a second row"
+        pill.bottom() >= 700.0 - 0.5 && pill.height() <= 24.5,
+        "the run state {pill:?} sits in the status bar"
     );
     assert!(pill.right() <= 1024.0);
 }

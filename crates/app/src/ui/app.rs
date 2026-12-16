@@ -1,17 +1,18 @@
 //! The studio shell: owns the [`Store`], the platform, live validation and every
 //! piece of purely visual state, and lays the panels out.
 
-use egui::{Id, Key, Modifiers, RichText};
+use egui::{Id, Key, Modifiers};
 
 use super::canvas::{self, CanvasRequest, CanvasState};
+use super::components::{self as c, ButtonKind, ControlSize, NotificationKind};
 use super::ctx::FieldCtx;
 use super::dialogs::{
     self, Confirm, NewModelOutcome, NewModelState, PendingAction, RepeatDialogState,
     SplitDialogState,
 };
 use super::icons::{
-    Icon, icon_button, icon_button_small, icon_label, icon_selectable, icon_text_button,
-    icon_text_button_with, relabel,
+    Icon, icon_button, icon_button_small, icon_button_state, icon_text_button,
+    icon_text_button_kind, icon_text_menu, relabel,
 };
 use super::library::{self, ComponentEditorState, EditorOutcome, LibraryAction};
 use super::model_views::{self, ModelView, TableState, TextViewState};
@@ -19,6 +20,7 @@ use super::outline::{self, OutlineState};
 use super::palette::{self, PaletteOutcome, PaletteState};
 use super::results::{self, ResultsAction, ResultsUi};
 use super::sweep::{self, SweepUi};
+use super::tokens::{color, font, radius, size, space};
 use super::{inspector, setup, theme};
 use crate::platform::{OpenedFile, Platform, SaveOutcome};
 use crate::state::component_library::{
@@ -49,6 +51,15 @@ use crate::state::workspace::{AppTab, show_canvas_sidebars};
 
 /// Window width below which the toolbar uses its compact form.
 const TOOLBAR_COMPACT_BELOW: f32 = 1240.0;
+/// The left dock (Parts / Outline): its narrowest, its default cap (a fifth
+/// of the window below that), and its widest.
+const LEFT_DOCK_MIN: f32 = 200.0;
+const LEFT_DOCK_DEFAULT_MAX: f32 = 250.0;
+const LEFT_DOCK_MAX: f32 = 420.0;
+/// The inspector's default, narrowest and widest.
+const INSPECTOR_DEFAULT: f32 = 300.0;
+const INSPECTOR_MIN: f32 = 240.0;
+const INSPECTOR_MAX: f32 = 560.0;
 
 /// The tabs of the left dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +134,7 @@ impl StudioApp {
             palette: PaletteState::default(),
             outline_open: true,
             left_tab: None,
-            inspector_width: 300.0,
+            inspector_width: INSPECTOR_DEFAULT,
             confirm: None,
             new_model: None,
             repeat: None,
@@ -694,27 +705,17 @@ impl StudioApp {
     // ── layout ──────────────────────────────────────────────────────────
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
-        // Below this window width New / Save / Load / Examples drop their words
-        // and the name field narrows, so the toolbar stays on one row at
-        // 1024 px (the status pill would otherwise wrap onto a second row).
+        // Below this window width the name field narrows, so the toolbar
+        // stays on one row at 1024 px.
         let compact = ui.ctx().content_rect().width() < TOOLBAR_COMPACT_BELOW;
-        // An icon-only button keeps its word as its accessible label.
-        let file_button = |ui: &mut egui::Ui, icon: Icon, word: &str| {
-            if compact {
-                let r = ui.add(egui::Button::new(icon.glyph()).min_size(egui::vec2(26.0, 0.0)));
-                relabel(&r, egui::WidgetType::Button, word, None);
-                r
-            } else {
-                icon_text_button(ui, icon, word)
-            }
-        };
-        ui.horizontal_wrapped(|ui| {
+        c::row(ui, size::CONTROL_SM, |ui| {
+            ui.spacing_mut().item_spacing.x = space::S02;
             ui.label(
-                RichText::new("OpenFLUME")
-                    .strong()
-                    .color(theme::ACCENT_HOVER),
+                font::HEADING_01
+                    .rich("OpenFLUME")
+                    .color(color::LINK_PRIMARY),
             );
-            ui.separator();
+            ui.add_space(space::S03);
             let name = self.store.config().meta.name.clone();
             let mut buf = self.name_edit.clone().unwrap_or_else(|| name.clone());
             let focused = ui.memory(|m| m.has_focus(Id::new("network-name")));
@@ -725,7 +726,12 @@ impl StudioApp {
             let r = ui.add(
                 egui::TextEdit::singleline(&mut buf)
                     .id(Id::new("network-name"))
-                    .desired_width(if compact { 130.0 } else { 170.0 })
+                    .font(font::BODY.font_id())
+                    .desired_width(if compact {
+                        size::FORM_NUMBER_WIDTH
+                    } else {
+                        size::FORM_CONTROL_WIDTH
+                    })
                     .hint_text("Network name (used as the save-file name)"),
             );
             if r.has_focus() && escape {
@@ -742,74 +748,48 @@ impl StudioApp {
                 buf = self.store.config().meta.name.clone();
             }
             self.name_edit = Some(buf);
-            if self.store.dirty() {
-                ui.label(RichText::new("●").color(theme::SELECT))
-                    .on_hover_text("Unsaved changes");
-            }
             if let Some(v) = self
                 .store
                 .active_variant()
                 .and_then(|v| self.store.variant(v))
             {
                 let text = format!("Variant: {}", v.name);
-                if ui
-                    .button(RichText::new(text).small().color(theme::INFO))
-                    .on_hover_text("Editing a simulation variant — Ctrl+K to switch")
-                    .clicked()
+                if c::button(
+                    ui,
+                    ButtonKind::Ghost,
+                    ControlSize::Xs,
+                    Some(Icon::Stack),
+                    &text,
+                )
+                .on_hover_text("Editing a simulation variant — Ctrl+K to switch")
+                .clicked()
                 {
                     self.store.set_show_command_palette(true);
                 }
             }
-            ui.separator();
-            if file_button(ui, Icon::New, "New")
-                .on_hover_text("New model")
-                .clicked()
-            {
+            ui.add_space(space::S03);
+            if icon_button(ui, Icon::New, "New: a new model").clicked() {
                 self.new_model = Some(NewModelState::default());
             }
-            if file_button(ui, Icon::Save, "Save")
-                .on_hover_text("Save model (.fn) — Ctrl/Cmd+S")
-                .clicked()
-            {
-                self.save();
-            }
-            if file_button(ui, Icon::Open, "Load")
-                .on_hover_text("Load model (.fn)")
-                .clicked()
-            {
+            if icon_button(ui, Icon::Open, "Load: open a model (.fn)").clicked() {
                 let ctx = ui.ctx().clone();
                 self.platform.request_open_model(&ctx);
             }
-            ui.separator();
+            if icon_button(ui, Icon::Save, "Save: save the model (.fn) — Ctrl/Cmd+S").clicked() {
+                self.save();
+            }
             let can_undo = self.store.can_undo();
-            if ui
-                .add_enabled_ui(can_undo, |ui| {
-                    icon_button(ui, Icon::Undo, "Undo (Ctrl/Cmd+Z)")
-                })
-                .inner
-                .clicked()
-            {
+            if icon_button_state(ui, Icon::Undo, "Undo (Ctrl/Cmd+Z)", can_undo).clicked() {
                 self.store.undo();
             }
             let can_redo = self.store.can_redo();
-            if ui
-                .add_enabled_ui(can_redo, |ui| {
-                    icon_button(ui, Icon::Redo, "Redo (Ctrl/Cmd+Shift+Z)")
-                })
-                .inner
-                .clicked()
-            {
+            if icon_button_state(ui, Icon::Redo, "Redo (Ctrl/Cmd+Shift+Z)", can_redo).clicked() {
                 self.store.redo();
             }
-            ui.separator();
-            let examples = if compact {
-                Icon::Examples.glyph().to_string()
-            } else {
-                Icon::Examples.with("Examples")
-            };
-            let r = ui.menu_button(examples, |ui| {
+            ui.add_space(space::S03);
+            let r = icon_text_menu(ui, Icon::Examples, "Examples", |ui| {
                 for (group, list) in example_groups() {
-                    ui.label(RichText::new(group).small().color(theme::TEXT_3));
+                    ui.label(theme::text(&font::LABEL, group, color::TEXT_HELPER));
                     for e in list {
                         if ui.button(&e.name).clicked() {
                             self.request(PendingAction::LoadExample(e.name.clone()));
@@ -818,78 +798,81 @@ impl StudioApp {
                     }
                 }
             });
-            relabel(&r.response, egui::WidgetType::Button, "Examples", None);
-            if compact {
-                r.response.on_hover_text("Examples: open a shipped model");
-            }
-            let preset = active_unit_preset(&self.store.prefs.units);
-            egui::ComboBox::from_id_salt("toolbar-unit-preset")
-                .selected_text(preset)
-                .show_ui(ui, |ui| {
-                    for p in PRESET_NAMES {
-                        if ui.selectable_label(preset == p, p).clicked() {
-                            self.store.set_unit_preset(p);
-                        }
-                    }
-                    if preset == "Custom" {
-                        ui.add_enabled(false, egui::Button::new("Custom"));
-                    }
-                });
-            if icon_button(
-                ui,
-                Icon::Commands,
-                "Commands — command palette (Cmd/Ctrl+K)",
-            )
-            .clicked()
-            {
-                self.store.set_show_command_palette(true);
-            }
-            if icon_button(ui, Icon::Docs, "Docs — open the documentation site").clicked() {
-                ui.ctx()
-                    .open_url(egui::OpenUrl::new_tab("https://openflume.github.io/"));
-            }
-            if icon_button(
-                ui,
-                Icon::Info,
-                "About OpenFLUME — version, licence and credits",
-            )
-            .clicked()
-            {
-                self.about_open = true;
-            }
-            ui.separator();
-            self.run_controls(ui);
-            let busy = self.run_is_busy() || self.sweep_is_running();
-            let step = next_step(self.store.config(), self.validation.issues(), busy);
-            let blocked = {
-                let r = self.store.results();
-                (r.run_status == RunStatus::Error)
-                    .then(|| r.validation_errors.first().cloned())
-                    .flatten()
-            };
-            let pill = status_pill(
-                &step,
-                self.run_state(),
-                self.store.result_stale(),
-                blocked.as_deref(),
-                self.run_refused,
-            );
-            let color = match pill.tone {
-                PillTone::Danger => theme::DANGER,
-                PillTone::Info => theme::INFO,
-                PillTone::Warn => theme::WARN,
-                PillTone::Ok => theme::OK,
-                PillTone::Muted => theme::TEXT_3,
-            };
+            r.on_hover_text("Examples: open a shipped model");
+            // The right end, laid out from the right: the help icons, then
+            // the run controls (in reverse).
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = space::S02;
+                if icon_button(
+                    ui,
+                    Icon::Info,
+                    "About OpenFLUME — version, licence and credits",
+                )
+                .clicked()
+                {
+                    self.about_open = true;
+                }
+                if icon_button(ui, Icon::Docs, "Docs — open the documentation site").clicked() {
+                    ui.ctx()
+                        .open_url(egui::OpenUrl::new_tab("https://openflume.github.io/"));
+                }
+                if icon_button(
+                    ui,
+                    Icon::Commands,
+                    "Commands — command palette (Cmd/Ctrl+K)",
+                )
+                .clicked()
+                {
+                    self.store.set_show_command_palette(true);
+                }
+                ui.add_space(space::S03);
+                self.run_controls(ui);
+            });
+        });
+    }
+
+    /// The status bar (the IDE pattern; see the spec): the run state (what
+    /// the old toolbar pill said, and what clicking it does), the issues
+    /// count, fluid · mode on the left; the save state and the unit preset
+    /// on the right.
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        let busy = self.run_is_busy() || self.sweep_is_running();
+        let step = next_step(self.store.config(), self.validation.issues(), busy);
+        let blocked = {
+            let r = self.store.results();
+            (r.run_status == RunStatus::Error)
+                .then(|| r.validation_errors.first().cloned())
+                .flatten()
+        };
+        let pill = status_pill(
+            &step,
+            self.run_state(),
+            self.store.result_stale(),
+            blocked.as_deref(),
+            self.run_refused,
+        );
+        let (tone, icon) = match pill.tone {
+            PillTone::Danger => (color::TEXT_ERROR, Icon::Error),
+            PillTone::Info => (color::LINK_PRIMARY, Icon::Clock),
+            PillTone::Warn => (color::SUPPORT_WARNING, Icon::Warning),
+            PillTone::Ok => (color::SUPPORT_SUCCESS, Icon::Ok),
+            PillTone::Muted => (color::TEXT_SECONDARY, Icon::Info),
+        };
+        let issues = self.validation.issues().len();
+        let config = self.store.config();
+        let fluid = crate::state::fluids_ui::fluid_spec_label(&config.fluid);
+        let mode = match config.settings.mode {
+            openflume_core::schema::SolveMode::Steady => "steady",
+            openflume_core::schema::SolveMode::Transient => "transient",
+        };
+        c::row(ui, size::CONTROL_XS, |ui| {
+            ui.spacing_mut().item_spacing.x = space::S03;
             let text = if pill.stale {
                 format!("{} · stale", pill.text)
             } else {
                 pill.text.clone()
             };
-            let r = ui.add(
-                egui::Button::new(RichText::new(text).small().color(color))
-                    .fill(theme::with_alpha(color, 30)),
-            );
+            let r = c::status_button(ui, Some(icon), &text, tone);
             relabel(
                 &r,
                 egui::WidgetType::Button,
@@ -907,14 +890,78 @@ impl StudioApp {
                 let ctx = ui.ctx().clone();
                 self.apply_next_action(&ctx, pill.action);
             }
-            if let Some(e) = self.store.persist_error() {
-                ui.label(
-                    RichText::new("autosave failed")
-                        .small()
-                        .color(theme::DANGER),
-                )
-                .on_hover_text(e);
+            let issues_text = match issues {
+                1 => "1 issue".to_string(),
+                n => format!("{n} issues"),
+            };
+            let issue_tone = if issues == 0 {
+                color::TEXT_SECONDARY
+            } else {
+                color::SUPPORT_WARNING
+            };
+            if c::status_button(ui, Some(Icon::Warning), &issues_text, issue_tone)
+                .on_hover_text("Issues: list what the live check found")
+                .clicked()
+            {
+                self.issues_open = true;
             }
+            if c::status_button(
+                ui,
+                Some(Icon::Drop),
+                &format!("{fluid} · {mode}"),
+                color::TEXT_SECONDARY,
+            )
+            .on_hover_text("Fluid and mode: open Setup → Fluids")
+            .clicked()
+            {
+                self.store
+                    .set_settings_tab(crate::state::workspace::SettingsTab::Fluids);
+                self.store.set_active_tab(AppTab::Config);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = space::S03;
+                let preset = active_unit_preset(&self.store.prefs.units);
+                let units = egui::Button::new(theme::text(
+                    &font::LABEL,
+                    format!("Units: {preset}"),
+                    color::TEXT_SECONDARY,
+                ))
+                .frame_when_inactive(false);
+                let (r, _) = egui::containers::menu::MenuButton::from_button(units).ui(ui, |ui| {
+                    for p in PRESET_NAMES {
+                        if ui.selectable_label(preset == p, p).clicked() {
+                            self.store.set_unit_preset(p);
+                            ui.close();
+                        }
+                    }
+                    if preset == "Custom" {
+                        ui.add_enabled(false, egui::Button::new("Custom"));
+                    }
+                    ui.separator();
+                    if ui.button("Units in Setup…").clicked() {
+                        self.store
+                            .set_settings_tab(crate::state::workspace::SettingsTab::Units);
+                        self.store.set_active_tab(AppTab::Config);
+                        ui.close();
+                    }
+                });
+                relabel(
+                    &r,
+                    egui::WidgetType::ComboBox,
+                    &format!("Units: {preset}"),
+                    None,
+                );
+                r.on_hover_text("Display units: pick a preset");
+                if let Some(e) = self.store.persist_error() {
+                    c::status_item(ui, Some(Icon::Error), "autosave failed", color::TEXT_ERROR)
+                        .on_hover_text(e);
+                } else if self.store.dirty() {
+                    c::status_item(ui, None, "● Unsaved changes", color::TEXT_SECONDARY)
+                        .on_hover_text("Save with Ctrl/Cmd+S");
+                } else {
+                    c::status_item(ui, None, "Saved", color::TEXT_HELPER);
+                }
+            });
         });
     }
 
@@ -924,12 +971,20 @@ impl StudioApp {
         let Some(recovery) = self.store.autosave_recovery() else {
             return;
         };
-        for line in recovery.banner_lines(self.store.autosave_held()) {
-            ui.horizontal_wrapped(|ui| {
-                icon_label(ui, Icon::Warning, &line, theme::WARN);
-            });
-        }
+        let lines = recovery.banner_lines(self.store.autosave_held());
         let raw = recovery.raw.clone();
+        let (title, body) = match lines.split_first() {
+            Some((t, rest)) => (t.clone(), rest.join(" ")),
+            None => (String::new(), String::new()),
+        };
+        c::inline_notification(
+            ui,
+            NotificationKind::Warning,
+            &title,
+            (!body.is_empty()).then_some(body.as_str()),
+            None,
+        );
+        ui.add_space(space::S02);
         ui.horizontal_wrapped(|ui| {
             if icon_text_button(ui, Icon::Download, "Download original autosave").clicked() {
                 match self.platform.save_text(
@@ -973,20 +1028,10 @@ impl StudioApp {
         }
     }
 
-    /// Run / Cancel and the progress readout.
+    /// Run / Cancel and the progress readout, added right to left (the
+    /// toolbar's right end).
     fn run_controls(&mut self, ui: &mut egui::Ui) {
         if self.run_is_busy() {
-            let r = ui.add_enabled(
-                false,
-                egui::Button::new(RichText::new(Icon::Clock.with("Running…")).strong()),
-            );
-            relabel(&r, egui::WidgetType::Button, "Running…", None);
-            if icon_text_button_with(ui, Icon::Stop, "Cancel", None, Some(theme::DANGER))
-                .on_hover_text("Stop the solve (partial results are kept)")
-                .clicked()
-            {
-                self.cancel_run();
-            }
             match self.store.results().run_progress.clone() {
                 Some(ProgressPayload::Transient {
                     time, end_time, dt, ..
@@ -1001,43 +1046,63 @@ impl StudioApp {
                         .unwrap_or_default();
                     ui.add(
                         egui::ProgressBar::new(frac as f32)
-                            .desired_width(190.0)
-                            .text(
-                                RichText::new(format!(
+                            .desired_width(size::FORM_CONTROL_WIDTH)
+                            .desired_height(size::CONTROL_XS)
+                            .corner_radius(radius::CONTROL)
+                            .text(theme::text(
+                                &font::LABEL,
+                                format!(
                                     "t = {} s / {} s{dt_text}",
                                     crate::state::format::format_sig(time, 4),
                                     crate::state::format::format_sig(end_time, 4)
-                                ))
-                                .small(),
-                            ),
+                                ),
+                                color::TEXT_PRIMARY,
+                            )),
                     );
                 }
                 Some(ProgressPayload::Steady {
                     iteration,
                     residual,
                 }) => {
-                    ui.label(
-                        RichText::new(format!(
+                    ui.label(theme::text(
+                        &font::LABEL,
+                        format!(
                             "Iter {iteration} · residual {}",
                             crate::state::js_fmt::to_exponential(residual, 2)
-                        ))
-                        .small()
-                        .color(theme::TEXT_2),
-                    );
+                        ),
+                        color::TEXT_SECONDARY,
+                    ));
                 }
                 None => {}
             }
+            if icon_text_button_kind(ui, ButtonKind::DangerGhost, Icon::Stop, "Cancel")
+                .on_hover_text("Stop the solve (partial results are kept)")
+                .clicked()
+            {
+                self.cancel_run();
+            }
+            c::button_enabled(
+                ui,
+                ButtonKind::Primary,
+                ControlSize::Xs,
+                Some(Icon::Clock),
+                "Running…",
+                false,
+            );
         } else if self.sweep_is_running() {
             // A running sweep holds the shared solver: manual Run is locked out.
-            let r = ui.add_enabled(
+            c::button_enabled(
+                ui,
+                ButtonKind::Primary,
+                ControlSize::Xs,
+                Some(Icon::Play),
+                "Run",
                 false,
-                egui::Button::new(RichText::new(Icon::Play.with("Run")).strong()),
-            );
-            relabel(&r, egui::WidgetType::Button, "Run", None);
-            r.on_disabled_hover_text(
+            )
+            .on_disabled_hover_text(
                 "A parameter sweep is running — manual Run is paused (see the Sweep tab)",
             );
-        } else if icon_text_button_with(ui, Icon::Play, "Run", Some(theme::ACCENT), None)
+        } else if icon_text_button_kind(ui, ButtonKind::Primary, Icon::Play, "Run")
             .on_hover_text(if is_authored(self.store.config()) {
                 "Solve the model (steady or transient, per Setup)"
             } else {
@@ -1050,11 +1115,14 @@ impl StudioApp {
         }
     }
 
+    /// The editor tabs (Model, open subnetworks, Setup, Sweep, Results):
+    /// `components::tab`, SM tall on `layer-01`.
     fn tabs(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             let editor_active = self.store.view.active_tab == AppTab::Editor
                 && self.store.view.active_group_tab.is_none();
-            if icon_selectable(ui, Icon::Tree, editor_active, "Model").clicked() {
+            if c::tab(ui, editor_active, Some(Icon::Tree), "Model").clicked() {
                 self.store.set_active_tab(AppTab::Editor);
             }
             let tabs: Vec<String> = self.store.view.open_group_tabs.clone();
@@ -1069,21 +1137,28 @@ impl StudioApp {
                     .map_or(gid.clone(), |g| g.label.clone());
                 let active = self.store.view.active_tab == AppTab::Editor
                     && self.store.view.active_group_tab.as_deref() == Some(gid.as_str());
-                if ui.selectable_label(active, &label).clicked() {
-                    self.store.set_active_group_tab(Some(gid.clone()));
-                    self.store.view.active_tab = AppTab::Editor;
-                }
-                if icon_button_small(ui, Icon::Close, "Close subnetwork tab").clicked() {
-                    self.store.close_group_tab(&gid);
-                }
+                ui.push_id(("group-tab", &gid), |ui| {
+                    if c::tab(ui, active, None, &label).clicked() {
+                        self.store.set_active_group_tab(Some(gid.clone()));
+                        self.store.view.active_tab = AppTab::Editor;
+                    }
+                    if icon_button_small(ui, Icon::Close, "Close subnetwork tab").clicked() {
+                        self.store.close_group_tab(&gid);
+                    }
+                });
             }
             for (tab, icon) in [
                 (AppTab::Config, Icon::Sliders),
                 (AppTab::Sweep, Icon::ChartBars),
                 (AppTab::Results, Icon::Chart),
             ] {
-                if icon_selectable(ui, icon, self.store.view.active_tab == tab, tab.label())
-                    .clicked()
+                if c::tab(
+                    ui,
+                    self.store.view.active_tab == tab,
+                    Some(icon),
+                    tab.label(),
+                )
+                .clicked()
                 {
                     self.store.set_active_tab(tab);
                 }
@@ -1189,21 +1264,23 @@ impl eframe::App for StudioApp {
         let issues: Vec<String> = self.validation.issues().to_vec();
 
         egui::TopBottomPanel::top("toolbar")
-            .frame(theme::bar_frame(theme::BG_1))
+            .frame(theme::bar_frame(color::LAYER_01))
+            .show_separator_line(true)
             .show(ctx, |ui| self.toolbar(ui));
 
         if !self.banner.is_empty() {
             egui::TopBottomPanel::top("banner")
-                .frame(theme::bar_frame(theme::with_alpha(theme::DANGER, 30)))
+                .frame(theme::notice_frame())
                 .show(ctx, |ui| {
                     let mut dismiss = false;
-                    for msg in &self.banner {
-                        ui.horizontal_wrapped(|ui| {
-                            icon_label(ui, Icon::Warning, msg, theme::DANGER);
-                        });
-                    }
-                    if icon_text_button(ui, Icon::Close, "Dismiss").clicked() {
-                        dismiss = true;
+                    let last = self.banner.len() - 1;
+                    for (i, msg) in self.banner.iter().enumerate() {
+                        let action = (i == last).then_some("Dismiss");
+                        if c::inline_notification(ui, NotificationKind::Error, msg, None, action)
+                            .is_some_and(|r| r.clicked())
+                        {
+                            dismiss = true;
+                        }
                     }
                     if dismiss {
                         self.banner.clear();
@@ -1213,9 +1290,14 @@ impl eframe::App for StudioApp {
 
         if self.store.autosave_recovery().is_some() {
             egui::TopBottomPanel::top("autosave-recovery")
-                .frame(theme::bar_frame(theme::with_alpha(theme::WARN, 30)))
+                .frame(theme::notice_frame())
                 .show(ctx, |ui| self.autosave_recovery_banner(ui));
         }
+
+        egui::TopBottomPanel::bottom("status-bar")
+            .frame(theme::bar_frame(color::LAYER_01))
+            .exact_height(size::CONTROL_XS)
+            .show(ctx, |ui| self.status_bar(ui));
 
         let tab = self.store.view.active_tab;
         let mut outline_actions: Vec<ResultsAction> = Vec::new();
@@ -1230,27 +1312,36 @@ impl eframe::App for StudioApp {
         if self.outline_open {
             // A fifth of the window on small screens, never more than 250 px
             // by default (the user's own resize is remembered by egui).
-            let outline_width = (ctx.content_rect().width() * 0.2).clamp(200.0, 250.0);
+            let outline_width =
+                (ctx.content_rect().width() * 0.2).clamp(LEFT_DOCK_MIN, LEFT_DOCK_DEFAULT_MAX);
             egui::SidePanel::left("outline")
                 .frame(theme::dock_frame())
                 .default_width(outline_width)
-                .width_range(200.0..=420.0)
+                .width_range(LEFT_DOCK_MIN..=LEFT_DOCK_MAX)
                 .show(ctx, |ui| {
                     // Long names truncate instead of widening the dock.
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    ui.columns(2, |cols| {
-                        for (col, (t, label)) in cols
-                            .iter_mut()
-                            .zip([(LeftTab::Parts, "Parts"), (LeftTab::Outline, "Outline")])
+                    // The tool-window header: the Parts / Outline switch and
+                    // the hide action.
+                    c::row(ui, size::CONTROL_SM, |ui| {
+                        let mut t = left_tab;
+                        if c::segmented(
+                            ui,
+                            &mut t,
+                            &[(LeftTab::Parts, "Parts"), (LeftTab::Outline, "Outline")],
+                        )
+                        .is_some()
                         {
-                            let b = egui::Button::selectable(left_tab == t, label)
-                                .min_size(egui::vec2(col.available_width(), 22.0));
-                            if col.add(b).clicked() {
-                                self.left_tab = Some(t);
-                            }
+                            self.left_tab = Some(t);
                         }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_button(ui, Icon::Sidebar, "Hide panel (Ctrl/Cmd+\\)").clicked()
+                            {
+                                self.outline_open = false;
+                            }
+                        });
                     });
-                    ui.add_space(theme::SPACE_SM);
+                    ui.add_space(space::S02);
                     match left_tab {
                         LeftTab::Parts => {
                             super::parts::show(ui, &mut self.store, &mut self.canvas, &mut requests)
@@ -1277,7 +1368,7 @@ impl eframe::App for StudioApp {
             egui::SidePanel::right("inspector")
                 .frame(theme::dock_frame())
                 .default_width(self.inspector_width)
-                .width_range(240.0..=560.0)
+                .width_range(INSPECTOR_MIN..=INSPECTOR_MAX)
                 .resizable(true)
                 .show(ctx, |ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
@@ -1293,10 +1384,12 @@ impl eframe::App for StudioApp {
 
         let mut results_actions: Vec<ResultsAction> = Vec::new();
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BG_0))
+            .frame(egui::Frame::new().fill(color::BACKGROUND))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("tabs")
-                    .frame(theme::bar_frame(theme::BG_1))
+                    .frame(egui::Frame::new().fill(color::LAYER_01))
+                    .exact_height(size::CONTROL_SM)
+                    .show_separator_line(false)
                     .show_inside(ui, |ui| self.tabs(ui));
                 match self.store.view.active_tab {
                     AppTab::Editor => {

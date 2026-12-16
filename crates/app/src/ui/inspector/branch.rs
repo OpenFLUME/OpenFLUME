@@ -99,7 +99,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             ui,
             Id::new((&salt, "label")),
             branch.label.as_deref().unwrap_or(""),
-            190.0,
+            ui.available_width(),
             id,
         ) {
             let label = (!text.trim().is_empty()).then(|| text.trim().to_string());

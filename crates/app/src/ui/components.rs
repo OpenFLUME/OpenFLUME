@@ -250,6 +250,50 @@ pub fn button(
     button_impl(ui, kind, size, icon, label, true, None)
 }
 
+/// A selectable chip: an XS ghost button that is highlighted while
+/// `selected` (one view among several, where the views also carry their own
+/// actions, so they cannot be one [`segmented`] control).  Its role is a
+/// selectable label, so tests and screen readers read its state.
+pub fn chip(ui: &mut Ui, selected: bool, icon: Option<Icon>, label: &str) -> Response {
+    let text = galley(ui, label, &font::BODY);
+    let icon_w = if icon.is_some() {
+        size::ICON + space::S03
+    } else {
+        0.0
+    };
+    let pad = ControlSize::Xs.padding_x();
+    let (rect, r) = ui.allocate_exact_size(
+        vec2(pad + icon_w + text.size().x + pad, size::CONTROL_XS),
+        Sense::click(),
+    );
+    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        let mut state = State::of(&r, selected);
+        if selected && state == State::Hover {
+            state = State::Selected;
+        }
+        let look = button_look(ButtonKind::Ghost, state);
+        paint_look(ui, rect, look);
+        let mut x = rect.left() + pad;
+        if let Some(i) = icon {
+            paint_icon(
+                ui,
+                egui::pos2(x + size::ICON / 2.0, rect.center().y),
+                i,
+                look.text,
+            );
+            x += icon_w;
+        }
+        ui.painter().galley(
+            egui::pos2(x, rect.center().y - text.size().y / 2.0),
+            text,
+            look.text,
+        );
+        focus_ring(ui, &r, rect, radius::CONTROL);
+    }
+    r
+}
+
 /// [`button`] that can be switched off without a nested `Ui`.
 pub fn button_enabled(
     ui: &mut Ui,
@@ -351,6 +395,21 @@ pub fn icon_button(ui: &mut Ui, size: ControlSize, icon: Icon, tooltip: &str) ->
     icon_button_impl(ui, size, icon, tooltip, None, true, None)
 }
 
+/// [`icon_button`] for a destructive inline action (`DangerGhost`: the
+/// glyph in the danger text role, a danger fill on hover).
+pub fn icon_button_danger(ui: &mut Ui, size: ControlSize, icon: Icon, tooltip: &str) -> Response {
+    icon_button_kind(
+        ui,
+        ButtonKind::DangerGhost,
+        size,
+        icon,
+        tooltip,
+        None,
+        true,
+        None,
+    )
+}
+
 /// A non-interactive [`icon_button`] drawn in `state` (the specimen).
 pub fn icon_button_preview(ui: &mut Ui, size: ControlSize, icon: Icon, state: State) -> Response {
     let on = (state == State::Selected).then_some(true);
@@ -396,6 +455,29 @@ fn icon_button_impl(
     enabled: bool,
     force: Option<State>,
 ) -> Response {
+    icon_button_kind(
+        ui,
+        ButtonKind::Ghost,
+        size,
+        icon,
+        tooltip,
+        on,
+        enabled,
+        force,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn icon_button_kind(
+    ui: &mut Ui,
+    kind: ButtonKind,
+    size: ControlSize,
+    icon: Icon,
+    tooltip: &str,
+    on: Option<bool>,
+    enabled: bool,
+    force: Option<State>,
+) -> Response {
     let h = size.height();
     let sense = if enabled && force.is_none() {
         Sense::click()
@@ -413,7 +495,7 @@ fn icon_button_impl(
     });
     if ui.is_rect_visible(rect) {
         let state = force.unwrap_or_else(|| State::of(&r, on == Some(true)));
-        let mut look = button_look(ButtonKind::Ghost, state);
+        let mut look = button_look(kind, state);
         if on == Some(false) && enabled {
             look.text = color::ICON_SECONDARY;
         }
@@ -557,9 +639,21 @@ pub fn segmented<T: PartialEq + Copy>(
     current: &mut T,
     options: &[(T, &str)],
 ) -> Option<Response> {
+    let labelled: Vec<(T, &str, &str)> = options.iter().map(|(v, l)| (*v, *l, *l)).collect();
+    segmented_labelled(ui, current, &labelled)
+}
+
+/// [`segmented`] whose chips carry their own accessible label and tooltip
+/// (`(value, shown text, label)`): "Colour by Pressure" for the chip that
+/// says "Pressure".
+pub fn segmented_labelled<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: &mut T,
+    options: &[(T, &str, &str)],
+) -> Option<Response> {
     let texts: Vec<_> = options
         .iter()
-        .map(|(_, l)| galley(ui, l, &font::BODY))
+        .map(|(_, l, _)| galley(ui, l, &font::BODY))
         .collect();
     let pad = ControlSize::Xs.padding_x();
     let widths: Vec<f32> = texts.iter().map(|t| t.size().x + 2.0 * pad).collect();
@@ -568,13 +662,16 @@ pub fn segmented<T: PartialEq + Copy>(
     let mut clicked = None;
     let mut x = outer.left();
     let p = ui.painter().clone();
-    for (i, ((value, label), text)) in options.iter().zip(texts).enumerate() {
+    for (i, ((value, shown, label), text)) in options.iter().zip(texts).enumerate() {
         let rect = Rect::from_min_size(egui::pos2(x, outer.top()), vec2(widths[i], outer.height()));
         x += widths[i];
-        let id = ui.id().with(("segmented", label, i));
-        let r = ui.interact(rect, id, Sense::click());
+        let id = ui.id().with(("segmented", shown, i));
+        let mut r = ui.interact(rect, id, Sense::click());
         let selected = *current == *value;
         r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, *label));
+        if label != shown {
+            r = r.on_hover_text(*label);
+        }
         let look = button_look(ButtonKind::Ghost, State::of(&r, selected));
         let corner = match (i == 0, i + 1 == options.len()) {
             (true, true) => radius::CONTROL,
@@ -627,19 +724,31 @@ pub fn tabs<T: PartialEq + Copy>(
 ) -> Option<Response> {
     let mut clicked = None;
     for (value, icon, label) in options {
-        let text = galley(ui, label, &font::BODY);
-        let icon_w = if icon.is_some() {
-            size::ICON + space::S03
-        } else {
-            0.0
-        };
-        let pad = ControlSize::Sm.padding_x();
-        let (rect, r) = ui.allocate_exact_size(
-            vec2(pad + icon_w + text.size().x + pad, size::CONTROL_SM),
-            Sense::click(),
-        );
-        let selected = *current == *value;
-        r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, *label));
+        let r = tab(ui, *current == *value, *icon, label);
+        if r.clicked() {
+            *current = *value;
+            clicked = Some(r);
+        }
+    }
+    clicked
+}
+
+/// One editor tab (see [`tabs`]): for strips whose tabs are not one enum
+/// (the Model tab, open subnetworks, the pages).
+pub fn tab(ui: &mut Ui, selected: bool, icon: Option<Icon>, label: &str) -> Response {
+    let text = galley(ui, label, &font::BODY);
+    let icon_w = if icon.is_some() {
+        size::ICON + space::S03
+    } else {
+        0.0
+    };
+    let pad = ControlSize::Sm.padding_x();
+    let (rect, r) = ui.allocate_exact_size(
+        vec2(pad + icon_w + text.size().x + pad, size::CONTROL_SM),
+        Sense::click(),
+    );
+    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, label));
+    if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let fill = if selected {
             color::BACKGROUND
@@ -663,12 +772,7 @@ pub fn tabs<T: PartialEq + Copy>(
         };
         let mut x = rect.left() + pad;
         if let Some(i) = icon {
-            paint_icon(
-                ui,
-                egui::pos2(x + size::ICON / 2.0, rect.center().y),
-                *i,
-                tc,
-            );
+            paint_icon(ui, egui::pos2(x + size::ICON / 2.0, rect.center().y), i, tc);
             x += icon_w;
         }
         p.galley(
@@ -677,12 +781,8 @@ pub fn tabs<T: PartialEq + Copy>(
             tc,
         );
         focus_ring(ui, &r, rect, radius::NONE);
-        if r.clicked() {
-            *current = *value;
-            clicked = Some(r);
-        }
     }
-    clicked
+    r
 }
 
 /// The colour family of a tag.
@@ -702,12 +802,7 @@ pub enum TagKind {
 /// text's (`LABEL` line + `S01` padding), not a control height: a tag sits
 /// inside an XS row.
 pub fn tag(ui: &mut Ui, kind: TagKind, text: &str) -> Response {
-    let (bg, fg) = match kind {
-        TagKind::Gray => (color::TAG_GRAY_BG, color::TAG_GRAY_TEXT),
-        TagKind::Accent => (color::TAG_ACCENT_BG, color::TAG_ACCENT_TEXT),
-        TagKind::Green => (color::TAG_GREEN_BG, color::TAG_GREEN_TEXT),
-        TagKind::Red => (color::TAG_RED_BG, color::TAG_RED_TEXT),
-    };
+    let (bg, fg) = tag_colors(kind);
     let g = galley(ui, text, &font::LABEL);
     let desired = vec2(
         g.size().x + 2.0 * space::S03,
@@ -723,6 +818,70 @@ pub fn tag(ui: &mut Ui, kind: TagKind, text: &str) -> Response {
         fg,
     );
     r
+}
+
+/// A clickable [`tag`] (the canvas's next-step tag): the tag's look, a
+/// lighter fill on hover, truncated to `max_width`.  The accessible label is
+/// `text`.
+pub fn tag_button(ui: &mut Ui, kind: TagKind, text: &str, max_width: f32) -> Response {
+    let (bg, fg) = tag_colors(kind);
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(text.to_owned(), font::LABEL.font_id(), fg);
+    job.wrap =
+        egui::text::TextWrapping::truncate_at_width((max_width - 2.0 * space::S03).max(space::S06));
+    let g = ui.fonts_mut(|f| f.layout_job(job));
+    let desired = vec2(
+        g.size().x + 2.0 * space::S03,
+        font::LABEL.line_height + 2.0 * space::S01,
+    );
+    let (rect, r) = ui.allocate_exact_size(desired, Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        p.rect_filled(rect, radius::CONTROL, bg);
+        if r.is_pointer_button_down_on() {
+            p.rect_filled(rect, radius::CONTROL, color::BACKGROUND_ACTIVE);
+        } else if r.hovered() {
+            p.rect_filled(rect, radius::CONTROL, color::BACKGROUND_HOVER);
+        }
+        p.galley(
+            egui::pos2(rect.left() + space::S03, rect.center().y - g.size().y / 2.0),
+            g,
+            fg,
+        );
+        focus_ring(ui, &r, rect, radius::CONTROL);
+    }
+    r
+}
+
+fn tag_colors(kind: TagKind) -> (Color32, Color32) {
+    match kind {
+        TagKind::Gray => (color::TAG_GRAY_BG, color::TAG_GRAY_TEXT),
+        TagKind::Accent => (color::TAG_ACCENT_BG, color::TAG_ACCENT_TEXT),
+        TagKind::Green => (color::TAG_GREEN_BG, color::TAG_GREEN_TEXT),
+        TagKind::Red => (color::TAG_RED_BG, color::TAG_RED_TEXT),
+    }
+}
+
+/// The button of a select-like menu (the canvas header's Fluid and Mode): a
+/// field's look (inset fill, strong edge, `CONTROL` radius) with the caret,
+/// for `egui::containers::menu::MenuButton::from_button`.
+pub fn select_button(text: &str) -> egui::Button<'static> {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        text,
+        0.0,
+        egui::TextFormat::simple(font::BODY.font_id(), color::TEXT_PRIMARY),
+    );
+    job.append(
+        Icon::CaretDown.glyph(),
+        space::S03,
+        egui::TextFormat::simple(font::icon(size::INDICATOR), color::ICON_PRIMARY),
+    );
+    egui::Button::new(job)
+        .fill(color::FIELD)
+        .stroke(stroke::border(color::BORDER_STRONG_01))
+        .corner_radius(radius::CONTROL)
 }
 
 /// The kind of an inline notification.
@@ -848,24 +1007,41 @@ pub fn row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// One inspector row (the JetBrains / Xcode property-sheet pattern): the label
-/// in a fixed column, `LABEL` in `TEXT_SECONDARY`, the editor filling the rest.
+/// in a fixed column, `LABEL` in `TEXT_SECONDARY`, centred on the first 24 px
+/// line; the editor fills the rest and may be taller (a formula's preview, a
+/// grid).  A label wider than its column goes above the editor instead of
+/// being cut.
 pub fn property_row<R>(
     ui: &mut Ui,
     label: &str,
     label_width: f32,
     editor: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    row(ui, size::CONTROL_XS, |ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(label_width, size::CONTROL_XS), Sense::hover());
-        let g = galley(ui, label, &font::LABEL);
-        let clip = rect.shrink2(vec2(0.0, 0.0));
-        ui.painter().with_clip_rect(clip).galley(
+    let g = galley(ui, label, &font::LABEL);
+    if g.size().x > label_width {
+        return ui
+            .vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = space::S01;
+                ui.label(font::LABEL.rich(label).color(color::TEXT_SECONDARY));
+                editor(ui)
+            })
+            .inner;
+    }
+    ui.with_layout(egui::Layout::left_to_right(Align::Min), |ui| {
+        let (rect, r) = ui.allocate_exact_size(vec2(label_width, size::CONTROL_XS), Sense::hover());
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, label));
+        ui.painter().galley(
             egui::pos2(rect.left(), rect.center().y - g.size().y / 2.0),
             g,
             color::TEXT_SECONDARY,
         );
-        editor(ui)
+        ui.vertical(|ui| {
+            ui.set_min_height(size::CONTROL_XS);
+            editor(ui)
+        })
+        .inner
     })
+    .inner
 }
 
 /// A text field (Carbon "text input" at XS): optional label above, an
@@ -873,6 +1049,9 @@ pub fn property_row<R>(
 /// on the right, and helper or error text below.
 #[derive(Debug, Clone, Copy)]
 pub struct Field<'a> {
+    /// The text edit's id (default: from the position), for callers that
+    /// keep its focus or caret.
+    pub id: Option<Id>,
     pub label: Option<&'a str>,
     pub unit: Option<&'a str>,
     pub helper: Option<&'a str>,
@@ -887,6 +1066,7 @@ pub struct Field<'a> {
 impl Default for Field<'_> {
     fn default() -> Self {
         Field {
+            id: None,
             label: None,
             unit: None,
             helper: None,
@@ -910,6 +1090,13 @@ impl<'a> Field<'a> {
     /// No label row (an inspector row supplies it).
     pub fn bare() -> Self {
         Field::default()
+    }
+
+    pub fn id(self, id: Id) -> Self {
+        Field {
+            id: Some(id),
+            ..self
+        }
     }
 
     pub fn unit(self, unit: &'a str) -> Self {
@@ -1003,6 +1190,9 @@ impl<'a> Field<'a> {
             .vertical_align(Align::Center)
             .min_size(edit_rect.size())
             .desired_width(edit_rect.width());
+        if let Some(id) = self.id {
+            edit = edit.id(id);
+        }
         if let Some(p) = self.placeholder {
             edit = edit.hint_text(font::BODY.rich(p).color(color::TEXT_PLACEHOLDER));
         }
@@ -1149,6 +1339,33 @@ pub fn status_item(ui: &mut Ui, icon: Option<Icon>, text: &str, c: Color32) -> R
     r
 }
 
+/// A clickable status-bar item (it leads somewhere: the issues list, the
+/// run's next step): [`status_item`]'s look, XS tall, with a ghost hover.
+pub fn status_button(ui: &mut Ui, icon: Option<Icon>, text: &str, c: Color32) -> Response {
+    let label = match icon {
+        Some(i) => format!("{}  {text}", i.glyph()),
+        None => text.to_owned(),
+    };
+    let g = galley(ui, &label, &font::LABEL);
+    let (rect, r) = ui.allocate_exact_size(
+        vec2(g.size().x + 2.0 * space::S02, size::CONTROL_XS),
+        Sense::click(),
+    );
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    if ui.is_rect_visible(rect) {
+        let state = State::of(&r, false);
+        let look = button_look(ButtonKind::Ghost, state);
+        ui.painter().rect_filled(rect, radius::CONTROL, look.fill);
+        ui.painter().galley(
+            egui::pos2(rect.left() + space::S02, rect.center().y - g.size().y / 2.0),
+            g,
+            c,
+        );
+        focus_ring(ui, &r, rect, radius::CONTROL);
+    }
+    r
+}
+
 /// A list / tree row: XS tall, full width, hover [`color::LAYER_HOVER_01`],
 /// selected [`color::HIGHLIGHT`]; `depth` levels of indentation, each with a
 /// [`color::BORDER_SUBTLE_01`] guide.  Returns the row's response.
@@ -1161,45 +1378,213 @@ pub fn list_row(
     detail: Option<&str>,
     selected: bool,
 ) -> Response {
+    ListRow {
+        depth,
+        icon,
+        detail,
+        selected,
+        ..ListRow::new(label)
+    }
+    .show(ui, id, |_| {})
+    .response
+}
+
+/// The full form of [`list_row`] (the outline): a disclosure caret, an icon
+/// in its own colour or a cell for a custom glyph, an accessible label that
+/// differs from the text, drag to reorder, and trailing row actions.
+#[derive(Debug, Clone, Copy)]
+pub struct ListRow<'a> {
+    pub depth: usize,
+    /// A disclosure caret (`Some(open)`): the row heads a section.
+    pub caret: Option<bool>,
+    pub icon: Option<Icon>,
+    /// The icon's colour (a status icon); default: the label's.
+    pub icon_color: Option<Color32>,
+    /// Reserve the icon cell for a glyph the caller paints
+    /// ([`ListRowResponse::glyph`]).
+    pub glyph: bool,
+    pub label: &'a str,
+    pub detail: Option<&'a str>,
+    pub selected: bool,
+    /// What tests and screen readers find the row by (default: `label`).
+    pub accessible: Option<&'a str>,
+    /// The row can be dragged (reordering).
+    pub draggable: bool,
+}
+
+/// What [`ListRow::show`] returns.
+pub struct ListRowResponse {
+    pub response: Response,
+    /// The icon cell, for a custom glyph.
+    pub glyph: Rect,
+}
+
+impl<'a> ListRow<'a> {
+    pub fn new(label: &'a str) -> Self {
+        ListRow {
+            depth: 0,
+            caret: None,
+            icon: None,
+            icon_color: None,
+            glyph: false,
+            label,
+            detail: None,
+            selected: false,
+            accessible: None,
+            draggable: false,
+        }
+    }
+
+    /// Draw the row; `trailing` adds its actions right to left (XS icon
+    /// buttons, markers), on top of the row so they take their own clicks.
+    pub fn show(self, ui: &mut Ui, id: Id, trailing: impl FnOnce(&mut Ui)) -> ListRowResponse {
+        let w = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(vec2(w, size::CONTROL_XS), Sense::hover());
+        let sense = if self.draggable {
+            Sense::click_and_drag()
+        } else {
+            Sense::click()
+        };
+        let r = ui.interact(rect, id, sense);
+        let a11y = self.accessible.unwrap_or(self.label);
+        let typ = if self.caret.is_some() {
+            WidgetType::CollapsingHeader
+        } else {
+            WidgetType::SelectableLabel
+        };
+        let selected = self.selected;
+        r.widget_info(|| WidgetInfo::selected(typ, true, selected, a11y));
+        let bg = ui.painter().add(Shape::Noop);
+        // The trailing actions, right to left inside the row.
+        let mut tail = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(vec2(space::S02, 0.0)))
+                .layout(egui::Layout::right_to_left(Align::Center)),
+        );
+        tail.spacing_mut().item_spacing.x = space::S01;
+        trailing(&mut tail);
+        let tail_left = if tail.min_rect().width() > 0.0 {
+            tail.min_rect().left() - space::S02
+        } else {
+            rect.right() - space::S02
+        };
+        let fill = if self.selected {
+            color::HIGHLIGHT
+        } else if r.hovered() {
+            color::LAYER_HOVER_01
+        } else {
+            color::TRANSPARENT
+        };
+        ui.painter()
+            .set(bg, Shape::rect_filled(rect, radius::CONTROL, fill));
+        let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        let indent = space::S05;
+        let x0 = rect.left() + space::S02;
+        for d in 0..self.depth {
+            let x = x0 + indent * d as f32 + size::ICON / 2.0;
+            p.vline(x, rect.y_range(), stroke::border(color::BORDER_SUBTLE_01));
+        }
+        let mut x = x0 + indent * self.depth as f32;
+        let tc = if self.selected {
+            color::TEXT_PRIMARY
+        } else {
+            color::TEXT_SECONDARY
+        };
+        if let Some(open) = self.caret {
+            let caret = if open {
+                Icon::CaretDown
+            } else {
+                Icon::CaretRight
+            };
+            p.text(
+                egui::pos2(x + size::ICON / 2.0, rect.center().y),
+                Align2::CENTER_CENTER,
+                caret.glyph(),
+                font::icon(size::INDICATOR),
+                color::ICON_SECONDARY,
+            );
+            x += indent;
+        }
+        let glyph = Rect::from_center_size(
+            egui::pos2(x + size::ICON / 2.0, rect.center().y),
+            Vec2::splat(size::INDICATOR),
+        );
+        if let Some(i) = self.icon {
+            p.text(
+                glyph.center(),
+                Align2::CENTER_CENTER,
+                i.glyph(),
+                font::icon(size::ICON),
+                self.icon_color.unwrap_or(tc),
+            );
+        }
+        if self.icon.is_some() || self.glyph {
+            x += size::ICON + space::S03;
+        }
+        let room = (tail_left - x).max(0.0);
+        let text_style = if self.caret.is_some() {
+            &font::HEADING_01
+        } else {
+            &font::BODY
+        };
+        let g = truncated(ui, self.label, text_style, room);
+        let gw = g.size().x;
+        let label_color = if self.caret.is_some() {
+            color::TEXT_PRIMARY
+        } else {
+            tc
+        };
+        p.galley(
+            egui::pos2(x, rect.center().y - g.size().y / 2.0),
+            g,
+            label_color,
+        );
+        if let Some(d) = self.detail {
+            let dx = x + gw + space::S03;
+            let g = truncated(ui, d, &font::LABEL, (tail_left - dx).max(0.0));
+            p.galley(
+                egui::pos2(dx, rect.center().y - g.size().y / 2.0),
+                g,
+                color::TEXT_HELPER,
+            );
+        }
+        focus_ring(ui, &r, rect, radius::CONTROL);
+        ListRowResponse { response: r, glyph }
+    }
+}
+
+/// `text` in `style`, cut with an ellipsis at `width`.
+fn truncated(
+    ui: &Ui,
+    text: &str,
+    style: &font::TypeStyle,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(text.to_owned(), style.font_id(), color::UNSET);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
+/// A row of a tree that only explains (an empty section's hint): `LABEL`
+/// in `TEXT_HELPER` at `depth`, beside the indentation guides.
+pub fn list_hint(ui: &mut Ui, depth: usize, text: &str) -> Response {
     let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(w, size::CONTROL_XS), Sense::hover());
-    let r = ui.interact(rect, id, Sense::click());
-    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, label));
-    let p = ui.painter();
-    let fill = if selected {
-        color::HIGHLIGHT
-    } else if r.hovered() {
-        color::LAYER_HOVER_01
-    } else {
-        color::TRANSPARENT
-    };
-    p.rect_filled(rect, radius::CONTROL, fill);
+    let (rect, r) = ui.allocate_exact_size(vec2(w, size::CONTROL_XS), Sense::hover());
+    let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let indent = space::S05;
+    let x0 = rect.left() + space::S02;
     for d in 0..depth {
-        let x = rect.left() + space::S03 + indent * d as f32 + size::ICON / 2.0;
+        let x = x0 + indent * d as f32 + size::ICON / 2.0;
         p.vline(x, rect.y_range(), stroke::border(color::BORDER_SUBTLE_01));
     }
-    let mut x = rect.left() + space::S03 + indent * depth as f32;
-    let tc = if selected {
-        color::TEXT_PRIMARY
-    } else {
-        color::TEXT_SECONDARY
-    };
-    if let Some(i) = icon {
-        paint_icon(ui, egui::pos2(x + size::ICON / 2.0, rect.center().y), i, tc);
-        x += size::ICON + space::S03;
-    }
-    let g = galley(ui, label, &font::BODY);
-    let gw = g.size().x;
-    p.galley(egui::pos2(x, rect.center().y - g.size().y / 2.0), g, tc);
-    if let Some(d) = detail {
-        let g = galley(ui, d, &font::LABEL);
-        p.galley(
-            egui::pos2(x + gw + space::S03, rect.center().y - g.size().y / 2.0),
-            g,
-            color::TEXT_HELPER,
-        );
-    }
-    focus_ring(ui, &r, rect, radius::CONTROL);
+    let x = x0 + indent * depth as f32;
+    let g = truncated(ui, text, &font::LABEL, (rect.right() - x).max(0.0));
+    p.galley(
+        egui::pos2(x, rect.center().y - g.size().y / 2.0),
+        g,
+        color::TEXT_HELPER,
+    );
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
     r
 }

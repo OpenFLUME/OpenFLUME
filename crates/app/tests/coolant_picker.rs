@@ -88,7 +88,21 @@ fn issues_are_the_validation_messages_without_the_label() {
 fn harness(store: Store) -> Harness<'static, Store> {
     let mut h = Harness::builder()
         .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(|ui, store: &mut Store| fluids::show(ui, store), store);
+        .build_ui_state(
+            |ui, store: &mut Store| {
+                // The page's section headers name the theme's semibold
+                // family: install the fonts first (they bind next pass),
+                // as the app does.
+                let id = egui::Id::new("theme-installed");
+                if !ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
+                    openflume_app::ui::theme::apply(ui.ctx());
+                    ui.data_mut(|d| d.insert_temp(id, true));
+                    return;
+                }
+                fluids::show(ui, store)
+            },
+            store,
+        );
     h.run_steps(2);
     h
 }

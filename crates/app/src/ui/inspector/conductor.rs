@@ -80,7 +80,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             ui,
             Id::new((&salt, "label")),
             c.label.as_deref().unwrap_or(""),
-            190.0,
+            ui.available_width(),
             id,
         ) {
             let label = (!text.trim().is_empty()).then(|| text.trim().to_string());
@@ -332,7 +332,7 @@ fn convection_model(
                         ui,
                         Id::new((salt, "hexpr")),
                         corr.expression.as_deref().unwrap_or(""),
-                        240.0,
+                        ui.available_width(),
                         "e.g. 0.023 * (G * D / mu)^0.8 * k / D",
                     ) {
                         set_corr(store, id, "expression", Some(json!(text)));

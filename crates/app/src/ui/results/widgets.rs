@@ -105,12 +105,24 @@ pub fn fact(ui: &mut Ui, label: &str, value: &str, color: Option<Color32>) {
     });
 }
 
-/// A centred placeholder: a large faint icon and one line of guidance.
+/// A centred placeholder: the design system's empty state (an icon and
+/// one line of guidance; the line is also its headline's place).
 pub fn empty_state(ui: &mut Ui, icon: Icon, message: &str) {
-    ui.add_space(theme::SPACE_LG);
+    ui.add_space(crate::ui::tokens::space::S04);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(icon.glyph()).size(34.0).color(theme::LINE_2));
-        ui.label(RichText::new(message).color(theme::TEXT_3));
+        ui.label(
+            RichText::new(icon.glyph())
+                .font(crate::ui::tokens::font::icon(
+                    crate::ui::tokens::size::CONTROL_SM,
+                ))
+                .color(crate::ui::tokens::color::ICON_SECONDARY),
+        );
+        ui.add_space(crate::ui::tokens::space::S03);
+        ui.label(theme::text(
+            &crate::ui::tokens::font::BODY,
+            message,
+            crate::ui::tokens::color::TEXT_HELPER,
+        ));
     });
-    ui.add_space(theme::SPACE_LG);
+    ui.add_space(crate::ui::tokens::space::S04);
 }

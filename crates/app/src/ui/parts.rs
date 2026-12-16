@@ -5,14 +5,16 @@
 //! to arm it for click-click connecting.  The catalogue is
 //! [`crate::state::parts`]; arming and placing go through the canvas state.
 
-use egui::{Align2, FontId, Id, Rect, RichText, Sense, Ui, WidgetInfo, WidgetType, vec2};
+use egui::{Align2, Id, Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
 
 use super::canvas::{CanvasRequest, CanvasState};
+use super::components as c;
 use super::icons::{Icon, icon_button_small};
 use super::theme;
 use crate::state::entity_summary::GlyphSpec;
 use crate::state::parts::{Part, PartGroup, PartKind, PlaceKind, filter_parts, parts_catalog};
 use crate::state::store::Store;
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
 /// The search field's widget id (focused by `/`).
 pub const SEARCH_ID: &str = "parts-search";
@@ -48,11 +50,15 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, kind: &PartKind) {
     super::canvas_glyph::paint(painter, rect, &glyph);
 }
 
-/// One part row: icon, label (and hint), shortcut badge.  Returns the
-/// response (click and drag sensing).
+/// One part row (a list row, `CONTROL_XS`): the part's glyph, its label, its
+/// hint as the row's detail, the shortcut badge on the right.  Hover and the
+/// armed (selected) state are the list's.  Returns the response (click and
+/// drag sensing).
 fn part_row(ui: &mut Ui, part: &Part, selected: bool) -> egui::Response {
-    let h = if part.hint.is_empty() { 26.0 } else { 34.0 };
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click_and_drag());
+    let (rect, r) = ui.allocate_exact_size(
+        vec2(ui.available_width(), size::CONTROL_XS),
+        Sense::click_and_drag(),
+    );
     let tip = match (&part.kind, part.shortcut) {
         (PartKind::Place(_), Some(k)) => format!(
             "{}: drag onto the canvas, or click then click on the canvas ({k})",
@@ -75,71 +81,71 @@ fn part_row(ui: &mut Ui, part: &Part, selected: bool) -> egui::Response {
     if ui.is_rect_visible(rect) {
         let painter = ui.painter_at(rect);
         let fill = if selected {
-            theme::with_alpha(theme::ACCENT, 90)
+            color::HIGHLIGHT
         } else if r.hovered() {
-            theme::BG_3
+            color::LAYER_HOVER_01
         } else {
-            theme::BG_2
+            color::TRANSPARENT
         };
-        painter.rect_filled(rect.shrink2(vec2(0.0, 1.0)), 4.0, fill);
-        if selected {
-            painter.rect_stroke(
-                rect.shrink2(vec2(0.0, 1.0)),
-                4.0,
-                theme::stroke(1.0, theme::LINE_FOCUS),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let icon = Rect::from_center_size(rect.left_center() + vec2(16.0, 0.0), vec2(20.0, 20.0));
+        painter.rect_filled(rect, radius::CONTROL, fill);
+        let icon = Rect::from_center_size(
+            rect.left_center() + vec2(space::S02 + size::ICON / 2.0, 0.0),
+            vec2(size::ICON, size::ICON),
+        );
         paint_icon(&painter, icon, &part.kind);
-        let text_x = rect.left() + 34.0;
-        let badge_w = if part.shortcut.is_some() { 22.0 } else { 0.0 };
-        let max_text = (rect.right() - badge_w - 6.0 - text_x).max(10.0);
-        let label_pos = if part.hint.is_empty() {
-            egui::pos2(text_x, rect.center().y)
+        let text_x = icon.right() + space::S03;
+        let badge_w = if part.shortcut.is_some() {
+            size::ICON + space::S03
         } else {
-            egui::pos2(text_x, rect.top() + 11.0)
+            0.0
         };
-        let one_line = |text: &str, size: f32, color| {
+        let right = rect.right() - badge_w - space::S02;
+        let one_line = |text: &str, style: &font::TypeStyle, width: f32| {
             let mut job = egui::text::LayoutJob::simple_singleline(
                 text.to_string(),
-                FontId::proportional(size),
-                color,
+                style.font_id(),
+                color::UNSET,
             );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(max_text);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
             painter.layout_job(job)
         };
-        let galley = one_line(&part.label, 12.5, theme::TEXT_1);
+        let (text, detail) = if selected {
+            (color::TEXT_PRIMARY, color::TEXT_SECONDARY)
+        } else {
+            (color::TEXT_SECONDARY, color::TEXT_HELPER)
+        };
+        let galley = one_line(&part.label, &font::BODY, right - text_x);
+        let label_w = galley.size().x;
         painter.galley(
-            label_pos - vec2(0.0, galley.size().y / 2.0),
+            egui::pos2(text_x, rect.center().y - galley.size().y / 2.0),
             galley,
-            theme::TEXT_1,
+            text,
         );
         if !part.hint.is_empty() {
-            let g = one_line(&part.hint, 10.5, theme::TEXT_3);
-            painter.galley(
-                egui::pos2(text_x, rect.bottom() - 10.0 - g.size().y / 2.0),
-                g,
-                theme::TEXT_3,
-            );
+            let x = text_x + label_w + space::S03;
+            let g = one_line(&part.hint, &font::LABEL, right - x);
+            painter.galley(egui::pos2(x, rect.center().y - g.size().y / 2.0), g, detail);
         }
         if let Some(k) = part.shortcut {
             let b = Rect::from_center_size(
-                egui::pos2(rect.right() - 14.0, rect.center().y),
-                vec2(16.0, 16.0),
+                egui::pos2(
+                    rect.right() - space::S02 - size::ICON / 2.0,
+                    rect.center().y,
+                ),
+                vec2(size::ICON, size::ICON),
             );
             painter.rect_stroke(
                 b,
-                3.0,
-                theme::stroke(1.0, theme::LINE_2),
+                radius::CONTROL,
+                stroke::border(color::BORDER_SUBTLE_01),
                 egui::StrokeKind::Inside,
             );
             painter.text(
                 b.center(),
                 Align2::CENTER_CENTER,
                 k,
-                FontId::monospace(10.0),
-                theme::TEXT_2,
+                font::LABEL.font_id(),
+                color::TEXT_SECONDARY,
             );
         }
     }
@@ -179,12 +185,10 @@ pub fn show(
     st: &mut CanvasState,
     requests: &mut Vec<CanvasRequest>,
 ) {
-    let search = ui.add(
-        egui::TextEdit::singleline(&mut st.parts.query)
-            .id(Id::new(SEARCH_ID))
-            .hint_text("Search parts (/)")
-            .desired_width(f32::INFINITY),
-    );
+    let search = c::Field::bare()
+        .id(Id::new(SEARCH_ID))
+        .placeholder(&Icon::Search.with("Search parts (/)"))
+        .show(ui, &mut st.parts.query);
     search.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Search parts (/)")
     });
@@ -195,7 +199,7 @@ pub fn show(
         st.parts.query.clear();
         search.surrender_focus();
     }
-    ui.add_space(theme::SPACE_SM);
+    ui.add_space(space::S02);
     let catalog = parts_catalog(&store.library().components);
     let query = st.parts.query.trim().to_string();
     let matches = filter_parts(&catalog, &query);
@@ -203,13 +207,9 @@ pub fn show(
         .id_salt("parts-scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
             if matches.is_empty() {
-                ui.label(
-                    RichText::new(format!("No part matches \"{query}\""))
-                        .small()
-                        .color(theme::TEXT_3),
-                );
+                c::list_hint(ui, 0, &format!("No part matches \"{query}\""));
             }
             for group in PartGroup::ALL {
                 let in_group: Vec<&Part> = matches
@@ -221,13 +221,14 @@ pub fn show(
                 if in_group.is_empty() && !(library && query.is_empty()) {
                     continue;
                 }
-                ui.add_space(theme::SPACE_SM);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(group.label().to_uppercase())
-                            .size(9.5)
-                            .color(theme::TEXT_3),
-                    );
+                ui.add_space(space::S03);
+                c::row(ui, size::CONTROL_XS, |ui| {
+                    ui.add_space(space::S02);
+                    ui.label(theme::text(
+                        &font::HEADING_01,
+                        group.label(),
+                        color::TEXT_PRIMARY,
+                    ));
                     if library {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if icon_button_small(ui, Icon::Package, "Component library…").clicked()
@@ -266,8 +267,7 @@ pub fn show(
                     } else {
                         format!("+ {hidden} more")
                     };
-                    if ui
-                        .link(RichText::new(text).size(11.5))
+                    if c::button(ui, c::ButtonKind::Ghost, c::ControlSize::Xs, None, &text)
                         .on_hover_text(format!("Advanced parts of {}", group.label()))
                         .clicked()
                     {
@@ -279,18 +279,14 @@ pub fn show(
                     }
                 }
                 if library && in_group.is_empty() && query.is_empty() {
-                    ui.label(
-                        RichText::new("No local components yet: New… creates one.")
-                            .small()
-                            .color(theme::TEXT_3),
-                    );
+                    c::list_hint(ui, 0, "No local components yet: New… creates one.");
                 }
             }
-            ui.add_space(theme::SPACE_MD);
-            ui.label(
-                RichText::new("Drag from a node's port into empty space to add a pipe and a node.")
-                    .small()
-                    .color(theme::TEXT_3),
-            );
+            ui.add_space(space::S03);
+            ui.label(theme::text(
+                &font::HELPER,
+                "Drag from a node's port into empty space to add a pipe and a node.",
+                color::TEXT_HELPER,
+            ));
         });
 }

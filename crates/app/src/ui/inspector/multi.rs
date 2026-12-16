@@ -80,7 +80,7 @@ fn bulk_field(
                     ui,
                     Id::new((salt, def.key, "mixed")),
                     "",
-                    120.0,
+                    ui.available_width(),
                     "set all…",
                 ) && let widgets::NumberChange::Set(v) = parse_for(&t, &mixed, ctx)
                 {

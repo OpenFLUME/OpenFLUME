@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use egui::{Color32, Id, RichText, Sense, Ui, vec2};
+use egui::{Id, Sense, Ui, vec2};
 use openflume_core::variants::count_variant_changes;
 
 use crate::state::entity_summary::{GlyphSpec, summarize_entity};
@@ -17,8 +17,10 @@ use crate::state::units::active_unit_preset;
 use crate::state::validation::{RowStatus, element_status, flagged_elements};
 use crate::state::workspace::{AppTab, SettingsTab};
 use crate::ui::canvas_glyph;
+use crate::ui::components::{self as c, ListRow};
 use crate::ui::icons::{Icon, icon_button_small, icon_text_button, icon_toggle};
 use crate::ui::theme;
+use crate::ui::tokens::{color, font, size, space};
 
 #[derive(Default)]
 pub struct OutlineState {
@@ -33,15 +35,48 @@ fn matches(query: &str, haystacks: &[&str]) -> bool {
 }
 
 fn status_icon(ui: &mut Ui, status: RowStatus, tip: Option<&str>) {
-    let (text, color) = match status {
+    let (icon, c) = match status {
         RowStatus::None => return,
-        RowStatus::Warn => (Icon::Warning.glyph(), theme::WARN),
-        RowStatus::Error => (Icon::Error.glyph(), theme::DANGER),
+        RowStatus::Warn => (Icon::Warning, color::SUPPORT_WARNING),
+        RowStatus::Error => (Icon::Error, color::SUPPORT_ERROR),
     };
-    let r = ui.label(RichText::new(text).color(color));
+    let r = ui.label(
+        egui::RichText::new(icon.glyph())
+            .font(font::icon(size::ICON))
+            .color(c),
+    );
     if let Some(t) = tip {
         r.on_hover_text(t);
     }
+}
+
+/// The "overridden by the active variant" marker of a row.
+fn override_mark(ui: &mut Ui) {
+    ui.label(theme::text(&font::LABEL, "M", color::LINK_PRIMARY))
+        .on_hover_text("Overridden by the active variant");
+}
+
+/// A section of the tree: a header row (caret, icon, title, count) that
+/// opens and closes it, remembered per section.  Returns whether it is open.
+/// Its accessible label is "Title (count)".
+fn section_row(ui: &mut Ui, salt: &str, icon: Icon, title: &str, count: usize) -> bool {
+    let id = Id::new(("outline-section", salt));
+    let open = ui.data_mut(|d| *d.get_persisted_mut_or(id, true));
+    let a11y = format!("{title} ({count})");
+    let n = count.to_string();
+    let r = ListRow {
+        caret: Some(open),
+        icon: Some(icon),
+        detail: Some(&n),
+        accessible: Some(&a11y),
+        ..ListRow::new(title)
+    }
+    .show(ui, id.with("row"), |_| {})
+    .response;
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_persisted(id, !open));
+    }
+    open
 }
 
 /// One session sweep job as the outline lists it.
@@ -73,13 +108,11 @@ pub fn show(
 ) -> Vec<super::results::ResultsAction> {
     let mut actions: Vec<super::results::ResultsAction> = Vec::new();
     variant_picker(ui, store, st);
-    ui.add_space(theme::SPACE_SM);
-    ui.add(
-        egui::TextEdit::singleline(&mut st.filter)
-            .hint_text(Icon::Search.with("Filter the project outline"))
-            .desired_width(f32::INFINITY),
-    );
-    ui.add_space(theme::SPACE_SM);
+    ui.add_space(space::S02);
+    c::Field::bare()
+        .placeholder(&Icon::Search.with("Filter the project outline"))
+        .show(ui, &mut st.filter);
+    ui.add_space(space::S02);
     let filtering = !st.filter.trim().is_empty();
     let cfg = store.config().clone();
     let (errors, warns) = flagged_elements(&cfg, issues);
@@ -165,27 +198,27 @@ pub fn show(
                 .into_iter()
                 .filter(|(_, l, a, _)| matches(&st.filter, &[l, a]))
                 .collect();
-            if !setup_rows.is_empty() || !filtering {
-                egui::CollapsingHeader::new(
-                    RichText::new(format!("Setup ({})", setup_rows.len())).strong(),
-                )
-                .id_salt("outline-setup")
-                .default_open(true)
-                .show(ui, |ui| {
-                    for (tab, label, annotation, modified) in setup_rows {
-                        ui.horizontal(|ui| {
-                            if ui.selectable_label(false, label).clicked() {
-                                store.set_active_tab(AppTab::Config);
-                                store.set_settings_tab(tab);
-                            }
-                            ui.label(RichText::new(annotation).small().color(theme::TEXT_3));
-                            if modified {
-                                ui.label(RichText::new("M").small().color(theme::INFO))
-                                    .on_hover_text("Overridden by the active variant");
-                            }
-                        });
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if (!setup_rows.is_empty() || !filtering)
+                && section_row(ui, "setup", Icon::Settings, "Setup", setup_rows.len())
+            {
+                for (tab, label, annotation, modified) in setup_rows {
+                    let r = ListRow {
+                        depth: 1,
+                        detail: Some(&annotation),
+                        ..ListRow::new(&label)
                     }
-                });
+                    .show(ui, Id::new(("outline-setup-row", &label)), |ui| {
+                        if modified {
+                            override_mark(ui);
+                        }
+                    })
+                    .response;
+                    if r.clicked() {
+                        store.set_active_tab(AppTab::Config);
+                        store.set_settings_tab(tab);
+                    }
+                }
             }
 
             // ── Elements ──
@@ -205,32 +238,36 @@ pub fn show(
                 let (status, tip) = element_status(id, &errors, &warns);
                 let mut reorder_request = None;
                 let item_id = Id::new(("outline-row", kind as u8, id));
-                let inner = ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    if let Some(summary) =
-                        summarize_entity(&cfg, kind, id, Some(&store.prefs.units))
-                    {
-                        canvas_glyph::paint(ui.painter(), rect, &summary.glyph);
-                    }
-                    let text = if label == id {
-                        id.to_string()
-                    } else {
-                        format!("{label}  ·  {id}")
-                    };
-                    let r = ui.selectable_label(selected, text);
-                    if r.clicked() {
-                        store.jump_to(Selection::of(kind, id));
-                    }
-                    let r = r.on_hover_ui(|ui| hover_card(ui, store, &cfg, kind, id));
-                    let _ = r;
-                    if overrides.ids.contains(id) {
-                        ui.label(RichText::new("M").small().color(theme::INFO))
-                            .on_hover_text("Overridden by the active variant");
-                    }
+                let a11y = if label == id {
+                    id.to_string()
+                } else {
+                    format!("{label}  ·  {id}")
+                };
+                let detail = (label != id).then_some(id);
+                let row = ListRow {
+                    depth: 1,
+                    glyph: true,
+                    detail,
+                    selected,
+                    accessible: Some(&a11y),
+                    draggable: reorder.is_some() && !filtering,
+                    ..ListRow::new(label)
+                }
+                .show(ui, item_id, |ui| {
                     status_icon(ui, status, tip);
+                    if overrides.ids.contains(id) {
+                        override_mark(ui);
+                    }
                 });
+                if let Some(summary) = summarize_entity(&cfg, kind, id, Some(&store.prefs.units)) {
+                    canvas_glyph::paint(ui.painter(), row.glyph, &summary.glyph);
+                }
+                let drag = row.response;
+                if drag.clicked() {
+                    store.jump_to(Selection::of(kind, id));
+                }
+                let drag = drag.on_hover_ui(|ui| hover_card(ui, store, &cfg, kind, id));
                 if let (Some(r), false) = (reorder, filtering) {
-                    let drag = ui.interact(inner.response.rect, item_id, Sense::drag());
                     if drag.drag_started() {
                         ui.data_mut(|d| d.insert_temp(Id::new("outline-drag"), (r as u8, index)));
                     }
@@ -241,7 +278,7 @@ pub fn show(
                         && let Some((k, from)) =
                             ui.data_mut(|d| d.get_temp::<(u8, usize)>(Id::new("outline-drag")))
                         && k == r as u8
-                        && ui.rect_contains_pointer(inner.response.rect)
+                        && ui.rect_contains_pointer(drag.rect)
                         && from != index
                     {
                         reorder_request = Some((r, from, index));
@@ -252,19 +289,17 @@ pub fn show(
             };
             let mut request: Option<(Reorderable, usize, usize)> = None;
             let section = |ui: &mut Ui,
+                           icon: Icon,
                            title: &str,
                            count: usize,
                            hint: &str,
                            body: &mut dyn FnMut(&mut Ui)| {
-                egui::CollapsingHeader::new(RichText::new(format!("{title} ({count})")).strong())
-                    .id_salt(("outline", title))
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        if count == 0 {
-                            ui.label(RichText::new(hint).small().color(theme::TEXT_3));
-                        }
-                        body(ui);
-                    });
+                if section_row(ui, title, icon, title, count) {
+                    if count == 0 {
+                        c::list_hint(ui, 1, hint);
+                    }
+                    body(ui);
+                }
             };
             let label_of = |l: &Option<String>, id: &str| {
                 l.clone()
@@ -273,6 +308,7 @@ pub fn show(
             };
             section(
                 ui,
+                Icon::Drop,
                 "Fluid nodes",
                 cfg.nodes.len(),
                 "Place nodes from the Parts tab.",
@@ -295,6 +331,7 @@ pub fn show(
             );
             section(
                 ui,
+                Icon::Pipe,
                 "Branches",
                 cfg.branches.len(),
                 "Connect two nodes to create a branch.",
@@ -319,6 +356,7 @@ pub fn show(
             let solids = cfg.solid_nodes.clone().unwrap_or_default();
             section(
                 ui,
+                Icon::Thermometer,
                 "Solid nodes",
                 solids.len(),
                 "Place solid or ambient nodes from the Parts tab.",
@@ -342,6 +380,7 @@ pub fn show(
             let conductors = cfg.conductors.clone().unwrap_or_default();
             section(
                 ui,
+                Icon::Link,
                 "Conductors",
                 conductors.len(),
                 "Connect two thermal nodes.",
@@ -365,6 +404,7 @@ pub fn show(
             let groups = cfg.groups.clone().unwrap_or_default();
             section(
                 ui,
+                Icon::Tree,
                 "Subnetworks",
                 groups.len(),
                 "Select two or more nodes, then Create subnetwork.",
@@ -377,6 +417,7 @@ pub fn show(
             let notes = cfg.notes.clone().unwrap_or_default();
             section(
                 ui,
+                Icon::Note,
                 "Notes",
                 notes.len(),
                 "Add a text note from the Parts tab (T).",
@@ -414,12 +455,6 @@ pub fn show(
             }
             results_section(ui, store, st, &mut actions);
             sweeps_section(ui, store, st, sweeps, &mut actions);
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new("Press Ctrl+\\ to hide the panel")
-                    .small()
-                    .color(theme::TEXT_3),
-            );
         });
     actions
 }
@@ -449,101 +484,94 @@ fn results_section(
             matches(&st.filter, &[&r.name, &variant])
         })
         .collect();
-    egui::CollapsingHeader::new(RichText::new(format!("Results ({})", rows.len())).strong())
-        .id_salt("outline-results")
-        .default_open(true)
-        .show(ui, |ui| {
-            if history.is_empty() {
-                ui.label(
-                    RichText::new("Run the model to record results.")
-                        .small()
-                        .color(theme::TEXT_3),
-                );
-                return;
-            }
-            ui.horizontal(|ui| {
-                let file = crate::state::runs_file::runs_file_name(store.base());
-                if icon_text_button(ui, Icon::Save, "Save runs")
-                    .on_hover_text(format!("Write {file}"))
-                    .clicked()
-                {
-                    actions.push(ResultsAction::Export {
-                        name: file,
-                        text: crate::state::runs_file::serialize_runs_file(
-                            store.base(),
-                            &history,
-                            None,
-                        ),
-                        filter: "OpenFLUME results",
-                        ext: "json",
-                    });
-                }
-                if ui
-                    .add_enabled_ui(!running, |ui| {
-                        icon_text_button(ui, Icon::Delete, "Discard all")
-                    })
-                    .inner
-                    .clicked()
-                {
-                    actions.push(ResultsAction::DiscardAll);
-                }
+    if !section_row(ui, "results", Icon::Chart, "Results", rows.len()) {
+        return;
+    }
+    if history.is_empty() {
+        c::list_hint(ui, 1, "Run the model to record results.");
+        return;
+    }
+    c::row(ui, size::CONTROL_XS, |ui| {
+        ui.add_space(space::S02 + space::S05);
+        let file = crate::state::runs_file::runs_file_name(store.base());
+        if icon_text_button(ui, Icon::Save, "Save runs")
+            .on_hover_text(format!("Write {file}"))
+            .clicked()
+        {
+            actions.push(ResultsAction::Export {
+                name: file,
+                text: crate::state::runs_file::serialize_runs_file(store.base(), &history, None),
+                filter: "OpenFLUME results",
+                ext: "json",
             });
-            for r in rows {
-                ui.horizontal(|ui| {
-                    let variant = r
-                        .variant_id
-                        .as_deref()
-                        .and_then(|v| store.variant(v))
-                        .map_or("Base".to_string(), |v| v.name.clone());
-                    let (mark, color) = if r.converged {
-                        (Icon::Ok, theme::OK)
-                    } else {
-                        (Icon::Error, theme::DANGER)
-                    };
-                    ui.label(RichText::new(mark.glyph()).color(color))
-                        .on_hover_text(if r.converged {
-                            "Converged"
-                        } else {
-                            "Did not converge"
-                        });
-                    if ui
-                        .selectable_label(
-                            selected.as_ref() == Some(&r.id),
-                            format!("{} · {variant}", r.name),
-                        )
-                        .on_hover_text(&r.summary)
-                        .clicked()
-                    {
-                        store.select_run(Some(&r.id));
-                        store.set_active_tab(AppTab::Results);
-                    }
-                    let pinned = baseline.as_ref() == Some(&r.id);
-                    if icon_toggle(
-                        ui,
-                        Icon::Pin,
-                        pinned,
-                        if pinned {
-                            "Unpin baseline"
-                        } else {
-                            "Pin as comparison baseline"
-                        },
-                    )
-                    .clicked()
-                    {
-                        store.set_baseline_run_id(if pinned { None } else { Some(&r.id) });
-                    }
-                    if ui
-                        .add_enabled_ui(!running, |ui| {
-                            icon_button_small(ui, Icon::Delete, &format!("Discard {}", r.name))
-                        })
-                        .inner
-                        .clicked()
-                    {
-                        actions.push(ResultsAction::DiscardRun(r.id.clone()));
-                    }
-                });
-            }
+        }
+        if ui
+            .add_enabled_ui(!running, |ui| {
+                icon_text_button(ui, Icon::Delete, "Discard all")
+            })
+            .inner
+            .clicked()
+        {
+            actions.push(ResultsAction::DiscardAll);
+        }
+    });
+    for r in rows {
+        let variant = r
+            .variant_id
+            .as_deref()
+            .and_then(|v| store.variant(v))
+            .map_or("Base".to_string(), |v| v.name.clone());
+        let (mark, mark_color) = if r.converged {
+            (Icon::Ok, color::SUPPORT_SUCCESS)
+        } else {
+            (Icon::Error, color::SUPPORT_ERROR)
+        };
+        let label = format!("{} · {variant}", r.name);
+        let pinned = baseline.as_ref() == Some(&r.id);
+        let mut pin = false;
+        let mut discard = false;
+        let row = ListRow {
+            depth: 1,
+            icon: Some(mark),
+            icon_color: Some(mark_color),
+            selected: selected.as_ref() == Some(&r.id),
+            ..ListRow::new(&label)
+        }
+        .show(ui, Id::new(("outline-run", &r.id)), |ui| {
+            discard = ui
+                .add_enabled_ui(!running, |ui| {
+                    icon_button_small(ui, Icon::Delete, &format!("Discard {}", r.name))
+                })
+                .inner
+                .clicked();
+            pin = icon_toggle(
+                ui,
+                Icon::Pin,
+                pinned,
+                if pinned {
+                    "Unpin baseline"
+                } else {
+                    "Pin as comparison baseline"
+                },
+            )
+            .clicked();
         });
+        let tip = if r.converged {
+            format!("Converged · {}", r.summary)
+        } else {
+            format!("Did not converge · {}", r.summary)
+        };
+        if row.response.on_hover_text(tip).clicked() {
+            store.select_run(Some(&r.id));
+            store.set_active_tab(AppTab::Results);
+        }
+        if pin {
+            store.set_baseline_run_id(if pinned { None } else { Some(&r.id) });
+        }
+        if discard {
+            actions.push(ResultsAction::DiscardRun(r.id.clone()));
+        }
+    }
 }
 
 /// The session's parameter sweeps, newest first: a click opens the job's table
@@ -561,43 +589,37 @@ fn sweeps_section(
         .rev()
         .filter(|r| matches(&st.filter, &[&r.label]))
         .collect();
-    egui::CollapsingHeader::new(RichText::new(format!("Sweeps ({})", rows.len())).strong())
-        .id_salt("outline-sweeps")
-        .default_open(true)
-        .show(ui, |ui| {
-            if sweeps.is_empty() {
-                ui.label(
-                    RichText::new("Define a parameter sweep in the Sweep tab.")
-                        .small()
-                        .color(theme::TEXT_3),
-                );
-                return;
-            }
-            for r in rows {
-                ui.horizontal(|ui| {
-                    let color = match r.status {
-                        SolveJobStatus::Completed => theme::OK,
-                        SolveJobStatus::Failed => theme::DANGER,
-                        SolveJobStatus::Cancelled => theme::WARN,
-                        SolveJobStatus::Running => theme::INFO,
-                        SolveJobStatus::Pending => theme::TEXT_3,
-                    };
-                    ui.label(RichText::new(Icon::ChartBars.glyph()).color(color));
-                    let tip = match &r.summary {
-                        Some(s) => format!("{} — {s}", r.status.as_str()),
-                        None => r.status.as_str().to_string(),
-                    };
-                    if ui
-                        .selectable_label(false, &r.label)
-                        .on_hover_text(tip)
-                        .clicked()
-                    {
-                        store.set_active_tab(AppTab::Sweep);
-                        actions.push(ResultsAction::OpenSweepJob(r.id.clone()));
-                    }
-                });
-            }
-        });
+    if !section_row(ui, "sweeps", Icon::ChartBars, "Sweeps", rows.len()) {
+        return;
+    }
+    if sweeps.is_empty() {
+        c::list_hint(ui, 1, "Define a parameter sweep in the Sweep tab.");
+        return;
+    }
+    for r in rows {
+        let status_color = match r.status {
+            SolveJobStatus::Completed => color::SUPPORT_SUCCESS,
+            SolveJobStatus::Failed => color::SUPPORT_ERROR,
+            SolveJobStatus::Cancelled => color::SUPPORT_WARNING,
+            SolveJobStatus::Running => color::SUPPORT_INFO,
+            SolveJobStatus::Pending => color::ICON_SECONDARY,
+        };
+        let tip = match &r.summary {
+            Some(s) => format!("{} — {s}", r.status.as_str()),
+            None => r.status.as_str().to_string(),
+        };
+        let row = ListRow {
+            depth: 1,
+            icon: Some(Icon::ChartBars),
+            icon_color: Some(status_color),
+            ..ListRow::new(&r.label)
+        }
+        .show(ui, Id::new(("outline-sweep", &r.id)), |_| {});
+        if row.response.on_hover_text(tip).clicked() {
+            store.set_active_tab(AppTab::Sweep);
+            actions.push(ResultsAction::OpenSweepJob(r.id.clone()));
+        }
+    }
 }
 
 struct Overrides {
@@ -651,41 +673,49 @@ fn hover_card(
     kind: EntityKind,
     id: &str,
 ) {
-    ui.set_max_width(260.0);
+    ui.set_max_width(HOVER_CARD_WIDTH);
     let Some(summary) = summarize_entity(cfg, kind, id, Some(&store.prefs.units)) else {
         return;
     };
     ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::ICON), Sense::hover());
         canvas_glyph::paint(ui.painter(), rect, &summary.glyph);
-        ui.label(RichText::new(&summary.title).strong());
-        ui.label(
-            RichText::new(&summary.subtitle)
-                .small()
-                .color(theme::TEXT_3),
-        );
+        ui.label(theme::text(
+            &font::HEADING_01,
+            &summary.title,
+            color::TEXT_PRIMARY,
+        ));
+        ui.label(theme::text(
+            &font::LABEL,
+            &summary.subtitle,
+            color::TEXT_HELPER,
+        ));
     });
-    for r in &summary.rows {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(&r.label).small().color(theme::TEXT_3));
-            ui.label(RichText::new(&r.value).small());
+    egui::Grid::new("outline-hover-card")
+        .num_columns(2)
+        .spacing(vec2(space::S03, space::S01))
+        .show(ui, |ui| {
+            for r in &summary.rows {
+                ui.label(theme::text(&font::LABEL, &r.label, color::TEXT_SECONDARY));
+                ui.label(theme::text(&font::LABEL, &r.value, color::TEXT_PRIMARY));
+                ui.end_row();
+            }
         });
-    }
     if let Some(v) = store.active_variant()
         && let Some(spec) = store.variant(v)
         && override_ids(store).ids.contains(id)
     {
         ui.separator();
-        ui.label(
-            RichText::new("Overridden by this variant")
-                .small()
-                .color(theme::INFO),
-        );
+        ui.label(theme::text(
+            &font::LABEL,
+            "Overridden by this variant",
+            color::LINK_PRIMARY,
+        ));
         for line in openflume_core::variants::describe_variant_changes(spec)
             .into_iter()
             .filter(|l| l.starts_with(&format!("{id}:")))
         {
-            ui.label(RichText::new(line).small().monospace());
+            ui.label(theme::text(&font::MONO_SMALL, line, color::TEXT_SECONDARY));
         }
     }
 }
@@ -699,17 +729,17 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
     // close it; every action that should close it calls `ui.close()`.
     let config = egui::containers::menu::MenuConfig::new()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    let (_, open) = egui::containers::menu::MenuButton::new(RichText::new(
-        Icon::Stack.with(&format!("Variant: {active_name}")),
+    let (_, open) = egui::containers::menu::MenuButton::from_button(c::select_button(
+        &Icon::Stack.with(&format!("Variant: {active_name}")),
     ))
     .config(config)
     .ui(ui, |ui| {
-        ui.set_min_width(240.0);
-        ui.label(
-            RichText::new("Simulation variants")
-                .small()
-                .color(theme::TEXT_3),
-        );
+        ui.set_min_width(VARIANT_MENU_WIDTH);
+        ui.label(theme::text(
+            &font::LABEL,
+            "Simulation variants",
+            color::TEXT_HELPER,
+        ));
         let mut choices: Vec<(Option<String>, String)> = vec![(None, "Base".to_string())];
         choices.extend(
             store
@@ -731,7 +761,9 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
                 if let Some((rid, buf)) = &mut st.renaming
                     && Some(rid.as_str()) == id.as_deref()
                 {
-                    let r = ui.add(egui::TextEdit::singleline(buf).desired_width(120.0));
+                    let r = ui.add(
+                        egui::TextEdit::singleline(buf).desired_width(size::FORM_NUMBER_WIDTH),
+                    );
                     r.request_focus();
                     if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         let (rid, buf) = (rid.clone(), buf.clone());
@@ -764,7 +796,7 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
             let r = ui.add(
                 egui::TextEdit::singleline(&mut st.new_variant)
                     .hint_text("New variant name")
-                    .desired_width(130.0),
+                    .desired_width(size::FORM_NUMBER_WIDTH),
             );
             let go = icon_text_button(ui, Icon::Add, "New variant from current").clicked()
                 || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
@@ -780,8 +812,11 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
         // A rename abandoned by closing the picker is not resumed on reopen.
         st.renaming = None;
     }
-    let _: Option<Color32> = None;
 }
+
+/// Width of a row's hover card and of the variant picker.
+const HOVER_CARD_WIDTH: f32 = 260.0;
+const VARIANT_MENU_WIDTH: f32 = 240.0;
 
 #[allow(dead_code)]
 fn unused(_: GlyphSpec) {}

@@ -9,6 +9,7 @@ use crate::state::ids::safe_filename;
 use crate::state::result_tables::ResultTableData;
 use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 pub type SortState = Option<(usize, bool)>;
 
@@ -98,5 +99,5 @@ pub fn show(
                     }
                 });
         });
-    ui.add_space(8.0);
+    ui.add_space(space::S03);
 }

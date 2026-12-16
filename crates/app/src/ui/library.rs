@@ -8,8 +8,10 @@ use crate::state::component_authoring::{
     suggested_component_file_name, suggested_component_file_stem, validate_component_draft,
 };
 use crate::state::component_library::{ComponentLibrary, LibraryStatus};
-use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
+use crate::ui::components::ButtonKind;
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_kind};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 /// State of the open New-component dialog.
 pub struct ComponentEditorState {
@@ -119,7 +121,7 @@ pub fn component_editor(
             .small()
             .color(theme::TEXT_3),
         );
-        ui.add_space(6.0);
+        ui.add_space(space::S03);
         ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
             let d = &mut st.draft;
             ui.label("Component key");
@@ -145,7 +147,7 @@ pub fn component_editor(
             });
             ui.label("Description");
             ui.add(TextEdit::singleline(&mut d.description).desired_width(f32::INFINITY));
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             ui.label("Parameter definitions (JSON)");
             code_box(ui, "params", &mut d.params, 5);
             field_error(
@@ -153,7 +155,7 @@ pub fn component_editor(
                 show(DraftField::Params).as_deref(),
                 "Array fields: name, label, unit, default, min, max.",
             );
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             ui.label("pressure_drop(args) body");
             code_box(ui, "pressure", &mut d.pressure_drop_body, 5);
             field_error(
@@ -161,7 +163,7 @@ pub fn component_editor(
                 show(DraftField::PressureDropBody).as_deref(),
                 "Return Pa. args includes mdot, rho, mu, t, area, params, and fluid.",
             );
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             ui.label("heat(args) body (optional)");
             code_box(ui, "heat", &mut d.heat_body, 3);
             field_error(
@@ -169,7 +171,7 @@ pub fn component_editor(
                 show(DraftField::HeatBody).as_deref(),
                 "Return heat rate in W. Leave empty to omit heat().",
             );
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             egui::CollapsingHeader::new("Generated source preview").show(ui, |ui| {
                 let mut preview = preview_component_source(d).unwrap_or_else(|_| {
                     "Complete valid parameter JSON to preview the source.".into()
@@ -186,19 +188,13 @@ pub fn component_editor(
         if let Some(e) = &st.save_error {
             ui.label(RichText::new(e).color(theme::DANGER));
         }
-        ui.add_space(6.0);
+        ui.add_space(space::S03);
         ui.horizontal(|ui| {
             if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                 out = EditorOutcome::Cancel;
             }
-            if icon_text_button_with(
-                ui,
-                Icon::Check,
-                "Create component",
-                Some(theme::ACCENT),
-                None,
-            )
-            .clicked()
+            if icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, "Create component")
+                .clicked()
             {
                 create_clicked = true;
             }

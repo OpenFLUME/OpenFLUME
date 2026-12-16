@@ -32,7 +32,9 @@ use crate::state::sweep::{
     SweepValidation, SweepValue, list_sweep_targets, validate_sweep_definition,
 };
 use crate::state::units::format_number;
-use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
+use crate::ui::components::ButtonKind;
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_kind};
+use crate::ui::tokens::space;
 
 pub use chart::Metric;
 
@@ -321,6 +323,20 @@ impl SweepUi {
 }
 
 /// Paint the whole tab.  `manual_busy` is true while a manual run is active.
+/// The frame of an error list on the Sweep page: a raised surface with
+/// the error role's left bar (an inline error notification holding a list).
+fn notice_frame() -> egui::Frame {
+    use crate::ui::tokens::{color, radius, stroke};
+    egui::Frame::new()
+        .fill(color::LAYER_02)
+        .stroke(stroke::border(color::SUPPORT_ERROR))
+        .corner_radius(radius::SURFACE)
+        .inner_margin(egui::Margin::symmetric(
+            space::m(space::S04),
+            space::m(space::S03),
+        ))
+}
+
 pub fn show(
     ui: &mut Ui,
     store: &mut Store,
@@ -373,7 +389,7 @@ fn definition_card(
     theme::card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new("Define a sweep").strong());
-        ui.add_space(4.0);
+        ui.add_space(space::S02);
         if st.cache.targets.is_empty() {
             ui.label(
                 RichText::new(
@@ -385,7 +401,7 @@ fn definition_card(
             return;
         }
         target_picker(ui, store, st);
-        ui.add_space(4.0);
+        ui.add_space(space::S02);
         let descriptor = st
             .cache
             .targets
@@ -422,11 +438,11 @@ fn definition_card(
         let can_submit = !incomplete && errors.is_empty() && invalid.is_empty();
         let start_blocked = sweep.is_running() || manual_busy;
 
-        ui.add_space(6.0);
+        ui.add_space(space::S03);
         ui.horizontal(|ui| {
             let run = ui
                 .add_enabled_ui(can_submit && !start_blocked, |ui| {
-                    icon_text_button_with(ui, Icon::Play, "Run Sweep", Some(theme::ACCENT), None)
+                    icon_text_button_kind(ui, ButtonKind::Primary, Icon::Play, "Run Sweep")
                 })
                 .inner
                 .on_hover_text(if start_blocked {
@@ -458,7 +474,7 @@ fn definition_card(
                 st.handle_new_sweep(store);
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(space::S02);
         hints(
             ui,
             st,
@@ -469,7 +485,7 @@ fn definition_card(
             &validation,
         );
     });
-    ui.add_space(8.0);
+    ui.add_space(space::S03);
 }
 
 fn target_picker(ui: &mut Ui, store: &Store, st: &mut SweepUi) {
@@ -716,22 +732,15 @@ fn hints(
         );
     }
     if !errors.is_empty() {
-        egui::Frame::new()
-            .fill(theme::with_alpha(theme::DANGER, 28))
-            .corner_radius(4.0)
-            .inner_margin(egui::Margin::symmetric(10, 6))
-            .show(ui, |ui| {
-                for e in errors {
-                    ui.label(RichText::new(format!("• {e}")).color(theme::TEXT_1));
-                }
-            });
+        notice_frame().show(ui, |ui| {
+            for e in errors {
+                ui.label(RichText::new(format!("• {e}")).color(theme::TEXT_1));
+            }
+        });
     }
     if let Some(SweepValidation::Ok { values, .. }) = validation {
         if !invalid.is_empty() {
-            egui::Frame::new()
-                .fill(theme::with_alpha(theme::DANGER, 28))
-                .corner_radius(4.0)
-                .inner_margin(egui::Margin::symmetric(10, 6))
+            notice_frame()
                 .show(ui, |ui| {
                     ui.label(
                         RichText::new(format!(

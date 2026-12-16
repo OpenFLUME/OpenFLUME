@@ -173,7 +173,7 @@ pub fn solid_property_field(
                     ui,
                     id.with("expr"),
                     expression,
-                    220.0,
+                    ui.available_width(),
                     "e.g. 400 + 0.1 * T",
                 ) {
                     out = Some(SolidPropertySpec::Expression {

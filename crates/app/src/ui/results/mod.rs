@@ -36,6 +36,7 @@ use crate::state::store::{RunStatus, Store};
 use crate::state::units::QuantityKind;
 use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 /// What the shell must do on the Results tab's behalf.
 #[derive(Debug, Clone, PartialEq)]
@@ -322,7 +323,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
             _ => String::new(),
         };
         ui.label(RichText::new(format!("Running steady solve…{extra}")).color(theme::TEXT_2));
-        ui.add_space(8.0);
+        ui.add_space(space::S03);
     }
 
     // ── no data ─────────────────────────────────────────────────────────
@@ -416,7 +417,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
             out.push(ResultsAction::Locate(sel));
         }
     }
-    ui.add_space(8.0);
+    ui.add_space(space::S03);
 
     // ── disclosures ─────────────────────────────────────────────────────
     disclosure(ui, "Run details", None, &mut st.open[SUMMARY], |ui| {
@@ -720,7 +721,7 @@ fn run_summary(ui: &mut Ui, store: &Store, result: &SolveOutput, config: &Networ
         fact(ui, "Fluid", &fluids_summary(config), None);
         fact(ui, "Time unit", time_unit, None);
     });
-    ui.add_space(6.0);
+    ui.add_space(space::S03);
 }
 
 trait ModeStr {

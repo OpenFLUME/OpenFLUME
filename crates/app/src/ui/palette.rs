@@ -1,12 +1,18 @@
 //! Command palette overlay (Ctrl/Cmd+K): a flat, filterable list.
 
-use egui::{Align2, Color32, Id, Key, RichText, TextEdit};
+use egui::{Align2, Id, Key};
 
 use crate::state::palette::{Command, CommandAction, build_commands, filter_commands};
 use crate::state::selection::Selection;
 use crate::state::store::Store;
 use crate::state::workspace::AppTab;
+use crate::ui::components::{self as c, ListRow};
+use crate::ui::icons::Icon;
 use crate::ui::theme;
+use crate::ui::tokens::{color, elevation, font, radius, size, space};
+
+/// The palette's width (the spec: centred, 560 px).
+const PALETTE_WIDTH: f32 = 560.0;
 
 #[derive(Default)]
 pub struct PaletteState {
@@ -77,18 +83,22 @@ pub fn show(
     let modal = egui::Modal::new(Id::new("command-palette"))
         .area(
             egui::Modal::default_area(Id::new("command-palette"))
-                .anchor(Align2::CENTER_TOP, [0.0, 80.0]),
+                .anchor(Align2::CENTER_TOP, [0.0, space::S09 + space::S07]),
         )
-        .backdrop_color(Color32::from_black_alpha(60))
-        .frame(egui::Frame::popup(&ctx.style()).inner_margin(10.0))
+        .backdrop_color(color::OVERLAY)
+        .frame(
+            egui::Frame::popup(&ctx.style())
+                .fill(color::LAYER_02)
+                .shadow(elevation::FLOATING)
+                .corner_radius(radius::SURFACE)
+                .inner_margin(space::m(space::S03)),
+        )
         .show(ctx, |ui| {
-            ui.set_width(460.0);
-            let resp = ui.add(
-                TextEdit::singleline(&mut st.query)
-                    .hint_text("Type a command or an element id…")
-                    .desired_width(f32::INFINITY)
-                    .id(Id::new("palette-input")),
-            );
+            ui.set_width(PALETTE_WIDTH.min(ctx.content_rect().width() - 2.0 * space::S05));
+            let resp = c::Field::bare()
+                .id(Id::new("palette-input"))
+                .placeholder(&Icon::Search.with("Type a command or an element id…"))
+                .show(ui, &mut st.query);
             resp.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Search commands")
             });
@@ -96,29 +106,30 @@ pub fn show(
             if resp.changed() {
                 st.active = 0;
             }
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             egui::ScrollArea::vertical()
-                .max_height(320.0)
+                .max_height(size::MENU_MAX_HEIGHT)
                 .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     if filtered.is_empty() {
-                        ui.label(RichText::new("No matching commands.").color(theme::TEXT_3));
+                        c::list_hint(ui, 0, "No matching commands.");
                     }
-                    for (i, c) in filtered.iter().enumerate() {
-                        let r = ui.horizontal(|ui| {
-                            let r = ui.selectable_label(i == st.active, &c.label);
-                            if let Some(h) = &c.hint {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| ui.label(RichText::new(h).small().color(theme::TEXT_3)),
-                                );
+                    for (i, cmd) in filtered.iter().enumerate() {
+                        let r = ListRow {
+                            selected: i == st.active,
+                            ..ListRow::new(&cmd.label)
+                        }
+                        .show(ui, Id::new(("palette-row", i)), |ui| {
+                            if let Some(h) = &cmd.hint {
+                                ui.label(theme::text(&font::LABEL, h, color::TEXT_HELPER));
                             }
-                            r
-                        });
-                        if r.inner.clicked() {
-                            run = Some(c.clone());
+                        })
+                        .response;
+                        if r.clicked() {
+                            run = Some(cmd.clone());
                         }
                         if i == st.active && (down || up) {
-                            r.inner.scroll_to_me(None);
+                            r.scroll_to_me(None);
                         }
                     }
                 });
