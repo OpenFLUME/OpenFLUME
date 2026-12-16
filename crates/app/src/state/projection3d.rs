@@ -40,55 +40,80 @@ pub struct ProjectedPoint {
     pub depth: f64,
 }
 
+/// The camera presets: the six axis views in opposite pairs, named by the
+/// side of the model they look at (Front is the −Y side, Right the +X side,
+/// Bottom the −Z side, looking up), plus the default three-quarter view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewPreset {
     Front,
+    Back,
     Top,
-    Side,
+    Bottom,
+    Right,
+    Left,
     Iso,
 }
 
 impl ViewPreset {
     pub fn camera(self) -> Camera3D {
+        let at = |yaw, pitch| Camera3D { yaw, pitch };
         match self {
-            ViewPreset::Front => Camera3D {
-                yaw: 0.0,
-                pitch: 0.0,
-            },
-            ViewPreset::Top => Camera3D {
-                yaw: 0.0,
-                pitch: 90.0,
-            },
-            ViewPreset::Side => Camera3D {
-                yaw: 90.0,
-                pitch: 0.0,
-            },
+            ViewPreset::Front => at(0.0, 0.0),
+            ViewPreset::Back => at(180.0, 0.0),
+            ViewPreset::Top => at(0.0, 90.0),
+            ViewPreset::Bottom => at(0.0, -90.0),
+            ViewPreset::Right => at(90.0, 0.0),
+            ViewPreset::Left => at(-90.0, 0.0),
             // A three-quarter axonometric (not the strict 35.264° isometric)
             // chosen so a mostly-planar network still reads clearly while
             // genuine depth separates.
-            ViewPreset::Iso => Camera3D {
-                yaw: 35.0,
-                pitch: 25.0,
-            },
+            ViewPreset::Iso => at(35.0, 25.0),
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             ViewPreset::Front => "Front",
+            ViewPreset::Back => "Back",
             ViewPreset::Top => "Top",
-            ViewPreset::Side => "Side",
+            ViewPreset::Bottom => "Bottom",
+            ViewPreset::Right => "Right",
+            ViewPreset::Left => "Left",
             ViewPreset::Iso => "Iso",
+        }
+    }
+
+    /// The tooltip: which side of the model the preset shows.
+    pub fn description(self) -> &'static str {
+        match self {
+            ViewPreset::Front => "Front: the −Y side, matches the 2D schematic layout",
+            ViewPreset::Back => "Back: the +Y side",
+            ViewPreset::Top => "Top: the +Z side, looking down",
+            ViewPreset::Bottom => "Bottom: the −Z side, looking up",
+            ViewPreset::Right => "Right: the +X side",
+            ViewPreset::Left => "Left: the −X side",
+            ViewPreset::Iso => "Iso: the three-quarter view from above",
         }
     }
 }
 
 /// Button order of the camera presets.
-pub const VIEW_PRESET_ORDER: [ViewPreset; 4] = [
+pub const VIEW_PRESET_ORDER: [ViewPreset; 7] = [
     ViewPreset::Iso,
     ViewPreset::Front,
     ViewPreset::Top,
-    ViewPreset::Side,
+    ViewPreset::Right,
+    ViewPreset::Back,
+    ViewPreset::Bottom,
+    ViewPreset::Left,
+];
+
+/// The axis presets as the controls lay them out: each column an opposite
+/// pair (Front / Back, Top / Bottom, Right / Left).
+pub const VIEW_PRESET_PAIRS: [(ViewPreset, ViewPreset); 3] = [
+    (ViewPreset::Front, ViewPreset::Back),
+    (ViewPreset::Top, ViewPreset::Bottom),
+    (ViewPreset::Right, ViewPreset::Left),
 ];
 
 /// Entering the 3D view lands here: a gentle tilt of the familiar schematic.
@@ -102,7 +127,10 @@ pub const ORBIT_DEGREES_PER_PIXEL: f64 = 0.4;
 
 const DEG: f64 = std::f64::consts::PI / 180.0;
 
-/// Straight down and straight up are both usable; beyond them the view flips.
+/// The whole range from straight up (−90, under the model) to straight down
+/// (+90).  Beyond them the turntable would turn the model upside down.  The
+/// ends themselves are safe: the screen basis is built from yaw and
+/// pitch directly, so there is no gimbal singularity at ±90°.
 pub fn clamp_pitch(pitch: f64) -> f64 {
     js_min(90.0, js_max(-90.0, pitch))
 }
@@ -184,6 +212,13 @@ fn basis_for(camera: Camera3D) -> Basis {
     }
 }
 
+/// The direction the camera looks along, in the z-up world frame: its z is
+/// negative above the horizon (looking down), positive below it (looking up
+/// at the −Z side).
+pub fn view_direction(camera: Camera3D) -> Point3 {
+    basis_for(camera).forward
+}
+
 fn dot(a: Point3, b: Point3) -> f64 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
@@ -228,6 +263,60 @@ pub fn axis_triad(camera: Camera3D) -> [ProjectedPoint; 3] {
             camera,
         ),
     ]
+}
+
+/// A world axis for the orientation triad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+/// One end of a triad axis: `positive` is the +X / +Y / +Z end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TriadHandle {
+    pub axis: Axis,
+    pub positive: bool,
+    /// Screen direction (right, down) of the unit axis end, and its depth
+    /// (larger is farther from the camera).
+    pub at: ProjectedPoint,
+}
+
+impl TriadHandle {
+    pub fn label(&self) -> &'static str {
+        match (self.axis, self.positive) {
+            (Axis::X, true) => "X",
+            (Axis::Y, true) => "Y",
+            (Axis::Z, true) => "Z",
+            (Axis::X, false) => "−X",
+            (Axis::Y, false) => "−Y",
+            (Axis::Z, false) => "−Z",
+        }
+    }
+}
+
+/// Both ends of the three axes, farthest first (the painting order: the end
+/// nearest the camera is drawn last, on top).  Seen from below, the −Z end
+/// faces the viewer; from above, the +Z end.
+pub fn triad_handles(camera: Camera3D) -> [TriadHandle; 6] {
+    let [x, y, z] = axis_triad(camera);
+    let neg = |p: ProjectedPoint| ProjectedPoint {
+        x: -p.x,
+        y: -p.y,
+        depth: -p.depth,
+    };
+    let h = |axis, positive, at| TriadHandle { axis, positive, at };
+    let mut out = [
+        h(Axis::X, true, x),
+        h(Axis::Y, true, y),
+        h(Axis::Z, true, z),
+        h(Axis::X, false, neg(x)),
+        h(Axis::Y, false, neg(y)),
+        h(Axis::Z, false, neg(z)),
+    ];
+    out.sort_by(|a, b| b.at.depth.total_cmp(&a.at.depth));
+    out
 }
 
 /// Depth-to-opacity cue: `t` is the normalised depth (0 nearest, 1 farthest);

@@ -486,8 +486,11 @@ User components are Rhai scripts (`*.component.rhai`, `docs/usercode.md`).
 
 "3D view" in the canvas's view cluster projects the same model onto its physical `position`
 (metres): per-axis fallback to the schematic, inferred axes on the authored
-scale, orthographic camera with Iso / Front / Top / Side presets. A primary
-drag orbits (0.4° per pixel), middle / right drag pans, node dragging and the
+scale, orthographic camera with Iso and the six side presets in opposite pairs
+(Front / Back, Top / Bottom, Right / Left; "Right" was "Side"). A primary
+drag orbits (0.4° per pixel; a z-up turntable: pitch −90° looking up from
+under the model to +90° looking down, yaw wraps), the triad marks both ends
+of each axis, middle / right drag pans, node dragging and the
 marquee are disabled, connect handles still work. Depth fades far elements and
 stacks near ones above. The grid becomes a ground grid (`state::ground_grid`):
 a horizontal plane under the model (z = 0, or the lowest element when the

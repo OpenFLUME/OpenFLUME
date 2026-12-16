@@ -661,3 +661,68 @@ fn the_context_menu_offers_both_actions_and_duplicate_is_one_code_path() {
     h.run_steps(3);
     assert_eq!(nodes(&h), n0 + 1, "one copy, whichever surface");
 }
+
+/// The 3D controls reach every side of the model in one click, Bottom (the
+/// −Z side, looking up) included, and a drag up from the default view goes
+/// under the horizon.  From below the ground grid still draws, the same
+/// pieces as from above mirrored, not flipped or dropped.
+#[test]
+fn the_3d_view_shows_every_side_including_minus_z() {
+    use openflume_app::state::projection3d::{VIEW_PRESET_ORDER, ViewPreset, view_direction};
+    let mut h = harness(app_for("spacecraft-radiator-panel-ammonia-loop-heat-pipe"));
+    h.state_mut().store.set_canvas_view(CanvasView::Physical);
+    h.run_steps(3);
+    for preset in VIEW_PRESET_ORDER {
+        h.get_by_label(preset.label()).click();
+        h.run_steps(2);
+        assert_eq!(h.state().store.view.camera3d, preset.camera(), "{preset:?}");
+    }
+    h.get_by_label("Bottom").click();
+    h.run_steps(2);
+    assert!(view_direction(h.state().store.view.camera3d).z > 0.99);
+    let below = h
+        .state_mut()
+        .canvas_for_tests()
+        .ground_grid_pieces()
+        .to_vec();
+    h.get_by_label("Top").click();
+    h.run_steps(2);
+    let above = h
+        .state_mut()
+        .canvas_for_tests()
+        .ground_grid_pieces()
+        .to_vec();
+    assert!(!below.is_empty(), "the ground grid draws from below");
+    assert_eq!(below.len(), above.len());
+    assert!(below.iter().all(|p| p.alpha > 0.0 && p.alpha <= 1.0));
+
+    // A primary drag upwards from the default view orbits under the model.
+    h.get_by_label(ViewPreset::Iso.label()).click();
+    h.run_steps(2);
+    // Clear of the 3D controls, which sit above the view cluster.
+    let cluster = h.state_mut().canvas_for_tests().cluster_rect;
+    let start = cluster.right_top() + egui::vec2(300.0, -200.0);
+    h.hover_at(start);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: start,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    for i in 1..=30 {
+        h.hover_at(start - egui::vec2(0.0, 10.0 * i as f32));
+        h.step();
+    }
+    h.event(egui::Event::PointerButton {
+        pos: start - egui::vec2(0.0, 300.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(2);
+    let c = h.state().store.view.camera3d;
+    assert!(c.pitch < -45.0, "dragged under the horizon: {c:?}");
+    assert!(view_direction(c).z > 0.0, "looking up at the −Z side");
+}
