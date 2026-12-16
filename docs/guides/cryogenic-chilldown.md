@@ -96,20 +96,21 @@ every step is a real-fluid two-phase solve across 20 coupled segments. The
 toolbar shows `t = … s / 80 s` progress; **Cancel** stops the run and keeps
 the trajectory, labelled as partial.
 
-1. **Model tab:** set **Color by** to **Temperature** and drag the time
-   scrubber. The cold front moves down the line, turning the walls from red to
-   blue one segment after another.
-2. **Results tab, wall temperatures:** add a plot, type `wall` in the channel
-   search box, and pick temperature channels for a few stations, such as walls
-   1, 5, 10, 15, and 20. (The **Node & solid temperature** preset plots all 42
-   temperatures, which gets busy.)
-   Each wall stays warm until the front reaches it, then falls steeply once
-   it is cold enough for copper's low heat capacity to take over.
-3. **Fluid quality:** the **Quality / front / wetted fractions** preset shows
-   each node's vapor quality as the two-phase region moves along the line.
-4. **Flow:** the **Branch mass flow** preset shows low flow while the warm
-   line boils liquid into vapor, rising as the line chills and liquid reaches
-   further downstream.
+1. **Wall temperatures, with no clicks:** the run opens the results dock on the
+   **Temperature** view, plotting walls 1, 6, 11, 15 and 20 (five stations
+   evenly spaced along the line, as the plot's corner says), and colours the
+   diagram by temperature. Each wall stays warm until the front reaches it,
+   then falls steeply once it is cold enough for copper's low heat capacity to
+   take over. Click any other wall or segment on the diagram to preview its
+   curve dashed, and **Keep** it to add it.
+2. **The cold front:** press play (▶) in the dock header, or drag its time
+   slider. The front moves down the line, turning the walls from red to blue
+   one segment after another, while the plot cursor follows.
+3. **Fluid quality:** the **Quality** view shows vapor quality at the same
+   stations as the two-phase region moves along the line.
+4. **Flow:** the **Mass flow** view shows low flow while the warm line boils
+   liquid into vapor, rising as the line chills and liquid reaches further
+   downstream.
 
 The shipped example is solved against the TypeScript-era results in the golden
 tests (`crates/core/tests/examples_golden.rs`, a slow case). In a Rust run every
@@ -174,7 +175,7 @@ the experiment and GFSSP did not publish, short of a precision prediction.
 ## Things to try
 
 - **Para-hydrogen.** In **Setup → Fluids**, change the fluid to
-  `ParaHydrogen` and run again. Use **+ Compare run…** to overlay a wall
+  `ParaHydrogen` and run again. Use **⋯ → Compare runs** (on the plot) to overlay a wall
   temperature from both runs. Per the C&R note above, the two should bracket
   the experiment.
 - **Resolution.** A coarse version cannot resolve the front (manual §7.11),

@@ -129,11 +129,14 @@ buffers). It implements `eframe::App`.
 * `setup/`: Solver, Physics, Fluids, Species, Units, Extensibility.
 * `palette`, `dialogs`, `model_views`: command palette (Ctrl/Cmd+K), confirm /
   new-model / repeat / split / issues dialogs, Model Text and Model Table.
-* `results/`: the Results tab (`mod` banners, run strip, disclosures; `plots`
-  tabs, channel panel, axis / path / compare controls; `chart` the plot
-  toolbar, legend chips and the `egui_plot` charts; `tables`; `diary`;
-  `history`; `findings`).
-  `canvas/result_panels` is the colour legend and time scrubber; the
+* `results/`: the results dock and the Results tab (the maximised dock):
+  `dock` the dock under the canvas (strip, header, compact tables); `mod`
+  banners, run strip, disclosures; `time_control` the one time control;
+  `plots` the view chips, the "+ Add" picker, preview / Keep, the ⋯ menu,
+  axis / path / compare controls; `chart` Fit, the ⋯ items, legend chips and
+  the `egui_plot` charts; `tables`; `diary`; `history`; `findings`.
+  `canvas/result_panels` is the colour chips and inline legend on the right of
+  the canvas header; the
   inspector's `results` section lists the selection's solved values (it
   replaced the canvas's Inspect mode).
 * `sweep/`: the Sweep tab (`mod` the definition card, `jobs` the job cards,
@@ -216,29 +219,46 @@ two lock each other out (see "Parameter sweeps").
   mirrored to storage (`fluids-network-runs-v1`, removed when empty) and a reload
   reattaches the runs of the same document token and lands on the newest.
   Staleness of a selected run is judged against that run's own variant.
+* **Dock**: every Run keeps the Model tab, colours the canvas by Pressure
+  (Temperature when the result has no pressure variation; the user's chip wins
+  for the session and, until then, the colour follows the active view) and
+  opens the dock unless the user collapsed it this session
+  (`ResultsState::dock_collapsed`, session only). Steady: compact tables
+  (`result_tables::compact_result_tables`), a row selects; transient: the
+  plot, with the time control in the header.
+* **Views** (`result_plots::PlotKind`): Pressure / Temperature / Mass flow /
+  Quality (two-phase only) quantity views, the Profile along path, and Custom
+  views (free-form plots). A view with `auto` set draws the default-series
+  rule's picks (`state::default_series`, rule in its module note) plus grey
+  dashed reference lines for constant boundaries; editing its series clears
+  `auto`, "Reset to auto" sets it. `kind` and `auto` have serde defaults, so a
+  plot serialised before views reads back as a Custom view unchanged
+  (`tests/default_series.rs`). The single canvas selection is previewed
+  dashed with Keep (`plots::preview_channel`, derived from the selection, not
+  stored).
+* **Time**: one control (`results::time_control`) writes the store's
+  `time_index`, which the canvas colouring and labels, the inspector and the
+  plot cursor read; dragging the plot cursor scrubs; Space plays / pauses over
+  the dock.
 * **Plots**: a plot is an x axis and channels. Time plots draw one series per
   channel; spatial axes (station along a flow path, position X/Y/Z, element
   order) draw one line per quantity across the network, one stacked chart per
   quantity sharing the x axis. The pinned baseline and up to four compared runs
   overlay dashed in the mirrored channel's colour, each resolved against its own
   captured config and interpolated onto the primary grid (no extrapolation).
-* **Charts** are `egui_plot`, with a plot toolbar of icon buttons (every one has
-  a tooltip and an accessible label): *Pan* / *Box-zoom* mode (a primary drag
-  pans, or zooms a box; a secondary drag always box-zooms, which is how the
-  TypeScript chart behaved on a primary drag), *Zoom in / out* and *Reset zoom*
-  (also a double-click), Ctrl + scroll zooms; *Crosshair* (a rule through every
-  stacked plot at the nearest sample, a marker on each series and a readout of
-  values with units), *Sample markers*, *Log scale* (y, only for quantities that
-  stay positive), *Grid*, *Legend*, *Show all / Hide all*, the time-cursor
-  stepper (first / back / forward / last, also ←/→/Home/End over the plot, and a
-  click sets it), *Copy CSV*, *Export chart* (CSV, SVG dark / light) and a
-  settings popover (line width, plot height).  The x axes of the stacked plots
-  are linked.  The legend is one chip per series (colour swatch, click to
-  show / hide, hover to highlight, locate on the canvas).  Ticks come from a
-  1-2-5 spacer (`state::chart_math::nice_grid_marks`).  Beside the plot the
-  channel panel lists what is plotted (swatch, value, show / hide, remove) and
-  the picker; it folds above the plot on a narrow window and can be hidden.  The
-  baseline and compared runs overlay dashed (the *Compare runs* popover).
+* **Charts** are `egui_plot` with gestures instead of tool modes: a primary drag
+  zooms a box (as the TypeScript chart did), Shift + drag pans, Ctrl + scroll
+  or pinch zooms, a double-click (or *Fit*, shown only while zoomed) fits, a
+  drag that starts on the time cursor scrubs, and the hover readout (a rule
+  through every stacked plot at the nearest sample, a marker on each series and
+  values with units) is always on; ←/→/Home/End over the plot step the cursor
+  and a click sets it. The ⋯ menu holds *Compare runs*, the exports (Copy CSV,
+  CSV, SVG dark / light, channels CSV of the view / all) and the plot options
+  (log scale for positive quantities, sample markers, grid, legend, show /
+  hide all, line width, height). The x axes of the stacked plots are linked.
+  The legend is one chip per series (swatch, click to show / hide, hover to
+  highlight, × to remove, Keep on the preview); + Add, Fit and ⋯ lead its row.
+  Ticks come from a 1-2-5 spacer (`state::chart_math::nice_grid_marks`).
 * **Exports**: channel CSV (this plot / all channels, display units, provenance),
   chart CSV and **SVG** (dark and light), table CSV, the time-series CSV, the
   comparison CSV, the diary as JSON / text, the `.runs.json` sidecar (shared
@@ -444,7 +464,7 @@ does not, unlike the TypeScript). Notes and subnetwork containers are dropped in
 | 1 | Shell: toolbar, outline, workspace tabs, command palette, health pill | done: Run / Cancel (locked while a sweep runs), the outline's Sweeps rows, Docs opens the site |
 | 2.1–2.7, 2.9, 2.10, 2.14, 2.16 | Canvas: node placement, branch / conductor connect, selection and marquee, duplicate / repeat / split, labels and zoom tiers, notes, grid and snapping, subnetworks, hints, view options | done, then redesigned (no modes, the Parts panel replaces the rail, port drags connect without the "Connect with" chooser, see `docs/user-manual.md` §6.3–6.4). Ghost ports in subnetwork tabs are parked within 220 px of the member centroid |
 | 2.8 | 3D / physical layout view | done: toggle, presets, orbit, pan, triad, readout, depth fade |
-| 2.11–2.13 | Colour by result (picker, ramps, legend with min / max sliders and reset, initial-values note), time scrubber (play / pause / step / slider, `Slider` keys), inspect mode and the "Selected properties" panel, result readouts under element names | done |
+| 2.11–2.13 | Colour by result (chips in the canvas header, ramps, inline legend with min / max sliders and reset, initial-values note, automatic on Run), the time control (play / pause / step / slider, `Slider` keys; in the results dock since the UX redesign), the selection's results in the inspector (replaces inspect mode), result readouts under element names | done |
 | 2.15 | P&ID glyphs | simple painted glyphs for each component family (deliberately not the `PidSymbol.tsx` artwork: a glyph set that is legible at every zoom tier is what the canvas needs, and the symbol geometry has no behavioural contract) |
 | 3 | Property editing: every entity and component type, multi-selection, unit-aware and formula fields, schedules, solid property specs, convection model | done, including the reacting-junction (combustor) editor (toggle, thermochemistry model, propellants, efficiency, product fluid, inlet roles) and its results readout (Pc, O/F, per-role mdot, CEA gas state, clamped / stale pills, read at the scrubber step). The component authoring dialog (§3.10) is done (see above); formula fields: see "Other deliberate differences" |
 | 4 | Model Text (bidirectional sync, line-attributed errors) and Model Table | done |
@@ -495,10 +515,14 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `sweep_targets`, `sweep_variants`, `sweep_summary`, `sweep_ui`, `sweep_store` | `sweepTargets`, `sweepVariants`, `sweepSummary`, `sweepUi`, `sweepStore`.test.ts: every case, with the same assertions (the store's fake `SolverWorkerClient` became a scripted `SolveBackend` with the same four behaviours; `Object.isFrozen` became "the base is untouched and variants share nothing", the `preparingOperation` gate has no Rust counterpart), plus the field-table / registry check that replaces the TypeScript compile-time exhaustiveness, the lock in both directions, a late event after cancel, the shared preflight and a real steady sweep on the synchronous backend |
 | `sweep_ui_smoke` | the Sweep tab through `egui_kittest`: a default sweep on an example run to completion by the buttons (synchronous backend), the table, CSV / JSON export, Promote, an option sweep, a blocked definition, a transient sweep, the diary window, and a scripted solver for lock-out, live progress and Cancel |
 | `junction_ui` | `junctionUi.test.tsx`: the store actions, the editor (through the inspector) and the junction results at a time step |
-| `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, scrubber, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
-| `icons`, `plot_toolbar` | the icon font (every `Icon` has a glyph in the subset), the plot toolbar through `egui_kittest` (every control found by label and clicked: drag mode, toggles, zoom reset, show / hide all, legend chips, cursor stepper, tabs add / duplicate / close, channel panel, export reaching the platform, settings) and the shared page frame's margins on Setup / Sweep / Results |
-| `ui_interactions` | interaction regressions through `egui_kittest`, frame by frame: the command palette's dismissal (click outside, Escape, window blur, after a command, clean reopen), the time scrubber's playback and stable layout, idle repaint with the pointer on a chart, keys not reaching the canvas behind a dialog or while typing, menus that stay open while used, clicking a formula suggestion |
+| `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, time control, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
+| `results_dock` | the dock through `egui_kittest`: it opens on Run, collapsing persists for the session, Run colours by pressure, chips recolour and the choice survives the next run, Quality only when two-phase, row click selects, default series with no clicks, the chilldown's opening view, view edits survive switching, preview → Keep → ×, the time control drives the canvas legend and the plot cursor, Space play / pause, idle frames |
+| `default_series` | the default-series rule on every transient example solved for real (tank blowdown and chilldown pinned exactly; caps, distinctness and references for all) and the migration of a pre-views plot config to a Custom view |
+| `icons`, `plot_toolbar` | the icon font (every `Icon` has a glyph in the subset), the plot toolbar through `egui_kittest` (gone controls, the ⋯ menu's items, plot options, Fit after a box zoom and the double-click fit, show / hide all, legend chips, the time control's steps, custom views add / duplicate / close, × and + Add → Clear, export reaching the platform) and the shared page frame's margins on Setup / Sweep / Results |
+| `ui_interactions` | interaction regressions through `egui_kittest`, frame by frame: the command palette's dismissal (click outside, Escape, window blur, after a command, clean reopen), the time control's playback and stable layout, idle repaint with the pointer on a chart, keys not reaching the canvas behind a dialog or while typing, menus that stay open while used, clicking a formula suggestion |
 | `canvas_ux`, `parts`, `next_step` | the modeless canvas through `egui_kittest` (box selection, Shift-add, Space / middle-drag and scroll pan, Ctrl/Cmd+scroll zoom, click to select and inspect), the Parts panel (search, drag-to-place, click-to-place, arming), port drags (to a node, into empty space), the type chip, the remembered type, shortcuts and typing, the start card, the canvas header and status pill, undo of every gesture, layout at 760 × 520, idle frames; and the pure catalogue |
 | `ux_canvas_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_canvas_snapshots` renders the canvas states at 1440 × 900, 1024 × 700 and 760 × 520 |
 | `render_polish` | developer aid: `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish` renders Model, Setup, Sweep and Results of four examples at wide, mid and narrow widths |
+| `ux_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_snapshots` renders the results states (steady, blowdown, chilldown: after Run, a selection, the Results tab) at 1440 × 900 and 1024 × 700 |
+| `docs_figures` | developer aid: `OPENFLUME_DOCS_FIGURES=$PWD/docs/figures/user-manual cargo test -p openflume-app --test docs_figures` retakes the user-manual figures (1400 × 920 at 2×) |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

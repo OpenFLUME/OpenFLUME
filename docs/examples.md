@@ -167,8 +167,8 @@ A water sample wicks from the inlet into two microchannels with no pump. Short
 path A ends in a stop valve at the junction and waits there. When the longer
 delay path B arrives, its liquid meets A's meniscus and releases the valve (a
 trigger valve). The stream then wicks into a capillary pump while air leaves
-through the vent. Plot each channel's **Liquid fill** in **Results** to see
-the sequence.
+through the vent. Add each channel's **Liquid fill** to a view with **+ Add** in the
+results dock to see the sequence.
 
 **Demonstrates:** capillary-driven filling, stop and trigger valves, and event
 timing in microfluidic circuits. See the

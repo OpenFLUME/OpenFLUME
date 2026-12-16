@@ -314,9 +314,9 @@ branch "b12": "N4" -> "N6" resistance data: {"k":2,"area":0.001}
 5. For **Leg1**, compute the pipe pressure drop (friction plus `ρ g Δz`) and the
    valve pressure drop by hand from the solved flow. Their sum should equal
    `P(Header) − P(Return merge)`.
-6. Open the **Results** tab, click **+ Plot**, choose **Station along path**
-   as the x axis, pick a path that runs through Leg1 in the **Path** selector,
-   and add the node pressures. This is the pressure along the path. Adding
+6. In the results dock under the canvas, click **Profile along path**, then
+   pick a path that runs through Leg1 in the **Path** selector: the view plots
+   the node pressures along it. This is the pressure along the path. Adding
    `ρ g z` at each node would give the hydraulic grade line. Identify the
    largest single pressure loss.
 7. Back on the **Model** tab, set **Leg1 valve** **Position** to 1.0 and run

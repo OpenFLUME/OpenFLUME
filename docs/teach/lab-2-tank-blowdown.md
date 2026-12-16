@@ -126,21 +126,22 @@ Set **Units ▾** to **SI**.
    Transient, with **Fixed dt**, **Time Step** 0.01 s, and **End Time** 5 s.
 3. Return to the **Model** tab and click **Run**. While it runs, the toolbar
    shows `t = … s / 5 s`. The status pill should end at **Converged**.
-4. Open the **Results** tab. In the empty plot, use **or plot a whole set…** to
-   choose **Node pressure**. Read the tank pressure at `t = 1, 2, 3, 4, 5 s`.
-   Click the chart and use the arrow keys to step the cursor, or use
-   **Export CSV** and read the values from the file.
-5. Click **+ Plot** and choose the **Node & solid temperature** set. Read the
-   tank temperature at the same times.
-6. Add a third plot with the orifice mass flow. Note the value at the first
-   time step.
+4. The results dock under the canvas opens on the **Pressure** view, which
+   already plots the tank. Read the tank pressure at `t = 1, 2, 3, 4, 5 s`:
+   drag the dock's time slider, or rest the pointer on the chart and use the
+   arrow keys to step the cursor, or use **⋯ → Channels CSV (this view)** and
+   read the values from the file.
+5. Click the **Temperature** view. Read the tank temperature at the same
+   times.
+6. Click the **Mass flow** view for the orifice mass flow. Note the value at
+   the first time step.
 
 ### Part B: Time-step convergence
 
 1. In **Setup** → **Solver**, change **Time Step** to 1 s and click **Run**.
    Record the tank pressure at `t = 5 s`.
 2. Repeat with **Time Step** = 0.5, 0.25, 0.1, and 0.05 s. Every run is kept in
-   the run history. On the pressure plot, **+ Compare run…** overlays up to
+   the run history. On the pressure view, **⋯ → Compare runs** overlays up to
    four earlier runs on the same axes.
 3. For each time step, compute the relative error in `P(5 s)` against your
    closed-form value. Plot error against `dt` on log-log axes and measure the
@@ -163,7 +164,7 @@ manual §3.6).
    **Specified h (constant or equation)**, and set **h** to 10000 W/(m²·K) and **Area** to 10 m², so
    that `hA = 10⁵ W/K`.
 4. Click **Run**. Compare tank pressure and temperature with the adiabatic run,
-   using **+ Compare run…**.
+   using **⋯ → Compare runs** (on the plot).
 
 ## Questions
 
