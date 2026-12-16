@@ -471,7 +471,7 @@ pub mod size {
     pub const FORM_LABEL_WIDTH: f32 = 192.0;
     /// The label column of the inspector's property sheet (the spec's
     /// 96–128 px: a dock of 240–560 px keeps room for its editors).
-    pub const INSPECTOR_LABEL_WIDTH: f32 = 112.0;
+    pub const INSPECTOR_LABEL_WIDTH: f32 = 128.0;
     /// Selects and text controls in a form.
     pub const FORM_CONTROL_WIDTH: f32 = 192.0;
     /// Number fields in a form.

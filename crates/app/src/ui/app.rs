@@ -51,6 +51,8 @@ use crate::state::workspace::{AppTab, show_canvas_sidebars};
 
 /// Window width below which the toolbar uses its compact form.
 const TOOLBAR_COMPACT_BELOW: f32 = 1240.0;
+/// Below this width the editor tabs drop their icons and padding.
+const TABS_COMPACT_BELOW: f32 = 440.0;
 /// The left dock (Parts / Outline): its narrowest, its default cap (a fifth
 /// of the window below that), and its widest.
 const LEFT_DOCK_MIN: f32 = 200.0;
@@ -60,6 +62,8 @@ const LEFT_DOCK_MAX: f32 = 420.0;
 const INSPECTOR_DEFAULT: f32 = 300.0;
 const INSPECTOR_MIN: f32 = 240.0;
 const INSPECTOR_MAX: f32 = 560.0;
+/// The most of a small window the inspector opens at.
+const INSPECTOR_SHARE_SMALL: f32 = 0.3;
 
 /// The tabs of the left dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1118,11 +1122,20 @@ impl StudioApp {
     /// The editor tabs (Model, open subnetworks, Setup, Sweep, Results):
     /// `components::tab`, SM tall on `layer-01`.
     fn tabs(&mut self, ui: &mut egui::Ui) {
+        // A narrow strip (a small window with both docks open) drops the
+        // icons and the roomy padding before a tab is cut off.
+        let narrow = ui.available_width() < TABS_COMPACT_BELOW;
+        let (pad, with_icon) = if narrow {
+            (ControlSize::Xs, false)
+        } else {
+            (ControlSize::Sm, true)
+        };
+        let ic = |i: Icon| with_icon.then_some(i);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let editor_active = self.store.view.active_tab == AppTab::Editor
                 && self.store.view.active_group_tab.is_none();
-            if c::tab(ui, editor_active, Some(Icon::Tree), "Model").clicked() {
+            if c::tab_sized(ui, editor_active, ic(Icon::Tree), "Model", pad).clicked() {
                 self.store.set_active_tab(AppTab::Editor);
             }
             let tabs: Vec<String> = self.store.view.open_group_tabs.clone();
@@ -1138,7 +1151,7 @@ impl StudioApp {
                 let active = self.store.view.active_tab == AppTab::Editor
                     && self.store.view.active_group_tab.as_deref() == Some(gid.as_str());
                 ui.push_id(("group-tab", &gid), |ui| {
-                    if c::tab(ui, active, None, &label).clicked() {
+                    if c::tab_sized(ui, active, None, &label, pad).clicked() {
                         self.store.set_active_group_tab(Some(gid.clone()));
                         self.store.view.active_tab = AppTab::Editor;
                     }
@@ -1152,11 +1165,12 @@ impl StudioApp {
                 (AppTab::Sweep, Icon::ChartBars),
                 (AppTab::Results, Icon::Chart),
             ] {
-                if c::tab(
+                if c::tab_sized(
                     ui,
                     self.store.view.active_tab == tab,
-                    Some(icon),
+                    ic(icon),
                     tab.label(),
+                    pad,
                 )
                 .clicked()
                 {
@@ -1367,7 +1381,13 @@ impl eframe::App for StudioApp {
         if show_inspector {
             egui::SidePanel::right("inspector")
                 .frame(theme::dock_frame())
-                .default_width(self.inspector_width)
+                // A small window opens it narrower, so the canvas column
+                // keeps room for its tabs and header.
+                .default_width(
+                    self.inspector_width
+                        .min(ctx.content_rect().width() * INSPECTOR_SHARE_SMALL)
+                        .max(INSPECTOR_MIN),
+                )
                 .width_range(INSPECTOR_MIN..=INSPECTOR_MAX)
                 .resizable(true)
                 .show(ctx, |ui| {

@@ -736,13 +736,25 @@ pub fn tabs<T: PartialEq + Copy>(
 /// One editor tab (see [`tabs`]): for strips whose tabs are not one enum
 /// (the Model tab, open subnetworks, the pages).
 pub fn tab(ui: &mut Ui, selected: bool, icon: Option<Icon>, label: &str) -> Response {
+    tab_sized(ui, selected, icon, label, ControlSize::Sm)
+}
+
+/// [`tab`] with the padding of `pad` (`Xs`: a narrow strip; the height stays
+/// `CONTROL_SM`).
+pub fn tab_sized(
+    ui: &mut Ui,
+    selected: bool,
+    icon: Option<Icon>,
+    label: &str,
+    pad: ControlSize,
+) -> Response {
     let text = galley(ui, label, &font::BODY);
     let icon_w = if icon.is_some() {
         size::ICON + space::S03
     } else {
         0.0
     };
-    let pad = ControlSize::Sm.padding_x();
+    let pad = pad.padding_x();
     let (rect, r) = ui.allocate_exact_size(
         vec2(pad + icon_w + text.size().x + pad, size::CONTROL_SM),
         Sense::click(),

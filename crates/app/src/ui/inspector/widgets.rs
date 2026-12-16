@@ -35,7 +35,9 @@ use crate::ui::tokens::{color, font, radius, size, space, stroke};
 /// One property row (the inspector's grammar, `components::property_row`):
 /// the label in the inspector's label column, the control beside it.
 pub fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    c::property_row(ui, label, size::INSPECTOR_LABEL_WIDTH, add);
+    // A narrow dock gives its editors at least half the row.
+    let lw = size::INSPECTOR_LABEL_WIDTH.min(ui.available_width() * 0.5);
+    c::property_row(ui, label, lw, add);
 }
 
 pub fn hint(ui: &mut Ui, text: &str) {

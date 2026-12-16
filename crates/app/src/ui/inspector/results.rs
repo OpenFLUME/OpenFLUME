@@ -81,7 +81,8 @@ pub fn show(ui: &mut Ui, store: &Store) {
             format_channel_value(v, d.quantity, Some(units), sig)
         });
         // Read-only values in Plex Sans (its figures are tabular).
-        c::property_row(ui, quantity, size::INSPECTOR_LABEL_WIDTH, |ui| {
+        let lw = size::INSPECTOR_LABEL_WIDTH.min(ui.available_width() * 0.5);
+        c::property_row(ui, quantity, lw, |ui| {
             c::row(ui, size::CONTROL_XS, |ui| {
                 ui.add(
                     egui::Label::new(theme::text(&font::BODY, value, color::TEXT_PRIMARY))

@@ -66,7 +66,7 @@ fn ux_results_states() {
         ("tank-blowdown", "transient"),
         ("cryogenic-line-cooldown", "cryo"),
     ] {
-        for (w, hgt, tag) in SIZES {
+        for (w, hgt, tag) in SIZES.into_iter().chain([(760.0, 520.0, "small")]) {
             let mut store = Store::in_memory();
             store.load_example(
                 openflume_app::state::examples::example_by_slug(slug)

@@ -120,6 +120,8 @@ pub fn dock_default_height(total_h: f32, chart: bool) -> f32 {
     want.clamp(180.0, max_h)
 }
 
+/// The narrowest a compact table is laid out side by side with another.
+const TABLE_MIN_WIDTH: f32 = 200.0;
 /// Width of the findings menu.
 const FINDINGS_MENU_WIDTH: f32 = 320.0;
 
@@ -307,8 +309,14 @@ fn steady_tables(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let gap = theme::SPACE_LG;
-            for pair in tables.chunks(2) {
-                let w = (ui.available_width() - gap) / 2.0;
+            // Side by side when both fit, else one per row.
+            let per_row = if ui.available_width() < 2.0 * TABLE_MIN_WIDTH + gap {
+                1
+            } else {
+                2
+            };
+            for pair in tables.chunks(per_row) {
+                let w = (ui.available_width() - gap * (per_row - 1) as f32) / per_row as f32;
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for t in pair {
