@@ -179,13 +179,13 @@ pub mod ios {
 /// Colour roles (Carbon's role names, Apple's dark-mode values).
 ///
 /// Surfaces climb in lightness with elevation, as iOS's dark mode does
-/// (§ "Dimensional order" in the spec; [`elevation`](super::elevation) has the stack):
-/// the canvas and the tab pages are the content plane, [`BACKGROUND`] (`systemBackground`);
-/// the docked tool windows, toolbar and status bar sit one level up on [`LAYER_01`]
+/// (§ "Dimensional order" in the spec; [`elevation`] has the stack):
+/// the canvas and the tab pages are the content plane, [`BACKGROUND`](color::BACKGROUND) (`systemBackground`);
+/// the docked tool windows, toolbar and status bar sit one level up on [`LAYER_01`](color::LAYER_01)
 /// (`secondarySystemBackground`); floating canvas controls and modal dialogs on
-/// [`LAYER_02`] (`tertiarySystemBackground`, = the elevated
+/// [`LAYER_02`](color::LAYER_02) (`tertiarySystemBackground`, = the elevated
 /// `secondarySystemBackground` a presented sheet takes); menus, popovers, combo
-/// lists and tooltips on [`LAYER_03`] (the elevated `tertiarySystemBackground`).
+/// lists and tooltips on [`LAYER_03`](color::LAYER_03) (the elevated `tertiarySystemBackground`).
 /// Controls on any of them are translucent fills, so they read the same on each.
 pub mod color {
     use super::{Color32, accent, carbon::*, hex, ios, rgba};
@@ -409,6 +409,13 @@ pub mod font {
                 .extra_letter_spacing(self.letter_spacing)
         }
 
+        /// `text` as a paragraph that may wrap: [`Self::rich`] with Carbon's
+        /// line height, so wrapped help does not set at the face's tighter
+        /// line box (Inter's and SF's are 1.18–1.21 em).
+        pub fn paragraph(&self, text: impl Into<String>) -> RichText {
+            self.rich(text).line_height(Some(self.line_height))
+        }
+
         /// The height of one line of this style in egui (the font's own
         /// ascent − descent + line gap: 1.21 em for the bundled Inter), which
         /// the control heights centre.
@@ -592,6 +599,9 @@ pub mod size {
     /// The number cell of a read-only value (`components::value`): ten
     /// tabular figures at 13 px, so a column of values lines up.
     pub const VALUE_NUMBER_WIDTH: f32 = 96.0;
+    /// The room a value keeps for its unit when the dock is narrow
+    /// (`kJ/(kg·K)` at 13 px).
+    pub const VALUE_UNIT_WIDTH: f32 = 64.0;
     /// Selects and text controls in a form.
     pub const FORM_CONTROL_WIDTH: f32 = 192.0;
     /// Number fields in a form.

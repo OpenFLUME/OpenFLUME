@@ -115,11 +115,11 @@ pub fn form_label_inactive(text: &str) -> RichText {
 }
 /// Help, notes and descriptions (`HELPER`).
 pub fn form_help(text: &str) -> RichText {
-    font::HELPER.rich(text).color(color::TEXT_HELPER)
+    font::HELPER.paragraph(text).color(color::TEXT_HELPER)
 }
 /// Inline error under a control.
 pub fn form_error(text: &str) -> RichText {
-    font::HELPER.rich(text).color(color::TEXT_ERROR)
+    font::HELPER.paragraph(text).color(color::TEXT_ERROR)
 }
 /// Column headers, units and metadata.
 pub fn form_caption(text: &str) -> RichText {

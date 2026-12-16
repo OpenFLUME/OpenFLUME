@@ -566,7 +566,7 @@ fn option_picker(
         let is_current = d.current_option_id.as_deref() == Some(option.id.as_str());
         ui.horizontal_wrapped(|ui| {
             let mut checked = st.option_ids.iter().any(|x| x == &option.id);
-            if ui.checkbox(&mut checked, "").changed() {
+            if crate::ui::components::checkbox(ui, &mut checked, "").changed() {
                 st.touched = true;
                 st.option_ids = toggle_option_id(&st.option_ids, &option.id);
             }

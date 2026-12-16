@@ -207,7 +207,7 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
             });
             ui.end_row();
         });
-        ui.checkbox(&mut st.draft.link_params, "Link parameters to the first instance");
+        crate::ui::components::checkbox(ui, &mut st.draft.link_params, "Link parameters to the first instance");
         ui.label(RichText::new(if st.draft.link_params { "Copies follow instance 1: edit the first segment to retune them all." } else { "Copies are independent literals." }).small().color(theme::TEXT_3));
         match &parsed {
             Ok(args) => {
@@ -282,7 +282,7 @@ pub fn split(ctx: &egui::Context, store: &mut Store, st: &mut SplitDialogState) 
             ui.label("Segments");
             ui.add(TextEdit::singleline(&mut st.draft.segments).desired_width(80.0));
         });
-        ui.checkbox(&mut st.draft.link_params, "Link parameters");
+        crate::ui::components::checkbox(ui, &mut st.draft.link_params, "Link parameters");
         match &parsed {
             Ok(a) => {
                 ui.label(RichText::new(split_summary_text(a.segments, length)).color(theme::TEXT_2));

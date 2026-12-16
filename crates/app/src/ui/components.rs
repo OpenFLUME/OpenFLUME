@@ -1060,13 +1060,19 @@ pub fn value(ui: &mut Ui, text: &str, c: Color32) -> Response {
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
     let p = ui.painter_at(rect);
     let y = rect.center().y;
+    // A missing value ("—") stands where its number would.
+    let number = number.or((text == "—").then_some(text));
     let Some(number) = number else {
         let g = galley(ui, text, &font::BODY);
         p.galley(egui::pos2(rect.left(), y - g.size().y / 2.0), g, c);
         return r;
     };
+    // The same cell on every row of a dock (its width is the dock's), with
+    // room left for a unit on a narrow one.
     let ng = galley(ui, number, &font::BODY);
-    let cell = size::VALUE_NUMBER_WIDTH.min(rect.width()).max(ng.size().x);
+    let cell = size::VALUE_NUMBER_WIDTH
+        .min(rect.width() - size::VALUE_UNIT_WIDTH)
+        .max(ng.size().x);
     let right = rect.left() + cell;
     p.galley(
         egui::pos2(right - ng.size().x, y - ng.size().y / 2.0),

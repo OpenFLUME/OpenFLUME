@@ -782,11 +782,12 @@ fn overflow_menu(
                 for r in compar {
                     let mut on = plot.compare_run_ids.contains(&r.id);
                     let was = on;
-                    let resp = ui
-                        .add_enabled(on || !at_cap, egui::Checkbox::new(&mut on, &r.name))
-                        .on_disabled_hover_text(format!(
-                            "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
-                        ));
+                    let enabled = on || !at_cap;
+                    let resp =
+                        crate::ui::components::checkbox_enabled(ui, &mut on, &r.name, enabled)
+                            .on_disabled_hover_text(format!(
+                                "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
+                            ));
                     if resp.changed() && on != was {
                         commit(store, toggle_compare_run(plot, &r.id), fr);
                     }

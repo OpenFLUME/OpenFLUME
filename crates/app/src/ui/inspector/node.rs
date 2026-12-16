@@ -234,7 +234,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         section(ui, "Trapped gas cushion");
         let cushion = node.gas_cushion.clone();
         let mut enabled = cushion.is_some();
-        if ui.checkbox(&mut enabled, "Entrapped gas").changed() {
+        if crate::ui::components::checkbox(ui, &mut enabled, "Entrapped gas").changed() {
             store.update_node(id, |n| {
                 n.gas_cushion = enabled.then_some(GasCushion {
                     initial_gas_volume: Param::Value(1e-4),
