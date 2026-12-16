@@ -589,6 +589,9 @@ pub mod size {
     /// The label column of the inspector's property sheet (the spec's
     /// 96–128 px: a dock of 240–560 px keeps room for its editors).
     pub const INSPECTOR_LABEL_WIDTH: f32 = 128.0;
+    /// The number cell of a read-only value (`components::value`): ten
+    /// tabular figures at 13 px, so a column of values lines up.
+    pub const VALUE_NUMBER_WIDTH: f32 = 96.0;
     /// Selects and text controls in a form.
     pub const FORM_CONTROL_WIDTH: f32 = 192.0;
     /// Number fields in a form.

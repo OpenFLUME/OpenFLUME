@@ -80,15 +80,11 @@ pub fn show(ui: &mut Ui, store: &Store) {
         let value = v.map_or("—".to_string(), |v| {
             format_channel_value(v, d.quantity, Some(units), sig)
         });
-        // Read-only values in Plex Sans (its figures are tabular).
+        // Read-only values: the number right-aligned in its cell (tabular
+        // figures), the unit after it, so the column lines up.
         let lw = size::INSPECTOR_LABEL_WIDTH.min(ui.available_width() * 0.5);
         c::property_row(ui, quantity, lw, |ui| {
-            c::row(ui, size::CONTROL_XS, |ui| {
-                ui.add(
-                    egui::Label::new(theme::text(&font::BODY, value, color::TEXT_PRIMARY))
-                        .truncate(),
-                );
-            });
+            c::value(ui, &value, color::TEXT_PRIMARY);
         });
     }
 }

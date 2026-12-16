@@ -8,7 +8,7 @@ mod dock;
 mod findings;
 mod history;
 mod plots;
-mod tables;
+pub mod tables;
 pub(crate) mod time_control;
 pub(crate) mod widgets;
 

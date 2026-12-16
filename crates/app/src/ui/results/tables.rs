@@ -53,7 +53,9 @@ pub fn show(
         .show(ui, |ui| {
             egui::Grid::new(("table", &table.name))
                 .striped(true)
-                .num_columns(table.columns.len())
+                // A last, empty column takes the rest of the row, so every
+                // numeric column (the last one too) can right-align.
+                .num_columns(table.columns.len() + 1)
                 .spacing([14.0, 3.0])
                 .show(ui, |ui| {
                     for (ci, c) in table.columns.iter().enumerate() {
@@ -82,16 +84,14 @@ pub fn show(
                             };
                         }
                     }
+                    ui.label("");
                     ui.end_row();
                     for &ri in &order {
                         for (ci, cell) in table.rows[ri].iter().enumerate() {
                             let text = RichText::new(&cell.text).small();
-                            // Numbers in Plex Sans too: its figures are
-                            // tabular, so a right-aligned column lines up
-                            // (the last column would take the rest of the
-                            // row, so it stays left-aligned).
-                            let last = ci + 1 == table.columns.len();
-                            let r = if table.columns[ci].numeric && !last {
+                            // Numbers right-aligned: the figures are tabular
+                            // (`ui::fonts`), so a column lines up.
+                            let r = if table.columns[ci].numeric {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| ui.label(text),
@@ -104,6 +104,7 @@ pub fn show(
                                 r.on_hover_text(t);
                             }
                         }
+                        ui.label("");
                         ui.end_row();
                     }
                 });

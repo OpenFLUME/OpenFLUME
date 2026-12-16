@@ -1048,6 +1048,57 @@ pub fn property_row<R>(
     .inner
 }
 
+/// A read-only value with its unit (`"225.6 kPa"`): the number
+/// right-aligned in a [`size::VALUE_NUMBER_WIDTH`] cell, the unit after it,
+/// so a column of values lines up on the units digit (the figures are
+/// tabular, `ui::fonts`) and the units start at one x.  Text that is not a
+/// number keeps the cell's left edge.
+pub fn value(ui: &mut Ui, text: &str, c: Color32) -> Response {
+    let (number, unit) = split_value(text);
+    let full = vec2(ui.available_width(), size::CONTROL_XS);
+    let (rect, r) = ui.allocate_exact_size(full, Sense::hover());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    let p = ui.painter_at(rect);
+    let y = rect.center().y;
+    let Some(number) = number else {
+        let g = galley(ui, text, &font::BODY);
+        p.galley(egui::pos2(rect.left(), y - g.size().y / 2.0), g, c);
+        return r;
+    };
+    let ng = galley(ui, number, &font::BODY);
+    let cell = size::VALUE_NUMBER_WIDTH.min(rect.width()).max(ng.size().x);
+    let right = rect.left() + cell;
+    p.galley(
+        egui::pos2(right - ng.size().x, y - ng.size().y / 2.0),
+        ng,
+        c,
+    );
+    if !unit.is_empty() {
+        let ug = galley(ui, unit, &font::BODY);
+        p.galley(
+            egui::pos2(right + space::S02, y - ug.size().y / 2.0),
+            ug,
+            color::TEXT_SECONDARY,
+        );
+    }
+    r
+}
+
+/// `"225.6 kPa"` → (`Some("225.6")`, `"kPa"`); `"—"` → (`None`, `""`).
+pub fn split_value(text: &str) -> (Option<&str>, &str) {
+    let (head, tail) = text.split_once(' ').unwrap_or((text, ""));
+    let numeric = head
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '−' | '+' | '.'))
+        && head.chars().any(|c| c.is_ascii_digit());
+    if numeric {
+        (Some(head), tail)
+    } else {
+        (None, "")
+    }
+}
+
 /// A text field (Carbon "text input" at XS): optional label above, an
 /// inset [`color::FIELD`] box with a strong border, an optional unit inside
 /// on the right, and helper or error text below.
