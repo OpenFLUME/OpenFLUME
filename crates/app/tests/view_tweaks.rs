@@ -221,3 +221,250 @@ fn the_global_map_toggle_has_a_map_icon_distinct_from_the_grid() {
         "the grid is untouched"
     );
 }
+
+// ── 4. the colour-range slider ──────────────────────────────────────────
+
+use openflume_app::state::channels::{ChannelEntity, ChannelField};
+use openflume_app::state::color_data::{
+    ColorData, ColorInputs, color_for_value, ramp_end_colors, resolve_color_data,
+};
+
+/// The colour data the canvas paints this frame (the same inputs as
+/// `ui::canvas::show`).
+fn canvas_colors(h: &H) -> ColorData {
+    let store = &h.state().store;
+    let r = store.results();
+    let f = r.color_by.expect("colouring on");
+    resolve_color_data(&ColorInputs {
+        config: store.config(),
+        result: r.result.as_deref(),
+        live_result: r.live_result.as_deref(),
+        running: r.is_running(),
+        color_by: Some(f),
+        time_index: r.time_index,
+        result_stale: store.result_stale(),
+        domain_override: r.color_domain_overrides.get(&f).copied(),
+    })
+}
+
+/// Tank blowdown run, coloured by temperature, the range editor open.
+fn range_editor() -> H {
+    let mut h = ready("tank-blowdown");
+    h.state_mut().set_run_for_tests(true);
+    h.run_steps(6);
+    assert!(h.state().store.results().result.is_some());
+    h.state_mut()
+        .store
+        .choose_color_by(Some(ChannelField::Temperature));
+    h.run_steps(3);
+    h.get_by_label("Colour range").click();
+    h.run_steps(3);
+    h
+}
+
+fn pinned(h: &H) -> Option<(f64, f64)> {
+    h.state()
+        .store
+        .results()
+        .color_domain_overrides
+        .get(&ChannelField::Temperature)
+        .copied()
+}
+
+fn drag_x(h: &mut H, from: egui::Pos2, dx: f32) {
+    let to = from + egui::vec2(dx, 0.0);
+    h.hover_at(from);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    for i in 1..=8 {
+        h.hover_at(from + (to - from) * (i as f32 / 8.0));
+        h.step();
+    }
+    h.event(egui::Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+}
+
+#[test]
+fn dragging_the_knobs_pins_a_range_within_the_data_range() {
+    let mut h = range_editor();
+    let natural = canvas_colors(&h).natural_domain;
+    assert_eq!(pinned(&h), None, "auto until touched");
+    assert!(
+        h.query_by_label("auto").is_none(),
+        "no auto link while auto"
+    );
+    let min = h.get_by_label("Scale minimum").rect();
+    let max = h.get_by_label("Scale maximum").rect();
+    let track = max.center().x - min.center().x;
+    drag_x(&mut h, min.center(), track * 0.25);
+    let (lo, hi) = pinned(&h).expect("the drag pinned a range");
+    assert!(lo > natural.0 && lo < natural.1, "{lo} inside {natural:?}");
+    let expect = natural.0 + 0.25 * (natural.1 - natural.0);
+    assert!(
+        (lo - expect).abs() < 0.05 * (natural.1 - natural.0),
+        "{lo} vs {expect}: the knob is relative to the data range"
+    );
+    assert_eq!(hi, natural.1, "the other end stays");
+    let max = h.get_by_label("Scale maximum").rect();
+    drag_x(&mut h, max.center(), -track * 0.25);
+    let (lo2, hi2) = pinned(&h).unwrap();
+    assert_eq!(lo2, lo);
+    assert!(hi2 < natural.1);
+    assert_eq!(canvas_colors(&h).domain, (lo2, hi2), "the canvas uses it");
+    h.get_by_label("auto");
+}
+
+#[test]
+fn the_minimum_knob_cannot_pass_the_maximum() {
+    let mut h = range_editor();
+    let min = h.get_by_label("Scale minimum").rect();
+    let max = h.get_by_label("Scale maximum").rect();
+    drag_x(
+        &mut h,
+        min.center(),
+        (max.center().x - min.center().x) * 1.5,
+    );
+    let (lo, hi) = pinned(&h).unwrap();
+    assert!(lo < hi, "{lo} < {hi}");
+    // parked against the maximum, at the 2 % minimum gap of moveSliderEdge
+    let gap = hi - lo;
+    let span = canvas_colors(&h).natural_domain;
+    assert!(
+        gap > 0.0 && gap <= 0.021 * (span.1 - span.0) + 1e-9,
+        "{gap}"
+    );
+    // and the maximum cannot pass the minimum
+    let max = h.get_by_label("Scale maximum").rect();
+    drag_x(&mut h, max.center(), -2000.0);
+    let (lo2, hi2) = pinned(&h).unwrap();
+    assert!(lo2 < hi2);
+}
+
+fn type_bound(h: &mut H, label: &str, text: &str) {
+    h.get_by_label(label).click();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_by_label(label).type_text(text);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+}
+
+#[test]
+fn typing_a_bound_pins_it_and_invalid_input_is_rejected() {
+    let mut h = range_editor();
+    let natural = canvas_colors(&h).natural_domain;
+    type_bound(&mut h, "Temperature scale minimum (K)", "250");
+    assert_eq!(pinned(&h), Some((250.0, natural.1)));
+    // not a number: rejected, the field shows the range again
+    type_bound(&mut h, "Temperature scale maximum (K)", "warm");
+    assert_eq!(pinned(&h), Some((250.0, natural.1)));
+    // a maximum below the minimum would invert the ramp: rejected
+    type_bound(&mut h, "Temperature scale maximum (K)", "240");
+    assert_eq!(pinned(&h), Some((250.0, natural.1)));
+    // equal ends would collapse it: rejected
+    type_bound(&mut h, "Temperature scale maximum (K)", "250");
+    assert_eq!(pinned(&h), Some((250.0, natural.1)));
+    // beyond the data range is allowed when typed (the knob parks at the end)
+    type_bound(&mut h, "Temperature scale maximum (K)", "350");
+    assert_eq!(pinned(&h), Some((250.0, 350.0)));
+    assert_eq!(canvas_colors(&h).domain, (250.0, 350.0));
+}
+
+#[test]
+fn typed_bounds_are_in_display_units() {
+    let mut h = range_editor();
+    h.state_mut()
+        .store
+        .set_unit_preference(openflume_app::state::units::QuantityKind::Temperature, "C");
+    h.run_steps(3);
+    type_bound(&mut h, "Temperature scale minimum (°C)", "-20");
+    let (lo, _) = pinned(&h).expect("pinned");
+    assert!((lo - 253.15).abs() < 1e-9, "stored in SI: {lo}");
+}
+
+#[test]
+fn auto_resets_to_the_data_range() {
+    let mut h = range_editor();
+    h.state_mut()
+        .store
+        .set_color_domain_override(Some(ChannelField::Temperature), Some((250.0, 260.0)));
+    h.run_steps(3);
+    h.get_by_label("auto").click();
+    h.run_steps(3);
+    assert_eq!(pinned(&h), None);
+    let cd = canvas_colors(&h);
+    assert_eq!(cd.domain, cd.natural_domain);
+    assert!(h.query_by_label("auto").is_none());
+}
+
+#[test]
+fn a_pinned_range_survives_time_scrubbing_and_auto_follows_the_step() {
+    let mut h = range_editor();
+    let last = canvas_colors(&h);
+    // auto: the range follows the displayed time step (TypeScript: the
+    // natural domain is the data at that step, not the whole history)
+    h.state_mut().store.set_time_index(Some(0));
+    h.run_steps(3);
+    let first = canvas_colors(&h);
+    assert_ne!(first.natural_domain, last.natural_domain);
+    assert_eq!(first.domain, first.natural_domain);
+    // pinned: the same range at every step
+    h.state_mut()
+        .store
+        .set_color_domain_override(Some(ChannelField::Temperature), Some((250.0, 280.0)));
+    for i in [0, 100, 250, 400] {
+        h.state_mut().store.set_time_index(Some(i));
+        h.run_steps(2);
+        let cd = canvas_colors(&h);
+        assert_eq!(cd.domain, (250.0, 280.0), "step {i}");
+        assert!(cd.domain_is_override);
+    }
+    // per quantity: pressure keeps its own (auto) range
+    h.state_mut()
+        .store
+        .choose_color_by(Some(ChannelField::Pressure));
+    h.run_steps(2);
+    let p = canvas_colors(&h);
+    assert_eq!(p.domain, p.natural_domain);
+    h.state_mut()
+        .store
+        .choose_color_by(Some(ChannelField::Temperature));
+    h.run_steps(2);
+    assert_eq!(canvas_colors(&h).domain, (250.0, 280.0));
+}
+
+#[test]
+fn an_element_outside_the_pinned_range_takes_the_end_colour() {
+    let mut h = range_editor();
+    let cd = canvas_colors(&h);
+    let tank = cd.value_of(ChannelEntity::Node, "tank").expect("tank T");
+    let ambient = cd
+        .value_of(ChannelEntity::Node, "ambient")
+        .expect("ambient T");
+    // pin a range strictly between the two
+    let (lo, hi) = (tank.min(ambient) + 1.0, tank.max(ambient) - 1.0);
+    h.state_mut()
+        .store
+        .set_color_domain_override(Some(ChannelField::Temperature), Some((lo, hi)));
+    h.run_steps(2);
+    let cd = canvas_colors(&h);
+    let (cold, hot) = ramp_end_colors(false);
+    let paint = |v: f64| color_for_value(Some(v), cd.domain, cd.signed);
+    assert_eq!(
+        paint(tank.min(ambient)),
+        cold,
+        "below the minimum: blue end"
+    );
+    assert_eq!(paint(tank.max(ambient)), hot, "above the maximum: red end");
+}

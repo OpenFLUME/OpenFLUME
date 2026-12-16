@@ -147,5 +147,13 @@ fn ux_view_tweaks() {
         .choose_color_by(Some(ChannelField::Temperature));
     h.run_steps(3);
     h.get_by_label("Colour range").click();
+    shot(&mut h, &dir, "tweaks-range-slider-auto");
+    // a pinned sub-range part-way through the run
+    let natural = h.state().store.results().result.is_some();
+    assert!(natural);
+    h.state_mut().store.set_time_index(Some(250));
+    h.state_mut()
+        .store
+        .set_color_domain_override(Some(ChannelField::Temperature), Some((255.0, 290.0)));
     shot(&mut h, &dir, "tweaks-range-slider");
 }

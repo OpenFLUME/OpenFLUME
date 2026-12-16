@@ -2724,8 +2724,21 @@ branches; **Heat rate**, **Heat flux**, **Heat transfer coeff** and **Wetted
 fraction** for conductors) and **None**. Pressure and temperature colour the
 nodes, mass flow and ΔP the branches; elements a quantity does not apply to are
 muted. The legend sits inline beside the chips (minimum, the blue-to-red
-colormap, maximum and unit); its **⇔** toggle shows the range sliders that pin
-the legend's minimum and maximum. The legend always stays in the header, never
+colormap, maximum and unit). Its **⇔** toggle, or a click on the colormap,
+opens the **colour range**: the quantity and unit (for example
+**TEMPERATURE (K)**), one bar spanning the whole range of the values on the
+diagram at the displayed time, with two knobs that set the minimum and
+maximum of the colormap within it (drag them, or focus one and use the arrow
+keys; they cannot cross), and below it the minimum, the midpoint and the
+maximum, in your display units. Type a minimum or maximum to pin it exactly
+(it may lie outside the data); a value that is not a number, or that would
+put the minimum at or above the maximum, is rejected. Values outside the
+pinned range are painted in the end colour (blue below, red above), and the
+bar shows those parts in the end colours too. The pinned range belongs to
+the quantity: it stays while you scrub through time and across runs for the
+rest of the session, and the header readout turns blue while it is pinned.
+**auto** (shown while a range is pinned) returns to the automatic range,
+which follows the data at each time step. The legend always stays in the header, never
 over the diagram: on a narrower canvas the gradient shortens, **More** shrinks
 to **+**, the chips fold into one **Colour** picker, and when even that does not
 fit beside Fluid and Mode the colour controls take a second header row.

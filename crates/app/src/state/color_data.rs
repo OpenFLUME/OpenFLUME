@@ -250,6 +250,53 @@ pub fn move_slider_edge(domain: (f64, f64), edge_is_min: bool, value: f64) -> (f
     }
 }
 
+/// Where `value` sits along a slider track spanning `bounds`, 0..1 (clamped;
+/// a collapsed track puts everything at its left end).
+pub fn slider_fraction(bounds: (f64, f64), value: f64) -> f64 {
+    let (lo, hi) = bounds;
+    let denom = if hi - lo == 0.0 { 1.0 } else { hi - lo };
+    ((value - lo) / denom).clamp(0.0, 1.0)
+}
+
+/// One arrow-key step of a legend knob: 2 % of the track (`bounds`), clamped
+/// against the other knob like a drag (`nudge` in `FlowCanvas.tsx`).
+pub fn nudge_slider_edge(
+    domain: (f64, f64),
+    bounds: (f64, f64),
+    edge_is_min: bool,
+    direction: f64,
+) -> (f64, f64) {
+    let step = (bounds.1 - bounds.0).max(1e-9) * 0.02;
+    let edge = if edge_is_min { domain.0 } else { domain.1 };
+    move_slider_edge(domain, edge_is_min, edge + direction.signum() * step)
+}
+
+/// A typed legend bound (SI): the new domain, or `None` when the value is not
+/// a finite number or the range would invert or collapse.  Unlike a drag,
+/// typing never clamps: the edit is rejected (`commitBound` in
+/// `FlowCanvas.tsx`).
+pub fn commit_legend_bound(domain: (f64, f64), edge_is_min: bool, si: f64) -> Option<(f64, f64)> {
+    if !si.is_finite() {
+        return None;
+    }
+    let next = if edge_is_min {
+        (si, domain.1)
+    } else {
+        (domain.0, si)
+    };
+    (next.0 < next.1).then_some(next)
+}
+
+/// The legend ramp at fraction `t` (0..1) of its gradient: the colours
+/// [`ramp_gradient_stops`] lists, interpolated.
+pub fn ramp_color_at(signed: bool, t: f64) -> Rgb {
+    if signed {
+        lerp_stops(&[SIGNED_LO, SIGNED_MID, SIGNED_HI], t)
+    } else {
+        lerp_stops(&UNSIGNED_STOPS, t)
+    }
+}
+
 /// The stops of the legend gradient: `(fraction, colour)`, matching
 /// [`color_for_value`].
 pub fn ramp_gradient_stops(signed: bool) -> Vec<(f64, Rgb)> {

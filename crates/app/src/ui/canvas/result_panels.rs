@@ -1,5 +1,5 @@
 //! Result overlays of the canvas: the colour quantity chips with the inline
-//! legend and its range sliders (§2.11).  The time control (§2.12) lives in the
+//! legend and its colour-range editor (§2.11).  The time control (§2.12) lives in the
 //! results dock (`ui::results::time_control`), and the inspect panel of §2.13
 //! became the inspector's Results section.  All state lives in the store
 //! (`results()`).
@@ -8,12 +8,14 @@ use egui::{Area, Color32, Frame, Id, Order, Rect, RichText, Ui, vec2};
 
 use crate::state::channels::ChannelField;
 use crate::state::color_data::{
-    ColorData, DataMode, color_by_groups, color_for_value, move_slider_edge, primary_color_fields,
-    ramp_gradient_stops,
+    ColorData, DataMode, color_by_groups, commit_legend_bound, move_slider_edge, nudge_slider_edge,
+    primary_color_fields, ramp_color_at, ramp_end_colors, slider_fraction,
+    slider_value_from_fraction,
 };
 use crate::state::format::{format_sig, resolve_scale};
 use crate::state::store::Store;
-use crate::ui::icons::{Icon, icon_text_button, icon_toggle, relabel};
+use crate::state::units::convert_to_si;
+use crate::ui::icons::{Icon, icon_toggle, relabel};
 use crate::ui::theme;
 
 fn rgb(c: crate::state::color_data::Rgb) -> Color32 {
@@ -130,7 +132,7 @@ fn fit(row1: f32, row2: f32, chips_w: f32, legend_w: Option<(f32, f32)>) -> Head
 /// The colour controls of the canvas header: the chips Pressure ·
 /// Temperature · Mass flow · ΔP (+ Quality for a two-phase result) and
 /// More ▾ for every other quantity (and None), with the legend inline and its
-/// range sliders behind ⇔.  When the header's first row is too short they
+/// range editor behind ⇔.  When the header's first row is too short they
 /// compress (a shorter gradient, an abbreviated More, one picker) and then
 /// move to a second header row: the legend never floats over the canvas.  A
 /// click is the user's choice, which Run then keeps for the session.
@@ -227,7 +229,7 @@ pub fn color_panel(
         child.add_space(6.0);
         legend_row(&mut child, store, cd, bar, &mut show_ranges);
     }
-    // The range sliders are a popover the user opened with ⇔.
+    // The range editor is a popover the user opened with ⇔.
     if show_ranges && let Some(cd) = color {
         Area::new(Id::new(("canvas-colour-legend", group_tab)))
             .order(Order::Foreground)
@@ -378,8 +380,9 @@ fn compact_picker(
 }
 
 /// The inline legend: min, the gradient bar (`bar` px), max, unit, and the
-/// ⇔ toggle of the range sliders; before a run an "initial" tag says the
-/// colours are the initial values.
+/// ⇔ toggle of the range editor (a click on the bar opens it too); before a
+/// run an "initial" tag says the colours are the initial values.  A pinned
+/// range shows its readout in the accent colour.
 fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges: &mut bool) {
     if !cd.has_data {
         return;
@@ -391,14 +394,27 @@ fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges:
         ui.label(RichText::new(tag).small().color(theme::WARN))
             .on_hover_text("Showing initial values; run the model to colour by results.");
     }
+    let readout = if cd.domain_is_override {
+        theme::ACCENT_HOVER
+    } else {
+        theme::TEXT_1
+    };
     let lo = texts.next().unwrap_or_default();
     let hi = texts.next().unwrap_or_default();
-    ui.label(RichText::new(lo).small());
-    let rect = ui
-        .allocate_exact_size(vec2(bar, 10.0), egui::Sense::hover())
-        .0;
-    gradient(ui, cd, rect);
-    ui.label(RichText::new(hi).small());
+    ui.label(RichText::new(lo).small().color(readout));
+    let (rect, bar_r) = ui.allocate_exact_size(vec2(bar, 10.0), egui::Sense::click());
+    paint_ramp(ui, cd.signed, rect);
+    if bar_r
+        .on_hover_text(if cd.domain_is_override {
+            "Colour range pinned: click to edit"
+        } else {
+            "Colour range: click to pin a minimum and maximum"
+        })
+        .clicked()
+    {
+        *show_ranges = !*show_ranges;
+    }
+    ui.label(RichText::new(hi).small().color(readout));
     if let Some(unit) = texts.next() {
         ui.label(RichText::new(unit).small().color(theme::TEXT_3));
     }
@@ -414,65 +430,240 @@ fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges:
     }
 }
 
-/// The legend's gradient bar in `rect`.
-fn gradient(ui: &Ui, cd: &ColorData, rect: Rect) {
-    let stops = ramp_gradient_stops(cd.signed);
+/// The whole ramp stretched over `rect`.
+fn paint_ramp(ui: &Ui, signed: bool, rect: Rect) {
     let n = 48;
     for i in 0..n {
-        let t = i as f32 / n as f32;
-        let x0 = rect.left() + rect.width() * t;
+        let x0 = rect.left() + rect.width() * i as f32 / n as f32;
         let x1 = rect.left() + rect.width() * (i + 1) as f32 / n as f32;
-        // Colour of the ramp at fraction t, found from the stops.
-        let tt = (i as f64 + 0.5) / f64::from(n);
-        let value = cd.domain.0 + tt * (cd.domain.1 - cd.domain.0);
-        let color = if cd.signed {
-            // The diverging ramp is symmetric about 0; sample the gradient stops directly.
-            let m = cd.domain.0.abs().max(cd.domain.1.abs());
-            let v = if m == 0.0 { 0.0 } else { (tt * 2.0 - 1.0) * m };
-            rgb(color_for_value(Some(v), cd.domain, true))
-        } else {
-            rgb(color_for_value(Some(value), cd.domain, false))
-        };
+        let t = (f64::from(i) + 0.5) / f64::from(n);
         ui.painter().rect_filled(
             Rect::from_min_max(
                 egui::pos2(x0, rect.top()),
                 egui::pos2(x1 + 0.5, rect.bottom()),
             ),
             0.0,
-            color,
+            rgb(ramp_color_at(signed, t)),
         );
     }
-    let _ = stops;
 }
 
-/// Range sliders: pin a sub-range of the natural domain.
+/// Width of the range editor's track.
+const RANGE_TRACK_W: f32 = 210.0;
+
+/// The range editor (port of `ColorLegend` / `LegendRangeSlider` in
+/// `FlowCanvas.tsx`): the title with its unit and an "auto" link while a
+/// range is pinned; one track spanning the whole range of the data now (the
+/// natural domain at the displayed time step) with two knobs, the ramp
+/// between them and its end colours outside them (what values out there are
+/// painted); and the minimum, midpoint and maximum below, the ends editable.
+/// The pinned range is SI, per quantity, for the session: it survives time
+/// scrubbing and new runs until "auto" clears it.
 fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
-    let (lo, hi) = cd.natural_domain;
-    if hi > lo {
-        let mut dom = cd.domain;
-        let mut changed = false;
-        for (is_min, name) in [(true, "Scale minimum"), (false, "Scale maximum")] {
-            let mut v = if is_min { dom.0 } else { dom.1 };
-            let r = ui.add(
-                egui::Slider::new(&mut v, lo..=hi)
-                    .show_value(false)
-                    .text(RichText::new(if is_min { "min" } else { "max" }).small()),
-            );
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, name));
-            if r.changed() {
-                dom = move_slider_edge(dom, is_min, v);
-                changed = true;
+    let field = store.results().color_by;
+    let units = &store.prefs.units;
+    let unit_id = units.get(cd.unit_kind).to_string();
+    let scale = resolve_scale(&[cd.domain.0, cd.domain.1], cd.unit_kind, Some(&unit_id));
+    let title = if cd.label.is_empty() {
+        format!("{:?}", cd.unit_kind)
+    } else {
+        cd.label.clone()
+    };
+    let unit = scale.unit_label();
+    let mut next: Option<Option<(f64, f64)>> = None;
+    ui.set_width(RANGE_TRACK_W);
+    ui.horizontal(|ui| {
+        let head = if unit == "-" {
+            title.to_uppercase()
+        } else {
+            format!("{} ({unit})", title.to_uppercase())
+        };
+        ui.label(RichText::new(head).small().strong().color(theme::TEXT_2));
+        if cd.domain_is_override {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let r = ui.link(RichText::new("auto").small());
+                relabel(&r, egui::WidgetType::Link, "auto", None);
+                if r.on_hover_text("Reset to automatic range").clicked() {
+                    next = Some(None);
+                }
+            });
+        }
+    });
+    if let Some(dom) = range_track(ui, cd) {
+        next = Some(Some(dom));
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let bound = |ui: &mut Ui, is_min: bool| {
+            let si = if is_min { cd.domain.0 } else { cd.domain.1 };
+            let edge = if is_min { "minimum" } else { "maximum" };
+            let id = ui.id().with(("legend-bound", is_min));
+            let label = if unit == "-" {
+                format!("{title} scale {edge}")
+            } else {
+                format!("{title} scale {edge} ({unit})")
+            };
+            let typed = bound_field(ui, id, &format_sig(scale.convert(si), 3), &label);
+            typed.and_then(|t| {
+                let v: f64 = t.trim().parse().ok()?;
+                commit_legend_bound(cd.domain, is_min, convert_to_si(cd.unit_kind, v, &unit_id))
+            })
+        };
+        let lo = bound(ui, true);
+        let mid = (cd.domain.0 + cd.domain.1) / 2.0;
+        let mid_w = RANGE_TRACK_W - 2.0 * BOUND_W - 2.0 * 4.0 - 2.0 * ui.spacing().button_padding.x;
+        ui.add_sized(
+            vec2(mid_w.max(20.0), 18.0),
+            egui::Label::new(
+                RichText::new(format_sig(scale.convert(mid), 3))
+                    .small()
+                    .color(theme::TEXT_2),
+            ),
+        )
+        .on_hover_text("Midpoint of the colour range");
+        let hi = bound(ui, false);
+        if let Some(d) = lo.or(hi) {
+            next = Some(Some(d));
+        }
+    });
+    if let Some(n) = next {
+        store.set_color_domain_override(field, n);
+    }
+}
+
+/// One editable end of the range, in display units: commits on Enter or
+/// focus loss when the text was edited, reverts on Escape (the contract of
+/// `LegendBoundInput`).  Returns the committed text.
+fn bound_field(ui: &mut Ui, id: Id, model: &str, label: &str) -> Option<String> {
+    let buf_id = id.with("buf");
+    let mut buf: String = ui
+        .data_mut(|d| d.get_temp(buf_id))
+        .unwrap_or_else(|| model.to_string());
+    if !ui.memory(|m| m.has_focus(id)) {
+        buf = model.to_string();
+    }
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut buf)
+            .id(id)
+            .desired_width(BOUND_W)
+            .horizontal_align(egui::Align::Center)
+            .font(egui::TextStyle::Small),
+    );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label));
+    let mut out = None;
+    if resp.has_focus() && escape {
+        buf = model.to_string();
+        resp.surrender_focus();
+    } else if resp.lost_focus() && buf != model {
+        out = Some(buf.clone());
+        buf = model.to_string();
+    }
+    ui.data_mut(|d| d.insert_temp(buf_id, buf));
+    resp.on_hover_text(label);
+    out
+}
+
+/// Width of a range end field.
+const BOUND_W: f32 = 58.0;
+
+/// The two-knob track.  Returns the new domain while a knob is dragged or
+/// nudged with the arrow keys.
+fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
+    let natural = cd.natural_domain;
+    let (rect, _) = ui.allocate_exact_size(vec2(RANGE_TRACK_W, 20.0), egui::Sense::hover());
+    let track = Rect::from_min_max(
+        egui::pos2(rect.left() + 7.0, rect.center().y - 4.0),
+        egui::pos2(rect.right() - 7.0, rect.center().y + 4.0),
+    );
+    let x_of = |v: f64| track.left() + track.width() * slider_fraction(natural, v) as f32;
+    let (x_min, x_max) = (x_of(cd.domain.0), x_of(cd.domain.1));
+    // Outside the knobs every value is pegged to an end colour: paint it so.
+    let (lo_c, hi_c) = ramp_end_colors(cd.signed);
+    let painter = ui.painter();
+    painter.rect_filled(
+        Rect::from_min_max(track.min, egui::pos2(x_min, track.bottom())),
+        0.0,
+        rgb(lo_c),
+    );
+    painter.rect_filled(
+        Rect::from_min_max(egui::pos2(x_max, track.top()), track.max),
+        0.0,
+        rgb(hi_c),
+    );
+    if x_max > x_min {
+        paint_ramp(
+            ui,
+            cd.signed,
+            Rect::from_min_max(
+                egui::pos2(x_min, track.top()),
+                egui::pos2(x_max, track.bottom()),
+            ),
+        );
+    }
+    ui.painter().rect_stroke(
+        track,
+        2.0,
+        theme::stroke(1.0, theme::LINE_1),
+        egui::StrokeKind::Outside,
+    );
+    // Two knobs that can meet: the one with room to move away is on top
+    // (registered last), so a pair parked at either end can still be parted.
+    let order: [bool; 2] = if slider_fraction(natural, cd.domain.0) > 0.5 {
+        [false, true]
+    } else {
+        [true, false]
+    };
+    let mut out = None;
+    for is_min in order {
+        let x = if is_min { x_min } else { x_max };
+        let id = ui.id().with(("legend-knob", is_min));
+        let knob = Rect::from_center_size(egui::pos2(x, rect.center().y), vec2(14.0, 20.0));
+        let r = ui.interact(knob, id, egui::Sense::click_and_drag());
+        let value = if is_min { cd.domain.0 } else { cd.domain.1 };
+        let name = if is_min {
+            "Scale minimum"
+        } else {
+            "Scale maximum"
+        };
+        r.widget_info(|| egui::WidgetInfo::slider(true, value, name));
+        if r.hovered() || r.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if r.dragged()
+            && let Some(p) = r.interact_pointer_pos()
+        {
+            let frac = if track.width() > 0.0 {
+                f64::from((p.x - track.left()) / track.width())
+            } else {
+                0.0
+            };
+            let v = slider_value_from_fraction(natural, frac);
+            out = Some(move_slider_edge(cd.domain, is_min, v));
+        }
+        if r.has_focus() {
+            let dir = ui.input_mut(|i| {
+                let up = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+                let down = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+                f64::from(i8::from(up) - i8::from(down))
+            });
+            if dir != 0.0 {
+                out = Some(nudge_slider_edge(cd.domain, natural, is_min, dir));
             }
         }
-        if changed {
-            let field = store.results().color_by;
-            store.set_color_domain_override(field, Some(dom));
-        }
-        if cd.domain_is_override
-            && icon_text_button(ui, Icon::Refresh, "Reset to automatic range").clicked()
-        {
-            let field = store.results().color_by;
-            store.set_color_domain_override(field, None);
-        }
+        let active = r.dragged() || r.has_focus();
+        ui.painter().circle(
+            knob.center(),
+            6.0,
+            theme::TEXT_1,
+            theme::stroke(
+                if active { 2.0 } else { 1.5 },
+                if active { theme::ACCENT } else { theme::BG_2 },
+            ),
+        );
+        r.on_hover_text(format!("{name}: drag, or focus and use the arrow keys"));
     }
+    out
 }
