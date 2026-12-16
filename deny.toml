@@ -1,0 +1,53 @@
+# cargo-deny policy (https://embarkstudios.github.io/cargo-deny/), run by the
+# `deny` job of .github/workflows/ci.yml.
+#
+# The workspace is MIT; every dependency must carry a permissive licence or
+# MPL-2.0 (file-level copyleft, never modified here). The CoolProp-derived code
+# in crates/heos is MIT too (crates/heos/LICENSE-CoolProp), so it needs no entry.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# Unmaintained-crate notices are limited to the workspace members' direct
+# dependencies: the ones transitively pulled in by egui (paste, ttf-parser,
+# zvariant, ...) are not ours to replace. Vulnerabilities are checked for the
+# whole tree.
+unmaintained = "workspace"
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    # The default fonts bundled in egui's `epaint_default_fonts`.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+
+[bans]
+# The GUI stack (winit, wgpu, accesskit, zbus) pulls in several versions of
+# many small crates; a duplicate is worth knowing about, not blocking.
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between workspace crates carry a version, and the
+# validation crate is dev-only: `allow-wildcard-paths` keeps both quiet.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
