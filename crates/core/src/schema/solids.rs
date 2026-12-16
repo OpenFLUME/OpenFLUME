@@ -185,6 +185,24 @@ pub enum SolidKind {
     Ambient,
 }
 
+impl SolidKind {
+    /// Every solid-node kind, in schema order.
+    pub const ALL: [SolidKind; 2] = [SolidKind::Solid, SolidKind::Ambient];
+
+    /// The persisted `type` string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SolidKind::Solid => "solid",
+            SolidKind::Ambient => "ambient",
+        }
+    }
+
+    /// The kind with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<SolidKind> {
+        SolidKind::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SolidNode {

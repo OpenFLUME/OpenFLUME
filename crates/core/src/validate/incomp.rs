@@ -18,12 +18,10 @@ use crate::fluid_assignment::{each_fluid_spec, resolve_fluid_spec};
 use crate::fluids::incompressible::{
     INCOMP_CONCENTRATION_PARAM, INCOMP_NAME_PARAM, INCOMP_PARAMS, basis_label, suggest_incomp_names,
 };
-use crate::fluids::{FluidError, IncompCoolant};
+use crate::fluids::{FluidError, IncompConcentration, IncompCoolant, IncompParams};
 use crate::js_compat::js_number_to_string;
 use crate::model_advisor::{ReadinessTarget, ReadinessTargetKind, TransportWarning};
-use crate::schema::{
-    FluidModelKind, FluidNode, FluidParamValue, FluidSpec, NetworkConfig, OptParamExt, Pair,
-};
+use crate::schema::{FluidModelKind, FluidNode, FluidSpec, NetworkConfig, OptParamExt, Pair};
 
 /// Margin above the freezing point inside which a node state draws a
 /// warning \[K\].  2 K is the usual design margin on a glycol freeze point
@@ -63,8 +61,9 @@ pub fn incomp_spec_errors(spec: &FluidSpec, named: Option<&str>) -> Vec<String> 
             ));
         }
     }
-    let name = match params.and_then(|p| p.get(INCOMP_NAME_PARAM)) {
-        Some(FluidParamValue::Text(s)) if !s.is_empty() => s.as_str(),
+    let read = IncompParams::read(params);
+    let name = match read.name {
+        Some(s) if !s.is_empty() => s,
         _ => {
             errors.push(format!(
                 "{label}: incompCoolant requires params.{INCOMP_NAME_PARAM} (a CoolProp INCOMP name such as \"MEG\" or \"T66\")"
@@ -72,10 +71,10 @@ pub fn incomp_spec_errors(spec: &FluidSpec, named: Option<&str>) -> Vec<String> 
             return errors;
         }
     };
-    let x = match params.and_then(|p| p.get(INCOMP_CONCENTRATION_PARAM)) {
-        None => None,
-        Some(FluidParamValue::Number(x)) => Some(*x),
-        Some(FluidParamValue::Text(s)) => {
+    let x = match read.concentration {
+        IncompConcentration::Absent => None,
+        IncompConcentration::Fraction(x) => Some(x),
+        IncompConcentration::Text(s) => {
             errors.push(format!(
                 "{label}: params.{INCOMP_CONCENTRATION_PARAM} must be a number (a fraction, 0.4 for 40 %), got {}",
                 json_string(s)

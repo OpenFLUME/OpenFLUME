@@ -97,6 +97,24 @@ pub enum NodeKind {
     Boundary,
 }
 
+impl NodeKind {
+    /// Every node kind, in schema order.
+    pub const ALL: [NodeKind; 2] = [NodeKind::Internal, NodeKind::Boundary];
+
+    /// The persisted `type` string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NodeKind::Internal => "internal",
+            NodeKind::Boundary => "boundary",
+        }
+    }
+
+    /// The kind with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<NodeKind> {
+        NodeKind::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+}
+
 /// Gas cushion of an internal node (polytropic).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

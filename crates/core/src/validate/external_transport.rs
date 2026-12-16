@@ -19,14 +19,14 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::fluid_assignment::resolve_fluid_spec;
+use crate::fluids::RealFluidParams;
 use crate::schema::{
-    ConductorType, CorrelationModel, FluidModelKind, FluidNode, FluidParamValue,
-    ResolvedNetworkConfig,
+    ConductorType, CorrelationModel, FluidModelKind, FluidNode, ResolvedNetworkConfig,
 };
 use crate::usercode::expression::{ExprNode, parse_expression};
 
 /// Value of `fluid.params.transport` that declares user-supplied transport.
-pub const EXTERNAL_TRANSPORT: &str = "external";
+pub use crate::fluids::EXTERNAL_TRANSPORT;
 
 /// Branch component types whose closures depend on density and flow only,
 /// never on viscosity (checked against `components`).  Everything else is
@@ -83,10 +83,7 @@ pub fn validate_external_transport(config: &ResolvedNetworkConfig) -> Vec<String
     let is_external = |node: &FluidNode| {
         let spec = resolve_fluid_spec(config, node);
         spec.model == FluidModelKind::RealFluid
-            && matches!(
-                spec.params.as_ref().and_then(|p| p.get("transport")),
-                Some(FluidParamValue::Text(t)) if t == EXTERNAL_TRANSPORT
-            )
+            && RealFluidParams::read(spec.params.as_ref()).declares_external_transport()
     };
     if !config.nodes.iter().any(is_external) {
         return Vec::new();

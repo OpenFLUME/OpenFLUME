@@ -9,7 +9,9 @@ use crate::fluids::{
     FLUID_CATALOGUE_COUNT, SUPPORTED_REAL_FLUIDS, canonicalize_fluid_name,
     fluid_has_conductivity_model, fluid_has_viscosity_model,
 };
-use crate::fluids::{PropertyBackend, get_fluid_catalogue_entry, is_curated_real_fluid};
+use crate::fluids::{
+    PropertyBackend, RealFluidParams, get_fluid_catalogue_entry, is_curated_real_fluid,
+};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, FluidParamValue, FluidSpec, ResolvedNetworkConfig};
 
@@ -28,9 +30,9 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     if spec.model != FluidModelKind::RealFluid {
         return errors;
     }
-    let params = spec.params.as_ref();
-    let fluid_name = match params.and_then(|p| p.get("fluidName")) {
-        Some(FluidParamValue::Text(s)) if !s.is_empty() => s.as_str(),
+    let real = RealFluidParams::read(spec.params.as_ref());
+    let fluid_name = match real.name_text() {
+        Some(s) if !s.is_empty() => s,
         _ => {
             errors.push(if named.is_none() {
                 "Real fluid model requires fluid.params.fluidName".to_string()
@@ -47,8 +49,8 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     } else {
         format!("{label}: real fluid \"{shown}\"")
     };
-    let transport = params.and_then(|p| p.get("transport"));
-    let external = matches!(transport, Some(FluidParamValue::Text(t)) if t == EXTERNAL_TRANSPORT);
+    let transport = real.transport;
+    let external = real.declares_external_transport();
     match canonical {
         None => {
             let who = if named.is_none() {
@@ -95,7 +97,7 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
             "{label}: params.transport must be \"{EXTERNAL_TRANSPORT}\" when present, got {got}"
         ));
     }
-    if let Err(e) = PropertyBackend::from_params(params) {
+    if let Err(e) = &real.backend {
         errors.push(format!("{label}: params.{}: {e}", PropertyBackend::PARAM));
     }
     errors

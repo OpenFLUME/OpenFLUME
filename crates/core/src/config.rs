@@ -46,7 +46,9 @@ use crate::formula_fields::{
     BINDABLE_CORRELATION_FIELDS, BINDABLE_NODE_FIELDS, BINDABLE_SOLID_FIELDS,
 };
 pub use crate::schema::SUPPORTED_CONFIG_VERSION;
-use crate::schema::{Axis, ComponentKind, ConductorKind, NetworkConfig};
+use crate::schema::{
+    Axis, ComponentKind, ConductorKind, FluidModelKind, NetworkConfig, NodeKind, SolidKind,
+};
 use crate::text::js::{js_string, js_stringify};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -361,12 +363,17 @@ fn migrate_legacy_orifice_compressible(branch: &mut Map<String, Value>) {
     }
 }
 
+/// `"a" or "b"`: the accepted names of a two-valued enum, for decode errors.
+fn quoted_alternatives(names: [&str; 2]) -> String {
+    format!("\"{}\" or \"{}\"", names[0], names[1])
+}
+
 fn check_fluid_spec(spec: &Map<String, Value>, path: &str) -> Result<()> {
-    let known = matches!(
-        spec.get("model").and_then(Value::as_str),
-        Some("incompressible" | "idealGas" | "expandableLiquid" | "realFluid" | "incompCoolant")
-    );
-    if !known {
+    let known = spec
+        .get("model")
+        .and_then(Value::as_str)
+        .and_then(FluidModelKind::from_name);
+    if known.is_none() {
         return Err(ConfigDecodeError::invalid(
             format!("{path}.model"),
             format!("unknown fluid model {}", describe(spec.get("model"))),
@@ -377,11 +384,16 @@ fn check_fluid_spec(spec: &Map<String, Value>, path: &str) -> Result<()> {
 
 fn check_node(node: &Map<String, Value>, path: &str) -> Result<()> {
     let ty = node.get("type");
-    if !matches!(ty.and_then(Value::as_str), Some("internal" | "boundary")) {
+    if ty
+        .and_then(Value::as_str)
+        .and_then(NodeKind::from_name)
+        .is_none()
+    {
         return Err(ConfigDecodeError::invalid(
             format!("{path}.type"),
             format!(
-                "expected \"internal\" or \"boundary\", got {}",
+                "expected {}, got {}",
+                quoted_alternatives(NodeKind::ALL.map(NodeKind::as_str)),
                 describe(ty)
             ),
         ));
@@ -416,10 +428,18 @@ fn check_node(node: &Map<String, Value>, path: &str) -> Result<()> {
 
 fn check_solid_node(node: &Map<String, Value>, path: &str) -> Result<()> {
     let ty = node.get("type");
-    if !matches!(ty.and_then(Value::as_str), Some("solid" | "ambient")) {
+    if ty
+        .and_then(Value::as_str)
+        .and_then(SolidKind::from_name)
+        .is_none()
+    {
         return Err(ConfigDecodeError::invalid(
             format!("{path}.type"),
-            format!("expected \"solid\" or \"ambient\", got {}", describe(ty)),
+            format!(
+                "expected {}, got {}",
+                quoted_alternatives(SolidKind::ALL.map(SolidKind::as_str)),
+                describe(ty)
+            ),
         ));
     }
     check_pairs(
