@@ -30,6 +30,43 @@ pub fn cfg(name: &str) -> NetworkConfig {
     }))
 }
 
+/// The owner's overlapping-edges report: a fluid node on top (`top`), one at
+/// the bottom (`bot`) and three solids (`s1`–`s3`) on the vertical line
+/// between them, every connection on that line: a convection conductor from
+/// `top` to each solid, conduction `s1`–`s2` and `s2`–`s3`, the orifice
+/// branch `top` → `bot` and a convection conductor `s3` → `bot`.  Drawn
+/// straight, every edge lies on one line.
+pub fn edge_overlap() -> NetworkConfig {
+    // One x for every node: load-time layout snaps each centre to the grid
+    // (x = 315), and a single column is never stretched.
+    decode(json!({
+        "meta": { "name": "Overlap", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "top", "type": "internal", "x": 300, "y": 100, "pressure": 2e5, "temperature": 350, "volume": 0.01, "label": "Top" },
+            { "id": "bot", "type": "internal", "x": 300, "y": 500, "pressure": 1e5, "temperature": 300, "volume": 0.01, "label": "Bottom" }
+        ],
+        "branches": [
+            { "id": "orf", "from": "top", "to": "bot", "label": "Orifice",
+              "component": { "type": "orifice", "area": 1e-4, "cd": 0.6 } }
+        ],
+        "solidNodes": [
+            { "id": "s1", "type": "solid", "x": 300, "y": 190, "temperature": 300, "mass": 1, "cp": 500, "label": "S1" },
+            { "id": "s2", "type": "solid", "x": 300, "y": 290, "temperature": 300, "mass": 1, "cp": 500, "label": "S2" },
+            { "id": "s3", "type": "solid", "x": 300, "y": 390, "temperature": 300, "mass": 1, "cp": 500, "label": "S3" }
+        ],
+        "conductors": [
+            { "id": "h1", "from": "top", "to": "s1", "type": { "kind": "convection", "h": 100, "area": 0.01 } },
+            { "id": "h2", "from": "top", "to": "s2", "type": { "kind": "convection", "h": 100, "area": 0.01 } },
+            { "id": "h3", "from": "top", "to": "s3", "type": { "kind": "convection", "h": 100, "area": 0.01 } },
+            { "id": "k12", "from": "s1", "to": "s2", "type": { "kind": "conduction", "k": 400, "area": 1e-4, "length": 0.01 } },
+            { "id": "k23", "from": "s2", "to": "s3", "type": { "kind": "conduction", "k": 400, "area": 1e-4, "length": 0.01 } },
+            { "id": "h4", "from": "s3", "to": "bot", "type": { "kind": "convection", "h": 100, "area": 0.01 } }
+        ]
+    }))
+}
+
 /// A store holding `config` as a clean, saved document.
 pub fn store_with(config: NetworkConfig) -> Store {
     Store::in_memory_with(config)
