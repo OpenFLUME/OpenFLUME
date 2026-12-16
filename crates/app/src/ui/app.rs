@@ -904,7 +904,10 @@ impl StudioApp {
                 color::SUPPORT_WARNING
             };
             if c::status_button(ui, Some(Icon::Warning), &issues_text, issue_tone)
-                .on_hover_text("Issues: list what the live check found")
+                .on_hover_text(
+                    "Model issues: what the live check of the model found (a run's findings \
+                     are in the results dock)",
+                )
                 .clicked()
             {
                 self.issues_open = true;

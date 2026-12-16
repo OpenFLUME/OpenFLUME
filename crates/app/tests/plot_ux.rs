@@ -274,3 +274,21 @@ fn alt_click_shows_one_series_alone_and_again_shows_all() {
     h.run_steps(3);
     assert!(chart(&h).hidden.is_empty());
 }
+
+// ── the findings item ───────────────────────────────────────────────────
+
+#[test]
+fn the_findings_item_names_its_finding_and_shows_it_on_the_diagram() {
+    let mut h = solved("lox-rp-1-thruster-combustor", 1440.0, 900.0);
+    let pill = h.get_by_label("1 finding");
+    pill.click();
+    h.run_steps(3);
+    h.get_by_label_contains("Divergent reaches Mach");
+    h.get_by_label("Select").click();
+    h.run_steps(3);
+    assert_ne!(
+        *h.state().store.selection(),
+        Selection::None,
+        "Select shows the finding's element"
+    );
+}
