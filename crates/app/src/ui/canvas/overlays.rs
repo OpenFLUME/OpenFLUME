@@ -896,7 +896,7 @@ fn view_cluster(
                             theme::TEXT_3
                         }))
                         .min_size(vec2(24.0, 24.0))
-                        .frame_when_inactive(false);
+                        .frame_when_inactive(labels);
                     if labels {
                         b = b
                             .fill(theme::with_alpha(theme::ACCENT, 110))

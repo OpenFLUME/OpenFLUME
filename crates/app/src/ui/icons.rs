@@ -279,7 +279,9 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
             .color(color),
     )
     .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
-    .frame_when_inactive(false);
+    // A pressed toggle keeps its frame (the accent fill) when not hovered,
+    // or "on" would only show as a slightly brighter glyph.
+    .frame_when_inactive(on);
     if on {
         b = b
             .fill(theme::with_alpha(theme::ACCENT, 110))
