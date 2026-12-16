@@ -303,6 +303,8 @@ fn steady_tables(
         },
     );
     let selection = store.selection().clone();
+    let reveal = st.dock_revealed.as_ref() != Some(&selection);
+    st.dock_revealed = Some(selection.clone());
     let mut select: Option<Selection> = None;
     egui::ScrollArea::vertical()
         .id_salt("dock-tables")
@@ -326,7 +328,7 @@ fn steady_tables(
                             |ui| {
                                 ui.set_width(w);
                                 let sort = st.table_sorts.entry(format!("dock-{}", t.name)).or_default();
-                                if let Some(s) = compact_table(ui, t, sort, &selection) {
+                                if let Some(s) = compact_table(ui, t, sort, &selection, reveal) {
                                     select = Some(s);
                                 }
                             },
@@ -372,13 +374,14 @@ fn steady_tables(
 }
 
 /// One compact table: a clickable header row (sort) and one row per element;
-/// the selected element's row is highlighted.  Returns the clicked row's
-/// selection.
+/// the selected element's row is highlighted, and scrolled into view when
+/// `reveal` (a new selection).  Returns the clicked row's selection.
 fn compact_table(
     ui: &mut Ui,
     t: &ResultTableData,
     sort: &mut tables::SortState,
     selection: &Selection,
+    reveal: bool,
 ) -> Option<Selection> {
     let id_col = t.columns.iter().position(|c| c.key == "id")?;
     let mut shown: Vec<usize> = (0..t.columns.len()).filter(|&i| i != id_col).collect();
@@ -434,6 +437,11 @@ fn compact_table(
         let selected = &sel == selection;
         let (rect, r) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click());
         if selected {
+            if reveal {
+                // The least scroll that shows it: a click on a visible row
+                // does not move the table.
+                r.scroll_to_me(None);
+            }
             ui.painter()
                 .rect_filled(rect, 2.0, theme::with_alpha(theme::ACCENT, 70));
         } else if r.hovered() {

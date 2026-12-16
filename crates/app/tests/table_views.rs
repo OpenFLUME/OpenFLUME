@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use openflume_app::state::examples::example_by_slug;
 use openflume_app::state::selection::Selection;
 use openflume_app::state::store::Store;
@@ -37,6 +37,20 @@ fn open_model_table(h: &mut H) {
     h.run_steps(3);
     h.get_by_label("Table view").click();
     h.run_steps(4);
+}
+
+/// The part of each widget its clip rect leaves visible, by accesskit id (a
+/// row scrolled out of a list keeps an accessibility node with its full
+/// rect).
+fn visible_rects(h: &H) -> std::collections::HashMap<u64, egui::Rect> {
+    h.ctx.viewport(|v| {
+        v.this_pass
+            .widgets
+            .layers()
+            .flat_map(|(_, ws)| ws.iter())
+            .map(|w| (w.id.value(), w.interact_rect))
+            .collect()
+    })
 }
 
 /// The Model table opens inside the window on every example and size: its
@@ -124,4 +138,37 @@ fn open_in_the_model_table_returns_to_the_diagram() {
         h.query_by_label("Close Model table").is_none(),
         "the dialog closed"
     );
+}
+
+/// A selection made on the diagram scrolls the steady dock's table to its
+/// row (it was highlighted, but out of view on a long table).
+#[test]
+fn the_dock_table_scrolls_to_the_canvas_selection() {
+    for (w, ht) in SIZES {
+        let mut h = harness("lox-rp-1-thruster-combustor", w, ht);
+        h.state_mut().set_run_for_tests(true);
+        h.run_steps(6);
+        let id = h.state().store.config().branches[40].id.clone();
+        h.state_mut().store.set_selection(Selection::Branch(id));
+        h.run_steps(4);
+        let row = h
+            .get_all_by(|n| {
+                n.toggled() == Some(egui::accesskit::Toggled::True) || n.is_selected() == Some(true)
+            })
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.contains("Flow"))
+            })
+            .expect("the selected branch's row");
+        let visible = visible_rects(&h);
+        let r = visible
+            .get(&row.accesskit_node().id().0)
+            .map_or(row.rect(), |v| v.intersect(row.rect()));
+        assert!(
+            r.height() > 0.0 && r.width() > 0.0,
+            "{w}: the selected row {:?} is scrolled out of the dock",
+            row.rect()
+        );
+    }
 }
