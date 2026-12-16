@@ -77,7 +77,7 @@ fn an_empty_plot_says_so() {
     assert!(v.chart.is_none());
     assert_eq!(
         v.empty_message.as_deref(),
-        Some("Pick channels on the left to plot them.")
+        Some(openflume_app::state::plot_view::EMPTY_VIEW)
     );
 }
 

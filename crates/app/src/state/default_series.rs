@@ -542,9 +542,19 @@ pub fn opening_view(config: &NetworkConfig, result: &SolveOutput) -> QuantityVie
     }
 }
 
-/// The rule text of the profile view.
-pub const PROFILE_RULE: &str =
-    "Auto: node pressure (and temperature when it varies) along the best flow path";
+/// The rule text of the profile view drawing `q`.
+pub fn profile_rule(q: QuantityView) -> String {
+    let what = match q {
+        QuantityView::MassFlow => "branch mass flow",
+        QuantityView::Pressure => "node pressure",
+        QuantityView::Temperature => "node temperature",
+        QuantityView::Quality => "node vapour quality",
+    };
+    format!(
+        "Auto: {what} along the main flow path (the most throughput, then the most \
+         stations)"
+    )
+}
 
 /// The views a result offers, in chip order: its quantity views, then the
 /// profile.
@@ -556,31 +566,56 @@ pub fn result_view_kinds(result: &SolveOutput) -> Vec<PlotKind> {
         .collect()
 }
 
-/// The profile's channels: every fluid node's pressure, and its temperature
-/// when temperatures vary across the network (an isothermal network's
-/// temperature line says nothing).
-pub fn profile_channels(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
-    let nodes: Vec<_> = list_channels(config, Some(result))
+/// The quantities a profile can draw for this result: pressure and
+/// temperature, mass flow when there are branches, quality when the result
+/// is two-phase.
+pub fn profile_quantities(result: &SolveOutput) -> Vec<QuantityView> {
+    let mut out = vec![QuantityView::Pressure, QuantityView::Temperature];
+    let has_branches = match result {
+        SolveOutput::Steady(s) => !s.branches.is_empty(),
+        SolveOutput::Transient(t) => !t.branches.is_empty(),
+    };
+    if has_branches {
+        out.push(QuantityView::MassFlow);
+    }
+    if is_two_phase(result) {
+        out.push(QuantityView::Quality);
+    }
+    out
+}
+
+/// The profile's channels: `q` of every element on the flow path `path_id`
+/// (the main path when `None`: [`list_flow_paths`]' first, the most
+/// throughput, then the most stations), in flow order; nodes for pressure,
+/// temperature and quality, branches for mass flow.  Without a path (no
+/// flow), every fluid node's channel.
+pub fn profile_channels(
+    config: &NetworkConfig,
+    result: &SolveOutput,
+    q: QuantityView,
+    path_id: Option<&str>,
+) -> Vec<String> {
+    let field = q.field();
+    let entity = if q == QuantityView::MassFlow {
+        ChannelEntity::Branch
+    } else {
+        ChannelEntity::Node
+    };
+    let inventory: Vec<_> = list_channels(config, Some(result))
         .into_iter()
-        .filter(|d| d.channel.entity == ChannelEntity::Node)
+        .filter(|d| d.channel.entity == entity && d.channel.field == field)
         .collect();
-    let t_values: Vec<f64> = nodes
-        .iter()
-        .filter(|d| d.channel.field == ChannelField::Temperature)
-        .filter_map(|d| super::channels::resolve_channel_at(Some(result), &d.channel, None))
-        .collect();
-    let (lo, hi) = t_values
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
-            (a.min(*v), b.max(*v))
-        });
-    let t_varies = !t_values.is_empty() && hi - lo > CONSTANT_REL * lo.abs().max(hi.abs());
-    nodes
-        .iter()
-        .filter(|d| {
-            d.channel.field == ChannelField::Pressure
-                || (t_varies && d.channel.field == ChannelField::Temperature)
-        })
+    let paths = list_flow_paths(Some(config), Some(result), None, None);
+    let Some(path) = super::flow_path::resolve_flow_path(&paths, path_id) else {
+        return inventory.into_iter().map(|d| d.key).collect();
+    };
+    let ids: Vec<&str> = if entity == ChannelEntity::Branch {
+        path.segments.iter().map(|s| s.branch_id.as_str()).collect()
+    } else {
+        path.stations.iter().map(|s| s.node_id.as_str()).collect()
+    };
+    ids.iter()
+        .filter_map(|id| inventory.iter().find(|d| d.channel.id == *id))
         .map(|d| d.key.clone())
         .collect()
 }
@@ -616,9 +651,14 @@ pub fn view_channels(
             }
         }
         PlotKind::Profile if plot.auto => ViewChannels {
-            series: profile_channels(config, result),
+            series: profile_channels(
+                config,
+                result,
+                plot.profile_quantity(),
+                plot.path_id.as_deref(),
+            ),
             references: Vec::new(),
-            rule: Some(PROFILE_RULE.into()),
+            rule: Some(profile_rule(plot.profile_quantity())),
         },
         _ => ViewChannels {
             series: plot.channels.clone(),

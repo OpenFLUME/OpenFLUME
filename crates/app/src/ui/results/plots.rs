@@ -17,8 +17,8 @@ use crate::state::channels::{
 };
 use crate::state::chart_export::ChartSpec;
 use crate::state::default_series::{
-    DefaultSeries, PROFILE_RULE, ViewChannels, default_series, opening_view, profile_channels,
-    result_view_kinds, view_channels,
+    DefaultSeries, ViewChannels, default_series, opening_view, profile_channels,
+    profile_quantities, profile_rule, result_view_kinds, view_channels,
 };
 use crate::state::entity_summary::GlyphSpec;
 use crate::state::plot_view::{
@@ -34,9 +34,7 @@ use crate::state::result_plots::{
 use crate::state::run_history::RunRecord;
 use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
-use crate::ui::icons::{
-    self, Icon, icon_button, icon_button_small, icon_menu, icon_selectable, relabel,
-};
+use crate::ui::icons::{self, Icon, icon_button_small, icon_menu, icon_selectable, relabel};
 use crate::ui::{canvas_glyph, theme};
 
 /// Height of a row of the channel list.
@@ -235,6 +233,7 @@ pub fn show(
         &kinds,
         inp.table_chip.then_some(false),
         &rule_state,
+        &profile_quantities(inp.result),
     );
     ui.add_space(theme::SPACE_SM);
     let mut plot = stored.clone();
@@ -320,11 +319,6 @@ pub fn show(
 
 // ── views ───────────────────────────────────────────────────────────────
 
-/// The view chips: the result's quantity views and the profile (fixed, named
-/// by their quantity), then the custom views (rename, close), "New custom
-/// view" and "Duplicate" (custom only), and the channel-list toggle.  With
-/// `table = Some(on)` (the steady dock) a "Table" chip leads the row and a
-/// view chip leaves the table.
 /// Whether the active view follows the default-series rule.
 pub(super) enum RuleState {
     /// A custom view, or the table: no rule.
@@ -335,6 +329,15 @@ pub(super) enum RuleState {
     Edited(String),
 }
 
+/// The view chips, as an editor's tabs: the steady dock's Table, the
+/// result's quantity views and the Profile (fixed, named by what they
+/// show), then the custom views; the active custom view carries one ⋯
+/// (Rename, Duplicate, Close).  An active Profile shows its quantity chips
+/// inline.  A transient result ends the row with a labelled "+ New view";
+/// a steady one offers custom views from the plot's ⋯ (its happy path is
+/// the table and the profile).  The rule's ⓘ, or Reset to auto on an
+/// edited view, closes the row.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn views_row(
     ui: &mut Ui,
     store: &mut Store,
@@ -343,6 +346,7 @@ pub(super) fn views_row(
     kinds: &[PlotKind],
     table: Option<bool>,
     rule: &RuleState,
+    profile_quantities: &[QuantityView],
 ) {
     let plots: Vec<ResultPlot> = store
         .results()
@@ -362,7 +366,6 @@ pub(super) fn views_row(
                 store.set_dock_plot(false);
             }
         }
-        let n_custom = plots.iter().filter(|p| p.kind == PlotKind::Custom).count();
         for p in &plots {
             let active = !table_on && Some(&p.id) == active_id.as_ref();
             if p.kind != PlotKind::Custom {
@@ -370,7 +373,8 @@ pub(super) fn views_row(
                 let r = icon_selectable(ui, view_icon(p.kind), active, label).on_hover_text(
                     match p.kind {
                         PlotKind::Profile => {
-                            "Pressure (and temperature) along the best flow path".to_string()
+                            "Pressure, temperature or mass flow along the main flow path"
+                                .to_string()
                         }
                         _ => format!("{label} against time"),
                     },
@@ -379,6 +383,28 @@ pub(super) fn views_row(
                     store.choose_result_plot(&p.id);
                     store.set_dock_plot(true);
                 }
+                if active && p.kind == PlotKind::Profile && profile_quantities.len() > 1 {
+                    let mut q = p.profile_quantity();
+                    let options: Vec<(QuantityView, &str, String)> = profile_quantities
+                        .iter()
+                        .map(|q| {
+                            (
+                                *q,
+                                q.label(),
+                                format!("Profile of {}", q.label().to_lowercase()),
+                            )
+                        })
+                        .collect();
+                    let labelled: Vec<(QuantityView, &str, &str)> = options
+                        .iter()
+                        .map(|(v, s, l)| (*v, *s, l.as_str()))
+                        .collect();
+                    if crate::ui::components::segmented_labelled(ui, &mut q, &labelled)
+                        .is_some_and(|r| r.clicked())
+                    {
+                        store.set_profile_quantity(&p.id, q);
+                    }
+                }
                 continue;
             }
             if let Some((id, draft)) = &mut st.rename
@@ -386,7 +412,7 @@ pub(super) fn views_row(
             {
                 let r = ui.add(
                     egui::TextEdit::singleline(draft)
-                        .desired_width(120.0)
+                        .desired_width(crate::ui::tokens::size::FORM_NUMBER_WIDTH)
                         .id(Id::new(("plot-rename", &p.id))),
                 );
                 if r.lost_focus() {
@@ -405,7 +431,7 @@ pub(super) fn views_row(
                 continue;
             }
             let r = icon_selectable(ui, Icon::Chart, active, &p.name)
-                .on_hover_text(format!("{} (custom view) — double-click to rename", p.name));
+                .on_hover_text(format!("{} (custom view): double-click to rename", p.name));
             if r.clicked() {
                 store.choose_result_plot(&p.id);
                 store.set_dock_plot(true);
@@ -413,47 +439,21 @@ pub(super) fn views_row(
             if r.double_clicked() {
                 st.rename = Some((p.id.clone(), p.name.clone()));
             }
-            if active
-                && icon_button_small(ui, Icon::Rename, &format!("Rename {}", p.name)).clicked()
-            {
-                st.rename = Some((p.id.clone(), p.name.clone()));
-            }
-            if n_custom > 0
-                && icon_button_small(ui, Icon::Close, &format!("Close {}", p.name)).clicked()
-            {
-                store.remove_result_plot(&p.id);
+            if active {
+                view_menu(ui, store, st, mode, p);
             }
         }
-        if icon_button(ui, Icon::Add, "New custom view: any channels on any axis").clicked() {
-            let id = store.add_result_plot(mode);
-            store.choose_result_plot(&id);
-            store.set_dock_plot(true);
-        }
-        if !table_on
-            && let Some(active) = plots
-                .iter()
-                .find(|p| Some(&p.id) == active_id.as_ref() && p.kind == PlotKind::Custom)
-            && icon_button(
-                ui,
-                Icon::Duplicate,
-                "Duplicate view: a custom copy with the same channels",
-            )
-            .clicked()
+        if mode == ResultMode::Transient
+            && icons::icon_text_button(ui, Icon::Add, "New view")
+                .on_hover_text("New view: a custom plot of any channels on any axis")
+                .clicked()
         {
-            let id = store.add_result_plot(mode);
-            let mut copy = active.clone();
-            copy.id = id.clone();
-            if copy.renamed {
-                copy.name = format!("{} (copy)", copy.name);
-            }
-            store.update_result_plot(copy);
-            store.choose_result_plot(&id);
+            new_custom_view(store, mode);
         }
         // The rule sits with the views it chose, not among the series.
         match rule {
-            RuleState::None => {}
             RuleState::Auto(text) if !table_on => {
-                let r = icons::icon_button(ui, Icon::Info, &format!("{text}"));
+                let r = icons::icon_button(ui, Icon::Info, text);
                 relabel(&r, egui::WidgetType::Label, text, None);
                 r.on_hover_text(format!(
                     "{text}.\nConstant boundaries are drawn as labelled reference lines where \
@@ -461,18 +461,82 @@ pub(super) fn views_row(
                      the view to you."
                 ));
             }
-            RuleState::Auto(_) => {}
-            RuleState::Edited(id) if !table_on => {
-                if icons::icon_text_button(ui, Icon::Refresh, "Reset to auto")
-                    .on_hover_text("Edited: go back to the series the default rule picks")
-                    .clicked()
-                {
-                    store.reset_plot_to_auto(id);
-                }
+            RuleState::Edited(id)
+                if !table_on
+                    && icons::icon_text_button(ui, Icon::Refresh, "Reset to auto")
+                        .on_hover_text("Edited: go back to the series the default rule picks")
+                        .clicked() =>
+            {
+                store.reset_plot_to_auto(id);
             }
-            RuleState::Edited(_) => {}
+            _ => {}
         }
     });
+}
+
+/// A new custom view, active and shown (a steady one starts on the main
+/// path's pressures: `Store::add_result_plot`).
+fn new_custom_view(store: &mut Store, mode: ResultMode) {
+    let id = store.add_result_plot(mode);
+    store.choose_result_plot(&id);
+    store.set_dock_plot(true);
+}
+
+/// The active custom view's ⋯: Rename, Duplicate, Close.
+fn view_menu(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut PlotsState,
+    mode: ResultMode,
+    p: &ResultPlot,
+) {
+    let r = icons::icon_menu(
+        ui,
+        Icon::More,
+        "View actions: rename, duplicate or close",
+        false,
+        |ui| {
+            if icons::icon_text_button(ui, Icon::Rename, "Rename")
+                .on_hover_text("Rename this view (or double-click its tab)")
+                .clicked()
+            {
+                st.rename = Some((p.id.clone(), p.name.clone()));
+                ui.close();
+            }
+            if icons::icon_text_button(ui, Icon::Duplicate, "Duplicate")
+                .on_hover_text("A custom copy with the same channels")
+                .clicked()
+            {
+                let id = store.add_result_plot(mode);
+                let mut copy = p.clone();
+                copy.id = id.clone();
+                if copy.renamed {
+                    copy.name = format!("{} (copy)", copy.name);
+                }
+                store.update_result_plot(copy);
+                store.choose_result_plot(&id);
+                ui.close();
+            }
+            ui.separator();
+            let close = crate::ui::components::button(
+                ui,
+                crate::ui::components::ButtonKind::DangerGhost,
+                crate::ui::components::ControlSize::Xs,
+                Some(Icon::Close),
+                "Close view",
+            );
+            if close.on_hover_text("Close this view").clicked() {
+                store.remove_result_plot(&p.id);
+                ui.close();
+            }
+        },
+    );
+    relabel(
+        &r,
+        egui::WidgetType::Button,
+        &format!("View actions: {}", p.name),
+        None,
+    );
 }
 
 fn view_icon(kind: PlotKind) -> Icon {
@@ -494,7 +558,7 @@ fn view_icon(kind: PlotKind) -> Icon {
 pub struct RuleCache {
     key: (usize, usize),
     series: std::collections::HashMap<QuantityView, DefaultSeries>,
-    profile: Option<Vec<String>>,
+    profile: std::collections::HashMap<(QuantityView, Option<String>), Vec<String>>,
     opening: Option<PlotKind>,
 }
 
@@ -540,14 +604,19 @@ impl RuleCache {
                 }
             }
             PlotKind::Profile if plot.auto => {
+                let q = plot.profile_quantity();
+                let key = (q, plot.path_id.clone());
                 let series = self
                     .profile
-                    .get_or_insert_with(|| profile_channels(inp.config, inp.result))
+                    .entry(key)
+                    .or_insert_with(|| {
+                        profile_channels(inp.config, inp.result, q, plot.path_id.as_deref())
+                    })
                     .clone();
                 ViewChannels {
                     series,
                     references: Vec::new(),
-                    rule: Some(PROFILE_RULE.into()),
+                    rule: Some(profile_rule(q)),
                 }
             }
             _ => view_channels(plot, inp.config, inp.result),
@@ -591,11 +660,11 @@ fn plot_column(
         }
         ui.add_space(theme::SPACE_SM);
         if let Some(m) = &view.empty_message {
-            super::widgets::empty_state(ui, Icon::Chart, m);
-        }
-        if spec.is_none() {
-            ui.horizontal_wrapped(|ui| {
-                tools(ui, store, &mut st.picker, cs, fr, &mut outcome);
+            // The empty state holds its action: Add series opens the same
+            // picker as the legend row's.
+            let picker = &mut st.picker;
+            super::widgets::empty_state_with(ui, Icon::Chart, m, |ui| {
+                add_menu(ui, store, picker, fr, true);
             });
         }
         for note in [&view.skipped_note, &view.cap_note, &view.ordinal_note]
@@ -726,21 +795,42 @@ fn axis_controls(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
     path_control(ui, store, fr);
 }
 
-/// The flow path a station axis follows (only when there is a choice).
+/// The flow path a station axis follows, as a readable label: "Path: LOX
+/// source → Exhaust"; a select when the solved flow offers more than one.
 fn path_control(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
     let (plot, view) = (fr.plot, fr.view);
-    if plot.x_axis == PlotXAxis::Station && view.paths.len() > 1 {
-        ui.label(Icon::Pipe.text().color(theme::TEXT_3))
-            .on_hover_text("Flow path the station axis follows");
-        let current = view
-            .paths
-            .iter()
-            .find(|p| Some(&p.id) == view.path_id.as_ref());
-        let mut chosen: Option<String> = None;
+    if plot.x_axis != PlotXAxis::Station || view.paths.is_empty() {
+        return;
+    }
+    let tip = "The flow path the profile follows: by default the main one (the most \
+               throughput, then the most stations), walked downstream from where mass \
+               enters";
+    let current = view
+        .paths
+        .iter()
+        .find(|p| Some(&p.id) == view.path_id.as_ref());
+    let text = current.map_or("—".to_string(), path_label);
+    let mut chosen: Option<String> = None;
+    // Right to left in the legend row's tools: the select, then its label.
+    let mut select = |ui: &mut Ui| {
+        if view.paths.len() == 1 {
+            ui.add(
+                egui::Label::new(theme::text(
+                    &crate::ui::tokens::font::LABEL,
+                    &text,
+                    crate::ui::tokens::color::TEXT_PRIMARY,
+                ))
+                .truncate(),
+            )
+            .on_hover_text(tip);
+            return;
+        }
         crate::ui::components::combo(
             ui,
             egui::ComboBox::from_id_salt(("plot-path", &plot.id))
-                .selected_text(current.map_or("—".to_string(), path_label)),
+                .selected_text(text.clone())
+                .width(crate::ui::tokens::size::FORM_CONTROL_WIDTH)
+                .truncate(),
             |ui| {
                 for p in &view.paths {
                     if ui
@@ -753,17 +843,32 @@ fn path_control(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
             },
         )
         .response
-        .on_hover_text("Flow path the station axis follows");
-        if let Some(id) = chosen {
-            commit(
-                store,
-                ResultPlot {
-                    path_id: Some(id),
-                    ..plot.clone()
-                },
-                fr,
-            );
-        }
+        .on_hover_text(tip);
+    };
+    let label = |ui: &mut Ui| {
+        ui.label(theme::text(
+            &crate::ui::tokens::font::LABEL,
+            "Path",
+            crate::ui::tokens::color::TEXT_SECONDARY,
+        ))
+        .on_hover_text(tip);
+    };
+    if ui.layout().main_dir() == egui::Direction::RightToLeft {
+        select(ui);
+        label(ui);
+    } else {
+        label(ui);
+        select(ui);
+    }
+    if let Some(id) = chosen {
+        commit(
+            store,
+            ResultPlot {
+                path_id: Some(id),
+                ..plot.clone()
+            },
+            fr,
+        );
     }
 }
 
@@ -793,7 +898,7 @@ fn tools(
     // Right to left: ⋯ outermost, so it never moves.
     overflow_menu(ui, store, cs, fr, outcome);
     chart::fit_button(ui, cs);
-    add_menu(ui, store, picker, fr);
+    add_menu(ui, store, picker, fr, false);
     if fr.plot.kind != PlotKind::Custom {
         path_control(ui, store, fr);
     }
@@ -817,6 +922,16 @@ fn overflow_menu(
         true,
         |ui| {
             ui.set_min_width(240.0);
+            if fr.mode == ResultMode::Steady {
+                if icons::icon_text_button(ui, Icon::Add, "New custom view")
+                    .on_hover_text("A free-form plot of any channels on any axis")
+                    .clicked()
+                {
+                    new_custom_view(store, fr.mode);
+                    ui.close();
+                }
+                ui.separator();
+            }
             if !compar.is_empty() {
                 let at_cap = plot.compare_run_ids.len() >= PLOT_COMPARE_CAP;
                 ui.label(
@@ -948,9 +1063,19 @@ fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
 /// "+ Add": the channel picker (search, element filter, sort, whole sets and
 /// the list) as a popover on the legend row.  A row adds or removes its
 /// channel, and on an auto view that hands the view to the user.
-fn add_menu(ui: &mut Ui, store: &mut Store, pk: &mut Picker, fr: &Frame<'_>) {
-    // The toolbar's ghost action, like the row's other controls.
-    let r = crate::ui::icons::icon_text_button(ui, Icon::Add, "Add");
+fn add_menu(ui: &mut Ui, store: &mut Store, pk: &mut Picker, fr: &Frame<'_>, primary: bool) {
+    // The toolbar's ghost action, like the row's other controls; the empty
+    // state's one main action.
+    let r = if primary {
+        crate::ui::icons::icon_text_button_kind(
+            ui,
+            crate::ui::components::ButtonKind::Primary,
+            Icon::Add,
+            "Add series",
+        )
+    } else {
+        crate::ui::icons::icon_text_button(ui, Icon::Add, "Add")
+    };
     relabel(&r, egui::WidgetType::Button, "Add series", None);
     let r = r.on_hover_text("Add series: search every result channel");
     egui::Popup::menu(&r)

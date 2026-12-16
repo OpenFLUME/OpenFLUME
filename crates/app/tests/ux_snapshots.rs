@@ -386,3 +386,46 @@ fn ux_setup_pages() {
         }
     }
 }
+
+/// The steady happy path: the dock's table and profile, a custom view, and
+/// the Results tab, on a small, a combustor and an incompressible-coolant
+/// example at the three sizes.  Files are
+/// `steady-<case>-<state>-<size>.png`.
+#[test]
+fn ux_steady_states() {
+    let Some(dir) = dir() else { return };
+    let only = std::env::var("OPENFLUME_UX_ONLY").unwrap_or_default();
+    for (slug, short) in [
+        ("three-pipe-junction", "junction"),
+        ("lox-rp-1-thruster-combustor", "lox"),
+        ("glycol-coolant-loop", "glycol"),
+    ] {
+        if !short.starts_with(only.as_str()) && !only.is_empty() {
+            continue;
+        }
+        for (w, hgt, tag) in SIZES.into_iter().chain([(760.0, 520.0, "small")]) {
+            let mut app = StudioApp::with_store(Box::new(TestPlatform::default()), example(slug));
+            app.set_run_for_tests(true);
+            let mut h = harness(app, w, hgt);
+            h.run_steps(6);
+            shot(&mut h, &dir, &format!("steady-{short}-1-table-{tag}"));
+            h.state_mut().store.set_dock_plot(true);
+            if let Some(id) = h
+                .state()
+                .store
+                .result_view_id(openflume_app::state::result_plots::PlotKind::Profile)
+            {
+                h.state_mut().store.choose_result_plot(&id);
+            }
+            shot(&mut h, &dir, &format!("steady-{short}-2-profile-{tag}"));
+            h.state_mut().store.set_active_tab(AppTab::Results);
+            shot(&mut h, &dir, &format!("steady-{short}-3-results-{tag}"));
+            let id = h
+                .state_mut()
+                .store
+                .add_result_plot(openflume_app::state::channels::ResultMode::Steady);
+            h.state_mut().store.choose_result_plot(&id);
+            shot(&mut h, &dir, &format!("steady-{short}-4-custom-{tag}"));
+        }
+    }
+}

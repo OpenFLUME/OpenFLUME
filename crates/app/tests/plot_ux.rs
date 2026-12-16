@@ -275,7 +275,105 @@ fn alt_click_shows_one_series_alone_and_again_shows_all() {
     assert!(chart(&h).hidden.is_empty());
 }
 
-// ── the findings item ───────────────────────────────────────────────────
+// ── the steady happy path ───────────────────────────────────────────────
+
+fn active(h: &H) -> openflume_app::state::result_plots::ResultPlot {
+    let r = h.state().store.results();
+    let id = r.active_plot_id.clone().unwrap();
+    r.plots.iter().find(|p| p.id == id).unwrap().clone()
+}
+
+#[test]
+fn a_steady_dock_offers_the_table_and_a_profile_with_quantity_chips() {
+    use openflume_app::state::result_plots::{PlotKind, QuantityView};
+    let mut h = solved("three-pipe-junction", 1440.0, 900.0);
+    h.get_by_label("Table");
+    h.get_by_label("Profile").click();
+    h.run_steps(4);
+    assert_eq!(active(&h).kind, PlotKind::Profile);
+    // no tab-strip "New view" for steady: custom views are in the plot's ⋯
+    assert!(h.query_by_label("New view").is_none());
+    h.get_by_label("Path");
+    h.get_by_label("Profile of temperature").click();
+    h.run_steps(4);
+    let p = active(&h);
+    assert_eq!(p.profile_quantity(), QuantityView::Temperature);
+    assert!(p.auto);
+    assert!(
+        chart(&h)
+            .drawn_series()
+            .iter()
+            .all(|s| s.label == "Temperature"),
+        "{:?}",
+        chart(&h).drawn_series()
+    );
+    // ⋯ → New custom view: a custom view that starts on the main path
+    h.get_by_label("More").click();
+    h.run_steps(3);
+    h.get_by_label("New custom view").click();
+    h.run_steps(4);
+    let c = active(&h);
+    assert_eq!(c.kind, PlotKind::Custom);
+    assert!(!c.channels.is_empty(), "never an empty plot");
+    assert!(h.query_by_label("Add series").is_some());
+    assert!(h.query_by_label_contains("Pick channels").is_none());
+}
+
+#[test]
+fn the_combustor_profile_follows_the_whole_main_path_with_its_names() {
+    let mut h = solved("lox-rp-1-thruster-combustor", 1440.0, 900.0);
+    h.get_by_label("Profile").click();
+    h.run_steps(4);
+    assert!(
+        h.query_by_label_contains("Drawing the first").is_none(),
+        "a profile is one line, not capped"
+    );
+    let c = chart(&h);
+    let (lo, hi) = c.plot_bounds()[0];
+    assert!(lo[0] <= 1.0 && hi[0] > 40.0, "0 to 43 cm: {lo:?} {hi:?}");
+    let names = c.drawn_names();
+    assert_eq!(names.first().map(String::as_str), Some("LOX source"));
+    assert!(
+        names.last().is_some_and(|n| n.starts_with("Exhaust")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn an_empty_view_holds_add_series_and_its_tab_has_one_menu() {
+    use openflume_app::state::result_plots::PlotKind;
+    let mut h = solved("tank-blowdown", 1440.0, 900.0);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(4);
+    h.get_by_label("New view").click();
+    h.run_steps(4);
+    let v = active(&h);
+    assert_eq!(v.kind, PlotKind::Custom);
+    assert!(v.channels.is_empty());
+    assert!(h.query_by_label_contains("Pick channels").is_none());
+    h.get_by_label("Add series").click();
+    h.run_steps(3);
+    h.get_by_label("Clear");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // one ⋯ on the active custom tab, no bare icons beside it
+    for gone in ["Rename New plot", "Close New plot", "Duplicate view"] {
+        assert!(h.query_by_label(gone).is_none(), "{gone}");
+    }
+    let n = h.state().store.results().plots.len();
+    h.get_by_label("View actions: New plot").click();
+    h.run_steps(3);
+    h.get_by_label("Rename");
+    h.get_by_label("Duplicate").click();
+    h.run_steps(3);
+    assert_eq!(h.state().store.results().plots.len(), n + 1);
+    let name = active(&h).name;
+    h.get_by_label(&format!("View actions: {name}")).click();
+    h.run_steps(3);
+    h.get_by_label("Close view").click();
+    h.run_steps(3);
+    assert_eq!(h.state().store.results().plots.len(), n);
+}
 
 #[test]
 fn the_findings_item_names_its_finding_and_shows_it_on_the_diagram() {

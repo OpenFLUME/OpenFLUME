@@ -75,6 +75,9 @@ pub struct ChartSpec {
     pub groups: Vec<ChartGroup>,
     /// Whether x is the transient sample axis (a time cursor applies).
     pub x_is_time: bool,
+    /// Named places along x (a profile's stations: the node names along
+    /// the path), in display units.
+    pub x_names: Vec<(f64, String)>,
 }
 
 fn num(v: f64) -> String {

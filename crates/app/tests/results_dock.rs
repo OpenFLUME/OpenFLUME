@@ -202,7 +202,7 @@ fn a_transient_run_plots_the_default_series_with_no_clicks() {
     assert!(h.query_by_label_contains("(boundary)").is_none());
     h.get_by_label_contains("Auto: ");
     // the views replace the plot tabs
-    for v in ["Pressure", "Temperature", "Mass flow", "Profile along path"] {
+    for v in ["Pressure", "Temperature", "Mass flow", "Profile"] {
         assert!(
             h.query_all_by_role_and_label(Role::Button, v).count()
                 + h.query_all_by_label(v).count()
@@ -282,7 +282,7 @@ fn the_steady_dock_switches_between_its_tables_and_the_profile() {
     h.run_steps(2);
     run(&mut h);
     h.get_by_label_contains("Junction: P (kPa)");
-    h.get_by_label("Profile along path").click();
+    h.get_by_label("Profile").click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Junction: P (kPa)").is_none());
     assert!(h.state().store.results().dock_plot);

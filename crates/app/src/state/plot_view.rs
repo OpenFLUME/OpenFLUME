@@ -101,11 +101,21 @@ struct Overlay<'a> {
     _run: &'a ComparableRun<'a>,
 }
 
+/// What an empty view says (its empty state holds the Add series action).
+pub const EMPTY_VIEW: &str = "No series on this view yet: add channels to plot them.";
+
 pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
     let mode = result_mode(inp.result);
     let plot = coerce_plot_axis(inp.plot, mode);
     let all = plot_channels(&plot, inp.inventory);
-    let drawn: Vec<&ChannelDescriptor> = all.iter().copied().take(PLOT_CHANNEL_CAP).collect();
+    // The cap is against series wallpaper; on a spatial axis channels are
+    // the points of one line per quantity (a 45-station nozzle is one line).
+    let cap = if is_spatial_axis(plot.x_axis) {
+        usize::MAX
+    } else {
+        PLOT_CHANNEL_CAP
+    };
+    let drawn: Vec<&ChannelDescriptor> = all.iter().copied().take(cap).collect();
     let cap_note = (all.len() > drawn.len()).then(|| {
         format!(
             "Drawing the first {} of {} channels (cap {PLOT_CHANNEL_CAP}).",
@@ -134,7 +144,7 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         mode,
     };
     if drawn.is_empty() {
-        view.empty_message = Some("Pick channels on the left to plot them.".into());
+        view.empty_message = Some(EMPTY_VIEW.into());
         return view;
     }
 
@@ -339,6 +349,21 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         x: x_disp,
         groups,
         x_is_time: plot.x_axis == PlotXAxis::Time,
+        x_names: match path {
+            Some(p) if plot.x_axis == PlotXAxis::Station => p
+                .stations
+                .iter()
+                .map(|st| {
+                    (
+                        x_scale
+                            .as_ref()
+                            .map_or(st.station, |sc| sc.convert(st.station)),
+                        st.label.clone(),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
     });
     view
 }

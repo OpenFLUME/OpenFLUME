@@ -126,6 +126,8 @@ pub struct ChartState {
     drawn_references: Vec<(String, bool)>,
     /// The legend as last drawn.
     legend_items: Vec<LegendItem>,
+    /// The station names drawn along the top of a profile.
+    drawn_names: Vec<String>,
 }
 
 /// A series as the chart last drew it (a test hook).
@@ -164,6 +166,7 @@ impl Default for ChartState {
             drawn: Vec::new(),
             drawn_references: Vec::new(),
             legend_items: Vec::new(),
+            drawn_names: Vec::new(),
         }
     }
 }
@@ -196,6 +199,11 @@ impl ChartState {
             return self.references && !self.hidden.contains(id);
         }
         !self.hidden.contains(id)
+    }
+
+    /// The station names drawn along the top of a profile, as last drawn.
+    pub fn drawn_names(&self) -> &[String] {
+        &self.drawn_names
     }
 
     /// The legend as last drawn: each item's name, value and state.
@@ -1108,6 +1116,9 @@ pub fn plots(
             st.zoomed = false;
         }
         st.plot_rects.push(resp.response.rect);
+        if gi == 0 && !spec.x_names.is_empty() {
+            st.drawn_names = paint_x_names(ui, &resp.transform, &spec.x_names);
+        }
         let b = resp.transform.bounds();
         st.plot_bounds.push((b.min(), b.max()));
         if last {
@@ -1205,6 +1216,58 @@ pub fn plots(
     st.hover_x = hover_now;
     st.cursor_x = cursor_x;
     st.cursor_screen = cursor_screen;
+}
+
+/// A profile's station names along the top of its first plot, each over a
+/// short tick at its station, skipping those that would touch a neighbour
+/// (the first and the last are placed first, so the path's ends are
+/// always named).  Returns the names drawn.
+fn paint_x_names(ui: &Ui, t: &egui_plot::PlotTransform, names: &[(f64, String)]) -> Vec<String> {
+    let frame = *t.frame();
+    let p = ui.painter().with_clip_rect(frame);
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    if names.len() > 1 {
+        order.swap(1, names.len() - 1);
+    }
+    let mut placed: Vec<(egui::Rect, usize)> = Vec::new();
+    for i in order {
+        let (x, name) = &names[i];
+        let sx = t.position_from_point_x(*x);
+        if !(frame.left() - 0.5..=frame.right() + 0.5).contains(&sx) {
+            continue;
+        }
+        let g = p.layout_no_wrap(name.clone(), font::LABEL.font_id(), color::TEXT_HELPER);
+        let sz = g.size();
+        let left =
+            (sx - sz.x / 2.0).clamp(frame.left() + space::S01, frame.right() - space::S01 - sz.x);
+        let r = egui::Rect::from_min_size(egui::pos2(left, frame.top() + space::S02), sz);
+        if placed
+            .iter()
+            .any(|(q, _)| q.expand(space::S02).intersects(r))
+        {
+            continue;
+        }
+        let x = p.round_to_pixel_center(sx);
+        p.line_segment(
+            [
+                egui::pos2(x, frame.top()),
+                egui::pos2(x, frame.top() + space::S02),
+            ],
+            stroke::border(color::TEXT_HELPER),
+        );
+        p.rect_filled(
+            r.expand(space::S01),
+            radius::CONTROL,
+            color::PLOT_LABEL_BACKDROP,
+        );
+        p.galley(r.min, g, color::TEXT_HELPER);
+        placed.push((r, i));
+    }
+    placed.sort_by_key(|(_, i)| *i);
+    placed
+        .into_iter()
+        .map(|(_, i)| names[i].1.clone())
+        .collect()
 }
 
 /// The time cursor's handle: a small accent tab at the top of the data

@@ -24,7 +24,7 @@ use crate::state::convergence_diary::RunDiary;
 use crate::state::default_series::{opening_view, result_view_kinds};
 use crate::state::persistence::KEY_RUNS;
 use crate::state::provenance::config_hash;
-use crate::state::result_plots::{PlotIds, PlotKind, ResultPlot, new_plot, new_view};
+use crate::state::result_plots::{PlotIds, PlotKind, QuantityView, ResultPlot, new_plot, new_view};
 use crate::state::run_history::{
     RUN_HISTORY_CAP, RunRecord, check_run_compatibility, make_run_record,
 };
@@ -555,8 +555,20 @@ impl Store {
             .as_ref()
             .and_then(|id| self.results.plots.iter().find(|p| &p.id == id))
             .map(|p| p.kind);
-        if let Some(PlotKind::Quantity(q)) = kind {
-            self.results.color_by = Some(q.field());
+        match kind {
+            Some(PlotKind::Quantity(q)) => self.results.color_by = Some(q.field()),
+            Some(PlotKind::Profile) => {
+                let q = self
+                    .results
+                    .active_plot_id
+                    .as_ref()
+                    .and_then(|id| self.results.plots.iter().find(|p| &p.id == id))
+                    .and_then(|p| p.profile_quantity);
+                if let Some(q) = q {
+                    self.results.color_by = Some(q.field());
+                }
+            }
+            _ => {}
         }
     }
 
@@ -566,6 +578,20 @@ impl Store {
     }
 
     /// Hand a view back to the default-series rule.
+    /// A profile view's quantity chip: the view draws `q` along its path,
+    /// following the rule again, and the canvas colour follows it until the
+    /// user picks a colour chip.
+    pub fn set_profile_quantity(&mut self, id: &str, q: QuantityView) {
+        if let Some(p) = self.results.plots.iter_mut().find(|p| p.id == id)
+            && p.kind == PlotKind::Profile
+        {
+            p.profile_quantity = Some(q);
+            p.auto = true;
+            p.channels.clear();
+        }
+        self.follow_view_colour();
+    }
+
     pub fn reset_plot_to_auto(&mut self, id: &str) {
         if let Some(p) = self.results.plots.iter_mut().find(|p| p.id == id)
             && p.kind != PlotKind::Custom
@@ -609,7 +635,29 @@ impl Store {
 
     pub fn add_result_plot(&mut self, mode: ResultMode) -> String {
         let id = self.results.plot_ids.next_id();
-        let plot = new_plot(id.clone(), mode);
+        let mut plot = new_plot(id.clone(), mode);
+        // A steady custom view starts on the main path's pressures (the
+        // profile's default), not on an empty plot.
+        if mode == ResultMode::Steady
+            && let (Some(config), Some(result)) = (
+                self.results.result_config.clone(),
+                self.results.result.clone(),
+            )
+        {
+            plot.channels = crate::state::default_series::profile_channels(
+                &config,
+                &result,
+                QuantityView::Pressure,
+                None,
+            );
+            plot.name = crate::state::result_plots::derive_plot_name(
+                plot.x_axis,
+                &crate::state::result_plots::plot_channels(
+                    &plot,
+                    &crate::state::channels::list_channels(&config, Some(&result)),
+                ),
+            );
+        }
         self.results.plots.push(plot);
         self.results.active_plot_id = Some(id.clone());
         id

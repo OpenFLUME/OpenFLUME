@@ -241,6 +241,7 @@ pub(crate) fn table_views_row(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi
         &kinds,
         Some(true),
         &plots::RuleState::None,
+        &[],
     );
 }
 
