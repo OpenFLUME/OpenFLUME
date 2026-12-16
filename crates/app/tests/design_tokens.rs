@@ -14,6 +14,10 @@
 #![allow(clippy::disallowed_methods)]
 
 use egui::Color32;
+
+mod common;
+
+use common::cvd::{dist, oklab, rgb, simulate, views};
 use egui_kittest::Harness;
 use openflume_app::state::colormap::ColorMap;
 use openflume_app::ui::specimen::{Page, SpecimenApp};
@@ -240,48 +244,6 @@ fn accent_focus_and_status_reach_3_to_1_everywhere() {
 
 // ── the accent scale ────────────────────────────────────────────────────
 
-fn lin(v: u8) -> f64 {
-    let c = f64::from(v) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn unlin(v: f64) -> u8 {
-    let v = v.clamp(0.0, 1.0);
-    let c = if v <= 0.003_130_8 {
-        12.92 * v
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    };
-    (c * 255.0).round() as u8
-}
-
-/// OKLab (Ottosson 2020) of an sRGB colour.
-fn oklab(c: [u8; 3]) -> [f64; 3] {
-    let [r, g, b] = c.map(lin);
-    let l = 0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b;
-    let m = 0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b;
-    let s = 0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b;
-    let (l, m, s) = (l.cbrt(), m.cbrt(), s.cbrt());
-    [
-        0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s,
-        1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s,
-        0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s,
-    ]
-}
-
-fn rgb(c: Color32) -> [u8; 3] {
-    [c.r(), c.g(), c.b()]
-}
-
-fn dist(a: [u8; 3], b: [u8; 3]) -> f64 {
-    let (p, q) = (oklab(a), oklab(b));
-    ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
-}
-
 #[test]
 fn the_accent_scale_is_the_logo_hue_at_carbon_gray_lightness() {
     assert_eq!(rgb(accent::A60), [0x19, 0x7c, 0xb4], "step 60 is the logo");
@@ -326,45 +288,6 @@ fn the_accent_scale_is_the_logo_hue_at_carbon_gray_lightness() {
 }
 
 // ── colour maps ─────────────────────────────────────────────────────────
-
-/// Machado, Oliveira & Fernandes (2009), severity 1.0.
-const CVD: [(&str, [[f64; 3]; 3]); 3] = [
-    (
-        "protanopia",
-        [
-            [0.152_286, 1.052_583, -0.204_868],
-            [0.114_503, 0.786_281, 0.099_216],
-            [-0.003_882, -0.048_116, 1.051_998],
-        ],
-    ),
-    (
-        "deuteranopia",
-        [
-            [0.367_322, 0.860_646, -0.227_968],
-            [0.280_085, 0.672_501, 0.047_413],
-            [-0.011_820, 0.042_940, 0.968_881],
-        ],
-    ),
-    (
-        "tritanopia",
-        [
-            [1.255_528, -0.076_749, -0.178_779],
-            [-0.078_411, 0.930_809, 0.147_602],
-            [0.004_733, 0.691_367, 0.303_900],
-        ],
-    ),
-];
-
-fn simulate(c: [u8; 3], m: &[[f64; 3]; 3]) -> [u8; 3] {
-    let v = c.map(lin);
-    [0, 1, 2].map(|i| unlin(m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2]))
-}
-
-fn views() -> Vec<(&'static str, Option<[[f64; 3]; 3]>)> {
-    std::iter::once(("normal", None))
-        .chain(CVD.iter().map(|(n, m)| (*n, Some(*m))))
-        .collect()
-}
 
 fn stops(map: ColorMap, view: Option<[[f64; 3]; 3]>) -> Vec<[u8; 3]> {
     map.stops()
@@ -440,28 +363,30 @@ fn out_of_range_values_keep_the_end_colours() {
 
 #[test]
 fn the_first_eight_series_colours_stay_apart_under_every_cvd() {
-    // Carbon orders the palette for adjacent contrast; the plots rarely show
-    // more than eight series.  0.05 in OKLab is about 2.5 just-noticeable
-    // differences; the tightest pair (protanopia: teal-60 ~ red-50) is 0.053.
+    // Series take the palette in `SERIES_ORDER`; the plots rarely show more
+    // than eight series.  0.05 in OKLab is about 2.5 just-noticeable
+    // differences; the tightest pair of the first eight is 0.072 (Carbon's
+    // own order: 0.053, teal-60 ~ red-50 under protanopia).  For normal
+    // vision every pair of the first eight is 0.176 apart (Carbon's order:
+    // 0.105, and 0.133 for magenta-40 ~ red-50 as series four and five).
     for (view, m) in views() {
-        let s: Vec<[u8; 3]> = colormap::CATEGORICAL[..8]
-            .iter()
-            .map(|(_, c)| {
-                let c = rgb(*c);
+        let s: Vec<[u8; 3]> = (0..8)
+            .map(|i| {
+                let c = rgb(colormap::series(i));
                 m.map_or(c, |m| simulate(c, &m))
             })
             .collect();
+        let floor = if m.is_none() { 0.17 } else { 0.07 };
         for i in 0..s.len() {
             for j in i + 1..s.len() {
                 let d = dist(s[i], s[j]);
-                assert!(
-                    d >= 0.05,
-                    "({view}) series {} and {} are {d:.3} apart",
-                    colormap::CATEGORICAL[i].0,
-                    colormap::CATEGORICAL[j].0
-                );
+                assert!(d >= floor, "({view}) series {i} and {j} are {d:.3} apart");
             }
         }
+    }
+    // The preview's white is none of them.
+    for i in 0..13 {
+        assert_ne!(colormap::series(i), color::PLOT_PREVIEW);
     }
 }
 
@@ -626,17 +551,14 @@ fn every_specimen_page_renders_without_id_clashes() {
     }
 }
 
-/// On the black plot area the grid recedes (minor < major < 2:1), the axis
+/// On the black plot area the grid recedes (under 2:1), the axis
 /// labels are readable (`secondaryLabel`, ≥ 4.5:1) and the time cursor
 /// stands out more than any grid line.
 #[test]
 fn the_plot_grid_recedes_behind_labels_cursor_and_series() {
     let bg = color::BACKGROUND;
-    let (minor, major) = (
-        contrast(color::PLOT_GRID_MINOR, bg),
-        contrast(color::PLOT_GRID_MAJOR, bg),
-    );
-    assert!(minor < major && major < 2.0, "grid {minor:.2} / {major:.2}");
+    let major = contrast(color::PLOT_GRID_MAJOR, bg);
+    assert!(major < 2.0, "grid {major:.2}");
     assert_contrast(
         "plot axis label",
         color::PLOT_AXIS_LABEL,

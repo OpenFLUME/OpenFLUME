@@ -196,12 +196,13 @@ fn a_transient_run_plots_the_default_series_with_no_clicks() {
     let p = active_plot(&h);
     assert_eq!(p.kind, PlotKind::Quantity(QuantityView::Pressure));
     assert!(p.auto);
-    // the rule's pick and its reference line are legend chips in the dock
+    // the rule's pick is a legend item; the constant ambient is a boundary
+    // reference, not a series (and outside the tank's range, so not drawn)
     h.get_by_role_and_label(Role::CheckBox, "Tank");
-    h.get_by_role_and_label(Role::CheckBox, "Ambient (boundary)");
+    assert!(h.query_by_label_contains("(boundary)").is_none());
     h.get_by_label_contains("Auto: ");
     // the views replace the plot tabs
-    for v in ["Pressure", "Temperature", "Mass flow", "Profile along path"] {
+    for v in ["Pressure", "Temperature", "Mass flow", "Profile"] {
         assert!(
             h.query_all_by_role_and_label(Role::Button, v).count()
                 + h.query_all_by_label(v).count()
@@ -281,7 +282,7 @@ fn the_steady_dock_switches_between_its_tables_and_the_profile() {
     h.run_steps(2);
     run(&mut h);
     h.get_by_label_contains("Junction: P (kPa)");
-    h.get_by_label("Profile along path").click();
+    h.get_by_label("Profile").click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Junction: P (kPa)").is_none());
     assert!(h.state().store.results().dock_plot);
@@ -329,8 +330,23 @@ fn selecting_an_element_previews_it_and_keep_pins_it_as_a_chip() {
     let p = active_plot(&h);
     assert!(!p.auto, "Keep hands the view to the user");
     assert_eq!(p.channels.len(), 6, "five walls by rule, plus the kept one");
-    h.get_by_role_and_label(Role::CheckBox, &label);
+    assert!(
+        chart_of(&h).legend_items().iter().any(|i| i.label == label),
+        "the kept series is a legend item"
+    );
     assert!(h.query_by_label(&format!("Keep {label}")).is_none());
+    // six items beside the inspector: the last ones are under "+N more"
+    if h.query_by_label(&format!("Remove {label} from this view"))
+        .is_none()
+    {
+        let n = chart_of(&h)
+            .legend_items()
+            .iter()
+            .filter(|i| i.overflowed)
+            .count();
+        h.get_by_label(&format!("+{n} more")).click();
+        h.run_steps(3);
+    }
     // × removes it again
     h.get_by_label(&format!("Remove {label} from this view"))
         .click();

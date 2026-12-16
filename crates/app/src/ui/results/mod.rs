@@ -18,7 +18,7 @@ use egui::{RichText, Ui};
 use openflume_core::result_findings::{ResultRef, assess_result};
 use openflume_core::schema::NetworkConfig;
 
-pub use self::chart::ChartState;
+pub use self::chart::{ChartState, LegendItem};
 pub use self::dock::{dock_visible, show as dock};
 use self::widgets::{banner, disclosure, fact, pill, tone_color};
 use crate::state::analysis_shell::{RunStripOutcome, RunStripState, run_strip_view};
@@ -56,7 +56,6 @@ pub enum ResultsAction {
     OpenSweepJob(String),
 }
 
-#[derive(Default)]
 pub struct ResultsUi {
     open: [bool; 4],
     diary_expanded: bool,
@@ -71,6 +70,31 @@ pub struct ResultsUi {
     show_diary: Option<String>,
     /// The time control's playback (one for the dock and the tab).
     playback: time_control::Playback,
+    /// A collapsed section's height on the Results tab, and the findings
+    /// card's, as last drawn (the plot fills the page above them).
+    section_h: f32,
+    findings_h: f32,
+}
+
+impl Default for ResultsUi {
+    fn default() -> Self {
+        ResultsUi {
+            open: Default::default(),
+            diary_expanded: false,
+            plots: Default::default(),
+            history: Default::default(),
+            table_sorts: Default::default(),
+            dock_revealed: None,
+            show_diary: None,
+            playback: Default::default(),
+            // A card's margins around a 24 px row, and the gap after it,
+            // until the first collapsed section is measured.
+            section_h: crate::ui::tokens::size::CONTROL_XS
+                + 2.0 * f32::from(theme::CARD_MARGIN)
+                + theme::SPACE_MD,
+            findings_h: 0.0,
+        }
+    }
 }
 
 impl ResultsUi {
@@ -83,6 +107,11 @@ impl ResultsUi {
     /// series) of a plot, once it has been drawn.
     pub fn chart_state(&self, plot_id: &str) -> Option<&ChartState> {
         self.plots.charts.get(plot_id)
+    }
+
+    /// The chart state of a plot (created when it was not drawn yet).
+    pub fn chart_state_mut(&mut self, plot_id: &str) -> &mut ChartState {
+        self.plots.charts.entry(plot_id.to_string()).or_default()
     }
 }
 
@@ -198,6 +227,7 @@ pub(crate) fn plots_for(
     d: &Displayed,
     table_chip: bool,
     fit_bottom: Option<f32>,
+    docked: bool,
     out: &mut Vec<ResultsAction>,
 ) {
     let selected_id = d.selected_record.as_ref().map(|r| r.id.clone());
@@ -224,6 +254,7 @@ pub(crate) fn plots_for(
             table_chip,
             config_hash: d.selected_record.as_ref().map(|r| r.config_hash.as_str()),
             fit_bottom,
+            docked,
         },
         out,
     );
@@ -240,6 +271,8 @@ pub(crate) fn table_views_row(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi
         crate::state::channels::result_mode(&d.shown),
         &kinds,
         Some(true),
+        &plots::RuleState::None,
+        &[],
     );
 }
 
@@ -260,6 +293,9 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
 }
 
 fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<ResultsAction>) {
+    // The page's top and the viewport's height at rest (the page scrolls).
+    let page_top = ui.max_rect().top() - f32::from(theme::PAGE_MARGIN_Y);
+    let page_h = ui.clip_rect().height();
     time_control::tick(ui, store, &mut st.playback);
     time_control::keys(ui, store, &mut st.playback, true);
     let r = store.results();
@@ -406,11 +442,27 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
     );
 
     let model_name = display_config.meta.name.clone();
+    // The plot fills the page down to where the collapsed sections below
+    // it (and the findings) begin, as measured last frame; opening a
+    // section scrolls the page instead of squeezing the plot.
+    let sections = 1
+        + usize::from(final_result.is_some())
+        + usize::from(diary.is_some())
+        + usize::from(has_history);
+    let reserve = st.findings_h
+        + space::S03
+        + sections as f32 * st.section_h
+        + f32::from(theme::CARD_MARGIN)
+        + theme::SPACE_MD
+        + f32::from(theme::PAGE_MARGIN_Y);
+    let bottom = (page_top + page_h - reserve)
+        .max(ui.cursor().top() + crate::ui::tokens::plot::PAGE_MIN_HEIGHT);
     if let Some(d) = displayed(store) {
-        plots_for(ui, store, st, &d, false, None, out);
+        plots_for(ui, store, st, &d, false, Some(bottom), false, out);
     }
 
     // Findings under the plot (final results only).
+    let y0 = ui.cursor().top();
     if let Some(final_r) = &final_result {
         let result_ref = match &**final_r {
             SolveOutput::Steady(s) => ResultRef::Steady(s),
@@ -421,9 +473,12 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
             out.push(ResultsAction::Locate(sel));
         }
     }
+    st.findings_h = ui.cursor().top() - y0;
     ui.add_space(space::S03);
 
     // ── disclosures ─────────────────────────────────────────────────────
+    let y0 = ui.cursor().top();
+    let was_open = st.open[SUMMARY];
     disclosure(ui, "Run details", None, &mut st.open[SUMMARY], |ui| {
         if final_result.is_some() {
             precision_selector(ui, store);
@@ -444,6 +499,9 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
             });
         }
     });
+    if !was_open && !st.open[SUMMARY] {
+        st.section_h = ui.cursor().top() - y0;
+    }
     if let Some(final_r) = &final_result {
         let title = if matches!(**final_r, SolveOutput::Steady(_)) {
             "Result tables"
@@ -643,7 +701,15 @@ fn explorer_header(
             pill(ui, "live", theme::INFO);
         }
         if !is_live {
-            ui.separator();
+            // The time control keeps its parts on one line: when the run
+            // facts leave too little room, it starts the next one.
+            if ui.max_rect().right() - ui.cursor().min.x
+                < crate::ui::tokens::plot::TIME_CONTROL_MIN_WIDTH
+            {
+                ui.end_row();
+            } else {
+                ui.separator();
+            }
             time_control::show(ui, store, &mut st.playback, 0.0);
         }
         if inventory.is_empty() {

@@ -143,7 +143,7 @@ impl PlotKind {
     pub fn label(self) -> Option<&'static str> {
         match self {
             PlotKind::Quantity(q) => Some(q.label()),
-            PlotKind::Profile => Some("Profile along path"),
+            PlotKind::Profile => Some("Profile"),
             PlotKind::Custom => None,
         }
     }
@@ -171,6 +171,16 @@ pub struct ResultPlot {
     /// ignored); any edit to the series turns it off, "Reset to auto" back on.
     #[serde(default)]
     pub auto: bool,
+    /// The quantity a profile view draws along its path (`None`: pressure).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_quantity: Option<QuantityView>,
+}
+
+impl ResultPlot {
+    /// The quantity a profile view draws.
+    pub fn profile_quantity(&self) -> QuantityView {
+        self.profile_quantity.unwrap_or(QuantityView::Pressure)
+    }
 }
 
 /// More channels than this in one plot stops being a plot and starts being
@@ -249,6 +259,7 @@ pub fn new_plot(id: String, mode: ResultMode) -> ResultPlot {
         compare_run_ids: Vec::new(),
         kind: PlotKind::Custom,
         auto: false,
+        profile_quantity: None,
     }
 }
 
@@ -268,6 +279,7 @@ pub fn new_view(id: String, kind: PlotKind) -> ResultPlot {
         compare_run_ids: Vec::new(),
         kind,
         auto: true,
+        profile_quantity: None,
     }
 }
 

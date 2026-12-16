@@ -18,10 +18,31 @@ pub const SERIES_PALETTE: [&str; 14] = [
     "#d02670", "#d2a106", "#08bdba", "#bae6ff", "#ba4e00", "#d4bbff",
 ];
 
+/// The order series take the palette in (indices into [`SERIES_PALETTE`]).
+///
+/// Carbon's order puts magenta-40 next to red-50 (slots 4 and 5: 0.133
+/// apart in OKLab, the pink and red walls of a chilldown) and cyan-40 near
+/// blue-50; this order keeps Carbon's first four and then takes the hues
+/// furthest from them, so every prefix of five to eight is at least 0.176
+/// apart for normal vision (Carbon: 0.105–0.133) and 0.072 under every
+/// colour-vision deficiency (Carbon: 0.053).  red-10, Carbon's near-white,
+/// is left out: white is the preview's colour ([`PREVIEW_COLOR`]), so a
+/// previewed series never looks like a plotted one.
+pub const SERIES_ORDER: [usize; 13] = [0, 1, 2, 3, 9, 12, 6, 11, 4, 7, 10, 13, 8];
+
+/// The previewed series' colour (`label` white), dashed: it never reuses a
+/// series colour.  `ui::tokens::color::PLOT_PREVIEW` is the same colour.
+pub const PREVIEW_COLOR: &str = "#ffffff";
+
+/// The `k`-th colour a chart assigns (wraps after 13).
+pub fn series_color_at(k: usize) -> &'static str {
+    SERIES_PALETTE[SERIES_ORDER[k % SERIES_ORDER.len()]]
+}
+
 /// A stable colour for a series id with no slot (a hash into the palette):
 /// the fallback when nothing has registered the series.
 pub fn series_color(id: &str) -> &'static str {
-    SERIES_PALETTE[(fnv1a_u32(id) as usize) % SERIES_PALETTE.len()]
+    series_color_at(fnv1a_u32(id) as usize)
 }
 
 /// What a series' colour belongs to: the ELEMENT of a channel series
@@ -37,7 +58,7 @@ pub fn series_element_key(id: &str) -> String {
 /// The session's palette slots: each element takes the next categorical
 /// colour the first time any view plots it, and keeps it in every view
 /// after (the dock, the Results tab, overlays).  So colours come in the
-/// palette's order (its first eight are the CVD-safe ones) and the same
+/// [`SERIES_ORDER`] (whose first eight stay apart under every CVD) and the same
 /// element is the same colour everywhere.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SeriesSlots {
@@ -63,7 +84,7 @@ pub struct SeriesColorInput<'a> {
     pub match_color_of: Option<&'a str>,
 }
 
-/// Per-chart colour assignment in palette order (first series, first
+/// Per-chart colour assignment in [`SERIES_ORDER`] (first series, first
 /// colour), with no session registry: see [`assign_series_colors_in`].
 pub fn assign_series_colors(
     series: &[SeriesColorInput<'_>],
@@ -85,7 +106,7 @@ pub fn assign_series_colors_in(
     let mut out = std::collections::HashMap::new();
     // colour → the element that holds it in this chart
     let mut used: Vec<(&'static str, String)> = Vec::new();
-    let n = SERIES_PALETTE.len();
+    let n = SERIES_ORDER.len();
     for s in series.iter().filter(|s| s.match_color_of.is_none()) {
         let element = series_element_key(s.id);
         if let Some((c, _)) = used.iter().find(|(_, e)| *e == element) {
@@ -94,9 +115,9 @@ pub fn assign_series_colors_in(
         }
         let start = slots.slot(&element) % n;
         let c = (0..n)
-            .map(|k| SERIES_PALETTE[(start + k) % n])
+            .map(|k| series_color_at(start + k))
             .find(|cand| !used.iter().any(|(u, _)| u == cand))
-            .unwrap_or(SERIES_PALETTE[start]);
+            .unwrap_or(series_color_at(start));
         out.insert(s.id.to_string(), c);
         used.push((c, element));
     }
@@ -219,34 +240,66 @@ pub fn tick_decimals(step: f64) -> usize {
     (-step.log10().floor()).max(0.0) as usize
 }
 
-/// Grid marks for a linear axis, in 1-2-5 steps.  `base_step` is the data span
-/// of the minimum grid spacing (egui_plot's `GridInput::base_step_size`).
-/// Labelled marks are `label_ratio` base steps apart or more; between them
-/// lighter grid lines sit at a fifth (a quarter for a "2" step) of that.
-/// Returns `(value, step_size)`; the step size of a labelled mark is its label
-/// step, of a minor mark the minor step.  `egui_plot`'s own spacer works in
-/// powers of ten only, which leaves a 14–27 K axis with a single label.
-pub fn nice_grid_marks(min: f64, max: f64, base_step: f64, label_ratio: f64) -> Vec<(f64, f64)> {
-    if !(min.is_finite() && max.is_finite() && base_step.is_finite())
-        || max <= min
-        || base_step <= 0.0
-    {
-        return Vec::new();
+/// The text of a tick label at `value` on an axis stepped by `step`: the
+/// decimals the step needs (egui_plot's default rounds a 0.5 step to a
+/// whole number), four significant figures past a million.
+pub fn tick_text(value: f64, step: f64) -> String {
+    if value.abs() >= 1e6 {
+        return super::format::format_sig(value, 4);
     }
-    let major = nice_step_at_least(base_step * label_ratio);
-    let mantissa = (major / 10f64.powf(major.log10().floor())).round();
-    let minor = major / if mantissa == 2.0 { 4.0 } else { 5.0 };
-    let first = (min / minor).ceil() as i64;
-    let last = (max / minor).floor() as i64;
-    // A degenerate span would ask for millions of marks.
-    if last - first > 2000 {
-        return Vec::new();
+    let v = if value == 0.0 { 0.0 } else { value };
+    format!("{:.*}", tick_decimals(step), v)
+}
+
+/// How an axis spaces its ticks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TickSpacing {
+    /// The fewest points between two ticks.
+    pub min_px: f64,
+    /// The width of one digit of the tick font, for an axis whose labels sit
+    /// side by side (x); 0 for one whose labels are stacked (y).
+    pub char_px: f64,
+    /// The clear space kept between two labels side by side.
+    pub gap_px: f64,
+}
+
+/// The ticks of a linear axis showing `[lo, hi]` over `px` points: the
+/// smallest 1-2-5 step whose ticks are at least `min_px` apart and, for side
+/// by side labels, whose widest label plus `gap_px` fits between two ticks
+/// (so labels never touch, at any width).  The grid draws a line at exactly
+/// these ticks and nothing between them.  Returns the step and the ticks
+/// inside `[lo, hi]`; nothing for an empty or degenerate axis.
+pub fn axis_ticks(lo: f64, hi: f64, px: f64, sp: TickSpacing) -> (f64, Vec<f64>) {
+    let span = hi - lo;
+    if !(lo.is_finite() && hi.is_finite() && px.is_finite()) || span <= 0.0 || px <= 0.0 {
+        return (0.0, Vec::new());
     }
-    (first..=last)
-        .map(|i| {
-            let value = i as f64 * minor;
-            let on_major = ((value / major).round() * major - value).abs() < minor * 1e-6;
-            (value, if on_major { major } else { minor })
-        })
-        .collect()
+    let per_px = px / span;
+    let mut step = nice_step_at_least(sp.min_px.max(1.0) / per_px);
+    // Each pass moves one 1-2-5 step up; labels widen by at most a few
+    // digits, so a handful of passes always settles.
+    for _ in 0..12 {
+        let label_px = if sp.char_px > 0.0 {
+            let first = (lo / step).ceil() * step;
+            let last = (hi / step).floor() * step;
+            let chars = [first, last, lo, hi]
+                .iter()
+                .map(|v| tick_text((*v / step).round() * step, step).chars().count())
+                .max()
+                .unwrap_or(1);
+            chars as f64 * sp.char_px + sp.gap_px
+        } else {
+            0.0
+        };
+        if step * per_px >= sp.min_px.max(label_px) {
+            break;
+        }
+        step = nice_step_at_least(step * (1.0 + 1e-6));
+    }
+    let first = (lo / step - 1e-9).ceil() as i64;
+    let last = (hi / step + 1e-9).floor() as i64;
+    if last < first || last - first > 1000 {
+        return (step, Vec::new());
+    }
+    (step, (first..=last).map(|i| i as f64 * step).collect())
 }

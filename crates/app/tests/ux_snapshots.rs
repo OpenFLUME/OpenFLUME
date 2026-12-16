@@ -386,3 +386,169 @@ fn ux_setup_pages() {
         }
     }
 }
+
+/// The steady happy path: the dock's table and profile, a custom view, and
+/// the Results tab, on a small, a combustor and an incompressible-coolant
+/// example at the three sizes.  Files are
+/// `steady-<case>-<state>-<size>.png`.
+#[test]
+fn ux_steady_states() {
+    let Some(dir) = dir() else { return };
+    let only = std::env::var("OPENFLUME_UX_ONLY").unwrap_or_default();
+    for (slug, short) in [
+        ("three-pipe-junction", "junction"),
+        ("lox-rp-1-thruster-combustor", "lox"),
+        ("glycol-coolant-loop", "glycol"),
+    ] {
+        if !short.starts_with(only.as_str()) && !only.is_empty() {
+            continue;
+        }
+        for (w, hgt, tag) in SIZES.into_iter().chain([(760.0, 520.0, "small")]) {
+            let mut app = StudioApp::with_store(Box::new(TestPlatform::default()), example(slug));
+            app.set_run_for_tests(true);
+            let mut h = harness(app, w, hgt);
+            h.run_steps(6);
+            shot(&mut h, &dir, &format!("steady-{short}-1-table-{tag}"));
+            h.state_mut().store.set_dock_plot(true);
+            if let Some(id) = h
+                .state()
+                .store
+                .result_view_id(openflume_app::state::result_plots::PlotKind::Profile)
+            {
+                h.state_mut().store.choose_result_plot(&id);
+            }
+            shot(&mut h, &dir, &format!("steady-{short}-2-profile-{tag}"));
+            h.state_mut().store.set_active_tab(AppTab::Results);
+            shot(&mut h, &dir, &format!("steady-{short}-3-results-{tag}"));
+            let id = h
+                .state_mut()
+                .store
+                .add_result_plot(openflume_app::state::channels::ResultMode::Steady);
+            h.state_mut().store.choose_result_plot(&id);
+            shot(&mut h, &dir, &format!("steady-{short}-4-custom-{tag}"));
+        }
+    }
+}
+
+/// Plot states beyond the landing views: the hover readout, two compared
+/// runs, many series, a zoomed plot, a log axis, US units and a two-phase
+/// quality view, at the three sizes.  Files are `plot-<state>-<size>.png`.
+#[test]
+fn ux_plot_states() {
+    use openflume_core::schema::Param;
+    let Some(dir) = dir() else { return };
+    let only = std::env::var("OPENFLUME_UX_ONLY").unwrap_or_default();
+    let want = |s: &str| only.is_empty() || s.starts_with(only.as_str());
+    for (w, hgt, tag) in SIZES.into_iter().chain([(760.0, 520.0, "small")]) {
+        let solved = |slug: &str| {
+            let mut app = StudioApp::with_store(Box::new(TestPlatform::default()), example(slug));
+            app.set_run_for_tests(true);
+            let mut h = harness(app, w, hgt);
+            h.run_steps(6);
+            h.state_mut().store.set_active_tab(AppTab::Results);
+            h.run_steps(4);
+            h
+        };
+        let plot_rect = |h: &H| {
+            let r = h.state().store.results();
+            let id = r.active_plot_id.clone().unwrap();
+            h.state()
+                .results_ui_for_tests()
+                .chart_state(&id)
+                .unwrap()
+                .plot_rects()[0]
+        };
+        if want("hover") {
+            let mut h = solved("cryogenic-line-cooldown");
+            let p = plot_rect(&h);
+            h.hover_at(p.lerp_inside(egui::vec2(0.42, 0.5)));
+            h.run_steps(6);
+            shot(&mut h, &dir, &format!("plot-hover-{tag}"));
+        }
+        if want("compare") {
+            let mut h = solved("tank-blowdown");
+            for p0 in [400_000.0, 300_000.0] {
+                h.state_mut().store.edit(|c| {
+                    if let Some(n) = c.nodes.iter_mut().find(|n| n.id == "tank") {
+                        n.pressure = Some(Param::Value(p0));
+                    }
+                });
+                h.state_mut().set_run_for_tests(true);
+                h.run_steps(6);
+            }
+            let ids: Vec<String> = h
+                .state()
+                .store
+                .results()
+                .run_history
+                .iter()
+                .map(|r| r.id.clone())
+                .collect();
+            let plot = {
+                let r = h.state().store.results();
+                let id = r.active_plot_id.clone().unwrap();
+                r.plots.iter().find(|p| p.id == id).unwrap().clone()
+            };
+            let mut p = plot;
+            p.compare_run_ids = ids[..ids.len() - 1].to_vec();
+            h.state_mut().store.update_result_plot(p);
+            shot(&mut h, &dir, &format!("plot-compare-{tag}"));
+        }
+        if want("many") {
+            let mut h = solved("cryogenic-line-cooldown");
+            h.state_mut().seed_plot_for_tests();
+            shot(&mut h, &dir, &format!("plot-many-series-{tag}"));
+        }
+        if want("zoomed") {
+            let mut h = solved("cryogenic-line-cooldown");
+            let p = plot_rect(&h);
+            let (a, b) = (
+                p.lerp_inside(egui::vec2(0.3, 0.2)),
+                p.lerp_inside(egui::vec2(0.6, 0.8)),
+            );
+            h.hover_at(a);
+            h.step();
+            h.event(egui::Event::PointerButton {
+                pos: a,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            for k in 1..=8 {
+                h.hover_at(a + (b - a) * (k as f32 / 8.0));
+                h.step();
+            }
+            h.event(egui::Event::PointerButton {
+                pos: b,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(4);
+            h.hover_at(egui::pos2(1.0, 1.0));
+            shot(&mut h, &dir, &format!("plot-zoomed-{tag}"));
+        }
+        if want("log") {
+            let mut h = solved("tank-blowdown");
+            let id = h.state().store.results().active_plot_id.clone().unwrap();
+            h.state_mut().set_chart_log_for_tests(&id, true);
+            shot(&mut h, &dir, &format!("plot-log-{tag}"));
+        }
+        if want("us") {
+            let mut h = solved("tank-blowdown");
+            h.state_mut().store.set_unit_preset("US customary");
+            shot(&mut h, &dir, &format!("plot-us-units-{tag}"));
+        }
+        if want("quality") {
+            let mut h = solved("cryogenic-line-cooldown");
+            if let Some(id) = h.state().store.result_view_id(
+                openflume_app::state::result_plots::PlotKind::Quantity(
+                    openflume_app::state::result_plots::QuantityView::Quality,
+                ),
+            ) {
+                h.state_mut().store.choose_result_plot(&id);
+            }
+            shot(&mut h, &dir, &format!("plot-quality-{tag}"));
+        }
+    }
+}

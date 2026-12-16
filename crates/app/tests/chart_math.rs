@@ -53,14 +53,17 @@ fn spec() -> ChartSpec {
         x_label: "Time (s)".into(),
         x: vec![0.0, 1.0, 2.0],
         x_is_time: true,
+        x_names: Vec::new(),
         groups: vec![ChartGroup {
             y_label: "Pressure (kPa)".into(),
+            references: Vec::new(),
             series: vec![
                 ChartSeries {
                     id: "a".into(),
                     label: "Tank · Pressure".into(),
                     color: "#56b4e9".into(),
                     dashed: false,
+                    pattern: 0,
                     step: false,
                     values: vec![500.0, 400.0, f64::NAN],
                     locate: None,
@@ -70,6 +73,7 @@ fn spec() -> ChartSpec {
                     label: "Out".into(),
                     color: "#e69f00".into(),
                     dashed: true,
+                    pattern: 1,
                     step: true,
                     values: vec![100.0, 100.0, 100.0],
                     locate: None,
@@ -162,17 +166,49 @@ fn nice_steps_are_one_two_five_and_ticks_carry_enough_decimals() {
 }
 
 #[test]
-fn a_short_axis_gets_labelled_marks_every_five_kelvin_and_lighter_lines_between() {
-    // 14–27 K over ~13 base steps of 8 px: the old power-of-ten spacer labelled only 20.
-    let marks = nice_grid_marks(14.0, 27.0, 0.5, 6.0);
-    let major: Vec<f64> = marks
-        .iter()
-        .filter(|(_, s)| *s == 5.0)
-        .map(|(v, _)| *v)
-        .collect();
-    assert_eq!(major, vec![15.0, 20.0, 25.0]);
-    assert!(marks.iter().any(|(v, s)| *v == 16.0 && *s == 1.0));
-    assert!(nice_grid_marks(1.0, 1.0, 0.5, 6.0).is_empty());
+fn axis_ticks_are_nice_numbers_whose_labels_never_touch() {
+    let x = TickSpacing {
+        min_px: 64.0,
+        char_px: 7.5,
+        gap_px: 12.0,
+    };
+    // the chilldown's 0–80 s on a wide plot: every 10 s, not every 5
+    let (step, ticks) = axis_ticks(0.0, 80.0, 1000.0, x);
+    assert_eq!(step, 10.0);
+    assert_eq!(ticks.first(), Some(&0.0));
+    assert_eq!(ticks.last(), Some(&80.0));
+    // 14–27 K on a short y axis still gets several labels (the old
+    // power-of-ten spacer labelled only 20)
+    let y = TickSpacing {
+        min_px: 40.0,
+        char_px: 0.0,
+        gap_px: 0.0,
+    };
+    assert_eq!(axis_ticks(14.0, 27.0, 200.0, y).1, vec![15.0, 20.0, 25.0]);
+    // at every width, neighbouring x labels keep the gap
+    for px in [120.0, 240.0, 333.0, 480.0, 760.0, 1400.0] {
+        for (lo, hi) in [
+            (0.0, 5.0),
+            (0.0, 900.0),
+            (101_325.0, 500_000.0),
+            (-0.37, 0.42),
+        ] {
+            let (step, ticks) = axis_ticks(lo, hi, px, x);
+            let gap = step / (hi - lo) * px;
+            let widest = ticks
+                .iter()
+                .map(|v| tick_text(*v, step).chars().count())
+                .max()
+                .unwrap_or(0) as f64
+                * x.char_px;
+            assert!(
+                gap >= 64.0 && gap >= widest + 12.0,
+                "{lo}..{hi} over {px} px: step {step} is {gap:.0} px for {widest:.0} px labels"
+            );
+        }
+    }
+    assert!(axis_ticks(1.0, 1.0, 300.0, y).1.is_empty());
+    assert_eq!(tick_text(0.30000000000000004, 0.1), "0.3");
 }
 
 #[test]

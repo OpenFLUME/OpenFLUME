@@ -122,8 +122,6 @@ pub fn dock_default_height(total_h: f32, chart: bool) -> f32 {
 
 /// The narrowest a compact table is laid out side by side with another.
 const TABLE_MIN_WIDTH: f32 = 200.0;
-/// Width of the findings menu.
-const FINDINGS_MENU_WIDTH: f32 = 320.0;
 
 /// The run's title and outcome pill, as the Results tab shows them.
 fn outcome(ui: &mut Ui, store: &Store, shown: Option<&Displayed>) {
@@ -224,23 +222,9 @@ fn header(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, shown: Option<&Dis
         if let Some(d) = shown
             && let Some(f) = super::findings_of(d)
             && !f.is_empty()
+            && let Some(sel) = super::findings::pill(ui, &f)
         {
-            let n = f.len();
-            let r = ui.menu_button(
-                theme::text(
-                    &font::LABEL,
-                    format!("{n} finding{}", if n == 1 { "" } else { "s" }),
-                    color::SUPPORT_WARNING,
-                ),
-                |ui| {
-                    ui.set_min_width(FINDINGS_MENU_WIDTH);
-                    if let Some(sel) = super::findings::show(ui, &f) {
-                        store.jump_to(sel);
-                        ui.close();
-                    }
-                },
-            );
-            relabel(&r.response, egui::WidgetType::Button, "Findings", None);
+            store.jump_to(sel);
         }
     });
 }
@@ -278,7 +262,7 @@ fn body(
             .id_salt("dock-plot")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                super::plots_for(ui, store, st, d, steady, Some(bottom), out)
+                super::plots_for(ui, store, st, d, steady, Some(bottom), true, out)
             });
     }
 }

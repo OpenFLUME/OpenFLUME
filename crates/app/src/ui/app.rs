@@ -295,6 +295,16 @@ impl StudioApp {
         self.run_requested_for_tests = run;
     }
 
+    /// Test hook: the Results UI (chart states).
+    pub fn results_ui_mut_for_tests(&mut self) -> &mut ResultsUi {
+        &mut self.results_ui
+    }
+
+    /// Test hook: a plot's log y axis.
+    pub fn set_chart_log_for_tests(&mut self, plot_id: &str, on: bool) {
+        self.results_ui.chart_state_mut(plot_id).log_y = on;
+    }
+
     /// Test hook: fill the active plot with the node pressures (and
     /// temperatures) of the displayed result.
     pub fn seed_plot_for_tests(&mut self) {
@@ -904,7 +914,10 @@ impl StudioApp {
                 color::SUPPORT_WARNING
             };
             if c::status_button(ui, Some(Icon::Warning), &issues_text, issue_tone)
-                .on_hover_text("Issues: list what the live check found")
+                .on_hover_text(
+                    "Model issues: what the live check of the model found (a run's findings \
+                     are in the results dock)",
+                )
                 .clicked()
             {
                 self.issues_open = true;

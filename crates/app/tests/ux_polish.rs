@@ -475,7 +475,7 @@ fn the_dock_time_label_clears_the_header_buttons_beside_the_inspector() {
             "n7".into(),
         ));
     h.run_steps(4);
-    let time = h.get_by_label_contains("t = 80").rect();
+    let time = h.get_by_label_contains("t = 80 /").rect();
     for b in ["Collapse results", "Open in the Results tab"] {
         let r = h.get_by_label(b).rect();
         assert!(

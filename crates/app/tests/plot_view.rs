@@ -65,6 +65,7 @@ fn view<'a>(
         comparable,
         primary_run_name: Some("Run 1"),
         slots: None,
+        references: &[],
     })
 }
 
@@ -76,7 +77,7 @@ fn an_empty_plot_says_so() {
     assert!(v.chart.is_none());
     assert_eq!(
         v.empty_message.as_deref(),
-        Some("Pick channels on the left to plot them.")
+        Some(openflume_app::state::plot_view::EMPTY_VIEW)
     );
 }
 
@@ -290,6 +291,7 @@ fn a_station_plot_without_flow_explains_why() {
         comparable: &[],
         primary_run_name: None,
         slots: None,
+        references: &[],
     });
     assert_eq!(
         v.empty_message.as_deref(),

@@ -25,7 +25,8 @@ use crate::state::color_data::Rgb;
 /// Carbon charts' 14-colour dark-theme categorical palette, in its order
 /// (`@carbon/charts` 1.27.28 `$dark-theme-colors` '14'): the plot series'
 /// colours.  `ui::tokens::colormap::CATEGORICAL` is this table as
-/// `egui::Color32`; the first eight stay apart under every colour-vision
+/// `egui::Color32`; series take it in `chart_math::SERIES_ORDER`, whose
+/// first eight stay apart under every colour-vision
 /// deficiency (`tests/design_tokens.rs`).
 pub const CATEGORICAL: [(&str, u32); 14] = [
     ("purple-60", 0x8a3ffc),
