@@ -160,13 +160,15 @@ branch "duct": "in" -> "out" pipe data: {"label":"Duct","length":81.462,"diamete
 1. Click **Run**. The status pill should read **Converged**.
 2. Click any segment to read the mass flow (every segment carries the same
    flow). Compare it with your hand value.
-3. Set **Color by** to **Mach**. Each segment reports the Mach number at its
+3. Colour the diagram by **Mach** (**More ▾** on the right of the canvas
+   header). Each segment reports the Mach number at its
    upstream end.
-4. In the **Results** tab, click **+ Plot**, choose **Station along path** as
-   the x axis, and plot the node pressures and node temperatures. Compare the
+4. In the results dock, click **Profile along path**: it plots the node
+   pressures, and the node temperatures since they vary. Compare the
    pressure at the midpoint node (the 10th internal node) with your pre-lab
    value.
-5. Look under the plot for **Findings**. Any segment at Mach 0.8 or above is
+5. Open the dock's **findings** count (or the **Findings** under the plot on
+   the **Results** tab). Any segment at Mach 0.8 or above is
    reported as **Near-sonic flow**, and at Mach 1 or above as **Sonic flow**
    (`crates/core/src/result_findings.rs`).
 

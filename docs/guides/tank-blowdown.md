@@ -55,16 +55,15 @@ at the end the status pill reads **Converged** with the accepted step count
 
 ## Read the time histories
 
-Open the **Results** tab. A plot is one x axis plus a list of channels, and a
-new plot starts empty.
+The run ends on the **Model** tab with the results dock open under the canvas
+(manual §6.8).
 
-1. Under **or plot a whole set…**, choose **Node pressure**: tank pressure
-   falls from 500 kPa, and ambient stays flat at 101 325 Pa.
-2. Click **+ Plot** for a second plot tab, then choose **Node & solid
-   temperature**. Tank temperature falls well below 300 K.
-3. Add a third plot with **Branch mass flow** to see the vent flow decay.
+1. The **Pressure** view is already plotted: tank pressure falls from 500 kPa,
+   and the ambient boundary is the flat grey dashed reference at 101 325 Pa.
+2. Click **Temperature**: tank temperature falls well below 300 K.
+3. Click **Mass flow** to see the vent flow decay.
 
-![The Results tab after the tank blowdown transient, showing tank and ambient pressure versus time](../figures/user-manual/tank-blowdown-results.png)
+![The Model tab after the tank blowdown transient: the canvas coloured by pressure and the results dock plotting tank pressure versus time](../figures/user-manual/tank-blowdown-results.png)
 
 When reading these plots:
 
@@ -75,14 +74,14 @@ When reading these plots:
 - **Ignore the branch flow at t = 0.** That sample is the Newton warm start:
   the **Initial flow guess**, _Auto (0.1 kg/s)_ unless you set one (manual
   §6.5). Read flows from the first step onward.
-- Use the arrow keys on a focused chart to step the cursor between samples.
-- **Export CSV** writes the plot's channels with time in the first column,
-  plus provenance (model name, settings summary, config
-  hash).
-- On the **Model** tab, set **Color by** to **Pressure** and drag the time
-  scrubber below the canvas to replay the run on the diagram.
+- Use the arrow keys with the pointer on the chart to step the cursor between
+  samples, or drag the cursor line.
+- **⋯ → Channels CSV (this view)** writes the view's channels with time in the
+  first column, plus provenance (model name, settings summary, config hash).
+- Press play (▶) in the dock header, or drag its time slider, to replay the
+  run: the diagram's colours and labels and the plot cursor move together.
 
-![The Model tab after the transient run, colored by pressure, with the time scrubber below the canvas](../figures/user-manual/tank-blowdown-scrubber.png)
+![The Results tab after the transient run, the maximised dock with the time control, views and plot](../figures/user-manual/tank-blowdown-scrubber.png)
 
 ## Check it against the analytic solution
 
@@ -179,7 +178,7 @@ decays more slowly because the gas no longer cools as it expands, a useful
 control case against the adiabatic default.
 
 **Compare runs.** Every run is kept in the run history. On any plot,
-**+ Compare run…** overlays up to four recorded runs, dashed and interpolated
+**⋯ → Compare runs** (on the plot) overlays up to four recorded runs, dashed and interpolated
 onto the plot's axis, so runs with different time steps line up (manual §6.8).
 
 ## Sweep the orifice size

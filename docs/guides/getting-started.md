@@ -88,15 +88,16 @@ fixed 0.01 s time step.
 
 1. Click **Run**. The toolbar shows live `t = … s / … s` progress; at the end
    the status pill reports **Converged** with the number of accepted steps.
-2. Open the **Results** tab. A new plot starts empty. Under **or plot a whole
-   set…**, choose **Node pressure**. Tank pressure falls smoothly and
-   monotonically from 500 kPa.
-3. Choose **Node & solid temperature**. Tank temperature drops well below
+2. Without another click, the network is coloured by pressure and the results
+   dock under the canvas plots the tank's pressure (with the constant ambient
+   as a grey dashed reference). Tank pressure falls smoothly and monotonically
+   from 500 kPa.
+3. Click **Temperature** in the dock. Tank temperature drops well below
    300 K: the model captures adiabatic expansion cooling.
-4. Back on the **Model** tab, a time scrubber now sits under the canvas. Set
-   **Color by** to **Pressure** and drag it to replay the blowdown.
+4. Press play (▶) in the dock header, or drag its time slider, to replay the
+   blowdown on the diagram and the plot together.
 
-![The Results tab after the tank blowdown transient, showing tank and ambient pressure versus time](../figures/user-manual/tank-blowdown-results.png)
+![The Model tab after the tank blowdown transient: the canvas coloured by pressure and the results dock plotting tank pressure versus time](../figures/user-manual/tank-blowdown-results.png)
 
 The [tank blowdown tutorial](tank-blowdown.md) checks this run against the
 closed-form choked-blowdown solution, then changes the orifice and runs a

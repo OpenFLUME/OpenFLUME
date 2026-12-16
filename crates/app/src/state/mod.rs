@@ -21,6 +21,7 @@ pub mod connection_geometry;
 pub mod connection_rules;
 pub mod convergence_diary;
 pub mod csv;
+pub mod default_series;
 pub mod diary_presentation;
 pub mod entity_summary;
 pub mod example_link;

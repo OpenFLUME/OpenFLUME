@@ -197,15 +197,15 @@ Verify each component the same way:
   **Properties** panel lists every solved quantity: ṁ, ΔP, velocity, Reynolds
   and Mach numbers, etc. for branches; P, T, density, enthalpy, phase, etc. for
   real-fluid nodes.
-- **Where the pressure goes:** on the **Results** tab, set the plot's x axis to
-  **Station along path**, then add the node pressures. Off the time axis, each
-  channel becomes a point along the network, so the plot is the hydraulic grade
-  line and shows _where_ pressure is lost (manual §6.8).
-- **Findings:** under the plot, OpenFLUME lists deterministic readings of the
-  result when there is something to report, such as the component dominating
-  the pressure drop, branches running backward, or near-sonic flow. Here it
-  should point at the injector.
-- **On the diagram:** set **Color by** to **Pressure drop** or **Pressure**.
+- **Where the pressure goes:** in the results dock under the canvas, click
+  **Profile along path**. It plots the node pressures along the flow path: the
+  hydraulic grade line, showing _where_ pressure is lost (manual §6.8).
+- **Findings:** the dock's header shows a findings count when OpenFLUME has
+  deterministic readings to report, such as the component dominating the
+  pressure drop, branches running backward, or near-sonic flow. Here it should
+  point at the injector.
+- **On the diagram:** Run colours by **Pressure**; click the **ΔP** chip on the
+  right of the canvas header to colour the branches by pressure drop.
 
 ## Step 6: change something
 
@@ -216,7 +216,7 @@ Verify each component the same way:
   see where the valve takes control.
 - **Raise tank pressure** to 3 MPa. Flow should rise roughly as
   √(ΔP_injector).
-- **Compare runs:** **+ Compare run…** overlays earlier runs on one plot.
+- **Compare runs:** **⋯ → Compare runs** (on the plot) overlays earlier runs on one plot.
   Simulation variants keep several designs in one file (manual §6.12).
 - **Make it transient.** Set **Mode** to **Transient** in **Setup → Solver**,
   give both internal nodes a positive **Volume**, and drive the tank

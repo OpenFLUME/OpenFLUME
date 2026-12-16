@@ -96,13 +96,6 @@ pub struct CanvasState {
     pub chooser: Option<ChooserState>,
     pub connect_error: Option<String>,
     editing_note: Option<String>,
-    /// Time scrubber playback.
-    playing: bool,
-    play_accum: f32,
-    /// The result the scrubber last showed (its `Arc` address; a new result
-    /// stops playback) and the width of its widest time label.
-    scrub_result: usize,
-    scrub_label: Option<(String, usize, f32)>,
     /// A part being dragged in from the Parts panel.
     pub placing: Option<PartKind>,
     /// A node-like part clicked in the Parts panel: the next canvas click
@@ -132,10 +125,6 @@ impl Default for CanvasState {
             chooser: None,
             connect_error: None,
             editing_note: None,
-            playing: false,
-            play_accum: 0.0,
-            scrub_result: 0,
-            scrub_label: None,
             placing: None,
             place_armed: None,
             type_chip: None,
@@ -356,7 +345,7 @@ pub fn show(
     let full = ui.available_rect_before_wrap();
     let header_rect = Rect::from_min_size(full.min, vec2(full.width(), header::HEADER_HEIGHT));
     let rect = Rect::from_min_max(egui::pos2(full.min.x, header_rect.max.y), full.max);
-    header::show(
+    let header_used = header::show(
         &mut ui.new_child(egui::UiBuilder::new().max_rect(header_rect)),
         store,
         issues,
@@ -978,8 +967,14 @@ pub fn show(
 
     // Overlays: view cluster, selection menu, type chip, banners, minimap, note editor.
     overlays::show_overlays(ui, store, st, &scene, group_tab, rect, requests);
-    result_panels::color_panel(ui, store, color_data.as_ref(), rect, group_tab);
-    result_panels::scrubber(ui, store, st, rect, group_tab);
+    result_panels::color_panel(
+        ui,
+        store,
+        color_data.as_ref(),
+        header_rect,
+        header_used,
+        group_tab,
+    );
     overlays::note_editor(ui, store, st, &scene, rect, group_tab);
 
     // Parts-panel drag-in: draw a ghost under the pointer and drop on release.

@@ -1,15 +1,20 @@
 //! The plot model of the Results tab (port of `resultPlots.ts`): a plot is an
-//! x axis and a list of channels, nothing more.  Named views (profile,
-//! breakdown, trend) survive only as axis choices: plotting against `station`
-//! IS the profile.  Pure functions returning new plots, so the caller can
-//! assign the result directly.
+//! x axis and a list of channels.  Pure functions returning new plots, so the
+//! caller can assign the result directly.
+//!
+//! Every plot is one of three [`PlotKind`]s: a *quantity view* (one quantity
+//! against time, its series chosen by the default-series rule until the user
+//! edits them), the *profile* (pressure, and temperature when it varies, along
+//! the best flow path) or a *custom* view (any channels on any axis, which is
+//! what every plot was before quantity views; a plot saved without a kind
+//! reads back as custom, unchanged).
 
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::channels::ChannelDescriptor;
 use super::channels::ResultMode;
+use super::channels::{ChannelDescriptor, ChannelField};
 
 /// What runs along the bottom of the plot.
 ///
@@ -82,6 +87,68 @@ pub fn is_spatial_axis(axis: PlotXAxis) -> bool {
     axis != PlotXAxis::Time
 }
 
+/// The quantity of a quantity view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuantityView {
+    Pressure,
+    Temperature,
+    MassFlow,
+    Quality,
+}
+
+impl QuantityView {
+    pub const ALL: [QuantityView; 4] = [
+        QuantityView::Pressure,
+        QuantityView::Temperature,
+        QuantityView::MassFlow,
+        QuantityView::Quality,
+    ];
+
+    pub fn field(self) -> ChannelField {
+        match self {
+            QuantityView::Pressure => ChannelField::Pressure,
+            QuantityView::Temperature => ChannelField::Temperature,
+            QuantityView::MassFlow => ChannelField::Mdot,
+            QuantityView::Quality => ChannelField::Quality,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            QuantityView::Pressure => "Pressure",
+            QuantityView::Temperature => "Temperature",
+            QuantityView::MassFlow => "Mass flow",
+            QuantityView::Quality => "Quality",
+        }
+    }
+}
+
+/// What a plot is for (see the module note).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "type", content = "quantity")]
+pub enum PlotKind {
+    /// One quantity against time.
+    Quantity(QuantityView),
+    /// Pressure (and temperature) along the best flow path.
+    Profile,
+    /// Any channels on any axis.  The default, so a plot persisted before
+    /// views existed migrates to a custom view with nothing lost.
+    #[default]
+    Custom,
+}
+
+impl PlotKind {
+    /// The chip label of a view (a custom view shows its own name).
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            PlotKind::Quantity(q) => Some(q.label()),
+            PlotKind::Profile => Some("Profile along path"),
+            PlotKind::Custom => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultPlot {
@@ -98,6 +165,12 @@ pub struct ResultPlot {
     /// Run record ids overlaid on top of the displayed run, in the order added.
     #[serde(default)]
     pub compare_run_ids: Vec<String>,
+    #[serde(default)]
+    pub kind: PlotKind,
+    /// A view whose series follow the default-series rule (`channels` is then
+    /// ignored); any edit to the series turns it off, "Reset to auto" back on.
+    #[serde(default)]
+    pub auto: bool,
 }
 
 /// More channels than this in one plot stops being a plot and starts being
@@ -174,6 +247,27 @@ pub fn new_plot(id: String, mode: ResultMode) -> ResultPlot {
         channels: Vec::new(),
         path_id: None,
         compare_run_ids: Vec::new(),
+        kind: PlotKind::Custom,
+        auto: false,
+    }
+}
+
+/// A quantity view or the profile, following the rule (`auto`).
+pub fn new_view(id: String, kind: PlotKind) -> ResultPlot {
+    ResultPlot {
+        id,
+        name: kind.label().unwrap_or("New plot").to_string(),
+        renamed: false,
+        x_axis: if kind == PlotKind::Profile {
+            PlotXAxis::Station
+        } else {
+            PlotXAxis::Time
+        },
+        channels: Vec::new(),
+        path_id: None,
+        compare_run_ids: Vec::new(),
+        kind,
+        auto: true,
     }
 }
 

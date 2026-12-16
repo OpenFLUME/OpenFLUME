@@ -103,10 +103,10 @@ Ask for:
 1. **The model:** the `.fn` file from **Save**.
 2. **The results:** when a model has been run, **Save** also writes a
    `<model>.runs.json` file containing the recorded runs (user manual §6.12).
-   Students can also attach CSV files from the **Results** tab: **Export CSV**
-   writes the current plot's channels and **Export all** writes every channel.
-   Each chart can be exported as PNG or SVG with the run's provenance in the
-   footer.
+   Students can also attach CSV files from a plot's **⋯** menu: **Channels
+   CSV (this view)** writes the view's channels and **Channels CSV (all)**
+   writes every channel. Each chart can be exported as CSV or SVG with the
+   run's provenance in the footer.
 3. **The hand calculation and answers** to the lab questions, in your usual
    format.
 

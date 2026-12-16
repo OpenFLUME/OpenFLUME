@@ -54,13 +54,15 @@ fn chip_button(text: String) -> egui::Button<'static> {
 }
 
 /// The header strip: `Fluid [Water ▾]  Mode [Steady ▾]  (next step)`.
+/// Returns the screen x where its content ends (the colour chips take the
+/// free right side).
 pub fn show(
     ui: &mut Ui,
     store: &mut Store,
     issues: &[String],
     busy: bool,
     requests: &mut Vec<CanvasRequest>,
-) {
+) -> f32 {
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0.0, theme::BG_1);
     ui.painter().line_segment(
@@ -134,8 +136,11 @@ pub fn show(
 
             ui.add_space(4.0);
             next_step_pill(ui, store, issues, busy, requests);
-        });
-    });
+            ui.min_rect().right()
+        })
+        .inner
+    })
+    .inner
 }
 
 fn next_step_pill(

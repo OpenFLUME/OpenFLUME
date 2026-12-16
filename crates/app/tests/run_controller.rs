@@ -462,8 +462,9 @@ fn loading_another_model_forgets_runs_and_plots() {
     let mut s = example("three-pipe-junction");
     let mut c = RunController::inline();
     c.start(&mut s);
+    // the run created its view (the profile); add a custom one
     s.add_result_plot(openflume_app::state::channels::ResultMode::Steady);
-    assert_eq!(s.results().plots.len(), 1);
+    assert_eq!(s.results().plots.len(), 2);
     let other = openflume_app::state::examples::example_by_slug("tank-blowdown")
         .unwrap()
         .load()

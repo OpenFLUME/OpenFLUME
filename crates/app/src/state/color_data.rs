@@ -48,6 +48,81 @@ pub fn color_by_groups() -> Vec<(&'static str, Vec<ChannelFieldInfo>)> {
         .collect()
 }
 
+/// True when any fluid node of the result is two-phase at some sample: a
+/// vapour quality strictly between 0 and 1.  Single-phase runs either carry no
+/// quality at all or only the 0 / 1 sentinels of a saturated end state.
+pub fn is_two_phase(result: &SolveOutput) -> bool {
+    let wet = |x: f64| x.is_finite() && x > 0.0 && x < 1.0;
+    match result {
+        SolveOutput::Steady(s) => s.nodes.values().any(|n| n.quality.is_some_and(wet)),
+        SolveOutput::Transient(t) => t.nodes.values().any(|n| {
+            n.quality
+                .as_deref()
+                .is_some_and(|q| q.iter().copied().any(wet))
+        }),
+    }
+}
+
+/// The colour quantities offered as one-click chips on the canvas, in order:
+/// Pressure, Temperature, Mass flow, ΔP, plus Quality when the result is
+/// two-phase.  Everything else stays in the "More" list.  Pressure and
+/// temperature colour the nodes; mass flow and ΔP the branches.
+pub fn primary_color_fields(result: Option<&SolveOutput>) -> Vec<ChannelField> {
+    let mut out = vec![
+        ChannelField::Pressure,
+        ChannelField::Temperature,
+        ChannelField::Mdot,
+        ChannelField::DP,
+    ];
+    if result.is_some_and(is_two_phase) {
+        out.push(ChannelField::Quality);
+    }
+    out
+}
+
+/// What Run colours the network by when the user has not picked a quantity
+/// this session: Pressure, or Temperature when the result has no pressure
+/// variation to show (a pure conduction model, or a network at one pressure)
+/// but its temperatures do vary.  "Variation" is a spread above 10⁻⁶ of the
+/// largest magnitude, the same threshold the default-series rule uses for a
+/// constant series.
+pub fn default_color_field(config: &NetworkConfig, result: Option<&SolveOutput>) -> ChannelField {
+    let Some(result) = result else {
+        return ChannelField::Pressure;
+    };
+    let spread = |field: ChannelField| -> bool {
+        let cd = resolve_color_data(&ColorInputs {
+            config,
+            result: Some(result),
+            live_result: None,
+            running: false,
+            color_by: Some(field),
+            time_index: None,
+            result_stale: false,
+            domain_override: None,
+        });
+        let values: Vec<f64> = cd
+            .node_values
+            .values()
+            .chain(cd.solid_values.values())
+            .copied()
+            .filter(|v| v.is_finite())
+            .collect();
+        let (lo, hi) = values
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+                (a.min(*v), b.max(*v))
+            });
+        let scale = lo.abs().max(hi.abs());
+        !values.is_empty() && hi - lo > 1e-6 * scale
+    };
+    if !spread(ChannelField::Pressure) && spread(ChannelField::Temperature) {
+        ChannelField::Temperature
+    } else {
+        ChannelField::Pressure
+    }
+}
+
 /// User-pinned legend `[min, max]` (SI) per colour-by field.
 pub type ColorDomainOverrides = HashMap<ChannelField, (f64, f64)>;
 

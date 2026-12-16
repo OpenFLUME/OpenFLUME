@@ -220,11 +220,11 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
    **Area** to 1.
 2. In **Setup** → **Solver**, set **Mode** to Transient, choose **Fixed dt**,
    and set **Time Step** to 2 s and **End Time** to 150 s.
-3. Run. In the **Results** tab, plot the solid temperature against **Time**
-   (the **Node & solid temperature** set includes it). Read `T` at 50 s and
+3. Run. The results dock's **Temperature** view plots the solid temperature
+   against time. Read `T` at 50 s and
    150 s.
 4. Change **Time Step** to 0.5 s and run again. Overlay the two runs with
-   **+ Compare run…**.
+   **⋯ → Compare runs** on the plot.
 
 ### Part D: Heated pipe with radiating wall
 
@@ -239,7 +239,7 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 4. Record the mass flow in the outlet orifice; the temperatures of **Wall 1**,
    **Wall 2**, **Fluid 1**, and **Fluid 2**; and the heat rates of all five
    conductors.
-5. Set **Color by** to **Temperature** and look at where the temperature
+5. Click the **Temperature** colour chip (canvas header) and look at where the temperature
    differences are.
 6. Close the energy balance. Compare the 10 kW input with the heat convected
    to the water plus the heat radiated. Then compare the convected heat with

@@ -308,9 +308,9 @@ fn a_pointer_resting_on_a_results_chart_does_not_repaint_continuously() {
     h.state_mut().seed_plot_for_tests();
     h.state_mut().store.set_active_tab(AppTab::Results);
     h.run_steps(4);
-    let reset = h.get_by_label("Reset zoom").rect();
-    // A point inside the first chart, under the plot toolbar.
-    let on_chart = pos2(reset.center().x, reset.bottom() + 120.0);
+    let more = h.get_by_label("More").rect();
+    // A point inside the first chart, under the plot toolbar and legend.
+    let on_chart = pos2(more.center().x + 300.0, more.bottom() + 150.0);
     h.hover_at(on_chart);
     h.run_steps(3);
     let frames = idle_frames(&mut h).expect("the app goes idle with the pointer on a chart");
@@ -366,8 +366,8 @@ fn the_chart_arrow_keys_do_not_fire_while_typing_in_a_field() {
     h.state_mut().store.set_time_index(Some(10));
     h.state_mut().store.set_active_tab(AppTab::Results);
     h.run_steps(4);
-    let reset = h.get_by_label("Reset zoom").rect();
-    let on_chart = pos2(reset.center().x, reset.bottom() + 120.0);
+    let more = h.get_by_label("More").rect();
+    let on_chart = pos2(more.center().x + 300.0, more.bottom() + 150.0);
     // the probe is real: over the chart, ArrowRight steps the cursor
     h.hover_at(on_chart);
     h.run_steps(2);

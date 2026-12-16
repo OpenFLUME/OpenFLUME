@@ -85,6 +85,8 @@ pub struct ResultTableData {
     /// File-name part and test id: `steady-nodes`, `final-branches`, …
     pub name: String,
     pub title: &'static str,
+    /// The element kind of every row (its `id` column names the element).
+    pub entity: ChannelEntity,
     pub columns: Vec<TableColumn>,
     /// Rows of cells aligned with `columns`.
     pub rows: Vec<Vec<TableCell>>,
@@ -419,6 +421,7 @@ fn assemble(
     ResultTableData {
         name: name.into(),
         title,
+        entity,
         columns,
         rows: body,
     }
@@ -713,6 +716,74 @@ pub fn result_tables(result: &SolveOutput, ctx: &TableContext<'_>) -> Vec<Result
         ));
     }
     tables
+}
+
+/// Column keys of the compact tables in the results dock: the headline values
+/// per element kind (node P, T, ρ and quality; branch ṁ, v, ΔP, Re; solid T;
+/// conductor Q)
+/// and their Δ against a pinned baseline.  The full tables stay on the
+/// Results tab.
+const COMPACT_COLUMNS: [&str; 15] = [
+    "name", "p", "dp", "t", "dt", "d", "quality", "mdot", "dmdot", "v", "ddp", "re", "q", "dq",
+    "id",
+];
+
+/// A narrow column header: the quantity's symbol and the header's unit
+/// ("P (kPa)" for "Pressure (kPa)").
+fn compact_header(key: &str, header: &str, entity: ChannelEntity) -> String {
+    let symbol = match (key, entity) {
+        ("p", _) => "P",
+        ("dp", ChannelEntity::Node) => "±P",
+        ("t", _) => "T",
+        ("dt", _) => "±T",
+        ("d", _) => "ρ",
+        ("quality", _) => "x",
+        ("mdot", _) => "Flow",
+        ("dmdot", _) => "±Flow",
+        ("v", _) => "v",
+        ("dp", _) => "ΔP",
+        ("ddp", _) => "±ΔP",
+        ("q", _) => "Q",
+        ("dq", _) => "±Q",
+        _ => return header.to_string(),
+    };
+    match header.rfind(" (") {
+        Some(i) => format!("{symbol}{}", &header[i..]),
+        None => symbol.to_string(),
+    }
+}
+
+/// The result tables reduced to their headline columns, for the dock.  The
+/// `id` column is kept (last) so a row can select its element; the dock does
+/// not draw it.
+pub fn compact_result_tables(result: &SolveOutput, ctx: &TableContext<'_>) -> Vec<ResultTableData> {
+    result_tables(result, ctx)
+        .into_iter()
+        .map(|mut t| {
+            // A branch table's "dp" is ΔP, a node table's the Δ of P: both stay.
+            let mut keep: Vec<usize> = (0..t.columns.len())
+                .filter(|&i| COMPACT_COLUMNS.contains(&t.columns[i].key.as_str()))
+                .filter(|&i| t.columns[i].key != "id")
+                .collect();
+            if let Some(id) = t.columns.iter().position(|c| c.key == "id") {
+                keep.push(id);
+            }
+            t.columns = keep
+                .iter()
+                .map(|&i| {
+                    let mut c = t.columns[i].clone();
+                    c.header = compact_header(&c.key, &c.header, t.entity);
+                    c
+                })
+                .collect();
+            t.rows = t
+                .rows
+                .into_iter()
+                .map(|row| keep.iter().map(|&i| row[i].clone()).collect())
+                .collect();
+            t
+        })
+        .collect()
 }
 
 /// "Download complete time series": t + every node P/T + every branch ṁ in one

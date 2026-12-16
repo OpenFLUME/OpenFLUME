@@ -40,7 +40,7 @@ fn clicking_run_solves_a_steady_example_and_the_results_tab_renders_it() {
     h.run_steps(6);
     // the run title, the plot tabs and the default disclosures are on screen
     h.get_by_label("converged");
-    h.get_by_label("Add plot");
+    h.get_by_label("New custom view");
     h.get_by_label_contains("Run details");
 }
 
@@ -87,8 +87,8 @@ fn a_transient_example_streams_and_finishes_and_charts_render() {
         s.update_result_plot(p);
     }
     h.run_steps(8);
-    h.get_by_label("Reset zoom");
-    h.get_by_label("Show all");
+    h.get_by_label("More");
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Tank · Pressure");
 }
 
 #[test]
@@ -150,6 +150,8 @@ fn the_canvas_shows_the_scrubber_colour_legend_and_readouts_after_a_transient_ru
     // legend and scrubber are live
     h.get_by_label("Play");
     h.get_by_label("Time index");
+    h.get_by_label("Colour range").click();
+    h.run_steps(2);
     h.get_by_label("Scale minimum");
     // scrubbing moves the displayed sample
     h.state_mut().store.set_time_index(Some(100));

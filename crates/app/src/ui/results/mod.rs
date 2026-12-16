@@ -4,10 +4,12 @@
 
 mod chart;
 pub(crate) mod diary;
+mod dock;
 mod findings;
 mod history;
 mod plots;
 mod tables;
+pub(crate) mod time_control;
 pub(crate) mod widgets;
 
 use std::collections::HashMap;
@@ -16,12 +18,10 @@ use egui::{RichText, Ui};
 use openflume_core::result_findings::{ResultRef, assess_result};
 use openflume_core::schema::NetworkConfig;
 
-pub use self::chart::{ChartState, DragMode};
+pub use self::chart::ChartState;
+pub use self::dock::{dock_visible, show as dock};
 use self::widgets::{banner, disclosure, fact, pill, tone_color};
 use crate::state::analysis_shell::{RunStripOutcome, RunStripState, run_strip_view};
-use crate::state::channel_export::{
-    ChannelCsvOptions, ChannelsExportKind, build_channels_csv, channels_export_filename,
-};
 use crate::state::channels::list_channels;
 use crate::state::diary_presentation::{DiaryExportContext, diary_indicator_text};
 use crate::state::fluids_ui::fluids_summary;
@@ -62,23 +62,180 @@ pub struct ResultsUi {
     plots: plots::PlotsState,
     history: history::HistoryState,
     table_sorts: HashMap<String, tables::SortState>,
-    /// Status line of the last explorer export.
-    status: Option<String>,
     /// Set by the run-history "Diary" button: open the diary section next frame.
     show_diary: Option<String>,
+    /// The time control's playback (one for the dock and the tab).
+    playback: time_control::Playback,
 }
 
 impl ResultsUi {
+    /// Test hook: whether the time control is playing.
+    pub fn playing(&self) -> bool {
+        self.playback.playing
+    }
+
     /// Test hook: the chart state (zoom nonce, drag mode, toggles, hidden
     /// series) of a plot, once it has been drawn.
     pub fn chart_state(&self, plot_id: &str) -> Option<&ChartState> {
         self.plots.charts.get(plot_id)
     }
+}
 
-    /// Test hook: whether the channel list beside the plot is open.
-    pub fn channel_panel_open(&self) -> bool {
-        self.plots.panel_open
+/// The displayed run, resolved once per frame for the tab and the dock.
+pub(crate) struct Displayed {
+    /// The final result, else the live / partial trajectory.
+    pub shown: std::sync::Arc<SolveOutput>,
+    /// True while what is shown is the live trajectory (no final result).
+    pub is_live: bool,
+    pub config: std::sync::Arc<NetworkConfig>,
+    pub inventory: Vec<crate::state::channels::ChannelDescriptor>,
+    pub selected_record: Option<RunRecord>,
+    pub baseline: Option<RunRecord>,
+    pub history: Vec<RunRecord>,
+}
+
+pub(crate) fn displayed(store: &Store) -> Option<Displayed> {
+    let r = store.results();
+    let shown = r.result.clone().or(r.live_result.clone())?;
+    let config = r
+        .result_config
+        .clone()
+        .unwrap_or_else(|| std::sync::Arc::new(store.config().clone()));
+    Some(Displayed {
+        is_live: r.result.is_none(),
+        inventory: list_channels(&config, Some(&shown)),
+        config,
+        shown,
+        selected_record: store.selected_record().cloned(),
+        baseline: store.baseline_record().cloned(),
+        history: r.run_history.clone(),
+    })
+}
+
+/// The run strip's inputs (title, outcome, detail) for the displayed run.
+pub(crate) fn strip_state(store: &Store, d: Option<&Displayed>) -> RunStripState {
+    let r = store.results();
+    let status = r.run_status;
+    let running = status == RunStatus::Running;
+    let cancelled = status == RunStatus::Cancelled;
+    let is_live = d.is_none_or(|d| d.is_live);
+    let (converged, detail, mode_text) = match d.map(|d| &*d.shown) {
+        Some(SolveOutput::Steady(s)) => (
+            Some(s.converged),
+            Some(format!(
+                "{} iter · res {}",
+                s.iterations,
+                to_exponential(s.residual, 2)
+            )),
+            "steady",
+        ),
+        Some(SolveOutput::Transient(t)) if !is_live => (
+            Some(t.converged),
+            Some(format!("{} accepted steps", t.times.len())),
+            "transient",
+        ),
+        Some(SolveOutput::Transient(t)) => (
+            None,
+            t.times.last().map(|x| format!("t = {} s", to_fixed(*x, 2))),
+            "transient",
+        ),
+        None => (None, None, store.config().settings.mode_str()),
+    };
+    let outcome = if running {
+        Some(RunStripOutcome::Running)
+    } else if cancelled {
+        Some(RunStripOutcome::Cancelled)
+    } else if status == RunStatus::Error {
+        Some(RunStripOutcome::Error)
+    } else {
+        match converged {
+            Some(true) if !is_live => Some(RunStripOutcome::Converged),
+            Some(false) if !is_live => Some(RunStripOutcome::NotConverged),
+            _ => None,
+        }
+    };
+    let selected = store.selected_record();
+    let baseline = store.baseline_record();
+    let diary = r.result_diary.as_ref();
+    RunStripState {
+        run_name: selected.map(|r| r.name.clone()),
+        mode: Some(mode_text),
+        outcome,
+        outcome_detail: detail,
+        stale: store.result_stale() && !is_live,
+        partial: cancelled,
+        baseline_name: baseline.map(|b| b.name.clone()),
+        run_count: r.run_history.len(),
+        diary_event_count: diary.map(|d| d.events.len()),
+        diary_warning_count: diary.map_or(0, |d| d.summary.warning_count),
     }
+}
+
+/// The findings of a final result (`None` while live).
+pub(crate) fn findings_of(
+    d: &Displayed,
+) -> Option<Vec<openflume_core::result_findings::ResultFinding>> {
+    if d.is_live {
+        return None;
+    }
+    let result_ref = match &*d.shown {
+        SolveOutput::Steady(s) => ResultRef::Steady(s),
+        SolveOutput::Transient(t) => ResultRef::Transient(t),
+    };
+    Some(assess_result(Some(&d.config), Some(result_ref)))
+}
+
+/// The plots of the displayed run (the dock and the tab draw the same).
+pub(crate) fn plots_for(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut ResultsUi,
+    d: &Displayed,
+    table_chip: bool,
+    fit_bottom: Option<f32>,
+    out: &mut Vec<ResultsAction>,
+) {
+    let selected_id = d.selected_record.as_ref().map(|r| r.id.clone());
+    let comparable: Vec<&RunRecord> = d
+        .history
+        .iter()
+        .filter(|r| {
+            Some(&r.id) != selected_id.as_ref() && !std::sync::Arc::ptr_eq(&r.result, &d.shown)
+        })
+        .collect();
+    let model_name = d.config.meta.name.clone();
+    plots::show(
+        ui,
+        store,
+        &mut st.plots,
+        &plots::PlotsInput {
+            config: &d.config,
+            result: &d.shown,
+            inventory: &d.inventory,
+            baseline: d.baseline.as_ref(),
+            comparable: &comparable,
+            primary_run_name: d.selected_record.as_ref().map(|r| r.name.as_str()),
+            model_name: &model_name,
+            table_chip,
+            config_hash: d.selected_record.as_ref().map(|r| r.config_hash.as_str()),
+            fit_bottom,
+        },
+        out,
+    );
+}
+
+/// The view chips alone, with "Table" active (the steady dock's table view).
+pub(crate) fn table_views_row(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, d: &Displayed) {
+    let kinds = crate::state::default_series::result_view_kinds(&d.shown);
+    store.ensure_result_views(&kinds);
+    plots::views_row(
+        ui,
+        store,
+        &mut st.plots,
+        crate::state::channels::result_mode(&d.shown),
+        &kinds,
+        Some(true),
+    );
 }
 
 const SUMMARY: usize = 0;
@@ -98,6 +255,8 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
 }
 
 fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<ResultsAction>) {
+    time_control::tick(ui, store, &mut st.playback);
+    time_control::keys(ui, store, &mut st.playback, true);
     let r = store.results();
     let status = r.run_status;
     let running = status == RunStatus::Running;
@@ -221,16 +380,9 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
     };
     let is_live = final_result.is_none();
     let inventory = list_channels(&display_config, Some(&shown));
-    let selected_id = store.results().selected_run_id.clone();
     let history = store.results().run_history.clone();
     let baseline: Option<RunRecord> = store.baseline_record().cloned();
     let selected_record: Option<RunRecord> = store.selected_record().cloned();
-    let comparable: Vec<&RunRecord> = history
-        .iter()
-        .filter(|r| {
-            Some(&r.id) != selected_id.as_ref() && !std::sync::Arc::ptr_eq(&r.result, &shown)
-        })
-        .collect();
 
     explorer_header(
         ui,
@@ -245,27 +397,13 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
         status,
         stale,
         &progress,
-        out,
         &inventory,
-        &display_config,
     );
 
     let model_name = display_config.meta.name.clone();
-    plots::show(
-        ui,
-        store,
-        &mut st.plots,
-        &plots::PlotsInput {
-            config: &display_config,
-            result: &shown,
-            inventory: &inventory,
-            baseline: baseline.as_ref(),
-            comparable: &comparable,
-            primary_run_name: selected_record.as_ref().map(|r| r.name.as_str()),
-            model_name: &model_name,
-        },
-        out,
-    );
+    if let Some(d) = displayed(store) {
+        plots_for(ui, store, st, &d, false, None, out);
+    }
 
     // Findings under the plot (final results only).
     if let Some(final_r) = &final_result {
@@ -392,9 +530,7 @@ fn explorer_header(
     status: RunStatus,
     stale: bool,
     progress: &Option<ProgressPayload>,
-    out: &mut Vec<ResultsAction>,
     inventory: &[crate::state::channels::ChannelDescriptor],
-    display_config: &NetworkConfig,
 ) {
     let running = status == RunStatus::Running;
     let cancelled = status == RunStatus::Cancelled;
@@ -498,63 +634,9 @@ fn explorer_header(
         if is_live && running {
             pill(ui, "live", theme::INFO);
         }
-        ui.add_space(theme::SPACE_SM);
-        ui.separator();
-        let drawn = st_drawn(store, st, inventory);
-        if icon_text_button(ui, Icon::Csv, "Export CSV")
-            .on_hover_text("This plot's channels, with provenance")
-            .clicked()
-        {
-            let csv = build_channels_csv(&ChannelCsvOptions {
-                config: display_config,
-                result: Some(shown),
-                channels: &drawn,
-                config_hash: selected.as_ref().map(|r| r.config_hash.as_str()),
-                generated_at: &iso_now(),
-                units: Some(&store.prefs.units),
-            });
-            st.status = Some(format!(
-                "Exported {} channel{}.",
-                drawn.len(),
-                if drawn.len() == 1 { "" } else { "s" }
-            ));
-            out.push(ResultsAction::Export {
-                name: channels_export_filename(
-                    Some(display_config),
-                    drawn.len(),
-                    ChannelsExportKind::View,
-                ),
-                text: csv,
-                filter: "CSV",
-                ext: "csv",
-            });
-        }
-        if icon_text_button(ui, Icon::Download, "Export all")
-            .on_hover_text("Every result channel, with provenance")
-            .clicked()
-        {
-            let csv = build_channels_csv(&ChannelCsvOptions {
-                config: display_config,
-                result: Some(shown),
-                channels: inventory,
-                config_hash: selected.as_ref().map(|r| r.config_hash.as_str()),
-                generated_at: &iso_now(),
-                units: Some(&store.prefs.units),
-            });
-            st.status = Some(format!("Exported {} channels.", inventory.len()));
-            out.push(ResultsAction::Export {
-                name: channels_export_filename(
-                    Some(display_config),
-                    inventory.len(),
-                    ChannelsExportKind::All,
-                ),
-                text: csv,
-                filter: "CSV",
-                ext: "csv",
-            });
-        }
-        if let Some(s) = &st.status {
-            ui.label(RichText::new(s).small().color(theme::TEXT_3));
+        if !is_live {
+            ui.separator();
+            time_control::show(ui, store, &mut st.playback);
         }
         if inventory.is_empty() {
             ui.label(
@@ -563,28 +645,6 @@ fn explorer_header(
         }
     });
     ui.add_space(theme::SPACE_MD);
-}
-
-/// The active plot's drawn channels (what "Export CSV" writes).
-fn st_drawn(
-    store: &Store,
-    _st: &ResultsUi,
-    inventory: &[crate::state::channels::ChannelDescriptor],
-) -> Vec<crate::state::channels::ChannelDescriptor> {
-    let r = store.results();
-    let plot = r
-        .plots
-        .iter()
-        .find(|p| Some(&p.id) == r.active_plot_id.as_ref())
-        .or_else(|| r.plots.first());
-    match plot {
-        Some(p) => crate::state::result_plots::plot_channels(p, inventory)
-            .into_iter()
-            .take(crate::state::result_plots::PLOT_CHANNEL_CAP)
-            .cloned()
-            .collect(),
-        None => Vec::new(),
-    }
 }
 
 fn precision_selector(ui: &mut Ui, store: &mut Store) {

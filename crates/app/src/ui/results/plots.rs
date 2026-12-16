@@ -6,64 +6,58 @@ use egui::{Id, RichText, Sense, Ui};
 use openflume_core::schema::{NetworkConfig, SolidKind};
 
 use super::ResultsAction;
-use super::chart::{self, ChartOutcome, ChartState, CursorInfo, CursorMove};
+use super::chart::{self, ChartOutcome, ChartState, CursorMove};
 use crate::state::channel_explorer::{format_channel_value, matches_query};
+use crate::state::channel_export::{
+    ChannelCsvOptions, ChannelsExportKind, build_channels_csv, channels_export_filename,
+};
 use crate::state::channels::{
     ChannelDescriptor, ChannelEntity, ResultMode, group_channels_by_quantity, resolve_channel_at,
     selection_for_channel,
 };
 use crate::state::chart_export::ChartSpec;
-use crate::state::chart_math::split_unit;
+use crate::state::default_series::{
+    DefaultSeries, PROFILE_RULE, ViewChannels, default_series, opening_view, profile_channels,
+    result_view_kinds, view_channels,
+};
 use crate::state::entity_summary::GlyphSpec;
 use crate::state::plot_view::{
     ComparableRun, PlotView, PlotViewInputs, available_presets, build_plot_view, preset_keys,
 };
+use crate::state::plot_view::{SeriesDecor, decorate_view_series};
 use crate::state::provenance::{iso_now, provenance_comment_lines, provenance_footer};
 use crate::state::result_plots::{
-    PLOT_COMPARE_CAP, PlotXAxis, ResultPlot, add_plot_channels as _add, derive_plot_name,
-    plot_channels, set_plot_channels, toggle_compare_run, toggle_plot_channel, x_axes_for,
+    PLOT_COMPARE_CAP, PlotKind, PlotXAxis, QuantityView, ResultPlot, add_plot_channels as _add,
+    derive_plot_name, plot_channels, set_plot_channels, toggle_compare_run, toggle_plot_channel,
+    x_axes_for,
 };
 use crate::state::run_history::RunRecord;
 use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
 use crate::ui::icons::{
-    self, Icon, SMALL_BUTTON_SIZE, icon_button, icon_button_small, icon_menu, icon_selectable,
-    icon_toggle, relabel,
+    self, Icon, icon_button, icon_button_small, icon_menu, icon_selectable, relabel,
 };
 use crate::ui::{canvas_glyph, theme};
 
-/// Below this panel width the channel list folds above the plot.
-const NARROW_WIDTH: f32 = 620.0;
-/// Width of the channel panel beside the plot.
-const PANEL_WIDTH: f32 = 320.0;
-/// The channel panel never gets narrower than this beside the plot.
-const PANEL_MIN_WIDTH: f32 = 240.0;
 /// Height of a row of the channel list.
 const ROW_HEIGHT: f32 = 22.0;
 
-pub struct PlotsState {
+/// The "+ Add" picker's controls.
+#[derive(Default)]
+pub struct Picker {
     pub query: String,
     /// Restrict the picker to one element kind.
     pub filter: Option<ChannelEntity>,
     /// Sort the picker by element rather than quantity.
     pub by_element: bool,
-    pub rename: Option<(String, String)>,
-    pub charts: std::collections::HashMap<String, ChartState>,
-    /// The channel list beside the plot (a toolbar toggle).
-    pub panel_open: bool,
 }
 
-impl Default for PlotsState {
-    fn default() -> Self {
-        PlotsState {
-            query: String::new(),
-            filter: None,
-            by_element: false,
-            rename: None,
-            charts: std::collections::HashMap::new(),
-            panel_open: true,
-        }
-    }
+#[derive(Default)]
+pub struct PlotsState {
+    pub picker: Picker,
+    pub rename: Option<(String, String)>,
+    pub charts: std::collections::HashMap<String, ChartState>,
+    pub cache: RuleCache,
 }
 
 fn glyph_for(config: &NetworkConfig, d: &ChannelDescriptor) -> GlyphSpec {
@@ -107,11 +101,28 @@ pub struct PlotsInput<'a> {
     pub comparable: &'a [&'a RunRecord],
     pub primary_run_name: Option<&'a str>,
     pub model_name: &'a str,
+    /// Lead the views with a "Table" chip (the steady dock).
+    pub table_chip: bool,
+    /// The displayed run's config hash, for export provenance.
+    pub config_hash: Option<&'a str>,
+    /// Fit the charts above this screen y (the dock's bottom) instead of
+    /// sizing them from the window.
+    pub fit_bottom: Option<f32>,
 }
 
-fn commit(store: &mut Store, mut plot: ResultPlot, inventory: &[ChannelDescriptor]) {
-    if !plot.renamed {
-        let chans = plot_channels(&plot, inventory);
+/// Store an edited copy of the plot on screen.  An edit to the series of a
+/// view that follows the rule hands it to the user (`auto` off); a custom
+/// plot's name follows its channels until renamed.
+fn commit(store: &mut Store, mut plot: ResultPlot, fr: &Frame<'_>) {
+    if plot.auto {
+        if plot.channels == fr.plot.channels {
+            plot.channels.clear();
+        } else {
+            plot.auto = false;
+        }
+    }
+    if !plot.renamed && plot.kind == PlotKind::Custom {
+        let chans = plot_channels(&plot, fr.inp.inventory);
         plot.name = derive_plot_name(plot.x_axis, &chans);
     }
     store.update_result_plot(plot);
@@ -127,6 +138,46 @@ struct Frame<'a> {
     time_index: Option<usize>,
     units: &'a crate::state::units::UnitPreferences,
     sig: usize,
+    /// The rule in use ("Auto: …"), for a view that follows it.
+    rule: Option<&'a str>,
+    /// The previewed channel (the canvas selection's), if any.
+    preview: Option<&'a str>,
+}
+
+/// The series a single canvas selection previews on a time plot: on a
+/// quantity view the element's channel of that quantity, on a custom view
+/// the element's primary channel.  A profile, a spatial custom view, a
+/// steady result or a multi-selection previews nothing.
+fn preview_channel(
+    plot: &ResultPlot,
+    selection: &crate::state::selection::Selection,
+    inventory: &[ChannelDescriptor],
+    mode: ResultMode,
+) -> Option<String> {
+    use crate::state::selection::Selection;
+    if mode != ResultMode::Transient || plot.x_axis != PlotXAxis::Time {
+        return None;
+    }
+    let (entity, id) = match selection {
+        Selection::Node(id) => (ChannelEntity::Node, id),
+        Selection::Branch(id) => (ChannelEntity::Branch, id),
+        Selection::SolidNode(id) => (ChannelEntity::SolidNode, id),
+        Selection::Conductor(id) => (ChannelEntity::Conductor, id),
+        _ => return None,
+    };
+    match plot.kind {
+        PlotKind::Quantity(q) => inventory
+            .iter()
+            .find(|d| {
+                d.channel.entity == entity && &d.channel.id == id && d.channel.field == q.field()
+            })
+            .map(|d| d.key.clone()),
+        PlotKind::Custom => {
+            crate::state::channels::primary_channel_for_selection(inventory, selection)
+                .map(|d| d.key.clone())
+        }
+        PlotKind::Profile => None,
+    }
 }
 
 pub fn show(
@@ -140,20 +191,55 @@ pub fn show(
         SolveOutput::Steady(_) => ResultMode::Steady,
         SolveOutput::Transient(_) => ResultMode::Transient,
     };
-    // The first plot opens empty so there is something to fill.
-    if store.results().plots.is_empty() {
-        store.add_result_plot(mode);
-    }
-    tabs_row(ui, store, st, mode);
-    let plot = store
+    // The result's views exist (and one is active) before anything is drawn.
+    st.cache.refresh(inp);
+    let kinds = result_view_kinds(inp.result);
+    store.ensure_result_views(&kinds);
+    let offered = |p: &ResultPlot| p.kind == PlotKind::Custom || kinds.contains(&p.kind);
+    let active = store
         .results()
-        .plots
-        .iter()
-        .find(|p| Some(&p.id) == store.results().active_plot_id.as_ref())
-        .or_else(|| store.results().plots.first())
-        .cloned()
-        .expect("a plot exists");
+        .active_plot_id
+        .as_ref()
+        .and_then(|id| store.results().plots.iter().find(|p| &p.id == id))
+        .filter(|p| offered(p))
+        .cloned();
+    let stored = match active {
+        Some(p) => p,
+        None => {
+            let opening = st.cache.opening(inp);
+            let id = store
+                .result_view_id(opening)
+                .or_else(|| store.result_view_id(PlotKind::Profile))
+                .expect("the profile view always exists");
+            store.set_active_result_plot(&id);
+            store
+                .results()
+                .plots
+                .iter()
+                .find(|p| p.id == id)
+                .cloned()
+                .expect("just ensured")
+        }
+    };
+    views_row(ui, store, st, mode, &kinds, inp.table_chip.then_some(false));
+    let _ = &stored;
     ui.add_space(theme::SPACE_SM);
+    // What the plot draws: the rule's picks while `auto`, then the reference
+    // lines (drawn grey and dashed, never counted as series).
+    let vc = st.cache.view_channels(&stored, inp);
+    let mut plot = stored.clone();
+    plot.channels = vc.series.clone();
+    // The canvas selection's series, previewed dashed until kept.
+    let preview = preview_channel(&plot, store.selection(), inp.inventory, mode)
+        .filter(|k| !plot.channels.contains(k) && !vc.references.contains(k));
+    let mut drawn_plot = plot.clone();
+    drawn_plot.channels.extend(preview.iter().cloned());
+    drawn_plot.channels.extend(
+        vc.references
+            .iter()
+            .filter(|k| !plot.channels.contains(k))
+            .cloned(),
+    );
 
     // ── the view model ──────────────────────────────────────────────────
     let units = store.prefs.units.clone();
@@ -175,10 +261,10 @@ pub fn show(
         config: &r.config,
         result: &r.result,
     });
-    let view = build_plot_view(&PlotViewInputs {
+    let mut view = build_plot_view(&PlotViewInputs {
         config: inp.config,
         result: inp.result,
-        plot: &plot,
+        plot: &drawn_plot,
         inventory: inp.inventory,
         time_index,
         units: &units,
@@ -186,7 +272,26 @@ pub fn show(
         comparable: &compar,
         primary_run_name: inp.primary_run_name,
     });
-    let plot = view.plot.clone();
+    decorate_view_series(
+        &mut view,
+        &SeriesDecor {
+            references: &vc.references,
+            preview: preview.as_deref(),
+            element_labels: matches!(plot.kind, PlotKind::Quantity(_)),
+            inventory: inp.inventory,
+        },
+    );
+    if plot.kind != PlotKind::Custom && view.empty_message.is_some() {
+        view.empty_message = Some(match (&vc.rule, plot.kind) {
+            (Some(r), _) => format!("{r}."),
+            (None, PlotKind::Quantity(q)) => format!(
+                "No {} series on this view: add one with the channel list, or reset it to auto.",
+                q.label().to_lowercase()
+            ),
+            _ => "Nothing to draw on this view.".into(),
+        });
+    }
+    let plot = crate::state::result_plots::coerce_plot_axis(&plot, mode);
     let fr = Frame {
         inp,
         plot: &plot,
@@ -196,62 +301,65 @@ pub fn show(
         time_index,
         units: &units,
         sig,
+        rule: vc.rule.as_deref(),
+        preview: preview.as_deref(),
     };
 
-    let total_w = ui.available_width();
-    if total_w < NARROW_WIDTH {
-        // Narrow window: the channel list folds above the plot.
-        egui::CollapsingHeader::new(
-            RichText::new(Icon::List.with(&format!("Channels ({} plotted)", plot.channels.len())))
-                .strong(),
-        )
-        .id_salt("plot-channels-fold")
-        .default_open(plot.channels.is_empty())
-        .show(ui, |ui| channel_panel(ui, store, st, &fr));
-        ui.add_space(theme::SPACE_SM);
-        plot_column(ui, store, st, &fr, out);
-    } else if st.panel_open {
-        let panel_w = (total_w * 0.38).clamp(PANEL_MIN_WIDTH, PANEL_WIDTH);
-        let gap = theme::SPACE_LG;
-        let plot_w = total_w - panel_w - gap;
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(
-                egui::vec2(panel_w, 4000.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    theme::card_frame().show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        channel_panel(ui, store, st, &fr);
-                    });
-                },
-            );
-            ui.allocate_ui_with_layout(
-                egui::vec2(plot_w, 4000.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    plot_column(ui, store, st, &fr, out);
-                },
-            );
-        });
-    } else {
-        plot_column(ui, store, st, &fr, out);
-    }
+    plot_column(ui, store, st, &fr, out);
 }
 
-// ── tabs ────────────────────────────────────────────────────────────────
+// ── views ───────────────────────────────────────────────────────────────
 
-fn tabs_row(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, mode: ResultMode) {
-    let plots = store.results().plots.clone();
-    let active_id = store
+/// The view chips: the result's quantity views and the profile (fixed, named
+/// by their quantity), then the custom views (rename, close), "New custom
+/// view" and "Duplicate" (custom only), and the channel-list toggle.  With
+/// `table = Some(on)` (the steady dock) a "Table" chip leads the row and a
+/// view chip leaves the table.
+pub(super) fn views_row(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut PlotsState,
+    mode: ResultMode,
+    kinds: &[PlotKind],
+    table: Option<bool>,
+) {
+    let plots: Vec<ResultPlot> = store
         .results()
-        .active_plot_id
-        .clone()
-        .unwrap_or_else(|| plots[0].id.clone());
+        .plots
+        .iter()
+        .filter(|p| p.kind == PlotKind::Custom || kinds.contains(&p.kind))
+        .cloned()
+        .collect();
+    let active_id = store.results().active_plot_id.clone();
+    let table_on = table == Some(true);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
+        if let Some(on) = table {
+            let r = icon_selectable(ui, Icon::Table, on, "Table")
+                .on_hover_text("Every node and branch value of the run");
+            if r.clicked() {
+                store.set_dock_plot(false);
+            }
+        }
+        let n_custom = plots.iter().filter(|p| p.kind == PlotKind::Custom).count();
         for p in &plots {
-            let active = p.id == active_id;
+            let active = !table_on && Some(&p.id) == active_id.as_ref();
+            if p.kind != PlotKind::Custom {
+                let label = p.kind.label().unwrap_or("View");
+                let r = icon_selectable(ui, view_icon(p.kind), active, label).on_hover_text(
+                    match p.kind {
+                        PlotKind::Profile => {
+                            "Pressure (and temperature) along the best flow path".to_string()
+                        }
+                        _ => format!("{label} against time"),
+                    },
+                );
+                if r.clicked() {
+                    store.choose_result_plot(&p.id);
+                    store.set_dock_plot(true);
+                }
+                continue;
+            }
             if let Some((id, draft)) = &mut st.rename
                 && id == &p.id
             {
@@ -276,9 +384,10 @@ fn tabs_row(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, mode: ResultMod
                 continue;
             }
             let r = icon_selectable(ui, Icon::Chart, active, &p.name)
-                .on_hover_text(format!("{} — double-click to rename", p.name));
+                .on_hover_text(format!("{} (custom view) — double-click to rename", p.name));
             if r.clicked() {
-                store.set_active_result_plot(&p.id);
+                store.choose_result_plot(&p.id);
+                store.set_dock_plot(true);
             }
             if r.double_clicked() {
                 st.rename = Some((p.id.clone(), p.name.clone()));
@@ -288,45 +397,118 @@ fn tabs_row(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, mode: ResultMod
             {
                 st.rename = Some((p.id.clone(), p.name.clone()));
             }
-            if plots.len() > 1
+            if n_custom > 0
                 && icon_button_small(ui, Icon::Close, &format!("Close {}", p.name)).clicked()
             {
                 store.remove_result_plot(&p.id);
             }
-            ui.add_space(theme::SPACE_SM);
         }
-        if icon_button(ui, Icon::Add, "Add plot: a new, empty plot").clicked() {
-            store.add_result_plot(mode);
+        if icon_button(ui, Icon::Add, "New custom view: any channels on any axis").clicked() {
+            let id = store.add_result_plot(mode);
+            store.choose_result_plot(&id);
+            store.set_dock_plot(true);
         }
-        if let Some(active) = plots.iter().find(|p| p.id == active_id)
+        if !table_on
+            && let Some(active) = plots
+                .iter()
+                .find(|p| Some(&p.id) == active_id.as_ref() && p.kind == PlotKind::Custom)
             && icon_button(
                 ui,
                 Icon::Duplicate,
-                "Duplicate plot: a copy with the same channels",
+                "Duplicate view: a custom copy with the same channels",
             )
             .clicked()
         {
             let id = store.add_result_plot(mode);
             let mut copy = active.clone();
-            copy.id = id;
+            copy.id = id.clone();
             if copy.renamed {
                 copy.name = format!("{} (copy)", copy.name);
             }
             store.update_result_plot(copy);
+            store.choose_result_plot(&id);
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icon_toggle(
-                ui,
-                Icon::Sidebar,
-                st.panel_open,
-                "Channel list: pick the channels to plot",
-            )
-            .clicked()
-            {
-                st.panel_open = !st.panel_open;
-            }
-        });
     });
+}
+
+fn view_icon(kind: PlotKind) -> Icon {
+    use crate::state::result_plots::QuantityView;
+    match kind {
+        PlotKind::Quantity(QuantityView::Pressure) => Icon::Chart,
+        PlotKind::Quantity(QuantityView::Temperature) => Icon::Thermometer,
+        PlotKind::Quantity(QuantityView::MassFlow) => Icon::Drop,
+        PlotKind::Quantity(QuantityView::Quality) => Icon::Flask,
+        PlotKind::Profile => Icon::Ruler,
+        PlotKind::Custom => Icon::Chart,
+    }
+}
+
+/// The rule's picks, the opening view and the profile channels of the
+/// displayed result, computed once per result (the rule walks every channel
+/// and the flow paths).
+#[derive(Default)]
+pub struct RuleCache {
+    key: (usize, usize),
+    series: std::collections::HashMap<QuantityView, DefaultSeries>,
+    profile: Option<Vec<String>>,
+    opening: Option<PlotKind>,
+}
+
+impl RuleCache {
+    fn refresh(&mut self, inp: &PlotsInput<'_>) {
+        let key = (
+            inp.result as *const SolveOutput as usize,
+            inp.config as *const NetworkConfig as usize,
+        );
+        if key != self.key {
+            *self = RuleCache {
+                key,
+                ..RuleCache::default()
+            };
+        }
+    }
+
+    fn series(&mut self, inp: &PlotsInput<'_>, q: QuantityView) -> &DefaultSeries {
+        self.series
+            .entry(q)
+            .or_insert_with(|| default_series(inp.config, inp.result, q))
+    }
+
+    fn opening(&mut self, inp: &PlotsInput<'_>) -> PlotKind {
+        *self.opening.get_or_insert_with(|| match inp.result {
+            SolveOutput::Transient(_) => PlotKind::Quantity(opening_view(inp.config, inp.result)),
+            SolveOutput::Steady(_) => PlotKind::Profile,
+        })
+    }
+
+    fn view_channels(&mut self, plot: &ResultPlot, inp: &PlotsInput<'_>) -> ViewChannels {
+        match plot.kind {
+            PlotKind::Quantity(q) => {
+                let d = self.series(inp, q);
+                ViewChannels {
+                    series: if plot.auto {
+                        d.series_keys()
+                    } else {
+                        plot.channels.clone()
+                    },
+                    references: d.reference_keys(),
+                    rule: plot.auto.then(|| d.rule.clone()),
+                }
+            }
+            PlotKind::Profile if plot.auto => {
+                let series = self
+                    .profile
+                    .get_or_insert_with(|| profile_channels(inp.config, inp.result))
+                    .clone();
+                ViewChannels {
+                    series,
+                    references: Vec::new(),
+                    rule: Some(PROFILE_RULE.into()),
+                }
+            }
+            _ => view_channels(plot, inp.config, inp.result),
+        }
+    }
 }
 
 // ── the plot column ─────────────────────────────────────────────────────
@@ -344,38 +526,26 @@ fn plot_column(
     let spec: Option<&ChartSpec> = view.chart.as_ref();
     theme::card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        if !fr.compar.is_empty() || inp.baseline.is_some() {
+        if !plot.compare_run_ids.is_empty() || inp.baseline.is_some() {
             compare_row(ui, store, fr);
             ui.add_space(theme::SPACE_SM);
         }
         let cs = st.charts.entry(plot.id.clone()).or_default();
         let mut outcome = ChartOutcome::default();
-        let config = inp.config;
-        let cursor = spec.and_then(|s| cursor_info(s, fr.time_index));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-            axis_controls(ui, store, fr);
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-            chart::view_tools(ui, spec, cs);
-            chart::tool_gap(ui);
-            chart::display_tools(ui, spec, cs);
-            chart::tool_gap(ui);
-            chart::data_tools(
-                ui,
-                spec,
-                cs,
-                cursor.as_ref(),
-                &|| provenance_comment_lines(config, &iso_now()),
-                &|| provenance_footer(config, &iso_now()),
-                inp.model_name,
-                &mut outcome,
-            );
-        });
+        if plot.kind == PlotKind::Custom {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
+                axis_controls(ui, store, fr);
+            });
+        }
         ui.add_space(theme::SPACE_SM);
         if let Some(m) = &view.empty_message {
             super::widgets::empty_state(ui, Icon::Chart, m);
+        }
+        if spec.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                tools(ui, store, &mut st.picker, cs, fr, &mut outcome);
+            });
         }
         for note in [&view.skipped_note, &view.cap_note, &view.ordinal_note]
             .into_iter()
@@ -384,7 +554,19 @@ fn plot_column(
             ui.label(RichText::new(note).small().color(theme::TEXT_3));
         }
         if let Some(spec) = spec {
-            chart::legend(ui, spec, cs, &mut outcome);
+            let own = &plot.channels;
+            let picker = &mut st.picker;
+            chart::legend(
+                ui,
+                spec,
+                cs,
+                &chart::LegendEdit {
+                    removable: &|id: &str| own.iter().any(|k| k == id),
+                    preview: fr.preview,
+                },
+                &mut outcome,
+                |ui, cs, outcome| tools(ui, store, picker, cs, fr, outcome),
+            );
             ui.add_space(theme::SPACE_SM);
             // The transient cursor is the scrubber's sample.
             let cursor_x = spec
@@ -394,10 +576,20 @@ fn plot_column(
                     (n > 0).then(|| spec.x[fr.time_index.unwrap_or(n - 1).min(n - 1)])
                 })
                 .flatten();
-            chart::plots(ui, spec, &plot.id, cs, cursor_x, &mut outcome);
+            let cap = inp
+                .fit_bottom
+                .map(|bottom| bottom - ui.cursor().top() - 24.0);
+            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, fr.rule, &mut outcome);
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time
                 && let Some(i) = nearest_index(&spec.x, x)
+            {
+                store.set_time_index(Some(i));
+            }
+            if let Some(x) = outcome.scrub_x
+                && spec.x_is_time
+                && let Some(i) = nearest_index(&spec.x, x)
+                && Some(i) != fr.time_index
             {
                 store.set_time_index(Some(i));
             }
@@ -414,6 +606,12 @@ fn plot_column(
                 };
                 store.set_time_index(Some(next));
             }
+        }
+        if let Some(key) = outcome.remove.take() {
+            commit(store, toggle_plot_channel(plot, &key), fr);
+        }
+        if let Some(key) = outcome.keep.take() {
+            commit(store, _add(plot, &[key]), fr);
         }
         if let Some(sel) = outcome.locate {
             out.push(ResultsAction::Locate(sel));
@@ -432,24 +630,6 @@ fn plot_column(
     });
 }
 
-fn cursor_info(spec: &ChartSpec, time_index: Option<usize>) -> Option<CursorInfo> {
-    let n = spec.x.len();
-    if !spec.x_is_time || n == 0 {
-        return None;
-    }
-    let index = time_index.unwrap_or(n - 1).min(n - 1);
-    let (name, unit) = split_unit(&spec.x_label);
-    Some(CursorInfo {
-        index,
-        count: n,
-        text: format!(
-            "{name} {}{}",
-            crate::state::format::format_sig(spec.x[index], 4),
-            unit.map(|u| format!(" {u}")).unwrap_or_default()
-        ),
-    })
-}
-
 fn nearest_index(xs: &[f64], x: f64) -> Option<usize> {
     xs.iter()
         .enumerate()
@@ -458,7 +638,7 @@ fn nearest_index(xs: &[f64], x: f64) -> Option<usize> {
 }
 
 fn axis_controls(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
-    let (plot, view, mode, inventory) = (fr.plot, fr.view, fr.mode, fr.inp.inventory);
+    let (plot, mode) = (fr.plot, fr.mode);
     ui.label(Icon::Axes.text().color(theme::TEXT_3))
         .on_hover_text("X axis: what the plot is drawn against");
     let mut axis = plot.x_axis;
@@ -479,10 +659,16 @@ fn axis_controls(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
                 x_axis: axis,
                 ..plot.clone()
             },
-            inventory,
+            fr,
         );
     }
-    if plot.x_axis == PlotXAxis::Station && !view.paths.is_empty() {
+    path_control(ui, store, fr);
+}
+
+/// The flow path a station axis follows (only when there is a choice).
+fn path_control(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
+    let (plot, view) = (fr.plot, fr.view);
+    if plot.x_axis == PlotXAxis::Station && view.paths.len() > 1 {
         ui.label(Icon::Pipe.text().color(theme::TEXT_3))
             .on_hover_text("Flow path the station axis follows");
         let current = view
@@ -511,7 +697,7 @@ fn axis_controls(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
                     path_id: Some(id),
                     ..plot.clone()
                 },
-                inventory,
+                fr,
             );
         }
     }
@@ -527,6 +713,139 @@ fn path_label(p: &crate::state::flow_path::FlowPath) -> String {
             ""
         }
     )
+}
+
+/// The plot's tools at the end of the legend row: + Add, the profile's path
+/// (when there is a choice), Reset to auto on an edited view, Fit (while
+/// zoomed) and the ⋯ menu.
+fn tools(
+    ui: &mut Ui,
+    store: &mut Store,
+    picker: &mut Picker,
+    cs: &mut ChartState,
+    fr: &Frame<'_>,
+    outcome: &mut ChartOutcome,
+) {
+    let plot = fr.plot;
+    add_menu(ui, store, picker, fr);
+    if plot.kind != PlotKind::Custom {
+        path_control(ui, store, fr);
+        if fr.rule.is_none()
+            && icons::icon_text_button(ui, Icon::Refresh, "Reset to auto")
+                .on_hover_text("Edited: go back to the series the default rule picks")
+                .clicked()
+        {
+            store.reset_plot_to_auto(&plot.id);
+        }
+    }
+    chart::fit_button(ui, cs);
+    overflow_menu(ui, store, cs, fr, outcome);
+}
+
+/// The ⋯ menu: compare runs, the exports (this view and every channel), the
+/// plot options.
+fn overflow_menu(
+    ui: &mut Ui,
+    store: &mut Store,
+    cs: &mut ChartState,
+    fr: &Frame<'_>,
+    outcome: &mut ChartOutcome,
+) {
+    let (plot, inp, compar) = (fr.plot, fr.inp, fr.compar);
+    let spec = fr.view.chart.as_ref();
+    icon_menu(
+        ui,
+        Icon::More,
+        "More: compare runs, export, plot options",
+        true,
+        |ui| {
+            ui.set_min_width(240.0);
+            if !compar.is_empty() {
+                let at_cap = plot.compare_run_ids.len() >= PLOT_COMPARE_CAP;
+                ui.label(
+                    RichText::new(format!(
+                        "COMPARE RUNS ({}/{PLOT_COMPARE_CAP}, dashed)",
+                        plot.compare_run_ids.len()
+                    ))
+                    .small()
+                    .color(theme::TEXT_3),
+                );
+                for r in compar {
+                    let mut on = plot.compare_run_ids.contains(&r.id);
+                    let was = on;
+                    let resp = ui
+                        .add_enabled(on || !at_cap, egui::Checkbox::new(&mut on, &r.name))
+                        .on_disabled_hover_text(format!(
+                            "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
+                        ));
+                    if resp.changed() && on != was {
+                        commit(store, toggle_compare_run(plot, &r.id), fr);
+                    }
+                }
+                ui.separator();
+            }
+            let config = inp.config;
+            chart::export_items(
+                ui,
+                spec,
+                cs,
+                &|| provenance_comment_lines(config, &iso_now()),
+                &|| provenance_footer(config, &iso_now()),
+                inp.model_name,
+                outcome,
+            );
+            ui.label(
+                RichText::new("EXPORT CHANNELS")
+                    .small()
+                    .color(theme::TEXT_3),
+            );
+            let drawn: Vec<ChannelDescriptor> = fr.view.drawn.clone();
+            for (label, tip, all) in [
+                (
+                    "Channels CSV (this view)",
+                    "This view's channels with provenance",
+                    false,
+                ),
+                (
+                    "Channels CSV (all)",
+                    "Every result channel with provenance",
+                    true,
+                ),
+            ] {
+                if icons::icon_text_button(ui, Icon::Download, label)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    let channels: &[ChannelDescriptor] = if all { inp.inventory } else { &drawn };
+                    let csv = build_channels_csv(&ChannelCsvOptions {
+                        config,
+                        result: Some(inp.result),
+                        channels,
+                        config_hash: inp.config_hash,
+                        generated_at: &iso_now(),
+                        units: Some(fr.units),
+                    });
+                    outcome.export = Some((
+                        channels_export_filename(
+                            Some(config),
+                            channels.len(),
+                            if all {
+                                ChannelsExportKind::All
+                            } else {
+                                ChannelsExportKind::View
+                            },
+                        ),
+                        csv,
+                        "CSV",
+                        "csv",
+                    ));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            chart::options_items(ui, spec, cs);
+        },
+    );
 }
 
 /// The runs on this plot: the displayed run, the pinned baseline, the compared
@@ -550,41 +869,8 @@ fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
             super::widgets::pill(ui, &run.name, theme::INFO).on_hover_text("Compared run (dashed)");
             if icon_button_small(ui, Icon::Close, &format!("Stop comparing {}", run.name)).clicked()
             {
-                commit(store, toggle_compare_run(plot, id), inp.inventory);
+                commit(store, toggle_compare_run(plot, id), fr);
             }
-        }
-        if !compar.is_empty() {
-            let at_cap = plot.compare_run_ids.len() >= PLOT_COMPARE_CAP;
-            icon_menu(
-                ui,
-                Icon::Compare,
-                "Compare runs: overlay another run's values for these channels",
-                true,
-                |ui| {
-                    ui.set_min_width(200.0);
-                    ui.label(
-                        RichText::new(format!(
-                            "OVERLAY RUNS ({}/{PLOT_COMPARE_CAP})",
-                            plot.compare_run_ids.len()
-                        ))
-                        .small()
-                        .color(theme::TEXT_3),
-                    );
-                    for r in compar {
-                        let mut on = plot.compare_run_ids.contains(&r.id);
-                        let was = on;
-                        let enabled = on || !at_cap;
-                        let resp = ui
-                            .add_enabled(enabled, egui::Checkbox::new(&mut on, &r.name))
-                            .on_disabled_hover_text(format!(
-                                "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
-                            ));
-                        if resp.changed() && on != was {
-                            commit(store, toggle_compare_run(plot, &r.id), inp.inventory);
-                        }
-                    }
-                },
-            );
         }
         if !view.empty_overlays.is_empty() {
             ui.label(
@@ -601,19 +887,23 @@ fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
 
 // ── the channel panel ───────────────────────────────────────────────────
 
-/// Colour and dash of the series a channel draws, when it is one (time plots).
-fn series_of<'a>(
-    spec: Option<&'a ChartSpec>,
-    key: &str,
-) -> Option<&'a crate::state::chart_export::ChartSeries> {
-    spec?
-        .groups
-        .iter()
-        .flat_map(|g| g.series.iter())
-        .find(|s| s.id == key)
+/// "+ Add": the channel picker (search, element filter, sort, whole sets and
+/// the list) as a popover on the legend row.  A row adds or removes its
+/// channel, and on an auto view that hands the view to the user.
+fn add_menu(ui: &mut Ui, store: &mut Store, pk: &mut Picker, fr: &Frame<'_>) {
+    let r = ui.add(egui::Button::new(RichText::new(Icon::Add.with("Add")).small()).small());
+    relabel(&r, egui::WidgetType::Button, "Add series", None);
+    let r = r.on_hover_text("Add series: search every result channel");
+    egui::Popup::menu(&r)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .width(340.0)
+        .show(|ui| {
+            ui.set_min_width(320.0);
+            picker(ui, store, pk, fr);
+        });
 }
 
-fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame<'_>) {
+fn picker(ui: &mut Ui, store: &mut Store, st: &mut Picker, fr: &Frame<'_>) {
     let (inp, plot) = (fr.inp, fr.plot);
     let value_text = |d: &ChannelDescriptor| -> String {
         match resolve_channel_at(Some(inp.result), &d.channel, fr.time_index) {
@@ -621,43 +911,21 @@ fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame
             None => "—".into(),
         }
     };
-    let spec = fr.view.chart.as_ref();
     ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-
-    // Plotted block.
     let plotted = plot_channels(plot, inp.inventory);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Plotted ({})", plotted.len())).strong());
+        ui.label(RichText::new(format!("Shown ({})", plotted.len())).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_enabled_ui(!plotted.is_empty(), |ui| {
                 if icons::icon_text_button(ui, Icon::Delete, "Clear")
-                    .on_hover_text("Remove every channel from this plot")
+                    .on_hover_text("Remove every series from this view")
                     .clicked()
                 {
-                    commit(store, set_plot_channels(plot, &[]), inp.inventory);
+                    commit(store, set_plot_channels(plot, &[]), fr);
                 }
             });
         });
     });
-    if plotted.is_empty() {
-        ui.label(
-            RichText::new("Nothing plotted yet. Pick channels below.")
-                .small()
-                .color(theme::TEXT_3),
-        );
-    } else {
-        egui::ScrollArea::vertical()
-            .id_salt("plotted-list")
-            .max_height((plotted.len() as f32 * 28.0).min(200.0))
-            .auto_shrink([true, true])
-            .show(ui, |ui| {
-                for d in plotted.iter() {
-                    plotted_row(ui, store, st, fr, d, spec, &value_text(d));
-                }
-            });
-    }
-    ui.separator();
-
     // Picker controls.
     ui.add(
         egui::TextEdit::singleline(&mut st.query)
@@ -703,7 +971,7 @@ fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame
             commit(
                 store,
                 set_plot_channels(plot, &preset_keys(inp.inventory, p)),
-                inp.inventory,
+                fr,
             );
         }
     }
@@ -755,89 +1023,6 @@ fn channel_panel(ui: &mut Ui, store: &mut Store, st: &mut PlotsState, fr: &Frame
         );
     }
     let _ = _add;
-}
-
-/// A plotted channel: series swatch, name, value, show/hide and remove.
-fn plotted_row(
-    ui: &mut Ui,
-    store: &mut Store,
-    st: &mut PlotsState,
-    fr: &Frame<'_>,
-    d: &ChannelDescriptor,
-    spec: Option<&ChartSpec>,
-    value: &str,
-) {
-    let (plot, inp) = (fr.plot, fr.inp);
-    let series = series_of(spec, &d.key);
-    let hidden = st
-        .charts
-        .get(&plot.id)
-        .is_some_and(|c| c.hidden.contains(&d.key));
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let w = ui.available_width();
-        match series {
-            Some(s) => {
-                icons::swatch(ui, chart::color32(&s.color), s.dashed, hidden);
-            }
-            None => {
-                ui.add_space(20.0);
-            }
-        }
-        let label_w = (w - 20.0 - 64.0 - SMALL_BUTTON_SIZE * 2.0 - 4.0 * 4.0 - 2.0).max(60.0);
-        ui.allocate_ui_with_layout(
-            egui::vec2(label_w, 18.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.set_min_size(egui::vec2(label_w, 18.0));
-                ui.add(
-                    egui::Label::new(RichText::new(&d.label).small().color(if hidden {
-                        theme::TEXT_3
-                    } else {
-                        theme::TEXT_1
-                    }))
-                    .truncate(),
-                )
-                .on_hover_text(&d.label);
-            },
-        );
-        ui.allocate_ui_with_layout(
-            egui::vec2(64.0, 18.0),
-            egui::Layout::right_to_left(egui::Align::Center),
-            |ui| {
-                ui.set_min_size(egui::vec2(64.0, 18.0));
-                ui.add(
-                    egui::Label::new(RichText::new(value).small().color(theme::TEXT_3)).truncate(),
-                );
-            },
-        );
-        if series.is_some() {
-            let (icon, tip) = if hidden {
-                (Icon::EyeOff, format!("Show {}", d.label))
-            } else {
-                (Icon::Eye, format!("Hide {}", d.label))
-            };
-            if icon_button_small(ui, icon, &tip).clicked() {
-                let cs = st.charts.entry(plot.id.clone()).or_default();
-                if hidden {
-                    cs.hidden.remove(&d.key);
-                } else {
-                    cs.hidden.insert(d.key.clone());
-                }
-            }
-        } else {
-            ui.add_space(SMALL_BUTTON_SIZE);
-        }
-        if icon_button_small(
-            ui,
-            Icon::Close,
-            &format!("Remove {} from this plot", d.label),
-        )
-        .clicked()
-        {
-            commit(store, toggle_plot_channel(plot, &d.key), inp.inventory);
-        }
-    });
 }
 
 /// One row of the channel list: glyph, name, value; a click adds or removes
@@ -898,7 +1083,7 @@ fn list_row(
         if on { "remove from" } else { "add to" }
     ));
     if r.clicked() {
-        commit(store, toggle_plot_channel(plot, &d.key), inp.inventory);
+        commit(store, toggle_plot_channel(plot, &d.key), fr);
         store.set_selection(selection_for_channel(&d.channel));
     }
 }

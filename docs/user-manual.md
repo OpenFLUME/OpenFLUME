@@ -533,36 +533,37 @@ is known in closed form.
 
 ![The orifice sanity check after a converged run, with the orifice branch selected and the property panel showing the solved results](figures/user-manual/first-run-orifice.png)
 
-_Figure 2-1. The orifice sanity check after a converged run. The status pill
-(top right) reports the iteration count and final residual; the property
-panel's **Results** section reports the solved mass flow of 848.5 g/s against
-the hand-calculated 0.849 kg/s._
+_Figure 2-1. The orifice sanity check after a converged run. The status pill in
+the toolbar reports the iteration count and final residual; the property
+panel's **Results** section and the dock's **Branches** table report the solved
+mass flow of 848.5 g/s against the hand-calculated 0.849 kg/s._
 
 Then run a transient:
 
 1. Choose **Tank blowdown** from _Applications_ — a 0.1 m³ air tank at 500 kPa,
    300 K venting through an orifice to atmosphere over 5 s.
 2. Click **Run**. The status pill reports **Converged** with the accepted step
-   count. Open the **Results** tab. A new plot starts empty — from **or plot a
-   whole set…** choose **Node pressure** to chart tank and ambient pressure
-   versus time. Tank pressure should decay monotonically toward 101 325 Pa.
-   The **Node & solid temperature** preset shows tank temperature falling well
-   below its initial 300 K: the expansion is adiabatic, not isothermal.
-3. Return to the **Model** tab. A time scrubber has appeared below the canvas;
-   drag it and, with **Color by** set to **Pressure**, watch the network recolor
-   through the blowdown.
+   count. You stay on the **Model** tab: the network is coloured by pressure
+   and the **results dock** opens under the canvas on the **Pressure** view,
+   which already plots the tank (picked by the default-series rule, see §6.8)
+   against a grey dashed line for the constant ambient boundary. Tank pressure
+   should decay monotonically toward 101 325 Pa. Click **Temperature** in the
+   dock to see tank temperature fall well below its initial 300 K: the
+   expansion is adiabatic, not isothermal.
+3. Press play (▶) in the dock header, or drag its time slider: the canvas
+   colours, the element labels and the plot cursor all follow the same time.
 
-![The Results tab after the tank blowdown transient, showing tank and ambient pressure versus time](figures/user-manual/tank-blowdown-results.png)
+![The Model tab after the tank blowdown transient: the canvas coloured by pressure and the results dock plotting tank pressure versus time](figures/user-manual/tank-blowdown-results.png)
 
-_Figure 2-2. The **Results** tab after the tank-blowdown transient, with the
-**Node pressure** preset: tank pressure decays from 500 kPa toward atmosphere
-over the 5 s run, 501 accepted steps._
+_Figure 2-2. The **Model** tab after the tank-blowdown transient, with no
+further clicks: the network coloured by pressure, and the dock's **Pressure**
+view plotting the tank (with the ambient reference dashed) over the 5 s run._
 
-![The Model tab after the transient run, colored by pressure, with the time scrubber below the canvas](figures/user-manual/tank-blowdown-scrubber.png)
+![The Results tab after the transient run, the maximised dock with the time control, views and plot](figures/user-manual/tank-blowdown-scrubber.png)
 
-_Figure 2-3. Back on the **Model** tab with **Color by** set to **Pressure**:
-the colormap legend appears at the top right and the time scrubber below the
-canvas replays the run._
+_Figure 2-3. The **Results** tab is the maximised dock: the same time control,
+views and plot, with run details, tables, the solver diary and the run history
+below._
 
 If both cases converge, the installation is sound.
 
@@ -2702,25 +2703,35 @@ network at the bottom right that is collapsed by default, and **More canvas
 tools**, with **Text view** and **Table view** (section 6.10), **New
 component…** and **Component library…**.
 
-At the top right, **Color by** selects the quantity painted onto the diagram.
-The list is generated from the same channel registry that feeds the plots and
-result tables, so it offers every quantity a result can carry: **Pressure**,
-**Temperature**, **Density**, **Enthalpy**, **Internal energy**, **Entropy**,
+**Colour chips.** The right side of the canvas header picks the quantity
+painted onto the diagram: **Pressure**, **Temperature**, **Mass flow** and
+**ΔP**, plus **Quality** when the result is two-phase, and **More ▾** for every
+other quantity a result can carry (the same channel registry that feeds the
+plots and tables: **Density**, **Enthalpy**, **Internal energy**, **Entropy**,
 **Specific heat**, **Viscosity**, **Thermal conductivity**, **Speed of sound**,
-**Gas volume**, **Quality** and **Front fraction** for nodes; **Mass flow**,
-**Pressure drop**, **Velocity**, **Volumetric flow**, **Mass flux**, **Dynamic
-pressure**, **Reynolds** and **Mach** for branches; **Heat rate**, **Heat
-flux**, **Heat transfer coeff** and **Wetted fraction** for conductors — plus
-**None**. A shared blue-to-red colormap is used, with a legend directly beneath
-the selector showing the quantity, unit, and domain; elements to which the
-quantity does not apply are muted. Before a run, or when a result is stale,
-colors show initial and boundary conditions; after a steady run they show the
-converged field; after a transient run they follow the time scrubber.
+**Gas volume** and **Front fraction** for nodes; **Velocity**, **Volumetric
+flow**, **Mass flux**, **Dynamic pressure**, **Reynolds** and **Mach** for
+branches; **Heat rate**, **Heat flux**, **Heat transfer coeff** and **Wetted
+fraction** for conductors) and **None**. Pressure and temperature colour the
+nodes, mass flow and ΔP the branches; elements a quantity does not apply to are
+muted. The legend sits inline beside the chips (minimum, the blue-to-red
+colormap, maximum and unit); its **⇔** toggle shows the range sliders that pin
+the legend's minimum and maximum. On a narrow canvas the chips fold into one
+**Colour** picker and the legend hangs just below the header.
+
+**Run colours the network for you.** After a run the diagram is coloured by
+pressure (by temperature when the result has no pressure variation, as in a
+pure conduction model), and while you have not picked a chip the colour
+follows the results dock's active view. Once you click a chip, that choice wins
+for the rest of the session. Before a run, or when a result is stale, colours
+show initial and boundary conditions; after a steady run they show the converged
+field; after a transient run they follow the dock's time control.
 
 ![A conjugate model colored by temperature, with the colormap legend at top right](figures/user-manual/regen-cooling-canvas.png)
 
-_Figure 6-1. Color by Temperature after a converged run, with the shared
-colormap legend at the top right._
+_Figure 6-1. A conjugate model coloured by temperature after a converged run,
+with the colour chips and the inline legend on the right of the canvas
+header._
 
 ## 6.4 Building a Circuit
 
@@ -2822,7 +2833,7 @@ time steps, a **Results (N)** section opens at the top of the panel with every
 solved value of the selection (for a multi-selection, of each element in it): a
 node's pressure, temperature, density and the other node quantities, a branch's
 mass flow, pressure drop, velocity, Reynolds number and so on, in your display
-units. For a transient result the values are those at the time scrubber's step.
+units. For a transient result the values are those at the results dock's time step.
 A result computed before the model was last edited is marked **stale**.
 
 **Fluid node.** **Label**, **Type** (Internal / Boundary), **Subnetwork**,
@@ -2986,39 +2997,95 @@ and the Advanced numerics disclosure on the right._
 
 Click **Run**. Validation runs first, and a model with issues will not solve —
 the status pill shows the count and opens a list in which each issue selects the
-offending element on the canvas. Progress appears in the toolbar. If the
-**Results** tab is open with channels plotted, those series update live as
-transient steps complete. **Cancel** terminates the run and keeps the partial
-trajectory, labeled as partial.
+offending element on the canvas. Progress appears in the toolbar. You stay on
+the **Model** tab: the **results dock** opens under the canvas (unless you
+collapsed it earlier in the session), and a transient's plot fills in live as
+steps complete. **Cancel** terminates the run and keeps the partial trajectory,
+labeled as partial.
 
-## 6.8 Analysis (Results Tab)
+## 6.8 Analysis (Results Dock and Results Tab)
 
-The **Results** tab is where results are read. **The tab's title is the run
-selector**: it names the displayed run and switches between **Latest run** and
-each historical run, with the outcome badge, the run's evidence (iterations or
-accepted steps), and any **partial** or baseline pill beside it. There is no
-separate strip above it repeating the same facts. Banners announce a failed
-run, a stale result — _Results are from an earlier model state. Rerun before
-using these values for a design decision._ — or a cancelled partial.
+### The results dock
 
-Everything else about the run — the solve summary, the result tables, the
-solver diary and the run history — sits in the collapsible sections below the
-plots, each opened from its own header.
+Every Run opens the **results dock** under the canvas, at about a third of its
+height; drag its top edge to resize it. **▾** collapses it to a one-line strip
+with the run's outcome and **Show results**, and the dock then stays collapsed
+for every later run of the session until you expand it. **⤢** opens the
+**Results** tab, which is the maximised dock. The header names the displayed
+run with its outcome (and **stale** when the model changed after it), and a
+**findings** count when the result has something to report.
 
-### Plots
+- **Steady runs** open on compact **Nodes** and **Branches** tables (plus
+  **Solid Nodes** and **Conductors** when present): pressure, temperature,
+  density (and quality) per node; mass flow, velocity, ΔP and Reynolds number
+  per branch, in your display units, with Δ columns against a pinned baseline.
+  Click a header to sort; click a row to select that element on the diagram.
+  **Tables CSV** downloads them. The **Profile along path** chip swaps the
+  tables for the hydraulic grade line.
+- **Transient runs** open on a plot, with the **time control** in the header.
 
-The Results tab holds **plots**, one per tab. A plot is two things and nothing
-else: an **x axis** and a **list of channels**. Add as many plots as you like
-with **+ Plot** — pressure along the feed line in one tab, tank pressure over
-time in another — rename a tab by double-clicking it, and close it with its
-**×**. Plots survive leaving the Results tab and are cleared when a different
-model is loaded.
+### One time control
 
-A new plot is **empty**. Nothing is pre-selected, because which of the several
-hundred channels a result carries matters to you is not something the tool can
-guess.
+A transient result has exactly one time: the **time control** in the dock
+header (play / pause, step back, the slider, step forward, and
+**t = … / end**). Play replays the whole run in about six seconds; **Space**
+plays or pauses while the pointer is over the dock. The canvas colours and
+labels, the property panel's values, the result tables at that step and the
+plot's cursor all read the same time, so scrubbing one moves them all. On the
+plot, click to move the cursor, drag the cursor line to scrub, or press
+**←**/**→**/**Home**/**End** while the pointer is over the chart.
 
-### Choosing the x axis
+### Views
+
+Instead of numbered plot tabs, results are read through **views**, one chip
+each:
+
+| View                   | What it draws                                                          |
+| ---------------------- | ---------------------------------------------------------------------- |
+| **Pressure**           | Node pressure against time (transient)                                 |
+| **Temperature**        | Fluid and wall temperature against time (transient)                    |
+| **Mass flow**          | Branch mass flow against time (transient)                              |
+| **Quality**            | Vapour quality against time (only for a two-phase result)              |
+| **Profile along path** | Node pressure, and temperature when it varies, along the best flow path |
+| **Custom**             | Any channels on any axis (**+** creates one; rename by double-click)   |
+
+A quantity view never opens empty. Its series are chosen by the
+**default-series rule**, written in the plot's corner ("Auto: …"):
+
+1. Elements whose value does not change during the run are never series; a
+   constant boundary (a fixed-pressure reservoir, an ambient sink) is drawn as
+   a grey dashed **reference line** instead (at most two).
+2. **Anchors first**, at most three: storage nodes (internal nodes at least ten
+   times the median internal-node volume: tanks, plenums, chambers) and
+   boundaries whose value moves (a schedule or a controller).
+3. **Long chains are sampled**: when the flow path with the most stations
+   holds eight or more candidates, five stations evenly spaced along it are
+   plotted. For temperature, the walls tied to those stations are sampled, so
+   the 20-segment chilldown shows walls 1, 6, 11, 15 and 20.
+4. **Otherwise the largest ranges** over the run fill the view, up to six
+   series in all.
+
+A transient opens on **Pressure**, or on **Temperature** for a thermal
+transient with walls whose temperatures swing more than its pressures (a
+chilldown). Each view keeps its own series, so switching back and forth never
+loses a choice. Removing or adding a series hands the view to you; **Reset to
+auto** gives it back to the rule.
+
+**Plotting from the canvas.** Select an element on the diagram and the active
+view previews its series as a dashed line, with a **(preview)** chip and
+**Keep**: Keep pins it, and selecting something else simply moves the preview.
+Every series is a **legend chip**: click it to hide or show the line, hover it
+to highlight the line, and **×** removes it. **+ Add** opens the channel
+picker: a search box, an element-type filter, a quantity / element sort, whole
+sets (every node pressure, every branch mass flow, …) and the full channel list
+with each channel's value; a row adds or removes its channel, and **Clear**
+empties the view.
+
+### Custom views and x axes
+
+A **Custom** view is a free-form plot: an **x axis** and a list of channels, as
+every plot was before views. Plots carried over from an older session or file
+open as Custom views, unchanged.
 
 | Axis                   | What runs along the bottom                            |
 | ---------------------- | ----------------------------------------------------- |
@@ -3027,101 +3094,60 @@ guess.
 | **Position X / Y / Z** | The element's physical coordinate in metres           |
 | **Element order**      | Position in the model — the axis that always exists   |
 
-The axis decides what a channel means on the plot, and the difference matters:
+On **Time**, a channel is a _series_: three node pressures draw three lines,
+each tracing one element through the run. On every other axis, a channel is a
+_point_: three node pressures draw one line across the network, grouped into a
+line per quantity so pressure and temperature sit on their own scales.
 
-- On **Time**, a channel is a _series_. Three node pressures draw three lines,
-  each tracing one element through the run.
-- On every other axis, a channel is a _point_. Three node pressures draw one
-  line across the network, because the thing varying along the axis is the
-  element, not the sample. Channels are grouped into a line per quantity, so
-  pressure and temperature are two lines on their own scales.
+Plotting node pressures against **Station along path** is the hydraulic grade
+line — the **Profile along path** view does it for you. A **Path** selector
+appears when the solved flow offers more than one route (one per outlet of a
+tee, one per stream of a counterflow pair, or a closed loop). Flow direction is
+not declared in the model: OpenFLUME orients the network by the solved
+mass-flow signs and walks it downstream from wherever mass enters, so reverse
+flow is drawn the right way round. Quantities that belong to a _span_ — a
+branch's mass flow or pressure drop — are drawn as stairs on a spatial axis.
+**Station** is a real distance when every component on the path carries a
+length (or its endpoints carry physical positions), and a station index that
+says so otherwise; an element with no coordinate on the chosen axis is left out
+and named, never placed at zero.
 
-Plotting node pressures against **Station along path** is therefore the
-hydraulic grade line: you see not just that pressure was lost but where. A
-**Path** selector appears with that axis, offering every route the solved flow
-supports — one per outlet of a tee, one per stream of a counterflow pair, or a
-closed loop where the network circulates.
+### Working with a plot
 
-Flow direction is not declared in the model: a boundary node is a reservoir and
-a branch's drawn `from → to` is only a sign convention. OpenFLUME orients the
-network by the solved mass-flow signs and walks it downstream from wherever
-mass enters, so reverse flow is drawn the right way round.
+The plot has no tool modes. **Drag** to zoom into a box, **Shift + drag** to
+pan, **Ctrl/Cmd + scroll** or pinch to zoom; **Fit** appears while zoomed, and
+a double-click does the same. Hovering shows the nearest sample of every series
+with its value and unit. Everything else is in the **⋯** menu:
 
-Quantities that belong to a _span_ rather than a point — a branch's mass flow
-or pressure drop — are drawn as stairs on a spatial axis, because a component's
-value does not vary along itself.
+- **Compare runs**: overlay up to four other recorded runs. Overlays are dashed
+  and keep the colour of the channel they mirror; each is resolved against its
+  own captured model and interpolated onto the plot's axis, so runs on
+  different timesteps line up, and where an overlay has no data the line stops
+  (nothing is extrapolated). A pinned baseline run (§6.12) is overlaid on every
+  view the same way.
+- **Export this view**: **Copy CSV**, **CSV** and **SVG** (dark or light) of
+  the visible series, with the run's provenance; **Channels CSV (this view)**
+  and **Channels CSV (all)** write the channel tables with provenance. A
+  transient channel export is a plottable table — time first, one column per
+  channel, blank cells where a channel has no finite sample. (PNG export is not
+  available in 0.5.0.)
+- **Plot options**: log scale (for quantities that stay positive), sample
+  markers, grid, legend, show / hide all, line width and plot height.
 
-The axis degrades honestly. **Station** is a real distance when every component
-on the path carries a length (or its endpoints carry physical positions), and a
-station index that says so when even one does not. **Element order** is always
-an index. An element with no coordinate on the chosen axis is left out and
-named, never placed at zero.
+### The Results tab
 
-### Choosing channels
-
-What the plot currently draws is listed in a **Plotted** block at the top of
-the picker, with each channel's value and an **×** to drop it, so the answer to
-"what am I looking at" is never somewhere down a scrolling list. **Clear**
-empties the plot.
-
-Below it, the picker lists **every** channel the result carries, narrowed by
-three controls on one line:
-
-- a **search box**;
-- **sort** (the bars glyph) — group the list **by quantity**, the default, or
-  **by element**;
-- **filter** (the funnel) — restrict it to fluid nodes, branches, solid nodes
-  or conductors, each option carrying the glyph the canvas draws for it.
-
-Each row shows its current value in your display units and its element's canvas
-glyph; clicking it adds or removes it from the plot and selects that element in
-the model. The **or plot a whole set…** control fills the plot with a whole
-family in one go — every node pressure, every branch mass flow, and the other
-sets listed in §6.8.
-
-### Comparing runs on one plot
-
-The question a design study asks is "which one was better?", and flipping
-between two runs a second apart cannot answer it. Above the chart, a **Results**
-row names the run the plot is reading — the one chosen in the title dropdown —
-and **+ Compare run…** overlays another recorded run on the same axes. The same
-channels are resolved against each run, so adding a run doubles the lines
-rather than changing what is drawn.
-
-Overlaid runs are dashed and keep the colour of the channel they mirror, so the
-eye groups by quantity first and tells the runs apart second; every series is
-labelled with the run it came from. Each overlay is resolved against **its own
-captured model**, so a variant that moved a node or lengthened a pipe is
-plotted on the geometry it actually ran, and its values are interpolated onto
-the plot's axis rather than read off by sample index — two runs on different
-timesteps still line up. Where an overlay has no data (a coordinate the other
-run's axis never reaches, or a steady run on a time axis) the line simply
-stops; nothing is extrapolated.
-
-The comparison belongs to the plot, not the tab: one plot can hold a two-design
-comparison while the next reads the latest run on its own. Up to four runs can
-be overlaid on one plot. Drop one with the **×** on its chip. A pinned baseline
-run (§6.12) is overlaid on every plot the same way, without being added by
-hand.
-
-### Findings
-
-Under the plot, deterministic readings of the result appear when there is
-something to say — the component that dominates the pressure drop, branches
-running backwards, near-sonic or sonic flow, mass that does not balance at a
-steady junction, and any advisory the solver itself raised. Each states the
-numbers behind it and selects the element it is about. Nothing is shown when
-there is nothing to report; silence means the result reads cleanly.
-
-### Exports
-
-**Export CSV** writes the current plot's channels with provenance; **Export
-all** writes every result channel. A transient export is a plottable table —
-time is the first column, each channel is its own column headed by its label
-and unit, and a channel with no finite sample at some instant leaves that cell
-blank rather than shifting the column. A steady export, having no time axis, is
-one row per channel. Every chart also exports itself as SVG or CSV with the
-run's provenance in the footer (PNG export is not available in 0.5.0).
+The **Results** tab is the maximised dock. **Its title is the run selector**:
+it names the displayed run and switches between **Latest run** and each
+historical run, with the outcome badge, the run's evidence (iterations or
+accepted steps), any **partial** or baseline pill and the same time control.
+Banners announce a failed run, a stale result — _Results are from an earlier
+model state. Rerun before using these values for a design decision._ — or a
+cancelled partial. Below the views and the plot: the **findings**
+(deterministic readings of the result — the component that dominates the
+pressure drop, branches running backwards, near-sonic or sonic flow, mass that
+does not balance at a steady junction, solver advisories — each selecting the
+element it is about), then the collapsible **Run details**, **Result tables**,
+**Solver diary** and **Run history**.
 
 ## 6.9 Parameter Sweeps
 
@@ -3443,8 +3469,8 @@ re-saturating the subcooled returning liquid. The vapor leaves the evaporator
 at quality about 0.98, condenses at a nearly constant 306 K along the first
 passes, and the last strip subcools the liquid by about 6.6 K. The
 two-dimensional conduction network spreads heat between passes, so face-sheet
-temperature varies in both directions — visible immediately with **Color by**
-set to **Temperature**. This example also demonstrates using **View options**
+temperature varies in both directions — visible immediately with the **Temperature**
+colour chip. This example also demonstrates using **View options**
 to hide the sixty conductors while working on the flow path.
 
 ## 7.7 LOX/RP-1 Thruster (Combustor)
