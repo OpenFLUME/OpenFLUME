@@ -330,8 +330,23 @@ fn selecting_an_element_previews_it_and_keep_pins_it_as_a_chip() {
     let p = active_plot(&h);
     assert!(!p.auto, "Keep hands the view to the user");
     assert_eq!(p.channels.len(), 6, "five walls by rule, plus the kept one");
-    h.get_by_role_and_label(Role::CheckBox, &label);
+    assert!(
+        chart_of(&h).legend_items().iter().any(|i| i.label == label),
+        "the kept series is a legend item"
+    );
     assert!(h.query_by_label(&format!("Keep {label}")).is_none());
+    // six items beside the inspector: the last ones are under "+N more"
+    if h.query_by_label(&format!("Remove {label} from this view"))
+        .is_none()
+    {
+        let n = chart_of(&h)
+            .legend_items()
+            .iter()
+            .filter(|i| i.overflowed)
+            .count();
+        h.get_by_label(&format!("+{n} more")).click();
+        h.run_steps(3);
+    }
     // × removes it again
     h.get_by_label(&format!("Remove {label} from this view"))
         .click();

@@ -34,7 +34,7 @@ use crate::state::chart_math::{
 use crate::state::ids::safe_filename;
 use crate::state::selection::Selection;
 use crate::ui::components as c;
-use crate::ui::icons::{self, Icon, icon_button_small, icon_text_button, relabel};
+use crate::ui::icons::{self, Icon, icon_text_button, relabel};
 use crate::ui::theme;
 use crate::ui::tokens::{color, font, plot as plot_tokens, radius, size, space, stroke};
 
@@ -64,16 +64,17 @@ pub struct ChartOutcome {
     pub scrub_x: Option<f64>,
 }
 
-/// What the legend chips may do beyond show / hide.
+/// What the legend may do beyond show / hide, and where it reads values.
 pub struct LegendEdit<'a> {
-    /// Series with a × (the view's own series; not references or overlays).
+    /// Series with a × (the view's own series; not overlays).
     pub removable: &'a dyn Fn(&str) -> bool,
     /// The previewed series, which gets Keep instead of ×.
     pub preview: Option<&'a str>,
-    /// The default-series rule in use ("Auto: …"), for a view that follows
-    /// it: an "Auto" note closes the chip row, the rule in its tooltip, so it
-    /// never sits over the curves.
-    pub rule: Option<&'a str>,
+    /// The sample the values are read at while nothing is hovered (the time
+    /// cursor's); `None` shows values only while the pointer is on the plot.
+    pub cursor: Option<usize>,
+    /// Display precision (significant figures).
+    pub sig: usize,
 }
 
 /// Per-plot chart state (session only).
@@ -123,6 +124,8 @@ pub struct ChartState {
     drawn: Vec<DrawnSeries>,
     /// The boundary references as last drawn: (label, its line was drawn).
     drawn_references: Vec<(String, bool)>,
+    /// The legend as last drawn.
+    legend_items: Vec<LegendItem>,
 }
 
 /// A series as the chart last drew it (a test hook).
@@ -160,6 +163,7 @@ impl Default for ChartState {
             scrubbing: false,
             drawn: Vec::new(),
             drawn_references: Vec::new(),
+            legend_items: Vec::new(),
         }
     }
 }
@@ -194,6 +198,11 @@ impl ChartState {
         !self.hidden.contains(id)
     }
 
+    /// The legend as last drawn: each item's name, value and state.
+    pub fn legend_items(&self) -> &[LegendItem] {
+        &self.legend_items
+    }
+
     /// Each stacked plot's bounds as last drawn, `(min, max)`: x, then y
     /// (log10 on a log axis).
     pub fn plot_bounds(&self) -> &[([f64; 2], [f64; 2])] {
@@ -225,10 +234,6 @@ impl ChartState {
 pub fn color32(hex: &str) -> Color32 {
     crate::ui::tokens::colormap::from_rgb(hex_rgb(hex))
 }
-
-/// The tallest the legend grows (about four rows of XS chips) before it
-/// scrolls.
-const LEGEND_MAX_HEIGHT: f32 = 4.0 * size::CONTROL_XS + 3.0 * space::S02;
 
 /// Line pieces of a series: contiguous finite runs (a NaN breaks the line);
 /// stairs hold each value until the next sample.
@@ -415,149 +420,446 @@ pub fn export_items(
 
 // ── legend ──────────────────────────────────────────────────────────────
 
-/// One chip per series: swatch, name, and × (or Keep on the preview).  Click toggles the
-/// series; hover highlights its line.
+/// One legend item as last drawn (a test hook).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegendItem {
+    pub id: String,
+    pub label: String,
+    /// The value shown with its unit ("" when there is none to show).
+    pub value: String,
+    pub hidden: bool,
+    /// In the "+N more" list rather than the row.
+    pub overflowed: bool,
+}
+
+/// What one item shows.
+struct Item<'a> {
+    s: &'a ChartSeries,
+    name: String,
+    value: String,
+    /// Room kept for the value, so the row does not shift while scrubbing.
+    value_w: f32,
+    preview: bool,
+    /// A preview squeezed by a narrow row: no "Preview:" prefix, Keep as
+    /// an icon (the italic name and the white dash still say it).
+    compact: bool,
+}
+
+fn value_text(v: Option<f64>, unit: Option<&str>, sig: usize) -> String {
+    match v {
+        Some(v) if v.is_finite() => format!(
+            "{}{}",
+            crate::state::format::format_sig(v, sig),
+            unit.map(|u| format!(" {u}")).unwrap_or_default()
+        ),
+        Some(_) => "—".into(),
+        None => String::new(),
+    }
+}
+
+/// The legend: one row, the read-out x on the left ("t = 42 s": the time
+/// cursor, or the hovered sample), then one item per series (swatch, name,
+/// value at that x with its unit), "+N more" for what does not fit, the
+/// preview last (italic, with Keep); `tools` (Add series, Fit, ⋯) on the
+/// right.  A click hides or shows a series, Alt-click shows only it (again:
+/// all), hovering an item highlights its line and shows its ×.
 pub fn legend(
     ui: &mut Ui,
     spec: &ChartSpec,
     st: &mut ChartState,
     edit: &LegendEdit<'_>,
     out: &mut ChartOutcome,
-    leading: impl FnOnce(&mut Ui, &mut ChartState, &mut ChartOutcome),
+    tools: impl FnOnce(&mut Ui, &mut ChartState, &mut ChartOutcome),
 ) {
     st.hovered_series = None;
-    // With the legend off the row keeps only the tools, in the same
-    // container (so an open ⋯ menu keeps its id).
-    let show_chips = st.legend;
-    // Many series (a whole-network preset) must not push the plots off screen:
-    // the legend scrolls inside about four rows.
-    egui::ScrollArea::vertical()
-        .id_salt(("chart-legend", spec.title.as_str()))
-        .max_height(LEGEND_MAX_HEIGHT)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(space::S02, space::S02);
-                // The tools lead the row, so they never move as chips come
-                // and go (an open ⋯ menu stays open).
-                leading(ui, st, out);
-                for g in spec.groups.iter().filter(|_| show_chips) {
-                    for s in &g.series {
-                        let hidden = st.hidden.contains(&s.id);
-                        let color = color32(&s.color);
-                        // A legend item: an XS ghost chip, swatch then
-                        // `LABEL` name; hover lights it, a hidden series is
-                        // struck through in the helper role.
-                        let text_color = if hidden {
-                            color::TEXT_HELPER
-                        } else {
-                            color::TEXT_SECONDARY
-                        };
-                        let galley = ui.painter().layout_no_wrap(
-                            s.label.clone(),
-                            font::LABEL.font_id(),
-                            text_color,
-                        );
-                        let pad = space::S02;
-                        let swatch_w = size::ICON + space::S02;
-                        let chip = egui::vec2(
-                            pad * 2.0 + swatch_w + space::S02 + galley.size().x,
-                            size::CONTROL_XS,
-                        );
-                        let (rect, r) = ui.allocate_exact_size(chip, Sense::click());
-                        if r.hovered() {
-                            st.hovered_series = Some(s.id.clone());
-                        }
-                        if r.hovered() {
-                            ui.painter().rect_filled(
-                                rect,
-                                radius::CONTROL,
-                                color::BACKGROUND_HOVER,
-                            );
-                        }
-                        let sw = egui::Rect::from_min_size(
-                            egui::pos2(rect.left() + pad, rect.center().y - space::S03 / 2.0),
-                            egui::vec2(swatch_w, space::S03),
-                        );
-                        swatch_at(ui, sw, color, s.dashed, hidden);
-                        let text_pos = egui::pos2(
-                            sw.right() + space::S02,
-                            rect.center().y - galley.size().y / 2.0,
-                        );
-                        ui.painter().galley(text_pos, galley.clone(), text_color);
-                        if hidden {
-                            let y = rect.center().y;
-                            ui.painter().line_segment(
-                                [
-                                    egui::pos2(text_pos.x, y),
-                                    egui::pos2(text_pos.x + galley.size().x, y),
-                                ],
-                                stroke::border(color::TEXT_HELPER),
-                            );
-                        }
-                        c::focus_ring(ui, &r, rect, radius::CONTROL);
-                        relabel(&r, egui::WidgetType::Checkbox, &s.label, Some(!hidden));
-                        let r = r.on_hover_text(if hidden {
-                            format!("{} (hidden): click to show", s.label)
-                        } else {
-                            format!("{}: click to hide", s.label)
-                        });
-                        if r.clicked() {
-                            if hidden {
-                                st.hidden.remove(&s.id);
-                            } else {
-                                st.hidden.insert(s.id.clone());
-                            }
-                        }
-                        if edit.preview == Some(s.id.as_str()) {
-                            let r = c::button(
-                                ui,
-                                c::ButtonKind::Ghost,
-                                c::ControlSize::Xs,
-                                Some(Icon::Pin),
-                                "Keep",
-                            )
-                            .on_hover_text("Keep this series on the view");
-                            relabel(
-                                &r,
-                                egui::WidgetType::Button,
-                                &format!("Keep {}", s.label.trim_end_matches(" (preview)")),
-                                None,
-                            );
-                            if r.clicked() {
-                                out.keep = Some(s.id.clone());
-                            }
-                        } else if (edit.removable)(&s.id)
-                            && icon_button_small(
-                                ui,
-                                Icon::Close,
-                                &format!("Remove {} from this view", s.label),
-                            )
-                            .clicked()
-                        {
-                            out.remove = Some(s.id.clone());
-                        }
-                    }
-                }
-                if let Some(rule) = edit.rule {
-                    let r = c::tag(ui, c::TagKind::Gray, &Icon::Info.with("Auto"));
-                    let label = rule.to_string();
-                    r.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label)
-                    });
-                    r.on_hover_text(format!(
-                        "{rule}.\nThe default-series rule picked these; editing them hands \
-                         the view to you."
-                    ));
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), size::CONTROL_XS),
+        Sense::hover(),
+    );
+    // The tools first, right-aligned, so they never move as items come and
+    // go (an open ⋯ menu keeps its id).
+    let mut right = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("legend-tools")
+            .max_rect(row)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    right.spacing_mut().item_spacing = egui::vec2(space::S02, space::S02);
+    tools(&mut right, st, out);
+    let tools_left = right.min_rect().left().min(row.right());
+    st.legend_items.clear();
+    if !st.legend {
+        return;
+    }
+    let left = egui::Rect::from_min_max(
+        row.min,
+        egui::pos2((tools_left - space::S03).max(row.left()), row.bottom()),
+    );
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("legend-items")
+            .max_rect(left)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    ui.set_clip_rect(left.intersect(ui.clip_rect()));
+    ui.spacing_mut().item_spacing = egui::vec2(space::S03, space::S02);
+
+    // Where the values are read: the hovered sample, else the cursor's.
+    let hovered = st.hover_x.and_then(|x| nearest(&spec.x, x));
+    let at = hovered.or(edit.cursor);
+    let (x_name, x_unit) = split_unit(&spec.x_label);
+    if let Some(i) = at
+        && let Some(x) = spec.x.get(i)
+    {
+        let name = if spec.x_is_time { "t =" } else { x_name };
+        let text = format!(
+            "{name} {}{}",
+            fmt(*x),
+            x_unit.map(|u| format!(" {u}")).unwrap_or_default()
+        );
+        let c = if hovered.is_some() {
+            color::TEXT_PRIMARY
+        } else {
+            color::TEXT_SECONDARY
+        };
+        ui.label(theme::text(&font::LABEL, &text, c))
+            .on_hover_text(if hovered.is_some() {
+                "The values at the sample under the pointer"
+            } else {
+                "The values at the time cursor"
+            });
+    }
+
+    let sig = edit.sig;
+    let all: Vec<String> = spec
+        .groups
+        .iter()
+        .flat_map(|g| g.series.iter().map(|s| s.id.clone()))
+        .collect();
+    let mut items: Vec<Item> = Vec::new();
+    for g in &spec.groups {
+        let (_, unit) = split_unit(&g.y_label);
+        for s in &g.series {
+            let v = at.map(|i| s.values.get(i).copied().unwrap_or(f64::NAN));
+            let value = value_text(v, unit, sig);
+            // The widest value the series can show at this precision.
+            let n = s.values.len();
+            let stride = (n / 24).max(1);
+            let value_w = if at.is_some() {
+                s.values
+                    .iter()
+                    .step_by(stride)
+                    .chain(s.values.last())
+                    .map(|v| value_text(Some(*v), unit, sig))
+                    .chain(std::iter::once(value.clone()))
+                    .map(|t| text_w(&ui, &t))
+                    .fold(0.0_f32, f32::max)
+            } else {
+                0.0
+            };
+            let preview = edit.preview == Some(s.id.as_str());
+            items.push(Item {
+                s,
+                name: if preview {
+                    format!("Preview: {}", s.label.trim_end_matches(" (preview)"))
+                } else {
+                    s.label.clone()
+                },
+                value,
+                value_w,
+                preview,
+                compact: false,
+            });
+        }
+    }
+    let width_of = |ui: &Ui, it: &Item| {
+        let keep = match (it.preview, it.compact) {
+            (false, _) => 0.0,
+            (true, false) => space::S03 + text_w(ui, "Keep") + size::ICON + space::S05,
+            (true, true) => space::S03 + size::CONTROL_XS,
+        };
+        item_w(ui, &it.name, it.value_w) + keep
+    };
+    // On a narrow row the preview gives up its prefix and Keep's text
+    // before the series give up their places.
+    let row_w = ui.available_width();
+    let needed: f32 = items.iter().map(|it| width_of(&ui, it) + space::S03).sum();
+    if needed > row_w
+        && let Some(it) = items.iter_mut().find(|it| it.preview)
+    {
+        it.compact = true;
+        it.name = it.s.label.trim_end_matches(" (preview)").to_string();
+    }
+    // The preview always shows; the others fill the row in order, the rest
+    // go to "+N more".
+    let gap = space::S03;
+    let mut avail = ui.available_width();
+    let preview_w = items
+        .iter()
+        .find(|it| it.preview)
+        .map_or(0.0, |it| width_of(&ui, it) + gap);
+    avail -= preview_w;
+    let others: Vec<usize> = (0..items.len()).filter(|i| !items[*i].preview).collect();
+    let total: f32 = others.iter().map(|i| width_of(&ui, &items[*i]) + gap).sum();
+    let mut shown: Vec<usize> = others.clone();
+    if total > avail {
+        let more_w = text_w(&ui, "+99 more") + 2.0 * space::S03 + gap;
+        let mut used = 0.0;
+        shown = others
+            .iter()
+            .copied()
+            .take_while(|i| {
+                used += width_of(&ui, &items[*i]) + gap;
+                used <= avail - more_w
+            })
+            .collect();
+    }
+    let overflow: Vec<usize> = others
+        .iter()
+        .copied()
+        .filter(|i| !shown.contains(i))
+        .collect();
+    for &i in &shown {
+        legend_item(&mut ui, st, &items[i], edit, out, false, &all);
+    }
+    if !overflow.is_empty() {
+        let label = format!("+{} more", overflow.len());
+        let r = c::button(
+            &mut ui,
+            c::ButtonKind::Ghost,
+            c::ControlSize::Xs,
+            None,
+            &label,
+        )
+        .on_hover_text("The series that do not fit on this row");
+        egui::Popup::menu(&r)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(space::S03, space::S01);
+                for &i in &overflow {
+                    ui.horizontal(|ui| legend_item(ui, st, &items[i], edit, out, true, &all));
                 }
             });
-        });
+    }
+    if let Some(it) = items.iter().find(|it| it.preview) {
+        legend_item(&mut ui, st, it, edit, out, false, &all);
+    }
+    // Overflowed items are only drawn while their list is open; record them.
+    for &i in &overflow {
+        if !st.legend_items.iter().any(|l| l.id == items[i].s.id) {
+            st.legend_items.push(LegendItem {
+                id: items[i].s.id.clone(),
+                label: items[i].name.clone(),
+                value: items[i].value.clone(),
+                hidden: st.hidden.contains(&items[i].s.id),
+                overflowed: true,
+            });
+        }
+    }
+}
+
+fn text_w(ui: &Ui, t: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(t.to_string(), font::LABEL.font_id(), color::TEXT_PRIMARY)
+        .size()
+        .x
+}
+
+/// An item's width: padding, swatch, name, value cell.
+fn item_w(ui: &Ui, name: &str, value_w: f32) -> f32 {
+    let value = if value_w > 0.0 {
+        space::S02 + value_w
+    } else {
+        0.0
+    };
+    2.0 * space::S02 + SWATCH_W + space::S02 + text_w(ui, name) + value
+}
+
+const SWATCH_W: f32 = size::INDICATOR;
+
+fn legend_item(
+    ui: &mut Ui,
+    st: &mut ChartState,
+    it: &Item<'_>,
+    edit: &LegendEdit<'_>,
+    out: &mut ChartOutcome,
+    in_list: bool,
+    all: &[String],
+) {
+    let s = it.s;
+    let hidden = st.hidden.contains(&s.id);
+    let text_color = if hidden {
+        color::TEXT_DISABLED
+    } else {
+        color::TEXT_SECONDARY
+    };
+    let name_style = if it.preview {
+        theme::text(&font::LABEL, &it.name, text_color).italics()
+    } else {
+        theme::text(&font::LABEL, &it.name, text_color)
+    };
+    let name = egui::WidgetText::from(name_style).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Small,
+    );
+    let w = item_w(ui, &it.name, it.value_w);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(w, size::CONTROL_XS), Sense::click());
+    let removable = !it.preview && (edit.removable)(&s.id);
+    let hot = ui.rect_contains_pointer(rect);
+    if hot {
+        st.hovered_series = Some(s.id.clone());
+        ui.painter()
+            .rect_filled(rect, radius::CONTROL, color::BACKGROUND_HOVER);
+    }
+    let pad = space::S02;
+    let sw = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + pad, rect.center().y - space::S03 / 2.0),
+        egui::vec2(SWATCH_W, space::S03),
+    );
+    swatch_at(ui, sw, color32(&s.color), s.dashed, hidden);
+    let name_pos = egui::pos2(
+        sw.right() + space::S02,
+        rect.center().y - name.size().y / 2.0,
+    );
+    let name_w = name.size().x;
+    ui.painter().galley(name_pos, name, text_color);
+    if hidden {
+        ui.painter().line_segment(
+            [
+                egui::pos2(name_pos.x, rect.center().y),
+                egui::pos2(name_pos.x + name_w, rect.center().y),
+            ],
+            stroke::border(color::TEXT_DISABLED),
+        );
+    }
+    if !it.value.is_empty() {
+        // Right-aligned in its cell: the digits stay put as the value moves.
+        let vc = if hidden {
+            color::TEXT_DISABLED
+        } else {
+            color::TEXT_PRIMARY
+        };
+        let g = ui
+            .painter()
+            .layout_no_wrap(it.value.clone(), font::LABEL.font_id(), vc);
+        ui.painter().galley(
+            egui::pos2(
+                rect.right() - pad - g.size().x,
+                rect.center().y - g.size().y / 2.0,
+            ),
+            g,
+            vc,
+        );
+    }
+    c::focus_ring(ui, &r, rect, radius::CONTROL);
+    relabel(&r, egui::WidgetType::Checkbox, &s.label, Some(!hidden));
+    let r = r.on_hover_text(format!(
+        "{}{}: click to {} · Alt-click to show only this series",
+        s.label,
+        if it.value.is_empty() {
+            String::new()
+        } else {
+            format!(" = {}", it.value)
+        },
+        if hidden { "show" } else { "hide" }
+    ));
+    if r.clicked() {
+        if ui.input(|i| i.modifiers.alt) {
+            solo(st, &s.id, all);
+        } else if hidden {
+            st.hidden.remove(&s.id);
+        } else {
+            st.hidden.insert(s.id.clone());
+        }
+    }
+    st.legend_items.push(LegendItem {
+        id: s.id.clone(),
+        label: it.name.clone(),
+        value: it.value.clone(),
+        hidden,
+        overflowed: in_list,
+    });
+    // × at the item's end, shown while the item is hovered (a list row in
+    // "+N more" always shows it); its place is always there for keyboards
+    // and screen readers.
+    if removable {
+        let x_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - pad - size::ICON / 2.0, rect.center().y),
+            egui::Vec2::splat(size::ICON),
+        );
+        let xr = ui.interact(x_rect, r.id.with("remove"), Sense::click());
+        if hot || in_list || xr.has_focus() {
+            ui.painter()
+                .rect_filled(x_rect.expand(space::S01), radius::CONTROL, color::LAYER_01);
+            ui.painter().rect_filled(
+                x_rect.expand(space::S01),
+                radius::CONTROL,
+                if xr.hovered() {
+                    color::BACKGROUND_HOVER
+                } else {
+                    color::TRANSPARENT
+                },
+            );
+            icons::paint(ui, x_rect, Icon::Close, size::ICON, color::ICON_PRIMARY);
+        }
+        relabel(
+            &xr,
+            egui::WidgetType::Button,
+            &format!("Remove {} from this view", s.label),
+            None,
+        );
+        if xr
+            .on_hover_text(format!("Remove {} from this view", s.label))
+            .clicked()
+        {
+            out.remove = Some(s.id.clone());
+        }
+    }
+    if it.preview {
+        let r = if it.compact {
+            icons::icon_button(ui, Icon::Pin, "Keep this series on the view")
+        } else {
+            c::button(
+                ui,
+                c::ButtonKind::Ghost,
+                c::ControlSize::Xs,
+                Some(Icon::Pin),
+                "Keep",
+            )
+            .on_hover_text("Keep this series on the view")
+        };
+        relabel(
+            &r,
+            egui::WidgetType::Button,
+            &format!("Keep {}", s.label.trim_end_matches(" (preview)")),
+            None,
+        );
+        if r.clicked() {
+            out.keep = Some(s.id.clone());
+        }
+    }
+}
+
+/// Alt-click: show only `id`; on the series already shown alone, show all.
+pub fn solo(st: &mut ChartState, id: &str, all: &[String]) {
+    let alone = !st.hidden.contains(id)
+        && all
+            .iter()
+            .filter(|k| *k != id)
+            .all(|k| st.hidden.contains(k));
+    if alone {
+        st.hidden.clear();
+    } else {
+        st.hidden = all.iter().filter(|k| *k != id).cloned().collect();
+    }
 }
 
 fn swatch_at(ui: &Ui, rect: egui::Rect, color: Color32, dashed: bool, hidden: bool) {
     let y = rect.center().y;
     let (x0, x1) = (rect.left(), rect.right());
-    let color = if hidden { color::TEXT_HELPER } else { color };
+    let color = if hidden { color::TEXT_DISABLED } else { color };
     let stroke = egui::Stroke::new(
         if hidden {
             stroke::BORDER

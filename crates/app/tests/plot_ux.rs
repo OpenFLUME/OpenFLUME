@@ -189,3 +189,88 @@ fn a_time_axis_fits_the_run_exactly_and_the_cursor_ends_on_the_last_sample() {
     let x = c.cursor_screen_x()[0];
     assert!((x - plot.right()).abs() < 1.5, "cursor {x} at {plot:?}");
 }
+
+// ── the legend ──────────────────────────────────────────────────────────
+
+fn item<'a>(c: &'a ChartState, label: &str) -> &'a openflume_app::ui::results::LegendItem {
+    c.legend_items()
+        .iter()
+        .find(|i| i.label == label)
+        .unwrap_or_else(|| panic!("no legend item {label}: {:?}", c.legend_items()))
+}
+
+#[test]
+fn the_legend_shows_each_series_value_at_the_time_cursor_and_follows_it() {
+    let mut h = solved("tank-blowdown", 1440.0, 900.0);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(4);
+    assert_eq!(
+        item(&chart(&h), "Tank").value,
+        "225.6 kPa",
+        "the end of the run"
+    );
+    h.get_by_label_contains("t = 5 s");
+    h.state_mut().store.set_time_index(Some(0));
+    h.run_steps(3);
+    assert_eq!(item(&chart(&h), "Tank").value, "500 kPa", "the start");
+    h.get_by_label_contains("t = 0 s");
+    // US units reach the legend too
+    h.state_mut().store.set_unit_preset("US customary");
+    h.run_steps(3);
+    let us = item(&chart(&h), "Tank").value.clone();
+    assert!(us.ends_with("psi") || us.ends_with("psia"), "{us}");
+}
+
+#[test]
+fn the_legend_is_one_row_that_overflows_into_more_and_keeps_the_preview() {
+    let mut h = solved("cryogenic-line-cooldown", 1024.0, 700.0);
+    h.state_mut()
+        .store
+        .set_selection(Selection::Node("n7".into()));
+    h.run_steps(4);
+    let c = chart(&h);
+    let items = c.legend_items();
+    assert_eq!(items.len(), 6, "five walls and the preview: {items:?}");
+    let preview = items
+        .iter()
+        .find(|i| i.label.contains("Segment 7"))
+        .unwrap();
+    assert!(!preview.overflowed, "the preview always shows");
+    let overflowed = items.iter().filter(|i| i.overflowed).count();
+    assert!(
+        overflowed > 0,
+        "the dock beside the inspector is narrow: {items:?}"
+    );
+    h.get_by_label(&format!("+{overflowed} more"));
+    h.get_by_label("Keep Segment 7");
+    // the legend row is one control tall: the plot starts right under it
+    let tools = h.get_by_label("Add series").rect();
+    let plot = c.plot_rects()[0];
+    assert!(
+        plot.top() - tools.bottom() < 24.0,
+        "legend {tools:?}, plot {plot:?}"
+    );
+}
+
+#[test]
+fn alt_click_shows_one_series_alone_and_again_shows_all() {
+    use egui::accesskit::Role;
+    let mut h = solved("cryogenic-line-cooldown", 1440.0, 900.0);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::CheckBox, "Wall 6")
+        .click_modifiers(egui::Modifiers::ALT);
+    h.run_steps(3);
+    let c = chart(&h);
+    let shown: Vec<_> = c
+        .legend_items()
+        .iter()
+        .filter(|i| !i.hidden)
+        .map(|i| i.label.clone())
+        .collect();
+    assert_eq!(shown, vec!["Wall 6".to_string()]);
+    h.get_by_role_and_label(Role::CheckBox, "Wall 6")
+        .click_modifiers(egui::Modifiers::ALT);
+    h.run_steps(3);
+    assert!(chart(&h).hidden.is_empty());
+}

@@ -18,7 +18,7 @@ use egui::{RichText, Ui};
 use openflume_core::result_findings::{ResultRef, assess_result};
 use openflume_core::schema::NetworkConfig;
 
-pub use self::chart::ChartState;
+pub use self::chart::{ChartState, LegendItem};
 pub use self::dock::{dock_visible, show as dock};
 use self::widgets::{banner, disclosure, fact, pill, tone_color};
 use crate::state::analysis_shell::{RunStripOutcome, RunStripState, run_strip_view};
@@ -240,6 +240,7 @@ pub(crate) fn table_views_row(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi
         crate::state::channels::result_mode(&d.shown),
         &kinds,
         Some(true),
+        &plots::RuleState::None,
     );
 }
 

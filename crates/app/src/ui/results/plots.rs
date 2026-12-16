@@ -138,8 +138,6 @@ struct Frame<'a> {
     time_index: Option<usize>,
     units: &'a crate::state::units::UnitPreferences,
     sig: usize,
-    /// The rule in use ("Auto: …"), for a view that follows it.
-    rule: Option<&'a str>,
     /// The previewed channel (the canvas selection's), if any.
     preview: Option<&'a str>,
 }
@@ -221,12 +219,24 @@ pub fn show(
                 .expect("just ensured")
         }
     };
-    views_row(ui, store, st, mode, &kinds, inp.table_chip.then_some(false));
-    let _ = &stored;
-    ui.add_space(theme::SPACE_SM);
     // What the plot draws: the rule's picks while `auto`, then the constant
     // boundaries (reference lines, never series).
     let vc = st.cache.view_channels(&stored, inp);
+    let rule_state = match (&vc.rule, stored.kind) {
+        (_, PlotKind::Custom) => RuleState::None,
+        (Some(r), _) => RuleState::Auto(r.clone()),
+        (None, _) => RuleState::Edited(stored.id.clone()),
+    };
+    views_row(
+        ui,
+        store,
+        st,
+        mode,
+        &kinds,
+        inp.table_chip.then_some(false),
+        &rule_state,
+    );
+    ui.add_space(theme::SPACE_SM);
     let mut plot = stored.clone();
     plot.channels = vc.series.clone();
     // The canvas selection's series, previewed dashed until kept.
@@ -302,7 +312,6 @@ pub fn show(
         time_index,
         units: &units,
         sig,
-        rule: vc.rule.as_deref(),
         preview: preview.as_deref(),
     };
 
@@ -316,6 +325,16 @@ pub fn show(
 /// view" and "Duplicate" (custom only), and the channel-list toggle.  With
 /// `table = Some(on)` (the steady dock) a "Table" chip leads the row and a
 /// view chip leaves the table.
+/// Whether the active view follows the default-series rule.
+pub(super) enum RuleState {
+    /// A custom view, or the table: no rule.
+    None,
+    /// Following it: the rule's text, behind an ⓘ.
+    Auto(String),
+    /// The user edited it (the view's id): "Reset to auto".
+    Edited(String),
+}
+
 pub(super) fn views_row(
     ui: &mut Ui,
     store: &mut Store,
@@ -323,6 +342,7 @@ pub(super) fn views_row(
     mode: ResultMode,
     kinds: &[PlotKind],
     table: Option<bool>,
+    rule: &RuleState,
 ) {
     let plots: Vec<ResultPlot> = store
         .results()
@@ -428,6 +448,29 @@ pub(super) fn views_row(
             }
             store.update_result_plot(copy);
             store.choose_result_plot(&id);
+        }
+        // The rule sits with the views it chose, not among the series.
+        match rule {
+            RuleState::None => {}
+            RuleState::Auto(text) if !table_on => {
+                let r = icons::icon_button(ui, Icon::Info, &format!("{text}"));
+                relabel(&r, egui::WidgetType::Label, text, None);
+                r.on_hover_text(format!(
+                    "{text}.\nConstant boundaries are drawn as labelled reference lines where \
+                     they fall inside the plotted range. Adding or removing a series hands \
+                     the view to you."
+                ));
+            }
+            RuleState::Auto(_) => {}
+            RuleState::Edited(id) if !table_on => {
+                if icons::icon_text_button(ui, Icon::Refresh, "Reset to auto")
+                    .on_hover_text("Edited: go back to the series the default rule picks")
+                    .clicked()
+                {
+                    store.reset_plot_to_auto(id);
+                }
+            }
+            RuleState::Edited(_) => {}
         }
     });
 }
@@ -571,7 +614,14 @@ fn plot_column(
                 &chart::LegendEdit {
                     removable: &|id: &str| own.iter().any(|k| k == id),
                     preview: fr.preview,
-                    rule: fr.rule,
+                    cursor: spec
+                        .x_is_time
+                        .then(|| {
+                            let n = spec.x.len();
+                            (n > 0).then(|| fr.time_index.unwrap_or(n - 1).min(n - 1))
+                        })
+                        .flatten(),
+                    sig: fr.sig,
                 },
                 &mut outcome,
                 |ui, cs, outcome| tools(ui, store, picker, cs, fr, outcome),
@@ -729,9 +779,9 @@ fn path_label(p: &crate::state::flow_path::FlowPath) -> String {
     )
 }
 
-/// The plot's tools at the end of the legend row: + Add, the profile's path
-/// (when there is a choice), Reset to auto on an edited view, Fit (while
-/// zoomed) and the ⋯ menu.
+/// The plot's tools at the right of the legend row (drawn right to left):
+/// the ⋯ menu, Fit (while zoomed), Add series, and the profile's path (when
+/// there is a choice).
 fn tools(
     ui: &mut Ui,
     store: &mut Store,
@@ -740,20 +790,13 @@ fn tools(
     fr: &Frame<'_>,
     outcome: &mut ChartOutcome,
 ) {
-    let plot = fr.plot;
-    add_menu(ui, store, picker, fr);
-    if plot.kind != PlotKind::Custom {
-        path_control(ui, store, fr);
-        if fr.rule.is_none()
-            && icons::icon_text_button(ui, Icon::Refresh, "Reset to auto")
-                .on_hover_text("Edited: go back to the series the default rule picks")
-                .clicked()
-        {
-            store.reset_plot_to_auto(&plot.id);
-        }
-    }
-    chart::fit_button(ui, cs);
+    // Right to left: ⋯ outermost, so it never moves.
     overflow_menu(ui, store, cs, fr, outcome);
+    chart::fit_button(ui, cs);
+    add_menu(ui, store, picker, fr);
+    if fr.plot.kind != PlotKind::Custom {
+        path_control(ui, store, fr);
+    }
 }
 
 /// The ⋯ menu: compare runs, the exports (this view and every channel), the

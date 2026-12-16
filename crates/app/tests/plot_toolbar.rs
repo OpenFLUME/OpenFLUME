@@ -142,8 +142,8 @@ fn the_plot_options_flip_their_state() {
 fn fit_appears_once_zoomed_and_a_double_click_fits() {
     use egui::{Modifiers, PointerButton};
     let mut h = results_harness();
-    let more = h.get_by_label("More").rect();
-    let a = egui::pos2(more.center().x + 200.0, more.bottom() + 120.0);
+    let plot = chart(&h).plot_rects()[0];
+    let a = plot.lerp_inside(egui::vec2(0.3, 0.3));
     let b = a + egui::vec2(160.0, 40.0);
     // a primary drag zooms a box
     h.hover_at(a);
