@@ -166,6 +166,16 @@ with its tooltip's head (`"Reset zoom: back to the full range"` is found as
 wrap-safe (no nested `Ui`), so the wrapped toolbars of the Results tab fold
 instead of overflowing.
 
+Text falls back through `theme::FALLBACK_FONTS` (appended to both the
+proportional and monospace chains) for characters egui's bundled faces lack,
+such as `ṁ` and `ˣ`. Today that is one face, `assets/fonts/noto-sans-fallback.ttf`
+(~60 KiB): Noto Sans Light, SIL OFL 1.1, whose licence is
+`assets/fonts/LICENSE-noto-sans.txt` and must travel with the font. It is
+subset to whole Unicode blocks by `assets/fonts/subset-fallback.py`.
+`tests/glyph_coverage.rs` scans the string and char literals of the app and
+core crates, the examples and the fluid and coolant catalogues, and fails
+when a shown character has no glyph.
+
 The spacing scale lives in `ui::theme` (`SPACE_*`, `DOCK_MARGIN`,
 `PAGE_MARGIN_*`, `CARD_*`).  The Setup, Sweep and Results tabs render inside
 `theme::tab_page` instead of ad-hoc margins; the docks truncate long names

@@ -82,6 +82,71 @@ pub const CARD_RADIUS: u8 = 6;
 /// Setup forms stay readable on wide windows; plots and tables use the width.
 pub const FORM_MAX_WIDTH: f32 = 720.0;
 
+// ── Form placeholders ───────────────────────────────────────────────────
+//
+// `ui::form` takes ALL of its styling from the items below, so adopting the
+// design system means repointing them, not editing the components.  They
+// are PLACEHOLDERS: each currently points at an existing token or reproduces
+// the styling the Setup pages already use (`inspector::widgets::section`,
+// `labelled`, `hint`); none is a design decision.  The layout widths are
+// the existing control widths of `inspector::widgets`.
+
+/// Section title of a form.
+pub fn form_section_title(text: &str) -> RichText {
+    RichText::new(text.to_uppercase()).size(10.0).color(TEXT_3)
+}
+/// Field label.
+pub fn form_label(text: &str) -> RichText {
+    RichText::new(text).small().color(TEXT_2)
+}
+/// Field label of a control that has no effect in the current configuration.
+pub fn form_label_inactive(text: &str) -> RichText {
+    RichText::new(text).small().color(TEXT_3)
+}
+/// Help, notes and descriptions.
+pub fn form_help(text: &str) -> RichText {
+    RichText::new(text).small().color(TEXT_3)
+}
+/// Inline error under a control.
+pub fn form_error(text: &str) -> RichText {
+    RichText::new(text).small().color(DANGER)
+}
+/// Column headers, units and metadata.
+pub fn form_caption(text: &str) -> RichText {
+    RichText::new(text).small().color(TEXT_3)
+}
+/// Headline of a summary callout.
+pub fn form_callout_title(text: &str) -> RichText {
+    RichText::new(text).strong()
+}
+/// Accent (left edge) and tint of a summary callout.
+pub const FORM_CALLOUT_ACCENT: Color32 = INFO;
+pub const FORM_CALLOUT_TINT_ALPHA: u8 = 24;
+/// Accent of a suggestion callout (an action the user can take).
+pub const FORM_SUGGEST_ACCENT: Color32 = ACCENT_HOVER;
+/// Corner radius of a callout.
+pub const FORM_CALLOUT_RADIUS: u8 = CARD_RADIUS;
+/// Inner margin of a callout.
+pub const FORM_CALLOUT_MARGIN: i8 = CARD_MARGIN;
+/// Gap between a control and its own help.
+pub const FORM_GAP_HELP: f32 = 2.0;
+/// Gap between two field rows.
+pub const FORM_GAP_ROW: f32 = SPACE_SM;
+/// Gap above a section (and an advanced group).
+pub const FORM_GAP_SECTION: f32 = SPACE_LG;
+/// Gap between a section header and its first row.
+pub const FORM_GAP_HEADER: f32 = SPACE_SM;
+/// Width of the label column of a wide form.
+pub const FORM_LABEL_WIDTH: f32 = 190.0;
+/// Width of selects and text controls (`widgets::select`).
+pub const FORM_CONTROL_WIDTH: f32 = 190.0;
+/// Width of a number field (`widgets::plain_number`).
+pub const FORM_NUMBER_WIDTH: f32 = 120.0;
+/// Help lines wrap at this width (the line-length cap).
+pub const FORM_HELP_MAX_WIDTH: f32 = 440.0;
+/// Below this content width a form stacks each label above its control.
+pub const FORM_STACK_BELOW: f32 = 560.0;
+
 /// The frame of the toolbar and the tab strip: a little air above and below.
 pub fn bar_frame(fill: Color32) -> egui::Frame {
     egui::Frame::new()
@@ -158,6 +223,21 @@ pub fn section_header(ui: &mut Ui, title: &str) {
     ui.add_space(SPACE_SM);
 }
 
+/// Fallback faces, in order, for characters the primary face, the icon font
+/// and egui's bundled faces lack (`ṁ`, `ˣ`, …).  They come last in both the
+/// proportional and the monospace chain, so they never replace a glyph the
+/// primary face has; switching the primary face (or adding a script) is a
+/// matter of this list.  `tests/glyph_coverage.rs` fails when any character
+/// the UI shows has no glyph in the chain.
+///
+/// `noto-sans-fallback`: Noto Sans Light (SIL OFL 1.1,
+/// `assets/fonts/LICENSE-noto-sans.txt`), subset to whole Unicode blocks by
+/// `assets/fonts/subset-fallback.py` (~60 KiB).
+pub const FALLBACK_FONTS: &[(&str, &[u8])] = &[(
+    "noto-sans-fallback",
+    include_bytes!("../../assets/fonts/noto-sans-fallback.ttf"),
+)];
+
 /// Install the studio dark style and font fallbacks.
 ///
 /// egui's bundled proportional fonts lack the arrows and geometric shapes the UI
@@ -174,6 +254,17 @@ pub fn apply(ctx: &egui::Context) {
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
         family.insert(1, super::icons::FONT_NAME.to_owned());
         family.push("Hack".to_owned());
+    }
+    for (name, bytes) in FALLBACK_FONTS {
+        fonts.font_data.insert(
+            (*name).to_owned(),
+            std::sync::Arc::new(egui::FontData::from_static(bytes)),
+        );
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            if let Some(chain) = fonts.families.get_mut(&family) {
+                chain.push((*name).to_owned());
+            }
+        }
     }
     ctx.set_fonts(fonts);
     let mut style = (*ctx.style()).clone();

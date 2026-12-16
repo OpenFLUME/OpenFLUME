@@ -163,3 +163,124 @@ fn ux_view_tweaks() {
         .set_color_domain_override(Some(ChannelField::Temperature), Some((255.0, 290.0)));
     shot(&mut h, &dir, "tweaks-range-slider");
 }
+
+/// A store holding the shipped example `slug`.
+fn example(slug: &str) -> Store {
+    let mut store = Store::in_memory();
+    store.load_example(
+        openflume_app::state::examples::example_by_slug(slug)
+            .unwrap()
+            .load()
+            .unwrap(),
+    );
+    store
+}
+
+/// The Setup pages, each on a model that exercises it, at both reference
+/// sizes plus the small-window size of the layout tests.  Files are
+/// `setup-<page>[-<state>]-<size>.png`.
+#[test]
+fn ux_setup_pages() {
+    use openflume_app::state::workspace::SettingsTab;
+    let Some(dir) = dir() else { return };
+    let species = || {
+        let mut s = example("tank-blowdown");
+        s.update_species(Some(openflume_core::schema::SpeciesConfig {
+            names: vec!["N2".into(), "O2".into()],
+            molecular_weights: vec![0.028, 0.032],
+            cp: Some(vec![1040.0, 918.0]),
+            formation_enthalpy: None,
+            viscosity: None,
+            reactions: Some(vec![openflume_core::schema::ArrheniusReaction {
+                reactants: [("N2".to_string(), 1.0)].into_iter().collect(),
+                products: [("O2".to_string(), 1.0)].into_iter().collect(),
+                a: 1.0,
+                b: 0.0,
+                ea: 0.0,
+                heat_of_reaction: None,
+            }]),
+        }));
+        s
+    };
+    let central = || {
+        let mut s = example("lox-rp-1-thruster-combustor");
+        s.update_settings(|st| {
+            st.momentum_flux_scheme = Some(openflume_core::schema::MomentumFluxScheme::Central)
+        });
+        // one closure override, so the calibration group shows open
+        s.edit(|c| {
+            c.closure_params = serde_json::from_value(serde_json::json!({
+                "dittusBoelter": { "leadingCoefficient": 0.025 }
+            }))
+            .ok()
+        });
+        s
+    };
+    let numerics = || {
+        let mut s = example("tank-blowdown");
+        // a non-default Newton strategy, so the group shows open
+        s.update_settings(|st| {
+            st.globalization = Some(openflume_core::schema::Globalization::TrustRegion)
+        });
+        s
+    };
+    let adaptive = || {
+        let mut s = example("tank-blowdown");
+        s.update_settings(|st| {
+            st.time_stepping = Some(openflume_core::schema::TimeStepping::Adaptive)
+        });
+        s
+    };
+    type Case = (&'static str, SettingsTab, Box<dyn Fn() -> Store>);
+    let cases: Vec<Case> = vec![
+        (
+            "physics",
+            SettingsTab::Physics,
+            Box::new(|| example("tank-blowdown")),
+        ),
+        ("physics-central", SettingsTab::Physics, Box::new(central)),
+        (
+            "solver",
+            SettingsTab::Solver,
+            Box::new(|| example("three-pipe-junction")),
+        ),
+        (
+            "solver-transient",
+            SettingsTab::Solver,
+            Box::new(|| example("tank-blowdown")),
+        ),
+        ("solver-adaptive", SettingsTab::Solver, Box::new(adaptive)),
+        ("solver-numerics", SettingsTab::Solver, Box::new(numerics)),
+        (
+            "fluids",
+            SettingsTab::Fluids,
+            Box::new(|| example("lox-rp-1-thruster-combustor")),
+        ),
+        (
+            "fluids-real",
+            SettingsTab::Fluids,
+            Box::new(|| example("extension-cryo-tank-vent-control-transient")),
+        ),
+        ("species", SettingsTab::Species, Box::new(species)),
+        (
+            "units",
+            SettingsTab::Units,
+            Box::new(|| example("three-pipe-junction")),
+        ),
+        (
+            "extensibility",
+            SettingsTab::Extensibility,
+            Box::new(|| example("extension-cryo-tank-vent-control-transient")),
+        ),
+    ];
+    for (name, tab, make) in &cases {
+        for (w, hgt, tag) in SIZES.into_iter().chain([(760.0, 520.0, "small")]) {
+            let mut store = make();
+            store.set_active_tab(AppTab::Config);
+            store.set_settings_tab(*tab);
+            let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+            let mut h = harness(app, w, hgt);
+            shot(&mut h, &dir, &format!("setup-{name}-{tag}"));
+        }
+    }
+}
