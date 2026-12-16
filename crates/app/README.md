@@ -47,6 +47,7 @@ is valid) is unit-tested without a window.
 | --- | --- |
 | `store/` | The document store (`store.ts`): `mod` (struct, boot, `commit_config`, invariants), `edit` (field edits), `structural` (add/remove/duplicate/repeat/split/group), `variants`, `session` (new/load/example, text sync), `view` (selection, tabs, view prefs, 3D view and camera), `place`, `clipboard`, `library` (library snapshot, library tools, embed / update-from-local). |
 | `canvas_geometry`, `canvas_layout`, `connection_geometry`, `connection_rules` | Shared sizes, snapping, layout normalisation, connect-handle sides, topology rules. |
+| `next_step` | The canvas header's next-step pill: the first blocking validation issue phrased as an action (via the readiness checklist), or "Ready — Run". Reads validation, never adds any. |
 | `parts` | The Parts panel catalogue (groups, keywords, shortcuts) and the type chip's short list; the canvas, the palette and the panel share it. |
 | `repeat_selection`, `formula_completion`, `formula_binding`, `fields` | Repeat/split analysis, formula completion and chips, JSON-round-trip component field access. |
 | `units`, `format`, `js_fmt` | Unit presets and conversion; the significant-figure formatter, with JavaScript number formatting reproduced exactly. |
@@ -116,7 +117,9 @@ buffers). It implements `eframe::App`.
   that connect or extend into a new node, orbit, the canvas shortcuts),
   `overlays` has the view cluster, the selection bar, the type chip, the member
   picker, the context menu, banners, minimap and note editor, `physical` places
-  the scene in the 3D view and draws the axis triad and camera presets.
+  the scene in the 3D view and draws the axis triad and camera presets,
+  `header` the strip above the canvas (Fluid and Mode chips, the next-step
+  pill of `state::next_step`) and the empty canvas's start card.
 * `parts`: the Parts panel, a tab of the left dock beside the outline: the
   searchable, grouped catalogue of `state::parts`, drag to place / click then
   click, flow parts arm a tool or retype the connection they are dropped on.
@@ -495,7 +498,7 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `results_ui` | UI smoke tests through `egui_kittest`: click Run, results tab, charts, scrubber, colour legend, cancel with a scripted solver, discard confirmation, Save writing the sidecar |
 | `icons`, `plot_toolbar` | the icon font (every `Icon` has a glyph in the subset), the plot toolbar through `egui_kittest` (every control found by label and clicked: drag mode, toggles, zoom reset, show / hide all, legend chips, cursor stepper, tabs add / duplicate / close, channel panel, export reaching the platform, settings) and the shared page frame's margins on Setup / Sweep / Results |
 | `ui_interactions` | interaction regressions through `egui_kittest`, frame by frame: the command palette's dismissal (click outside, Escape, window blur, after a command, clean reopen), the time scrubber's playback and stable layout, idle repaint with the pointer on a chart, keys not reaching the canvas behind a dialog or while typing, menus that stay open while used, clicking a formula suggestion |
-| `canvas_ux`, `parts` | the modeless canvas through `egui_kittest` (box selection, Shift-add, Space / middle-drag and scroll pan, Ctrl/Cmd+scroll zoom, click to select and inspect), the Parts panel (search, drag-to-place, click-to-place, arming), port drags (to a node, into empty space), the type chip, the remembered type, shortcuts and typing, undo of every gesture, layout at 760 × 520, idle frames; and the pure catalogue |
+| `canvas_ux`, `parts`, `next_step` | the modeless canvas through `egui_kittest` (box selection, Shift-add, Space / middle-drag and scroll pan, Ctrl/Cmd+scroll zoom, click to select and inspect), the Parts panel (search, drag-to-place, click-to-place, arming), port drags (to a node, into empty space), the type chip, the remembered type, shortcuts and typing, the start card, the canvas header and status pill, undo of every gesture, layout at 760 × 520, idle frames; and the pure catalogue |
 | `ux_canvas_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_canvas_snapshots` renders the canvas states at 1440 × 900, 1024 × 700 and 760 × 520 |
 | `render_polish` | developer aid: `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish` renders Model, Setup, Sweep and Results of four examples at wide, mid and narrow widths |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

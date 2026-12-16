@@ -2644,6 +2644,27 @@ selection box, a drag on an element moves it, and a drag from a node's port
 connects. What you add comes from the **Parts** panel, and the view controls sit
 in a small cluster at the bottom left.
 
+**Canvas header.** A strip above the canvas carries the two settings every
+model needs and says what to do next. **Fluid** is a chip naming the default
+fluid; one click lists Water (incompressible), Air (ideal gas), Water,
+expandable, Nitrogen (real fluid) and Propylene glycol 40 % (coolant), and
+**More in Setup → Fluids…** opens the full fluid editor (section 6.6). **Mode**
+switches between **Steady** and **Transient** (**Solver settings in Setup…**
+for the time step and end time). Each change is one undo step. The **next-step
+pill** beside them reads what stands between the model and a run, from the same
+live validation as the toolbar's status pill: **Add a part to start** on an
+empty canvas, **Connect the nodes: drag from a port**, **Add a boundary
+condition**, **Set the pressure and temperature of B1**, or **Fix: …** with the
+first validation message (and the number of others). Clicking it shows the Parts
+panel, selects the element concerned or lists the issues. When validation finds
+nothing it reads **Ready — Run**, and clicking it runs the model.
+
+**Start card.** An empty canvas shows **Build a flow network**: **Open an
+example** (every bundled example, by group), **Start from a template** (the
+problem templates of **New**), and the three steps of drawing your own: drag a
+Boundary from Parts onto the canvas, drag from its port into empty space, set
+the boundary pressures and run. It goes away when the first element is placed.
+
 **Parts panel.** The left dock has two tabs, **Parts** and **Outline**
 (section 6.11). **Parts** opens for an empty model and **Outline** for a built
 one; the choice is then kept for the session, and Ctrl/Cmd+\ hides the dock.
