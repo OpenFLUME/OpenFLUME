@@ -1007,7 +1007,10 @@ fn physics_controls_are_disabled_exactly_when_the_solver_ignores_them() {
                     "audit, {what}"
                 );
                 for reason in [a.scheme, a.audit].into_iter().flatten() {
-                    h.get_by_label_contains(reason);
+                    assert!(
+                        h.query_all_by_label_contains(reason).count() >= 1,
+                        "reason {reason:?} shown, {what}"
+                    );
                 }
                 // the flux flags always apply
                 assert!(!disabled(&h, Role::CheckBox, "Include momentum flux"));
@@ -1052,7 +1055,10 @@ fn solver_controls_are_disabled_exactly_when_the_solver_ignores_them() {
                 .into_iter()
                 .flatten()
             {
-                h.get_by_label_contains(reason);
+                assert!(
+                    h.query_all_by_label_contains(reason).count() >= 1,
+                    "reason {reason:?} shown, {what}"
+                );
             }
             // always applicable
             for f in ["Tolerance", "Max iterations", "Relaxation"] {

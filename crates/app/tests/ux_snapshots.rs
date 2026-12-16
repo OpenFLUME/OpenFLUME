@@ -216,6 +216,15 @@ fn ux_setup_pages() {
         });
         s
     };
+    // the thruster with its flux flags off: the advisor suggests them
+    let suggested = || {
+        let mut s = example("lox-rp-1-thruster-combustor");
+        s.update_settings(|st| {
+            st.momentum_flux = None;
+            st.kinetic_energy = None;
+        });
+        s
+    };
     let numerics = || {
         let mut s = example("tank-blowdown");
         // a non-default Newton strategy, so the group shows open
@@ -239,6 +248,11 @@ fn ux_setup_pages() {
             Box::new(|| example("tank-blowdown")),
         ),
         ("physics-central", SettingsTab::Physics, Box::new(central)),
+        (
+            "physics-suggested",
+            SettingsTab::Physics,
+            Box::new(suggested),
+        ),
         (
             "solver",
             SettingsTab::Solver,

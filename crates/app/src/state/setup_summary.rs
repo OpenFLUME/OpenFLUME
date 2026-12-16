@@ -42,19 +42,16 @@ pub fn physics_applicability(s: &Settings) -> PhysicsApplicability {
     // One condition (steady + momentum flux + central), but the reason names
     // the first unmet part, so the user knows which switch to change.
     let audit = if !momentum {
-        Some("it audits the central momentum-flux scheme, and Momentum flux is off.")
+        Some("Momentum flux is off.")
     } else if !central {
-        Some(
-            "the limited-upwind scheme has no expansion-shock roots to audit. \
-             Choose Central to use it.",
-        )
+        Some("the limited-upwind scheme has no expansion-shock roots to audit.")
     } else if !steady {
-        Some("the audit runs after a steady solve; transient solves skip it.")
+        Some("the audit runs after steady solves only.")
     } else {
         None
     };
     PhysicsApplicability {
-        scheme: (!momentum).then_some("turn on Momentum flux to choose a scheme."),
+        scheme: (!momentum).then_some("Momentum flux is off."),
         audit,
     }
 }
@@ -91,15 +88,15 @@ pub fn formulation_summary(cfg: &NetworkConfig) -> Summary {
             (
                 "Quasi-1-D compressible".to_string(),
                 format!(
-                    "{scheme} momentum faces with stagnation-enthalpy transport. Fanno and \
+                    "{scheme} momentum faces with stagnation-enthalpy transport: Fanno and \
                      Rayleigh choking and tapered nozzles are in scope."
                 ),
             )
         }
         (true, false) => (
             "Convective acceleration only".to_string(),
-            "Branch momentum carries the flow-acceleration term, but energy transport stays \
-             static-enthalpy. Add Kinetic energy for a full quasi-1-D formulation."
+            "Momentum carries the flow-acceleration term; energy stays static-enthalpy. Add \
+             Kinetic energy for a full quasi-1-D formulation."
                 .to_string(),
         ),
         (false, true) => (
@@ -109,15 +106,11 @@ pub fn formulation_summary(cfg: &NetworkConfig) -> Summary {
                 .to_string(),
         ),
         (false, false) => {
-            let mut d = "Branch momentum is closed algebraically and energy transport uses \
-                         static enthalpy. Exact at constant density; negligible error at low \
-                         Mach."
+            let mut d = "Algebraic momentum, static enthalpy: exact at constant density, \
+                         negligible error at low Mach."
                 .to_string();
             if has_compressible_fluid(cfg) {
-                d.push_str(
-                    " The fluid's equation of state is still compressible: these flags only \
-                     set the branch momentum and energy terms.",
-                );
+                d.push_str(" The fluid's equation of state is still compressible.");
             }
             ("No flux terms (default)".to_string(), d)
         }
