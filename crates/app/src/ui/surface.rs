@@ -56,6 +56,43 @@ fn corner(level: Level) -> CornerRadius {
     }
 }
 
+/// The elevation level a `Ui` draws on, for the roles whose step depends
+/// on it ([`Level::error_text`], [`Level::field`]): a registered layer's
+/// level ([`register`], the modal dialogs), else by layer order: the
+/// background is docked, a window is modal, other areas are popovers (the
+/// strictest step, which holds on every lower level too) and tooltips are
+/// tooltips.
+pub fn level_of(ui: &egui::Ui) -> Level {
+    let layer = ui.layer_id();
+    if let Some(level) = ui.ctx().data(|d| d.get_temp::<Level>(level_key(layer))) {
+        return level;
+    }
+    match layer.order {
+        Order::Background => Level::Docked,
+        Order::Middle => Level::Modal,
+        Order::Tooltip => Level::Tooltip,
+        Order::Foreground | Order::Debug => Level::Popover,
+    }
+}
+
+/// Record that `layer` is a surface of `level` (see [`level_of`]).
+pub fn register(ctx: &Context, layer: LayerId, level: Level) {
+    ctx.data_mut(|d| d.insert_temp(level_key(layer), level));
+}
+
+fn level_key(layer: LayerId) -> egui::Id {
+    egui::Id::new("surface-level").with(layer)
+}
+
+/// A modal dialog with id `id`: the modal level's frame with `margin`
+/// inside, the scrim, and its layer registered as the modal level.
+pub fn modal_dialog(ctx: &Context, id: egui::Id, margin: i8) -> egui::Modal {
+    register(ctx, LayerId::new(Order::Foreground, id), Level::Modal);
+    egui::Modal::new(id)
+        .frame(modal(margin))
+        .backdrop_color(color::OVERLAY)
+}
+
 /// The light along the top edge of a raised surface of `rect` with
 /// corners `corner`.
 pub fn top_light(rect: Rect, corner: CornerRadius, level: Level) -> Option<Shape> {
@@ -110,7 +147,14 @@ fn classify(r: &RectShape) -> Option<Lit> {
         return Some(Lit::Raised(Level::Docked));
     }
     // Fields and checkbox boxes; not the 8 px scroll handles.
-    if (r.fill == color::FIELD || r.fill == color::FIELD_HOVER)
+    if [
+        color::FIELD,
+        color::FIELD_HOVER,
+        color::FIELD_RAISED,
+        color::FIELD_RAISED_HOVER,
+        color::LAYER_02,
+    ]
+    .contains(&r.fill)
         && r.corner_radius == radius::CONTROL
         && r.rect.width() > size::INDICATOR - stroke::BORDER
     {

@@ -1,6 +1,6 @@
 //! The Model Text and Model Table full-workspace views.
 
-use egui::{Id, Key, Modal, RichText, TextEdit, Ui};
+use egui::{Id, Key, RichText, TextEdit, Ui};
 use openflume_core::text::ParseErrorSeverity;
 
 use crate::platform::Platform;
@@ -60,28 +60,30 @@ pub fn show(
     };
     let screen = ctx.content_rect();
     let width = (screen.width() * 0.8).clamp(420.0, 1200.0);
-    let m = Modal::new(Id::new("model-view-dialog"))
-        .frame(super::theme::dialog_frame(ctx))
-        .backdrop_color(super::tokens::color::OVERLAY)
-        .show(ctx, |ui| {
-            ui.set_width(width);
-            ui.horizontal(|ui| {
-                ui.heading(title);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_button(ui, Icon::Close, &format!("Close {title}")).clicked() {
-                        open = false;
-                    }
-                });
+    let m = crate::ui::surface::modal_dialog(
+        ctx,
+        Id::new("model-view-dialog"),
+        crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
+    )
+    .show(ctx, |ui| {
+        ui.set_width(width);
+        ui.horizontal(|ui| {
+            ui.heading(title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icon_button(ui, Icon::Close, &format!("Close {title}")).clicked() {
+                    open = false;
+                }
             });
-            match view {
-                ModelView::Text => text_view(ui, store, text, screen.height() * 0.7),
-                ModelView::Table => {
-                    if table_view(ui, store, table, platform, screen.height() * 0.7) {
-                        open = false;
-                    }
+        });
+        match view {
+            ModelView::Text => text_view(ui, store, text, screen.height() * 0.7),
+            ModelView::Table => {
+                if table_view(ui, store, table, platform, screen.height() * 0.7) {
+                    open = false;
                 }
             }
-        });
+        }
+    });
     open && !m.should_close()
 }
 

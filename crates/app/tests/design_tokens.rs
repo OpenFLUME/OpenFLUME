@@ -95,9 +95,9 @@ fn label_roles_reach_4_5_to_1_on_every_surface_level() {
     }
 }
 
-/// Error text is iOS's increased-contrast red: ≥ 4.5:1 up to the floating
-/// level (fields, dialogs, the inspector).  On the menu level it is 3.9:1;
-/// a destructive menu item always carries the trash icon and the word.
+/// `TEXT_ERROR`, the accessible red, is the step for every level up to
+/// dialogs (≥ 4.5:1); the popover level takes a lighter step
+/// (`Level::error_text`, checked below).
 #[test]
 fn error_text_reaches_4_5_to_1_up_to_dialogs_and_3_to_1_in_menus() {
     for (bn, bg) in &SURFACES[..3] {
@@ -648,4 +648,46 @@ fn the_plot_grid_recedes_behind_labels_cursor_and_series() {
     for i in 0..8 {
         assert!(contrast(colormap::series(i), bg) > major, "series {i}");
     }
+}
+
+/// The roles whose step depends on the level (`Level::error_text`,
+/// `Level::field`) hold 4.5:1 on every level: a destructive menu item
+/// (3.9:1 with the docked step) and a unit inside a field in a dialog
+/// (4.4:1 with the docked fill) included.
+#[test]
+fn per_level_steps_keep_error_text_and_units_in_fields_at_4_5_to_1() {
+    for level in Level::ALL {
+        let bg = level.fill();
+        assert_contrast("error text", level.error_text(), level.name(), bg, 4.5);
+        let (rest, hover) = level.field();
+        assert_contrast(
+            "unit in a field",
+            color::TEXT_SECONDARY,
+            level.name(),
+            over(rest, bg),
+            4.5,
+        );
+        assert_contrast(
+            "value in a field",
+            color::TEXT_PRIMARY,
+            level.name(),
+            over(hover, bg),
+            4.5,
+        );
+    }
+    // The two cases that failed before, by name.
+    assert_contrast(
+        "Delete in a menu",
+        Level::Popover.error_text(),
+        "popover",
+        Level::Popover.fill(),
+        4.5,
+    );
+    assert_contrast(
+        "unit in a dialog field",
+        color::TEXT_SECONDARY,
+        "modal",
+        over(Level::Modal.field().0, Level::Modal.fill()),
+        4.5,
+    );
 }

@@ -15,6 +15,7 @@ use egui::{
 };
 
 use super::icons::Icon;
+use super::surface::Level;
 use super::tokens::{color, font, radius, size, space, stroke};
 
 /// The two control heights.
@@ -120,7 +121,7 @@ impl State {
     }
 }
 
-fn button_look(kind: ButtonKind, state: State) -> Look {
+fn button_look(kind: ButtonKind, state: State, level: Level) -> Look {
     let none = color::TRANSPARENT;
     if state == State::Disabled {
         let fill = match kind {
@@ -183,7 +184,8 @@ fn button_look(kind: ButtonKind, state: State) -> Look {
             text: if lit {
                 color::TEXT_ON_COLOR
             } else {
-                color::BUTTON_DANGER_TEXT
+                // The red step of the surface it sits on (a menu's is lighter).
+                level.error_text()
             },
         },
     }
@@ -268,7 +270,7 @@ pub fn chip(ui: &mut Ui, selected: bool, icon: Option<Icon>, label: &str) -> Res
         if selected && state == State::Hover {
             state = State::Selected;
         }
-        let look = button_look(ButtonKind::Ghost, state);
+        let look = button_look(ButtonKind::Ghost, state, super::surface::level_of(ui));
         paint_look(ui, rect, look);
         let mut x = rect.left() + pad;
         if let Some(i) = icon {
@@ -351,7 +353,7 @@ fn button_impl(
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
     if ui.is_rect_visible(rect) {
         let state = force.unwrap_or_else(|| State::of(&r, false));
-        let look = button_look(kind, state);
+        let look = button_look(kind, state, super::surface::level_of(ui));
         paint_look(ui, rect, look);
         let mut x = rect.left() + pad;
         if let Some(i) = icon {
@@ -491,7 +493,7 @@ fn icon_button_kind(
     });
     if ui.is_rect_visible(rect) {
         let state = force.unwrap_or_else(|| State::of(&r, on == Some(true)));
-        let mut look = button_look(kind, state);
+        let mut look = button_look(kind, state, super::surface::level_of(ui));
         if on == Some(false) && enabled {
             look.text = color::ICON_SECONDARY;
         }
@@ -670,7 +672,11 @@ pub fn segmented_labelled<T: PartialEq + Copy>(
         if label != shown {
             r = r.on_hover_text(*label);
         }
-        let look = button_look(ButtonKind::Ghost, State::of(&r, selected));
+        let look = button_look(
+            ButtonKind::Ghost,
+            State::of(&r, selected),
+            super::surface::level_of(ui),
+        );
         let corner = match (i == 0, i + 1 == options.len()) {
             (true, true) => radius::CONTROL,
             (true, false) => CornerRadius {
@@ -1233,7 +1239,7 @@ impl<'a> Field<'a> {
                     ui.label(
                         font::HELPER
                             .rich(format!("{}  {e}", Icon::Warning.glyph()))
-                            .color(color::TEXT_ERROR),
+                            .color(super::surface::level_of(ui).error_text()),
                     );
                 } else if let Some(h) = self.helper {
                     ui.label(font::HELPER.rich(h).color(color::TEXT_HELPER));
@@ -1275,16 +1281,19 @@ impl<'a> Field<'a> {
         }
         let r = ui.put(edit_rect, |ui: &mut Ui| ui.add_enabled(self.enabled, edit));
         let state = self.preview.unwrap_or_else(|| State::of(&r, false));
+        // The fill step of the level the field sits on (a raised level's is
+        // lighter, so the unit inside stays readable).
+        let (rest, hover) = super::surface::level_of(ui).field();
         let (fill, edge, width) = if !self.enabled {
-            (color::FIELD, color::TRANSPARENT, stroke::BORDER)
+            (rest, color::TRANSPARENT, stroke::BORDER)
         } else if state == State::Focus || r.has_focus() {
-            (color::FIELD, color::FOCUS, stroke::FOCUS)
+            (rest, color::FOCUS, stroke::FOCUS)
         } else if self.error.is_some() || state == State::Error {
-            (color::FIELD, color::SUPPORT_ERROR, stroke::FOCUS)
+            (rest, color::SUPPORT_ERROR, stroke::FOCUS)
         } else if matches!(state, State::Hover | State::Active) {
-            (color::FIELD_HOVER, color::TRANSPARENT, stroke::BORDER)
+            (hover, color::TRANSPARENT, stroke::BORDER)
         } else {
-            (color::FIELD, color::TRANSPARENT, stroke::BORDER)
+            (rest, color::TRANSPARENT, stroke::BORDER)
         };
         ui.painter().set(
             bg,
@@ -1428,7 +1437,7 @@ pub fn status_button(ui: &mut Ui, icon: Option<Icon>, text: &str, c: Color32) ->
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
     if ui.is_rect_visible(rect) {
         let state = State::of(&r, false);
-        let look = button_look(ButtonKind::Ghost, state);
+        let look = button_look(ButtonKind::Ghost, state, super::surface::level_of(ui));
         ui.painter().rect_filled(rect, radius::CONTROL, look.fill);
         ui.painter().galley(
             egui::pos2(rect.left() + space::S02, rect.center().y - g.size().y / 2.0),

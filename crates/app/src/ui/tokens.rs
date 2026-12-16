@@ -171,6 +171,9 @@ pub mod ios {
     pub const GREEN_ACCESSIBLE: Color32 = hex(0x4ad968);
     pub const ORANGE_ACCESSIBLE: Color32 = hex(0xffa056);
     pub const YELLOW_ACCESSIBLE: Color32 = hex(0xfedf43);
+    /// [`RED_ACCESSIBLE`] a step lighter (20 % toward white): error text on
+    /// the popover level (`#3a3a3c`), where the accessible red is 3.9:1.
+    pub const RED_ACCESSIBLE_RAISED: Color32 = hex(0xff8285);
     /// `systemRed`, increased contrast, light appearance: a red that white
     /// text reads on (4.6:1).
     pub const RED_FILL: Color32 = hex(0xe9152d);
@@ -227,6 +230,12 @@ pub mod color {
     /// (`ui::surface`), no resting edge.
     pub const FIELD: Color32 = ios::TERTIARY_SYSTEM_FILL;
     pub const FIELD_HOVER: Color32 = ios::SECONDARY_SYSTEM_FILL;
+    /// A field on the floating and modal levels (`#2c2c2e`): the field fill
+    /// a step fainter than `quaternarySystemFill` (15 %, which is not a row
+    /// hover's 18 %), so a unit inside it stays ≥ 4.5:1 (4.4:1 with the
+    /// docked step).  Hovered: 17 %.
+    pub const FIELD_RAISED: Color32 = rgba(118, 118, 128, 0.15);
+    pub const FIELD_RAISED_HOVER: Color32 = rgba(118, 118, 128, 0.17);
     /// The scrim behind a modal dialog.
     pub const OVERLAY: Color32 = rgba(0, 0, 0, 0.6);
 
@@ -719,6 +728,28 @@ pub mod elevation {
                 Level::Docked => TOP_1,
                 Level::Floating | Level::Modal => TOP_2,
                 Level::Popover | Level::Tooltip => TOP_3,
+            }
+        }
+
+        /// Error and destructive text on this level: the accessible red,
+        /// a step lighter from the popover level up (`tests/design_tokens.rs`
+        /// holds every step to 4.5:1 on its level).
+        pub const fn error_text(self) -> Color32 {
+            match self {
+                Level::Popover | Level::Tooltip => super::ios::RED_ACCESSIBLE_RAISED,
+                _ => color::TEXT_ERROR,
+            }
+        }
+
+        /// A field's fill on this level, at rest and hovered.
+        pub const fn field(self) -> (Color32, Color32) {
+            match self {
+                Level::Base | Level::Docked => (color::FIELD, color::FIELD_HOVER),
+                Level::Floating | Level::Modal => (color::FIELD_RAISED, color::FIELD_RAISED_HOVER),
+                // On the lightest level a translucent fill cannot keep a
+                // unit readable: the field is the level below, opaque (a
+                // sunken well, as a menu's search field).
+                Level::Popover | Level::Tooltip => (color::LAYER_02, color::LAYER_02),
             }
         }
 

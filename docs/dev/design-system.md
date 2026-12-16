@@ -127,19 +127,26 @@ future use; nothing needs an opaque line today.
 | `label` | 21.00 | 17.01 | 13.94 | 11.35 | 4.5 |
 | `secondaryLabel` | 6.36 | 5.94 | 5.29 | **4.58** | 4.5 |
 | `tertiaryLabel` (disabled, exempt) | 2.24 | 2.48 | 2.40 | 2.27 | ≥ 2, a level below secondary |
-| error text `#ff6165` | 7.15 | 5.79 | 4.74 | 3.86 | 4.5 up to dialogs; ≥ 3 in menus |
+| error text (`Level::error_text`: `#ff6165`; `#ff8285` on the popover level) | 7.15 | 5.79 | 4.74 | **4.75** | 4.5 |
 | link (accent 40) | 8.94 | 7.24 | 5.93 | 4.83 | 4.5 |
 | focus (accent 20) | 15.97 | 12.94 | 10.60 | 8.63 | 3 |
 | interactive (accent 50) | 6.45 | 5.23 | 4.28 | 3.49 | 3 |
 | checkbox edge `systemGray` | 6.44 | 5.22 | 4.27 | 3.48 | 3 |
 | `systemRed` / `Yellow` / `Orange` / `Green` | 6.12 / 14.87 / 9.41 / 10.39 | | | 3.31 / 8.04 / 5.08 / 5.61 | 3 |
-| a unit (`secondaryLabel`) inside a field | 5.93 | 4.98 | 4.40 | 3.94 | 4.5 where forms live (0, 1) |
+| a unit (`secondaryLabel`) inside a field (`Level::field`: `tertiarySystemFill`; 15 % on levels 2–3; `layer-02`, opaque, on 4–5) | 5.93 | 4.98 | **4.73** | **5.29** | 4.5 |
 
 `secondaryLabel` sets the ceiling: on `systemGray3` (`#48484a`) it would be
 3.9:1, so no surface is lighter than `#3a3a3c`. Text on a control is
-`label` (≥ 8.0:1 on any fill on any level). Known exceptions, both iOS's
-own: a destructive menu item is 3.9:1 (it always carries the trash icon and
-the word "Delete"), and a unit in a field inside a dialog is 4.4:1.
+`label` (≥ 8.0:1 on any fill on any level). Two roles take a **step per
+level** instead of one value, because no single step clears 4.5:1 on all
+four surfaces: error and destructive text (the accessible red, 20 % lighter
+from the popover level up), and the field fill (a fainter fill on the
+floating and modal levels, the level below, opaque, on the popover level).
+`surface::level_of(ui)` finds the level a widget draws on (the background
+layer is docked, windows are modal, a dialog registers its layer through
+`surface::modal_dialog`, any other area is a popover, the strictest step,
+which also passes on every lower level), and `components` ask it; no widget
+special-cases its surface.
 
 ## 3a. Dimensional order and prominence
 

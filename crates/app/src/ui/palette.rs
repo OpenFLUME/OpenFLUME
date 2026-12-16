@@ -80,13 +80,11 @@ pub fn show(
     let mut close = escape || blurred;
     // A modal: its backdrop swallows the click that dismisses it, so a click
     // outside closes the palette and never reaches the widget underneath.
-    let modal = egui::Modal::new(Id::new("command-palette"))
+    let modal = super::surface::modal_dialog(ctx, Id::new("command-palette"), space::m(space::S03))
         .area(
             egui::Modal::default_area(Id::new("command-palette"))
                 .anchor(Align2::CENTER_TOP, [0.0, space::S09 + space::S07]),
         )
-        .backdrop_color(color::OVERLAY)
-        .frame(super::surface::modal(space::m(space::S03)))
         .show(ctx, |ui| {
             ui.set_width(PALETTE_WIDTH.min(ctx.content_rect().width() - 2.0 * space::S05));
             let resp = c::Field::bare()
