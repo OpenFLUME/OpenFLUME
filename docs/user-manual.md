@@ -3066,7 +3066,10 @@ the rule as applied ("Auto: …") when you point at it:
    a grey dashed **reference line** instead (at most two).
 2. **Anchors first**, at most three: storage nodes (internal nodes at least ten
    times the median internal-node volume: tanks, plenums, chambers) and
-   boundaries whose value moves (a schedule or a controller).
+   boundaries whose value moves (a schedule or a controller). One anchor per
+   place: an anchor named like an earlier one (ignoring a trailing
+   parenthetical, so "Chamber" and "Chamber (reacting junction)" match) or at
+   the same physical position is skipped for the next distinct one.
 3. **Long chains are sampled**: when the flow path with the most stations
    holds eight or more candidates, five stations evenly spaced along it are
    plotted. For temperature, the walls tied to those stations are sampled, so
