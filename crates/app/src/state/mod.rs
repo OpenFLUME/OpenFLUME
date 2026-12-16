@@ -37,6 +37,7 @@ pub mod ids;
 pub mod js_fmt;
 pub mod junction_ui;
 pub mod library_scan;
+pub mod next_step;
 pub mod palette;
 pub mod parts;
 pub mod persistence;
