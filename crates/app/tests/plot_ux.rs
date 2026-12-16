@@ -428,3 +428,16 @@ fn the_dock_chart_fills_the_dock() {
         plot.bottom()
     );
 }
+
+#[test]
+fn the_results_tab_never_runs_off_a_small_window() {
+    let mut h = solved("tank-blowdown", 760.0, 520.0);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(6);
+    for label in ["Time index", "Step forward", "More", "Add series"] {
+        let r = h.get_by_label(label).rect();
+        assert!(r.right() <= 760.0, "{label} {r:?} runs off the window");
+    }
+    let plot = chart(&h).plot_rects()[0];
+    assert!(plot.right() <= 760.0, "{plot:?}");
+}

@@ -696,7 +696,15 @@ fn explorer_header(
             pill(ui, "live", theme::INFO);
         }
         if !is_live {
-            ui.separator();
+            // The time control keeps its parts on one line: when the run
+            // facts leave too little room, it starts the next one.
+            if ui.max_rect().right() - ui.cursor().min.x
+                < crate::ui::tokens::plot::TIME_CONTROL_MIN_WIDTH
+            {
+                ui.end_row();
+            } else {
+                ui.separator();
+            }
             time_control::show(ui, store, &mut st.playback, 0.0);
         }
         if inventory.is_empty() {

@@ -170,7 +170,11 @@ pub fn show(ui: &mut Ui, store: &mut Store, pb: &mut Playback, reserve_right: f3
     // The slider takes what the step button, the time label and the
     // `reserve_right` px of controls after it leave, up to 180 px.
     let after = 28.0 + label_width + 3.0 * ui.spacing().item_spacing.x + reserve_right;
-    ui.spacing_mut().slider_width = (ui.available_width() - after).clamp(48.0, 180.0);
+    // The room left on this line of the row (`available_width` in a
+    // wrapping row is the whole row's, which pushed the slider past a
+    // narrow page's edge and widened the page).
+    let room = ui.max_rect().right() - ui.cursor().min.x;
+    ui.spacing_mut().slider_width = (room - after).clamp(48.0, 180.0);
     let r = ui.add(
         egui::Slider::new(&mut f, 0.0..=(n - 1) as f64)
             .integer()
