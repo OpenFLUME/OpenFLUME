@@ -522,13 +522,13 @@ impl Store {
         self.config
             .nodes
             .iter()
-            .map(|n| n.id.clone())
+            .map(|n| n.id.to_string())
             .chain(
                 self.config
                     .solid_nodes
                     .iter()
                     .flatten()
-                    .map(|n| n.id.clone()),
+                    .map(|n| n.id.to_string()),
             )
             .collect()
     }

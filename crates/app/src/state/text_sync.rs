@@ -53,12 +53,12 @@ pub fn line_end_offset(text: &str, offsets: &[usize], line: usize) -> usize {
 /// for the empty and multi selections.
 pub fn line_map_key_for_selection(sel: &Selection) -> Option<String> {
     let (prefix, id) = match sel {
-        Selection::Node(id) => ("node", id),
-        Selection::Branch(id) => ("branch", id),
-        Selection::SolidNode(id) => ("solid", id),
-        Selection::Conductor(id) => ("conductor", id),
-        Selection::Group(id) => ("group", id),
-        Selection::Note(id) => ("note", id),
+        Selection::Node(id) => ("node", id.as_str()),
+        Selection::Branch(id) => ("branch", id.as_str()),
+        Selection::SolidNode(id) => ("solid", id.as_str()),
+        Selection::Conductor(id) => ("conductor", id.as_str()),
+        Selection::Group(id) => ("group", id.as_str()),
+        Selection::Note(id) => ("note", id.as_str()),
         Selection::Multi(_) | Selection::None => return None,
     };
     Some(format!("{prefix}:{id}"))
@@ -69,10 +69,10 @@ pub fn selection_for_line_map_key(key: &str) -> Option<Selection> {
     let (prefix, id) = key.split_once(':').filter(|(p, _)| !p.is_empty())?;
     let id = id.to_string();
     Some(match prefix {
-        "node" => Selection::Node(id),
-        "branch" => Selection::Branch(id),
-        "solid" => Selection::SolidNode(id),
-        "conductor" => Selection::Conductor(id),
+        "node" => Selection::Node(id.into()),
+        "branch" => Selection::Branch(id.into()),
+        "solid" => Selection::SolidNode(id.into()),
+        "conductor" => Selection::Conductor(id.into()),
         "group" => Selection::Group(id),
         "note" => Selection::Note(id),
         _ => return None,

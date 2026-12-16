@@ -53,24 +53,24 @@ fn title_label(store: &Store, sel: &Selection) -> Option<String> {
             .nodes
             .iter()
             .find(|n| &n.id == id)
-            .map(|n| pick(&n.label, id)),
+            .map(|n| pick(&n.label, id.as_str())),
         Selection::Branch(id) => c
             .branches
             .iter()
             .find(|b| &b.id == id)
-            .map(|b| pick(&b.label, id)),
+            .map(|b| pick(&b.label, id.as_str())),
         Selection::SolidNode(id) => c
             .solid_nodes
             .iter()
             .flatten()
             .find(|n| &n.id == id)
-            .map(|n| pick(&n.label, id)),
+            .map(|n| pick(&n.label, id.as_str())),
         Selection::Conductor(id) => c
             .conductors
             .iter()
             .flatten()
             .find(|k| &k.id == id)
-            .map(|k| pick(&k.label, id)),
+            .map(|k| pick(&k.label, id.as_str())),
         Selection::Group(id) => c
             .groups
             .iter()
@@ -131,10 +131,10 @@ fn show_selection(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, sel: &Selectio
                 None,
             );
         }
-        Selection::Node(id) => node::show(ui, store, ctx, id),
-        Selection::SolidNode(id) => solid::show(ui, store, ctx, id),
-        Selection::Branch(id) => branch::show(ui, store, ctx, id),
-        Selection::Conductor(id) => conductor::show(ui, store, ctx, id),
+        Selection::Node(id) => node::show(ui, store, ctx, id.as_str()),
+        Selection::SolidNode(id) => solid::show(ui, store, ctx, id.as_str()),
+        Selection::Branch(id) => branch::show(ui, store, ctx, id.as_str()),
+        Selection::Conductor(id) => conductor::show(ui, store, ctx, id.as_str()),
         Selection::Group(id) => misc::group(ui, store, id),
         Selection::Note(id) => misc::note(ui, store, id),
         Selection::Multi(items) => multi::show(ui, store, ctx, items),

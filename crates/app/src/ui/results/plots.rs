@@ -158,17 +158,17 @@ fn preview_channel(
         return None;
     }
     let (entity, id) = match selection {
-        Selection::Node(id) => (ChannelEntity::Node, id),
-        Selection::Branch(id) => (ChannelEntity::Branch, id),
-        Selection::SolidNode(id) => (ChannelEntity::SolidNode, id),
-        Selection::Conductor(id) => (ChannelEntity::Conductor, id),
+        Selection::Node(id) => (ChannelEntity::Node, id.as_str()),
+        Selection::Branch(id) => (ChannelEntity::Branch, id.as_str()),
+        Selection::SolidNode(id) => (ChannelEntity::SolidNode, id.as_str()),
+        Selection::Conductor(id) => (ChannelEntity::Conductor, id.as_str()),
         _ => return None,
     };
     match plot.kind {
         PlotKind::Quantity(q) => inventory
             .iter()
             .find(|d| {
-                d.channel.entity == entity && &d.channel.id == id && d.channel.field == q.field()
+                d.channel.entity == entity && d.channel.id == id && d.channel.field == q.field()
             })
             .map(|d| d.key.clone()),
         PlotKind::Custom => {

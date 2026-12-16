@@ -3,7 +3,7 @@
 //! the full config for call-site convenience; the user-facing error strings are
 //! core's.
 
-use openflume_core::schema::NetworkConfig;
+use openflume_core::schema::{NetworkConfig, NodeId};
 use openflume_core::topology as t;
 pub use openflume_core::topology::{CONDUCTOR_KINDS, ConductorKind, TopologyModel};
 
@@ -38,6 +38,9 @@ pub fn compatible_conductor_node_ids(
     opposite: &str,
 ) -> Vec<String> {
     t::compatible_conductor_node_ids(&topology_of(config), kind, opposite)
+        .into_iter()
+        .map(NodeId::into_string)
+        .collect()
 }
 
 pub fn compatible_conductor_kinds(

@@ -214,7 +214,7 @@ fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
             .into_iter()
             .any(|f| {
                 matches!(
-                    resolve_channel(Some(result), &ChannelId::new(ChannelEntity::Node, &n.id, f)),
+                    resolve_channel(Some(result), &ChannelId::new(ChannelEntity::Node, n.id.as_str(), f)),
                     Some(ChannelData::Series { values, .. }) if {
                         let (lo, hi) = values.iter().fold(
                             (f64::INFINITY, f64::NEG_INFINITY),
@@ -225,7 +225,7 @@ fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
                 )
             });
         if moves || n.pressure_schedule.is_some() || n.temperature_schedule.is_some() {
-            out.push(n.id.clone());
+            out.push(n.id.to_string());
         }
     }
     out
@@ -385,7 +385,7 @@ pub fn default_series(
                 .branches
                 .iter()
                 .filter(|b| &b.from == a || &b.to == a)
-                .find_map(|b| find(ChannelEntity::Branch, &b.id).cloned())
+                .find_map(|b| find(ChannelEntity::Branch, b.id.as_str()).cloned())
         } else {
             find(ChannelEntity::Node, a).cloned()
         };

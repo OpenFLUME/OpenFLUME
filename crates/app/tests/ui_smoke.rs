@@ -123,7 +123,7 @@ fn the_command_palette_and_subnetwork_tab_render() {
         .nodes
         .iter()
         .take(2)
-        .map(|n| n.id.clone())
+        .map(|n| n.id.to_string())
         .collect();
     store.set_canvas_selection(ids);
     let gid = store.create_subnetwork().unwrap();

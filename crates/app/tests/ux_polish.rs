@@ -54,8 +54,8 @@ fn scene_node_ids(h: &H) -> Vec<String> {
     let c = h.state().store.config();
     c.nodes
         .iter()
-        .map(|n| n.id.clone())
-        .chain(c.solid_nodes.iter().flatten().map(|n| n.id.clone()))
+        .map(|n| n.id.to_string())
+        .chain(c.solid_nodes.iter().flatten().map(|n| n.id.to_string()))
         .collect()
 }
 

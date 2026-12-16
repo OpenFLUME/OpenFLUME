@@ -36,7 +36,7 @@ pub fn build_readouts(
     let f = |v: f64, q: QuantityKind| format_with_unit(v, q, Some(units), sig.min(4));
     let mut map = HashMap::new();
     for n in &config.nodes {
-        let Some(s) = snap.nodes.get(&n.id) else {
+        let Some(s) = snap.nodes.get(n.id.as_str()) else {
             continue;
         };
         let parts: Vec<String> = [
@@ -47,29 +47,29 @@ pub fn build_readouts(
         .flatten()
         .collect();
         if !parts.is_empty() {
-            map.insert((ChannelEntity::Node, n.id.clone()), parts.join(" · "));
+            map.insert((ChannelEntity::Node, n.id.to_string()), parts.join(" · "));
         }
     }
     for n in config.solid_nodes.iter().flatten() {
-        if let Some(Some(t)) = snap.solid_nodes.get(&n.id) {
+        if let Some(Some(t)) = snap.solid_nodes.get(n.id.as_str()) {
             map.insert(
-                (ChannelEntity::SolidNode, n.id.clone()),
+                (ChannelEntity::SolidNode, n.id.to_string()),
                 f(*t, QuantityKind::Temperature),
             );
         }
     }
     for b in &config.branches {
-        if let Some(m) = snap.branches.get(&b.id).and_then(|s| s.mdot) {
+        if let Some(m) = snap.branches.get(b.id.as_str()).and_then(|s| s.mdot) {
             map.insert(
-                (ChannelEntity::Branch, b.id.clone()),
+                (ChannelEntity::Branch, b.id.to_string()),
                 f(m, QuantityKind::MassFlow),
             );
         }
     }
     for c in config.conductors.iter().flatten() {
-        if let Some(Some(q)) = snap.conductors.get(&c.id) {
+        if let Some(Some(q)) = snap.conductors.get(c.id.as_str()) {
             map.insert(
-                (ChannelEntity::Conductor, c.id.clone()),
+                (ChannelEntity::Conductor, c.id.to_string()),
                 f(*q, QuantityKind::Power),
             );
         }

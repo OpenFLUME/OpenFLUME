@@ -157,7 +157,7 @@ pub fn group_members(store: &Store, gid: &str) -> Vec<String> {
         .nodes
         .iter()
         .filter(|n| n.group.as_deref() == Some(gid))
-        .map(|n| n.id.clone())
+        .map(|n| n.id.to_string())
         .chain(
             store
                 .config()
@@ -165,7 +165,7 @@ pub fn group_members(store: &Store, gid: &str) -> Vec<String> {
                 .iter()
                 .flatten()
                 .filter(|n| n.group.as_deref() == Some(gid))
-                .map(|n| n.id.clone()),
+                .map(|n| n.id.to_string()),
         )
         .collect()
 }
@@ -475,7 +475,8 @@ fn type_chip(
         return;
     };
     let selected = match store.selection() {
-        Selection::Branch(id) | Selection::Conductor(id) => id == &chip.edge,
+        Selection::Branch(id) => *id == chip.edge,
+        Selection::Conductor(id) => *id == chip.edge,
         _ => false,
     };
     let fade_id = Id::new(("type-chip-fade", &chip.edge));
@@ -551,7 +552,9 @@ fn type_chip(
                             .find(|c| c.id == chip.edge)
                             .map(|c| (c.from.clone(), c.to.clone()))
                             .unwrap_or_default();
-                        for kind in compatible_conductor_kinds(store.config(), &from, &to) {
+                        for kind in
+                            compatible_conductor_kinds(store.config(), from.as_str(), to.as_str())
+                        {
                             let label = conductor_label(kind.as_str());
                             if ui.selectable_label(label == current_label, label).clicked() {
                                 pick = Some(kind.as_str().to_string());
@@ -784,7 +787,7 @@ pub fn finish_placing(
                 match store.set_branch_type(&id, &tool) {
                     Ok(()) => {
                         store.set_last_component(&tool);
-                        store.set_selection(Selection::Branch(id.clone()));
+                        store.set_selection(Selection::Branch(id.clone().into()));
                         st.type_chip = Some(TypeChip::new(&id, false, false));
                     }
                     Err(e) => st.connect_error = Some(e),
@@ -810,7 +813,7 @@ pub fn finish_placing(
                 {
                     if let Some(spec) = default_conductor(k.as_str()) {
                         store.update_conductor(&id, |c| c.spec = spec);
-                        store.set_selection(Selection::Conductor(id));
+                        store.set_selection(Selection::Conductor(id.into()));
                     }
                 }
                 _ => {
@@ -1192,8 +1195,12 @@ fn selection_menu(
     // connection's type chip sits above its run, so the bar goes below it.
     let chip = st.type_chip.is_some();
     let single_edge = match store.selection() {
-        Selection::Branch(id) if store.canvas_selection().is_empty() => Some((id.clone(), false)),
-        Selection::Conductor(id) if store.canvas_selection().is_empty() => Some((id.clone(), true)),
+        Selection::Branch(id) if store.canvas_selection().is_empty() => {
+            Some((id.to_string(), false))
+        }
+        Selection::Conductor(id) if store.canvas_selection().is_empty() => {
+            Some((id.to_string(), true))
+        }
         _ => None,
     };
     let chip_shown = st

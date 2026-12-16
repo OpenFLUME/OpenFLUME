@@ -72,16 +72,18 @@ impl Store {
         let mut node_ids: Vec<String> = self.canvas_selection.clone();
         let mut note_ids: Vec<String> = Vec::new();
         match &self.selection {
-            Selection::Node(id) | Selection::SolidNode(id) if !node_ids.contains(id) => {
-                node_ids.push(id.clone())
+            Selection::Node(id) | Selection::SolidNode(id)
+                if !node_ids.iter().any(|v| *v == *id) =>
+            {
+                node_ids.push(id.to_string())
             }
             Selection::Note(id) => note_ids.push(id.clone()),
             Selection::Multi(items) => {
                 for item in items {
                     if let MultiItem::Node(id) | MultiItem::SolidNode(id) = item
-                        && !node_ids.contains(id)
+                        && !node_ids.iter().any(|v| *v == *id)
                     {
-                        node_ids.push(id.clone());
+                        node_ids.push(id.to_string());
                     }
                 }
             }
@@ -140,14 +142,18 @@ impl Store {
             return None;
         }
         let mut taken_nodes = self.node_id_set();
-        let mut taken_branches: HashSet<String> =
-            self.config.branches.iter().map(|b| b.id.clone()).collect();
+        let mut taken_branches: HashSet<String> = self
+            .config
+            .branches
+            .iter()
+            .map(|b| b.id.to_string())
+            .collect();
         let mut taken_conductors: HashSet<String> = self
             .config
             .conductors
             .iter()
             .flatten()
-            .map(|c| c.id.clone())
+            .map(|c| c.id.to_string())
             .collect();
         let mut taken_notes: HashSet<String> = self
             .config
@@ -164,34 +170,34 @@ impl Store {
             .map(|n| &n.id)
             .chain(clip.solid_nodes.iter().map(|n| &n.id))
         {
-            let new_id = create_id(&letter_prefix(id), &taken_nodes);
+            let new_id = create_id(&letter_prefix(id.as_str()), &taken_nodes);
             taken_nodes.insert(new_id.clone());
-            node_map.insert(id.clone(), new_id);
+            node_map.insert(id.to_string(), new_id);
         }
         // Only edges between pasted nodes can be retargeted; a hand-edited or
         // foreign clipboard text may carry others.
-        let is_pasted_node = |id: &String| node_map.contains_key(id);
+        let is_pasted_node = |id: &str| node_map.contains_key(id);
         let branches: Vec<&Branch> = clip
             .branches
             .iter()
-            .filter(|b| is_pasted_node(&b.from) && is_pasted_node(&b.to))
+            .filter(|b| is_pasted_node(b.from.as_str()) && is_pasted_node(b.to.as_str()))
             .collect();
         let conductors: Vec<&Conductor> = clip
             .conductors
             .iter()
-            .filter(|k| is_pasted_node(&k.from) && is_pasted_node(&k.to))
+            .filter(|k| is_pasted_node(k.from.as_str()) && is_pasted_node(k.to.as_str()))
             .collect();
         let mut branch_map: HashMap<String, String> = HashMap::new();
         for b in &branches {
             let new_id = create_id("b", &taken_branches);
             taken_branches.insert(new_id.clone());
-            branch_map.insert(b.id.clone(), new_id);
+            branch_map.insert(b.id.to_string(), new_id);
         }
         let mut conductor_map: HashMap<String, String> = HashMap::new();
         for k in &conductors {
             let new_id = create_id("c", &taken_conductors);
             taken_conductors.insert(new_id.clone());
-            conductor_map.insert(k.id.clone(), new_id);
+            conductor_map.insert(k.id.to_string(), new_id);
         }
 
         // Scratch config over the pasted entities so core's parameter walk can
@@ -246,36 +252,36 @@ impl Store {
         let mut created_nodes: Vec<String> = Vec::new();
         let mut cfg: NetworkConfig = self.config.clone();
         for mut n in scratch.nodes {
-            n.id = node_map[&n.id].clone();
+            n.id = node_map[n.id.as_str()].as_str().into();
             n.x += PASTE_OFFSET;
             n.y += PASTE_OFFSET;
             n.group = known_group(&n.group);
             n.fluid = known_fluid(&n.fluid);
-            created_nodes.push(n.id.clone());
+            created_nodes.push(n.id.to_string());
             counts.nodes += 1;
             cfg.nodes.push(n);
         }
         for mut n in scratch.solid_nodes.into_iter().flatten() {
-            n.id = node_map[&n.id].clone();
+            n.id = node_map[n.id.as_str()].as_str().into();
             n.x += PASTE_OFFSET;
             n.y += PASTE_OFFSET;
             n.group = known_group(&n.group);
-            created_nodes.push(n.id.clone());
+            created_nodes.push(n.id.to_string());
             counts.solid_nodes += 1;
             cfg.solid_nodes.get_or_insert_with(Vec::new).push(n);
         }
         // The edges left in `scratch` all have both endpoints in `node_map`.
         for mut b in scratch.branches {
-            b.id = branch_map[&b.id].clone();
-            b.from = node_map[&b.from].clone();
-            b.to = node_map[&b.to].clone();
+            b.id = branch_map[b.id.as_str()].as_str().into();
+            b.from = node_map[b.from.as_str()].as_str().into();
+            b.to = node_map[b.to.as_str()].as_str().into();
             counts.branches += 1;
             cfg.branches.push(b);
         }
         for mut k in scratch.conductors.into_iter().flatten() {
-            k.id = conductor_map[&k.id].clone();
-            k.from = node_map[&k.from].clone();
-            k.to = node_map[&k.to].clone();
+            k.id = conductor_map[k.id.as_str()].as_str().into();
+            k.from = node_map[k.from.as_str()].as_str().into();
+            k.to = node_map[k.to.as_str()].as_str().into();
             counts.conductors += 1;
             cfg.conductors.get_or_insert_with(Vec::new).push(k);
         }
@@ -296,9 +302,9 @@ impl Store {
         self.canvas_selection = created_nodes.clone();
         if let [only] = created_nodes.as_slice() {
             self.selection = if self.config.nodes.iter().any(|n| &n.id == only) {
-                Selection::Node(only.clone())
+                Selection::Node(only.clone().into())
             } else {
-                Selection::SolidNode(only.clone())
+                Selection::SolidNode(only.clone().into())
             };
         }
         self.notice = format!(

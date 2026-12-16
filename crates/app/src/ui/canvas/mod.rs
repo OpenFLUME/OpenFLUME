@@ -246,13 +246,13 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
     let item = match hit {
         Hit::Node(id) => scene.nodes.iter().find(|n| &n.id == id).map(|n| {
             if n.shape.is_thermal() {
-                MultiItem::SolidNode(id.clone())
+                MultiItem::SolidNode(id.clone().into())
             } else {
-                MultiItem::Node(id.clone())
+                MultiItem::Node(id.clone().into())
             }
         }),
-        Hit::Branch(id) => Some(MultiItem::Branch(id.clone())),
-        Hit::Conductor(id) => Some(MultiItem::Conductor(id.clone())),
+        Hit::Branch(id) => Some(MultiItem::Branch(id.clone().into())),
+        Hit::Conductor(id) => Some(MultiItem::Conductor(id.clone().into())),
         _ => None,
     };
     if additive && let Some(item) = item {
@@ -275,7 +275,7 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
         let nodes: Vec<String> = items
             .iter()
             .filter_map(|i| match i {
-                MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.clone()),
+                MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.to_string()),
                 _ => None,
             })
             .collect();
@@ -294,9 +294,9 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
                 .iter()
                 .any(|n| &n.id == id && n.shape.is_thermal())
             {
-                Selection::SolidNode(id.clone())
+                Selection::SolidNode(id.clone().into())
             } else {
-                Selection::Node(id.clone())
+                Selection::Node(id.clone().into())
             }
         }
         Hit::Ghost(id) => {
@@ -308,15 +308,15 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
                 .flatten()
                 .any(|n| &n.id == id)
             {
-                Selection::SolidNode(id.clone())
+                Selection::SolidNode(id.clone().into())
             } else {
-                Selection::Node(id.clone())
+                Selection::Node(id.clone().into())
             }
         }
         Hit::Group(id) => Selection::Group(id.clone()),
         Hit::Note(id) => Selection::Note(id.clone()),
-        Hit::Branch(id) => Selection::Branch(id.clone()),
-        Hit::Conductor(id) => Selection::Conductor(id.clone()),
+        Hit::Branch(id) => Selection::Branch(id.clone().into()),
+        Hit::Conductor(id) => Selection::Conductor(id.clone().into()),
     };
     store.set_selection(sel);
 }
@@ -325,15 +325,15 @@ fn selected_item_keys(store: &Store, scene: &Scene) -> Vec<String> {
     let mut keys: Vec<String> = store.canvas_selection().to_vec();
     match store.selection() {
         Selection::Group(id) | Selection::Note(id) => keys.push(id.clone()),
-        Selection::Node(id) | Selection::SolidNode(id) if !keys.contains(id) => {
-            keys.push(id.clone())
+        Selection::Node(id) | Selection::SolidNode(id) if !keys.iter().any(|v| *v == *id) => {
+            keys.push(id.to_string())
         }
         Selection::Multi(items) => {
             for i in items {
                 if let MultiItem::Node(id) | MultiItem::SolidNode(id) = i
-                    && !keys.contains(id)
+                    && !keys.iter().any(|v| *v == *id)
                 {
-                    keys.push(id.clone());
+                    keys.push(id.to_string());
                 }
             }
         }
@@ -753,9 +753,9 @@ pub fn show(
                         .filter(|n| w.intersects(n.rect()))
                         .map(|n| {
                             if n.shape.is_thermal() {
-                                MultiItem::SolidNode(n.id.clone())
+                                MultiItem::SolidNode(n.id.clone().into())
                             } else {
-                                MultiItem::Node(n.id.clone())
+                                MultiItem::Node(n.id.clone().into())
                             }
                         })
                         .collect();
@@ -841,11 +841,11 @@ pub fn show(
                 st.editing_note = Some(id);
             }
             Some(Hit::Branch(id)) => {
-                store.set_selection(Selection::Branch(id.clone()));
+                store.set_selection(Selection::Branch(id.clone().into()));
                 st.type_chip = Some(TypeChip::new(&id, false, true));
             }
             Some(Hit::Conductor(id)) => {
-                store.set_selection(Selection::Conductor(id.clone()));
+                store.set_selection(Selection::Conductor(id.clone().into()));
                 st.type_chip = Some(TypeChip::new(&id, true, true));
             }
             _ => {}
@@ -889,9 +889,9 @@ pub fn show(
             port_nodes.push(n);
         }
         if let Selection::Node(id) | Selection::SolidNode(id) = store.selection()
-            && !port_nodes.contains(id)
+            && !port_nodes.iter().any(|v| *v == *id)
         {
-            port_nodes.push(id.clone());
+            port_nodes.push(id.to_string());
         }
     }
     // ── painting ────────────────────────────────────────────────────────
@@ -1155,7 +1155,7 @@ fn select_items(store: &mut Store, items: Vec<MultiItem>, additive: bool) {
     let nodes: Vec<String> = all
         .iter()
         .filter_map(|i| match i {
-            MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.clone()),
+            MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.to_string()),
             _ => None,
         })
         .collect();

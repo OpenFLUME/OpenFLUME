@@ -1,23 +1,22 @@
 //! What is selected in the model.  Mirrors `Selection` of `src/ui/types.ts`.
 
-use openflume_core::schema::NetworkConfig;
+use openflume_core::schema::{BranchId, ConductorId, NetworkConfig, NodeId};
 
 /// One entity of a canvas multi-selection: the four bulk-editable kinds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MultiItem {
-    Node(String),
-    Branch(String),
-    SolidNode(String),
-    Conductor(String),
+    Node(NodeId),
+    Branch(BranchId),
+    SolidNode(NodeId),
+    Conductor(ConductorId),
 }
 
 impl MultiItem {
     pub fn id(&self) -> &str {
         match self {
-            MultiItem::Node(id)
-            | MultiItem::Branch(id)
-            | MultiItem::SolidNode(id)
-            | MultiItem::Conductor(id) => id,
+            MultiItem::Node(id) | MultiItem::SolidNode(id) => id.as_str(),
+            MultiItem::Branch(id) => id.as_str(),
+            MultiItem::Conductor(id) => id.as_str(),
         }
     }
     pub fn as_selection(&self) -> Selection {
@@ -34,11 +33,11 @@ impl MultiItem {
 pub enum Selection {
     #[default]
     None,
-    Node(String),
-    Branch(String),
+    Node(NodeId),
+    Branch(BranchId),
     Group(String),
-    SolidNode(String),
-    Conductor(String),
+    SolidNode(NodeId),
+    Conductor(ConductorId),
     Note(String),
     Multi(Vec<MultiItem>),
 }
@@ -58,12 +57,10 @@ impl Selection {
     /// The id of a single-entity selection.
     pub fn id(&self) -> Option<&str> {
         match self {
-            Selection::Node(id)
-            | Selection::Branch(id)
-            | Selection::Group(id)
-            | Selection::SolidNode(id)
-            | Selection::Conductor(id)
-            | Selection::Note(id) => Some(id),
+            Selection::Node(id) | Selection::SolidNode(id) => Some(id.as_str()),
+            Selection::Branch(id) => Some(id.as_str()),
+            Selection::Conductor(id) => Some(id.as_str()),
+            Selection::Group(id) | Selection::Note(id) => Some(id),
             Selection::None | Selection::Multi(_) => None,
         }
     }
@@ -81,12 +78,12 @@ impl Selection {
     }
 
     pub fn of(kind: EntityKind, id: impl Into<String>) -> Selection {
-        let id = id.into();
+        let id: String = id.into();
         match kind {
-            EntityKind::Node => Selection::Node(id),
-            EntityKind::Branch => Selection::Branch(id),
-            EntityKind::SolidNode => Selection::SolidNode(id),
-            EntityKind::Conductor => Selection::Conductor(id),
+            EntityKind::Node => Selection::Node(id.into()),
+            EntityKind::Branch => Selection::Branch(id.into()),
+            EntityKind::SolidNode => Selection::SolidNode(id.into()),
+            EntityKind::Conductor => Selection::Conductor(id.into()),
             EntityKind::Group => Selection::Group(id),
             EntityKind::Note => Selection::Note(id),
         }

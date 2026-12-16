@@ -451,7 +451,7 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             &mut entities,
             FormulaAccessor::Branch,
             FormulaEntityInfo {
-                id: branch.id.clone(),
+                id: branch.id.to_string(),
                 accessor: FormulaAccessor::Branch,
                 detail: format!("{type_name} branch"),
                 properties: generic_branch_properties(&branch.component),
@@ -515,7 +515,7 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
                 &mut entities,
                 accessor,
                 FormulaEntityInfo {
-                    id: branch.id.clone(),
+                    id: branch.id.to_string(),
                     accessor,
                     detail: format!("{type_name} branch"),
                     properties,
@@ -532,7 +532,7 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             &mut entities,
             FormulaAccessor::Node,
             FormulaEntityInfo {
-                id: node.id.clone(),
+                id: node.id.to_string(),
                 accessor: FormulaAccessor::Node,
                 detail: format!("{kind} node"),
                 properties: node_properties(node),
@@ -544,7 +544,7 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             &mut entities,
             FormulaAccessor::Conductor,
             FormulaEntityInfo {
-                id: conductor.id.clone(),
+                id: conductor.id.to_string(),
                 accessor: FormulaAccessor::Conductor,
                 detail: format!("{} conductor", conductor.spec.kind()),
                 properties: conductor_properties(conductor),
@@ -560,7 +560,7 @@ pub fn build_formula_catalog(config: &NetworkConfig) -> FormulaCatalog {
             &mut entities,
             FormulaAccessor::Solid,
             FormulaEntityInfo {
-                id: solid.id.clone(),
+                id: solid.id.to_string(),
                 accessor: FormulaAccessor::Solid,
                 detail: format!("{kind} solid node"),
                 properties: solid_properties(solid),

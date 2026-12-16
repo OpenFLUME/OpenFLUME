@@ -49,7 +49,7 @@ pub fn project_config(cfg: &NetworkConfig, camera: Camera3D) -> Projected {
         .iter()
         .map(|n| FluidElement {
             element: PositionedElement {
-                id: n.id.clone(),
+                id: n.id.to_string(),
                 x: n.x,
                 y: n.y,
                 position: n.position.clone(),
@@ -62,7 +62,7 @@ pub fn project_config(cfg: &NetworkConfig, camera: Camera3D) -> Projected {
         .iter()
         .flatten()
         .map(|n| PositionedElement {
-            id: n.id.clone(),
+            id: n.id.to_string(),
             x: n.x,
             y: n.y,
             position: n.position.clone(),

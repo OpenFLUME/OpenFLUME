@@ -64,10 +64,10 @@ fn cut(text: &str) -> String {
 
 fn target_selection(kind: ReadinessTargetKind, id: &str) -> Selection {
     match kind {
-        ReadinessTargetKind::Node => Selection::Node(id.to_string()),
-        ReadinessTargetKind::SolidNode => Selection::SolidNode(id.to_string()),
-        ReadinessTargetKind::Branch => Selection::Branch(id.to_string()),
-        ReadinessTargetKind::Conductor => Selection::Conductor(id.to_string()),
+        ReadinessTargetKind::Node => Selection::Node(id.into()),
+        ReadinessTargetKind::SolidNode => Selection::SolidNode(id.into()),
+        ReadinessTargetKind::Branch => Selection::Branch(id.into()),
+        ReadinessTargetKind::Conductor => Selection::Conductor(id.into()),
     }
 }
 

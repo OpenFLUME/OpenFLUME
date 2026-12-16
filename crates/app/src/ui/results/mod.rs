@@ -756,7 +756,7 @@ fn run_summary(ui: &mut Ui, store: &Store, result: &SolveOutput, config: &Networ
                             "{} of {} W (worst {})",
                             to_exponential(c.global_relative.max(c.worst_node_relative), 2),
                             to_exponential(c.scale_w, 2),
-                            c.worst_node.as_deref().unwrap_or("—")
+                            c.worst_node.as_ref().map_or("—", |n| n.as_str())
                         ),
                     ));
                 }

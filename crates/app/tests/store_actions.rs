@@ -659,7 +659,7 @@ fn loading_a_different_model_clears_variants_and_session_state() {
 // ── reorder ─────────────────────────────────────────────────────────────
 
 fn ids(s: &openflume_app::state::store::Store) -> Vec<String> {
-    s.config().nodes.iter().map(|n| n.id.clone()).collect()
+    s.config().nodes.iter().map(|n| n.id.to_string()).collect()
 }
 
 #[test]

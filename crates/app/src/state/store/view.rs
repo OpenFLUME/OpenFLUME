@@ -100,7 +100,7 @@ impl Store {
     pub fn set_selection(&mut self, sel: Selection) {
         self.canvas_selection = match &sel {
             Selection::Multi(_) => std::mem::take(&mut self.canvas_selection),
-            Selection::Node(id) | Selection::SolidNode(id) => vec![id.clone()],
+            Selection::Node(id) | Selection::SolidNode(id) => vec![id.to_string()],
             _ => Vec::new(),
         };
         self.selection = sel;

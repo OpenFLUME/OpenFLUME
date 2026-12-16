@@ -393,7 +393,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .iter()
             .map(|n| {
                 (
-                    n.id.clone(),
+                    n.id.to_string(),
                     vec![
                         Cell::text(n.id.clone()),
                         Cell::text(n.label.clone().unwrap_or_default()),
@@ -426,7 +426,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .iter()
             .map(|b| {
                 (
-                    b.id.clone(),
+                    b.id.to_string(),
                     vec![
                         Cell::text(b.id.clone()),
                         Cell::text(b.label.clone().unwrap_or_default()),
@@ -466,7 +466,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .flatten()
             .map(|n| {
                 (
-                    n.id.clone(),
+                    n.id.to_string(),
                     vec![
                         Cell::text(n.id.clone()),
                         Cell::text(n.label.clone().unwrap_or_default()),
@@ -500,7 +500,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .flatten()
             .map(|k| {
                 (
-                    k.id.clone(),
+                    k.id.to_string(),
                     vec![
                         Cell::text(k.id.clone()),
                         Cell::text(k.label.clone().unwrap_or_default()),
@@ -523,7 +523,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .flatten()
             .map(|n| {
                 (
-                    n.id.clone(),
+                    n.id.to_string(),
                     vec![
                         Cell::text(n.id.clone()),
                         Cell::text(n.text.replace('\n', " ")),

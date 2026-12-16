@@ -31,7 +31,7 @@ pub enum Placement {
 /// A fluid node with every optional field absent.
 pub fn blank_fluid_node(id: &str, kind: NodeKind, x: f64, y: f64) -> FluidNode {
     FluidNode {
-        id: id.to_string(),
+        id: id.into(),
         label: None,
         node_type: kind,
         x,
@@ -55,7 +55,7 @@ pub fn blank_fluid_node(id: &str, kind: NodeKind, x: f64, y: f64) -> FluidNode {
 
 pub fn blank_solid_node(id: &str, kind: SolidKind, x: f64, y: f64) -> SolidNode {
     SolidNode {
-        id: id.to_string(),
+        id: id.into(),
         label: None,
         x,
         y,
@@ -122,7 +122,7 @@ impl Store {
         node.group = group.map(str::to_string);
         self.add_node(node);
         if matches!(at, Placement::Pointer(..)) {
-            self.set_selection(Selection::Node(id.clone()));
+            self.set_selection(Selection::Node(id.clone().into()));
         }
         id
     }
@@ -146,7 +146,7 @@ impl Store {
         node.group = group.map(str::to_string);
         self.add_solid_node(node);
         if matches!(at, Placement::Pointer(..)) {
-            self.set_selection(Selection::SolidNode(id.clone()));
+            self.set_selection(Selection::SolidNode(id.clone().into()));
         }
         id
     }
@@ -192,22 +192,27 @@ impl Store {
         }
         let component = default_component(component_type)
             .ok_or_else(|| format!("Unknown component type \"{component_type}\""))?;
-        let taken: HashSet<String> = self.config.branches.iter().map(|b| b.id.clone()).collect();
+        let taken: HashSet<String> = self
+            .config
+            .branches
+            .iter()
+            .map(|b| b.id.to_string())
+            .collect();
         let id = create_id("b", &taken);
         // Clear endpoint selection before the new selection (a node + a branch
         // would briefly read as a bulk selection).
         self.add_branch(
             Branch {
-                id: id.clone(),
+                id: id.as_str().into(),
                 label: None,
-                from: from.to_string(),
-                to: to.to_string(),
+                from: from.into(),
+                to: to.into(),
                 initial_mdot: None,
                 component,
             },
             None,
         );
-        self.set_selection(Selection::Branch(id.clone()));
+        self.set_selection(Selection::Branch(id.clone().into()));
         Ok(id)
     }
 
@@ -230,17 +235,17 @@ impl Store {
             .conductors
             .iter()
             .flatten()
-            .map(|c| c.id.clone())
+            .map(|c| c.id.to_string())
             .collect();
         let id = create_id("c", &taken);
         self.add_conductor(Conductor {
-            id: id.clone(),
+            id: id.as_str().into(),
             label: None,
-            from: from.to_string(),
-            to: to.to_string(),
+            from: from.into(),
+            to: to.into(),
             spec,
         });
-        self.set_selection(Selection::Conductor(id.clone()));
+        self.set_selection(Selection::Conductor(id.clone().into()));
         Ok(id)
     }
 }
@@ -292,13 +297,18 @@ impl Store {
             ),
             ResolvedTool::None => (default_component("pipe").ok_or("no pipe defaults")?, None),
         };
-        let taken: HashSet<String> = self.config.branches.iter().map(|b| b.id.clone()).collect();
+        let taken: HashSet<String> = self
+            .config
+            .branches
+            .iter()
+            .map(|b| b.id.to_string())
+            .collect();
         Ok((
             Branch {
-                id: create_id("b", &taken),
+                id: create_id::<String>("b", &taken).into(),
                 label: None,
-                from: from.to_string(),
-                to: to.to_string(),
+                from: from.into(),
+                to: to.into(),
                 initial_mdot: None,
                 component,
             },
@@ -356,7 +366,7 @@ impl Store {
             self.set_selection(Selection::Branch(edge.clone()));
             Ok(Extended {
                 node: id,
-                edge,
+                edge: edge.into_string(),
                 conductor: false,
             })
         } else if solid {
@@ -385,21 +395,21 @@ impl Store {
                 .conductors
                 .iter()
                 .flatten()
-                .map(|c| c.id.clone())
+                .map(|c| c.id.to_string())
                 .collect();
             let edge = create_id("c", &taken_c);
             let conductor = Conductor {
-                id: edge.clone(),
+                id: edge.as_str().into(),
                 label: None,
-                from: from.to_string(),
-                to: id.clone(),
+                from: from.into(),
+                to: id.as_str().into(),
                 spec,
             };
             self.edit(|c| {
                 c.solid_nodes.get_or_insert_with(Vec::new).push(node);
                 c.conductors.get_or_insert_with(Vec::new).push(conductor);
             });
-            self.set_selection(Selection::Conductor(edge.clone()));
+            self.set_selection(Selection::Conductor(edge.clone().into()));
             Ok(Extended {
                 node: id,
                 edge,

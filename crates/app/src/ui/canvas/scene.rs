@@ -346,11 +346,11 @@ impl Scene {
                     NodeKind::Boundary => NodeShape::Boundary,
                 };
                 scene.nodes.push(SceneNode {
-                    id: n.id.clone(),
+                    id: n.id.to_string(),
                     shape,
-                    pos: at(&n.id, n.x, n.y),
-                    label: label_of(&n.label, &n.id),
-                    pinned: shape == NodeShape::Boundary || storage.contains(&n.id),
+                    pos: at(n.id.as_str(), n.x, n.y),
+                    label: label_of(&n.label, n.id.as_str()),
+                    pinned: shape == NodeShape::Boundary || storage.iter().any(|v| *v == n.id),
                 });
             }
         }
@@ -367,10 +367,10 @@ impl Scene {
                     NodeShape::Solid
                 };
                 scene.nodes.push(SceneNode {
-                    id: n.id.clone(),
+                    id: n.id.to_string(),
                     shape,
-                    pos: at(&n.id, n.x, n.y),
-                    label: label_of(&n.label, &n.id),
+                    pos: at(n.id.as_str(), n.x, n.y),
+                    label: label_of(&n.label, n.id.as_str()),
                     pinned: shape == NodeShape::Ambient,
                 });
             }
@@ -500,17 +500,18 @@ impl Scene {
                 if !visible {
                     continue;
                 }
-                let (Some(a), Some(c)) = (anchor_for(&b.from), anchor_for(&b.to)) else {
+                let (Some(a), Some(c)) = (anchor_for(b.from.as_str()), anchor_for(b.to.as_str()))
+                else {
                     continue;
                 };
                 edges.push(SceneEdge {
-                    id: b.id.clone(),
+                    id: b.id.to_string(),
                     kind: EdgeKind::Branch(b.component.type_name().to_string()),
-                    from: b.from.clone(),
-                    to: b.to.clone(),
+                    from: b.from.to_string(),
+                    to: b.to.to_string(),
                     a,
                     b: c,
-                    label: label_of(&b.label, &b.id),
+                    label: label_of(&b.label, b.id.as_str()),
                     bow: 0.0,
                     label_side: 1.0,
                 });
@@ -533,17 +534,18 @@ impl Scene {
             if !visible {
                 continue;
             }
-            let (Some(a), Some(c)) = (anchor_for(&k.from), anchor_for(&k.to)) else {
+            let (Some(a), Some(c)) = (anchor_for(k.from.as_str()), anchor_for(k.to.as_str()))
+            else {
                 continue;
             };
             edges.push(SceneEdge {
-                id: k.id.clone(),
+                id: k.id.to_string(),
                 kind: EdgeKind::Conductor(k.spec.kind().to_string()),
-                from: k.from.clone(),
-                to: k.to.clone(),
+                from: k.from.to_string(),
+                to: k.to.to_string(),
                 a,
                 b: c,
-                label: label_of(&k.label, &k.id),
+                label: label_of(&k.label, k.id.as_str()),
                 bow: 0.0,
                 label_side: 1.0,
             });

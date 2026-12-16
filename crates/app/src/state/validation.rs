@@ -107,23 +107,28 @@ pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Opti
     let candidates: Vec<(&str, Make)> = config
         .nodes
         .iter()
-        .map(|n| (n.id.as_str(), Selection::Node as fn(String) -> Selection))
-        .chain(
-            config
-                .branches
-                .iter()
-                .map(|b| (b.id.as_str(), Selection::Branch as fn(String) -> Selection)),
-        )
+        .map(|n| {
+            (
+                n.id.as_str(),
+                (|id: String| Selection::Node(id.into())) as fn(String) -> Selection,
+            )
+        })
+        .chain(config.branches.iter().map(|b| {
+            (
+                b.id.as_str(),
+                (|id: String| Selection::Branch(id.into())) as fn(String) -> Selection,
+            )
+        }))
         .chain(config.solid_nodes.iter().flatten().map(|n| {
             (
                 n.id.as_str(),
-                Selection::SolidNode as fn(String) -> Selection,
+                (|id: String| Selection::SolidNode(id.into())) as fn(String) -> Selection,
             )
         }))
         .chain(config.conductors.iter().flatten().map(|c| {
             (
                 c.id.as_str(),
-                Selection::Conductor as fn(String) -> Selection,
+                (|id: String| Selection::Conductor(id.into())) as fn(String) -> Selection,
             )
         }))
         .chain(

@@ -187,9 +187,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
         for def in &NODE_FIELDS {
             let vals = shared(nodes.iter().map(|n| get_param(*n, def.key)));
             if let Some(v) = bulk_field(ui, ctx, "multi-node", def, vals) {
-                let ids: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
+                let ids: Vec<String> = nodes.iter().map(|n| n.id.to_string()).collect();
                 store.edit(|c| {
-                    for n in c.nodes.iter_mut().filter(|n| ids.contains(&n.id)) {
+                    for n in c
+                        .nodes
+                        .iter_mut()
+                        .filter(|n| ids.iter().any(|v| *v == n.id))
+                    {
                         let _ = set_field(n, def.key, v.as_ref().map(param_to_json));
                     }
                 });
@@ -204,13 +208,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
                 if v.is_none() && !def.optional {
                     continue;
                 }
-                let ids: Vec<String> = solids.iter().map(|n| n.id.clone()).collect();
+                let ids: Vec<String> = solids.iter().map(|n| n.id.to_string()).collect();
                 store.edit(|c| {
                     for n in c
                         .solid_nodes
                         .iter_mut()
                         .flatten()
-                        .filter(|n| ids.contains(&n.id))
+                        .filter(|n| ids.iter().any(|v| *v == n.id))
                     {
                         let _ = set_field(n, def.key, v.as_ref().map(param_to_json));
                     }
@@ -233,9 +237,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
                 if v.is_none() && !def.optional {
                     continue;
                 }
-                let ids: Vec<String> = branches.iter().map(|b| b.id.clone()).collect();
+                let ids: Vec<String> = branches.iter().map(|b| b.id.to_string()).collect();
                 store.edit(|c| {
-                    for b in c.branches.iter_mut().filter(|b| ids.contains(&b.id)) {
+                    for b in c
+                        .branches
+                        .iter_mut()
+                        .filter(|b| ids.iter().any(|v| *v == b.id))
+                    {
                         let _ = set_field(&mut b.component, def.key, v.as_ref().map(param_to_json));
                     }
                 });
@@ -259,13 +267,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
                 if v.is_none() && !def.optional {
                     continue;
                 }
-                let ids: Vec<String> = conductors.iter().map(|c| c.id.clone()).collect();
+                let ids: Vec<String> = conductors.iter().map(|c| c.id.to_string()).collect();
                 store.edit(|c| {
                     for k in c
                         .conductors
                         .iter_mut()
                         .flatten()
-                        .filter(|k| ids.contains(&k.id))
+                        .filter(|k| ids.iter().any(|v| *v == k.id))
                     {
                         let _ = set_field(&mut k.spec, def.key, v.as_ref().map(param_to_json));
                     }

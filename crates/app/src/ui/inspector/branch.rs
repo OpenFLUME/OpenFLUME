@@ -62,9 +62,9 @@ fn endpoint_select(
                 .as_deref()
                 .filter(|l| !l.is_empty() && *l != n.id)
                 .map(|l| format!("{} — {l}", n.id))
-                .unwrap_or_else(|| n.id.clone());
+                .unwrap_or_else(|| n.id.to_string());
             (
-                n.id.clone(),
+                n.id.to_string(),
                 match &n.group {
                     Some(g) => format!("[{g}] {name}"),
                     None => name,
@@ -106,13 +106,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             store.update_branch(id, |b| b.label = label);
         }
     });
-    if let Some(from) = endpoint_select(ui, ctx, &salt, "From", &branch.from) {
-        store.update_branch(id, |b| b.from = from);
+    if let Some(from) = endpoint_select(ui, ctx, &salt, "From", branch.from.as_str()) {
+        store.update_branch(id, |b| b.from = from.into());
     }
-    if let Some(to) = endpoint_select(ui, ctx, &salt, "To", &branch.to) {
-        store.update_branch(id, |b| b.to = to);
+    if let Some(to) = endpoint_select(ui, ctx, &salt, "To", branch.to.as_str()) {
+        store.update_branch(id, |b| b.to = to.into());
     }
-    if from_to_same(&branch.from, &branch.to) {
+    if from_to_same(branch.from.as_str(), branch.to.as_str()) {
         widgets::error_line(ui, "A fluid branch requires two different fluid nodes");
     }
     let guess_hint = if matches!(

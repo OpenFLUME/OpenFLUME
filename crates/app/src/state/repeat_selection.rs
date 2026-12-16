@@ -67,7 +67,7 @@ pub fn repeat_members_from_selection(
     if let Selection::Multi(items) = selection {
         for item in items {
             if let MultiItem::Branch(id) = item {
-                selected_branches.push(id.clone());
+                selected_branches.push(id.to_string());
             }
         }
     }
@@ -90,19 +90,19 @@ pub fn repeat_members_from_selection(
     } else {
         match selection {
             Selection::Node(id) if node_ids.contains(id.as_str()) => {
-                members.nodes = vec![id.clone()]
+                members.nodes = vec![id.to_string()]
             }
             Selection::SolidNode(id) if solid_ids.contains(id.as_str()) => {
-                members.solid_nodes = vec![id.clone()]
+                members.solid_nodes = vec![id.to_string()]
             }
             Selection::Multi(items) => {
                 for item in items {
                     match item {
                         MultiItem::Node(id) if node_ids.contains(id.as_str()) => {
-                            members.nodes.push(id.clone())
+                            members.nodes.push(id.to_string())
                         }
                         MultiItem::SolidNode(id) if solid_ids.contains(id.as_str()) => {
-                            members.solid_nodes.push(id.clone())
+                            members.solid_nodes.push(id.to_string())
                         }
                         _ => {}
                     }
@@ -256,7 +256,7 @@ pub fn apply_duplicate_copy_labels(
             continue;
         };
         if let Some(clone) = after.nodes.iter_mut().find(|n| &n.id == cid) {
-            clone.label = copy(&orig.label, &orig.id);
+            clone.label = copy(&orig.label, orig.id.as_str());
         }
     }
     for (k, id) in members.solid_nodes.iter().enumerate() {
@@ -272,7 +272,7 @@ pub fn apply_duplicate_copy_labels(
             .flatten()
             .find(|n| &n.id == cid)
         {
-            clone.label = copy(&orig.label, &orig.id);
+            clone.label = copy(&orig.label, orig.id.as_str());
         }
     }
     for (k, id) in induced_branches.iter().enumerate() {
@@ -283,7 +283,7 @@ pub fn apply_duplicate_copy_labels(
             continue;
         };
         if let Some(clone) = after.branches.iter_mut().find(|n| &n.id == cid) {
-            clone.label = copy(&orig.label, &orig.id);
+            clone.label = copy(&orig.label, orig.id.as_str());
         }
     }
     for (k, id) in induced_conductors.iter().enumerate() {
@@ -294,7 +294,7 @@ pub fn apply_duplicate_copy_labels(
             continue;
         };
         if let Some(clone) = after.conductors.iter_mut().flatten().find(|n| &n.id == cid) {
-            clone.label = copy(&orig.label, &orig.id);
+            clone.label = copy(&orig.label, orig.id.as_str());
         }
     }
 }
@@ -577,9 +577,9 @@ pub fn analyze_split_selection(
     if !canvas_selection.is_empty() {
         return no("select a single pipe or heated pipe branch".into());
     }
-    match validate_split_branch(config, id) {
+    match validate_split_branch(config, id.as_str()) {
         Ok(b) => Splittability {
-            branch_id: Some(b.id.clone()),
+            branch_id: Some(b.id.to_string()),
             reason: None,
         },
         Err(e) => no(e.0),
@@ -746,8 +746,8 @@ pub fn uncloned_unit_references(
         // A PID senses a node quantity or a branch mass flow…
         if let ControllerConfig::Pid(pid) = ctrl {
             match &pid.sense {
-                ControllerSense::Node { id, .. } => note(id, true),
-                ControllerSense::Branch { id, .. } => note(id, false),
+                ControllerSense::Node { id, .. } => note(id.as_str(), true),
+                ControllerSense::Branch { id, .. } => note(id.as_str(), false),
             }
         }
         // …and either kind actuates a valve / flowSource branch or a node.
@@ -764,11 +764,13 @@ pub fn uncloned_unit_references(
     for junction in config.junctions.iter().flatten() {
         let mut targets: Vec<String> = Vec::new();
         if nodes.contains(junction.node.as_str()) {
-            targets.push(junction.node.clone());
+            targets.push(junction.node.to_string());
         }
         for inlet in &junction.inlets {
-            if branches.contains(inlet.branch.as_str()) && !targets.contains(&inlet.branch) {
-                targets.push(inlet.branch.clone());
+            if branches.iter().any(|v| *v == inlet.branch)
+                && !targets.iter().any(|v| *v == inlet.branch)
+            {
+                targets.push(inlet.branch.to_string());
             }
         }
         push(UnclonedSource::Junction, &junction.id, targets);
