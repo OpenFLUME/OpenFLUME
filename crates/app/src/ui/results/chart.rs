@@ -25,7 +25,9 @@ use std::collections::HashSet;
 use egui::{Color32, Id, PointerButton, RichText, Sense, Ui, Vec2, Vec2b};
 use egui_plot::{AxisHints, GridMark, Line, LineStyle, Plot, PlotPoint, PlotPoints, Points, VLine};
 
-use crate::state::chart_export::{ChartGroup, ChartSeries, ChartSpec, chart_csv, chart_svg};
+use crate::state::chart_export::{
+    ChartGroup, ChartSeries, ChartSpec, chart_csv, chart_svg, finite_range,
+};
 use crate::state::chart_math::{
     default_plot_height, hex_rgb, log_grid_marks, log_scale_allowed, log10_values, nice_grid_marks,
     split_unit, tick_decimals,
@@ -35,7 +37,7 @@ use crate::state::selection::Selection;
 use crate::ui::components as c;
 use crate::ui::icons::{self, Icon, icon_button_small, icon_text_button, relabel};
 use crate::ui::theme;
-use crate::ui::tokens::{color, font, radius, size, space, stroke};
+use crate::ui::tokens::{color, font, plot as plot_tokens, radius, size, space, stroke};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CursorMove {
@@ -87,6 +89,9 @@ pub struct ChartState {
     /// Logarithmic y axes (only where the data is positive).
     pub log_y: bool,
     pub grid: bool,
+    /// Constant boundaries as labelled reference lines (where they fall
+    /// inside the plotted range).
+    pub references: bool,
     pub legend: bool,
     /// Sample markers; `None` follows the axis (on for station / position plots,
     /// where a series is a handful of points, off for time histories).
@@ -108,10 +113,14 @@ pub struct ChartState {
     cursor_screen: Vec<(egui::Rect, f32)>,
     /// The data area of each stacked plot as last drawn (layout tests).
     plot_rects: Vec<egui::Rect>,
+    /// Each stacked plot's bounds as last drawn: `(min, max)` in plot units.
+    plot_bounds: Vec<([f64; 2], [f64; 2])>,
     /// A drag that started on the time cursor is scrubbing.
     scrubbing: bool,
     /// The series as last drawn (tests).
     drawn: Vec<DrawnSeries>,
+    /// The boundary references as last drawn: (label, its line was drawn).
+    drawn_references: Vec<(String, bool)>,
 }
 
 /// A series as the chart last drew it (a test hook).
@@ -132,6 +141,7 @@ impl Default for ChartState {
             zoomed: false,
             log_y: false,
             grid: true,
+            references: true,
             legend: true,
             markers: None,
             line_width: 1.8,
@@ -143,8 +153,10 @@ impl Default for ChartState {
             cursor_x: None,
             cursor_screen: Vec::new(),
             plot_rects: Vec::new(),
+            plot_bounds: Vec::new(),
             scrubbing: false,
             drawn: Vec::new(),
+            drawn_references: Vec::new(),
         }
     }
 }
@@ -158,6 +170,31 @@ impl ChartState {
     /// The series as last drawn, every stacked plot in order.
     pub fn drawn_series(&self) -> &[DrawnSeries] {
         &self.drawn
+    }
+
+    /// The boundary references as last drawn: each one's label, and
+    /// whether its line was drawn (it lies inside the plotted range).
+    pub fn drawn_references(&self) -> &[(String, bool)] {
+        &self.drawn_references
+    }
+
+    /// Whether `id` is drawn: a series not hidden, a reference while the
+    /// references are on.
+    fn shows(&self, spec: &ChartSpec, id: &str) -> bool {
+        if spec
+            .groups
+            .iter()
+            .any(|g| g.references.iter().any(|r| r.id == id))
+        {
+            return self.references && !self.hidden.contains(id);
+        }
+        !self.hidden.contains(id)
+    }
+
+    /// Each stacked plot's bounds as last drawn, `(min, max)`: x, then y
+    /// (log10 on a log axis).
+    pub fn plot_bounds(&self) -> &[([f64; 2], [f64; 2])] {
+        &self.plot_bounds
     }
 
     /// The time cursor's screen x in each stacked plot, as last drawn.
@@ -281,6 +318,12 @@ pub fn options_items(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState)
         }
     }
     crate::ui::components::checkbox(ui, &mut st.grid, "Grid lines");
+    if spec.is_some_and(|s| s.groups.iter().any(|g| !g.references.is_empty())) {
+        crate::ui::components::checkbox(ui, &mut st.references, "Boundary values").on_hover_text(
+            "Constant boundaries (a reservoir, the ambient) as labelled reference lines, \
+                 where they fall inside the plotted range",
+        );
+    }
     crate::ui::components::checkbox(ui, &mut st.legend, "Legend");
     ui.horizontal(|ui| {
         if ui.button("Show all").clicked() {
@@ -332,14 +375,14 @@ pub fn export_items(
         .on_hover_text("The visible series to the clipboard")
         .clicked()
     {
-        out.copy = Some(chart_csv(s, &|id| st.hidden.contains(id), &provenance()));
+        out.copy = Some(chart_csv(s, &|id| !st.shows(s, id), &provenance()));
         ui.close();
     }
     if icon_text_button(ui, Icon::Csv, "CSV")
         .on_hover_text("The visible series (display units, provenance header)")
         .clicked()
     {
-        let text = chart_csv(s, &|id| st.hidden.contains(id), &provenance());
+        let text = chart_csv(s, &|id| !st.shows(s, id), &provenance());
         out.export = Some((format!("{stem}.csv"), text, "CSV", "csv"));
         ui.close();
     }
@@ -347,7 +390,7 @@ pub fn export_items(
         .on_hover_text("An SVG with legend and provenance footer")
         .clicked()
     {
-        let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), true);
+        let text = chart_svg(s, &|id| !st.shows(s, id), &footer(), true);
         out.export = Some((format!("{stem}.svg"), text, "SVG image", "svg"));
         ui.close();
     }
@@ -355,7 +398,7 @@ pub fn export_items(
         .on_hover_text("Light background, for reports")
         .clicked()
     {
-        let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), false);
+        let text = chart_svg(s, &|id| !st.shows(s, id), &footer(), false);
         out.export = Some((format!("{stem}-light.svg"), text, "SVG image", "svg"));
         ui.close();
     }
@@ -584,6 +627,8 @@ pub fn plots(
     let shift = ui.input(|i| i.modifiers.shift);
     let mut cursor_screen = Vec::new();
     st.plot_rects.clear();
+    st.plot_bounds.clear();
+    st.drawn_references.clear();
     st.drawn = spec
         .groups
         .iter()
@@ -755,6 +800,37 @@ pub fn plots(
             st.zoomed = false;
         }
         st.plot_rects.push(resp.response.rect);
+        let b = resp.transform.bounds();
+        st.plot_bounds.push((b.min(), b.max()));
+        if !g.references.is_empty() {
+            let shown: Vec<&ChartSeries> = g
+                .series
+                .iter()
+                .filter(|s| !st.hidden.contains(&s.id))
+                .collect();
+            let range = finite_range(shown.iter().flat_map(|s| s.values.iter()));
+            let (_, unit) = split_unit(&g.y_label);
+            let b = resp.transform.bounds();
+            let mut placed = Vec::new();
+            for r in &g.references {
+                let inside = st.references
+                    && !st.hidden.contains(&r.id)
+                    && range.is_some_and(|(lo, hi)| g.references_in(lo, hi).any(|x| x.id == r.id));
+                let v = if log { r.value.log10() } else { r.value };
+                let drawn = inside && v >= b.min()[1] && v <= b.max()[1];
+                if drawn {
+                    let y = resp.transform.position_from_point_y(v);
+                    let text = format!(
+                        "{} {}{}",
+                        r.label,
+                        fmt(r.value),
+                        unit.map(|u| format!(" {u}")).unwrap_or_default()
+                    );
+                    paint_reference(ui, *resp.transform.frame(), y, text, &mut placed);
+                }
+                st.drawn_references.push((r.label.clone(), drawn));
+            }
+        }
         if let Some(cx) = cursor_x {
             let x = resp
                 .transform
@@ -805,6 +881,44 @@ pub fn plots(
     st.hover_x = hover_now;
     st.cursor_x = cursor_x;
     st.cursor_screen = cursor_screen;
+}
+
+/// A boundary reference: a 1 px line dashed on whole pixels (so the dashes
+/// never alias into a broken pattern) across the data area, its name and
+/// value at the right edge, above the line (below it when another label is
+/// there), on a backdrop that keeps it readable over the curves.
+fn paint_reference(ui: &Ui, frame: egui::Rect, y: f32, text: String, placed: &mut Vec<egui::Rect>) {
+    let p = ui.painter().with_clip_rect(frame);
+    let y = p.round_to_pixel_center(y);
+    let line = stroke::border(color::PLOT_REFERENCE);
+    let mut x = {
+        use egui::emath::GuiRounding as _;
+        frame.left().round_to_pixels(p.pixels_per_point())
+    };
+    while x < frame.right() {
+        let end = (x + plot_tokens::REFERENCE_DASH).min(frame.right());
+        p.line_segment([egui::pos2(x, y), egui::pos2(end, y)], line);
+        x += plot_tokens::REFERENCE_DASH + plot_tokens::REFERENCE_GAP;
+    }
+    let galley = p.layout_no_wrap(text, font::LABEL.font_id(), color::PLOT_REFERENCE);
+    let sz = galley.size();
+    let above = egui::Rect::from_min_size(
+        egui::pos2(frame.right() - space::S02 - sz.x, y - space::S01 - sz.y),
+        sz,
+    );
+    let below = above.translate(egui::vec2(0.0, sz.y + 2.0 * space::S01));
+    if let Some(r) = [above, below]
+        .into_iter()
+        .find(|r| frame.contains_rect(*r) && !placed.iter().any(|q: &egui::Rect| q.intersects(*r)))
+    {
+        p.rect_filled(
+            r.expand(space::S01),
+            radius::CONTROL,
+            color::PLOT_LABEL_BACKDROP,
+        );
+        p.galley(r.min, galley, color::PLOT_REFERENCE);
+        placed.push(r);
+    }
 }
 
 /// Grid marks in 1-2-5 steps.  `egui_plot` calls the spacer both for the grid

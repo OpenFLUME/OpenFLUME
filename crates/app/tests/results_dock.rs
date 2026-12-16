@@ -196,9 +196,10 @@ fn a_transient_run_plots_the_default_series_with_no_clicks() {
     let p = active_plot(&h);
     assert_eq!(p.kind, PlotKind::Quantity(QuantityView::Pressure));
     assert!(p.auto);
-    // the rule's pick and its reference line are legend chips in the dock
+    // the rule's pick is a legend item; the constant ambient is a boundary
+    // reference, not a series (and outside the tank's range, so not drawn)
     h.get_by_role_and_label(Role::CheckBox, "Tank");
-    h.get_by_role_and_label(Role::CheckBox, "Ambient (boundary)");
+    assert!(h.query_by_label_contains("(boundary)").is_none());
     h.get_by_label_contains("Auto: ");
     // the views replace the plot tabs
     for v in ["Pressure", "Temperature", "Mass flow", "Profile along path"] {

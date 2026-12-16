@@ -6,10 +6,12 @@ mod common;
 use common::cvd::{dist, simulate, views};
 use common::*;
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use openflume_app::state::chart_math::hex_rgb;
 use openflume_app::state::examples::example_by_slug;
 use openflume_app::state::selection::Selection;
 use openflume_app::state::store::Store;
+use openflume_app::state::workspace::AppTab;
 use openflume_app::ui::StudioApp;
 use openflume_app::ui::results::ChartState;
 
@@ -70,12 +72,7 @@ fn the_chilldown_walls_and_the_preview_take_colours_apart_under_every_cvd() {
         .store
         .set_selection(Selection::Node("n7".into()));
     h.run_steps(4);
-    let drawn: Vec<_> = chart(&h)
-        .drawn_series()
-        .iter()
-        .filter(|s| !s.label.ends_with("(boundary)"))
-        .cloned()
-        .collect();
+    let drawn = chart(&h).drawn_series().to_vec();
     let (preview, series): (Vec<_>, Vec<_>) =
         drawn.iter().partition(|s| s.label.starts_with("Segment 7"));
     assert_eq!(series.len(), 5, "five walls: {drawn:?}");
@@ -100,4 +97,46 @@ fn the_chilldown_walls_and_the_preview_take_colours_apart_under_every_cvd() {
             }
         }
     }
+}
+
+// ── boundary references ─────────────────────────────────────────────────
+
+#[test]
+fn a_constant_boundary_is_a_reference_that_never_widens_the_axis() {
+    // tank-blowdown: the tank falls 500 → 226 kPa into a 101 kPa ambient
+    let h = solved("tank-blowdown", 1440.0, 900.0);
+    let c = chart(&h);
+    assert!(
+        c.drawn_series()
+            .iter()
+            .all(|s| !s.label.contains("Ambient")),
+        "the ambient is not a series: {:?}",
+        c.drawn_series()
+    );
+    assert_eq!(
+        c.drawn_references(),
+        &[("Ambient".to_string(), false)],
+        "the ambient is a reference, outside the tank's range, so not drawn"
+    );
+    let (lo, _) = c.plot_bounds()[0];
+    assert!(lo[1] > 200.0, "the y axis starts near the data: {lo:?}");
+}
+
+#[test]
+fn references_inside_the_range_are_drawn_and_the_toggle_hides_them() {
+    let mut h = solved("cryogenic-line-cooldown", 1440.0, 900.0);
+    let refs = chart(&h).drawn_references().to_vec();
+    assert_eq!(refs.len(), 2, "{refs:?}");
+    assert!(
+        refs.iter().all(|(_, drawn)| *drawn),
+        "the supply and the outlet lie inside the walls' 22–300 K: {refs:?}"
+    );
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(4);
+    h.get_by_label("More").click();
+    h.run_steps(3);
+    h.get_by_label("Boundary values").click();
+    h.run_steps(3);
+    assert!(!chart(&h).references);
+    assert!(chart(&h).drawn_references().iter().all(|(_, d)| !d));
 }

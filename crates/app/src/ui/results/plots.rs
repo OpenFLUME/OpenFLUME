@@ -224,8 +224,8 @@ pub fn show(
     views_row(ui, store, st, mode, &kinds, inp.table_chip.then_some(false));
     let _ = &stored;
     ui.add_space(theme::SPACE_SM);
-    // What the plot draws: the rule's picks while `auto`, then the reference
-    // lines (drawn grey and dashed, never counted as series).
+    // What the plot draws: the rule's picks while `auto`, then the constant
+    // boundaries (reference lines, never series).
     let vc = st.cache.view_channels(&stored, inp);
     let mut plot = stored.clone();
     plot.channels = vc.series.clone();
@@ -272,11 +272,11 @@ pub fn show(
         comparable: &compar,
         primary_run_name: inp.primary_run_name,
         slots: Some(&store.view.series_slots),
+        references: &vc.references,
     });
     decorate_view_series(
         &mut view,
         &SeriesDecor {
-            references: &vc.references,
             preview: preview.as_deref(),
             element_labels: matches!(plot.kind, PlotKind::Quantity(_)),
             inventory: inp.inventory,

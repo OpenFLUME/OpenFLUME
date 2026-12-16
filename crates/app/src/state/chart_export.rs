@@ -22,11 +22,47 @@ pub struct ChartSeries {
     pub locate: Option<super::selection::Selection>,
 }
 
+/// A constant boundary value drawn as a labelled reference line, not a
+/// series: it never widens the axis, has no legend item, and is drawn only
+/// where it falls inside the plotted range.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartReference {
+    /// The channel key (what the hidden set and the toggle name).
+    pub id: String,
+    /// The element's name ("Ambient").
+    pub label: String,
+    /// The constant, in the group's display unit.
+    pub value: f64,
+}
+
 /// One y axis (a quantity) of a plot, in display units.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartGroup {
     pub y_label: String,
     pub series: Vec<ChartSeries>,
+    pub references: Vec<ChartReference>,
+}
+
+impl ChartGroup {
+    /// The references inside `[lo, hi]` (a small tolerance keeps a
+    /// reference that equals the data's end).
+    pub fn references_in(&self, lo: f64, hi: f64) -> impl Iterator<Item = &ChartReference> {
+        let tol = (hi - lo).abs() * 1e-9;
+        self.references
+            .iter()
+            .filter(move |r| r.value.is_finite() && r.value >= lo - tol && r.value <= hi + tol)
+    }
+}
+
+/// The finite range of `values`, `None` when there is none.
+pub fn finite_range<'a>(values: impl IntoIterator<Item = &'a f64>) -> Option<(f64, f64)> {
+    values
+        .into_iter()
+        .filter(|v| v.is_finite())
+        .fold(None, |acc, &v| match acc {
+            None => Some((v, v)),
+            Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
+        })
 }
 
 /// A plot ready to draw and export.
@@ -97,10 +133,10 @@ pub fn chart_svg(
     footer: &str,
     dark: bool,
 ) -> String {
-    let (bg, fg, grid) = if dark {
-        ("#171717", "#e6e6e6", "#3a3a3a")
+    let (bg, fg, grid, reference) = if dark {
+        ("#171717", "#e6e6e6", "#3a3a3a", "#8d8d8d")
     } else {
-        ("#ffffff", "#1a1a1a", "#d0d0d0")
+        ("#ffffff", "#1a1a1a", "#d0d0d0", "#6f6f6f")
     };
     let (w, h_plot, margin_l, margin_r, margin_t, margin_b) =
         (900.0, 260.0, 70.0, 20.0, 34.0, 44.0);
@@ -140,6 +176,7 @@ pub fn chart_svg(
             vals.iter().copied().fold(f64::INFINITY, f64::min),
             vals.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         );
+        let (vals_lo, vals_hi) = (lo, hi);
         if !lo.is_finite() || !hi.is_finite() {
             lo = 0.0;
             hi = 1.0;
@@ -209,6 +246,16 @@ pub fn chart_svg(
                 } else {
                     ""
                 }
+            ));
+        }
+        for r in g.references_in(vals_lo, vals_hi).filter(|r| !hidden(&r.id)) {
+            let y = sy(r.value);
+            s.push_str(&format!(
+                "<line x1=\"{px0}\" x2=\"{px1}\" y1=\"{y:.2}\" y2=\"{y:.2}\" stroke=\"{reference}\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/><text x=\"{}\" y=\"{:.2}\" fill=\"{reference}\" text-anchor=\"end\">{} {}</text>\n",
+                px1 - 4.0,
+                y - 4.0,
+                esc(&r.label),
+                esc(&to_precision(r.value, 4))
             ));
         }
         y_off += h_plot + margin_t + margin_b;

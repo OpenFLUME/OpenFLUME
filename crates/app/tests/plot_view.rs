@@ -65,6 +65,7 @@ fn view<'a>(
         comparable,
         primary_run_name: Some("Run 1"),
         slots: None,
+        references: &[],
     })
 }
 
@@ -290,6 +291,7 @@ fn a_station_plot_without_flow_explains_why() {
         comparable: &[],
         primary_run_name: None,
         slots: None,
+        references: &[],
     });
     assert_eq!(
         v.empty_message.as_deref(),

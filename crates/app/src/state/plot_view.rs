@@ -13,7 +13,7 @@ use openflume_core::schema::NetworkConfig;
 
 use super::channel_views::{AGGREGATE_SERIES_CAP, presets_for_inventory};
 use super::channels::{ChannelDescriptor, ResultMode, list_channels};
-use super::chart_export::{ChartGroup, ChartSeries, ChartSpec};
+use super::chart_export::{ChartGroup, ChartReference, ChartSeries, ChartSpec};
 use super::chart_math::{SeriesColorInput, SeriesSlots, assign_series_colors_in};
 use super::flow_path::{FlowPath, list_flow_paths, resolve_flow_path};
 use super::format::{ScaleChoice, resolve_scale};
@@ -50,6 +50,10 @@ pub struct PlotViewInputs<'a> {
     pub primary_run_name: Option<&'a str>,
     /// The session's series colour slots (`None`: this chart alone).
     pub slots: Option<&'a std::cell::RefCell<SeriesSlots>>,
+    /// Channels drawn as boundary references, not series (a quantity
+    /// view's constant boundaries): they take no colour slot and land in
+    /// their group's `references`.
+    pub references: &'a [String],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -273,9 +277,12 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         }
         groups_raw.push((axis.quantity, series));
     }
+    let is_reference =
+        |id: &str| plot.x_axis == PlotXAxis::Time && inp.references.iter().any(|k| k == id);
     let color_inputs = groups_raw
         .iter()
         .flat_map(|(_, s)| s.iter())
+        .filter(|(d, _)| !is_reference(&d.id))
         .map(|(d, _)| SeriesColorInput {
             id: &d.id,
             match_color_of: d.mirrors.as_deref(),
@@ -291,8 +298,25 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         .map(|(q, series)| {
             let all_values: Vec<f64> = series.iter().flat_map(|(_, v)| v.iter().copied()).collect();
             let scale = scale_for(&all_values, q, inp.units);
+            let (refs, series): (Vec<_>, Vec<_>) =
+                series.into_iter().partition(|(d, _)| is_reference(&d.id));
             ChartGroup {
                 y_label: format!("{}{}", q.label(), unit_suffix(&scale)),
+                references: refs
+                    .into_iter()
+                    .map(|(d, v)| ChartReference {
+                        label: drawn
+                            .iter()
+                            .find(|c| c.key == d.id)
+                            .map_or(d.label.clone(), |c| c.element_label.clone()),
+                        value: v
+                            .iter()
+                            .copied()
+                            .find(|x| x.is_finite())
+                            .map_or(f64::NAN, |x| scale.convert(x)),
+                        id: d.id,
+                    })
+                    .collect(),
                 series: series
                     .into_iter()
                     .map(|(d, v)| ChartSeries {
@@ -356,8 +380,6 @@ pub fn available_presets(
 
 /// How a view's series are drawn beyond their channel.
 pub struct SeriesDecor<'a> {
-    /// Constant boundaries drawn as grey dashed reference lines.
-    pub references: &'a [String],
     /// The canvas selection's series, drawn dashed until kept.
     pub preview: Option<&'a str>,
     /// Name series by their element alone (a quantity view's y axis already
@@ -366,14 +388,9 @@ pub struct SeriesDecor<'a> {
     pub inventory: &'a [ChannelDescriptor],
 }
 
-/// Grey of a reference line (Carbon gray 50: neutral, so a boundary's
-/// reference never reads as one of the categorical series).
-pub const REFERENCE_COLOR: &str = "#8d8d8d";
-
-/// Restyle the drawn series of a view: reference lines grey, dashed and
-/// labelled "(boundary)", the preview dashed and labelled "(preview)", and
-/// element-only labels on a quantity view.  Only time series carry channel
-/// keys as ids, so spatial plots are left alone.
+/// Restyle the drawn series of a view: the preview dashed, white and
+/// labelled "(preview)", and element-only labels on a quantity view.  Only
+/// time series carry channel keys as ids, so spatial plots are left alone.
 pub fn decorate_view_series(view: &mut PlotView, d: &SeriesDecor<'_>) {
     let Some(chart) = view.chart.as_mut() else {
         return;
@@ -393,11 +410,7 @@ pub fn decorate_view_series(view: &mut PlotView, d: &SeriesDecor<'_>) {
             {
                 s.label = e.clone();
             }
-            if d.references.contains(&s.id) {
-                s.color = REFERENCE_COLOR.into();
-                s.dashed = true;
-                s.label = format!("{} (boundary)", s.label);
-            } else if d.preview == Some(s.id.as_str()) {
+            if d.preview == Some(s.id.as_str()) {
                 s.dashed = true;
                 s.color = super::chart_math::PREVIEW_COLOR.into();
                 s.label = format!("{} (preview)", s.label);

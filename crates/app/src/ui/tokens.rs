@@ -341,6 +341,12 @@ pub mod color {
     pub const PLOT_AXIS_LABEL: Color32 = ios::SECONDARY_LABEL;
     /// The time cursor: the accent, at the focus stroke's width.
     pub const PLOT_CURSOR: Color32 = accent::A40;
+    /// A boundary reference line and its label (`systemGray`: neutral, so
+    /// it never reads as one of the categorical series).
+    pub const PLOT_REFERENCE: Color32 = ios::SYSTEM_GRAY;
+    /// Behind a label drawn inside the plot area (a reference's name), so
+    /// it reads over the curves without blotting them out.
+    pub const PLOT_LABEL_BACKDROP: Color32 = rgba(0, 0, 0, 0.7);
     /// The previewed series (the canvas selection's, dashed): `label`
     /// white, never a series colour (`state::chart_math::PREVIEW_COLOR`).
     pub const PLOT_PREVIEW: Color32 = ios::LABEL;
@@ -632,6 +638,15 @@ pub mod size {
     pub const FORM_HELP_MAX_WIDTH: f32 = 440.0;
     /// Below this content width a form stacks each label above its control.
     pub const FORM_STACK_BELOW: f32 = 560.0;
+}
+
+/// The results plots' own geometry: lines, marks, the time cursor, ticks.
+pub mod plot {
+    /// A series line (the ⋯ menu's line width starts here).
+    pub const LINE_WIDTH: f32 = 1.8;
+    /// A boundary reference: 1 px, dashed on whole pixels.
+    pub const REFERENCE_DASH: f32 = 4.0;
+    pub const REFERENCE_GAP: f32 = 3.0;
 }
 
 /// Stroke widths.

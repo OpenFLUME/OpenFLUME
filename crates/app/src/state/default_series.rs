@@ -15,7 +15,8 @@
 //!    (temperature), branches (mass flow).  A series whose range over the run
 //!    is at most 10⁻⁶ of its largest magnitude is *constant* and is never a
 //!    series; a constant boundary (a fixed-pressure reservoir, an ambient sink)
-//!    becomes a grey dashed *reference* line instead (at most
+//!    becomes a labelled *reference* line instead, drawn only where it falls
+//!    inside the plotted series' range, never widening the axis (at most
 //!    [`REFERENCE_CAP`], not counted towards the cap).
 //! 2. **Anchors first** (at most [`ANCHOR_CAP`]): *storage nodes*, the internal
 //!    nodes whose volume is at least 10 × the median internal-node volume
@@ -71,7 +72,7 @@ const CONSTANT_REL: f64 = 1e-6;
 pub struct DefaultSeries {
     /// The series, in drawing order.
     pub series: Vec<ChannelId>,
-    /// Constant boundaries drawn as grey dashed reference lines.
+    /// Constant boundaries drawn as labelled reference lines.
     pub references: Vec<ChannelId>,
     /// The rule as applied, for the legend row's "Auto" note ("Auto: …").
     pub rule: String,

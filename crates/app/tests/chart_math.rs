@@ -55,6 +55,7 @@ fn spec() -> ChartSpec {
         x_is_time: true,
         groups: vec![ChartGroup {
             y_label: "Pressure (kPa)".into(),
+            references: Vec::new(),
             series: vec![
                 ChartSeries {
                     id: "a".into(),
