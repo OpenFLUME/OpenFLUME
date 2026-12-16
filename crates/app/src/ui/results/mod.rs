@@ -18,13 +18,10 @@ use egui::{RichText, Ui};
 use openflume_core::result_findings::{ResultRef, assess_result};
 use openflume_core::schema::NetworkConfig;
 
-pub use self::chart::{ChartState, DragMode};
+pub use self::chart::ChartState;
 pub use self::dock::{dock_visible, show as dock};
 use self::widgets::{banner, disclosure, fact, pill, tone_color};
 use crate::state::analysis_shell::{RunStripOutcome, RunStripState, run_strip_view};
-use crate::state::channel_export::{
-    ChannelCsvOptions, ChannelsExportKind, build_channels_csv, channels_export_filename,
-};
 use crate::state::channels::list_channels;
 use crate::state::diary_presentation::{DiaryExportContext, diary_indicator_text};
 use crate::state::fluids_ui::fluids_summary;
@@ -65,8 +62,6 @@ pub struct ResultsUi {
     plots: plots::PlotsState,
     history: history::HistoryState,
     table_sorts: HashMap<String, tables::SortState>,
-    /// Status line of the last explorer export.
-    status: Option<String>,
     /// Set by the run-history "Diary" button: open the diary section next frame.
     show_diary: Option<String>,
     /// The time control's playback (one for the dock and the tab).
@@ -197,6 +192,7 @@ pub(crate) fn plots_for(
     st: &mut ResultsUi,
     d: &Displayed,
     table_chip: bool,
+    fit_bottom: Option<f32>,
     out: &mut Vec<ResultsAction>,
 ) {
     let selected_id = d.selected_record.as_ref().map(|r| r.id.clone());
@@ -221,6 +217,8 @@ pub(crate) fn plots_for(
             primary_run_name: d.selected_record.as_ref().map(|r| r.name.as_str()),
             model_name: &model_name,
             table_chip,
+            config_hash: d.selected_record.as_ref().map(|r| r.config_hash.as_str()),
+            fit_bottom,
         },
         out,
     );
@@ -399,14 +397,12 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
         status,
         stale,
         &progress,
-        out,
         &inventory,
-        &display_config,
     );
 
     let model_name = display_config.meta.name.clone();
     if let Some(d) = displayed(store) {
-        plots_for(ui, store, st, &d, false, out);
+        plots_for(ui, store, st, &d, false, None, out);
     }
 
     // Findings under the plot (final results only).
@@ -534,9 +530,7 @@ fn explorer_header(
     status: RunStatus,
     stale: bool,
     progress: &Option<ProgressPayload>,
-    out: &mut Vec<ResultsAction>,
     inventory: &[crate::state::channels::ChannelDescriptor],
-    display_config: &NetworkConfig,
 ) {
     let running = status == RunStatus::Running;
     let cancelled = status == RunStatus::Cancelled;
@@ -644,64 +638,6 @@ fn explorer_header(
             ui.separator();
             time_control::show(ui, store, &mut st.playback);
         }
-        ui.add_space(theme::SPACE_SM);
-        ui.separator();
-        let drawn = st_drawn(store, st, inventory);
-        if icon_text_button(ui, Icon::Csv, "Export CSV")
-            .on_hover_text("This plot's channels, with provenance")
-            .clicked()
-        {
-            let csv = build_channels_csv(&ChannelCsvOptions {
-                config: display_config,
-                result: Some(shown),
-                channels: &drawn,
-                config_hash: selected.as_ref().map(|r| r.config_hash.as_str()),
-                generated_at: &iso_now(),
-                units: Some(&store.prefs.units),
-            });
-            st.status = Some(format!(
-                "Exported {} channel{}.",
-                drawn.len(),
-                if drawn.len() == 1 { "" } else { "s" }
-            ));
-            out.push(ResultsAction::Export {
-                name: channels_export_filename(
-                    Some(display_config),
-                    drawn.len(),
-                    ChannelsExportKind::View,
-                ),
-                text: csv,
-                filter: "CSV",
-                ext: "csv",
-            });
-        }
-        if icon_text_button(ui, Icon::Download, "Export all")
-            .on_hover_text("Every result channel, with provenance")
-            .clicked()
-        {
-            let csv = build_channels_csv(&ChannelCsvOptions {
-                config: display_config,
-                result: Some(shown),
-                channels: inventory,
-                config_hash: selected.as_ref().map(|r| r.config_hash.as_str()),
-                generated_at: &iso_now(),
-                units: Some(&store.prefs.units),
-            });
-            st.status = Some(format!("Exported {} channels.", inventory.len()));
-            out.push(ResultsAction::Export {
-                name: channels_export_filename(
-                    Some(display_config),
-                    inventory.len(),
-                    ChannelsExportKind::All,
-                ),
-                text: csv,
-                filter: "CSV",
-                ext: "csv",
-            });
-        }
-        if let Some(s) = &st.status {
-            ui.label(RichText::new(s).small().color(theme::TEXT_3));
-        }
         if inventory.is_empty() {
             ui.label(
                 RichText::new("This result carries no numeric channels.").color(theme::TEXT_3),
@@ -709,28 +645,6 @@ fn explorer_header(
         }
     });
     ui.add_space(theme::SPACE_MD);
-}
-
-/// The active plot's drawn channels (what "Export CSV" writes).
-fn st_drawn(
-    store: &Store,
-    _st: &ResultsUi,
-    inventory: &[crate::state::channels::ChannelDescriptor],
-) -> Vec<crate::state::channels::ChannelDescriptor> {
-    let r = store.results();
-    let plot = r
-        .plots
-        .iter()
-        .find(|p| Some(&p.id) == r.active_plot_id.as_ref())
-        .or_else(|| r.plots.first());
-    match plot {
-        Some(p) => crate::state::result_plots::plot_channels(p, inventory)
-            .into_iter()
-            .take(crate::state::result_plots::PLOT_CHANNEL_CAP)
-            .cloned()
-            .collect(),
-        None => Vec::new(),
-    }
 }
 
 fn precision_selector(ui: &mut Ui, store: &mut Store) {

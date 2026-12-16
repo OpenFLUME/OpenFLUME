@@ -87,8 +87,8 @@ fn a_transient_example_streams_and_finishes_and_charts_render() {
         s.update_result_plot(p);
     }
     h.run_steps(8);
-    h.get_by_label("Reset zoom");
-    h.get_by_label("Show all");
+    h.get_by_label("More");
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Tank · Pressure");
 }
 
 #[test]

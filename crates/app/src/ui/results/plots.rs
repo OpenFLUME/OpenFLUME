@@ -8,6 +8,9 @@ use openflume_core::schema::{NetworkConfig, SolidKind};
 use super::ResultsAction;
 use super::chart::{self, ChartOutcome, ChartState, CursorMove};
 use crate::state::channel_explorer::{format_channel_value, matches_query};
+use crate::state::channel_export::{
+    ChannelCsvOptions, ChannelsExportKind, build_channels_csv, channels_export_filename,
+};
 use crate::state::channels::{
     ChannelDescriptor, ChannelEntity, ResultMode, group_channels_by_quantity, resolve_channel_at,
     selection_for_channel,
@@ -100,6 +103,11 @@ pub struct PlotsInput<'a> {
     pub model_name: &'a str,
     /// Lead the views with a "Table" chip (the steady dock).
     pub table_chip: bool,
+    /// The displayed run's config hash, for export provenance.
+    pub config_hash: Option<&'a str>,
+    /// Fit the charts above this screen y (the dock's bottom) instead of
+    /// sizing them from the window.
+    pub fit_bottom: Option<f32>,
 }
 
 /// Store an edited copy of the plot on screen.  An edit to the series of a
@@ -518,13 +526,12 @@ fn plot_column(
     let spec: Option<&ChartSpec> = view.chart.as_ref();
     theme::card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        if !fr.compar.is_empty() || inp.baseline.is_some() {
+        if !plot.compare_run_ids.is_empty() || inp.baseline.is_some() {
             compare_row(ui, store, fr);
             ui.add_space(theme::SPACE_SM);
         }
         let cs = st.charts.entry(plot.id.clone()).or_default();
         let mut outcome = ChartOutcome::default();
-        let config = inp.config;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
             if plot.kind == PlotKind::Custom {
@@ -549,22 +556,10 @@ fn plot_column(
                     }
                 }
             }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-            chart::view_tools(ui, spec, cs);
-            chart::tool_gap(ui);
-            chart::display_tools(ui, spec, cs);
-            chart::tool_gap(ui);
-            chart::data_tools(
-                ui,
-                spec,
-                cs,
-                &|| provenance_comment_lines(config, &iso_now()),
-                &|| provenance_footer(config, &iso_now()),
-                inp.model_name,
-                &mut outcome,
-            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                overflow_menu(ui, store, cs, fr, &mut outcome);
+                chart::fit_button(ui, cs);
+            });
         });
         ui.add_space(theme::SPACE_SM);
         if let Some(m) = &view.empty_message {
@@ -602,7 +597,10 @@ fn plot_column(
                     (n > 0).then(|| spec.x[fr.time_index.unwrap_or(n - 1).min(n - 1)])
                 })
                 .flatten();
-            chart::plots(ui, spec, &plot.id, cs, cursor_x, &mut outcome);
+            let cap = inp
+                .fit_bottom
+                .map(|bottom| bottom - ui.cursor().top() - 24.0);
+            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, &mut outcome);
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time
                 && let Some(i) = nearest_index(&spec.x, x)
@@ -738,6 +736,112 @@ fn path_label(p: &crate::state::flow_path::FlowPath) -> String {
     )
 }
 
+/// The ⋯ menu: compare runs, the exports (this view and every channel), the
+/// plot options.
+fn overflow_menu(
+    ui: &mut Ui,
+    store: &mut Store,
+    cs: &mut ChartState,
+    fr: &Frame<'_>,
+    outcome: &mut ChartOutcome,
+) {
+    let (plot, inp, compar) = (fr.plot, fr.inp, fr.compar);
+    let spec = fr.view.chart.as_ref();
+    icon_menu(
+        ui,
+        Icon::More,
+        "More: compare runs, export, plot options",
+        true,
+        |ui| {
+            ui.set_min_width(240.0);
+            if !compar.is_empty() {
+                let at_cap = plot.compare_run_ids.len() >= PLOT_COMPARE_CAP;
+                ui.label(
+                    RichText::new(format!(
+                        "COMPARE RUNS ({}/{PLOT_COMPARE_CAP}, dashed)",
+                        plot.compare_run_ids.len()
+                    ))
+                    .small()
+                    .color(theme::TEXT_3),
+                );
+                for r in compar {
+                    let mut on = plot.compare_run_ids.contains(&r.id);
+                    let was = on;
+                    let resp = ui
+                        .add_enabled(on || !at_cap, egui::Checkbox::new(&mut on, &r.name))
+                        .on_disabled_hover_text(format!(
+                            "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
+                        ));
+                    if resp.changed() && on != was {
+                        commit(store, toggle_compare_run(plot, &r.id), fr);
+                    }
+                }
+                ui.separator();
+            }
+            let config = inp.config;
+            chart::export_items(
+                ui,
+                spec,
+                cs,
+                &|| provenance_comment_lines(config, &iso_now()),
+                &|| provenance_footer(config, &iso_now()),
+                inp.model_name,
+                outcome,
+            );
+            ui.label(
+                RichText::new("EXPORT CHANNELS")
+                    .small()
+                    .color(theme::TEXT_3),
+            );
+            let drawn: Vec<ChannelDescriptor> = fr.view.drawn.clone();
+            for (label, tip, all) in [
+                (
+                    "Channels CSV (this view)",
+                    "This view's channels with provenance",
+                    false,
+                ),
+                (
+                    "Channels CSV (all)",
+                    "Every result channel with provenance",
+                    true,
+                ),
+            ] {
+                if icons::icon_text_button(ui, Icon::Download, label)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    let channels: &[ChannelDescriptor] = if all { inp.inventory } else { &drawn };
+                    let csv = build_channels_csv(&ChannelCsvOptions {
+                        config,
+                        result: Some(inp.result),
+                        channels,
+                        config_hash: inp.config_hash,
+                        generated_at: &iso_now(),
+                        units: Some(fr.units),
+                    });
+                    outcome.export = Some((
+                        channels_export_filename(
+                            Some(config),
+                            channels.len(),
+                            if all {
+                                ChannelsExportKind::All
+                            } else {
+                                ChannelsExportKind::View
+                            },
+                        ),
+                        csv,
+                        "CSV",
+                        "csv",
+                    ));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            chart::options_items(ui, spec, cs);
+        },
+    );
+}
+
 /// The runs on this plot: the displayed run, the pinned baseline, the compared
 /// runs (each removable), and the popover that picks more.
 fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
@@ -761,39 +865,6 @@ fn compare_row(ui: &mut Ui, store: &mut Store, fr: &Frame<'_>) {
             {
                 commit(store, toggle_compare_run(plot, id), fr);
             }
-        }
-        if !compar.is_empty() {
-            let at_cap = plot.compare_run_ids.len() >= PLOT_COMPARE_CAP;
-            icon_menu(
-                ui,
-                Icon::Compare,
-                "Compare runs: overlay another run's values for these channels",
-                true,
-                |ui| {
-                    ui.set_min_width(200.0);
-                    ui.label(
-                        RichText::new(format!(
-                            "OVERLAY RUNS ({}/{PLOT_COMPARE_CAP})",
-                            plot.compare_run_ids.len()
-                        ))
-                        .small()
-                        .color(theme::TEXT_3),
-                    );
-                    for r in compar {
-                        let mut on = plot.compare_run_ids.contains(&r.id);
-                        let was = on;
-                        let enabled = on || !at_cap;
-                        let resp = ui
-                            .add_enabled(enabled, egui::Checkbox::new(&mut on, &r.name))
-                            .on_disabled_hover_text(format!(
-                                "At most {PLOT_COMPARE_CAP} runs can be compared on one plot"
-                            ));
-                        if resp.changed() && on != was {
-                            commit(store, toggle_compare_run(plot, &r.id), fr);
-                        }
-                    }
-                },
-            );
         }
         if !view.empty_overlays.is_empty() {
             ui.label(

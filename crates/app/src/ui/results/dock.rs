@@ -65,7 +65,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
     let max_h = (total_h - CANVAS_MIN_HEIGHT).max(160.0);
     egui::TopBottomPanel::bottom(Id::new("results-dock"))
         .resizable(true)
-        .default_height((total_h / 3.0).clamp(180.0, max_h))
+        .default_height((total_h * 0.38).clamp(180.0, max_h))
         .height_range(140.0..=max_h)
         .frame(theme::dock_frame())
         .show_inside(ui, |ui| {
@@ -205,10 +205,13 @@ fn body(
         ui.add_space(theme::SPACE_SM);
         steady_tables(ui, store, st, d, out);
     } else {
+        let bottom = ui.max_rect().bottom() - theme::SPACE_SM;
         egui::ScrollArea::vertical()
             .id_salt("dock-plot")
             .auto_shrink([false, false])
-            .show(ui, |ui| super::plots_for(ui, store, st, d, steady, out));
+            .show(ui, |ui| {
+                super::plots_for(ui, store, st, d, steady, Some(bottom), out)
+            });
     }
 }
 

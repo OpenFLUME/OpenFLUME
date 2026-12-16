@@ -2,25 +2,23 @@
 //!
 //! Three pieces, drawn in this order by the plots panel:
 //!
-//! * [`tools`]: the plot toolbar (icon buttons, each with a tooltip): pan /
-//!   box-zoom mode, zoom in / out, reset zoom, crosshair readout, sample
-//!   markers, log scale, grid, legend, show / hide all series, the time-cursor
-//!   stepper, copy and export, and the settings popover.
+//! * the toolbar is gestures plus [`fit_button`] (only while zoomed) and the
+//!   ⋯ menu the plots panel builds from [`options_items`] (log scale,
+//!   markers, grid, legend, show / hide all, line width, height) and
+//!   [`export_items`] (copy, CSV, SVG dark and light).
 //! * [`legend`]: one chip per series (colour swatch, name, × or Keep);
 //!   a click shows or hides the series, hovering one highlights its line.
 //! * [`plots`]: one plot per quantity, stacked, with the x axis (and its zoom)
 //!   linked between them.
 //!
-//! Interaction: a primary drag pans (or box-zooms in box-zoom mode), a
-//! secondary drag always box-zooms, Ctrl + scroll or pinch zooms, double-click
-//! or **Reset zoom** returns to the full range.  With the crosshair on, the
-//! pointer shows a vertical rule at the nearest sample in every stacked plot,
-//! a marker on each visible series and a readout (value and unit) of that
-//! sample.  A click sets the cursor (the time index on a transient plot), and
-//! ←/→/Home/End move it while the chart is hovered.
-//!
-//! The TypeScript chart box-zoomed on a primary drag; here that is the
-//! box-zoom mode, because a plot widget users expect to pan on a primary drag.
+//! Gestures: a primary drag zooms into a box (as the TypeScript chart did),
+//! Shift + drag pans, Ctrl + scroll or pinch zooms, a double-click (or Fit)
+//! returns to the full range, and a drag that starts on the time cursor
+//! scrubs it.  The hover readout is always on: a vertical rule at the nearest
+//! sample in every stacked plot, a marker on each visible series and a
+//! readout (value and unit) of that sample.  A click sets the cursor (the time
+//! index on a transient plot), and ←/→/Home/End move it while the chart is
+//! hovered.
 
 use std::collections::HashSet;
 
@@ -34,9 +32,7 @@ use crate::state::chart_math::{
 };
 use crate::state::ids::safe_filename;
 use crate::state::selection::Selection;
-use crate::ui::icons::{
-    self, Icon, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle, relabel,
-};
+use crate::ui::icons::{self, Icon, icon_button_small, icon_text_button, relabel};
 use crate::ui::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,23 +69,15 @@ pub struct LegendEdit<'a> {
     pub preview: Option<&'a str>,
 }
 
-/// What a primary-button drag does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DragMode {
-    /// Move the plot (a secondary drag still box-zooms).
-    #[default]
-    Pan,
-    /// Zoom into the dragged rectangle.
-    BoxZoom,
-}
-
 /// Per-plot chart state (session only).
 #[derive(Debug, Clone)]
 pub struct ChartState {
     pub hidden: HashSet<String>,
-    pub drag: DragMode,
-    /// Hover readout, nearest-sample rule and markers on the pointer.
+    /// Hover readout, nearest-sample rule and markers on the pointer (always
+    /// on; kept as state for the hover logic).
     pub crosshair: bool,
+    /// The user zoomed or panned since the last fit ("Fit" is offered).
+    pub zoomed: bool,
     /// Logarithmic y axes (only where the data is positive).
     pub log_y: bool,
     pub grid: bool,
@@ -120,8 +108,8 @@ impl Default for ChartState {
     fn default() -> Self {
         ChartState {
             hidden: HashSet::new(),
-            drag: DragMode::Pan,
             crosshair: true,
+            zoomed: false,
             log_y: false,
             grid: true,
             legend: true,
@@ -218,187 +206,116 @@ fn all_ids(spec: &ChartSpec) -> HashSet<String> {
 
 // ── toolbar ─────────────────────────────────────────────────────────────
 
-/// A thin divider between toolbar groups.
-pub fn tool_gap(ui: &mut Ui) {
-    group_gap(ui);
-}
-
-fn group_gap(ui: &mut Ui) {
-    ui.add_space(theme::SPACE_SM);
-    ui.separator();
-    ui.add_space(theme::SPACE_SM);
-}
-
-/// The view half of the plot toolbar: drag mode, zoom, and what the plot
-/// draws.  Every control is an icon button with a tooltip; without a chart
-/// (`spec` is `None`) they are shown disabled so the bar does not jump.  Call
-/// it LAST in its row: it disables the rest of the row's `Ui` when there is no
-/// chart (a nested `add_enabled_ui` would stop the row from wrapping).
-pub fn view_tools(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState) {
-    if spec.is_none() {
-        ui.disable();
-    }
-    if icon_toggle(
-        ui,
-        Icon::Pan,
-        st.drag == DragMode::Pan,
-        "Pan mode: drag to move the plot (a right-button drag zooms a box)",
-    )
-    .clicked()
-    {
-        st.drag = DragMode::Pan;
-    }
-    if icon_toggle(
-        ui,
-        Icon::BoxZoom,
-        st.drag == DragMode::BoxZoom,
-        "Box-zoom mode: drag a rectangle to zoom into it",
-    )
-    .clicked()
-    {
-        st.drag = DragMode::BoxZoom;
-    }
-    if icon_button(ui, Icon::ZoomIn, "Zoom in (x)").clicked() {
-        st.zoom(1.5);
-    }
-    if icon_button(ui, Icon::ZoomOut, "Zoom out (x)").clicked() {
-        st.zoom(1.0 / 1.5);
-    }
-    if icon_button(
-        ui,
-        Icon::Fit,
-        "Reset zoom: back to the full range (or double-click the plot)",
-    )
-    .clicked()
+/// "Fit": back to the full range.  Shown only while the plot is zoomed or
+/// panned (a double-click does the same).
+pub fn fit_button(ui: &mut Ui, st: &mut ChartState) {
+    if st.zoomed
+        && icon_text_button(ui, Icon::Fit, "Fit")
+            .on_hover_text("Fit: back to the full range (or double-click the plot)")
+            .clicked()
     {
         st.reset_nonce += 1;
+        st.zoomed = false;
     }
 }
 
-/// What the plot draws: crosshair, markers, log scale, grid and legend toggles.
-pub fn display_tools(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState) {
-    if spec.is_none() {
-        ui.disable();
-    }
-    if icon_toggle(
-        ui,
-        Icon::Crosshair,
-        st.crosshair,
-        "Crosshair: hover readout of the nearest sample of every series",
-    )
-    .clicked()
-    {
-        st.crosshair = !st.crosshair;
-    }
-    let markers = spec.is_some_and(|s| st.markers_on(s));
-    if icon_toggle(ui, Icon::ChartUp, markers, "Sample markers").clicked() {
-        st.markers = Some(!markers);
-    }
+/// The plot options of the ⋯ menu: log scale, sample markers, grid, legend,
+/// show / hide all, line width and height.
+pub fn options_items(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState) {
+    ui.label(RichText::new("PLOT OPTIONS").small().color(theme::TEXT_3));
     let log_ok = spec.is_some_and(|s| s.groups.iter().any(group_log_ok));
-    let log_on = st.log_y && log_ok;
-    let r = icon_toggle(
-        ui,
-        Icon::Logarithm,
-        log_on,
-        if log_ok {
-            "Log scale (y): for positive quantities"
-        } else {
-            "Log scale (y): needs a quantity that stays positive"
-        },
-    );
-    if r.clicked() && log_ok {
-        st.log_y = !st.log_y;
+    let mut log_on = st.log_y && log_ok;
+    let r = ui
+        .add_enabled(log_ok, egui::Checkbox::new(&mut log_on, "Log scale"))
+        .on_disabled_hover_text("Log scale needs a quantity that stays positive");
+    if r.changed() {
+        st.log_y = log_on;
     }
-    if icon_toggle(ui, Icon::Grid, st.grid, "Grid lines").clicked() {
-        st.grid = !st.grid;
+    if let Some(s) = spec {
+        let mut markers = st.markers_on(s);
+        if ui.checkbox(&mut markers, "Sample markers").changed() {
+            st.markers = Some(markers);
+        }
     }
-    if icon_toggle(ui, Icon::List, st.legend, "Legend: one chip per series").clicked() {
-        st.legend = !st.legend;
+    ui.checkbox(&mut st.grid, "Grid lines");
+    ui.checkbox(&mut st.legend, "Legend");
+    ui.horizontal(|ui| {
+        if ui.button("Show all").clicked() {
+            st.hidden.clear();
+        }
+        if ui.button("Hide all").clicked()
+            && let Some(s) = spec
+        {
+            st.hidden = all_ids(s);
+        }
+    });
+    ui.add(egui::Slider::new(&mut st.line_width, 1.0..=4.0).text("Line width"));
+    let mut auto = st.height.is_none();
+    if ui.checkbox(&mut auto, "Automatic height").changed() {
+        st.height = if auto { None } else { Some(240.0) };
+    }
+    if let Some(h) = &mut st.height {
+        ui.add(egui::Slider::new(h, 120.0..=520.0).text("Height (px)"));
+    }
+    if icon_text_button(ui, Icon::Refresh, "Restore defaults").clicked() {
+        let hidden = std::mem::take(&mut st.hidden);
+        let nonce = st.reset_nonce + 1;
+        *st = ChartState {
+            hidden,
+            reset_nonce: nonce,
+            ..ChartState::default()
+        };
     }
 }
 
-/// The data half of the toolbar: show / hide all, copy,
-/// export and the settings popover.
-pub fn data_tools(
+/// The chart exports of the ⋯ menu: copy CSV, CSV, SVG dark and light.
+pub fn export_items(
     ui: &mut Ui,
     spec: Option<&ChartSpec>,
-    st: &mut ChartState,
+    st: &ChartState,
     provenance: &dyn Fn() -> Vec<String>,
     footer: &dyn Fn() -> String,
     file_stem: &str,
     out: &mut ChartOutcome,
 ) {
-    if spec.is_none() {
-        ui.disable();
-    }
-    if icon_button(ui, Icon::Eye, "Show all").clicked() {
-        st.hidden.clear();
-    }
-    if icon_button(ui, Icon::EyeOff, "Hide all").clicked()
-        && let Some(s) = spec
-    {
-        st.hidden = all_ids(s);
-    }
-    group_gap(ui);
-    if icon_button(
-        ui,
-        Icon::Copy,
-        "Copy CSV: the visible series to the clipboard",
-    )
-    .clicked()
-        && let Some(s) = spec
+    let Some(s) = spec else { return };
+    ui.label(
+        RichText::new("EXPORT THIS VIEW")
+            .small()
+            .color(theme::TEXT_3),
+    );
+    let stem = format!("{}-{}", safe_filename(file_stem), safe_filename(&s.title));
+    if icon_text_button(ui, Icon::Copy, "Copy CSV")
+        .on_hover_text("The visible series to the clipboard")
+        .clicked()
     {
         out.copy = Some(chart_csv(s, &|id| st.hidden.contains(id), &provenance()));
+        ui.close();
     }
-    icon_menu(ui, Icon::Download, "Export chart", false, |ui| {
-        let Some(s) = spec else { return };
-        let stem = format!("{}-{}", safe_filename(file_stem), safe_filename(&s.title));
-        if icon_text_button(ui, Icon::Csv, "CSV")
-            .on_hover_text("The visible series (display units, provenance header)")
-            .clicked()
-        {
-            let text = chart_csv(s, &|id| st.hidden.contains(id), &provenance());
-            out.export = Some((format!("{stem}.csv"), text, "CSV", "csv"));
-            ui.close();
-        }
-        if icon_text_button(ui, Icon::Svg, "SVG")
-            .on_hover_text("An SVG with legend and provenance footer")
-            .clicked()
-        {
-            let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), true);
-            out.export = Some((format!("{stem}.svg"), text, "SVG image", "svg"));
-            ui.close();
-        }
-        if icon_text_button(ui, Icon::Svg, "SVG (light)")
-            .on_hover_text("Light background, for reports")
-            .clicked()
-        {
-            let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), false);
-            out.export = Some((format!("{stem}-light.svg"), text, "SVG image", "svg"));
-            ui.close();
-        }
-    });
-    icon_menu(ui, Icon::Settings, "Plot settings", true, |ui| {
-        ui.set_min_width(220.0);
-        ui.label(RichText::new("PLOT SETTINGS").small().color(theme::TEXT_3));
-        ui.add(egui::Slider::new(&mut st.line_width, 1.0..=4.0).text("Line width"));
-        let mut auto = st.height.is_none();
-        if ui.checkbox(&mut auto, "Automatic height").changed() {
-            st.height = if auto { None } else { Some(240.0) };
-        }
-        if let Some(h) = &mut st.height {
-            ui.add(egui::Slider::new(h, 120.0..=520.0).text("Height (px)"));
-        }
-        if icon_text_button(ui, Icon::Refresh, "Restore defaults").clicked() {
-            let hidden = std::mem::take(&mut st.hidden);
-            let nonce = st.reset_nonce + 1;
-            *st = ChartState {
-                hidden,
-                reset_nonce: nonce,
-                ..ChartState::default()
-            };
-        }
-    });
+    if icon_text_button(ui, Icon::Csv, "CSV")
+        .on_hover_text("The visible series (display units, provenance header)")
+        .clicked()
+    {
+        let text = chart_csv(s, &|id| st.hidden.contains(id), &provenance());
+        out.export = Some((format!("{stem}.csv"), text, "CSV", "csv"));
+        ui.close();
+    }
+    if icon_text_button(ui, Icon::Svg, "SVG")
+        .on_hover_text("An SVG with legend and provenance footer")
+        .clicked()
+    {
+        let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), true);
+        out.export = Some((format!("{stem}.svg"), text, "SVG image", "svg"));
+        ui.close();
+    }
+    if icon_text_button(ui, Icon::Svg, "SVG (light)")
+        .on_hover_text("Light background, for reports")
+        .clicked()
+    {
+        let text = chart_svg(s, &|id| st.hidden.contains(id), &footer(), false);
+        out.export = Some((format!("{stem}-light.svg"), text, "SVG image", "svg"));
+        ui.close();
+    }
 }
 
 // ── legend ──────────────────────────────────────────────────────────────
@@ -551,12 +468,19 @@ pub fn plots(
     id_salt: &str,
     st: &mut ChartState,
     cursor_x: Option<f64>,
+    height_cap: Option<f32>,
     out: &mut ChartOutcome,
 ) {
     let link = Id::new(("chart-link", id_salt, st.reset_nonce));
     let n_groups = spec.groups.len();
     let window_h = ui.ctx().content_rect().height();
-    let height = st.height.unwrap_or(default_plot_height(window_h, n_groups));
+    // In the dock the automatic height fits the stack into the dock.
+    let auto = default_plot_height(window_h, n_groups);
+    let auto = height_cap.map_or(auto, |cap| {
+        let gaps = theme::SPACE_SM * n_groups.saturating_sub(1) as f32;
+        auto.min(((cap - gaps) / n_groups.max(1) as f32).max(90.0))
+    });
+    let height = st.height.unwrap_or(auto);
     let markers = st.markers_on(spec);
     let zoom = st.pending_zoom.take();
     let prev_hover = st.hover_x;
@@ -587,6 +511,9 @@ pub fn plots(
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     let scrubbing = st.scrubbing && cursor_x.is_some();
+    // Gestures: a drag zooms a box, Shift + drag pans, Ctrl + wheel or pinch
+    // zooms, a double-click fits.
+    let shift = ui.input(|i| i.modifiers.shift);
     let mut cursor_screen = Vec::new();
 
     for (gi, g) in spec.groups.iter().enumerate() {
@@ -597,13 +524,9 @@ pub fn plots(
             .height(height)
             .allow_scroll(false)
             .allow_double_click_reset(true)
-            .allow_drag(st.drag == DragMode::Pan && !scrubbing)
-            .allow_boxed_zoom(!scrubbing)
-            .boxed_zoom_pointer_button(if st.drag == DragMode::BoxZoom {
-                PointerButton::Primary
-            } else {
-                PointerButton::Secondary
-            })
+            .allow_drag(shift && !scrubbing)
+            .allow_boxed_zoom(!shift && !scrubbing)
+            .boxed_zoom_pointer_button(PointerButton::Primary)
             .show_x(false)
             .show_y(false)
             .show_grid(Vec2b::new(st.grid, st.grid))
@@ -731,12 +654,20 @@ pub fn plots(
             {
                 hover_now = nearest(&spec.x, p.x).map(|i| spec.x[i]);
             }
-            if plot_ui.response().clicked() {
+            if plot_ui.response().clicked() && !scrubbing {
                 click_x = plot_ui.pointer_coordinate().map(|p| p.x);
             }
         });
         if click_x.is_some() {
             out.clicked_x = click_x;
+        }
+        let zoom_input =
+            resp.response.hovered() && ui.input(|i| (i.zoom_delta() - 1.0).abs() > 1e-4);
+        if (resp.response.dragged() && !scrubbing) || zoom_input {
+            st.zoomed = true;
+        }
+        if resp.response.double_clicked() {
+            st.zoomed = false;
         }
         if let Some(cx) = cursor_x {
             let x = resp

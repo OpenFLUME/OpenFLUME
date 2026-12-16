@@ -163,6 +163,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, pb: &mut Playback) {
         pb.playing = false;
     }
     let mut f = idx as f64;
+    ui.spacing_mut().slider_width = 180.0;
     let r = ui.add(
         egui::Slider::new(&mut f, 0.0..=(n - 1) as f64)
             .integer()
