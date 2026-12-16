@@ -77,9 +77,9 @@ fn retake_user_manual_figures() {
     // Figure 6-1: a conjugate model coloured by temperature.
     let mut h = harness("spacecraft-radiator-panel-ammonia-loop-heat-pipe");
     run(&mut h);
-    h.state_mut()
-        .store
-        .choose_color_by(Some(openflume_app::state::channels::ChannelField::Temperature));
+    h.state_mut().store.choose_color_by(Some(
+        openflume_app::state::channels::ChannelField::Temperature,
+    ));
     shot(&mut h, &dir, "regen-cooling-canvas");
 
     // The Setup tab (Solver) and the Model Text view of the same model.
