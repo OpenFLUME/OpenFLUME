@@ -164,8 +164,10 @@ fn candidates(config: &NetworkConfig, result: &SolveOutput, view: QuantityView) 
         .collect()
 }
 
-/// Storage nodes (largest volume first), then driven boundaries.
-fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
+/// The storage nodes of `config` (tanks, plenums, chambers): the internal
+/// nodes whose volume is at least 10 × the median internal-node volume,
+/// largest first.  The canvas gives their labels the boundaries' priority.
+pub fn storage_nodes(config: &NetworkConfig) -> Vec<String> {
     let internal: Vec<(&str, f64)> = config
         .nodes
         .iter()
@@ -191,6 +193,12 @@ fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
         storage.sort_by(|a, b| b.1.total_cmp(&a.1));
         out.extend(storage.into_iter().map(|(id, _)| id.to_string()));
     }
+    out
+}
+
+/// Storage nodes (largest volume first), then driven boundaries.
+fn anchor_nodes(config: &NetworkConfig, result: &SolveOutput) -> Vec<String> {
+    let mut out = storage_nodes(config);
     // Driven boundaries: a boundary whose pressure or temperature moves.
     for n in config
         .nodes

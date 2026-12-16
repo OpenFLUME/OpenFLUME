@@ -41,6 +41,9 @@ pub struct SceneNode {
     /// Top-left, world.
     pub pos: Pos2,
     pub label: String,
+    /// A boundary, an ambient or a storage node (tank, plenum): its label
+    /// outranks the others when labels collide.
+    pub pinned: bool,
 }
 
 impl SceneNode {
@@ -225,6 +228,7 @@ impl Scene {
         }
 
         if vis.fluid_nodes {
+            let storage = crate::state::default_series::storage_nodes(cfg);
             for n in cfg.nodes.iter().filter(|n| in_scope(&n.group)) {
                 let shape = match n.node_type {
                     NodeKind::Internal => NodeShape::Internal,
@@ -235,6 +239,7 @@ impl Scene {
                     shape,
                     pos: at(&n.id, n.x, n.y),
                     label: label_of(&n.label, &n.id),
+                    pinned: shape == NodeShape::Boundary || storage.contains(&n.id),
                 });
             }
         }
@@ -255,6 +260,7 @@ impl Scene {
                     shape,
                     pos: at(&n.id, n.x, n.y),
                     label: label_of(&n.label, &n.id),
+                    pinned: shape == NodeShape::Ambient,
                 });
             }
         }

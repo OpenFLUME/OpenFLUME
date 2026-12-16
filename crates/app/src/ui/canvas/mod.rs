@@ -19,7 +19,8 @@ use std::collections::{HashMap, HashSet};
 use egui::{CursorIcon, Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, vec2};
 
 pub use overlays::{CanvasRequest, ChooserState, PlaceKind, TypeChip};
-use paint::{Hit, PaintCtx, draw_grid, draw_handles, draw_scene, handle_points};
+use paint::{Hit, LabelScratch, PaintCtx, draw_grid, draw_handles, draw_scene, handle_points};
+pub use paint::{LabelOwner, PlacedLabel};
 use scene::{EdgeKind, Scene};
 pub use view::View;
 use view::p;
@@ -112,6 +113,8 @@ pub struct CanvasState {
     /// Where the view cluster was drawn (layout tests).
     pub cluster_rect: Rect,
     last_focus_nonce: u64,
+    /// The label declutter pass's buffers and what it drew last frame.
+    labels: LabelScratch,
 }
 
 impl Default for CanvasState {
@@ -134,6 +137,7 @@ impl Default for CanvasState {
             rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             cluster_rect: Rect::NOTHING,
             last_focus_nonce: 0,
+            labels: LabelScratch::default(),
         }
     }
 }
@@ -145,6 +149,12 @@ fn tab_key(group: Option<&str>) -> Option<String> {
 impl CanvasState {
     pub fn view_for(&mut self, group: Option<&str>) -> &mut View {
         self.views.entry(tab_key(group)).or_default()
+    }
+
+    /// The names and readouts drawn on the canvas in the last frame, after
+    /// decluttering (layout tests).
+    pub fn drawn_labels(&self) -> &[PlacedLabel] {
+        &self.labels.placed
     }
 }
 
@@ -853,7 +863,7 @@ pub fn show(
                 .or(store.view.pending_conductor_source_id.as_deref()),
             editing_note: st.editing_note.as_deref(),
         };
-        draw_scene(&pc, &scene);
+        draw_scene(&pc, &scene, &mut st.labels);
     }
 
     // Ports: on the node the pointer is near (within PORT_REVEAL of its
