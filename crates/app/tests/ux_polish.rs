@@ -584,3 +584,26 @@ fn opening_the_dock_refits_an_untouched_view() {
     h.run_steps(4);
     assert_eq!(*h.state_mut().canvas_for_tests().view_for(None), before);
 }
+
+// ── extra: a long selected label does not cost the boundaries their names ─
+
+#[test]
+fn boundary_names_move_above_a_long_selected_label() {
+    let mut h = solved("sanity-orifice-hand-calc", 1400.0, 920.0);
+    let b = h.state().store.config().branches[0].id.clone();
+    h.state_mut()
+        .store
+        .set_selection(openflume_app::state::selection::Selection::Branch(b));
+    h.run_steps(4);
+    let placed = labels(&mut h);
+    let ids = scene_node_ids(&h);
+    for (i, id) in ids.iter().enumerate() {
+        assert!(
+            placed
+                .iter()
+                .any(|p| p.owner == LabelOwner::Node(i) && !p.value),
+            "boundary {id} keeps its name beside the selected orifice's long label"
+        );
+    }
+    assert_no_overlap(&placed);
+}

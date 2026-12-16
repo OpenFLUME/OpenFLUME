@@ -95,6 +95,11 @@ pub struct PlacedLabel {
     pub owner: LabelOwner,
     /// A result readout under the name, not the name itself.
     pub value: bool,
+    /// The name took its second spot (above the node); its readout stacks
+    /// on that side too.
+    flipped: bool,
+    /// Drawn for the selection or the pointer, whatever it covers.
+    forced: bool,
 }
 
 /// A label asking to be drawn.  `rank` orders the declutter pass: lower
@@ -107,6 +112,9 @@ struct LabelCand {
     forced: bool,
     pos: Pos2,
     align: Align2,
+    /// A second spot for a boundary's, ambient's or storage node's name
+    /// whose first one a forced label took: above the node.
+    alt: Option<(Pos2, Align2)>,
     size: f32,
     color: Color32,
     opacity: f32,
@@ -120,8 +128,10 @@ struct LabelCand {
 /// boundary, ambient and storage-node names, other node names, branch names,
 /// then the readouts in the same order; conductor names and readouts come
 /// last (a wall's temperature says more than the name of its convection
-/// link).  A readout is drawn only under a name that was drawn.  Ties keep
-/// scene (outline) order, so the same view always shows the same labels.
+/// link).  A boundary, ambient or storage-node name pushed out by a
+/// selected or hovered label tries the spot above its node; a readout is
+/// drawn only stacked on its own drawn name.  Ties keep scene (outline) order, so the same view always
+/// shows the same labels.
 #[derive(Debug, Default)]
 pub struct LabelScratch {
     cands: Vec<LabelCand>,
@@ -232,7 +242,7 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
         let name = placed
             .iter()
             .find(|p| p.owner == l.owner && !p.value)
-            .map(|p| p.rect);
+            .map(|p| (p.rect, p.flipped));
         if l.value && name.is_none() {
             continue;
         }
@@ -246,8 +256,19 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
             c.painter
                 .layout_no_wrap(text.into_owned(), FontId::proportional(l.size), l.color);
         let size = galley.size();
-        let rect = match name {
-            Some(n) if l.value => {
+        let blockers = |rect: Rect| {
+            let probe = rect.expand2(vec2(LABEL_GAP / 2.0, 0.0));
+            placed
+                .iter()
+                .filter(move |p| overlaps(p.rect.expand2(vec2(LABEL_GAP / 2.0, 0.0)), probe))
+        };
+        let fits = |rect: Rect| {
+            c.rect.intersects(rect)
+                && blockers(rect).next().is_none()
+                && !glyphs.iter().any(|g| overlaps(*g, rect))
+        };
+        let (rect, flipped) = match name {
+            Some((n, flipped)) if l.value => {
                 let x = if l.align.x() == egui::Align::Min {
                     n.left()
                 } else if l.align.x() == egui::Align::Max {
@@ -255,34 +276,46 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 } else {
                     n.center().x - size.x / 2.0
                 };
-                let y = if l.pos.y + 0.5 >= n.center().y {
-                    n.bottom()
+                let below = if flipped {
+                    l.pos.y + 0.5 < n.center().y
                 } else {
-                    n.top() - size.y
+                    l.pos.y + 0.5 >= n.center().y
                 };
-                Rect::from_min_size(Pos2::new(x, y), size)
+                let y = if below { n.bottom() } else { n.top() - size.y };
+                let rect = Rect::from_min_size(Pos2::new(x, y), size);
+                if !l.forced && !fits(rect) {
+                    continue;
+                }
+                (rect, flipped)
             }
-            _ => l.align.anchor_size(l.pos, size),
+            _ => {
+                let first = l.align.anchor_size(l.pos, size);
+                // The second spot is only for a name that a selected or
+                // hovered label pushed out: a dense view stays one row per
+                // kind rather than interleaving names above and below.
+                let pushed_out = || {
+                    !glyphs.iter().any(|g| overlaps(*g, first)) && blockers(first).all(|p| p.forced)
+                };
+                if l.forced || fits(first) {
+                    (first, false)
+                } else if let Some((at, align)) = l.alt
+                    && pushed_out()
+                    && fits(align.anchor_size(at, size))
+                {
+                    (align.anchor_size(at, size), true)
+                } else {
+                    continue;
+                }
+            }
         };
-        if !l.forced {
-            if !c.rect.intersects(rect) {
-                continue;
-            }
-            let probe = rect.expand2(vec2(LABEL_GAP / 2.0, 0.0));
-            if placed
-                .iter()
-                .any(|p| overlaps(p.rect.expand2(vec2(LABEL_GAP / 2.0, 0.0)), probe))
-                || glyphs.iter().any(|g| overlaps(*g, rect))
-            {
-                continue;
-            }
-        }
         let painter = faded_painter(c.painter, l.opacity);
         painter.galley(rect.min, galley, l.color);
         placed.push(PlacedLabel {
             rect,
             owner: l.owner,
             value: l.value,
+            flipped,
+            forced: l.forced,
         });
     }
 }
@@ -332,6 +365,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                     class: u8,
                     pos: Pos2,
                     align: Align2,
+                    alt: Option<(Pos2, Align2)>,
                     size: f32,
                     color: Color32,
                     opacity: f32| {
@@ -348,6 +382,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
             forced,
             pos,
             align,
+            alt,
             size,
             color,
             opacity,
@@ -435,6 +470,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         3,
                         at,
                         align,
+                        None,
                         10.5,
                         color,
                         opacity,
@@ -447,6 +483,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         6,
                         at,
                         align,
+                        None,
                         10.0,
                         theme::TEXT_3,
                         opacity,
@@ -470,6 +507,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         7,
                         at,
                         align,
+                        None,
                         10.0,
                         theme::TEXT_3,
                         opacity,
@@ -482,6 +520,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         8,
                         at,
                         align,
+                        None,
                         10.0,
                         theme::TEXT_3,
                         opacity,
@@ -554,6 +593,11 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                     0.0,
                     n.size() * zoom / 2.0 + if ports { PORT_CLEARANCE } else { 3.0 },
                 );
+            let above = ctr
+                - vec2(
+                    0.0,
+                    n.size() * zoom / 2.0 + if ports { PORT_CLEARANCE } else { 3.0 },
+                );
             let (name_class, value_class) = if n.pinned { (1, 4) } else { (2, 5) };
             push(
                 LabelOwner::Node(ni),
@@ -562,6 +606,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 name_class,
                 below,
                 Align2::CENTER_TOP,
+                n.pinned.then_some((above, Align2::CENTER_BOTTOM)),
                 11.0,
                 if selected {
                     theme::SELECT
@@ -578,6 +623,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                     value_class,
                     below + vec2(0.0, 13.0),
                     Align2::CENTER_TOP,
+                    None,
                     11.0,
                     theme::TEXT_3,
                     opacity,
@@ -607,6 +653,10 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
             1,
             ctr + vec2(0.0, size * zoom / 2.0 + 3.0),
             Align2::CENTER_TOP,
+            Some((
+                ctr - vec2(0.0, size * zoom / 2.0 + 3.0),
+                Align2::CENTER_BOTTOM,
+            )),
             11.0,
             theme::NODE_GHOST,
             1.0,
