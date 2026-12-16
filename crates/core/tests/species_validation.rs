@@ -170,3 +170,50 @@ fn rejects_non_positive_molecular_weight() {
         "molecularWeights must be positive"
     ));
 }
+
+/// A roster with ragged arrays (a hand-edited file) is reported as typed,
+/// `species`-attributed issues naming the array, and never reaches the
+/// mixture model as an out-of-bounds index: the steady solve returns an
+/// error instead of panicking.
+#[test]
+fn ragged_species_arrays_are_typed_issues_and_never_panic() {
+    use openflume_core::validate::IssueField;
+    use openflume_core::validate::species::species_shape_issues;
+    let config = make_config(&[(
+        "species",
+        json!({ "names": ["N2", "O2"], "molecularWeights": [0.028], "cp": [1040], "viscosity": [1.8e-5, 2e-5, 3e-5] }),
+    )]);
+    let decoded = decode_network_config(&config).unwrap();
+    let issues = species_shape_issues(decoded.species.as_ref().unwrap());
+    let text: Vec<String> = issues.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        text,
+        [
+            "species.names and species.molecularWeights must have the same length",
+            "species.cp must have the same length as species.names",
+            "species.viscosity must have the same length as species.names",
+        ]
+    );
+    assert!(
+        issues
+            .iter()
+            .all(|i| i.field() == Some(IssueField::Species))
+    );
+    for t in &text {
+        assert!(any_contains(&validate(&config), t), "{t}");
+    }
+    // only cp ragged (names and molecular weights agree): the mixture
+    // constructor rejects it, so the solver errors instead of indexing
+    let config = make_config(&[(
+        "species",
+        json!({ "names": ["N2", "O2"], "molecularWeights": [0.028, 0.032], "cp": [1040] }),
+    )]);
+    let decoded = decode_network_config(&config).unwrap();
+    let err = openflume_core::solver::solve_steady(&decoded, Default::default())
+        .expect_err("a ragged cp column is an error");
+    assert!(
+        err.to_string()
+            .contains("cp must have the same length as names"),
+        "{err}"
+    );
+}

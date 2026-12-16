@@ -51,6 +51,11 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     if let Some(why) = blocked {
         widgets::error_line(ui, why);
     }
+    // The roster comes from the file: report ragged arrays instead of
+    // assuming every array is as long as `names`.
+    for issue in openflume_core::validate::species::species_shape_issues(&sp) {
+        widgets::error_line(ui, &issue.to_string());
+    }
 
     ui.label(RichText::new("Species roster").small().color(theme::TEXT_2));
     let mut remove = None;
@@ -64,8 +69,11 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
             for (i, name) in sp.names.iter().enumerate() {
                 if let Some(n) = text_commit(ui, Id::new(("sp-name", i)), name, 90.0, "") {
                     let mut next = sp.clone();
-                    next.names[i] = n.trim().to_string();
-                    if !next.names[i].is_empty() {
+                    let n = n.trim().to_string();
+                    if let Some(slot) = next.names.get_mut(i)
+                        && !n.is_empty()
+                    {
+                        *slot = n;
                         store.update_species(Some(next));
                     }
                 }
@@ -75,8 +83,10 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     sp.molecular_weights.get(i).copied(),
                 ) {
                     let mut next = sp.clone();
-                    next.molecular_weights[i] = v;
-                    store.update_species(Some(next));
+                    if let Some(slot) = next.molecular_weights.get_mut(i) {
+                        *slot = v;
+                        store.update_species(Some(next));
+                    }
                 }
                 if icon_button_small(ui, Icon::Delete, &format!("Remove {name}")).clicked() {
                     remove = Some(i);
@@ -87,7 +97,9 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     if let Some(i) = remove {
         let mut next = sp.clone();
         next.names.remove(i);
-        next.molecular_weights.remove(i);
+        if i < next.molecular_weights.len() {
+            next.molecular_weights.remove(i);
+        }
         for col in [
             &mut next.cp,
             &mut next.formation_enthalpy,
@@ -159,8 +171,8 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                             1 => &mut next.formation_enthalpy,
                             _ => &mut next.viscosity,
                         };
-                        if let Some(s) = slot {
-                            s[i] = x;
+                        if let Some(cell) = slot.as_mut().and_then(|s| s.get_mut(i)) {
+                            *cell = x;
                         }
                         store.update_species(Some(next));
                     }
@@ -200,11 +212,11 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     plain_number(ui, Id::new(("rx", ri, key)), label, Some(cur), "")
                 {
                     let mut next = sp.clone();
-                    if let Some(rs) = next.reactions.as_mut() {
+                    if let Some(rx) = next.reactions.as_mut().and_then(|rs| rs.get_mut(ri)) {
                         match key {
-                            "A" => rs[ri].a = v,
-                            "b" => rs[ri].b = v,
-                            _ => rs[ri].ea = v,
+                            "A" => rx.a = v,
+                            "b" => rx.b = v,
+                            _ => rx.ea = v,
                         }
                     }
                     store.update_species(Some(next));
@@ -218,8 +230,8 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                 "",
             ) {
                 let mut next = sp.clone();
-                if let Some(rs) = next.reactions.as_mut() {
-                    rs[ri].heat_of_reaction = v;
+                if let Some(rx) = next.reactions.as_mut().and_then(|rs| rs.get_mut(ri)) {
+                    rx.heat_of_reaction = v;
                 }
                 store.update_species(Some(next));
             }
@@ -238,11 +250,12 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                             plain_number(ui, Id::new(("rx-st", ri, side, name)), name, cur, "0")
                         {
                             let mut next = sp.clone();
-                            if let Some(rs) = next.reactions.as_mut() {
+                            if let Some(rx) = next.reactions.as_mut().and_then(|rs| rs.get_mut(ri))
+                            {
                                 let m = if side == "Reactants" {
-                                    &mut rs[ri].reactants
+                                    &mut rx.reactants
                                 } else {
-                                    &mut rs[ri].products
+                                    &mut rx.products
                                 };
                                 match v.filter(|x| *x > 0.0) {
                                     Some(x) => {

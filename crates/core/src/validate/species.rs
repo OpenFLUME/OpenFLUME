@@ -7,7 +7,42 @@ use indexmap::IndexSet;
 use super::issue::{IssueField, IssueList, ValidationIssue};
 use crate::fluid_assignment::network_has_named_fluid_assignment;
 use crate::js_compat::js_number_to_string;
-use crate::schema::{FluidModelKind, ResolvedNetworkConfig};
+use crate::schema::{FluidModelKind, ResolvedNetworkConfig, SpeciesConfig};
+
+/// The array-shape problems of a species roster: every per-species array
+/// must be non-empty and as long as `species.names`.  Attributed to the
+/// `species` field, and safe to call on an unvalidated (decoded but
+/// untrusted) roster: editors call it before indexing the arrays.
+#[must_use]
+pub fn species_shape_issues(s: &SpeciesConfig) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = Vec::new();
+    let field = IssueField::Species;
+    if s.names.is_empty() {
+        errors.push_field(field, "species.names must be a non-empty array");
+    }
+    if s.molecular_weights.is_empty() {
+        errors.push_field(field, "species.molecularWeights must be a non-empty array");
+    }
+    if s.names.len() != s.molecular_weights.len() {
+        errors.push_field(
+            field,
+            "species.names and species.molecularWeights must have the same length",
+        );
+    }
+    for (key, col) in [
+        ("cp", &s.cp),
+        ("formationEnthalpy", &s.formation_enthalpy),
+        ("viscosity", &s.viscosity),
+    ] {
+        if col.as_ref().is_some_and(|v| v.len() != s.names.len()) {
+            errors.push_field(
+                field,
+                format!("species.{key} must have the same length as species.names"),
+            );
+        }
+    }
+    errors
+}
 
 pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
     let mut errors: Vec<ValidationIssue> = Vec::new();
@@ -15,35 +50,7 @@ pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> 
         return errors;
     };
 
-    if s.names.is_empty() {
-        errors.push_other("species.names must be a non-empty array".to_string());
-    }
-    if s.molecular_weights.is_empty() {
-        errors.push_other("species.molecularWeights must be a non-empty array".to_string());
-    }
-    if s.names.len() != s.molecular_weights.len() {
-        errors.push_other(
-            "species.names and species.molecularWeights must have the same length".to_string(),
-        );
-    }
-    if s.cp.as_ref().is_some_and(|v| v.len() != s.names.len()) {
-        errors.push_other("species.cp must have the same length as species.names".to_string());
-    }
-    if s.formation_enthalpy
-        .as_ref()
-        .is_some_and(|v| v.len() != s.names.len())
-    {
-        errors.push_other(
-            "species.formationEnthalpy must have the same length as species.names".to_string(),
-        );
-    }
-    if s.viscosity
-        .as_ref()
-        .is_some_and(|v| v.len() != s.names.len())
-    {
-        errors
-            .push_other("species.viscosity must have the same length as species.names".to_string());
-    }
+    errors.extend(species_shape_issues(s));
     if s.molecular_weights.iter().any(|mw| *mw <= 0.0) {
         errors.push_other("species.molecularWeights must be positive".to_string());
     }
