@@ -1,7 +1,7 @@
 //! Adaptive time stepping by step-doubling error control.
 
 use super::{
-    Run, TransientOptions, TransientProgress, advance_stateful_components,
+    Run, RunStatus, TransientOptions, TransientProgress, advance_stateful_components,
     apply_boundary_conditions, collect_schedule_breakpoints, info, info_iter, recorder,
     restore_stateful_components, snapshot_stateful_components, stateful_component_state,
 };
@@ -258,11 +258,11 @@ pub(super) fn run_adaptive(
             time: 0.0,
             end_time,
             dt: Some(ar.current_dt),
-            partial: ar.run.partial(0, true, false),
+            partial: ar.run.partial(0, RunStatus::running(true)),
         });
     }
     if ar.run.fire_logic_init()? {
-        let mut p = ar.run.partial(0, true, false);
+        let mut p = ar.run.partial(0, RunStatus::running(true));
         ar.stats.apply(&mut p);
         return Ok(ar.run.with_runtime_fields(p));
     }
@@ -332,9 +332,10 @@ pub(super) fn run_adaptive(
                 time: t,
                 end_time,
                 dt: Some(dt),
-                partial: ar
-                    .run
-                    .partial(ar.stats.accepted as usize, ar.all_converged, false),
+                partial: ar.run.partial(
+                    ar.stats.accepted as usize,
+                    RunStatus::running(ar.all_converged),
+                ),
             });
         }
     }
@@ -361,9 +362,13 @@ impl AdaptiveRun {
         solve_end: LogicEventInfo,
     ) -> SolverResult<TransientResult> {
         self.run.fire(HookEvent::SolveEnd, None, solve_end)?;
-        let mut p = self
-            .run
-            .partial(self.stats.accepted as usize, self.all_converged, aborted);
+        let mut p = self.run.partial(
+            self.stats.accepted as usize,
+            RunStatus {
+                all_converged: self.all_converged,
+                aborted,
+            },
+        );
         self.stats.apply(&mut p);
         Ok(self.run.with_runtime_fields(p))
     }
@@ -384,7 +389,7 @@ impl AdaptiveRun {
         if res.hit_outer_cap {
             self.stats.outer_cap_steps += 1;
         }
-        Ok(res.converged.then_some((s, res)))
+        Ok(res.converged().then_some((s, res)))
     }
 
     /// Roll back the speculative `stepStart` register writes and fire

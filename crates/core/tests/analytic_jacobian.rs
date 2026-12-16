@@ -621,7 +621,7 @@ mod settings_jacobian_fd_escape_hatch {
             o.jacobian = Some(jacobian);
             let res = solve_state_step(&mut ctx, &mut state, &mut o).unwrap();
             assert!(
-                res.converged,
+                res.converged(),
                 "jacobian={jacobian:?} did not converge the smooth step"
             );
             let i = ctx.node_index["f1"];

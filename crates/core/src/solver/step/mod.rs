@@ -21,7 +21,7 @@
 //! | `certification` | the dimensionless certifying residual norm |
 //! | `limit_cycle` | exact limit-cycle short-circuit of the outer loop |
 //! | `thresholds` | every calibrated threshold, with its rationale |
-//! | `options` | [`SolveStepOptions`], [`SolveStepResult`], [`CancelToken`] |
+//! | `options` | [`SolveStepOptions`], [`SolveStepResult`], [`StepOutcome`], [`CancelToken`] |
 //!
 //! The residual R(x) and its Jacobians live in `solver::kernel`; this module
 //! only drives them.
@@ -195,14 +195,17 @@
 //! | `ResidualStagnated`, `StateStalled`, `LimitCycle`, `OuterCapReached` | see above; the last when `max_outer` (default [`MAX_OUTER_DEFAULT`], `settings.maxOuterIterations` in transients) iterations ran | false, except that a transient re-judges the best outer iterate against the `tol`×1e3 bar | the best outer iterate (smallest certifying residual) |
 //! | `Aborted` | `should_abort` or the cancel token | false (`aborted = true`) | as it was |
 //!
-//! `converged` is withdrawn when the reaction sub-step failed
+//! The result's `outcome` ([`StepOutcome`]: `Converged`, `NotConverged`,
+//! `Aborted`; read as `converged()` / `aborted()`) is downgraded from
+//! `Converged` to `NotConverged` when the reaction sub-step failed
 //! (`chemistry_failed`) or when the last-resort property tier fired during the
 //! attempt (`property_fallbacks`).  `SolveStepResult::residual` is the raw norm
 //! of the reported outer iterate, `residual_scaled` the certifying norm;
 //! `iterations` is the iteration index of the last inner solve that stopped on
 //! tolerance, `newton_iterations` the Jacobian evaluations summed over the
 //! attempt, `outer_iterations` the outer iterations run, `hit_outer_cap` whether
-//! the cap was exhausted.  A steady solve also reports the energy closure of the
+//! the cap was exhausted (a separate statistic: a converged result can carry
+//! it).  A steady solve also reports the energy closure of the
 //! returned state, and, with PTC, the final Δτ and the number of shrinks.
 //!
 //! # The retry cascade
@@ -234,7 +237,7 @@ mod retry_cascade;
 mod species;
 mod thresholds;
 
-pub use options::{CancelToken, SolveStepOptions, SolveStepResult, StepProgress};
+pub use options::{CancelToken, SolveStepOptions, SolveStepResult, StepOutcome, StepProgress};
 pub use retry_cascade::solve_state_step;
 pub use species::set_force_chemistry_failure;
 pub use thresholds::MAX_OUTER_DEFAULT;

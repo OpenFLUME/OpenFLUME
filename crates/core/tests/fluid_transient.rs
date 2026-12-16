@@ -106,7 +106,7 @@ fn run_fixed_transient(config: &NetworkConfig, initial_mdots: Option<&[f64]>) ->
         o.t = Some(t);
         o.prev_state = Some(&prev);
         let res = solve_state_step(&mut ctx, &mut state, &mut o).unwrap();
-        if !res.converged {
+        if !res.converged() {
             run.converged = false;
         }
         run.times.push(t);

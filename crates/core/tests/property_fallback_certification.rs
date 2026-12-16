@@ -64,7 +64,7 @@ fn step(transient: bool, fabricate_first_evaluation: bool) -> SolveStepResult {
 #[test]
 fn control_the_step_certifies_when_every_property_evaluation_is_real() {
     let res = step(false, false);
-    assert!(res.converged);
+    assert!(res.converged());
     assert_eq!(res.property_fallbacks, 0);
 }
 
@@ -74,7 +74,7 @@ fn withdraws_a_steady_solves_certification_after_one_fabricated_evaluation() {
     // result: the Newton converges from the bad point, the flag says no.
     let res = step(false, true);
     assert!(!fabricate_next_last_resort_pending(), "the tier did fire");
-    assert!(!res.converged);
+    assert!(!res.converged());
     assert_eq!(res.property_fallbacks, 1);
 }
 
@@ -86,6 +86,6 @@ fn makes_a_transient_retry_cascade_discard_the_tainted_tier_and_re_solve() {
     // evaluation never reaches the accepted state.
     let res = step(true, true);
     assert!(!fabricate_next_last_resort_pending());
-    assert!(res.converged);
+    assert!(res.converged());
     assert_eq!(res.property_fallbacks, 0);
 }

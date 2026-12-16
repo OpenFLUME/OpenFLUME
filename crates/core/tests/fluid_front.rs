@@ -1148,7 +1148,7 @@ mod network {
             o.prev_state = Some(&prev);
             solve_state_step(ctx, s, &mut o).unwrap()
         };
-        assert!(step(&mut ctx, &mut st).converged);
+        assert!(step(&mut ctx, &mut st).converged());
         assert_eq!(a_of(&ctx), frozen);
         // A discarded trial from a fresh clone likewise cannot touch it.
         let mut trial = prev.clone();

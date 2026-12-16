@@ -39,7 +39,7 @@ use crate::solver::step_controls::{StepControls, transient_step_controls};
 use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
 use crate::solver::{update_conductor_latches, update_fluid_front_states};
 
-pub use recorder::{Accumulators, HistoryRecorders, gas_volume};
+pub use recorder::{Accumulators, HistoryRecorders, RunStatus, gas_volume};
 pub use setup::{
     advance_stateful_components, apply_boundary_conditions, collect_schedule_breakpoints,
     restore_stateful_components, snapshot_stateful_components, stateful_component_state,
@@ -197,13 +197,8 @@ impl Run {
         })
     }
 
-    pub(super) fn partial(
-        &self,
-        step_index: usize,
-        converged: bool,
-        aborted: bool,
-    ) -> TransientResult {
-        recorder::build_partial(&self.acc, &self.history, step_index, converged, aborted)
+    pub(super) fn partial(&self, step_index: usize, status: RunStatus) -> TransientResult {
+        recorder::build_partial(&self.acc, &self.history, step_index, status)
     }
 
     pub(super) fn with_runtime_fields(&self, mut r: TransientResult) -> TransientResult {
