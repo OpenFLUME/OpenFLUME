@@ -568,7 +568,15 @@ fn rail(
                 {
                     store.set_show_labels(!labels);
                 }
-                ui.menu_button(RichText::new(Icon::Sliders.with("View")).size(11.5), |ui| {
+                // A check list: toggling a box keeps it open; a click outside
+                // or Escape closes it (§2.1).
+                let keep_open = egui::containers::menu::MenuConfig::new()
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                egui::containers::menu::MenuButton::new(
+                    RichText::new(Icon::Sliders.with("View")).size(11.5),
+                )
+                .config(keep_open)
+                .ui(ui, |ui| {
                     let mut v = store.prefs.canvas_visibility;
                     ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
                     ui.checkbox(&mut v.fluid_nodes, "Fluid nodes");

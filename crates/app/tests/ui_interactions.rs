@@ -428,3 +428,34 @@ fn renaming_a_variant_keeps_the_picker_open_and_is_not_resumed_after_closing() {
     assert!(!h.ctx.wants_keyboard_input(), "no rename resumed on reopen");
     assert!(h.query_by_label_contains("Hot day").is_some());
 }
+
+#[test]
+fn the_canvas_view_options_stay_open_while_toggling_and_close_outside() {
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(3);
+    h.get_by_label_contains("View").click();
+    h.run_steps(3);
+    h.get_by_label("Fluid nodes").click();
+    h.run_steps(3);
+    assert!(!h.state().store.prefs.canvas_visibility.fluid_nodes);
+    assert!(
+        h.query_by_label("Thermal nodes").is_some(),
+        "the check list stays open after a toggle"
+    );
+    h.get_by_label("Thermal nodes").click();
+    h.run_steps(3);
+    assert!(!h.state().store.prefs.canvas_visibility.thermal_nodes);
+    click_at(&mut h, pos2(900.0, 650.0));
+    assert!(
+        h.query_by_label("Thermal nodes").is_none(),
+        "closed by a click outside"
+    );
+    h.get_by_label_contains("View").click();
+    h.run_steps(3);
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(
+        h.query_by_label("Thermal nodes").is_none(),
+        "closed by Escape"
+    );
+}
