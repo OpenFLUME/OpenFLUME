@@ -196,3 +196,28 @@ fn the_view_options_are_eye_toggles_that_hide_and_show() {
     assert!(h.state().store.prefs.canvas_visibility.radiation);
     h.get_by_label("Hide radiation ties");
 }
+
+// ── 3. the global-map icon ──────────────────────────────────────────────
+
+#[test]
+fn the_global_map_toggle_has_a_map_icon_distinct_from_the_grid() {
+    use openflume_app::ui::icons::Icon;
+    assert_eq!(Icon::Map.glyph(), egui_phosphor::regular::MAP_TRIFOLD);
+    assert_ne!(Icon::Map.glyph(), Icon::Grid.glyph());
+    let mut h = ready("tank-blowdown");
+    let map_rect = h.get_by_label("Global map").rect();
+    let grid_rect = h.get_by_label("Grid").rect();
+    assert_ne!(map_rect, grid_rect, "two controls");
+    let (grid, open) = (
+        h.state().store.prefs.show_grid,
+        h.state().store.prefs.global_map_open,
+    );
+    h.get_by_label("Global map").click();
+    h.run_steps(3);
+    assert_eq!(h.state().store.prefs.global_map_open, !open);
+    assert_eq!(
+        h.state().store.prefs.show_grid,
+        grid,
+        "the grid is untouched"
+    );
+}

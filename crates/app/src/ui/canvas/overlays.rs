@@ -961,7 +961,7 @@ fn view_cluster(
                     let map = store.prefs.global_map_open;
                     if icon_toggle(
                         ui,
-                        Icon::Grid,
+                        Icon::Map,
                         map,
                         "Global map: an overview of the whole network",
                     )

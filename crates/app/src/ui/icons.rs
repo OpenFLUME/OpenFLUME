@@ -101,6 +101,7 @@ icons! {
     Sidebar => SIDEBAR_SIMPLE,
     Cube => CUBE,
     Grid => GRID_FOUR,
+    Map => MAP_TRIFOLD,
     Palette => PALETTE,
     // charts
     Chart => CHART_LINE,
