@@ -482,3 +482,33 @@ fn the_dock_time_label_clears_the_header_buttons_beside_the_inspector() {
         );
     }
 }
+
+// ── extra: a selected node's name clears its bottom port ───────────────
+
+#[test]
+fn a_selected_nodes_name_sits_below_its_ports() {
+    let mut h = solved("tank-blowdown", 1440.0, 900.0);
+    h.state_mut()
+        .store
+        .set_selection(openflume_app::state::selection::Selection::Node(
+            "tank".into(),
+        ));
+    h.run_steps(4);
+    let ids = scene_node_ids(&h);
+    let i = ids.iter().position(|id| id == "tank").unwrap();
+    let ctr = node_screen(&mut h, "tank");
+    let zoom = h.state_mut().canvas_for_tests().view_for(None).zoom;
+    let half = openflume_app::state::canvas_geometry::FLUID_INTERNAL_SIZE as f32 * zoom / 2.0;
+    // the bottom port: 9 px out from the outline, 5 px radius when active
+    let port =
+        egui::Rect::from_center_size(ctr + egui::vec2(0.0, half + 9.0), egui::vec2(10.0, 10.0));
+    let name = labels(&mut h)
+        .into_iter()
+        .find(|l| l.owner == LabelOwner::Node(i) && !l.value)
+        .expect("the selected node's name is drawn");
+    assert!(
+        !name.rect.intersects(port),
+        "the name {:?} clears the bottom port {port:?}",
+        name.rect
+    );
+}

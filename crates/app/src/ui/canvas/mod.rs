@@ -809,6 +809,24 @@ pub fn show(
         }
     }
 
+    // Ports: on the node the pointer is near (within PORT_REVEAL of its
+    // outline), on the selected node, and on the source of a port drag.
+    let mut port_nodes: Vec<String> = Vec::new();
+    if let Some(Drag::Connect { from, .. }) = &st.drag {
+        port_nodes.push(from.clone());
+    } else if !any_tool && !space && !matches!(st.drag, Some(Drag::Move { moved: true, .. })) {
+        if response.hovered()
+            && let Some(cur) = pointer
+            && let Some(n) = nearest_node(&scene, view, rect, cur, PORT_REVEAL + 9.0)
+        {
+            port_nodes.push(n);
+        }
+        if let Selection::Node(id) | Selection::SolidNode(id) = store.selection()
+            && !port_nodes.contains(id)
+        {
+            port_nodes.push(id.clone());
+        }
+    }
     // ── painting ────────────────────────────────────────────────────────
     draw_grid(&painter, rect, view);
     let eligible: Option<HashSet<String>> = overlays::eligible_targets(store, &scene);
@@ -865,28 +883,11 @@ pub fn show(
                 .as_deref()
                 .or(store.view.pending_conductor_source_id.as_deref()),
             editing_note: st.editing_note.as_deref(),
+            ports: &port_nodes,
         };
         draw_scene(&pc, &scene, &mut st.labels);
     }
 
-    // Ports: on the node the pointer is near (within PORT_REVEAL of its
-    // outline), on the selected node, and on the source of a port drag.
-    let mut port_nodes: Vec<String> = Vec::new();
-    if let Some(Drag::Connect { from, .. }) = &st.drag {
-        port_nodes.push(from.clone());
-    } else if !any_tool && !space && !matches!(st.drag, Some(Drag::Move { moved: true, .. })) {
-        if response.hovered()
-            && let Some(cur) = pointer
-            && let Some(n) = nearest_node(&scene, view, rect, cur, PORT_REVEAL + 9.0)
-        {
-            port_nodes.push(n);
-        }
-        if let Selection::Node(id) | Selection::SolidNode(id) = store.selection()
-            && !port_nodes.contains(id)
-        {
-            port_nodes.push(id.clone());
-        }
-    }
     for id in &port_nodes {
         if let Some(n) = scene.nodes.iter().find(|n| &n.id == id) {
             let c = view.to_screen(rect.min, n.center());

@@ -53,6 +53,8 @@ pub struct PaintCtx<'a> {
     pub colors: Option<&'a ColorData>,
     /// Result readouts shown under element names (`None` while editing).
     pub readouts: Option<&'a Readouts>,
+    /// Nodes drawing their connect ports this frame.
+    pub ports: &'a [String],
 }
 
 impl PaintCtx<'_> {
@@ -127,6 +129,10 @@ pub struct LabelScratch {
     glyphs: Vec<Rect>,
     pub placed: Vec<PlacedLabel>,
 }
+
+/// How far below a node's outline its name sits while the node shows its
+/// ports: clear of the bottom port (drawn 9 px out, up to 5 px in radius).
+const PORT_CLEARANCE: f32 = 15.0;
 
 /// Horizontal breathing room between two labels (screen px).
 const LABEL_GAP: f32 = 4.0;
@@ -540,7 +546,14 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
         );
         let forced = c.show_labels && (selected || hovered);
         if forced || shows_node_name(tier, c.show_labels, selected, hovered, pinned, false) {
-            let below = ctr + vec2(0.0, n.size() * zoom / 2.0 + 3.0);
+            // A node showing its connect ports drops its name below the
+            // bottom port.
+            let ports = c.ports.contains(&n.id);
+            let below = ctr
+                + vec2(
+                    0.0,
+                    n.size() * zoom / 2.0 + if ports { PORT_CLEARANCE } else { 3.0 },
+                );
             let (name_class, value_class) = if n.pinned { (1, 4) } else { (2, 5) };
             push(
                 LabelOwner::Node(ni),
