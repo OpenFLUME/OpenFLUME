@@ -220,6 +220,21 @@ pub fn section_header(ui: &mut Ui, title: &str) {
     ui.add_space(SPACE_SM);
 }
 
+/// Fallback faces, in order, for characters the primary face, the icon font
+/// and egui's bundled faces lack (`ṁ`, `ˣ`, …).  They come last in both the
+/// proportional and the monospace chain, so they never replace a glyph the
+/// primary face has; switching the primary face (or adding a script) is a
+/// matter of this list.  `tests/glyph_coverage.rs` fails when any character
+/// the UI shows has no glyph in the chain.
+///
+/// `noto-sans-fallback`: Noto Sans Light (SIL OFL 1.1,
+/// `assets/fonts/LICENSE-noto-sans.txt`), subset to whole Unicode blocks by
+/// `assets/fonts/subset-fallback.py` (~60 KiB).
+pub const FALLBACK_FONTS: &[(&str, &[u8])] = &[(
+    "noto-sans-fallback",
+    include_bytes!("../../assets/fonts/noto-sans-fallback.ttf"),
+)];
+
 /// Install the studio dark style and font fallbacks.
 ///
 /// egui's bundled proportional fonts lack the arrows and geometric shapes the UI
@@ -236,6 +251,17 @@ pub fn apply(ctx: &egui::Context) {
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
         family.insert(1, super::icons::FONT_NAME.to_owned());
         family.push("Hack".to_owned());
+    }
+    for (name, bytes) in FALLBACK_FONTS {
+        fonts.font_data.insert(
+            (*name).to_owned(),
+            std::sync::Arc::new(egui::FontData::from_static(bytes)),
+        );
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            if let Some(chain) = fonts.families.get_mut(&family) {
+                chain.push((*name).to_owned());
+            }
+        }
     }
     ctx.set_fonts(fonts);
     let mut style = (*ctx.style()).clone();
