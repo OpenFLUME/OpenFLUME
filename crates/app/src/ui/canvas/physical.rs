@@ -125,7 +125,7 @@ pub fn controls(ui: &mut Ui, rect: Rect, camera: Camera3D) -> Option<ViewPreset>
     Area::new(Id::new("canvas-3d-controls"))
         .order(Order::Foreground)
         .pivot(Align2::LEFT_BOTTOM)
-        .fixed_pos(rect.left_bottom() + vec2(10.0, -10.0))
+        .fixed_pos(rect.left_bottom() + vec2(8.0, -48.0))
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
                 ui.horizontal(|ui| {

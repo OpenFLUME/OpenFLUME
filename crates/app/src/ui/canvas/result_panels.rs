@@ -1,21 +1,19 @@
 //! Result overlays of the canvas: the Color-by picker with its legend and range
-//! sliders (§2.11), the transient time scrubber (§2.12) and the inspect panel
-//! (§2.13).  All state lives in the store (`results()`) except the inspect toggle
-//! and the play head, which are canvas session state.
+//! sliders (§2.11) and the transient time scrubber (§2.12).  All state lives in
+//! the store (`results()`) except the play head, which is canvas session state.
+//! (The inspect panel of §2.13 became the inspector's Results section.)
 
 use egui::{Area, Color32, Frame, Id, Order, Rect, RichText, Ui, vec2};
 
 use super::CanvasState;
-use crate::state::channel_explorer::format_channel_value;
-use crate::state::channels::{ChannelField, resolve_channel_at};
+use crate::state::channels::ChannelField;
 use crate::state::color_data::{
     ColorData, DataMode, color_by_groups, color_for_value, move_slider_edge, ramp_gradient_stops,
 };
 use crate::state::format::{format_sig, resolve_scale};
-use crate::state::selection_inspect::{channels_for_selection, has_inspectable_result};
 use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
-use crate::ui::icons::{Icon, icon_button, icon_button_small, icon_text_button};
+use crate::ui::icons::{Icon, icon_button, icon_text_button};
 use crate::ui::theme;
 
 /// Frames of the time scrubber per second of playback: a whole run plays in ~6 s.
@@ -316,64 +314,4 @@ pub fn scrubber(
     if idx != initial {
         store.set_time_index(Some(idx));
     }
-}
-
-/// "Selected properties": every result channel of the selection (inspect mode).
-pub fn inspect_panel(
-    ui: &mut Ui,
-    store: &mut Store,
-    st: &mut CanvasState,
-    rect: Rect,
-    group_tab: Option<&str>,
-) {
-    let result = store.results().result.clone();
-    if !st.inspect || !has_inspectable_result(result.as_deref()) {
-        return;
-    }
-    let channels = channels_for_selection(
-        store.config(),
-        result.as_deref(),
-        store.selection(),
-        store.canvas_selection(),
-    );
-    if channels.is_empty() {
-        return;
-    }
-    let units = store.prefs.units.clone();
-    let sig = store.prefs.sig_figs;
-    let ti = store.results().time_index;
-    Area::new(Id::new(("canvas-inspect", group_tab)))
-        .order(Order::Foreground)
-        .fixed_pos(rect.left_bottom() + vec2(8.0, -10.0))
-        .pivot(egui::Align2::LEFT_BOTTOM)
-        .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(8.0).show(ui, |ui| {
-                ui.set_max_width(300.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Selected properties").strong());
-                    if icon_button_small(ui, Icon::Close, "Close selected properties plot")
-                        .clicked()
-                    {
-                        st.inspect = false;
-                    }
-                });
-                egui::ScrollArea::vertical()
-                    .max_height(260.0)
-                    .show(ui, |ui| {
-                        for d in &channels {
-                            let v = resolve_channel_at(result.as_deref(), &d.channel, ti);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&d.label).small());
-                                ui.label(
-                                    RichText::new(v.map_or("—".to_string(), |v| {
-                                        format_channel_value(v, d.quantity, Some(&units), sig)
-                                    }))
-                                    .small()
-                                    .color(theme::TEXT_2),
-                                );
-                            });
-                        }
-                    });
-            });
-        });
 }

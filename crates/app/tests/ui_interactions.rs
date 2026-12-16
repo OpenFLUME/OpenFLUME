@@ -99,18 +99,17 @@ fn a_click_outside_the_palette_does_not_reach_the_widget_under_it() {
         h.query_by_label("Blank model").is_none() && h.state().store.can_undo() == undo,
         "the dismissing click is swallowed by the palette's backdrop"
     );
-    // The same over a canvas overlay (an `Area` of the same order).
     // The same over a canvas overlay (an `Area` of the same order): the
-    // rail's "+ Boundary" would place a node.
-    let nodes = h.state().store.config().nodes.len();
-    let place = h.get_by_label_contains("Boundary").rect().center();
+    // view cluster's "Global map" toggle would open the map.
+    let map = h.state().store.prefs.global_map_open;
+    let toggle = h.get_by_label("Global map").rect().center();
     open_palette(&mut h);
-    click_at(&mut h, place);
+    click_at(&mut h, toggle);
     assert!(!palette_open(&h));
-    assert_eq!(h.state().store.config().nodes.len(), nodes);
-    // without the palette the same click does place one (the probe is real)
-    click_at(&mut h, place);
-    assert_eq!(h.state().store.config().nodes.len(), nodes + 1);
+    assert_eq!(h.state().store.prefs.global_map_open, map);
+    // without the palette the same click does toggle it (the probe is real)
+    click_at(&mut h, toggle);
+    assert_eq!(h.state().store.prefs.global_map_open, !map);
 }
 
 #[test]

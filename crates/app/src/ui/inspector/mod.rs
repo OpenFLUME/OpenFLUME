@@ -10,6 +10,7 @@ mod junction;
 mod misc;
 mod multi;
 mod node;
+mod results;
 mod solid;
 mod solid_property;
 pub mod widgets;
@@ -64,20 +65,27 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx) {
     ui.separator();
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .show(ui, |ui| match &sel {
-            Selection::None => {
-                ui.label(
-                    RichText::new("Select a node, branch, or group to edit properties.")
-                        .color(theme::TEXT_3),
-                );
-            }
-            Selection::Node(id) => node::show(ui, store, ctx, id),
-            Selection::SolidNode(id) => solid::show(ui, store, ctx, id),
-            Selection::Branch(id) => branch::show(ui, store, ctx, id),
-            Selection::Conductor(id) => conductor::show(ui, store, ctx, id),
-            Selection::Group(id) => misc::group(ui, store, id),
-            Selection::Note(id) => misc::note(ui, store, id),
-            Selection::Multi(items) => multi::show(ui, store, ctx, items),
+        .show(ui, |ui| {
+            results::show(ui, store);
+            show_selection(ui, store, ctx, &sel)
         });
     widgets::formula_browser(ui.ctx(), ctx);
+}
+
+fn show_selection(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, sel: &Selection) {
+    match sel {
+        Selection::None => {
+            ui.label(
+                RichText::new("Select a node, branch, or group to edit properties.")
+                    .color(theme::TEXT_3),
+            );
+        }
+        Selection::Node(id) => node::show(ui, store, ctx, id),
+        Selection::SolidNode(id) => solid::show(ui, store, ctx, id),
+        Selection::Branch(id) => branch::show(ui, store, ctx, id),
+        Selection::Conductor(id) => conductor::show(ui, store, ctx, id),
+        Selection::Group(id) => misc::group(ui, store, id),
+        Selection::Note(id) => misc::note(ui, store, id),
+        Selection::Multi(items) => multi::show(ui, store, ctx, items),
+    }
 }
