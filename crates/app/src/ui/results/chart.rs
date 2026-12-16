@@ -26,7 +26,7 @@ use egui::{Color32, Id, PointerButton, RichText, Sense, Ui, Vec2, Vec2b};
 use egui_plot::{AxisHints, Line, LineStyle, Plot, PlotPoint, PlotPoints, Points, VLine};
 
 use crate::state::chart_export::{
-    ChartGroup, ChartSeries, ChartSpec, chart_csv, chart_svg, finite_range,
+    ChartGroup, ChartSeries, ChartSpec, SvgView, chart_csv, chart_svg_view, finite_range,
 };
 use crate::state::chart_math::{
     default_plot_height, hex_rgb, log_scale_allowed, log10_values, split_unit, tick_text,
@@ -242,6 +242,17 @@ impl ChartState {
         &self.y_ticks
     }
 
+    /// What an SVG export shows: the zoomed x range, the log scale.
+    pub fn svg_view(&self) -> SvgView {
+        SvgView {
+            x_range: self
+                .zoomed
+                .then(|| self.plot_bounds.first().map(|(lo, hi)| (lo[0], hi[0])))
+                .flatten(),
+            log_y: self.log_y,
+        }
+    }
+
     /// Each stacked plot's y axis title, as last drawn.
     pub fn y_titles(&self) -> &[String] {
         &self.y_titles
@@ -444,10 +455,10 @@ pub fn export_items(
         ui.close();
     }
     if icon_text_button(ui, Icon::Svg, "SVG")
-        .on_hover_text("An SVG with legend and provenance footer")
+        .on_hover_text("The view as shown (zoom, log scale), with legend and provenance footer")
         .clicked()
     {
-        let text = chart_svg(s, &|id| !st.shows(s, id), &footer(), true);
+        let text = chart_svg_view(s, &|id| !st.shows(s, id), &footer(), true, &st.svg_view());
         out.export = Some((format!("{stem}.svg"), text, "SVG image", "svg"));
         ui.close();
     }
@@ -455,7 +466,7 @@ pub fn export_items(
         .on_hover_text("Light background, for reports")
         .clicked()
     {
-        let text = chart_svg(s, &|id| !st.shows(s, id), &footer(), false);
+        let text = chart_svg_view(s, &|id| !st.shows(s, id), &footer(), false, &st.svg_view());
         out.export = Some((format!("{stem}-light.svg"), text, "SVG image", "svg"));
         ui.close();
     }

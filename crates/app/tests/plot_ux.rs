@@ -569,3 +569,58 @@ fn the_quality_view_names_its_axis_and_spans_the_whole_run() {
     let want = openflume_app::state::format::format_sig(q[i], 4);
     assert_eq!(item(&chart(&h), "Segment 1").value, want, "step {i}");
 }
+
+// ── exports ─────────────────────────────────────────────────────────────
+
+#[test]
+fn the_svg_export_is_the_view_on_screen() {
+    let saved: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>> = Default::default();
+    let platform = TestPlatform {
+        saved: saved.clone(),
+        ..Default::default()
+    };
+    let mut store = Store::in_memory();
+    store.load_example(example_by_slug("tank-blowdown").unwrap().load().unwrap());
+    let mut app = StudioApp::with_store(Box::new(platform), store);
+    app.set_run_for_tests(true);
+    let mut h = harness(app, 1440.0, 900.0);
+    h.run_steps(6);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(3);
+    let id = h.state().store.results().active_plot_id.clone().unwrap();
+    h.state_mut().set_chart_log_for_tests(&id, true);
+    h.state_mut()
+        .results_ui_mut_for_tests()
+        .chart_state_mut(&id)
+        .zoom(2.0);
+    h.run_steps(3);
+    // a zoom through the API is a zoom (Fit appears with the next input)
+    h.state_mut()
+        .results_ui_mut_for_tests()
+        .chart_state_mut(&id)
+        .zoomed = true;
+    h.run_steps(2);
+    h.get_by_label("More").click();
+    h.run_steps(3);
+    h.get_by_label("SVG").click();
+    h.run_steps(3);
+    let files = saved.borrow();
+    let (name, svg) = files.last().expect("an SVG reached the platform");
+    assert!(name.ends_with(".svg"));
+    assert!(
+        svg.contains("Pressure (kPa) · log"),
+        "the log scale is exported"
+    );
+    assert!(
+        svg.contains(">2.0</text>") && svg.contains(">3.0</text>"),
+        "ticks of the zoomed range"
+    );
+    assert!(
+        !svg.contains(">0.0</text>")
+            && !svg.contains(">0.00</text>")
+            && !svg.contains(">5.0</text>")
+            && !svg.contains(">5.00</text>"),
+        "the run's ends are outside the zoomed view"
+    );
+    assert!(svg.contains("clip-path"), "lines are clipped to the view");
+}
