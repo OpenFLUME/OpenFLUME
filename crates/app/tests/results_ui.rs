@@ -147,11 +147,10 @@ fn the_canvas_shows_the_scrubber_colour_legend_and_readouts_after_a_transient_ru
         .store
         .set_color_by(Some(ChannelField::Pressure));
     h.run_steps(4);
-    // legend, scrubber and the rail's Inspect toggle are live
+    // legend and scrubber are live
     h.get_by_label("Play");
     h.get_by_label("Time index");
     h.get_by_label("Scale minimum");
-    h.get_by_label("Inspect");
     // scrubbing moves the displayed sample
     h.state_mut().store.set_time_index(Some(100));
     h.run_steps(3);

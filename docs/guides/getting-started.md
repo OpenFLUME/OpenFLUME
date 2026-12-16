@@ -23,7 +23,11 @@ never leaves your machine. (The same editor is also a native desktop app; see
 step 5.)
 
 The app opens with an empty canvas, or with the last model you had open (it
-autosaves to browser storage).
+autosaves to browser storage). An empty canvas shows a start card with **Open an
+example**, **Start from a template** and the three steps of drawing a network
+yourself; above the canvas, the **Fluid** and **Mode** chips and a next-step
+pill (**Add a part to start**, then **Ready — Run** once the model is complete)
+keep the next action in view.
 
 ## 2. Run a case you can check by hand
 
@@ -52,7 +56,7 @@ a canvas note states the expected answer.
 1. Click **Run**. The status pill at the right of the toolbar should read
    **Converged**, with an iteration count and final residual.
 2. Click the orifice branch. Its solved mass flow appears in the **Results**
-   block at the bottom of the property panel.
+   section at the top of the property panel.
 
 By hand, for an incompressible orifice:
 

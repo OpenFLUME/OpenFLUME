@@ -1,9 +1,12 @@
-//! The node-and-branch canvas: pan / zoom, selection, drag-to-move, connect
-//! handles with connection rules, marquee multi-select, notes, subnetwork
-//! containers and tabs.  Geometry and painting live in the sibling modules; this
-//! one owns the interaction state machine.
+//! The node-and-branch canvas: navigation (scroll / Space-drag / middle-drag
+//! pans, pinch or Ctrl/Cmd+scroll zooms), selection (click, Shift-click, box
+//! drag), drag-to-move, port drags that connect (or extend into a new node),
+//! the type chip, notes, subnetwork containers and tabs.  There are no modes:
+//! a plain drag on empty canvas draws a selection box.  Geometry and painting
+//! live in the sibling modules; this one owns the interaction state machine.
 
 mod glyphs;
+mod header;
 mod overlays;
 mod paint;
 mod physical;
@@ -13,10 +16,9 @@ mod view;
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
-use openflume_core::schema::NodeKind;
+use egui::{CursorIcon, Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, vec2};
 
-pub use overlays::{CanvasRequest, ChooserState};
+pub use overlays::{CanvasRequest, ChooserState, PlaceKind, TypeChip};
 use paint::{Hit, PaintCtx, draw_grid, draw_handles, draw_scene, handle_points};
 use scene::{EdgeKind, Scene};
 pub use view::View;
@@ -25,20 +27,21 @@ use view::p;
 use crate::state::canvas_geometry::*;
 use crate::state::canvas_readouts::build_readouts;
 use crate::state::color_data::{ColorInputs, resolve_color_data, resolve_snapshot};
-use crate::state::connection_rules::{ConductorKind, can_start_conductor, can_start_fluid_branch};
+use crate::state::parts::{PartKind, part_for_shortcut, parts_catalog};
 use crate::state::selection::{EntityKind, MultiItem, Selection};
 use crate::state::store::{CanvasView, Placement, Store};
 use crate::ui::theme;
 
-/// Pointer tool of the rail.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CanvasTool {
-    /// Drag on empty canvas pans (the default).
-    #[default]
-    Pan,
-    /// Drag on empty canvas draws a marquee.
-    Select,
-}
+/// Port reveal distance: a node's ports show while the pointer is this close
+/// to its outline (screen px).
+const PORT_REVEAL: f32 = 24.0;
+/// Hit radius of a port (screen px).
+const PORT_HIT: f32 = 12.0;
+/// A port drag released within this distance of a node's outline joins it
+/// instead of creating a new node (screen px).
+const DROP_SNAP: f32 = 24.0;
+/// A port drag shorter than this is a click, not a request for a new node.
+const MIN_EXTEND_DRAG: f32 = 12.0;
 
 /// Something being dragged.
 #[derive(Debug, Clone)]
@@ -50,13 +53,16 @@ enum Drag {
         current: HashMap<String, Pos2>,
         moved: bool,
     },
+    /// From a node's port: release on a node joins, on empty canvas extends.
     Connect {
         from: String,
         from_center: Pos2,
-    },
-    Marquee {
         start: Pos2,
     },
+    /// A selection box; `additive` (Shift) adds to the selection.
+    Marquee { start: Pos2, additive: bool },
+    /// Panning with Space held (middle / secondary drags pan without state).
+    Pan,
     /// Spinning the 3D camera (a primary drag in the physical view).
     Orbit,
     ResizeNote {
@@ -64,6 +70,17 @@ enum Drag {
         start_size: Vec2,
         start_pointer: Pos2,
     },
+}
+
+/// The Parts panel's presentation state (the panel draws in the left dock
+/// but arms and places through the canvas).
+#[derive(Debug, Clone, Default)]
+pub struct PartsUi {
+    pub query: String,
+    /// Sections showing their advanced parts.
+    pub expanded: HashSet<crate::state::parts::PartGroup>,
+    /// Focus the search field on the next frame (`/`).
+    pub focus_search: bool,
 }
 
 /// Per-canvas transient state (one instance per app; views are per tab).
@@ -76,12 +93,9 @@ pub struct CanvasState {
     pub refit: bool,
     drag: Option<Drag>,
     hover: Option<Hit>,
-    pub tool: CanvasTool,
     pub chooser: Option<ChooserState>,
     pub connect_error: Option<String>,
     editing_note: Option<String>,
-    /// Inspect mode (rail toggle): read every result property of the selection.
-    pub inspect: bool,
     /// Time scrubber playback.
     playing: bool,
     play_accum: f32,
@@ -89,9 +103,21 @@ pub struct CanvasState {
     /// stops playback) and the width of its widest time label.
     scrub_result: usize,
     scrub_label: Option<(String, usize, f32)>,
-    /// Element being dragged in from the rail.
-    pub placing: Option<overlays::PlaceKind>,
+    /// A part being dragged in from the Parts panel.
+    pub placing: Option<PartKind>,
+    /// A node-like part clicked in the Parts panel: the next canvas click
+    /// places it (Esc releases).
+    pub place_armed: Option<PlaceKind>,
+    /// The type chip of a fresh connection.
+    pub type_chip: Option<TypeChip>,
+    context: Option<overlays::ContextMenu>,
+    /// A node just created by a port drag, kept in view for a few frames (the
+    /// inspector that opens for the new connection narrows the canvas).
+    reveal: Option<(String, u8)>,
+    pub parts: PartsUi,
     pub rect: Rect,
+    /// Where the view cluster was drawn (layout tests).
+    pub cluster_rect: Rect,
     last_focus_nonce: u64,
 }
 
@@ -103,17 +129,21 @@ impl Default for CanvasState {
             refit: false,
             drag: None,
             hover: None,
-            tool: CanvasTool::default(),
             chooser: None,
             connect_error: None,
             editing_note: None,
-            inspect: false,
             playing: false,
             play_accum: 0.0,
             scrub_result: 0,
             scrub_label: None,
             placing: None,
+            place_armed: None,
+            type_chip: None,
+            context: None,
+            reveal: None,
+            parts: PartsUi::default(),
             rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
+            cluster_rect: Rect::NOTHING,
             last_focus_nonce: 0,
         }
     }
@@ -311,14 +341,28 @@ fn snapped(scene: &Scene, key: &str, pos: Pos2) -> Pos2 {
 /// Draw and drive the canvas for the main tab (`group_tab = None`) or one
 /// subnetwork tab.  Requests that need app-level UI (dialogs, model views) are
 /// appended to `requests`.
+///
+/// `issues` are the live validation issues (the header's next-step pill reads
+/// them) and `busy` is true while a solve or a sweep holds the solver.
 pub fn show(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut CanvasState,
     group_tab: Option<&str>,
+    issues: &[String],
+    busy: bool,
     requests: &mut Vec<CanvasRequest>,
 ) {
-    let rect = ui.available_rect_before_wrap();
+    let full = ui.available_rect_before_wrap();
+    let header_rect = Rect::from_min_size(full.min, vec2(full.width(), header::HEADER_HEIGHT));
+    let rect = Rect::from_min_max(egui::pos2(full.min.x, header_rect.max.y), full.max);
+    header::show(
+        &mut ui.new_child(egui::UiBuilder::new().max_rect(header_rect)),
+        store,
+        issues,
+        busy,
+        requests,
+    );
     st.rect = rect;
     let response = ui.interact(
         rect,
@@ -397,14 +441,58 @@ pub fn show(
     }
     let mut view = *st.views.entry(key.clone()).or_default();
 
-    // Zoom (wheel / pinch) about the cursor; pan with middle / secondary drag.
+    // Keep a freshly extended node in view (the inspector opening for its
+    // connection narrows the canvas a frame later), unless a drag is on.
+    if let Some((id, frames)) = st.reveal.take()
+        && st.drag.is_none()
+    {
+        if let Some(n) = scene.nodes.iter().find(|n| n.id == id) {
+            let r = Rect::from_min_max(
+                view.to_screen(rect.min, n.rect().min),
+                view.to_screen(rect.min, n.rect().max),
+            )
+            .expand(48.0);
+            let inner = rect.shrink(8.0);
+            let mut d = Vec2::ZERO;
+            if r.right() > inner.right() {
+                d.x = inner.right() - r.right();
+            } else if r.left() < inner.left() {
+                d.x = inner.left() - r.left();
+            }
+            if r.bottom() > inner.bottom() {
+                d.y = inner.bottom() - r.bottom();
+            } else if r.top() < inner.top() {
+                d.y = inner.top() - r.top();
+            }
+            view.pan += d;
+        }
+        if frames > 1 {
+            st.reveal = Some((id, frames - 1));
+        }
+    }
+    let shortcuts = crate::ui::ctx::shortcuts_allowed(ui.ctx());
+    let space = shortcuts && ui.input(|i| i.key_down(Key::Space));
+
+    // Navigation: two-finger scroll (or the wheel) pans; pinch or Ctrl/Cmd +
+    // scroll zooms about the cursor.  (egui turns Cmd/Ctrl + scroll into a
+    // zoom delta itself; a plain Ctrl on macOS is handled here.)
     if response.hovered()
         && let Some(cursor) = response.hover_pos()
     {
-        let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+        let (scroll, pinch, ctrl) = ui.input(|i| {
+            (
+                i.smooth_scroll_delta,
+                i.zoom_delta(),
+                i.modifiers.ctrl || i.modifiers.command,
+            )
+        });
         let mut factor = pinch;
-        if scroll != 0.0 {
-            factor *= (scroll * 0.0025).exp();
+        if ctrl {
+            if scroll.y != 0.0 {
+                factor *= (scroll.y * 0.0025).exp();
+            }
+        } else {
+            view.pan += scroll;
         }
         if (factor - 1.0).abs() > 1e-4 {
             view.zoom_about(rect.min, cursor, factor);
@@ -435,28 +523,21 @@ pub fn show(
     {
         st.connect_error = None;
         st.chooser = None;
+        st.context = None;
         let world = world_at(&view, origin);
-        // A connect handle of a selected / hovered node wins over everything.
-        let handle_hit = scene.nodes.iter().find_map(|n| {
-            let near = st
-                .hover
-                .as_ref()
-                .is_some_and(|h| h == &Hit::Node(n.id.clone()))
-                || {
-                    let c = view.to_screen(rect.min, n.center());
-                    (c - origin).length() < n.size() * view.zoom / 2.0 + 16.0
-                };
-            if !near {
-                return None;
-            }
-            let c = view.to_screen(rect.min, n.center());
-            handle_points(c, n.size() * view.zoom / 2.0)
-                .iter()
-                .any(|(_, hp)| (*hp - origin).length() <= 8.0)
-                .then(|| (n.id.clone(), n.center()))
-        });
-        if let Some((from, from_center)) = handle_hit {
-            st.drag = Some(Drag::Connect { from, from_center });
+        let port = if space {
+            None
+        } else {
+            port_at(&scene, view, rect, origin)
+        };
+        if space {
+            st.drag = Some(Drag::Pan);
+        } else if let Some((from, from_center)) = port {
+            st.drag = Some(Drag::Connect {
+                from,
+                from_center,
+                start: origin,
+            });
         } else if physical {
             // Selection drag is disabled in 3D: a primary drag orbits.
             st.drag = Some(Drag::Orbit);
@@ -492,18 +573,17 @@ pub fn show(
                     }
                     Some(_) => {}
                     None => {
-                        if st.tool == CanvasTool::Select || shift {
-                            st.drag = Some(Drag::Marquee { start: origin });
-                        }
-                        // Pan tool: the drag pans (handled below).
+                        st.drag = Some(Drag::Marquee {
+                            start: origin,
+                            additive: shift,
+                        });
                     }
                 }
             }
         }
     }
 
-    // Pan by dragging the empty canvas with the pan tool.
-    if response.dragged_by(PointerButton::Primary) && st.drag.is_none() {
+    if response.dragged_by(PointerButton::Primary) && matches!(st.drag, Some(Drag::Pan)) {
         view.pan += response.drag_delta();
     }
     if response.dragged_by(PointerButton::Primary) && matches!(st.drag, Some(Drag::Orbit)) {
@@ -548,6 +628,14 @@ pub fn show(
         }
     }
 
+    // Escape abandons a port drag in flight.
+    if shortcuts
+        && matches!(st.drag, Some(Drag::Connect { .. }))
+        && ui.input(|i| i.key_pressed(Key::Escape))
+    {
+        st.drag = None;
+    }
+
     // Drop / release.
     if response.drag_stopped()
         && let Some(drag) = st.drag.take()
@@ -563,112 +651,159 @@ pub fn show(
                     .collect();
                 store.move_elements(&updates);
             }
-            Drag::Connect { from, .. } => {
+            Drag::Connect { from, start, .. } => {
                 if let Some(cur) = pointer {
-                    let world = world_at(&view, cur);
-                    let target = hit_test(&scene, world, view.zoom, false);
-                    overlays::connect_dropped(store, st, &scene, &from, target, cur);
+                    match drop_target(&scene, view, rect, cur) {
+                        Some(Hit::Node(to) | Hit::Ghost(to)) => {
+                            overlays::connect_nodes(store, st, &from, &to)
+                        }
+                        Some(Hit::Group(gid)) => {
+                            overlays::connect_to_group(store, st, &from, &gid, cur)
+                        }
+                        Some(_) => {}
+                        None if !physical && (cur - start).length() >= MIN_EXTEND_DRAG => {
+                            overlays::extend_into_space(
+                                store,
+                                st,
+                                &from,
+                                world_at(&view, cur),
+                                group_tab,
+                            )
+                        }
+                        None => {}
+                    }
                 }
             }
-            Drag::Marquee { start } => {
+            Drag::Marquee { start, additive } => {
                 if let Some(cur) = pointer {
                     let sel = Rect::from_two_pos(start, cur);
                     let w = Rect::from_two_pos(world_at(&view, sel.min), world_at(&view, sel.max));
-                    let mut items = Vec::new();
-                    for n in &scene.nodes {
-                        if w.intersects(n.rect()) {
-                            items.push(if n.shape.is_thermal() {
+                    let boxed: Vec<MultiItem> = scene
+                        .nodes
+                        .iter()
+                        .filter(|n| w.intersects(n.rect()))
+                        .map(|n| {
+                            if n.shape.is_thermal() {
                                 MultiItem::SolidNode(n.id.clone())
                             } else {
                                 MultiItem::Node(n.id.clone())
-                            });
-                        }
-                    }
-                    let nodes: Vec<String> = items.iter().map(|i| i.id().to_string()).collect();
-                    store.set_canvas_selection(nodes);
-                    store.set_selection(match items.len() {
-                        0 => Selection::None,
-                        1 => items[0].as_selection(),
-                        _ => Selection::Multi(items),
-                    });
+                            }
+                        })
+                        .collect();
+                    select_items(store, boxed, additive);
                 }
             }
             _ => {}
         }
     }
 
-    // Clicks (no drag): selection, armed-tool connection, double-clicks.
+    // Clicks (no drag): selection, armed placement / connection, double-clicks.
     if response.clicked_by(PointerButton::Primary)
         && let Some(cur) = pointer
     {
         st.connect_error = None;
-        let hit = hit_test(&scene, world_at(&view, cur), view.zoom, true);
-        match hit {
-            Some(Hit::Node(id)) if any_tool => {
-                overlays::armed_click(store, st, &scene, &id);
+        st.context = None;
+        let world = world_at(&view, cur);
+        let hit = hit_test(&scene, world, view.zoom, true);
+        if let Some(kind) = st.place_armed.take() {
+            if !physical {
+                overlays::place(
+                    store,
+                    kind,
+                    Placement::Pointer(world.x as f64, world.y as f64),
+                    group_tab,
+                );
             }
-            Some(Hit::Group(gid)) if any_tool => {
-                let members = overlays::group_members(store, &gid);
-                overlays::armed_group_click(store, st, &members, cur);
+        } else {
+            match hit {
+                Some(Hit::Node(id)) if any_tool => {
+                    overlays::armed_click(store, st, &id);
+                }
+                Some(Hit::Group(gid)) if any_tool => {
+                    let members = overlays::group_members(store, &gid);
+                    overlays::armed_group_click(store, st, &members, cur);
+                }
+                Some(hit) => {
+                    select_hit(store, &scene, &hit, shift);
+                    st.chooser = None;
+                }
+                None => {
+                    st.chooser = None;
+                    // Empty click clears selection and a pending source (the
+                    // tool stays armed).
+                    store.set_pending_source_node_id(None);
+                    store.set_pending_conductor_source_id(None);
+                    if !shift {
+                        store.set_selection(Selection::None);
+                        store.set_canvas_selection(vec![]);
+                    }
+                }
             }
-            Some(hit) => {
-                select_hit(store, &scene, &hit, shift);
-                st.chooser = None;
+        }
+    }
+    if response.secondary_clicked()
+        && let Some(cur) = pointer
+    {
+        match hit_test(&scene, world_at(&view, cur), view.zoom, true) {
+            Some(hit @ (Hit::Branch(_) | Hit::Conductor(_) | Hit::Node(_))) => {
+                if !selected_item_keys(store, &scene).contains(&hit.id().to_string())
+                    && !store.selection().contains(
+                        match hit {
+                            Hit::Branch(_) => EntityKind::Branch,
+                            Hit::Conductor(_) => EntityKind::Conductor,
+                            _ => EntityKind::Node,
+                        },
+                        hit.id(),
+                    )
+                {
+                    select_hit(store, &scene, &hit, false);
+                }
+                st.context = Some(overlays::ContextMenu { pos: cur, hit });
             }
-            None => {
-                st.chooser = None;
-                // Empty click clears selection and a pending source (the tool
-                // stays armed).
-                store.set_pending_source_node_id(None);
-                store.set_pending_conductor_source_id(None);
-                store.set_selection(Selection::None);
-                store.set_canvas_selection(vec![]);
-            }
+            _ => st.context = None,
         }
     }
     if response.double_clicked_by(PointerButton::Primary)
         && let Some(cur) = pointer
     {
-        match hit_test(&scene, world_at(&view, cur), view.zoom, false) {
+        match hit_test(&scene, world_at(&view, cur), view.zoom, true) {
             Some(Hit::Group(gid)) => store.open_group_tab(&gid),
             Some(Hit::Note(id)) => {
                 st.editing_note = Some(id);
+            }
+            Some(Hit::Branch(id)) => {
+                store.set_selection(Selection::Branch(id.clone()));
+                st.type_chip = Some(TypeChip::new(&id, false, true));
+            }
+            Some(Hit::Conductor(id)) => {
+                store.set_selection(Selection::Conductor(id.clone()));
+                st.type_chip = Some(TypeChip::new(&id, true, true));
             }
             _ => {}
         }
     }
 
-    // Keyboard (never while a text field has focus).
-    if crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
-        let (delete, escape) = ui.input(|i| {
-            (
-                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
-                i.key_pressed(Key::Escape),
-            )
-        });
-        if delete && !matches!(store.selection(), Selection::None)
-            || delete && !store.canvas_selection().is_empty()
+    // Keyboard (never while a text field has focus or a dialog is open).
+    if shortcuts {
+        keys(
+            ui, store, st, &mut view, &scene, rect, pointer, group_tab, requests,
+        );
+    }
+
+    // Cursor feedback.
+    if response.hovered() {
+        if space || matches!(st.drag, Some(Drag::Pan)) {
+            ui.ctx().set_cursor_icon(if response.dragged() {
+                CursorIcon::Grabbing
+            } else {
+                CursorIcon::Grab
+            });
+        } else if st.place_armed.is_some() {
+            ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+        } else if let Some(cur) = pointer
+            && port_at(&scene, view, rect, cur).is_some()
         {
-            store.delete_selection();
-        }
-        if ui.input(|i| i.modifiers.command && i.key_pressed(Key::G)) {
-            store.create_subnetwork();
-        }
-        if escape {
-            // One level per press: chooser → pending source → armed tool.
-            if st.chooser.is_some() {
-                st.chooser = None;
-            } else if store.view.pending_source_node_id.is_some()
-                || store.view.pending_conductor_source_id.is_some()
-            {
-                store.set_pending_source_node_id(None);
-                store.set_pending_conductor_source_id(None);
-            } else if store.view.branch_tool.is_some() || store.view.conductor_tool.is_some() {
-                store.set_branch_tool(None);
-                store.set_conductor_tool(None);
-            } else if st.connect_error.is_some() {
-                st.connect_error = None;
-            }
+            ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
         }
     }
 
@@ -732,26 +867,34 @@ pub fn show(
         draw_scene(&pc, &scene);
     }
 
-    // Connect handles on the hovered / selected node.
-    let handle_node = match &st.hover {
-        Some(Hit::Node(id)) => Some(id.clone()),
-        _ => match store.selection() {
-            Selection::Node(id) | Selection::SolidNode(id) => Some(id.clone()),
-            _ => None,
-        },
-    };
-    if let Some(id) = handle_node
-        && let Some(n) = scene.nodes.iter().find(|n| n.id == id)
-        && !any_tool
-        && !matches!(st.drag, Some(Drag::Move { moved: true, .. }))
-    {
-        let c = view.to_screen(rect.min, n.center());
-        draw_handles(
-            &painter,
-            c,
-            n.size() * view.zoom / 2.0,
-            matches!(st.drag, Some(Drag::Connect { .. })),
-        );
+    // Ports: on the node the pointer is near (within PORT_REVEAL of its
+    // outline), on the selected node, and on the source of a port drag.
+    let mut port_nodes: Vec<String> = Vec::new();
+    if let Some(Drag::Connect { from, .. }) = &st.drag {
+        port_nodes.push(from.clone());
+    } else if !any_tool && !space && !matches!(st.drag, Some(Drag::Move { moved: true, .. })) {
+        if response.hovered()
+            && let Some(cur) = pointer
+            && let Some(n) = nearest_node(&scene, view, rect, cur, PORT_REVEAL + 9.0)
+        {
+            port_nodes.push(n);
+        }
+        if let Selection::Node(id) | Selection::SolidNode(id) = store.selection()
+            && !port_nodes.contains(id)
+        {
+            port_nodes.push(id.clone());
+        }
+    }
+    for id in &port_nodes {
+        if let Some(n) = scene.nodes.iter().find(|n| &n.id == id) {
+            let c = view.to_screen(rect.min, n.center());
+            draw_handles(
+                &painter,
+                c,
+                n.size() * view.zoom / 2.0,
+                matches!(st.drag, Some(Drag::Connect { .. })),
+            );
+        }
     }
 
     // Rubber band / marquee.
@@ -759,20 +902,40 @@ pub fn show(
         Some(Drag::Connect { from_center, .. }) => {
             if let Some(cur) = pointer {
                 let a = view.to_screen(rect.min, *from_center);
-                painter.line_segment([a, cur], theme::stroke(2.0, theme::SELECT));
-                let hit = hit_test(&scene, world_at(&view, cur), view.zoom, false);
-                if let Some(Hit::Node(id) | Hit::Ghost(id)) = hit
-                    && let Some(n) = scene.nodes.iter().find(|n| n.id == id)
-                {
-                    painter.circle_stroke(
-                        view.to_screen(rect.min, n.center()),
-                        n.size() * view.zoom / 2.0 + 7.0,
-                        theme::stroke(2.0, theme::SELECT),
-                    );
+                match drop_target(&scene, view, rect, cur) {
+                    Some(Hit::Node(id) | Hit::Ghost(id)) => {
+                        painter.line_segment([a, cur], theme::stroke(2.0, theme::SELECT));
+                        if let Some(n) = scene.nodes.iter().find(|n| n.id == id) {
+                            painter.circle_stroke(
+                                view.to_screen(rect.min, n.center()),
+                                n.size() * view.zoom / 2.0 + 7.0,
+                                theme::stroke(2.0, theme::SELECT),
+                            );
+                        }
+                    }
+                    Some(_) => {
+                        painter.line_segment([a, cur], theme::stroke(2.0, theme::SELECT));
+                    }
+                    None => {
+                        painter.extend(egui::Shape::dashed_line(
+                            &[a, cur],
+                            theme::stroke(2.0, theme::LINE_FOCUS),
+                            6.0,
+                            4.0,
+                        ));
+                        if !physical {
+                            painter.circle_stroke(
+                                cur,
+                                FLUID_INTERNAL_SIZE as f32 * view.zoom / 2.0,
+                                theme::stroke(1.5, theme::LINE_FOCUS),
+                            );
+                            overlays::extend_hint(ui, store, &scene, cur);
+                        }
+                    }
                 }
             }
         }
-        Some(Drag::Marquee { start }) => {
+        Some(Drag::Marquee { start, .. }) => {
             if let Some(cur) = pointer {
                 let r = Rect::from_two_pos(*start, cur);
                 painter.rect_filled(r, 0.0, theme::with_alpha(theme::ACCENT, 40));
@@ -787,43 +950,44 @@ pub fn show(
         _ => {}
     }
 
-    // Empty-canvas hint.
+    // An armed placement follows the pointer.
+    if let (Some(kind), Some(cur)) = (st.place_armed, pointer)
+        && response.hovered()
+    {
+        painter.circle_stroke(cur, 12.0, theme::stroke(1.5, theme::SELECT));
+        painter.text(
+            cur + vec2(16.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            format!("{} — click to place, Esc cancels", kind.label()),
+            egui::FontId::proportional(11.0),
+            theme::TEXT_1,
+        );
+    }
+
+    // Empty canvas: the start card.
     if scene.nodes.is_empty()
         && scene.notes.is_empty()
         && scene.groups.is_empty()
         && group_tab.is_none()
+        && st.placing.is_none()
     {
-        painter.text(
-            rect.center() - vec2(0.0, 12.0),
-            egui::Align2::CENTER_CENTER,
-            "Get started",
-            egui::FontId::proportional(18.0),
-            theme::TEXT_2,
-        );
-        painter.text(
-            rect.center() + vec2(0.0, 10.0),
-            egui::Align2::CENTER_CENTER,
-            "Start with a boundary and an internal node from the rail, then connect them.",
-            egui::FontId::proportional(12.0),
-            theme::TEXT_3,
-        );
+        header::start_card(ui, rect, requests);
     }
 
     st.views.insert(key, view);
 
-    // Overlays: rail, selection menu, chooser, banners, minimap, note editor.
+    // Overlays: view cluster, selection menu, type chip, banners, minimap, note editor.
     overlays::show_overlays(ui, store, st, &scene, group_tab, rect, requests);
     result_panels::color_panel(ui, store, color_data.as_ref(), rect, group_tab);
     result_panels::scrubber(ui, store, st, rect, group_tab);
-    result_panels::inspect_panel(ui, store, st, rect, group_tab);
     overlays::note_editor(ui, store, st, &scene, rect, group_tab);
 
-    // Rail drag-in placement: draw a ghost under the pointer and drop on release.
-    overlays::finish_placing(ui, store, st, group_tab, rect);
+    // Parts-panel drag-in: draw a ghost under the pointer and drop on release.
+    overlays::finish_placing(ui, store, st, &scene, group_tab, rect);
 
     // Copy / cut / paste through the system clipboard.
     let events = ui.input(|i| i.events.clone());
-    if crate::ui::ctx::shortcuts_allowed(ui.ctx()) {
+    if shortcuts {
         for ev in events {
             match ev {
                 egui::Event::Copy | egui::Event::Cut => {
@@ -843,22 +1007,217 @@ pub fn show(
             }
         }
     }
-
-    // Placement helpers for toolbar-driven creation ("place at centre").
-    let _ = (
-        NodeKind::Internal,
-        ConductorKind::Conduction,
-        can_start_fluid_branch,
-        can_start_conductor,
-        Placement::Free(0.0, 0.0),
-        pos2(0.0, 0.0),
-    );
 }
 
-/// The visible world centre of the canvas for rail clicks and the palette.
+/// Replace (or with `additive`, extend) the selection with `items`.
+fn select_items(store: &mut Store, items: Vec<MultiItem>, additive: bool) {
+    let mut all: Vec<MultiItem> = if additive {
+        match store.selection().clone() {
+            Selection::Multi(items) => items,
+            Selection::Node(id) => vec![MultiItem::Node(id)],
+            Selection::SolidNode(id) => vec![MultiItem::SolidNode(id)],
+            Selection::Branch(id) => vec![MultiItem::Branch(id)],
+            Selection::Conductor(id) => vec![MultiItem::Conductor(id)],
+            _ => vec![],
+        }
+    } else {
+        vec![]
+    };
+    for i in items {
+        if !all.contains(&i) {
+            all.push(i);
+        }
+    }
+    let nodes: Vec<String> = all
+        .iter()
+        .filter_map(|i| match i {
+            MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    store.set_canvas_selection(nodes);
+    store.set_selection(match all.len() {
+        0 => Selection::None,
+        1 => all[0].as_selection(),
+        _ => Selection::Multi(all),
+    });
+}
+
+/// The node whose outline is within `reach` screen px of `screen`, nearest first.
+fn nearest_node(scene: &Scene, view: View, rect: Rect, screen: Pos2, reach: f32) -> Option<String> {
+    scene
+        .nodes
+        .iter()
+        .filter_map(|n| {
+            let c = view.to_screen(rect.min, n.center());
+            let d = (c - screen).length() - n.size() * view.zoom / 2.0;
+            (d <= reach).then_some((d, n.id.clone()))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, id)| id)
+}
+
+/// The port under `screen` (within [`PORT_HIT`]) of a node near the pointer,
+/// with the node's world centre.  A press inside a node's body is a move, so a
+/// port only wins outside the glyph.
+fn port_at(scene: &Scene, view: View, rect: Rect, screen: Pos2) -> Option<(String, Pos2)> {
+    scene.nodes.iter().find_map(|n| {
+        let c = view.to_screen(rect.min, n.center());
+        let half = n.size() * view.zoom / 2.0;
+        let body = Rect::from_center_size(c, vec2(half * 2.0, half * 2.0));
+        if body.contains(screen) {
+            return None;
+        }
+        handle_points(c, half)
+            .iter()
+            .any(|(_, hp)| (*hp - screen).length() <= PORT_HIT)
+            .then(|| (n.id.clone(), n.center()))
+    })
+}
+
+/// What a port drag released at `screen` lands on: the element under it, or a
+/// node whose outline is within [`DROP_SNAP`] (so a near miss joins instead of
+/// creating a node).
+fn drop_target(scene: &Scene, view: View, rect: Rect, screen: Pos2) -> Option<Hit> {
+    let world = view.to_world(rect.min, screen);
+    match hit_test(scene, world, view.zoom, false) {
+        Some(Hit::Note(_)) | None => {
+            nearest_node(scene, view, rect, screen, DROP_SNAP).map(Hit::Node)
+        }
+        other => other,
+    }
+}
+
+/// Bare-key and command shortcuts of the canvas (§4.3 of the redesign): B N S
+/// A T place at the pointer, P V O arm a component, `/` searches parts, F fits,
+/// Ctrl/Cmd+Enter runs, Delete, Ctrl/Cmd+G, Escape unwinds one level.
+#[allow(clippy::too_many_arguments)]
+fn keys(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut CanvasState,
+    view: &mut View,
+    scene: &Scene,
+    rect: Rect,
+    pointer: Option<Pos2>,
+    group_tab: Option<&str>,
+    requests: &mut Vec<CanvasRequest>,
+) {
+    use egui::Modifiers;
+    let (delete, escape) = ui.input(|i| {
+        (
+            i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+            i.key_pressed(Key::Escape),
+        )
+    });
+    if delete && !matches!(store.selection(), Selection::None)
+        || delete && !store.canvas_selection().is_empty()
+    {
+        store.delete_selection();
+    }
+    if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::G)) {
+        store.create_subnetwork();
+    }
+    if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter)) {
+        requests.push(CanvasRequest::Run);
+    }
+    if escape {
+        // One level per press: type list → member picker → context menu →
+        // armed placement → pending source → armed tool → error.
+        if st.type_chip.as_ref().is_some_and(|c| c.open) {
+            if let Some(c) = st.type_chip.as_mut() {
+                c.open = false;
+            }
+        } else if st.chooser.is_some() {
+            st.chooser = None;
+        } else if st.context.is_some() {
+            st.context = None;
+        } else if st.place_armed.is_some() {
+            st.place_armed = None;
+        } else if store.view.pending_source_node_id.is_some()
+            || store.view.pending_conductor_source_id.is_some()
+        {
+            store.set_pending_source_node_id(None);
+            store.set_pending_conductor_source_id(None);
+        } else if store.view.branch_tool.is_some() || store.view.conductor_tool.is_some() {
+            store.set_branch_tool(None);
+            store.set_conductor_tool(None);
+        } else if st.connect_error.is_some() {
+            st.connect_error = None;
+        }
+    }
+    // Bare keys: no modifier at all, so Ctrl/Cmd chords never place parts.
+    let pressed = |ui: &mut Ui, key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+    if pressed(ui, Key::F) {
+        st.refit = true;
+    }
+    if pressed(ui, Key::Slash) {
+        st.parts.focus_search = true;
+        requests.push(CanvasRequest::ShowParts);
+    }
+    let physical = store.view.canvas_view == CanvasView::Physical;
+    let parts = parts_catalog(&store.library().components);
+    for (key, ch) in [
+        (Key::B, 'B'),
+        (Key::N, 'N'),
+        (Key::S, 'S'),
+        (Key::A, 'A'),
+        (Key::T, 'T'),
+        (Key::P, 'P'),
+        (Key::V, 'V'),
+        (Key::O, 'O'),
+    ] {
+        if !pressed(ui, key) {
+            continue;
+        }
+        let Some(part) = part_for_shortcut(&parts, ch) else {
+            continue;
+        };
+        match &part.kind {
+            PartKind::Place(kind) if !physical => {
+                let at = match pointer.filter(|p| rect.contains(*p)) {
+                    Some(p) => {
+                        let w = view.to_world(rect.min, p);
+                        Placement::Pointer(w.x as f64, w.y as f64)
+                    }
+                    None => {
+                        let c = view.to_world(rect.min, rect.center());
+                        Placement::Free(c.x as f64, c.y as f64)
+                    }
+                };
+                overlays::place(store, *kind, at, group_tab);
+            }
+            PartKind::Branch(tool) => {
+                store.set_conductor_tool(None);
+                store.set_branch_tool(Some(tool.clone()));
+            }
+            _ => {}
+        }
+    }
+    let _ = scene;
+}
+
+/// The visible world centre of the canvas for the palette.
 pub fn drop_position(st: &mut CanvasState, group: Option<&str>) -> (f64, f64) {
     let rect = st.rect;
     let v = *st.view_for(group);
     let c = v.to_world(rect.min, rect.center());
     (c.x as f64, c.y as f64)
+}
+
+/// A flow part's icon for the Parts panel: the canvas P&ID symbol of
+/// `component` on a short run across `rect`.
+pub fn paint_flow_icon(painter: &egui::Painter, rect: Rect, component: &str) {
+    let y = rect.center().y;
+    glyphs::draw_branch(
+        painter,
+        egui::pos2(rect.left(), y),
+        egui::pos2(rect.right(), y),
+        component,
+        1.0,
+        0.62,
+        false,
+        false,
+        None,
+    );
 }

@@ -20,6 +20,10 @@ pub enum PaletteOutcome {
     None,
     Run,
     CancelRun,
+    /// Focus the Parts panel's search.
+    SearchParts,
+    /// Fit the canvas to the model.
+    FitView,
 }
 
 pub fn show(
@@ -152,6 +156,24 @@ fn apply(store: &mut Store, action: &CommandAction) -> PaletteOutcome {
             let id =
                 store.place_solid_node(*kind, crate::state::store::Placement::Free(x, y), None);
             store.set_selection(Selection::SolidNode(id));
+        }
+        CommandAction::PlaceNote => {
+            store.set_active_tab(AppTab::Editor);
+            let (x, y) = store.free_drop_position(300.0, 200.0, &[]);
+            store.place_note((x, y), None);
+        }
+        CommandAction::ArmBranch(tool) => {
+            store.set_active_tab(AppTab::Editor);
+            store.set_conductor_tool(None);
+            store.set_branch_tool(Some(tool.clone()));
+        }
+        CommandAction::SearchParts => {
+            store.set_active_tab(AppTab::Editor);
+            return PaletteOutcome::SearchParts;
+        }
+        CommandAction::FitView => {
+            store.set_active_tab(AppTab::Editor);
+            return PaletteOutcome::FitView;
         }
         CommandAction::OpenSetup => store.set_active_tab(AppTab::Config),
         CommandAction::GoTab(tab) => store.set_active_tab(*tab),
