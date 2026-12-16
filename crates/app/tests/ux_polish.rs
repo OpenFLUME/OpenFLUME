@@ -255,3 +255,58 @@ fn the_rule_note_sits_outside_the_plot_area() {
         }
     }
 }
+
+// ── 5. the selection bar clears its own element's label ────────────────
+
+#[test]
+fn the_selection_bar_never_covers_the_selected_elements_label() {
+    use openflume_app::state::selection::Selection;
+    use openflume_app::ui::canvas::TypeChip;
+    let config = decode(serde_json::json!({
+        "meta": { "name": "My line", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "B1", "type": "boundary", "x": 90, "y": 195, "pressure": 250000, "temperature": 293, "label": "Supply" },
+            { "id": "N1", "type": "internal", "x": 330, "y": 195, "pressure": 101325, "temperature": 293, "volume": 0.1, "label": "N1" },
+            { "id": "N2", "type": "internal", "x": 500, "y": 195, "pressure": 101325, "temperature": 293, "volume": 0.1, "label": "N2" }
+        ],
+        "branches": [
+            { "id": "P1", "from": "B1", "to": "N1", "label": "P1",
+              "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } },
+            { "id": "b1", "from": "N1", "to": "N2", "label": "b1",
+              "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } }
+        ]
+    }));
+    for chip in [true, false] {
+        let mut store = Store::in_memory();
+        store.new_network_from(config.clone());
+        let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+        let mut h = harness_sized(app, 1440.0, 900.0);
+        h.run_steps(4);
+        h.state_mut()
+            .store
+            .set_selection(Selection::Branch("b1".into()));
+        if chip {
+            h.state_mut().canvas_for_tests().type_chip = Some(TypeChip::new("b1", false, false));
+        }
+        h.run_steps(4);
+        let canvas = h.state_mut().canvas_for_tests().rect;
+        let own: Vec<_> = labels(&mut h)
+            .into_iter()
+            .filter(|l| l.owner == LabelOwner::Edge(1))
+            .collect();
+        assert!(!own.is_empty(), "b1's name is drawn");
+        for button in ["Duplicate", "Delete", "More selection actions"] {
+            let r = h.get_by_label(button).rect();
+            assert!(canvas.contains_rect(r), "{button} stays inside the canvas");
+            for l in &own {
+                assert!(
+                    !r.intersects(l.rect),
+                    "{button} {r:?} covers b1's label {:?} (chip {chip})",
+                    l.rect
+                );
+            }
+        }
+    }
+}
