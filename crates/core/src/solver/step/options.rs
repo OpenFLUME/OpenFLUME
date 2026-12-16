@@ -78,10 +78,23 @@ impl SolveStepOptions<'_> {
     }
 }
 
+/// A per-attempt override of a setting that is itself optional: keep what the
+/// options configured, or replace it (possibly by "not configured").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Override<T> {
+    /// Use the value from [`SolveStepOptions`].
+    #[default]
+    Inherit,
+    /// Use this value instead.
+    Set(T),
+}
+
 /// Per-attempt overrides of the retry cascade.
 #[derive(Debug, Clone, Default)]
 pub(super) struct AttemptOverrides {
-    pub(super) globalization: Option<Option<Globalization>>,
+    /// Globalization: `Set(None)` means "the default strategy", distinct from
+    /// `Inherit` (whatever `SolveStepOptions::globalization` says).
+    pub(super) globalization: Override<Option<Globalization>>,
     pub(super) relaxation: Option<f64>,
     pub(super) max_iterations: Option<usize>,
     pub(super) max_outer: Option<usize>,

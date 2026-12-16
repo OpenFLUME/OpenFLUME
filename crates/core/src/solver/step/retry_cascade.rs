@@ -6,7 +6,7 @@ use crate::fluids::FluidPhase;
 use crate::js_compat::js_number_to_string;
 use crate::schema::Globalization;
 
-use super::options::{AttemptOverrides, SolveStepOptions, SolveStepResult};
+use super::options::{AttemptOverrides, Override, SolveStepOptions, SolveStepResult};
 use super::outer_loop::attempt_inner;
 use super::thresholds::{DOME_EXIT_MARGIN, DOME_EXIT_MAX_P_RATIO, MAX_OUTER_DEFAULT};
 use crate::solver::types::{SolverContext, SolverResult, StepState};
@@ -174,7 +174,7 @@ fn tier_overrides(
         configured_max_outer.min(RETRY_TIER_MAX_OUTER)
     };
     if let Some(t) = tiers.get(tier_idx) {
-        overrides.globalization = Some(t.globalization);
+        overrides.globalization = Override::Set(t.globalization);
         overrides.relaxation = Some(t.relaxation);
     }
     (overrides, budget_outer)
@@ -243,7 +243,7 @@ pub fn solve_state_step(
     if !flip.is_empty() {
         state.copy_from(&entry);
         let overrides = AttemptOverrides {
-            globalization: Some(tiers[0].globalization),
+            globalization: Override::Set(tiers[0].globalization),
             relaxation: Some(tiers[0].relaxation),
             max_iterations: Some(options.max_iterations.min(RETRY_TIER_MAX_ITERATIONS)),
             max_outer: Some(tally.configured_max_outer.min(RETRY_TIER_MAX_OUTER)),

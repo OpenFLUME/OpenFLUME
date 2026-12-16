@@ -14,7 +14,7 @@ use crate::solver::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_
 use crate::solver::types::{MomentumClosure, SolverContext, SolverResult, StepState};
 
 use super::node_properties::set_h;
-use super::options::{AttemptOverrides, SolveStepOptions};
+use super::options::{AttemptOverrides, Override, SolveStepOptions};
 use super::thresholds::{MASS_ROW_REF_FLOW, MASS_ROW_WEIGHT_MAX, MAX_OUTER_DEFAULT};
 
 /// The settings of one attempt after the retry cascade's overrides have been
@@ -105,8 +105,8 @@ impl<'a> AttemptConfig<'a> {
     ) -> Self {
         let dt = options.dt;
         let globalization = match overrides.globalization {
-            Some(g) => g,
-            None => options.globalization,
+            Override::Set(g) => g,
+            Override::Inherit => options.globalization,
         };
         let prev_state = options.prev_state;
         let lagged_fluid_state =
