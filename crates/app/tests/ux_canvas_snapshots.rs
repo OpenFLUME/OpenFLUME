@@ -96,5 +96,39 @@ fn ux_canvas_states() {
         h.state_mut().canvas_for_tests().parts.query.clear();
         h.state_mut().set_left_tab(LeftTab::Outline);
         shot(&mut h, &dir, &format!("06-outline-{tag}"));
+        // a port drag in flight from N1's right port into empty space
+        h.state_mut().set_left_tab(LeftTab::Parts);
+        h.run_steps(3);
+        let (from, to) = {
+            let st = h.state_mut().canvas_for_tests();
+            let rect = st.rect;
+            let v = *st.view_for(None);
+            let c = v.to_screen(rect.min, egui::pos2(341.0, 206.0));
+            (
+                c + egui::vec2(11.0 * v.zoom + 9.0, 0.0),
+                c + egui::vec2(180.0, 0.0),
+            )
+        };
+        h.hover_at(from);
+        h.step();
+        h.event(egui::Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+        for i in 1..=6 {
+            h.hover_at(from + (to - from) * (i as f32 / 6.0));
+            h.step();
+        }
+        shot(&mut h, &dir, &format!("07-port-drag-{tag}"));
+        h.event(egui::Event::PointerButton {
+            pos: to,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        shot(&mut h, &dir, &format!("08-extended-{tag}"));
     }
 }

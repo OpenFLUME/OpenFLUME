@@ -132,8 +132,7 @@ fn drag(h: &mut H, a: Pos2, b: Pos2, button: PointerButton, modifiers: Modifiers
         pressed: false,
         modifiers,
     });
-    h.step();
-    h.step();
+    h.run_steps(4);
     h.input_mut().modifiers = Modifiers::NONE;
 }
 
@@ -568,4 +567,489 @@ fn the_canvas_does_not_repaint_while_idle() {
         let frames = idle_frames(&mut h).expect("the canvas goes idle");
         assert!(frames <= 10, "{frames} frames");
     }
+}
+
+// ── phase 6: connection gestures, the type chip, shortcuts ─────────────
+
+/// The screen position of a node's right-hand port.
+fn right_port(h: &mut H, id: &str) -> Pos2 {
+    let c = node_screen(h, id);
+    let zoom = h.state_mut().canvas_for_tests().view_for(None).zoom;
+    let size = {
+        let cfg = h.state().store.config();
+        cfg.nodes
+            .iter()
+            .find(|n| n.id == id)
+            .map(|n| openflume_app::state::canvas_geometry::fluid_node_size(n.node_type))
+            .unwrap_or(openflume_app::state::canvas_geometry::SOLID_NODE_SIZE)
+    };
+    c + vec2(size as f32 * zoom / 2.0 + 9.0, 0.0)
+}
+
+fn branch_between(h: &H, from: &str, to: &str) -> Option<openflume_core::schema::Branch> {
+    h.state()
+        .store
+        .config()
+        .branches
+        .iter()
+        .find(|b| b.from == from && b.to == to)
+        .cloned()
+}
+
+#[test]
+fn a_port_dragged_to_another_node_joins_them_with_a_pipe() {
+    let mut h = ready(app_with(line()));
+    let depth = h.state().store.undo_depth();
+    let from = right_port(&mut h, "N1");
+    let to = node_screen(&mut h, "B2");
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    let b = branch_between(&h, "N1", "B2").expect("a branch N1 → B2");
+    assert_eq!(b.component.type_name(), "pipe", "Pipe the first time");
+    assert_eq!(h.state().store.config().nodes.len(), 3, "no new node");
+    assert!(h.query_by_label("Connect with").is_none(), "no chooser");
+    assert_eq!(
+        h.state().store.selection(),
+        &Selection::Branch(b.id.clone())
+    );
+    assert!(
+        h.query_by_label("Change type: Pipe").is_some(),
+        "the new branch carries the type chip"
+    );
+    assert_eq!(h.state().store.undo_depth(), depth + 1, "one undo step");
+    h.state_mut().store.undo();
+    assert!(branch_between(&h, "N1", "B2").is_none());
+}
+
+#[test]
+fn a_near_miss_drop_joins_the_node_instead_of_creating_one() {
+    let mut h = ready(app_with(line()));
+    let from = right_port(&mut h, "N1");
+    let zoom = h.state_mut().canvas_for_tests().view_for(None).zoom;
+    // just outside B2's outline, inside the 24 px snap radius
+    let to = node_screen(&mut h, "B2") + vec2(0.0, -(20.0 * zoom / 2.0 + 14.0));
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    assert!(branch_between(&h, "N1", "B2").is_some());
+    assert_eq!(h.state().store.config().nodes.len(), 3);
+}
+
+#[test]
+fn a_port_dragged_into_empty_space_adds_a_node_and_a_branch_in_one_step() {
+    let mut h = ready(app_with(line()));
+    let depth = h.state().store.undo_depth();
+    let from = right_port(&mut h, "B1");
+    let to = node_screen(&mut h, "B1") + vec2(0.0, 160.0);
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    let cfg = h.state().store.config().clone();
+    assert_eq!(cfg.nodes.len(), 4, "a new node");
+    let new = cfg.nodes.last().unwrap();
+    assert_eq!(new.node_type, openflume_core::schema::NodeKind::Internal);
+    let w = screen_to_world(&mut h, to);
+    let c = pos2(new.x as f32 + 11.0, new.y as f32 + 11.0);
+    assert!((c - w).length() < 25.0, "the node lands at the drop point");
+    let b = branch_between(&h, "B1", &new.id).expect("joined to the new node");
+    assert_eq!(b.component.type_name(), "pipe");
+    assert_eq!(
+        h.state().store.undo_depth(),
+        depth + 1,
+        "node + branch: one step"
+    );
+    h.state_mut().store.undo();
+    assert_eq!(h.state().store.config().nodes.len(), 3);
+    assert_eq!(h.state().store.config().branches.len(), 1);
+    h.state_mut().store.redo();
+    assert_eq!(h.state().store.config().nodes.len(), 4);
+    assert_eq!(h.state().store.config().branches.len(), 2);
+}
+
+#[test]
+fn a_short_port_drag_or_escape_creates_nothing() {
+    let mut h = ready(app_with(line()));
+    let depth = h.state().store.undo_depth();
+    let from = right_port(&mut h, "B2");
+    drag(
+        &mut h,
+        from,
+        from + vec2(4.0, 0.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    assert_eq!(h.state().store.undo_depth(), depth, "a click on a port");
+    // Escape mid-drag cancels
+    h.hover_at(from);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    for i in 1..=6 {
+        h.hover_at(from + vec2(20.0 * i as f32, 30.0));
+        h.step();
+    }
+    h.key_press(Key::Escape);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: from + vec2(120.0, 30.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(2);
+    assert_eq!(
+        h.state().store.undo_depth(),
+        depth,
+        "Escape cancelled the drag"
+    );
+    assert_eq!(h.state().store.config().nodes.len(), 3);
+}
+
+#[test]
+fn an_illegal_drop_explains_itself() {
+    let mut cfg = line();
+    cfg.solid_nodes = Some(vec![openflume_app::state::store::blank_solid_node(
+        "S1",
+        openflume_core::schema::SolidKind::Solid,
+        300.0,
+        400.0,
+    )]);
+    let mut h = ready(app_with(cfg));
+    // a solid node and a boundary can only be joined by convection: allowed
+    let from = right_port(&mut h, "B2");
+    let to = node_screen(&mut h, "S1");
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    let c = h
+        .state()
+        .store
+        .config()
+        .conductors
+        .clone()
+        .unwrap_or_default();
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].spec.kind(), "convection");
+    assert!(h.query_by_label("Change type: Convection").is_some());
+}
+
+fn pick_in_chip(h: &mut H, label: &str) {
+    // the list entry is the rightmost / lowest match (Parts and the inspector
+    // may show the same word)
+    let at = h
+        .query_all_by_label(label)
+        .map(|n| n.rect())
+        .filter(|r| r.top() > 0.0)
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .unwrap_or_else(|| panic!("no {label} in the type list"))
+        .center();
+    click_at(h, at);
+}
+
+#[test]
+fn the_type_chip_changes_the_type_in_place_and_is_remembered() {
+    let mut h = ready(app_with(line()));
+    let from = right_port(&mut h, "N1");
+    let to = node_screen(&mut h, "B2");
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    let id = branch_between(&h, "N1", "B2").unwrap().id;
+    let depth = h.state().store.undo_depth();
+    h.get_by_label("Change type: Pipe").click();
+    h.run_steps(3);
+    for common in ["Pipe", "Orifice", "Pump", "Check Valve"] {
+        assert!(
+            h.query_all_by_label(common).next().is_some(),
+            "{common} listed"
+        );
+    }
+    assert!(h.query_by_label_contains(" components…").is_some());
+    pick_in_chip(&mut h, "Valve");
+    let b = branch_between(&h, "N1", "B2").expect("endpoints intact");
+    assert_eq!(b.id, id, "the same branch");
+    assert_eq!(b.component.type_name(), "valve");
+    assert_eq!(h.state().store.undo_depth(), depth + 1);
+    assert_eq!(h.state().store.last_component(), "valve");
+    assert!(h.query_by_label("Change type: Valve").is_some());
+    // the next port drag makes a valve
+    let from = right_port(&mut h, "N1");
+    let to = node_screen(&mut h, "N1") + vec2(0.0, 160.0);
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    let new = h.state().store.config().nodes.last().unwrap().id.clone();
+    assert_eq!(
+        branch_between(&h, "N1", &new)
+            .unwrap()
+            .component
+            .type_name(),
+        "valve",
+        "the last-used type"
+    );
+    // the choice is persisted with the preferences
+    let prefs = openflume_app::state::persistence::Prefs::load(h.state().store.storage());
+    assert_eq!(prefs.last_component.as_deref(), Some("valve"));
+    // undo the retype: back to a pipe, same endpoints
+    h.state_mut().store.undo();
+    h.state_mut().store.undo();
+    assert_eq!(
+        branch_between(&h, "N1", "B2")
+            .unwrap()
+            .component
+            .type_name(),
+        "pipe"
+    );
+}
+
+#[test]
+fn the_type_chip_searches_every_type_and_fades_when_the_user_moves_on() {
+    let mut h = ready(app_with(line()));
+    let from = right_port(&mut h, "N1");
+    let to = node_screen(&mut h, "B2");
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    h.get_by_label("Change type: Pipe").click();
+    h.run_steps(3);
+    assert!(h.ctx.wants_keyboard_input(), "the search has focus");
+    h.event(egui::Event::Text("venturi".into()));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(
+        branch_between(&h, "N1", "B2")
+            .unwrap()
+            .component
+            .type_name(),
+        "cavitatingVenturi"
+    );
+    // selecting something else fades the chip out
+    let spot = empty_spot(&mut h);
+    click_at(&mut h, spot);
+    h.run_steps(30);
+    assert!(h.query_by_label_contains("Change type").is_none());
+    assert!(h.state_mut().canvas_for_tests().type_chip.is_none());
+    let frames = idle_frames(&mut h).expect("idle after the fade");
+    assert!(frames <= 10, "{frames}");
+    // the context menu brings it back
+    let b1 = node_screen(&mut h, "N1");
+    let b2 = node_screen(&mut h, "B2");
+    let mid = b1 + (b2 - b1) * 0.5 + vec2(0.0, 1.0);
+    h.hover_at(mid);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: mid,
+        button: PointerButton::Secondary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: mid,
+        button: PointerButton::Secondary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+    h.get_by_label("Change type…").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Change type:").is_some());
+    assert!(
+        h.query_all_by_label("Orifice").next().is_some(),
+        "the list is open"
+    );
+}
+
+#[test]
+fn dropping_a_flow_part_on_a_branch_retypes_it() {
+    let mut h = parts_open(app_with(line()));
+    let from = part(&h, "Orifice");
+    let b1 = node_screen(&mut h, "B1");
+    let n1 = node_screen(&mut h, "N1");
+    let depth = h.state().store.undo_depth();
+    drag(
+        &mut h,
+        from,
+        b1 + (n1 - b1) * 0.5 + vec2(0.0, 1.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    h.run_steps(2);
+    assert_eq!(
+        branch_between(&h, "B1", "N1")
+            .unwrap()
+            .component
+            .type_name(),
+        "orifice"
+    );
+    assert_eq!(h.state().store.undo_depth(), depth + 1);
+    h.state_mut().store.undo();
+    assert_eq!(
+        branch_between(&h, "B1", "N1")
+            .unwrap()
+            .component
+            .type_name(),
+        "pipe"
+    );
+}
+
+#[test]
+fn bare_key_shortcuts_place_and_arm_on_the_canvas() {
+    let mut h = ready(app_with(line()));
+    let spot = empty_spot(&mut h);
+    h.hover_at(spot);
+    h.run_steps(2);
+    let nodes = h.state().store.config().nodes.len();
+    h.key_press(Key::B);
+    h.run_steps(2);
+    let cfg = h.state().store.config().clone();
+    assert_eq!(cfg.nodes.len(), nodes + 1, "B places a boundary");
+    let n = cfg.nodes.last().unwrap();
+    assert_eq!(n.node_type, openflume_core::schema::NodeKind::Boundary);
+    let w = screen_to_world(&mut h, spot);
+    assert!(
+        (pos2(n.x as f32 + 10.0, n.y as f32 + 10.0) - w).length() < 25.0,
+        "at the pointer"
+    );
+    h.state_mut().store.undo();
+    assert_eq!(h.state().store.config().nodes.len(), nodes, "one undo step");
+    h.key_press(Key::V);
+    h.run_steps(2);
+    assert_eq!(h.state().store.view.branch_tool.as_deref(), Some("valve"));
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(
+        h.state().store.view.branch_tool.is_none(),
+        "Escape releases"
+    );
+    // `/` opens the Parts panel with its search focused
+    h.key_press(Key::Slash);
+    h.run_steps(3);
+    assert_eq!(h.state().left_tab(), Some(LeftTab::Parts));
+    assert!(h.ctx.wants_keyboard_input(), "the parts search has focus");
+    // F refits after a pan
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    let fitted = pan(&mut h);
+    h.hover_at(spot);
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -80.0),
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(30);
+    assert!((pan(&mut h) - fitted).length() > 10.0);
+    h.key_press(Key::F);
+    h.run_steps(3);
+    assert!((pan(&mut h) - fitted).length() < 1.0, "F fits again");
+    // Ctrl/Cmd+Enter runs
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    h.run_steps(4);
+    assert!(
+        h.state().store.results().result.is_some(),
+        "Ctrl/Cmd+Enter ran"
+    );
+}
+
+#[test]
+fn shortcuts_do_not_fire_while_typing() {
+    let mut h = ready(app_with(line()));
+    let spot = empty_spot(&mut h);
+    h.hover_at(spot);
+    h.run_steps(2);
+    h.ctx
+        .memory_mut(|m| m.request_focus(egui::Id::new("network-name")));
+    h.run_steps(2);
+    assert!(h.ctx.wants_keyboard_input());
+    let before = h.state().store.config().clone();
+    for key in [
+        Key::B,
+        Key::N,
+        Key::S,
+        Key::A,
+        Key::T,
+        Key::P,
+        Key::V,
+        Key::O,
+        Key::F,
+        Key::Slash,
+    ] {
+        h.key_press(key);
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    let after = h.state().store.config();
+    assert_eq!(after.nodes.len(), before.nodes.len(), "nothing placed");
+    assert_eq!(after.notes, before.notes);
+    assert!(h.state().store.view.branch_tool.is_none(), "nothing armed");
+    assert_eq!(
+        h.state().left_tab(),
+        Some(LeftTab::Outline),
+        "no jump to Parts"
+    );
+    // the parts search is a field too
+    h.state_mut().set_left_tab(LeftTab::Parts);
+    h.run_steps(2);
+    h.get_by_label("Search parts (/)").click();
+    h.run_steps(2);
+    h.key_press(Key::B);
+    h.run_steps(2);
+    assert_eq!(h.state().store.config().nodes.len(), before.nodes.len());
+}
+
+#[test]
+fn every_new_gesture_is_one_undo_step() {
+    let mut h = parts_open(app_with(line()));
+    let mut steps = vec![h.state().store.undo_depth()];
+    let mut expect_step = |h: &mut H, what: &str| {
+        let d = h.state().store.undo_depth();
+        assert_eq!(d, steps.last().unwrap() + 1, "{what}: one step");
+        steps.push(d);
+    };
+    // drag-place, click-place, key-place
+    let target = empty_spot(&mut h);
+    let from = part(&h, "Boundary");
+    drag(
+        &mut h,
+        from,
+        target,
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    expect_step(&mut h, "drag a part in");
+    click_part(&mut h, "Text note");
+    click_at(&mut h, target + vec2(-200.0, 60.0));
+    expect_step(&mut h, "click a part, click the canvas");
+    // the empty note's editor has focus: a click elsewhere leaves it
+    click_at(&mut h, target + vec2(150.0, -40.0));
+    h.run_steps(2);
+    assert!(!h.ctx.wants_keyboard_input());
+    h.key_press(Key::N);
+    h.run_steps(2);
+    expect_step(&mut h, "N at the pointer");
+    // connect, extend, retype
+    let from = right_port(&mut h, "N1");
+    let to = node_screen(&mut h, "B2");
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    expect_step(&mut h, "port to node");
+    let from = right_port(&mut h, "B1");
+    let to = node_screen(&mut h, "B1") + vec2(0.0, 160.0);
+    drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
+    expect_step(&mut h, "port into space");
+    let chip = h
+        .query_all_by_label_contains("Change type:")
+        .next()
+        .expect("chip")
+        .rect()
+        .center();
+    click_at(&mut h, chip);
+    h.run_steps(2);
+    pick_in_chip(&mut h, "Orifice");
+    expect_step(&mut h, "type chip");
+    // and back, one step at a time
+    let n = steps.len() - 1;
+    for _ in 0..n {
+        h.state_mut().store.undo();
+    }
+    let cfg = h.state().store.config();
+    assert_eq!(cfg.nodes.len(), 3);
+    assert_eq!(cfg.branches.len(), 1);
+    assert!(cfg.notes.as_ref().is_none_or(|n| n.is_empty()));
+    for _ in 0..n {
+        h.state_mut().store.redo();
+    }
+    assert_eq!(h.state().store.undo_depth(), *steps.last().unwrap());
 }

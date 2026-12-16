@@ -46,13 +46,21 @@ fn a_search_for_valve_lists_the_valves_and_nothing_else() {
         .iter()
         .map(|p| p.label.as_str())
         .collect();
-    for want in ["Valve", "Check Valve", "Relief Valve", "Dynamic Check Valve"] {
+    for want in [
+        "Valve",
+        "Check Valve",
+        "Relief Valve",
+        "Dynamic Check Valve",
+    ] {
         assert!(labels.contains(&want), "{want} in {labels:?}");
     }
     assert!(!labels.contains(&"Pipe"));
     // every word must match, in any field (here a keyword and the section)
     let hits = filter_parts(&parts, "THERMAL tie");
-    assert!(hits.iter().all(|p| matches!(p.kind, PartKind::Conductor(_))));
+    assert!(
+        hits.iter()
+            .all(|p| matches!(p.kind, PartKind::Conductor(_)))
+    );
     assert_eq!(hits.len(), 3);
     assert_eq!(filter_parts(&parts, "").len(), parts.len());
     assert!(filter_parts(&parts, "zzzz").is_empty());
@@ -86,8 +94,15 @@ fn the_type_chip_lists_the_common_types_first_and_searches_all() {
         .map(|(id, _)| id.as_str())
         .collect();
     assert_eq!(first, ["pipe", "valve", "orifice", "pump", "checkValve"]);
-    assert_eq!(choices.len(), BRANCH_COMPONENTS.len() - 1, "every built-in once");
-    assert_eq!(filter_type_choices(&choices, "").len(), TYPE_CHIP_SHORT_LIST);
+    assert_eq!(
+        choices.len(),
+        BRANCH_COMPONENTS.len() - 1,
+        "every built-in once"
+    );
+    assert_eq!(
+        filter_type_choices(&choices, "").len(),
+        TYPE_CHIP_SHORT_LIST
+    );
     let venturi = filter_type_choices(&choices, "venturi");
     assert_eq!(venturi.len(), 1);
     assert_eq!(venturi[0].0, "cavitatingVenturi");
