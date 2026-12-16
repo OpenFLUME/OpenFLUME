@@ -253,6 +253,7 @@ struct SpeciesSetup {
     mixture_fluid: Option<IdealGasMixture>,
 }
 
+/// Species names and, for an ideal-gas network, the mixture model.
 fn build_species(config: &NetworkConfig) -> SolverResult<SpeciesSetup> {
     let has_species = config.species.as_ref().is_some_and(|s| !s.names.is_empty());
     let species_names: Vec<String> = if has_species {
@@ -289,6 +290,8 @@ struct NodeTables {
     boundary_ids: Vec<String>,
 }
 
+/// Index the fluid nodes (internal nodes get consecutive pressure columns in
+/// config order).
 fn build_fluid_nodes(config: &NetworkConfig) -> NodeTables {
     let mut nodes = Vec::with_capacity(config.nodes.len());
     let mut node_index = HashMap::new();
@@ -382,6 +385,7 @@ struct AssignedFluids {
     branch_fluid: Vec<SharedFluid>,
 }
 
+/// Fluid assignment: single-fluid-backed when no named fluids are declared.
 fn build_fluid_assignment(
     config: &NetworkConfig,
     fluid: &SharedFluid,
@@ -439,6 +443,7 @@ fn build_fluid_assignment(
     })
 }
 
+/// Reacting junctions: inlet roles, model and product fluid.
 fn build_junctions(
     config: &NetworkConfig,
     branch_index: &HashMap<String, usize>,
@@ -492,6 +497,7 @@ struct SolidTables {
     solid_index: Vec<Option<usize>>,
 }
 
+/// Thermal context: the solid nodes (ambient ones carry no unknown).
 fn build_solid_nodes(config: &NetworkConfig) -> SolidTables {
     let mut solid_nodes = Vec::new();
     let mut solid_node_index = HashMap::new();
@@ -529,6 +535,8 @@ fn build_solid_nodes(config: &NetworkConfig) -> SolidTables {
     }
 }
 
+/// Conductors with their resolved geometry, T-dependent / time-dependent k
+/// curves and correlation records.
 fn build_conductors(
     config: &NetworkConfig,
     node_index: &HashMap<String, usize>,
@@ -616,6 +624,8 @@ fn build_conductors(
     Ok(conductors)
 }
 
+/// darrHartwig step-level state: immutable axial positions; the latch map
+/// starts EMPTY and is updated only at step boundaries.
 fn build_dar_hartwig_state(config: &NetworkConfig) -> DarrHartwigSharedState {
     let mut dar_hartwig = DarrHartwigSharedState::default();
     for c in config.conductors.iter().flatten() {
@@ -633,6 +643,9 @@ fn build_dar_hartwig_state(config: &NetworkConfig) -> DarrHartwigSharedState {
     dar_hartwig
 }
 
+/// 'custom' convection correlations: compile the h expression ONCE per
+/// context; conductors generated from one template share the same source,
+/// so each distinct source is parsed once and the compiled form shared.
 fn compile_custom_expressions(config: &NetworkConfig) -> Arc<CustomExpressionCache> {
     let custom_expressions = Arc::new(CustomExpressionCache::new());
     let mut compiled_by_source: HashMap<String, Arc<CompiledExpression>> = HashMap::new();
@@ -704,6 +717,9 @@ fn build_solid_cp_curves(
     Ok((solid_cp_curves, solid_cp_time_curves))
 }
 
+/// ttWf accepted-step state: immutable axial positions + wall energy
+/// contexts (m′_wall = m_wall/Δz; H_s(T) the exact enthalpy integral of the
+/// resolved — possibly cpScale-scaled — cp curve, or cp·T for constant cp).
 fn build_tt_wf_state(
     config: &NetworkConfig,
     node_index: &HashMap<String, usize>,
@@ -764,6 +780,8 @@ fn build_tt_wf_state(
     tt_wf
 }
 
+/// Fluid-front transport state: allocated ONLY when at least one ttWf
+/// conductor opts in via correlation.fluidFront.
 fn build_fluid_front(
     config: &NetworkConfig,
     internal_ids: &[String],
@@ -792,6 +810,8 @@ fn build_fluid_front(
     }
 }
 
+/// Static incidence tables.  Branch order within each list is the contract
+/// that keeps the replaced scans' summation order intact.
 fn build_incidence_tables(
     node_index: &HashMap<String, usize>,
     nodes: &[SolverNode],

@@ -96,13 +96,15 @@ pub(super) struct AttemptConfig<'a> {
 }
 
 impl<'a> AttemptConfig<'a> {
+    /// Resolve the options of the solve and the cascade's overrides for this
+    /// attempt into the fixed settings and system selectors above.
     pub(super) fn resolve(
         ctx: &SolverContext,
         options: &SolveStepOptions<'a>,
-        ov: &AttemptOverrides,
+        overrides: &AttemptOverrides,
     ) -> Self {
         let dt = options.dt;
-        let globalization = match ov.globalization {
+        let globalization = match overrides.globalization {
             Some(g) => g,
             None => options.globalization,
         };
@@ -119,9 +121,9 @@ impl<'a> AttemptConfig<'a> {
             dt,
             t: options.t,
             tol: options.tol,
-            relax: ov.relaxation.unwrap_or(options.relaxation),
-            max_iterations: ov.max_iterations.unwrap_or(options.max_iterations),
-            max_outer: ov
+            relax: overrides.relaxation.unwrap_or(options.relaxation),
+            max_iterations: overrides.max_iterations.unwrap_or(options.max_iterations),
+            max_outer: overrides
                 .max_outer
                 .or(options.max_outer)
                 .unwrap_or(MAX_OUTER_DEFAULT),
@@ -196,6 +198,7 @@ pub(super) struct MassRowWeights {
 }
 
 impl MassRowWeights {
+    /// Weights for the warm start `x` (its ṁ entries set the flow scale).
     pub(super) fn new(ctx: &SolverContext, dof: &DofMap, x: &[f64]) -> Self {
         let mut flow_scale = 0.0;
         for j in 0..ctx.n_branch {

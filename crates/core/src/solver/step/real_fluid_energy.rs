@@ -9,6 +9,10 @@
 //! Transient: the implicit internal-energy balance over dt, solved for h by
 //! bracketing + bisection (the Picard iteration on it is unstable in the
 //! dome).  Either way the result is applied with under-relaxation `h_relax`.
+//!
+//! The transient branch is kept from the TypeScript solver but is not reached
+//! by the current mode selection: a transient solve with any real-fluid node
+//! always uses the extended system, which carries h in the Newton unknowns.
 
 use crate::fluids::FluidModel;
 use crate::js_compat::{js_max, js_min};
@@ -216,6 +220,7 @@ struct ImplicitEnergyBalance<'a> {
 }
 
 impl ImplicitEnergyBalance<'_> {
+    /// F(h) at the trial enthalpy `h_test`.
     fn residual(&self, h_test: f64) -> SolverResult<f64> {
         let ph = safe_state_ph(self.fluid, self.p, h_test)?;
         let m_test = ph.rho * self.v_total;

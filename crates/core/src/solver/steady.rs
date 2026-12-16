@@ -266,6 +266,9 @@ fn to_fixed(x: f64, digits: usize) -> String {
     format!("{x:.digits$}")
 }
 
+/// Package the solved state into the public [`SteadyResult`]: node, branch,
+/// solid, conductor and junction results, derived properties, energy closure
+/// and warnings.
 fn pack_steady_result(
     ctx: &SolverContext,
     config: &NetworkConfig,

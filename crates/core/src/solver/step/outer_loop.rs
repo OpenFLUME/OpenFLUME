@@ -163,9 +163,9 @@ pub(super) fn attempt_inner(
     ctx: &mut SolverContext,
     state: &mut StepState,
     options: &mut SolveStepOptions<'_>,
-    ov: &AttemptOverrides,
+    overrides: &AttemptOverrides,
 ) -> SolverResult<SolveStepResult> {
-    let mut attempt = OuterLoop::new(ctx, state, options, ov)?;
+    let mut attempt = OuterLoop::new(ctx, state, options, overrides)?;
     let mut exit = OuterExit::OuterCapReached;
     for outer in 0..attempt.cfg.max_outer {
         if let Some(e) = attempt.iterate(ctx, state, options, outer)? {
@@ -177,13 +177,15 @@ pub(super) fn attempt_inner(
 }
 
 impl<'a> OuterLoop<'a> {
+    /// Everything before the first outer iteration: resolve the settings,
+    /// choose the Newton system, warm-start x from `state`, build the kernel.
     fn new(
         ctx: &SolverContext,
         state: &mut StepState,
         options: &SolveStepOptions<'a>,
-        ov: &AttemptOverrides,
+        overrides: &AttemptOverrides,
     ) -> SolverResult<Self> {
-        let cfg = AttemptConfig::resolve(ctx, options, ov);
+        let cfg = AttemptConfig::resolve(ctx, options, overrides);
         let dof = DofMap::uniform(ctx, cfg.use_extended_system, cfg.use_coupled_h);
         if cfg.use_coupled_h {
             seed_node_enthalpies(ctx, state)?;
@@ -197,7 +199,7 @@ impl<'a> OuterLoop<'a> {
         }
         if cfg.use_extended_system {
             seed_extended_enthalpies(ctx, state, &cfg, &dof, &mut x)?;
-            if let Some(ws) = &ov.energy_warm_start {
+            if let Some(ws) = &overrides.energy_warm_start {
                 apply_energy_warm_start(ctx, ws, &dof, &mut x);
             }
         }
@@ -372,7 +374,7 @@ impl<'a> OuterLoop<'a> {
         ctx: &SolverContext,
         state: &StepState,
     ) -> SolverResult<InnerOutcome> {
-        let mut nw = Newton::new(
+        let mut newton = Newton::new(
             &mut self.kernel,
             self.cfg.relax,
             ctx.is_real_fluid,
@@ -388,7 +390,7 @@ impl<'a> OuterLoop<'a> {
             state,
             prev_state: self.cfg.prev_state,
         };
-        let outcome = nw.solve(&io, &self.inner_settings, &mut self.inner)?;
+        let outcome = newton.solve(&io, &self.inner_settings, &mut self.inner)?;
 
         // Row-floor-scaled residual norm of the inner loop's best point, for the
         // transient convergence flag.  Computed FRESH at the restored best
@@ -401,15 +403,15 @@ impl<'a> OuterLoop<'a> {
         let return_residual = outcome.return_residual();
         let scaled = if self.cfg.dt.is_some() && outcome.best_res_norm < NO_RESIDUAL {
             let mut rb = Vec::new();
-            match nw.kernel.compute_residual(&io, &nw.x, &mut rb) {
-                Ok(()) => certifying_scaled_norm(&nw.kernel.dof, &rb, UNWEIGHTED),
+            match newton.kernel.compute_residual(&io, &newton.x, &mut rb) {
+                Ok(()) => certifying_scaled_norm(&newton.kernel.dof, &rb, UNWEIGHTED),
                 Err(_) => NO_RESIDUAL,
             }
         } else {
             return_residual
         };
-        self.inner.trust_region_delta = nw.trust_region_delta;
-        self.x = std::mem::take(&mut nw.x);
+        self.inner.trust_region_delta = newton.trust_region_delta;
+        self.x = std::mem::take(&mut newton.x);
 
         if let Some(stop) = outcome.stop() {
             self.totals.final_residual = stop.final_residual;

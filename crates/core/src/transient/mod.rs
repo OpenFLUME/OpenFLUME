@@ -2,7 +2,7 @@
 //!
 //! | module       | role |
 //! | ------------ | ---- |
-//! | this module  | [`solve_transient`], the t = 0 protocol both steppers share ([`Run`]), and the options/progress types |
+//! | this module  | [`solve_transient`], the t = 0 protocol both steppers share (`Run`), and the options/progress types |
 //! | `fixed`      | uniform `settings.dt` stepping |
 //! | `adaptive`   | step-doubling error control with dt adaptation |
 //! | [`setup`]    | boundary conditions, schedule breakpoints, stateful-component lifecycle |

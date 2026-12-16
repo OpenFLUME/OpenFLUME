@@ -262,6 +262,31 @@ acceptable and keeps the cancel and progress contract the same:
   referenced definitions actually run when the solver builds its context, in the
   sandboxed engine described under "Extension trust".
 
+### Solver step structure
+
+`solver::step` converges ONE state (a steady state, or one implicit transient
+step) with a nested iteration: an outer Picard loop around an inner Newton
+solve. Its module documentation (`crates/core/src/solver/step/mod.rs`) is the
+top-to-bottom description of the algorithm: unknowns and residual rows per
+unknown kind, the outer loop and its convergence test (with units), the Newton
+iteration, the Jacobian, globalization, the exit conditions and what each
+returns. The code is organised by algorithmic stage, one file each:
+
+| file (`crates/core/src/solver/step/`) | stage |
+| --- | --- |
+| `retry_cascade.rs` | `solve_state_step`: the retry cascade and the property-failure guard |
+| `attempt_setup.rs` | resolved settings, warm-start vector, flow-scaled mass rows |
+| `outer_loop.rs` | one attempt: `OuterLoop`, its iteration and its exits |
+| `inner_newton.rs` | the Newton iteration and its exits (`InnerExit`) |
+| `newton_system.rs`, `globalization.rs` | the scaled linear system; trust region, line search, pseudo-transient continuation |
+| `outer_coupling.rs`, `real_fluid_energy.rs`, `legacy_energy.rs`, `species.rs`, `node_properties.rs` | what the outer loop updates between inner solves |
+| `convergence.rs`, `certification.rs`, `limit_cycle.rs` | certification, stall detection, soft convergence, limit-cycle short-circuit |
+| `thresholds.rs`, `options.rs` | the calibrated thresholds; options and result types |
+
+The residual R(x) and its two Jacobian builders are in `solver/kernel.rs`
+(`mass_rows`, `momentum_rows`, `energy_rows`); transient time stepping is in
+`transient/{mod,fixed,adaptive}.rs`.
+
 ## Exploration sweeps
 
 Parameter sweeps exist in two places.
@@ -366,7 +391,7 @@ names the seam that already exists and the shape of the change; none is a bug.
   downcasts.
 - **The `as_real()` seam.** The real-fluid-only API (P–h envelope clamps,
   saturation bundles, dual-number `statePH`, reporting bundles) is reached
-  through `as_real()` in `solver/step.rs`, `kernel.rs`, `context.rs`,
+  through `as_real()` in `solver/step/`, `kernel.rs`, `context.rs`,
   `derived_properties.rs`, the correlation wrappers and `safe_props.rs`.
   Lifting that API into `FluidModel` as optional members — with the analytic
   models omitting them — is what would let the `Option` handling go.

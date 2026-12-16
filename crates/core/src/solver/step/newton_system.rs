@@ -23,10 +23,10 @@ const COLUMN_SCALE_FLOOR_MDOT: f64 = 0.1;
 
 /// Workspace of one inner Newton solve over x = [P, ṁ (, h or T)].
 ///
-/// Scaled quantities (`rscaled`, `jscaled`, and the step `dy`) live in the
-/// space where column k is divided by `sx[k]` and row i by `sr[i]`, so the
-/// Newton system `jscaled·dy = −rscaled` is dimensionless; the unscaled step
-/// is `dx = sx ∘ dy`.
+/// Scaled quantities (`r_scaled`, `j_scaled`, and the step `dy`) live in the
+/// space where column k is divided by `col_scale[k]` and row i by `row_scale[i]`, so the
+/// Newton system `j_scaled·dy = −r_scaled` is dimensionless; the unscaled step
+/// is `dx = col_scale ∘ dy`.
 pub(super) struct Newton<'k> {
     pub(super) kernel: &'k mut NewtonKernel,
     /// Step under-relaxation factor of the line search.
@@ -42,17 +42,17 @@ pub(super) struct Newton<'k> {
     /// The current iterate.
     pub(super) x: Vec<f64>,
     /// Column scale factors.
-    pub(super) sx: Vec<f64>,
+    pub(super) col_scale: Vec<f64>,
     /// Row scale factors.
-    pub(super) sr: Vec<f64>,
+    pub(super) row_scale: Vec<f64>,
     /// Residual R(x).
     pub(super) r: Vec<f64>,
-    /// Scaled residual R/sr.
-    pub(super) rscaled: Vec<f64>,
+    /// Scaled residual R/row_scale.
+    pub(super) r_scaled: Vec<f64>,
     /// Merit norm of `r` (the weighted ‖R‖₂).
     pub(super) res_norm: f64,
-    /// Scaled Jacobian (J ∘ sx / sr).
-    pub(super) jscaled: Vec<Vec<f64>>,
+    /// Scaled Jacobian (J ∘ col_scale / row_scale).
+    pub(super) j_scaled: Vec<Vec<f64>>,
     /// Trust-region radius in scaled space; persists across outer iterations.
     pub(super) trust_region_delta: f64,
     /// Best iterate of this inner solve so far.
@@ -67,6 +67,7 @@ pub(super) struct Newton<'k> {
 }
 
 impl<'k> Newton<'k> {
+    /// A fresh workspace for one inner solve starting from `x`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         kernel: &'k mut NewtonKernel,
@@ -89,12 +90,12 @@ impl<'k> Newton<'k> {
             row_weight,
             orifice_nodes,
             x,
-            sx: Vec::new(),
-            sr: Vec::new(),
+            col_scale: Vec::new(),
+            row_scale: Vec::new(),
             r: Vec::new(),
-            rscaled: Vec::new(),
+            r_scaled: Vec::new(),
             res_norm: 0.0,
-            jscaled: Vec::new(),
+            j_scaled: Vec::new(),
             trust_region_delta,
             best,
             pending_r: None,
@@ -103,8 +104,8 @@ impl<'k> Newton<'k> {
 }
 
 impl Newton<'_> {
-    /// Scale the Jacobian `jac` built at the current (x, r): fill `sx`, `sr`,
-    /// `rscaled` and `jscaled`.
+    /// Scale the Jacobian `jac` built at the current (x, r): fill `col_scale`, `row_scale`,
+    /// `r_scaled` and `j_scaled`.
     ///
     /// Scaling factors depend on X and R, which are fixed during a single
     /// inner-loop iteration.  They are computed once so the PTC retry loop can
@@ -116,10 +117,10 @@ impl Newton<'_> {
     pub(super) fn scale_system(&mut self, jac: &[Vec<f64>]) {
         let dof = &self.kernel.dof;
         let n_var = dof.n_var;
-        self.sx = vec![1.0; n_var];
-        self.sr = vec![1.0; n_var];
+        self.col_scale = vec![1.0; n_var];
+        self.row_scale = vec![1.0; n_var];
         for k in 0..n_var {
-            self.sx[k] = match dof.kind_of(k) {
+            self.col_scale[k] = match dof.kind_of(k) {
                 DofKind::P => js_max(js_max(1.0, self.x[k].abs()), COLUMN_SCALE_FLOOR_P),
                 DofKind::H => js_max(js_max(1e3, self.x[k].abs()), COLUMN_SCALE_FLOOR_H),
                 // Absolute temperature is its own characteristic scale.
@@ -128,7 +129,7 @@ impl Newton<'_> {
             };
         }
         for i in 0..n_var {
-            self.sr[i] = match dof.kind_of(i) {
+            self.row_scale[i] = match dof.kind_of(i) {
                 // Mass rows [kg/s].
                 DofKind::P => js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS),
                 // Coupled-compressible energy rows are already divided by the
@@ -147,14 +148,19 @@ impl Newton<'_> {
                 DofKind::Mdot => js_max(js_max(1.0, self.r[i].abs()), CERTIFY_FLOOR_POWER),
             };
         }
-        self.rscaled = self.r.iter().zip(&self.sr).map(|(v, s)| v / s).collect();
-        self.jscaled = jac
+        self.r_scaled = self
+            .r
+            .iter()
+            .zip(&self.row_scale)
+            .map(|(v, s)| v / s)
+            .collect();
+        self.j_scaled = jac
             .iter()
             .enumerate()
             .map(|(i, row)| {
                 let mut out = vec![0.0; n_var];
                 for k in 0..n_var {
-                    out[k] = (row[k] * self.sx[k]) / self.sr[i];
+                    out[k] = (row[k] * self.col_scale[k]) / self.row_scale[i];
                 }
                 out
             })
@@ -187,12 +193,12 @@ impl Newton<'_> {
     ) -> (Vec<f64>, Vec<f64>, Option<Vec<Vec<f64>>>) {
         let dof = &self.kernel.dof;
         let n_var = dof.n_var;
-        let mut jsc: Option<Vec<Vec<f64>>> = None;
+        let mut j_solved: Option<Vec<Vec<f64>>> = None;
         // Genuine PTC: add 1/Δτ to scaled diagonals that are
         // structurally small or zero (pressure mass-balance rows and any
         // stiff momentum rows).  Well-conditioned rows (|diag| >= 1) are
         // left untouched so easy problems keep their fast Newton path.
-        // The shift goes into a COPY: `jscaled` is reused by the next retry, and
+        // The shift goes into a COPY: `j_scaled` is reused by the next retry, and
         // the threshold is judged on the UNSHIFTED diagonal.
         //
         // Sign: a mass row is Σṁ_in − d(ρV)/dt, so the storage it lacks in a
@@ -204,9 +210,9 @@ impl Newton<'_> {
         if let Some(tau) = ptc_tau
             && tau > 0.0
         {
-            let mut m = self.jscaled.clone();
+            let mut m = self.j_scaled.clone();
             for i in 0..n_var {
-                if self.jscaled[i][i].abs() < 1.0 {
+                if self.j_scaled[i][i].abs() < 1.0 {
                     m[i][i] += (if dof.kind_of(i) == DofKind::P {
                         -1.0
                     } else {
@@ -214,7 +220,7 @@ impl Newton<'_> {
                     }) / tau;
                 }
             }
-            jsc = Some(m);
+            j_solved = Some(m);
         }
         // A pressure column with no entry at all: no residual depends on this
         // node's pressure (a node whose every incident branch is a compressible
@@ -232,19 +238,19 @@ impl Newton<'_> {
             }
             let mut col_max = 0.0;
             for i in 0..n_var {
-                let v = self.jscaled[i][k].abs();
+                let v = self.j_scaled[i][k].abs();
                 if v > col_max {
                     col_max = v;
                 }
             }
             if col_max < 1e-14 {
-                let m = jsc.get_or_insert_with(|| self.jscaled.clone());
+                let m = j_solved.get_or_insert_with(|| self.j_scaled.clone());
                 m[k][k] = -1.0;
             }
         }
-        let rhs: Vec<f64> = self.rscaled.iter().map(|v| -v).collect();
-        let dy = solve_dense(jsc.as_ref().unwrap_or(&self.jscaled), &rhs);
-        let dx: Vec<f64> = dy.iter().zip(&self.sx).map(|(v, s)| v * s).collect();
-        (dx, dy, jsc)
+        let rhs: Vec<f64> = self.r_scaled.iter().map(|v| -v).collect();
+        let dy = solve_dense(j_solved.as_ref().unwrap_or(&self.j_scaled), &rhs);
+        let dx: Vec<f64> = dy.iter().zip(&self.col_scale).map(|(v, s)| v * s).collect();
+        (dx, dy, j_solved)
     }
 }

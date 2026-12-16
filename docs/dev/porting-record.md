@@ -587,7 +587,7 @@ check [--docs DIR] [--tol REL] [--quick] [NAME…]`). Reports: `benchmarks`, `ch
      agree to 1e-10 s when both stay on a branch, e.g. ε = 1e-11), and differ by up to 30 s otherwise. The unperturbed TS−Rust
      difference of 0.34 s is inside the ±0.8 s spread that a 1e-15 perturbation causes in TS alone. Rust: one of the 137
      perturbed solves accepted a stalled step (TS: none); no solve failed to find a knee.
-  3. **Mechanism** (all references to `src/core/solver/step.ts`, same structure in `crates/core/src/solver/step.rs`; found with
+  3. **Mechanism** (all references to `src/core/solver/step.ts`, same structure in `crates/core/src/solver/step/`; found with
      a temporary trace patch, saved as `tools/typescript-reference/overlay/scripts/rust-port/chill-instrumentation.patch`, *not* applied to the tree):
      - *Closure* (`correlations/miropolskii.ts`): the outlet convection coefficient is a **hard step in (P, h)** at the saturated-liquid
        edge of the dome: `tools/typescript-reference/overlay/scripts/rust-port/chill-closure-probe.ts` gives, at 244 kPa, ṁ = 0.5 kg/s, h_conv = 6420.5 W/m²K at

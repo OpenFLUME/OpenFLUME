@@ -313,6 +313,7 @@ impl OuterLoop<'_> {
     }
 }
 
+/// The live named fluid model (a reacting junction's product gas).
 fn named_model(ctx: &SolverContext, name: &str) -> Option<crate::components::SharedFluid> {
     ctx.fluid_assignment.named(name).cloned()
 }

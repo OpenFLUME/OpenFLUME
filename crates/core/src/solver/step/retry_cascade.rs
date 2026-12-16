@@ -105,6 +105,7 @@ struct CascadeTally {
 }
 
 impl CascadeTally {
+    /// An empty tally for a solve with these options.
     fn new(options: &SolveStepOptions<'_>) -> Self {
         CascadeTally {
             newton_iterations: 0,
@@ -125,6 +126,7 @@ impl CascadeTally {
         }
     }
 
+    /// `res` with the cascade-wide counts substituted for its own.
     fn report(&self, res: SolveStepResult) -> SolveStepResult {
         SolveStepResult {
             newton_iterations: self.newton_iterations,
@@ -163,19 +165,19 @@ fn tier_overrides(
     tier_idx: usize,
     configured_max_outer: usize,
 ) -> (AttemptOverrides, usize) {
-    let mut ov = AttemptOverrides::default();
+    let mut overrides = AttemptOverrides::default();
     let budget_outer = if tier_idx == 0 {
         configured_max_outer
     } else {
-        ov.max_iterations = Some(options.max_iterations.min(RETRY_TIER_MAX_ITERATIONS));
-        ov.max_outer = Some(configured_max_outer.min(RETRY_TIER_MAX_OUTER));
+        overrides.max_iterations = Some(options.max_iterations.min(RETRY_TIER_MAX_ITERATIONS));
+        overrides.max_outer = Some(configured_max_outer.min(RETRY_TIER_MAX_OUTER));
         configured_max_outer.min(RETRY_TIER_MAX_OUTER)
     };
     if let Some(t) = tiers.get(tier_idx) {
-        ov.globalization = Some(t.globalization);
-        ov.relaxation = Some(t.relaxation);
+        overrides.globalization = Some(t.globalization);
+        overrides.relaxation = Some(t.relaxation);
     }
-    (ov, budget_outer)
+    (overrides, budget_outer)
 }
 
 /// Retry cascade for hard transient real-fluid steps (`solveStateStep`).
@@ -208,9 +210,9 @@ pub fn solve_state_step(
     let last_good = ctx.last_good_cascade_tier.unwrap_or(0);
     for tier_idx in tier_attempt_order(last_good, tiers.len()) {
         state.copy_from(&entry);
-        let (ov, budget_outer) =
+        let (overrides, budget_outer) =
             tier_overrides(options, &tiers, tier_idx, tally.configured_max_outer);
-        let res = attempt(ctx, state, options, &ov)?;
+        let res = attempt(ctx, state, options, &overrides)?;
         tally.add(&res, budget_outer);
         if res.converged {
             ctx.last_good_cascade_tier = Some(tier_idx);
@@ -240,14 +242,14 @@ pub fn solve_state_step(
     let flip = dome_exit_warm_start(ctx, &best.as_ref().expect(BEST_IS_SET).state)?;
     if !flip.is_empty() {
         state.copy_from(&entry);
-        let ov = AttemptOverrides {
+        let overrides = AttemptOverrides {
             globalization: Some(tiers[0].globalization),
             relaxation: Some(tiers[0].relaxation),
             max_iterations: Some(options.max_iterations.min(RETRY_TIER_MAX_ITERATIONS)),
             max_outer: Some(tally.configured_max_outer.min(RETRY_TIER_MAX_OUTER)),
             energy_warm_start: Some(flip),
         };
-        let res = attempt(ctx, state, options, &ov)?;
+        let res = attempt(ctx, state, options, &overrides)?;
         tally.add(&res, tally.configured_max_outer.min(RETRY_TIER_MAX_OUTER));
         if res.converged {
             return Ok(tally.report(res));
@@ -308,7 +310,7 @@ pub(super) fn attempt(
     ctx: &mut SolverContext,
     state: &mut StepState,
     options: &mut SolveStepOptions<'_>,
-    ov: &AttemptOverrides,
+    overrides: &AttemptOverrides,
 ) -> SolverResult<SolveStepResult> {
     // Property-evaluation failure guard.  safe_state_ph's final fallback tier
     // returns a physically wrong but finite state purely to keep the solver
@@ -319,7 +321,7 @@ pub(super) fn attempt(
     // solver is single-threaded, so the delta across this attempt is exactly
     // this attempt's count.
     let at_entry = get_solver_diagnostics().state_ph_fallback_count.last_resort;
-    let mut result = attempt_inner(ctx, state, options, ov)?;
+    let mut result = attempt_inner(ctx, state, options, overrides)?;
     let fallbacks = get_solver_diagnostics().state_ph_fallback_count.last_resort - at_entry;
     if fallbacks > 0 {
         result.converged = false;

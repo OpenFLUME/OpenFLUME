@@ -55,6 +55,7 @@ pub(super) struct PseudoTransient {
 const PTC_INITIAL_DELTA_TAU: f64 = 0.05;
 /// Hard floor on Δτ, to prevent the freezing death spiral.
 const PTC_MIN_DELTA_TAU: f64 = 0.005;
+/// Cap on Δτ; at Δτ → ∞ the shift vanishes and the step is exact Newton.
 const PTC_MAX_DELTA_TAU: f64 = 1e12;
 /// Largest factor by which one accepted step may grow Δτ.
 const PTC_GROWTH_CAP: f64 = 5.0;
@@ -64,6 +65,7 @@ const PTC_SHRINK_FACTOR: f64 = 0.2;
 const PTC_MAX_RETRIES: usize = 5;
 
 impl PseudoTransient {
+    /// Initial Δτ when active; the state is inert otherwise.
     pub(super) fn new(active: bool) -> Self {
         PseudoTransient {
             active,
@@ -100,6 +102,7 @@ impl PseudoTransient {
     }
 }
 
+/// Outcome of one line-search trial (`Newton::try_step`).
 pub(super) struct TrialResult {
     pub(super) trial_norm: f64,
     pub(super) xtrial: Vec<f64>,
@@ -122,6 +125,8 @@ const MDOT_BOX: f64 = 1e3;
 const T_BOX_MIN: f64 = 1.0;
 const T_BOX_MAX: f64 = 1e5;
 
+/// Trust-region radius limits (scaled space) and the number of radius
+/// reductions tried per Newton iteration before the trust region gives up.
 pub(super) const TR_MAX_DELTA: f64 = 1e6;
 pub(super) const TR_MIN_DELTA: f64 = 1e-12;
 pub(super) const TR_MAX_RETRIES: usize = 2;
@@ -201,9 +206,9 @@ impl Newton<'_> {
         ptc: &mut PseudoTransient,
     ) -> Option<AcceptedStep> {
         for ptc_retry in 0..=PTC_MAX_RETRIES {
-            let (_, dy, jsc) = self.scale_and_solve(ptc.shift_for_retry(ptc_retry));
-            let jsc = jsc.unwrap_or_else(|| self.jscaled.clone());
-            if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &jsc) {
+            let (_, dy, j_solved) = self.scale_and_solve(ptc.shift_for_retry(ptc_retry));
+            let j_solved = j_solved.unwrap_or_else(|| self.j_scaled.clone());
+            if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &j_solved) {
                 ptc.grow(self.res_norm / tn);
                 return Some(AcceptedStep {
                     trial_norm: tn,
@@ -219,9 +224,9 @@ impl Newton<'_> {
 
     /// Non-PTC real-fluid path with trust region.
     fn trust_region_direct(&mut self, io: &KernelIo<'_>) -> SolverResult<Option<AcceptedStep>> {
-        let (dx, dy, jsc) = self.scale_and_solve(None);
-        let jsc = jsc.unwrap_or_else(|| self.jscaled.clone());
-        if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &jsc) {
+        let (dx, dy, j_solved) = self.scale_and_solve(None);
+        let j_solved = j_solved.unwrap_or_else(|| self.j_scaled.clone());
+        if let Some((tn, xt, rt)) = self.dogleg_trial(io, &dy, &j_solved) {
             Ok(Some(AcceptedStep {
                 trial_norm: tn,
                 x_trial: xt,
@@ -239,6 +244,8 @@ impl Newton<'_> {
         }
     }
 
+    /// Steady compressible-orifice nodes: limit the fractional drop of a gas
+    /// node's pressure per iteration (see `STEADY_ORIFICE_MAX_P_DROP`).
     pub(super) fn bound_orifice_pressure_drop(&self, io: &KernelIo<'_>, xt: &mut [f64]) {
         for &node in self.orifice_nodes {
             let f = &io.ctx.node_fluid[node];
@@ -481,13 +488,13 @@ impl Newton<'_> {
         &mut self,
         io: &KernelIo<'_>,
         dy: &[f64],
-        jsc: &[Vec<f64>],
+        j_solved: &[Vec<f64>],
     ) -> Option<(f64, Vec<f64>, Vec<f64>)> {
         let n_var = self.kernel.dof.n_var;
-        let g = mat_vec_trans(jsc, &self.rscaled);
+        let g = mat_vec_trans(j_solved, &self.r_scaled);
         let norm_g = norm2(&g);
         let jg = if norm_g > 0.0 {
-            mat_vec(jsc, &g)
+            mat_vec(j_solved, &g)
         } else {
             Vec::new()
         };
@@ -500,7 +507,7 @@ impl Newton<'_> {
         let dy_c: Vec<f64> = g.iter().map(|v| -alpha * v).collect();
         let norm_dy_n = norm2(dy);
         let norm_dy_c = norm2(&dy_c);
-        let normr = norm2(&self.rscaled);
+        let normr = norm2(&self.r_scaled);
         let norm_r2 = normr * normr;
         for _ in 0..TR_MAX_RETRIES {
             let dy_try: Vec<f64> = if norm_dy_n <= self.trust_region_delta {
@@ -528,17 +535,25 @@ impl Newton<'_> {
                 }
                 a.iter().zip(b).map(|(v, bi)| bi + tau * v).collect()
             };
-            let dx_try: Vec<f64> = dy_try.iter().zip(&self.sx).map(|(v, s)| v * s).collect();
+            let dx_try: Vec<f64> = dy_try
+                .iter()
+                .zip(&self.col_scale)
+                .map(|(v, s)| v * s)
+                .collect();
             let (tn, xt, rtrial, threw) = self.evaluate_trial(io, &dx_try);
-            let rtrial_scaled: Vec<f64> = rtrial.iter().zip(&self.sr).map(|(v, s)| v / s).collect();
-            let model_res = mat_vec(jsc, &dy_try);
+            let r_trial_scaled: Vec<f64> = rtrial
+                .iter()
+                .zip(&self.row_scale)
+                .map(|(v, s)| v / s)
+                .collect();
+            let model_res = mat_vec(j_solved, &dy_try);
             let mut model_norm2 = 0.0;
             for i in 0..n_var {
-                let v = self.rscaled[i] + model_res[i];
+                let v = self.r_scaled[i] + model_res[i];
                 model_norm2 += v * v;
             }
             let pred_val = 0.5 * (norm_r2 - model_norm2);
-            let nrt = norm2(&rtrial_scaled);
+            let nrt = norm2(&r_trial_scaled);
             let ared_val = 0.5 * (norm_r2 - nrt * nrt);
             let mut rho = if pred_val > 0.0 {
                 ared_val / pred_val

@@ -24,6 +24,8 @@ pub(super) fn any_two_phase_node(ctx: &SolverContext, state: &StepState) -> Solv
     Ok(false)
 }
 
+/// Publish the derived properties of a P–h state into the node state: T,
+/// ρ, μ, and (when tracked) quality and phase.
 pub(super) fn publish_ph(state: &mut StepState, node: usize, ph: &crate::fluids::PHState) {
     state.node_t[node] = ph.t;
     state.node_rho[node] = ph.rho;
@@ -36,6 +38,7 @@ pub(super) fn publish_ph(state: &mut StepState, node: usize, ph: &crate::fluids:
     }
 }
 
+/// Set the node's enthalpy \[J/kg\] if the state tracks one.
 pub(super) fn set_h(state: &mut StepState, node: usize, h: f64) {
     if let Some(v) = state.node_h.as_mut() {
         v[node] = h;

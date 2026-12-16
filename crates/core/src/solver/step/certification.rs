@@ -20,7 +20,7 @@ pub(super) const UNWEIGHTED: f64 = 1.0;
 /// Floors: mass rows (those opposite a pressure column) `CERTIFY_FLOOR_MASS /
 /// mass_row_weight` \[kg/s\], every other row (momentum \[Pa\], energy \[W\]) the
 /// coarse `CERTIFY_FLOOR_POWER`.  Deliberately separate from the Newton row
-/// scaling `Newton::sr` — that exists to condition the linear solve and leaves
+/// scaling `Newton::row_scale` — that exists to condition the linear solve and leaves
 /// the exact step invariant, whereas this judges whether a step may be called
 /// converged.
 ///

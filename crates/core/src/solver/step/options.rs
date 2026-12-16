@@ -30,7 +30,7 @@ impl CancelToken {
 /// Per-outer progress callback: `(ctx, state, outer, residual)`.
 pub type StepProgress<'a> = dyn FnMut(&SolverContext, &StepState, usize, f64) + 'a;
 
-/// Options of [`solve_state_step`] (`SolveStepOptions`).
+/// Options of [`solve_state_step`](super::solve_state_step) (`SolveStepOptions`).
 pub struct SolveStepOptions<'a> {
     pub dt: Option<f64>,
     pub t: Option<f64>,
@@ -116,7 +116,7 @@ pub struct SolveStepResult {
     /// Last-resort property fallbacks during this step.
     pub property_fallbacks: u64,
     /// Steady solves: energy closure of the returned state
-    /// ([`steady_energy_closure`]); None for transient steps and aborted
+    /// ([`steady_energy_closure`](crate::solver::steady_energy_closure)); None for transient steps and aborted
     /// solves.
     pub energy_closure: Option<EnergyClosure>,
 }

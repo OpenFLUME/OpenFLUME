@@ -87,7 +87,7 @@ builder bit-for-bit for that row.
 
 The product gas's transport/state parameters (R, γ, μ, cp) are weak
 functions of (Pc, O/F). They are Picard-lagged in the existing outer loop
-(`crates/core/src/solver/step.rs`): after each inner Newton solve, the model is
+(`crates/core/src/solver/step/outer_coupling.rs`): after each inner Newton solve, the model is
 re-evaluated at the solved state and the named product fluid's `IdealGas`
 instance is swapped through the live fluid-assignment map. Two contracts
 keep the swap consistent:
