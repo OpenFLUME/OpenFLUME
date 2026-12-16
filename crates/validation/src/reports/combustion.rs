@@ -283,7 +283,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let cp_gas = jn.gas.cp;
     let mdot_gas = jn.mdot_total;
     let solved_at = |st: &Station| -> Psi {
-        let n = &res.nodes[&st.id];
+        let n = &res.nodes[st.id.as_str()];
         let rho = n.pressure / (r_gas * n.temperature);
         let v = mdot_gas / (rho * st.a);
         Psi {
@@ -471,7 +471,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 } else {
                     res.conductors
                         .as_ref()
-                        .and_then(|c| c.get(&format!("{}GasFilm", st.id)))
+                        .and_then(|c| c.get(format!("{}GasFilm", st.id).as_str()))
                         .map(|c| c.heat_rate)
                         .unwrap_or(0.0)
                 },
@@ -700,7 +700,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         q: f64,
     }
     let wall_network = |st: &Station| -> WallAn {
-        let tg = res.nodes[&st.id].temperature;
+        let tg = res.nodes[st.id.as_str()].temperature;
         let base = find(conductors_v, &format!("{}BaseFilm", st.id)).unwrap();
         let tc = res.nodes[base["to"].as_str().unwrap()].temperature;
         let gg = conv_g(&format!("{}GasFilm", st.id));
@@ -776,10 +776,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             id: st.id.clone(),
             z: st.z,
             an: wall_network(st),
-            tl: solids[&format!("{}Liner", st.id)].temperature,
-            tf: solids[&format!("{}Fin", st.id)].temperature,
-            ts: solids[&format!("{}Shell", st.id)].temperature,
-            q: conds[&format!("{}GasFilm", st.id)].heat_rate,
+            tl: solids[format!("{}Liner", st.id).as_str()].temperature,
+            tf: solids[format!("{}Fin", st.id).as_str()].temperature,
+            ts: solids[format!("{}Shell", st.id).as_str()].temperature,
+            q: conds[format!("{}GasFilm", st.id).as_str()].heat_rate,
         })
         .collect();
     let mut wall_tmax_k: f64 = 0.0;
@@ -794,9 +794,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let cp_rp1 = 2000.0;
     let mut coolant_film_q = 0.0;
     for st in &stations {
-        coolant_film_q += conds[&format!("{}BaseFilm", st.id)].heat_rate
-            + conds[&format!("{}FinFilm", st.id)].heat_rate
-            + conds[&format!("{}ShellFilm", st.id)].heat_rate;
+        coolant_film_q += conds[format!("{}BaseFilm", st.id).as_str()].heat_rate
+            + conds[format!("{}FinFilm", st.id).as_str()].heat_rate
+            + conds[format!("{}ShellFilm", st.id).as_str()].heat_rate;
     }
     let mdot_fuel = res.branches["fuelInjector"].mdot;
     let coolant_rise = mdot_fuel

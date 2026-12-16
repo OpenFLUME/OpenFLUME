@@ -706,13 +706,14 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     for i in 1..col_nseg {
         let z = i as f64 * col_h;
         let pan = col_p0 - RHO * G * z;
-        col_max_dev = col_max_dev.max((col_res.nodes[&format!("c{i}")].pressure - pan).abs());
+        col_max_dev =
+            col_max_dev.max((col_res.nodes[format!("c{i}").as_str()].pressure - pan).abs());
     }
     let col_span = RHO * G * col_total;
     let col_max_dev_rel = col_max_dev / col_span;
     let col_max_mdot = max_of(
         &(0..col_nseg)
-            .map(|i| col_res.branches[&format!("cb{i}")].mdot.abs())
+            .map(|i| col_res.branches[format!("cb{i}").as_str()].mdot.abs())
             .collect::<Vec<_>>(),
     );
     ctx.log(format!(
@@ -774,7 +775,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                             } else if i == col_nseg {
                                 col_top_p
                             } else {
-                                col_res.nodes[&format!("c{i}")].pressure
+                                col_res.nodes[format!("c{i}").as_str()].pressure
                             };
                             (z, p / KPA)
                         })

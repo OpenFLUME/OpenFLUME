@@ -452,7 +452,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         hp_stations.push((
             x,
             hp_analytic_at(x),
-            hp_res.nodes[&format!("n{i}")].temperature,
+            hp_res.nodes[format!("n{i}").as_str()].temperature,
         ));
     }
     let hp_err_max_rel = max_of(
@@ -584,7 +584,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     };
     let run_hx = |n_seg: usize| -> Result<HxRun> {
         let res = solve_checked(&build_hx(n_seg)?)?;
-        let th_out = res.nodes[&format!("h{n_seg}")].temperature;
+        let th_out = res.nodes[format!("h{n_seg}").as_str()].temperature;
         let tc_out = res.nodes["c1"].temperature;
         let duty_hot = hx_ch * (hx.th_in - th_out);
         let duty_cold = hx_cc * (tc_out - hx.tc_in);
@@ -631,12 +631,12 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let xc = (i - 1) as f64 / hx_main.n_seg as f64;
         hx_hot_pts.push((
             xh,
-            hx_main.res.nodes[&format!("h{i}")].temperature,
+            hx_main.res.nodes[format!("h{i}").as_str()].temperature,
             hx_profiles(xh).0,
         ));
         hx_cold_pts.push((
             xc,
-            hx_main.res.nodes[&format!("c{i}")].temperature,
+            hx_main.res.nodes[format!("c{i}").as_str()].temperature,
             hx_profiles(xc).1,
         ));
     }

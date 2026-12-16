@@ -282,7 +282,7 @@ fn solve_profile(d: &DuctDef, xs: &[f64], o: &DuctOpts) -> Result<SolvedProfile>
     let n = xs.len() - 1;
     let (mut p, mut t, mut m) = (vec![], vec![], vec![]);
     for i in 0..=n {
-        let (pp, tt, rho) = match res.nodes.get(&format!("n{i}")) {
+        let (pp, tt, rho) = match res.nodes.get(format!("n{i}").as_str()) {
             Some(node) => (node.pressure, node.temperature, node.density),
             None => {
                 let pp = if i == 0 { d.p1 } else { o.exit_p };
