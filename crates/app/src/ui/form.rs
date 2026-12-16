@@ -546,8 +546,12 @@ impl<'a> Row<'a> {
 
     /// A committed single-line text field.
     pub fn text(self, ui: &mut Ui, id: Id, model: &str, hint: &str) -> Option<String> {
-        self.show(ui, |ui, _| {
-            text_input(ui, id, model, theme::FORM_CONTROL_WIDTH, hint)
+        self.show(ui, |ui, label| {
+            let out = text_input(ui, id, model, theme::FORM_CONTROL_WIDTH, hint);
+            if let (Some(l), Some(resp)) = (label, ui.ctx().read_response(id)) {
+                let _ = resp.labelled_by(l);
+            }
+            out
         })
     }
 }
