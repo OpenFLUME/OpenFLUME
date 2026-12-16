@@ -40,6 +40,11 @@ approx = "0.7"
 # crates/heos/src/math.rs and docs/dev/porting-record.md before bumping).
 libm = "=0.2.16"
 
+# Shared by several crates
+indexmap = { version = "2", features = ["serde"] }
+sha2 = "0.11"
+web-time = "1"
+
 # openflume-cli / openflume-python
 httparse = "1"
 ctrlc = "3"

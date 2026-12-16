@@ -27,9 +27,9 @@ path = "src/worker_main.rs"
 openflume-core = { workspace = true }
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
-indexmap = { version = "2", features = ["serde"] }
-sha2 = "0.11"
-web-time = "1"
+indexmap = { workspace = true }
+sha2 = { workspace = true }
+web-time = { workspace = true }
 thiserror = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
