@@ -21,7 +21,8 @@ use std::collections::{HashMap, HashSet};
 use crate::fluid_assignment::resolve_fluid_spec;
 use crate::fluids::RealFluidParams;
 use crate::schema::{
-    ConductorType, CorrelationModel, FluidModelKind, FluidNode, ResolvedNetworkConfig,
+    ComponentKind, ConductorType, CorrelationModel, FluidModelKind, FluidNode,
+    ResolvedNetworkConfig,
 };
 use crate::usercode::expression::{ExprNode, parse_expression};
 
@@ -32,19 +33,19 @@ pub use crate::fluids::EXTERNAL_TRANSPORT;
 /// never on viscosity (checked against `components`).  Everything else is
 /// rejected on an external-transport fluid, including any component type
 /// added later until it is reviewed and listed here.
-pub const VISCOSITY_FREE_COMPONENTS: [&str; 12] = [
-    "flowSource",
-    "orifice",
-    "resistance",
-    "valve",
-    "checkValve",
-    "dynamicCheckValve",
-    "reliefValve",
-    "pump",
-    "areaChange",
-    "regulator",
-    "cavitatingVenturi",
-    "dpTable",
+pub const VISCOSITY_FREE_COMPONENTS: [ComponentKind; 12] = [
+    ComponentKind::FlowSource,
+    ComponentKind::Orifice,
+    ComponentKind::Resistance,
+    ComponentKind::Valve,
+    ComponentKind::CheckValve,
+    ComponentKind::DynamicCheckValve,
+    ComponentKind::ReliefValve,
+    ComponentKind::Pump,
+    ComponentKind::AreaChange,
+    ComponentKind::Regulator,
+    ComponentKind::CavitatingVenturi,
+    ComponentKind::DpTable,
 ];
 
 /// Scope identifiers that carry the fluid's built-in transport.
@@ -101,8 +102,9 @@ pub fn validate_external_transport(config: &ResolvedNetworkConfig) -> Vec<String
         if !is_external(from) {
             continue;
         }
-        let ty = b.component.type_name();
-        if !VISCOSITY_FREE_COMPONENTS.contains(&ty) {
+        let kind = b.component.kind();
+        if !VISCOSITY_FREE_COMPONENTS.contains(&kind) {
+            let ty = kind.as_str();
             errors.push(format!(
                 "Branch {}: component \"{ty}\" needs the fluid viscosity, but the fluid has params.transport = \"{EXTERNAL_TRANSPORT}\" \
                  (no built-in transport). Use a flowSource (or another viscosity-free component) or pick a fluid with a transport model.",
