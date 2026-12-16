@@ -349,3 +349,53 @@ pub fn available_presets(
 ) -> Vec<&'static super::channel_views::ChannelViewPreset> {
     presets_for_inventory(inventory, mode)
 }
+
+/// How a view's series are drawn beyond their channel.
+pub struct SeriesDecor<'a> {
+    /// Constant boundaries drawn as grey dashed reference lines.
+    pub references: &'a [String],
+    /// The canvas selection's series, drawn dashed until kept.
+    pub preview: Option<&'a str>,
+    /// Name series by their element alone (a quantity view's y axis already
+    /// names the quantity).
+    pub element_labels: bool,
+    pub inventory: &'a [ChannelDescriptor],
+}
+
+/// Grey of a reference line.
+pub const REFERENCE_COLOR: &str = "#8a909a";
+
+/// Restyle the drawn series of a view: reference lines grey, dashed and
+/// labelled "(boundary)", the preview dashed and labelled "(preview)", and
+/// element-only labels on a quantity view.  Only time series carry channel
+/// keys as ids, so spatial plots are left alone.
+pub fn decorate_view_series(view: &mut PlotView, d: &SeriesDecor<'_>) {
+    let Some(chart) = view.chart.as_mut() else {
+        return;
+    };
+    if !chart.x_is_time {
+        return;
+    }
+    for g in &mut chart.groups {
+        for s in &mut g.series {
+            let element = d
+                .inventory
+                .iter()
+                .find(|c| c.key == s.id)
+                .map(|c| c.element_label.clone());
+            if d.element_labels
+                && let Some(e) = &element
+            {
+                s.label = e.clone();
+            }
+            if d.references.contains(&s.id) {
+                s.color = REFERENCE_COLOR.into();
+                s.dashed = true;
+                s.label = format!("{} (boundary)", s.label);
+            } else if d.preview == Some(s.id.as_str()) {
+                s.dashed = true;
+                s.label = format!("{} (preview)", s.label);
+            }
+        }
+    }
+}

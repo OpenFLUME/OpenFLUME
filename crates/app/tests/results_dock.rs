@@ -173,3 +173,120 @@ fn the_open_dock_goes_idle() {
     let frames = h.try_run().expect("the app goes idle with the dock open");
     assert!(frames <= 10, "{frames} frames");
 }
+
+// ── quantity views ──────────────────────────────────────────────────────
+
+fn active_plot(h: &Harness<'static, StudioApp>) -> openflume_app::state::result_plots::ResultPlot {
+    let r = h.state().store.results();
+    r.plots
+        .iter()
+        .find(|p| Some(&p.id) == r.active_plot_id.as_ref())
+        .cloned()
+        .expect("an active view")
+}
+
+#[test]
+fn a_transient_run_plots_the_default_series_with_no_clicks() {
+    use egui::accesskit::Role;
+    use openflume_app::state::result_plots::{PlotKind, QuantityView};
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(2);
+    run(&mut h);
+    h.run_steps(3);
+    let p = active_plot(&h);
+    assert_eq!(p.kind, PlotKind::Quantity(QuantityView::Pressure));
+    assert!(p.auto);
+    // the rule's pick and its reference line are legend chips in the dock
+    h.get_by_role_and_label(Role::CheckBox, "Tank");
+    h.get_by_role_and_label(Role::CheckBox, "Ambient (boundary)");
+    h.get_by_label_contains("Auto: ");
+    // the views replace the plot tabs
+    for v in ["Pressure", "Temperature", "Mass flow", "Profile along path"] {
+        assert!(
+            h.query_all_by_role_and_label(Role::Button, v).count()
+                + h.query_all_by_label(v).count()
+                > 0,
+            "{v}"
+        );
+    }
+    assert!(
+        h.query_by_label("Quality").is_none(),
+        "single-phase: no Quality view"
+    );
+}
+
+#[test]
+fn the_chilldown_opens_on_temperature_and_colours_by_it() {
+    use egui::accesskit::Role;
+    use openflume_app::state::result_plots::{PlotKind, QuantityView};
+    let mut h = harness(app_for("cryogenic-line-cooldown"));
+    h.run_steps(2);
+    run(&mut h);
+    h.run_steps(3);
+    assert_eq!(
+        active_plot(&h).kind,
+        PlotKind::Quantity(QuantityView::Temperature)
+    );
+    assert_eq!(
+        h.state().store.results().color_by,
+        Some(ChannelField::Temperature),
+        "the colour follows the opening view"
+    );
+    for wall in ["Wall 1", "Wall 6", "Wall 11", "Wall 15", "Wall 20"] {
+        h.get_by_role_and_label(Role::CheckBox, wall);
+    }
+}
+
+#[test]
+fn switching_views_keeps_each_views_edits() {
+    use openflume_app::state::result_plots::{PlotKind, QuantityView};
+    let mut h = harness(app_for("tank-blowdown"));
+    h.run_steps(2);
+    run(&mut h);
+    h.run_steps(3);
+    // remove the rule's pick from the pressure view: the view is now the user's
+    h.get_by_label("Remove Tank · Pressure from this plot")
+        .click();
+    h.run_steps(3);
+    let p = active_plot(&h);
+    assert!(!p.auto && p.channels.is_empty());
+    h.get_by_label("Reset to auto");
+    // switch to Temperature and back
+    h.get_by_label("Temperature").click();
+    h.run_steps(3);
+    assert_eq!(
+        active_plot(&h).kind,
+        PlotKind::Quantity(QuantityView::Temperature)
+    );
+    h.get_by_label("Pressure").click();
+    h.run_steps(3);
+    let back = active_plot(&h);
+    assert_eq!(back.kind, PlotKind::Quantity(QuantityView::Pressure));
+    assert!(!back.auto, "the edit survived the switch");
+    h.get_by_label("Reset to auto").click();
+    h.run_steps(3);
+    assert!(active_plot(&h).auto);
+    // a chosen view survives the next run
+    h.get_by_label("Mass flow").click();
+    h.run_steps(2);
+    run(&mut h);
+    assert_eq!(
+        active_plot(&h).kind,
+        PlotKind::Quantity(QuantityView::MassFlow)
+    );
+}
+
+#[test]
+fn the_steady_dock_switches_between_its_tables_and_the_profile() {
+    let mut h = harness(app_for("three-pipe-junction"));
+    h.run_steps(2);
+    run(&mut h);
+    h.get_by_label_contains("Junction: P (kPa)");
+    h.get_by_label("Profile along path").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Junction: P (kPa)").is_none());
+    assert!(h.state().store.results().dock_plot);
+    h.get_by_label("Table").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Junction: P (kPa)");
+}

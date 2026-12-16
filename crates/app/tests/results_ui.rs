@@ -40,7 +40,7 @@ fn clicking_run_solves_a_steady_example_and_the_results_tab_renders_it() {
     h.run_steps(6);
     // the run title, the plot tabs and the default disclosures are on screen
     h.get_by_label("converged");
-    h.get_by_label("Add plot");
+    h.get_by_label("New custom view");
     h.get_by_label_contains("Run details");
 }
 

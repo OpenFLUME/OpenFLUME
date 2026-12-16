@@ -192,14 +192,16 @@ fn body(
         );
         return;
     };
-    match &*d.shown {
-        SolveOutput::Steady(_) => steady_tables(ui, store, st, d, out),
-        SolveOutput::Transient(_) => {
-            egui::ScrollArea::vertical()
-                .id_salt("dock-plot")
-                .auto_shrink([false, false])
-                .show(ui, |ui| super::plots_for(ui, store, st, d, out));
-        }
+    let steady = matches!(&*d.shown, SolveOutput::Steady(_));
+    if steady && !store.results().dock_plot {
+        super::table_views_row(ui, store, st, d);
+        ui.add_space(theme::SPACE_SM);
+        steady_tables(ui, store, st, d, out);
+    } else {
+        egui::ScrollArea::vertical()
+            .id_salt("dock-plot")
+            .auto_shrink([false, false])
+            .show(ui, |ui| super::plots_for(ui, store, st, d, steady, out));
     }
 }
 

@@ -193,6 +193,7 @@ pub(crate) fn plots_for(
     store: &mut Store,
     st: &mut ResultsUi,
     d: &Displayed,
+    table_chip: bool,
     out: &mut Vec<ResultsAction>,
 ) {
     let selected_id = d.selected_record.as_ref().map(|r| r.id.clone());
@@ -216,8 +217,23 @@ pub(crate) fn plots_for(
             comparable: &comparable,
             primary_run_name: d.selected_record.as_ref().map(|r| r.name.as_str()),
             model_name: &model_name,
+            table_chip,
         },
         out,
+    );
+}
+
+/// The view chips alone, with "Table" active (the steady dock's table view).
+pub(crate) fn table_views_row(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, d: &Displayed) {
+    let kinds = crate::state::default_series::result_view_kinds(&d.shown);
+    store.ensure_result_views(&kinds);
+    plots::views_row(
+        ui,
+        store,
+        &mut st.plots,
+        crate::state::channels::result_mode(&d.shown),
+        &kinds,
+        Some(true),
     );
 }
 
@@ -385,7 +401,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
 
     let model_name = display_config.meta.name.clone();
     if let Some(d) = displayed(store) {
-        plots_for(ui, store, st, &d, out);
+        plots_for(ui, store, st, &d, false, out);
     }
 
     // Findings under the plot (final results only).

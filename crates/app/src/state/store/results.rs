@@ -21,9 +21,10 @@ use super::{Store, resolve_active};
 use crate::state::channels::ResultMode;
 use crate::state::color_data::{ColorBy, ColorDomainOverrides, default_color_field};
 use crate::state::convergence_diary::RunDiary;
+use crate::state::default_series::{opening_view, result_view_kinds};
 use crate::state::persistence::KEY_RUNS;
 use crate::state::provenance::config_hash;
-use crate::state::result_plots::{PlotIds, ResultPlot, new_plot};
+use crate::state::result_plots::{PlotIds, PlotKind, ResultPlot, new_plot, new_view};
 use crate::state::run_history::{
     RUN_HISTORY_CAP, RunRecord, check_run_compatibility, make_run_record,
 };
@@ -73,6 +74,11 @@ pub struct ResultsState {
     /// The user picked a colour quantity this session, so Run no longer
     /// chooses one (the user's choice wins until the app is closed).
     pub color_by_chosen: bool,
+    /// The user picked a view (a chip) for this document, so a new result no
+    /// longer jumps to its opening view.
+    pub view_chosen: bool,
+    /// The steady dock shows a plot view instead of its tables.
+    pub dock_plot: bool,
 }
 
 impl ResultsState {
@@ -152,6 +158,8 @@ impl Store {
         self.results.clear_runs();
         self.results.plots.clear();
         self.results.active_plot_id = None;
+        self.results.view_chosen = false;
+        self.results.dock_plot = false;
         self.results.validation_errors.clear();
         self.results.live_result = None;
         self.results.run_progress = None;
@@ -502,6 +510,101 @@ impl Store {
                 self.results.color_domain_overrides.remove(&field);
             }
         }
+    }
+
+    /// Make sure a view exists for each of `kinds` (quantity views and the
+    /// profile, following the rule), ahead of the custom plots and in the
+    /// given order.  Custom plots are never touched.
+    pub fn ensure_result_views(&mut self, kinds: &[PlotKind]) {
+        for (i, kind) in kinds.iter().enumerate() {
+            if self.results.plots.iter().any(|p| p.kind == *kind) {
+                continue;
+            }
+            let id = self.results.plot_ids.next_id();
+            let at = i.min(self.results.plots.len());
+            self.results.plots.insert(at, new_view(id, *kind));
+        }
+    }
+
+    /// The plot of a view kind, if it exists.
+    pub fn result_view_id(&self, kind: PlotKind) -> Option<String> {
+        self.results
+            .plots
+            .iter()
+            .find(|p| p.kind == kind)
+            .map(|p| p.id.clone())
+    }
+
+    /// A view chip picked by the user: it stays active across later runs of
+    /// this document.
+    pub fn choose_result_plot(&mut self, id: &str) {
+        self.set_active_result_plot(id);
+        self.results.view_chosen = true;
+        self.follow_view_colour();
+    }
+
+    /// Until the user picks a colour chip, the canvas colour follows the
+    /// active quantity view (the plot and the diagram show one quantity).
+    fn follow_view_colour(&mut self) {
+        if self.results.color_by_chosen {
+            return;
+        }
+        let kind = self
+            .results
+            .active_plot_id
+            .as_ref()
+            .and_then(|id| self.results.plots.iter().find(|p| &p.id == id))
+            .map(|p| p.kind);
+        if let Some(PlotKind::Quantity(q)) = kind {
+            self.results.color_by = Some(q.field());
+        }
+    }
+
+    /// Show the steady dock's tables (`false`) or its active plot view.
+    pub fn set_dock_plot(&mut self, plot: bool) {
+        self.results.dock_plot = plot;
+    }
+
+    /// Hand a view back to the default-series rule.
+    pub fn reset_plot_to_auto(&mut self, id: &str) {
+        if let Some(p) = self.results.plots.iter_mut().find(|p| p.id == id)
+            && p.kind != PlotKind::Custom
+        {
+            p.auto = true;
+            p.channels.clear();
+        }
+    }
+
+    /// After a run: the views of the displayed result exist, and unless the
+    /// user picked a view for this document the opening view is active (the
+    /// result's [`opening_view`] for a transient run, the profile for a steady
+    /// one, whose dock shows its tables).
+    pub fn apply_default_view(&mut self) {
+        let (Some(config), Some(result)) = (
+            self.results.result_config.clone(),
+            self.results.result.clone(),
+        ) else {
+            return;
+        };
+        let kinds = result_view_kinds(&result);
+        self.ensure_result_views(&kinds);
+        let active_ok = self
+            .results
+            .active_plot_id
+            .as_ref()
+            .and_then(|id| self.results.plots.iter().find(|p| &p.id == id))
+            .is_some_and(|p| p.kind == PlotKind::Custom || kinds.contains(&p.kind));
+        if self.results.view_chosen && active_ok {
+            return;
+        }
+        let opening = match &*result {
+            SolveOutput::Transient(_) => PlotKind::Quantity(opening_view(&config, &result)),
+            SolveOutput::Steady(_) => PlotKind::Profile,
+        };
+        if let Some(id) = self.result_view_id(opening) {
+            self.results.active_plot_id = Some(id);
+        }
+        self.follow_view_colour();
     }
 
     pub fn add_result_plot(&mut self, mode: ResultMode) -> String {

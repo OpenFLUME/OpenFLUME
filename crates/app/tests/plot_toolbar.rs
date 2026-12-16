@@ -81,8 +81,8 @@ fn the_toolbar_controls_are_found_by_what_they_do() {
         "Copy CSV",
         "Export chart",
         "Plot settings",
-        "Add plot",
-        "Duplicate plot",
+        "New custom view",
+        "Duplicate view",
         "Channel list",
         "Compare runs",
     ] {
@@ -198,10 +198,10 @@ fn the_cursor_stepper_moves_the_time_index() {
 }
 
 #[test]
-fn plot_tabs_add_duplicate_and_close() {
+fn custom_views_add_duplicate_and_close() {
     let mut h = results_harness();
     let n = h.state().store.results().plots.len();
-    h.get_by_label("Add plot").click();
+    h.get_by_label("New custom view").click();
     h.run_steps(2);
     assert_eq!(h.state().store.results().plots.len(), n + 1);
     let active = active_plot(&h);
@@ -225,7 +225,7 @@ fn plot_tabs_add_duplicate_and_close() {
         .clone();
     h.state_mut().store.set_active_result_plot(&seeded.id);
     h.run_steps(2);
-    h.get_by_label("Duplicate plot").click();
+    h.get_by_label("Duplicate view").click();
     h.run_steps(2);
     let plots = h.state().store.results().plots.clone();
     assert_eq!(plots.len(), n + 2);

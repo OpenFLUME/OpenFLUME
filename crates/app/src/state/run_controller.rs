@@ -246,6 +246,7 @@ fn finish_done(store: &mut Store, mut active: ActiveRun, result: SolveOutput) {
     if store.active_variant() == active.owner.variant_id.as_deref() {
         store.set_result(Some(result.clone()));
         store.apply_default_color();
+        store.apply_default_view();
     }
     // Ring-buffer the completed run under the variant it started from; this also
     // makes the run's diary the current one when that variant is still active.
