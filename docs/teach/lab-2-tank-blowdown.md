@@ -123,7 +123,7 @@ Set **Units ▾** to **SI**.
 2. Click the **Tank** node and check **Pressure**, **Temperature**, and
    **Volume**. Click the **Orifice** and check its area and discharge
    coefficient. Open the **Setup** tab: under **Solver**, **Mode** is
-   Transient, with **Fixed dt**, **Time Step** 0.01 s, and **End Time** 5 s.
+   Transient, with **Fixed dt**, **Time step** 0.01 s, and **End time** 5 s.
 3. Return to the **Model** tab and click **Run**. While it runs, the toolbar
    shows `t = … s / 5 s`. The status pill should end at **Converged**.
 4. The results dock under the canvas opens on the **Pressure** view, which
@@ -138,15 +138,15 @@ Set **Units ▾** to **SI**.
 
 ### Part B: Time-step convergence
 
-1. In **Setup** → **Solver**, change **Time Step** to 1 s and click **Run**.
+1. In **Setup** → **Solver**, change **Time step** to 1 s and click **Run**.
    Record the tank pressure at `t = 5 s`.
-2. Repeat with **Time Step** = 0.5, 0.25, 0.1, and 0.05 s. Every run is kept in
+2. Repeat with **Time step** = 0.5, 0.25, 0.1, and 0.05 s. Every run is kept in
    the run history. On the pressure view, **⋯ → Compare runs** overlays up to
    four earlier runs on the same axes.
 3. For each time step, compute the relative error in `P(5 s)` against your
    closed-form value. Plot error against `dt` on log-log axes and measure the
    slope.
-4. Set **Time Step** back to 0.01 s before Part C.
+4. Set **Time step** back to 0.01 s before Part C.
 
 ### Part C: Isothermal tank
 
@@ -188,7 +188,7 @@ manual §3.6).
 
 ## Extensions
 
-- **Past unchoking.** Set **End Time** to 15 s and rerun the adiabatic case.
+- **Past unchoking.** Set **End time** to 15 s and rerun the adiabatic case.
   Find the time at which the flow unchokes and compare it with your pre-lab
   estimate. Once the flow stops, the tank has expanded isentropically to
   ambient pressure. Predict the final temperature from

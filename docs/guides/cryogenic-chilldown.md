@@ -181,7 +181,7 @@ the experiment and GFSSP did not publish, short of a precision prediction.
 - **Resolution.** A coarse version cannot resolve the front (manual §7.11),
   and diagnostic-run errors grow at coarse discretization (§8.4). **Repeat…** and **Split…** (manual §3.13) build finer chains; change
   one thing at a time and keep the formula bindings consistent.
-- **Longer run.** Raise **End Time** in **Setup → Solver** if the last
+- **Longer run.** Raise **End time** in **Setup → Solver** if the last
   segments haven't chilled by 80 s.
 - **Other correlations.** A convection conductor can use **Darr–Hartwig**,
   the 2020 cryogenic flow-boiling set with a regime map over film, nucleate,

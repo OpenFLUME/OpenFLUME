@@ -219,11 +219,11 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
    1 kg, and **cp** to 500 J/(kg·K). Set the convection **h** to 10 and
    **Area** to 1.
 2. In **Setup** → **Solver**, set **Mode** to Transient, choose **Fixed dt**,
-   and set **Time Step** to 2 s and **End Time** to 150 s.
+   and set **Time step** to 2 s and **End time** to 150 s.
 3. Run. The results dock's **Temperature** view plots the solid temperature
    against time. Read `T` at 50 s and
    150 s.
-4. Change **Time Step** to 0.5 s and run again. Overlay the two runs with
+4. Change **Time step** to 0.5 s and run again. Overlay the two runs with
    **⋯ → Compare runs** on the plot.
 
 ### Part D: Heated pipe with radiating wall

@@ -74,9 +74,9 @@ opt-in settings close the quasi-1-D equations (user manual §4.1.2, §4.1.4, and
   is conserved.
 
 Both are checkboxes in the **Setup** tab, **Physics** section, under
-_Compressible formulation_ (manual §6.6). Together they let a chain of `pipe`
+_Momentum and energy_ (manual §6.6). Together they let a chain of `pipe`
 branches with a constant friction factor reproduce Fanno flow. A third
-control, **Momentum-flux scheme**, sets how the acceleration term is
+control, **Flux scheme** (under _Transonic handling_), sets how the acceleration term is
 evaluated. The default, **Limited upwind**, converges from cold starts but is
 first order at the choking cell; in the validation report its choked mass
 flow is 2–3.5 % from the analytic value on 21-node clustered grids.
@@ -127,9 +127,9 @@ Set **Units ▾** to **SI**. Every number below is SI.
    - **Fluids**: set the model to **Ideal Gas** and choose **Custom**. Enter
      `R` = 296.8, `gamma` = 1.4, `mu` = 1.78e-5, `cp` = 1038.8.
    - **Solver**: leave **Mode** on Steady.
-   - **Physics**: tick **Momentum flux** and **Kinetic energy**. Read the
-     formulation summary line beneath them. Leave **Momentum-flux scheme** on
-     **Limited upwind (default)**.
+   - **Physics**: tick **Include momentum flux** and **Include kinetic
+     energy**. Read the formulation summary at the top of the page. Leave
+     **Flux scheme** on **Limited upwind (default)**.
 3. On the **Model** tab, place two **Boundary node**s:
    - `Inlet`: **Pressure** 344738 Pa, **Temperature** 299.82 K.
    - `Exit`: **Pressure** 161236 Pa (your `P*`), **Temperature** 262.34 K
@@ -227,8 +227,8 @@ Go back to 20 segments: click **Undo** once, then **Split…** the pipe into 20.
 ## Extensions
 
 - **Central scheme from a cold start.** In **Setup** → **Physics**, set
-  **Momentum-flux scheme** to **Central**, leave the **Second-law
-  admissibility audit** ticked, and run the 20-segment duct with exit at
+  **Flux scheme** to **Central**, leave the **Second-law audit** ticked, and
+  run the 20-segment duct with exit at
   `P*`. Plot pressure along the path and look closely at the last two
   internal nodes. The manual (§4.1.2) explains why the central form can
   converge to a non-physical root unless it is seeded on the physical branch.
