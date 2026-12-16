@@ -218,6 +218,7 @@ pub fn advanced<R>(
         Align::Center,
     );
     let out = egui::CollapsingHeader::new(job)
+        .icon(super::components::disclosure_icon)
         .id_salt(id_salt)
         .default_open(default_open)
         .show_unindented(ui, |ui| {
@@ -474,12 +475,14 @@ impl<'a> Row<'a> {
                 .find(|(v, _)| v == current)
                 .map_or("—", |(_, l)| *l);
             let mut out = None;
-            let r = egui::ComboBox::from_id_salt(id)
-                .selected_text(shown)
-                .width(theme::FORM_CONTROL_WIDTH)
-                .truncate()
-                .icon(components::caret_icon)
-                .show_ui(ui, |ui| {
+            let r = crate::ui::components::combo(
+                ui,
+                egui::ComboBox::from_id_salt(id)
+                    .selected_text(shown)
+                    .width(theme::FORM_CONTROL_WIDTH)
+                    .truncate()
+                    .icon(components::caret_icon),
+                |ui| {
                     for (value, text) in options {
                         if ui.selectable_label(value == current, *text).clicked()
                             && value != current
@@ -487,7 +490,8 @@ impl<'a> Row<'a> {
                             out = Some(value.clone());
                         }
                     }
-                });
+                },
+            );
             if let Some(l) = label {
                 let _ = r.response.labelled_by(l);
             }

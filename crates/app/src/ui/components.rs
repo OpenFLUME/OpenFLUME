@@ -1337,24 +1337,64 @@ pub fn select<T: PartialEq + Clone>(
         .map_or("—", |(_, l)| *l)
         .to_owned();
     let mut picked = None;
-    let r = egui::ComboBox::from_id_salt(id)
-        .width(width)
-        .truncate()
-        .selected_text(font::BODY.rich(selected.clone()))
-        .icon(caret_icon)
-        .show_ui(ui, |ui| {
+    let r = crate::ui::components::combo(
+        ui,
+        egui::ComboBox::from_id_salt(id)
+            .width(width)
+            .truncate()
+            .selected_text(font::BODY.rich(selected.clone())),
+        |ui| {
             for (v, l) in options {
                 if ui.selectable_label(v == current, *l).clicked() {
                     picked = Some(v.clone());
                 }
             }
-        })
-        .response;
+        },
+    )
+    .response;
     if let Some(v) = picked {
         *current = v;
     }
     r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &selected));
     r
+}
+
+/// Every combo box (a select): the button takes the field's look of its
+/// level (a sunken fill, so the edge-light pass gives it the inset shadow),
+/// the icon font's caret, `BODY` text; the list is a popover.
+pub fn combo<R>(
+    ui: &mut Ui,
+    combo: egui::ComboBox,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    ui.scope(|ui| {
+        let (rest, hover) = super::surface::level_of(ui).field();
+        let w = &mut ui.visuals_mut().widgets;
+        w.inactive.weak_bg_fill = rest;
+        for s in [&mut w.hovered, &mut w.active, &mut w.open] {
+            s.weak_bg_fill = hover;
+        }
+        combo.icon(caret_icon).show_ui(ui, add)
+    })
+    .inner
+}
+
+/// The disclosure caret of a collapsing header (egui's default is a filled
+/// triangle): the icon font's caret, right when closed and down when open,
+/// in the header's text colour.  For `CollapsingHeader::icon`.
+pub fn disclosure_icon(ui: &mut Ui, openness: f32, r: &Response) {
+    let icon = if openness > 0.5 {
+        Icon::CaretDown
+    } else {
+        Icon::CaretRight
+    };
+    ui.painter().text(
+        r.rect.center(),
+        Align2::CENTER_CENTER,
+        icon.glyph(),
+        font::icon(size::INDICATOR),
+        ui.style().interact(r).fg_stroke.color,
+    );
 }
 
 /// The select chevron: the icon font's caret at [`size::INDICATOR`] in the

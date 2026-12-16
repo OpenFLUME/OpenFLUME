@@ -846,7 +846,9 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
         });
         ui.separator();
         hint(ui, FORMULA_SEMANTICS_HELP);
-        ui.collapsing("Scope", |ui| hint(ui, FORMULA_SCOPE_HELP));
+        egui::CollapsingHeader::new("Scope")
+            .icon(c::disclosure_icon)
+            .show(ui, |ui| hint(ui, FORMULA_SCOPE_HELP));
     });
     if let Some(text) = picked {
         ctx.data_mut(|d| d.insert_temp(Id::new("formula-insert"), (open_state.field, text)));
@@ -882,18 +884,21 @@ pub fn select<T: Clone + PartialEq>(
             .iter()
             .find(|(v, _)| v == current)
             .map_or("—", |(_, l)| *l);
-        egui::ComboBox::from_id_salt(id)
-            .selected_text(font::BODY.rich(shown))
-            .width(ui.available_width().min(size::FORM_CONTROL_WIDTH))
-            .truncate()
-            .icon(c::caret_icon)
-            .show_ui(ui, |ui| {
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(font::BODY.rich(shown))
+                .width(ui.available_width().min(size::FORM_CONTROL_WIDTH))
+                .truncate()
+                .icon(c::caret_icon),
+            |ui| {
                 for (value, text) in options {
                     if ui.selectable_label(value == current, *text).clicked() && value != current {
                         out = Some(value.clone());
                     }
                 }
-            });
+            },
+        );
     });
     out
 }

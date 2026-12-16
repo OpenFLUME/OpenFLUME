@@ -600,9 +600,11 @@ fn explorer_header(
     ui.horizontal_wrapped(|ui| {
         // The run title doubles as the run selector.
         let mut pick: Option<Option<String>> = None;
-        egui::ComboBox::from_id_salt("run-title-select")
-            .selected_text(RichText::new(&strip.title).strong())
-            .show_ui(ui, |ui| {
+        crate::ui::components::combo(
+            ui,
+            egui::ComboBox::from_id_salt("run-title-select")
+                .selected_text(RichText::new(&strip.title).strong()),
+            |ui| {
                 if ui
                     .selectable_label(selected.is_none(), "Latest run")
                     .clicked()
@@ -617,7 +619,8 @@ fn explorer_header(
                         pick = Some(Some(r.id.clone()));
                     }
                 }
-            });
+            },
+        );
         if let Some(p) = pick {
             store.select_run(p.as_deref());
         }

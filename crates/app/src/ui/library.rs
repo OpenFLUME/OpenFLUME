@@ -177,18 +177,20 @@ pub fn component_editor(
                 "Return heat rate in W. Leave empty to omit heat().",
             );
             ui.add_space(space::S02);
-            egui::CollapsingHeader::new("Generated source preview").show(ui, |ui| {
-                let mut preview = preview_component_source(d).unwrap_or_else(|_| {
-                    "Complete valid parameter JSON to preview the source.".into()
+            egui::CollapsingHeader::new("Generated source preview")
+                .icon(super::components::disclosure_icon)
+                .show(ui, |ui| {
+                    let mut preview = preview_component_source(d).unwrap_or_else(|_| {
+                        "Complete valid parameter JSON to preview the source.".into()
+                    });
+                    ui.add(
+                        TextEdit::multiline(&mut preview)
+                            .code_editor()
+                            .desired_rows(10)
+                            .desired_width(f32::INFINITY)
+                            .interactive(false),
+                    );
                 });
-                ui.add(
-                    TextEdit::multiline(&mut preview)
-                        .code_editor()
-                        .desired_rows(10)
-                        .desired_width(f32::INFINITY)
-                        .interactive(false),
-                );
-            });
         });
         if let Some(e) = &st.save_error {
             ui.label(RichText::new(e).color(theme::DANGER));
