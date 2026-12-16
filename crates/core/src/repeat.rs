@@ -69,14 +69,13 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::formula_fields::{
-    BINDABLE_CORRELATION_FIELDS, BINDABLE_NODE_FIELDS, BINDABLE_POSITION_AXES,
-    BINDABLE_SOLID_FIELDS, bindable_component_fields, bindable_conductor_fields,
+    BINDABLE_CORRELATION_FIELDS, BINDABLE_NODE_FIELDS, BINDABLE_SOLID_FIELDS,
 };
 use crate::js_compat::js_number_to_string;
 use crate::param_bindings::is_parameter_expression;
 use crate::schema::{
-    Branch, BranchComponent, Conductor, FluidNode, NetworkConfig, NodeKind, Param,
-    PhysicalPosition, SolidNode,
+    Axis, Branch, BranchComponent, ComponentKind, Conductor, ConductorKind, FluidNode,
+    NetworkConfig, NodeKind, Param, PhysicalPosition, SolidNode,
 };
 use crate::usercode::formula_tokens::quote_formula_id;
 use crate::usercode::rewrite_ids::rewrite_expression_ids;
@@ -143,11 +142,11 @@ pub struct PhysicalOffset {
 }
 
 impl PhysicalOffset {
-    fn axis(&self, axis: &str) -> f64 {
+    fn axis(&self, axis: Axis) -> f64 {
         match axis {
-            "x" => self.x,
-            "y" => self.y,
-            _ => self.z,
+            Axis::X => self.x,
+            Axis::Y => self.y,
+            Axis::Z => self.z,
         }
     }
 }
@@ -490,13 +489,8 @@ fn retarget_position(
     offset: Option<&PhysicalOffset>,
     i: i64,
 ) {
-    for axis in BINDABLE_POSITION_AXES {
-        let slot = match axis {
-            "x" => &mut position.x,
-            "y" => &mut position.y,
-            _ => &mut position.z,
-        };
-        let Some(value) = slot.as_mut() else {
+    for axis in Axis::ALL {
+        let Some(value) = position.axis_mut(axis).as_mut() else {
             continue;
         };
         let delta = offset.map_or(0.0, |o| o.axis(axis) * (i - 1) as f64);
@@ -516,11 +510,10 @@ fn retarget_position(
 }
 
 /// Static-scope accessor for a branch component (`param_bindings`).
-fn branch_accessor(component_type: &str) -> &'static str {
-    match component_type {
-        "pipe" => "pipe",
-        "heatedPipe" => "heatedPipe",
-        "bend" => "bend",
+fn branch_accessor(kind: ComponentKind) -> &'static str {
+    match kind {
+        ComponentKind::Pipe | ComponentKind::HeatedPipe | ComponentKind::Bend => kind.as_str(),
+        // Every other component is reached through the generic accessor.
         _ => "branch",
     }
 }
@@ -614,9 +607,9 @@ fn clone_branch(
     }
     clone.from = from.to_string();
     clone.to = to.to_string();
-    let component_type = branch.component.type_name();
-    let accessor = branch_accessor(component_type);
-    let allowlist = bindable_component_fields(component_type).unwrap_or(&[]);
+    let kind = branch.component.kind();
+    let accessor = branch_accessor(kind);
+    let allowlist = kind.bindable_fields();
     with_json_object(&mut clone.component, |holder| {
         for field in allowlist {
             let link = format!("{accessor}({}).{field}", quoted(&branch.id));
@@ -640,8 +633,8 @@ fn clone_conductor(
     }
     clone.from = from.to_string();
     clone.to = to.to_string();
-    let kind = conductor.spec.kind();
-    let allowlist = bindable_conductor_fields(kind).unwrap_or(&[]);
+    let kind = conductor.spec.conductor_kind();
+    let allowlist = kind.bindable_fields();
     with_json_object(&mut clone.spec, |holder| {
         for field in allowlist {
             let link = format!("conductor({}).{field}", quoted(&conductor.id));
@@ -650,10 +643,10 @@ fn clone_conductor(
         // Conduction k is a SolidPropertySpec OR a constant `{ expr }` formula
         // — only the formula form is a binding (Rule 1); it is not in the
         // BINDABLE_CONDUCTOR_FIELDS allowlist, so Rule 2 never links it.
-        if kind == "conduction" {
+        if kind == ConductorKind::Conduction {
             retarget_field(holder, "k", ctx.id_map, None);
         }
-        if kind == "convection"
+        if kind == ConductorKind::Convection
             && let Some(Value::Object(correlation)) = holder.get_mut("correlation")
         {
             for field in BINDABLE_CORRELATION_FIELDS {
@@ -1370,7 +1363,7 @@ pub fn split_pipe_branch(
         .find(|n| n.id == cfg.branches[branch_ix].to)
         .expect("validated above")
         .clone();
-    let component_type = cfg.branches[branch_ix].component.type_name();
+    let component_kind = cfg.branches[branch_ix].component.kind();
 
     let mut taken: HashSet<String> = cfg
         .nodes
@@ -1424,15 +1417,10 @@ pub fn split_pipe_branch(
     let mut mid_position = PhysicalPosition::default();
     let mut physical_delta = PhysicalOffset::default();
     let mut any_position = false;
-    let axis_of = |p: &Option<PhysicalPosition>, axis: &str| -> Option<Param> {
-        let p = p.as_ref()?;
-        match axis {
-            "x" => p.x.clone(),
-            "y" => p.y.clone(),
-            _ => p.z.clone(),
-        }
+    let axis_of = |p: &Option<PhysicalPosition>, axis: Axis| -> Option<Param> {
+        p.as_ref()?.axis(axis).clone()
     };
-    for axis in BINDABLE_POSITION_AXES {
+    for axis in Axis::ALL {
         let a = axis_of(&from.position, axis);
         let b = axis_of(&to.position, axis);
         let finite = |p: &Option<Param>| match p {
@@ -1440,9 +1428,9 @@ pub fn split_pipe_branch(
             _ => None,
         };
         let (slot, delta) = match axis {
-            "x" => (&mut mid_position.x, &mut physical_delta.x),
-            "y" => (&mut mid_position.y, &mut physical_delta.y),
-            _ => (&mut mid_position.z, &mut physical_delta.z),
+            Axis::X => (&mut mid_position.x, &mut physical_delta.x),
+            Axis::Y => (&mut mid_position.y, &mut physical_delta.y),
+            Axis::Z => (&mut mid_position.z, &mut physical_delta.z),
         };
         if let (Some(a_num), Some(b_num)) = (finite(&a), finite(&b)) {
             *slot = Some(Param::Value(a_num + (b_num - a_num) / seg_f));
@@ -1477,7 +1465,7 @@ pub fn split_pipe_branch(
         temperature: ic_source.temperature.clone(),
         quality: None,
         volume: Some(Param::Expr {
-            expr: format!("{component_type}({}).volume", quoted(&seam_id)),
+            expr: format!("{}({}).volume", component_kind.as_str(), quoted(&seam_id)),
         }),
         heat_input: None,
         pressure_schedule: None,
@@ -1525,11 +1513,11 @@ pub fn split_pipe_branch(
         // map makes Rule 1 a no-op here; nothing on this branch references the
         // instance's new ids.
         if link_params {
-            let accessor = branch_accessor(component_type);
+            let accessor = branch_accessor(component_kind);
             let no_rewrites = IdMap::default();
             let seam_quoted = quoted(&seam_id);
             with_json_object(&mut branch.component, |holder| {
-                for field in bindable_component_fields(component_type).unwrap_or(&[]) {
+                for field in component_kind.bindable_fields() {
                     let link = format!("{accessor}({seam_quoted}).{field}");
                     retarget_field(holder, field, &no_rewrites, Some(&link));
                 }

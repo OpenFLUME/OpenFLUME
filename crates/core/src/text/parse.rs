@@ -13,7 +13,7 @@ use super::{
     ParseResult,
 };
 use crate::config::{ConfigDecodeError, decode_network_config_owned};
-use crate::schema::{COMPONENT_TYPE_NAMES, NetworkConfig};
+use crate::schema::{ComponentKind, NetworkConfig};
 use crate::validate::references::validate_references;
 
 const NODE_TYPES: [&str; 2] = ["internal", "boundary"];
@@ -739,7 +739,7 @@ impl Parser {
             self.syntax(line_no, format!("{ctx}: expected component type"));
             return;
         };
-        if !COMPONENT_TYPE_NAMES.contains(&ty) {
+        if ComponentKind::from_name(ty).is_none() {
             self.syntax(
                 line_no,
                 format!("{ctx}: unknown component type {}", js_string(ty)),

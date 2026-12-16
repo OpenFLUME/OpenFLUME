@@ -76,11 +76,11 @@ use std::sync::{Arc, Mutex};
 
 use indexmap::{IndexMap, IndexSet};
 
-use crate::formula_fields::bindable_component_fields;
 use crate::geometry::with_derived_geometry;
 use crate::schema::{
-    Branch, BranchComponent, ConductionK, Conductor, ConductorType, Correlation, FluidNode,
-    NetworkConfig, Param, ParamSlot, ResolvedNetworkConfig, SolidNode, SolidPropertySpec,
+    Branch, BranchComponent, ComponentKind, ConductionK, Conductor, ConductorType, Correlation,
+    FluidNode, NetworkConfig, Param, ParamSlot, ResolvedNetworkConfig, SolidNode,
+    SolidPropertySpec,
 };
 use crate::usercode::expression::{
     CompiledExpression, ExprNode, ExprObject, ExpressionError, Scope, Value, compile_expression,
@@ -688,7 +688,7 @@ fn component_json(b: &Branch) -> serde_json::Map<String, serde_json::Value> {
 
 /// `branch('id')`: statically STORED numeric component properties only.
 fn branch_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
-    let bindable = bindable_component_fields(b.component.type_name()).unwrap_or(&[]);
+    let bindable = b.component.kind().bindable_fields();
     let id = &b.id;
     let mut v = ViewBuilder::new();
     for (key, value) in component_json(b) {
@@ -902,13 +902,17 @@ fn solid_getters(ctx: &Ctx, s: &SolidNode) -> ViewBuilder {
     v
 }
 
-fn branch_of(ctx: &Ctx, kind: &str, id: &str) -> Result<usize, ExpressionError> {
+fn branch_of(ctx: &Ctx, accessor: AccessorKind, id: &str) -> Result<usize, ExpressionError> {
+    let kind = accessor.name();
     let Some(b) = ctx.index.branch(id) else {
         return Err(eval_err(format!(
             "{kind}('{id}') references unknown branch '{id}'"
         )));
     };
-    if kind != "branch" && b.component.type_name() != kind {
+    if accessor
+        .component_kind()
+        .is_some_and(|k| b.component.kind() != k)
+    {
         return Err(eval_err(format!(
             "{kind}('{id}') type mismatch: branch '{id}' is a {}",
             b.component.type_name()
@@ -923,18 +927,22 @@ fn branch_of(ctx: &Ctx, kind: &str, id: &str) -> Result<usize, ExpressionError> 
 fn build_static_scope(ctx: &Ctx) -> Scope {
     let mut scope = Scope::new();
 
-    for (name, builder) in [
-        ("pipe", pipe_getters as fn(&Ctx, &Branch) -> ViewBuilder),
-        ("heatedPipe", heated_pipe_getters),
-        ("bend", bend_getters),
-        ("branch", branch_getters),
+    for (accessor, builder) in [
+        (
+            AccessorKind::Pipe,
+            pipe_getters as fn(&Ctx, &Branch) -> ViewBuilder,
+        ),
+        (AccessorKind::HeatedPipe, heated_pipe_getters),
+        (AccessorKind::Bend, bend_getters),
+        (AccessorKind::Branch, branch_getters),
     ] {
         let ctx = ctx.clone();
+        let name = accessor.name();
         scope.set(
             name,
             Value::func(move |args| {
                 let id = id_arg(args, name)?;
-                let i = branch_of(&ctx, name, &id)?;
+                let i = branch_of(&ctx, accessor, &id)?;
                 Ok(builder(&ctx, &ctx.index.config.branches[i]).build())
             }),
         );
@@ -1059,6 +1067,20 @@ impl AccessorKind {
             AccessorKind::Node => "node",
             AccessorKind::Conductor => "conductor",
             AccessorKind::Solid => "solid",
+        }
+    }
+
+    /// The component kind a typed branch accessor requires; `None` for the
+    /// generic `branch(...)` accessor and the non-branch accessors.
+    fn component_kind(self) -> Option<ComponentKind> {
+        match self {
+            AccessorKind::Pipe => Some(ComponentKind::Pipe),
+            AccessorKind::HeatedPipe => Some(ComponentKind::HeatedPipe),
+            AccessorKind::Bend => Some(ComponentKind::Bend),
+            AccessorKind::Branch
+            | AccessorKind::Node
+            | AccessorKind::Conductor
+            | AccessorKind::Solid => None,
         }
     }
 
@@ -1222,7 +1244,7 @@ impl Analyzer<'_> {
                 let Some(b) = index.branch(id) else {
                     return self.fail(format!("{kname}('{id}') references unknown branch '{id}'"));
                 };
-                if b.component.type_name() != kname {
+                if kind.component_kind() != Some(b.component.kind()) {
                     return self.fail(format!(
                         "{kname}('{id}') type mismatch: branch '{id}' is a {}",
                         b.component.type_name()
@@ -1267,8 +1289,9 @@ impl Analyzer<'_> {
                     return;
                 }
                 if is_parameter_expression(v)
-                    && bindable_component_fields(b.component.type_name())
-                        .unwrap_or(&[])
+                    && b.component
+                        .kind()
+                        .bindable_fields()
                         .contains(&prop.as_str())
                 {
                     self.deps.insert(branch_path(id, prop));

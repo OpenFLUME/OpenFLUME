@@ -277,53 +277,182 @@ pub enum BranchComponent {
     },
 }
 
-/// Every persisted component `type` name, in schema order.
-pub const COMPONENT_TYPE_NAMES: [&str; 19] = [
-    "pipe",
-    "orifice",
-    "cavitatingVenturi",
-    "resistance",
-    "valve",
-    "checkValve",
-    "dynamicCheckValve",
-    "reliefValve",
-    "pump",
-    "bend",
-    "areaChange",
-    "flowSource",
-    "regulator",
-    "heatedPipe",
-    "dpTable",
-    "customResistance",
-    "rectChannel",
-    "capillaryChannel",
-    "userComponent",
-];
+/// The component `type` tag of a [`BranchComponent`], without its fields.
+///
+/// This is the one place the persisted type names, their order and the
+/// formula-bindable field lists live; every `match` on it is exhaustive, so a
+/// new [`BranchComponent`] variant cannot be added without deciding its
+/// bindable fields.  Serialises as the same camelCase string as the `type`
+/// tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComponentKind {
+    Pipe,
+    Orifice,
+    CavitatingVenturi,
+    Resistance,
+    Valve,
+    CheckValve,
+    DynamicCheckValve,
+    ReliefValve,
+    Pump,
+    Bend,
+    AreaChange,
+    FlowSource,
+    Regulator,
+    HeatedPipe,
+    DpTable,
+    CustomResistance,
+    RectChannel,
+    CapillaryChannel,
+    UserComponent,
+}
+
+impl ComponentKind {
+    /// Every component kind, in schema order.
+    pub const ALL: [ComponentKind; 19] = [
+        ComponentKind::Pipe,
+        ComponentKind::Orifice,
+        ComponentKind::CavitatingVenturi,
+        ComponentKind::Resistance,
+        ComponentKind::Valve,
+        ComponentKind::CheckValve,
+        ComponentKind::DynamicCheckValve,
+        ComponentKind::ReliefValve,
+        ComponentKind::Pump,
+        ComponentKind::Bend,
+        ComponentKind::AreaChange,
+        ComponentKind::FlowSource,
+        ComponentKind::Regulator,
+        ComponentKind::HeatedPipe,
+        ComponentKind::DpTable,
+        ComponentKind::CustomResistance,
+        ComponentKind::RectChannel,
+        ComponentKind::CapillaryChannel,
+        ComponentKind::UserComponent,
+    ];
+
+    /// The persisted `type` string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ComponentKind::Pipe => "pipe",
+            ComponentKind::Orifice => "orifice",
+            ComponentKind::CavitatingVenturi => "cavitatingVenturi",
+            ComponentKind::Resistance => "resistance",
+            ComponentKind::Valve => "valve",
+            ComponentKind::CheckValve => "checkValve",
+            ComponentKind::DynamicCheckValve => "dynamicCheckValve",
+            ComponentKind::ReliefValve => "reliefValve",
+            ComponentKind::Pump => "pump",
+            ComponentKind::Bend => "bend",
+            ComponentKind::AreaChange => "areaChange",
+            ComponentKind::FlowSource => "flowSource",
+            ComponentKind::Regulator => "regulator",
+            ComponentKind::HeatedPipe => "heatedPipe",
+            ComponentKind::DpTable => "dpTable",
+            ComponentKind::CustomResistance => "customResistance",
+            ComponentKind::RectChannel => "rectChannel",
+            ComponentKind::CapillaryChannel => "capillaryChannel",
+            ComponentKind::UserComponent => "userComponent",
+        }
+    }
+
+    /// The kind with persisted name `name`; `None` for an unknown type.
+    pub fn from_name(name: &str) -> Option<ComponentKind> {
+        ComponentKind::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+
+    /// The component's formula-bindable (`{ expr }`) scalar fields, by
+    /// persisted name.  The typed schema expresses the same set as
+    /// [`Param`] fields; the tests in `config` check the two agree.  The list
+    /// also drives the `branch('id')` accessor, the repeat/split rewriting of
+    /// formula links and the editor's field discovery.
+    pub fn bindable_fields(self) -> &'static [&'static str] {
+        match self {
+            ComponentKind::Pipe => &["length", "diameter", "roughness", "elevationChange"],
+            ComponentKind::HeatedPipe => &[
+                "length",
+                "diameter",
+                "roughness",
+                "elevationChange",
+                "ua",
+                "wallTemperature",
+            ],
+            ComponentKind::Bend => &["diameter", "rOverD", "roughness"],
+            ComponentKind::Orifice => &["area", "cd"],
+            ComponentKind::CavitatingVenturi => &["throatArea", "cd", "recoveryFactor"],
+            ComponentKind::Resistance => &["k", "area"],
+            ComponentKind::Valve => &["area", "cd", "position"],
+            ComponentKind::CheckValve => &["area", "cd"],
+            ComponentKind::DynamicCheckValve => &[
+                "area",
+                "cd",
+                "discArea",
+                "mass",
+                "springRate",
+                "preload",
+                "damping",
+                "stroke",
+                "initialPosition",
+            ],
+            ComponentKind::ReliefValve => &["crackPressure", "fullOpenPressure", "area", "cd"],
+            ComponentKind::Pump => &[],
+            ComponentKind::AreaChange => &["areaIn", "areaOut"],
+            ComponentKind::FlowSource => &["massFlow"],
+            ComponentKind::Regulator => &["setPressure", "maxCdA"],
+            ComponentKind::DpTable => &[],
+            ComponentKind::CustomResistance => &["area", "diameter"],
+            ComponentKind::UserComponent => &["area"],
+            ComponentKind::RectChannel => {
+                &["width", "height", "length", "roughness", "elevationChange"]
+            }
+            ComponentKind::CapillaryChannel => &[
+                "width",
+                "height",
+                "length",
+                "elevationChange",
+                "contactAngle",
+                "contactAngleTop",
+                "contactAngleBottom",
+                "contactAngleSides",
+                "surfaceTension",
+                "capillaryPressure",
+                "gasViscosity",
+                "initialFill",
+            ],
+        }
+    }
+}
 
 impl BranchComponent {
+    /// The component's kind (its `type` tag).
+    pub fn kind(&self) -> ComponentKind {
+        match self {
+            BranchComponent::Pipe { .. } => ComponentKind::Pipe,
+            BranchComponent::Orifice { .. } => ComponentKind::Orifice,
+            BranchComponent::CavitatingVenturi { .. } => ComponentKind::CavitatingVenturi,
+            BranchComponent::Resistance { .. } => ComponentKind::Resistance,
+            BranchComponent::Valve { .. } => ComponentKind::Valve,
+            BranchComponent::CheckValve { .. } => ComponentKind::CheckValve,
+            BranchComponent::DynamicCheckValve { .. } => ComponentKind::DynamicCheckValve,
+            BranchComponent::ReliefValve { .. } => ComponentKind::ReliefValve,
+            BranchComponent::Pump { .. } => ComponentKind::Pump,
+            BranchComponent::Bend { .. } => ComponentKind::Bend,
+            BranchComponent::AreaChange { .. } => ComponentKind::AreaChange,
+            BranchComponent::FlowSource { .. } => ComponentKind::FlowSource,
+            BranchComponent::Regulator { .. } => ComponentKind::Regulator,
+            BranchComponent::HeatedPipe { .. } => ComponentKind::HeatedPipe,
+            BranchComponent::DpTable { .. } => ComponentKind::DpTable,
+            BranchComponent::CustomResistance { .. } => ComponentKind::CustomResistance,
+            BranchComponent::RectChannel { .. } => ComponentKind::RectChannel,
+            BranchComponent::CapillaryChannel { .. } => ComponentKind::CapillaryChannel,
+            BranchComponent::UserComponent { .. } => ComponentKind::UserComponent,
+        }
+    }
+
     /// The persisted `type` string.
     pub fn type_name(&self) -> &'static str {
-        match self {
-            BranchComponent::Pipe { .. } => "pipe",
-            BranchComponent::Orifice { .. } => "orifice",
-            BranchComponent::CavitatingVenturi { .. } => "cavitatingVenturi",
-            BranchComponent::Resistance { .. } => "resistance",
-            BranchComponent::Valve { .. } => "valve",
-            BranchComponent::CheckValve { .. } => "checkValve",
-            BranchComponent::DynamicCheckValve { .. } => "dynamicCheckValve",
-            BranchComponent::ReliefValve { .. } => "reliefValve",
-            BranchComponent::Pump { .. } => "pump",
-            BranchComponent::Bend { .. } => "bend",
-            BranchComponent::AreaChange { .. } => "areaChange",
-            BranchComponent::FlowSource { .. } => "flowSource",
-            BranchComponent::Regulator { .. } => "regulator",
-            BranchComponent::HeatedPipe { .. } => "heatedPipe",
-            BranchComponent::DpTable { .. } => "dpTable",
-            BranchComponent::CustomResistance { .. } => "customResistance",
-            BranchComponent::RectChannel { .. } => "rectChannel",
-            BranchComponent::CapillaryChannel { .. } => "capillaryChannel",
-            BranchComponent::UserComponent { .. } => "userComponent",
-        }
+        self.kind().as_str()
     }
 }
 
@@ -351,4 +480,32 @@ pub struct Branch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_mdot: Option<f64>,
     pub component: BranchComponent,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn component_kind_names_are_the_serde_type_tags() {
+        for kind in ComponentKind::ALL {
+            let json = serde_json::to_value(kind).unwrap();
+            assert_eq!(json, serde_json::json!(kind.as_str()));
+            assert_eq!(ComponentKind::from_name(kind.as_str()), Some(kind));
+        }
+        let mut names: Vec<&str> = ComponentKind::ALL.iter().map(|k| k.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), ComponentKind::ALL.len(), "duplicate kind");
+        assert_eq!(ComponentKind::from_name("orificeCompressible"), None);
+    }
+
+    #[test]
+    fn branch_component_kind_matches_its_type_tag() {
+        let pump = BranchComponent::Pump { curve: vec![] };
+        assert_eq!(pump.kind(), ComponentKind::Pump);
+        let json = serde_json::to_value(&pump).unwrap();
+        assert_eq!(json["type"], "pump");
+        assert_eq!(pump.type_name(), "pump");
+    }
 }

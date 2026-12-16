@@ -43,11 +43,10 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::formula_fields::{
-    BINDABLE_COMPONENT_FIELDS, BINDABLE_CONDUCTOR_FIELDS, BINDABLE_CORRELATION_FIELDS,
-    BINDABLE_NODE_FIELDS, BINDABLE_POSITION_AXES, BINDABLE_SOLID_FIELDS, lookup,
+    BINDABLE_CORRELATION_FIELDS, BINDABLE_NODE_FIELDS, BINDABLE_SOLID_FIELDS,
 };
-use crate::schema::NetworkConfig;
 pub use crate::schema::SUPPORTED_CONFIG_VERSION;
+use crate::schema::{Axis, ComponentKind, ConductorKind, NetworkConfig};
 use crate::text::js::{js_string, js_stringify};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -325,7 +324,7 @@ fn check_physical_position(value: Option<&Value>, path: &str) -> Result<()> {
         return Ok(());
     }
     let pos = require_object(value, path)?;
-    for axis in BINDABLE_POSITION_AXES {
+    for axis in Axis::ALL.map(Axis::as_str) {
         check_number_or_expression(pos.get(axis), &format!("{path}.{axis}"))?;
     }
     Ok(())
@@ -439,11 +438,11 @@ fn check_branch(branch: &Map<String, Value>, path: &str) -> Result<()> {
     let c_path = format!("{path}.component");
     // Validation reads branch.component.type unconditionally.
     let component = require_object(branch.get("component"), &c_path)?;
-    let ty = component
+    let kind = component
         .get("type")
         .and_then(Value::as_str)
-        .filter(|t| lookup(BINDABLE_COMPONENT_FIELDS, t).is_some());
-    let Some(ty) = ty else {
+        .and_then(ComponentKind::from_name);
+    let Some(kind) = kind else {
         return Err(ConfigDecodeError::invalid(
             format!("{c_path}.type"),
             format!(
@@ -474,7 +473,7 @@ fn check_branch(branch: &Map<String, Value>, path: &str) -> Result<()> {
         check_pairs(k.get("kTable"), &format!("{c_path}.k.kTable"))?;
     }
     // Formula-bindable geometry fields: number | { expr: string }.
-    for field in lookup(BINDABLE_COMPONENT_FIELDS, ty).unwrap_or(&[]) {
+    for field in kind.bindable_fields() {
         check_number_or_expression(component.get(*field), &format!("{c_path}.{field}"))?;
     }
     Ok(())
@@ -487,14 +486,14 @@ fn check_conductor(conductor: &Map<String, Value>, path: &str) -> Result<()> {
     let kind = ty
         .get("kind")
         .and_then(Value::as_str)
-        .filter(|k| lookup(BINDABLE_CONDUCTOR_FIELDS, k).is_some());
+        .and_then(ConductorKind::from_name);
     let Some(kind) = kind else {
         return Err(ConfigDecodeError::invalid(
             format!("{type_path}.kind"),
             format!("unknown conductor kind {}", describe(ty.get("kind"))),
         ));
     };
-    if kind == "conduction" {
+    if kind == ConductorKind::Conduction {
         // Constant-k formulas (`{ expr }`) resolve in param_bindings before
         // semantic validation; the T-dependent SolidPropertySpec shapes are
         // checked here so a malformed table cannot crash validation.
@@ -505,7 +504,7 @@ fn check_conductor(conductor: &Map<String, Value>, path: &str) -> Result<()> {
             check_solid_property_spec(k, &format!("{type_path}.k"))?;
         }
     }
-    for field in lookup(BINDABLE_CONDUCTOR_FIELDS, kind).unwrap_or(&[]) {
+    for field in kind.bindable_fields() {
         check_number_or_expression(ty.get(*field), &format!("{type_path}.{field}"))?;
     }
     if let Some(Value::Object(correlation)) = ty.get("correlation") {
@@ -1012,26 +1011,26 @@ mod tests {
 
     /// Minimal valid component JSON per type with every bindable field set to
     /// a formula and the non-bindable required fields filled.
-    fn component_with_all_bindable_as_formulas(ty: &str) -> Value {
+    fn component_with_all_bindable_as_formulas(kind: ComponentKind) -> Value {
         let mut m = Map::new();
-        m.insert("type".into(), json!(ty));
-        for f in lookup(BINDABLE_COMPONENT_FIELDS, ty).unwrap() {
+        m.insert("type".into(), json!(kind.as_str()));
+        for f in kind.bindable_fields() {
             m.insert((*f).into(), json!({ "expr": "1" }));
         }
-        match ty {
-            "bend" => {
+        match kind {
+            ComponentKind::Bend => {
                 m.insert("angle".into(), json!(90));
             }
-            "pump" => {
+            ComponentKind::Pump => {
                 m.insert("curve".into(), json!([[0, 1]]));
             }
-            "dpTable" => {
+            ComponentKind::DpTable => {
                 m.insert("points".into(), json!([[0, 1]]));
             }
-            "customResistance" => {
+            ComponentKind::CustomResistance => {
                 m.insert("k".into(), json!(1));
             }
-            "userComponent" => {
+            ComponentKind::UserComponent => {
                 m.insert("component".into(), json!("c"));
             }
             _ => {}
@@ -1053,8 +1052,9 @@ mod tests {
     fn bindable_tables_match_typed_schema() {
         // Every field the TypeScript allowlist makes bindable accepts a
         // formula in the typed schema, and the visitor reaches exactly those.
-        for (ty, fields) in BINDABLE_COMPONENT_FIELDS {
-            let doc = doc_with_component(component_with_all_bindable_as_formulas(ty));
+        for kind in ComponentKind::ALL {
+            let (ty, fields) = (kind.as_str(), kind.bindable_fields());
+            let doc = doc_with_component(component_with_all_bindable_as_formulas(kind));
             let mut config = decode_network_config(&doc).unwrap_or_else(|e| panic!("{ty}: {e}"));
             let mut visited: Vec<String> = Vec::new();
             config.visit_params_mut(&mut |path, slot| {
@@ -1070,13 +1070,14 @@ mod tests {
 
     #[test]
     fn bindable_conductor_fields_match_typed_schema() {
-        for (kind, fields) in BINDABLE_CONDUCTOR_FIELDS {
+        for conductor_kind in ConductorKind::ALL {
+            let (kind, fields) = (conductor_kind.as_str(), conductor_kind.bindable_fields());
             let mut ty = Map::new();
             ty.insert("kind".into(), json!(kind));
-            for f in *fields {
+            for f in fields {
                 ty.insert((*f).into(), json!({ "expr": "1" }));
             }
-            if *kind == "conduction" {
+            if conductor_kind == ConductorKind::Conduction {
                 ty.insert("k".into(), json!({ "expr": "1" }));
             }
             let mut doc = doc_with_component(json!({"type": "pump", "curve": []}));
@@ -1088,7 +1089,7 @@ mod tests {
                 visited.push(path.rsplit('.').next().unwrap().to_string())
             });
             let mut want: Vec<String> = fields.iter().map(|s| s.to_string()).collect();
-            if *kind == "conduction" {
+            if conductor_kind == ConductorKind::Conduction {
                 want.push("k".into());
             }
             want.sort();
@@ -1131,14 +1132,14 @@ mod tests {
         for f in BINDABLE_NODE_FIELDS {
             node[f] = json!({ "expr": "1" });
         }
-        for a in BINDABLE_POSITION_AXES {
+        for a in Axis::ALL.map(Axis::as_str) {
             node["position"][a] = json!({ "expr": "1" });
         }
         let mut solid = json!({"id": "s", "type": "solid", "x": 0, "y": 0, "position": {}});
         for f in BINDABLE_SOLID_FIELDS {
             solid[f] = json!({ "expr": "1" });
         }
-        for a in BINDABLE_POSITION_AXES {
+        for a in Axis::ALL.map(Axis::as_str) {
             solid["position"][a] = json!({ "expr": "1" });
         }
         let mut doc = doc_with_component(json!({"type": "pump", "curve": []}));

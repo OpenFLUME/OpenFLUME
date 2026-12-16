@@ -22,16 +22,6 @@ pub struct ControllerValidationIds<'a> {
     pub all_node_ids: &'a HashSet<&'a str>,
 }
 
-fn output_kind(out: &ControllerOutputTarget) -> &'static str {
-    match out {
-        ControllerOutputTarget::ValvePosition { .. } => "valvePosition",
-        ControllerOutputTarget::FlowRate { .. } => "flowRate",
-        ControllerOutputTarget::BoundaryPressure { .. } => "boundaryPressure",
-        ControllerOutputTarget::BoundaryTemperature { .. } => "boundaryTemperature",
-        ControllerOutputTarget::HeatInput { .. } => "heatInput",
-    }
-}
-
 pub fn validate_controllers(
     config: &ResolvedNetworkConfig,
     ids: &ControllerValidationIds,
@@ -167,7 +157,7 @@ pub fn validate_controllers(
                 }
             }
         }
-        let kind = output_kind(out);
+        let kind = out.kind_name();
         let target_key = format!("{kind}:{}", out.id());
         match controller_targets.get(&target_key) {
             Some(owner) => errors.push(format!(
@@ -190,16 +180,25 @@ pub fn validate_controllers(
                 ));
             } else if limits.min > limits.max {
                 errors.push(format!("Controller {cid} limits.min must be <= limits.max"));
-            } else if kind == "valvePosition" && (limits.min < 0.0 || limits.max > 1.0) {
-                errors.push(format!(
-                    "Controller {cid} valvePosition limits must stay within [0,1]"
-                ));
-            } else if (kind == "boundaryPressure" || kind == "boundaryTemperature")
-                && limits.min <= 0.0
-            {
-                errors.push(format!(
-                    "Controller {cid} {kind} limits must remain positive"
-                ));
+            } else {
+                match out {
+                    ControllerOutputTarget::ValvePosition { .. }
+                        if limits.min < 0.0 || limits.max > 1.0 =>
+                    {
+                        errors.push(format!(
+                            "Controller {cid} valvePosition limits must stay within [0,1]"
+                        ));
+                    }
+                    ControllerOutputTarget::BoundaryPressure { .. }
+                    | ControllerOutputTarget::BoundaryTemperature { .. }
+                        if limits.min <= 0.0 =>
+                    {
+                        errors.push(format!(
+                            "Controller {cid} {kind} limits must remain positive"
+                        ));
+                    }
+                    _ => {}
+                }
             }
         }
         if let ControllerConfig::Pid(pid) = ctrl

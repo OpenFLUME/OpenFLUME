@@ -42,7 +42,47 @@ pub struct PhysicalPosition {
     pub z: Option<Param>,
 }
 
+/// A physical-position axis (z up).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+impl Axis {
+    /// Every axis, in persisted order.
+    pub const ALL: [Axis; 3] = [Axis::X, Axis::Y, Axis::Z];
+
+    /// The persisted field name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Axis::X => "x",
+            Axis::Y => "y",
+            Axis::Z => "z",
+        }
+    }
+}
+
 impl PhysicalPosition {
+    /// The value on `axis`.
+    pub fn axis(&self, axis: Axis) -> &Option<Param> {
+        match axis {
+            Axis::X => &self.x,
+            Axis::Y => &self.y,
+            Axis::Z => &self.z,
+        }
+    }
+
+    /// The value on `axis`, mutably.
+    pub fn axis_mut(&mut self, axis: Axis) -> &mut Option<Param> {
+        match axis {
+            Axis::X => &mut self.x,
+            Axis::Y => &mut self.y,
+            Axis::Z => &mut self.z,
+        }
+    }
+
     /// True when no axis is set.
     pub fn is_empty(&self) -> bool {
         self.x.is_none() && self.y.is_none() && self.z.is_none()
