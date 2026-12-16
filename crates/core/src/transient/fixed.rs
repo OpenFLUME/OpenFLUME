@@ -1,8 +1,9 @@
 //! Fixed (uniform `settings.dt`) time stepping.
 
 use super::{
-    Run, STEP_RESERVE_CAP, TransientOptions, TransientProgress, advance_stateful_components,
-    apply_boundary_conditions, fixed_step_count, info, info_iter, recorder,
+    Run, RunStatus, STEP_RESERVE_CAP, TransientOptions, TransientProgress,
+    advance_stateful_components, apply_boundary_conditions, fixed_step_count, info, info_iter,
+    recorder,
 };
 use indexmap::IndexMap;
 
@@ -76,9 +77,7 @@ pub(super) fn run_fixed(
     let dt = match config.settings.dt {
         Some(dt) if dt > 0.0 => dt,
         _ => {
-            return Err(SolverError::msg(
-                "Transient simulation requires settings.dt > 0",
-            ));
+            return Err(SolverError::NonPositiveDt);
         }
     };
     let steps = fixed_step_count(end_time, dt)?;
@@ -93,7 +92,7 @@ pub(super) fn run_fixed(
             time: 0.0,
             end_time,
             dt: Some(dt),
-            partial: run.partial(0, true, false),
+            partial: run.partial(0, RunStatus::running(true)),
         });
     }
     let mut fr = FixedRun {
@@ -104,7 +103,7 @@ pub(super) fn run_fixed(
         cancel: options.cancel.clone(),
     };
     if fr.run.fire_logic_init()? {
-        let p = fr.run.partial(0, true, false);
+        let p = fr.run.partial(0, RunStatus::running(true));
         return Ok(fr.run.with_runtime_fields(p));
     }
 
@@ -146,7 +145,7 @@ pub(super) fn run_fixed(
                 time: t,
                 end_time,
                 dt: None,
-                partial: fr.run.partial(step, fr.all_converged, false),
+                partial: fr.run.partial(step, RunStatus::running(fr.all_converged)),
             });
         }
     }
@@ -176,7 +175,13 @@ impl FixedRun {
         solve_end: LogicEventInfo,
     ) -> SolverResult<TransientResult> {
         self.run.fire(HookEvent::SolveEnd, None, solve_end)?;
-        let mut p = self.run.partial(completed, self.all_converged, aborted);
+        let mut p = self.run.partial(
+            completed,
+            RunStatus {
+                all_converged: self.all_converged,
+                aborted,
+            },
+        );
         if with_stats {
             self.stats.apply(&mut p);
         }
@@ -201,11 +206,11 @@ impl FixedRun {
         run.state = state;
         let res = res?;
 
-        if !res.converged {
+        if !res.converged() {
             self.all_converged = false;
         }
         // Stateful extensions advance only from a genuinely converged step.
-        if res.converged {
+        if res.converged() {
             let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
             run.history.record_tt_wf(s);
             let f = update_fluid_front_states(&mut run.ctx, &run.state, Some(dt), None);
@@ -222,7 +227,7 @@ impl FixedRun {
             Some((&prev, dt)),
         )?;
 
-        if res.converged {
+        if res.converged() {
             // Branch-owned dynamics advance from the ACCEPTED state; PIDs run
             // against it; both take effect on the NEXT step.
             advance_stateful_components(&mut run.ctx, &run.state, dt, t);

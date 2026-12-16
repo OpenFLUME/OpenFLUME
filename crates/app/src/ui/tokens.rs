@@ -226,6 +226,8 @@ pub mod color {
     pub const DIAGRAM_GROUP_LINE: Color32 = GRAY_60;
     pub const DIAGRAM_GRID_MINOR: Color32 = GRAY_90;
     pub const DIAGRAM_GRID_MAJOR: Color32 = GRAY_80;
+    /// The 3D ground grid's major lines, a step brighter (it fades with depth).
+    pub const DIAGRAM_GRID_MAJOR_3D: Color32 = GRAY_70;
     pub const NOTE_PAPER: Color32 = WARM_GRAY_90;
     pub const NOTE_LINE: Color32 = WARM_GRAY_80;
     pub const NOTE_EDGE: Color32 = WARM_GRAY_50;
@@ -444,6 +446,16 @@ pub mod size {
     pub const MENU_MAX_HEIGHT: f32 = 320.0;
     /// A readable form column on wide windows.
     pub const FORM_MAX_WIDTH: f32 = 720.0;
+    /// The label column of a property sheet / wide form.
+    pub const FORM_LABEL_WIDTH: f32 = 192.0;
+    /// Selects and text controls in a form.
+    pub const FORM_CONTROL_WIDTH: f32 = 192.0;
+    /// Number fields in a form.
+    pub const FORM_NUMBER_WIDTH: f32 = 128.0;
+    /// Help text wraps here (about 70 characters of `HELPER`).
+    pub const FORM_HELP_MAX_WIDTH: f32 = 440.0;
+    /// Below this content width a form stacks each label above its control.
+    pub const FORM_STACK_BELOW: f32 = 560.0;
 }
 
 /// Stroke widths.

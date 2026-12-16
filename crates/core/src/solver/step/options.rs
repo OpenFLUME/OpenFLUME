@@ -103,13 +103,36 @@ pub(super) struct AttemptOverrides {
     pub(super) energy_warm_start: Option<Vec<(usize, f64)>>,
 }
 
+/// How one state solve ended.  The three are exclusive: an aborted solve
+/// never certifies, and a certified one was not aborted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StepOutcome {
+    /// The transport Newton met the certifying bar AND every operator-split
+    /// sub-step that mutates the state afterwards succeeded.
+    Converged,
+    /// The solve ran to one of its own exits (stalled, hopeless, outer or
+    /// iteration budget, failed sub-step, last-resort property fallback)
+    /// without certifying.
+    #[default]
+    NotConverged,
+    /// `should_abort` / the cancel token stopped the solve; the state is the
+    /// last iterate, not a solution.
+    Aborted,
+}
+
 /// Result of one state solve (`SolveStepResult`).  The state is solved in
 /// place.
+///
+/// [`outcome`](Self::outcome) is the single source of truth for the
+/// `converged` / `aborted` flags of the public results
+/// ([`converged`](Self::converged), [`aborted`](Self::aborted)).
+/// `hit_outer_cap` is NOT part of it: it is a statistic about the outer
+/// budget that holds for converged results too (a step certified by the best
+/// outer iterate after the cap, or by a later retry tier after an earlier
+/// tier ran out), so no outcome variant could carry it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolveStepResult {
-    /// True only when the transport Newton met the certifying bar AND every
-    /// operator-split sub-step that mutates the state afterwards succeeded.
-    pub converged: bool,
+    pub outcome: StepOutcome,
     pub iterations: usize,
     /// Inner Newton iterations (Jacobian evaluations) summed over the outer
     /// iterations of this solve.
@@ -118,10 +141,10 @@ pub struct SolveStepResult {
     /// outers skipped by the exact limit-cycle short-circuit count as run).
     pub outer_iterations: usize,
     /// True when an attempt ran its outer budget to the configured cap.
+    /// Independent of `outcome`.
     pub hit_outer_cap: bool,
     pub residual: f64,
     pub residual_scaled: Option<f64>,
-    pub aborted: bool,
     pub ptc_delta_tau: Option<f64>,
     pub ptc_shrinks: Option<u32>,
     /// Internal nodes whose reaction sub-step integration failed.
@@ -132,4 +155,16 @@ pub struct SolveStepResult {
     /// ([`steady_energy_closure`](crate::solver::steady_energy_closure)); None for transient steps and aborted
     /// solves.
     pub energy_closure: Option<EnergyClosure>,
+}
+
+impl SolveStepResult {
+    /// The solve certified (see [`StepOutcome::Converged`]).
+    pub fn converged(&self) -> bool {
+        self.outcome == StepOutcome::Converged
+    }
+
+    /// The solve was stopped from outside (see [`StepOutcome::Aborted`]).
+    pub fn aborted(&self) -> bool {
+        self.outcome == StepOutcome::Aborted
+    }
 }

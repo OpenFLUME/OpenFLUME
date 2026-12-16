@@ -101,6 +101,7 @@ icons! {
     Sidebar => SIDEBAR_SIMPLE,
     Cube => CUBE,
     Grid => GRID_FOUR,
+    Map => MAP_TRIFOLD,
     Palette => PALETTE,
     // charts
     Chart => CHART_LINE,
@@ -278,7 +279,9 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
             .color(color),
     )
     .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
-    .frame_when_inactive(false);
+    // A pressed toggle keeps its frame (the accent fill) when not hovered,
+    // or "on" would only show as a slightly brighter glyph.
+    .frame_when_inactive(on);
     if on {
         b = b
             .fill(theme::with_alpha(theme::ACCENT, 110))
@@ -287,6 +290,35 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
     let r = compact(ui, |ui| ui.add(b));
     relabel(&r, WidgetType::Button, accessible_label(tooltip), Some(on));
     tip(r, tooltip)
+}
+
+/// A show / hide row: an eye (shown) or a crossed-out eye (hidden) and the
+/// name of what it hides, dimmed while hidden.  The accessible label and the
+/// tooltip are the action: "Hide fluid nodes" / "Show fluid nodes".  The
+/// caller flips its own state on `clicked()`.
+pub fn eye_toggle(ui: &mut Ui, shown: bool, label: &str) -> Response {
+    use egui::text::{LayoutJob, TextFormat};
+    let (icon, icon_color, text_color) = if shown {
+        (Icon::Eye, theme::TEXT_1, theme::TEXT_1)
+    } else {
+        (Icon::EyeOff, theme::TEXT_3, theme::TEXT_3)
+    };
+    let body = egui::TextStyle::Button.resolve(ui.style());
+    let mut job = LayoutJob::default();
+    job.append(
+        icon.glyph(),
+        0.0,
+        TextFormat::simple(icon_font(body.size + 1.0), icon_color),
+    );
+    job.append(label, 8.0, TextFormat::simple(body, text_color));
+    let r = ui.add(egui::Button::new(job).frame_when_inactive(false));
+    let action = format!(
+        "{} {}",
+        if shown { "Hide" } else { "Show" },
+        label.to_lowercase()
+    );
+    relabel(&r, WidgetType::Button, &action, None);
+    tip(r, &action)
 }
 
 /// A button with a leading icon and a text label.  The accessible label is just

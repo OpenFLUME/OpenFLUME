@@ -115,13 +115,20 @@ fn core_error(py: Python<'_>, kind: &str, message: impl Into<String>) -> PyErr {
     raise(py, json!({ "type": kind, "message": message.into() }))
 }
 
-fn solver_error(py: Python<'_>, e: &SolverError) -> PyErr {
-    let kind = match e {
+/// The Python exception class a solver failure is raised as.  Fluid and
+/// component failures keep their own classes; every other cause is a plain
+/// `SolverError` (the enum is `#[non_exhaustive]`, so a new variant is one too
+/// until it is given a class here).
+fn solver_error_kind(e: &SolverError) -> &'static str {
+    match e {
         SolverError::Fluid(_) => "FluidError",
         SolverError::Component(_) => "ComponentError",
-        SolverError::TransientSteps(_) | SolverError::Message(_) => "SolverError",
-    };
-    core_error(py, kind, e.to_string())
+        _ => "SolverError",
+    }
+}
+
+fn solver_error(py: Python<'_>, e: &SolverError) -> PyErr {
+    core_error(py, solver_error_kind(e), e.to_string())
 }
 
 fn solve_error(py: Python<'_>, e: &SolveError) -> PyErr {
@@ -882,6 +889,36 @@ mod tests {
         assert!(throttle.ready(false), "first event is always let through");
         assert!(!throttle.ready(false), "the next one is rate limited");
         assert!(throttle.ready(true), "forced events are not");
+    }
+
+    #[test]
+    fn solver_errors_map_to_their_python_exception_class() {
+        use openflume_core::components::ComponentError;
+        use openflume_core::fluids::FluidError;
+        use openflume_core::transient::TransientStepCountError;
+
+        let fluid = SolverError::from(FluidError::Property("x".into()));
+        assert_eq!(solver_error_kind(&fluid), "FluidError");
+        let component = SolverError::from(ComponentError::NoDualPath("valve"));
+        assert_eq!(solver_error_kind(&component), "ComponentError");
+        let steps = SolverError::from(TransientStepCountError::TooMany { steps: 1e9 });
+        assert_eq!(solver_error_kind(&steps), "SolverError");
+        // Formerly `SolverError::Message`: still a plain SolverError, same text.
+        let typed = SolverError::NonPositiveDt;
+        assert_eq!(solver_error_kind(&typed), "SolverError");
+        assert_eq!(
+            typed.to_string(),
+            "Transient simulation requires settings.dt > 0"
+        );
+        let wrapped = SolverError::BranchPressureDrop {
+            branch: "b1".into(),
+            source: ComponentError::NoDualPath("valve"),
+        };
+        assert_eq!(solver_error_kind(&wrapped), "SolverError");
+        assert_eq!(
+            wrapped.to_string(),
+            "branch b1: component `valve` has no dual-number pressure drop"
+        );
     }
 
     #[test]

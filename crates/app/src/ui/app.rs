@@ -1117,7 +1117,11 @@ impl eframe::App for StudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frames += 1;
         if self.frames == 1 {
+            // egui installs fonts at the start of the next pass, and the
+            // headings name the semibold family: draw from the next frame.
             theme::apply(ctx);
+            ctx.request_repaint();
+            return;
         }
         if !self.library_loaded {
             self.refresh_library();

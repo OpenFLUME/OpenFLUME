@@ -32,6 +32,8 @@ pub const KEY_SIGFIGS: &str = "fluids-network-sigfigs-v1";
 pub const KEY_SHOW_LABELS: &str = "fluids-network-show-labels-v1";
 pub const KEY_CANVAS_VISIBILITY: &str = "fluids-network-canvas-visibility-v1";
 pub const KEY_GLOBAL_MAP: &str = "fluids-network-global-map-v1";
+/// The canvas background grid (2D) and ground grid (3D), shown or hidden.
+pub const KEY_SHOW_GRID: &str = "fluids-network-show-grid-v1";
 /// The component type a port drag creates (the last one used).
 pub const KEY_LAST_COMPONENT: &str = "fluids-network-last-component-v1";
 /// Results mirror (`openflume.runs/1`); written by the results phase.
@@ -113,6 +115,8 @@ pub struct Prefs {
     pub show_labels: bool,
     pub canvas_visibility: CanvasVisibility,
     pub global_map_open: bool,
+    /// The canvas grid: the 2D background grid and the 3D ground grid.
+    pub show_grid: bool,
     /// The branch type the last connection created or was changed to: what a
     /// port drag creates next (`None`: a pipe).
     pub last_component: Option<String>,
@@ -126,6 +130,7 @@ impl Default for Prefs {
             show_labels: true,
             canvas_visibility: CanvasVisibility::default(),
             global_map_open: false,
+            show_grid: true,
             last_component: None,
         }
     }
@@ -156,6 +161,7 @@ impl Prefs {
             prefs.canvas_visibility = v;
         }
         prefs.global_map_open = storage.get(KEY_GLOBAL_MAP).as_deref() == Some("1");
+        prefs.show_grid = storage.get(KEY_SHOW_GRID).as_deref() != Some("0");
         prefs.last_component = storage
             .get(KEY_LAST_COMPONENT)
             .map(|s| s.trim().to_string())
@@ -181,6 +187,9 @@ impl Prefs {
     }
     pub fn save_global_map(&self, storage: &dyn Storage) {
         let _ = storage.set(KEY_GLOBAL_MAP, if self.global_map_open { "1" } else { "0" });
+    }
+    pub fn save_show_grid(&self, storage: &dyn Storage) {
+        let _ = storage.set(KEY_SHOW_GRID, if self.show_grid { "1" } else { "0" });
     }
     pub fn save_last_component(&self, storage: &dyn Storage) {
         let _ = storage.set(

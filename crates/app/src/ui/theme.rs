@@ -60,6 +60,9 @@ pub const GROUP_FILL: Color32 = color::DIAGRAM_GROUP_FILL;
 pub const GROUP_LINE: Color32 = color::DIAGRAM_GROUP_LINE;
 pub const GRID_MINOR: Color32 = color::DIAGRAM_GRID_MINOR;
 pub const GRID_MAJOR: Color32 = color::DIAGRAM_GRID_MAJOR;
+/// The 3D ground grid's major lines: a step brighter, since the grid is
+/// faded with distance and viewing angle.
+pub const GRID_MAJOR_3D: Color32 = color::DIAGRAM_GRID_MAJOR_3D;
 pub const NOTE_PAPER: Color32 = color::NOTE_PAPER;
 pub const NOTE_LINE: Color32 = color::NOTE_LINE;
 pub const NOTE_EDGE: Color32 = color::NOTE_EDGE;
@@ -90,6 +93,70 @@ pub const CARD_MARGIN: i8 = space::m(space::S04);
 pub const CARD_RADIUS: u8 = radius::SURFACE.nw;
 /// Setup forms stay readable on wide windows; plots and tables use the width.
 pub const FORM_MAX_WIDTH: f32 = size::FORM_MAX_WIDTH;
+
+// ── Form styling (`ui::form`) ────────────────────────────────────────────
+//
+// `ui::form` takes ALL of its styling from the items below; they were
+// placeholders on `ux/setup-forms` and now point at the design tokens.
+
+/// Section title of a form (`HEADING_01`, sentence case as Carbon writes it).
+pub fn form_section_title(text: &str) -> RichText {
+    font::HEADING_01.rich(text).color(color::TEXT_PRIMARY)
+}
+/// Field label (`LABEL`).
+pub fn form_label(text: &str) -> RichText {
+    font::LABEL.rich(text).color(color::TEXT_SECONDARY)
+}
+/// Field label of a control that has no effect in the current configuration
+/// (Carbon's disabled label; the reason is helper text beside it).
+pub fn form_label_inactive(text: &str) -> RichText {
+    font::LABEL.rich(text).color(color::TEXT_DISABLED)
+}
+/// Help, notes and descriptions (`HELPER`).
+pub fn form_help(text: &str) -> RichText {
+    font::HELPER.rich(text).color(color::TEXT_HELPER)
+}
+/// Inline error under a control.
+pub fn form_error(text: &str) -> RichText {
+    font::HELPER.rich(text).color(color::TEXT_ERROR)
+}
+/// Column headers, units and metadata.
+pub fn form_caption(text: &str) -> RichText {
+    font::LABEL.rich(text).color(color::TEXT_HELPER)
+}
+/// Headline of a summary callout.
+pub fn form_callout_title(text: &str) -> RichText {
+    font::HEADING_01.rich(text).color(color::TEXT_PRIMARY)
+}
+/// Accent (left edge) of a summary callout: an info notification.
+pub const FORM_CALLOUT_ACCENT: Color32 = color::SUPPORT_INFO;
+/// The callout's tint over its layer: low enough that the fill reads as a
+/// raised surface (`layer-02`-like), not as a coloured block.
+pub const FORM_CALLOUT_TINT_ALPHA: u8 = 24;
+/// Accent of a suggestion callout (an action the user can take).
+pub const FORM_SUGGEST_ACCENT: Color32 = color::SUPPORT_SUCCESS;
+/// Corner radius of a callout (a surface).
+pub const FORM_CALLOUT_RADIUS: u8 = radius::SURFACE.nw;
+/// Inner margin of a callout.
+pub const FORM_CALLOUT_MARGIN: i8 = space::m(space::S04);
+/// Gap between a control and its own help.
+pub const FORM_GAP_HELP: f32 = space::S01;
+/// Gap between two field rows.
+pub const FORM_GAP_ROW: f32 = space::S03;
+/// Gap above a section (and an advanced group).
+pub const FORM_GAP_SECTION: f32 = space::S06;
+/// Gap between a section header and its first row.
+pub const FORM_GAP_HEADER: f32 = space::S03;
+/// Width of the label column of a wide form (the property-sheet column).
+pub const FORM_LABEL_WIDTH: f32 = size::FORM_LABEL_WIDTH;
+/// Width of selects and text controls.
+pub const FORM_CONTROL_WIDTH: f32 = size::FORM_CONTROL_WIDTH;
+/// Width of a number field.
+pub const FORM_NUMBER_WIDTH: f32 = size::FORM_NUMBER_WIDTH;
+/// Help lines wrap at this width (the line-length cap).
+pub const FORM_HELP_MAX_WIDTH: f32 = size::FORM_HELP_MAX_WIDTH;
+/// Below this content width a form stacks each label above its control.
+pub const FORM_STACK_BELOW: f32 = size::FORM_STACK_BELOW;
 
 /// The frame of the toolbar and the tab strip: `CONTROL_XS` controls in a
 /// `CONTROL_SM` bar.
@@ -162,13 +229,25 @@ pub fn section_header(ui: &mut Ui, title: &str) {
     super::components::section_header(ui, title);
 }
 
-/// The proportional fallback chain after the primary face: the icon font
-/// first (private-use codepoints, so it can never shadow text), the Noto
-/// subset for Greek, ṁ and sub/superscripts, then egui's Hack for arrows and
-/// geometric shapes (→ ▲ ● ▾), then egui's own fallbacks (Ubuntu, emoji).
-const FALLBACKS: [&str; 6] = [
-    super::icons::FONT_NAME,
-    NOTO_FALLBACK,
+/// Fallback faces, in order, for characters the primary face (Atkinson
+/// Hyperlegible) and the icon font lack (`ṁ`, `ˣ`, Greek, sub/superscripts,
+/// arrows, math operators).  Every chain is the primary face, the icon font,
+/// these, then egui's bundled faces ([`EGUI_FALLBACKS`]), so a fallback never
+/// replaces a glyph the primary face has; switching the primary face (or
+/// adding a script) is a matter of this list.  `tests/glyph_coverage.rs`
+/// fails when any character the UI shows has no glyph in the chain.
+///
+/// `noto-sans-fallback`: Noto Sans Regular (SIL OFL 1.1,
+/// `assets/fonts/LICENSE-noto-sans.txt`), subset to whole Unicode blocks by
+/// `assets/fonts/subset-fallback.py`, at Atkinson's regular weight.
+pub const FALLBACK_FONTS: &[(&str, &[u8])] = &[(
+    "noto-sans-fallback",
+    include_bytes!("../../assets/fonts/noto-sans-fallback.ttf"),
+)];
+
+/// egui's bundled faces, last: Hack for the geometric shapes (▲ ● ▾) Noto
+/// Sans lacks, then Ubuntu and the emoji faces.
+const EGUI_FALLBACKS: [&str; 4] = [
     "Hack",
     "Ubuntu-Light",
     "NotoEmoji-Regular",
@@ -178,10 +257,9 @@ const FALLBACKS: [&str; 6] = [
 const ATKINSON_REGULAR: &str = "atkinson-next-regular";
 const ATKINSON_SEMIBOLD: &str = "atkinson-next-semibold";
 const ATKINSON_MONO: &str = "atkinson-mono-regular";
-const NOTO_FALLBACK: &str = "noto-fallback-subset";
 
-/// The bundled faces (SIL OFL 1.1, `assets/fonts/OFL.txt`, `OFL-Noto.txt`).
-pub const FONT_FILES: [(&str, &[u8]); 4] = [
+/// The primary faces (SIL OFL 1.1, `assets/fonts/OFL.txt`).
+pub const FONT_FILES: [(&str, &[u8]); 3] = [
     (
         ATKINSON_REGULAR,
         include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf"),
@@ -194,29 +272,28 @@ pub const FONT_FILES: [(&str, &[u8]); 4] = [
         ATKINSON_MONO,
         include_bytes!("../../assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf"),
     ),
-    (
-        NOTO_FALLBACK,
-        include_bytes!("../../assets/fonts/noto-fallback-subset.ttf"),
-    ),
 ];
 
 /// The font definitions: Atkinson Hyperlegible Next (regular and semibold
-/// families) and Mono, each followed by [`FALLBACKS`].
+/// families) and Mono, each followed by the icon font, [`FALLBACK_FONTS`]
+/// and egui's faces.
 pub fn font_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         super::icons::FONT_NAME.to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(super::icons::FONT_BYTES)),
     );
-    for (name, bytes) in FONT_FILES {
+    for (name, bytes) in FONT_FILES.iter().chain(FALLBACK_FONTS) {
         fonts.font_data.insert(
-            name.to_owned(),
+            (*name).to_owned(),
             std::sync::Arc::new(egui::FontData::from_static(bytes)),
         );
     }
     let chain = |primary: &str| {
-        std::iter::once(primary)
-            .chain(FALLBACKS)
+        [primary, super::icons::FONT_NAME]
+            .into_iter()
+            .chain(FALLBACK_FONTS.iter().map(|(n, _)| *n))
+            .chain(EGUI_FALLBACKS)
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };

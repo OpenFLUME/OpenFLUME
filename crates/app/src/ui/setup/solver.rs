@@ -4,20 +4,28 @@ use openflume_core::schema::{
     Globalization, JacobianKind, SolveMode, SteadySolverKind, TimeStepping,
 };
 
+use crate::state::setup_summary::{default_globalization, relaxation_help, relaxation_placeholder};
 use crate::state::store::Store;
+use crate::ui::form::{self, Number};
 use crate::ui::icons::{Icon, icon_text_button};
-use crate::ui::inspector::widgets::{self, plain_number, section, select};
+use crate::ui::inspector::widgets::{self, section, select};
+use crate::ui::setup::number;
 use crate::ui::theme;
 
-/// An optional plain-number settings field.
-fn opt_number(
-    ui: &mut Ui,
-    id: Id,
-    label: &str,
-    value: Option<f64>,
-    hint: &str,
-) -> Option<Option<f64>> {
-    plain_number(ui, id, label, value, hint)
+fn relaxation_range(v: f64) -> Result<(), &'static str> {
+    if v > 0.0 && v <= 1.0 {
+        Ok(())
+    } else {
+        Err("Relaxation must be in (0, 1].")
+    }
+}
+
+fn iteration_count(v: f64) -> Result<(), &'static str> {
+    if v >= 1.0 && v.fract() == 0.0 && v <= f64::from(u32::MAX) {
+        Ok(())
+    } else {
+        Err("Must be a whole number of at least 1.")
+    }
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store) {
@@ -64,37 +72,36 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     }
 
     section(ui, "Convergence");
-    if let Some(Some(v)) = opt_number(
+    if let Some(Some(v)) = number(
         ui,
         Id::new("settings-tol"),
         "Tolerance",
-        Some(s.tolerance),
-        "",
-    ) && v > 0.0
-    {
+        Number::plain(Some(s.tolerance), "")
+            .required()
+            .check(form::positive),
+    ) {
         store.update_settings(|st| st.tolerance = v);
     }
-    if let Some(Some(v)) = opt_number(
+    if let Some(Some(v)) = number(
         ui,
         Id::new("settings-maxit"),
         "Max Iterations",
-        Some(f64::from(s.max_iterations)),
-        "",
-    ) && v >= 1.0
-        && v.fract() == 0.0
-        && v <= f64::from(u32::MAX)
-    {
+        Number::plain(Some(f64::from(s.max_iterations)), "")
+            .required()
+            .check(iteration_count),
+    ) {
         store.update_settings(|st| st.max_iterations = v as u32);
     }
-    if let Some(v) = opt_number(
+    let placeholder = relaxation_placeholder();
+    if let Some(v) = number(
         ui,
         Id::new("settings-relax"),
         "Relaxation",
-        s.relaxation,
-        "0.9 (default)",
+        Number::plain(s.relaxation, &placeholder).check(relaxation_range),
     ) {
-        store.update_settings(|st| st.relaxation = v.filter(|r| *r > 0.0 && *r <= 1.0));
+        store.update_settings(|st| st.relaxation = v);
     }
+    widgets::hint(ui, &relaxation_help());
 
     section(ui, "Time stepping");
     if s.mode == SolveMode::Steady {
@@ -120,18 +127,30 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
             });
         }
         if stepping == TimeStepping::Fixed {
-            if let Some(v) = opt_number(ui, Id::new("settings-dt"), "Time Step (dt) [s]", s.dt, "")
-            {
-                store.update_settings(|st| st.dt = v.filter(|x| *x > 0.0));
+            if let Some(v) = number(
+                ui,
+                Id::new("settings-dt"),
+                "Time Step (dt) [s]",
+                Number::plain(s.dt, "").check(form::positive),
+            ) {
+                store.update_settings(|st| st.dt = v);
             }
-            if let Some(v) = opt_number(ui, Id::new("settings-end"), "End Time [s]", s.end_time, "")
-            {
-                store.update_settings(|st| st.end_time = v.filter(|x| *x > 0.0));
+            if let Some(v) = number(
+                ui,
+                Id::new("settings-end"),
+                "End Time [s]",
+                Number::plain(s.end_time, "").check(form::positive),
+            ) {
+                store.update_settings(|st| st.end_time = v);
             }
         } else {
-            if let Some(v) = opt_number(ui, Id::new("settings-end"), "End Time [s]", s.end_time, "")
-            {
-                store.update_settings(|st| st.end_time = v.filter(|x| *x > 0.0));
+            if let Some(v) = number(
+                ui,
+                Id::new("settings-end"),
+                "End Time [s]",
+                Number::plain(s.end_time, "").check(form::positive),
+            ) {
+                store.update_settings(|st| st.end_time = v);
             }
             let a = s
                 .adaptive
@@ -148,7 +167,9 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                 });
             macro_rules! adaptive {
                 ($label:expr, $id:expr, $get:expr, $set:expr, $req:expr) => {
-                    if let Some(v) = opt_number(ui, Id::new($id), $label, $get, "") {
+                    let n = Number::plain($get, "");
+                    let n = if $req { n.required() } else { n };
+                    if let Some(v) = number(ui, Id::new($id), $label, n) {
                         let mut next = a.clone();
                         let apply: &dyn Fn(
                             &mut openflume_core::schema::AdaptiveSettings,
@@ -234,21 +255,37 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     st.steady_solver = (k != SteadySolverKind::Ptc).then_some(k)
                 });
             }
-            let glob = s.globalization.unwrap_or(Globalization::TrustRegion);
+            // The default depends on the mode (trust region steady, line
+            // search transient), so "(default)" follows the mode and only a
+            // choice that differs from it is stored.  Both are valid in
+            // either mode, as in the TypeScript app.
+            let default = default_globalization(s.mode);
+            let glob = s.globalization.unwrap_or(default);
+            let label = |g: Globalization, text: &'static str| -> String {
+                if g == default {
+                    format!("{text} (default)")
+                } else {
+                    text.to_string()
+                }
+            };
+            let tr = label(Globalization::TrustRegion, "Trust region");
+            let ls = label(Globalization::LineSearch, "Line search");
             if let Some(g) = select(
                 ui,
                 Id::new("settings-glob"),
                 "Globalization",
                 &glob,
                 &[
-                    (Globalization::TrustRegion, "Trust region"),
-                    (Globalization::LineSearch, "Line search"),
+                    (Globalization::TrustRegion, tr.as_str()),
+                    (Globalization::LineSearch, ls.as_str()),
                 ],
             ) {
-                store.update_settings(|st| {
-                    st.globalization = (g != Globalization::TrustRegion).then_some(g)
-                });
+                store.update_settings(|st| st.globalization = (g != default).then_some(g));
             }
+            widgets::hint(
+                ui,
+                "Only real-fluid (enthalpy-state) networks use the trust region; other networks take line-search steps either way.",
+            );
             let jac = s.jacobian.unwrap_or(JacobianKind::Hybrid);
             if let Some(j) = select(
                 ui,

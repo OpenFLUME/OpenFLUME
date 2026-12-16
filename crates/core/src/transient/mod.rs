@@ -39,7 +39,7 @@ use crate::solver::step_controls::{StepControls, transient_step_controls};
 use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
 use crate::solver::{update_conductor_latches, update_fluid_front_states};
 
-pub use recorder::{Accumulators, HistoryRecorders, gas_volume};
+pub use recorder::{Accumulators, HistoryRecorders, RunStatus, gas_volume};
 pub use setup::{
     advance_stateful_components, apply_boundary_conditions, collect_schedule_breakpoints,
     restore_stateful_components, snapshot_stateful_components, stateful_component_state,
@@ -135,10 +135,6 @@ pub fn fixed_step_count(end_time: f64, dt: f64) -> Result<usize, TransientStepCo
     Ok(steps as usize)
 }
 
-fn logic_err(e: impl std::fmt::Display) -> SolverError {
-    SolverError::msg(e.to_string())
-}
-
 /// Solve a transient network from t = 0 to `settings.endTime`
 /// (`solveTransient`).  Backward-Euler time integration with a coupled
 /// Newton–Raphson solve at every step.
@@ -150,9 +146,7 @@ pub fn solve_transient(
     let end_time = match config.settings.end_time {
         Some(e) if e > 0.0 => e,
         _ => {
-            return Err(SolverError::msg(
-                "Transient simulation requires settings.endTime > 0",
-            ));
+            return Err(SolverError::NonPositiveEndTime);
         }
     };
     if config.settings.time_stepping == Some(TimeStepping::Adaptive) {
@@ -190,7 +184,7 @@ impl Run {
         history.record_tt_wf(update_conductor_latches(&mut ctx, &state, None)?);
         history.record_fluid_front(update_fluid_front_states(&mut ctx, &state, None, None));
         history.record_capillary(&ctx, 0.0);
-        let logic = create_logic_runtime(config).map_err(logic_err)?;
+        let logic = create_logic_runtime(config)?;
         let acc = recorder::init_transient_results(&ctx, &state)?;
         Ok(Run {
             ctx,
@@ -203,13 +197,8 @@ impl Run {
         })
     }
 
-    pub(super) fn partial(
-        &self,
-        step_index: usize,
-        converged: bool,
-        aborted: bool,
-    ) -> TransientResult {
-        recorder::build_partial(&self.acc, &self.history, step_index, converged, aborted)
+    pub(super) fn partial(&self, step_index: usize, status: RunStatus) -> TransientResult {
+        recorder::build_partial(&self.acc, &self.history, step_index, status)
     }
 
     pub(super) fn with_runtime_fields(&self, mut r: TransientResult) -> TransientResult {
@@ -229,7 +218,7 @@ impl Run {
     ) -> SolverResult<()> {
         if let Some(l) = self.logic.as_mut() {
             let scope = build_logic_scope(&self.ctx, state.unwrap_or(&self.state));
-            l.fire(event, &scope, info).map_err(logic_err)?;
+            l.fire(event, &scope, info)?;
         }
         Ok(())
     }

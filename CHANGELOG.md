@@ -79,6 +79,11 @@ Designed around the most common path: open or draw a network, run it, read press
 - **Shortcuts**: B, N, S, A and T place parts; P, V and O arm a component; `/` searches parts; F fits the view; Ctrl/Cmd+Enter runs. None fire while typing.
 - **Next step.** Fluid and Mode chips and a next-step pill sit above the canvas, and an empty canvas offers an example, a template or three steps to start.
 - The canvas tools no longer overlap the tab strip at the minimum window size.
+- **Grid**: a canvas grid toggle (view cluster, command palette, **G**), remembered between sessions. The 2D grid adapts to the zoom (powers of ten, minor lines fading in), and in 3D the grid is a ground plane in world coordinates that orbits and zooms with the model, fades with distance and at grazing angles, and draws the x/y axes.
+- **Colour range**, as in 0.4: one two-knob bar over the data range at the current time, end colours outside the knobs, min | mid | max fields in display units and "auto" to reset; the pinned range is kept per quantity across scrubbing and new runs.
+- **Change type** from a selected connection's action bar (one undo step), not only from the context menu.
+- View options use eye / crossed-eye toggles, the global map has a map icon, and toggles that are on look pressed.
+- "Repeat…" (N chained copies) is now "Repeat as chain…" everywhere, with a "Repeat ×N" button, and is in the right-click menu; Duplicate (one copy, Ctrl/Cmd+D) is unchanged.
 - Canvas labels declutter: on dense networks, names and readouts that would overlap are skipped by priority (selected and hovered first, then boundaries and tanks), and selected and hovered elements always show their full labels.
 - One status rule: the toolbar pill follows the canvas header's next step and then shows the run outcome; Run on an empty model opens Parts, and a refused run says why.
 - The results dock opens tall enough for a readable chart on short windows, and the canvas refits when it opens unless you have moved the view.
@@ -91,6 +96,11 @@ Designed around the most common path: open or draw a network, run it, read press
 - Delete, undo and the other shortcuts no longer act on the model behind an open dialog, and chart arrow keys no longer fire while typing.
 - The outline's variant picker stays open for Rename and for typing a new variant name; the canvas View menu stays open while toggling visibility.
 - Clicking a formula autocomplete suggestion inserts it instead of committing the half-typed text.
+- Setup number fields keep a rejected entry, show why under the field, write nothing to the model until the entry is valid, and revert on Escape (an invalid dt, end time or relaxation used to clear the field). Fluid constants, concentration, species weights and Arrhenius constants are required where they used to keep the old value silently.
+- A species file with mismatched property-array lengths is reported as a validation issue with its path instead of crashing the editor; the solver reports a short cp, formation-enthalpy or viscosity array as an error.
+- Trust region can be selected for transient solves again (the port had locked it; the solver supports it). A hint says that both strategies apply only to real-fluid networks.
+- The Relaxation help states the real default: an empty field means 1 (full Newton steps), steady and transient; new models and the examples start at 0.9.
+- `ṁ` and `ˣ` no longer render as boxes (a font fallback list with a Noto Sans subset, and a test that scans every UI string, example and catalogue for missing glyphs).
 
 ### Known deviations and findings
 

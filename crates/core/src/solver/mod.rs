@@ -59,6 +59,6 @@ pub use junction_summary::compute_junction_summaries;
 pub use kernel::{JacobianProbeResult, ProbeOptions, probe_jacobians};
 pub use pressure_drop::component_pressure_drop;
 pub use steady::{SteadyOptions, solve_steady};
-pub use step::{CancelToken, SolveStepOptions, SolveStepResult, solve_state_step};
+pub use step::{CancelToken, SolveStepOptions, SolveStepResult, StepOutcome, solve_state_step};
 pub use thermal::{ThermalOptions, compute_conductor_heat_rate, probe_thermal_subsystem};
 pub use types::{ConductorEntry, SolverContext, SolverError, SolverResult, StepState};

@@ -404,3 +404,16 @@ fn palette_filtering_matches_label_and_keywords_case_insensitively() {
 }
 
 mod common;
+
+#[test]
+fn show_grid_defaults_to_shown_and_round_trips() {
+    let storage = MemoryStorage::default();
+    assert!(Prefs::load(&storage).show_grid);
+    let mut p = Prefs::load(&storage);
+    p.show_grid = false;
+    p.save_show_grid(&storage);
+    assert!(!Prefs::load(&storage).show_grid);
+    p.show_grid = true;
+    p.save_show_grid(&storage);
+    assert!(Prefs::load(&storage).show_grid);
+}

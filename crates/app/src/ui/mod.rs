@@ -9,6 +9,7 @@ pub mod canvas_glyph;
 pub mod components;
 pub mod ctx;
 pub mod dialogs;
+pub mod form;
 pub mod icons;
 pub mod inspector;
 pub mod library;

@@ -68,14 +68,12 @@ pub fn apply_boundary_conditions(
                 };
                 Ok((h, fluid.state_ph(p, h)?))
             })();
-            let (h, ph) = res.map_err(|e| {
-                SolverError::msg(format!(
-                    "applyBoundaryConditions: real-fluid update failed for boundary node \"{}\" at t={} (P={}, T={}): {e}",
-                    n.id,
-                    crate::js_compat::js_number_to_string(t),
-                    crate::js_compat::js_number_to_string(p),
-                    crate::js_compat::js_number_to_string(temp)
-                ))
+            let (h, ph) = res.map_err(|e| SolverError::BoundaryFluidUpdate {
+                node: n.id.clone(),
+                t,
+                p,
+                temperature: temp,
+                source: e,
             })?;
             state.node_p[i] = p;
             state.node_t[i] = ph.t;

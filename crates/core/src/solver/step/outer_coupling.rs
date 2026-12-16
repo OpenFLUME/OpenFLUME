@@ -12,7 +12,7 @@ use crate::js_compat::js_max;
 use crate::solver::conductor_h::compute_conductor_h_map;
 use crate::solver::kernel::KernelIo;
 use crate::solver::thermal::{ThermalOptions, solve_thermal_subsystem};
-use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
+use crate::solver::types::{SolverContext, SolverResult, StepState};
 
 use super::certification::{UNWEIGHTED, certifying_scaled_norm};
 use super::legacy_energy::update_legacy_node;
@@ -184,11 +184,7 @@ impl OuterLoop<'_> {
                     by_role.insert(role.clone(), sum);
                 }
                 let pc = state.node_p[jn.node_idx];
-                let gas = jn
-                    .model
-                    .evaluate(pc, &by_role)
-                    .map_err(|e| SolverError::msg(e.to_string()))?
-                    .gas;
+                let gas = jn.model.evaluate(pc, &by_role)?.gas;
                 let Some(current) = named_model(ctx, &jn.product_fluid_name) else {
                     continue;
                 };

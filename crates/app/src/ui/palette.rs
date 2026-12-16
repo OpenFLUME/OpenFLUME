@@ -176,6 +176,10 @@ fn apply(store: &mut Store, action: &CommandAction) -> PaletteOutcome {
             store.set_active_tab(AppTab::Editor);
             return PaletteOutcome::FitView;
         }
+        CommandAction::ToggleGrid => {
+            store.set_active_tab(AppTab::Editor);
+            store.set_show_grid(!store.prefs.show_grid);
+        }
         CommandAction::OpenSetup => store.set_active_tab(AppTab::Config),
         CommandAction::GoTab(tab) => store.set_active_tab(*tab),
         CommandAction::Jump(sel) => store.jump_to(sel.clone()),

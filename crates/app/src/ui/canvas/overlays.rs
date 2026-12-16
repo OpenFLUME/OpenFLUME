@@ -22,7 +22,8 @@ use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_sel
 use crate::state::selection::Selection;
 use crate::state::store::{CanvasView, Placement, Store};
 use crate::ui::icons::{
-    Icon, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle, relabel,
+    Icon, eye_toggle, icon_button, icon_button_small, icon_menu, icon_text_button,
+    icon_text_button_with, icon_toggle, relabel,
 };
 use crate::ui::theme;
 
@@ -445,6 +446,21 @@ fn edge_mid(
     Some(v.to_screen(rect.min, a + (b - a) * 0.5))
 }
 
+/// The display name of a connection's current type ("Pipe", "Radiation").
+fn edge_type_label(store: &Store, id: &str, conductor: bool) -> Option<String> {
+    if conductor {
+        store
+            .config()
+            .conductors
+            .iter()
+            .flatten()
+            .find(|c| c.id == id)
+            .map(|c| conductor_label(c.spec.kind()).to_string())
+    } else {
+        branch_tool_of(store, id).map(|t| branch_tool_label(store, &t))
+    }
+}
+
 /// The chip over a fresh (or re-opened) connection and its type list.
 fn type_chip(
     ui: &mut Ui,
@@ -487,18 +503,7 @@ fn type_chip(
         st.type_chip = Some(chip);
         return;
     }
-    let current_label = if chip.conductor {
-        store
-            .config()
-            .conductors
-            .iter()
-            .flatten()
-            .find(|c| c.id == chip.edge)
-            .map(|c| conductor_label(c.spec.kind()).to_string())
-    } else {
-        branch_tool_of(store, &chip.edge).map(|t| branch_tool_label(store, &t))
-    };
-    let Some(current_label) = current_label else {
+    let Some(current_label) = edge_type_label(store, &chip.edge, chip.conductor) else {
         st.type_chip = None;
         return;
     };
@@ -638,11 +643,13 @@ fn type_chip(
     st.type_chip = Some(chip);
 }
 
-/// Right-click menu on an element.
+/// Right-click menu on an element: Change type… on a connection, Duplicate,
+/// Delete, then the same structural actions as the selection bar's overflow.
 fn context_menu(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut CanvasState,
+    group_tab: Option<&str>,
     rect: Rect,
     requests: &mut Vec<CanvasRequest>,
 ) {
@@ -659,7 +666,7 @@ fn context_menu(
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(160.0);
                 if let Hit::Branch(id) | Hit::Conductor(id) = &menu.hit
-                    && ui.button("Change type…").clicked()
+                    && icon_text_button(ui, Icon::Rename, "Change type…").clicked()
                 {
                     st.type_chip = Some(TypeChip::new(
                         id,
@@ -668,22 +675,22 @@ fn context_menu(
                     ));
                     close = true;
                 }
-                if let Hit::Branch(id) = &menu.hit
-                    && ui.button("Split…").clicked()
+                if icon_text_button(ui, Icon::Duplicate, "Duplicate")
+                    .on_hover_text("Duplicate (Ctrl/Cmd+D): one copy beside the original")
+                    .clicked()
                 {
-                    requests.push(CanvasRequest::Split(id.clone()));
-                    close = true;
-                }
-                if ui.button("Duplicate").on_hover_text("Ctrl/Cmd+D").clicked() {
                     store.duplicate_selection();
                     close = true;
                 }
-                if ui
-                    .button(RichText::new("Delete").color(theme::DANGER))
+                if icon_text_button_with(ui, Icon::Delete, "Delete", None, Some(theme::DANGER))
                     .on_hover_text("Delete / Backspace")
                     .clicked()
                 {
                     store.delete_selection();
+                    close = true;
+                }
+                ui.separator();
+                if structural_actions(ui, store, group_tab, requests) {
                     close = true;
                 }
             });
@@ -823,7 +830,7 @@ pub fn finish_placing(
 
 // ── the view cluster ────────────────────────────────────────────────────
 
-/// Bottom-left, icon-only: zoom − / % / + / Fit, 3D, labels, view options
+/// Bottom-left, icon-only: zoom − / % / + / Fit, 3D, labels, grid, view options
 /// (visibility), the global map and an overflow with the model views and the
 /// component library.
 fn view_cluster(
@@ -895,7 +902,7 @@ fn view_cluster(
                             theme::TEXT_3
                         }))
                         .min_size(vec2(24.0, 24.0))
-                        .frame_when_inactive(false);
+                        .frame_when_inactive(labels);
                     if labels {
                         b = b
                             .fill(theme::with_alpha(theme::ACCENT, 110))
@@ -910,7 +917,22 @@ fn view_cluster(
                     {
                         store.set_show_labels(!labels);
                     }
-                    // A check list: toggling a box keeps it open; a click outside
+                    let grid = store.prefs.show_grid;
+                    if icon_toggle(
+                        ui,
+                        Icon::Grid,
+                        grid,
+                        if grid {
+                            "Grid: hide the canvas grid (G)"
+                        } else {
+                            "Grid: show the canvas grid (G)"
+                        },
+                    )
+                    .clicked()
+                    {
+                        store.set_show_grid(!grid);
+                    }
+                    // A show / hide list: toggling an eye keeps it open; a click outside
                     // or Escape closes it (§2.1).
                     icon_menu(
                         ui,
@@ -919,14 +941,19 @@ fn view_cluster(
                         true,
                         |ui| {
                             let mut v = store.prefs.canvas_visibility;
+                            let eye = |ui: &mut Ui, shown: &mut bool, label: &str| {
+                                if eye_toggle(ui, *shown, label).clicked() {
+                                    *shown = !*shown;
+                                }
+                            };
                             ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
-                            ui.checkbox(&mut v.fluid_nodes, "Fluid nodes");
-                            ui.checkbox(&mut v.thermal_nodes, "Thermal nodes");
+                            eye(ui, &mut v.fluid_nodes, "Fluid nodes");
+                            eye(ui, &mut v.thermal_nodes, "Thermal nodes");
                             ui.label(RichText::new("Connections").small().color(theme::TEXT_3));
-                            ui.checkbox(&mut v.fluid_branches, "Fluid branches");
-                            ui.checkbox(&mut v.conduction, "Conduction ties");
-                            ui.checkbox(&mut v.convection, "Convection ties");
-                            ui.checkbox(&mut v.radiation, "Radiation ties");
+                            eye(ui, &mut v.fluid_branches, "Fluid branches");
+                            eye(ui, &mut v.conduction, "Conduction ties");
+                            eye(ui, &mut v.convection, "Convection ties");
+                            eye(ui, &mut v.radiation, "Radiation ties");
                             if !v.all_shown()
                                 && icon_text_button(ui, Icon::Refresh, "Reset").clicked()
                             {
@@ -940,7 +967,7 @@ fn view_cluster(
                     let map = store.prefs.global_map_open;
                     if icon_toggle(
                         ui,
-                        Icon::Grid,
+                        Icon::Map,
                         map,
                         "Global map: an overview of the whole network",
                     )
@@ -1072,8 +1099,70 @@ fn selection_bar_top(bounds: Rect, rect: Rect, prefer_below: bool) -> f32 {
     )
 }
 
-/// A small bar just above the selection: Duplicate, Delete and an overflow
-/// with Repeat, Split and Create subnetwork.  Kept inside the canvas.
+/// The selection's structural actions beyond Duplicate and Delete, shared by
+/// the selection bar's overflow and the right-click menu: "Repeat as chain…"
+/// (N chained instances, a different operation from Duplicate's one copy),
+/// "Split…" for a pipe, "Create subnetwork".  Returns whether one was taken.
+fn structural_actions(
+    ui: &mut Ui,
+    store: &mut Store,
+    group_tab: Option<&str>,
+    requests: &mut Vec<CanvasRequest>,
+) -> bool {
+    let cfg = store.config();
+    let repeat = analyze_repeat_selection(cfg, store.selection(), store.canvas_selection());
+    let split = analyze_split_selection(cfg, store.selection(), store.canvas_selection());
+    let eligible = store.eligible_subnetwork_members();
+    let mut acted = false;
+    if group_tab.is_none() {
+        let r = ui
+            .add_enabled_ui(repeat.can_repeat, |ui| {
+                icon_text_button(ui, Icon::Stack, REPEAT_AS_CHAIN)
+            })
+            .inner;
+        if repeat.can_repeat {
+            if r.on_hover_text(REPEAT_AS_CHAIN_TIP).clicked() {
+                requests.push(CanvasRequest::Repeat);
+                acted = true;
+            }
+        } else {
+            r.on_disabled_hover_text(repeat.reason.clone().unwrap_or_default());
+        }
+    }
+    if let Some(branch) = &split.branch_id
+        && icon_text_button(ui, Icon::Pipe, "Split…")
+            .on_hover_text("Divide this pipe into N equal series segments")
+            .clicked()
+    {
+        requests.push(CanvasRequest::Split(branch.clone()));
+        acted = true;
+    }
+    if group_tab.is_none() {
+        let r = ui
+            .add_enabled_ui(eligible.len() >= 2, |ui| {
+                icon_text_button(ui, Icon::Tree, "Create subnetwork")
+            })
+            .inner;
+        if eligible.len() >= 2 {
+            if r.on_hover_text("Ctrl/Cmd+G").clicked() {
+                store.create_subnetwork();
+                acted = true;
+            }
+        } else {
+            r.on_disabled_hover_text("Select at least two ungrouped nodes");
+        }
+    }
+    acted
+}
+
+/// The name of the chain-repeat action everywhere it appears.
+pub const REPEAT_AS_CHAIN: &str = "Repeat as chain…";
+const REPEAT_AS_CHAIN_TIP: &str =
+    "Chain the selected unit into N series instances (Duplicate makes one copy)";
+
+/// A small bar just above the selection: for one connection its type
+/// ("Pipe ▾", which opens the type chip's list), then Duplicate, Delete and
+/// an overflow with the structural actions.  Kept inside the canvas.
 fn selection_menu(
     ui: &mut Ui,
     store: &mut Store,
@@ -1092,13 +1181,19 @@ fn selection_menu(
     let Some(bounds) = selection_bounds(store, scene, st, group_tab, rect) else {
         return;
     };
-    let cfg = store.config().clone();
-    let repeat = analyze_repeat_selection(&cfg, store.selection(), store.canvas_selection());
-    let split = analyze_split_selection(&cfg, store.selection(), store.canvas_selection());
-    let eligible = store.eligible_subnetwork_members();
     // Above the selection, or below it when there is no room; a fresh
     // connection's type chip sits above its run, so the bar goes below it.
     let chip = st.type_chip.is_some();
+    let single_edge = match store.selection() {
+        Selection::Branch(id) if store.canvas_selection().is_empty() => Some((id.clone(), false)),
+        Selection::Conductor(id) if store.canvas_selection().is_empty() => Some((id.clone(), true)),
+        _ => None,
+    };
+    let chip_shown = st
+        .type_chip
+        .as_ref()
+        .zip(single_edge.as_ref())
+        .is_some_and(|(c, (id, _))| &c.edge == id);
     let anchor = egui::pos2(
         bounds.center().x.clamp(
             rect.left() + 60.0,
@@ -1115,6 +1210,34 @@ fn selection_menu(
             Frame::popup(ui.style()).inner_margin(2.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
+                    // One connection: its type leads the bar.  The list is the
+                    // type chip's (short list first, then all), so the chip
+                    // opens over the run; while a chip already shows for this
+                    // connection it is the control and the bar leaves it out.
+                    if let Some((id, conductor)) = single_edge
+                        && !chip_shown
+                        && let Some(label) = edge_type_label(store, &id, conductor)
+                    {
+                        let r = ui.add(
+                            egui::Button::new(
+                                RichText::new(format!("{label}  {}", Icon::CaretDown.glyph()))
+                                    .size(12.0),
+                            )
+                            .frame_when_inactive(false),
+                        );
+                        relabel(
+                            &r,
+                            WidgetType::Button,
+                            &format!("Change type: {label}"),
+                            None,
+                        );
+                        if r.on_hover_text("Change type (keeps its endpoints)")
+                            .clicked()
+                        {
+                            st.type_chip = Some(TypeChip::new(&id, conductor, true));
+                        }
+                        ui.separator();
+                    }
                     if icon_button(ui, Icon::Duplicate, "Duplicate (Ctrl/Cmd+D)").clicked() {
                         store.duplicate_selection();
                     }
@@ -1129,41 +1252,8 @@ fn selection_menu(
                         store.delete_selection();
                     }
                     icon_menu(ui, Icon::More, "More selection actions", false, |ui| {
-                        if group_tab.is_none() {
-                            let r = ui
-                                .add_enabled_ui(repeat.can_repeat, |ui| {
-                                    icon_text_button(ui, Icon::Stack, "Repeat…")
-                                })
-                                .inner;
-                            if repeat.can_repeat {
-                                if r.clicked() {
-                                    requests.push(CanvasRequest::Repeat);
-                                    ui.close();
-                                }
-                            } else {
-                                r.on_disabled_hover_text(repeat.reason.clone().unwrap_or_default());
-                            }
-                        }
-                        if let Some(branch) = &split.branch_id
-                            && icon_text_button(ui, Icon::Pipe, "Split…").clicked()
-                        {
-                            requests.push(CanvasRequest::Split(branch.clone()));
+                        if structural_actions(ui, store, group_tab, requests) {
                             ui.close();
-                        }
-                        if group_tab.is_none() {
-                            let r = ui
-                                .add_enabled_ui(eligible.len() >= 2, |ui| {
-                                    icon_text_button(ui, Icon::Tree, "Create subnetwork")
-                                })
-                                .inner;
-                            if eligible.len() >= 2 {
-                                if r.on_hover_text("Ctrl/Cmd+G").clicked() {
-                                    store.create_subnetwork();
-                                    ui.close();
-                                }
-                            } else {
-                                r.on_disabled_hover_text("Select at least two ungrouped nodes");
-                            }
                         }
                     });
                 });
@@ -1330,7 +1420,7 @@ pub fn show_overlays(
     selection_menu(ui, store, st, scene, group_tab, rect, requests);
     type_chip(ui, store, st, scene, group_tab, rect);
     chooser_popup(ui, store, st);
-    context_menu(ui, store, st, rect, requests);
+    context_menu(ui, store, st, group_tab, rect, requests);
     if store.view.canvas_view == CanvasView::Physical
         && let Some(preset) = super::physical::controls(ui, rect, store.view.camera3d)
     {

@@ -53,10 +53,6 @@ pub struct SteadyOptions<'a> {
     pub cancel: Option<CancelToken>,
 }
 
-fn logic_err(e: impl std::fmt::Display) -> SolverError {
-    SolverError::msg(e.to_string())
-}
-
 /// Solve a steady-state thermal-fluid network to convergence (`solveSteady`).
 ///
 /// Picard iteration with an inner Newton–Raphson solver: hybrid
@@ -77,16 +73,14 @@ pub fn solve_steady(
     // stepAccepted once per OUTER iteration; converged once after the loop
     // when converged; solveEnd once at the end.  A stop rule turns into an
     // early (aborted) exit.
-    let logic: RefCell<Option<LogicRuntime>> =
-        RefCell::new(create_logic_runtime(config).map_err(logic_err)?);
+    let logic: RefCell<Option<LogicRuntime>> = RefCell::new(create_logic_runtime(config)?);
     let logic_error: RefCell<Option<SolverError>> = RefCell::new(None);
     if let Some(l) = logic.borrow_mut().as_mut() {
         l.fire(
             HookEvent::Init,
             &build_logic_scope(&ctx, &state),
             LogicEventInfo::default(),
-        )
-        .map_err(logic_err)?;
+        )?;
     }
     let has_logic = logic.borrow().is_some();
 
@@ -110,7 +104,7 @@ pub fn solve_steady(
             )
             && logic_error.borrow().is_none()
         {
-            *logic_error.borrow_mut() = Some(logic_err(e));
+            *logic_error.borrow_mut() = Some(SolverError::from(e));
         }
         if let Some(cb) = on_progress.as_mut() {
             cb(SteadyProgress {
@@ -155,12 +149,10 @@ pub fn solve_steady(
             iter: Some(res.iterations as f64),
             residual: Some(res.residual),
         };
-        if res.converged {
-            l.fire(HookEvent::Converged, &build_logic_scope(&ctx, &state), info)
-                .map_err(logic_err)?;
+        if res.converged() {
+            l.fire(HookEvent::Converged, &build_logic_scope(&ctx, &state), info)?;
         }
-        l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)
-            .map_err(logic_err)?;
+        l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)?;
     }
 
     pack_steady_result(
@@ -194,7 +186,7 @@ fn transonic_admissibility_retry(
         && ctx.momentum_flux
         && ctx.momentum_flux_scheme == MomentumFluxScheme::Central
         && ctx.branch_fluid.iter().any(|f| f.gamma().is_some());
-    if audit_on && res.converged && !res.aborted {
+    if audit_on && res.converged() {
         let mut violations = audit_second_law(ctx, state)?;
         let mut attempt = 0;
         while !violations.is_empty() && attempt < MAX_ADMISSIBILITY_RETRIES {
@@ -203,7 +195,7 @@ fn transonic_admissibility_retry(
             opts.should_abort = Some(abort);
             opts.cancel = cancel;
             let retry = solve_state_step(ctx, &mut seeded, &mut opts)?;
-            if !retry.converged {
+            if !retry.converged() {
                 break;
             }
             let retry_violations = audit_second_law(ctx, &seeded)?;
@@ -364,8 +356,7 @@ fn pack_steady_result(
     // coupled h-system normally close far below the bound): say so when it
     // does not, rather than certify a state that silently loses energy.
     let mut warnings = warnings;
-    if res.converged
-        && !res.aborted
+    if res.converged()
         && let Some(c) = &res.energy_closure
         && !c.within(ENERGY_CLOSURE_REL_BOUND)
     {
@@ -385,7 +376,7 @@ fn pack_steady_result(
 
     let lf = logic_result_fields(logic);
     Ok(SteadyResult {
-        converged: res.converged,
+        converged: res.converged(),
         iterations: res.iterations as u32,
         residual: res.residual,
         junctions,
@@ -394,7 +385,7 @@ fn pack_steady_result(
         solid_nodes: Some(solid_nodes),
         capillary: ctx.capillary.as_ref().map(|c| c.report(&ctx.branches)),
         conductors: Some(conductors),
-        aborted: res.aborted.then_some(true),
+        aborted: res.aborted().then_some(true),
         ptc_delta_tau: res.ptc_delta_tau.map(PtcDeltaTau::Scalar),
         ptc_shrinks: res.ptc_shrinks,
         user_terminated: lf.user_terminated,

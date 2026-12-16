@@ -33,7 +33,7 @@ use super::legacy_energy::TPicardDamp;
 use super::limit_cycle::LimitCycleGuard;
 use super::newton_system::Newton;
 use super::node_properties::any_two_phase_node;
-use super::options::{AttemptOverrides, SolveStepOptions, SolveStepResult};
+use super::options::{AttemptOverrides, SolveStepOptions, SolveStepResult, StepOutcome};
 use super::species::run_chemistry_sub_step;
 use super::thresholds::{
     CERTIFY_SCALED_BAR_FACTOR, NO_RESIDUAL, OUTER_PROGRESS_IMPROVE_FACTOR, TWO_PHASE_H_RELAX_MAX,
@@ -451,13 +451,12 @@ impl<'a> OuterLoop<'a> {
         let tol = self.cfg.tol;
         if exit == OuterExit::Aborted {
             return Ok(SolveStepResult {
-                converged: false,
+                outcome: StepOutcome::Aborted,
                 iterations: self.totals.total_iter,
                 newton_iterations: self.inner.newton_iters,
                 outer_iterations: self.outers_run,
                 residual: self.totals.return_residual,
                 residual_scaled: Some(self.totals.last_inner_best_res_scaled),
-                aborted: true,
                 ..Default::default()
             });
         }
@@ -501,7 +500,11 @@ impl<'a> OuterLoop<'a> {
         };
 
         Ok(SolveStepResult {
-            converged: outer_converged && chemistry_failed.is_empty(),
+            outcome: if outer_converged && chemistry_failed.is_empty() {
+                StepOutcome::Converged
+            } else {
+                StepOutcome::NotConverged
+            },
             iterations: self.totals.total_iter,
             newton_iterations: self.inner.newton_iters,
             outer_iterations: self.outers_run,
@@ -512,7 +515,6 @@ impl<'a> OuterLoop<'a> {
                 self.totals.final_residual
             },
             residual_scaled: Some(self.totals.last_inner_best_res_scaled),
-            aborted: false,
             ptc_delta_tau: self.cfg.ptc_active.then_some(self.inner.ptc.delta_tau),
             ptc_shrinks: self.cfg.ptc_active.then_some(self.inner.ptc.shrinks),
             chemistry_failed,

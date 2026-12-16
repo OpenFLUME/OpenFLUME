@@ -50,7 +50,7 @@ fn reaction_sub_step_failure_withdraws_the_steps_certification_and_names_the_nod
     opts.t = Some(0.0);
     let res = solve_state_step(&mut ctx, &mut state, &mut opts).unwrap();
     set_force_chemistry_failure(false);
-    assert!(!res.converged);
+    assert!(!res.converged());
     assert_eq!(res.chemistry_failed, vec!["tank".to_string()]);
     // The transport solution stands: species were not touched.
     let tank = ctx.node_idx("tank").unwrap();
@@ -81,7 +81,7 @@ fn a_non_finite_kinetics_integration_withdraws_certification_without_corrupting_
     opts.dt = Some(0.002);
     opts.t = Some(0.0);
     let res = solve_state_step(&mut ctx, &mut state, &mut opts).unwrap();
-    assert!(!res.converged);
+    assert!(!res.converged());
     assert_eq!(res.chemistry_failed, vec!["tank".to_string()]);
     let tank = ctx.node_idx("tank").unwrap();
     assert_eq!(state.node_y[tank].as_ref().unwrap()["A"], 1.0);

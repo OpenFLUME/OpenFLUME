@@ -16,13 +16,13 @@ use std::collections::HashMap;
 use indexmap::IndexMap;
 
 use crate::components::{FlowSource, Valve};
-use crate::js_compat::{js_max, js_min};
+use crate::js_compat::{js_max, js_min, js_number_to_string};
 use crate::logic_runtime::LogicRuntime;
 use crate::schema::{
     ControllerConfig, ControllerOutputTarget, ControllerSense, NetworkConfig, NodeQuantity,
     OutputLimits,
 };
-use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
+use crate::solver::types::{SolverContext, SolverResult, StepState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutputKind {
@@ -82,8 +82,38 @@ pub struct ControllerRuntime {
     registers: Vec<RegisterController>,
 }
 
-fn err(m: String) -> SolverError {
-    SolverError::Message(m)
+/// A controller cannot be built from its configuration or produced an output
+/// the actuator cannot take.  Becomes
+/// [`SolverError::Controller`](crate::solver::SolverError::Controller).
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ControllerError {
+    #[error("Controller {controller} produced a non-finite output")]
+    NonFiniteOutput { controller: String },
+    #[error("Controller {controller} produced a non-positive boundary pressure ({} Pa)", js_number_to_string(*.value))]
+    NonPositiveBoundaryPressure { controller: String, value: f64 },
+    #[error("Controller {controller} produced a non-positive boundary temperature ({} K)", js_number_to_string(*.value))]
+    NonPositiveBoundaryTemperature { controller: String, value: f64 },
+    #[error("Controller {controller}: output target \"{target}\" is not a valve branch")]
+    OutputTargetNotValve { controller: String, target: String },
+    #[error("Controller {controller}: output target \"{target}\" is not a flowSource branch")]
+    OutputTargetNotFlowSource { controller: String, target: String },
+    #[error("Controller {controller}: unknown sense node \"{node}\"")]
+    UnknownSenseNode { controller: String, node: String },
+    #[error("Controller {controller}: unknown sense branch \"{branch}\"")]
+    UnknownSenseBranch { controller: String, branch: String },
+    #[error(
+        "Controllers \"{first}\" and \"{second}\" both write output target \"{target}\" (duplicate actuation targets are not supported)"
+    )]
+    DuplicateOutputTarget {
+        first: String,
+        second: String,
+        target: String,
+    },
+    #[error("Controller {controller}: unknown register \"{register}\"")]
+    UnknownRegister {
+        controller: String,
+        register: String,
+    },
 }
 
 fn clamp(c: &Actuator, v: f64) -> f64 {
@@ -95,26 +125,26 @@ fn clamp(c: &Actuator, v: f64) -> f64 {
 
 fn sanitize(c: &Actuator, v: f64) -> SolverResult<f64> {
     if !v.is_finite() {
-        return Err(err(format!(
-            "Controller {} produced a non-finite output",
-            c.id
-        )));
+        return Err(ControllerError::NonFiniteOutput {
+            controller: c.id.clone(),
+        }
+        .into());
     }
     Ok(match c.output_kind {
         OutputKind::ValvePosition => js_min(1.0, js_max(0.0, v)),
         OutputKind::BoundaryPressure if v <= 0.0 => {
-            return Err(err(format!(
-                "Controller {} produced a non-positive boundary pressure ({} Pa)",
-                c.id,
-                crate::js_compat::js_number_to_string(v)
-            )));
+            return Err(ControllerError::NonPositiveBoundaryPressure {
+                controller: c.id.clone(),
+                value: v,
+            }
+            .into());
         }
         OutputKind::BoundaryTemperature if v <= 0.0 => {
-            return Err(err(format!(
-                "Controller {} produced a non-positive boundary temperature ({} K)",
-                c.id,
-                crate::js_compat::js_number_to_string(v)
-            )));
+            return Err(ControllerError::NonPositiveBoundaryTemperature {
+                controller: c.id.clone(),
+                value: v,
+            }
+            .into());
         }
         _ => v,
     })
@@ -165,9 +195,11 @@ fn build_target(
                     (OutputKind::ValvePosition, Target::Valve(j))
                 }
                 _ => {
-                    return Err(err(format!(
-                        "Controller {cid}: output target \"{id}\" is not a valve branch"
-                    )));
+                    return Err(ControllerError::OutputTargetNotValve {
+                        controller: cid.to_string(),
+                        target: id.clone(),
+                    }
+                    .into());
                 }
             }
         }
@@ -178,9 +210,11 @@ fn build_target(
                     (OutputKind::FlowRate, Target::FlowSource(j))
                 }
                 _ => {
-                    return Err(err(format!(
-                        "Controller {cid}: output target \"{id}\" is not a flowSource branch"
-                    )));
+                    return Err(ControllerError::OutputTargetNotFlowSource {
+                        controller: cid.to_string(),
+                        target: id.clone(),
+                    }
+                    .into());
                 }
             }
         }
@@ -226,19 +260,21 @@ impl ControllerRuntime {
                     let sense = match &pc.sense {
                         ControllerSense::Node { id, quantity } => {
                             let Some(i) = ctx.node_idx(id) else {
-                                return Err(err(format!(
-                                    "Controller {}: unknown sense node \"{id}\"",
-                                    pc.id
-                                )));
+                                return Err(ControllerError::UnknownSenseNode {
+                                    controller: pc.id.clone(),
+                                    node: id.clone(),
+                                }
+                                .into());
                             };
                             Sense::Node(i, *quantity)
                         }
                         ControllerSense::Branch { id, .. } => {
                             let Some(&j) = ctx.branch_index.get(id) else {
-                                return Err(err(format!(
-                                    "Controller {}: unknown sense branch \"{id}\"",
-                                    pc.id
-                                )));
+                                return Err(ControllerError::UnknownSenseBranch {
+                                    controller: pc.id.clone(),
+                                    branch: id.clone(),
+                                }
+                                .into());
                             };
                             Sense::Branch(j)
                         }
@@ -284,10 +320,12 @@ impl ControllerRuntime {
             };
             let key = format!("{kind}:{}", out.id());
             if let Some(o) = owner.get(&key) {
-                return Err(err(format!(
-                    "Controllers \"{o}\" and \"{}\" both write output target \"{key}\" (duplicate actuation targets are not supported)",
-                    c.id()
-                )));
+                return Err(ControllerError::DuplicateOutputTarget {
+                    first: o.clone(),
+                    second: c.id().to_string(),
+                    target: key,
+                }
+                .into());
             }
             owner.insert(key, c.id().to_string());
         }
@@ -322,10 +360,11 @@ impl ControllerRuntime {
     ) -> SolverResult<()> {
         for c in &mut self.registers {
             let Some(raw) = logic.register_value(&c.register) else {
-                return Err(err(format!(
-                    "Controller {}: unknown register \"{}\"",
-                    c.act.id, c.register
-                )));
+                return Err(ControllerError::UnknownRegister {
+                    controller: c.act.id.clone(),
+                    register: c.register.clone(),
+                }
+                .into());
             };
             let out = sanitize(&c.act, clamp(&c.act, raw))?;
             c.act.output = out;

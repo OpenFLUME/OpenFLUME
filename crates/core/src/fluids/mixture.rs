@@ -71,6 +71,19 @@ impl IdealGasMixture {
             ));
         }
         let n = names.len();
+        // The property arrays come from the model file: a ragged one would
+        // index out of bounds in every mixture property below.
+        for (key, col) in [
+            ("cp", cp),
+            ("formationEnthalpy", formation_enthalpy),
+            ("viscosity", viscosity),
+        ] {
+            if col.is_some_and(|c| c.len() != n) {
+                return Err(FluidError::property(format!(
+                    "{key} must have the same length as names"
+                )));
+            }
+        }
         Ok(Self {
             species_names: names.iter().map(|s| (*s).to_string()).collect(),
             molecular_weights: molecular_weights.to_vec(),

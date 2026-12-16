@@ -11,8 +11,10 @@ use crate::state::fluids_ui::{
 };
 use crate::state::store::Store;
 use crate::state::units::format_number;
+use crate::ui::form::Number;
 use crate::ui::icons::{Icon, icon_text_button};
-use crate::ui::inspector::widgets::{self, plain_number, section, select};
+use crate::ui::inspector::widgets::{self, section, select};
+use crate::ui::setup::number;
 use crate::ui::theme;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -142,12 +144,11 @@ fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidS
                 .as_ref()
                 .and_then(|p| p.get(def.key))
                 .and_then(FluidParamValue::as_number);
-            if let Some(Some(v)) = plain_number(
+            if let Some(Some(v)) = number(
                 ui,
                 Id::new(("fluid-param", key, def.key)),
                 def.label,
-                cur,
-                "",
+                Number::plain(cur, "").required(),
             ) {
                 let mut next = spec.clone();
                 next.params
@@ -391,12 +392,12 @@ fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &
             .and_then(|p| p.get("concentration"))
             .and_then(FluidParamValue::as_number);
         let label = format!("Concentration ({})", row.basis.unwrap_or("fraction"));
-        if let Some(Some(v)) = plain_number(
+        let hint = row.concentration_hint();
+        if let Some(Some(v)) = number(
             ui,
             Id::new(("coolant-x", key)),
             &label,
-            cur,
-            &row.concentration_hint(),
+            Number::plain(cur, &hint).required(),
         ) {
             let mut next = spec.clone();
             next.params

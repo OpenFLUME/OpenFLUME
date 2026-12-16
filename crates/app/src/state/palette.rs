@@ -23,6 +23,8 @@ pub enum CommandAction {
     SearchParts,
     /// Fit the canvas to the model (F).
     FitView,
+    /// Show or hide the canvas grid (G).
+    ToggleGrid,
     OpenSetup,
     GoTab(AppTab),
     Jump(Selection),
@@ -141,6 +143,13 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             "view · F",
             "zoom extents",
             CommandAction::FitView,
+        ),
+        cmd(
+            "toggle-grid",
+            "Show / hide the canvas grid",
+            "view · G",
+            "grid lines background ground plane toggle",
+            CommandAction::ToggleGrid,
         ),
         cmd(
             "open-settings",

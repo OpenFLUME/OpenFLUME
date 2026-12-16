@@ -6,7 +6,7 @@ use crate::fluids::FluidPhase;
 use crate::js_compat::js_number_to_string;
 use crate::schema::Globalization;
 
-use super::options::{AttemptOverrides, Override, SolveStepOptions, SolveStepResult};
+use super::options::{AttemptOverrides, Override, SolveStepOptions, SolveStepResult, StepOutcome};
 use super::outer_loop::attempt_inner;
 use super::thresholds::{DOME_EXIT_MARGIN, DOME_EXIT_MAX_P_RATIO, MAX_OUTER_DEFAULT};
 use crate::solver::types::{SolverContext, SolverResult, StepState};
@@ -214,13 +214,13 @@ pub fn solve_state_step(
             tier_overrides(options, &tiers, tier_idx, tally.configured_max_outer);
         let res = attempt(ctx, state, options, &overrides)?;
         tally.add(&res, budget_outer);
-        if res.converged {
+        if res.converged() {
             ctx.last_good_cascade_tier = Some(tier_idx);
             return Ok(tally.report(res));
         }
         if options.should_abort() {
             return Ok(tally.report(SolveStepResult {
-                aborted: true,
+                outcome: StepOutcome::Aborted,
                 ..res
             }));
         }
@@ -251,7 +251,7 @@ pub fn solve_state_step(
         };
         let res = attempt(ctx, state, options, &overrides)?;
         tally.add(&res, tally.configured_max_outer.min(RETRY_TIER_MAX_OUTER));
-        if res.converged {
+        if res.converged() {
             return Ok(tally.report(res));
         }
         BestAttempt::offer(&mut best, res, state);
@@ -324,7 +324,9 @@ pub(super) fn attempt(
     let mut result = attempt_inner(ctx, state, options, overrides)?;
     let fallbacks = get_solver_diagnostics().state_ph_fallback_count.last_resort - at_entry;
     if fallbacks > 0 {
-        result.converged = false;
+        if result.outcome == StepOutcome::Converged {
+            result.outcome = StepOutcome::NotConverged;
+        }
         result.property_fallbacks = fallbacks;
     }
     Ok(result)

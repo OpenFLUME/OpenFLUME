@@ -486,15 +486,40 @@ impl HistoryRecorders {
     }
 }
 
+/// What a partial result says about the run so far.  Two independent facts,
+/// not one outcome: a run that is stopped from outside after only converged
+/// steps reports `converged: true` AND `aborted: true`, which is why this is
+/// not a [`StepOutcome`](crate::solver::step::StepOutcome).
+#[derive(Debug, Clone, Copy)]
+pub struct RunStatus {
+    /// Every step recorded so far converged.
+    pub all_converged: bool,
+    /// The run was stopped by `should_abort` / the cancel token.
+    pub aborted: bool,
+}
+
+impl RunStatus {
+    /// A progress snapshot of a run that is still going.
+    pub fn running(all_converged: bool) -> Self {
+        RunStatus {
+            all_converged,
+            aborted: false,
+        }
+    }
+}
+
 /// Slice the trajectory down to `[0, step_index]` for progress snapshots and
 /// early returns (`buildPartialTransientResult` + the capillary field).
 pub fn build_partial(
     acc: &Accumulators,
     history: &HistoryRecorders,
     step_index: usize,
-    converged: bool,
-    aborted: bool,
+    status: RunStatus,
 ) -> TransientResult {
+    let RunStatus {
+        all_converged: converged,
+        aborted,
+    } = status;
     let n = step_index + 1;
     let nodes = acc
         .nodes
@@ -667,8 +692,7 @@ pub fn build_full(
         acc,
         history,
         acc.times.len().saturating_sub(1),
-        converged,
-        false,
+        RunStatus::running(converged),
     );
     r.capillary = history.capillary_result(None);
     r

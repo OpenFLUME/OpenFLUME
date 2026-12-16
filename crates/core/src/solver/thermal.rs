@@ -38,10 +38,9 @@ fn conductance(
         ConductorKind::Conduction { k, area, length } => {
             let kv = if let Some(curve) = &cond.k_time_curve {
                 let Some(t) = t else {
-                    return Err(SolverError::msg(format!(
-                        "conductor {}: k timeTable requires a transient solve time (no steady-state meaning)",
-                        cond.id
-                    )));
+                    return Err(SolverError::ConductorTimeTableWithoutTime {
+                        conductor: cond.id.clone(),
+                    });
                 };
                 curve.value(t)
             } else {
@@ -58,10 +57,9 @@ fn conductance(
         ConductorKind::Convection { area, .. } => Ok(effective_h(ctx, h_map, k_idx) * area),
         // Radiation has no single linear conductance: the T⁴ law is handled
         // explicitly by both callers before this function is reached.
-        ConductorKind::Radiation { .. } => Err(SolverError::msg(format!(
-            "conductor {}: getConductance is undefined for kind \"radiation\"",
-            cond.id
-        ))),
+        ConductorKind::Radiation { .. } => Err(SolverError::RadiationConductance {
+            conductor: cond.id.clone(),
+        }),
     }
 }
 
@@ -156,10 +154,9 @@ fn assemble(
             } else if let Some(cp_time) = &ctx.solid_cp_time_curves[k] {
                 // Time-varying cp: FROZEN at the candidate step's end time.
                 let Some(t) = options.t else {
-                    return Err(SolverError::msg(format!(
-                        "solid node {}: cp timeTable requires a transient solve time (no steady-state meaning)",
-                        node.id
-                    )));
+                    return Err(SolverError::SolidTimeTableWithoutTime {
+                        node: node.id.clone(),
+                    });
                 };
                 let m = node.mass.unwrap_or(0.0);
                 if m > 0.0 {
