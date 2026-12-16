@@ -3,8 +3,8 @@
 //! (`Color32::from_*`, `Color32::WHITE`, …) or `FontId` constructors, anywhere
 //! in `crates/app/src` outside `ui/tokens.rs` (see docs/dev/design-system.md).
 //!
-//! Opt-in until the screens are migrated: `the_app_uses_tokens_only` runs
-//! with `--features design-lint` and fails with `file:line` for every hit.
+//! `the_app_uses_tokens_only` fails with `file:line` for every hit, in
+//! every file but `ui/tokens.rs`; there is no allow-list.
 //! `OPENFLUME_DESIGN_LINT_REPORT=1 cargo test -p openflume-app --test
 //! design_lint -- --nocapture` prints the count per file without failing.
 
@@ -182,27 +182,6 @@ fn report_violations_per_file() {
     }
 }
 
-/// Files already on the design system: checked on every run, not only with
-/// `--features design-lint` (`src/ui/setup/mod.rs` and `src/ui/form.rs`
-/// also deny clippy's token bans unconditionally).
-const MIGRATED: [&str; 2] = ["ui/setup/", "ui/form.rs"];
-
-#[test]
-fn the_setup_pages_use_tokens_only() {
-    let hits: Vec<String> = scan()
-        .into_iter()
-        .filter(|(f, _, _)| MIGRATED.iter().any(|m| f.starts_with(m)))
-        .map(|(f, l, r)| format!("crates/app/src/{f}:{l}: {r}"))
-        .collect();
-    assert!(
-        hits.is_empty(),
-        "{} design-token violations in migrated files (use ui::tokens):\n{}",
-        hits.len(),
-        hits.join("\n")
-    );
-}
-
-#[cfg(feature = "design-lint")]
 #[test]
 fn the_app_uses_tokens_only() {
     let all = scan();

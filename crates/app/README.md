@@ -171,12 +171,14 @@ with its tooltip's head (`"Reset zoom: back to the full range"` is found as
 wrap-safe (no nested `Ui`), so the wrapped toolbars of the Results tab fold
 instead of overflowing.
 
-Text is **Atkinson Hyperlegible Next** (Regular, SemiBold) and **Atkinson
-Hyperlegible Mono** (Regular), SIL OFL 1.1 (`assets/fonts/OFL.txt`, fetched
-by `assets/fonts/fetch-fonts.py`). Every chain is the Atkinson face, the
-icon font, `theme::FALLBACK_FONTS`, then egui's Hack (▲ ● ▾), Ubuntu and
-emoji faces, for characters Atkinson lacks such as `ṁ`, `ˣ`, Greek and
-sub/superscripts. Today the fallback list is one face,
+Text is **IBM Plex Sans** (Regular, SemiBold) and **IBM Plex Mono**
+(Regular), the unmodified files of the IBM Plex release, SIL OFL 1.1 with the
+Reserved Font Name "Plex" (`assets/fonts/LICENSE-plex.txt`, which must travel
+with the fonts; fetched and checksum-pinned by `assets/fonts/fetch-fonts.py`).
+Plex Sans's figures are tabular by default, so numbers use it, and Plex Mono
+is for code only. Every chain is the Plex face, the icon font,
+`theme::FALLBACK_FONTS`, then egui's Hack (▲ ● ▾), Ubuntu and emoji faces, for
+characters Plex lacks such as `ˣ`, `⋯` and (in Mono) Greek. Today the fallback list is one face,
 `assets/fonts/noto-sans-fallback.ttf` (~60 KiB): Noto Sans Regular, SIL OFL 1.1, whose licence is
 `assets/fonts/LICENSE-noto-sans.txt` and must travel with the font. It is
 subset to whole Unicode blocks by `assets/fonts/subset-fallback.py`.
@@ -188,16 +190,17 @@ when a shown character has no glyph.
 
 The editor's look is IBM Carbon (g100 / g90, productive type, spacing, `sm` /
 `xs` sizes; Apache-2.0 notice in `LICENSE-Carbon`) with OpenFLUME's accent
-from the logo, Atkinson Hyperlegible, 4 / 6 px radii, two control heights
+from the logo, IBM Plex with a 13 px body, 4 / 6 px radii, two control heights
 (32, 24) and per-quantity colour maps (`state::colormap`: magnitude,
 temperature, quality). The spec, with token tables, contrast ratios, the
 IDE calibration and component rules, is
 [`docs/dev/design-system.md`](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/design-system.md).
 The specimen opens from the palette ("Design system specimen") or with
 `cargo run -p openflume-app -- --specimen`. Token bans (raw colours, font
-sizes, radii, spacing literals) are opt-in until the screens migrate:
-`cargo clippy -p openflume-app --all-targets --features design-lint` and
-`cargo test -p openflume-app --features design-lint --test design_lint`.
+sizes, radii, spacing literals) are on for the whole crate, with no
+allow-list: clippy (`clippy.toml`) and `cargo test -p openflume-app --test
+design_lint`. The `design-lint` feature is now a no-op kept for existing
+commands.
 
 The spacing scale is `ui::tokens::space` (Carbon `S01…S09`); the older names
 in `ui::theme` (`SPACE_*`, `DOCK_MARGIN`, `PAGE_MARGIN_*`, `CARD_*`) map onto
@@ -430,7 +433,7 @@ Other deliberate differences from the TypeScript app:
 * Unit choice is per quantity from the preferences; there is no per-field unit
   select.
 * Some symbols the React UI used (`✕`, `⧉`) are drawn with the icon font;
-  text glyphs come from Atkinson and its fallbacks (see "Icons and theme").
+  text glyphs come from IBM Plex and its fallbacks (see "Icons and theme").
 
 ## Custom component library (§12)
 
@@ -565,7 +568,7 @@ one without a boundary, is blocked with its validation errors (a "Run failed —
 | `ux_snapshots` | developer aid: `OPENFLUME_UX_DIR=/tmp/ux cargo test -p openflume-app --test ux_snapshots` renders the results states (steady, blowdown, chilldown: after Run, a selection, the Results tab) at 1440 × 900 and 1024 × 700, and (`ux_setup_pages`) every Setup page at those sizes and 760 × 520; `OPENFLUME_UX_ONLY=<prefix>` limits the Setup pages rendered |
 | `docs_figures` | developer aid: `OPENFLUME_DOCS_FIGURES=$PWD/docs/figures/user-manual cargo test -p openflume-app --test docs_figures` retakes the user-manual figures (1400 × 920 at 2×) |
 | `design_tokens` | WCAG contrast of the colour roles on their surfaces, the accent scale's derivation, colour-map lightness and CVD (Machado 2009) behaviour, the categorical palette under CVD, the type / spacing scales, 24 px stock controls, the font chains and glyph coverage, the specimen without ID clashes |
-| `design_lint` | the spacing-literal / raw-colour scanner (opt-in: `--features design-lint` fails on any hit; `OPENFLUME_DESIGN_LINT_REPORT=1` prints the count per file) |
-| `setup_pages` | the Setup pages on `ui::form` through `egui_kittest`: every persisted setting edited through its control (one case each), the suggestion callouts, "No effect now" controls disabled exactly when `state::setup_summary` says, no overlap or overflow at 1440 × 900, 1024 × 700 and 760 × 520, no ID clash, idle after one frame. `ui/setup/` and `ui/form.rs` enforce the design lint without the feature |
+| `design_lint` | the spacing-literal / raw-colour scanner (fails on any hit outside `ui/tokens.rs`; `OPENFLUME_DESIGN_LINT_REPORT=1` prints the count per file) |
+| `setup_pages` | the Setup pages on `ui::form` through `egui_kittest`: every persisted setting edited through its control (one case each), the suggestion callouts, "No effect now" controls disabled exactly when `state::setup_summary` says, no overlap or overflow at 1440 × 900, 1024 × 700 and 760 × 520, no ID clash, idle after one frame. |
 | `design_system_render` | developer aid: `OPENFLUME_DESIGN_DIR=/abs/dir cargo test -p openflume-app --test design_system_render` renders the specimen pages, the window-frame mock and the Model tab on the tokens |
 | `render_png` | developer aid: `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_png` writes screenshots (a no-op without the variable) |

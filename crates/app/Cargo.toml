@@ -24,8 +24,9 @@ name = "openflume-worker"
 path = "src/worker_main.rs"
 
 [features]
-# Enforce the design tokens: clippy's colour / font / radius bans
-# (clippy.toml) and the spacing-literal test (tests/design_lint.rs).
+# The design-token lint (clippy.toml bans, tests/design_lint.rs) is always on
+# for the whole crate; the feature is kept, a no-op, so existing commands
+# keep working.
 design-lint = []
 
 [dependencies]
