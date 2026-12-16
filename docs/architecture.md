@@ -382,8 +382,10 @@ names the seam that already exists and the shape of the change; none is a bug.
 - **Component special cases in the momentum rows.** The kernel classifies each
   branch once at context build (`MomentumClosure`: `FlowSource`, `Orifice`,
   `CavitatingVenturi`, `Regulator`, otherwise generic pressure drop) and then
-  recovers the concrete component with `as_any().downcast_ref` in the row
-  assembly (`solver/kernel.rs`, `solver/context.rs`); pipe inertia goes through
+  recovers the concrete component through the typed accessors of
+  `SolverBranch` (`flow_source()`, `orifice()`, …, `solver/types.rs`, the
+  inverse of `MomentumClosure::classify`, so the kernel never repeats the
+  downcast); pipe inertia goes through
   `as_pipe()`, and `admissibility.rs`, `derived_properties.rs`,
   `controller_runtime.rs` and `capillary.rs` test for `Pump`, `Valve`,
   `FlowSource` and `CapillaryChannel` the same way. Turning these into

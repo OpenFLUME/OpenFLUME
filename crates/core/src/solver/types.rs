@@ -30,7 +30,9 @@ use indexmap::IndexMap;
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::ResolvedClosureParams;
 use crate::combustion::model::CombustionModel;
-use crate::components::{BranchComponent, ComponentError, SharedFluid};
+use crate::components::{
+    BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Orifice, Regulator, SharedFluid,
+};
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
 use crate::fluid_assignment::FluidAssignment;
 use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions};
@@ -78,6 +80,29 @@ pub enum MomentumClosure {
     PressureDrop,
 }
 
+impl MomentumClosure {
+    /// The classification of a branch component, made once at context build
+    /// (`SolverBranch::closure`).  This is the ONLY place that maps a concrete
+    /// component type to its closure; the typed accessors on [`SolverBranch`]
+    /// (`flow_source`, `orifice`, `cavitating_venturi`, `regulator`) are its
+    /// inverse, so the kernel never repeats a downcast the classifier already
+    /// made.
+    pub fn classify(component: &dyn BranchComponent) -> Self {
+        let any = component.as_any();
+        if any.is::<FlowSource>() {
+            MomentumClosure::FlowSource
+        } else if any.is::<Orifice>() {
+            MomentumClosure::Orifice
+        } else if any.is::<CavitatingVenturi>() {
+            MomentumClosure::CavitatingVenturi
+        } else if any.is::<Regulator>() {
+            MomentumClosure::Regulator
+        } else {
+            MomentumClosure::PressureDrop
+        }
+    }
+}
+
 /// One branch resolved to solver indices.
 #[derive(Debug)]
 pub struct SolverBranch {
@@ -93,6 +118,41 @@ pub struct SolverBranch {
     /// `(L, A)` of a `Pipe`/`HeatedPipe` with `inertia: true` (the
     /// `b.inertia && b.component instanceof Pipe` gate of the TS kernel).
     pub pipe_inertia: Option<(f64, f64)>,
+}
+
+impl SolverBranch {
+    /// The concrete component of a branch classified as `closure`.  The
+    /// classification ([`MomentumClosure::classify`]) guarantees the downcast
+    /// succeeds; a mismatch can only mean a branch was built by hand with an
+    /// inconsistent `closure`, and is reported as an error rather than a panic.
+    fn typed_component<T: 'static>(&self, closure: MomentumClosure) -> SolverResult<&T> {
+        self.component.as_any().downcast_ref::<T>().ok_or_else(|| {
+            SolverError::msg(format!(
+                "branch {}: classified as {closure:?} but its component is a different type",
+                self.id
+            ))
+        })
+    }
+
+    /// The component of a [`MomentumClosure::FlowSource`] branch.
+    pub fn flow_source(&self) -> SolverResult<&FlowSource> {
+        self.typed_component(MomentumClosure::FlowSource)
+    }
+
+    /// The component of a [`MomentumClosure::Orifice`] branch.
+    pub fn orifice(&self) -> SolverResult<&Orifice> {
+        self.typed_component(MomentumClosure::Orifice)
+    }
+
+    /// The component of a [`MomentumClosure::CavitatingVenturi`] branch.
+    pub fn cavitating_venturi(&self) -> SolverResult<&CavitatingVenturi> {
+        self.typed_component(MomentumClosure::CavitatingVenturi)
+    }
+
+    /// The component of a [`MomentumClosure::Regulator`] branch.
+    pub fn regulator(&self) -> SolverResult<&Regulator> {
+        self.typed_component(MomentumClosure::Regulator)
+    }
 }
 
 /// One reacting junction resolved to solver indices.  The kernel replaces the

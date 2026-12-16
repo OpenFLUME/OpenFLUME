@@ -17,8 +17,8 @@ use super::types::{
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
 use crate::combustion::model::create_combustion_model;
+use crate::components::SharedFluid;
 use crate::components::factory::build_branch_components;
-use crate::components::{CavitatingVenturi, FlowSource, Orifice, Regulator, SharedFluid};
 use crate::correlations::{
     CorrelationBranch, CorrelationConductor, CorrelationCtx, CorrelationNodeKind,
     CustomExpressionCache, DarrHartwigSharedState, TtWfSharedState, TtWfWall,
@@ -46,21 +46,6 @@ fn err(e: impl std::fmt::Display) -> SolverError {
 /// Resolve static parameter bindings (`resolveNetworkParametersOrThrow`).
 pub fn resolve_config(config: &NetworkConfig, caller: &str) -> SolverResult<ResolvedNetworkConfig> {
     resolve_network_parameters_or_err(config, caller).map_err(err)
-}
-
-fn classify(component: &dyn crate::components::BranchComponent) -> MomentumClosure {
-    let any = component.as_any();
-    if any.is::<FlowSource>() {
-        MomentumClosure::FlowSource
-    } else if any.is::<Orifice>() {
-        MomentumClosure::Orifice
-    } else if any.is::<CavitatingVenturi>() {
-        MomentumClosure::CavitatingVenturi
-    } else if any.is::<Regulator>() {
-        MomentumClosure::Regulator
-    } else {
-        MomentumClosure::PressureDrop
-    }
 }
 
 /// Build the immutable per-solve context.  Static parameter bindings are
@@ -356,7 +341,7 @@ fn build_branches(
             .get(&b.to)
             .ok_or_else(|| SolverError::msg(format!("branch {}: unknown node {}", b.id, b.to)))?;
         branch_index.insert(b.id.clone(), j);
-        let closure = classify(b.component.as_ref());
+        let closure = MomentumClosure::classify(b.component.as_ref());
         let pipe_inertia = if b.inertia == Some(true) {
             b.component.as_pipe().map(|p| (p.length, p.area))
         } else {

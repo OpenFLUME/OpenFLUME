@@ -58,10 +58,7 @@ use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph
 use super::types::{
     ConductorKind, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
 };
-use crate::components::{
-    BranchEnd, CavitatingVenturi, DropContext, FlowSource, Orifice, Regulator, kinetic_end_area,
-    orifice_kappa,
-};
+use crate::components::{BranchEnd, DropContext, kinetic_end_area, orifice_kappa};
 use crate::dual::Dual;
 use crate::fluids::{FluidModel, FluidModelExt, MixtureFluidModel, PHDerivatives, PHState};
 use crate::js_compat::{js_max, js_min};
@@ -932,14 +929,9 @@ impl NewtonKernel {
             let mdot = x[row];
             let p_from = self.pressure_at(io, b.from_idx, x);
             let p_to = self.pressure_at(io, b.to_idx, x);
-            let comp = b.component.as_ref();
 
             if b.closure == MomentumClosure::FlowSource {
-                let fs = comp
-                    .as_any()
-                    .downcast_ref::<FlowSource>()
-                    .expect("classified FlowSource");
-                r[row] = mdot - fs.get_mdot(t);
+                r[row] = mdot - b.flow_source()?.get_mdot(t);
                 continue;
             }
 
@@ -1157,7 +1149,6 @@ impl NewtonKernel {
         let b = &ctx.branches[j];
         let row = ctx.n_int + j;
         let mdot = x[row];
-        let comp = b.component.as_ref();
         let UpstreamState {
             up_node,
             rho_upstream,
@@ -1219,7 +1210,7 @@ impl NewtonKernel {
                 mode.mark_fd(row, &sc.cols);
                 r[row] = S::constant(0.0);
             } else {
-                let o = comp.as_any().downcast_ref::<Orifice>().expect("Orifice");
+                let o = b.orifice()?;
                 r[row] = S::constant(o.residual_pa(
                     mdot.value(),
                     p_from.value(),
@@ -1251,7 +1242,6 @@ impl NewtonKernel {
         let b = &ctx.branches[j];
         let row = ctx.n_int + j;
         let mdot = x[row];
-        let comp = b.component.as_ref();
         let UpstreamState { up_p, up_t, .. } = *up;
         let bf = &ctx.branch_fluid[j];
         if !bf.capabilities().saturation {
@@ -1267,10 +1257,7 @@ impl NewtonKernel {
             r[row] = S::constant(0.0);
         } else {
             let down_p = if mdot.value() >= 0.0 { p_to } else { p_from };
-            let cv = comp
-                .as_any()
-                .downcast_ref::<CavitatingVenturi>()
-                .expect("CavitatingVenturi");
+            let cv = b.cavitating_venturi()?;
             let expected = cv.mass_flow(up_p.value(), down_p.value(), up_t, &**bf)?;
             r[row] = mdot - expected;
         }
@@ -1295,7 +1282,6 @@ impl NewtonKernel {
         let b = &ctx.branches[j];
         let row = ctx.n_int + j;
         let mdot = x[row];
-        let comp = b.component.as_ref();
         let UpstreamState { up_p, rho, .. } = *up;
         if S::HAS_DERIVATIVE {
             sc.cols.clear();
@@ -1308,10 +1294,7 @@ impl NewtonKernel {
             r[row] = S::constant(0.0);
         } else {
             let down_p = if mdot.value() >= 0.0 { p_to } else { p_from };
-            let reg = comp
-                .as_any()
-                .downcast_ref::<Regulator>()
-                .expect("Regulator");
+            let reg = b.regulator()?;
             r[row] =
                 S::constant(reg.residual(mdot.value(), rho.value(), up_p.value(), down_p.value()));
         }
