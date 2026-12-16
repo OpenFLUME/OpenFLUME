@@ -442,7 +442,9 @@ same colour in the Pressure and Temperature views, in the dock and in the
 Results tab. So the first elements a user sees get the CVD-safe first
 eight. Two different elements of one chart never share a colour while a
 slot is free; overlays (baseline, compared runs) take their primary's
-colour, dashed; boundary references are gray 50, dashed. The table lives in
+colour, each run in its own dash; the preview is white, dashed; boundary
+references are `PLOT_REFERENCE` (`systemGray`), a 1 px line dashed on whole
+pixels with a labelled value, never a series. The table lives in
 `state::colormap::CATEGORICAL` (the headless plot model needs it);
 `tokens::colormap::CATEGORICAL` is the same table as `Color32`.
 

@@ -198,9 +198,11 @@ Verify each component the same way:
   and Mach numbers, etc. for branches; P, T, density, enthalpy, phase, etc. for
   real-fluid nodes.
 - **Where the pressure goes:** in the results dock under the canvas, click
-  **Profile along path**. It plots the node pressures along the flow path: the
-  hydraulic grade line, showing _where_ pressure is lost (manual §6.8).
-- **Findings:** the dock's header shows a findings count when OpenFLUME has
+  **Profile**. It plots the node pressures along the main flow path, each
+  station named along the top: the hydraulic grade line, showing _where_
+  pressure is lost (manual §6.8). Its **Temperature** and **Mass flow** chips
+  plot those along the same path.
+- **Findings:** the dock's header shows "⚠ N findings" when OpenFLUME has
   deterministic readings to report, such as the component dominating the
   pressure drop, branches running backward, or near-sonic flow. Here it should
   point at the injector.
