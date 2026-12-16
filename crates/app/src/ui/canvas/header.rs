@@ -1,7 +1,7 @@
 //! The canvas header (Fluid and Mode chips, the next-step pill) and the
 //! empty-canvas start card.
 
-use egui::{Align2, Area, Frame, Id, Order, Rect, RichText, Ui, WidgetType, vec2};
+use egui::{Align2, Area, Frame, Id, Order, Rect, Ui, WidgetType, vec2};
 use openflume_core::schema::{FluidModelKind, FluidSpec, SolveMode};
 
 use super::CanvasRequest;
@@ -11,11 +11,13 @@ use crate::state::next_step::{NextAction, NextTone, next_step};
 use crate::state::problem_templates::problem_templates;
 use crate::state::store::Store;
 use crate::state::workspace::{AppTab, SettingsTab};
+use crate::ui::components::{self as c, TagKind};
 use crate::ui::icons::{Icon, relabel};
 use crate::ui::theme;
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
-/// Height of the header strip above the canvas.
-pub const HEADER_HEIGHT: f32 = 32.0;
+/// Height of the header strip above the canvas (`CONTROL_SM`).
+pub const HEADER_HEIGHT: f32 = size::CONTROL_SM;
 
 /// What the Fluid chip calls the default fluid.
 fn fluid_chip_label(spec: &FluidSpec) -> String {
@@ -46,13 +48,6 @@ fn fluid_choices() -> Vec<(String, FluidSpec)> {
     .collect()
 }
 
-fn chip_button(text: String) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(format!("{text}  {}", Icon::CaretDown.glyph())).size(12.0))
-        .corner_radius(10.0)
-        .fill(theme::BG_2)
-        .stroke(theme::stroke(1.0, theme::LINE_2))
-}
-
 /// The header strip: `Fluid [Water ▾]  Mode [Steady ▾]  (next step)`.
 /// Returns the screen x where its content ends (the colour chips take the
 /// free right side).
@@ -64,54 +59,54 @@ pub fn show(
     requests: &mut Vec<CanvasRequest>,
 ) -> f32 {
     let rect = ui.max_rect();
-    ui.painter().rect_filled(rect, 0.0, theme::BG_1);
+    // The header sits on the canvas's layer, a hairline under it.
+    ui.painter()
+        .rect_filled(rect, radius::NONE, color::BACKGROUND);
     ui.painter().line_segment(
         [rect.left_bottom(), rect.right_bottom()],
-        theme::stroke(1.0, theme::LINE_1),
+        stroke::border(color::BORDER_SUBTLE_00),
     );
     // The chips take the first row; a second row, when there is one, holds
     // the colour controls.
     let first = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_HEIGHT));
-    let inner = first.shrink2(vec2(8.0, 4.0));
+    let inner = first.shrink2(vec2(space::S03, 0.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
         ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(RichText::new("Fluid").size(11.0).color(theme::TEXT_3));
+            ui.spacing_mut().item_spacing.x = space::S03;
+            ui.label(theme::text(&font::LABEL, "Fluid", color::TEXT_HELPER));
             let fluid = fluid_chip_label(&store.config().fluid);
-            let (r, _) = egui::containers::menu::MenuButton::from_button(chip_button(
-                fluid.clone(),
-            ))
-            .ui(ui, |ui| {
-                for (label, spec) in fluid_choices() {
-                    let current = store.config().fluid.model == spec.model
-                        && store.config().fluid.preset == spec.preset
-                        && (spec.preset.is_some() || store.config().fluid == spec);
-                    if ui.selectable_label(current, label).clicked() {
-                        if store.config().fluid != spec {
-                            store.update_fluid(|f| *f = spec);
+            let (r, _) = egui::containers::menu::MenuButton::from_button(c::select_button(&fluid))
+                .ui(ui, |ui| {
+                    for (label, spec) in fluid_choices() {
+                        let current = store.config().fluid.model == spec.model
+                            && store.config().fluid.preset == spec.preset
+                            && (spec.preset.is_some() || store.config().fluid == spec);
+                        if ui.selectable_label(current, label).clicked() {
+                            if store.config().fluid != spec {
+                                store.update_fluid(|f| *f = spec);
+                            }
+                            ui.close();
                         }
+                    }
+                    ui.separator();
+                    if ui.button("More in Setup → Fluids…").clicked() {
+                        store.set_settings_tab(SettingsTab::Fluids);
+                        store.set_active_tab(AppTab::Config);
                         ui.close();
                     }
-                }
-                ui.separator();
-                if ui.button("More in Setup → Fluids…").clicked() {
-                    store.set_settings_tab(SettingsTab::Fluids);
-                    store.set_active_tab(AppTab::Config);
-                    ui.close();
-                }
-            });
+                });
             relabel(&r, WidgetType::Button, &format!("Fluid: {fluid}"), None);
             r.on_hover_text("The default working fluid (Setup → Fluids has every option)");
 
-            ui.add_space(4.0);
-            ui.label(RichText::new("Mode").size(11.0).color(theme::TEXT_3));
+            ui.add_space(space::S02);
+            ui.label(theme::text(&font::LABEL, "Mode", color::TEXT_HELPER));
             let mode = store.config().settings.mode;
             let mode_label = match mode {
                 SolveMode::Steady => "Steady",
                 SolveMode::Transient => "Transient",
             };
-            let (r, _) = egui::containers::menu::MenuButton::from_button(chip_button(
-                mode_label.to_string(),
+            let (r, _) = egui::containers::menu::MenuButton::from_button(c::select_button(
+                mode_label,
             ))
             .ui(ui, |ui| {
                 for (m, label) in [
@@ -137,7 +132,7 @@ pub fn show(
                 "Steady state, or a transient over time (Setup → Solver for dt, end time)",
             );
 
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             next_step_pill(ui, store, issues, busy, requests);
             ui.min_rect().right()
         })
@@ -154,28 +149,20 @@ fn next_step_pill(
     requests: &mut Vec<CanvasRequest>,
 ) {
     let step = next_step(store.config(), issues, busy);
-    let color = match step.tone {
-        NextTone::Todo => theme::WARN,
-        NextTone::Problem => theme::DANGER,
-        NextTone::Ready => theme::OK,
-        NextTone::Busy => theme::INFO,
+    // Carbon's tag colours: green when it can run, red for a problem, the
+    // accent while solving and gray for the next thing to do.
+    let kind = match step.tone {
+        NextTone::Todo => TagKind::Gray,
+        NextTone::Problem => TagKind::Red,
+        NextTone::Ready => TagKind::Green,
+        NextTone::Busy => TagKind::Accent,
     };
     let shown = if step.action == NextAction::Run {
         format!("{}  {}", step.text, Icon::Play.glyph())
     } else {
         step.text.clone()
     };
-    let max_w = ui.available_width().max(40.0);
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(shown, egui::FontId::proportional(12.0), color);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(max_w - 20.0);
-    let galley = ui.fonts_mut(|f| f.layout_job(job));
-    let r = ui.add(
-        egui::Button::new(galley)
-            .corner_radius(10.0)
-            .fill(theme::with_alpha(color, 28))
-            .stroke(theme::stroke(1.0, theme::with_alpha(color, 120))),
-    );
+    let r = c::tag_button(ui, kind, &shown, ui.available_width());
     relabel(&r, WidgetType::Button, &step.text, None);
     let tip = match &step.action {
         NextAction::Run => "Run the model (Ctrl/Cmd+Enter)".to_string(),
@@ -199,11 +186,16 @@ fn next_step_pill(
     }
 }
 
+/// The start card's width range (it is centred over the canvas).
+const START_CARD_MIN_WIDTH: f32 = 180.0;
+const START_CARD_MAX_WIDTH: f32 = 520.0;
+
 /// The start card over an empty canvas: open an example, start from a
 /// template, or the three steps of drawing your own.
 pub fn start_card(ui: &mut Ui, rect: Rect, requests: &mut Vec<CanvasRequest>) {
-    let margin = theme::CARD_MARGIN as f32 + 6.0;
-    let width = (rect.width() - 32.0 - 2.0 * margin).clamp(180.0, 520.0);
+    let margin = space::S05;
+    let width = (rect.width() - space::S07 - 2.0 * margin)
+        .clamp(START_CARD_MIN_WIDTH, START_CARD_MAX_WIDTH);
     Area::new(Id::new("canvas-start-card"))
         .order(Order::Middle)
         .pivot(Align2::CENTER_CENTER)
@@ -212,27 +204,34 @@ pub fn start_card(ui: &mut Ui, rect: Rect, requests: &mut Vec<CanvasRequest>) {
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style())
                 .inner_margin(margin)
-                .corner_radius(theme::CARD_RADIUS)
+                .corner_radius(radius::SURFACE)
                 .show(ui, |ui| {
                     ui.set_width(width);
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                    ui.label(RichText::new("Build a flow network").size(20.0));
-                    ui.label(
-                        RichText::new("Start from a worked case, or draw your own in three steps.")
-                            .color(theme::TEXT_2),
-                    );
-                    ui.add_space(theme::SPACE_MD);
+                    ui.label(theme::text(
+                        &font::HEADING_03,
+                        "Build a flow network",
+                        color::TEXT_PRIMARY,
+                    ));
+                    ui.label(theme::text(
+                        &font::BODY,
+                        "Start from a worked case, or draw your own in three steps.",
+                        color::TEXT_SECONDARY,
+                    ));
+                    ui.add_space(space::S05);
                     ui.horizontal_wrapped(|ui| {
                         ui.menu_button(
-                            RichText::new(Icon::Examples.with("Open an example")).size(13.0),
+                            font::BODY.rich(Icon::Examples.with("Open an example")),
                             |ui| {
                                 egui::ScrollArea::vertical()
-                                    .max_height(360.0)
+                                    .max_height(size::MENU_MAX_HEIGHT)
                                     .show(ui, |ui| {
                                         for (group, list) in example_groups() {
-                                            ui.label(
-                                                RichText::new(group).small().color(theme::TEXT_3),
-                                            );
+                                            ui.label(theme::text(
+                                                &font::LABEL,
+                                                group,
+                                                color::TEXT_HELPER,
+                                            ));
                                             for e in list {
                                                 if ui.button(&e.name).clicked() {
                                                     requests.push(CanvasRequest::LoadExample(
@@ -246,7 +245,7 @@ pub fn start_card(ui: &mut Ui, rect: Rect, requests: &mut Vec<CanvasRequest>) {
                             },
                         );
                         ui.menu_button(
-                            RichText::new(Icon::New.with("Start from a template")).size(13.0),
+                            font::BODY.rich(Icon::New.with("Start from a template")),
                             |ui| {
                                 for t in problem_templates() {
                                     if ui.button(&t.label).on_hover_text(t.description).clicked() {
@@ -257,7 +256,7 @@ pub fn start_card(ui: &mut Ui, rect: Rect, requests: &mut Vec<CanvasRequest>) {
                             },
                         );
                     });
-                    ui.add_space(theme::SPACE_MD);
+                    ui.add_space(space::S05);
                     for (n, step, hint) in [
                         (
                             "1",
@@ -276,22 +275,24 @@ pub fn start_card(ui: &mut Ui, rect: Rect, requests: &mut Vec<CanvasRequest>) {
                         ),
                     ] {
                         ui.horizontal_wrapped(|ui| {
-                            let (r, _) =
-                                ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::hover());
+                            let (r, _) = ui.allocate_exact_size(
+                                egui::Vec2::splat(size::CONTROL_XS),
+                                egui::Sense::hover(),
+                            );
                             ui.painter().circle_stroke(
                                 r.center(),
-                                9.0,
-                                theme::stroke(1.0, theme::LINE_FOCUS),
+                                size::CONTROL_XS / 2.0 - stroke::BORDER,
+                                stroke::border(color::BORDER_STRONG_01),
                             );
                             ui.painter().text(
                                 r.center(),
                                 Align2::CENTER_CENTER,
                                 n,
-                                egui::FontId::proportional(11.0),
-                                theme::TEXT_2,
+                                font::LABEL.font_id(),
+                                color::TEXT_SECONDARY,
                             );
-                            ui.label(RichText::new(step).size(13.0));
-                            ui.label(RichText::new(hint).size(11.0).color(theme::TEXT_3));
+                            ui.label(theme::text(&font::BODY, step, color::TEXT_PRIMARY));
+                            ui.label(theme::text(&font::LABEL, hint, color::TEXT_HELPER));
                         });
                     }
                 });

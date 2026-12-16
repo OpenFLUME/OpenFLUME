@@ -4,8 +4,10 @@ use egui::{Id, RichText, Ui};
 
 use super::widgets::{self, labelled, section};
 use crate::state::store::Store;
-use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
+use crate::ui::components::ButtonKind;
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_kind};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
     let Some(g) = store
@@ -34,9 +36,13 @@ pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
             .count();
     section(ui, "Identity");
     labelled(ui, "Label", |ui| {
-        if let Some(text) =
-            widgets::text_commit(ui, Id::new(("group-label", id)), &g.label, 190.0, id)
-        {
+        if let Some(text) = widgets::text_commit(
+            ui,
+            Id::new(("group-label", id)),
+            &g.label,
+            ui.available_width(),
+            id,
+        ) {
             store.update_group(id, |g| g.label = text);
         }
     });
@@ -52,7 +58,7 @@ pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
             .small()
             .color(theme::TEXT_3),
     );
-    ui.add_space(6.0);
+    ui.add_space(space::S03);
     ui.horizontal(|ui| {
         if icon_text_button(ui, Icon::OpenTab, "Open Tab")
             .on_hover_text("Open the subnetwork in its own tab (or double-click it)")
@@ -131,8 +137,8 @@ pub fn note(ui: &mut Ui, store: &mut Store, id: &str) {
         ui,
         "Clear Width or Height to return to fit-to-text. Notes never stale results.",
     );
-    ui.add_space(6.0);
-    if icon_text_button_with(ui, Icon::Delete, "Delete note", None, Some(theme::DANGER)).clicked() {
+    ui.add_space(space::S03);
+    if icon_text_button_kind(ui, ButtonKind::DangerGhost, Icon::Delete, "Delete note").clicked() {
         store.remove_note(id);
     }
 }

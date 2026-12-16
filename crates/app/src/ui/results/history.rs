@@ -15,6 +15,7 @@ use crate::state::runs_file::{runs_file_name, serialize_runs_file};
 use crate::state::store::Store;
 use crate::ui::icons::{Icon, icon_text_button, icon_toggle};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 #[derive(Default)]
 pub struct HistoryState {
@@ -99,23 +100,20 @@ pub fn show(
             out.push(ResultsAction::DiscardAll);
         }
     });
-    ui.add_space(4.0);
+    ui.add_space(space::S02);
     for r in history.iter().rev() {
         let selected = Some(&r.id) == selected_id.as_ref();
         let is_baseline = Some(&r.id) == baseline_id.as_ref();
         let compat = current.as_ref().map(|c| check_run_compatibility(c, r));
         let pinnable = !selected && compat.as_ref().is_some_and(|c| c.ok);
         egui::Frame::new()
-            .stroke(theme::stroke(
-                1.0,
-                if selected {
-                    theme::ACCENT
-                } else {
-                    theme::LINE_1
-                },
-            ))
-            .corner_radius(4.0)
-            .inner_margin(egui::Margin::same(6))
+            .stroke(crate::ui::tokens::stroke::border(if selected {
+                crate::ui::tokens::color::BORDER_INTERACTIVE
+            } else {
+                crate::ui::tokens::color::BORDER_SUBTLE_00
+            }))
+            .corner_radius(crate::ui::tokens::radius::SURFACE)
+            .inner_margin(egui::Margin::same(space::m(space::S03)))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let view = if selected { Icon::Eye } else { Icon::EyeOff };
@@ -234,6 +232,6 @@ pub fn show(
                     }
                 });
             });
-        ui.add_space(4.0);
+        ui.add_space(space::S02);
     }
 }

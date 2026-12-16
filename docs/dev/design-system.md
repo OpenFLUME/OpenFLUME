@@ -51,21 +51,25 @@ by lightness; floating surfaces add one soft shadow.
    is the primary button and the scale inherits Carbon's contrast structure.
    It replaces Carbon blue in `interactive`, `focus`, `link-primary`,
    `button-primary`, `highlight`, `support-info` and every selected state.
-2. **Atkinson Hyperlegible Next and Mono** (Braille Institute, OFL): Regular
-   and SemiBold, Mono Regular. Unambiguous `0 O o`, `1 l I` in a
-   numbers-heavy tool; the zero is slashed.
-3. **Two radii:** 4 px controls, 6 px surfaces (Carbon is square).
-4. **Editor density:** exactly two control heights, calibrated against IDEs
+2. **IBM Plex Sans and Plex Mono** (IBM, OFL with Reserved Font Name
+   "Plex"): Sans Regular and SemiBold, Mono Regular, the unmodified release
+   files. Carbon's own typeface. It replaced Atkinson Hyperlegible, whose
+   slashed zero reads as Ø (diameter) in an engineering UI; Plex Sans's zero
+   is plain and its figures are tabular by default.
+3. **A 13 px body** (Carbon: 14): body, heading-01 and code-02 are set at
+   13 px, calibrated against IDEs (§4).
+4. **Two radii:** 4 px controls, 6 px surfaces (Carbon is square).
+5. **Editor density:** exactly two control heights, calibrated against IDEs
    (§4).
-5. **Colour maps per quantity**, checked for CVD (§6).
-6. **Fields are inset** (`field` = `background`, one step *below* the layer,
+6. **Colour maps per quantity**, checked for CVD (§6).
+7. **Fields are inset** (`field` = `background`, one step *below* the layer,
    with a `border-strong-01` edge): egui's stock buttons and text fields share
    one widget style, so a field must differ by fill, not only by its bottom
    border as in Carbon.
-7. **Secondary buttons are a raised layer** (`layer-02` + border), not
+8. **Secondary buttons are a raised layer** (`layer-02` + border), not
    Carbon's gray 60, which is too heavy at editor density. Ghost buttons use
    `text-primary` (Carbon: link blue) so toolbars stay calm.
-8. **Tooltips are dark** (`layer-02`), not Carbon's inverse, as in IDEs.
+9. **Tooltips are dark** (`layer-02`), not Carbon's inverse, as in IDEs.
 
 ### Accent scale
 
@@ -120,27 +124,34 @@ ring ≥ 3:1 (30: ≥ 6.86, and 6.82 on `highlight`).
 | `SUPPORT_ERROR/WARNING/SUCCESS/INFO/CAUTION` | #fa4d56 / #f1c21b / #42be65 / accent 50 / #ff832b | ≥ 3.44 on all | status icons, notification bars |
 | `TAG_{GRAY,ACCENT,GREEN,RED}_{BG,TEXT}` | Carbon tag tokens (blue → accent) | ≥ 4.5 | |
 | `DIAGRAM_*` | teal 50 / teal 30 fluid, cool-gray 40 branches, orange 50 / 70 / 30 / 40 thermal, warm-gray notes | | the canvas: hue says which **network**, never a magnitude |
+| `DIAGRAM_AXIS_X/Y/Z` | red 50 / green 40 / blue 50 | | the 3D view's axis triad and ground axes: the CAD X-red, Y-green, Z-blue convention (added with the migration: the spec had no role for it; letters in `TEXT_INVERSE`) |
 
-### Type (Carbon productive; Atkinson; nothing below 12 px)
+### Type (Carbon productive; IBM Plex; nothing below 12 px)
 
 | Token | Carbon | Size / line | Weight | Use |
 | --- | --- | --- | --- | --- |
 | `font::HEADING_03` | heading-03 | 20 / 28 | 400 | page titles, empty-state headlines on pages |
 | `font::HEADING_02` | heading-compact-02 | 16 / 22 | 600 | dialog and card titles (egui `Heading`) |
-| `font::HEADING_01` | heading-compact-01 | 14 / 18 | 600 | tool-window titles, section headers |
-| `font::BODY` | body-compact-01 | 14 / 18 | 400 | body, fields, buttons, rows (egui `Body`, `Button`) |
+| `font::HEADING_01` | heading-compact-01 | **13** / 18 | 600 | tool-window titles, section headers |
+| `font::BODY` | body-compact-01 | **13** / 18 | 400 | body, fields, buttons, rows, values (egui `Body`, `Button`) |
 | `font::LABEL` | label-01 | 12 / 16 | 400 | field labels, tags, status bar, legends (egui `Small`) |
 | `font::HELPER` | helper-text-01 | 12 / 16 | 400 | helper and error text |
-| `font::MONO` | code-02 | 14 / 20 | 400 | aligned numbers, code (egui `Monospace`) |
-| `font::MONO_SMALL` | code-01 | 12 / 16 | 400 | diary, dense numeric logs |
+| `font::MONO` | code-02 | **13** / 20 | 400 | code, formulas, model text, ids (egui `Monospace`) |
+| `font::MONO_SMALL` | code-01 | 12 / 16 | 400 | the convergence diary, logs |
 
-Atkinson's proportional digits are not tabular (its `tnum` feature needs
-shaping, which egui does not do): **numbers in columns use `MONO`**; prose
-numbers and canvas readouts use the proportional styles. Glyphs Atkinson
-lacks fall back through `theme::FALLBACK_FONTS` (Noto Sans Regular subset:
-Greek, ṁ, ˣ, super/subscripts, arrows, math) and then egui's Hack (▲ ● ▾).
-egui sets one line as the font's line box (1.3 em); Carbon's line heights
-apply to multi-line text.
+**Numbers use Plex Sans.** Its default figures are tabular (every digit
+advances 600 / 1000 em in Regular and SemiBold; `tests/design_tokens.rs`
+checks it), so columns of values line up in `BODY` and `LABEL` with no
+OpenType `tnum` (egui does no shaping, so it could not select it) and no
+modified font. This beats the alternatives: Plex Mono for numeric columns
+would bring its dotted zero, which reads as a symbol beside engineering
+units, and a `tnum`-swapped subset would be a renamed derivative under the
+OFL (Reserved Font Name "Plex") to maintain. `MONO` is for code only.
+Glyphs Plex lacks (ˣ, ⋯ and other math operators; Greek and µ in Mono) fall
+back through `theme::FALLBACK_FONTS` (Noto Sans Regular subset: Greek, ṁ,
+ˣ, super/subscripts, arrows, math) and then egui's Hack (▲ ● ▾). egui sets
+one line as the font's line box (1.3 em, Plex's hhea ascent + descent);
+Carbon's line heights apply to multi-line text.
 
 ### Spacing, radius, size, stroke, elevation
 
@@ -150,12 +161,16 @@ apply to multi-line text.
 | `radius::CONTROL` / `SURFACE` | 4 / 6 |
 | `size::CONTROL_SM` / `CONTROL_XS` | 32 / 24 |
 | `size::ICON` / `INDICATOR` | 16 (icons) / 14 (checkbox box, select caret) |
+| `size::INSPECTOR_LABEL_WIDTH` | 128 (the inspector's label column; `FORM_LABEL_WIDTH` 192 is Setup's) |
+| `font::diagram(zoom)` | text that is part of the drawing (a note's text): `LABEL` × zoom, clamped to 8–16 px; the one text allowed under 12 px, because it is a zoomed-out picture, not UI |
 | `stroke::BORDER` / `FOCUS` / `NOTIFICATION_BAR` | 1 / 2 / 3 |
 | `elevation::FLOATING` | 0 2 px 6 px, black 30 % (Carbon's menu shadow) |
 
-egui mapping (`theme::style`): item spacing 8 × 4; button padding 8 ×
-(24 − body line) / 2, so a stock button *and* combo box are exactly 24 px
-(checked by a test; this is what fixes the "More ▾" clipping class);
+egui mapping (`theme::style`): item spacing 8 × 4; button padding 8 × 3
+(24 − the 17 px body row, halved and rounded down, since egui's button
+margins are whole pixels) with `interact_size` making up the last pixel, so
+a stock button *and* combo box are exactly 24 px (checked by a test; this is
+what fixes the "More ▾" clipping class);
 `interact_size` 40 × 24; window margin 16; menu margin 8 × 4; thin scroll
 bars; widget states: rest = raised secondary / inset field with a strong
 edge, hover = hover layer + strong-02 edge, active = pressed layer,
@@ -165,7 +180,7 @@ open = interactive edge; selection = `HIGHLIGHT` with `FOCUS` stroke.
 
 | | VS Code | JetBrains New UI | Zed | Carbon | **OpenFLUME** |
 | --- | --- | --- | --- | --- | --- |
-| UI text | 13 px (Segoe / SF) | 13 px Inter | 16 px default | 14 px | **14 px Atkinson** |
+| UI text | 13 px (Segoe / SF) | 13 px Inter | 16 px default | 14 px | **13 px Plex** |
 | List / tree row | 22 px | 24 (compact 22; Classic 20) | dense list items ≈ 24–28 | `xs` 24 | **24** |
 | Tabs | 35 classic; 32 bar / 24 tab modern | 40 (compact 32) | 32 | `sm` 32 | **32** |
 | Toolbar / title bar | 35 | 40 (compact 32) | ≈ 34 | `sm` 32 | **32** |
@@ -178,45 +193,64 @@ Sources: VS Code `editorTabsControl.ts` (`EDITOR_TAB_HEIGHT`),
 New UI docs and `ide.override.*.rowHeight` registry values; Zed
 `crates/ui` (`Tab::container_height` = `Base32`, `ui_font_size` 16).
 
-**Decision.** Keep Carbon's 32 / 24 and 14 / 12 px. IDEs converge on
-24 px rows and 32 px bars in their compact modes, which are Carbon's `xs` and
-`sm`. IDEs set 13 px text, but in Inter / SF / Segoe (x-height ≈ 0.51–0.55
-em); Atkinson's x-height is 0.496 em, so 14 px Atkinson (6.9 px x-height)
-sets as large as their 13 px (6.6–7.1 px). No override of Carbon's scale is
-needed.
+**Decision.** Keep Carbon's 32 / 24 px heights and 12 px labels; set the
+14 px styles at 13 px. IDEs converge on 24 px rows and 32 px bars in their
+compact modes, which are Carbon's `xs` and `sm`. IDEs set 13 px text in
+Inter / SF / Segoe (x-height ≈ 0.51–0.55 em, 6.6–7.1 px). Plex's x-height is
+0.516 em: 14 px Plex is 7.2 px, above that range, and in the renders its
+fields and rows read a size larger than the 12 px labels beside them;
+13 px Plex is 6.7 px, inside it. (With Atkinson, x-height 0.496 em, 14 px
+was the match.) Body to label stays one step (13 / 12) plus colour and
+case; headings carry weight (SemiBold), not size.
 
-## 5. Patterns (IDE conventions; to be applied by the migration)
+## 5. Patterns (IDE conventions, applied)
 
 ![Window frame](design-system/frame.png)
 
-* **Window frame.** Toolbar (32, `layer-01`) · left tool window
-  (Parts / Outline) · editor tabs (32) over the canvas header (32) and canvas
-  (`background`) · results dock below the canvas · inspector on the right ·
-  status bar (24). Hairlines (`border-subtle-00`) between regions; no
-  shadows on docked regions.
+* **Window frame.** Toolbar (32, `layer-01`: OpenFLUME, the model name,
+  icon-only New / Load / Save / Undo / Redo, Examples; Run, the one primary
+  action, at the right before Commands / Docs / About) · left tool window
+  (Parts / Outline) · editor tabs (32) over the canvas header (32, on
+  `background`) and canvas · results dock below the canvas · inspector on
+  the right · status bar (24). Hairlines (`border-subtle-00`) between
+  regions; no shadows on docked regions. On a narrow strip the tabs drop
+  their icons and use XS padding rather than be cut off.
 * **Tool window.** A 32 px header row: `HEADING_01` title left, XS ghost
-  icon actions right (`components::tool_window_header`). Content padding 8.
-  A tool window with nothing to show has an empty state.
+  icon actions right (`components::tool_window_header`; the left dock's
+  header is the Parts / Outline segmented switch and the hide action). No
+  padding above the header (it lines up with the editor tabs), 8 at the
+  sides and below. A tool window with nothing to show has an empty state.
 * **Tree / outline rows.** 24 px, full width; icon 16, label `BODY`
   `TEXT_SECONDARY` (selected: `TEXT_PRIMARY`), detail `LABEL`
   `TEXT_HELPER`; indent 16 per level with a 1 px `border-subtle-01`
-  indentation guide (`components::list_row`).
+  indentation guide; a section row has a disclosure caret and a
+  `HEADING_01` title with its count as the detail; row actions trail on the
+  right (`components::ListRow`, `list_row`, `list_hint` for an empty
+  section's hint). The outline, the Parts list and the palette use it.
 * **Row highlight.** Hover `layer-hover-01`; selected `highlight` (selection
   keeps its colour when the panel loses focus); radius `CONTROL`. The same
   everywhere: outline, parts, tables, menus, palette.
 * **Property inspector** (JetBrains / Xcode). Labels in one column
-  (`LABEL` `TEXT_SECONDARY`, 192 px wide in Setup, ≈ 96–128 in the
-  inspector), editors fill the rest, one 24 px row per property, sections
-  with a `HEADING_01` header and a hairline above
-  (`components::property_row`, `section_header_with`). Units sit inside the
-  field on the right. Read-only values use `MONO`.
+  (`LABEL` `TEXT_SECONDARY`, 192 px wide in Setup, 128 in the inspector),
+  editors fill the rest, one 24 px row per property, sections with a
+  `HEADING_01` header and a hairline above, in sentence case
+  (`components::property_row`, `section_header_with`). A label wider than
+  its column goes above its editor rather than being cut. Units sit inside
+  the field on the right. Read-only values use `BODY` (Plex Sans's tabular
+  figures), not `MONO`. The header names the selection: "Node · Tank".
 * **Editor tabs.** 32 px on `layer-01`; the selected tab takes the content's
   layer (`background`) and a 2 px `interactive` indicator on top; others
   `TEXT_SECONDARY`, hover `layer-hover-01` (`components::tabs`).
 * **Status bar.** 24 px on `layer-01`, `LABEL`: run state (icon + support
-  colour), issues count, fluid · mode on the left; save state and units on
-  the right. Items are clickable where they lead somewhere (issues → the
-  issues list).
+  colour; this is the old toolbar status pill, with its "Status: …" label
+  and its click action), issues count, fluid · mode on the left; save state
+  and the unit preset (a menu) on the right. Items are clickable where they
+  lead somewhere (issues → the issues list, fluid · mode → Setup → Fluids).
+* **Views.** The quantity views of the results (Pressure, Temperature, …)
+  are selectable chips (`components::chip`: ghost, `highlight` when on)
+  because custom views carry their own rename and close actions; the colour
+  quantities of the canvas header, with no such actions, are one
+  `segmented` control.
 * **Command palette.** Centred, 560 px, `layer-02` with the floating shadow;
   a search field on top; rows 24 px with the label left and a `LABEL` hint
   (category · shortcut) right; arrow keys move the highlight, Enter runs,
@@ -262,6 +296,17 @@ OKLab distance among the first n:
 The first eight stay ≥ 0.05 apart under every CVD (tested); beyond eight,
 series also need dashes or direct labels.
 
+**Series colours are per element, in order.** `state::chart_math::SeriesSlots`
+(session-only) gives each element the next categorical colour the first
+time any view plots it, and the element keeps it in every view: Tank is the
+same colour in the Pressure and Temperature views, in the dock and in the
+Results tab. So the first elements a user sees get the CVD-safe first
+eight. Two different elements of one chart never share a colour while a
+slot is free; overlays (baseline, compared runs) take their primary's
+colour, dashed; boundary references are gray 50, dashed. The table lives in
+`state::colormap::CATEGORICAL` (the headless plot model needs it);
+`tokens::colormap::CATEGORICAL` is the same table as `Color32`.
+
 ![Categorical](design-system/categorical.png)
 
 ## 7. Components
@@ -302,7 +347,7 @@ the tokens; preview:
   or `Color32::WHITE`. **Don't** add a colour to a screen: add a role to the
   tokens, with its contrast, or reuse one.
 * **Do** use `font::*` styles; **don't** call `RichText::size` or build a
-  `FontId`. Five sizes exist: 12, 14, 16, 20.
+  `FontId`. Four sizes exist: 12, 13, 16, 20.
 * **Do** space with `space::S01…S09`; **don't** write `add_space(6.0)`.
   Related items 4–8, groups 12–16, sections 24.
 * **Do** make every one-line control 24 or 32 px; **don't** add a third
@@ -323,13 +368,14 @@ the tokens; preview:
   proportional, monospace}`, `RichText::size`, `CornerRadius::same`;
   `tests/design_lint.rs` scans for numeric `add_space` / `item_spacing` /
   `.size(` / `corner_radius(` literals, raw `Color32::` constants and
-  `FontId` constructors outside `ui/tokens.rs`. Both are **opt-in**
-  (`--features design-lint`) until the screens are migrated; at this
-  branch: 46 clippy hits in 15 files, 121 scan hits in 27 files
-  (`OPENFLUME_DESIGN_LINT_REPORT=1 cargo test -p openflume-app --test design_lint -- --nocapture`).
-* The old `theme::BG_0 … NOTE_EDGE`, `SPACE_*` names are aliases of roles,
-  so stock widgets and every screen already take the tokens
-  ([before](design-system/app-before.png) /
-  [after, no migration](design-system/app-tokens-only.png)). The migration
-  replaces them screen by screen with roles and `components`, then turns
-  `design-lint` on by default.
+  `FontId` constructors outside `ui/tokens.rs`. Both are **on for the whole
+  crate, with no allow-list**: only `ui/tokens.rs` constructs a value. The
+  `design-lint` feature remains as a no-op so existing commands work
+  (`OPENFLUME_DESIGN_LINT_REPORT=1 cargo test -p openflume-app --test design_lint -- --nocapture`
+  prints the count per file).
+* Every screen is migrated (Setup on `ui::form`, the rest on
+  `ui::components`). The old `theme::BG_0 … NOTE_EDGE`, `SPACE_*` names
+  remain as aliases of roles for code not yet renamed; new code names the
+  role. [Before](design-system/app-before.png) /
+  [tokens only, before the migration](design-system/app-tokens-only.png) /
+  [migrated](design-system/app-migrated.png).

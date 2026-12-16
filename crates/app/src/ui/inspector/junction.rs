@@ -21,6 +21,7 @@ use crate::state::units::QuantityKind as Q;
 use crate::ui::ctx::FieldCtx;
 use crate::ui::results::widgets::pill;
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 /// The editor (internal nodes only).
 pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) {
@@ -77,7 +78,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
             ui,
             Id::new((&salt, "label")),
             junction.label.as_deref().unwrap_or(""),
-            190.0,
+            ui.available_width(),
             &junction.id,
         ) {
             let label = (!text.trim().is_empty()).then(|| text.trim().to_string());
@@ -140,7 +141,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
         commit(store, &mut |j| j.product_fluid = name.clone());
     }
 
-    ui.add_space(4.0);
+    ui.add_space(space::S02);
     ui.label(
         RichText::new("INLET ROLES")
             .small()
@@ -217,7 +218,7 @@ pub fn results(ui: &mut Ui, store: &Store, ctx: &FieldCtx, node_id: &str) {
     let s = &reading.summary;
     let stale = store.result_stale();
     let prefs = Some(ctx.prefs);
-    ui.add_space(6.0);
+    ui.add_space(space::S03);
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(format!("JUNCTION SUMMARY{}", reading.step_label))

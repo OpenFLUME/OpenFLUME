@@ -23,21 +23,25 @@ use crate::state::selection::Selection;
 use crate::state::solve::SolveOutput;
 use crate::state::store::{RunStatus, Store};
 use crate::state::workspace::AppTab;
+use crate::ui::components as c;
 use crate::ui::icons::{Icon, icon_button, icon_text_button, relabel};
 use crate::ui::theme;
+use crate::ui::tokens::{color, font, size, space};
 
 /// Below this central height the dock only ever shows its strip: the canvas
 /// must keep room to be usable.
 const DOCK_MIN_TOTAL: f32 = 380.0;
 /// The canvas never gets shorter than this beside an open dock.
 const CANVAS_MIN_HEIGHT: f32 = 200.0;
+/// The canvas header above it (the dock shares the column with both).
+const CANVAS_HEADER: f32 = crate::ui::tokens::size::CONTROL_SM;
 const ROW_HEIGHT: f32 = 20.0;
 /// The dock height a transient view needs for a readable chart: its header,
 /// the view chips, one legend row and the x axis (about 200 px together)
 /// around a data area of about 180 px.  Short windows give the dock this
 /// much (the canvas keeps [`CANVAS_MIN_HEIGHT`]); tall ones a third or more.
-/// (400 since the design-system type: its 14 / 12 px Atkinson sets the
-/// dock's chrome about 5 px taller than egui's default face did.)
+/// (400 since the design-system type, whose 32 / 24 px rows set the dock's
+/// chrome taller than egui's defaults did.)
 const DOCK_FOR_CHART: f32 = 400.0;
 /// The dock's share of the central height on a tall window.
 const DOCK_SHARE: f32 = 0.38;
@@ -73,7 +77,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
             .show_inside(ui, |ui| strip(ui, store, too_short));
         return out;
     }
-    let max_h = (total_h - CANVAS_MIN_HEIGHT).max(160.0);
+    let max_h = (total_h - CANVAS_MIN_HEIGHT - CANVAS_HEADER).max(160.0);
     // A chart needs more height than the steady tables: the two forms are
     // separate panels, so each opens at its own height and keeps its own
     // resize.
@@ -83,16 +87,20 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
         .resizable(true)
         .default_height(dock_default_height(total_h, chart))
         .height_range(140.0..=max_h)
-        .frame(theme::dock_frame())
+        .frame(theme::dock_frame().inner_margin(egui::Margin {
+            left: theme::DOCK_MARGIN,
+            right: theme::DOCK_MARGIN,
+            top: 0,
+            bottom: space::m(space::S02),
+        }))
         .show_inside(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             let hovered = ui.rect_contains_pointer(ui.max_rect());
             super::time_control::keys(ui, store, &mut st.playback, hovered);
             let shown = super::displayed(store);
-            ui.horizontal(|ui| {
+            c::row(ui, size::CONTROL_SM, |ui| {
                 header(ui, store, st, shown.as_ref());
             });
-            ui.separator();
             body(ui, store, st, shown.as_ref(), &mut out);
         });
     out
@@ -102,7 +110,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
 /// more of it, at least enough for a readable chart when it shows one, and
 /// never so much that the canvas drops below [`CANVAS_MIN_HEIGHT`].
 pub fn dock_default_height(total_h: f32, chart: bool) -> f32 {
-    let max_h = (total_h - CANVAS_MIN_HEIGHT).max(160.0);
+    let max_h = (total_h - CANVAS_MIN_HEIGHT - CANVAS_HEADER).max(160.0);
     let want = total_h * DOCK_SHARE;
     let want = if chart {
         want.max(DOCK_FOR_CHART)
@@ -112,11 +120,20 @@ pub fn dock_default_height(total_h: f32, chart: bool) -> f32 {
     want.clamp(180.0, max_h)
 }
 
+/// The narrowest a compact table is laid out side by side with another.
+const TABLE_MIN_WIDTH: f32 = 200.0;
+/// Width of the findings menu.
+const FINDINGS_MENU_WIDTH: f32 = 320.0;
+
 /// The run's title and outcome pill, as the Results tab shows them.
 fn outcome(ui: &mut Ui, store: &Store, shown: Option<&Displayed>) {
     let strip = run_strip_view(&super::strip_state(store, shown));
-    ui.label(RichText::new(&strip.title).strong())
-        .on_hover_text("The run on display (pick another in the Results tab)");
+    ui.label(theme::text(
+        &font::BODY,
+        &strip.title,
+        color::TEXT_SECONDARY,
+    ))
+    .on_hover_text("The run on display (pick another in the Results tab)");
     if let Some(t) = strip.outcome_text {
         pill(ui, t, tone_color(strip.outcome_tone));
     }
@@ -129,8 +146,12 @@ fn outcome(ui: &mut Ui, store: &Store, shown: Option<&Displayed>) {
 /// The collapsed (or squeezed) dock: one line with the outcome and the way
 /// back.
 fn strip(ui: &mut Ui, store: &mut Store, too_short: bool) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Results").strong().color(theme::TEXT_2));
+    c::row(ui, size::CONTROL_SM, |ui| {
+        ui.label(theme::text(
+            &font::HEADING_01,
+            "Results",
+            color::TEXT_PRIMARY,
+        ));
         let shown = super::displayed(store);
         outcome(ui, store, shown.as_ref());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -144,11 +165,11 @@ fn strip(ui: &mut Ui, store: &mut Store, too_short: bool) {
                 store.set_active_tab(AppTab::Results);
             }
             if too_short {
-                ui.label(
-                    RichText::new("window too short for the dock")
-                        .small()
-                        .color(theme::TEXT_3),
-                );
+                ui.label(theme::text(
+                    &font::LABEL,
+                    "window too short for the dock",
+                    color::TEXT_HELPER,
+                ));
             } else if icon_text_button(ui, Icon::CaretRight, "Show results")
                 .on_hover_text("Expand the results dock")
                 .clicked()
@@ -160,15 +181,25 @@ fn strip(ui: &mut Ui, store: &mut Store, too_short: bool) {
 }
 
 fn header(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, shown: Option<&Displayed>) {
-    ui.label(RichText::new("Results").strong().color(theme::TEXT_2));
+    ui.label(theme::text(
+        &font::HEADING_01,
+        "Results",
+        color::TEXT_PRIMARY,
+    ));
     outcome(ui, store, shown);
     if shown.is_some_and(|d| !d.is_live && matches!(*d.shown, SolveOutput::Transient(_))) {
-        ui.separator();
+        ui.add_space(space::S03);
         // Room for ⌄, ⤢ and a findings count on the right.
         let findings = shown
             .and_then(super::findings_of)
             .is_some_and(|f| !f.is_empty());
-        let reserve = 2.0 * 28.0 + 12.0 + if findings { 80.0 } else { 0.0 };
+        let reserve = 2.0 * (size::CONTROL_XS + space::S02)
+            + space::S04
+            + if findings {
+                space::S09 + space::S07
+            } else {
+                0.0
+            };
         super::time_control::show(ui, store, &mut st.playback, reserve);
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -196,11 +227,13 @@ fn header(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, shown: Option<&Dis
         {
             let n = f.len();
             let r = ui.menu_button(
-                RichText::new(format!("{n} finding{}", if n == 1 { "" } else { "s" }))
-                    .small()
-                    .color(theme::WARN),
+                theme::text(
+                    &font::LABEL,
+                    format!("{n} finding{}", if n == 1 { "" } else { "s" }),
+                    color::SUPPORT_WARNING,
+                ),
                 |ui| {
-                    ui.set_min_width(320.0);
+                    ui.set_min_width(FINDINGS_MENU_WIDTH);
                     if let Some(sel) = super::findings::show(ui, &f) {
                         store.jump_to(sel);
                         ui.close();
@@ -276,8 +309,14 @@ fn steady_tables(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let gap = theme::SPACE_LG;
-            for pair in tables.chunks(2) {
-                let w = (ui.available_width() - gap) / 2.0;
+            // Side by side when both fit, else one per row.
+            let per_row = if ui.available_width() < 2.0 * TABLE_MIN_WIDTH + gap {
+                1
+            } else {
+                2
+            };
+            for pair in tables.chunks(per_row) {
+                let w = (ui.available_width() - gap * (per_row - 1) as f32) / per_row as f32;
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for t in pair {

@@ -2,13 +2,16 @@
 //! displayed time step, at the top of the inspector.  It replaces the canvas's
 //! old Inspect mode: selecting an element is enough to read its results.
 
-use egui::{RichText, Ui};
+use egui::Ui;
 
 use crate::state::channel_explorer::format_channel_value;
 use crate::state::channels::{field_meta, resolve_channel_at};
 use crate::state::selection_inspect::{channels_for_selection, has_inspectable_result};
 use crate::state::store::Store;
+use crate::ui::components as c;
+use crate::ui::icons::{Icon, icon_button};
 use crate::ui::theme;
+use crate::ui::tokens::{color, font, size};
 
 /// Draw the section when a converged result covers the selection; a stale
 /// result says so in the heading.
@@ -34,47 +37,58 @@ pub fn show(ui: &mut Ui, store: &Store) {
     } else {
         format!("Results ({})", channels.len())
     };
-    egui::CollapsingHeader::new(RichText::new(title).strong())
-        .id_salt("inspector-results")
-        .default_open(true)
-        .show(ui, |ui| {
-            // One element: rows are its quantities.  Several: each element's
-            // name heads its rows.
-            let several = channels.windows(2).any(|w| {
-                w[0].channel.entity != w[1].channel.entity || w[0].channel.id != w[1].channel.id
+    // A section like the others, which the caret folds (remembered).
+    let open_id = egui::Id::new("inspector-results-open");
+    let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(open_id, true));
+    c::section_header_with(ui, &title, |ui| {
+        let (icon, tip) = if open {
+            (Icon::CaretDown, "Fold the results")
+        } else {
+            (Icon::CaretRight, "Unfold the results")
+        };
+        if icon_button(ui, icon, tip).clicked() {
+            open = !open;
+        }
+    });
+    ui.data_mut(|d| d.insert_persisted(open_id, open));
+    if !open {
+        return;
+    }
+    // One element: rows are its quantities.  Several: each element's name
+    // heads its rows.
+    let several = channels
+        .windows(2)
+        .any(|w| w[0].channel.entity != w[1].channel.entity || w[0].channel.id != w[1].channel.id);
+    let mut last: Option<(&_, &str)> = None;
+    for d in &channels {
+        if several && last != Some((&d.channel.entity, d.channel.id.as_str())) {
+            c::row(ui, size::CONTROL_XS, |ui| {
+                ui.add(
+                    egui::Label::new(theme::text(
+                        &font::HEADING_01,
+                        &d.element_label,
+                        color::TEXT_SECONDARY,
+                    ))
+                    .truncate(),
+                );
             });
-            egui::Grid::new("inspector-results-grid")
-                .num_columns(2)
-                .striped(true)
-                .show(ui, |ui| {
-                    let mut last: Option<(&_, &str)> = None;
-                    for d in &channels {
-                        if several && last != Some((&d.channel.entity, d.channel.id.as_str())) {
-                            ui.add(
-                                egui::Label::new(RichText::new(&d.element_label).small().strong())
-                                    .truncate(),
-                            );
-                            ui.label("");
-                            ui.end_row();
-                        }
-                        last = Some((&d.channel.entity, d.channel.id.as_str()));
-                        let quantity = field_meta(d.channel.entity, d.channel.field)
-                            .map_or(d.label.as_str(), |m| m.label);
-                        let v = resolve_channel_at(result.as_deref(), &d.channel, ti);
-                        // The quantity names are short: never cut them.
-                        ui.add(
-                            egui::Label::new(RichText::new(quantity).small().color(theme::TEXT_2))
-                                .extend(),
-                        );
-                        ui.label(
-                            RichText::new(v.map_or("—".to_string(), |v| {
-                                format_channel_value(v, d.quantity, Some(units), sig)
-                            }))
-                            .small(),
-                        );
-                        ui.end_row();
-                    }
-                });
+        }
+        last = Some((&d.channel.entity, d.channel.id.as_str()));
+        let quantity =
+            field_meta(d.channel.entity, d.channel.field).map_or(d.label.as_str(), |m| m.label);
+        let v = resolve_channel_at(result.as_deref(), &d.channel, ti);
+        let value = v.map_or("—".to_string(), |v| {
+            format_channel_value(v, d.quantity, Some(units), sig)
         });
-    ui.separator();
+        // Read-only values in Plex Sans (its figures are tabular).
+        let lw = size::INSPECTOR_LABEL_WIDTH.min(ui.available_width() * 0.5);
+        c::property_row(ui, quantity, lw, |ui| {
+            c::row(ui, size::CONTROL_XS, |ui| {
+                ui.add(
+                    egui::Label::new(theme::text(&font::BODY, value, color::TEXT_PRIMARY))
+                        .truncate(),
+                );
+            });
+        });
+    }
 }

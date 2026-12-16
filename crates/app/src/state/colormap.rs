@@ -22,6 +22,28 @@
 use crate::state::channels::ChannelField;
 use crate::state::color_data::Rgb;
 
+/// Carbon charts' 14-colour dark-theme categorical palette, in its order
+/// (`@carbon/charts` 1.27.28 `$dark-theme-colors` '14'): the plot series'
+/// colours.  `ui::tokens::colormap::CATEGORICAL` is this table as
+/// `egui::Color32`; the first eight stay apart under every colour-vision
+/// deficiency (`tests/design_tokens.rs`).
+pub const CATEGORICAL: [(&str, u32); 14] = [
+    ("purple-60", 0x8a3ffc),
+    ("cyan-40", 0x33b1ff),
+    ("teal-60", 0x007d79),
+    ("magenta-40", 0xff7eb6),
+    ("red-50", 0xfa4d56),
+    ("red-10", 0xfff1f1),
+    ("green-30", 0x6fdc8c),
+    ("blue-50", 0x4589ff),
+    ("magenta-60", 0xd02670),
+    ("yellow-40", 0xd2a106),
+    ("teal-40", 0x08bdba),
+    ("cyan-20", 0xbae6ff),
+    ("orange-60", 0xba4e00),
+    ("purple-30", 0xd4bbff),
+];
+
 /// A colour map for one family of quantities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ColorMap {

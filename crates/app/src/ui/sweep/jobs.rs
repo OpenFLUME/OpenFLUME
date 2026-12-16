@@ -20,6 +20,7 @@ use crate::state::units::format_number;
 use crate::state::workspace::AppTab;
 use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::results::{ResultsAction, widgets::pill};
+use crate::ui::tokens::space;
 
 fn status_color(status: SolveJobStatus) -> egui::Color32 {
     match status {
@@ -81,7 +82,7 @@ pub(super) fn show(
             start_blocked,
             &mut actions,
         );
-        ui.add_space(8.0);
+        ui.add_space(space::S03);
     }
     for a in actions {
         apply(a, store, sweep, st, out);
@@ -196,196 +197,190 @@ fn card(
         SweepDefinition::Options(o) => format!("{} options", o.option_ids.len()),
         SweepDefinition::Unsupported { spacing, .. } => spacing.clone(),
     };
-    egui::Frame::new()
-        .stroke(theme::stroke(1.0, theme::LINE_1))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::same(8))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let arrow = if is_selected { "▾" } else { "▸" };
-                let heading = ui
-                    .add(
-                        egui::Label::new(
-                            RichText::new(format!("{arrow} {}", job.target_label)).strong(),
+    theme::card_frame().show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let arrow = if is_selected { "▾" } else { "▸" };
+            let heading = ui
+                .add(
+                    egui::Label::new(
+                        RichText::new(format!("{arrow} {}", job.target_label)).strong(),
+                    )
+                    .sense(egui::Sense::click()),
+                )
+                .on_hover_text(if is_selected {
+                    "Hide variant table"
+                } else {
+                    "Show variant table"
+                });
+            if heading.clicked() {
+                actions.push(JobAction::Select(if is_selected {
+                    String::new()
+                } else {
+                    job.id.clone()
+                }));
+            }
+            ui.label(
+                RichText::new(format!("{axis_text} · {} variants", job.variants.len()))
+                    .small()
+                    .color(theme::TEXT_3),
+            );
+            pill(ui, job.status.as_str(), status_color(job.status));
+            if let Some(s) = &job.summary {
+                ui.label(RichText::new(s).small().color(theme::TEXT_3));
+            }
+            chart::sparkline(ui, job);
+            match job.status {
+                SolveJobStatus::Pending => {
+                    if ui
+                        .add_enabled(
+                            !start_blocked,
+                            egui::Button::new("Start").fill(theme::ACCENT),
                         )
-                        .sense(egui::Sense::click()),
-                    )
-                    .on_hover_text(if is_selected {
-                        "Hide variant table"
-                    } else {
-                        "Show variant table"
-                    });
-                if heading.clicked() {
-                    actions.push(JobAction::Select(if is_selected {
-                        String::new()
-                    } else {
-                        job.id.clone()
-                    }));
-                }
-                ui.label(
-                    RichText::new(format!("{axis_text} · {} variants", job.variants.len()))
-                        .small()
-                        .color(theme::TEXT_3),
-                );
-                pill(ui, job.status.as_str(), status_color(job.status));
-                if let Some(s) = &job.summary {
-                    ui.label(RichText::new(s).small().color(theme::TEXT_3));
-                }
-                chart::sparkline(ui, job);
-                match job.status {
-                    SolveJobStatus::Pending => {
-                        if ui
-                            .add_enabled(
-                                !start_blocked,
-                                egui::Button::new("Start").fill(theme::ACCENT),
-                            )
-                            .on_hover_text(if start_blocked {
-                                "Blocked while another run is active"
-                            } else {
-                                "Start this sweep"
-                            })
-                            .clicked()
-                        {
-                            actions.push(JobAction::Start(job.id.clone()));
-                        }
-                        if icon_text_button(ui, Icon::Delete, "Discard")
-                            .on_hover_text("Remove this sweep job from the session list")
-                            .clicked()
-                        {
-                            actions.push(JobAction::Discard(job.id.clone()));
-                        }
+                        .on_hover_text(if start_blocked {
+                            "Blocked while another run is active"
+                        } else {
+                            "Start this sweep"
+                        })
+                        .clicked()
+                    {
+                        actions.push(JobAction::Start(job.id.clone()));
                     }
-                    SolveJobStatus::Running => {
-                        if ui
-                            .add(egui::Button::new(
-                                RichText::new("Cancel").color(theme::DANGER),
-                            ))
-                            .clicked()
-                        {
-                            actions.push(JobAction::Cancel(job.id.clone()));
-                        }
+                    if icon_text_button(ui, Icon::Delete, "Discard")
+                        .on_hover_text("Remove this sweep job from the session list")
+                        .clicked()
+                    {
+                        actions.push(JobAction::Discard(job.id.clone()));
                     }
-                    _ => {
-                        if ui
-                            .add_enabled_ui(!start_blocked, |ui| {
-                                icon_text_button(ui, Icon::Rerun, "Rerun incomplete")
-                            })
-                            .inner
-                            .on_hover_text(
-                                "Reset failed/cancelled/unsolved variants to pending and run them \
+                }
+                SolveJobStatus::Running => {
+                    if ui
+                        .add(egui::Button::new(
+                            RichText::new("Cancel").color(theme::DANGER),
+                        ))
+                        .clicked()
+                    {
+                        actions.push(JobAction::Cancel(job.id.clone()));
+                    }
+                }
+                _ => {
+                    if ui
+                        .add_enabled_ui(!start_blocked, |ui| {
+                            icon_text_button(ui, Icon::Rerun, "Rerun incomplete")
+                        })
+                        .inner
+                        .on_hover_text(
+                            "Reset failed/cancelled/unsolved variants to pending and run them \
                                  (completed results are kept)",
-                            )
-                            .clicked()
-                        {
-                            actions.push(JobAction::Rerun(job.id.clone(), RerunScope::Incomplete));
-                        }
-                        if ui
-                            .add_enabled_ui(!start_blocked, |ui| {
-                                icon_text_button(ui, Icon::Rerun, "Rerun all")
-                            })
-                            .inner
-                            .on_hover_text(
-                                "Reset every variant to pending and rerun the whole sweep",
-                            )
-                            .clicked()
-                        {
-                            actions.push(JobAction::Rerun(job.id.clone(), RerunScope::All));
-                        }
-                        if icon_text_button(ui, Icon::Delete, "Discard")
-                            .on_hover_text("Remove this sweep job from the session list")
-                            .clicked()
-                        {
-                            actions.push(JobAction::Discard(job.id.clone()));
-                        }
+                        )
+                        .clicked()
+                    {
+                        actions.push(JobAction::Rerun(job.id.clone(), RerunScope::Incomplete));
+                    }
+                    if ui
+                        .add_enabled_ui(!start_blocked, |ui| {
+                            icon_text_button(ui, Icon::Rerun, "Rerun all")
+                        })
+                        .inner
+                        .on_hover_text("Reset every variant to pending and rerun the whole sweep")
+                        .clicked()
+                    {
+                        actions.push(JobAction::Rerun(job.id.clone(), RerunScope::All));
+                    }
+                    if icon_text_button(ui, Icon::Delete, "Discard")
+                        .on_hover_text("Remove this sweep job from the session list")
+                        .clicked()
+                    {
+                        actions.push(JobAction::Discard(job.id.clone()));
                     }
                 }
-                if icon_text_button(ui, Icon::Download, "Export JSON")
-                    .on_hover_text(
-                        "The same provenance and per-variant results as JSON (raw SI numbers)",
-                    )
-                    .clicked()
-                {
-                    actions.push(JobAction::ExportJson(job.id.clone()));
-                }
-                if icon_text_button(ui, Icon::Csv, "Export CSV")
-                    .on_hover_text(
-                        "Download one-row-per-variant CSV with provenance (base hash, target, \
+            }
+            if icon_text_button(ui, Icon::Download, "Export JSON")
+                .on_hover_text(
+                    "The same provenance and per-variant results as JSON (raw SI numbers)",
+                )
+                .clicked()
+            {
+                actions.push(JobAction::ExportJson(job.id.clone()));
+            }
+            if icon_text_button(ui, Icon::Csv, "Export CSV")
+                .on_hover_text(
+                    "Download one-row-per-variant CSV with provenance (base hash, target, \
                          start/end/count)",
-                    )
-                    .clicked()
-                {
-                    actions.push(JobAction::Export(job.id.clone()));
-                }
-            });
+                )
+                .clicked()
+            {
+                actions.push(JobAction::Export(job.id.clone()));
+            }
+        });
 
-            if stale {
-                ui.add_space(4.0);
-                super::banner(
-                    ui,
-                    &format!(
-                        "The model changed since this sweep was created. The job solves a frozen \
+        if stale {
+            ui.add_space(space::S02);
+            super::banner(
+                ui,
+                &format!(
+                    "The model changed since this sweep was created. The job solves a frozen \
                          snapshot taken at creation (base hash {}); its results stay valid for \
                          that snapshot and never overwrite the current model. Create a new sweep \
                          to use the current model.",
-                        &job.base_config_hash[..job.base_config_hash.len().min(8)]
-                    ),
-                    theme::WARN,
-                );
-            }
-            if let Some(e) = &job.error {
-                ui.add_space(4.0);
-                super::banner(ui, e, theme::DANGER);
-            }
-            if !is_selected {
-                return;
-            }
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(sweep_progress_line(
-                    job,
-                    is_active.then(|| sweep.active_variant_index()).flatten(),
-                    if is_active {
-                        sweep.active_progress()
-                    } else {
-                        None
-                    },
-                    &value_unit,
-                    store.prefs.sig_figs,
-                ))
-                .color(theme::TEXT_2),
+                    &job.base_config_hash[..job.base_config_hash.len().min(8)]
+                ),
+                theme::WARN,
             );
-            if job.status == SolveJobStatus::Running {
-                let frac = if job.progress.total > 0 {
-                    job.progress.completed as f32 / job.progress.total as f32
+        }
+        if let Some(e) = &job.error {
+            ui.add_space(space::S02);
+            super::banner(ui, e, theme::DANGER);
+        }
+        if !is_selected {
+            return;
+        }
+        ui.add_space(space::S02);
+        ui.label(
+            RichText::new(sweep_progress_line(
+                job,
+                is_active.then(|| sweep.active_variant_index()).flatten(),
+                if is_active {
+                    sweep.active_progress()
                 } else {
-                    0.0
-                };
-                ui.add(
-                    egui::ProgressBar::new(frac)
-                        .desired_width(260.0)
-                        .text(format!(
-                            "{}/{} variants",
-                            job.progress.completed, job.progress.total
-                        )),
-                );
-            }
-            ui.add_space(6.0);
-            variants_table(ui, store, job, &value_unit, actions);
-            ui.add_space(8.0);
-            chart::metric_picker(ui, &mut st.metric);
-            let x_title = if value_unit != "-" {
-                format!("{} ({value_unit})", job.sweep.target().field())
+                    None
+                },
+                &value_unit,
+                store.prefs.sig_figs,
+            ))
+            .color(theme::TEXT_2),
+        );
+        if job.status == SolveJobStatus::Running {
+            let frac = if job.progress.total > 0 {
+                job.progress.completed as f32 / job.progress.total as f32
             } else {
-                job.sweep.target().field().to_string()
+                0.0
             };
-            if !chart::summary_chart(ui, job, st.metric, &store.prefs.units, &x_title) {
-                ui.label(
-                    RichText::new("The chart fills in as variants complete.")
-                        .small()
-                        .color(theme::TEXT_3),
-                );
-            }
-        });
+            ui.add(
+                egui::ProgressBar::new(frac)
+                    .desired_width(260.0)
+                    .text(format!(
+                        "{}/{} variants",
+                        job.progress.completed, job.progress.total
+                    )),
+            );
+        }
+        ui.add_space(space::S03);
+        variants_table(ui, store, job, &value_unit, actions);
+        ui.add_space(space::S03);
+        chart::metric_picker(ui, &mut st.metric);
+        let x_title = if value_unit != "-" {
+            format!("{} ({value_unit})", job.sweep.target().field())
+        } else {
+            job.sweep.target().field().to_string()
+        };
+        if !chart::summary_chart(ui, job, st.metric, &store.prefs.units, &x_title) {
+            ui.label(
+                RichText::new("The chart fills in as variants complete.")
+                    .small()
+                    .color(theme::TEXT_3),
+            );
+        }
+    });
 }
 
 fn variants_table(
@@ -528,7 +523,7 @@ pub(super) fn diary_window(
         .default_width(520.0)
         .show(ctx, |ui| {
             ui.label(RichText::new(label).small().color(theme::TEXT_3));
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             crate::ui::results::diary::show(ui, diary, &context, &mut st.diary_expanded, out);
         });
     if !open {

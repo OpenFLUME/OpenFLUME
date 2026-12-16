@@ -183,3 +183,34 @@ fn plot_height_fills_about_sixty_percent_of_the_window_within_bounds() {
     assert_eq!(default_plot_height(900.0, 1), 380.0f32.min(540.0));
     assert_eq!(default_plot_height(900.0, 0), 380.0f32.min(540.0));
 }
+
+#[test]
+fn the_series_palette_is_the_categorical_tokens_in_order() {
+    let tokens: Vec<String> = openflume_app::state::colormap::CATEGORICAL
+        .iter()
+        .map(|(_, rgb)| format!("#{rgb:06x}"))
+        .collect();
+    assert_eq!(SERIES_PALETTE.to_vec(), tokens);
+}
+
+#[test]
+fn an_element_keeps_its_colour_across_views_and_quantities() {
+    use openflume_app::state::channels::{ChannelEntity, channel_key, make_channel_id};
+    let key = |id: &str, field: &str| {
+        channel_key(&make_channel_id(ChannelEntity::Node, id, field).unwrap())
+    };
+    let mut slots = SeriesSlots::default();
+    // the pressure view: tank then ambient take the first two colours
+    let (tp, ap) = (key("tank", "pressure"), key("ambient", "pressure"));
+    let p = assign_series_colors_in(&ids(&[(&tp, None), (&ap, None)]), &mut slots);
+    assert_eq!(p[&tp], SERIES_PALETTE[0]);
+    assert_eq!(p[&ap], SERIES_PALETTE[1]);
+    // the temperature view, the other way round: each element keeps its colour
+    let (at, tt) = (key("ambient", "temperature"), key("tank", "temperature"));
+    let t = assign_series_colors_in(&ids(&[(&at, None), (&tt, None)]), &mut slots);
+    assert_eq!(t[&tt], p[&tp]);
+    assert_eq!(t[&at], p[&ap]);
+    // one element's two quantities in one chart share its colour
+    let both = assign_series_colors_in(&ids(&[(&tp, None), (&tt, None)]), &mut slots);
+    assert_eq!(both[&tp], both[&tt]);
+}

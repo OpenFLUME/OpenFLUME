@@ -64,6 +64,7 @@ fn view<'a>(
         baseline,
         comparable,
         primary_run_name: Some("Run 1"),
+        slots: None,
     })
 }
 
@@ -164,14 +165,26 @@ fn transient_time_plot_draws_one_series_per_channel_with_a_time_axis() {
             assert!(ser.values.iter().all(|v| v.is_finite()));
         }
     }
-    // colours are distinct within a chart
-    let colors: Vec<&str> = chart
-        .groups
-        .iter()
-        .flat_map(|g| g.series.iter().map(|s| s.color.as_str()))
-        .collect();
-    let uniq: std::collections::HashSet<_> = colors.iter().collect();
-    assert_eq!(uniq.len(), colors.len());
+    // colours are distinct within each plot (one series per element), and
+    // an element keeps its colour across the quantities (the design system's
+    // "same element, same colour")
+    for g in &chart.groups {
+        let colors: Vec<&str> = g.series.iter().map(|s| s.color.as_str()).collect();
+        let uniq: std::collections::HashSet<_> = colors.iter().collect();
+        assert_eq!(uniq.len(), colors.len());
+    }
+    if let [p, t, ..] = chart.groups.as_slice() {
+        use openflume_app::state::chart_math::series_element_key;
+        let mut shared = 0;
+        for a in &p.series {
+            let key = series_element_key(&a.id);
+            if let Some(b) = t.series.iter().find(|b| series_element_key(&b.id) == key) {
+                assert_eq!(a.color, b.color, "{key} keeps its colour across quantities");
+                shared += 1;
+            }
+        }
+        assert!(shared > 0, "the two plots share elements");
+    }
 }
 
 #[test]
@@ -276,6 +289,7 @@ fn a_station_plot_without_flow_explains_why() {
         baseline: None,
         comparable: &[],
         primary_run_name: None,
+        slots: None,
     });
     assert_eq!(
         v.empty_message.as_deref(),

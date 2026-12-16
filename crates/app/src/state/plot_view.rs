@@ -14,7 +14,7 @@ use openflume_core::schema::NetworkConfig;
 use super::channel_views::{AGGREGATE_SERIES_CAP, presets_for_inventory};
 use super::channels::{ChannelDescriptor, ResultMode, list_channels};
 use super::chart_export::{ChartGroup, ChartSeries, ChartSpec};
-use super::chart_math::{SeriesColorInput, assign_series_colors};
+use super::chart_math::{SeriesColorInput, SeriesSlots, assign_series_colors_in};
 use super::flow_path::{FlowPath, list_flow_paths, resolve_flow_path};
 use super::format::{ScaleChoice, resolve_scale};
 use super::plot_series::{BuildPlotDataArgs, PlotData, build_plot_data, resample_onto};
@@ -48,6 +48,8 @@ pub struct PlotViewInputs<'a> {
     pub comparable: &'a [ComparableRun<'a>],
     /// Name of the displayed run (labels series only when overlays exist).
     pub primary_run_name: Option<&'a str>,
+    /// The session's series colour slots (`None`: this chart alone).
+    pub slots: Option<&'a std::cell::RefCell<SeriesSlots>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -271,16 +273,18 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         }
         groups_raw.push((axis.quantity, series));
     }
-    let colors = assign_series_colors(
-        &groups_raw
-            .iter()
-            .flat_map(|(_, s)| s.iter())
-            .map(|(d, _)| SeriesColorInput {
-                id: &d.id,
-                match_color_of: d.mirrors.as_deref(),
-            })
-            .collect::<Vec<_>>(),
-    );
+    let color_inputs = groups_raw
+        .iter()
+        .flat_map(|(_, s)| s.iter())
+        .map(|(d, _)| SeriesColorInput {
+            id: &d.id,
+            match_color_of: d.mirrors.as_deref(),
+        })
+        .collect::<Vec<_>>();
+    let colors = match inp.slots {
+        Some(slots) => assign_series_colors_in(&color_inputs, &mut slots.borrow_mut()),
+        None => assign_series_colors_in(&color_inputs, &mut SeriesSlots::default()),
+    };
 
     let groups: Vec<ChartGroup> = groups_raw
         .into_iter()
@@ -362,8 +366,9 @@ pub struct SeriesDecor<'a> {
     pub inventory: &'a [ChannelDescriptor],
 }
 
-/// Grey of a reference line.
-pub const REFERENCE_COLOR: &str = "#8a909a";
+/// Grey of a reference line (Carbon gray 50: neutral, so a boundary's
+/// reference never reads as one of the categorical series).
+pub const REFERENCE_COLOR: &str = "#8d8d8d";
 
 /// Restyle the drawn series of a view: reference lines grey, dashed and
 /// labelled "(boundary)", the preview dashed and labelled "(preview)", and

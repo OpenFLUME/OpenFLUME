@@ -10,9 +10,7 @@
 
 use std::collections::HashMap;
 
-use egui::{
-    Align2, Area, Color32, FontId, Frame, Id, Order, Pos2, Rect, RichText, Stroke, Ui, vec2,
-};
+use egui::{Align2, Area, Color32, Frame, Id, Order, Pos2, Rect, RichText, Ui, vec2};
 use openflume_core::schema::NetworkConfig;
 
 use crate::state::ground_grid::{GroundFrame, ground_frame};
@@ -24,11 +22,12 @@ use crate::state::projection3d::{
     matching_preset,
 };
 use crate::ui::theme;
+use crate::ui::tokens::{self, color, font, size, stroke};
 
-/// Axis colours of the triad (`canvasPalette.ts` `AXIS_X/Y/Z`).
-pub const AXIS_X: Color32 = Color32::from_rgb(0xd0, 0x60, 0x5e);
-pub const AXIS_Y: Color32 = Color32::from_rgb(0x5a, 0xa4, 0x69);
-pub const AXIS_Z: Color32 = Color32::from_rgb(0x2f, 0x91, 0xc6);
+/// Axis colours of the triad (the tokens' CAD convention).
+pub const AXIS_X: Color32 = color::DIAGRAM_AXIS_X;
+pub const AXIS_Y: Color32 = color::DIAGRAM_AXIS_Y;
+pub const AXIS_Z: Color32 = color::DIAGRAM_AXIS_Z;
 
 const TRIAD_SIZE: f32 = 62.0;
 const TRIAD_RADIUS: f32 = 20.0;
@@ -112,15 +111,15 @@ fn triad(ui: &mut Ui, camera: Camera3D) {
         // An axis pointing nearly at the camera projects to almost nothing; its
         // letter alone has to carry it, so skip the degenerate stub.
         if (tip - centre).length() >= 3.0 {
-            painter.line_segment([centre, tip], Stroke::new(1.6_f32, color));
+            painter.line_segment([centre, tip], stroke::focus(color));
         }
-        painter.circle_filled(tip, 6.5, color);
+        painter.circle_filled(tip, size::ICON / 2.0, color);
         painter.text(
             tip,
             Align2::CENTER_CENTER,
             label,
-            FontId::proportional(9.0),
-            Color32::from_rgb(0x12, 0x15, 0x1a),
+            font::LABEL.font_id(),
+            tokens::color::TEXT_INVERSE,
         );
     }
 }

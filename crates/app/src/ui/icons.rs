@@ -1,6 +1,7 @@
 //! The icon set: a named [`Icon`] enum over a subsetted Phosphor font, and the
-//! three button helpers every panel uses (`icon_button`, `icon_toggle`,
-//! `icon_text_button`).
+//! button helpers every panel uses (`icon_button`, `icon_toggle`,
+//! `icon_text_button`), which draw the design system's components
+//! (`ui::components`).
 //!
 //! egui's bundled fonts lack most symbols, so icons come from the Phosphor
 //! "Regular" font (MIT, <https://phosphoricons.com>; the glyph names and
@@ -14,9 +15,9 @@
 //! Every helper therefore overrides the widget's accessible label with the
 //! tooltip / text it was given, so a control is found by what it does.
 
-use egui::{Align2, Color32, FontFamily, FontId, Response, RichText, Ui, WidgetInfo, WidgetType};
+use egui::{Align2, Color32, Response, RichText, Ui, WidgetInfo, WidgetType};
 
-use crate::ui::theme;
+use crate::ui::components::{self, ButtonKind, ControlSize};
 use crate::ui::tokens;
 
 /// The subsetted Phosphor Regular font (see the module note).
@@ -143,26 +144,11 @@ impl Icon {
     }
 }
 
-/// Edge of the square icon-only buttons.
-pub const BUTTON_SIZE: f32 = 24.0;
-/// Edge of the small inline icon buttons (row actions).
-pub const SMALL_BUTTON_SIZE: f32 = 20.0;
-
-/// Run `add` with the tight padding icon buttons need (the default button
-/// padding would make a glyph button wider than its square).  The padding is
-/// swapped in place rather than through `Ui::scope`: a nested `Ui` cannot wrap,
-/// and the toolbars of the Results tab are `horizontal_wrapped`.
-fn compact<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let old = ui.spacing().button_padding;
-    ui.spacing_mut().button_padding = egui::vec2(3.0, 3.0);
-    let r = add(ui);
-    ui.spacing_mut().button_padding = old;
-    r
-}
-
-fn icon_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Proportional)
-}
+/// Edge of the square icon-only buttons (`size::CONTROL_XS`).
+pub const BUTTON_SIZE: f32 = tokens::size::CONTROL_XS;
+/// Edge of the inline icon buttons of rows: the same XS square (the design
+/// system has two control heights, and a row is XS tall).
+pub const SMALL_BUTTON_SIZE: f32 = tokens::size::CONTROL_XS;
 
 /// Replace the accessible label (and role) of a button whose visible content is
 /// a glyph.  The label is what `egui_kittest` and screen readers find it by.
@@ -197,102 +183,34 @@ fn tip(r: Response, tooltip: &str) -> Response {
     }
 }
 
-/// A square, frameless-until-hovered icon button.  `tooltip` is the hover text
-/// AND the accessible label.
+/// A square ghost icon button (`components::icon_button`, XS).  `tooltip` is
+/// the hover text AND the accessible label.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
-    icon_button_colored(ui, icon, tooltip, None)
+    components::icon_button(ui, ControlSize::Xs, icon, tooltip)
 }
 
-/// [`icon_button`] with an explicit glyph colour (destructive or accent actions).
-pub fn icon_button_colored(
-    ui: &mut Ui,
-    icon: Icon,
-    tooltip: &str,
-    color: Option<Color32>,
-) -> Response {
-    let mut text = RichText::new(icon.glyph()).font(icon_font(15.0));
-    if let Some(c) = color {
-        text = text.color(c);
-    }
-    let r = compact(ui, |ui| {
-        ui.add(
-            egui::Button::new(text)
-                .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
-                .frame_when_inactive(false),
-        )
-    });
-    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
-    tip(r, tooltip)
+/// [`icon_button`] for a destructive row action: the glyph in the danger
+/// text role.
+pub fn icon_button_danger(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
+    components::icon_button_danger(ui, ControlSize::Xs, icon, tooltip)
 }
 
-/// An icon button that can be switched off without a nested `Ui` (see
-/// `compact`): when `enabled` is false it is dimmed and never reports a click.
+/// An icon button that can be switched off without a nested `Ui`: when
+/// `enabled` is false it is dimmed and never reports a click.
 pub fn icon_button_state(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
-    let color = if enabled {
-        theme::TEXT_1
-    } else {
-        theme::TEXT_3
-    };
-    let r = compact(ui, |ui| {
-        ui.add(
-            egui::Button::new(
-                RichText::new(icon.glyph())
-                    .font(icon_font(15.0))
-                    .color(color),
-            )
-            .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
-            .frame_when_inactive(false)
-            .sense(if enabled {
-                egui::Sense::click()
-            } else {
-                egui::Sense::hover()
-            }),
-        )
-    });
-    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
-    r.on_hover_text(tooltip)
+    components::icon_button_enabled(ui, ControlSize::Xs, icon, tooltip, enabled)
 }
 
-/// A small inline icon button for rows (remove, locate, rename).
+/// The inline icon button of a row (remove, locate, rename): an XS ghost
+/// square, like [`icon_button`].
 pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
-    let r = compact(ui, |ui| {
-        ui.add(
-            egui::Button::new(
-                RichText::new(icon.glyph())
-                    .font(icon_font(13.0))
-                    .color(theme::TEXT_2),
-            )
-            .min_size(egui::vec2(SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE))
-            .frame_when_inactive(false),
-        )
-    });
-    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
-    tip(r, tooltip)
+    components::icon_button(ui, ControlSize::Xs, icon, tooltip)
 }
 
-/// A pressed / unpressed icon button (a tool mode, a visibility toggle).
+/// A pressed / unpressed icon button (a tool mode, a view toggle).
 /// Returns the response; the caller flips its own state on `clicked()`.
 pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response {
-    let color = if on {
-        tokens::color::TEXT_ON_HIGHLIGHT
-    } else {
-        theme::TEXT_2
-    };
-    let mut b = egui::Button::new(
-        RichText::new(icon.glyph())
-            .font(icon_font(15.0))
-            .color(color),
-    )
-    .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
-    // A pressed toggle keeps its frame (the accent fill) when not hovered,
-    // or "on" would only show as a slightly brighter glyph.
-    .frame_when_inactive(on);
-    if on {
-        b = b.fill(tokens::color::HIGHLIGHT).stroke(egui::Stroke::NONE);
-    }
-    let r = compact(ui, |ui| ui.add(b));
-    relabel(&r, WidgetType::Button, accessible_label(tooltip), Some(on));
-    tip(r, tooltip)
+    components::icon_toggle(ui, ControlSize::Xs, icon, on, tooltip)
 }
 
 /// A show / hide row: an eye (shown) or a crossed-out eye (hidden) and the
@@ -301,19 +219,23 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
 /// caller flips its own state on `clicked()`.
 pub fn eye_toggle(ui: &mut Ui, shown: bool, label: &str) -> Response {
     use egui::text::{LayoutJob, TextFormat};
+    use tokens::{color, font, size, space};
     let (icon, icon_color, text_color) = if shown {
-        (Icon::Eye, theme::TEXT_1, theme::TEXT_1)
+        (Icon::Eye, color::ICON_PRIMARY, color::TEXT_PRIMARY)
     } else {
-        (Icon::EyeOff, theme::TEXT_3, theme::TEXT_3)
+        (Icon::EyeOff, color::TEXT_HELPER, color::TEXT_HELPER)
     };
-    let body = egui::TextStyle::Button.resolve(ui.style());
     let mut job = LayoutJob::default();
     job.append(
         icon.glyph(),
         0.0,
-        TextFormat::simple(icon_font(body.size + 1.0), icon_color),
+        TextFormat::simple(font::icon(size::ICON), icon_color),
     );
-    job.append(label, 8.0, TextFormat::simple(body, text_color));
+    job.append(
+        label,
+        space::S03,
+        TextFormat::simple(font::BODY.font_id(), text_color),
+    );
     let r = ui.add(egui::Button::new(job).frame_when_inactive(false));
     let action = format!(
         "{} {}",
@@ -324,34 +246,18 @@ pub fn eye_toggle(ui: &mut Ui, shown: bool, label: &str) -> Response {
     tip(r, &action)
 }
 
-/// A button with a leading icon and a text label.  The accessible label is just
-/// `text`, so tests and screen readers see "Save", not "`<glyph>  Save`".
+/// A ghost button with a leading icon and a text label (toolbar, row and
+/// inline actions).  The accessible label is just `text`, so tests and screen
+/// readers see "Save", not "`<glyph>  Save`".
 pub fn icon_text_button(ui: &mut Ui, icon: Icon, text: &str) -> Response {
-    icon_text_button_with(ui, icon, text, None, None)
+    components::button(ui, ButtonKind::Ghost, ControlSize::Xs, Some(icon), text)
 }
 
-/// [`icon_text_button`] with a fill (the primary action) and a text colour.
-pub fn icon_text_button_with(
-    ui: &mut Ui,
-    icon: Icon,
-    text: &str,
-    fill: Option<Color32>,
-    color: Option<Color32>,
-) -> Response {
-    let mut rt = RichText::new(format!("{}  {text}", icon.glyph()));
-    if let Some(c) = color {
-        rt = rt.color(c);
-    }
-    if fill.is_some() {
-        rt = rt.strong();
-    }
-    let mut b = egui::Button::new(rt);
-    if let Some(f) = fill {
-        b = b.fill(f);
-    }
-    let r = ui.add(b);
-    relabel(&r, WidgetType::Button, text, None);
-    r
+/// [`icon_text_button`] in another kind: `Primary` for the one main action
+/// of a view or dialog, `Secondary` beside it, `DangerGhost` for an inline
+/// destructive action.
+pub fn icon_text_button_kind(ui: &mut Ui, kind: ButtonKind, icon: Icon, text: &str) -> Response {
+    components::button(ui, kind, ControlSize::Xs, Some(icon), text)
 }
 
 /// An icon followed by text in one label (section headers, banners).
@@ -365,17 +271,27 @@ pub fn paint(ui: &Ui, rect: egui::Rect, icon: Icon, size: f32, color: Color32) {
         rect.center(),
         Align2::CENTER_CENTER,
         icon.glyph(),
-        icon_font(size),
+        tokens::font::icon(size),
         color,
     );
 }
 
-/// A selectable label (tab strips, option lists) with a leading icon.  The
-/// accessible label is just `text`.
+/// A selectable label (option lists) with a leading icon.  The accessible
+/// label is just `text`.
 pub fn icon_selectable(ui: &mut Ui, icon: Icon, selected: bool, text: &str) -> Response {
-    let r = ui.selectable_label(selected, icon.with(text));
-    relabel(&r, WidgetType::SelectableLabel, text, Some(selected));
-    r
+    components::chip(ui, selected, Some(icon), text)
+}
+
+/// The ghost icon button of a menu or popover.
+fn menu_icon_button(icon: Icon) -> egui::Button<'static> {
+    use tokens::{color, font, size};
+    egui::Button::new(
+        RichText::new(icon.glyph())
+            .font(font::icon(size::ICON))
+            .color(color::ICON_PRIMARY),
+    )
+    .min_size(egui::Vec2::splat(BUTTON_SIZE))
+    .frame_when_inactive(false)
 }
 
 /// An icon button that opens a menu or popover.  `keep_open` keeps the popup
@@ -394,15 +310,8 @@ pub fn icon_menu<R>(
     if keep_open {
         config = config.close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     }
-    let button = egui::Button::new(
-        RichText::new(icon.glyph())
-            .font(icon_font(15.0))
-            .color(theme::TEXT_1),
-    )
-    .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE))
-    .frame_when_inactive(false);
-    let (r, _) = compact(ui, |ui| {
-        MenuButton::from_button(button)
+    let (r, _) = square_padding(ui, |ui| {
+        MenuButton::from_button(menu_icon_button(icon))
             .config(config)
             .ui(ui, add_contents)
     });
@@ -410,26 +319,60 @@ pub fn icon_menu<R>(
     tip(r, tooltip)
 }
 
-/// A text menu button with a leading icon (`Examples`, `Export`).
+/// Run `add` with a button padding that keeps a glyph button square (the
+/// text padding would widen it).  Swapped in place rather than through
+/// `Ui::scope`: a nested `Ui` cannot wrap, and the Results toolbars are
+/// `horizontal_wrapped`.
+fn square_padding<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    use tokens::size;
+    let old = ui.spacing().button_padding;
+    let pad = (BUTTON_SIZE - size::ICON) / 2.0;
+    ui.spacing_mut().button_padding = egui::Vec2::splat(pad);
+    let r = add(ui);
+    ui.spacing_mut().button_padding = old;
+    r
+}
+
+/// A ghost text menu button with a leading icon (`Examples`, `Export`).
 pub fn icon_text_menu<R>(
     ui: &mut Ui,
     icon: Icon,
     text: &str,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> Response {
-    let r = ui.menu_button(icon.with(text), add_contents).response;
+    use egui::containers::menu::MenuButton;
+    let b = egui::Button::new(tokens::font::BODY.rich(icon.with(text))).frame_when_inactive(false);
+    let (r, _) = MenuButton::from_button(b).ui(ui, add_contents);
     relabel(&r, WidgetType::Button, text, None);
     r
 }
 
-/// A series swatch: a short solid or dashed line (a hollow dash when the
+/// A series swatch: a short solid or dashed line (a thin muted line when the
 /// series is hidden).  Returns the allocated response.
 pub fn swatch(ui: &mut Ui, color: Color32, dashed: bool, hidden: bool) -> Response {
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(20.0, 12.0), egui::Sense::hover());
+    use tokens::{size, space, stroke};
+    let (rect, r) = ui.allocate_exact_size(
+        egui::vec2(size::ICON + space::S02, space::S04),
+        egui::Sense::hover(),
+    );
     let y = rect.center().y;
-    let (x0, x1) = (rect.left() + 1.0, rect.right() - 1.0);
-    let color = if hidden { theme::TEXT_3 } else { color };
-    let stroke = egui::Stroke::new(if hidden { 1.2_f32 } else { 2.6_f32 }, color);
+    let (x0, x1) = (
+        rect.left() + space::S01 / 2.0,
+        rect.right() - space::S01 / 2.0,
+    );
+    let color = if hidden {
+        tokens::color::TEXT_HELPER
+    } else {
+        color
+    };
+    let stroke = egui::Stroke::new(
+        if hidden {
+            stroke::BORDER
+        } else {
+            stroke::FOCUS
+        },
+        color,
+    );
     if dashed {
         let n = 3;
         let seg = (x1 - x0) / (n as f32 * 2.0 - 1.0);

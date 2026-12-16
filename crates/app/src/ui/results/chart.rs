@@ -32,8 +32,10 @@ use crate::state::chart_math::{
 };
 use crate::state::ids::safe_filename;
 use crate::state::selection::Selection;
+use crate::ui::components as c;
 use crate::ui::icons::{self, Icon, icon_button_small, icon_text_button, relabel};
 use crate::ui::theme;
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CursorMove {
@@ -157,9 +159,12 @@ impl ChartState {
 }
 
 pub fn color32(hex: &str) -> Color32 {
-    let [r, g, b] = hex_rgb(hex);
-    Color32::from_rgb(r, g, b)
+    crate::ui::tokens::colormap::from_rgb(hex_rgb(hex))
 }
+
+/// The tallest the legend grows (about four rows of XS chips) before it
+/// scrolls.
+const LEGEND_MAX_HEIGHT: f32 = 4.0 * size::CONTROL_XS + 3.0 * space::S02;
 
 /// Line pieces of a series: contiguous finite runs (a NaN breaks the line);
 /// stairs hold each value until the next sample.
@@ -239,7 +244,11 @@ pub fn fit_button(ui: &mut Ui, st: &mut ChartState) {
 /// The plot options of the ⋯ menu: log scale, sample markers, grid, legend,
 /// show / hide all, line width and height.
 pub fn options_items(ui: &mut Ui, spec: Option<&ChartSpec>, st: &mut ChartState) {
-    ui.label(RichText::new("PLOT OPTIONS").small().color(theme::TEXT_3));
+    ui.label(theme::text(
+        &font::LABEL,
+        "Plot options",
+        color::TEXT_HELPER,
+    ));
     let log_ok = spec.is_some_and(|s| s.groups.iter().any(group_log_ok));
     let mut log_on = st.log_y && log_ok;
     let r = ui
@@ -296,11 +305,11 @@ pub fn export_items(
     out: &mut ChartOutcome,
 ) {
     let Some(s) = spec else { return };
-    ui.label(
-        RichText::new("EXPORT THIS VIEW")
-            .small()
-            .color(theme::TEXT_3),
-    );
+    ui.label(theme::text(
+        &font::LABEL,
+        "Export this view",
+        color::TEXT_HELPER,
+    ));
     let stem = format!("{}-{}", safe_filename(file_stem), safe_filename(&s.title));
     if icon_text_button(ui, Icon::Copy, "Copy CSV")
         .on_hover_text("The visible series to the clipboard")
@@ -355,11 +364,11 @@ pub fn legend(
     // the legend scrolls inside about four rows.
     egui::ScrollArea::vertical()
         .id_salt(("chart-legend", spec.title.as_str()))
-        .max_height(108.0)
+        .max_height(LEGEND_MAX_HEIGHT)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
+                ui.spacing_mut().item_spacing = egui::vec2(space::S02, space::S02);
                 // The tools lead the row, so they never move as chips come
                 // and go (an open ⋯ menu stays open).
                 leading(ui, st, out);
@@ -367,40 +376,45 @@ pub fn legend(
                     for s in &g.series {
                         let hidden = st.hidden.contains(&s.id);
                         let color = color32(&s.color);
-                        let font = egui::TextStyle::Small.resolve(ui.style());
-                        let text_color = if hidden { theme::TEXT_3 } else { theme::TEXT_1 };
-                        let galley = ui
-                            .painter()
-                            .layout_no_wrap(s.label.clone(), font, text_color);
-                        let pad = egui::vec2(6.0, 3.0);
-                        let swatch_w = 20.0;
-                        let size = egui::vec2(
-                            pad.x * 2.0 + swatch_w + 5.0 + galley.size().x,
-                            (galley.size().y + pad.y * 2.0).max(20.0),
+                        // A legend item: an XS ghost chip, swatch then
+                        // `LABEL` name; hover lights it, a hidden series is
+                        // struck through in the helper role.
+                        let text_color = if hidden {
+                            color::TEXT_HELPER
+                        } else {
+                            color::TEXT_SECONDARY
+                        };
+                        let galley = ui.painter().layout_no_wrap(
+                            s.label.clone(),
+                            font::LABEL.font_id(),
+                            text_color,
                         );
-                        let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+                        let pad = space::S02;
+                        let swatch_w = size::ICON + space::S02;
+                        let chip = egui::vec2(
+                            pad * 2.0 + swatch_w + space::S02 + galley.size().x,
+                            size::CONTROL_XS,
+                        );
+                        let (rect, r) = ui.allocate_exact_size(chip, Sense::click());
                         if r.hovered() {
                             st.hovered_series = Some(s.id.clone());
                         }
-                        let fill = if r.hovered() {
-                            theme::BG_3
-                        } else {
-                            theme::BG_2
-                        };
-                        ui.painter().rect(
-                            rect,
-                            10.0,
-                            fill,
-                            theme::stroke(1.0, theme::LINE_1),
-                            egui::StrokeKind::Inside,
-                        );
+                        if r.hovered() {
+                            ui.painter().rect_filled(
+                                rect,
+                                radius::CONTROL,
+                                color::BACKGROUND_HOVER,
+                            );
+                        }
                         let sw = egui::Rect::from_min_size(
-                            egui::pos2(rect.left() + pad.x, rect.center().y - 6.0),
-                            egui::vec2(swatch_w, 12.0),
+                            egui::pos2(rect.left() + pad, rect.center().y - space::S03 / 2.0),
+                            egui::vec2(swatch_w, space::S03),
                         );
                         swatch_at(ui, sw, color, s.dashed, hidden);
-                        let text_pos =
-                            egui::pos2(sw.right() + 5.0, rect.center().y - galley.size().y / 2.0);
+                        let text_pos = egui::pos2(
+                            sw.right() + space::S02,
+                            rect.center().y - galley.size().y / 2.0,
+                        );
                         ui.painter().galley(text_pos, galley.clone(), text_color);
                         if hidden {
                             let y = rect.center().y;
@@ -409,9 +423,10 @@ pub fn legend(
                                     egui::pos2(text_pos.x, y),
                                     egui::pos2(text_pos.x + galley.size().x, y),
                                 ],
-                                theme::stroke(1.0, theme::TEXT_3),
+                                stroke::border(color::TEXT_HELPER),
                             );
                         }
+                        c::focus_ring(ui, &r, rect, radius::CONTROL);
                         relabel(&r, egui::WidgetType::Checkbox, &s.label, Some(!hidden));
                         let r = r.on_hover_text(if hidden {
                             format!("{} (hidden): click to show", s.label)
@@ -426,14 +441,14 @@ pub fn legend(
                             }
                         }
                         if edit.preview == Some(s.id.as_str()) {
-                            let r = ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(Icon::Pin.with("Keep")).small(),
-                                    )
-                                    .small(),
-                                )
-                                .on_hover_text("Keep this series on the view");
+                            let r = c::button(
+                                ui,
+                                c::ButtonKind::Ghost,
+                                c::ControlSize::Xs,
+                                Some(Icon::Pin),
+                                "Keep",
+                            )
+                            .on_hover_text("Keep this series on the view");
                             relabel(
                                 &r,
                                 egui::WidgetType::Button,
@@ -456,14 +471,7 @@ pub fn legend(
                     }
                 }
                 if let Some(rule) = edit.rule {
-                    let r = ui.add(
-                        egui::Label::new(
-                            RichText::new(Icon::Info.with("Auto"))
-                                .small()
-                                .color(theme::TEXT_3),
-                        )
-                        .sense(Sense::hover()),
-                    );
+                    let r = c::tag(ui, c::TagKind::Gray, &Icon::Info.with("Auto"));
                     let label = rule.to_string();
                     r.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label)
@@ -480,8 +488,15 @@ pub fn legend(
 fn swatch_at(ui: &Ui, rect: egui::Rect, color: Color32, dashed: bool, hidden: bool) {
     let y = rect.center().y;
     let (x0, x1) = (rect.left(), rect.right());
-    let color = if hidden { theme::TEXT_3 } else { color };
-    let stroke = egui::Stroke::new(if hidden { 1.2_f32 } else { 2.6_f32 }, color);
+    let color = if hidden { color::TEXT_HELPER } else { color };
+    let stroke = egui::Stroke::new(
+        if hidden {
+            stroke::BORDER
+        } else {
+            stroke::FOCUS
+        },
+        color,
+    );
     if dashed {
         let seg = (x1 - x0) / 5.0;
         for i in 0..3 {

@@ -9,6 +9,7 @@ use crate::state::ids::safe_filename;
 use crate::state::result_tables::ResultTableData;
 use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 pub type SortState = Option<(usize, bool)>;
 
@@ -85,8 +86,17 @@ pub fn show(
                     for &ri in &order {
                         for (ci, cell) in table.rows[ri].iter().enumerate() {
                             let text = RichText::new(&cell.text).small();
-                            let r = if table.columns[ci].numeric {
-                                ui.label(text.monospace())
+                            // Numbers in Plex Sans too: its figures are
+                            // tabular, so a right-aligned column lines up
+                            // (the last column would take the rest of the
+                            // row, so it stays left-aligned).
+                            let last = ci + 1 == table.columns.len();
+                            let r = if table.columns[ci].numeric && !last {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| ui.label(text),
+                                )
+                                .inner
                             } else {
                                 ui.label(text)
                             };
@@ -98,5 +108,5 @@ pub fn show(
                     }
                 });
         });
-    ui.add_space(8.0);
+    ui.add_space(space::S03);
 }

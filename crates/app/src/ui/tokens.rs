@@ -11,13 +11,13 @@
 //! 11.63.0, `@carbon/layout` 11.64.0, `@carbon/type` 11.72.0 and the dark
 //! categorical palette of `@carbon/charts` 1.27.28.  OpenFLUME's own
 //! decisions: the accent ([`accent`], from the logo blue), the typeface
-//! (Atkinson Hyperlegible Next and Mono), softened corners ([`radius`]),
+//! (IBM Plex Sans and Mono, Carbon's own, with a 13 px body), softened
+//! corners ([`radius`]),
 //! editor density (two control heights, [`size`]) and the per-quantity
 //! colour maps ([`colormap`]).
 
 // The tokens are where colours, fonts and radii are constructed; the
-// `crates/app/clippy.toml` bans (opt-in with `--features design-lint`) apply
-// everywhere else.
+// `crates/app/clippy.toml` bans apply everywhere else.
 #![allow(clippy::disallowed_methods)]
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, RichText, Shadow, Stroke};
@@ -112,6 +112,9 @@ pub mod color {
 
     /// No paint (a ghost control at rest).
     pub const TRANSPARENT: Color32 = Color32::TRANSPARENT;
+    /// Not a colour: egui's marker for "paint this text in the colour the
+    /// painter is given" (a galley laid out once, drawn in a state's role).
+    pub const UNSET: Color32 = Color32::PLACEHOLDER;
 
     // ── surfaces ──
     pub const BACKGROUND: Color32 = GRAY_100;
@@ -228,6 +231,12 @@ pub mod color {
     pub const DIAGRAM_GRID_MAJOR: Color32 = GRAY_80;
     /// The 3D ground grid's major lines, a step brighter (it fades with depth).
     pub const DIAGRAM_GRID_MAJOR_3D: Color32 = GRAY_70;
+    /// The 3D view's axis triad and ground axes: X red, Y green, Z blue,
+    /// the CAD convention every 3D tool shares (Carbon red 50, green 40,
+    /// blue 50; their letters are [`TEXT_INVERSE`]).
+    pub const DIAGRAM_AXIS_X: Color32 = hex(0xfa4d56);
+    pub const DIAGRAM_AXIS_Y: Color32 = hex(0x42be65);
+    pub const DIAGRAM_AXIS_Z: Color32 = hex(0x4589ff);
     pub const NOTE_PAPER: Color32 = WARM_GRAY_90;
     pub const NOTE_LINE: Color32 = WARM_GRAY_80;
     pub const NOTE_EDGE: Color32 = WARM_GRAY_50;
@@ -238,11 +247,13 @@ pub mod color {
     }
 }
 
-/// Type styles: Carbon's productive set at its published sizes, in
-/// Atkinson Hyperlegible Next (proportional) and Mono.  Five sizes in all
-/// (12, 14, 16, 20 px), nothing below 12.  Atkinson's x-height is 0.496 em, so
-/// 14 px Atkinson sets about as large as the 13 px Inter / SF / Segoe UI of
-/// the IDEs the editor is calibrated against (see the spec).
+/// Type styles: Carbon's productive set in IBM Plex Sans and Plex Mono,
+/// Carbon's own typeface.  Four sizes in all (12, 13, 16, 20 px), nothing
+/// below 12.  OpenFLUME sets the 14 px Carbon styles (body, heading-01,
+/// code-02) at 13 px: Plex's x-height is 0.516 em, so 13 px Plex (6.7 px)
+/// sets as large as the 13 px Inter / SF / Segoe UI of the IDEs the editor is
+/// calibrated against (6.6–7.1 px), where 14 px (7.2 px) read a size too big
+/// beside the 12 px labels (see the spec).
 pub mod font {
     use super::{FontFamily, FontId, RichText};
 
@@ -290,7 +301,7 @@ pub mod font {
         }
 
         /// The height of one line of this style in egui (the font's own
-        /// ascent + descent: 1.3 em for Atkinson), which the control heights
+        /// ascent + descent: 1.3 em for Plex), which the control heights
         /// centre.
         pub fn row_height(&self) -> f32 {
             self.size * super::size::FONT_ROW_EM
@@ -314,11 +325,12 @@ pub mod font {
         carbon: "helper-text-01",
         ..LABEL
     };
-    /// Body and field text, buttons, menu items, list rows (`body-compact-01`).
+    /// Body and field text, buttons, menu items, list rows (`body-compact-01`,
+    /// at 13 px instead of Carbon's 14: the IDE calibration).
     pub const BODY: TypeStyle = TypeStyle {
         name: "body",
         carbon: "body-compact-01",
-        size: 14.0,
+        size: 13.0,
         line_height: 18.0,
         weight: Weight::Regular,
         mono: false,
@@ -352,19 +364,20 @@ pub mod font {
         mono: false,
         letter_spacing: 0.0,
     };
-    /// Numbers in columns, values, code (`code-02`).  Atkinson's proportional
-    /// digits are not tabular (its `tnum` feature needs OpenType shaping,
-    /// which egui does not do), so aligned numbers use the Mono face.
+    /// Code, formulas, the model text and identifiers (`code-02`, at 13 px
+    /// like [`BODY`]).  Not for numbers: Plex Sans's figures are already
+    /// tabular, and Plex Mono's zero is dotted, which reads as a symbol in an
+    /// engineering UI, so values and columns use the proportional styles.
     pub const MONO: TypeStyle = TypeStyle {
         name: "mono",
         carbon: "code-02",
-        size: 14.0,
+        size: 13.0,
         line_height: 20.0,
         weight: Weight::Regular,
         mono: true,
         letter_spacing: 0.0,
     };
-    /// Dense numbers and logs: the diary, axis ticks (`code-01`).
+    /// Dense code and logs: the convergence diary (`code-01`).
     pub const MONO_SMALL: TypeStyle = TypeStyle {
         name: "mono-small",
         carbon: "code-01",
@@ -374,6 +387,14 @@ pub mod font {
         mono: true,
         letter_spacing: 0.0,
     };
+
+    /// Text that is part of the drawing (a note's text on the canvas): it
+    /// scales with the zoom like the shapes around it, from `LABEL` at 100 %,
+    /// between two thirds of that and `HEADING_02`.  The one place text may be
+    /// under 12 px: a zoomed-out drawing, not UI.
+    pub fn diagram(zoom: f32) -> FontId {
+        FontId::proportional((LABEL.size * zoom).clamp(LABEL.size * 2.0 / 3.0, HEADING_02.size))
+    }
 
     /// The icon font at `px` (the icon font is part of the proportional
     /// family; see `ui::icons`).  Icons are [`super::size::ICON`]; the select
@@ -440,7 +461,7 @@ pub mod size {
     pub const ICON: f32 = 16.0;
     /// The box of a checkbox / radio and the select chevron's cell.
     pub const INDICATOR: f32 = 14.0;
-    /// Atkinson Hyperlegible's line box (ascent 984 + descent 316 per 1000 em).
+    /// IBM Plex's line box (hhea ascent 1025 + descent 275 per 1000 em).
     pub const FONT_ROW_EM: f32 = 1.3;
     /// The tallest a select's or menu's list grows before it scrolls.
     pub const MENU_MAX_HEIGHT: f32 = 320.0;
@@ -448,6 +469,9 @@ pub mod size {
     pub const FORM_MAX_WIDTH: f32 = 720.0;
     /// The label column of a property sheet / wide form.
     pub const FORM_LABEL_WIDTH: f32 = 192.0;
+    /// The label column of the inspector's property sheet (the spec's
+    /// 96–128 px: a dock of 240–560 px keeps room for its editors).
+    pub const INSPECTOR_LABEL_WIDTH: f32 = 128.0;
     /// Selects and text controls in a form.
     pub const FORM_CONTROL_WIDTH: f32 = 192.0;
     /// Number fields in a form.
@@ -508,24 +532,25 @@ pub mod colormap {
         Color32::from_rgb(c.0, c.1, c.2)
     }
 
+    /// A series colour the headless plot model chose (`#rrggbb` decoded:
+    /// a [`CATEGORICAL`] step, or the reference gray).
+    pub fn from_rgb([r, g, b]: [u8; 3]) -> Color32 {
+        Color32::from_rgb(r, g, b)
+    }
+
     /// Carbon charts' 14-colour dark-theme categorical palette, in its order
-    /// (`@carbon/charts` 1.27.28 `$dark-theme-colors` '14').
-    pub const CATEGORICAL: [(&str, Color32); 14] = [
-        ("purple-60", hex(0x8a3ffc)),
-        ("cyan-40", hex(0x33b1ff)),
-        ("teal-60", hex(0x007d79)),
-        ("magenta-40", hex(0xff7eb6)),
-        ("red-50", hex(0xfa4d56)),
-        ("red-10", hex(0xfff1f1)),
-        ("green-30", hex(0x6fdc8c)),
-        ("blue-50", hex(0x4589ff)),
-        ("magenta-60", hex(0xd02670)),
-        ("yellow-40", hex(0xd2a106)),
-        ("teal-40", hex(0x08bdba)),
-        ("cyan-20", hex(0xbae6ff)),
-        ("orange-60", hex(0xba4e00)),
-        ("purple-30", hex(0xd4bbff)),
-    ];
+    /// (`@carbon/charts` 1.27.28 `$dark-theme-colors` '14'; the table is
+    /// `state::colormap::CATEGORICAL`, which the headless plot model uses).
+    pub const CATEGORICAL: [(&str, Color32); 14] = {
+        let src = crate::state::colormap::CATEGORICAL;
+        let mut out = [("", Color32::TRANSPARENT); 14];
+        let mut i = 0;
+        while i < 14 {
+            out[i] = (src[i].0, hex(src[i].1));
+            i += 1;
+        }
+        out
+    };
 
     /// Series `i`'s colour (wraps after 14).
     pub fn series(i: usize) -> Color32 {

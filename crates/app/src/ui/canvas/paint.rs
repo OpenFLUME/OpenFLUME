@@ -1,6 +1,6 @@
 //! Painting of a [`Scene`] onto the canvas.
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
+use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
 use super::glyphs::{draw_branch, draw_conductor, draw_node};
 use super::scene::{EdgeKind, Scene, SceneEdge};
@@ -13,6 +13,7 @@ use crate::state::ground_grid::{GridLineKind, GridPiece, canvas_grid_spacing};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::zoom_tiers::{ZoomTier, shows_node_name, zoom_tier};
 use crate::ui::theme;
+use crate::ui::tokens::{color, font};
 
 /// What the pointer is over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +64,7 @@ impl PaintCtx<'_> {
     fn tint(&self, entity: ChannelEntity, id: &str) -> Option<Color32> {
         let c = self.colors?;
         let rgb = color_for_value(c.value_of(entity, id), c.domain, c.ramp());
-        Some(Color32::from_rgb(rgb.0, rgb.1, rgb.2))
+        Some(crate::ui::tokens::colormap::rgb(rgb))
     }
     fn readout(&self, entity: ChannelEntity, id: &str) -> Option<&str> {
         self.readouts?.get(entity, id)
@@ -116,7 +117,6 @@ struct LabelCand {
     /// A second spot for a boundary's, ambient's or storage node's name
     /// whose first one a forced label took: above the node.
     alt: Option<(Pos2, Align2)>,
-    size: f32,
     color: Color32,
     opacity: f32,
 }
@@ -289,9 +289,9 @@ fn place_labels(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
         if text.is_empty() {
             continue;
         }
-        let galley =
-            c.painter
-                .layout_no_wrap(text.into_owned(), FontId::proportional(l.size), l.color);
+        let galley = c
+            .painter
+            .layout_no_wrap(text.into_owned(), font::LABEL.font_id(), l.color);
         let size = galley.size();
         let blockers = |rect: Rect| {
             let probe = rect.expand2(vec2(LABEL_GAP / 2.0, 0.0));
@@ -403,7 +403,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                     pos: Pos2,
                     align: Align2,
                     alt: Option<(Pos2, Align2)>,
-                    size: f32,
                     color: Color32,
                     opacity: f32| {
         let (kind, i) = match owner {
@@ -420,7 +419,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
             pos,
             align,
             alt,
-            size,
             color,
             opacity,
         });
@@ -452,8 +450,8 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 r.center() - vec2(0.0, 7.0),
                 Align2::CENTER_CENTER,
                 &g.label,
-                FontId::proportional(13.0),
-                theme::TEXT_1,
+                font::BODY.font_id(),
+                color::TEXT_PRIMARY,
             );
             painter.text(
                 r.center() + vec2(0.0, 9.0),
@@ -463,8 +461,8 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                     g.members,
                     if g.members == 1 { "" } else { "s" }
                 ),
-                FontId::proportional(10.0),
-                theme::TEXT_3,
+                font::LABEL.font_id(),
+                color::TEXT_HELPER,
             );
         }
     }
@@ -508,7 +506,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         at,
                         align,
                         None,
-                        10.5,
                         color,
                         opacity,
                     );
@@ -521,7 +518,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         at,
                         align,
                         None,
-                        10.0,
                         theme::TEXT_3,
                         opacity,
                     );
@@ -545,7 +541,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         at,
                         align,
                         None,
-                        10.0,
                         theme::TEXT_3,
                         opacity,
                     );
@@ -558,7 +553,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                         at,
                         align,
                         None,
-                        10.0,
                         theme::TEXT_3,
                         opacity,
                     );
@@ -644,7 +638,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 below,
                 Align2::CENTER_TOP,
                 n.pinned.then_some((above, Align2::CENTER_BOTTOM)),
-                11.0,
                 if selected {
                     theme::SELECT
                 } else {
@@ -661,7 +654,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                     below + vec2(0.0, 13.0),
                     Align2::CENTER_TOP,
                     None,
-                    11.0,
                     theme::TEXT_3,
                     opacity,
                 );
@@ -694,7 +686,6 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
                 ctr - vec2(0.0, size * zoom / 2.0 + 3.0),
                 Align2::CENTER_BOTTOM,
             )),
-            11.0,
             theme::NODE_GHOST,
             1.0,
         );
@@ -735,7 +726,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch) {
         };
         let galley = painter.layout(
             text.to_string(),
-            FontId::proportional((11.0 * zoom).clamp(8.0, 16.0)),
+            font::diagram(zoom),
             color,
             (r.width() - 14.0).max(10.0),
         );

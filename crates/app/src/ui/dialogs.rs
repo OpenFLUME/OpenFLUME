@@ -9,8 +9,10 @@ use crate::state::repeat_selection::*;
 use crate::state::selection::Selection;
 use crate::state::store::Store;
 use crate::state::validation::match_selection_from_error;
-use crate::ui::icons::{Icon, icon_text_button, icon_text_button_with};
+use crate::ui::components::ButtonKind;
+use crate::ui::icons::{Icon, icon_text_button, icon_text_button_kind};
 use crate::ui::theme;
+use crate::ui::tokens::space;
 
 /// What a confirmed action does (also what New / Load / Example ask first).
 #[derive(Debug, Clone, PartialEq)]
@@ -51,15 +53,14 @@ pub fn confirm(ctx: &egui::Context, c: &Confirm) -> Option<bool> {
         .show(ctx, |ui| {
             ui.set_width(380.0);
             ui.heading(&c.title);
-            ui.add_space(6.0);
+            ui.add_space(space::S03);
             ui.label(&c.message);
-            ui.add_space(10.0);
+            ui.add_space(space::S04);
             ui.horizontal(|ui| {
                 if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                     result = Some(false);
                 }
-                if icon_text_button_with(ui, Icon::Check, &c.accept, Some(theme::ACCENT), None)
-                    .clicked()
+                if icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, &c.accept).clicked()
                     || ui.input(|i| i.key_pressed(Key::Enter))
                 {
                     result = Some(true);
@@ -93,7 +94,7 @@ pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome
             ui.set_width(460.0);
             ui.heading("New model");
             ui.label(RichText::new("Starting point").small().color(theme::TEXT_3));
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             if ui
                 .selectable_label(st.choice.is_none(), RichText::new("Blank network").strong())
                 .clicked()
@@ -105,7 +106,7 @@ pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome
                     .small()
                     .color(theme::TEXT_3),
             );
-            ui.add_space(4.0);
+            ui.add_space(space::S02);
             for t in &templates {
                 let selected = st.choice.as_deref() == Some(t.id.as_str());
                 if ui
@@ -124,16 +125,14 @@ pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome
                         );
                     }
                 }
-                ui.add_space(2.0);
+                ui.add_space(space::S01);
             }
-            ui.add_space(8.0);
+            ui.add_space(space::S03);
             ui.horizontal(|ui| {
                 if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                     out = NewModelOutcome::Cancel;
                 }
-                if icon_text_button_with(ui, Icon::Check, "Create", Some(theme::ACCENT), None)
-                    .clicked()
-                {
+                if icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, "Create").clicked() {
                     out = NewModelOutcome::Accept(match &st.choice {
                         None => PendingAction::NewBlank,
                         Some(id) => PendingAction::NewTemplate(id.clone()),
@@ -223,7 +222,7 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
         if let Some(e) = &st.submit_error {
             ui.label(RichText::new(e).color(theme::DANGER));
         }
-        ui.add_space(8.0);
+        ui.add_space(space::S03);
         ui.horizontal(|ui| {
             if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                 keep = false;
@@ -235,7 +234,7 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
                 Ok(args) => format!("Repeat ×{}", args.count),
                 Err(_) => "Repeat".to_string(),
             };
-            let go = ui.add_enabled_ui(enabled, |ui| icon_text_button_with(ui, Icon::Stack, &go_label, Some(theme::ACCENT), None)).inner.clicked();
+            let go = ui.add_enabled_ui(enabled, |ui| icon_text_button_kind(ui, ButtonKind::Primary, Icon::Stack, &go_label)).inner.clicked();
             let enter = enabled && ui.input(|i| i.key_pressed(Key::Enter));
             if (go || enter)
                 && let Ok(args) = &parsed
@@ -291,12 +290,12 @@ pub fn split(ctx: &egui::Context, store: &mut Store, st: &mut SplitDialogState) 
         for w in split_uncloned_warnings(store.config(), &st.branch) {
             ui.label(RichText::new(w).small().color(theme::WARN));
         }
-        ui.add_space(8.0);
+        ui.add_space(space::S03);
         ui.horizontal(|ui| {
             if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
                 keep = false;
             }
-            let go = ui.add_enabled_ui(parsed.is_ok(), |ui| icon_text_button_with(ui, Icon::Check, "Split", Some(theme::ACCENT), None)).inner.clicked();
+            let go = ui.add_enabled_ui(parsed.is_ok(), |ui| icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, "Split")).inner.clicked();
             let enter = parsed.is_ok() && ui.input(|i| i.key_pressed(Key::Enter));
             if (go || enter)
                 && let Ok(a) = &parsed
@@ -337,7 +336,7 @@ pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool
                         }
                     }
                 });
-            ui.add_space(6.0);
+            ui.add_space(space::S03);
             if icon_text_button(ui, Icon::Close, "Close").clicked() {
                 close = true;
             }
@@ -365,16 +364,16 @@ pub fn about(ctx: &egui::Context) -> bool {
                 RichText::new("Thermal-fluid network solver: steady and transient.")
                     .color(theme::TEXT_2),
             );
-            ui.add_space(6.0);
+            ui.add_space(space::S03);
             for line in ABOUT_CREDITS {
                 ui.label(*line);
             }
-            ui.add_space(6.0);
+            ui.add_space(space::S03);
             ui.hyperlink_to(
                 "Source and licences",
                 "https://github.com/OpenFLUME/OpenFLUME",
             );
-            ui.add_space(6.0);
+            ui.add_space(space::S03);
             if icon_text_button(ui, Icon::Close, "Close").clicked() {
                 close = true;
             }

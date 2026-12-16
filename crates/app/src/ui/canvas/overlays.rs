@@ -21,11 +21,13 @@ use crate::state::parts::{PartKind, filter_type_choices, type_choices};
 use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_selection};
 use crate::state::selection::Selection;
 use crate::state::store::{CanvasView, Placement, Store};
+use crate::ui::components::{self as c, ButtonKind};
 use crate::ui::icons::{
     Icon, eye_toggle, icon_button, icon_button_small, icon_menu, icon_text_button,
-    icon_text_button_with, icon_toggle, relabel,
+    icon_text_button_kind, icon_toggle, relabel,
 };
 use crate::ui::theme;
+use crate::ui::tokens::{color, font, size, space, stroke};
 
 /// Things the canvas asks the app shell to open or do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -515,14 +517,7 @@ fn type_chip(
         .constrain_to(rect)
         .show(ui.ctx(), |ui| {
             ui.set_opacity(alpha);
-            let text = format!("{current_label}  {}", Icon::CaretDown.glyph());
-            let r = ui.add(
-                egui::Button::new(RichText::new(text).size(12.0))
-                    .corner_radius(10.0)
-                    .fill(theme::BG_2)
-                    .stroke(theme::stroke(1.0, theme::LINE_2))
-                    .selected(chip.open),
-            );
+            let r = ui.add(c::select_button(&current_label).selected(chip.open));
             relabel(
                 &r,
                 WidgetType::Button,
@@ -682,7 +677,7 @@ fn context_menu(
                     store.duplicate_selection();
                     close = true;
                 }
-                if icon_text_button_with(ui, Icon::Delete, "Delete", None, Some(theme::DANGER))
+                if icon_text_button_kind(ui, ButtonKind::DangerGhost, Icon::Delete, "Delete")
                     .on_hover_text("Delete / Backspace")
                     .clicked()
                 {
@@ -759,13 +754,13 @@ pub fn finish_placing(
             Order::Tooltip,
             Id::new("part-drag-ghost"),
         ));
-        painter.circle_stroke(p, 12.0, theme::stroke(1.5, theme::SELECT));
+        painter.circle_stroke(p, space::S04, stroke::focus(color::SELECTION));
         painter.text(
-            p + vec2(16.0, 0.0),
+            p + vec2(space::S05, 0.0),
             Align2::LEFT_CENTER,
             &label,
-            egui::FontId::proportional(11.0),
-            theme::TEXT_1,
+            font::LABEL.font_id(),
+            color::TEXT_PRIMARY,
         );
     }
     if down {
@@ -847,161 +842,175 @@ fn view_cluster(
         .fixed_pos(rect.left_bottom() + vec2(8.0, -8.0))
         .constrain_to(rect)
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(3.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let physical = store.view.canvas_view == CanvasView::Physical;
-                    let zoom_by = |st: &mut CanvasState, f: f32| {
-                        let v = st.view_for(group_tab);
-                        v.zoom_about(rect.min, rect.center(), f);
-                    };
-                    // A narrow canvas keeps Fit and drops the step buttons
-                    // (pinch and Ctrl/Cmd + scroll still zoom).
-                    if rect.width() >= 340.0 {
-                        if icon_button(ui, Icon::ZoomOut, "Zoom out (Ctrl/Cmd + scroll, or pinch)")
+            Frame::popup(ui.style())
+                .inner_margin(space::m(space::S02))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = space::S01;
+                        let physical = store.view.canvas_view == CanvasView::Physical;
+                        let zoom_by = |st: &mut CanvasState, f: f32| {
+                            let v = st.view_for(group_tab);
+                            v.zoom_about(rect.min, rect.center(), f);
+                        };
+                        // A narrow canvas keeps Fit and drops the step buttons
+                        // (pinch and Ctrl/Cmd + scroll still zoom).
+                        if rect.width() >= 340.0 {
+                            if icon_button(
+                                ui,
+                                Icon::ZoomOut,
+                                "Zoom out (Ctrl/Cmd + scroll, or pinch)",
+                            )
                             .clicked()
-                        {
-                            zoom_by(st, 1.0 / 1.25);
-                        }
-                        let pct = (st.view_for(group_tab).zoom * 100.0).round() as i32;
-                        ui.label(
-                            RichText::new(format!("{pct}%"))
-                                .small()
-                                .color(theme::TEXT_2),
-                        );
-                        if icon_button(ui, Icon::ZoomIn, "Zoom in (Ctrl/Cmd + scroll, or pinch)")
-                            .clicked()
-                        {
-                            zoom_by(st, 1.25);
-                        }
-                    }
-                    if icon_button(ui, Icon::Fit, "Fit to view (F)").clicked() {
-                        st.refit = true;
-                    }
-                    ui.separator();
-                    if icon_toggle(
-                        ui,
-                        Icon::Cube,
-                        physical,
-                        "3D view: project the model onto its physical positions (metres)",
-                    )
-                    .clicked()
-                    {
-                        store.set_canvas_view(if physical {
-                            CanvasView::Schematic
-                        } else {
-                            CanvasView::Physical
-                        });
-                        st.refit = true;
-                    }
-                    let labels = store.prefs.show_labels;
-                    let mut b =
-                        egui::Button::new(RichText::new("Aa").size(12.5).color(if labels {
-                            theme::TEXT_1
-                        } else {
-                            theme::TEXT_3
-                        }))
-                        .min_size(vec2(24.0, 24.0))
-                        .frame_when_inactive(labels);
-                    if labels {
-                        b = b
-                            .fill(theme::with_alpha(theme::ACCENT, 110))
-                            .stroke(theme::stroke(1.0, theme::LINE_FOCUS));
-                    }
-                    let r = ui.add(b);
-                    relabel(&r, WidgetType::Button, "Labels", Some(labels));
-                    if r.on_hover_text(
-                        "Labels: names and readouts on the canvas (a pure P&ID when off)",
-                    )
-                    .clicked()
-                    {
-                        store.set_show_labels(!labels);
-                    }
-                    let grid = store.prefs.show_grid;
-                    if icon_toggle(
-                        ui,
-                        Icon::Grid,
-                        grid,
-                        if grid {
-                            "Grid: hide the canvas grid (G)"
-                        } else {
-                            "Grid: show the canvas grid (G)"
-                        },
-                    )
-                    .clicked()
-                    {
-                        store.set_show_grid(!grid);
-                    }
-                    // A show / hide list: toggling an eye keeps it open; a click outside
-                    // or Escape closes it (§2.1).
-                    icon_menu(
-                        ui,
-                        Icon::Sliders,
-                        "View options: which elements and ties are shown",
-                        true,
-                        |ui| {
-                            let mut v = store.prefs.canvas_visibility;
-                            let eye = |ui: &mut Ui, shown: &mut bool, label: &str| {
-                                if eye_toggle(ui, *shown, label).clicked() {
-                                    *shown = !*shown;
-                                }
-                            };
-                            ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
-                            eye(ui, &mut v.fluid_nodes, "Fluid nodes");
-                            eye(ui, &mut v.thermal_nodes, "Thermal nodes");
-                            ui.label(RichText::new("Connections").small().color(theme::TEXT_3));
-                            eye(ui, &mut v.fluid_branches, "Fluid branches");
-                            eye(ui, &mut v.conduction, "Conduction ties");
-                            eye(ui, &mut v.convection, "Convection ties");
-                            eye(ui, &mut v.radiation, "Radiation ties");
-                            if !v.all_shown()
-                                && icon_text_button(ui, Icon::Refresh, "Reset").clicked()
                             {
-                                v = Default::default();
+                                zoom_by(st, 1.0 / 1.25);
                             }
-                            if v != store.prefs.canvas_visibility {
-                                store.set_canvas_visibility(v);
-                            }
-                        },
-                    );
-                    let map = store.prefs.global_map_open;
-                    if icon_toggle(
-                        ui,
-                        Icon::Map,
-                        map,
-                        "Global map: an overview of the whole network",
-                    )
-                    .clicked()
-                    {
-                        store.set_global_map_open(!map);
-                    }
-                    icon_menu(ui, Icon::More, "More canvas tools", false, |ui| {
-                        if icon_text_button(ui, Icon::Text, "Text view")
-                            .on_hover_text("The .fn source of the model")
+                            let pct = (st.view_for(group_tab).zoom * 100.0).round() as i32;
+                            ui.label(
+                                RichText::new(format!("{pct}%"))
+                                    .small()
+                                    .color(theme::TEXT_2),
+                            );
+                            if icon_button(
+                                ui,
+                                Icon::ZoomIn,
+                                "Zoom in (Ctrl/Cmd + scroll, or pinch)",
+                            )
                             .clicked()
-                        {
-                            requests.push(CanvasRequest::TextView);
-                            ui.close();
+                            {
+                                zoom_by(st, 1.25);
+                            }
                         }
-                        if icon_text_button(ui, Icon::Table, "Table view")
-                            .on_hover_text("Every element in sortable tables")
-                            .clicked()
-                        {
-                            requests.push(CanvasRequest::TableView);
-                            ui.close();
+                        if icon_button(ui, Icon::Fit, "Fit to view (F)").clicked() {
+                            st.refit = true;
                         }
                         ui.separator();
-                        if icon_text_button(ui, Icon::Add, "New component…").clicked() {
-                            requests.push(CanvasRequest::NewComponent(None));
-                            ui.close();
+                        if icon_toggle(
+                            ui,
+                            Icon::Cube,
+                            physical,
+                            "3D view: project the model onto its physical positions (metres)",
+                        )
+                        .clicked()
+                        {
+                            store.set_canvas_view(if physical {
+                                CanvasView::Schematic
+                            } else {
+                                CanvasView::Physical
+                            });
+                            st.refit = true;
                         }
-                        if icon_text_button(ui, Icon::Package, "Component library…").clicked() {
-                            requests.push(CanvasRequest::LibraryWindow);
-                            ui.close();
+                        let labels = store.prefs.show_labels;
+                        let mut b = egui::Button::new(theme::text(
+                            &font::BODY,
+                            "Aa",
+                            if labels {
+                                color::TEXT_ON_HIGHLIGHT
+                            } else {
+                                color::ICON_SECONDARY
+                            },
+                        ))
+                        .min_size(vec2(size::CONTROL_XS, size::CONTROL_XS))
+                        .frame_when_inactive(labels);
+                        if labels {
+                            b = b
+                                .fill(theme::with_alpha(theme::ACCENT, 110))
+                                .stroke(theme::stroke(1.0, theme::LINE_FOCUS));
                         }
+                        let r = ui.add(b);
+                        relabel(&r, WidgetType::Button, "Labels", Some(labels));
+                        if r.on_hover_text(
+                            "Labels: names and readouts on the canvas (a pure P&ID when off)",
+                        )
+                        .clicked()
+                        {
+                            store.set_show_labels(!labels);
+                        }
+                        let grid = store.prefs.show_grid;
+                        if icon_toggle(
+                            ui,
+                            Icon::Grid,
+                            grid,
+                            if grid {
+                                "Grid: hide the canvas grid (G)"
+                            } else {
+                                "Grid: show the canvas grid (G)"
+                            },
+                        )
+                        .clicked()
+                        {
+                            store.set_show_grid(!grid);
+                        }
+                        // A show / hide list: toggling an eye keeps it open; a click outside
+                        // or Escape closes it (§2.1).
+                        icon_menu(
+                            ui,
+                            Icon::Sliders,
+                            "View options: which elements and ties are shown",
+                            true,
+                            |ui| {
+                                let mut v = store.prefs.canvas_visibility;
+                                let eye = |ui: &mut Ui, shown: &mut bool, label: &str| {
+                                    if eye_toggle(ui, *shown, label).clicked() {
+                                        *shown = !*shown;
+                                    }
+                                };
+                                ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
+                                eye(ui, &mut v.fluid_nodes, "Fluid nodes");
+                                eye(ui, &mut v.thermal_nodes, "Thermal nodes");
+                                ui.label(RichText::new("Connections").small().color(theme::TEXT_3));
+                                eye(ui, &mut v.fluid_branches, "Fluid branches");
+                                eye(ui, &mut v.conduction, "Conduction ties");
+                                eye(ui, &mut v.convection, "Convection ties");
+                                eye(ui, &mut v.radiation, "Radiation ties");
+                                if !v.all_shown()
+                                    && icon_text_button(ui, Icon::Refresh, "Reset").clicked()
+                                {
+                                    v = Default::default();
+                                }
+                                if v != store.prefs.canvas_visibility {
+                                    store.set_canvas_visibility(v);
+                                }
+                            },
+                        );
+                        let map = store.prefs.global_map_open;
+                        if icon_toggle(
+                            ui,
+                            Icon::Map,
+                            map,
+                            "Global map: an overview of the whole network",
+                        )
+                        .clicked()
+                        {
+                            store.set_global_map_open(!map);
+                        }
+                        icon_menu(ui, Icon::More, "More canvas tools", false, |ui| {
+                            if icon_text_button(ui, Icon::Text, "Text view")
+                                .on_hover_text("The .fn source of the model")
+                                .clicked()
+                            {
+                                requests.push(CanvasRequest::TextView);
+                                ui.close();
+                            }
+                            if icon_text_button(ui, Icon::Table, "Table view")
+                                .on_hover_text("Every element in sortable tables")
+                                .clicked()
+                            {
+                                requests.push(CanvasRequest::TableView);
+                                ui.close();
+                            }
+                            ui.separator();
+                            if icon_text_button(ui, Icon::Add, "New component…").clicked() {
+                                requests.push(CanvasRequest::NewComponent(None));
+                                ui.close();
+                            }
+                            if icon_text_button(ui, Icon::Package, "Component library…").clicked()
+                            {
+                                requests.push(CanvasRequest::LibraryWindow);
+                                ui.close();
+                            }
+                        });
                     });
                 });
-            });
         });
     st.cluster_rect = resp.response.rect;
 }
@@ -1207,57 +1216,58 @@ fn selection_menu(
         .fixed_pos(anchor)
         .constrain_to(rect)
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(2.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    // One connection: its type leads the bar.  The list is the
-                    // type chip's (short list first, then all), so the chip
-                    // opens over the run; while a chip already shows for this
-                    // connection it is the control and the bar leaves it out.
-                    if let Some((id, conductor)) = single_edge
-                        && !chip_shown
-                        && let Some(label) = edge_type_label(store, &id, conductor)
-                    {
-                        let r = ui.add(
-                            egui::Button::new(
-                                RichText::new(format!("{label}  {}", Icon::CaretDown.glyph()))
-                                    .size(12.0),
-                            )
-                            .frame_when_inactive(false),
-                        );
-                        relabel(
-                            &r,
-                            WidgetType::Button,
-                            &format!("Change type: {label}"),
-                            None,
-                        );
-                        if r.on_hover_text("Change type (keeps its endpoints)")
-                            .clicked()
+            Frame::popup(ui.style())
+                .inner_margin(space::m(space::S02))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = space::S01;
+                        // One connection: its type leads the bar.  The list is the
+                        // type chip's (short list first, then all), so the chip
+                        // opens over the run; while a chip already shows for this
+                        // connection it is the control and the bar leaves it out.
+                        if let Some((id, conductor)) = single_edge
+                            && !chip_shown
+                            && let Some(label) = edge_type_label(store, &id, conductor)
                         {
-                            st.type_chip = Some(TypeChip::new(&id, conductor, true));
+                            let r = ui.add(
+                                egui::Button::new(
+                                    font::BODY
+                                        .rich(format!("{label}  {}", Icon::CaretDown.glyph())),
+                                )
+                                .frame_when_inactive(false),
+                            );
+                            relabel(
+                                &r,
+                                WidgetType::Button,
+                                &format!("Change type: {label}"),
+                                None,
+                            );
+                            if r.on_hover_text("Change type (keeps its endpoints)")
+                                .clicked()
+                            {
+                                st.type_chip = Some(TypeChip::new(&id, conductor, true));
+                            }
+                            ui.separator();
                         }
-                        ui.separator();
-                    }
-                    if icon_button(ui, Icon::Duplicate, "Duplicate (Ctrl/Cmd+D)").clicked() {
-                        store.duplicate_selection();
-                    }
-                    if crate::ui::icons::icon_button_colored(
-                        ui,
-                        Icon::Delete,
-                        "Delete (Delete / Backspace)",
-                        Some(theme::DANGER),
-                    )
-                    .clicked()
-                    {
-                        store.delete_selection();
-                    }
-                    icon_menu(ui, Icon::More, "More selection actions", false, |ui| {
-                        if structural_actions(ui, store, group_tab, requests) {
-                            ui.close();
+                        if icon_button(ui, Icon::Duplicate, "Duplicate (Ctrl/Cmd+D)").clicked() {
+                            store.duplicate_selection();
                         }
+                        if crate::ui::icons::icon_button_danger(
+                            ui,
+                            Icon::Delete,
+                            "Delete (Delete / Backspace)",
+                        )
+                        .clicked()
+                        {
+                            store.delete_selection();
+                        }
+                        icon_menu(ui, Icon::More, "More selection actions", false, |ui| {
+                            if structural_actions(ui, store, group_tab, requests) {
+                                ui.close();
+                            }
+                        });
                     });
                 });
-            });
         });
 }
 
@@ -1332,9 +1342,22 @@ fn minimap(
         .pivot(Align2::RIGHT_BOTTOM)
         .fixed_pos(rect.max - vec2(8.0, 8.0))
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(4.0).show(ui, |ui| {
+            Frame::popup(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("GLOBAL MAP").size(9.5).color(theme::TEXT_3));
+                    // Painted, not a label: the view cluster's toggle is
+                    // the control called "Global map".
+                    let g = ui.painter().layout_no_wrap(
+                        "Global map".to_owned(),
+                        font::HEADING_01.font_id(),
+                        color::TEXT_PRIMARY,
+                    );
+                    let (r, _) =
+                        ui.allocate_exact_size(vec2(g.size().x, size::CONTROL_XS), Sense::hover());
+                    ui.painter().galley(
+                        egui::pos2(r.left(), r.center().y - g.size().y / 2.0),
+                        g,
+                        color::TEXT_PRIMARY,
+                    );
                     if ui
                         .add(
                             egui::Button::new(
@@ -1502,11 +1525,11 @@ pub fn note_editor(
                     } else if resp.lost_focus() {
                         finish = Some(true);
                     }
-                    ui.label(
-                        RichText::new("Ctrl/Cmd+Enter commits · Esc discards")
-                            .size(9.5)
-                            .color(theme::TEXT_3),
-                    );
+                    ui.label(theme::text(
+                        &font::LABEL,
+                        "Ctrl/Cmd+Enter commits · Esc discards",
+                        color::TEXT_HELPER,
+                    ));
                 });
         });
     ui.data_mut(|d| d.insert_temp(buf_id, text.clone()));
@@ -1529,16 +1552,20 @@ pub fn extend_hint(ui: &mut Ui, store: &Store, scene: &Scene, at: Pos2) {
     };
     Area::new(Id::new("canvas-extend-hint"))
         .order(Order::Tooltip)
-        .fixed_pos(at + vec2(18.0, 14.0))
+        .fixed_pos(at + vec2(space::S05, space::S04))
         .interactable(false)
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).show(ui, |ui| {
-                ui.label(RichText::new(format!("Release: add {what} + node")).size(12.0));
-                ui.label(
-                    RichText::new("drop on a node to join · Esc cancels")
-                        .size(10.5)
-                        .color(theme::TEXT_3),
-                );
+                ui.label(theme::text(
+                    &font::BODY,
+                    format!("Release: add {what} + node"),
+                    color::TEXT_PRIMARY,
+                ));
+                ui.label(theme::text(
+                    &font::LABEL,
+                    "drop on a node to join · Esc cancels",
+                    color::TEXT_HELPER,
+                ));
             });
         });
 }

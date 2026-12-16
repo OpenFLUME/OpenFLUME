@@ -5,12 +5,9 @@
 # clippy settings in sync with this file.
 
 # Design tokens (docs/dev/design-system.md): colours, type sizes and radii
-# are defined in src/ui/tokens.rs only (it carries the one `allow`).
-# OPT-IN until the screens are migrated: src/lib.rs allows the lint unless
-# the `design-lint` feature is on, so the migration branch runs
-#   cargo clippy -p openflume-app --all-targets --features design-lint -- -D warnings
-# and switches the feature on by default once it is clean.  The numeric
-# spacing literals clippy cannot see are covered by tests/design_lint.rs.
+# are defined in src/ui/tokens.rs only (it carries the one `allow`).  On for
+# the whole crate, no allow-list.  The numeric spacing literals clippy
+# cannot see are covered by tests/design_lint.rs.
 disallowed-methods = [
   { path = "egui::Color32::from_rgb", reason = "name a role: ui::tokens::color::*" },
   { path = "egui::Color32::from_rgb_additive", reason = "name a role: ui::tokens::color::*" },

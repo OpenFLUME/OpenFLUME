@@ -4,7 +4,7 @@
 //! Commit rules (all fields): Enter or leaving the field commits, Escape
 //! reverts, nothing is written while typing, so one gesture is one undo step.
 
-use egui::{Align, Color32, Id, Key, Layout, RichText, TextEdit, Ui};
+use egui::{Align, Color32, Id, Key, Layout, TextEdit, Ui};
 use openflume_core::schema::Param;
 use openflume_core::usercode::formula_tokens::{FormulaSegment, segment_formula};
 
@@ -26,36 +26,38 @@ use crate::state::schedule_parse::{
     first_monotonic_violation, has_duplicate_x, parse_schedule_text,
 };
 use crate::state::units::{QuantityKind, convert_from_si, convert_to_si, format_number};
+use crate::ui::components::{self as c, ButtonKind, ControlSize};
 use crate::ui::ctx::FieldCtx;
 use crate::ui::icons::{Icon, icon_button_small, icon_text_button};
 use crate::ui::theme;
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
-/// A labelled row: a small caption above the control (the inspector's grammar).
+/// One property row (the inspector's grammar, `components::property_row`):
+/// the label in the inspector's label column, the control beside it.
 pub fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        ui.label(RichText::new(label).small().color(theme::TEXT_2));
-        add(ui);
-    });
-    ui.add_space(2.0);
+    // A narrow dock gives its editors at least half the row.
+    let lw = size::INSPECTOR_LABEL_WIDTH.min(ui.available_width() * 0.5);
+    c::property_row(ui, label, lw, add);
 }
 
 pub fn hint(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).small().color(theme::TEXT_3));
+    ui.label(theme::text(&font::HELPER, text, color::TEXT_HELPER));
 }
 
 pub fn error_line(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).small().color(theme::DANGER));
+    ui.label(theme::text(&font::HELPER, text, color::TEXT_ERROR));
 }
 
+/// A section of the inspector: `HEADING_01` in sentence case with a
+/// hairline above (`components::section_header`).
 pub fn section(ui: &mut Ui, title: &str) {
-    ui.add_space(4.0);
-    ui.label(
-        RichText::new(title.to_uppercase())
-            .size(10.0)
-            .color(theme::TEXT_3),
-    );
-    ui.separator();
+    c::section_header(ui, title);
+}
+
+/// The width of a field in a property row: the rest of the row after
+/// `reserve` px of trailing controls, never under a usable minimum.
+fn field_width(ui: &Ui, reserve: f32) -> f32 {
+    (ui.available_width() - reserve).max(space::S09 + space::S05)
 }
 
 /// A text field that commits on Enter / focus loss and reverts on Escape.
@@ -75,12 +77,44 @@ pub fn text_commit(
         buf = model.to_string();
     }
     let escape = ui.input(|i| i.key_pressed(Key::Escape));
-    let resp = ui.add(
-        TextEdit::singleline(&mut buf)
-            .id(id)
-            .desired_width(width)
-            .hint_text(hint_text),
-    );
+    let resp = c::Field::bare()
+        .id(id)
+        .width(width)
+        .placeholder(hint_text)
+        .show(ui, &mut buf);
+    let mut out = None;
+    if resp.has_focus() && escape {
+        buf = model.to_string();
+        resp.surrender_focus();
+    } else if resp.lost_focus() && buf != model {
+        out = Some(buf.clone());
+    }
+    ui.data_mut(|d| d.insert_temp(buf_id, buf));
+    out
+}
+
+/// [`text_commit`] with a unit inside the field on the right.
+pub fn text_commit_unit(
+    ui: &mut Ui,
+    id: Id,
+    model: &str,
+    width: f32,
+    hint_text: &str,
+    unit: &str,
+) -> Option<String> {
+    let buf_id = id.with("buf");
+    let mut buf: String = ui
+        .data_mut(|d| d.get_temp(buf_id))
+        .unwrap_or_else(|| model.to_string());
+    if !ui.memory(|m| m.has_focus(id)) {
+        buf = model.to_string();
+    }
+    let escape = ui.input(|i| i.key_pressed(Key::Escape));
+    let mut field = c::Field::bare().id(id).width(width).placeholder(hint_text);
+    if !unit.is_empty() {
+        field = field.unit(unit);
+    }
+    let resp = field.show(ui, &mut buf);
     let mut out = None;
     if resp.has_focus() && escape {
         buf = model.to_string();
@@ -172,24 +206,21 @@ pub fn unit_number(
         .unwrap_or_default();
     let mut out = None;
     labelled(ui, label, |ui| {
-        ui.horizontal(|ui| {
-            if let Some(text) = text_commit(
-                ui,
-                id,
-                &model,
-                120.0,
-                if optional { "optional" } else { "" },
-            ) {
-                out = if text.trim().is_empty() {
-                    optional.then_some(NumberChange::Clear)
-                } else {
-                    parse_literal(&text, quantity, &unit_id).map(NumberChange::Set)
-                };
-            }
-            if !symbol.is_empty() {
-                ui.label(RichText::new(symbol).small().color(theme::TEXT_3));
-            }
-        });
+        let w = field_width(ui, 0.0);
+        if let Some(text) = text_commit_unit(
+            ui,
+            id,
+            &model,
+            w,
+            if optional { "optional" } else { "" },
+            &symbol,
+        ) {
+            out = if text.trim().is_empty() {
+                optional.then_some(NumberChange::Clear)
+            } else {
+                parse_literal(&text, quantity, &unit_id).map(NumberChange::Set)
+            };
+        }
     });
     out
 }
@@ -205,7 +236,8 @@ pub fn plain_number(
     let model = value.map(format_number).unwrap_or_default();
     let mut out = None;
     labelled(ui, label, |ui| {
-        if let Some(text) = text_commit(ui, id, &model, 120.0, hint_text) {
+        let w = field_width(ui, 0.0);
+        if let Some(text) = text_commit(ui, id, &model, w, hint_text) {
             out = if text.trim().is_empty() {
                 Some(None)
             } else {
@@ -373,17 +405,17 @@ pub fn param_field(
                     .data(|d| d.get_temp::<egui::Rect>(rect_id))
                     .zip(ui.input(|i| i.pointer.interact_pos()))
                     .is_some_and(|(r, p)| r.contains(p));
-            let width = if matches!(value, Some(Param::Expr { .. })) || focused {
-                200.0
-            } else {
-                120.0
-            };
-            let resp = ui.add(
-                TextEdit::singleline(&mut buf)
-                    .id(id)
-                    .desired_width(width)
-                    .hint_text(if def.optional { "optional" } else { "" }),
-            );
+            // The field takes the row up to the f(x) button; the unit sits
+            // inside it (a formula has no display unit).
+            let width = field_width(ui, FX_BUTTON_WIDTH + ui.spacing().item_spacing.x);
+            let mut field = c::Field::bare()
+                .id(id)
+                .width(width)
+                .placeholder(if def.optional { "optional" } else { "" });
+            if !symbol.is_empty() && !matches!(value, Some(Param::Expr { .. })) {
+                field = field.unit(&symbol);
+            }
+            let resp = field.show(ui, &mut buf);
             if resp.has_focus() && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Space)) {
                 state.selected = 0;
             }
@@ -395,10 +427,7 @@ pub fn param_field(
             } else if resp.lost_focus() && buf != model {
                 change = commit_param_text(&buf, def, &unit_id, degrees);
             }
-            if !symbol.is_empty() && !matches!(value, Some(Param::Expr { .. })) {
-                ui.label(RichText::new(&symbol).small().color(theme::TEXT_3));
-            }
-            let fx = ui.small_button("f(x)").on_hover_text(
+            let fx = c::button(ui, ButtonKind::Ghost, ControlSize::Xs, None, "f(x)").on_hover_text(
                 "Browse model values and functions; formula syntax is inserted automatically",
             );
             if fx.clicked() {
@@ -474,12 +503,20 @@ pub fn param_field(
                     (display_text(v, quantity, &unit_id), v)
                 };
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("→ {shown} {symbol}"))
-                            .small()
-                            .color(theme::OK),
-                    );
-                    if ui.small_button("Use resolved value").clicked() {
+                    ui.label(theme::text(
+                        &font::HELPER,
+                        format!("→ {shown} {symbol}"),
+                        color::SUPPORT_SUCCESS,
+                    ));
+                    if c::button(
+                        ui,
+                        ButtonKind::Ghost,
+                        ControlSize::Xs,
+                        None,
+                        "Use resolved value",
+                    )
+                    .clicked()
+                    {
                         change = Some(ParamChange::Set(Param::Value(shown_si)));
                     }
                 });
@@ -534,28 +571,24 @@ fn commit_param_text(
 /// Read-only chip strip: references of a formula rendered as pills.
 fn chips_strip(ui: &mut Ui, source: &str, ctx: &FieldCtx) {
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
+        ui.spacing_mut().item_spacing.x = space::S01;
         for seg in segment_formula(source) {
             match seg {
                 FormulaSegment::Text { start, end } => {
                     let t = source[start..end].trim();
                     if !t.is_empty() {
-                        ui.label(RichText::new(t).small().monospace().color(theme::TEXT_2));
+                        ui.label(theme::text(&font::MONO_SMALL, t, color::TEXT_SECONDARY));
                     }
                 }
                 FormulaSegment::Chip { chip, .. } => {
                     // A broken reference warns but keeps its source.
                     let valid = is_formula_chip_valid(ctx.catalog, &chip);
-                    ui.label(
-                        RichText::new(chip.label.clone())
-                            .small()
-                            .color(theme::TEXT_1)
-                            .background_color(theme::with_alpha(
-                                if valid { theme::ACCENT } else { theme::DANGER },
-                                70,
-                            )),
-                    )
-                    .on_hover_text(if valid {
+                    let kind = if valid {
+                        c::TagKind::Accent
+                    } else {
+                        c::TagKind::Red
+                    };
+                    c::tag(ui, kind, &chip.label).on_hover_text(if valid {
                         source.to_string()
                     } else {
                         format!("{source}\nThis reference does not match the model.")
@@ -604,12 +637,12 @@ fn suggestion_popup(
 ) -> egui::Rect {
     egui::Area::new(id.with("suggest"))
         .order(egui::Order::Foreground)
-        .fixed_pos(field.left_bottom() + egui::vec2(0.0, 2.0))
+        .fixed_pos(field.left_bottom() + egui::vec2(0.0, space::S01))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_width(300.0);
+                ui.set_width(SUGGESTION_WIDTH);
                 egui::ScrollArea::vertical()
-                    .max_height(264.0)
+                    .max_height(size::MENU_MAX_HEIGHT)
                     .show(ui, |ui| {
                         for (i, s) in completion.suggestions.iter().enumerate() {
                             let kind = match s.kind {
@@ -619,7 +652,7 @@ fn suggestion_popup(
                                 SuggestionKind::Id => "id",
                                 SuggestionKind::Property => "prop",
                             };
-                            let text = RichText::new(format!("{}  ", s.label)).monospace();
+                            let text = font::MONO.rich(format!("{}  ", s.label));
                             let r = ui
                                 .selectable_label(i == selected, text)
                                 .on_hover_text(&s.detail);
@@ -629,11 +662,11 @@ fn suggestion_popup(
                             }
                         }
                     });
-                ui.label(
-                    RichText::new("Tab / Enter accepts · Esc closes")
-                        .small()
-                        .color(theme::TEXT_3),
-                );
+                ui.label(theme::text(
+                    &font::LABEL,
+                    "Tab / Enter accepts · Esc closes",
+                    color::TEXT_HELPER,
+                ));
             });
         })
         .response
@@ -692,24 +725,21 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
         _ => window,
     };
     window.show(ctx, |ui| {
-        ui.label(
-            RichText::new(format!(
+        ui.label(theme::text(
+            &font::HELPER,
+            format!(
                 "Inserting into: {}. Choose an option; the syntax is added for you.",
                 open_state.label
-            ))
-            .small()
-            .color(theme::TEXT_3),
-        );
+            ),
+            color::TEXT_HELPER,
+        ));
         let tab_id = Id::new("formula-browser-tab");
         let mut functions: bool = ui.data_mut(|d| d.get_temp(tab_id)).unwrap_or(false);
-        ui.horizontal(|ui| {
-            if ui.selectable_label(!functions, "Model values").clicked() {
-                functions = false;
-            }
-            if ui.selectable_label(functions, "Functions").clicked() {
-                functions = true;
-            }
-        });
+        c::segmented(
+            ui,
+            &mut functions,
+            &[(false, "Model values"), (true, "Functions")],
+        );
         ui.data_mut(|d| d.insert_temp(tab_id, functions));
         ui.separator();
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -724,18 +754,21 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
                         continue;
                     }
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(accessor_label(*accessor)).strong());
-                        ui.label(
-                            RichText::new(&info.signature)
-                                .small()
-                                .monospace()
-                                .color(theme::TEXT_3),
-                        );
+                        ui.label(theme::text(
+                            &font::HEADING_01,
+                            accessor_label(*accessor),
+                            color::TEXT_PRIMARY,
+                        ));
+                        ui.label(theme::text(
+                            &font::MONO_SMALL,
+                            &info.signature,
+                            color::TEXT_HELPER,
+                        ));
                     });
                     for e in entities {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(&e.id).monospace());
-                            ui.label(RichText::new(&e.detail).small().color(theme::TEXT_3));
+                            ui.label(theme::text(&font::MONO, &e.id, color::TEXT_PRIMARY));
+                            ui.label(theme::text(&font::LABEL, &e.detail, color::TEXT_HELPER));
                         });
                         ui.horizontal_wrapped(|ui| {
                             if e.properties.is_empty()
@@ -766,19 +799,23 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
                                 }
                             }
                         });
-                        ui.add_space(2.0);
+                        ui.add_space(space::S01);
                     }
                     ui.separator();
                 }
             } else {
-                ui.label(RichText::new("Geometry helpers").strong());
+                ui.label(theme::text(
+                    &font::HEADING_01,
+                    "Geometry helpers",
+                    color::TEXT_PRIMARY,
+                ));
                 for h in &fc.catalog.helpers {
                     if ui.button(&h.signature).on_hover_text(&h.detail).clicked() {
                         picked = Some(format!("{}()", h.name));
                     }
                 }
-                ui.add_space(4.0);
-                ui.label(RichText::new("Math").strong());
+                ui.add_space(space::S02);
+                ui.label(theme::text(&font::HEADING_01, "Math", color::TEXT_PRIMARY));
                 for b in &fc.catalog.builtins {
                     if ui.button(&b.signature).on_hover_text(&b.detail).clicked() {
                         picked = Some(if b.signature == b.name {
@@ -804,6 +841,14 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
     }
 }
 
+/// Width of the `f(x)` button beside a formula-capable field (an XS ghost
+/// button around its text).
+const FX_BUTTON_WIDTH: f32 = 2.0 * space::S03 + space::S06;
+/// Width of the formula suggestion list.
+const SUGGESTION_WIDTH: f32 = 300.0;
+/// Width of a schedule grid cell.
+const GRID_CELL_WIDTH: f32 = 84.0;
+
 const ACCESSORS_BY_NAME: [FormulaAccessor; 8] = crate::state::formula_completion::ACCESSOR_ORDER;
 
 /// A select over `options` (value, label); returns the picked value.
@@ -821,8 +866,10 @@ pub fn select<T: Clone + PartialEq>(
             .find(|(v, _)| v == current)
             .map_or("—", |(_, l)| *l);
         egui::ComboBox::from_id_salt(id)
-            .selected_text(shown)
-            .width(190.0)
+            .selected_text(font::BODY.rich(shown))
+            .width(ui.available_width().min(size::FORM_CONTROL_WIDTH))
+            .truncate()
+            .icon(c::caret_icon)
             .show_ui(ui, |ui| {
                 for (value, text) in options {
                     if ui.selectable_label(value == current, *text).clicked() && value != current {
@@ -836,7 +883,7 @@ pub fn select<T: Clone + PartialEq>(
 
 pub fn checkbox(ui: &mut Ui, label: &str, checked: bool) -> Option<bool> {
     let mut v = checked;
-    ui.checkbox(&mut v, label).changed().then_some(v)
+    c::checkbox(ui, &mut v, label).changed().then_some(v)
 }
 
 /// Result of a schedule-grid edit.
@@ -866,24 +913,25 @@ pub fn schedule_editor(
     let mut working: Rows = rows.to_vec();
     egui::Grid::new(id.with("grid"))
         .num_columns(3)
-        .spacing([6.0, 3.0])
+        .spacing([space::S02, space::S02])
         .show(ui, |ui| {
-            ui.label(
-                RichText::new(format!("{} ({})", left.0, lsym))
-                    .small()
-                    .color(theme::TEXT_2),
-            );
-            ui.label(
-                RichText::new(format!("{} ({})", right.0, rsym))
-                    .small()
-                    .color(theme::TEXT_2),
-            );
+            ui.label(theme::text(
+                &font::LABEL,
+                format!("{} ({})", left.0, lsym),
+                color::TEXT_SECONDARY,
+            ));
+            ui.label(theme::text(
+                &font::LABEL,
+                format!("{} ({})", right.0, rsym),
+                color::TEXT_SECONDARY,
+            ));
             ui.end_row();
             let mut remove = None;
             for (i, row) in rows.iter().enumerate() {
                 for (col, (kind, unit)) in [(left.1, &lu), (right.1, &ru)].into_iter().enumerate() {
                     let model = display_text(row[col], kind, unit);
-                    if let Some(text) = text_commit(ui, id.with(("cell", i, col)), &model, 84.0, "")
+                    if let Some(text) =
+                        text_commit(ui, id.with(("cell", i, col)), &model, GRID_CELL_WIDTH, "")
                         && let Some(si) = parse_literal(&text, kind, unit)
                     {
                         working[i][col] = si;
@@ -919,7 +967,7 @@ pub fn schedule_editor(
             ]);
             next = Some(working.clone());
         }
-        if ui.small_button("Sort by x").clicked() {
+        if c::button(ui, ButtonKind::Ghost, ControlSize::Xs, None, "Sort by x").clicked() {
             working.sort_by(|a, b| a[0].total_cmp(&b[0]));
             next = Some(working.clone());
         }
@@ -946,17 +994,17 @@ pub fn schedule_editor(
                 .hint_text("Paste schedule data (Ctrl/Cmd+V)"),
         );
         ui.horizontal(|ui| {
-            if ui.small_button("Replace rows").clicked() {
+            if c::button(ui, ButtonKind::Ghost, ControlSize::Xs, None, "Replace rows").clicked() {
                 let parsed = parse_schedule_text(&text, left.1, right.1, &lu, &ru);
                 if !parsed.rows.is_empty() {
                     next = Some(parsed.rows);
                 }
                 if parsed.skipped > 0 {
-                    ui.label(
-                        RichText::new(format!("{} line(s) skipped", parsed.skipped))
-                            .small()
-                            .color(theme::WARN),
-                    );
+                    ui.label(theme::text(
+                        &font::HELPER,
+                        format!("{} line(s) skipped", parsed.skipped),
+                        color::SUPPORT_WARNING,
+                    ));
                 }
                 text.clear();
                 ui.data_mut(|d| d.insert_temp(paste_id, false));
@@ -965,18 +1013,18 @@ pub fn schedule_editor(
         ui.data_mut(|d| d.insert_temp(text_id, text));
     }
     if first_monotonic_violation(rows).is_some() {
-        ui.label(
-            RichText::new("⚠ x is not monotonic")
-                .small()
-                .color(theme::WARN),
-        );
+        ui.label(theme::text(
+            &font::HELPER,
+            format!("{}  x is not monotonic", Icon::Warning.glyph()),
+            color::SUPPORT_WARNING,
+        ));
     }
     if has_duplicate_x(rows) {
-        ui.label(
-            RichText::new("⚠ duplicate x values")
-                .small()
-                .color(theme::WARN),
-        );
+        ui.label(theme::text(
+            &font::HELPER,
+            format!("{}  duplicate x values", Icon::Warning.glyph()),
+            color::SUPPORT_WARNING,
+        ));
     }
     sparkline(ui, rows);
     next
@@ -987,11 +1035,15 @@ fn sparkline(ui: &mut Ui, rows: &[[f64; 2]]) {
         return;
     }
     let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width().min(240.0), 36.0),
+        egui::vec2(
+            ui.available_width().min(size::FORM_HELP_MAX_WIDTH),
+            space::S08,
+        ),
         egui::Sense::hover(),
     );
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, theme::BG_INPUT);
+    painter.rect_filled(rect, radius::CONTROL, color::FIELD);
+    let pad = space::S02;
     let (xmin, xmax) = rows
         .iter()
         .fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(r[0]), b.max(r[0])));
@@ -1000,30 +1052,40 @@ fn sparkline(ui: &mut Ui, rows: &[[f64; 2]]) {
         .fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(r[1]), b.max(r[1])));
     let sx = |x: f64| {
         rect.left()
-            + 3.0
-            + ((x - xmin) / (xmax - xmin).max(f64::MIN_POSITIVE)) as f32 * (rect.width() - 6.0)
+            + pad
+            + ((x - xmin) / (xmax - xmin).max(f64::MIN_POSITIVE)) as f32
+                * (rect.width() - 2.0 * pad)
     };
     let sy = |y: f64| {
         rect.bottom()
-            - 3.0
-            - ((y - ymin) / (ymax - ymin).max(f64::MIN_POSITIVE)) as f32 * (rect.height() - 6.0)
+            - pad
+            - ((y - ymin) / (ymax - ymin).max(f64::MIN_POSITIVE)) as f32
+                * (rect.height() - 2.0 * pad)
     };
     let pts: Vec<egui::Pos2> = rows
         .iter()
         .filter(|r| r[0].is_finite() && r[1].is_finite())
         .map(|r| egui::pos2(sx(r[0]), sy(r[1])))
         .collect();
-    painter.add(egui::Shape::line(pts, theme::stroke(1.5, theme::INFO)));
+    painter.add(egui::Shape::line(
+        pts,
+        stroke::focus(crate::ui::tokens::colormap::series(0)),
+    ));
 }
 
-/// A small coloured status pill.
-pub fn pill(ui: &mut Ui, text: &str, color: Color32) -> egui::Response {
-    ui.label(
-        RichText::new(text)
-            .small()
-            .color(color)
-            .background_color(theme::with_alpha(color, 36)),
-    )
+/// A status word as a tag: the support role picks the tag's colour
+/// family (success green, error red, info accent, anything else gray).
+pub fn pill(ui: &mut Ui, text: &str, tone: Color32) -> egui::Response {
+    let kind = if tone == color::SUPPORT_SUCCESS {
+        c::TagKind::Green
+    } else if tone == color::SUPPORT_ERROR || tone == color::TEXT_ERROR {
+        c::TagKind::Red
+    } else if tone == color::SUPPORT_INFO || tone == color::LINK_PRIMARY {
+        c::TagKind::Accent
+    } else {
+        c::TagKind::Gray
+    };
+    c::tag(ui, kind, text)
 }
 
 pub fn right_aligned(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {

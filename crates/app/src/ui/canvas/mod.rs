@@ -1015,13 +1015,17 @@ pub fn show(
     if let (Some(kind), Some(cur)) = (st.place_armed, pointer)
         && response.hovered()
     {
-        painter.circle_stroke(cur, 12.0, theme::stroke(1.5, theme::SELECT));
+        painter.circle_stroke(
+            cur,
+            crate::ui::tokens::space::S04,
+            crate::ui::tokens::stroke::focus(crate::ui::tokens::color::SELECTION),
+        );
         painter.text(
-            cur + vec2(16.0, 0.0),
+            cur + vec2(crate::ui::tokens::space::S05, 0.0),
             egui::Align2::LEFT_CENTER,
             format!("{} — click to place, Esc cancels", kind.label()),
-            egui::FontId::proportional(11.0),
-            theme::TEXT_1,
+            crate::ui::tokens::font::LABEL.font_id(),
+            crate::ui::tokens::color::TEXT_PRIMARY,
         );
     }
 

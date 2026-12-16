@@ -292,13 +292,13 @@ fn foundations(ui: &mut Ui) {
         title(ui, "Type");
         caption(
             ui,
-            "Atkinson Hyperlegible Next and Mono, Carbon productive styles. Nothing below 12 px.",
+            "IBM Plex Sans and Mono, Carbon productive styles, body at 13 px. Nothing below 12 px.",
         );
         ui.add_space(space::S03);
         for s in font::ALL {
             ui.horizontal(|ui| {
                 let (r, _) =
-                    ui.allocate_exact_size(vec2(space::S09 * 3.0, s.line_height), Sense::hover());
+                    ui.allocate_exact_size(vec2(size::FORM_LABEL_WIDTH, s.line_height), Sense::hover());
                 ui.painter().text(
                     r.left_center(),
                     egui::Align2::LEFT_CENTER,
@@ -312,6 +312,34 @@ fn foundations(ui: &mut Ui) {
                 );
             });
         }
+        ui.add_space(space::S03);
+        caption(
+            ui,
+            "Figures are tabular in Plex Sans: values line up without the Mono face (its zero is dotted; Mono is for code).",
+        );
+        ui.horizontal(|ui| {
+            for style in [font::BODY, font::LABEL] {
+                ui.vertical(|ui| {
+                    for v in ["0.001", "101.3", "225.6", "1 000.0", "0 O o 1 l I Ø"] {
+                        // right-aligned in a fixed column, as a table cell
+                        let g = ui.painter().layout_no_wrap(
+                            v.to_owned(),
+                            style.font_id(),
+                            color::TEXT_PRIMARY,
+                        );
+                        let (r, _) = ui.allocate_exact_size(
+                            vec2(size::FORM_NUMBER_WIDTH, style.line_height),
+                            Sense::hover(),
+                        );
+                        ui.painter().galley(
+                            pos2(r.right() - g.size().x, r.center().y - g.size().y / 2.0),
+                            g,
+                            color::TEXT_PRIMARY,
+                        );
+                    }
+                });
+            }
+        });
         ui.add_space(space::S05);
         title(ui, "Spacing");
         for (n, v) in space::ALL {
@@ -1383,7 +1411,7 @@ fn frame_mock(ui: &mut Ui, st: &mut SpecimenState) {
                         c::icon_button(ui, ControlSize::Xs, Icon::StepForward, "Step forward");
                         c::icon_button(ui, ControlSize::Xs, Icon::Play, "Play");
                         ui.label(
-                            font::MONO_SMALL
+                            font::LABEL
                                 .rich("t = 5.0 / 5 s")
                                 .color(color::TEXT_SECONDARY),
                         );
@@ -1470,7 +1498,7 @@ fn frame_mock(ui: &mut Ui, st: &mut SpecimenState) {
                         c::icon_button(ui, ControlSize::Xs, Icon::More, "More node actions");
                         c::icon_button(ui, ControlSize::Xs, Icon::Locate, "Locate on the canvas");
                     });
-                    let lw = space::S09 * 2.0;
+                    let lw = size::INSPECTOR_LABEL_WIDTH;
                     c::section_header(ui, "Identity");
                     c::property_row(ui, "Label", lw, |ui| {
                         Field::bare().show(ui, &mut st.text);
@@ -1511,7 +1539,7 @@ fn frame_mock(ui: &mut Ui, st: &mut SpecimenState) {
                         ("Enthalpy", "240.2 kJ/kg"),
                     ] {
                         c::property_row(ui, l, lw, |ui| {
-                            ui.label(font::MONO.rich(v).color(color::TEXT_PRIMARY));
+                            ui.label(font::BODY.rich(v).color(color::TEXT_PRIMARY));
                         });
                     }
                 });

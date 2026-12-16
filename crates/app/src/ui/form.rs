@@ -538,7 +538,7 @@ impl<'a> Row<'a> {
                 |ui| {
                     // as wide as a number field, so units line up
                     ui.set_min_size(vec2(theme::FORM_NUMBER_WIDTH, size::CONTROL_XS));
-                    ui.label(font::MONO.rich(text).color(color::TEXT_PRIMARY))
+                    ui.label(font::BODY.rich(text).color(color::TEXT_PRIMARY))
                 },
             );
         });

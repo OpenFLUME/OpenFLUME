@@ -7,7 +7,7 @@
 //! all read it, and dragging the plot cursor or pressing ←/→ over a plot moves
 //! the same index.  Space plays or pauses while the pointer is over the dock.
 
-use egui::{Color32, Key, RichText, Ui, vec2};
+use egui::{Key, RichText, Ui, vec2};
 
 use crate::state::format::{format_sig, resolve_scale};
 use crate::state::solve::SolveOutput;
@@ -133,9 +133,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, pb: &mut Playback, reserve_right: f3
             let w = ui.fonts_mut(|f| {
                 (0..n)
                     .map(|i| {
-                        f.layout_no_wrap(time_text(i), font.clone(), Color32::WHITE)
-                            .size()
-                            .x
+                        f.layout_no_wrap(
+                            time_text(i),
+                            font.clone(),
+                            crate::ui::tokens::color::TEXT_PRIMARY,
+                        )
+                        .size()
+                        .x
                     })
                     .fold(0.0_f32, f32::max)
             });

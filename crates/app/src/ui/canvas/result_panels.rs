@@ -4,7 +4,7 @@
 //! became the inspector's Results section.  All state lives in the store
 //! (`results()`).
 
-use egui::{Area, Color32, Frame, Id, Order, Rect, RichText, Ui, vec2};
+use egui::{Area, Frame, Id, Order, Rect, Ui, vec2};
 
 use crate::state::channels::ChannelField;
 use crate::state::color_data::{
@@ -15,12 +15,11 @@ use crate::state::color_data::{
 use crate::state::format::{format_sig, resolve_scale};
 use crate::state::store::Store;
 use crate::state::units::convert_to_si;
+use crate::ui::components as c;
 use crate::ui::icons::{Icon, icon_toggle, relabel};
 use crate::ui::theme;
-
-fn rgb(c: crate::state::color_data::Rgb) -> Color32 {
-    Color32::from_rgb(c.0, c.1, c.2)
-}
+use crate::ui::tokens::colormap::rgb;
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
 /// The short chip label of a colour quantity ("ΔP" for the pressure drop).
 fn chip_label(field: ChannelField) -> &'static str {
@@ -36,8 +35,14 @@ const BAR_SHORT: f32 = 56.0;
 /// Width of the "More" picker, full and abbreviated ("+").
 const MORE_FULL: f32 = 86.0;
 const MORE_SHORT: f32 = 58.0;
-/// Width of the one-picker form ("Colour: Pressure ▾").
+/// Width of the one-picker form ("Colour: Pressure ▾"), and the narrowest
+/// it gets.
 const PICKER_W: f32 = 150.0;
+const PICKER_MIN: f32 = 90.0;
+/// The shortest gradient bar.
+const BAR_MIN: f32 = 24.0;
+/// The most the strip's width estimate is corrected by (see `slack_id`).
+const SLACK_MAX: f32 = 64.0;
 
 /// The colour quantity controls.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -63,6 +68,8 @@ pub(super) struct HeaderFit {
     width: f32,
     /// Width of the one-picker form.
     picker: f32,
+    /// Too narrow for any gradient: the legend keeps only its range toggle.
+    toggle_only: bool,
 }
 
 /// The rows the canvas header needs for its colour controls, remembered
@@ -108,24 +115,40 @@ fn fit(row1: f32, row2: f32, chips_w: f32, legend_w: Option<(f32, f32)>) -> Head
                     rows,
                     width,
                     picker: PICKER_W,
+                    toggle_only: false,
                 };
             }
         }
     }
     // A very narrow canvas: a narrower picker, then a shorter gradient.
     let short = legend_w.map(|(_, short)| short);
-    let picker = (row2 - short.unwrap_or(0.0)).clamp(90.0, PICKER_W);
-    let bar = short.map(|lw| (BAR_SHORT - (picker + lw - row2).max(0.0)).max(24.0));
+    let picker = (row2 - short.unwrap_or(0.0)).clamp(PICKER_MIN, PICKER_W);
+    let bar = short.map(|lw| (BAR_SHORT - (picker + lw - row2).max(0.0)).max(BAR_MIN));
     let legend = match (short, bar) {
         (Some(lw), Some(b)) => lw - BAR_SHORT + b,
         _ => 0.0,
     };
+    if short.is_some() && picker + legend > row2 {
+        // Narrower still: the picker and the range toggle (the range editor
+        // shows the numbers).
+        let toggle = size::CONTROL_XS + space::S03;
+        let picker = (row2 - toggle).clamp(PICKER_MIN / 2.0, PICKER_W);
+        return HeaderFit {
+            controls: Controls::Picker,
+            bar,
+            rows: 2,
+            width: picker + toggle,
+            picker,
+            toggle_only: true,
+        };
+    }
     HeaderFit {
         controls: Controls::Picker,
         bar,
         rows: 2,
         width: picker + legend,
         picker,
+        toggle_only: false,
     }
 }
 
@@ -149,21 +172,26 @@ pub fn color_panel(
     let ranges_id = Id::new(("canvas-colour-ranges", group_tab));
     let current = store.results().color_by;
     let primary = primary_color_fields(store.results().result.as_deref());
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let small = egui::TextStyle::Small.resolve(ui.style());
-    // A chip is its text, the button padding on both sides and the strip's gap.
-    let chip_pad = 2.0 * ui.spacing().button_padding.x + 4.0;
+    let font = font::BODY.font_id();
+    let small = font::LABEL.font_id();
+    // A chip is its text and the XS padding on both sides; then the
+    // "Colour" label and the strip's gaps.
+    let chip_pad = 2.0 * c::ControlSize::Xs.padding_x();
     let chips_w: f32 = ui.fonts_mut(|f| {
         primary
             .iter()
             .map(|p| {
-                f.layout_no_wrap(chip_label(*p).to_string(), font.clone(), Color32::WHITE)
-                    .size()
-                    .x
-                    + chip_pad
+                f.layout_no_wrap(
+                    chip_label(*p).to_string(),
+                    font.clone(),
+                    color::TEXT_PRIMARY,
+                )
+                .size()
+                .x + chip_pad
             })
             .sum::<f32>()
-    }) + 50.0;
+    }) + space::S08
+        + space::S03;
     // The widths above are estimates; when the laid-out strip overran them
     // the overrun is remembered and added, so the fit converges on the real
     // width whatever the type and padding tokens are.
@@ -176,29 +204,29 @@ pub fn color_panel(
             texts
                 .iter()
                 .map(|t| {
-                    f.layout_no_wrap(t.clone(), small.clone(), Color32::WHITE)
+                    f.layout_no_wrap(t.clone(), small.clone(), color::TEXT_PRIMARY)
                         .size()
                         .x
-                        + 4.0
+                        + space::S02
                 })
                 .sum()
         });
         // the texts, the ⇔ toggle, the gaps around the bar, and what the
         // estimate missed last frame (see `slack_id` below)
-        let rest = 6.0 + text_w + 26.0 + 8.0 + slack;
+        let rest = space::S03 + text_w + size::CONTROL_XS + space::S03 + slack;
         (rest + BAR_FULL, rest + BAR_SHORT)
     });
-    let row1 = header.right() - 8.0 - used_right - 12.0;
-    let row2 = header.width() - 16.0;
+    let row1 = header.right() - space::S03 - used_right - space::S04;
+    let row2 = header.width() - 2.0 * space::S03;
     let plan = fit(row1, row2, chips_w, legend_w);
     let row_h = super::header::HEADER_HEIGHT;
     let top = header.top() + row_h * f32::from(plan.rows - 1);
     let strip = Rect::from_min_max(
         egui::pos2(
-            (header.right() - 8.0 - plan.width).max(header.left() + 8.0),
+            (header.right() - space::S03 - plan.width).max(header.left() + space::S03),
             top,
         ),
-        egui::pos2(header.right() - 8.0, top + row_h),
+        egui::pos2(header.right() - space::S03, top + row_h),
     );
     let prev_rows = header_rows(ui, group_tab);
     if prev_rows != plan.rows {
@@ -214,7 +242,7 @@ pub fn color_panel(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(strip);
-    child.spacing_mut().item_spacing = vec2(4.0, 4.0);
+    child.spacing_mut().item_spacing = vec2(space::S02, space::S02);
     match plan.controls {
         Controls::Picker => compact_picker(
             &mut child,
@@ -234,11 +262,19 @@ pub fn color_panel(
         ),
     }
     if let (Some(cd), Some(bar)) = (color, plan.bar) {
-        child.add_space(6.0);
-        legend_row(&mut child, store, cd, bar, &mut show_ranges);
+        child.add_space(space::S03);
+        legend_row(
+            &mut child,
+            store,
+            cd,
+            bar,
+            plan.toggle_only,
+            &mut show_ranges,
+        );
     }
     let over = child.min_rect().right() - strip.right();
-    if over > 0.5 {
+    // The narrowest plan has nothing left to give: no more estimates.
+    if over > 0.5 && !plan.toggle_only && slack < SLACK_MAX {
         ui.data_mut(|d| d.insert_temp(slack_id, slack + over.ceil()));
         ui.ctx()
             .request_discard("the canvas header's colour strip overran its estimate");
@@ -247,11 +283,13 @@ pub fn color_panel(
     if show_ranges && let Some(cd) = color {
         Area::new(Id::new(("canvas-colour-legend", group_tab)))
             .order(Order::Foreground)
-            .fixed_pos(egui::pos2(header.right() - 8.0, strip.bottom() + 6.0))
+            .fixed_pos(egui::pos2(
+                header.right() - space::S03,
+                strip.bottom() + space::S02,
+            ))
             .pivot(egui::Align2::RIGHT_TOP)
             .show(ui.ctx(), |ui| {
-                Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                    ui.set_max_width(320.0);
+                Frame::popup(ui.style()).show(ui, |ui| {
                     ranges(ui, store, cd);
                 });
             });
@@ -295,7 +333,7 @@ fn more_list(
         *chosen = Some(None);
     }
     for (label, options) in color_by_groups() {
-        ui.label(RichText::new(label).small().color(theme::TEXT_3));
+        ui.label(theme::text(&font::LABEL, label, color::TEXT_HELPER));
         for o in options {
             if ui
                 .selectable_label(current == Some(o.field), o.label)
@@ -315,37 +353,34 @@ fn chips(
     short_more: bool,
     chosen: &mut Option<Option<ChannelField>>,
 ) {
-    ui.label(RichText::new("Colour").size(11.0).color(theme::TEXT_3));
-    for f in primary {
-        let on = current == Some(*f);
-        let r = ui.selectable_label(on, chip_label(*f));
-        relabel(
-            &r,
-            egui::WidgetType::SelectableLabel,
-            &format!("Colour by {}", chip_label(*f)),
-            Some(on),
-        );
-        if r.on_hover_text(format!("Colour the network by {}", chip_label(*f)))
-            .clicked()
-        {
-            *chosen = Some(Some(*f));
+    ui.label(theme::text(&font::LABEL, "Colour", color::TEXT_HELPER));
+    let labels: Vec<String> = primary
+        .iter()
+        .map(|f| format!("Colour by {}", chip_label(*f)))
+        .collect();
+    let options: Vec<(Option<ChannelField>, &str, &str)> = primary
+        .iter()
+        .zip(&labels)
+        .map(|(f, l)| (Some(*f), chip_label(*f), l.as_str()))
+        .collect();
+    let mut pick = current;
+    ui.push_id(("color-by-chips", group_tab), |ui| {
+        if c::segmented_labelled(ui, &mut pick, &options).is_some() {
+            *chosen = Some(pick);
         }
-    }
+    });
     let other = current.filter(|f| !primary.contains(f));
     let more = match (other, short_more) {
         (Some(f), _) => chip_label(f).to_string(),
         (None, false) => "More".to_string(),
         (None, true) => "+".to_string(),
     };
-    let r = egui::ComboBox::from_id_salt(("color-by-more", group_tab))
-        .selected_text(RichText::new(more).color(if other.is_some() {
-            theme::ACCENT_HOVER
-        } else {
-            theme::TEXT_1
-        }))
-        .width(if short_more { 28.0 } else { 70.0 })
-        .show_ui(ui, |ui| more_list(ui, current, chosen))
-        .response;
+    let (r, _) = ui
+        .push_id(("color-by-more", group_tab), |ui| {
+            egui::containers::menu::MenuButton::from_button(c::select_button(&more))
+                .ui(ui, |ui| more_list(ui, current, chosen))
+        })
+        .inner;
     relabel(
         &r,
         egui::WidgetType::ComboBox,
@@ -370,8 +405,9 @@ fn compact_picker(
         } else {
             format!("Colour: {text}")
         })
-        .width(width - 8.0)
+        .width(width - space::S03)
         .truncate()
+        .icon(c::caret_icon)
         .show_ui(ui, |ui| {
             for f in primary {
                 let on = current == Some(*f);
@@ -397,26 +433,46 @@ fn compact_picker(
 /// ⇔ toggle of the range editor (a click on the bar opens it too); before a
 /// run an "initial" tag says the colours are the initial values.  A pinned
 /// range shows its readout in the accent colour.
-fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges: &mut bool) {
+fn legend_row(
+    ui: &mut Ui,
+    store: &Store,
+    cd: &ColorData,
+    bar: f32,
+    toggle_only: bool,
+    show_ranges: &mut bool,
+) {
     if !cd.has_data {
         return;
     }
-    ui.spacing_mut().item_spacing.x = 4.0;
+    if toggle_only {
+        if icon_toggle(
+            ui,
+            Icon::Axes,
+            *show_ranges,
+            "Colour range: pin the legend minimum and maximum",
+        )
+        .clicked()
+        {
+            *show_ranges = !*show_ranges;
+        }
+        return;
+    }
+    ui.spacing_mut().item_spacing.x = space::S02;
     let mut texts = legend_texts(store, cd).into_iter();
     if cd.data_mode == DataMode::Initial {
         let tag = texts.next().unwrap_or_default();
-        ui.label(RichText::new(tag).small().color(theme::WARN))
+        ui.label(theme::text(&font::LABEL, tag, color::SUPPORT_WARNING))
             .on_hover_text("Showing initial values; run the model to colour by results.");
     }
     let readout = if cd.domain_is_override {
-        theme::ACCENT_HOVER
+        color::LINK_PRIMARY
     } else {
-        theme::TEXT_1
+        color::TEXT_PRIMARY
     };
     let lo = texts.next().unwrap_or_default();
     let hi = texts.next().unwrap_or_default();
-    ui.label(RichText::new(lo).small().color(readout));
-    let (rect, bar_r) = ui.allocate_exact_size(vec2(bar, 10.0), egui::Sense::click());
+    ui.label(theme::text(&font::LABEL, lo, readout));
+    let (rect, bar_r) = ui.allocate_exact_size(vec2(bar, space::S03), egui::Sense::click());
     paint_ramp(ui, cd.ramp(), rect);
     if bar_r
         .on_hover_text(if cd.domain_is_override {
@@ -428,9 +484,9 @@ fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, bar: f32, show_ranges:
     {
         *show_ranges = !*show_ranges;
     }
-    ui.label(RichText::new(hi).small().color(readout));
+    ui.label(theme::text(&font::LABEL, hi, readout));
     if let Some(unit) = texts.next() {
-        ui.label(RichText::new(unit).small().color(theme::TEXT_3));
+        ui.label(theme::text(&font::LABEL, unit, color::TEXT_HELPER));
     }
     if icon_toggle(
         ui,
@@ -454,9 +510,9 @@ fn paint_ramp(ui: &Ui, ramp: Ramp, rect: Rect) {
         ui.painter().rect_filled(
             Rect::from_min_max(
                 egui::pos2(x0, rect.top()),
-                egui::pos2(x1 + 0.5, rect.bottom()),
+                egui::pos2(x1 + stroke::BORDER / 2.0, rect.bottom()),
             ),
-            0.0,
+            radius::NONE,
             rgb(ramp_color_at(ramp, t)),
         );
     }
@@ -492,10 +548,10 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
         } else {
             format!("{} ({unit})", title.to_uppercase())
         };
-        ui.label(RichText::new(head).small().strong().color(theme::TEXT_2));
+        ui.label(theme::text(&font::HEADING_01, head, color::TEXT_PRIMARY));
         if cd.domain_is_override {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let r = ui.link(RichText::new("auto").small());
+                let r = ui.link(font::LABEL.rich("auto"));
                 relabel(&r, egui::WidgetType::Link, "auto", None);
                 if r.on_hover_text("Reset to automatic range").clicked() {
                     next = Some(None);
@@ -507,7 +563,7 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
         next = Some(Some(dom));
     }
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.spacing_mut().item_spacing.x = space::S02;
         let bound = |ui: &mut Ui, is_min: bool| {
             let si = if is_min { cd.domain.0 } else { cd.domain.1 };
             let edge = if is_min { "minimum" } else { "maximum" };
@@ -525,14 +581,15 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
         };
         let lo = bound(ui, true);
         let mid = (cd.domain.0 + cd.domain.1) / 2.0;
-        let mid_w = RANGE_TRACK_W - 2.0 * BOUND_W - 2.0 * 4.0 - 2.0 * ui.spacing().button_padding.x;
+        let mid_w =
+            RANGE_TRACK_W - 2.0 * BOUND_W - 2.0 * space::S02 - 2.0 * ui.spacing().button_padding.x;
         ui.add_sized(
-            vec2(mid_w.max(20.0), 18.0),
-            egui::Label::new(
-                RichText::new(format_sig(scale.convert(mid), 3))
-                    .small()
-                    .color(theme::TEXT_2),
-            ),
+            vec2(mid_w.max(space::S06), size::CONTROL_XS),
+            egui::Label::new(theme::text(
+                &font::LABEL,
+                format_sig(scale.convert(mid), 3),
+                color::TEXT_SECONDARY,
+            )),
         )
         .on_hover_text("Midpoint of the colour range");
         let hi = bound(ui, false);
@@ -562,7 +619,7 @@ fn bound_field(ui: &mut Ui, id: Id, model: &str, label: &str) -> Option<String> 
             .id(id)
             .desired_width(BOUND_W)
             .horizontal_align(egui::Align::Center)
-            .font(egui::TextStyle::Small),
+            .font(font::LABEL.font_id()),
     );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label));
     let mut out = None;
@@ -585,10 +642,12 @@ const BOUND_W: f32 = 58.0;
 /// nudged with the arrow keys.
 fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
     let natural = cd.natural_domain;
-    let (rect, _) = ui.allocate_exact_size(vec2(RANGE_TRACK_W, 20.0), egui::Sense::hover());
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(RANGE_TRACK_W, size::CONTROL_XS), egui::Sense::hover());
+    let half_knob = size::INDICATOR / 2.0;
     let track = Rect::from_min_max(
-        egui::pos2(rect.left() + 7.0, rect.center().y - 4.0),
-        egui::pos2(rect.right() - 7.0, rect.center().y + 4.0),
+        egui::pos2(rect.left() + half_knob, rect.center().y - space::S02),
+        egui::pos2(rect.right() - half_knob, rect.center().y + space::S02),
     );
     let x_of = |v: f64| track.left() + track.width() * slider_fraction(natural, v) as f32;
     let (x_min, x_max) = (x_of(cd.domain.0), x_of(cd.domain.1));
@@ -597,12 +656,12 @@ fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
     let painter = ui.painter();
     painter.rect_filled(
         Rect::from_min_max(track.min, egui::pos2(x_min, track.bottom())),
-        0.0,
+        radius::NONE,
         rgb(lo_c),
     );
     painter.rect_filled(
         Rect::from_min_max(egui::pos2(x_max, track.top()), track.max),
-        0.0,
+        radius::NONE,
         rgb(hi_c),
     );
     if x_max > x_min {
@@ -617,8 +676,8 @@ fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
     }
     ui.painter().rect_stroke(
         track,
-        2.0,
-        theme::stroke(1.0, theme::LINE_1),
+        radius::NONE,
+        stroke::border(color::BORDER_SUBTLE_01),
         egui::StrokeKind::Outside,
     );
     // Two knobs that can meet: the one with room to move away is on top
@@ -632,7 +691,10 @@ fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
     for is_min in order {
         let x = if is_min { x_min } else { x_max };
         let id = ui.id().with(("legend-knob", is_min));
-        let knob = Rect::from_center_size(egui::pos2(x, rect.center().y), vec2(14.0, 20.0));
+        let knob = Rect::from_center_size(
+            egui::pos2(x, rect.center().y),
+            vec2(size::INDICATOR, size::CONTROL_XS),
+        );
         let r = ui.interact(knob, id, egui::Sense::click_and_drag());
         let value = if is_min { cd.domain.0 } else { cd.domain.1 };
         let name = if is_min {
@@ -667,15 +729,18 @@ fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
                 out = Some(nudge_slider_edge(cd.domain, natural, is_min, dir));
             }
         }
+        // egui's slider knob: text-primary with the layer's edge, the
+        // focus ring's colour and width while dragged or focused.
         let active = r.dragged() || r.has_focus();
         ui.painter().circle(
             knob.center(),
-            6.0,
-            theme::TEXT_1,
-            theme::stroke(
-                if active { 2.0 } else { 1.5 },
-                if active { theme::ACCENT } else { theme::BG_2 },
-            ),
+            size::INDICATOR / 2.0 - stroke::BORDER,
+            color::TEXT_PRIMARY,
+            if active {
+                stroke::focus(color::FOCUS)
+            } else {
+                stroke::border(color::LAYER_02)
+            },
         );
         r.on_hover_text(format!("{name}: drag, or focus and use the arrow keys"));
     }

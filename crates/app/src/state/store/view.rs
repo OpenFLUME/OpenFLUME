@@ -53,6 +53,9 @@ pub struct ViewState {
     /// is session-only: toggling it, or orbiting, never dirties the document.
     pub canvas_view: CanvasView,
     pub camera3d: Camera3D,
+    /// The plot series' colour slots for the session (presentation only):
+    /// an element keeps its categorical colour in every view.
+    pub series_slots: std::cell::RefCell<crate::state::chart_math::SeriesSlots>,
 }
 
 impl Default for ViewState {
@@ -70,6 +73,7 @@ impl Default for ViewState {
             canvas_focus_request: None,
             canvas_view: CanvasView::default(),
             camera3d: DEFAULT_CAMERA,
+            series_slots: Default::default(),
         }
     }
 }
