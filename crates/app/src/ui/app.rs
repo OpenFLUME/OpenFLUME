@@ -1279,7 +1279,9 @@ impl eframe::App for StudioApp {
 
         egui::TopBottomPanel::top("toolbar")
             .frame(theme::bar_frame(color::LAYER_01))
-            .show_separator_line(true)
+            // Regions of one level meet at a lit edge (`ui::surface`), not a
+            // line; only the side docks keep iOS's split-view divider.
+            .show_separator_line(false)
             .show(ctx, |ui| self.toolbar(ui));
 
         if !self.banner.is_empty() {
@@ -1310,6 +1312,7 @@ impl eframe::App for StudioApp {
 
         egui::TopBottomPanel::bottom("status-bar")
             .frame(theme::bar_frame(color::LAYER_01))
+            .show_separator_line(false)
             .exact_height(size::CONTROL_XS)
             .show(ctx, |ui| self.status_bar(ui));
 
@@ -1570,5 +1573,7 @@ impl eframe::App for StudioApp {
         {
             self.specimen = None;
         }
+        // Last: the edge light of every surface painted this frame.
+        super::surface::light_edges(ctx);
     }
 }

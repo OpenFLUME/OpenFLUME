@@ -155,11 +155,7 @@ fn button_look(kind: ButtonKind, state: State) -> Look {
                 color::BUTTON_SECONDARY_HOVER,
                 color::BUTTON_SECONDARY_ACTIVE,
             ),
-            border: pick(
-                color::BORDER_STRONG_01,
-                color::BORDER_STRONG_02,
-                color::BORDER_STRONG_02,
-            ),
+            border: none,
             text: color::TEXT_PRIMARY,
         },
         ButtonKind::Ghost if state == State::Selected => Look {
@@ -662,6 +658,8 @@ pub fn segmented_labelled<T: PartialEq + Copy>(
     let mut clicked = None;
     let mut x = outer.left();
     let p = ui.painter().clone();
+    // The track: a sunken fill (iOS's segmented control), no outline.
+    p.rect_filled(outer, radius::CONTROL, color::FIELD);
     for (i, ((value, shown, label), text)) in options.iter().zip(texts).enumerate() {
         let rect = Rect::from_min_size(egui::pos2(x, outer.top()), vec2(widths[i], outer.height()));
         x += widths[i];
@@ -706,12 +704,6 @@ pub fn segmented_labelled<T: PartialEq + Copy>(
             clicked = Some(r);
         }
     }
-    p.rect_stroke(
-        outer,
-        radius::CONTROL,
-        stroke::border(color::BORDER_STRONG_01),
-        StrokeKind::Inside,
-    );
     clicked
 }
 
@@ -876,7 +868,7 @@ fn tag_colors(kind: TagKind) -> (Color32, Color32) {
 }
 
 /// The button of a select-like menu (the canvas header's Fluid and Mode): a
-/// field's look (inset fill, strong edge, `CONTROL` radius) with the caret,
+/// field's look (sunken fill, `CONTROL` radius, no edge) with the caret,
 /// for `egui::containers::menu::MenuButton::from_button`.
 pub fn select_button(text: &str) -> egui::Button<'static> {
     let mut job = egui::text::LayoutJob::default();
@@ -892,7 +884,7 @@ pub fn select_button(text: &str) -> egui::Button<'static> {
     );
     egui::Button::new(job)
         .fill(color::FIELD)
-        .stroke(stroke::border(color::BORDER_STRONG_01))
+        .stroke(egui::Stroke::NONE)
         .corner_radius(radius::CONTROL)
 }
 
@@ -1214,15 +1206,15 @@ impl<'a> Field<'a> {
         let r = ui.put(edit_rect, |ui: &mut Ui| ui.add_enabled(self.enabled, edit));
         let state = self.preview.unwrap_or_else(|| State::of(&r, false));
         let (fill, edge, width) = if !self.enabled {
-            (color::FIELD, color::BORDER_DISABLED, stroke::BORDER)
+            (color::FIELD, color::TRANSPARENT, stroke::BORDER)
         } else if state == State::Focus || r.has_focus() {
             (color::FIELD, color::FOCUS, stroke::FOCUS)
         } else if self.error.is_some() || state == State::Error {
             (color::FIELD, color::SUPPORT_ERROR, stroke::FOCUS)
         } else if matches!(state, State::Hover | State::Active) {
-            (color::FIELD_HOVER, color::BORDER_STRONG_02, stroke::BORDER)
+            (color::FIELD_HOVER, color::TRANSPARENT, stroke::BORDER)
         } else {
-            (color::FIELD, color::BORDER_STRONG_01, stroke::BORDER)
+            (color::FIELD, color::TRANSPARENT, stroke::BORDER)
         };
         ui.painter().set(
             bg,

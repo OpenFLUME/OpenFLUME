@@ -100,106 +100,109 @@ pub fn component_editor(
     };
     let file_name = suggested_component_file_name(&st.draft.name);
     let mut create_clicked = false;
-    let modal = Modal::new(Id::new("component-editor-dialog")).show(ctx, |ui| {
-        ui.set_width(640.0);
-        ui.horizontal(|ui| {
-            ui.heading("New local component");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_text_button(ui, Icon::Close, "Close")
-                    .on_hover_text("Close component editor")
+    let modal = Modal::new(Id::new("component-editor-dialog"))
+        .frame(super::theme::dialog_frame(ctx))
+        .backdrop_color(super::tokens::color::OVERLAY)
+        .show(ctx, |ui| {
+            ui.set_width(640.0);
+            ui.horizontal(|ui| {
+                ui.heading("New local component");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icon_text_button(ui, Icon::Close, "Close")
+                        .on_hover_text("Close component editor")
+                        .clicked()
+                    {
+                        out = EditorOutcome::Cancel;
+                    }
+                });
+            });
+            ui.label(
+                RichText::new(format!(
+                    "Creates {file_name} in {} without exposing boilerplate.",
+                    library.location
+                ))
+                .small()
+                .color(theme::TEXT_3),
+            );
+            ui.add_space(space::S03);
+            ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+                let d = &mut st.draft;
+                ui.label("Component key");
+                ui.add(
+                    TextEdit::singleline(&mut d.name)
+                        .id(Id::new(("component-editor", "name")))
+                        .desired_width(f32::INFINITY),
+                );
+                field_error(
+                    ui,
+                    show(DraftField::Name).as_deref(),
+                    "Stable key: letters, numbers, dots, underscores, and hyphens.",
+                );
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label("Display label");
+                        ui.add(TextEdit::singleline(&mut d.label).desired_width(300.0));
+                    });
+                    ui.vertical(|ui| {
+                        ui.label("Version");
+                        ui.add(TextEdit::singleline(&mut d.version).desired_width(120.0));
+                    });
+                });
+                ui.label("Description");
+                ui.add(TextEdit::singleline(&mut d.description).desired_width(f32::INFINITY));
+                ui.add_space(space::S02);
+                ui.label("Parameter definitions (JSON)");
+                code_box(ui, "params", &mut d.params, 5);
+                field_error(
+                    ui,
+                    show(DraftField::Params).as_deref(),
+                    "Array fields: name, label, unit, default, min, max.",
+                );
+                ui.add_space(space::S02);
+                ui.label("pressure_drop(args) body");
+                code_box(ui, "pressure", &mut d.pressure_drop_body, 5);
+                field_error(
+                    ui,
+                    show(DraftField::PressureDropBody).as_deref(),
+                    "Return Pa. args includes mdot, rho, mu, t, area, params, and fluid.",
+                );
+                ui.add_space(space::S02);
+                ui.label("heat(args) body (optional)");
+                code_box(ui, "heat", &mut d.heat_body, 3);
+                field_error(
+                    ui,
+                    show(DraftField::HeatBody).as_deref(),
+                    "Return heat rate in W. Leave empty to omit heat().",
+                );
+                ui.add_space(space::S02);
+                egui::CollapsingHeader::new("Generated source preview").show(ui, |ui| {
+                    let mut preview = preview_component_source(d).unwrap_or_else(|_| {
+                        "Complete valid parameter JSON to preview the source.".into()
+                    });
+                    ui.add(
+                        TextEdit::multiline(&mut preview)
+                            .code_editor()
+                            .desired_rows(10)
+                            .desired_width(f32::INFINITY)
+                            .interactive(false),
+                    );
+                });
+            });
+            if let Some(e) = &st.save_error {
+                ui.label(RichText::new(e).color(theme::DANGER));
+            }
+            ui.add_space(space::S03);
+            ui.horizontal(|ui| {
+                if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
+                    out = EditorOutcome::Cancel;
+                }
+                if icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, "Create component")
                     .clicked()
                 {
-                    out = EditorOutcome::Cancel;
+                    create_clicked = true;
                 }
             });
         });
-        ui.label(
-            RichText::new(format!(
-                "Creates {file_name} in {} without exposing boilerplate.",
-                library.location
-            ))
-            .small()
-            .color(theme::TEXT_3),
-        );
-        ui.add_space(space::S03);
-        ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
-            let d = &mut st.draft;
-            ui.label("Component key");
-            ui.add(
-                TextEdit::singleline(&mut d.name)
-                    .id(Id::new(("component-editor", "name")))
-                    .desired_width(f32::INFINITY),
-            );
-            field_error(
-                ui,
-                show(DraftField::Name).as_deref(),
-                "Stable key: letters, numbers, dots, underscores, and hyphens.",
-            );
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label("Display label");
-                    ui.add(TextEdit::singleline(&mut d.label).desired_width(300.0));
-                });
-                ui.vertical(|ui| {
-                    ui.label("Version");
-                    ui.add(TextEdit::singleline(&mut d.version).desired_width(120.0));
-                });
-            });
-            ui.label("Description");
-            ui.add(TextEdit::singleline(&mut d.description).desired_width(f32::INFINITY));
-            ui.add_space(space::S02);
-            ui.label("Parameter definitions (JSON)");
-            code_box(ui, "params", &mut d.params, 5);
-            field_error(
-                ui,
-                show(DraftField::Params).as_deref(),
-                "Array fields: name, label, unit, default, min, max.",
-            );
-            ui.add_space(space::S02);
-            ui.label("pressure_drop(args) body");
-            code_box(ui, "pressure", &mut d.pressure_drop_body, 5);
-            field_error(
-                ui,
-                show(DraftField::PressureDropBody).as_deref(),
-                "Return Pa. args includes mdot, rho, mu, t, area, params, and fluid.",
-            );
-            ui.add_space(space::S02);
-            ui.label("heat(args) body (optional)");
-            code_box(ui, "heat", &mut d.heat_body, 3);
-            field_error(
-                ui,
-                show(DraftField::HeatBody).as_deref(),
-                "Return heat rate in W. Leave empty to omit heat().",
-            );
-            ui.add_space(space::S02);
-            egui::CollapsingHeader::new("Generated source preview").show(ui, |ui| {
-                let mut preview = preview_component_source(d).unwrap_or_else(|_| {
-                    "Complete valid parameter JSON to preview the source.".into()
-                });
-                ui.add(
-                    TextEdit::multiline(&mut preview)
-                        .code_editor()
-                        .desired_rows(10)
-                        .desired_width(f32::INFINITY)
-                        .interactive(false),
-                );
-            });
-        });
-        if let Some(e) = &st.save_error {
-            ui.label(RichText::new(e).color(theme::DANGER));
-        }
-        ui.add_space(space::S03);
-        ui.horizontal(|ui| {
-            if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
-                out = EditorOutcome::Cancel;
-            }
-            if icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, "Create component")
-                .clicked()
-            {
-                create_clicked = true;
-            }
-        });
-    });
     if modal.should_close() && matches!(out, EditorOutcome::Open) {
         out = EditorOutcome::Cancel;
     }
@@ -247,6 +250,7 @@ pub fn library_window(
 ) -> Option<LibraryAction> {
     let mut action = None;
     egui::Window::new("Component library")
+        .frame(super::theme::window_frame(ctx))
         .open(open)
         .default_width(460.0)
         .show(ctx, |ui| {

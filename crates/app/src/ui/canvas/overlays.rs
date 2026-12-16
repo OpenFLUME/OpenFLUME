@@ -842,7 +842,7 @@ fn view_cluster(
         .fixed_pos(rect.left_bottom() + vec2(8.0, -8.0))
         .constrain_to(rect)
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style())
+            crate::ui::surface::floating(ui.style())
                 .inner_margin(space::m(space::S02))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1216,7 +1216,7 @@ fn selection_menu(
         .fixed_pos(anchor)
         .constrain_to(rect)
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style())
+            crate::ui::surface::floating(ui.style())
                 .inner_margin(space::m(space::S02))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1279,7 +1279,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos)
             .show(ui.ctx(), |ui| {
-                Frame::popup(ui.style())
+                crate::ui::surface::floating(ui.style())
                     .fill(theme::with_alpha(theme::DANGER, 60))
                     .show(ui, |ui| {
                         ui.label(RichText::new(err).color(theme::TEXT_1));
@@ -1297,7 +1297,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos)
             .show(ui.ctx(), |ui| {
-                Frame::popup(ui.style()).show(ui, |ui| {
+                crate::ui::surface::floating(ui.style()).show(ui, |ui| {
                     ui.label(format!(
                         "{name}: {} — Esc releases",
                         if pending {
@@ -1316,7 +1316,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
             .pivot(Align2::LEFT_BOTTOM)
             .fixed_pos(rect.left_bottom() + vec2(8.0, -48.0))
             .show(ui.ctx(), |ui| {
-                Frame::popup(ui.style()).show(ui, |ui| {
+                crate::ui::surface::floating(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(notice).small().color(theme::TEXT_2));
                         if icon_button_small(ui, Icon::Close, "Dismiss").clicked() {
@@ -1342,7 +1342,7 @@ fn minimap(
         .pivot(Align2::RIGHT_BOTTOM)
         .fixed_pos(rect.max - vec2(8.0, 8.0))
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).show(ui, |ui| {
+            crate::ui::surface::floating(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     // Painted, not a label: the view cluster's toggle is
                     // the control called "Global map".

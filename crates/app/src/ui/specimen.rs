@@ -107,6 +107,7 @@ pub fn window(ctx: &egui::Context, st: &mut SpecimenState) -> bool {
     let mut open = true;
     let screen = ctx.content_rect();
     egui::Window::new("Design system specimen")
+        .frame(super::theme::window_frame(ctx))
         .open(&mut open)
         .default_rect(screen.shrink(space::S07))
         .collapsible(false)
@@ -1613,5 +1614,6 @@ impl eframe::App for SpecimenApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::BACKGROUND))
             .show(ctx, |ui| page(ui, &mut self.state));
+        super::surface::light_edges(ctx);
     }
 }

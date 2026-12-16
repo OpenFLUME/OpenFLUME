@@ -1,5 +1,6 @@
-//! The design tokens keep their promises (docs/dev/design-system.md):
-//! WCAG contrast of the text, border and focus roles on their surfaces, the
+//! The design tokens keep their promises (docs/dev/design-system.md): the
+//! surface levels climb in lightness, WCAG contrast of the label, fill,
+//! accent and focus roles on every level, the
 //! accent scale's derivation, the colour maps' lightness and colour-vision
 //! deficiency (CVD) behaviour, the categorical palette under CVD, the fonts
 //! and their glyph coverage, and a specimen free of ID clashes.
@@ -16,14 +17,12 @@ use egui::Color32;
 use egui_kittest::Harness;
 use openflume_app::state::colormap::ColorMap;
 use openflume_app::ui::specimen::{Page, SpecimenApp};
-use openflume_app::ui::tokens::metrics::contrast;
+use openflume_app::ui::tokens::elevation::Level;
+use openflume_app::ui::tokens::metrics::{contrast, luminance, over};
 use openflume_app::ui::tokens::{accent, color, colormap, font, size, space};
 
-const SURFACES: [(&str, Color32); 3] = [
-    ("background", color::BACKGROUND),
-    ("layer-01", color::LAYER_01),
-    ("layer-02", color::LAYER_02),
-];
+/// The four surface levels, in elevation order (`color::SURFACES`).
+const SURFACES: [(&str, Color32); 4] = color::SURFACES;
 
 fn assert_contrast(name: &str, fg: Color32, bg_name: &str, bg: Color32, min: f64) {
     let c = contrast(fg, bg);
@@ -33,17 +32,62 @@ fn assert_contrast(name: &str, fg: Color32, bg_name: &str, bg: Color32, min: f64
     );
 }
 
+/// `fill` (often a translucent iOS fill) as it shows on `surface`.
+fn on(fill: Color32, surface: Color32) -> Color32 {
+    over(fill, surface)
+}
+
+// ── surfaces ────────────────────────────────────────────────────────────
+
+/// iOS's dark mode makes what is higher lighter: each surface level is
+/// strictly lighter than the one below, and the six elevation levels never
+/// get darker, their shadows never smaller and their edge light never
+/// dimmer as they climb.
+#[test]
+fn every_surface_level_is_strictly_lighter_than_the_one_below() {
+    for pair in SURFACES.windows(2) {
+        let ((a, ca), (b, cb)) = (pair[0], pair[1]);
+        assert!(
+            luminance(cb) > luminance(ca),
+            "{b} must be lighter than {a}"
+        );
+    }
+    let alpha = |c: Color32| c.to_srgba_unmultiplied()[3];
+    for pair in Level::ALL.windows(2) {
+        let (lo, hi) = (pair[0], pair[1]);
+        assert!(
+            luminance(hi.fill()) >= luminance(lo.fill()),
+            "{hi:?} is not darker than {lo:?}"
+        );
+        assert!(hi.shadow().blur >= lo.shadow().blur, "{hi:?} blur");
+        assert!(
+            hi.shadow().offset[1] >= lo.shadow().offset[1],
+            "{hi:?} offset"
+        );
+        assert!(
+            alpha(hi.top_light()) >= alpha(lo.top_light()),
+            "{hi:?} light"
+        );
+        assert!(alpha(hi.rim()) >= alpha(lo.rim()), "{hi:?} rim");
+    }
+    // Each fill tier is a different surface, and a popover reads above a
+    // modal it opens from.
+    assert!(luminance(Level::Popover.fill()) > luminance(Level::Modal.fill()));
+    assert!(luminance(Level::Floating.fill()) > luminance(Level::Docked.fill()));
+    assert!(luminance(Level::Docked.fill()) > luminance(Level::Base.fill()));
+}
+
 // ── contrast ────────────────────────────────────────────────────────────
 
 #[test]
-fn text_roles_reach_4_5_to_1_on_every_surface() {
+fn label_roles_reach_4_5_to_1_on_every_surface_level() {
     for (n, fg) in [
-        ("text-primary", color::TEXT_PRIMARY),
-        ("text-secondary", color::TEXT_SECONDARY),
+        ("label (text-primary)", color::TEXT_PRIMARY),
+        ("secondaryLabel (text-secondary)", color::TEXT_SECONDARY),
         ("text-helper", color::TEXT_HELPER),
-        ("text-error", color::TEXT_ERROR),
         ("link-primary", color::LINK_PRIMARY),
         ("link-primary-hover", color::LINK_PRIMARY_HOVER),
+        ("icon-secondary", color::ICON_SECONDARY),
     ] {
         for (bn, bg) in SURFACES {
             assert_contrast(n, fg, bn, bg, 4.5);
@@ -51,58 +95,122 @@ fn text_roles_reach_4_5_to_1_on_every_surface() {
     }
 }
 
+/// Error text is iOS's increased-contrast red: ≥ 4.5:1 up to the floating
+/// level (fields, dialogs, the inspector).  On the menu level it is 3.9:1;
+/// a destructive menu item always carries the trash icon and the word.
 #[test]
-fn text_on_filled_controls_reaches_4_5_to_1() {
-    for (n, fg, bg) in [
-        ("on primary", color::TEXT_ON_COLOR, color::BUTTON_PRIMARY),
-        (
-            "on primary hover",
-            color::TEXT_ON_COLOR,
-            color::BUTTON_PRIMARY_HOVER,
-        ),
-        (
-            "on primary active",
-            color::TEXT_ON_COLOR,
-            color::BUTTON_PRIMARY_ACTIVE,
-        ),
-        ("on danger", color::TEXT_ON_COLOR, color::BUTTON_DANGER),
-        (
-            "on danger hover",
-            color::TEXT_ON_COLOR,
-            color::BUTTON_DANGER_HOVER,
-        ),
-        ("on secondary", color::TEXT_PRIMARY, color::BUTTON_SECONDARY),
-        ("on highlight", color::TEXT_ON_HIGHLIGHT, color::HIGHLIGHT),
-        (
-            "primary on highlight",
-            color::TEXT_PRIMARY,
-            color::HIGHLIGHT,
-        ),
-        ("tag gray", color::TAG_GRAY_TEXT, color::TAG_GRAY_BG),
-        ("tag accent", color::TAG_ACCENT_TEXT, color::TAG_ACCENT_BG),
-        ("tag green", color::TAG_GREEN_TEXT, color::TAG_GREEN_BG),
-        ("tag red", color::TAG_RED_TEXT, color::TAG_RED_BG),
-        (
-            "danger ghost text",
-            color::BUTTON_DANGER_TEXT,
-            color::LAYER_01,
-        ),
-    ] {
-        assert_contrast(n, fg, "its fill", bg, 4.5);
+fn error_text_reaches_4_5_to_1_up_to_dialogs_and_3_to_1_in_menus() {
+    for (bn, bg) in &SURFACES[..3] {
+        assert_contrast("text-error", color::TEXT_ERROR, bn, *bg, 4.5);
+        assert_contrast("danger text", color::BUTTON_DANGER_TEXT, bn, *bg, 4.5);
+    }
+    assert_contrast(
+        "text-error",
+        color::TEXT_ERROR,
+        "layer-03",
+        color::LAYER_03,
+        3.0,
+    );
+}
+
+/// Disabled and "no effect" content drops a label level: `tertiaryLabel`
+/// is visibly dimmer than `secondaryLabel` (WCAG exempts disabled text)
+/// but still above the surface.
+#[test]
+fn disabled_text_drops_a_level_and_stays_visible() {
+    for (bn, bg) in SURFACES {
+        let (sec, dis) = (
+            contrast(color::TEXT_SECONDARY, bg),
+            contrast(color::TEXT_DISABLED, bg),
+        );
+        assert!(
+            dis < sec - 1.5,
+            "{bn}: disabled {dis:.2} vs secondary {sec:.2}"
+        );
+        assert!(dis >= 2.0, "{bn}: disabled text {dis:.2}:1");
     }
 }
 
 #[test]
-fn headings_reach_3_to_1_and_the_focus_ring_3_to_1_everywhere() {
+fn text_on_filled_controls_reaches_4_5_to_1_on_every_level() {
+    for (bn, surface) in SURFACES {
+        for (n, fg, fill) in [
+            ("on primary", color::TEXT_ON_COLOR, color::BUTTON_PRIMARY),
+            (
+                "on primary hover",
+                color::TEXT_ON_COLOR,
+                color::BUTTON_PRIMARY_HOVER,
+            ),
+            (
+                "on primary active",
+                color::TEXT_ON_COLOR,
+                color::BUTTON_PRIMARY_ACTIVE,
+            ),
+            ("on secondary", color::TEXT_PRIMARY, color::BUTTON_SECONDARY),
+            (
+                "on secondary hover",
+                color::TEXT_PRIMARY,
+                color::BUTTON_SECONDARY_HOVER,
+            ),
+            ("in a field", color::TEXT_PRIMARY, color::FIELD),
+            ("on highlight", color::TEXT_ON_HIGHLIGHT, color::HIGHLIGHT),
+            (
+                "primary on highlight",
+                color::TEXT_PRIMARY,
+                color::HIGHLIGHT,
+            ),
+            ("tag gray", color::TAG_GRAY_TEXT, color::TAG_GRAY_BG),
+            ("tag accent", color::TAG_ACCENT_TEXT, color::TAG_ACCENT_BG),
+            (
+                "on a hovered row",
+                color::TEXT_PRIMARY,
+                color::LAYER_HOVER_01,
+            ),
+            ("on danger", color::TEXT_ON_COLOR, color::BUTTON_DANGER),
+            (
+                "on danger hover",
+                color::TEXT_ON_COLOR,
+                color::BUTTON_DANGER_HOVER,
+            ),
+        ] {
+            assert_contrast(n, fg, bn, on(fill, surface), 4.5);
+        }
+    }
+    // Tinted (red, green) tags sit on pages and docks (run states, the
+    // results history).
+    for (bn, surface) in &SURFACES[..2] {
+        for (n, fg, fill) in [
+            ("tag green", color::TAG_GREEN_TEXT, color::TAG_GREEN_BG),
+            ("tag red", color::TAG_RED_TEXT, color::TAG_RED_BG),
+        ] {
+            assert_contrast(n, fg, bn, on(fill, *surface), 4.5);
+        }
+    }
+    // Units and helper text inside a field, where forms live (pages, docks).
+    for (bn, surface) in &SURFACES[..2] {
+        assert_contrast(
+            "unit in a field",
+            color::TEXT_SECONDARY,
+            bn,
+            on(color::FIELD, *surface),
+            4.5,
+        );
+    }
+}
+
+#[test]
+fn accent_focus_and_status_reach_3_to_1_everywhere() {
     for (bn, bg) in SURFACES {
-        // large text (headings are ≥ 14 px semibold or 20 px)
         assert_contrast("heading", color::TEXT_PRIMARY, bn, bg, 3.0);
         assert_contrast("focus ring", color::FOCUS, bn, bg, 3.0);
         assert_contrast("interactive", color::INTERACTIVE, bn, bg, 3.0);
+        assert_contrast("canvas selection", color::SELECTION, bn, bg, 3.0);
+        assert_contrast("checkbox edge", color::BORDER_STRONG_01, bn, bg, 3.0);
         for (n, c) in [
             ("support-error", color::SUPPORT_ERROR),
             ("support-warning", color::SUPPORT_WARNING),
             ("support-success", color::SUPPORT_SUCCESS),
+            ("support-caution", color::SUPPORT_CAUTION),
             ("support-info", color::SUPPORT_INFO),
         ] {
             assert_contrast(n, c, bn, bg, 3.0);
@@ -123,22 +231,11 @@ fn headings_reach_3_to_1_and_the_focus_ring_3_to_1_everywhere() {
         color::BUTTON_PRIMARY,
         2.0,
     );
-}
-
-#[test]
-fn control_edges_reach_3_to_1_where_controls_sit() {
-    // fields, checkboxes and selects sit on the background or a dock (layer-01)
-    for (bn, bg) in [SURFACES[0], SURFACES[1]] {
-        assert_contrast("border-strong-01", color::BORDER_STRONG_01, bn, bg, 3.0);
+    // the selection fill stands off every surface (accent 80 vanished on
+    // the menu level)
+    for (bn, bg) in SURFACES {
+        assert!(contrast(color::HIGHLIGHT, bg) > 1.4, "highlight on {bn}");
     }
-    // on a floating layer the hovered edge is used
-    assert_contrast(
-        "border-strong-02",
-        color::BORDER_STRONG_02,
-        "layer-02",
-        color::LAYER_02,
-        3.0,
-    );
 }
 
 // ── the accent scale ────────────────────────────────────────────────────
@@ -191,9 +288,9 @@ fn the_accent_scale_is_the_logo_hue_at_carbon_gray_lightness() {
     let logo = oklab(rgb(accent::A60));
     let logo_h = logo[2].atan2(logo[1]);
     let grays = [
-        (10, color::TEXT_PRIMARY),
+        (10, openflume_app::ui::tokens::carbon::GRAY_10),
         (60, openflume_app::ui::tokens::carbon::GRAY_60),
-        (100, color::BACKGROUND),
+        (100, openflume_app::ui::tokens::carbon::GRAY_100),
     ];
     let mut last = f64::INFINITY;
     for (step, c) in accent::SCALE {

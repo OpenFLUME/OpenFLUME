@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Align2, Area, Color32, Frame, Id, Order, Pos2, Rect, RichText, Ui, vec2};
+use egui::{Align2, Area, Color32, Id, Order, Pos2, Rect, RichText, Ui, vec2};
 use openflume_core::schema::NetworkConfig;
 
 use crate::state::ground_grid::{GroundFrame, ground_frame};
@@ -134,43 +134,45 @@ pub fn controls(ui: &mut Ui, rect: Rect, camera: Camera3D) -> Option<ViewPreset>
         .pivot(Align2::LEFT_BOTTOM)
         .fixed_pos(rect.left_bottom() + vec2(8.0, -48.0))
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    triad(ui, camera);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            for preset in VIEW_PRESET_ORDER {
-                                let tip = if preset == ViewPreset::Front {
-                                    "Front — matches the 2D schematic layout".to_string()
-                                } else {
-                                    format!("{} view", preset.label())
-                                };
-                                if ui
-                                    .selectable_label(active == Some(preset), preset.label())
-                                    .on_hover_text(tip)
-                                    .clicked()
-                                {
-                                    picked = Some(preset);
+            crate::ui::surface::floating(ui.style())
+                .inner_margin(6.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        triad(ui, camera);
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                for preset in VIEW_PRESET_ORDER {
+                                    let tip = if preset == ViewPreset::Front {
+                                        "Front — matches the 2D schematic layout".to_string()
+                                    } else {
+                                        format!("{} view", preset.label())
+                                    };
+                                    if ui
+                                        .selectable_label(active == Some(preset), preset.label())
+                                        .on_hover_text(tip)
+                                        .clicked()
+                                    {
+                                        picked = Some(preset);
+                                    }
                                 }
-                            }
-                        });
-                        ui.label(
-                            RichText::new(if is_front_camera(camera) {
-                                "Front · matches 2D".to_string()
-                            } else {
-                                camera_readout(camera)
-                            })
-                            .small()
-                            .color(theme::TEXT_2),
-                        );
-                        ui.label(
-                            RichText::new("Drag to orbit · right-drag to pan")
+                            });
+                            ui.label(
+                                RichText::new(if is_front_camera(camera) {
+                                    "Front · matches 2D".to_string()
+                                } else {
+                                    camera_readout(camera)
+                                })
                                 .small()
-                                .color(theme::TEXT_3),
-                        );
+                                .color(theme::TEXT_2),
+                            );
+                            ui.label(
+                                RichText::new("Drag to orbit · right-drag to pan")
+                                    .small()
+                                    .color(theme::TEXT_3),
+                            );
+                        });
                     });
                 });
-            });
         });
     picked
 }

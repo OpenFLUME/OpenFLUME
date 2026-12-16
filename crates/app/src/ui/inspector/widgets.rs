@@ -709,6 +709,7 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
     let mut open = true;
     let mut picked: Option<String> = None;
     let mut window = egui::Window::new("Build a formula")
+        .frame(crate::ui::theme::window_frame(ctx))
         .id(Id::new(("formula-browser-window", open_state.nonce)))
         .open(&mut open)
         .default_width(placement.width as f32)

@@ -9,7 +9,7 @@ use crate::state::workspace::AppTab;
 use crate::ui::components::{self as c, ListRow};
 use crate::ui::icons::Icon;
 use crate::ui::theme;
-use crate::ui::tokens::{color, elevation, font, radius, size, space};
+use crate::ui::tokens::{color, font, size, space};
 
 /// The palette's width (the spec: centred, 560 px).
 const PALETTE_WIDTH: f32 = 560.0;
@@ -86,13 +86,7 @@ pub fn show(
                 .anchor(Align2::CENTER_TOP, [0.0, space::S09 + space::S07]),
         )
         .backdrop_color(color::OVERLAY)
-        .frame(
-            egui::Frame::popup(&ctx.style())
-                .fill(color::LAYER_02)
-                .shadow(elevation::FLOATING)
-                .corner_radius(radius::SURFACE)
-                .inner_margin(space::m(space::S03)),
-        )
+        .frame(super::surface::modal(space::m(space::S03)))
         .show(ctx, |ui| {
             ui.set_width(PALETTE_WIDTH.min(ctx.content_rect().width() - 2.0 * space::S05));
             let resp = c::Field::bare()

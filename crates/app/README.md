@@ -197,11 +197,13 @@ when a shown character has no glyph.
 
 ## Design system
 
-The editor's look is IBM Carbon (g100 / g90, productive type, spacing, `sm` /
-`xs` sizes; Apache-2.0 notice in `LICENSE-Carbon`) with OpenFLUME's accent
-from the logo, IBM Plex with a 13 px body, 4 / 6 px radii, two control heights
-(32, 24) and per-quantity colour maps (`state::colormap`: magnitude,
-temperature, quality). The spec, with token tables, contrast ratios, the
+The editor's look is Apple's dark-mode system colours stacked by elevation
+(six levels, lighter as they rise, with a lit top edge and a shadow per
+level; `ui::surface`) on IBM Carbon's structure (role names, productive
+type, spacing, `sm` / `xs` sizes; Apache-2.0 notice in `LICENSE-Carbon`),
+with OpenFLUME's accent from the logo, the system UI font with a 13 px body,
+4 / 6 px radii, two control heights (32, 24) and per-quantity colour maps
+(`state::colormap`: magnitude, temperature, quality). The spec, with token tables, contrast ratios, the
 IDE calibration and component rules, is
 [`docs/dev/design-system.md`](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/design-system.md).
 The specimen opens from the palette ("Design system specimen") or with

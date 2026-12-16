@@ -11,10 +11,11 @@
 //! element belongs to (teal fluid, copper thermal), never a magnitude (that is
 //! the colour map's job); and the accent belongs to SELECTION and interaction.
 
-use egui::{FontFamily, FontId, RichText, Stroke, TextStyle, Ui, Visuals};
+use egui::{FontId, RichText, Stroke, TextStyle, Ui, Visuals};
 
+use super::surface::Level;
 pub use super::tokens::color::with_alpha;
-use super::tokens::{color, elevation, font, radius, size, space, stroke as stroke_w};
+use super::tokens::{color, font, radius, size, space, stroke as stroke_w};
 
 // ── Legacy names ────────────────────────────────────────────────────────
 //
@@ -176,9 +177,15 @@ pub fn notice_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(space::m(space::S03)))
 }
 
-/// The frame of a modal dialog: popup chrome with a roomy margin.
-pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::popup(&ctx.style()).inner_margin(egui::Margin::same(space::m(space::S05)))
+/// The frame of a modal dialog: the modal level with a roomy margin.
+pub fn dialog_frame(_ctx: &egui::Context) -> egui::Frame {
+    super::surface::modal(space::m(space::S05))
+}
+
+/// The frame of a floating (non-modal) tool window: the modal level with
+/// egui's window margin.
+pub fn window_frame(ctx: &egui::Context) -> egui::Frame {
+    super::surface::frame(Level::Modal).inner_margin(ctx.style().spacing.window_margin)
 }
 
 /// The frame of a tool window (the side docks, the results dock): the
@@ -202,11 +209,11 @@ pub fn page_frame() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(PAGE_MARGIN_X, PAGE_MARGIN_Y))
 }
 
-/// A card: a bordered panel grouping one topic of a page.
+/// A card: one topic of a page, raised a level above it (the docked
+/// level's fill, rounded, its top edge lit; no border).
 pub fn card_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(color::LAYER_01)
-        .stroke(stroke_w::border(color::BORDER_SUBTLE_00))
         .corner_radius(radius::SURFACE)
         .inner_margin(egui::Margin::same(CARD_MARGIN))
 }
@@ -262,17 +269,21 @@ pub fn style(base: &egui::Style) -> egui::Style {
     let mut v = Visuals::dark();
     let border = stroke_w::border;
 
+    // Surfaces by level (`tokens::elevation`): egui's popups, menus, combo
+    // lists and tooltips are the popover level; windows and modals take the
+    // modal level from `surface::modal`.
+    let popover = Level::Popover;
     v.panel_fill = color::LAYER_01;
-    v.window_fill = color::LAYER_02;
-    v.window_stroke = border(color::BORDER_SUBTLE_01);
+    v.window_fill = popover.fill();
+    v.window_stroke = border(popover.rim());
     v.window_corner_radius = radius::SURFACE;
     v.menu_corner_radius = radius::SURFACE;
-    v.window_shadow = elevation::FLOATING;
-    v.popup_shadow = elevation::FLOATING;
+    v.window_shadow = Level::Modal.shadow();
+    v.popup_shadow = popover.shadow();
     v.extreme_bg_color = color::BACKGROUND;
     v.text_edit_bg_color = Some(color::FIELD);
     v.faint_bg_color = color::LAYER_HOVER_01;
-    v.code_bg_color = color::LAYER_02;
+    v.code_bg_color = color::BACKGROUND_HOVER;
     v.override_text_color = None;
     v.weak_text_color = Some(color::TEXT_HELPER);
     v.hyperlink_color = color::LINK_PRIMARY;
@@ -287,23 +298,26 @@ pub fn style(base: &egui::Style) -> egui::Style {
 
     // Labels, separators, frames of non-interactive groups.
     let w = &mut v.widgets;
+    let none = Stroke::NONE;
     w.noninteractive.bg_fill = color::LAYER_01;
     w.noninteractive.weak_bg_fill = color::LAYER_01;
     w.noninteractive.bg_stroke = border(color::BORDER_SUBTLE_01);
     w.noninteractive.fg_stroke = border(color::TEXT_PRIMARY);
-    // At rest: a raised secondary control; fields are inset (`FIELD`), both
-    // edged with the strong border (≥ 3:1 on LAYER_01, WCAG 1.4.11).
+    // Controls are fills, not outlines: a secondary button is
+    // `secondarySystemFill`, a field `tertiarySystemFill` (sunken: its inner
+    // shadow comes from `surface::light_edges`); only focus and an open
+    // combo draw an edge.
     w.inactive.bg_fill = color::FIELD;
     w.inactive.weak_bg_fill = color::BUTTON_SECONDARY;
-    w.inactive.bg_stroke = border(color::BORDER_STRONG_01);
+    w.inactive.bg_stroke = none;
     w.inactive.fg_stroke = border(color::TEXT_PRIMARY);
     w.hovered.bg_fill = color::FIELD_HOVER;
     w.hovered.weak_bg_fill = color::BUTTON_SECONDARY_HOVER;
-    w.hovered.bg_stroke = border(color::BORDER_STRONG_02);
+    w.hovered.bg_stroke = none;
     w.hovered.fg_stroke = border(color::TEXT_PRIMARY);
     w.active.bg_fill = color::INTERACTIVE;
     w.active.weak_bg_fill = color::BUTTON_SECONDARY_ACTIVE;
-    w.active.bg_stroke = border(color::BORDER_INTERACTIVE);
+    w.active.bg_stroke = none;
     w.active.fg_stroke = border(color::TEXT_ON_COLOR);
     w.open.bg_fill = color::FIELD_HOVER;
     w.open.weak_bg_fill = color::BUTTON_SECONDARY_HOVER;

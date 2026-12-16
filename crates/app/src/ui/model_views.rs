@@ -57,21 +57,24 @@ pub fn show(
         ModelView::Table => "Model table",
     };
     let screen = ctx.content_rect();
-    let m = Modal::new(Id::new("model-view-dialog")).show(ctx, |ui| {
-        ui.set_width((screen.width() * 0.8).clamp(420.0, 1200.0));
-        ui.horizontal(|ui| {
-            ui.heading(title);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::Close, &format!("Close {title}")).clicked() {
-                    open = false;
-                }
+    let m = Modal::new(Id::new("model-view-dialog"))
+        .frame(super::theme::dialog_frame(ctx))
+        .backdrop_color(super::tokens::color::OVERLAY)
+        .show(ctx, |ui| {
+            ui.set_width((screen.width() * 0.8).clamp(420.0, 1200.0));
+            ui.horizontal(|ui| {
+                ui.heading(title);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icon_button(ui, Icon::Close, &format!("Close {title}")).clicked() {
+                        open = false;
+                    }
+                });
             });
+            match view {
+                ModelView::Text => text_view(ui, store, text, screen.height() * 0.7),
+                ModelView::Table => table_view(ui, store, table, platform, screen.height() * 0.7),
+            }
         });
-        match view {
-            ModelView::Text => text_view(ui, store, text, screen.height() * 0.7),
-            ModelView::Table => table_view(ui, store, table, platform, screen.height() * 0.7),
-        }
-    });
     open && !m.should_close()
 }
 

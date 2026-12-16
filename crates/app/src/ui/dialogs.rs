@@ -50,6 +50,7 @@ pub fn confirm(ctx: &egui::Context, c: &Confirm) -> Option<bool> {
     let mut result = None;
     let m = Modal::new(Id::new("confirm-dialog"))
         .frame(theme::dialog_frame(ctx))
+        .backdrop_color(crate::ui::tokens::color::OVERLAY)
         .show(ctx, |ui| {
             ui.set_width(380.0);
             ui.heading(&c.title);
@@ -90,6 +91,7 @@ pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome
     let templates: Vec<ProblemTemplate> = problem_templates();
     let m = Modal::new(Id::new("new-model-dialog"))
         .frame(theme::dialog_frame(ctx))
+        .backdrop_color(crate::ui::tokens::color::OVERLAY)
         .show(ctx, |ui| {
             ui.set_width(460.0);
             ui.heading("New model");
@@ -179,7 +181,8 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
     let r = analyze_repeat_selection(store.config(), store.selection(), store.canvas_selection());
     let parsed = build_repeat_args(&st.draft);
     let mut keep = true;
-    let m = Modal::new(Id::new("repeat-dialog")).frame(theme::dialog_frame(ctx)).show(ctx, |ui| {
+    let m = Modal::new(Id::new("repeat-dialog")).frame(theme::dialog_frame(ctx))
+        .backdrop_color(crate::ui::tokens::color::OVERLAY).show(ctx, |ui| {
         ui.set_width(420.0);
         ui.heading("Repeat as chain");
         ui.label(RichText::new(format!("Chains the selected unit into N total instances in series (original included), {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}. For one plain copy, use Duplicate (Ctrl/Cmd+D).")).small().color(theme::TEXT_3));
@@ -270,7 +273,8 @@ pub fn split(ctx: &egui::Context, store: &mut Store, st: &mut SplitDialogState) 
     let parsed = build_split_args(&st.draft);
     let length = resolved_branch_length(store.config(), &st.branch);
     let mut keep = true;
-    let m = Modal::new(Id::new("split-dialog")).frame(theme::dialog_frame(ctx)).show(ctx, |ui| {
+    let m = Modal::new(Id::new("split-dialog")).frame(theme::dialog_frame(ctx))
+        .backdrop_color(crate::ui::tokens::color::OVERLAY).show(ctx, |ui| {
         ui.set_width(400.0);
         ui.heading(format!("Split {}", st.branch));
         ui.label(RichText::new(format!("Divides the pipe into N equal series segments, {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}. Length, elevation change and UA are divided, not duplicated.")).small().color(theme::TEXT_3));
@@ -313,6 +317,7 @@ pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool
     let mut close = false;
     let m = Modal::new(Id::new("issues-panel"))
         .frame(theme::dialog_frame(ctx))
+        .backdrop_color(crate::ui::tokens::color::OVERLAY)
         .show(ctx, |ui| {
             ui.set_width(520.0);
             ui.heading(format!("Validation issues ({})", issues.len()));
@@ -358,6 +363,7 @@ pub fn about(ctx: &egui::Context) -> bool {
     let mut close = false;
     let m = Modal::new(Id::new("about-openflume"))
         .frame(theme::dialog_frame(ctx))
+        .backdrop_color(crate::ui::tokens::color::OVERLAY)
         .show(ctx, |ui| {
             ui.set_width(460.0);
             ui.heading(format!("OpenFLUME {}", env!("CARGO_PKG_VERSION")));

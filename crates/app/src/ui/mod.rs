@@ -21,6 +21,7 @@ pub mod parts;
 pub mod results;
 pub mod setup;
 pub mod specimen;
+pub mod surface;
 pub mod sweep;
 pub mod theme;
 pub mod tokens;
