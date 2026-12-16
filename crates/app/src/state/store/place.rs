@@ -1,5 +1,6 @@
 //! Creating new canvas elements: nodes, notes and connections.  The defaults
-//! mirror the canvas rail and the command palette of the TypeScript UI.
+//! mirror the canvas rail and the command palette of the TypeScript UI (the
+//! rail is now the Parts panel).
 
 use std::collections::HashSet;
 
@@ -22,7 +23,7 @@ pub enum Placement {
     /// The element's CENTRE at a pointer position (drag-drop): snapped to the
     /// grid by centre.
     Pointer(f64, f64),
-    /// A free spot found by spiralling out from `(x, y)` (rail click / palette),
+    /// A free spot found by spiralling out from `(x, y)` (a shortcut off the canvas / the palette),
     /// avoiding existing elements and the `blocked` screen regions.
     Free(f64, f64),
 }

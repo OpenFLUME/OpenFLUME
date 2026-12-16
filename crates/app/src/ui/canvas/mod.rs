@@ -110,6 +110,9 @@ pub struct CanvasState {
     /// The type chip of a fresh connection.
     pub type_chip: Option<TypeChip>,
     context: Option<overlays::ContextMenu>,
+    /// A node just created by a port drag, kept in view for a few frames (the
+    /// inspector that opens for the new connection narrows the canvas).
+    reveal: Option<(String, u8)>,
     pub parts: PartsUi,
     pub rect: Rect,
     /// Where the view cluster was drawn (layout tests).
@@ -136,6 +139,7 @@ impl Default for CanvasState {
             place_armed: None,
             type_chip: None,
             context: None,
+            reveal: None,
             parts: PartsUi::default(),
             rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             cluster_rect: Rect::NOTHING,
@@ -422,6 +426,35 @@ pub fn show(
     }
     let mut view = *st.views.entry(key.clone()).or_default();
 
+    // Keep a freshly extended node in view (the inspector opening for its
+    // connection narrows the canvas a frame later), unless a drag is on.
+    if let Some((id, frames)) = st.reveal.take()
+        && st.drag.is_none()
+    {
+        if let Some(n) = scene.nodes.iter().find(|n| n.id == id) {
+            let r = Rect::from_min_max(
+                view.to_screen(rect.min, n.rect().min),
+                view.to_screen(rect.min, n.rect().max),
+            )
+            .expand(48.0);
+            let inner = rect.shrink(8.0);
+            let mut d = Vec2::ZERO;
+            if r.right() > inner.right() {
+                d.x = inner.right() - r.right();
+            } else if r.left() < inner.left() {
+                d.x = inner.left() - r.left();
+            }
+            if r.bottom() > inner.bottom() {
+                d.y = inner.bottom() - r.bottom();
+            } else if r.top() < inner.top() {
+                d.y = inner.top() - r.top();
+            }
+            view.pan += d;
+        }
+        if frames > 1 {
+            st.reveal = Some((id, frames - 1));
+        }
+    }
     let shortcuts = crate::ui::ctx::shortcuts_allowed(ui.ctx());
     let space = shortcuts && ui.input(|i| i.key_down(Key::Space));
 

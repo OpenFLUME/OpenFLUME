@@ -381,6 +381,7 @@ pub fn extend_into_space(
                 store.set_last_component(&tool);
             }
             st.type_chip = Some(TypeChip::new(&ext.edge, ext.conductor, false));
+            st.reveal = Some((ext.node, 3));
         }
         Err(e) => st.connect_error = Some(e),
     }
@@ -470,7 +471,15 @@ fn type_chip(
         return;
     }
     let Some(mid) = edge_mid(scene, st, &chip.edge, rect, group_tab) else {
-        st.type_chip = None;
+        // Created this frame (the scene predates it): drawn from the next.
+        let exists = store.config().branches.iter().any(|b| b.id == chip.edge)
+            || store
+                .config()
+                .conductors
+                .iter()
+                .flatten()
+                .any(|c| c.id == chip.edge);
+        st.type_chip = exists.then_some(chip);
         return;
     };
     if !rect.contains(mid) {
@@ -582,7 +591,7 @@ fn type_chip(
                                 ui.label(RichText::new("No match").small().color(theme::TEXT_3));
                             }
                         });
-                    if search.has_focus()
+                    if (search.has_focus() || search.lost_focus())
                         && ui.input(|i| i.key_pressed(egui::Key::Enter))
                         && let Some((tool, _)) = shown.first()
                     {
