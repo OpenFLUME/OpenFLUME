@@ -2704,8 +2704,9 @@ the zoom level and **Zoom in** (hidden on a narrow canvas), **Fit to view**,
 right-drag to pan, **Labels** (`Aa`, names and solved readouts on or off),
 **Grid** (**G**, also in the command palette; remembered between sessions),
 which shows or hides the background grid in 2D and the ground grid in 3D,
-**View options**, which filters what is drawn (fluid nodes, thermal nodes, fluid
-branches, and conduction, convection or radiation ties independently) and is how
+**View options**, which filters what is drawn (an eye per kind: fluid nodes,
+thermal nodes, fluid branches, and conduction, convection or radiation ties,
+each hidden or shown on its own; a hidden kind's name is dimmed) and is how
 a large conjugate model becomes legible, **Global map**, an overview of the whole
 network at the bottom right that is collapsed by default, and **More canvas
 tools**, with **Text view** and **Table view** (section 6.10), **New

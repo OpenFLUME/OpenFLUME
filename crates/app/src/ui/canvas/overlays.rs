@@ -22,7 +22,8 @@ use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_sel
 use crate::state::selection::Selection;
 use crate::state::store::{CanvasView, Placement, Store};
 use crate::ui::icons::{
-    Icon, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle, relabel,
+    Icon, eye_toggle, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle,
+    relabel,
 };
 use crate::ui::theme;
 
@@ -925,7 +926,7 @@ fn view_cluster(
                     {
                         store.set_show_grid(!grid);
                     }
-                    // A check list: toggling a box keeps it open; a click outside
+                    // A show / hide list: toggling an eye keeps it open; a click outside
                     // or Escape closes it (§2.1).
                     icon_menu(
                         ui,
@@ -934,14 +935,19 @@ fn view_cluster(
                         true,
                         |ui| {
                             let mut v = store.prefs.canvas_visibility;
+                            let eye = |ui: &mut Ui, shown: &mut bool, label: &str| {
+                                if eye_toggle(ui, *shown, label).clicked() {
+                                    *shown = !*shown;
+                                }
+                            };
                             ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
-                            ui.checkbox(&mut v.fluid_nodes, "Fluid nodes");
-                            ui.checkbox(&mut v.thermal_nodes, "Thermal nodes");
+                            eye(ui, &mut v.fluid_nodes, "Fluid nodes");
+                            eye(ui, &mut v.thermal_nodes, "Thermal nodes");
                             ui.label(RichText::new("Connections").small().color(theme::TEXT_3));
-                            ui.checkbox(&mut v.fluid_branches, "Fluid branches");
-                            ui.checkbox(&mut v.conduction, "Conduction ties");
-                            ui.checkbox(&mut v.convection, "Convection ties");
-                            ui.checkbox(&mut v.radiation, "Radiation ties");
+                            eye(ui, &mut v.fluid_branches, "Fluid branches");
+                            eye(ui, &mut v.conduction, "Conduction ties");
+                            eye(ui, &mut v.convection, "Convection ties");
+                            eye(ui, &mut v.radiation, "Radiation ties");
                             if !v.all_shown()
                                 && icon_text_button(ui, Icon::Refresh, "Reset").clicked()
                             {

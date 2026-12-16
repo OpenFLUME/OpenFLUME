@@ -165,3 +165,34 @@ fn the_3d_view_draws_a_ground_grid_that_follows_the_camera() {
             .is_empty()
     );
 }
+
+// ── 2. eyes instead of checkboxes ───────────────────────────────────────
+
+#[test]
+fn the_view_options_are_eye_toggles_that_hide_and_show() {
+    let mut h = ready("spacecraft-radiator-panel-ammonia-loop-heat-pipe");
+    h.get_by_label_contains("View options").click();
+    h.run_steps(3);
+    for name in [
+        "fluid nodes",
+        "thermal nodes",
+        "fluid branches",
+        "conduction ties",
+        "convection ties",
+        "radiation ties",
+    ] {
+        h.get_by_label(&format!("Hide {name}"));
+    }
+    assert!(
+        h.query_by_label("Fluid nodes").is_none(),
+        "no bare checkbox labels"
+    );
+    h.get_by_label("Hide radiation ties").click();
+    h.run_steps(3);
+    assert!(!h.state().store.prefs.canvas_visibility.radiation);
+    // the row flipped to its show action and the list stayed open
+    h.get_by_label("Show radiation ties").click();
+    h.run_steps(3);
+    assert!(h.state().store.prefs.canvas_visibility.radiation);
+    h.get_by_label("Hide radiation ties");
+}

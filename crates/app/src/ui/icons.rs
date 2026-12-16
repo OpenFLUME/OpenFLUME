@@ -289,6 +289,35 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response
     tip(r, tooltip)
 }
 
+/// A show / hide row: an eye (shown) or a crossed-out eye (hidden) and the
+/// name of what it hides, dimmed while hidden.  The accessible label and the
+/// tooltip are the action: "Hide fluid nodes" / "Show fluid nodes".  The
+/// caller flips its own state on `clicked()`.
+pub fn eye_toggle(ui: &mut Ui, shown: bool, label: &str) -> Response {
+    use egui::text::{LayoutJob, TextFormat};
+    let (icon, icon_color, text_color) = if shown {
+        (Icon::Eye, theme::TEXT_1, theme::TEXT_1)
+    } else {
+        (Icon::EyeOff, theme::TEXT_3, theme::TEXT_3)
+    };
+    let body = egui::TextStyle::Button.resolve(ui.style());
+    let mut job = LayoutJob::default();
+    job.append(
+        icon.glyph(),
+        0.0,
+        TextFormat::simple(icon_font(body.size + 1.0), icon_color),
+    );
+    job.append(label, 8.0, TextFormat::simple(body, text_color));
+    let r = ui.add(egui::Button::new(job).frame_when_inactive(false));
+    let action = format!(
+        "{} {}",
+        if shown { "Hide" } else { "Show" },
+        label.to_lowercase()
+    );
+    relabel(&r, WidgetType::Button, &action, None);
+    tip(r, &action)
+}
+
 /// A button with a leading icon and a text label.  The accessible label is just
 /// `text`, so tests and screen readers see "Save", not "`<glyph>  Save`".
 pub fn icon_text_button(ui: &mut Ui, icon: Icon, text: &str) -> Response {

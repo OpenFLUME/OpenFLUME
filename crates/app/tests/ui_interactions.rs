@@ -434,19 +434,23 @@ fn the_canvas_view_options_stay_open_while_toggling_and_close_outside() {
     h.run_steps(3);
     h.get_by_label_contains("View").click();
     h.run_steps(3);
-    h.get_by_label("Fluid nodes").click();
+    h.get_by_label("Hide fluid nodes").click();
     h.run_steps(3);
     assert!(!h.state().store.prefs.canvas_visibility.fluid_nodes);
     assert!(
-        h.query_by_label("Thermal nodes").is_some(),
-        "the check list stays open after a toggle"
+        h.query_by_label("Hide thermal nodes").is_some(),
+        "the list stays open after a toggle"
     );
-    h.get_by_label("Thermal nodes").click();
+    assert!(
+        h.query_by_label("Show fluid nodes").is_some(),
+        "the eye flipped"
+    );
+    h.get_by_label("Hide thermal nodes").click();
     h.run_steps(3);
     assert!(!h.state().store.prefs.canvas_visibility.thermal_nodes);
     click_at(&mut h, pos2(900.0, 650.0));
     assert!(
-        h.query_by_label("Thermal nodes").is_none(),
+        h.query_by_label("Show thermal nodes").is_none(),
         "closed by a click outside"
     );
     h.get_by_label_contains("View").click();
@@ -454,7 +458,7 @@ fn the_canvas_view_options_stay_open_while_toggling_and_close_outside() {
     h.key_press(Key::Escape);
     h.run_steps(3);
     assert!(
-        h.query_by_label("Thermal nodes").is_none(),
+        h.query_by_label("Show thermal nodes").is_none(),
         "closed by Escape"
     );
 }

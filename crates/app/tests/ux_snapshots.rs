@@ -125,9 +125,15 @@ fn ux_view_tweaks() {
     shot(&mut h, &dir, "tweaks-3d-grid-orbited");
     h.state_mut().store.set_canvas_view(CanvasView::Schematic);
     shot(&mut h, &dir, "tweaks-2d-grid");
+    let mut vis = h.state().store.prefs.canvas_visibility;
+    vis.radiation = false;
+    h.state_mut().store.set_canvas_visibility(vis);
     h.get_by_label_contains("View options").click();
     h.run_steps(3);
     shot(&mut h, &dir, "tweaks-eye-toggles");
+    h.state_mut()
+        .store
+        .set_canvas_visibility(Default::default());
     h.key_press(egui::Key::Escape);
     h.state_mut().store.set_global_map_open(true);
     shot(&mut h, &dir, "tweaks-map-icon");
