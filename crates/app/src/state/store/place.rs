@@ -243,3 +243,213 @@ impl Store {
         Ok(id)
     }
 }
+
+/// What a port drag released over empty canvas created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Extended {
+    /// The new node (fluid internal, or solid).
+    pub node: String,
+    /// The new branch or conductor.
+    pub edge: String,
+    /// True for a thermal conductor, false for a fluid branch.
+    pub conductor: bool,
+}
+
+impl Store {
+    /// A branch `from → to` built from a tool id (a built-in component type or
+    /// a library tool), with the library entry to embed beside it.  No endpoint
+    /// check: the caller checks against the network the branch joins.
+    fn branch_from_tool(
+        &self,
+        from: &str,
+        to: &str,
+        tool: &str,
+    ) -> Result<
+        (
+            Branch,
+            Option<(String, openflume_core::schema::UserComponentLibraryEntry)>,
+        ),
+        String,
+    > {
+        use crate::state::component_library::{
+            ResolvedTool, component_instance_defaults, resolve_branch_tool,
+        };
+        let (component, entry) = match resolve_branch_tool(Some(tool), &self.library.components) {
+            ResolvedTool::Local(l) => (
+                component_instance_defaults(l),
+                Some((l.key.clone(), l.library_entry())),
+            ),
+            ResolvedTool::StaleLocal(key) => {
+                return Err(format!(
+                    "Local component \"{}\" is no longer available; refresh the library and select it again",
+                    key.as_deref().unwrap_or("unknown")
+                ));
+            }
+            ResolvedTool::Builtin(t) => (
+                default_component(t).ok_or_else(|| format!("Unknown component type \"{t}\""))?,
+                None,
+            ),
+            ResolvedTool::None => (default_component("pipe").ok_or("no pipe defaults")?, None),
+        };
+        let taken: HashSet<String> = self.config.branches.iter().map(|b| b.id.clone()).collect();
+        Ok((
+            Branch {
+                id: create_id("b", &taken),
+                label: None,
+                from: from.to_string(),
+                to: to.to_string(),
+                initial_mdot: None,
+                component,
+            },
+            entry,
+        ))
+    }
+
+    /// A port drag released over empty canvas: a new node centred at `at` and
+    /// the connection to it, in ONE undo step.  From a fluid node: an internal
+    /// node joined by a branch of `tool` (a built-in type or a library tool).
+    /// From a solid or ambient node: a solid node joined by a conduction tie.
+    /// The new connection is selected.  An illegal start (a node that cannot
+    /// begin a connection) returns the rule's message and changes nothing.
+    pub fn extend_from(
+        &mut self,
+        from: &str,
+        at: (f64, f64),
+        tool: &str,
+        group: Option<&str>,
+    ) -> Result<Extended, String> {
+        let taken = self.node_id_set();
+        let fluid = self.config.nodes.iter().any(|n| n.id == from);
+        let solid = self
+            .config
+            .solid_nodes
+            .iter()
+            .flatten()
+            .any(|n| n.id == from);
+        if fluid {
+            let id = create_id("N", &taken);
+            let size = fluid_node_size(NodeKind::Internal);
+            let (x, y) = self.origin_for(Placement::Pointer(at.0, at.1), size, size);
+            let mut node = blank_fluid_node(&id, NodeKind::Internal, x, y);
+            node.label = Some(id.clone());
+            node.pressure = Some(Param::Value(101325.0));
+            node.temperature = Some(Param::Value(293.0));
+            node.volume = Some(Param::Value(0.1));
+            node.group = group.map(str::to_string);
+            let mut hypo = self.config.clone();
+            hypo.nodes.push(node.clone());
+            if let Some(err) = fluid_branch_endpoint_error(&hypo, from, &id) {
+                return Err(err.to_string());
+            }
+            let (branch, entry) = self.branch_from_tool(from, &id, tool)?;
+            let edge = branch.id.clone();
+            self.edit(|c| {
+                c.nodes.push(node);
+                if let Some((key, entry)) = entry {
+                    c.component_library
+                        .get_or_insert_with(Default::default)
+                        .insert(key, entry);
+                }
+                c.branches.push(branch);
+            });
+            self.set_selection(Selection::Branch(edge.clone()));
+            Ok(Extended {
+                node: id,
+                edge,
+                conductor: false,
+            })
+        } else if solid {
+            let id = create_id("S", &taken);
+            let (x, y) = self.origin_for(
+                Placement::Pointer(at.0, at.1),
+                SOLID_NODE_SIZE,
+                SOLID_NODE_SIZE,
+            );
+            let mut node = blank_solid_node(&id, SolidKind::Solid, x, y);
+            node.label = Some(id.clone());
+            node.mass = Some(Param::Value(1.0));
+            node.cp = Some(openflume_core::schema::SolidPropertySpec::Constant(500.0));
+            node.group = group.map(str::to_string);
+            let mut hypo = self.config.clone();
+            hypo.solid_nodes
+                .get_or_insert_with(Vec::new)
+                .push(node.clone());
+            let kind = ConductorKind::Conduction;
+            if let Some(err) = conductor_endpoint_error(&hypo, kind, from, &id) {
+                return Err(err.to_string());
+            }
+            let spec = default_conductor(kind.as_str()).ok_or("unknown conductor kind")?;
+            let taken_c: HashSet<String> = self
+                .config
+                .conductors
+                .iter()
+                .flatten()
+                .map(|c| c.id.clone())
+                .collect();
+            let edge = create_id("c", &taken_c);
+            let conductor = Conductor {
+                id: edge.clone(),
+                label: None,
+                from: from.to_string(),
+                to: id.clone(),
+                spec,
+            };
+            self.edit(|c| {
+                c.solid_nodes.get_or_insert_with(Vec::new).push(node);
+                c.conductors.get_or_insert_with(Vec::new).push(conductor);
+            });
+            self.set_selection(Selection::Conductor(edge.clone()));
+            Ok(Extended {
+                node: id,
+                edge,
+                conductor: true,
+            })
+        } else {
+            Err("Connections start from a node".into())
+        }
+    }
+
+    /// Change a branch's component type, keeping its endpoints, label and the
+    /// fields the two types share (`migrate_component`).  A library tool
+    /// replaces the component with the library's declared defaults and embeds
+    /// its source in the same undo step.  Unknown branches and stale tools are
+    /// refused without an edit.
+    pub fn set_branch_type(&mut self, id: &str, tool: &str) -> Result<(), String> {
+        use crate::state::component_library::{
+            ResolvedTool, component_instance_defaults, resolve_branch_tool,
+        };
+        use crate::state::component_registry::migrate_component;
+        let Some(branch) = self.config.branches.iter().find(|b| b.id == id) else {
+            return Err(format!("No branch \"{id}\""));
+        };
+        let (next, entry) = match resolve_branch_tool(Some(tool), &self.library.components) {
+            ResolvedTool::Local(l) => (
+                component_instance_defaults(l),
+                Some((l.key.clone(), l.library_entry())),
+            ),
+            ResolvedTool::StaleLocal(key) => {
+                return Err(format!(
+                    "Local component \"{}\" is no longer available",
+                    key.as_deref().unwrap_or("unknown")
+                ));
+            }
+            ResolvedTool::Builtin(t) => (
+                migrate_component(t, &branch.component)
+                    .ok_or_else(|| format!("Unknown component type \"{t}\""))?,
+                None,
+            ),
+            ResolvedTool::None => return Err("No component type".into()),
+        };
+        self.edit(|c| {
+            if let Some((key, entry)) = entry {
+                c.component_library
+                    .get_or_insert_with(Default::default)
+                    .insert(key, entry);
+            }
+            if let Some(b) = c.branches.iter_mut().find(|b| b.id == id) {
+                b.component = next;
+            }
+        });
+        Ok(())
+    }
+}

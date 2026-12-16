@@ -38,6 +38,7 @@ pub mod js_fmt;
 pub mod junction_ui;
 pub mod library_scan;
 pub mod palette;
+pub mod parts;
 pub mod persistence;
 pub mod physical_layout;
 pub mod plot_series;
