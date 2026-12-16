@@ -373,7 +373,7 @@ fn the_first_eight_series_colours_stay_apart_under_every_cvd() {
 #[test]
 fn the_type_scale_is_carbon_productive_and_nothing_is_below_12_px() {
     let sizes: std::collections::BTreeSet<u32> = font::ALL.iter().map(|s| s.size as u32).collect();
-    assert_eq!(sizes.into_iter().collect::<Vec<_>>(), [12, 14, 16, 20]);
+    assert_eq!(sizes.into_iter().collect::<Vec<_>>(), [12, 13, 16, 20]);
     assert!(font::ALL.iter().all(|s| s.line_height >= s.size));
     let carbon_spacing = [2.0, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 40.0, 48.0];
     assert_eq!(space::ALL.map(|(_, v)| v), carbon_spacing);
@@ -415,7 +415,7 @@ fn a_stock_button_and_combo_box_are_exactly_control_xs_tall() {
 // ── fonts ───────────────────────────────────────────────────────────────
 
 #[test]
-fn atkinson_leads_every_chain_with_the_icon_font_and_fallbacks_after_it() {
+fn plex_leads_every_chain_with_the_icon_font_and_fallbacks_after_it() {
     let defs = openflume_app::ui::theme::font_definitions();
     for fam in [
         egui::FontFamily::Proportional,
@@ -423,7 +423,7 @@ fn atkinson_leads_every_chain_with_the_icon_font_and_fallbacks_after_it() {
         egui::FontFamily::Name(font::FAMILY_SEMIBOLD.into()),
     ] {
         let chain = &defs.families[&fam];
-        assert!(chain[0].starts_with("atkinson-"), "{fam:?}: {chain:?}");
+        assert!(chain[0].starts_with("plex-"), "{fam:?}: {chain:?}");
         assert_eq!(chain[1], openflume_app::ui::icons::FONT_NAME);
         assert!(chain.iter().any(|n| n == "noto-sans-fallback"));
         assert!(
@@ -449,6 +449,30 @@ fn the_ui_symbols_have_glyphs_in_every_style() {
         assert!(
             missing.is_empty(),
             "{}: no glyph for {missing:?}",
+            style.name
+        );
+    }
+}
+
+/// Plex Sans's default figures are tabular (IBM Plex 3.006: every digit
+/// advances 600 / 1000 em), so numbers in columns line up in every style
+/// without OpenType `tnum`, which egui cannot select.  If a font update
+/// made them proportional, aligned numbers would need the Mono face again.
+#[test]
+fn the_digits_are_tabular_in_every_style() {
+    let ctx = egui::Context::default();
+    openflume_app::ui::theme::apply(&ctx);
+    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    for style in font::ALL {
+        let id = style.font_id();
+        let widths: Vec<f32> =
+            ctx.fonts_mut(|f| ('0'..='9').map(|c| f.glyph_width(&id, c)).collect());
+        let (lo, hi) = widths
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), w| (lo.min(*w), hi.max(*w)));
+        assert!(
+            hi - lo < 0.01,
+            "{}: digit advances {widths:?} are not tabular",
             style.name
         );
     }

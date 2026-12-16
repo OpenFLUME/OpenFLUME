@@ -158,15 +158,22 @@ pub const FORM_HELP_MAX_WIDTH: f32 = size::FORM_HELP_MAX_WIDTH;
 /// Below this content width a form stacks each label above its control.
 pub const FORM_STACK_BELOW: f32 = size::FORM_STACK_BELOW;
 
-/// The frame of the toolbar and the tab strip: `CONTROL_XS` controls in a
-/// `CONTROL_SM` bar.
+/// The frame of a bar (the toolbar, the status bar): the tool-window
+/// padding at the sides, none above or below, so the bar's one row
+/// (`components::row` at `CONTROL_SM` or `CONTROL_XS`) is its height.
 pub fn bar_frame(fill: Color32) -> egui::Frame {
     egui::Frame::new()
         .fill(fill)
-        .inner_margin(egui::Margin::symmetric(
-            space::m(space::S03),
-            space::m((size::CONTROL_SM - size::CONTROL_XS) / 2.0),
-        ))
+        .inner_margin(egui::Margin::symmetric(space::m(space::S03), 0))
+}
+
+/// The frame of a notice strip under the toolbar (load errors, the
+/// autosave recovery): the dock's layer with the tool-window padding, holding
+/// `components::inline_notification`s.
+pub fn notice_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(color::LAYER_01)
+        .inner_margin(egui::Margin::same(space::m(space::S03)))
 }
 
 /// The frame of a modal dialog: popup chrome with a roomy margin.
@@ -174,11 +181,18 @@ pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
     egui::Frame::popup(&ctx.style()).inner_margin(egui::Margin::same(space::m(space::S05)))
 }
 
-/// The frame of a side dock: the same margin on all four sides.
+/// The frame of a tool window (the side docks, the results dock): the
+/// tool-window padding at the sides and the bottom, none on top, where its
+/// `CONTROL_SM` header row starts (level with the editor tabs).
 pub fn dock_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(color::LAYER_01)
-        .inner_margin(egui::Margin::same(DOCK_MARGIN))
+        .inner_margin(egui::Margin {
+            left: DOCK_MARGIN,
+            right: DOCK_MARGIN,
+            top: 0,
+            bottom: DOCK_MARGIN,
+        })
 }
 
 /// The frame of a workspace tab's page.
@@ -229,9 +243,9 @@ pub fn section_header(ui: &mut Ui, title: &str) {
     super::components::section_header(ui, title);
 }
 
-/// Fallback faces, in order, for characters the primary face (Atkinson
-/// Hyperlegible) and the icon font lack (`ṁ`, `ˣ`, Greek, sub/superscripts,
-/// arrows, math operators).  Every chain is the primary face, the icon font,
+/// Fallback faces, in order, for characters the primary face (IBM Plex) and
+/// the icon font lack (`ˣ`, `⋯` and other math operators; Greek in the Mono
+/// face).  Every chain is the primary face, the icon font,
 /// these, then egui's bundled faces (Hack, Ubuntu, emoji), so a fallback never
 /// replaces a glyph the primary face has; switching the primary face (or
 /// adding a script) is a matter of this list.  `tests/glyph_coverage.rs`
@@ -239,7 +253,7 @@ pub fn section_header(ui: &mut Ui, title: &str) {
 ///
 /// `noto-sans-fallback`: Noto Sans Regular (SIL OFL 1.1,
 /// `assets/fonts/LICENSE-noto-sans.txt`), subset to whole Unicode blocks by
-/// `assets/fonts/subset-fallback.py`, at Atkinson's regular weight.
+/// `assets/fonts/subset-fallback.py`, at the primary face's regular weight.
 pub const FALLBACK_FONTS: &[(&str, &[u8])] = &[(
     "noto-sans-fallback",
     include_bytes!("../../assets/fonts/noto-sans-fallback.ttf"),
@@ -254,29 +268,31 @@ const EGUI_FALLBACKS: [&str; 4] = [
     "emoji-icon-font",
 ];
 
-const ATKINSON_REGULAR: &str = "atkinson-next-regular";
-const ATKINSON_SEMIBOLD: &str = "atkinson-next-semibold";
-const ATKINSON_MONO: &str = "atkinson-mono-regular";
+const PLEX_SANS_REGULAR: &str = "plex-sans-regular";
+const PLEX_SANS_SEMIBOLD: &str = "plex-sans-semibold";
+const PLEX_MONO_REGULAR: &str = "plex-mono-regular";
 
-/// The primary faces (SIL OFL 1.1, `assets/fonts/OFL.txt`).
+/// The primary faces: IBM Plex Sans and Mono, the unmodified release files
+/// (SIL OFL 1.1, Reserved Font Name "Plex", `assets/fonts/LICENSE-plex.txt`;
+/// fetched and pinned by `assets/fonts/fetch-fonts.py`).
 pub const FONT_FILES: [(&str, &[u8]); 3] = [
     (
-        ATKINSON_REGULAR,
-        include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf"),
+        PLEX_SANS_REGULAR,
+        include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"),
     ),
     (
-        ATKINSON_SEMIBOLD,
-        include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf"),
+        PLEX_SANS_SEMIBOLD,
+        include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
     ),
     (
-        ATKINSON_MONO,
-        include_bytes!("../../assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf"),
+        PLEX_MONO_REGULAR,
+        include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf"),
     ),
 ];
 
-/// The font definitions: Atkinson Hyperlegible Next (regular and semibold
-/// families) and Mono, each followed by the icon font, [`FALLBACK_FONTS`]
-/// and egui's faces.
+/// The font definitions: IBM Plex Sans (regular and semibold families) and
+/// Plex Mono, each followed by the icon font, [`FALLBACK_FONTS`] and egui's
+/// faces.
 pub fn font_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
@@ -299,14 +315,14 @@ pub fn font_definitions() -> egui::FontDefinitions {
     };
     fonts
         .families
-        .insert(FontFamily::Proportional, chain(ATKINSON_REGULAR));
+        .insert(FontFamily::Proportional, chain(PLEX_SANS_REGULAR));
     fonts.families.insert(
         FontFamily::Name(font::FAMILY_SEMIBOLD.into()),
-        chain(ATKINSON_SEMIBOLD),
+        chain(PLEX_SANS_SEMIBOLD),
     );
     fonts
         .families
-        .insert(FontFamily::Monospace, chain(ATKINSON_MONO));
+        .insert(FontFamily::Monospace, chain(PLEX_MONO_REGULAR));
     fonts
 }
 
@@ -381,11 +397,15 @@ pub fn style(base: &egui::Style) -> egui::Style {
 
     let sp = &mut style.spacing;
     sp.item_spacing = egui::vec2(space::S03, space::S02);
-    // A one-line control is `CONTROL_XS` tall: buttons through
-    // `interact_size`, combo boxes (which ignore it) through the padding.
+    // A one-line control is `CONTROL_XS` tall: the padding brings a text row
+    // to just under it and `interact_size` (which buttons and combo boxes
+    // both take as their minimum height) makes up the rest.  egui lays a
+    // text row on whole pixels (13 px Plex: 16.9 → 17) and a button's frame
+    // margin is whole pixels too, so the padding rounds down (3 px), never
+    // up to a 25 px button.
     sp.button_padding = egui::vec2(
         space::S03,
-        (size::CONTROL_XS - font::BODY.row_height()) / 2.0,
+        ((size::CONTROL_XS - font::BODY.row_height().ceil()) / 2.0).floor(),
     );
     sp.interact_size = egui::vec2(space::S08, size::CONTROL_XS);
     sp.icon_width = size::INDICATOR;
