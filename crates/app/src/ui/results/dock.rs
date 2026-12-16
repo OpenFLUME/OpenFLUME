@@ -26,7 +26,7 @@ use crate::state::workspace::AppTab;
 use crate::ui::components as c;
 use crate::ui::icons::{Icon, icon_button, icon_text_button, relabel};
 use crate::ui::theme;
-use crate::ui::tokens::{color, font, size, space};
+use crate::ui::tokens::{color, font, radius, size, space, stroke};
 
 /// Below this central height the dock only ever shows its strip: the canvas
 /// must keep room to be usable.
@@ -303,6 +303,8 @@ fn steady_tables(
         },
     );
     let selection = store.selection().clone();
+    let reveal = st.dock_revealed.as_ref() != Some(&selection);
+    st.dock_revealed = Some(selection.clone());
     let mut select: Option<Selection> = None;
     egui::ScrollArea::vertical()
         .id_salt("dock-tables")
@@ -326,7 +328,7 @@ fn steady_tables(
                             |ui| {
                                 ui.set_width(w);
                                 let sort = st.table_sorts.entry(format!("dock-{}", t.name)).or_default();
-                                if let Some(s) = compact_table(ui, t, sort, &selection) {
+                                if let Some(s) = compact_table(ui, t, sort, &selection, reveal) {
                                     select = Some(s);
                                 }
                             },
@@ -372,13 +374,14 @@ fn steady_tables(
 }
 
 /// One compact table: a clickable header row (sort) and one row per element;
-/// the selected element's row is highlighted.  Returns the clicked row's
-/// selection.
+/// the selected element's row is highlighted, and scrolled into view when
+/// `reveal` (a new selection).  Returns the clicked row's selection.
 fn compact_table(
     ui: &mut Ui,
     t: &ResultTableData,
     sort: &mut tables::SortState,
     selection: &Selection,
+    reveal: bool,
 ) -> Option<Selection> {
     let id_col = t.columns.iter().position(|c| c.key == "id")?;
     let mut shown: Vec<usize> = (0..t.columns.len()).filter(|&i| i != id_col).collect();
@@ -398,9 +401,67 @@ fn compact_table(
     };
     ui.label(RichText::new(t.title).strong());
     let font = egui::TextStyle::Small.resolve(ui.style());
-    // Header.
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(rect, 2.0, theme::BG_2);
+    // The header's place; it is drawn after the rows, pinned to the top of
+    // the dock's scroll area while its rows scroll under it.
+    let (header_slot, _) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::hover());
+    let mut clicked = None;
+    for ri in t.sorted_order(*sort) {
+        let row = &t.rows[ri];
+        let id = &row[id_col].text;
+        let sel = t.entity.selection(id);
+        let selected = &sel == selection;
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click());
+        if selected {
+            if reveal {
+                // The least scroll that shows it: a click on a visible row
+                // does not move the table.
+                r.scroll_to_me(None);
+            }
+            ui.painter()
+                .rect_filled(rect, radius::CONTROL, color::HIGHLIGHT);
+        } else if r.hovered() {
+            ui.painter()
+                .rect_filled(rect, radius::CONTROL, color::LAYER_HOVER_01);
+        }
+        for (k, &ci) in shown.iter().enumerate() {
+            let (x, w) = col_x(k);
+            let cell =
+                egui::Rect::from_min_size(rect.min + egui::vec2(x, 0.0), egui::vec2(w, ROW_HEIGHT));
+            let job = tables::cell_job(&row[ci], theme::TEXT_1, &font);
+            paint_job(ui, cell, job, k > 0);
+        }
+        let values: Vec<String> = shown
+            .iter()
+            .skip(1)
+            .map(|&ci| format!("{} {}", t.columns[ci].header, row[ci].text))
+            .collect();
+        let name = row[shown[0]].shown();
+        relabel(
+            &r,
+            egui::WidgetType::SelectableLabel,
+            &format!("{name}: {}", values.join(", ")),
+            Some(selected),
+        );
+        if r.clicked() {
+            clicked = Some(sel);
+        }
+    }
+    let top = tables::pinned_top(
+        header_slot.top(),
+        ui.clip_rect().top(),
+        ui.min_rect().bottom(),
+        ROW_HEIGHT,
+    );
+    let rect = header_slot.translate(egui::vec2(0.0, top - header_slot.top()));
+    // Pinned or not, the header is the dock's own surface (opaque, so rows
+    // scroll under it) with a separator under it, as an iOS list header.
+    ui.painter()
+        .rect_filled(rect, radius::NONE, color::LAYER_01);
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - stroke::BORDER / 2.0,
+        stroke::border(color::BORDER_SUBTLE_01),
+    );
     for (k, &ci) in shown.iter().enumerate() {
         let (x, w) = col_x(k);
         let cell =
@@ -426,41 +487,6 @@ fn compact_table(
             };
         }
     }
-    let mut clicked = None;
-    for ri in t.sorted_order(*sort) {
-        let row = &t.rows[ri];
-        let id = &row[id_col].text;
-        let sel = t.entity.selection(id);
-        let selected = &sel == selection;
-        let (rect, r) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click());
-        if selected {
-            ui.painter()
-                .rect_filled(rect, 2.0, theme::with_alpha(theme::ACCENT, 70));
-        } else if r.hovered() {
-            ui.painter().rect_filled(rect, 2.0, theme::BG_3);
-        }
-        for (k, &ci) in shown.iter().enumerate() {
-            let (x, w) = col_x(k);
-            let cell =
-                egui::Rect::from_min_size(rect.min + egui::vec2(x, 0.0), egui::vec2(w, ROW_HEIGHT));
-            paint_cell(ui, cell, &row[ci].text, k > 0, theme::TEXT_1, &font);
-        }
-        let values: Vec<String> = shown
-            .iter()
-            .skip(1)
-            .map(|&ci| format!("{} {}", t.columns[ci].header, row[ci].text))
-            .collect();
-        let name = &row[shown[0]].text;
-        relabel(
-            &r,
-            egui::WidgetType::SelectableLabel,
-            &format!("{name}: {}", values.join(", ")),
-            Some(selected),
-        );
-        if r.clicked() {
-            clicked = Some(sel);
-        }
-    }
     clicked
 }
 
@@ -472,10 +498,14 @@ fn paint_cell(
     color: egui::Color32,
     font: &egui::FontId,
 ) {
+    let job = egui::text::LayoutJob::simple_singleline(text.to_string(), font.clone(), color);
+    paint_job(ui, cell, job, right);
+}
+
+fn paint_job(ui: &Ui, cell: egui::Rect, job: egui::text::LayoutJob, right: bool) {
     let inner = cell.shrink2(egui::vec2(6.0, 0.0));
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), font.clone(), color);
+    let color = theme::TEXT_1;
+    let galley = ui.painter().layout_job(job);
     let x = if right {
         inner.right() - galley.size().x
     } else {

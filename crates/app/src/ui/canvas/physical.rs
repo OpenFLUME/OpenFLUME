@@ -18,8 +18,8 @@ use crate::state::physical_layout::{
     FluidElement, PositionedElement, physical_layout, project_layout,
 };
 use crate::state::projection3d::{
-    Camera3D, VIEW_PRESET_ORDER, ViewPreset, axis_triad, camera_readout, is_front_camera,
-    matching_preset,
+    Axis, Camera3D, VIEW_PRESET_PAIRS, ViewPreset, camera_readout, is_front_camera,
+    matching_preset, triad_handles,
 };
 use crate::ui::theme;
 use crate::ui::tokens::{self, color, font, size, stroke};
@@ -29,8 +29,9 @@ pub const AXIS_X: Color32 = color::DIAGRAM_AXIS_X;
 pub const AXIS_Y: Color32 = color::DIAGRAM_AXIS_Y;
 pub const AXIS_Z: Color32 = color::DIAGRAM_AXIS_Z;
 
-const TRIAD_SIZE: f32 = 62.0;
-const TRIAD_RADIUS: f32 = 20.0;
+/// Room for both ends of each axis (six discs of [`size::ICON`]).
+const TRIAD_SIZE: f32 = 76.0;
+const TRIAD_RADIUS: f32 = 27.0;
 
 /// Where every node lands in the projected view.
 pub struct Projected {
@@ -90,36 +91,50 @@ pub fn project_config(cfg: &NetworkConfig, camera: Camera3D) -> Projected {
     }
 }
 
-/// The axis triad.  Axes are drawn back-to-front by depth so the one pointing at
-/// the viewer overlaps the others, which is the only cue distinguishing an axis
-/// coming toward you from the same axis going away.
+/// The axis triad: both ends of each axis, the positive end a filled disc
+/// on a stem, the negative end a ring, so a view from below shows "−Z" facing
+/// you.  The ends are drawn back to front by depth, so the one nearest the
+/// viewer overlaps the others.
 fn triad(ui: &mut Ui, camera: Camera3D) {
     let (rect, response) =
         ui.allocate_exact_size(vec2(TRIAD_SIZE, TRIAD_SIZE), egui::Sense::hover());
+    let handles = triad_handles(camera);
+    let facing = handles[handles.len() - 1].label();
     response.on_hover_text(format!(
-        "Axis orientation: yaw {} degrees, pitch {} degrees",
+        "Axis orientation: yaw {} degrees, pitch {} degrees; {facing} faces you",
         camera.yaw.round(),
         camera.pitch.round()
     ));
     let centre = rect.center();
-    let [x, y, z] = axis_triad(camera);
-    let mut axes = [("X", AXIS_X, x), ("Y", AXIS_Y, y), ("Z", AXIS_Z, z)];
-    axes.sort_by(|a, b| b.2.depth.total_cmp(&a.2.depth));
     let painter = ui.painter_at(rect);
-    for (label, color, p) in axes {
-        let tip = centre + vec2(p.x as f32, p.y as f32) * TRIAD_RADIUS;
-        // An axis pointing nearly at the camera projects to almost nothing; its
-        // letter alone has to carry it, so skip the degenerate stub.
-        if (tip - centre).length() >= 3.0 {
-            painter.line_segment([centre, tip], stroke::focus(color));
+    let ring_fill = ui.visuals().window_fill;
+    for h in handles {
+        let color = match h.axis {
+            Axis::X => AXIS_X,
+            Axis::Y => AXIS_Y,
+            Axis::Z => AXIS_Z,
+        };
+        let tip = centre + vec2(h.at.x as f32, h.at.y as f32) * TRIAD_RADIUS;
+        if h.positive {
+            // An axis pointing nearly at the camera projects to almost
+            // nothing; its letter alone has to carry it, so skip the stub.
+            if (tip - centre).length() >= 3.0 {
+                painter.line_segment([centre, tip], stroke::focus(color));
+            }
+            painter.circle_filled(tip, size::ICON / 2.0, color);
+        } else {
+            painter.circle(tip, size::ICON / 2.0, ring_fill, stroke::border(color));
         }
-        painter.circle_filled(tip, size::ICON / 2.0, color);
         painter.text(
             tip,
             Align2::CENTER_CENTER,
-            label,
+            h.label(),
             font::LABEL.font_id(),
-            tokens::color::TEXT_INVERSE,
+            if h.positive {
+                tokens::color::TEXT_INVERSE
+            } else {
+                color
+            },
         );
     }
 }
@@ -140,22 +155,31 @@ pub fn controls(ui: &mut Ui, rect: Rect, camera: Camera3D) -> Option<ViewPreset>
                     ui.horizontal(|ui| {
                         triad(ui, camera);
                         ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                for preset in VIEW_PRESET_ORDER {
-                                    let tip = if preset == ViewPreset::Front {
-                                        "Front — matches the 2D schematic layout".to_string()
-                                    } else {
-                                        format!("{} view", preset.label())
-                                    };
-                                    if ui
-                                        .selectable_label(active == Some(preset), preset.label())
-                                        .on_hover_text(tip)
-                                        .clicked()
-                                    {
-                                        picked = Some(preset);
-                                    }
+                            // Iso, then the axis views in opposite pairs: one
+                            // click to any of the six sides.
+                            let mut chip = |ui: &mut Ui, preset: ViewPreset| {
+                                if ui
+                                    .selectable_label(active == Some(preset), preset.label())
+                                    .on_hover_text(preset.description())
+                                    .clicked()
+                                {
+                                    picked = Some(preset);
                                 }
-                            });
+                            };
+                            egui::Grid::new("canvas-3d-presets")
+                                .num_columns(1 + VIEW_PRESET_PAIRS.len())
+                                .show(ui, |ui| {
+                                    chip(ui, ViewPreset::Iso);
+                                    for (a, _) in VIEW_PRESET_PAIRS {
+                                        chip(ui, a);
+                                    }
+                                    ui.end_row();
+                                    ui.label("");
+                                    for (_, b) in VIEW_PRESET_PAIRS {
+                                        chip(ui, b);
+                                    }
+                                    ui.end_row();
+                                });
                             ui.label(
                                 RichText::new(if is_front_camera(camera) {
                                     "Front · matches 2D".to_string()

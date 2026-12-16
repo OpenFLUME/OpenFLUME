@@ -128,6 +128,13 @@ fn ux_view_tweaks() {
     shot(&mut h, &dir, "tweaks-3d-grid");
     h.state_mut().store.orbit_camera(-60.0, 60.0);
     shot(&mut h, &dir, "tweaks-3d-grid-orbited");
+    // under the model: orbited below the horizon, and the Bottom preset
+    h.state_mut().store.orbit_camera(0.0, -250.0);
+    shot(&mut h, &dir, "tweaks-3d-below");
+    h.state_mut()
+        .store
+        .set_camera3d(openflume_app::state::projection3d::ViewPreset::Bottom.camera());
+    shot(&mut h, &dir, "tweaks-3d-bottom");
     h.state_mut().store.set_canvas_view(CanvasView::Schematic);
     shot(&mut h, &dir, "tweaks-2d-grid");
     let mut vis = h.state().store.prefs.canvas_visibility;
@@ -167,6 +174,79 @@ fn ux_view_tweaks() {
         .store
         .set_color_domain_override(Some(ChannelField::Temperature), Some((255.0, 290.0)));
     shot(&mut h, &dir, "tweaks-range-slider");
+}
+
+/// The table views: the Model table (⋯ → Table view) and, for a steady
+/// run, the dock's tables with a selection far down the list, on a small, a
+/// long and a large example at both reference sizes.  Files are
+/// `table-<model|text|dock|results>-<case>-<size>.png` (the Text view is the
+/// Model table's sibling dialog).
+#[test]
+fn ux_table_views() {
+    let Some(dir) = dir() else { return };
+    for (slug, short) in [
+        ("three-pipe-junction", "steady"),
+        ("cryogenic-line-cooldown", "cryo"),
+        ("lox-rp-1-thruster-combustor", "lox"),
+    ] {
+        for (w, hgt, tag) in SIZES {
+            let app = StudioApp::with_store(Box::new(TestPlatform::default()), example(slug));
+            let mut h = harness(app, w, hgt);
+            h.run_steps(3);
+            h.get_by_label_contains("More canvas tools").click();
+            h.run_steps(3);
+            h.get_by_label("Table view").click();
+            shot(&mut h, &dir, &format!("table-model-{short}-{tag}"));
+            h.key_press(egui::Key::Escape);
+            h.run_steps(2);
+            h.state_mut().request_model_view_for_tests(true);
+            shot(&mut h, &dir, &format!("table-text-{short}-{tag}"));
+            h.key_press(egui::Key::Escape);
+            if short == "cryo" {
+                continue;
+            }
+            h.state_mut().set_run_for_tests(true);
+            h.run_steps(6);
+            let last = h
+                .state()
+                .store
+                .config()
+                .branches
+                .last()
+                .map(|b| b.id.clone());
+            if let Some(b) = last {
+                h.state_mut().store.set_selection(Selection::Branch(b));
+            }
+            shot(&mut h, &dir, &format!("table-dock-{short}-{tag}"));
+            // The Results tab's tables, scrolled so the nodes table's
+            // header is pinned over its rows.
+            h.state_mut().store.set_selection(Selection::None);
+            h.state_mut().store.set_active_tab(AppTab::Results);
+            h.run_steps(3);
+            let screen = h.ctx.content_rect();
+            let wheel = |h: &mut H, dy: f32| {
+                h.hover_at(screen.center());
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -dy),
+                    modifiers: egui::Modifiers::NONE,
+                });
+                h.run_steps(6);
+            };
+            let at = h.get_by_label_contains("Result tables").rect();
+            wheel(&mut h, at.top() - screen.center().y);
+            h.get_by_label_contains("Result tables").click();
+            h.run_steps(3);
+            let header = h
+                .get_all_by(|n| n.value().is_some_and(|v| v.starts_with("Pressure (")))
+                .next()
+                .map(|n| n.rect());
+            if let Some(r) = header {
+                wheel(&mut h, r.top() - screen.top() + 240.0);
+            }
+            shot(&mut h, &dir, &format!("table-results-{short}-{tag}"));
+        }
+    }
 }
 
 /// A store holding the shipped example `slug`.

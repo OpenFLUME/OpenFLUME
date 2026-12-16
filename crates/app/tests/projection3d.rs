@@ -179,15 +179,128 @@ fn presets_have_the_documented_orientations_and_labels() {
             pitch: 90.0
         }
     );
+    // "Right" is the old "Side" (the +X side).
     assert_eq!(
-        ViewPreset::Side.camera(),
+        ViewPreset::Right.camera(),
         Camera3D {
             yaw: 90.0,
             pitch: 0.0
         }
     );
     let labels: Vec<_> = VIEW_PRESET_ORDER.iter().map(|p| p.label()).collect();
-    assert_eq!(labels, ["Iso", "Front", "Top", "Side"]);
+    assert_eq!(
+        labels,
+        ["Iso", "Front", "Top", "Right", "Back", "Bottom", "Left"]
+    );
+}
+
+/// Each axis preset looks at its side of the model: the view direction is
+/// the inward normal of that side (Front looks along +Y at the −Y side,
+/// Bottom along +Z, up at the −Z side), and screen-up stays the world's +Z
+/// except straight down / up, where it is ±Y.
+#[test]
+fn every_axis_preset_looks_at_its_side_of_the_model() {
+    let cases = [
+        (ViewPreset::Front, pt(0.0, 1.0, 0.0)),
+        (ViewPreset::Back, pt(0.0, -1.0, 0.0)),
+        (ViewPreset::Right, pt(-1.0, 0.0, 0.0)),
+        (ViewPreset::Left, pt(1.0, 0.0, 0.0)),
+        (ViewPreset::Top, pt(0.0, 0.0, -1.0)),
+        (ViewPreset::Bottom, pt(0.0, 0.0, 1.0)),
+    ];
+    for (preset, want) in cases {
+        let d = view_direction(preset.camera());
+        for (got, want) in [(d.x, want.x), (d.y, want.y), (d.z, want.z)] {
+            close(got, want, 1e-12);
+        }
+        assert_eq!(matching_preset(preset.camera()), Some(preset));
+    }
+    // A point on the −Z side is nearer than one on the +Z side from below.
+    let bottom = ViewPreset::Bottom.camera();
+    assert!(project(pt(0.0, 0.0, -1.0), bottom).depth < project(pt(0.0, 0.0, 1.0), bottom).depth);
+    // Bottom keeps x to the right and mirrors y (looking up from under Top).
+    let x = project(pt(1.0, 0.0, 0.0), bottom);
+    let y = project(pt(0.0, 1.0, 0.0), bottom);
+    close(x.x, 1.0, 1e-12);
+    close(y.y, 1.0, 1e-12);
+}
+
+/// Orbiting below the horizon looks up: dragging up from the default view
+/// past the horizon gives a view direction with a positive z, all the way to
+/// straight up, and yaw keeps wrapping.
+#[test]
+fn orbiting_below_the_horizon_looks_up_at_the_minus_z_side() {
+    let below = orbit(
+        DEFAULT_CAMERA,
+        0.0,
+        -(DEFAULT_CAMERA.pitch + 40.0) / ORBIT_DEGREES_PER_PIXEL,
+    );
+    close(below.pitch, -40.0, 1e-9);
+    assert!(view_direction(below).z > 0.0, "looking up from below");
+    let straight_up = orbit(below, 0.0, -1000.0);
+    assert_eq!(straight_up.pitch, -90.0);
+    close(view_direction(straight_up).z, 1.0, 1e-12);
+    // The basis stays orthonormal at the clamp (no gimbal singularity).
+    let r = project(pt(1.0, 0.0, 0.0), straight_up);
+    let u = project(pt(0.0, 1.0, 0.0), straight_up);
+    close(r.x * r.x + r.y * r.y, 1.0, 1e-12);
+    close(u.x * u.x + u.y * u.y, 1.0, 1e-12);
+    close(r.x * u.x + r.y * u.y, 0.0, 1e-12);
+    // Yaw wraps freely, in both directions, any number of turns.
+    let spun = orbit(below, 10.0 * 360.0 / ORBIT_DEGREES_PER_PIXEL + 25.0, 0.0);
+    close(spun.yaw, normalize_yaw(below.yaw + 10.0), 1e-6);
+    let back = orbit(below, -7.0 * 360.0 / ORBIT_DEGREES_PER_PIXEL, 0.0);
+    close(back.yaw, below.yaw, 1e-6);
+}
+
+/// The triad shows both ends of every axis, nearest last: from below the
+/// "−Z" end faces the viewer and "Z" is behind; from above it is the other
+/// way round; from the front, "−Y".
+#[test]
+fn the_triad_labels_the_end_facing_the_viewer() {
+    let nearest = |c: Camera3D| triad_handles(c)[5].label();
+    let farthest = |c: Camera3D| triad_handles(c)[0].label();
+    assert_eq!(nearest(ViewPreset::Bottom.camera()), "−Z");
+    assert_eq!(farthest(ViewPreset::Bottom.camera()), "Z");
+    assert_eq!(nearest(ViewPreset::Top.camera()), "Z");
+    assert_eq!(nearest(ViewPreset::Front.camera()), "−Y");
+    assert_eq!(nearest(ViewPreset::Back.camera()), "Y");
+    assert_eq!(nearest(ViewPreset::Right.camera()), "X");
+    assert_eq!(nearest(ViewPreset::Left.camera()), "−X");
+    // Orbiting under the horizon brings −Z to the front of the Z pair.
+    let below = Camera3D {
+        yaw: 35.0,
+        pitch: -30.0,
+    };
+    let hs = triad_handles(below);
+    let at = |label: &str| hs.iter().position(|h| h.label() == label).unwrap();
+    assert!(at("−Z") > at("Z"), "−Z is drawn over Z from below");
+    // The ends are sorted far to near, and opposite ends are opposite.
+    for w in hs.windows(2) {
+        assert!(w[0].at.depth >= w[1].at.depth);
+    }
+    for h in hs {
+        let o = hs
+            .iter()
+            .find(|o| o.axis == h.axis && o.positive != h.positive)
+            .unwrap();
+        close(h.at.x, -o.at.x, 1e-12);
+        close(h.at.depth, -o.at.depth, 1e-12);
+    }
+    // Screen-up is +Z on every side view, so Z points up the screen.
+    for p in [
+        ViewPreset::Front,
+        ViewPreset::Back,
+        ViewPreset::Right,
+        ViewPreset::Left,
+    ] {
+        let z = hs_for(p).into_iter().find(|h| h.label() == "Z").unwrap();
+        close(z.at.y, -1.0, 1e-12);
+    }
+}
+
+fn hs_for(p: ViewPreset) -> [TriadHandle; 6] {
+    triad_handles(p.camera())
 }
 
 #[test]

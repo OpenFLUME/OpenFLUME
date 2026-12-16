@@ -304,7 +304,7 @@ mod library_ui {
 
 mod physical_view {
     use super::*;
-    use openflume_app::state::projection3d::ViewPreset;
+    use openflume_app::state::projection3d::VIEW_PRESET_ORDER;
     use openflume_app::state::store::CanvasView;
 
     #[test]
@@ -315,12 +315,7 @@ mod physical_view {
             store.set_canvas_view(CanvasView::Physical);
             let mut h = harness(app_with(store));
             h.run_steps(2);
-            for preset in [
-                ViewPreset::Front,
-                ViewPreset::Top,
-                ViewPreset::Side,
-                ViewPreset::Iso,
-            ] {
+            for preset in VIEW_PRESET_ORDER {
                 h.state_mut().store.set_camera3d(preset.camera());
                 h.run_steps(2);
             }
