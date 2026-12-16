@@ -323,6 +323,16 @@ pub mod color {
     pub const TAG_RED_BG: Color32 = rgba(255, 66, 69, 0.16);
     pub const TAG_RED_TEXT: Color32 = ios::RED_ACCESSIBLE;
 
+    // ── plots: the grid recedes, the series and the cursor carry the plot ──
+    /// Labelled grid lines (`separator`).
+    pub const PLOT_GRID_MAJOR: Color32 = ios::SEPARATOR;
+    /// The lines between them (`separator` at half its alpha).
+    pub const PLOT_GRID_MINOR: Color32 = rgba(84, 84, 88, 0.3);
+    /// Tick labels and axis titles (`secondaryLabel`).
+    pub const PLOT_AXIS_LABEL: Color32 = ios::SECONDARY_LABEL;
+    /// The time cursor: the accent, at the focus stroke's width.
+    pub const PLOT_CURSOR: Color32 = accent::A40;
+
     // ── the diagram (OpenFLUME): hue says which NETWORK, never a magnitude ──
     pub const DIAGRAM_FLUID: Color32 = TEAL_50;
     pub const DIAGRAM_BOUNDARY: Color32 = TEAL_30;

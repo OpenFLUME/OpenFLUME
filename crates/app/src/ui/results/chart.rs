@@ -580,7 +580,6 @@ pub fn plots(
             .boxed_zoom_pointer_button(PointerButton::Primary)
             .show_x(false)
             .show_y(false)
-            .show_grid(Vec2b::new(st.grid, st.grid))
             .link_axis(link, Vec2b::new(true, false))
             .show_axes([true, true]);
         // Tick labels may sit closer than egui_plot's default 60 px on the x axis
@@ -622,9 +621,15 @@ pub fn plots(
         }
 
         let line_width = st.line_width;
+        let grid_on = st.grid;
         let hovered_series = st.hovered_series.clone();
         let hidden = &st.hidden;
-        let resp = plot.show(ui, |plot_ui| {
+        let grid = match (grid_on, log) {
+            (false, _) => crate::ui::plot_grid::Grid::None,
+            (true, false) => crate::ui::plot_grid::Grid::Linear,
+            (true, true) => crate::ui::plot_grid::Grid::LogY,
+        };
+        let resp = crate::ui::plot_grid::show(ui, plot, grid, |plot_ui| {
             if gi == 0
                 && let Some(f) = zoom
             {
@@ -672,8 +677,8 @@ pub fn plots(
             if let Some(cx) = cursor_x {
                 plot_ui.vline(
                     VLine::new("time cursor", cx)
-                        .color(theme::SELECT)
-                        .width(1.2_f32),
+                        .color(crate::ui::tokens::color::PLOT_CURSOR)
+                        .width(crate::ui::tokens::stroke::FOCUS),
                 );
             }
             if st.crosshair

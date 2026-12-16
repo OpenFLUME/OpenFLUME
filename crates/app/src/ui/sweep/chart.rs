@@ -168,7 +168,7 @@ pub fn summary_chart(
             })
             .collect();
         let names2 = names.clone();
-        Plot::new(id)
+        let plot = Plot::new(id)
             .height(190.0)
             .allow_scroll(false)
             .y_axis_label(title)
@@ -178,13 +178,13 @@ pub fn summary_chart(
                     .iter()
                     .find(|(i, _)| (*i - mark.value).abs() < 1e-9)
                     .map_or(String::new(), |(_, n)| n.clone())
-            })
-            .show(ui, |plot_ui| {
-                plot_ui.bar_chart(BarChart::new(metric.label(), bars));
             });
+        crate::ui::plot_grid::show(ui, plot, crate::ui::plot_grid::Grid::Linear, |plot_ui| {
+            plot_ui.bar_chart(BarChart::new(metric.label(), bars));
+        });
     } else {
         let pts: Vec<[f64; 2]> = points.iter().map(|(x, y)| [*x, *y]).collect();
-        Plot::new(id)
+        let plot = Plot::new(id)
             .height(190.0)
             .allow_scroll(false)
             .allow_double_click_reset(true)
@@ -192,19 +192,19 @@ pub fn summary_chart(
             .y_axis_label(title)
             .x_axis_formatter(|mark, _| format_sig(mark.value, 4))
             .y_axis_formatter(|mark, _| format_sig(mark.value, 4))
-            .show_axes([true, true])
-            .show(ui, |plot_ui| {
-                plot_ui.line(
-                    Line::new(metric.label(), PlotPoints::from(pts.clone()))
-                        .color(color)
-                        .width(1.6_f32),
-                );
-                plot_ui.points(
-                    Points::new(metric.label(), PlotPoints::from(pts))
-                        .color(color)
-                        .radius(3.5_f32),
-                );
-            });
+            .show_axes([true, true]);
+        crate::ui::plot_grid::show(ui, plot, crate::ui::plot_grid::Grid::Linear, |plot_ui| {
+            plot_ui.line(
+                Line::new(metric.label(), PlotPoints::from(pts.clone()))
+                    .color(color)
+                    .width(1.6_f32),
+            );
+            plot_ui.points(
+                Points::new(metric.label(), PlotPoints::from(pts))
+                    .color(color)
+                    .radius(3.5_f32),
+            );
+        });
     }
     true
 }

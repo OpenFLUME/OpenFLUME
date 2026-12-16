@@ -18,6 +18,7 @@ pub mod model_views;
 pub mod outline;
 pub mod palette;
 pub mod parts;
+pub mod plot_grid;
 pub mod results;
 pub mod setup;
 pub mod specimen;

@@ -625,3 +625,27 @@ fn every_specimen_page_renders_without_id_clashes() {
         assert!(clashes.is_empty(), "{page:?}: {clashes:?}");
     }
 }
+
+/// On the black plot area the grid recedes (minor < major < 2:1), the axis
+/// labels are readable (`secondaryLabel`, ≥ 4.5:1) and the time cursor
+/// stands out more than any grid line.
+#[test]
+fn the_plot_grid_recedes_behind_labels_cursor_and_series() {
+    let bg = color::BACKGROUND;
+    let (minor, major) = (
+        contrast(color::PLOT_GRID_MINOR, bg),
+        contrast(color::PLOT_GRID_MAJOR, bg),
+    );
+    assert!(minor < major && major < 2.0, "grid {minor:.2} / {major:.2}");
+    assert_contrast(
+        "plot axis label",
+        color::PLOT_AXIS_LABEL,
+        "background",
+        bg,
+        4.5,
+    );
+    assert!(contrast(color::PLOT_CURSOR, bg) > 3.0 * major);
+    for i in 0..8 {
+        assert!(contrast(colormap::series(i), bg) > major, "series {i}");
+    }
+}
