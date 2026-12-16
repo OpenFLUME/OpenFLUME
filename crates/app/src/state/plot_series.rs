@@ -195,7 +195,14 @@ pub fn build_plot_data(args: &BuildPlotDataArgs<'_>) -> PlotData {
 fn time_data(channels: &[&ChannelDescriptor], result: &SolveOutput) -> PlotData {
     let mut axes: Vec<PlotAxisGroup> = Vec::new();
     let mut skipped = Vec::new();
-    let mut x: Vec<f64> = Vec::new();
+    // The shared grid is the run's own time steps: a resolved series keeps
+    // only its finite samples (quality is undefined while a node is single
+    // phase), so it is placed on the grid by time, never by index (which
+    // shifted a quality trace that starts at 14 s back to t = 0).
+    let mut x: Vec<f64> = match result {
+        SolveOutput::Transient(t) => t.times.iter().copied().filter(|t| t.is_finite()).collect(),
+        SolveOutput::Steady(_) => Vec::new(),
+    };
     for d in channels {
         let Some(ChannelData::Series { times, values }) = resolve_channel(Some(result), &d.channel)
         else {
@@ -207,11 +214,21 @@ fn time_data(channels: &[&ChannelDescriptor], result: &SolveOutput) -> PlotData 
             continue;
         }
         if x.is_empty() {
-            x = times;
+            x = times.clone();
         }
-        // Align onto the shared grid by index; a shorter series simply stops.
-        let aligned: Vec<f64> = (0..x.len())
-            .map(|i| values.get(i).copied().unwrap_or(f64::NAN))
+        let mut j = 0;
+        let aligned: Vec<f64> = x
+            .iter()
+            .map(|xi| {
+                while j < times.len() && times[j] < *xi {
+                    j += 1;
+                }
+                if j < times.len() && times[j] == *xi {
+                    values[j]
+                } else {
+                    f64::NAN
+                }
+            })
             .collect();
         let series = PlotSeries {
             id: d.key.clone(),

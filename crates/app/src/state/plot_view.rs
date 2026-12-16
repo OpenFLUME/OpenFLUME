@@ -311,13 +311,28 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
                 ));
             }
         }
-        groups_raw.push((axis.quantity, series));
+        // A dimensionless axis says what it is: vapour quality has no unit
+        // to name it.
+        let fields: Vec<_> = axis
+            .series
+            .iter()
+            .flat_map(|s| s.channel_keys.iter())
+            .filter_map(|k| drawn.iter().find(|d| &d.key == k))
+            .map(|d| d.channel.field)
+            .collect();
+        let name = (axis.quantity == QuantityKind::Dimensionless
+            && !fields.is_empty()
+            && fields
+                .iter()
+                .all(|f| *f == super::channels::ChannelField::Quality))
+        .then(|| "Vapour quality".to_string());
+        groups_raw.push((axis.quantity, name, series));
     }
     let is_reference =
         |id: &str| plot.x_axis == PlotXAxis::Time && inp.references.iter().any(|k| k == id);
     let color_inputs = groups_raw
         .iter()
-        .flat_map(|(_, s)| s.iter())
+        .flat_map(|(_, _, s)| s.iter())
         .filter(|(d, _)| !is_reference(&d.id))
         .map(|(d, _)| SeriesColorInput {
             id: &d.id,
@@ -331,13 +346,17 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
 
     let groups: Vec<ChartGroup> = groups_raw
         .into_iter()
-        .map(|(q, series)| {
+        .map(|(q, name, series)| {
             let all_values: Vec<f64> = series.iter().flat_map(|(_, v)| v.iter().copied()).collect();
             let scale = scale_for(&all_values, q, inp.units);
             let (refs, series): (Vec<_>, Vec<_>) =
                 series.into_iter().partition(|(d, _)| is_reference(&d.id));
             ChartGroup {
-                y_label: format!("{}{}", q.label(), unit_suffix(&scale)),
+                y_label: format!(
+                    "{}{}",
+                    name.as_deref().unwrap_or(q.label()),
+                    unit_suffix(&scale)
+                ),
                 references: refs
                     .into_iter()
                     .map(|(d, v)| ChartReference {
@@ -395,7 +414,11 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
     view
 }
 
-type RawGroup = (QuantityKind, Vec<(ChartSeriesDraft, Vec<f64>)>);
+type RawGroup = (
+    QuantityKind,
+    Option<String>,
+    Vec<(ChartSeriesDraft, Vec<f64>)>,
+);
 
 struct ChartSeriesDraft {
     id: String,

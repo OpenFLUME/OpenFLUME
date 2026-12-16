@@ -122,6 +122,8 @@ pub struct ChartState {
     y_ticks: Vec<f64>,
     /// Whether the time cursor was inside the (possibly zoomed) view.
     cursor_visible: bool,
+    /// Each stacked plot's y axis title, as last drawn.
+    y_titles: Vec<String>,
     /// A drag that started on the time cursor is scrubbing.
     scrubbing: bool,
     /// The series as last drawn (tests).
@@ -170,6 +172,7 @@ impl Default for ChartState {
             x_ticks: Vec::new(),
             y_ticks: Vec::new(),
             cursor_visible: false,
+            y_titles: Vec::new(),
             scrubbing: false,
             drawn: Vec::new(),
             drawn_references: Vec::new(),
@@ -237,6 +240,11 @@ impl ChartState {
     /// display units, as last drawn.
     pub fn y_ticks(&self) -> &[f64] {
         &self.y_ticks
+    }
+
+    /// Each stacked plot's y axis title, as last drawn.
+    pub fn y_titles(&self) -> &[String] {
+        &self.y_titles
     }
 
     /// Whether the time cursor was drawn: inside the (zoomed) view.
@@ -1025,6 +1033,7 @@ pub fn plots(
     st.plot_rects.clear();
     st.plot_bounds.clear();
     st.drawn_references.clear();
+    st.y_titles = spec.groups.iter().map(|g| g.y_label.clone()).collect();
     st.drawn = spec
         .groups
         .iter()
@@ -1067,6 +1076,13 @@ pub fn plots(
                 },
                 plot_tokens::Y_MARGIN,
             ));
+        // A time axis spans the whole run even where every series is
+        // undefined (quality before the fluid turns two-phase).
+        if spec.x_is_time
+            && let (Some(a), Some(b)) = (spec.x.first(), spec.x.last())
+        {
+            plot = plot.include_x(*a).include_x(*b);
+        }
         // Labels sit at the ticks `plot_grid::ticked` places (never closer
         // than they fit), always at full strength.
         let mut x_hints = AxisHints::new_x()

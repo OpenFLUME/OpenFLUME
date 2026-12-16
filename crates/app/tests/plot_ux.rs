@@ -537,3 +537,35 @@ fn a_stack_on_the_results_tab_keeps_each_plot_readable() {
         assert!(r.height() >= 140.0, "{r:?}");
     }
 }
+
+#[test]
+fn the_quality_view_names_its_axis_and_spans_the_whole_run() {
+    use openflume_app::state::result_plots::{PlotKind, QuantityView};
+    let mut h = solved("cryogenic-line-cooldown", 1440.0, 900.0);
+    let id = h
+        .state()
+        .store
+        .result_view_id(PlotKind::Quantity(QuantityView::Quality))
+        .expect("a two-phase run has a Quality view");
+    h.state_mut().store.choose_result_plot(&id);
+    h.run_steps(4);
+    assert_eq!(chart(&h).y_titles(), &["Vapour quality".to_string()]);
+    let (lo, _) = chart(&h).plot_bounds()[0];
+    assert!(lo[0].abs() < 1e-9, "the axis starts at t = 0: {lo:?}");
+    // the trace is placed by time: at a step where Segment 1 is two-phase
+    // the legend reads that step's quality, not one shifted by the steps
+    // before it turned two-phase
+    let q: Vec<f64> = match h.state().store.results().result.as_deref() {
+        Some(openflume_app::state::solve::SolveOutput::Transient(t)) => {
+            t.nodes["n1"].quality.clone().expect("a quality series")
+        }
+        _ => panic!("transient"),
+    };
+    let first = q.iter().position(|v| v.is_finite()).unwrap();
+    assert!(first > 0, "Segment 1 starts single-phase");
+    let i = first + 3;
+    h.state_mut().store.set_time_index(Some(i));
+    h.run_steps(3);
+    let want = openflume_app::state::format::format_sig(q[i], 4);
+    assert_eq!(item(&chart(&h), "Segment 1").value, want, "step {i}");
+}
