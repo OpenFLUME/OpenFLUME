@@ -2634,9 +2634,15 @@ even with the project outline hidden.
 or `t = … s / … s · dt = … s` for transient.
 
 A status pill to the right reports the current health of the model and the last
-run: **Ready to solve**, **N issue(s) to fix**, **Solving…**, **Converged** or
-**Not converged** with iteration count or step count, or **Cancelled**. A **stale** suffix
-means the model has been edited since the displayed result was computed.
+run. It follows the same rule as the canvas header's next-step pill (§6.3), so
+the two always agree: while the model is not ready it names the next step
+(**Add a part to start**, **Connect the nodes**, **Set the pressure and
+temperature of …**, **Fix: …**) and a click does it; once the model is ready it
+reads **Ready to solve**, **Solving…**, **Converged** or **Not converged** with
+iteration count or step count, or **Cancelled**. A **stale** suffix means the
+model has been edited since the displayed result was computed. **Run** on an
+empty model opens the Parts panel and the pill reads **Nothing to solve yet**;
+a run the pre-run checks refuse reads **Run blocked: …** with the first reason.
 
 ## 6.3 Canvas Tools
 

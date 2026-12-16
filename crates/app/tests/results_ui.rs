@@ -123,9 +123,21 @@ fn every_example_runs_and_renders_its_results() {
 
 #[test]
 fn a_failed_preflight_shows_the_error_banner() {
+    // One loose boundary: authored, but no network to solve.  (Run on an empty
+    // model files no run at all; see tests/ux_polish.rs.)
+    let mut store = Store::in_memory();
+    store.new_network_from(decode(serde_json::json!({
+        "meta": { "name": "Loose", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "B1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ],
+        "branches": []
+    })));
     let mut h = harness(StudioApp::with_store(
         Box::new(TestPlatform::default()),
-        Store::in_memory(),
+        store,
     ));
     h.run_steps(2);
     h.get_by_label("Run").click();

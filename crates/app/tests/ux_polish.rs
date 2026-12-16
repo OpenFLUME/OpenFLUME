@@ -33,6 +33,12 @@ fn app_for(slug: &str) -> StudioApp {
     StudioApp::with_store(Box::new(TestPlatform::default()), store)
 }
 
+fn empty_app() -> StudioApp {
+    let mut store = Store::in_memory();
+    store.new_network();
+    StudioApp::with_store(Box::new(TestPlatform::default()), store)
+}
+
 /// `slug` solved, at `w × h`, the canvas at its fitted zoom.
 fn solved(slug: &str, w: f32, h: f32) -> H {
     let mut app = app_for(slug);
@@ -162,4 +168,62 @@ fn inspector_result_rows_name_the_quantity_not_the_element() {
         h.query_all_by_label_contains("Pipe 1 ·").next().is_none(),
         "rows no longer repeat the element name"
     );
+}
+
+// ── 3. one status rule for the toolbar and the canvas header ───────────
+
+#[test]
+fn the_toolbar_status_agrees_with_the_header_and_an_empty_run_explains_itself() {
+    let mut h = harness_sized(empty_app(), 1440.0, 900.0);
+    h.run_steps(4);
+    h.get_by_label("Add a part to start");
+    h.get_by_label("Status: Add a part to start");
+    assert!(h.query_by_label("Status: Ready to solve").is_none());
+    h.state_mut()
+        .set_left_tab(openflume_app::ui::app::LeftTab::Outline);
+    h.get_by_label("Run").click();
+    h.run_steps(4);
+    h.get_by_label("Status: Nothing to solve yet — add a part to start");
+    let r = h.state().store.results();
+    assert_eq!(
+        r.run_status,
+        openflume_app::state::store::RunStatus::Idle,
+        "no failed run is filed for an empty model"
+    );
+    assert!(
+        h.query_by_label("Collapse results").is_none(),
+        "no results dock opens"
+    );
+    assert_eq!(
+        h.state().left_tab(),
+        Some(openflume_app::ui::app::LeftTab::Parts),
+        "Run on an empty model shows the parts"
+    );
+}
+
+#[test]
+fn run_on_an_invalid_model_says_what_blocks_it() {
+    let mut store = Store::in_memory();
+    store.new_network_from(decode(serde_json::json!({
+        "meta": { "name": "Loose", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "B1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ],
+        "branches": []
+    })));
+    let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
+    let mut h = harness_sized(app, 1440.0, 900.0);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    h.run_steps(4);
+    h.get_by_label("Status: Connect the nodes: drag from a port");
+    h.get_by_label("Run").click();
+    h.run_steps(4);
+    assert_eq!(
+        h.state().store.results().run_status,
+        openflume_app::state::store::RunStatus::Error
+    );
+    h.get_by_label_contains("Run failed —");
+    h.get_by_label("Status: Connect the nodes: drag from a port");
 }

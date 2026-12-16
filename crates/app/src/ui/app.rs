@@ -32,6 +32,7 @@ use crate::state::example_link::{LinkAction, plan_link, resolve_example_link};
 use crate::state::examples::{example_by_name, example_by_slug, example_groups};
 use crate::state::formula_completion::build_formula_catalog;
 use crate::state::ids::model_file_name;
+use crate::state::next_step::{NextAction, next_step, status_pill};
 use crate::state::persistence::Storage;
 use crate::state::problem_templates::{build_template_config, problem_templates};
 use crate::state::run_controller::{RunController, StartOutcome};
@@ -43,7 +44,7 @@ use crate::state::solve::ProgressPayload;
 use crate::state::store::{RunStatus, Store, parse_model_file};
 use crate::state::sweep::SweepStore;
 use crate::state::units::{PRESET_NAMES, active_unit_preset};
-use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, health_pill};
+use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, is_authored};
 use crate::state::workspace::{AppTab, show_canvas_sidebars};
 
 /// The tabs of the left dock.
@@ -80,6 +81,9 @@ pub struct StudioApp {
     table_state: TableState,
     name_edit: Option<String>,
     run_requested_for_tests: bool,
+    /// Run was pressed on a model with nothing in it: the status pill says
+    /// so until a part is added.
+    run_refused: bool,
     /// The solver job queue; created on the first frame (the web backend needs
     /// the egui context to wake the UI).
     run: Option<RunController>,
@@ -130,6 +134,7 @@ impl StudioApp {
             table_state: TableState::default(),
             name_edit: None,
             run_requested_for_tests: false,
+            run_refused: false,
             run: None,
             sweep: None,
             results_ui: ResultsUi::default(),
@@ -220,6 +225,12 @@ impl StudioApp {
 
     /// Start a manual run (toolbar, palette, tests).
     pub fn start_run(&mut self, ctx: &egui::Context) {
+        // Nothing to solve: say so and offer the parts instead of a failed run.
+        if !is_authored(self.store.config()) {
+            self.run_refused = true;
+            self.show_parts();
+            return;
+        }
         // Preflight needs the current library snapshot.
         if !self.library_loaded {
             self.refresh_library();
@@ -232,6 +243,28 @@ impl StudioApp {
             .start(&mut self.store);
         if outcome == StartOutcome::Started {
             ctx.request_repaint();
+        }
+    }
+
+    /// Open the Parts panel with its search focused.
+    fn show_parts(&mut self) {
+        self.outline_open = true;
+        self.left_tab = Some(LeftTab::Parts);
+        self.canvas.parts.focus_search = true;
+    }
+
+    /// Do what a next-step pill offers.
+    fn apply_next_action(&mut self, ctx: &egui::Context, action: NextAction) {
+        match action {
+            NextAction::Run => {
+                if !self.run_is_busy() && !self.sweep_is_running() {
+                    self.start_run(ctx);
+                }
+            }
+            NextAction::ShowParts => self.show_parts(),
+            NextAction::ShowIssues => self.issues_open = true,
+            NextAction::Select(sel) => self.store.jump_to(sel),
+            NextAction::None => {}
         }
     }
 
@@ -797,10 +830,20 @@ impl StudioApp {
             }
             ui.separator();
             self.run_controls(ui);
-            let pill = health_pill(
-                self.validation.issues(),
+            let busy = self.run_is_busy() || self.sweep_is_running();
+            let step = next_step(self.store.config(), self.validation.issues(), busy);
+            let blocked = {
+                let r = self.store.results();
+                (r.run_status == RunStatus::Error)
+                    .then(|| r.validation_errors.first().cloned())
+                    .flatten()
+            };
+            let pill = status_pill(
+                &step,
                 self.run_state(),
                 self.store.result_stale(),
+                blocked.as_deref(),
+                self.run_refused,
             );
             let color = match pill.tone {
                 PillTone::Danger => theme::DANGER,
@@ -818,8 +861,22 @@ impl StudioApp {
                 egui::Button::new(RichText::new(text).small().color(color))
                     .fill(theme::with_alpha(color, 30)),
             );
-            if pill.opens_issues && r.clicked() {
-                self.issues_open = true;
+            relabel(
+                &r,
+                egui::WidgetType::Button,
+                &format!("Status: {}", pill.text),
+                None,
+            );
+            let tip = match &pill.action {
+                NextAction::Run => "Run the model (Ctrl/Cmd+Enter)",
+                NextAction::ShowParts => "Show the Parts panel",
+                NextAction::Select(_) => "Select the element concerned",
+                NextAction::ShowIssues => "List the issues to fix",
+                NextAction::None => "The last run's outcome",
+            };
+            if r.on_hover_text(tip).clicked() {
+                let ctx = ui.ctx().clone();
+                self.apply_next_action(&ctx, pill.action);
             }
             if let Some(e) = self.store.persist_error() {
                 ui.label(
@@ -952,7 +1009,11 @@ impl StudioApp {
                 "A parameter sweep is running — manual Run is paused (see the Sweep tab)",
             );
         } else if icon_text_button_with(ui, Icon::Play, "Run", Some(theme::ACCENT), None)
-            .on_hover_text("Solve the model (steady or transient, per Setup)")
+            .on_hover_text(if is_authored(self.store.config()) {
+                "Solve the model (steady or transient, per Setup)"
+            } else {
+                "Nothing to solve yet: add a part first"
+            })
             .clicked()
         {
             let ctx = ui.ctx().clone();
@@ -1034,6 +1095,9 @@ impl eframe::App for StudioApp {
         }
         if !self.startup_done {
             self.startup();
+        }
+        if self.run_refused && is_authored(self.store.config()) {
+            self.run_refused = false;
         }
         if std::mem::take(&mut self.run_requested_for_tests) {
             self.start_run(ctx);
@@ -1124,7 +1188,7 @@ impl eframe::App for StudioApp {
         let mut outline_actions: Vec<ResultsAction> = Vec::new();
         let mut requests: Vec<CanvasRequest> = Vec::new();
         let left_tab = *self.left_tab.get_or_insert_with(|| {
-            if crate::state::validation::is_authored(self.store.config()) {
+            if is_authored(self.store.config()) {
                 LeftTab::Outline
             } else {
                 LeftTab::Parts
@@ -1249,16 +1313,8 @@ impl eframe::App for StudioApp {
                 }
                 CanvasRequest::RefreshLibrary => self.refresh_library(),
                 CanvasRequest::LibraryWindow => self.library_open = true,
-                CanvasRequest::ShowParts => {
-                    self.outline_open = true;
-                    self.left_tab = Some(LeftTab::Parts);
-                    self.canvas.parts.focus_search = true;
-                }
-                CanvasRequest::Run => {
-                    if !self.run_is_busy() && !self.sweep_is_running() {
-                        self.start_run(ctx);
-                    }
-                }
+                CanvasRequest::ShowParts => self.show_parts(),
+                CanvasRequest::Run => self.apply_next_action(ctx, NextAction::Run),
                 CanvasRequest::LoadExample(name) => self.request(PendingAction::LoadExample(name)),
                 CanvasRequest::NewTemplate(id) => self.request(PendingAction::NewTemplate(id)),
                 CanvasRequest::ShowIssues => self.issues_open = true,
