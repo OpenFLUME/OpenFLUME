@@ -1,17 +1,43 @@
 //! Result tables: sortable headers, copy-CSV and download-CSV (display units,
 //! provenance header).  The data is built by `state::result_tables`.
 
+use egui::text::{LayoutJob, TextFormat};
 use egui::{RichText, Ui};
 use openflume_core::schema::NetworkConfig;
 
 use super::ResultsAction;
 use crate::state::ids::safe_filename;
-use crate::state::result_tables::ResultTableData;
-use crate::ui::icons::{Icon, icon_text_button};
+use crate::state::result_tables::{DETAIL_SEPARATOR, ResultTableData, TableCell};
+use crate::ui::icons::{Icon, icon_text_button, relabel};
 use crate::ui::theme;
-use crate::ui::tokens::space;
+use crate::ui::tokens::{color, space, stroke};
 
 pub type SortState = Option<(usize, bool)>;
+
+/// Where a table's header row is drawn: at its own place, or pinned to the
+/// top of the scroll area's viewport once its rows scroll under it, until
+/// the last row pushes it up.  `body_bottom` is the table's bottom edge.
+pub fn pinned_top(natural: f32, viewport_top: f32, body_bottom: f32, height: f32) -> f32 {
+    natural
+        .max(viewport_top)
+        .min(body_bottom - height)
+        .max(natural)
+}
+
+/// A cell's text in `color`, then its detail (a repeated name's id) muted:
+/// how every result table, the dock's and the Results tab's, shows a cell.
+pub fn cell_job(cell: &TableCell, color: egui::Color32, font: &egui::FontId) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.append(&cell.text, 0.0, TextFormat::simple(font.clone(), color));
+    if let Some(d) = &cell.detail {
+        job.append(
+            &format!("{DETAIL_SEPARATOR}{d}"),
+            0.0,
+            TextFormat::simple(font.clone(), theme::TEXT_3),
+        );
+    }
+    job
+}
 
 pub fn show(
     ui: &mut Ui,
@@ -23,6 +49,7 @@ pub fn show(
     out: &mut Vec<ResultsAction>,
 ) {
     let order = table.sorted_order(*sort);
+    let font = egui::TextStyle::Small.resolve(ui.style());
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(format!("{} rows", table.rows.len()))
@@ -51,7 +78,11 @@ pub fn show(
     egui::ScrollArea::horizontal()
         .id_salt(("table-scroll", &table.name))
         .show(ui, |ui| {
-            egui::Grid::new(("table", &table.name))
+            // The header cells only hold their place in the grid (so the
+            // columns size to them); they are drawn after the rows, pinned
+            // to the top of the page while the rows scroll under them.
+            let mut header: Vec<(usize, egui::Rect, std::sync::Arc<egui::Galley>)> = Vec::new();
+            let grid = egui::Grid::new(("table", &table.name))
                 .striped(true)
                 .num_columns(table.columns.len())
                 .spacing([14.0, 3.0])
@@ -67,25 +98,24 @@ pub fn show(
                             }
                             _ => "",
                         };
-                        let r = ui.add(
-                            egui::Label::new(
-                                RichText::new(format!("{}{arrow}", c.header))
-                                    .strong()
-                                    .small(),
-                            )
-                            .sense(egui::Sense::click()),
+                        let galley = egui::WidgetText::from(
+                            RichText::new(format!("{}{arrow}", c.header))
+                                .strong()
+                                .small(),
+                        )
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::TextStyle::Small,
                         );
-                        if r.clicked() {
-                            *sort = match *sort {
-                                Some((i, true)) if i == ci => Some((ci, false)),
-                                _ => Some((ci, true)),
-                            };
-                        }
+                        let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                        header.push((ci, rect, galley));
                     }
                     ui.end_row();
                     for &ri in &order {
                         for (ci, cell) in table.rows[ri].iter().enumerate() {
-                            let text = RichText::new(&cell.text).small();
+                            let text = cell_job(cell, ui.visuals().text_color(), &font);
                             // Numbers in Plex Sans too: its figures are
                             // tabular, so a right-aligned column lines up
                             // (the last column would take the rest of the
@@ -107,6 +137,51 @@ pub fn show(
                         ui.end_row();
                     }
                 });
+            pinned_header(ui, table, sort, &header, grid.response.rect);
         });
     ui.add_space(space::S03);
+}
+
+/// Draw the Results tab table's header row: at its place in the grid, or
+/// pinned to the top of the visible page while the rows scroll under it.
+/// The cells keep the grid's x positions, so header and body stay aligned.
+fn pinned_header(
+    ui: &mut Ui,
+    table: &ResultTableData,
+    sort: &mut SortState,
+    header: &[(usize, egui::Rect, std::sync::Arc<egui::Galley>)],
+    grid: egui::Rect,
+) {
+    let Some(row) = header.iter().map(|(_, r, _)| *r).reduce(|a, b| a.union(b)) else {
+        return;
+    };
+    let row = egui::Rect::from_x_y_ranges(grid.x_range(), row.y_range());
+    let top = pinned_top(row.top(), ui.clip_rect().top(), grid.bottom(), row.height());
+    let dy = top - row.top();
+    if dy > 0.0 {
+        let band = row.translate(egui::vec2(0.0, dy));
+        ui.painter().rect_filled(band, 0.0, color::LAYER_01);
+        ui.painter().hline(
+            band.x_range(),
+            band.bottom(),
+            stroke::border(color::BORDER_SUBTLE_00),
+        );
+    }
+    for (ci, rect, galley) in header {
+        let rect = rect.translate(egui::vec2(0.0, dy));
+        let r = ui.interact(
+            rect,
+            egui::Id::new(("result-th", &table.name, *ci)),
+            egui::Sense::click(),
+        );
+        relabel(&r, egui::WidgetType::Label, galley.text(), None);
+        ui.painter()
+            .galley(rect.min, galley.clone(), ui.visuals().strong_text_color());
+        if r.clicked() {
+            *sort = match *sort {
+                Some((i, true)) if i == *ci => Some((*ci, false)),
+                _ => Some((*ci, true)),
+            };
+        }
+    }
 }

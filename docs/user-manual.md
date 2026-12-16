@@ -2703,8 +2703,12 @@ Ctrl/Cmd + scroll, zooms about the pointer. **F** fits the model to the view.
 **View cluster** (bottom left, icon-only, each with a tooltip): **Zoom out**,
 the zoom level and **Zoom in** (hidden on a narrow canvas), **Fit to view**,
 **3D view**, which projects the model onto its physical positions and adds the
-**Iso**, **Front**, **Top** and **Side** presets with drag to orbit and
-right-drag to pan, **Labels** (`Aa`, names and solved readouts on or off),
+**Iso** preset and the six side views in opposite pairs (**Front** / **Back**,
+the −Y and +Y sides; **Top** / **Bottom**, +Z looking down and −Z looking up;
+**Right** / **Left**, +X and −X), with drag to orbit (all the way under the
+model, pitch −90° to +90°, yaw unlimited), right-drag to pan and an axis
+triad that marks both ends of each axis (filled +X / +Y / +Z, ringed −X / −Y /
+−Z, the end nearest you drawn on top), **Labels** (`Aa`, names and solved readouts on or off),
 **Grid** (**G**, also in the command palette; remembered between sessions),
 which shows or hides the background grid in 2D and the ground grid in 3D,
 **View options**, which filters what is drawn (an eye per kind: fluid nodes,

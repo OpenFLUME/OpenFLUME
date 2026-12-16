@@ -63,6 +63,10 @@ pub struct ResultsUi {
     plots: plots::PlotsState,
     history: history::HistoryState,
     table_sorts: HashMap<String, tables::SortState>,
+    /// The selection the dock's tables last scrolled into view: a new one
+    /// (made on the diagram, the outline or a row) is revealed once, so the
+    /// user can still scroll away from it.
+    dock_revealed: Option<crate::state::selection::Selection>,
     /// Set by the run-history "Diary" button: open the diary section next frame.
     show_diary: Option<String>,
     /// The time control's playback (one for the dock and the tab).

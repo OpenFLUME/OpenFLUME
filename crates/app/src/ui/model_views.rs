@@ -17,7 +17,7 @@ use crate::state::units::{QuantityKind, convert_from_si, format_number};
 use crate::ui::components::{self as c, ButtonKind};
 use crate::ui::icons::{Icon, icon_button, icon_text_button, icon_text_button_kind};
 use crate::ui::theme;
-use crate::ui::tokens::space;
+use crate::ui::tokens::{size, space};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelView {
@@ -41,6 +41,8 @@ pub struct TableState {
 }
 
 const LINE_HEIGHT: f32 = 16.0;
+/// The tallest the Text view's "Text problems" list grows before it scrolls.
+const DIAGNOSTICS_HEIGHT: f32 = 120.0;
 
 /// Show the active model view; returns false when it was closed.
 pub fn show(
@@ -57,8 +59,9 @@ pub fn show(
         ModelView::Table => "Model table",
     };
     let screen = ctx.content_rect();
+    let width = (screen.width() * 0.8).clamp(420.0, 1200.0);
     let m = Modal::new(Id::new("model-view-dialog")).show(ctx, |ui| {
-        ui.set_width((screen.width() * 0.8).clamp(420.0, 1200.0));
+        ui.set_width(width);
         ui.horizontal(|ui| {
             ui.heading(title);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -69,7 +72,11 @@ pub fn show(
         });
         match view {
             ModelView::Text => text_view(ui, store, text, screen.height() * 0.7),
-            ModelView::Table => table_view(ui, store, table, platform, screen.height() * 0.7),
+            ModelView::Table => {
+                if table_view(ui, store, table, platform, screen.height() * 0.7) {
+                    open = false;
+                }
+            }
         }
     });
     open && !m.should_close()
@@ -154,9 +161,17 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
         }
     }
 
-    let mut scroll = egui::ScrollArea::vertical()
+    // As the Model table: both ways, and held at `height` past the dialog's
+    // 400 px first frame; the "Text problems" list below takes its share.
+    let height = if store.text_diagnostics().is_empty() {
+        height
+    } else {
+        height - DIAGNOSTICS_HEIGHT - size::CONTROL_SM
+    };
+    let mut scroll = egui::ScrollArea::both()
         .id_salt("model-text-scroll")
         .max_height(height)
+        .min_scrolled_height(height)
         .auto_shrink([false, false]);
     if let Some(y) = st.pending_scroll.take() {
         scroll = scroll.vertical_scroll_offset(y);
@@ -205,7 +220,7 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
         c::section_header(ui, "Text problems");
         egui::ScrollArea::vertical()
             .id_salt("text-diags")
-            .max_height(120.0)
+            .max_height(DIAGNOSTICS_HEIGHT)
             .show(ui, |ui| {
                 for d in store.text_diagnostics() {
                     let sev = if d.severity == ParseErrorSeverity::Error {
@@ -237,33 +252,74 @@ struct Table {
     kind: crate::state::selection::EntityKind,
     headers: Vec<&'static str>,
     /// (entity id, cells)
-    rows: Vec<(String, Vec<String>)>,
+    rows: Vec<(String, Vec<Cell>)>,
 }
 
-fn value_cell(store: &Store, v: Option<f64>, q: QuantityKind) -> String {
-    match v {
-        Some(x) => {
-            let unit = store.prefs.units.unit(q);
-            format!(
-                "{} {}",
-                format_sig(
-                    convert_from_si(q, x, store.prefs.units.get(q)),
-                    store.prefs.sig_figs
-                ),
-                unit.symbol
-            )
-            .trim()
-            .to_string()
+/// One cell: its text and, for a number, the SI value it sorts by (the text
+/// carries grouping commas and units, so it cannot be parsed back).
+struct Cell {
+    text: String,
+    value: Option<f64>,
+}
+
+impl Cell {
+    fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            value: None,
         }
-        None => "—".into(),
+    }
+
+    fn number(text: String, value: f64) -> Self {
+        Self {
+            text,
+            value: Some(value),
+        }
+    }
+
+    /// Numbers first, by value; then the rest by text: a total order, as
+    /// `sort_by` requires.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self.value, other.value) {
+            (Some(a), Some(b)) => a.total_cmp(&b),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => self.text.cmp(&other.text),
+        }
     }
 }
 
-fn param_cell(store: &Store, p: Option<openflume_core::schema::Param>, q: QuantityKind) -> String {
+/// The longest a cell's text is shown (notes are whole paragraphs); the rest
+/// is in its tooltip.
+const CELL_MAX_CHARS: usize = 48;
+
+fn value_cell(store: &Store, v: Option<f64>, q: QuantityKind) -> Cell {
+    match v {
+        Some(x) => {
+            let unit = store.prefs.units.unit(q);
+            Cell::number(
+                format!(
+                    "{} {}",
+                    format_sig(
+                        convert_from_si(q, x, store.prefs.units.get(q)),
+                        store.prefs.sig_figs
+                    ),
+                    unit.symbol
+                )
+                .trim()
+                .to_string(),
+                x,
+            )
+        }
+        None => Cell::text("—"),
+    }
+}
+
+fn param_cell(store: &Store, p: Option<openflume_core::schema::Param>, q: QuantityKind) -> Cell {
     match p {
         Some(openflume_core::schema::Param::Value(v)) => value_cell(store, Some(v), q),
-        Some(openflume_core::schema::Param::Expr { expr }) => format!("= {expr}"),
-        None => "—".into(),
+        Some(openflume_core::schema::Param::Expr { expr }) => Cell::text(format!("= {expr}")),
+        None => Cell::text("—"),
     }
 }
 
@@ -291,14 +347,14 @@ fn build_tables(store: &Store) -> Vec<Table> {
                 (
                     n.id.clone(),
                     vec![
-                        n.id.clone(),
-                        n.label.clone().unwrap_or_default(),
-                        format!("{:?}", n.node_type).to_lowercase(),
+                        Cell::text(n.id.clone()),
+                        Cell::text(n.label.clone().unwrap_or_default()),
+                        Cell::text(format!("{:?}", n.node_type).to_lowercase()),
                         param_cell(store, n.pressure.clone(), QuantityKind::Pressure),
                         param_cell(store, n.temperature.clone(), QuantityKind::Temperature),
                         param_cell(store, n.volume.clone(), QuantityKind::Volume),
                         param_cell(store, n.heat_input.clone(), QuantityKind::Power),
-                        n.group.clone().unwrap_or_else(|| "—".into()),
+                        Cell::text(n.group.clone().unwrap_or_else(|| "—".into())),
                     ],
                 )
             })
@@ -317,11 +373,11 @@ fn build_tables(store: &Store) -> Vec<Table> {
                 (
                     b.id.clone(),
                     vec![
-                        b.id.clone(),
-                        b.label.clone().unwrap_or_default(),
-                        component_label(b.component.type_name()).to_string(),
-                        b.from.clone(),
-                        b.to.clone(),
+                        Cell::text(b.id.clone()),
+                        Cell::text(b.label.clone().unwrap_or_default()),
+                        Cell::text(component_label(b.component.type_name())),
+                        Cell::text(b.from.clone()),
+                        Cell::text(b.to.clone()),
                         param_cell(
                             store,
                             get_param(&b.component, "length"),
@@ -350,9 +406,9 @@ fn build_tables(store: &Store) -> Vec<Table> {
                 (
                     n.id.clone(),
                     vec![
-                        n.id.clone(),
-                        n.label.clone().unwrap_or_default(),
-                        format!("{:?}", n.solid_type).to_lowercase(),
+                        Cell::text(n.id.clone()),
+                        Cell::text(n.label.clone().unwrap_or_default()),
+                        Cell::text(format!("{:?}", n.solid_type).to_lowercase()),
                         param_cell(
                             store,
                             Some(n.temperature.clone()),
@@ -377,11 +433,11 @@ fn build_tables(store: &Store) -> Vec<Table> {
                 (
                     k.id.clone(),
                     vec![
-                        k.id.clone(),
-                        k.label.clone().unwrap_or_default(),
-                        conductor_label(k.spec.kind()).to_string(),
-                        k.from.clone(),
-                        k.to.clone(),
+                        Cell::text(k.id.clone()),
+                        Cell::text(k.label.clone().unwrap_or_default()),
+                        Cell::text(conductor_label(k.spec.kind())),
+                        Cell::text(k.from.clone()),
+                        Cell::text(k.to.clone()),
                         param_cell(store, get_param(&k.spec, "area"), QuantityKind::Area),
                     ],
                 )
@@ -400,10 +456,10 @@ fn build_tables(store: &Store) -> Vec<Table> {
                 (
                     n.id.clone(),
                     vec![
-                        n.id.clone(),
-                        n.text.replace('\n', " "),
-                        format_number(n.x),
-                        format_number(n.y),
+                        Cell::text(n.id.clone()),
+                        Cell::text(n.text.replace('\n', " ")),
+                        Cell::number(format_number(n.x), n.x),
+                        Cell::number(format_number(n.y), n.y),
                     ],
                 )
             })
@@ -437,7 +493,7 @@ fn table_csv(store: &Store, t: &Table) -> String {
     for (_, row) in &t.rows {
         s.push_str(
             &row.iter()
-                .map(|c| csv_cell(c))
+                .map(|c| csv_cell(&c.text))
                 .collect::<Vec<_>>()
                 .join(","),
         );
@@ -452,7 +508,7 @@ fn table_view(
     st: &mut TableState,
     platform: &dyn Platform,
     height: f32,
-) {
+) -> bool {
     let c = store.config();
     let referenced: std::collections::HashSet<&str> = c
         .branches
@@ -518,34 +574,27 @@ fn table_view(
     let q = st.search.trim().to_lowercase();
     let tables = build_tables(store);
     let mut jump = None;
-    egui::ScrollArea::vertical()
+    // Both ways: a wide table scrolls inside the dialog instead of widening
+    // it past the window.  The minimum height keeps the dialog at `height`
+    // past its first frame, whose area egui sizes at 400 px.
+    egui::ScrollArea::both()
         .max_height(height)
+        .min_scrolled_height(height)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             for t in &tables {
-                let mut rows: Vec<&(String, Vec<String>)> = t
+                let mut rows: Vec<&(String, Vec<Cell>)> = t
                     .rows
                     .iter()
                     .filter(|(_, cells)| {
-                        q.is_empty() || cells.iter().any(|c| c.to_lowercase().contains(&q))
+                        q.is_empty() || cells.iter().any(|c| c.text.to_lowercase().contains(&q))
                     })
                     .collect();
                 if let Some((title, col, asc)) = &st.sort
                     && title == t.title
                 {
                     rows.sort_by(|a, b| {
-                        let (x, y) = (&a.1[*col], &b.1[*col]);
-                        let ord = match (
-                            x.split_whitespace()
-                                .next()
-                                .and_then(|s| s.parse::<f64>().ok()),
-                            y.split_whitespace()
-                                .next()
-                                .and_then(|s| s.parse::<f64>().ok()),
-                        ) {
-                            (Some(a), Some(b)) => a.total_cmp(&b),
-                            _ => x.cmp(y),
-                        };
+                        let ord = a.1[*col].cmp(&b.1[*col]);
                         if *asc { ord } else { ord.reverse() }
                     });
                 }
@@ -605,8 +654,16 @@ fn table_view(
                                 jump = Some(Selection::of(t.kind, id.clone()));
                             }
                             for cell in cells {
-                                let formula = cell.starts_with("= ");
-                                let r = ui.label(RichText::new(cell).small().color(if formula {
+                                let text = &cell.text;
+                                let formula = text.starts_with("= ");
+                                let shown = if text.chars().count() > CELL_MAX_CHARS {
+                                    let head: String = text.chars().take(CELL_MAX_CHARS).collect();
+                                    format!("{}…", head.trim_end())
+                                } else {
+                                    text.clone()
+                                };
+                                let clipped = shown != *text;
+                                let r = ui.label(RichText::new(shown).small().color(if formula {
                                     theme::INFO
                                 } else {
                                     theme::TEXT_1
@@ -614,8 +671,10 @@ fn table_view(
                                 if formula {
                                     r.on_hover_text(format!(
                                         "Formula: {} — edit in the inspector",
-                                        &cell[2..]
+                                        &text[2..]
                                     ));
+                                } else if clipped {
+                                    r.on_hover_text(text);
                                 }
                             }
                             ui.end_row();
@@ -623,7 +682,13 @@ fn table_view(
                     });
             }
         });
-    if let Some(sel) = jump {
-        store.jump_to(sel);
+    // "Open" goes back to the diagram with the element selected, as the
+    // inspector it names is behind this dialog.
+    match jump {
+        Some(sel) => {
+            store.jump_to(sel);
+            true
+        }
+        None => false,
     }
 }
