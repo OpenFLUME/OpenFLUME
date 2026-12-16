@@ -210,7 +210,7 @@ pub fn apply_to_config(
     }
     let mut doc = serde_json::to_value(config).expect("a NetworkConfig serialises");
     for a in assignments {
-        apply(&mut doc, a).map_err(|e| ModelError::Other(format!("--set: {e}")))?;
+        apply(&mut doc, a).map_err(ModelError::Assign)?;
     }
     Ok(decode_network_config_owned(doc)?)
 }

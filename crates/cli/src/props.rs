@@ -219,19 +219,30 @@ pub fn incomp_catalogue_json() -> Vec<Value> {
         .collect()
 }
 
+/// Why [`analytic_spec`] refused its names.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum AnalyticSpecError {
+    #[error(
+        "unknown fluid model \"{0}\" (incompressible, idealGas, expandableLiquid, realFluid, incompCoolant)"
+    )]
+    UnknownModel(String),
+    #[error("unknown preset \"{0}\" (water, air, waterExpandable)")]
+    UnknownPreset(String),
+}
+
 /// The spec for an analytic model from CLI-style names.
 pub fn analytic_spec(
     model: &str,
     preset: Option<&str>,
     params: &[(String, f64)],
-) -> Result<FluidSpec, String> {
+) -> Result<FluidSpec, AnalyticSpecError> {
     let model: FluidModelKind = serde_json::from_value(json!(model))
-        .map_err(|_| format!("unknown fluid model \"{model}\" (incompressible, idealGas, expandableLiquid, realFluid, incompCoolant)"))?;
+        .map_err(|_| AnalyticSpecError::UnknownModel(model.to_string()))?;
     let preset: Option<FluidPreset> = match preset {
         None => None,
         Some(p) => Some(
             serde_json::from_value(json!(p))
-                .map_err(|_| format!("unknown preset \"{p}\" (water, air, waterExpandable)"))?,
+                .map_err(|_| AnalyticSpecError::UnknownPreset(p.to_string()))?,
         ),
     };
     let params = (!params.is_empty()).then(|| {

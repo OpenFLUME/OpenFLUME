@@ -4,20 +4,22 @@
 //! 2 invalid input (unreadable or unparsable model, failed validation, bad
 //! arguments); 130 interrupted by Ctrl-C.
 
+use std::ffi::OsStr;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clap::builder::TypedValueParser;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use openflume_cli::assign::{Assignment, apply_to_config};
-use openflume_cli::error::{ModelError, SolveError, exit};
+use openflume_cli::error::{ExitStatus, ModelError, SolveError};
 use openflume_cli::examples;
 use openflume_cli::model::{self, Format, LoadedModel};
 use openflume_cli::output;
 use openflume_cli::props::{self, Inputs, PropError, PropValue};
-use openflume_cli::run::{Progress, SolveOptions, mode_name, parse_mode, solve};
+use openflume_cli::run::{Progress, SolveOptions, mode_name, solve};
 use openflume_cli::serve::{self, Server, ServerConfig};
 use openflume_cli::sweep::{Combine, SweepOptions, SweepParam, SweepSpec, run_sweep};
 use openflume_core::diagnostics::{
@@ -73,15 +75,16 @@ enum Command {
 #[derive(Args)]
 struct ModelArgs {
     /// Model file (.fn or .json), `-` for stdin, or `example:SLUG`
-    model: String,
+    #[arg(value_parser = ModelSourceParser)]
+    model: ModelSource,
     /// Run the named variant (its id or name) instead of the base network
     #[arg(long, value_name = "NAME")]
     variant: Option<String>,
     /// Override a value: PATH=VALUE, e.g. `branches[o].component.cd=0.65` or
     /// `settings.endTime=2` (repeatable; applied after --variant). VALUE is
     /// JSON when it parses, else a string.
-    #[arg(long = "set", value_name = "PATH=VALUE")]
-    set: Vec<String>,
+    #[arg(long = "set", value_name = "PATH=VALUE", value_parser = Assignment::parse)]
+    set: Vec<Assignment>,
 }
 
 #[derive(Args)]
@@ -335,21 +338,21 @@ impl From<FormatArg> for Format {
 
 /// A failure with the exit code it maps to.
 struct Failure {
-    code: i32,
+    status: ExitStatus,
     message: String,
 }
 
 impl Failure {
     fn invalid(message: impl Into<String>) -> Failure {
         Failure {
-            code: exit::INVALID_INPUT,
+            status: ExitStatus::InvalidInput,
             message: message.into(),
         }
     }
 
     fn failed(message: impl Into<String>) -> Failure {
         Failure {
-            code: exit::NOT_CONVERGED,
+            status: ExitStatus::NotConverged,
             message: message.into(),
         }
     }
@@ -361,18 +364,18 @@ impl From<ModelError> for Failure {
     }
 }
 
-type Outcome = Result<i32, Failure>;
+type Outcome = Result<ExitStatus, Failure>;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let code = match run(cli.command) {
-        Ok(code) => code,
+    let status = match run(cli.command) {
+        Ok(status) => status,
         Err(f) => {
             eprintln!("error: {}", f.message);
-            f.code
+            f.status
         }
     };
-    ExitCode::from(code as u8)
+    status.into()
 }
 
 fn run(command: Command) -> Outcome {
@@ -389,12 +392,49 @@ fn run(command: Command) -> Outcome {
 
 // ── shared plumbing ────────────────────────────────────────────────────────
 
-fn load_model_arg(arg: &str) -> Result<LoadedModel, Failure> {
-    if let Some(slug) = arg.strip_prefix("example:") {
-        let info = examples::find(slug).ok_or_else(|| unknown_example(slug))?;
-        return Ok(model::load_str(examples::source(info), Format::Fn)?);
+/// Where the `MODEL` argument says the model comes from.
+#[derive(Debug, Clone)]
+enum ModelSource {
+    Stdin,
+    /// A built-in example, by slug or name.
+    Example(String),
+    Path(PathBuf),
+}
+
+/// Reads the argument as an `OsStr`: a path need not be UTF-8.
+#[derive(Clone)]
+struct ModelSourceParser;
+
+impl TypedValueParser for ModelSourceParser {
+    type Value = ModelSource;
+
+    fn parse_ref(
+        &self,
+        _cmd: &clap::Command,
+        _arg: Option<&clap::Arg>,
+        value: &OsStr,
+    ) -> Result<ModelSource, clap::Error> {
+        Ok(if value == "-" {
+            ModelSource::Stdin
+        } else if let Some(slug) = value.to_str().and_then(|v| v.strip_prefix("example:")) {
+            ModelSource::Example(slug.to_string())
+        } else {
+            ModelSource::Path(PathBuf::from(value))
+        })
     }
-    Ok(model::load_path(Path::new(arg))?)
+}
+
+impl ModelSource {
+    fn load(&self) -> Result<LoadedModel, Failure> {
+        match self {
+            ModelSource::Stdin => Ok(model::load_path(Path::new("-"))?),
+            ModelSource::Example(slug) => {
+                let info = examples::find(slug).ok_or_else(|| unknown_example(slug))?;
+                Ok(model::load_str(examples::source(info), Format::Fn)?)
+            }
+            ModelSource::Path(path) => Ok(model::load_path(path)?),
+        }
+    }
 }
 
 fn unknown_example(key: &str) -> Failure {
@@ -408,7 +448,7 @@ fn unknown_example(key: &str) -> Failure {
 /// Load the model and apply `--variant` and `--set`. Validation issues are
 /// returned, not raised, so each command decides what to do with them.
 fn prepare(args: &ModelArgs) -> Result<(NetworkConfig, Vec<String>), Failure> {
-    let LoadedModel { config, mut issues } = load_model_arg(&args.model)?;
+    let LoadedModel { config, mut issues } = args.model.load()?;
     let mut config = config;
     let mut changed = false;
     if let Some(name) = &args.variant {
@@ -442,13 +482,7 @@ fn prepare(args: &ModelArgs) -> Result<(NetworkConfig, Vec<String>), Failure> {
         changed = true;
     }
     if !args.set.is_empty() {
-        let assignments: Vec<Assignment> = args
-            .set
-            .iter()
-            .map(|s| Assignment::parse(s))
-            .collect::<Result<_, _>>()
-            .map_err(|e| Failure::invalid(format!("--set: {e}")))?;
-        config = apply_to_config(&config, &assignments)?;
+        config = apply_to_config(&config, &args.set)?;
         changed = true;
     }
     if changed {
@@ -611,7 +645,7 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
     }
     if !issues.is_empty() {
         print_issues(&issues);
-        return Ok(exit::INVALID_INPUT);
+        return Ok(ExitStatus::InvalidInput);
     }
     if !args.quiet {
         for w in model_warnings(&config) {
@@ -650,7 +684,7 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
         Ok(s) => s,
         Err(SolveError::Validation(errors)) => {
             print_issues(&errors);
-            return Ok(exit::INVALID_INPUT);
+            return Ok(ExitStatus::InvalidInput);
         }
         Err(SolveError::Solver(e)) => return Err(Failure::failed(format!("solve failed: {e}"))),
     };
@@ -694,12 +728,12 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
     }
     if cancel.is_cancelled() {
         eprintln!("interrupted");
-        return Ok(130);
+        return Ok(ExitStatus::Interrupted);
     }
     Ok(if solution.converged() {
-        exit::OK
+        ExitStatus::Ok
     } else {
-        exit::NOT_CONVERGED
+        ExitStatus::NotConverged
     })
 }
 
@@ -729,9 +763,9 @@ fn cmd_validate(args: ValidateArgs) -> Outcome {
         print_issues(&issues);
     }
     Ok(if issues.is_empty() {
-        exit::OK
+        ExitStatus::Ok
     } else {
-        exit::INVALID_INPUT
+        ExitStatus::InvalidInput
     })
 }
 
@@ -775,7 +809,7 @@ fn cmd_convert(args: ConvertArgs) -> Outcome {
         Format::Json => model::to_json(&loaded.config),
     };
     write_output(args.out.as_deref(), &out)?;
-    Ok(exit::OK)
+    Ok(ExitStatus::Ok)
 }
 
 // ── examples ───────────────────────────────────────────────────────────────
@@ -803,12 +837,12 @@ fn cmd_examples(cmd: ExamplesCmd) -> Outcome {
                     println!("{:<w$}  {:<9}  {}", e.slug, e.mode, e.name);
                 }
             }
-            Ok(exit::OK)
+            Ok(ExitStatus::Ok)
         }
         ExamplesCmd::Show { slug, format } => {
             let info = examples::find(&slug).ok_or_else(|| unknown_example(&slug))?;
             write_output(None, &render_example(info, format)?)?;
-            Ok(exit::OK)
+            Ok(ExitStatus::Ok)
         }
         ExamplesCmd::Write {
             slug,
@@ -845,7 +879,7 @@ fn cmd_examples(cmd: ExamplesCmd) -> Outcome {
             file.write_all(text.as_bytes())
                 .map_err(|e| Failure::invalid(format!("{}: {e}", path.display())))?;
             eprintln!("wrote {}", path.display());
-            Ok(exit::OK)
+            Ok(ExitStatus::Ok)
         }
     }
 }
@@ -881,7 +915,7 @@ fn cmd_fluids(cmd: FluidsCmd) -> Outcome {
                     );
                 }
             }
-            Ok(exit::OK)
+            Ok(ExitStatus::Ok)
         }
         FluidsCmd::List { curated, json, .. } => {
             let entries: Vec<Value> = props::catalogue_json()
@@ -919,7 +953,7 @@ fn cmd_fluids(cmd: FluidsCmd) -> Outcome {
                     openflume_core::fluids::DEFAULT_REAL_FLUID_BACKEND.as_str()
                 );
             }
-            Ok(exit::OK)
+            Ok(ExitStatus::Ok)
         }
         FluidsCmd::Props(args) => cmd_props(args),
     }
@@ -976,7 +1010,7 @@ fn cmd_props(args: PropsArgs) -> Outcome {
                 })
                 .collect::<Result<_, Failure>>()?;
             let spec = props::analytic_spec(model, args.preset.as_deref(), &params)
-                .map_err(Failure::invalid)?;
+                .map_err(|e| Failure::invalid(e.to_string()))?;
             props::build_fluid(&spec)
         }
         _ => {
@@ -1131,9 +1165,9 @@ fn cmd_props(args: PropsArgs) -> Outcome {
     // Properties a model does not define are normal in the default listing;
     // only an explicit --prop request that fails is an error.
     Ok(if any_failed && !args.prop.is_empty() {
-        exit::INVALID_INPUT
+        ExitStatus::InvalidInput
     } else {
-        exit::OK
+        ExitStatus::Ok
     })
 }
 
@@ -1143,7 +1177,7 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
     let (config, issues) = prepare(&args.model)?;
     if !issues.is_empty() {
         print_issues(&issues);
-        return Ok(exit::INVALID_INPUT);
+        return Ok(ExitStatus::InvalidInput);
     }
     let mut spec = match &args.spec {
         Some(path) => {
@@ -1161,15 +1195,10 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
         spec.combine = Combine::Zip;
     }
     if let Some(m) = args.mode {
-        spec.mode = Some(mode_name(m.into()).to_string());
+        spec.mode = Some(m.into());
     }
     if !args.outputs.is_empty() {
         spec.outputs = args.outputs.clone();
-    }
-    if let Some(m) = &spec.mode
-        && parse_mode(m).is_none()
-    {
-        return Err(Failure::invalid(format!("unknown solve mode \"{m}\"")));
     }
 
     let cancel = CancelToken::new();
@@ -1223,14 +1252,14 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
     }
     if cancel.is_cancelled() {
         eprintln!("interrupted");
-        return Ok(130);
+        return Ok(ExitStatus::Interrupted);
     }
     Ok(if outcome.all_converged() {
-        exit::OK
+        ExitStatus::Ok
     } else if outcome.any_invalid() {
-        exit::INVALID_INPUT
+        ExitStatus::InvalidInput
     } else {
-        exit::NOT_CONVERGED
+        ExitStatus::NotConverged
     })
 }
 
@@ -1301,5 +1330,54 @@ fn cmd_serve(args: ServeArgs) -> Outcome {
     server
         .run()
         .map_err(|e| Failure::failed(format!("server error: {e}")))?;
-    Ok(exit::OK)
+    Ok(ExitStatus::Ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(arg: &OsStr) -> ModelSource {
+        ModelSourceParser
+            .parse_ref(&clap::Command::new("t"), None, arg)
+            .expect("any argument is a model source")
+    }
+
+    #[test]
+    fn the_model_argument_is_stdin_an_example_or_a_path() {
+        assert!(matches!(source(OsStr::new("-")), ModelSource::Stdin));
+        assert!(matches!(
+            source(OsStr::new("example:tank-blowdown")),
+            ModelSource::Example(slug) if slug == "tank-blowdown"
+        ));
+        assert!(matches!(
+            source(OsStr::new("models/a.fn")),
+            ModelSource::Path(p) if p == Path::new("models/a.fn")
+        ));
+        // `example:` is only a prefix of the whole argument.
+        assert!(matches!(
+            source(OsStr::new("./example:x.fn")),
+            ModelSource::Path(_)
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_model_path_need_not_be_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let name = OsStr::from_bytes(b"caf\xe9.fn");
+        assert!(matches!(source(name), ModelSource::Path(p) if p.as_os_str() == name));
+    }
+
+    #[test]
+    fn exit_statuses_keep_the_documented_codes() {
+        let codes = [
+            ExitStatus::Ok,
+            ExitStatus::NotConverged,
+            ExitStatus::InvalidInput,
+            ExitStatus::Interrupted,
+        ]
+        .map(ExitStatus::code);
+        assert_eq!(codes, [0, 1, 2, 130]);
+    }
 }

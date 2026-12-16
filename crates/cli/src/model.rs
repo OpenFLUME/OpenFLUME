@@ -1,7 +1,7 @@
 //! Loading and saving models: the `.fn` text format and the JSON config.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use openflume_core::config::decode_network_config_str;
 use openflume_core::schema::NetworkConfig;
@@ -98,13 +98,13 @@ pub fn read_input(path: &Path) -> Result<(String, Option<&Path>), ModelError> {
         std::io::stdin()
             .read_to_string(&mut text)
             .map_err(|source| ModelError::Io {
-                path: "<stdin>".into(),
+                path: PathBuf::from("<stdin>"),
                 source,
             })?;
         return Ok((text, None));
     }
     let text = std::fs::read_to_string(path).map_err(|source| ModelError::Io {
-        path: path.display().to_string(),
+        path: path.to_path_buf(),
         source,
     })?;
     Ok((text, Some(path)))
