@@ -249,6 +249,48 @@ struct FaceScratch<S> {
     cols: Vec<usize>,
 }
 
+/// The fluid state at the pressure-upstream end of a branch, as its momentum
+/// row needs it.
+struct UpstreamState<S> {
+    up_node: usize,
+    up_p: S,
+    /// Density used by the row's pressure drop (after any endpoint averaging).
+    rho: S,
+    /// Density of the upstream node's own state, as a plain number.
+    rho_upstream: f64,
+    mu: S,
+    /// Upstream temperature \[K\].
+    up_t: f64,
+}
+
+/// Enthalpy flows of one node for its energy row.
+struct EnergyFlows<S> {
+    /// Σ ṁ_in·(h_up + v²/2) (+ branch heat, added later) \[W\].
+    h_sum: S,
+    /// Σ ṁ_out \[kg/s\].
+    sum_out: S,
+    /// Σ ṁ_out·v²/2 carried out \[W\].
+    ke_out: S,
+    /// The node has an outflow or a conductor (else its energy row is
+    /// degenerate).
+    has_energy_coupling: bool,
+}
+
+/// The terms of one node's energy balance.
+struct EnergyBalance<S> {
+    p_curr: S,
+    h_curr: S,
+    rho_curr: S,
+    h_sum: S,
+    sum_out: S,
+    ke_out: S,
+    /// Heat input \[W\].
+    q: f64,
+    /// Convection heat rate \[W\].
+    q_conv: S,
+    has_energy_coupling: bool,
+}
+
 /// The residual evaluator and the Jacobian builders for one Newton attempt.
 pub struct NewtonKernel {
     pub dt: Option<f64>,
@@ -653,7 +695,10 @@ impl NewtonKernel {
         Ok(r)
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// The residual R(x) over x = [P, ṁ (, h)]: mass rows, momentum rows and
+    /// (h-primary systems) energy rows, each in its own method.  Generic over
+    /// the scalar (`f64` value or `Dual` with derivatives) so the analytic
+    /// Jacobian and the residual are one piece of code.
     fn residual_generic<S: DropScalar, M: Mode<S>>(
         &mut self,
         io: &KernelIo<'_>,
@@ -662,17 +707,39 @@ impl NewtonKernel {
         r: &mut [S],
         sc: &mut FaceScratch<S>,
     ) -> SolverResult<()> {
-        let ctx = io.ctx;
-        let state = io.state;
-        let n_int = ctx.n_int;
-        let n_branch = ctx.n_branch;
-        let dt = self.dt;
-        let t = self.t;
-        let transient = dt.is_some() && io.prev_state.is_some();
         for v in r.iter_mut() {
             *v = S::constant(0.0);
         }
+        self.mass_rows(io, x, mode, r)?;
+        self.upwind_face_pass(io, x, mode, sc)?;
+        self.momentum_rows(io, x, mode, r, sc)?;
+        self.energy_rows(io, x, mode, r, sc)?;
+        Ok(())
+    }
 
+    /// Whether this evaluation includes the storage / inertia terms of a
+    /// transient step.
+    fn is_transient(&self, io: &KernelIo<'_>) -> bool {
+        self.dt.is_some() && io.prev_state.is_some()
+    }
+
+    /// Mass rows (one per internal node, opposite the P columns): the net
+    /// inflow Σṁ_in − Σṁ_out, minus the storage rate d(ρV)/dt in a transient.
+    /// A gas-cushion node holds liquid in the volume the polytropic gas does
+    /// not occupy; an h-primary node reads ρ(P, h); others ρ(P, T) at the
+    /// frozen T.
+    fn mass_rows<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        x: &[S],
+        mode: &mut M,
+        r: &mut [S],
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let state = io.state;
+        let n_int = ctx.n_int;
+        let dt = self.dt;
+        let transient = self.is_transient(io);
         // ---- Mass rows ----
         for i in 0..n_int {
             let node = ctx.internal_nodes[i];
@@ -711,7 +778,22 @@ impl NewtonKernel {
                 r[i] = sum;
             }
         }
+        Ok(())
+    }
 
+    /// Upwind momentum-flux face pass (momentumFlux with the upwind scheme):
+    /// the exit-face velocity of every areal branch, and the branches feeding
+    /// each donor node.
+    fn upwind_face_pass<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        x: &[S],
+        mode: &mut M,
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let n_int = ctx.n_int;
+        let n_branch = ctx.n_branch;
         // ---- Upwind momentum-flux face pass ----
         // ONE exit-face velocity per areal branch, shared between its own
         // momentum row and the rows of the branches it feeds, so the flux
@@ -825,9 +907,25 @@ impl NewtonKernel {
                 sc.u_face[j] = sign_abs(mdot_j) / (rho_face * exit_a);
             }
         }
+        Ok(())
+    }
 
-        // ---- Momentum rows ----
-        for j in 0..n_branch {
+    /// Momentum rows (one per branch, opposite the ṁ columns).  The generic
+    /// row is the pressure balance P_from − P_to − ΔP(ṁ) − accel − inertia;
+    /// flow sources, orifices (with an isentropic exponent), cavitating
+    /// venturis and regulators replace it with their own closure.
+    fn momentum_rows<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        x: &[S],
+        mode: &mut M,
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let n_int = ctx.n_int;
+        let t = self.t;
+        for j in 0..ctx.n_branch {
             let b = &ctx.branches[j];
             let row = n_int + j;
             let mdot = x[row];
@@ -844,240 +942,273 @@ impl NewtonKernel {
                 continue;
             }
 
-            let up_node = if mdot.value() >= 0.0 {
-                b.from_idx
-            } else {
-                b.to_idx
-            };
-            let down_node = if mdot.value() >= 0.0 {
-                b.to_idx
-            } else {
-                b.from_idx
-            };
-            let up_p = self.pressure_at(io, up_node, x);
-            let mut rho: S;
-            let rho_upstream: f64;
-            let mu: S;
-            let up_t: f64;
-            if self.use_ph[up_node] {
-                let up_h = self.node_h_from_x(io, up_node, x)?;
-                let ph_up = mode.ph(io, up_node, up_p, up_h)?;
-                rho = ph_up.rho;
-                rho_upstream = rho.value();
-                mu = ph_up.mu;
-                up_t = ph_up.t.value();
-                if self.use_coupled_h && ctx.kinetic_energy && !self.junction_inlet[j] {
-                    // Friction ΔP ∝ ∫G²/ρ dx: the harmonic mean of the endpoint
-                    // densities integrates 1/ρ to second order.  Junction inlet
-                    // branches keep the pure upstream (reactant) density.
-                    let down_p = self.pressure_at(io, down_node, x);
-                    let down_h = self.node_h_from_x(io, down_node, x)?;
-                    let rho_down = mode.ph(io, down_node, down_p, down_h)?.rho;
-                    if rho.value() > 0.0 && rho_down.value() > 0.0 {
-                        rho = (rho.recip() + rho_down.recip()).rdiv(2.0);
-                    }
-                }
-            } else {
-                let mut t_up = state.node_t[up_node];
-                let bf = &ctx.node_fluid[up_node];
-                let df = &ctx.node_fluid[down_node];
-                let a_up = if mdot.value() >= 0.0 {
-                    comp.area()
-                } else {
-                    comp.area_out().or_else(|| comp.area())
-                };
-                if self.compressible_ke
-                    && !ctx.has_species
-                    && let (Some(rb), Some(gb), Some(rd), Some(gd), Some(a_up)) = (
-                        bf.gas_constant(),
-                        bf.gamma(),
-                        df.gas_constant(),
-                        df.gamma(),
-                        a_up,
-                    )
-                    && a_up > 0.0
-                {
-                    let down_p = self.pressure_at(io, down_node, x);
-                    let ts = Self::static_t_from_stag(
-                        self.node_stag_t(io, up_node),
-                        up_p,
-                        mdot,
-                        a_up,
-                        rb,
-                        gb,
-                    );
-                    t_up = ts.value();
-                    let rho_up = up_p / (ts * rb);
-                    rho_upstream = rho_up.value();
-                    let a_down = if mdot.value() >= 0.0 {
-                        comp.area_out().or_else(|| comp.area()).unwrap_or(f64::NAN)
-                    } else {
-                        comp.area().unwrap_or(f64::NAN)
-                    };
-                    let ts_down = Self::static_t_from_stag(
-                        self.node_stag_t(io, down_node),
-                        down_p,
-                        mdot,
-                        a_down,
-                        rd,
-                        gd,
-                    );
-                    let rho_down = down_p / (ts_down * rd);
-                    rho = (rho_up.recip() + rho_down.recip()).rdiv(2.0);
-                    mu = mode.mu_pt(io, up_node, up_p, t_up)?;
-                } else {
-                    rho = mode.rho_pt(io, up_node, up_p, t_up)?;
-                    rho_upstream = rho.value();
-                    mu = mode.mu_pt(io, up_node, up_p, t_up)?;
-                }
-                up_t = t_up;
+            let up = self.upstream_state(io, mode, j, x)?;
+            if self.closure_momentum_row(io, mode, j, &up, p_from, p_to, x, r, sc)? {
+                continue;
             }
+            r[row] = self.pressure_balance_row(io, mode, j, &up, p_from, p_to, x, sc)?;
+        }
+        Ok(())
+    }
 
-            // Elevation change: average of upstream and downstream density
-            // (natural circulation with thermally expanding liquids).
-            // Junction inlet branches keep the upstream reactant density.
-            if comp.elevation_change() != 0.0 && !self.junction_inlet[j] {
+    /// The state of the fluid at the pressure-upstream end of branch `j`, as
+    /// the momentum row needs it.
+    fn upstream_state<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        x: &[S],
+    ) -> SolverResult<UpstreamState<S>> {
+        let ctx = io.ctx;
+        let state = io.state;
+        let b = &ctx.branches[j];
+        let mdot = x[ctx.n_int + j];
+        let comp = b.component.as_ref();
+        let up_node = if mdot.value() >= 0.0 {
+            b.from_idx
+        } else {
+            b.to_idx
+        };
+        let down_node = if mdot.value() >= 0.0 {
+            b.to_idx
+        } else {
+            b.from_idx
+        };
+        let up_p = self.pressure_at(io, up_node, x);
+        let mut rho: S;
+        let rho_upstream: f64;
+        let mu: S;
+        let up_t: f64;
+        if self.use_ph[up_node] {
+            let up_h = self.node_h_from_x(io, up_node, x)?;
+            let ph_up = mode.ph(io, up_node, up_p, up_h)?;
+            rho = ph_up.rho;
+            rho_upstream = rho.value();
+            mu = ph_up.mu;
+            up_t = ph_up.t.value();
+            if self.use_coupled_h && ctx.kinetic_energy && !self.junction_inlet[j] {
+                // Friction ΔP ∝ ∫G²/ρ dx: the harmonic mean of the endpoint
+                // densities integrates 1/ρ to second order.  Junction inlet
+                // branches keep the pure upstream (reactant) density.
                 let down_p = self.pressure_at(io, down_node, x);
-                let rho_down = if self.use_ph[down_node] {
-                    let down_h = self.node_h_from_x(io, down_node, x)?;
-                    mode.ph(io, down_node, down_p, down_h)?.rho
-                } else {
-                    mode.rho_pt(io, down_node, down_p, state.node_t[down_node])?
-                };
-                rho = (rho + rho_down) * 0.5;
+                let down_h = self.node_h_from_x(io, down_node, x)?;
+                let rho_down = mode.ph(io, down_node, down_p, down_h)?.rho;
+                if rho.value() > 0.0 && rho_down.value() > 0.0 {
+                    rho = (rho.recip() + rho_down.recip()).rdiv(2.0);
+                }
             }
-
-            let drop_ctx = DropContext {
-                t,
-                temperature: Some(up_t),
-                fluid: Some(&ctx.branch_fluid[j]),
-                p_from: Some(p_from.value()),
-                p_to: Some(p_to.value()),
+        } else {
+            let mut t_up = state.node_t[up_node];
+            let bf = &ctx.node_fluid[up_node];
+            let df = &ctx.node_fluid[down_node];
+            let a_up = if mdot.value() >= 0.0 {
+                comp.area()
+            } else {
+                comp.area_out().or_else(|| comp.area())
             };
-
-            if b.closure == MomentumClosure::Orifice {
-                // The closure is evaluated at the PRESSURE-upstream node and
-                // the expected flow is signed by sgn(P_from − P_to); the row's
-                // root is ṁ = sgn(ΔP)·ṁ_exp(P_hi, P_lo, ρ_hi, κ_hi) (written in
-                // pressure units by `residual_pa`).  No κ → fall through to the
-                // Bernoulli ΔP row (Y = 1, analytic Jacobian).
-                let from_is_high = p_from.value() >= p_to.value();
-                let hi_node = if from_is_high { b.from_idx } else { b.to_idx };
-                let p_hi = if from_is_high {
-                    p_from.value()
+            if self.compressible_ke
+                && !ctx.has_species
+                && let (Some(rb), Some(gb), Some(rd), Some(gd), Some(a_up)) = (
+                    bf.gas_constant(),
+                    bf.gamma(),
+                    df.gas_constant(),
+                    df.gamma(),
+                    a_up,
+                )
+                && a_up > 0.0
+            {
+                let down_p = self.pressure_at(io, down_node, x);
+                let ts = Self::static_t_from_stag(
+                    self.node_stag_t(io, up_node),
+                    up_p,
+                    mdot,
+                    a_up,
+                    rb,
+                    gb,
+                );
+                t_up = ts.value();
+                let rho_up = up_p / (ts * rb);
+                rho_upstream = rho_up.value();
+                let a_down = if mdot.value() >= 0.0 {
+                    comp.area_out().or_else(|| comp.area()).unwrap_or(f64::NAN)
                 } else {
-                    p_to.value()
+                    comp.area().unwrap_or(f64::NAN)
                 };
-                let mut hi_rho = rho_upstream;
-                let mut hi_t = up_t;
-                if hi_node != up_node {
-                    if self.use_ph[hi_node] {
-                        let p = self.pressure_at(io, hi_node, x);
-                        let h = self.node_h_from_x(io, hi_node, x)?;
-                        let ph = mode.ph(io, hi_node, p, h)?;
-                        hi_rho = ph.rho.value();
-                        hi_t = ph.t.value();
-                    } else {
-                        hi_t = state.node_t[hi_node];
-                        hi_rho = ScalarMode.rho_pt(io, hi_node, p_hi, hi_t)?;
-                    }
-                }
-                let kappa = if ctx.has_species
-                    && let Some(mix) = &ctx.mixture_fluid
-                {
-                    let y = state.node_y[hi_node]
-                        .as_deref()
-                        .cloned()
-                        .unwrap_or_default();
-                    Some(mix.gamma_mix(p_hi, hi_t, &y))
-                } else {
-                    // A PT flash at Tsat fails inside the two-phase dome; that
-                    // ρ is the HEM mixture density.  Two-phase nodes keep
-                    // Y = 1: a(P, Tsat) is a saturation-line endpoint, not a
-                    // mixture isentropic exponent.
-                    match state.quality(hi_node) {
-                        Some(q) if q > 0.0 && q < 1.0 => None,
-                        _ => orifice_kappa(&*ctx.node_fluid[hi_node], p_hi, hi_t, hi_rho),
-                    }
-                };
-                if kappa.is_some() {
-                    if S::HAS_DERIVATIVE {
-                        sc.cols.clear();
-                        sc.cols.push(row);
-                        self.dof
-                            .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
-                        self.dof
-                            .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
-                        mode.mark_fd(row, &sc.cols);
-                        r[row] = S::constant(0.0);
-                    } else {
-                        let o = comp.as_any().downcast_ref::<Orifice>().expect("Orifice");
-                        r[row] = S::constant(o.residual_pa(
-                            mdot.value(),
-                            p_from.value(),
-                            p_to.value(),
-                            hi_rho,
-                            kappa,
-                        ));
-                    }
-                    continue;
+                let ts_down = Self::static_t_from_stag(
+                    self.node_stag_t(io, down_node),
+                    down_p,
+                    mdot,
+                    a_down,
+                    rd,
+                    gd,
+                );
+                let rho_down = down_p / (ts_down * rd);
+                rho = (rho_up.recip() + rho_down.recip()).rdiv(2.0);
+                mu = mode.mu_pt(io, up_node, up_p, t_up)?;
+            } else {
+                rho = mode.rho_pt(io, up_node, up_p, t_up)?;
+                rho_upstream = rho.value();
+                mu = mode.mu_pt(io, up_node, up_p, t_up)?;
+            }
+            up_t = t_up;
+        }
+
+        // Elevation change: average of upstream and downstream density
+        // (natural circulation with thermally expanding liquids).
+        // Junction inlet branches keep the upstream reactant density.
+        if comp.elevation_change() != 0.0 && !self.junction_inlet[j] {
+            let down_p = self.pressure_at(io, down_node, x);
+            let rho_down = if self.use_ph[down_node] {
+                let down_h = self.node_h_from_x(io, down_node, x)?;
+                mode.ph(io, down_node, down_p, down_h)?.rho
+            } else {
+                mode.rho_pt(io, down_node, down_p, state.node_t[down_node])?
+            };
+            rho = (rho + rho_down) * 0.5;
+        }
+        Ok(UpstreamState {
+            up_node,
+            up_p,
+            rho,
+            rho_upstream,
+            mu,
+            up_t,
+        })
+    }
+
+    /// Momentum row of a branch with its own closure (orifice with κ,
+    /// cavitating venturi, regulator, or a component without a dual pressure
+    /// drop on the dual path).  Returns false when the branch uses the generic
+    /// pressure-balance row.
+    ///
+    /// On the dual path the closures that call value-only property code leave
+    /// the row to the finite-difference patch (`mark_fd`) over the touching
+    /// columns.
+    #[allow(clippy::too_many_arguments)]
+    fn closure_momentum_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        up: &UpstreamState<S>,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<bool> {
+        let ctx = io.ctx;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let comp = b.component.as_ref();
+        match b.closure {
+            MomentumClosure::Orifice => {
+                if self.orifice_row(io, mode, j, up, p_from, p_to, x, r, sc)? {
+                    return Ok(true);
                 }
             }
-
-            if b.closure == MomentumClosure::CavitatingVenturi {
-                let bf = &ctx.branch_fluid[j];
-                if !bf.capabilities().saturation {
-                    r[row] = mdot; // should not happen if validation is correct
-                } else if S::HAS_DERIVATIVE {
-                    // Cavitation closure calls saturationPressure + density
-                    // (PT flashes): value-only, patch the touching columns.
-                    sc.cols.clear();
-                    sc.cols.push(row);
-                    self.dof.cols_for_node(b.from_idx, true, &mut sc.cols);
-                    self.dof.cols_for_node(b.to_idx, true, &mut sc.cols);
-                    mode.mark_fd(row, &sc.cols);
-                    r[row] = S::constant(0.0);
-                } else {
-                    let down_p = if mdot.value() >= 0.0 { p_to } else { p_from };
-                    let cv = comp
-                        .as_any()
-                        .downcast_ref::<CavitatingVenturi>()
-                        .expect("CavitatingVenturi");
-                    let expected = cv.mass_flow(up_p.value(), down_p.value(), up_t, &**bf)?;
-                    r[row] = mdot - expected;
-                }
-                continue;
+            MomentumClosure::CavitatingVenturi => {
+                self.cavitating_venturi_row(io, mode, j, up, p_from, p_to, x, r, sc)?;
+                return Ok(true);
             }
-
-            if b.closure == MomentumClosure::Regulator {
-                if S::HAS_DERIVATIVE {
-                    sc.cols.clear();
-                    sc.cols.push(row);
-                    self.dof
-                        .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
-                    self.dof
-                        .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
-                    mode.mark_fd(row, &sc.cols);
-                    r[row] = S::constant(0.0);
-                } else {
-                    let down_p = if mdot.value() >= 0.0 { p_to } else { p_from };
-                    let reg = comp
-                        .as_any()
-                        .downcast_ref::<Regulator>()
-                        .expect("Regulator");
-                    r[row] = S::constant(reg.residual(
-                        mdot.value(),
-                        rho.value(),
-                        up_p.value(),
-                        down_p.value(),
-                    ));
-                }
-                continue;
+            MomentumClosure::Regulator => {
+                self.regulator_row(io, mode, j, up, p_from, p_to, x, r, sc)?;
+                return Ok(true);
             }
+            _ => {}
+        }
 
-            // Components without a dual pressure drop: scalar value, FD per
-            // column (dual path).
-            if S::HAS_DERIVATIVE && !comp.supports_dual() {
+        // Components without a dual pressure drop: scalar value, FD per
+        // column (dual path).
+        if S::HAS_DERIVATIVE && !comp.supports_dual() {
+            sc.cols.clear();
+            sc.cols.push(row);
+            self.dof
+                .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
+            self.dof
+                .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
+            mode.mark_fd(row, &sc.cols);
+            r[row] = S::constant(0.0);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Orifice momentum row when the node has an isentropic exponent κ
+    /// (compressible closure).  The closure is evaluated at the
+    /// PRESSURE-upstream node.  False (no κ) leaves the generic Bernoulli row.
+    #[allow(clippy::too_many_arguments)]
+    fn orifice_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        up: &UpstreamState<S>,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<bool> {
+        let ctx = io.ctx;
+        let state = io.state;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let mdot = x[row];
+        let comp = b.component.as_ref();
+        let UpstreamState {
+            up_node,
+            rho_upstream,
+            up_t,
+            ..
+        } = *up;
+        // The closure is evaluated at the PRESSURE-upstream node and
+        // the expected flow is signed by sgn(P_from − P_to); the row's
+        // root is ṁ = sgn(ΔP)·ṁ_exp(P_hi, P_lo, ρ_hi, κ_hi) (written in
+        // pressure units by `residual_pa`).  No κ → fall through to the
+        // Bernoulli ΔP row (Y = 1, analytic Jacobian).
+        let from_is_high = p_from.value() >= p_to.value();
+        let hi_node = if from_is_high { b.from_idx } else { b.to_idx };
+        let p_hi = if from_is_high {
+            p_from.value()
+        } else {
+            p_to.value()
+        };
+        let mut hi_rho = rho_upstream;
+        let mut hi_t = up_t;
+        if hi_node != up_node {
+            if self.use_ph[hi_node] {
+                let p = self.pressure_at(io, hi_node, x);
+                let h = self.node_h_from_x(io, hi_node, x)?;
+                let ph = mode.ph(io, hi_node, p, h)?;
+                hi_rho = ph.rho.value();
+                hi_t = ph.t.value();
+            } else {
+                hi_t = state.node_t[hi_node];
+                hi_rho = ScalarMode.rho_pt(io, hi_node, p_hi, hi_t)?;
+            }
+        }
+        let kappa = if ctx.has_species
+            && let Some(mix) = &ctx.mixture_fluid
+        {
+            let y = state.node_y[hi_node]
+                .as_deref()
+                .cloned()
+                .unwrap_or_default();
+            Some(mix.gamma_mix(p_hi, hi_t, &y))
+        } else {
+            // A PT flash at Tsat fails inside the two-phase dome; that
+            // ρ is the HEM mixture density.  Two-phase nodes keep
+            // Y = 1: a(P, Tsat) is a saturation-line endpoint, not a
+            // mixture isentropic exponent.
+            match state.quality(hi_node) {
+                Some(q) if q > 0.0 && q < 1.0 => None,
+                _ => orifice_kappa(&*ctx.node_fluid[hi_node], p_hi, hi_t, hi_rho),
+            }
+        };
+        if kappa.is_some() {
+            if S::HAS_DERIVATIVE {
                 sc.cols.clear();
                 sc.cols.push(row);
                 self.dof
@@ -1086,288 +1217,524 @@ impl NewtonKernel {
                     .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
                 mode.mark_fd(row, &sc.cols);
                 r[row] = S::constant(0.0);
+            } else {
+                let o = comp.as_any().downcast_ref::<Orifice>().expect("Orifice");
+                r[row] = S::constant(o.residual_pa(
+                    mdot.value(),
+                    p_from.value(),
+                    p_to.value(),
+                    hi_rho,
+                    kappa,
+                ));
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Cavitating-venturi momentum row: ṁ − ṁ_choked(P_up, T_up).
+    #[allow(clippy::too_many_arguments)]
+    fn cavitating_venturi_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        up: &UpstreamState<S>,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let mdot = x[row];
+        let comp = b.component.as_ref();
+        let UpstreamState { up_p, up_t, .. } = *up;
+        let bf = &ctx.branch_fluid[j];
+        if !bf.capabilities().saturation {
+            r[row] = mdot; // should not happen if validation is correct
+        } else if S::HAS_DERIVATIVE {
+            // Cavitation closure calls saturationPressure + density
+            // (PT flashes): value-only, patch the touching columns.
+            sc.cols.clear();
+            sc.cols.push(row);
+            self.dof.cols_for_node(b.from_idx, true, &mut sc.cols);
+            self.dof.cols_for_node(b.to_idx, true, &mut sc.cols);
+            mode.mark_fd(row, &sc.cols);
+            r[row] = S::constant(0.0);
+        } else {
+            let down_p = if mdot.value() >= 0.0 { p_to } else { p_from };
+            let cv = comp
+                .as_any()
+                .downcast_ref::<CavitatingVenturi>()
+                .expect("CavitatingVenturi");
+            let expected = cv.mass_flow(up_p.value(), down_p.value(), up_t, &**bf)?;
+            r[row] = mdot - expected;
+        }
+        Ok(())
+    }
+
+    /// Regulator momentum row.
+    #[allow(clippy::too_many_arguments)]
+    fn regulator_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        up: &UpstreamState<S>,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let mdot = x[row];
+        let comp = b.component.as_ref();
+        let UpstreamState { up_p, rho, .. } = *up;
+        if S::HAS_DERIVATIVE {
+            sc.cols.clear();
+            sc.cols.push(row);
+            self.dof
+                .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
+            self.dof
+                .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
+            mode.mark_fd(row, &sc.cols);
+            r[row] = S::constant(0.0);
+        } else {
+            let down_p = if mdot.value() >= 0.0 { p_to } else { p_from };
+            let reg = comp
+                .as_any()
+                .downcast_ref::<Regulator>()
+                .expect("Regulator");
+            r[row] =
+                S::constant(reg.residual(mdot.value(), rho.value(), up_p.value(), down_p.value()));
+        }
+        Ok(())
+    }
+
+    /// The generic momentum row: P_from − P_to − ΔP(ṁ) − accel − inertia, with
+    /// the component's pressure drop ΔP, the momentum-flux (acceleration) term
+    /// and, for pipes with inertia, the transient ΔP = (L/A)·dṁ/dt.
+    #[allow(clippy::too_many_arguments)]
+    fn pressure_balance_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        up: &UpstreamState<S>,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        sc: &FaceScratch<S>,
+    ) -> SolverResult<S> {
+        let ctx = io.ctx;
+        let n_int = ctx.n_int;
+        let b = &ctx.branches[j];
+        let mdot = x[n_int + j];
+        let comp = b.component.as_ref();
+        let dt = self.dt;
+        let transient = self.is_transient(io);
+        let UpstreamState { rho, mu, up_t, .. } = *up;
+        let drop_ctx = DropContext {
+            t: self.t,
+            temperature: Some(up_t),
+            fluid: Some(&ctx.branch_fluid[j]),
+            p_from: Some(p_from.value()),
+            p_to: Some(p_to.value()),
+        };
+
+        let dp = component_pressure_drop(mdot, rho, mu, comp, &drop_ctx)?;
+
+        let mut inertia_term = S::constant(0.0);
+        if let (true, Some(dt), Some(prev), Some((l, a))) =
+            (transient, dt, io.prev_state, b.pipe_inertia)
+        {
+            let mdot_prev = prev.mdots[j];
+            inertia_term = if S::HAS_DERIVATIVE {
+                ((mdot - mdot_prev) / dt) * (l / a)
+            } else {
+                ((mdot - mdot_prev) * (l / a)) / dt
+            };
+        }
+
+        // Momentum flux (settings.momentumFlux, momentumFluxScheme):
+        //   "upwind" (default) — donor-cell momentum advection,
+        //     ΔP_accel = (ṁ_j·u_j − ṁ_j·ū_up)/Ā with u_j at the branch's
+        //     own DONOR density, ū_up the mass-flow-weighted velocity of
+        //     the branches feeding the donor node;
+        //   "central" — legacy exact integral form (ṁ/Ā)(u_to − u_from)
+        //     at the ENDPOINT states.
+        let mut accel_term = S::constant(0.0);
+        let accel_area = if ctx.momentum_flux && !self.junction_inlet[j] {
+            comp.area()
+        } else {
+            None
+        };
+        if let Some(accel_area) = accel_area
+            && accel_area > 0.0
+        {
+            let area_to = comp.area_out();
+            let a_out = area_to.unwrap_or(accel_area);
+            if self.upwind_flux && !sc.feeders[j].is_empty() {
+                let u_own = sc.u_face[j];
+                let mut sum_m = S::constant(0.0);
+                let mut sum_mu = S::constant(0.0);
+                for &i in &sc.feeders[j] {
+                    let am = sign_abs(x[n_int + i]);
+                    sum_m += am;
+                    sum_mu += am * sc.u_face[i];
+                }
+                let u_up = sum_mu / sum_m;
+                let area_mean = if a_out != accel_area {
+                    0.5 * (accel_area + a_out)
+                } else {
+                    accel_area
+                };
+                accel_term = (mdot * (u_own - u_up)) / area_mean;
+            } else {
+                // Central scheme, or no upstream areal branch — the
+                // central endpoint form is exact for the within-branch
+                // acceleration.
+                let rho_from =
+                    self.rho_at_node(io, mode, b.from_idx, p_from, accel_area, mdot, x)?;
+                let rho_to = self.rho_at_node(io, mode, b.to_idx, p_to, a_out, mdot, x)?;
+                accel_term = match area_to {
+                    Some(at) if at != accel_area => {
+                        let area_mean = 0.5 * (accel_area + at);
+                        (mdot / area_mean) * (mdot / (rho_to * at) - mdot / (rho_from * accel_area))
+                    }
+                    // Constant-area branch — legacy expression.
+                    _ => {
+                        ((mdot * mdot) / (accel_area * accel_area))
+                            * (rho_to.recip() - rho_from.recip())
+                    }
+                };
+            }
+        }
+        Ok(p_from - p_to - dp - accel_term - inertia_term)
+    }
+
+    /// Energy rows of an h-primary system (extended real-fluid transient and
+    /// coupled h-system), one per node with an h column.  With
+    /// settings.kineticEnergy the fluxed quantity is the stagnation enthalpy
+    /// h₀ = h + v²/2, v = ṁ/(ρA) at the branch endpoint on the upwind node's
+    /// side.
+    fn energy_rows<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        x: &[S],
+        mode: &mut M,
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        if !self.h_primary {
+            return Ok(());
+        }
+        let ctx = io.ctx;
+        let state = io.state;
+        let n_int = ctx.n_int;
+        for i in 0..n_int {
+            let node = ctx.internal_nodes[i];
+            let Some(energy_idx) = self.energy_col_h(node) else {
+                continue;
+            };
+            let p_curr = x[i];
+            let h_curr = x[energy_idx];
+
+            // Reacting junction: the node's energy row IS the
+            // thermochemical closure.  Normalisation is FROZEN at the
+            // outer state, never a function of x.  On the dual path the
+            // whole row is FD-patched (the CEA table is only C0 at grid
+            // lines and clamped at its edges).
+            if let Some(jk) = self.junction_of_node[node] {
+                let jn = &ctx.junctions[jk];
+                if S::HAS_DERIVATIVE {
+                    sc.cols.clear();
+                    sc.cols.push(energy_idx);
+                    sc.cols.push(i);
+                    for idxs in jn.role_branches.values() {
+                        for &idx in idxs {
+                            sc.cols.push(n_int + idx);
+                        }
+                    }
+                    mode.mark_fd(energy_idx, &sc.cols);
+                    r[energy_idx] = S::constant(0.0);
+                } else {
+                    let mut by_role = indexmap::IndexMap::new();
+                    for (role, idxs) in &jn.role_branches {
+                        let mut sum = 0.0;
+                        for &idx in idxs {
+                            sum += x[n_int + idx].value().abs();
+                        }
+                        by_role.insert(role.clone(), sum);
+                    }
+                    let t0 = jn
+                        .model
+                        .evaluate(p_curr.value(), &by_role)
+                        .map_err(|e| SolverError::msg(e.to_string()))?
+                        .gas
+                        .t0;
+                    let h_target =
+                        ctx.node_fluid[node].enthalpy_pt(p_curr.value(), jn.efficiency * t0)?;
+                    let h_ref = js_max(state.h(node).unwrap_or(h_target).abs(), 1e4);
+                    r[energy_idx] = S::constant((h_curr.value() - h_target) / h_ref);
+                }
                 continue;
             }
 
-            let dp = component_pressure_drop(mdot, rho, mu, comp, &drop_ctx)?;
+            let ph_curr = mode.ph(io, node, p_curr, h_curr)?;
+            let t_curr = ph_curr.t;
+            let rho_curr = ph_curr.rho;
 
-            let mut inertia_term = S::constant(0.0);
-            if let (true, Some(dt), Some(prev), Some((l, a))) =
-                (transient, dt, io.prev_state, b.pipe_inertia)
-            {
-                let mdot_prev = prev.mdots[j];
-                inertia_term = if S::HAS_DERIVATIVE {
-                    ((mdot - mdot_prev) / dt) * (l / a)
-                } else {
-                    ((mdot - mdot_prev) * (l / a)) / dt
-                };
-            }
+            let EnergyFlows {
+                mut h_sum,
+                sum_out,
+                ke_out,
+                mut has_energy_coupling,
+            } = self.node_energy_flows(io, mode, node, rho_curr, x)?;
+            h_sum = self.add_branch_heat(io, mode, i, energy_idx, h_sum, x, sc)?;
+            let (q_conv, convects) = self.convection_heat_rate(io, mode, node, t_curr, x)?;
+            has_energy_coupling |= convects;
+            let q = ctx.heat_input_of_node(node);
 
-            // Momentum flux (settings.momentumFlux, momentumFluxScheme):
-            //   "upwind" (default) — donor-cell momentum advection,
-            //     ΔP_accel = (ṁ_j·u_j − ṁ_j·ū_up)/Ā with u_j at the branch's
-            //     own DONOR density, ū_up the mass-flow-weighted velocity of
-            //     the branches feeding the donor node;
-            //   "central" — legacy exact integral form (ṁ/Ā)(u_to − u_from)
-            //     at the ENDPOINT states.
-            let mut accel_term = S::constant(0.0);
-            let accel_area = if ctx.momentum_flux && !self.junction_inlet[j] {
-                comp.area()
-            } else {
-                None
-            };
-            if let Some(accel_area) = accel_area
-                && accel_area > 0.0
-            {
-                let area_to = comp.area_out();
-                let a_out = area_to.unwrap_or(accel_area);
-                if self.upwind_flux && !sc.feeders[j].is_empty() {
-                    let u_own = sc.u_face[j];
-                    let mut sum_m = S::constant(0.0);
-                    let mut sum_mu = S::constant(0.0);
-                    for &i in &sc.feeders[j] {
-                        let am = sign_abs(x[n_int + i]);
-                        sum_m += am;
-                        sum_mu += am * sc.u_face[i];
-                    }
-                    let u_up = sum_mu / sum_m;
-                    let area_mean = if a_out != accel_area {
-                        0.5 * (accel_area + a_out)
-                    } else {
-                        accel_area
-                    };
-                    accel_term = (mdot * (u_own - u_up)) / area_mean;
-                } else {
-                    // Central scheme, or no upstream areal branch — the
-                    // central endpoint form is exact for the within-branch
-                    // acceleration.
-                    let rho_from =
-                        self.rho_at_node(io, mode, b.from_idx, p_from, accel_area, mdot, x)?;
-                    let rho_to = self.rho_at_node(io, mode, b.to_idx, p_to, a_out, mdot, x)?;
-                    accel_term = match area_to {
-                        Some(at) if at != accel_area => {
-                            let area_mean = 0.5 * (accel_area + at);
-                            (mdot / area_mean)
-                                * (mdot / (rho_to * at) - mdot / (rho_from * accel_area))
-                        }
-                        // Constant-area branch — legacy expression.
-                        _ => {
-                            ((mdot * mdot) / (accel_area * accel_area))
-                                * (rho_to.recip() - rho_from.recip())
-                        }
-                    };
-                }
-            }
-            r[row] = p_from - p_to - dp - accel_term - inertia_term;
-        }
-
-        // ---- Energy rows (h-primary: extended real-fluid transient and
-        // coupled h-system) ----
-        // With settings.kineticEnergy the fluxed quantity is the stagnation
-        // enthalpy h₀ = h + v²/2, v = ṁ/(ρA) at the branch endpoint on the
-        // upwind node's side.
-        if self.h_primary {
-            for i in 0..n_int {
-                let node = ctx.internal_nodes[i];
-                let Some(energy_idx) = self.energy_col_h(node) else {
-                    continue;
-                };
-                let n = &ctx.nodes[node];
-                let p_curr = x[i];
-                let h_curr = x[energy_idx];
-
-                // Reacting junction: the node's energy row IS the
-                // thermochemical closure.  Normalisation is FROZEN at the
-                // outer state, never a function of x.  On the dual path the
-                // whole row is FD-patched (the CEA table is only C0 at grid
-                // lines and clamped at its edges).
-                if let Some(jk) = self.junction_of_node[node] {
-                    let jn = &ctx.junctions[jk];
-                    if S::HAS_DERIVATIVE {
-                        sc.cols.clear();
-                        sc.cols.push(energy_idx);
-                        sc.cols.push(i);
-                        for idxs in jn.role_branches.values() {
-                            for &idx in idxs {
-                                sc.cols.push(n_int + idx);
-                            }
-                        }
-                        mode.mark_fd(energy_idx, &sc.cols);
-                        r[energy_idx] = S::constant(0.0);
-                    } else {
-                        let mut by_role = indexmap::IndexMap::new();
-                        for (role, idxs) in &jn.role_branches {
-                            let mut sum = 0.0;
-                            for &idx in idxs {
-                                sum += x[n_int + idx].value().abs();
-                            }
-                            by_role.insert(role.clone(), sum);
-                        }
-                        let t0 = jn
-                            .model
-                            .evaluate(p_curr.value(), &by_role)
-                            .map_err(|e| SolverError::msg(e.to_string()))?
-                            .gas
-                            .t0;
-                        let h_target =
-                            ctx.node_fluid[node].enthalpy_pt(p_curr.value(), jn.efficiency * t0)?;
-                        let h_ref = js_max(state.h(node).unwrap_or(h_target).abs(), 1e4);
-                        r[energy_idx] = S::constant((h_curr.value() - h_target) / h_ref);
-                    }
-                    continue;
-                }
-
-                let ph_curr = mode.ph(io, node, p_curr, h_curr)?;
-                let t_curr = ph_curr.t;
-                let rho_curr = ph_curr.rho;
-
-                let mut h_sum = S::constant(0.0);
-                let mut sum_out = S::constant(0.0);
-                let mut ke_out = S::constant(0.0);
-                let mut has_energy_coupling = false;
-                for &j in &ctx.incident_branches[node] {
-                    let b = &ctx.branches[j];
-                    let mdot = x[n_int + j];
-                    if b.to_idx == node && mdot.value() > 0.0 {
-                        let h_up = self.node_h_from_x(io, b.from_idx, x)?;
-                        let ke = self.ke_inflow(
-                            io,
-                            mode,
-                            b.from_idx,
-                            j,
-                            BranchEnd::From,
-                            mdot,
-                            h_up,
-                            x,
-                        )?;
-                        h_sum += mdot * (h_up + ke);
-                    } else if b.from_idx == node && mdot.value() < 0.0 {
-                        let h_up = self.node_h_from_x(io, b.to_idx, x)?;
-                        let ke =
-                            self.ke_inflow(io, mode, b.to_idx, j, BranchEnd::To, mdot, h_up, x)?;
-                        h_sum += -mdot * (h_up + ke);
-                    } else if b.from_idx == node && mdot.value() > 0.0 {
-                        sum_out += mdot;
-                        ke_out += mdot * self.half_v2(io, j, BranchEnd::From, mdot, rho_curr);
-                        has_energy_coupling = true;
-                    } else if b.to_idx == node && mdot.value() < 0.0 {
-                        sum_out += -mdot;
-                        ke_out += -mdot * self.half_v2(io, j, BranchEnd::To, mdot, rho_curr);
-                        has_energy_coupling = true;
-                    }
-                }
-
-                // HeatedPipe branch heat (not dual-computable: value on the
-                // scalar path, FD-patched columns on the dual path).
-                for &j in &self.branch_heat_incident[i] {
-                    let b = &ctx.branches[j];
-                    let mdot = x[n_int + j];
-                    let dn_node = if mdot.value() >= 0.0 {
-                        b.to_idx
-                    } else {
-                        b.from_idx
-                    };
-                    if dn_node != node {
-                        continue;
-                    }
-                    let up = if mdot.value() >= 0.0 {
-                        b.from_idx
-                    } else {
-                        b.to_idx
-                    };
-                    if S::HAS_DERIVATIVE {
-                        sc.cols.clear();
-                        sc.cols.push(n_int + j);
-                        self.dof.cols_for_node(up, true, &mut sc.cols);
-                        mode.mark_fd(energy_idx, &sc.cols);
-                    } else {
-                        let p_up = self.pressure_at(io, up, x).value();
-                        let h_up = self.node_h_from_x(io, up, x)?.value();
-                        let ph_up = safe_state_ph(&*ctx.node_fluid[up], p_up, h_up)?;
-                        let heat = b.component.branch_heat(
-                            mdot.value(),
-                            ph_up.t,
-                            ph_up.cp.unwrap_or(0.0),
-                            Some(&ctx.branch_fluid[j]),
-                            Some(p_up),
-                            Some(h_up),
-                        )?;
-                        h_sum += heat;
-                    }
-                }
-
-                // Convection heat rate (h frozen within a Jacobian build).
-                let mut q_conv = S::constant(0.0);
-                for &k in &ctx.convection_conductors[node] {
-                    let cond = &ctx.conductors[k];
-                    let ConductorKind::Convection { area, .. } = cond.kind else {
-                        continue;
-                    };
-                    let other = if cond.from == n.id {
-                        cond.to_ref
-                    } else {
-                        cond.from_ref
-                    };
-                    let h_eff = effective_h(ctx, Some(&self.conductor_h_map), k);
-                    let g = h_eff * area;
-                    let t_other = match other {
-                        super::types::TempRef::Fluid(o) if ctx.nodes[o].internal.is_some() => {
-                            let p_o = self.pressure_at(io, o, x);
-                            let h_o = self.node_h_from_x(io, o, x)?;
-                            mode.ph(io, o, p_o, h_o)?.t
-                        }
-                        other => S::constant(other.temperature(state)),
-                    };
-                    q_conv += (t_other - t_curr) * g;
-                    has_energy_coupling = true;
-                }
-
-                let q = ctx.heat_input_of_node(node);
-
-                let r_energy;
-                if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
-                    let v_total = n.volume;
-                    let mut v = v_total;
-                    let mut v_prev = v_total;
-                    if let Some((vg0, poly)) = n.gas_cushion {
-                        let p0 = n.pressure.unwrap_or(p_curr.value());
-                        let c = p0 * crate::js_compat::js_pow(vg0, poly);
-                        let vg_curr = crate::js_compat::js_pow(c / p_curr.value(), 1.0 / poly);
-                        let p_prev = prev.node_p[node];
-                        let vg_prev = crate::js_compat::js_pow(c / p_prev, 1.0 / poly);
-                        v = v_total - vg_curr;
-                        v_prev = v_total - vg_prev;
-                    }
-                    let m_curr = rho_curr * v;
-                    let rho_prev = prev.node_rho[node];
-                    let m_prev = rho_prev * v_prev;
-                    let u_prev = self.u_prev(io, i)?;
-                    let u_curr = mode.u_curr(io, node, p_curr, h_curr, rho_curr)?;
-                    // Extended system: raw Watts so the h-equation has a
-                    // natural scale.
-                    let sources = h_sum - sum_out * h_curr - ke_out + q + q_conv;
-                    r_energy = sources - (m_curr * u_curr - m_prev * u_prev) / dt;
-                } else {
-                    let bal = h_sum - sum_out * h_curr - ke_out + q + q_conv;
-                    if self.use_coupled_h {
-                        // Dimensionless via the fixed per-node throughput
-                        // reference; degenerate nodes (no outflow, no
-                        // conductor) pin h to the frozen state so the column
-                        // is never identically zero.
-                        if has_energy_coupling {
-                            r_energy = bal / self.h_power_ref[i];
-                        } else {
-                            let h_pin = self.frozen_h(io, node)?;
-                            r_energy = (h_curr - h_pin) / js_max(h_pin.abs(), 1e4);
-                        }
-                    } else {
-                        r_energy = bal;
-                    }
-                }
-                r[energy_idx] = r_energy;
-            }
+            r[energy_idx] = self.energy_residual(
+                io,
+                mode,
+                i,
+                EnergyBalance {
+                    p_curr,
+                    h_curr,
+                    rho_curr,
+                    h_sum,
+                    sum_out,
+                    ke_out,
+                    q,
+                    q_conv,
+                    has_energy_coupling,
+                },
+            )?;
         }
         Ok(())
+    }
+
+    /// Enthalpy flow into the node (upwinded on ṁ), the outflow and its
+    /// kinetic energy; see `energy_rows`.
+    fn node_energy_flows<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        rho_curr: S,
+        x: &[S],
+    ) -> SolverResult<EnergyFlows<S>> {
+        let ctx = io.ctx;
+        let n_int = ctx.n_int;
+        let mut h_sum = S::constant(0.0);
+        let mut sum_out = S::constant(0.0);
+        let mut ke_out = S::constant(0.0);
+        let mut has_energy_coupling = false;
+        for &j in &ctx.incident_branches[node] {
+            let b = &ctx.branches[j];
+            let mdot = x[n_int + j];
+            if b.to_idx == node && mdot.value() > 0.0 {
+                let h_up = self.node_h_from_x(io, b.from_idx, x)?;
+                let ke = self.ke_inflow(io, mode, b.from_idx, j, BranchEnd::From, mdot, h_up, x)?;
+                h_sum += mdot * (h_up + ke);
+            } else if b.from_idx == node && mdot.value() < 0.0 {
+                let h_up = self.node_h_from_x(io, b.to_idx, x)?;
+                let ke = self.ke_inflow(io, mode, b.to_idx, j, BranchEnd::To, mdot, h_up, x)?;
+                h_sum += -mdot * (h_up + ke);
+            } else if b.from_idx == node && mdot.value() > 0.0 {
+                sum_out += mdot;
+                ke_out += mdot * self.half_v2(io, j, BranchEnd::From, mdot, rho_curr);
+                has_energy_coupling = true;
+            } else if b.to_idx == node && mdot.value() < 0.0 {
+                sum_out += -mdot;
+                ke_out += -mdot * self.half_v2(io, j, BranchEnd::To, mdot, rho_curr);
+                has_energy_coupling = true;
+            }
+        }
+        Ok(EnergyFlows {
+            h_sum,
+            sum_out,
+            ke_out,
+            has_energy_coupling,
+        })
+    }
+
+    /// Add the HeatedPipe branch heat delivered into internal node `i` to
+    /// `h_sum` and return the new sum.  Not dual-computable: the value on the
+    /// scalar path, FD-patched columns on the dual path.
+    #[allow(clippy::too_many_arguments)]
+    fn add_branch_heat<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        i: usize,
+        energy_idx: usize,
+        mut h_sum: S,
+        x: &[S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<S> {
+        let ctx = io.ctx;
+        let n_int = ctx.n_int;
+        let node = ctx.internal_nodes[i];
+        // HeatedPipe branch heat (not dual-computable: value on the
+        // scalar path, FD-patched columns on the dual path).
+        for &j in &self.branch_heat_incident[i] {
+            let b = &ctx.branches[j];
+            let mdot = x[n_int + j];
+            let dn_node = if mdot.value() >= 0.0 {
+                b.to_idx
+            } else {
+                b.from_idx
+            };
+            if dn_node != node {
+                continue;
+            }
+            let up = if mdot.value() >= 0.0 {
+                b.from_idx
+            } else {
+                b.to_idx
+            };
+            if S::HAS_DERIVATIVE {
+                sc.cols.clear();
+                sc.cols.push(n_int + j);
+                self.dof.cols_for_node(up, true, &mut sc.cols);
+                mode.mark_fd(energy_idx, &sc.cols);
+            } else {
+                let p_up = self.pressure_at(io, up, x).value();
+                let h_up = self.node_h_from_x(io, up, x)?.value();
+                let ph_up = safe_state_ph(&*ctx.node_fluid[up], p_up, h_up)?;
+                let heat = b.component.branch_heat(
+                    mdot.value(),
+                    ph_up.t,
+                    ph_up.cp.unwrap_or(0.0),
+                    Some(&ctx.branch_fluid[j]),
+                    Some(p_up),
+                    Some(h_up),
+                )?;
+                h_sum += heat;
+            }
+        }
+        Ok(h_sum)
+    }
+
+    /// Convection heat rate into the node, Σ h_eff·A·(T_other − T_node) \[W\];
+    /// the flag is true when any convection conductor touches the node.
+    fn convection_heat_rate<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        t_curr: S,
+        x: &[S],
+    ) -> SolverResult<(S, bool)> {
+        let ctx = io.ctx;
+        let state = io.state;
+        let n = &ctx.nodes[node];
+        let mut has_energy_coupling = false;
+        // Convection heat rate (h frozen within a Jacobian build).
+        let mut q_conv = S::constant(0.0);
+        for &k in &ctx.convection_conductors[node] {
+            let cond = &ctx.conductors[k];
+            let ConductorKind::Convection { area, .. } = cond.kind else {
+                continue;
+            };
+            let other = if cond.from == n.id {
+                cond.to_ref
+            } else {
+                cond.from_ref
+            };
+            let h_eff = effective_h(ctx, Some(&self.conductor_h_map), k);
+            let g = h_eff * area;
+            let t_other = match other {
+                super::types::TempRef::Fluid(o) if ctx.nodes[o].internal.is_some() => {
+                    let p_o = self.pressure_at(io, o, x);
+                    let h_o = self.node_h_from_x(io, o, x)?;
+                    mode.ph(io, o, p_o, h_o)?.t
+                }
+                other => S::constant(other.temperature(state)),
+            };
+            q_conv += (t_other - t_curr) * g;
+            has_energy_coupling = true;
+        }
+        Ok((q_conv, has_energy_coupling))
+    }
+
+    /// The energy residual of internal node `i` from its balance terms:
+    /// transient — sources minus the storage rate (raw Watts, so the
+    /// h-equation has a natural scale); steady — the net balance (made
+    /// dimensionless in the coupled h-system).
+    fn energy_residual<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        i: usize,
+        e: EnergyBalance<S>,
+    ) -> SolverResult<S> {
+        let ctx = io.ctx;
+        let node = ctx.internal_nodes[i];
+        let n = &ctx.nodes[node];
+        let dt = self.dt;
+        let transient = self.is_transient(io);
+        let EnergyBalance {
+            p_curr,
+            h_curr,
+            rho_curr,
+            h_sum,
+            sum_out,
+            ke_out,
+            q,
+            q_conv,
+            has_energy_coupling,
+        } = e;
+        let r_energy;
+        if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
+            let v_total = n.volume;
+            let mut v = v_total;
+            let mut v_prev = v_total;
+            if let Some((vg0, poly)) = n.gas_cushion {
+                let p0 = n.pressure.unwrap_or(p_curr.value());
+                let c = p0 * crate::js_compat::js_pow(vg0, poly);
+                let vg_curr = crate::js_compat::js_pow(c / p_curr.value(), 1.0 / poly);
+                let p_prev = prev.node_p[node];
+                let vg_prev = crate::js_compat::js_pow(c / p_prev, 1.0 / poly);
+                v = v_total - vg_curr;
+                v_prev = v_total - vg_prev;
+            }
+            let m_curr = rho_curr * v;
+            let rho_prev = prev.node_rho[node];
+            let m_prev = rho_prev * v_prev;
+            let u_prev = self.u_prev(io, i)?;
+            let u_curr = mode.u_curr(io, node, p_curr, h_curr, rho_curr)?;
+            // Extended system: raw Watts so the h-equation has a
+            // natural scale.
+            let sources = h_sum - sum_out * h_curr - ke_out + q + q_conv;
+            r_energy = sources - (m_curr * u_curr - m_prev * u_prev) / dt;
+        } else {
+            let bal = h_sum - sum_out * h_curr - ke_out + q + q_conv;
+            if self.use_coupled_h {
+                // Dimensionless via the fixed per-node throughput
+                // reference; degenerate nodes (no outflow, no
+                // conductor) pin h to the frozen state so the column
+                // is never identically zero.
+                if has_energy_coupling {
+                    r_energy = bal / self.h_power_ref[i];
+                } else {
+                    let h_pin = self.frozen_h(io, node)?;
+                    r_energy = (h_curr - h_pin) / js_max(h_pin.abs(), 1e4);
+                }
+            } else {
+                r_energy = bal;
+            }
+        }
+        Ok(r_energy)
     }
 
     /// v²/2 carried by branch j at the given endpoint and density; 0 when
