@@ -661,6 +661,22 @@ pub fn number_error(ui: &Ui, id: Id) -> Option<String> {
 ///
 /// Returns `Some(Some(si))` / `Some(None)` (cleared) for an accepted commit.
 pub fn number_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<Option<f64>> {
+    number_input_in(ui, id, n, width, Align::LEFT)
+}
+
+/// [`number_input`] in a table column: right-aligned, so the column lines
+/// up (the numeric-column rule).
+pub fn number_cell_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<Option<f64>> {
+    number_input_in(ui, id, n, width, Align::RIGHT)
+}
+
+fn number_input_in(
+    ui: &mut Ui,
+    id: Id,
+    n: &Number<'_>,
+    width: f32,
+    align: Align,
+) -> Option<Option<f64>> {
     let model = n.model_text();
     let buf_id = id.with("buf");
     let mut draft: Option<Draft> = ui
@@ -682,6 +698,7 @@ pub fn number_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<O
             .desired_width(width)
             .min_size(vec2(width, size::CONTROL_XS))
             .vertical_align(Align::Center)
+            .horizontal_align(align)
             .hint_text(n.placeholder),
     );
     let mut out = None;

@@ -100,15 +100,15 @@ fn the_model_table_opens_inside_the_window() {
     }
 }
 
-/// Numbers sort by value, not by their text: "83,000 Pa" comes before
-/// "517,000 Pa" ascending (the grouping comma made both fail to parse, so
-/// they sorted as strings).
+/// Numbers sort by value, not by their text: 83,000 Pa comes before
+/// 517,000 Pa ascending (the grouping comma made both fail to parse, so
+/// they sorted as strings).  The unit is in the header, "Pressure (Pa)".
 #[test]
 fn the_model_table_sorts_numbers_by_value() {
     let mut h = harness("cryogenic-line-cooldown", 1440.0, 900.0);
     open_model_table(&mut h);
     let pressure = h
-        .query_all_by_role_and_label(egui::accesskit::Role::Button, "Pressure")
+        .query_all_by_role_and_label(egui::accesskit::Role::Button, "Pressure (Pa)")
         .next()
         .expect("the Fluid Nodes pressure header");
     pressure.click();
@@ -119,7 +119,7 @@ fn the_model_table_sorts_numbers_by_value() {
             .fold(f32::INFINITY, f32::min)
     };
     assert!(
-        y("83,000 Pa") < y("517,000 Pa"),
+        y("83,000") < y("517,000"),
         "ascending pressure puts 83 kPa above 517 kPa"
     );
 }
@@ -364,4 +364,42 @@ fn the_results_tab_table_header_stays_pinned_and_aligned() {
         assert!(full.top() >= screen.top(), "{w}: on screen");
         assert_eq!(full.x_range(), before.x_range(), "{w}: same columns");
     }
+}
+
+/// The Model table follows the numeric-column rule of the result tables:
+/// the unit is in the header and the numbers are right-aligned, so every
+/// pressure ends at one x (they were left-aligned "993,600 Pa").
+#[test]
+fn the_model_table_right_aligns_its_numbers_under_a_unit_header() {
+    let mut h = harness("cryogenic-line-cooldown", 1440.0, 900.0);
+    open_model_table(&mut h);
+    let header = |label: &str| {
+        h.query_all_by_role_and_label(egui::accesskit::Role::Button, label)
+            .next()
+            .unwrap_or_else(|| panic!("{label} header"))
+            .rect()
+    };
+    let (p, t) = (header("Pressure (Pa)"), header("Temperature (K)"));
+    let numeric = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == ',');
+    let edges: Vec<f32> = h
+        .query_all_by_role(egui::accesskit::Role::Label)
+        .filter(|n| n.accesskit_node().value().is_some_and(|l| numeric(&l)))
+        .map(|n| n.rect())
+        // The Fluid Nodes rows just under the header (not a later table's).
+        .filter(|r| {
+            r.center().x > p.left()
+                && r.center().x < t.left()
+                && r.top() > p.bottom()
+                && r.top() < p.bottom() + 10.0 * 27.0
+        })
+        .map(|r| r.right())
+        .collect();
+    assert!(edges.len() >= 5, "pressure cells {edges:?}");
+    for e in &edges {
+        assert!((e - edges[0]).abs() < 0.5, "pressure right edges {edges:?}");
+    }
+    assert!(
+        (p.right() - edges[0]).abs() < 0.5,
+        "the header aligns with its numbers"
+    );
 }

@@ -69,6 +69,22 @@ pub fn text_commit(
     width: f32,
     hint_text: &str,
 ) -> Option<String> {
+    text_commit_in(ui, id, model, width, hint_text, false)
+}
+
+/// [`text_commit`] for a number in a grid column: right-aligned.
+pub fn number_commit(ui: &mut Ui, id: Id, model: &str, width: f32) -> Option<String> {
+    text_commit_in(ui, id, model, width, "", true)
+}
+
+fn text_commit_in(
+    ui: &mut Ui,
+    id: Id,
+    model: &str,
+    width: f32,
+    hint_text: &str,
+    numeric: bool,
+) -> Option<String> {
     let buf_id = id.with("buf");
     let mut buf: String = ui
         .data_mut(|d| d.get_temp(buf_id))
@@ -77,11 +93,11 @@ pub fn text_commit(
         buf = model.to_string();
     }
     let escape = ui.input(|i| i.key_pressed(Key::Escape));
-    let resp = c::Field::bare()
-        .id(id)
-        .width(width)
-        .placeholder(hint_text)
-        .show(ui, &mut buf);
+    let mut field = c::Field::bare().id(id).width(width).placeholder(hint_text);
+    if numeric {
+        field = field.numeric();
+    }
+    let resp = field.show(ui, &mut buf);
     let mut out = None;
     if resp.has_focus() && escape {
         buf = model.to_string();
@@ -932,7 +948,7 @@ pub fn schedule_editor(
                 for (col, (kind, unit)) in [(left.1, &lu), (right.1, &ru)].into_iter().enumerate() {
                     let model = display_text(row[col], kind, unit);
                     if let Some(text) =
-                        text_commit(ui, id.with(("cell", i, col)), &model, GRID_CELL_WIDTH, "")
+                        number_commit(ui, id.with(("cell", i, col)), &model, GRID_CELL_WIDTH)
                         && let Some(si) = parse_literal(&text, kind, unit)
                     {
                         working[i][col] = si;

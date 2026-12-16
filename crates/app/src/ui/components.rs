@@ -1122,6 +1122,9 @@ pub struct Field<'a> {
     pub enabled: bool,
     /// Draw in this state regardless of the pointer (the specimen).
     pub preview: Option<State>,
+    /// A number in a table or grid column: right-aligned, so the column
+    /// lines up (the numeric-column rule).
+    pub numeric: bool,
 }
 
 impl Default for Field<'_> {
@@ -1136,11 +1139,18 @@ impl Default for Field<'_> {
             width: None,
             enabled: true,
             preview: None,
+            numeric: false,
         }
     }
 }
 
 impl<'a> Field<'a> {
+    /// Right-align the number (a table or grid cell).
+    pub fn numeric(mut self) -> Self {
+        self.numeric = true;
+        self
+    }
+
     pub fn new(label: &'a str) -> Self {
         Field {
             label: Some(label),
@@ -1251,6 +1261,9 @@ impl<'a> Field<'a> {
             .vertical_align(Align::Center)
             .min_size(edit_rect.size())
             .desired_width(edit_rect.width());
+        if self.numeric {
+            edit = edit.horizontal_align(Align::RIGHT);
+        }
         if let Some(id) = self.id {
             edit = edit.id(id);
         }

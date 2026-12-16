@@ -391,6 +391,38 @@ fn variants_table(
     actions: &mut Vec<JobAction>,
 ) {
     let sig = store.prefs.sig_figs;
+    let rows: Vec<_> = job
+        .variants
+        .iter()
+        .map(|v| {
+            format_variant_row(
+                v,
+                RowFormat {
+                    unit_prefs: Some(&store.prefs.units),
+                    sig_figs: sig,
+                },
+            )
+        })
+        .collect();
+    // The numeric-column rule (as the result tables): a column whose values
+    // share a unit carries it in the header and shows bare, right-aligned
+    // numbers.
+    let peak_unit = column_unit(rows.iter().map(|r| r.peak_mdot.as_str()));
+    let p_unit = column_unit(rows.iter().map(|r| r.pressure.as_str()));
+    let t_unit = column_unit(rows.iter().map(|r| r.temperature.as_str()));
+    let with_unit = |name: &str, unit: &Option<String>| match unit {
+        Some(u) => format!("{name} ({u})"),
+        None => name.to_string(),
+    };
+    let num = |ui: &mut Ui, text: &str, unit: &Option<String>| {
+        let shown = match unit {
+            Some(u) => text.replace(&format!(" {u}"), ""),
+            None => text.to_string(),
+        };
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(shown)
+        });
+    };
     egui::ScrollArea::horizontal()
         .id_salt(("sweep-variants-scroll", &job.id))
         .show(ui, |ui| {
@@ -415,22 +447,19 @@ fn variants_table(
                     head(ui, "Converged");
                     head(ui, "Solve detail");
                     head(ui, "Diary");
-                    head(ui, "Peak |mdot|");
-                    head(ui, "Pressure range");
-                    head(ui, "Temperature range");
+                    head(ui, &with_unit("Peak |mdot|", &peak_unit));
+                    head(ui, &with_unit("Pressure range", &p_unit));
+                    head(ui, &with_unit("Temperature range", &t_unit));
                     head(ui, "Duration");
                     head(ui, "Actions");
                     ui.end_row();
-                    for v in &job.variants {
-                        let row = format_variant_row(
-                            v,
-                            RowFormat {
-                                unit_prefs: Some(&store.prefs.units),
-                                sig_figs: sig,
-                            },
+                    for (v, row) in job.variants.iter().zip(&rows) {
+                        num(ui, &format!("{}", v.index + 1), &None);
+                        num(
+                            ui,
+                            &format_sweep_value(&v.value, v.value_label.as_deref(), sig),
+                            &None,
                         );
-                        ui.label(format!("{}", v.index + 1));
-                        ui.label(format_sweep_value(&v.value, v.value_label.as_deref(), sig));
                         pill(ui, v.status.as_str(), status_color(v.status));
                         ui.label(&row.converged);
                         let detail = ui.label(if row.error.is_empty() {
@@ -462,10 +491,10 @@ fn variants_table(
                                 ui.label("—");
                             }
                         }
-                        ui.label(&row.peak_mdot);
-                        ui.label(&row.pressure);
-                        ui.label(&row.temperature);
-                        ui.label(&row.duration);
+                        num(ui, &row.peak_mdot, &peak_unit);
+                        num(ui, &row.pressure, &p_unit);
+                        num(ui, &row.temperature, &t_unit);
+                        num(ui, &row.duration, &None);
                         if v.status == SolveJobStatus::Completed {
                             if icon_text_button(ui, Icon::Upload, "Promote")
                                 .on_hover_text(
@@ -530,4 +559,20 @@ pub(super) fn diary_window(
     if !open {
         st.diary = None;
     }
+}
+
+/// The unit every value of a column shares (`"12.3 g/s"`, `"1 kPa – 2 kPa"`;
+/// "—" for a missing value is ignored), if they share one.
+fn column_unit<'a>(texts: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut unit: Option<&str> = None;
+    for t in texts.filter(|t| *t != "—") {
+        for part in t.split(" – ") {
+            let (number, u) = crate::ui::components::split_value(part);
+            if number.is_none() || u.is_empty() || unit.is_some_and(|x| x != u) {
+                return None;
+            }
+            unit = Some(u);
+        }
+    }
+    unit.map(str::to_string)
 }
