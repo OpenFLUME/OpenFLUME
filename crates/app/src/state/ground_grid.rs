@@ -23,6 +23,7 @@
 //! pieces carrying their own alpha so the fades are smooth; the output goes
 //! into a caller-owned buffer that is reused frame to frame.
 
+use super::canvas_geometry::CANVAS_GRID_SIZE;
 use super::physical_layout::{DEFAULT_METRES_PER_PIXEL, PhysicalLayout};
 use super::projection3d::{Camera3D, Point3, project};
 
@@ -140,6 +141,32 @@ pub fn grid_spacing(px_per_metre: f64) -> (f64, f64, f64) {
     let fade = smoothstep(MIN_MINOR_PX, FULL_MINOR_PX, minor * px_per_metre);
     (minor, minor * 10.0, fade)
 }
+
+/// The 2D canvas grid's levels at canvas zoom `zoom` (screen px per world
+/// px): `(minor, major, minor_fade)` in world px.  The minor spacing is the
+/// snapping grid ([`CANVAS_GRID_SIZE`]) times the smallest power of ten that
+/// is at least [`MIN_MINOR_PX_2D`] apart on screen, the major one ten times
+/// that, and the minor lines fade in up to [`FULL_MINOR_PX_2D`].  As for the
+/// 3D grid, a level switch is seamless: the outgoing minor lines have faded to
+/// nothing and the incoming ones are the old majors, already at full
+/// strength.  At every zoom some lines are drawn.
+pub fn canvas_grid_spacing(zoom: f64) -> (f64, f64, f64) {
+    if !(zoom.is_finite() && zoom > 0.0) {
+        return (CANVAS_GRID_SIZE, CANVAS_GRID_SIZE * 10.0, 1.0);
+    }
+    let base_px = CANVAS_GRID_SIZE * zoom;
+    let k = (MIN_MINOR_PX_2D / base_px).log10().ceil().max(0.0);
+    let minor = CANVAS_GRID_SIZE * 10f64.powf(k);
+    let fade = smoothstep(MIN_MINOR_PX_2D, FULL_MINOR_PX_2D, minor * zoom);
+    (minor, minor * 10.0, fade)
+}
+
+/// 2D minor lines closer than this on screen (px) are not drawn (the old
+/// fixed grid's cut-off).
+pub const MIN_MINOR_PX_2D: f64 = 6.0;
+/// 2D minor lines this far apart or more are fully drawn: the snapping grid
+/// (15 px) is at full strength from 100 % zoom down to about 93 %.
+pub const FULL_MINOR_PX_2D: f64 = 14.0;
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);

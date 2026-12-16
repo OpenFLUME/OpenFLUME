@@ -595,6 +595,31 @@ mod ground {
     }
 
     #[test]
+    fn the_2d_grid_steps_by_powers_of_ten_of_the_snapping_grid() {
+        // 100 %: the 15 px snapping grid at full strength, majors at 150 px
+        let (minor, major, fade) = canvas_grid_spacing(1.0);
+        close(minor, 15.0, 1e-12);
+        close(major, 150.0, 1e-12);
+        close(fade, 1.0, 1e-12);
+        // max zoom keeps the snapping grid
+        close(canvas_grid_spacing(4.0).0, 15.0, 1e-12);
+        // min zoom (20 %): 15 px would be 3 px on screen, so 150 px minors
+        let (minor, _, fade) = canvas_grid_spacing(0.2);
+        close(minor, 150.0, 1e-9);
+        assert!(fade > 0.0);
+        // seamless switch at 6 px
+        let z = MIN_MINOR_PX_2D / 15.0;
+        let (m_above, _, f_above) = canvas_grid_spacing(z + 1e-9);
+        let (m_below, _, f_below) = canvas_grid_spacing(z - 1e-9);
+        close(m_above, 15.0, 1e-12);
+        close(m_below, 150.0, 1e-9);
+        assert!(f_above < 1e-6);
+        close(f_below, 1.0, 1e-9);
+        let _ = canvas_grid_spacing(0.0);
+        let _ = canvas_grid_spacing(f64::NAN);
+    }
+
+    #[test]
     fn the_minor_lines_fade_in_continuously_across_a_decade_switch() {
         // just above the switch the minor lines are invisible; just below it
         // the previous major lines (10 × the threshold apart) are full minors

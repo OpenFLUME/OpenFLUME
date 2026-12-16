@@ -5,11 +5,11 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKi
 use super::glyphs::{draw_branch, draw_conductor, draw_node};
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
-use crate::state::canvas_geometry::{CANVAS_GRID_SIZE, edge_glyph_scale};
+use crate::state::canvas_geometry::edge_glyph_scale;
 use crate::state::canvas_readouts::Readouts;
 use crate::state::channels::ChannelEntity;
 use crate::state::color_data::{ColorData, color_for_value};
-use crate::state::ground_grid::{GridLineKind, GridPiece};
+use crate::state::ground_grid::{GridLineKind, GridPiece, canvas_grid_spacing};
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::zoom_tiers::{ZoomTier, shows_node_name, zoom_tier};
 use crate::ui::theme;
@@ -148,39 +148,50 @@ const PORT_CLEARANCE: f32 = 15.0;
 /// Horizontal breathing room between two labels (screen px).
 const LABEL_GAP: f32 = 4.0;
 
-/// The canvas background, and the 2D grid on it when `show` is set.
-pub fn draw_grid(painter: &Painter, rect: Rect, view: View, show: bool) {
+/// The canvas background, and the 2D grid on it when `show` is set.  The
+/// levels come from [`canvas_grid_spacing`] (powers of ten of the snapping
+/// grid, the minor lines cross-fading); only lines inside `rect` are drawn,
+/// straight into the painter.  Returns how many lines were drawn.
+pub fn draw_grid(painter: &Painter, rect: Rect, view: View, show: bool) -> usize {
     painter.rect_filled(rect, 0.0, theme::BG_0);
-    if !show {
-        return;
+    if !show || !(view.zoom.is_finite() && view.zoom > 0.0) {
+        return 0;
     }
-    let step = CANVAS_GRID_SIZE as f32 * view.zoom;
-    if step < 6.0 {
-        return;
-    }
-    let major = step * 5.0;
-    let draw = |step: f32, color: Color32| {
-        let start_x = rect.min.x + view.pan.x.rem_euclid(step);
-        let start_y = rect.min.y + view.pan.y.rem_euclid(step);
-        let mut x = start_x;
-        while x < rect.max.x {
-            painter.line_segment(
-                [Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)],
-                theme::stroke(1.0, color),
-            );
-            x += step;
+    let (minor, major, fade) = canvas_grid_spacing(f64::from(view.zoom));
+    let zoom = f64::from(view.zoom);
+    let mut drawn = 0;
+    // The world interval visible along one axis, as whole multiples of `step`.
+    let range = |lo_px: f32, hi_px: f32, pan: f32, step: f64| {
+        let w0 = f64::from(lo_px - pan) / zoom;
+        let w1 = f64::from(hi_px - pan) / zoom;
+        ((w0 / step).ceil() as i64, (w1 / step).floor() as i64)
+    };
+    let mut draw = |step: f64, color: Color32, skip_majors: bool| {
+        let stroke = theme::stroke(1.0, color);
+        let (x0, x1) = range(0.0, rect.width(), view.pan.x, step);
+        for i in x0..=x1 {
+            if skip_majors && i % 10 == 0 {
+                continue;
+            }
+            let x = rect.min.x + view.pan.x + (i as f64 * step * zoom) as f32;
+            painter.line_segment([Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)], stroke);
+            drawn += 1;
         }
-        let mut y = start_y;
-        while y < rect.max.y {
-            painter.line_segment(
-                [Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)],
-                theme::stroke(1.0, color),
-            );
-            y += step;
+        let (y0, y1) = range(0.0, rect.height(), view.pan.y, step);
+        for i in y0..=y1 {
+            if skip_majors && i % 10 == 0 {
+                continue;
+            }
+            let y = rect.min.y + view.pan.y + (i as f64 * step * zoom) as f32;
+            painter.line_segment([Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)], stroke);
+            drawn += 1;
         }
     };
-    draw(step, theme::GRID_MINOR);
-    draw(major, theme::GRID_MAJOR);
+    if fade > 0.004 {
+        draw(minor, theme::GRID_MINOR.gamma_multiply(fade as f32), true);
+    }
+    draw(major, theme::GRID_MAJOR, false);
+    drawn
 }
 
 /// The 3D view's ground grid (see [`crate::state::ground_grid`]): `pieces`

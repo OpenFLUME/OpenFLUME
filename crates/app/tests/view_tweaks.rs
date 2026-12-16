@@ -85,6 +85,29 @@ fn the_grid_toggle_hides_and_shows_the_grid_and_persists() {
 }
 
 #[test]
+fn the_2d_grid_draws_at_every_zoom_when_on_and_never_when_off() {
+    let mut h = ready("tank-blowdown");
+    for zoom in [0.2_f32, 1.0, 4.0] {
+        h.state_mut().canvas_for_tests().view_for(None).zoom = zoom;
+        h.run_steps(2);
+        let n = h.state_mut().canvas_for_tests().grid_lines_2d();
+        assert!(n >= 4, "zoom {zoom}: {n} lines");
+        // only the visible lines: bounded by the canvas size, not the world
+        assert!(n < 1000, "zoom {zoom}: {n} lines");
+    }
+    h.state_mut().store.set_show_grid(false);
+    for zoom in [0.2_f32, 1.0, 4.0] {
+        h.state_mut().canvas_for_tests().view_for(None).zoom = zoom;
+        h.run_steps(2);
+        assert_eq!(
+            h.state_mut().canvas_for_tests().grid_lines_2d(),
+            0,
+            "off at {zoom}"
+        );
+    }
+}
+
+#[test]
 fn g_does_not_toggle_the_grid_while_typing() {
     let mut h = ready("tank-blowdown");
     h.key_press_modifiers(Modifiers::COMMAND, Key::K);

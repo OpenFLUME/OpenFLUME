@@ -124,6 +124,8 @@ pub struct CanvasState {
     labels: LabelScratch,
     /// The 3D ground grid drawn last frame (a buffer reused every frame).
     ground: Vec<GridPiece>,
+    /// How many 2D grid lines were drawn last frame.
+    grid_lines_2d: usize,
 }
 
 impl Default for CanvasState {
@@ -149,6 +151,7 @@ impl Default for CanvasState {
             last_focus_nonce: 0,
             labels: LabelScratch::default(),
             ground: Vec::new(),
+            grid_lines_2d: 0,
         }
     }
 }
@@ -168,6 +171,12 @@ impl CanvasState {
     /// with the grid off).
     pub fn ground_grid_pieces(&self) -> &[GridPiece] {
         &self.ground
+    }
+
+    /// How many 2D grid lines were drawn last frame (0 in 3D or with the
+    /// grid off).
+    pub fn grid_lines_2d(&self) -> usize {
+        self.grid_lines_2d
     }
 
     pub fn drawn_labels(&self) -> &[PlacedLabel] {
@@ -865,7 +874,7 @@ pub fn show(
     }
     // ── painting ────────────────────────────────────────────────────────
     let show_grid = store.prefs.show_grid;
-    draw_grid(&painter, rect, view, show_grid && projected.is_none());
+    st.grid_lines_2d = draw_grid(&painter, rect, view, show_grid && projected.is_none());
     match &projected {
         Some(p) if show_grid => {
             ground_grid(
