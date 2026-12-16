@@ -3,11 +3,12 @@
 //! compiles the referenced entries for real.  The entry `format` is a closed
 //! enum here.
 
+use super::issue::{IssueField, IssueList, ValidationIssue};
 use crate::schema::{ComponentSourceFormat, ResolvedNetworkConfig};
 use crate::usercode::sandbox::check_user_code_syntax;
 
-pub fn validate_component_library(config: &ResolvedNetworkConfig) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+pub fn validate_component_library(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = Vec::new();
     let Some(library) = &config.component_library else {
         return errors;
     };
@@ -16,9 +17,10 @@ pub fn validate_component_library(config: &ResolvedNetworkConfig) -> Vec<String>
             .format
             .unwrap_or(ComponentSourceFormat::DefineComponent);
         if let Some(syntax_err) = check_user_code_syntax(&entry.code, format) {
-            errors.push(format!(
-                "Component library \"{name}\" code does not compile: {syntax_err}"
-            ));
+            errors.push_field(
+                IssueField::ComponentLibrary,
+                format!("Component library \"{name}\" code does not compile: {syntax_err}"),
+            );
         }
     }
     errors

@@ -40,6 +40,11 @@ impl FluidModelKind {
         }
     }
 
+    /// The model kind with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<FluidModelKind> {
+        FLUID_MODELS.into_iter().find(|k| k.as_str() == name)
+    }
+
     /// Whether the model this kind builds carries specific enthalpy as its
     /// energy unknown (`FluidCapabilities::enthalpy_state`).  The solver's
     /// global "real-fluid" numerics strategy (P–h unknowns, trust region,

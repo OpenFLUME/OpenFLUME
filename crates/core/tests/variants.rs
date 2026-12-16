@@ -17,7 +17,8 @@ use openflume_core::schema::{
     NetworkConfig, Note, Param, SolidKind, SolveMode, SpeciesConfig, VariantSpec,
 };
 use openflume_core::variants::{
-    apply_variant, count_variant_changes, describe_variant_changes, diff_variant, resolve_variant,
+    VariantError, apply_variant, count_variant_changes, describe_variant_changes, diff_variant,
+    diff_variant_checked, resolve_variant,
 };
 use serde_json::json;
 
@@ -184,12 +185,26 @@ mod resolve_variant_tests {
     }
 
     #[test]
+    fn the_checked_diff_agrees_with_the_plain_one() {
+        let mut next = base();
+        next.nodes[0].temperature = Some(Param::Value(350.0));
+        assert_eq!(
+            diff_variant_checked(&base(), &next).unwrap(),
+            diff_variant(&base(), &next)
+        );
+        assert_eq!(diff_variant_checked(&base(), &base()).unwrap(), None);
+    }
+
+    #[test]
     fn reports_a_patch_that_resolves_to_an_invalid_network() {
         // A typed config cannot hold a string temperature; the TypeScript
         // version could not detect this at all.
         let s = spec(json!({ "nodes": { "in": { "temperature": "hot" } } }));
         let err = apply_variant(&base(), Some(&s)).unwrap_err();
-        assert_eq!(err.0.path, "nodes[0].temperature");
+        let VariantError::InvalidNetwork(decode) = err else {
+            panic!("expected InvalidNetwork, got {err:?}");
+        };
+        assert_eq!(decode.path, "nodes[0].temperature");
     }
 }
 

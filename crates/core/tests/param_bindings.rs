@@ -9,8 +9,9 @@
 use openflume_core::config::{ConfigDecodeError, decode_network_config};
 use openflume_core::math::DetMath;
 use openflume_core::param_bindings::{
-    evaluate_static_expression, is_parameter_expression, preview_network_parameters,
+    BindingError, evaluate_static_expression, is_parameter_expression, preview_network_parameters,
     resolve_network_parameters, resolve_network_parameters_or_err,
+    resolve_network_parameters_typed,
 };
 use openflume_core::schema::{
     BranchComponent, ConductionK, ConductorType, NetworkConfig, OptParamExt, Param,
@@ -461,6 +462,47 @@ mod errors {
         assert_eq!(
             first_error(&json),
             "Parameter binding cycle: branch 'seg1'.length → branch 'seg1'.length"
+        );
+    }
+
+    #[test]
+    fn typed_errors_carry_their_cause_and_render_the_same_text() {
+        let mut json = steady_base_json();
+        bind_component(&mut json, "seg1", "length", "pipe('seg1').length + 1");
+        let typed = resolve_network_parameters_typed(&cfg(&json)).unwrap_err();
+        assert_eq!(
+            typed,
+            vec![BindingError::Cycle {
+                chain: vec!["branch 'seg1'.length".into(), "branch 'seg1'.length".into()]
+            }]
+        );
+        let strings = resolve_network_parameters(&cfg(&json)).unwrap_err();
+        assert_eq!(strings, vec![typed[0].to_string()]);
+
+        let mut json = steady_base_json();
+        bind_component(&mut json, "seg1", "length", "pipe('ghost').volume");
+        let typed = resolve_network_parameters_typed(&cfg(&json)).unwrap_err();
+        assert_eq!(
+            typed,
+            vec![BindingError::UnknownReference {
+                path: "branch 'seg1'.length".into(),
+                accessor: "pipe",
+                id: "ghost".into(),
+                what: "branch",
+            }]
+        );
+
+        let mut json = steady_base_json();
+        bind_component(&mut json, "seg1", "length", "1 / 0");
+        let typed = resolve_network_parameters_typed(&cfg(&json)).unwrap_err();
+        assert!(
+            matches!(typed[0], BindingError::NonFinite { .. }),
+            "{typed:?}"
+        );
+        assert!(
+            typed[0]
+                .to_string()
+                .ends_with("which is not a finite number")
         );
     }
 

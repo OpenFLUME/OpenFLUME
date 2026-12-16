@@ -131,28 +131,8 @@ impl IncompCoolant {
 
     /// From an `incompCoolant` spec's `params` (`fluidName`, `concentration`).
     pub fn from_params(params: Option<&IndexMap<String, FluidParamValue>>) -> FluidResult<Self> {
-        let get = |k: &str| params.and_then(|p| p.get(k));
-        let name = match get(INCOMP_NAME_PARAM) {
-            Some(FluidParamValue::Text(s)) => s.as_str(),
-            _ => {
-                return Err(FluidError::Incomp(IncompError::InvalidName {
-                    name: String::new(),
-                    reason: "incompCoolant requires params.fluidName".to_owned(),
-                }));
-            }
-        };
-        let x = match get(INCOMP_CONCENTRATION_PARAM) {
-            None => None,
-            Some(FluidParamValue::Number(x)) => Some(*x),
-            Some(FluidParamValue::Text(_)) => {
-                return Err(FluidError::Incomp(IncompError::InvalidName {
-                    name: name.to_owned(),
-                    reason: "params.concentration must be a number (a fraction, 0.4 for 40 %)"
-                        .to_owned(),
-                }));
-            }
-        };
-        Self::new(name, x)
+        let (name, concentration) = super::IncompParams::read(params).require()?;
+        Self::new(name, concentration)
     }
 
     /// The wrapped library fluid (limits, freezing curve, catalogue entry).

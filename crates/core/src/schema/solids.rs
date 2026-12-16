@@ -185,6 +185,24 @@ pub enum SolidKind {
     Ambient,
 }
 
+impl SolidKind {
+    /// Every solid-node kind, in schema order.
+    pub const ALL: [SolidKind; 2] = [SolidKind::Solid, SolidKind::Ambient];
+
+    /// The persisted `type` string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SolidKind::Solid => "solid",
+            SolidKind::Ambient => "ambient",
+        }
+    }
+
+    /// The kind with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<SolidKind> {
+        SolidKind::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SolidNode {
@@ -346,14 +364,62 @@ pub enum ConductorType {
     },
 }
 
+/// The `kind` tag of a [`ConductorType`], without its fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConductorKind {
+    Conduction,
+    Convection,
+    Radiation,
+}
+
+impl ConductorKind {
+    /// Every conductor kind, in schema order.
+    pub const ALL: [ConductorKind; 3] = [
+        ConductorKind::Conduction,
+        ConductorKind::Convection,
+        ConductorKind::Radiation,
+    ];
+
+    /// The persisted `kind` string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConductorKind::Conduction => "conduction",
+            ConductorKind::Convection => "convection",
+            ConductorKind::Radiation => "radiation",
+        }
+    }
+
+    /// The kind with persisted name `name`; `None` for an unknown kind.
+    pub fn from_name(name: &str) -> Option<ConductorKind> {
+        ConductorKind::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+
+    /// The conductor's formula-bindable (`{ expr }`) scalar fields, by
+    /// persisted name.  Conduction's `k` is not listed: it is a
+    /// `SolidPropertySpec` or a constant formula and is handled separately.
+    pub fn bindable_fields(self) -> &'static [&'static str] {
+        match self {
+            ConductorKind::Conduction => &["area", "length"],
+            ConductorKind::Convection => &["h", "area"],
+            ConductorKind::Radiation => &["emissivity", "area", "viewFactor"],
+        }
+    }
+}
+
 impl ConductorType {
+    /// The conductor's kind (its `kind` tag).
+    pub fn conductor_kind(&self) -> ConductorKind {
+        match self {
+            ConductorType::Conduction { .. } => ConductorKind::Conduction,
+            ConductorType::Convection { .. } => ConductorKind::Convection,
+            ConductorType::Radiation { .. } => ConductorKind::Radiation,
+        }
+    }
+
     /// The persisted `kind` string.
     pub fn kind(&self) -> &'static str {
-        match self {
-            ConductorType::Conduction { .. } => "conduction",
-            ConductorType::Convection { .. } => "convection",
-            ConductorType::Radiation { .. } => "radiation",
-        }
+        self.conductor_kind().as_str()
     }
 }
 

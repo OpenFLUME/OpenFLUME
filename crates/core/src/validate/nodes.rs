@@ -5,26 +5,30 @@
 
 use std::collections::HashSet;
 
+use super::issue::{EntityKind, IssueList, ValidationIssue};
 use super::times_non_decreasing;
 use crate::fluid_assignment::resolve_fluid_spec;
 use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, NodeKind, ResolvedNetworkConfig, SolveMode};
 
 pub struct NodeValidation {
-    pub errors: Vec<String>,
+    pub errors: Vec<ValidationIssue>,
     pub node_ids: HashSet<String>,
     pub boundary_ids: HashSet<String>,
     pub group_ids: HashSet<String>,
 }
 
 pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
-    let mut errors: Vec<String> = Vec::new();
+    let mut errors: Vec<ValidationIssue> = Vec::new();
     let mut node_ids: HashSet<String> = HashSet::new();
     let mut boundary_ids: HashSet<String> = HashSet::new();
     let mut group_ids: HashSet<String> = HashSet::new();
     for g in config.groups.iter().flatten() {
         if group_ids.contains(&g.id) {
-            errors.push(format!("Duplicate group id: {}", g.id));
+            errors.push(ValidationIssue::DuplicateId {
+                entity: EntityKind::Group,
+                id: g.id.clone(),
+            });
         }
         group_ids.insert(g.id.clone());
     }
@@ -34,34 +38,40 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
     let mut note_ids: HashSet<&str> = HashSet::new();
     for note in config.notes.iter().flatten() {
         if !note_ids.insert(&note.id) {
-            errors.push(format!("Duplicate note id: {}", note.id));
+            errors.push(ValidationIssue::DuplicateId {
+                entity: EntityKind::Note,
+                id: note.id.clone(),
+            });
         }
         if let Some(group) = &note.group
             && !group_ids.contains(group)
         {
-            errors.push(format!(
-                "Note {} references unknown group: {group}",
-                note.id
-            ));
+            errors.push(ValidationIssue::NoteUnknownGroup {
+                note: note.id.clone(),
+                group: group.clone(),
+            });
         }
     }
     let mode = config.settings.mode;
     for node in &config.nodes {
         if node_ids.contains(&node.id) {
-            errors.push(format!("Duplicate node id: {}", node.id));
+            errors.push(ValidationIssue::DuplicateId {
+                entity: EntityKind::Node,
+                id: node.id.clone(),
+            });
         }
         node_ids.insert(node.id.clone());
         if let Some(group) = &node.group
             && !group_ids.contains(group)
         {
-            errors.push(format!(
-                "Node {} references unknown group: {group}",
-                node.id
-            ));
+            errors.push(ValidationIssue::NodeUnknownGroup {
+                node: node.id.clone(),
+                group: group.clone(),
+            });
         }
         if let Some(fluid) = &node.fluid {
             if fluid.is_empty() {
-                errors.push(format!(
+                errors.push_other(format!(
                     "Node {}: fluid must be a non-empty name from the fluids map",
                     node.id
                 ));
@@ -70,7 +80,7 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                 .as_ref()
                 .is_some_and(|f| f.contains_key(fluid))
             {
-                errors.push(format!(
+                errors.push_other(format!(
                     "Node {} references unknown fluid \"{fluid}\"",
                     node.id
                 ));
@@ -84,22 +94,22 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
             NodeKind::Boundary => {
                 boundary_ids.insert(node.id.clone());
                 if !pressure_set {
-                    errors.push(format!("Boundary node {} missing pressure", node.id));
+                    errors.push_other(format!("Boundary node {} missing pressure", node.id));
                 }
                 if !temperature_set && !quality_set {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Boundary node {} missing temperature or quality",
                         node.id
                     ));
                 }
                 if temperature_set && quality_set {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Boundary node {}: temperature and quality are mutually exclusive",
                         node.id
                     ));
                 }
                 if quality_set && node_fluid_model != FluidModelKind::RealFluid {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Boundary node {}: quality is only supported for realFluid",
                         node.id
                     ));
@@ -108,7 +118,7 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                     && s.len() > 1
                     && !times_non_decreasing(s)
                 {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Boundary node {} pressureSchedule times must be non-decreasing",
                         node.id
                     ));
@@ -117,7 +127,7 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                     && s.len() > 1
                     && !times_non_decreasing(s)
                 {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Boundary node {} temperatureSchedule times must be non-decreasing",
                         node.id
                     ));
@@ -125,7 +135,7 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                 if let Some(v) = node.fluid_front_inlet
                     && !(v.is_finite() && (0.0..=1.0).contains(&v))
                 {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Boundary node {} fluidFrontInlet must be in [0,1] (got {})",
                         node.id,
                         js_number_to_string(v)
@@ -134,38 +144,38 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
             }
             NodeKind::Internal => {
                 if quality_set && node_fluid_model != FluidModelKind::RealFluid {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Internal node {}: quality is only supported for realFluid",
                         node.id
                     ));
                 }
                 if temperature_set && quality_set {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Internal node {}: temperature and quality are mutually exclusive",
                         node.id
                     ));
                 }
                 if node.fluid_front_inlet.is_some() {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Internal node {}: fluidFrontInlet is only meaningful on boundary nodes (internal nodes carry the transported state)",
                         node.id
                     ));
                 }
                 if mode == SolveMode::Transient {
                     if node.volume.as_ref().is_none_or(|v| v.resolved() <= 0.0) {
-                        errors.push(format!(
+                        errors.push_other(format!(
                             "Internal node {} must have positive volume in transient mode",
                             node.id
                         ));
                     }
                     if !pressure_set {
-                        errors.push(format!(
+                        errors.push_other(format!(
                             "Internal node {} must have initial pressure in transient mode",
                             node.id
                         ));
                     }
                     if !temperature_set && !quality_set {
-                        errors.push(format!(
+                        errors.push_other(format!(
                             "Internal node {} must have initial temperature or quality in transient mode",
                             node.id
                         ));
@@ -173,7 +183,7 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                 }
                 if let Some(cushion) = &node.gas_cushion {
                     if mode == SolveMode::Steady {
-                        errors.push(format!(
+                        errors.push_other(format!(
                             "Node {}: gasCushion is only supported in transient mode",
                             node.id
                         ));
@@ -181,14 +191,14 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                     if node_fluid_model != FluidModelKind::Incompressible
                         && node_fluid_model != FluidModelKind::ExpandableLiquid
                     {
-                        errors.push(format!(
+                        errors.push_other(format!(
                             "Node {}: gasCushion requires incompressible or expandableLiquid fluid model",
                             node.id
                         ));
                     }
                     let gas_volume = cushion.initial_gas_volume.resolved();
                     if gas_volume <= 0.0 {
-                        errors.push(format!(
+                        errors.push_other(format!(
                             "Node {}: gasCushion initialGasVolume must be positive",
                             node.id
                         ));
@@ -196,7 +206,7 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                     if let Some(volume) = &node.volume
                         && gas_volume >= volume.resolved()
                     {
-                        errors.push(format!(
+                        errors.push_other(format!(
                             "Node {}: gasCushion initialGasVolume must be less than node volume",
                             node.id
                         ));

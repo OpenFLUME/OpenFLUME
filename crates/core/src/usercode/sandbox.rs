@@ -214,6 +214,7 @@ impl UserCodePhase {
 
 /// What stopped a user script.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum UserCodeErrorKind {
     /// The script itself failed (syntax, runtime error, bad result, Rhai
     /// limits).
@@ -703,16 +704,25 @@ fn heat_map(a: &UserHeatArgs<'_>) -> Map {
     m
 }
 
+/// Why a script result is not a finite number; `Display` is how the result
+/// is shown inside the error message ("... non-finite value (NaN) ...").
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+enum ScriptResultError {
+    #[error("{}", js_number_to_string(*.0))]
+    NonFinite(f64),
+    #[error("undefined")]
+    Undefined,
+    #[error("a {0}")]
+    WrongType(String),
+}
+
 /// Interpret a script result as a finite number (`int` results are accepted).
-fn finite_result(r: &Dynamic) -> Result<f64, String> {
+fn finite_result(r: &Dynamic) -> Result<f64, ScriptResultError> {
     match float_or_int(r) {
         Some(v) if v.is_finite() => Ok(v),
-        Some(v) => Err(js_number_to_string(v)),
-        None => Err(if r.is_unit() {
-            "undefined".to_string()
-        } else {
-            format!("a {}", r.type_name())
-        }),
+        Some(v) => Err(ScriptResultError::NonFinite(v)),
+        None if r.is_unit() => Err(ScriptResultError::Undefined),
+        None => Err(ScriptResultError::WrongType(r.type_name().to_string())),
     }
 }
 

@@ -59,6 +59,7 @@ pub mod analytic;
 pub mod catalogue;
 mod catalogue_data;
 pub mod clamp;
+pub mod config;
 pub mod incompressible;
 pub mod mixture;
 pub mod real_fluid;
@@ -71,6 +72,10 @@ pub use catalogue::{
     is_curated_real_fluid,
 };
 pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
+pub use config::{
+    EXTERNAL_TRANSPORT, ExpandableLiquidConfig, FluidConfig, FluidParams, IdealGasConfig,
+    IncompConcentration, IncompParams, IncompressibleConfig, RealFluidParams,
+};
 pub use incompressible::{INCOMP_FLUID_CAPABILITIES, IncompCoolant};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
 pub use real_fluid::{
@@ -81,6 +86,7 @@ pub use real_fluid::{
 /// Failure of a fluid-property evaluation.  The TypeScript code throws; the
 /// callers implement their fallback chains on `Err`.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum FluidError {
     /// The model does not define this quantity (an analytic model asked for a
     /// saturation curve, a model without a sound-speed asked for `a(P,T)`…).
@@ -832,10 +838,6 @@ pub fn clamp_to_valid_pt(fluid: &dyn FluidModel, p: f64, t: f64) -> (f64, f64) {
     fluid.clamp_to_valid_pt(p, t)
 }
 
-fn number_param(params: Option<&IndexMap<String, FluidParamValue>>, key: &str) -> Option<f64> {
-    params?.get(key)?.as_number()
-}
-
 /// Construct the fluid model for a schema `fluid.model` (`createFluidModel`).
 ///
 /// Missing numeric parameters take the TypeScript defaults.  `realFluid`
@@ -847,66 +849,10 @@ pub fn create_fluid_model(
     preset: Option<FluidPreset>,
     params: Option<&IndexMap<String, FluidParamValue>>,
 ) -> FluidResult<Arc<dyn FluidModel>> {
-    let num = |key: &str, default: f64| number_param(params, key).unwrap_or(default);
-    match model {
-        FluidModelKind::Incompressible => {
-            if preset == Some(FluidPreset::Water) {
-                return Ok(Arc::new(IncompressibleLiquid::water()));
-            }
-            Ok(Arc::new(IncompressibleLiquid::new(
-                num("rho", 1000.0),
-                num("mu", 1e-3),
-                num("cp", 4182.0),
-            )))
-        }
-        FluidModelKind::ExpandableLiquid => {
-            if preset == Some(FluidPreset::WaterExpandable) {
-                return Ok(Arc::new(ExpandableLiquid::water_expandable()));
-            }
-            Ok(Arc::new(ExpandableLiquid::new(
-                num("rho0", 998.0),
-                num("beta", 2.07e-4),
-                num("T0", 293.0),
-                num("mu", 1e-3),
-                num("cp", 4182.0),
-            )))
-        }
-        FluidModelKind::RealFluid => {
-            let name = match params.and_then(|p| p.get("fluidName")) {
-                Some(FluidParamValue::Text(s)) => s.clone(),
-                Some(FluidParamValue::Number(n)) => crate::js_compat::js_number_to_string(*n),
-                None => String::new(),
-            };
-            create_real_fluid(&name, PropertyBackend::from_params(params)?)
-        }
-        FluidModelKind::IncompCoolant => Ok(Arc::new(IncompCoolant::from_params(params)?)),
-        FluidModelKind::IdealGas => {
-            if preset == Some(FluidPreset::Air) {
-                return Ok(Arc::new(IdealGas::air()));
-            }
-            Ok(Arc::new(IdealGas::new(
-                num("R", 287.0),
-                num("gamma", 1.4),
-                num("mu", 1.8e-5),
-                num("cp", 1005.0),
-            )))
-        }
-    }
+    FluidConfig::from_parts(model, preset, params)?.build()
 }
 
 /// [`create_fluid_model`] from a persisted [`FluidSpec`].
 pub fn create_fluid_model_from_spec(spec: &FluidSpec) -> FluidResult<Arc<dyn FluidModel>> {
     create_fluid_model(spec.model, spec.preset, spec.params.as_ref())
-}
-
-/// The single dispatch point from a real-fluid spec to its backend adapter.
-/// A new backend adds its arm here (see `docs/dev/fluid-model-api.md` §4).
-fn create_real_fluid(name: &str, backend: PropertyBackend) -> FluidResult<Arc<dyn FluidModel>> {
-    match backend {
-        PropertyBackend::Heos => Ok(Arc::new(RealFluid::new(name)?)),
-        PropertyBackend::Tabular => Ok(Arc::new(TabularRealFluid::new(name)?)),
-        PropertyBackend::Analytic | PropertyBackend::Incomp => {
-            Err(unknown_backend(json_quote(backend.as_str())))
-        }
-    }
 }

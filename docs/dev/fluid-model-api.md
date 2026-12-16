@@ -1,7 +1,11 @@
 # Fluid-model API (`openflume_core::fluids::FluidModel`)
 
 Design record for the state-based fluid API that replaced the 40-method
-`FluidModel` + `RealFluidApi` pair and its `as_real()` downcasts. Results are
+`FluidModel` + `RealFluidApi` pair and its `as_real()` downcasts. `as_real()`
+and `RealFluidApi` no longer exist: section 1 inventories the OLD methods, and
+the current design is the trait of section 2 (every query a method on
+`FluidModel`, gated by its `FluidCapabilities` flags) and the single `as_any()`
+downcast of section 5. Results are
 bit-identical to the previous API: every old entry point maps onto one new call
 that does the same EOS work in the same order, and the `(P, h)` / saturation /
 surface-tension caches in `real_fluid/cache.rs` are untouched.

@@ -29,11 +29,12 @@ use openflume_core::config::decode_network_config;
 use openflume_core::schema::BranchComponent;
 use openflume_core::schema::{NetworkConfig, Param, PhysicalPosition, VariantSpec};
 use openflume_core::text::{
-    LineMap, ParseOptions, ParseResult, SerializeOptions, parse_text, parse_text_with_options,
-    parse_text_with_validator, serialize_text, serialize_text_with_line_map,
-    serialize_text_with_options,
+    LineMap, ParseOptions, ParseResult, SerializeOptions, parse_text,
+    parse_text_with_issue_validator, parse_text_with_options, parse_text_with_validator,
+    serialize_text, serialize_text_with_line_map, serialize_text_with_options,
 };
-use openflume_core::validate::references::validate_references;
+use openflume_core::validate::references::validate_references_issues;
+use openflume_core::validate::{EntityKind, IssueField, ValidationIssue};
 use serde_json::{Value, json};
 
 use fixtures::fixtures;
@@ -86,7 +87,7 @@ fn minimal_text(body: &[&str]) -> String {
 
 /// Parse with the referential-integrity subset of the semantic validator.
 fn parse_refs(text: &str) -> ParseResult {
-    parse_text_with_validator(text, &validate_references)
+    parse_text_with_issue_validator(text, &validate_references_issues)
 }
 
 fn expect_error(result: &ParseResult, pattern: &str) {
@@ -599,12 +600,15 @@ mod error_cases {
     fn attributes_validator_messages_to_entity_and_field_lines() {
         let logic = "logic: [{\"id\":\"r\",\"when\":\"1\"}]";
         let text = minimal_text(&[logic]);
-        let result = parse_text_with_validator(&text, &|_| {
+        let result = parse_text_with_issue_validator(&text, &|_| {
             vec![
-                "Whole-document problem".into(),
-                "Logic rule r has a problem".into(),
-                "Node a references unknown group: g".into(),
-                "settings.dt must be positive".into(),
+                ValidationIssue::other("Whole-document problem"),
+                ValidationIssue::in_field(IssueField::Logic, "Logic rule r has a problem"),
+                ValidationIssue::NodeUnknownGroup {
+                    node: "a".into(),
+                    group: "g".into(),
+                },
+                ValidationIssue::in_field(IssueField::Settings, "settings.dt must be positive"),
             ]
         });
         let line_for = |msg: &str| {
@@ -631,6 +635,84 @@ mod error_cases {
                 "settings: {\"mode\":\"steady\",\"tolerance\":1e-9,\"maxIterations\":100}"
             ))
         );
+    }
+
+    /// Every kind of attribution the text parser performs, driven through
+    /// the real validator: if a validation message and the issue's subject or
+    /// field drift apart, the message lands on the wrong line (or none).
+    #[test]
+    fn real_validator_issues_land_on_the_line_of_the_entity_or_field_they_name() {
+        let node_line = "node \"c\" internal @ (50, 0, 0) data: {\"group\":\"ghostGroup\"}";
+        let solid_line =
+            "solid \"s\" solid @ (50, 50) data: {\"group\":\"ghostGroup\",\"temperature\":300}";
+        let user_line = "branch \"u\": \"a\" -> \"b\" userComponent data: {\"component\":\"nope\"}";
+        let logic_line = "logic: [{\"id\":\"r\",\"when\":\"\"}]";
+        let controllers_line = "controllers: [{\"type\":\"register\",\"id\":\"k\",\"register\":\"r\",\"output\":{\"kind\":\"valvePosition\",\"id\":\"p1\"}}]";
+        let fluids_line = "fluids: {\"x\":{\"model\":\"realFluid\"}}";
+        let species_line = "species: {\"names\":[\"A\"],\"molecularWeights\":[0.03]}";
+        let library_line = "componentLibrary: {\"bad\":{\"code\":\"defineComponent(\"}}";
+        let cases: [(&str, &str); 8] = [
+            (node_line, "Node c references unknown group: ghostGroup"),
+            (
+                solid_line,
+                "Solid node s references unknown group: ghostGroup",
+            ),
+            (
+                user_line,
+                "User component u references unknown componentLibrary entry: nope",
+            ),
+            (
+                logic_line,
+                "Logic rule r when must be a non-empty expression string",
+            ),
+            (
+                controllers_line,
+                "Controllers require settings.mode \"transient\"",
+            ),
+            (fluids_line, "Named fluid \"x\" requires params.fluidName"),
+            (
+                species_line,
+                "Species transport is only supported for idealGas fluid model",
+            ),
+            (
+                library_line,
+                "Component library \"bad\" code does not compile",
+            ),
+        ];
+        for (record, fragment) in cases {
+            let text = minimal_text(&[record]);
+            let result = parse_text(&text);
+            let issue = result
+                .errors
+                .iter()
+                .find(|e| e.message.contains(fragment))
+                .unwrap_or_else(|| {
+                    panic!("no error containing {fragment:?}: {:#?}", result.errors)
+                });
+            assert_eq!(issue.line, Some(line_of(&text, record)), "{fragment}");
+        }
+    }
+
+    #[test]
+    fn typed_issues_and_message_text_agree_on_attribution() {
+        let branch = ValidationIssue::BranchMissingNode {
+            branch: "p1".into(),
+            node: "ghost".into(),
+        };
+        assert_eq!(
+            branch.to_string(),
+            "Branch p1 references missing node: ghost"
+        );
+        assert_eq!(branch.subject(), Some((EntityKind::Branch, "p1")));
+        let controllers = ValidationIssue::ControllersNeedTransient;
+        assert_eq!(controllers.field(), Some(IssueField::Controllers));
+        assert_eq!(controllers.subject(), None);
+        let duplicate = ValidationIssue::DuplicateId {
+            entity: EntityKind::Group,
+            id: "g".into(),
+        };
+        assert_eq!(duplicate.to_string(), "Duplicate group id: g");
+        assert_eq!((duplicate.subject(), duplicate.field()), (None, None));
     }
 
     #[test]

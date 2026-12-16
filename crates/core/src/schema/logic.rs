@@ -160,6 +160,17 @@ pub enum ControllerOutputTarget {
 }
 
 impl ControllerOutputTarget {
+    /// The persisted `kind` tag.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            ControllerOutputTarget::ValvePosition { .. } => "valvePosition",
+            ControllerOutputTarget::FlowRate { .. } => "flowRate",
+            ControllerOutputTarget::BoundaryPressure { .. } => "boundaryPressure",
+            ControllerOutputTarget::BoundaryTemperature { .. } => "boundaryTemperature",
+            ControllerOutputTarget::HeatInput { .. } => "heatInput",
+        }
+    }
+
     /// Id of the branch or node the controller actuates.
     pub fn id(&self) -> &str {
         match self {

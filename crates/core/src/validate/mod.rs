@@ -24,11 +24,14 @@
 //! | [`external_transport`]| consumers of fluids declared `params.transport = "external"` |
 //! | [`expressions`]       | shared parse-only `check_expression` helper               |
 //!
-//! Every validator returns `Vec<String>` (empty = no errors from that
-//! section); this file only threads the id sets between them and
-//! concatenates.  The strings are user-facing and the UI attributes issues
-//! to elements and lines through them: wording, ordering and paths match the
-//! TypeScript implementation exactly.
+//! Every validator returns typed [`ValidationIssue`]s (empty = no errors from
+//! that section); this file only threads the id sets between them and
+//! concatenates.  [`validate_network`] and [`validate_resolved_network`]
+//! render them as strings, which are user-facing: wording, ordering and paths
+//! match the TypeScript implementation exactly.  The typed forms
+//! ([`validate_network_issues`]) also say which entity or document field an
+//! issue concerns, which is how the `.fn` text parser puts a message on the
+//! right line.
 //!
 //! # Rust-side differences
 //!
@@ -54,6 +57,7 @@ pub mod expressions;
 pub mod external_transport;
 pub mod fluid_spec;
 pub mod incomp;
+pub mod issue;
 pub mod junctions;
 pub mod logic;
 pub mod nodes;
@@ -65,9 +69,11 @@ pub mod transient_settings;
 use std::collections::HashSet;
 
 use crate::closure_params::validate_closure_params;
-use crate::param_bindings::resolve_network_parameters;
+use crate::param_bindings::resolve_network_parameters_typed;
 use crate::schema::{NetworkConfig, ResolvedNetworkConfig};
 use crate::topology::create_topology_model;
+
+pub use issue::{EntityKind, IssueField, ValidationIssue};
 
 /// Semantically validate a decoded network configuration: "can the solver
 /// run this?".  Returns one message per problem; empty means runnable.
@@ -90,20 +96,38 @@ use crate::topology::create_topology_model;
 /// otherwise all checks below run against the resolved numeric clone — so
 /// range/reference errors always describe the numbers the solver would see.
 /// Resolution never calls back into this function (no recursion).
+#[must_use]
 pub fn validate_network(config: &NetworkConfig) -> Vec<String> {
-    match resolve_network_parameters(config) {
-        Err(errors) => errors,
-        Ok(resolution) => validate_resolved_network(&resolution.config),
+    issue::issue_messages(validate_network_issues(config))
+}
+
+/// [`validate_network`] with typed issues: the same problems in the same
+/// order, each carrying what it is about.
+#[must_use]
+pub fn validate_network_issues(config: &NetworkConfig) -> Vec<ValidationIssue> {
+    match resolve_network_parameters_typed(config) {
+        Err(errors) => errors
+            .into_iter()
+            .map(|e| ValidationIssue::Other(e.to_string()))
+            .collect(),
+        Ok(resolution) => validate_resolved_network_issues(&resolution.config),
     }
 }
 
 /// Semantic validation of a config whose formula bindings are already
 /// resolved (all `Param` fields are plain numbers).
+#[must_use]
 pub fn validate_resolved_network(config: &ResolvedNetworkConfig) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+    issue::issue_messages(validate_resolved_network_issues(config))
+}
+
+/// [`validate_resolved_network`] with typed issues.
+#[must_use]
+pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = Vec::new();
 
     if config.nodes.is_empty() {
-        errors.push("No nodes defined".to_string());
+        errors.push(ValidationIssue::NoNodes);
         return errors;
     }
 
@@ -116,7 +140,9 @@ pub fn validate_resolved_network(config: &ResolvedNetworkConfig) -> Vec<String> 
         group_ids,
     } = nodes::validate_nodes(config);
     errors.extend(node_errors);
-    errors.extend(incomp::validate_incomp_nodes(config));
+    errors.extend(ValidationIssue::others(incomp::validate_incomp_nodes(
+        config,
+    )));
 
     let solid_nodes::SolidNodeValidation {
         errors: solid_errors,
@@ -133,7 +159,7 @@ pub fn validate_resolved_network(config: &ResolvedNetworkConfig) -> Vec<String> 
     );
 
     if boundary_ids.is_empty() {
-        errors.push("No boundary nodes defined".to_string());
+        errors.push(ValidationIssue::NoBoundaryNodes);
     }
 
     errors.extend(species::validate_species(config));
@@ -144,7 +170,9 @@ pub fn validate_resolved_network(config: &ResolvedNetworkConfig) -> Vec<String> 
         branch_ids,
     } = branches::validate_branches(config, &topology);
     errors.extend(branch_errors);
-    errors.extend(capillary::validate_capillary_network(config));
+    errors.extend(ValidationIssue::others(
+        capillary::validate_capillary_network(config),
+    ));
 
     errors.extend(conductors::validate_conductors(config, &topology));
 
@@ -176,10 +204,14 @@ pub fn validate_resolved_network(config: &ResolvedNetworkConfig) -> Vec<String> 
 
     errors.extend(component_library::validate_component_library(config));
 
-    errors.extend(external_transport::validate_external_transport(config));
+    errors.extend(ValidationIssue::others(
+        external_transport::validate_external_transport(config),
+    ));
 
     if let Some(closure_params) = &config.closure_params {
-        errors.extend(validate_closure_params(closure_params));
+        errors.extend(ValidationIssue::others(validate_closure_params(
+            closure_params,
+        )));
     }
 
     errors

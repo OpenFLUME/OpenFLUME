@@ -59,7 +59,7 @@ Workspace-wide, `unsafe` is forbidden (`unsafe_code = "forbid"`), and `cargo cli
 
 A component implements the `BranchComponent` trait. Its pressure drop is written once, generic over the `Scalar` trait (`f64` and the dual number), as `drop_generic<S: Scalar>`; `pressure_drop` and `pressure_drop_dual` both call it, and a component that cannot supply derivatives returns `false` from `supports_dual()`, which makes the solver use a finite-difference Jacobian column. Stateful components implement `advance_state`, `snapshot_state` and `restore_state`.
 
-A new component also needs entries in the per-type tables that are still separate from the registry (see "Known structural debt"): semantic validation (`validate/branches.rs`), the formula-bindable field list (`formula_fields.rs`) with its resolver (`param_bindings.rs`), and the editor's inspector and palette.
+A new component also needs its schema name and formula-bindable fields (`ComponentKind` in `schema/branches.rs`: the `kind()`, `as_str()` and `bindable_fields()` matches are exhaustive, so the compiler asks for them), its stored numeric fields for `branch('id')` formulas (`BranchComponent::stored_fields`), and entries in the per-type chains that are still separate from the registry (see "Known structural debt"): semantic validation (`validate/branches.rs`) and the editor's inspector and palette.
 
 ### Public API and internal APIs
 
@@ -107,10 +107,15 @@ user-component fluid access, conservation equations, solver-runner serialization
 validation, and result provenance together.
 
 Fluids are `Arc<dyn FluidModel>` (`components::SharedFluid`, `Send + Sync`).
-Capabilities that only real fluids have (saturation bundles, the P–h envelope
-clamp, dual-number `statePH`, reporting bundles) sit behind
-`fluid.as_real() -> Option<&dyn RealFluidApi>`; there is no downcasting to a
-concrete fluid class for them. A `RealFluid` keeps its caches (the fused
+Every query is a method on the trait, including those only an equation of state
+can answer (saturation bundles, the P–h envelope clamp, dual-number `statePH`,
+reporting bundles); a model declares what it supports as `FluidCapabilities`
+flags (`two_phase`, `enthalpy_state`, `saturation`, `bounded`, `derivatives_ph`,
+`dual_pt`), answers an unsupported query with `FluidError::Unsupported` (the
+clamps pass through), and the solver dispatches on the flags, never on the
+concrete type. The one `as_any()` downcast left in production code rebuilds the
+analytic `IdealGas` from a new combustion-gas state (`solver/step.rs`); it is
+not a property query. A `RealFluid` keeps its caches (the fused
 `(P, h)` entry, saturation bundle and slopes, surface tension) per instance,
 bounded and sharded, and checks a `HeosState` out of a pool for every flash, so
 flashes never run under a lock and threads sharing one instance scale.
@@ -349,8 +354,16 @@ names the seam that already exists and the shape of the change; none is a bug.
   step. The few genuine differences between the two (domain-edge behaviour,
   `Scalar::HAS_DERIVATIVE`) are explicit in the code.
 - *`instanceof RealFluid` sites.* Solver code no longer narrows to a concrete
-  fluid class: the real-fluid-only API sits behind `FluidModel::as_real()`,
-  and decisions dispatch on `FluidModel` capabilities.
+  fluid class: the real-fluid-only queries are methods of `FluidModel`
+  itself, and decisions dispatch on its `FluidCapabilities` flags.
+- *Stringly-typed schema layers.* The component and conductor type names and
+  their bindable-field lists are `ComponentKind` / `ConductorKind` (exhaustive
+  matches, not string tables); validation produces typed `ValidationIssue`s
+  and the `.fn` parser attributes each to its line from the issue (no message
+  sentence is taken apart again); binding failures are `BindingError`s;
+  `branch('id')` reads typed component fields instead of serialising the
+  component to JSON; `FluidSpec.params` is read through `FluidConfig`; and the
+  variant patcher returns `VariantError` instead of panicking.
 
 **Still true:**
 
@@ -364,19 +377,20 @@ names the seam that already exists and the shape of the change; none is a bug.
   `FlowSource` and `CapillaryChannel` the same way. Turning these into
   `BranchComponent` hooks would shrink the row assembly and remove the
   downcasts.
-- **The `as_real()` seam.** The real-fluid-only API (P–h envelope clamps,
-  saturation bundles, dual-number `statePH`, reporting bundles) is reached
-  through `as_real()` in `solver/step.rs`, `kernel.rs`, `context.rs`,
-  `derived_properties.rs`, the correlation wrappers and `safe_props.rs`.
-  Lifting that API into `FluidModel` as optional members — with the analytic
-  models omitting them — is what would let the `Option` handling go.
-  `safe_props.rs` is the exception: its recovery chain is genuinely about the
-  EOS's failure modes.
-- **Per-type component tables.** Construction is table-driven through the
-  exhaustive `components/registry.rs` match; the other per-type concerns
-  (`validate/branches.rs`, `formula_fields.rs` with `param_bindings.rs`, the
-  editor's inspector and palette) are still separate chains that must be kept
-  in step by hand. Each can move onto the registry one concern at a time.
+- **Per-type component chains.** Construction is table-driven through the
+  exhaustive `components/registry.rs` match, and the type name and bindable
+  fields live in `ComponentKind`; the other per-type concerns
+  (`validate/branches.rs`, the editor's inspector and palette) are still
+  separate chains that must be kept in step by hand. Each can move onto the
+  registry one concern at a time.
+- **Validation messages that are still strings.** `ValidationIssue` types the
+  branch, conductor, controller, id and reference checks; the junction,
+  species, capillary, `incompCoolant`, solid-property, logic and fluid-spec
+  checks produce `ValidationIssue::Other` or a field-attributed message around
+  their text (`ValidationIssue::Field`), and the editor's own diagnostics
+  panel (`crates/app/src/state/validation.rs`) still groups by prefix.
+  `parse_text_with_validator` takes string messages and therefore attributes
+  no lines; `parse_text_with_issue_validator` is the attributing form.
 - **Eager text serialisation in the editor.** `Store::sync_text` re-serialises
   the whole file (`serialize_text_with_line_map`) on every commit; the Text tab
   could compute it lazily.

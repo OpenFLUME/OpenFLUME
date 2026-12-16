@@ -76,11 +76,11 @@ use std::sync::{Arc, Mutex};
 
 use indexmap::{IndexMap, IndexSet};
 
-use crate::formula_fields::bindable_component_fields;
 use crate::geometry::with_derived_geometry;
 use crate::schema::{
-    Branch, BranchComponent, ConductionK, Conductor, ConductorType, Correlation, FluidNode,
-    NetworkConfig, Param, ParamSlot, ResolvedNetworkConfig, SolidNode, SolidPropertySpec,
+    Branch, BranchComponent, ComponentFieldValue, ComponentKind, ConductionK, Conductor,
+    ConductorType, Correlation, FluidNode, NetworkConfig, Param, ParamSlot, ResolvedNetworkConfig,
+    SolidNode, SolidPropertySpec,
 };
 use crate::usercode::expression::{
     CompiledExpression, ExprNode, ExprObject, ExpressionError, Scope, Value, compile_expression,
@@ -104,13 +104,74 @@ pub struct ResolvedParameters {
 /// field-path-attributed error strings.
 pub type ParameterResolution = Result<ResolvedParameters, Vec<String>>;
 
+/// Why one formula binding did not resolve.  `Display` is the user-facing
+/// message (it names the field path), the same text the string entry points
+/// ([`resolve_network_parameters`], `validate_network`) return.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum BindingError {
+    /// A literal at a bindable position is not a finite number.
+    #[error("Parameter binding {path}: expected a number or {{ expr: string }}")]
+    NotANumber { path: String },
+    /// The expression does not compile, is rejected by the static analysis
+    /// (no such property, wrong accessor use) or fails while evaluating;
+    /// `message` is the expression engine's wording.
+    #[error("Parameter binding {path}: {message}")]
+    Expression { path: String, message: String },
+    /// `accessor('id')` names an entity (`what`: "branch", "fluid node", ...)
+    /// that does not exist.
+    #[error(
+        "Parameter binding {path}: {}",
+        unknown_reference_text(accessor, id, what)
+    )]
+    UnknownReference {
+        path: String,
+        accessor: &'static str,
+        id: String,
+        what: &'static str,
+    },
+    /// The expression evaluated to NaN or infinity.
+    #[error("Parameter binding {path}: {}", non_finite_text(*.value))]
+    NonFinite { path: String, value: f64 },
+    /// The bound fields depend on each other in a loop; `chain` lists the
+    /// field paths around it, ending where it started.
+    #[error("Parameter binding cycle: {}", .chain.join(" → "))]
+    Cycle { chain: Vec<String> },
+}
+
+/// `kind('id') references unknown <what> 'id'`: shared by the static analysis
+/// and the evaluator, which report the same condition.
+fn unknown_reference_text(accessor: &str, id: &str, what: &str) -> String {
+    format!("{accessor}('{id}') references unknown {what} '{id}'")
+}
+
+/// A typed accessor (`pipe`, `heatedPipe`, `bend`) was given a branch of
+/// another component kind.
+fn type_mismatch_text(accessor: &str, id: &str, actual: ComponentKind) -> String {
+    format!(
+        "{accessor}('{id}') type mismatch: branch '{id}' is a {}",
+        actual.as_str()
+    )
+}
+
+fn non_finite_text(value: f64) -> String {
+    format!(
+        "expression evaluated to {}, which is not a finite number",
+        crate::js_compat::js_number_to_string(value)
+    )
+}
+
+fn binding_messages(errors: Vec<BindingError>) -> Vec<String> {
+    errors.into_iter().map(|e| e.to_string()).collect()
+}
+
 /// Formula bindings failed to resolve; used by callers that cannot proceed on
 /// failure (solver entry points, the context builder).
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{caller}: invalid parameter bindings:\n{}", .errors.iter().map(|e| format!("  - {e}")).collect::<Vec<_>>().join("\n"))]
 pub struct ParameterBindingsError {
     pub caller: String,
-    pub errors: Vec<String>,
+    pub errors: Vec<BindingError>,
 }
 
 /// Type guard for the JSON formula-object form `{ expr: string }`.
@@ -127,7 +188,7 @@ pub fn resolve_network_parameters_or_err(
     config: &NetworkConfig,
     caller: &str,
 ) -> Result<ResolvedNetworkConfig, ParameterBindingsError> {
-    resolve_network_parameters(config)
+    resolve_network_parameters_typed(config)
         .map(|r| r.config)
         .map_err(|errors| ParameterBindingsError {
             caller: caller.to_string(),
@@ -146,6 +207,14 @@ pub fn resolve_network_parameters_or_err(
 /// This function NEVER calls `validate_network` (no recursive validation);
 /// `validate_network` calls this, then validates the resolved clone.
 pub fn resolve_network_parameters(config: &NetworkConfig) -> ParameterResolution {
+    resolve_network_parameters_typed(config).map_err(binding_messages)
+}
+
+/// [`resolve_network_parameters`] with typed errors: the same failures in the
+/// same order.
+pub fn resolve_network_parameters_typed(
+    config: &NetworkConfig,
+) -> Result<ResolvedParameters, Vec<BindingError>> {
     let mut clone = config.clone();
     let (bindings, mut errors) = collect_bindings(&mut clone);
     if !errors.is_empty() {
@@ -168,7 +237,10 @@ pub fn resolve_network_parameters(config: &NetworkConfig) -> ParameterResolution
         let ast = match compile_expression(&binding.expr) {
             Ok(ast) => ast,
             Err(e) => {
-                errors.push(format!("Parameter binding {}: {}", binding.path, e.message));
+                errors.push(BindingError::Expression {
+                    path: binding.path.clone(),
+                    message: e.message,
+                });
                 continue;
             }
         };
@@ -190,7 +262,8 @@ pub fn resolve_network_parameters(config: &NetworkConfig) -> ParameterResolution
 
     // Dependency graph → topological evaluation order; cycles are readable.
     let paths: Vec<&str> = bindings.iter().map(|b| b.path.as_str()).collect();
-    let order = topological_order(&paths, &deps).map_err(|e| vec![e])?;
+    let order =
+        topological_order(&paths, &deps).map_err(|chain| vec![BindingError::Cycle { chain }])?;
 
     // Evaluate dependencies-first against the static scope. A binding whose
     // own dependency failed is skipped quietly — the root error is already
@@ -213,8 +286,8 @@ pub fn resolve_network_parameters(config: &NetworkConfig) -> ParameterResolution
                 ctx.set_resolved(path, value);
                 resolved_so_far.insert(path.to_string(), value);
             }
-            Err(message) => {
-                errors.push(format!("Parameter binding {path}: {message}"));
+            Err(failure) => {
+                errors.push(failure.at(path));
                 failed.insert(path);
             }
         }
@@ -234,20 +307,50 @@ pub fn resolve_network_parameters(config: &NetworkConfig) -> ParameterResolution
     finish(with_derived_geometry(&clone).into_owned(), resolved_so_far)
 }
 
-fn finish(config: NetworkConfig, resolved: IndexMap<String, f64>) -> ParameterResolution {
+fn finish(
+    config: NetworkConfig,
+    resolved: IndexMap<String, f64>,
+) -> Result<ResolvedParameters, Vec<BindingError>> {
     match ResolvedNetworkConfig::new(config) {
         Ok(config) => Ok(ResolvedParameters { config, resolved }),
-        Err(e) => Err(vec![format!("Parameter binding {}: {}", e.path, e)]),
+        Err(e) => Err(vec![BindingError::Expression {
+            path: e.path.clone(),
+            message: e.to_string(),
+        }]),
     }
 }
 
-fn evaluate_finite(expr: &CompiledExpression, scope: &Scope) -> Result<f64, String> {
-    let value = expr.evaluate_number(scope).map_err(|e| e.message)?;
+/// Why an expression produced no usable number, before it is attached to a
+/// field path.
+enum EvalFailure {
+    Expression(String),
+    NonFinite(f64),
+}
+
+impl EvalFailure {
+    fn at(self, path: &str) -> BindingError {
+        let path = path.to_string();
+        match self {
+            EvalFailure::Expression(message) => BindingError::Expression { path, message },
+            EvalFailure::NonFinite(value) => BindingError::NonFinite { path, value },
+        }
+    }
+
+    /// The message without a field path (an expression outside any field).
+    fn message(self) -> String {
+        match self {
+            EvalFailure::Expression(message) => message,
+            EvalFailure::NonFinite(value) => non_finite_text(value),
+        }
+    }
+}
+
+fn evaluate_finite(expr: &CompiledExpression, scope: &Scope) -> Result<f64, EvalFailure> {
+    let value = expr
+        .evaluate_number(scope)
+        .map_err(|e| EvalFailure::Expression(e.message))?;
     if !value.is_finite() {
-        return Err(format!(
-            "expression evaluated to {}, which is not a finite number",
-            crate::js_compat::js_number_to_string(value)
-        ));
+        return Err(EvalFailure::NonFinite(value));
     }
     Ok(value)
 }
@@ -281,7 +384,7 @@ pub fn evaluate_static_expression(config: &NetworkConfig, expr: &str) -> Result<
     };
     let scope = build_static_scope(&ctx);
     let compiled = compile_expression(expr).map_err(|e| vec![e.message])?;
-    evaluate_finite(&compiled, &scope).map_err(|e| vec![e])
+    evaluate_finite(&compiled, &scope).map_err(|e| vec![e.message()])
 }
 
 /// Readable field paths — used in `resolved` keys and error messages.
@@ -310,7 +413,7 @@ struct BindingSite {
 /// Every formula at a bindable position, in model order. Walks the config
 /// through [`NetworkConfig::visit_params_mut`] (the typed form of the
 /// `formula_fields` allowlist, in the same visiting order).
-fn collect_bindings(config: &mut NetworkConfig) -> (Vec<BindingSite>, Vec<String>) {
+fn collect_bindings(config: &mut NetworkConfig) -> (Vec<BindingSite>, Vec<BindingError>) {
     let mut bindings = Vec::new();
     let mut errors = Vec::new();
     config.visit_params_mut(&mut |path, slot| {
@@ -322,9 +425,9 @@ fn collect_bindings(config: &mut NetworkConfig) -> (Vec<BindingSite>, Vec<String
         } else if let ParamSlot::Param(Param::Value(v)) = &slot
             && !v.is_finite()
         {
-            errors.push(format!(
-                "Parameter binding {path}: expected a number or {{ expr: string }}"
-            ));
+            errors.push(BindingError::NotANumber {
+                path: path.to_string(),
+            });
         }
     });
     (bindings, errors)
@@ -550,10 +653,11 @@ fn pipe_fields(c: &BranchComponent) -> Option<(&Param, &Param, &Param, Option<&P
     }
 }
 
-fn pipe_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
-    let (length, diameter, roughness, elevation) =
-        pipe_fields(&b.component).expect("pipe accessor only reaches pipe-like components");
+fn pipe_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
     let id = &b.id;
+    let Some((length, diameter, roughness, elevation)) = pipe_fields(&b.component) else {
+        return Err(eval_err(type_mismatch_text("pipe", id, b.component.kind())));
+    };
     let l = ctx.field(
         branch_path(id, "length"),
         Some(length),
@@ -600,20 +704,24 @@ fn pipe_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
             ),
         );
     }
-    v
+    Ok(v)
 }
 
-fn heated_pipe_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
+fn heated_pipe_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
+    let id = &b.id;
     let BranchComponent::HeatedPipe {
         ua,
         wall_temperature,
         ..
     } = &b.component
     else {
-        unreachable!("heatedPipe accessor only reaches heatedPipe components");
+        return Err(eval_err(type_mismatch_text(
+            "heatedPipe",
+            id,
+            b.component.kind(),
+        )));
     };
-    let id = &b.id;
-    let mut v = pipe_getters(ctx, b);
+    let mut v = pipe_getters(ctx, b)?;
     v.num(
         "ua",
         &ctx.field(
@@ -630,10 +738,11 @@ fn heated_pipe_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
             format!("heatedPipe('{id}').wallTemperature"),
         ),
     );
-    v
+    Ok(v)
 }
 
-fn bend_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
+fn bend_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
+    let id = &b.id;
     let BranchComponent::Bend {
         diameter,
         angle,
@@ -641,9 +750,8 @@ fn bend_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
         roughness,
     } = &b.component
     else {
-        unreachable!("bend accessor only reaches bend components");
+        return Err(eval_err(type_mismatch_text("bend", id, b.component.kind())));
     };
-    let id = &b.id;
     let d = ctx.field(
         branch_path(id, "diameter"),
         Some(diameter),
@@ -674,44 +782,35 @@ fn bend_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
             ),
         );
     }
-    v
-}
-
-/// The component as a JSON object (persisted camelCase names), for the
-/// generic `branch('id')` accessor.
-fn component_json(b: &Branch) -> serde_json::Map<String, serde_json::Value> {
-    match serde_json::to_value(&b.component) {
-        Ok(serde_json::Value::Object(m)) => m,
-        _ => serde_json::Map::new(),
-    }
+    Ok(v)
 }
 
 /// `branch('id')`: statically STORED numeric component properties only.
-fn branch_getters(ctx: &Ctx, b: &Branch) -> ViewBuilder {
-    let bindable = bindable_component_fields(b.component.type_name()).unwrap_or(&[]);
+fn branch_getters(ctx: &Ctx, b: &Branch) -> Result<ViewBuilder, ExpressionError> {
+    let bindable = b.component.kind().bindable_fields();
     let id = &b.id;
     let mut v = ViewBuilder::new();
-    for (key, value) in component_json(b) {
-        if key == "type" {
-            continue;
+    for (key, value) in b.component.stored_fields() {
+        match value {
+            ComponentFieldValue::Number(n) => {
+                v.num(key, &literal_number(n, format!("branch('{id}').{key}")));
+            }
+            ComponentFieldValue::Expression(expr) if bindable.contains(&key) => {
+                v.num(
+                    key,
+                    &ctx.field(
+                        branch_path(id, key),
+                        Some(&Param::expr(expr)),
+                        format!("branch('{id}').{key}"),
+                    ),
+                );
+            }
+            // Tables, schedules, strings, booleans, {kTable}, params: not
+            // numeric static properties — simply not exposed.
+            ComponentFieldValue::Expression(_) | ComponentFieldValue::Other => {}
         }
-        if let Some(n) = value.as_f64() {
-            v.num(&key, &literal_number(n, format!("branch('{id}').{key}")));
-        } else if is_parameter_expression(&value) && bindable.contains(&key.as_str()) {
-            let expr = value["expr"].as_str().unwrap_or_default();
-            v.num(
-                &key,
-                &ctx.field(
-                    branch_path(id, &key),
-                    Some(&Param::expr(expr)),
-                    format!("branch('{id}').{key}"),
-                ),
-            );
-        }
-        // Tables, schedules, strings, booleans, {kTable}, params: not numeric
-        // static properties — simply not exposed.
     }
-    v
+    Ok(v)
 }
 
 fn position_view(
@@ -902,17 +1001,16 @@ fn solid_getters(ctx: &Ctx, s: &SolidNode) -> ViewBuilder {
     v
 }
 
-fn branch_of(ctx: &Ctx, kind: &str, id: &str) -> Result<usize, ExpressionError> {
+fn branch_of(ctx: &Ctx, accessor: AccessorKind, id: &str) -> Result<usize, ExpressionError> {
+    let kind = accessor.name();
     let Some(b) = ctx.index.branch(id) else {
-        return Err(eval_err(format!(
-            "{kind}('{id}') references unknown branch '{id}'"
-        )));
+        return Err(eval_err(unknown_reference_text(kind, id, "branch")));
     };
-    if kind != "branch" && b.component.type_name() != kind {
-        return Err(eval_err(format!(
-            "{kind}('{id}') type mismatch: branch '{id}' is a {}",
-            b.component.type_name()
-        )));
+    if accessor
+        .component_kind()
+        .is_some_and(|k| b.component.kind() != k)
+    {
+        return Err(eval_err(type_mismatch_text(kind, id, b.component.kind())));
     }
     Ok(ctx.index.branches[id])
 }
@@ -923,19 +1021,23 @@ fn branch_of(ctx: &Ctx, kind: &str, id: &str) -> Result<usize, ExpressionError> 
 fn build_static_scope(ctx: &Ctx) -> Scope {
     let mut scope = Scope::new();
 
-    for (name, builder) in [
-        ("pipe", pipe_getters as fn(&Ctx, &Branch) -> ViewBuilder),
-        ("heatedPipe", heated_pipe_getters),
-        ("bend", bend_getters),
-        ("branch", branch_getters),
+    for (accessor, builder) in [
+        (
+            AccessorKind::Pipe,
+            pipe_getters as fn(&Ctx, &Branch) -> Result<ViewBuilder, ExpressionError>,
+        ),
+        (AccessorKind::HeatedPipe, heated_pipe_getters),
+        (AccessorKind::Bend, bend_getters),
+        (AccessorKind::Branch, branch_getters),
     ] {
         let ctx = ctx.clone();
+        let name = accessor.name();
         scope.set(
             name,
             Value::func(move |args| {
                 let id = id_arg(args, name)?;
-                let i = branch_of(&ctx, name, &id)?;
-                Ok(builder(&ctx, &ctx.index.config.branches[i]).build())
+                let i = branch_of(&ctx, accessor, &id)?;
+                Ok(builder(&ctx, &ctx.index.config.branches[i])?.build())
             }),
         );
     }
@@ -945,9 +1047,10 @@ fn build_static_scope(ctx: &Ctx) -> Scope {
             "node",
             Value::func(move |args| {
                 let id = id_arg(args, "node")?;
-                let n = ctx.index.node(&id).ok_or_else(|| {
-                    eval_err(format!("node('{id}') references unknown fluid node '{id}'"))
-                })?;
+                let n = ctx
+                    .index
+                    .node(&id)
+                    .ok_or_else(|| eval_err(unknown_reference_text("node", &id, "fluid node")))?;
                 Ok(node_getters(&ctx, n).build())
             }),
         );
@@ -959,9 +1062,7 @@ fn build_static_scope(ctx: &Ctx) -> Scope {
             Value::func(move |args| {
                 let id = id_arg(args, "conductor")?;
                 let c = ctx.index.conductor(&id).ok_or_else(|| {
-                    eval_err(format!(
-                        "conductor('{id}') references unknown conductor '{id}'"
-                    ))
+                    eval_err(unknown_reference_text("conductor", &id, "conductor"))
                 })?;
                 Ok(conductor_getters(&ctx, c).build())
             }),
@@ -973,11 +1074,10 @@ fn build_static_scope(ctx: &Ctx) -> Scope {
             "solid",
             Value::func(move |args| {
                 let id = id_arg(args, "solid")?;
-                let s = ctx.index.solid(&id).ok_or_else(|| {
-                    eval_err(format!(
-                        "solid('{id}') references unknown solid node '{id}'"
-                    ))
-                })?;
+                let s = ctx
+                    .index
+                    .solid(&id)
+                    .ok_or_else(|| eval_err(unknown_reference_text("solid", &id, "solid node")))?;
                 Ok(solid_getters(&ctx, s).build())
             }),
         );
@@ -990,9 +1090,10 @@ fn build_static_scope(ctx: &Ctx) -> Scope {
                 let key = id_arg(args, "reg")?;
                 // INITIAL registers only: logic-rule writes during a solve are
                 // not visible to static bindings.
-                ctx.index.register(&key).map(Value::Number).ok_or_else(|| {
-                    eval_err(format!("reg('{key}') references unknown register '{key}'"))
-                })
+                ctx.index
+                    .register(&key)
+                    .map(Value::Number)
+                    .ok_or_else(|| eval_err(unknown_reference_text("reg", &key, "register")))
             }),
         );
     }
@@ -1059,6 +1160,20 @@ impl AccessorKind {
             AccessorKind::Node => "node",
             AccessorKind::Conductor => "conductor",
             AccessorKind::Solid => "solid",
+        }
+    }
+
+    /// The component kind a typed branch accessor requires; `None` for the
+    /// generic `branch(...)` accessor and the non-branch accessors.
+    fn component_kind(self) -> Option<ComponentKind> {
+        match self {
+            AccessorKind::Pipe => Some(ComponentKind::Pipe),
+            AccessorKind::HeatedPipe => Some(ComponentKind::HeatedPipe),
+            AccessorKind::Bend => Some(ComponentKind::Bend),
+            AccessorKind::Branch
+            | AccessorKind::Node
+            | AccessorKind::Conductor
+            | AccessorKind::Solid => None,
         }
     }
 
@@ -1150,7 +1265,7 @@ fn prop_fields(table: PropTable, prop: &str) -> Option<&'static [&'static str]> 
 struct AnalysisResult {
     /// Field paths this expression reads (only BOUND ones become edges).
     deps: IndexSet<String>,
-    errors: Vec<String>,
+    errors: Vec<BindingError>,
 }
 
 type CallParts<'a> = (AccessorKind, &'a [ExprNode], Vec<String>);
@@ -1192,13 +1307,24 @@ struct Analyzer<'a> {
     path: &'a str,
     index: &'a ModelIndex,
     deps: IndexSet<String>,
-    errors: Vec<String>,
+    errors: Vec<BindingError>,
 }
 
 impl Analyzer<'_> {
     fn fail(&mut self, msg: String) {
-        self.errors
-            .push(format!("Parameter binding {}: {msg}", self.path));
+        self.errors.push(BindingError::Expression {
+            path: self.path.to_string(),
+            message: msg,
+        });
+    }
+
+    fn unknown_reference(&mut self, accessor: &'static str, id: &str, what: &'static str) {
+        self.errors.push(BindingError::UnknownReference {
+            path: self.path.to_string(),
+            accessor,
+            id: id.to_string(),
+            what,
+        });
     }
 
     /// The single argument of an accessor call must be a string literal id.
@@ -1220,13 +1346,10 @@ impl Analyzer<'_> {
         match kind {
             AccessorKind::Pipe | AccessorKind::HeatedPipe | AccessorKind::Bend => {
                 let Some(b) = index.branch(id) else {
-                    return self.fail(format!("{kname}('{id}') references unknown branch '{id}'"));
+                    return self.unknown_reference(kname, id, "branch");
                 };
-                if b.component.type_name() != kname {
-                    return self.fail(format!(
-                        "{kname}('{id}') type mismatch: branch '{id}' is a {}",
-                        b.component.type_name()
-                    ));
+                if kind.component_kind() != Some(b.component.kind()) {
+                    return self.fail(type_mismatch_text(kname, id, b.component.kind()));
                 }
                 let Some(prop) = props.first() else {
                     return; // bare object: evaluation requires a number
@@ -1250,25 +1373,26 @@ impl Analyzer<'_> {
             }
             AccessorKind::Branch => {
                 let Some(b) = index.branch(id) else {
-                    return self.fail(format!("branch('{id}') references unknown branch '{id}'"));
+                    return self.unknown_reference("branch", id, "branch");
                 };
                 let Some(prop) = props.first() else {
                     return;
                 };
-                let comp = component_json(b);
-                if props.len() > 1 || prop == "type" || !comp.contains_key(prop) {
+                let stored = b.component.stored_fields();
+                let field = stored.iter().find(|(key, _)| key == prop);
+                let (true, Some((_, value))) = (props.len() == 1, field) else {
                     return self.fail(format!(
                         "branch('{id}') has no static property '{}'",
                         props.join(".")
                     ));
-                }
-                let v = &comp[prop];
-                if v.is_number() {
+                };
+                if matches!(value, ComponentFieldValue::Number(_)) {
                     return;
                 }
-                if is_parameter_expression(v)
-                    && bindable_component_fields(b.component.type_name())
-                        .unwrap_or(&[])
+                if matches!(value, ComponentFieldValue::Expression(_))
+                    && b.component
+                        .kind()
+                        .bindable_fields()
                         .contains(&prop.as_str())
                 {
                     self.deps.insert(branch_path(id, prop));
@@ -1280,7 +1404,7 @@ impl Analyzer<'_> {
             }
             AccessorKind::Node => {
                 if index.node(id).is_none() {
-                    return self.fail(format!("node('{id}') references unknown fluid node '{id}'"));
+                    return self.unknown_reference("node", id, "fluid node");
                 }
                 let Some(prop) = props.first() else {
                     return;
@@ -1311,9 +1435,7 @@ impl Analyzer<'_> {
             }
             AccessorKind::Conductor => {
                 let Some(c) = index.conductor(id) else {
-                    return self.fail(format!(
-                        "conductor('{id}') references unknown conductor '{id}'"
-                    ));
+                    return self.unknown_reference("conductor", id, "conductor");
                 };
                 let Some(prop) = props.first() else {
                     return;
@@ -1379,9 +1501,7 @@ impl Analyzer<'_> {
             }
             AccessorKind::Solid => {
                 if index.solid(id).is_none() {
-                    return self.fail(format!(
-                        "solid('{id}') references unknown solid node '{id}'"
-                    ));
+                    return self.unknown_reference("solid", id, "solid node");
                 }
                 let Some(prop) = props.first() else {
                     return;
@@ -1429,10 +1549,7 @@ impl Analyzer<'_> {
                 if let Some(id) = self.literal_id_arg(args, name) {
                     if name == "reg" {
                         if self.index.register(&id).is_none() {
-                            self.errors.push(format!(
-                                "Parameter binding {}: reg('{id}') references unknown register '{id}'",
-                                self.path
-                            ));
+                            self.unknown_reference("reg", &id, "register");
                         }
                     } else if let Some(kind) = AccessorKind::from_name(name) {
                         // Bare accessor call (no property read): still
@@ -1476,7 +1593,7 @@ impl Analyzer<'_> {
 fn topological_order<'a>(
     paths: &[&'a str],
     deps: &HashMap<&'a str, IndexSet<String>>,
-) -> Result<Vec<&'a str>, String> {
+) -> Result<Vec<&'a str>, Vec<String>> {
     #[derive(PartialEq)]
     enum State {
         Visiting,
@@ -1489,7 +1606,7 @@ fn topological_order<'a>(
         stack: Vec<String>,
     }
     impl<'a> Dfs<'a, '_> {
-        fn visit(&mut self, path: &'a str) -> Option<String> {
+        fn visit(&mut self, path: &'a str) -> Option<Vec<String>> {
             self.state.insert(path, State::Visiting);
             self.stack.push(path.to_string());
             if let Some(path_deps) = self.deps.get(path) {
@@ -1521,9 +1638,9 @@ fn topological_order<'a>(
             None
         }
 
-        fn chain_from(&self, start: &str) -> String {
+        fn chain_from(&self, start: &str) -> Vec<String> {
             let at = self.stack.iter().position(|s| s == start).unwrap_or(0);
-            self.stack[at..].join(" → ")
+            self.stack[at..].to_vec()
         }
     }
 
@@ -1537,7 +1654,7 @@ fn topological_order<'a>(
         if !dfs.state.contains_key(path)
             && let Some(cycle) = dfs.visit(path)
         {
-            return Err(format!("Parameter binding cycle: {cycle}"));
+            return Err(cycle);
         }
     }
     Ok(dfs.order)

@@ -3,12 +3,15 @@
 //! between them).
 
 use super::external_transport::EXTERNAL_TRANSPORT;
+use super::issue::{IssueField, IssueList, ValidationIssue};
 use super::json_string;
 use crate::fluids::{
     FLUID_CATALOGUE_COUNT, SUPPORTED_REAL_FLUIDS, canonicalize_fluid_name,
     fluid_has_conductivity_model, fluid_has_viscosity_model,
 };
-use crate::fluids::{PropertyBackend, get_fluid_catalogue_entry, is_curated_real_fluid};
+use crate::fluids::{
+    PropertyBackend, RealFluidParams, get_fluid_catalogue_entry, is_curated_real_fluid,
+};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, FluidParamValue, FluidSpec, ResolvedNetworkConfig};
 
@@ -27,9 +30,9 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     if spec.model != FluidModelKind::RealFluid {
         return errors;
     }
-    let params = spec.params.as_ref();
-    let fluid_name = match params.and_then(|p| p.get("fluidName")) {
-        Some(FluidParamValue::Text(s)) if !s.is_empty() => s.as_str(),
+    let real = RealFluidParams::read(spec.params.as_ref());
+    let fluid_name = match real.name_text() {
+        Some(s) if !s.is_empty() => s,
         _ => {
             errors.push(if named.is_none() {
                 "Real fluid model requires fluid.params.fluidName".to_string()
@@ -46,8 +49,8 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     } else {
         format!("{label}: real fluid \"{shown}\"")
     };
-    let transport = params.and_then(|p| p.get("transport"));
-    let external = matches!(transport, Some(FluidParamValue::Text(t)) if t == EXTERNAL_TRANSPORT);
+    let transport = real.transport;
+    let external = real.declares_external_transport();
     match canonical {
         None => {
             let who = if named.is_none() {
@@ -94,26 +97,28 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
             "{label}: params.transport must be \"{EXTERNAL_TRANSPORT}\" when present, got {got}"
         ));
     }
-    if let Err(e) = PropertyBackend::from_params(params) {
+    if let Err(e) = &real.backend {
         errors.push(format!("{label}: params.{}: {e}", PropertyBackend::PARAM));
     }
     errors
 }
 
 /// Validate `config.fluid` and every entry of `config.fluids`.
-pub fn validate_fluids(config: &ResolvedNetworkConfig) -> Vec<String> {
-    let mut errors = validate_fluid_spec(&config.fluid, None);
+pub fn validate_fluids(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = validate_fluid_spec(&config.fluid, None)
+        .into_iter()
+        .map(ValidationIssue::Other)
+        .collect();
     if let Some(fluids) = &config.fluids {
         for (name, spec) in fluids {
             if name.is_empty() {
-                errors.push("Named fluid keys must be non-empty".to_string());
+                errors.push_field(IssueField::Fluids, "Named fluid keys must be non-empty");
                 continue;
             }
-            errors.extend(validate_fluid_spec(spec, Some(name)));
-            // Mixing EOS classes (e.g. an idealGas hot side with a realFluid
-            // coolant) is allowed: the branch rule already guarantees unlike
-            // fluids couple only through solid walls, and the solver
-            // dispatches property access per node.
+            // Every message about a named fluid opens with its label.
+            for message in validate_fluid_spec(spec, Some(name)) {
+                errors.push_field(IssueField::Fluids, message);
+            }
         }
     }
     errors

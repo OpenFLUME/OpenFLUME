@@ -27,15 +27,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::fluid_assignment::{each_fluid_spec, resolve_fluid_spec};
 use crate::fluids::{
-    canonicalize_fluid_name, fluid_has_conductivity_model, fluid_has_viscosity_model,
-    is_curated_real_fluid,
+    RealFluidParams, canonicalize_fluid_name, fluid_has_conductivity_model,
+    fluid_has_viscosity_model, is_curated_real_fluid,
 };
 use crate::js_compat::{js_max, js_number_to_string};
 use crate::schema::{
-    AdaptiveSettings, BranchComponent, ConductorType, FluidModelKind, FluidParamValue, FluidPreset,
-    FluidSpec, NetworkConfig, NodeKind, Pair, Settings, SolveMode, TimeStepping,
+    AdaptiveSettings, BranchComponent, ConductorType, FluidModelKind, FluidPreset, FluidSpec,
+    NetworkConfig, NodeKind, Pair, Settings, SolveMode, TimeStepping,
 };
-use crate::validate::external_transport::EXTERNAL_TRANSPORT;
 
 /// `Partial<Settings>`: the fields a suggestion can change. `None` = leave
 /// unchanged.
@@ -591,16 +590,11 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
         let named = config.fluids.as_ref().map_or(0, |f| f.len());
         let label: String = match config.fluid.preset {
             Some(p) => preset_name(p).to_string(),
-            None if config.fluid.model == FluidModelKind::RealFluid => config
-                .fluid
-                .params
-                .as_ref()
-                .and_then(|p| p.get("fluidName"))
-                .map(|v| match v {
-                    FluidParamValue::Text(s) => s.clone(),
-                    FluidParamValue::Number(n) => js_number_to_string(*n),
-                })
-                .unwrap_or_else(|| "real fluid".to_string()),
+            None if config.fluid.model == FluidModelKind::RealFluid => {
+                RealFluidParams::read(config.fluid.params.as_ref())
+                    .label()
+                    .unwrap_or_else(|| "real fluid".to_string())
+            }
             None => config.fluid.model.as_str().to_string(),
         };
         checks.push(check(
@@ -863,12 +857,9 @@ fn transport_checked_fluid(spec: &FluidSpec) -> Option<&'static str> {
         return None;
     }
     let params = spec.params.as_ref()?;
-    if matches!(params.get("transport"), Some(FluidParamValue::Text(t)) if t == EXTERNAL_TRANSPORT)
-    {
+    let real = RealFluidParams::read(Some(params));
+    if real.declares_external_transport() {
         return None;
     }
-    match params.get("fluidName") {
-        Some(FluidParamValue::Text(name)) => canonicalize_fluid_name(name),
-        _ => None,
-    }
+    real.name_text().and_then(canonicalize_fluid_name)
 }

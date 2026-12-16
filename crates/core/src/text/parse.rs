@@ -13,8 +13,9 @@ use super::{
     ParseResult,
 };
 use crate::config::{ConfigDecodeError, decode_network_config_owned};
-use crate::schema::{COMPONENT_TYPE_NAMES, NetworkConfig};
+use crate::schema::{ComponentKind, NetworkConfig};
 use crate::validate::references::validate_references;
+use crate::validate::{EntityKind, ValidationIssue};
 
 const NODE_TYPES: [&str; 2] = ["internal", "boundary"];
 const SOLID_TYPES: [&str; 2] = ["solid", "ambient"];
@@ -281,68 +282,22 @@ impl<'a> Cursor<'a> {
 /* Semantic-error line attribution                                     */
 /* ------------------------------------------------------------------ */
 
-/// `validate_network` returns flat message strings.  Dangling references name
-/// the referencing entity; map those messages back to the entity's record line
-/// via the line map.  Rules keyed by message shape; first match wins.
-const SEMANTIC_ENTITY_PATTERNS: [(&str, &str, &str); 5] = [
-    ("Branch ", " references missing node", "branch"),
-    ("Conductor ", " references missing node", "conductor"),
-    ("Node ", " references unknown group", "node"),
-    ("Solid node ", " references unknown group", "solid"),
-    (
-        "User component ",
-        " references unknown componentLibrary entry",
-        "branch",
-    ),
-];
-
-/// Messages attributable to a singleton field line rather than an entity.
-const SEMANTIC_FIELD_PATTERNS: [(&str, &str); 11] = [
-    ("Logic rule ", "logic"),
-    ("Controller ", "controllers"),
-    ("Controllers ", "controllers"),
-    ("Junction ", "junctions"),
-    ("Junctions ", "junctions"),
-    ("Duplicate junction ", "junctions"),
-    ("Component library ", "componentLibrary"),
-    ("Register ", "registers"),
-    ("Reaction ", "species"),
-    ("Species transport ", "species"),
-    ("Named fluid ", "fluids"),
-];
-
+/// The line a validation issue is shown on: the record line of the entity it
+/// names (dangling references), else the line of the singleton field it
+/// concerns, else none (whole-document problems).  The issue says which; see
+/// [`ValidationIssue::subject`] and [`ValidationIssue::field`].
 fn line_for_semantic_error(
-    message: &str,
+    issue: &ValidationIssue,
     line_map: &LineMap,
     field_lines: &HashMap<&'static str, usize>,
 ) -> Option<usize> {
-    for (prefix, suffix, kind) in SEMANTIC_ENTITY_PATTERNS {
-        // `^<prefix>(\S+)<suffix>`: the id is the next whitespace-free token.
-        let Some(rest) = message.strip_prefix(prefix) else {
-            continue;
-        };
-        let token_len = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
-        let (id, tail) = rest.split_at(token_len);
-        if id.is_empty() || !tail.starts_with(suffix) {
-            continue;
-        }
-        if let Some(range) = line_map.get(&format!("{kind}:{id}")) {
-            return Some(range.start_line);
-        }
-    }
-    for (prefix, field) in SEMANTIC_FIELD_PATTERNS {
-        if message.starts_with(prefix)
-            && let Some(line) = field_lines.get(field)
-        {
-            return Some(*line);
-        }
-    }
-    if message.starts_with("settings.")
-        && let Some(line) = field_lines.get("settings")
+    if let Some((kind, id)) = issue.subject()
+        && let Some(range) = line_map.get(&format!("{}:{id}", kind.line_key()))
     {
-        return Some(*line);
+        return Some(range.start_line);
     }
-    None
+    let field = issue.field()?;
+    field_lines.get(field.key()).copied()
 }
 
 /* ------------------------------------------------------------------ */
@@ -393,7 +348,7 @@ struct Parser {
     z_by_node_id: HashMap<String, f64>,
 }
 
-type Validator<'a> = &'a dyn Fn(&NetworkConfig) -> Vec<String>;
+type Validator<'a> = &'a dyn Fn(&NetworkConfig) -> Vec<ValidationIssue>;
 
 impl Parser {
     fn new() -> Self {
@@ -549,9 +504,9 @@ impl Parser {
         self.empty_markers.insert(key, line_no);
     }
 
-    fn record_line(&mut self, kind: &str, id: &str, line_no: usize) {
+    fn record_line(&mut self, kind: EntityKind, id: &str, line_no: usize) {
         self.line_map.insert(
-            format!("{kind}:{id}"),
+            format!("{}:{id}", kind.line_key()),
             LineRange {
                 start_line: line_no,
                 end_line: line_no,
@@ -625,7 +580,7 @@ impl Parser {
         self.entity_lines.nodes.push(line_no);
         self.nodes.push(node);
         self.z_by_node_id.insert(id.clone(), elevation);
-        self.record_line("node", &id, line_no);
+        self.record_line(EntityKind::Node, &id, line_no);
     }
 
     fn parse_solid_record(&mut self, c: &mut Cursor, line_no: usize) {
@@ -682,7 +637,7 @@ impl Parser {
         solid.extend(data);
         self.entity_lines.solid_nodes.push(line_no);
         self.solid_nodes.push(solid);
-        self.record_line("solid", &id, line_no);
+        self.record_line(EntityKind::SolidNode, &id, line_no);
     }
 
     /// Shared scan for `branch`/`conductor` endpoints: `: <from> -> <to>`.
@@ -739,7 +694,7 @@ impl Parser {
             self.syntax(line_no, format!("{ctx}: expected component type"));
             return;
         };
-        if !COMPONENT_TYPE_NAMES.contains(&ty) {
+        if ComponentKind::from_name(ty).is_none() {
             self.syntax(
                 line_no,
                 format!("{ctx}: unknown component type {}", js_string(ty)),
@@ -768,7 +723,7 @@ impl Parser {
         branch.insert("component".into(), Value::Object(component));
         self.entity_lines.branches.push(line_no);
         self.branches.push(branch);
-        self.record_line("branch", &id, line_no);
+        self.record_line(EntityKind::Branch, &id, line_no);
     }
 
     fn parse_conductor_record(&mut self, c: &mut Cursor, line_no: usize) {
@@ -828,17 +783,18 @@ impl Parser {
         conductor.insert("type".into(), Value::Object(spec));
         self.entity_lines.conductors.push(line_no);
         self.conductors.push(conductor);
-        self.record_line("conductor", &id, line_no);
+        self.record_line(EntityKind::Conductor, &id, line_no);
     }
 
     /// `group` / `note` records share one shape: `<kw> <id> @ (x, y) data: {…}`.
     fn parse_positioned_record(
         &mut self,
-        kind: &'static str,
+        entity_kind: EntityKind,
         c: &mut Cursor,
         line_no: usize,
         reserved: &[&str],
     ) {
+        let kind = entity_kind.line_key();
         if !c.require_ws() {
             self.syntax(
                 line_no,
@@ -870,14 +826,14 @@ impl Parser {
         entity.insert("x".into(), Value::from(x));
         entity.insert("y".into(), Value::from(y));
         entity.extend(data);
-        if kind == "group" {
+        if entity_kind == EntityKind::Group {
             self.entity_lines.groups.push(line_no);
             self.groups.push(entity);
         } else {
             self.entity_lines.notes.push(line_no);
             self.notes.push(entity);
         }
-        self.record_line(kind, &id, line_no);
+        self.record_line(entity_kind, &id, line_no);
     }
 
     fn parse_body_line(&mut self, line: &str, line_no: usize) {
@@ -891,8 +847,15 @@ impl Parser {
             "solid" => self.parse_solid_record(&mut c, line_no),
             "branch" => self.parse_branch_record(&mut c, line_no),
             "conductor" => self.parse_conductor_record(&mut c, line_no),
-            "group" => self.parse_positioned_record("group", &mut c, line_no, &GROUP_RESERVED_KEYS),
-            "note" => self.parse_positioned_record("note", &mut c, line_no, &NOTE_RESERVED_KEYS),
+            "group" => self.parse_positioned_record(
+                EntityKind::Group,
+                &mut c,
+                line_no,
+                &GROUP_RESERVED_KEYS,
+            ),
+            "note" => {
+                self.parse_positioned_record(EntityKind::Note, &mut c, line_no, &NOTE_RESERVED_KEYS)
+            }
             other => {
                 if let Some(key) = FIELD_ORDER.iter().find(|k| **k == other) {
                     self.parse_field_line(key, &mut c, line_no);
@@ -1124,10 +1087,10 @@ impl Parser {
 
         // Semantic validation: dangling refs, bad ranges, cross-field rules.
         match catch_unwind(AssertUnwindSafe(|| validator(&config))) {
-            Ok(messages) => {
-                for message in messages {
-                    let line = line_for_semantic_error(&message, &self.line_map, &self.field_lines);
-                    self.fail(line, message, ParseErrorStage::Validate);
+            Ok(issues) => {
+                for issue in issues {
+                    let line = line_for_semantic_error(&issue, &self.line_map, &self.field_lines);
+                    self.fail(line, issue.to_string(), ParseErrorStage::Validate);
                 }
             }
             Err(payload) => {
@@ -1135,7 +1098,7 @@ impl Parser {
                     None,
                     format!(
                         "validation failed unexpectedly: {}",
-                        panic_message(&payload)
+                        panic_message(&*payload)
                     ),
                     ParseErrorStage::Validate,
                 );
@@ -1158,7 +1121,7 @@ fn number_value(v: &Value) -> Option<f64> {
     }
 }
 
-fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = payload.downcast_ref::<&str>() {
         (*s).to_string()
     } else if let Some(s) = payload.downcast_ref::<String>() {
@@ -1170,8 +1133,9 @@ fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
 
 /// Parse `.fn` text with the default semantic validator
 /// ([`crate::validate::validate_network`]).
+#[must_use]
 pub fn parse_text(text: &str) -> ParseResult {
-    parse_text_with_validator(text, &crate::validate::validate_network)
+    parse_text_with_issue_validator(text, &crate::validate::validate_network_issues)
 }
 
 /// Parse with explicit options.  `preset` and `show_geometry` are reserved
@@ -1181,23 +1145,44 @@ pub fn parse_text_with_options(text: &str, options: &ParseOptions) -> ParseResul
     parse_text(text)
 }
 
-/// Parse with an explicit semantic validator for the `validate` stage.
+/// Parse with an explicit string-valued semantic validator for the `validate`
+/// stage.  The messages carry no line attribution (a sentence does not say
+/// which entity it concerns); use [`parse_text_with_issue_validator`] for that.
 ///
-/// Never panics: an internal panic (including one from `validator`) is
-/// reported as a [`ParseError`].
+/// A panic (including one from `validator`) is caught and reported as a
+/// [`ParseError`].  That net is a defence, not a design: the parser has no
+/// intentional panic path, and a caught panic is a bug to fix.
+#[must_use]
 pub fn parse_text_with_validator(
     text: &str,
     validator: &dyn Fn(&NetworkConfig) -> Vec<String>,
 ) -> ParseResult {
+    parse_text_with_issue_validator(text, &|config| ValidationIssue::others(validator(config)))
+}
+
+/// Parse with an explicit typed semantic validator for the `validate` stage.
+/// Each issue is shown on the line of the entity or field it names.
+///
+/// A panic (including one from `validator`) is caught and reported as a
+/// [`ParseError`].  That net is a defence, not a design: the parser has no
+/// intentional panic path, and a caught panic is a bug to fix.
+#[must_use]
+pub fn parse_text_with_issue_validator(
+    text: &str,
+    validator: &dyn Fn(&NetworkConfig) -> Vec<ValidationIssue>,
+) -> ParseResult {
     match catch_unwind(AssertUnwindSafe(|| Parser::new().run(text, validator))) {
         Ok(result) => result,
-        // Never-panic safety net: the parser must not crash on any input.
+        // A defence, not a design: the parser reports every problem it knows
+        // about as a `ParseError` and never panics on purpose.  This net only
+        // catches a bug (an invariant violated by input nobody tried), so the
+        // editor shows an error instead of crashing.
         Err(payload) => ParseResult {
             document: None,
             config: None,
             errors: vec![ParseError {
                 line: None,
-                message: format!("internal parser error: {}", panic_message(&payload)),
+                message: format!("internal parser error: {}", panic_message(&*payload)),
                 severity: ParseErrorSeverity::Error,
                 stage: ParseErrorStage::Syntax,
             }],

@@ -441,6 +441,7 @@ fn parse_text_py<'py>(py: Python<'py>, text: &str) -> PyResult<Bound<'py, PyAny>
                     ParseErrorStage::Syntax => "syntax",
                     ParseErrorStage::Decode => "decode",
                     ParseErrorStage::Validate => "validate",
+                    _ => "unknown",
                 },
             });
             if let Some(line) = e.line {

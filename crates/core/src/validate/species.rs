@@ -4,35 +4,36 @@
 
 use indexmap::IndexSet;
 
+use super::issue::{IssueField, IssueList, ValidationIssue};
 use crate::fluid_assignment::network_has_named_fluid_assignment;
 use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, ResolvedNetworkConfig};
 
-pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
+    let mut errors: Vec<ValidationIssue> = Vec::new();
     let Some(s) = &config.species else {
         return errors;
     };
 
     if s.names.is_empty() {
-        errors.push("species.names must be a non-empty array".to_string());
+        errors.push_other("species.names must be a non-empty array".to_string());
     }
     if s.molecular_weights.is_empty() {
-        errors.push("species.molecularWeights must be a non-empty array".to_string());
+        errors.push_other("species.molecularWeights must be a non-empty array".to_string());
     }
     if s.names.len() != s.molecular_weights.len() {
-        errors.push(
+        errors.push_other(
             "species.names and species.molecularWeights must have the same length".to_string(),
         );
     }
     if s.cp.as_ref().is_some_and(|v| v.len() != s.names.len()) {
-        errors.push("species.cp must have the same length as species.names".to_string());
+        errors.push_other("species.cp must have the same length as species.names".to_string());
     }
     if s.formation_enthalpy
         .as_ref()
         .is_some_and(|v| v.len() != s.names.len())
     {
-        errors.push(
+        errors.push_other(
             "species.formationEnthalpy must have the same length as species.names".to_string(),
         );
     }
@@ -40,10 +41,11 @@ pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<String> {
         .as_ref()
         .is_some_and(|v| v.len() != s.names.len())
     {
-        errors.push("species.viscosity must have the same length as species.names".to_string());
+        errors
+            .push_other("species.viscosity must have the same length as species.names".to_string());
     }
     if s.molecular_weights.iter().any(|mw| *mw <= 0.0) {
-        errors.push("species.molecularWeights must be positive".to_string());
+        errors.push_other("species.molecularWeights must be positive".to_string());
     }
     let species_set: IndexSet<&str> = s.names.iter().map(String::as_str).collect();
 
@@ -54,13 +56,16 @@ pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<String> {
         keys.extend(rxn.products.keys().map(String::as_str));
         for sp in keys {
             if !species_set.contains(sp) {
-                errors.push(format!("Reaction {ri} references unknown species \"{sp}\""));
+                errors.push_field(
+                    IssueField::Species,
+                    format!("Reaction {ri} references unknown species \"{sp}\""),
+                );
             }
         }
         for (side, map) in [("reactant", &rxn.reactants), ("product", &rxn.products)] {
             for (sp, stoich) in map {
                 if *stoich <= 0.0 {
-                    errors.push(format!(
+                    errors.push_field(IssueField::Species, format!(
                         "Reaction {ri}: {side} \"{sp}\" stoichiometry must be positive (got {})",
                         js_number_to_string(*stoich)
                     ));
@@ -68,18 +73,22 @@ pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<String> {
             }
         }
         if rxn.a < 0.0 {
-            errors.push(format!("Reaction {ri}: A must be non-negative"));
+            errors.push_field(
+                IssueField::Species,
+                format!("Reaction {ri}: A must be non-negative"),
+            );
         }
     }
     // Species transport is only supported for a single ideal-gas continuum.
     if config.fluid.model != FluidModelKind::IdealGas {
-        errors.push(
+        errors.push_field(
+            IssueField::Species,
             "Species transport is only supported for idealGas fluid model in this release"
                 .to_string(),
         );
     }
     if network_has_named_fluid_assignment(config) {
-        errors.push(
+        errors.push_field(IssueField::Species,
             "Species transport is not supported in multi-fluid networks (species is composition within one ideal gas)"
                 .to_string(),
         );
@@ -89,13 +98,13 @@ pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<String> {
             let mut sum = 0.0;
             for (sp, y) in fractions {
                 if !species_set.contains(sp.as_str()) {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Node {} references unknown species \"{sp}\"",
                         node.id
                     ));
                 }
                 if *y < 0.0 || *y > 1.0 {
-                    errors.push(format!(
+                    errors.push_other(format!(
                         "Node {} mass fraction for \"{sp}\" must be in [0,1]",
                         node.id
                     ));
@@ -103,7 +112,7 @@ pub fn validate_species(config: &ResolvedNetworkConfig) -> Vec<String> {
                 sum += y;
             }
             if (sum - 1.0).abs() > 1e-6 {
-                errors.push(format!(
+                errors.push_other(format!(
                     "Node {} mass fractions must sum to 1 (got {})",
                     node.id,
                     js_number_to_string(sum)
