@@ -3,7 +3,9 @@ use openflume_core::schema::{ClosureParams, MomentumFluxScheme, SolveMode};
 use serde_json::{Map, Value};
 
 use crate::state::store::Store;
-use crate::ui::inspector::widgets::{self, plain_number, section, select};
+use crate::ui::form::Number;
+use crate::ui::inspector::widgets::{self, section, select};
+use crate::ui::setup::number;
 use crate::ui::theme;
 
 /// One calibration constant: group key, field key, label, published default.
@@ -118,7 +120,12 @@ fn closure_group(ui: &mut Ui, store: &mut Store, title: &str, rows: &[Closure]) 
     for (group, key, label, default) in rows {
         let cur = closure_value(store.config(), group, key);
         let hint = format!("{default} (published)");
-        if let Some(v) = plain_number(ui, Id::new(("closure", group, key)), label, cur, &hint) {
+        if let Some(v) = number(
+            ui,
+            Id::new(("closure", group, key)),
+            label,
+            Number::plain(cur, &hint),
+        ) {
             set_closure(store, group, Some(key), v);
         }
     }
@@ -198,7 +205,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
         closure_group(ui, store, "Miropolskii", &MIROPOLSKII);
         closure_group(ui, store, "Swamee–Jain", &SWAMEE);
         let cur = store.config().closure_params.as_ref().and_then(|c| c.solid_cp_scale);
-        if let Some(v) = plain_number(ui, Id::new("closure-cpscale"), "Solid cp scale", cur, "1 (published)") {
+        if let Some(v) = number(ui, Id::new("closure-cpscale"), "Solid cp scale", Number::plain(cur, "1 (published)")) {
             set_closure(store, "solidCpScale", None, v);
         }
         widgets::hint(ui, "Each field shows its published default; clearing a field returns to it. Solver numerics are not reachable from here.");

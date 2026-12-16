@@ -157,3 +157,96 @@ fn a_transient_real_fluid_solve_runs_with_trust_region() {
         assert!(r.times.last().is_some_and(|t| *t >= 1.0 - 1e-9), "{g:?}");
     }
 }
+
+/// The text field showing `value` (not its text run).
+fn field<'h>(h: &'h Harness<'static, StudioApp>, value: &str) -> egui_kittest::Node<'h> {
+    let v = value.to_string();
+    h.get_by(move |n| {
+        n.role() == egui::accesskit::Role::TextInput && n.value().as_deref() == Some(v.as_str())
+    })
+}
+
+/// Replace the text of the field showing `value` and commit with `commit`.
+fn retype(h: &mut Harness<'static, StudioApp>, value: &str, text: &str, commit: egui::Key) {
+    field(h, value).click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    if text.is_empty() {
+        h.key_press(egui::Key::Backspace);
+    } else {
+        h.event(egui::Event::Text(text.to_string()));
+    }
+    h.run_steps(1);
+    h.key_press(commit);
+    h.run_steps(3);
+}
+
+/// An invalid number is never written to the model: the typed text stays in
+/// the field with the reason underneath until a valid entry is committed,
+/// and Escape reverts it.  (Before, -2 in dt or 1.5 in Relaxation silently
+/// CLEARED the setting.)
+#[test]
+fn an_invalid_number_is_kept_shown_and_not_committed() {
+    use openflume_core::schema::SolveMode;
+    let mut store = store_with({
+        let mut c = cfg("t");
+        c.settings.mode = SolveMode::Transient;
+        c.settings.dt = Some(0.0371);
+        c.settings.end_time = Some(4.25);
+        c.settings.relaxation = Some(0.77);
+        c
+    });
+    on_setup(&mut store, SettingsTab::Solver);
+    let mut h = harness(store);
+    h.run_steps(3);
+    let settings = |h: &Harness<'static, StudioApp>| h.state().store.config().settings.clone();
+
+    retype(&mut h, "0.0371", "-2", egui::Key::Enter);
+    assert_eq!(settings(&h).dt, Some(0.0371), "rejected, not cleared");
+    field(&h, "-2");
+    h.get_by_label("Must be greater than zero.");
+
+    // Escape reverts the kept entry
+    field(&h, "-2").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    field(&h, "0.0371");
+    assert!(h.query_by_label("Must be greater than zero.").is_none());
+
+    retype(&mut h, "0.0371", "abc", egui::Key::Enter);
+    h.get_by_label("Enter a number.");
+    assert_eq!(settings(&h).dt, Some(0.0371));
+    retype(&mut h, "abc", "0.05", egui::Key::Enter);
+    assert_eq!(settings(&h).dt, Some(0.05));
+    assert!(h.query_by_label("Enter a number.").is_none());
+
+    retype(&mut h, "0.77", "1.5", egui::Key::Enter);
+    assert_eq!(settings(&h).relaxation, Some(0.77));
+    h.get_by_label("Relaxation must be in (0, 1].");
+    field(&h, "1.5");
+
+    // clearing an optional field is a valid entry; a required one is not
+    retype(&mut h, "4.25", "", egui::Key::Enter);
+    assert_eq!(settings(&h).end_time, None);
+    let tol = openflume_app::state::units::format_number(settings(&h).tolerance);
+    retype(&mut h, &tol, "", egui::Key::Enter);
+    h.get_by_label("A value is required.");
+    assert_eq!(settings(&h).tolerance, cfg("t").settings.tolerance);
+}
+
+/// The same rules hold for every number field of the Setup pages: each
+/// field's check, as the pages apply it.
+#[test]
+fn setup_number_checks_reject_out_of_range_entries() {
+    use openflume_app::ui::form::{Number, positive};
+    let p = Number::plain(Some(1.0), "").check(positive);
+    assert_eq!(p.parse("2"), Ok(Some(2.0)));
+    assert_eq!(p.parse(""), Ok(None));
+    assert!(p.parse("0").is_err() && p.parse("-1").is_err());
+    assert!(p.parse("1e400").is_err() && p.parse("x").is_err());
+    let r = Number::plain(None, "").required();
+    assert!(r.parse(" ").is_err());
+    assert_eq!(r.parse(" 3 "), Ok(Some(3.0)));
+}

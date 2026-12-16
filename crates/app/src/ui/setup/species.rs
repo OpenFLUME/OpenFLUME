@@ -2,8 +2,10 @@ use egui::{Id, RichText, Ui};
 use openflume_core::schema::{ArrheniusReaction, FluidModelKind, SpeciesConfig};
 
 use crate::state::store::Store;
+use crate::ui::form::Number;
 use crate::ui::icons::{Icon, icon_button_small, icon_text_button};
-use crate::ui::inspector::widgets::{self, plain_number, section, select, text_commit};
+use crate::ui::inspector::widgets::{self, section, select, text_commit};
+use crate::ui::setup::{number, number_cell};
 use crate::ui::theme;
 
 fn species_blocked(cfg: &openflume_core::schema::NetworkConfig) -> Option<&'static str> {
@@ -208,9 +210,12 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                 ("b", "Temperature exponent b", r.b),
                 ("Ea", "Activation energy Ea (J/mol)", r.ea),
             ] {
-                if let Some(Some(v)) =
-                    plain_number(ui, Id::new(("rx", ri, key)), label, Some(cur), "")
-                {
+                if let Some(Some(v)) = number(
+                    ui,
+                    Id::new(("rx", ri, key)),
+                    label,
+                    Number::plain(Some(cur), "").required(),
+                ) {
                     let mut next = sp.clone();
                     if let Some(rx) = next.reactions.as_mut().and_then(|rs| rs.get_mut(ri)) {
                         match key {
@@ -222,12 +227,11 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     store.update_species(Some(next));
                 }
             }
-            if let Some(v) = plain_number(
+            if let Some(v) = number(
                 ui,
                 Id::new(("rx", ri, "h")),
                 "Heat of reaction (J/kg)",
-                r.heat_of_reaction,
-                "",
+                Number::plain(r.heat_of_reaction, ""),
             ) {
                 let mut next = sp.clone();
                 if let Some(rx) = next.reactions.as_mut().and_then(|rs| rs.get_mut(ri)) {
@@ -246,9 +250,12 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                             &r.products
                         };
                         let cur = map.get(name).copied();
-                        if let Some(v) =
-                            plain_number(ui, Id::new(("rx-st", ri, side, name)), name, cur, "0")
-                        {
+                        if let Some(v) = number(
+                            ui,
+                            Id::new(("rx-st", ri, side, name)),
+                            name,
+                            Number::plain(cur, "0"),
+                        ) {
                             let mut next = sp.clone();
                             if let Some(rx) = next.reactions.as_mut().and_then(|rs| rs.get_mut(ri))
                             {
@@ -304,10 +311,9 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     let _ = select::<bool>;
 }
 
+/// A required number in a table cell; the vertical keeps a rejection
+/// message inside the cell instead of in the next grid column.
 fn plain_number_inline(ui: &mut Ui, id: Id, value: Option<f64>) -> Option<Option<f64>> {
-    let model = value
-        .map(crate::state::units::format_number)
-        .unwrap_or_default();
-    widgets::text_commit(ui, id, &model, 80.0, "")
-        .map(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
+    ui.vertical(|ui| number_cell(ui, id, &Number::plain(value, "").required(), 80.0))
+        .inner
 }

@@ -431,59 +431,20 @@ impl<'a> Row<'a> {
     /// accepted value, `Some(None)` when an optional field was cleared;
     /// a rejected entry keeps the stored value and shows why under the field.
     pub fn number(mut self, ui: &mut Ui, id: Id, n: Number<'_>) -> Option<Option<f64>> {
-        let err_id = id.with("form-error");
-        self.error = ui.data(|d| d.get_temp::<String>(err_id));
-        let unit_id = n.quantity.map(|(k, p)| (k, p.get(k).to_string()));
+        self.error = number_error(ui, id);
         if let Some((k, p)) = n.quantity
             && k != QuantityKind::Dimensionless
             && self.unit.is_none()
         {
             self.unit = Some(p.unit(k).symbol.to_string());
         }
-        let to_display = |si: f64| match &unit_id {
-            Some((k, u)) => convert_from_si(*k, si, u),
-            None => si,
-        };
-        let to_si = |v: f64| match &unit_id {
-            Some((k, u)) => convert_to_si(*k, v, u),
-            None => v,
-        };
-        let model = n
-            .value
-            .map(|v| format_number(to_display(v)))
-            .unwrap_or_default();
-        let committed = self.show(ui, |ui, label| {
-            let r = text_commit(ui, id, &model, theme::FORM_NUMBER_WIDTH, n.placeholder);
+        self.show(ui, |ui, label| {
+            let r = number_input(ui, id, &n, theme::FORM_NUMBER_WIDTH);
             if let (Some(l), Some(resp)) = (label, ui.ctx().read_response(id)) {
                 let _ = resp.labelled_by(l);
             }
             r
-        })?;
-        let verdict = if committed.trim().is_empty() {
-            if n.optional {
-                Ok(None)
-            } else {
-                Err("A value is required.")
-            }
-        } else {
-            match committed.trim().parse::<f64>() {
-                Ok(v) if v.is_finite() => {
-                    let si = to_si(v);
-                    (n.check)(si).map(|()| Some(si))
-                }
-                _ => Err("Enter a number."),
-            }
-        };
-        match verdict {
-            Ok(v) => {
-                ui.data_mut(|d| d.remove::<String>(err_id));
-                Some(v)
-            }
-            Err(e) => {
-                ui.data_mut(|d| d.insert_temp(err_id, format!("“{}”: {e}", committed.trim())));
-                None
-            }
-        }
+        })
     }
 
     /// A committed single-line text field.
@@ -492,6 +453,138 @@ impl<'a> Row<'a> {
             text_commit(ui, id, model, theme::FORM_CONTROL_WIDTH, hint)
         })
     }
+}
+
+/// Text typed into a number field that the model does not hold: an entry
+/// that failed its check, kept so the user can correct it.
+#[derive(Clone)]
+struct Draft {
+    text: String,
+    error: String,
+    /// The model text when the entry was rejected: if the model changes
+    /// underneath (undo, another editor), the draft is dropped.
+    model: String,
+}
+
+fn draft_id(id: Id) -> Id {
+    id.with("number-draft")
+}
+
+impl Number<'_> {
+    fn unit_id(&self) -> Option<(QuantityKind, String)> {
+        self.quantity.map(|(k, p)| (k, p.get(k).to_string()))
+    }
+
+    /// The model value as text in the display unit.
+    pub fn model_text(&self) -> String {
+        let unit = self.unit_id();
+        self.value
+            .map(|si| {
+                format_number(match &unit {
+                    Some((k, u)) => convert_from_si(*k, si, u),
+                    None => si,
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// Parse and check typed text: `Ok(None)` clears an optional field,
+    /// `Ok(Some(si))` is an accepted value, `Err` says why it is rejected.
+    pub fn parse(&self, text: &str) -> Result<Option<f64>, &'static str> {
+        let t = text.trim();
+        if t.is_empty() {
+            return if self.optional {
+                Ok(None)
+            } else {
+                Err("A value is required.")
+            };
+        }
+        match t.parse::<f64>() {
+            Ok(v) if v.is_finite() => {
+                let si = match self.unit_id() {
+                    Some((k, u)) => convert_to_si(k, v, &u),
+                    None => v,
+                };
+                (self.check)(si).map(|()| Some(si))
+            }
+            _ => Err("Enter a number."),
+        }
+    }
+}
+
+/// The rejection message of the number field `id`, while its rejected
+/// entry is kept.
+pub fn number_error(ui: &Ui, id: Id) -> Option<String> {
+    ui.data(|d| d.get_temp::<Draft>(draft_id(id)))
+        .map(|d| d.error)
+}
+
+/// A number text field with the commit rules of every Setup number:
+///
+/// * Enter or leaving the field commits; nothing is written while typing;
+/// * an entry that fails [`Number::parse`] is NOT written to the model: the
+///   typed text stays in the field and [`number_error`] says why, until a
+///   valid entry is committed, Escape reverts it, or the model changes;
+/// * Escape reverts to the model value.
+///
+/// Returns `Some(Some(si))` / `Some(None)` (cleared) for an accepted commit.
+pub fn number_input(ui: &mut Ui, id: Id, n: &Number<'_>, width: f32) -> Option<Option<f64>> {
+    let model = n.model_text();
+    let buf_id = id.with("buf");
+    let mut draft: Option<Draft> = ui
+        .data(|d| d.get_temp::<Draft>(draft_id(id)))
+        .filter(|d| d.model == model);
+    let focused = ui.memory(|m| m.has_focus(id));
+    let shown = draft
+        .as_ref()
+        .map_or_else(|| model.clone(), |d| d.text.clone());
+    let mut buf = if focused {
+        ui.data(|d| d.get_temp::<String>(buf_id)).unwrap_or(shown)
+    } else {
+        shown
+    };
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut buf)
+            .id(id)
+            .desired_width(width)
+            .hint_text(n.placeholder),
+    );
+    let mut out = None;
+    if escape && (resp.has_focus() || resp.lost_focus()) {
+        buf = model.clone();
+        draft = None;
+        resp.surrender_focus();
+    } else if resp.lost_focus() {
+        if buf == model {
+            draft = None;
+        } else {
+            match n.parse(&buf) {
+                Ok(v) => {
+                    draft = None;
+                    out = Some(v);
+                }
+                Err(e) => {
+                    draft = Some(Draft {
+                        text: buf.clone(),
+                        error: e.to_string(),
+                        model: model.clone(),
+                    });
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(buf_id, buf);
+        match draft {
+            Some(dr) => d.insert_temp(draft_id(id), dr),
+            None => {
+                d.remove::<Draft>(draft_id(id));
+            }
+        }
+    });
+    out
 }
 
 /// The padding that centres a label's first line on a control's first line.
