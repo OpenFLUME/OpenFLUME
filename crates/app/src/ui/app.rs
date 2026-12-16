@@ -46,6 +46,13 @@ use crate::state::units::{PRESET_NAMES, active_unit_preset};
 use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, health_pill};
 use crate::state::workspace::{AppTab, show_canvas_sidebars};
 
+/// The tabs of the left dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftTab {
+    Parts,
+    Outline,
+}
+
 pub struct StudioApp {
     pub store: Store,
     platform: Box<dyn Platform>,
@@ -54,6 +61,9 @@ pub struct StudioApp {
     outline: OutlineState,
     palette: PaletteState,
     outline_open: bool,
+    /// The left dock's tab; chosen on the first frame (Parts for an empty
+    /// model, else Outline) and then remembered for the session.
+    left_tab: Option<LeftTab>,
     inspector_width: f32,
     confirm: Option<Confirm>,
     new_model: Option<NewModelState>,
@@ -103,6 +113,7 @@ impl StudioApp {
             outline: OutlineState::default(),
             palette: PaletteState::default(),
             outline_open: true,
+            left_tab: None,
             inspector_width: 300.0,
             confirm: None,
             new_model: None,
@@ -138,6 +149,21 @@ impl StudioApp {
         } else {
             ModelView::Table
         });
+    }
+
+    /// Test hook: the canvas session state (camera, armed placement, chip).
+    pub fn canvas_for_tests(&mut self) -> &mut CanvasState {
+        &mut self.canvas
+    }
+
+    /// The left dock's tab (`None` before the first frame).
+    pub fn left_tab(&self) -> Option<LeftTab> {
+        self.left_tab
+    }
+
+    /// Switch the left dock's tab.
+    pub fn set_left_tab(&mut self, tab: LeftTab) {
+        self.left_tab = Some(tab);
     }
 
     /// Test hook: the Results tab's presentation state.
@@ -1096,6 +1122,14 @@ impl eframe::App for StudioApp {
 
         let tab = self.store.view.active_tab;
         let mut outline_actions: Vec<ResultsAction> = Vec::new();
+        let mut requests: Vec<CanvasRequest> = Vec::new();
+        let left_tab = *self.left_tab.get_or_insert_with(|| {
+            if crate::state::validation::is_authored(self.store.config()) {
+                LeftTab::Outline
+            } else {
+                LeftTab::Parts
+            }
+        });
         if self.outline_open {
             // A fifth of the window on small screens, never more than 250 px
             // by default (the user's own resize is remembered by egui).
@@ -1107,13 +1141,38 @@ impl eframe::App for StudioApp {
                 .show(ctx, |ui| {
                     // Long names truncate instead of widening the dock.
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    let sweeps: Vec<outline::SweepRow> = self
-                        .sweep
-                        .as_ref()
-                        .map(|s| s.jobs().iter().map(outline::SweepRow::of).collect())
-                        .unwrap_or_default();
-                    outline_actions =
-                        outline::show(ui, &mut self.store, &mut self.outline, &issues, &sweeps);
+                    ui.columns(2, |cols| {
+                        for (col, (t, label)) in cols
+                            .iter_mut()
+                            .zip([(LeftTab::Parts, "Parts"), (LeftTab::Outline, "Outline")])
+                        {
+                            let b = egui::Button::selectable(left_tab == t, label)
+                                .min_size(egui::vec2(col.available_width(), 22.0));
+                            if col.add(b).clicked() {
+                                self.left_tab = Some(t);
+                            }
+                        }
+                    });
+                    ui.add_space(theme::SPACE_SM);
+                    match left_tab {
+                        LeftTab::Parts => {
+                            super::parts::show(ui, &mut self.store, &mut self.canvas, &mut requests)
+                        }
+                        LeftTab::Outline => {
+                            let sweeps: Vec<outline::SweepRow> = self
+                                .sweep
+                                .as_ref()
+                                .map(|s| s.jobs().iter().map(outline::SweepRow::of).collect())
+                                .unwrap_or_default();
+                            outline_actions = outline::show(
+                                ui,
+                                &mut self.store,
+                                &mut self.outline,
+                                &issues,
+                                &sweeps,
+                            );
+                        }
+                    }
                 });
         }
         let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
@@ -1135,7 +1194,6 @@ impl eframe::App for StudioApp {
                 });
         }
 
-        let mut requests: Vec<CanvasRequest> = Vec::new();
         let mut results_actions: Vec<ResultsAction> = Vec::new();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BG_0))
@@ -1148,11 +1206,14 @@ impl eframe::App for StudioApp {
                         // The results dock takes the bottom of the Model tab.
                         results_actions = results::dock(ui, &mut self.store, &mut self.results_ui);
                         let group = self.store.view.active_group_tab.clone();
+                        let busy = self.run_is_busy() || self.sweep_is_running();
                         canvas::show(
                             ui,
                             &mut self.store,
                             &mut self.canvas,
                             group.as_deref(),
+                            &issues,
+                            busy,
                             &mut requests,
                         );
                     }
@@ -1188,6 +1249,19 @@ impl eframe::App for StudioApp {
                 }
                 CanvasRequest::RefreshLibrary => self.refresh_library(),
                 CanvasRequest::LibraryWindow => self.library_open = true,
+                CanvasRequest::ShowParts => {
+                    self.outline_open = true;
+                    self.left_tab = Some(LeftTab::Parts);
+                    self.canvas.parts.focus_search = true;
+                }
+                CanvasRequest::Run => {
+                    if !self.run_is_busy() && !self.sweep_is_running() {
+                        self.start_run(ctx);
+                    }
+                }
+                CanvasRequest::LoadExample(name) => self.request(PendingAction::LoadExample(name)),
+                CanvasRequest::NewTemplate(id) => self.request(PendingAction::NewTemplate(id)),
+                CanvasRequest::ShowIssues => self.issues_open = true,
             }
         }
 
@@ -1281,6 +1355,12 @@ impl eframe::App for StudioApp {
             PaletteOutcome::None => {}
             PaletteOutcome::Run => self.start_run(ctx),
             PaletteOutcome::CancelRun => self.cancel_run(),
+            PaletteOutcome::SearchParts => {
+                self.outline_open = true;
+                self.left_tab = Some(LeftTab::Parts);
+                self.canvas.parts.focus_search = true;
+            }
+            PaletteOutcome::FitView => self.canvas.refit = true,
         }
     }
 }

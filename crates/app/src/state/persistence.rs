@@ -32,6 +32,8 @@ pub const KEY_SIGFIGS: &str = "fluids-network-sigfigs-v1";
 pub const KEY_SHOW_LABELS: &str = "fluids-network-show-labels-v1";
 pub const KEY_CANVAS_VISIBILITY: &str = "fluids-network-canvas-visibility-v1";
 pub const KEY_GLOBAL_MAP: &str = "fluids-network-global-map-v1";
+/// The component type a port drag creates (the last one used).
+pub const KEY_LAST_COMPONENT: &str = "fluids-network-last-component-v1";
 /// Results mirror (`openflume.runs/1`); written by the results phase.
 pub const KEY_RUNS: &str = "fluids-network-runs-v1";
 /// Trusted embedded-component source hashes; written by the run phase.
@@ -111,6 +113,9 @@ pub struct Prefs {
     pub show_labels: bool,
     pub canvas_visibility: CanvasVisibility,
     pub global_map_open: bool,
+    /// The branch type the last connection created or was changed to: what a
+    /// port drag creates next (`None`: a pipe).
+    pub last_component: Option<String>,
 }
 
 impl Default for Prefs {
@@ -120,7 +125,8 @@ impl Default for Prefs {
             sig_figs: 4,
             show_labels: true,
             canvas_visibility: CanvasVisibility::default(),
-            global_map_open: true,
+            global_map_open: false,
+            last_component: None,
         }
     }
 }
@@ -149,7 +155,11 @@ impl Prefs {
         {
             prefs.canvas_visibility = v;
         }
-        prefs.global_map_open = storage.get(KEY_GLOBAL_MAP).as_deref() != Some("0");
+        prefs.global_map_open = storage.get(KEY_GLOBAL_MAP).as_deref() == Some("1");
+        prefs.last_component = storage
+            .get(KEY_LAST_COMPONENT)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         prefs
     }
 
@@ -171,5 +181,11 @@ impl Prefs {
     }
     pub fn save_global_map(&self, storage: &dyn Storage) {
         let _ = storage.set(KEY_GLOBAL_MAP, if self.global_map_open { "1" } else { "0" });
+    }
+    pub fn save_last_component(&self, storage: &dyn Storage) {
+        let _ = storage.set(
+            KEY_LAST_COMPONENT,
+            self.last_component.as_deref().unwrap_or(""),
+        );
     }
 }

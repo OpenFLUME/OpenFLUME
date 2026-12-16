@@ -251,4 +251,18 @@ impl Store {
         self.prefs.global_map_open = open;
         self.prefs.save_global_map(self.storage.as_ref());
     }
+
+    /// Remember the branch type a port drag creates next.
+    pub fn set_last_component(&mut self, tool: &str) {
+        if self.prefs.last_component.as_deref() == Some(tool) {
+            return;
+        }
+        self.prefs.last_component = Some(tool.to_string());
+        self.prefs.save_last_component(self.storage.as_ref());
+    }
+
+    /// The branch type a port drag creates: the last one used, a pipe at first.
+    pub fn last_component(&self) -> &str {
+        self.prefs.last_component.as_deref().unwrap_or("pipe")
+    }
 }

@@ -328,13 +328,12 @@ pub fn legend(
     st: &mut ChartState,
     edit: &LegendEdit<'_>,
     out: &mut ChartOutcome,
-    trailing: impl FnOnce(&mut Ui),
+    leading: impl FnOnce(&mut Ui, &mut ChartState, &mut ChartOutcome),
 ) {
     st.hovered_series = None;
-    if !st.legend {
-        trailing(ui);
-        return;
-    }
+    // With the legend off the row keeps only the tools, in the same
+    // container (so an open ⋯ menu keeps its id).
+    let show_chips = st.legend;
     // Many series (a whole-network preset) must not push the plots off screen:
     // the legend scrolls inside about four rows.
     egui::ScrollArea::vertical()
@@ -344,7 +343,10 @@ pub fn legend(
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-                for g in &spec.groups {
+                // The tools lead the row, so they never move as chips come
+                // and go (an open ⋯ menu stays open).
+                leading(ui, st, out);
+                for g in spec.groups.iter().filter(|_| show_chips) {
                     for s in &g.series {
                         let hidden = st.hidden.contains(&s.id);
                         let color = color32(&s.color);
@@ -436,7 +438,6 @@ pub fn legend(
                         }
                     }
                 }
-                trailing(ui);
             });
         });
 }
@@ -469,6 +470,7 @@ pub fn plots(
     st: &mut ChartState,
     cursor_x: Option<f64>,
     height_cap: Option<f32>,
+    corner: Option<&str>,
     out: &mut ChartOutcome,
 ) {
     let link = Id::new(("chart-link", id_salt, st.reset_nonce));
@@ -668,6 +670,25 @@ pub fn plots(
         }
         if resp.response.double_clicked() {
             st.zoomed = false;
+        }
+        if gi == 0
+            && let Some(note) = corner
+        {
+            // The rule in use, written in the plot's corner.
+            let r = resp.response.rect;
+            let text = ui.painter().text(
+                r.right_top() + egui::vec2(-8.0, 6.0),
+                egui::Align2::RIGHT_TOP,
+                note,
+                egui::FontId::proportional(11.0),
+                theme::TEXT_3,
+            );
+            let label = note.to_string();
+            ui.interact(text, Id::new(("chart-rule", id_salt)), Sense::hover())
+                .on_hover_text(
+                    "The default-series rule picked these; editing them hands the view to you",
+                )
+                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
         }
         if let Some(cx) = cursor_x {
             let x = resp

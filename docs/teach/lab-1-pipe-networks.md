@@ -231,11 +231,12 @@ displayed in the units used above.
 
 1. Click **New** in the toolbar. A new model is steady-state incompressible
    water.
-2. From the left rail, place two **Boundary node**s. Set their **Pressure**
-   to 150000 and 100000 Pa and their **Temperature** to 300 K.
-3. Drag from the first node's handle to the second. In the **Connect with**
-   chooser, pick **Pipe**. Repeat twice more so that three pipes join the same
-   two nodes.
+2. From the **Parts** panel on the left, drag two **Boundary** nodes onto the
+   canvas. Set their **Pressure** to 150000 and 100000 Pa and their
+   **Temperature** to 300 K.
+3. Drag from one of the first node's ports (the small circles that appear as
+   the pointer nears it) to the second node. A **Pipe** is created. Repeat
+   twice more so that three pipes join the same two nodes.
 4. For each pipe, set **Length**, **Diameter**, and **Roughness** (1e-5), set
    **Friction** to **Constant f**, and enter the **Darcy friction factor f**
    from the Part B table.

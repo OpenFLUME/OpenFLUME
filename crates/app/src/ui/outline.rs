@@ -275,7 +275,7 @@ pub fn show(
                 ui,
                 "Fluid nodes",
                 cfg.nodes.len(),
-                "Place nodes from the canvas rail.",
+                "Place nodes from the Parts tab.",
                 &mut |ui| {
                     for (i, n) in cfg.nodes.iter().enumerate() {
                         if let Some(r) = row(
@@ -321,7 +321,7 @@ pub fn show(
                 ui,
                 "Solid nodes",
                 solids.len(),
-                "Place solid or ambient nodes from the rail.",
+                "Place solid or ambient nodes from the Parts tab.",
                 &mut |ui| {
                     for (i, n) in solids.iter().enumerate() {
                         if let Some(r) = row(
@@ -379,7 +379,7 @@ pub fn show(
                 ui,
                 "Notes",
                 notes.len(),
-                "Add a text note from the canvas rail.",
+                "Add a text note from the Parts tab (T).",
                 &mut |ui| {
                     for (i, n) in notes.iter().enumerate() {
                         let first_line: String = n

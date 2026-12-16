@@ -1,22 +1,19 @@
 //! Result overlays of the canvas: the colour quantity chips with the inline
-//! legend and its range sliders (§2.11) and the inspect panel (§2.13).  The
-//! time control (§2.12) lives in the results dock (`ui::results::time_control`).
-//! All state lives in the store (`results()`) except the inspect toggle, which
-//! is canvas session state.
+//! legend and its range sliders (§2.11).  The time control (§2.12) lives in the
+//! results dock (`ui::results::time_control`), and the inspect panel of §2.13
+//! became the inspector's Results section.  All state lives in the store
+//! (`results()`).
 
 use egui::{Area, Color32, Frame, Id, Order, Rect, RichText, Ui, vec2};
 
-use super::CanvasState;
-use crate::state::channel_explorer::format_channel_value;
-use crate::state::channels::{ChannelField, resolve_channel_at};
+use crate::state::channels::ChannelField;
 use crate::state::color_data::{
     ColorData, DataMode, color_by_groups, color_for_value, move_slider_edge, primary_color_fields,
     ramp_gradient_stops,
 };
 use crate::state::format::{format_sig, resolve_scale};
-use crate::state::selection_inspect::{channels_for_selection, has_inspectable_result};
 use crate::state::store::Store;
-use crate::ui::icons::{Icon, icon_button_small, icon_text_button, icon_toggle, relabel};
+use crate::ui::icons::{Icon, icon_text_button, icon_toggle, relabel};
 use crate::ui::theme;
 
 fn rgb(c: crate::state::color_data::Rgb) -> Color32 {
@@ -31,91 +28,225 @@ fn chip_label(field: ChannelField) -> &'static str {
     }
 }
 
-/// The colour quantity chips (top right): Pressure · Temperature · Mass flow ·
-/// ΔP (+ Quality for a two-phase result) and More ▾ for every other quantity
-/// (and None), with the legend inline and its range sliders behind ⇔.  A
-/// click is the user's choice, which Run then keeps for the session.
+/// Width of the inline legend: min, the bar, max, unit and the ⇔ toggle.
+const LEGEND_W: f32 = 300.0;
+
+/// How the colour controls fit the free right side of the canvas header.
+#[derive(Clone, Copy, PartialEq)]
+enum Fit {
+    /// Chips and the legend in the header.
+    Full,
+    /// Chips in the header, the legend just below it.
+    Chips,
+    /// One "Colour" picker in the header, the legend below.
+    Compact,
+}
+
+/// The colour controls on the right of the canvas header: the chips
+/// Pressure · Temperature · Mass flow · ΔP (+ Quality for a two-phase result)
+/// and More ▾ for every other quantity (and None), with the legend inline and
+/// its range sliders behind ⇔.  On a narrow canvas the chips fold into one
+/// picker and the legend drops just below the header.  A click is the user's
+/// choice, which Run then keeps for the session.  `used_right` is where the
+/// header's own content (Fluid, Mode, next step) ends.
 pub fn color_panel(
     ui: &mut Ui,
     store: &mut Store,
     color: Option<&ColorData>,
-    rect: Rect,
+    header: Rect,
+    used_right: f32,
     group_tab: Option<&str>,
 ) {
     let ranges_id = Id::new(("canvas-colour-ranges", group_tab));
-    let max_w = (rect.width() * 0.55).clamp(240.0, 430.0);
-    Area::new(Id::new(("canvas-colorby", group_tab)))
-        .order(Order::Foreground)
-        .fixed_pos(rect.right_top() + vec2(-8.0, 8.0))
-        .pivot(egui::Align2::RIGHT_TOP)
-        .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                ui.set_max_width(max_w);
-                let current = store.results().color_by;
-                let primary = primary_color_fields(store.results().result.as_deref());
-                let mut chosen: Option<Option<ChannelField>> = None;
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                    ui.label(RichText::new("Colour").size(11.0).color(theme::TEXT_3));
-                    for f in &primary {
-                        let on = current == Some(*f);
-                        let r = ui.selectable_label(on, chip_label(*f));
-                        relabel(
-                            &r,
-                            egui::WidgetType::SelectableLabel,
-                            &format!("Colour by {}", chip_label(*f)),
-                            Some(on),
-                        );
-                        if r.on_hover_text(format!("Colour the network by {}", chip_label(*f)))
-                            .clicked()
-                        {
-                            chosen = Some(Some(*f));
+    let current = store.results().color_by;
+    let primary = primary_color_fields(store.results().result.as_deref());
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let chips_w: f32 = ui.fonts_mut(|f| {
+        primary
+            .iter()
+            .map(|p| {
+                f.layout_no_wrap(chip_label(*p).to_string(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+                    + 12.0
+            })
+            .sum::<f32>()
+    }) + 50.0
+        + 86.0;
+    let has_legend = color.is_some_and(|c| c.has_data);
+    let avail = header.right() - 8.0 - used_right - 12.0;
+    let fit = if avail >= chips_w + if has_legend { LEGEND_W } else { 0.0 } {
+        Fit::Full
+    } else if avail >= chips_w {
+        Fit::Chips
+    } else {
+        Fit::Compact
+    };
+    let width = match fit {
+        Fit::Full => chips_w + if has_legend { LEGEND_W } else { 0.0 },
+        Fit::Chips => chips_w,
+        Fit::Compact => avail.clamp(60.0, 150.0),
+    };
+    let strip = Rect::from_min_max(
+        egui::pos2(header.right() - 8.0 - width, header.top()),
+        egui::pos2(header.right() - 8.0, header.bottom()),
+    );
+    let mut chosen: Option<Option<ChannelField>> = None;
+    let mut show_ranges = ui.data(|d| d.get_temp::<bool>(ranges_id).unwrap_or(false));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(strip)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.set_clip_rect(strip);
+    child.spacing_mut().item_spacing = vec2(4.0, 4.0);
+    if fit == Fit::Compact {
+        compact_picker(&mut child, current, &primary, group_tab, &mut chosen);
+    } else {
+        chips(&mut child, current, &primary, group_tab, &mut chosen);
+    }
+    if fit == Fit::Full
+        && let Some(cd) = color
+    {
+        child.add_space(6.0);
+        legend_row(&mut child, store, cd, &mut show_ranges);
+    }
+    // What does not fit the header hangs just below it, on the right.
+    let below_legend = fit != Fit::Full && has_legend;
+    let initial = color.is_some_and(|c| c.data_mode == DataMode::Initial && c.has_data);
+    if below_legend || show_ranges || initial {
+        Area::new(Id::new(("canvas-colour-legend", group_tab)))
+            .order(Order::Foreground)
+            .fixed_pos(header.right_bottom() + vec2(-8.0, 6.0))
+            .pivot(egui::Align2::RIGHT_TOP)
+            .show(ui.ctx(), |ui| {
+                Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
+                    ui.set_max_width(LEGEND_W + 20.0);
+                    if let Some(cd) = color {
+                        if below_legend {
+                            ui.horizontal(|ui| legend_row(ui, store, cd, &mut show_ranges));
+                        }
+                        if show_ranges {
+                            ranges(ui, store, cd);
+                        }
+                        if initial {
+                            ui.label(
+                                RichText::new(
+                                    "Showing initial values; run the model to colour by results.",
+                                )
+                                .small()
+                                .color(theme::TEXT_3),
+                            );
                         }
                     }
-                    let other = current.filter(|f| !primary.contains(f));
-                    let more = other.map_or("More".to_string(), |f| chip_label(f).to_string());
-                    let r = egui::ComboBox::from_id_salt(("color-by-more", group_tab))
-                        .selected_text(RichText::new(more).color(if other.is_some() {
-                            theme::ACCENT_HOVER
-                        } else {
-                            theme::TEXT_1
-                        }))
-                        .width(70.0)
-                        .show_ui(ui, |ui| {
-                            if ui.selectable_label(current.is_none(), "None").clicked() {
-                                chosen = Some(None);
-                            }
-                            for (label, options) in color_by_groups() {
-                                ui.label(RichText::new(label).small().color(theme::TEXT_3));
-                                for o in options {
-                                    if ui
-                                        .selectable_label(current == Some(o.field), o.label)
-                                        .clicked()
-                                    {
-                                        chosen = Some(Some(o.field));
-                                    }
-                                }
-                            }
-                        })
-                        .response;
-                    relabel(
-                        &r,
-                        egui::WidgetType::ComboBox,
-                        "More colour quantities",
-                        None,
-                    );
                 });
-                if let Some(c) = chosen {
-                    store.choose_color_by(c);
-                }
-                if let Some(cd) = color {
-                    legend(ui, store, cd, ranges_id);
-                }
             });
-        });
+    }
+    ui.data_mut(|d| d.insert_temp(ranges_id, show_ranges));
+    if let Some(c) = chosen {
+        store.choose_color_by(c);
+    }
 }
 
-fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData, ranges_id: Id) {
+fn more_list(
+    ui: &mut Ui,
+    current: Option<ChannelField>,
+    chosen: &mut Option<Option<ChannelField>>,
+) {
+    if ui.selectable_label(current.is_none(), "None").clicked() {
+        *chosen = Some(None);
+    }
+    for (label, options) in color_by_groups() {
+        ui.label(RichText::new(label).small().color(theme::TEXT_3));
+        for o in options {
+            if ui
+                .selectable_label(current == Some(o.field), o.label)
+                .clicked()
+            {
+                *chosen = Some(Some(o.field));
+            }
+        }
+    }
+}
+
+fn chips(
+    ui: &mut Ui,
+    current: Option<ChannelField>,
+    primary: &[ChannelField],
+    group_tab: Option<&str>,
+    chosen: &mut Option<Option<ChannelField>>,
+) {
+    ui.label(RichText::new("Colour").size(11.0).color(theme::TEXT_3));
+    for f in primary {
+        let on = current == Some(*f);
+        let r = ui.selectable_label(on, chip_label(*f));
+        relabel(
+            &r,
+            egui::WidgetType::SelectableLabel,
+            &format!("Colour by {}", chip_label(*f)),
+            Some(on),
+        );
+        if r.on_hover_text(format!("Colour the network by {}", chip_label(*f)))
+            .clicked()
+        {
+            *chosen = Some(Some(*f));
+        }
+    }
+    let other = current.filter(|f| !primary.contains(f));
+    let more = other.map_or("More".to_string(), |f| chip_label(f).to_string());
+    let r = egui::ComboBox::from_id_salt(("color-by-more", group_tab))
+        .selected_text(RichText::new(more).color(if other.is_some() {
+            theme::ACCENT_HOVER
+        } else {
+            theme::TEXT_1
+        }))
+        .width(70.0)
+        .show_ui(ui, |ui| more_list(ui, current, chosen))
+        .response;
+    relabel(
+        &r,
+        egui::WidgetType::ComboBox,
+        "More colour quantities",
+        None,
+    );
+}
+
+/// The narrow-canvas form: one picker with the chips' quantities first.
+fn compact_picker(
+    ui: &mut Ui,
+    current: Option<ChannelField>,
+    primary: &[ChannelField],
+    group_tab: Option<&str>,
+    chosen: &mut Option<Option<ChannelField>>,
+) {
+    let text = current.map_or("None", chip_label);
+    let r = egui::ComboBox::from_id_salt(("color-by-compact", group_tab))
+        .selected_text(format!("Colour: {text}"))
+        .width(ui.available_width() - 8.0)
+        .show_ui(ui, |ui| {
+            for f in primary {
+                let on = current == Some(*f);
+                let r = ui.selectable_label(on, chip_label(*f));
+                relabel(
+                    &r,
+                    egui::WidgetType::SelectableLabel,
+                    &format!("Colour by {}", chip_label(*f)),
+                    Some(on),
+                );
+                if r.clicked() {
+                    *chosen = Some(Some(*f));
+                }
+            }
+            ui.separator();
+            more_list(ui, current, chosen);
+        })
+        .response;
+    relabel(&r, egui::WidgetType::ComboBox, "Colour quantity", None);
+}
+
+/// The inline legend: min, the gradient bar, max, unit, and the ⇔ toggle of
+/// the range sliders.
+fn legend_row(ui: &mut Ui, store: &Store, cd: &ColorData, show_ranges: &mut bool) {
     let units = store.prefs.units.clone();
     let sig = store.prefs.sig_figs;
     let scale = resolve_scale(
@@ -123,57 +254,32 @@ fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData, ranges_id: Id) {
         cd.unit_kind,
         Some(units.get(cd.unit_kind)),
     );
-    let unit = if scale.unit_label() == "-" {
-        String::new()
-    } else {
-        format!(" ({})", scale.unit_label())
-    };
     if !cd.has_data {
-        ui.label(
-            RichText::new(format!("{}{unit}: no values to show yet.", cd.label))
-                .small()
-                .color(theme::TEXT_3),
-        );
         return;
     }
-    let mut show_ranges = ui.data(|d| d.get_temp::<bool>(ranges_id).unwrap_or(false));
-    let mut bar = Rect::NOTHING;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.label(RichText::new(format_sig(scale.convert(cd.domain.0), sig)).small());
-        bar = ui
-            .allocate_exact_size(vec2(150.0, 10.0), egui::Sense::hover())
-            .0;
-        ui.label(RichText::new(format_sig(scale.convert(cd.domain.1), sig)).small());
-        if !unit.is_empty() {
-            ui.label(
-                RichText::new(scale.unit_label())
-                    .small()
-                    .color(theme::TEXT_3),
-            );
-        }
-        if icon_toggle(
-            ui,
-            Icon::Axes,
-            show_ranges,
-            "Colour range: pin the legend minimum and maximum",
-        )
-        .clicked()
-        {
-            show_ranges = !show_ranges;
-            ui.data_mut(|d| d.insert_temp(ranges_id, show_ranges));
-        }
-    });
+    ui.spacing_mut().item_spacing.x = 4.0;
+    ui.label(RichText::new(format_sig(scale.convert(cd.domain.0), sig)).small());
+    let bar = ui
+        .allocate_exact_size(vec2(130.0, 10.0), egui::Sense::hover())
+        .0;
     gradient(ui, cd, bar);
-    if show_ranges {
-        ranges(ui, store, cd);
-    }
-    if cd.data_mode == DataMode::Initial {
+    ui.label(RichText::new(format_sig(scale.convert(cd.domain.1), sig)).small());
+    if scale.unit_label() != "-" {
         ui.label(
-            RichText::new("Showing initial values; run the model to colour by results.")
+            RichText::new(scale.unit_label())
                 .small()
                 .color(theme::TEXT_3),
         );
+    }
+    if icon_toggle(
+        ui,
+        Icon::Axes,
+        *show_ranges,
+        "Colour range: pin the legend minimum and maximum",
+    )
+    .clicked()
+    {
+        *show_ranges = !*show_ranges;
     }
 }
 
@@ -238,64 +344,4 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
             store.set_color_domain_override(field, None);
         }
     }
-}
-
-/// "Selected properties": every result channel of the selection (inspect mode).
-pub fn inspect_panel(
-    ui: &mut Ui,
-    store: &mut Store,
-    st: &mut CanvasState,
-    rect: Rect,
-    group_tab: Option<&str>,
-) {
-    let result = store.results().result.clone();
-    if !st.inspect || !has_inspectable_result(result.as_deref()) {
-        return;
-    }
-    let channels = channels_for_selection(
-        store.config(),
-        result.as_deref(),
-        store.selection(),
-        store.canvas_selection(),
-    );
-    if channels.is_empty() {
-        return;
-    }
-    let units = store.prefs.units.clone();
-    let sig = store.prefs.sig_figs;
-    let ti = store.results().time_index;
-    Area::new(Id::new(("canvas-inspect", group_tab)))
-        .order(Order::Foreground)
-        .fixed_pos(rect.left_bottom() + vec2(8.0, -10.0))
-        .pivot(egui::Align2::LEFT_BOTTOM)
-        .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(8.0).show(ui, |ui| {
-                ui.set_max_width(300.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Selected properties").strong());
-                    if icon_button_small(ui, Icon::Close, "Close selected properties plot")
-                        .clicked()
-                    {
-                        st.inspect = false;
-                    }
-                });
-                egui::ScrollArea::vertical()
-                    .max_height(260.0)
-                    .show(ui, |ui| {
-                        for d in &channels {
-                            let v = resolve_channel_at(result.as_deref(), &d.channel, ti);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&d.label).small());
-                                ui.label(
-                                    RichText::new(v.map_or("—".to_string(), |v| {
-                                        format_channel_value(v, d.quantity, Some(&units), sig)
-                                    }))
-                                    .small()
-                                    .color(theme::TEXT_2),
-                                );
-                            });
-                        }
-                    });
-            });
-        });
 }

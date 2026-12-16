@@ -1,30 +1,32 @@
-//! Canvas overlays: the tool rail, the selection-actions menu, the connection
-//! chooser, hint / error banners, the note editor and the global map.
+//! Canvas overlays: the view cluster, the selection-actions menu, the branch
+//! type chip, the member picker, the context menu, hint / error banners, the
+//! note editor and the global map.  Also the connection gestures (port drops,
+//! armed-tool clicks) and placement from the Parts panel.
 
 use std::collections::HashSet;
 
-use egui::{
-    Align2, Area, Color32, Frame, Id, Order, Pos2, Rect, RichText, Sense, Ui, WidgetType, vec2,
-};
+use egui::{Align2, Area, Frame, Id, Order, Pos2, Rect, RichText, Sense, Ui, WidgetType, vec2};
 use openflume_core::schema::{NodeKind, SolidKind};
 
-use super::scene::{Scene, SceneNode};
-use super::{CanvasState, CanvasTool};
-use crate::state::component_library::{ResolvedTool, local_component_tool_id, resolve_branch_tool};
-use crate::state::component_registry::{
-    BRANCH_COMPONENTS, CONDUCTORS, ComponentCategory, component_label, conductor_label,
-};
+use super::CanvasState;
+use super::scene::Scene;
+use crate::state::component_library::{ResolvedTool, resolve_branch_tool};
+use crate::state::component_registry::{component_label, conductor_label, default_conductor};
 use crate::state::connection_rules::{
     ConductorKind, can_start_conductor, can_start_fluid_branch, compatible_conductor_kinds,
     conductor_endpoint_error, fluid_branch_endpoint_error,
 };
+pub use crate::state::parts::PlaceKind;
+use crate::state::parts::{PartKind, filter_type_choices, type_choices};
 use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_selection};
-use crate::state::selection::{EntityKind, Selection};
+use crate::state::selection::Selection;
 use crate::state::store::{CanvasView, Placement, Store};
-use crate::ui::icons::{Icon, icon_button_small, icon_text_button, icon_text_button_with, relabel};
+use crate::ui::icons::{
+    Icon, icon_button, icon_button_small, icon_menu, icon_text_button, icon_toggle, relabel,
+};
 use crate::ui::theme;
 
-/// Things the canvas asks the app shell to open.
+/// Things the canvas asks the app shell to open or do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CanvasRequest {
     Repeat,
@@ -38,30 +40,20 @@ pub enum CanvasRequest {
     RefreshLibrary,
     /// Open the component library window.
     LibraryWindow,
+    /// Show the Parts panel and focus its search (`/`).
+    ShowParts,
+    /// Start a run (Ctrl/Cmd+Enter, the status pill).
+    Run,
+    /// Load a bundled example by name (the empty state).
+    LoadExample(String),
+    /// Start a new model from a problem template id (the empty state).
+    NewTemplate(String),
+    /// Open the validation issues list (the status pill).
+    ShowIssues,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaceKind {
-    Internal,
-    Boundary,
-    Solid,
-    Ambient,
-    Note,
-}
-
-impl PlaceKind {
-    fn label(self) -> &'static str {
-        match self {
-            PlaceKind::Internal => "Internal node",
-            PlaceKind::Boundary => "Boundary node",
-            PlaceKind::Solid => "Solid node",
-            PlaceKind::Ambient => "Ambient node",
-            PlaceKind::Note => "Text note",
-        }
-    }
-}
-
-/// An open connection menu.
+/// An open member picker: a connection dropped on a subnetwork container with
+/// several qualifying members.
 #[derive(Debug, Clone)]
 pub struct ChooserState {
     pub pos: Pos2,
@@ -70,8 +62,6 @@ pub struct ChooserState {
 
 #[derive(Debug, Clone)]
 pub enum ChooserKind {
-    /// "Connect with": pick the component or tie for `from → to`.
-    Connect { from: String, to: String },
     /// "Select member node": a group endpoint with several qualifying members.
     Members {
         from: String,
@@ -86,6 +76,40 @@ pub enum ArmedTool {
     Conductor(ConductorKind),
 }
 
+/// The type chip on a newly created connection ("Pipe ▾"): one click lists
+/// the common types plus a search.  It lives while its connection stays
+/// selected and fades out when the user moves on; the context menu and a
+/// double-click bring it back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeChip {
+    pub edge: String,
+    pub conductor: bool,
+    /// The type list is open.
+    pub open: bool,
+    pub query: String,
+    /// "All components…" was picked: list everything, not the short list.
+    pub all: bool,
+}
+
+impl TypeChip {
+    pub fn new(edge: &str, conductor: bool, open: bool) -> Self {
+        TypeChip {
+            edge: edge.to_string(),
+            conductor,
+            open,
+            query: String::new(),
+            all: false,
+        }
+    }
+}
+
+/// A right-click menu on an element.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextMenu {
+    pub pos: Pos2,
+    pub hit: super::paint::Hit,
+}
+
 fn conductor_kind_of(name: &str) -> Option<ConductorKind> {
     crate::state::connection_rules::CONDUCTOR_KINDS
         .iter()
@@ -93,16 +117,16 @@ fn conductor_kind_of(name: &str) -> Option<ConductorKind> {
         .find(|k| k.as_str() == name)
 }
 
-fn armed(store: &Store) -> Option<ArmedTool> {
+pub(super) fn armed(store: &Store) -> Option<ArmedTool> {
     if let Some(c) = &store.view.conductor_tool {
         return conductor_kind_of(c).map(ArmedTool::Conductor);
     }
     store.view.branch_tool.clone().map(ArmedTool::Branch)
 }
 
-/// What the user calls an armed branch tool: a built-in label or the library
+/// What the user calls a branch tool: a built-in label or the library
 /// component's label.
-fn branch_tool_label(store: &Store, tool: &str) -> String {
+pub(crate) fn branch_tool_label(store: &Store, tool: &str) -> String {
     match resolve_branch_tool(Some(tool), &store.library().components) {
         ResolvedTool::Local(c) => c.display_label().to_string(),
         ResolvedTool::StaleLocal(key) => key.unwrap_or_else(|| tool.to_string()),
@@ -110,18 +134,17 @@ fn branch_tool_label(store: &Store, tool: &str) -> String {
     }
 }
 
-/// One button per library component; returns the clicked component's tool id.
-fn library_buttons(ui: &mut Ui, store: &Store) -> Option<String> {
-    let mut picked = None;
-    for c in &store.library().components {
-        let r = ui
-            .button(c.display_label())
-            .on_hover_text(format!("{} — {}", c.key, c.path));
-        if r.clicked() {
-            picked = Some(local_component_tool_id(&c.key));
+/// The tool id of a branch's current component (`userComponent:<key>` for a
+/// library component).
+fn branch_tool_of(store: &Store, id: &str) -> Option<String> {
+    use openflume_core::schema::BranchComponent;
+    let b = store.config().branches.iter().find(|b| b.id == id)?;
+    Some(match &b.component {
+        BranchComponent::UserComponent { component, .. } => {
+            crate::state::component_library::local_component_tool_id(component)
         }
-    }
-    picked
+        c => c.type_name().to_string(),
+    })
 }
 
 /// Members of a group a connection could land on.
@@ -173,18 +196,30 @@ pub fn eligible_targets(store: &Store, scene: &Scene) -> Option<HashSet<String>>
     )
 }
 
+/// Create a connection with an explicit tool; a created branch becomes the
+/// type remembered for the next port drag and carries the type chip.
 fn create(store: &mut Store, st: &mut CanvasState, from: &str, to: &str, tool: &ArmedTool) {
     let result = match tool {
         ArmedTool::Branch(component) => store.connect_branch_with_tool(from, to, component),
         ArmedTool::Conductor(kind) => store.connect_conductor(from, to, *kind),
     };
-    if let Err(e) = result {
-        st.connect_error = Some(e);
+    match result {
+        Ok(id) => {
+            if let ArmedTool::Branch(component) = tool {
+                store.set_last_component(component);
+            }
+            st.type_chip = Some(TypeChip::new(
+                &id,
+                matches!(tool, ArmedTool::Conductor(_)),
+                false,
+            ));
+        }
+        Err(e) => st.connect_error = Some(e),
     }
 }
 
 /// Click-click creation with an armed tool.
-pub fn armed_click(store: &mut Store, st: &mut CanvasState, _scene: &Scene, id: &str) {
+pub fn armed_click(store: &mut Store, st: &mut CanvasState, id: &str) {
     let Some(tool) = armed(store) else { return };
     let pending = match &tool {
         ArmedTool::Branch(_) => store.view.pending_source_node_id.clone(),
@@ -266,87 +301,93 @@ pub fn armed_group_click(store: &mut Store, st: &mut CanvasState, members: &[Str
     }
 }
 
-/// A handle drag was released over `target`.
-pub fn connect_dropped(
-    store: &mut Store,
-    st: &mut CanvasState,
-    _scene: &Scene,
-    from: &str,
-    target: Option<super::paint::Hit>,
-    at: Pos2,
-) {
-    use super::paint::Hit;
-    let Some(target) = target else { return };
-    let to = match target {
-        Hit::Node(id) | Hit::Ghost(id) => id,
-        Hit::Group(gid) => {
-            let members = group_members(store, &gid);
-            let cfg = store.config();
-            let qualifying: Vec<String> = members
-                .into_iter()
-                .filter(|m| {
-                    fluid_branch_endpoint_error(cfg, from, m).is_none()
-                        || !compatible_conductor_kinds(cfg, from, m).is_empty()
-                })
-                .collect();
-            match qualifying.as_slice() {
-                [] => {
-                    st.connect_error =
-                        Some("No member of that subnetwork can accept this connection".into());
-                    return;
-                }
-                [only] => only.clone(),
-                _ => {
-                    st.chooser = Some(ChooserState {
-                        pos: at,
-                        kind: ChooserKind::Members {
-                            from: from.to_string(),
-                            members: qualifying,
-                            tool: None,
-                        },
-                    });
-                    return;
-                }
-            }
-        }
-        _ => return,
-    };
+/// The connection a port drag dropped on `to` makes, with no chooser: the
+/// armed tool when one is armed, else a fluid branch of the last-used type,
+/// else the first thermal tie the two nodes allow.  An illegal pair shows the
+/// most specific rule that was broken.
+pub fn connect_nodes(store: &mut Store, st: &mut CanvasState, from: &str, to: &str) {
     if to == from {
         return;
     }
     if let Some(tool) = armed(store) {
-        create(store, st, from, &to, &tool);
+        create(store, st, from, to, &tool);
         return;
     }
-    open_connect_chooser(store, st, from, &to, at);
-}
-
-fn open_connect_chooser(store: &Store, st: &mut CanvasState, from: &str, to: &str, at: Pos2) {
     let cfg = store.config();
-    let fluid_ok = fluid_branch_endpoint_error(cfg, from, to).is_none();
-    let ties = compatible_conductor_kinds(cfg, from, to);
-    if !fluid_ok && ties.is_empty() {
-        // Surface the most specific rule that was broken.
-        let err =
-            fluid_branch_endpoint_error(cfg, from, to).unwrap_or("These nodes cannot be connected");
-        st.connect_error = Some(err.to_string());
+    if fluid_branch_endpoint_error(cfg, from, to).is_none() {
+        let tool = store.last_component().to_string();
+        create(store, st, from, to, &ArmedTool::Branch(tool));
         return;
     }
-    st.chooser = Some(ChooserState {
-        pos: at,
-        kind: ChooserKind::Connect {
-            from: from.to_string(),
-            to: to.to_string(),
-        },
-    });
+    if let Some(kind) = compatible_conductor_kinds(cfg, from, to).first().copied() {
+        create(store, st, from, to, &ArmedTool::Conductor(kind));
+        return;
+    }
+    let err =
+        fluid_branch_endpoint_error(cfg, from, to).unwrap_or("These nodes cannot be connected");
+    st.connect_error = Some(err.to_string());
 }
 
-fn chooser_popup(
-    ui: &mut Ui,
+/// A port drag was released over a subnetwork container: one qualifying
+/// member connects straight through, several open the member picker.
+pub fn connect_to_group(store: &mut Store, st: &mut CanvasState, from: &str, gid: &str, at: Pos2) {
+    let members = group_members(store, gid);
+    let cfg = store.config();
+    let qualifying: Vec<String> = members
+        .into_iter()
+        .filter(|m| {
+            fluid_branch_endpoint_error(cfg, from, m).is_none()
+                || !compatible_conductor_kinds(cfg, from, m).is_empty()
+        })
+        .collect();
+    match qualifying.as_slice() {
+        [] => {
+            st.connect_error =
+                Some("No member of that subnetwork can accept this connection".into());
+        }
+        [only] => {
+            let only = only.clone();
+            connect_nodes(store, st, from, &only);
+        }
+        _ => {
+            st.chooser = Some(ChooserState {
+                pos: at,
+                kind: ChooserKind::Members {
+                    from: from.to_string(),
+                    members: qualifying,
+                    tool: armed(store),
+                },
+            });
+        }
+    }
+}
+
+/// A port drag released over empty canvas at `world`: a new node plus the
+/// connection, in one undo step (see `Store::extend_from`).
+pub fn extend_into_space(
     store: &mut Store,
     st: &mut CanvasState,
-    requests: &mut Vec<CanvasRequest>,
+    from: &str,
+    world: Pos2,
+    group_tab: Option<&str>,
 ) {
+    let tool = match armed(store) {
+        Some(ArmedTool::Branch(t)) => t,
+        _ => store.last_component().to_string(),
+    };
+    match store.extend_from(from, (world.x as f64, world.y as f64), &tool, group_tab) {
+        Ok(ext) => {
+            if !ext.conductor {
+                store.set_last_component(&tool);
+            }
+            st.type_chip = Some(TypeChip::new(&ext.edge, ext.conductor, false));
+            st.reveal = Some((ext.node, 3));
+        }
+        Err(e) => st.connect_error = Some(e),
+    }
+}
+
+fn chooser_popup(ui: &mut Ui, store: &mut Store, st: &mut CanvasState) {
     let Some(chooser) = st.chooser.clone() else {
         return;
     };
@@ -358,76 +399,6 @@ fn chooser_popup(
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(210.0);
                 match &chooser.kind {
-                    ChooserKind::Connect { from, to } => {
-                        ui.label(RichText::new("Connect with").strong());
-                        let cfg = store.config().clone();
-                        if fluid_branch_endpoint_error(&cfg, from, to).is_none() {
-                            for cat in [
-                                ComponentCategory::Common,
-                                ComponentCategory::Advanced,
-                                ComponentCategory::Custom,
-                            ] {
-                                ui.label(
-                                    RichText::new(format!("{} flow", cat.label()).to_lowercase())
-                                        .size(10.0)
-                                        .color(theme::TEXT_3),
-                                );
-                                for def in BRANCH_COMPONENTS
-                                    .iter()
-                                    .filter(|d| d.category == cat && d.id != "userComponent")
-                                {
-                                    if ui.button(def.label).clicked() {
-                                        create(
-                                            store,
-                                            st,
-                                            from,
-                                            to,
-                                            &ArmedTool::Branch(def.id.to_string()),
-                                        );
-                                        close = true;
-                                    }
-                                }
-                                if cat == ComponentCategory::Custom
-                                    && let Some(tool) = library_buttons(ui, store)
-                                {
-                                    create(store, st, from, to, &ArmedTool::Branch(tool));
-                                    close = true;
-                                }
-                            }
-                            ui.horizontal(|ui| {
-                                if icon_text_button(ui, Icon::Add, "Create custom component")
-                                    .clicked()
-                                {
-                                    requests.push(CanvasRequest::NewComponent(Some((
-                                        from.clone(),
-                                        to.clone(),
-                                    ))));
-                                    close = true;
-                                }
-                                if ui
-                                    .add(egui::Button::new(Icon::Refresh.glyph()))
-                                    .on_hover_text("Refresh local components")
-                                    .clicked()
-                                {
-                                    requests.push(CanvasRequest::RefreshLibrary);
-                                }
-                            });
-                        }
-                        let ties = compatible_conductor_kinds(&cfg, from, to);
-                        if !ties.is_empty() {
-                            ui.label(
-                                RichText::new("thermal ties")
-                                    .size(10.0)
-                                    .color(theme::TEXT_3),
-                            );
-                            for kind in ties {
-                                if ui.button(conductor_label(kind.as_str())).clicked() {
-                                    create(store, st, from, to, &ArmedTool::Conductor(kind));
-                                    close = true;
-                                }
-                            }
-                        }
-                    }
                     ChooserKind::Members {
                         from,
                         members,
@@ -438,15 +409,11 @@ fn chooser_popup(
                             if ui.button(m).clicked() {
                                 match tool {
                                     Some(t) => create(store, st, from, m, t),
-                                    None => open_connect_chooser(store, st, from, m, chooser.pos),
+                                    None => connect_nodes(store, st, from, m),
                                 }
-                                if tool.is_some() {
-                                    store.set_pending_source_node_id(None);
-                                    store.set_pending_conductor_source_id(None);
-                                }
-                                if tool.is_some() || st.chooser.is_none() {
-                                    close = true;
-                                }
+                                store.set_pending_source_node_id(None);
+                                store.set_pending_conductor_source_id(None);
+                                close = true;
                             }
                         }
                     }
@@ -458,276 +425,284 @@ fn chooser_popup(
             });
         });
     if close {
-        // A member pick may have opened the connect chooser: only clear the one
-        // we just handled.
-        if matches!(chooser.kind, ChooserKind::Connect { .. })
-            || st
-                .chooser
-                .as_ref()
-                .is_some_and(|c| matches!(c.kind, ChooserKind::Members { .. }))
-        {
-            st.chooser = None;
-        }
+        st.chooser = None;
     }
 }
 
-fn rail_button(ui: &mut Ui, icon: Icon, text: &str, selected: bool, tip: &str) -> egui::Response {
-    let b = egui::Button::new(RichText::new(icon.with(text)).size(11.5))
-        .selected(selected)
-        .min_size(vec2(RAIL_BUTTON_WIDTH, 24.0));
-    let r = ui.add(b);
-    relabel(&r, WidgetType::Button, text, Some(selected));
-    r.on_hover_text(tip)
+// ── the type chip ───────────────────────────────────────────────────────
+
+/// Screen midpoint of a connection's run.
+fn edge_mid(
+    scene: &Scene,
+    st: &mut CanvasState,
+    id: &str,
+    rect: Rect,
+    group: Option<&str>,
+) -> Option<Pos2> {
+    let e = scene.edges.iter().find(|e| e.id == id)?;
+    let (a, b) = e.run();
+    let v = *st.view_for(group);
+    Some(v.to_screen(rect.min, a + (b - a) * 0.5))
 }
 
-const RAIL_BUTTON_WIDTH: f32 = 112.0;
-
-fn rail(
+/// The chip over a fresh (or re-opened) connection and its type list.
+fn type_chip(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut CanvasState,
+    scene: &Scene,
     group_tab: Option<&str>,
+    rect: Rect,
+) {
+    let Some(mut chip) = st.type_chip.clone() else {
+        return;
+    };
+    let selected = match store.selection() {
+        Selection::Branch(id) | Selection::Conductor(id) => id == &chip.edge,
+        _ => false,
+    };
+    let fade_id = Id::new(("type-chip-fade", &chip.edge));
+    let alpha = ui.ctx().animate_bool_with_time(fade_id, selected, 0.25);
+    if !selected {
+        chip.open = false;
+    }
+    if alpha <= 0.0 && !selected {
+        st.type_chip = None;
+        return;
+    }
+    let Some(mid) = edge_mid(scene, st, &chip.edge, rect, group_tab) else {
+        // Created this frame (the scene predates it): drawn from the next.
+        let exists = store.config().branches.iter().any(|b| b.id == chip.edge)
+            || store
+                .config()
+                .conductors
+                .iter()
+                .flatten()
+                .any(|c| c.id == chip.edge);
+        st.type_chip = exists.then_some(chip);
+        return;
+    };
+    if !rect.contains(mid) {
+        // Scrolled out of view (or under a dock): keep it for when it returns.
+        st.type_chip = Some(chip);
+        return;
+    }
+    let current_label = if chip.conductor {
+        store
+            .config()
+            .conductors
+            .iter()
+            .flatten()
+            .find(|c| c.id == chip.edge)
+            .map(|c| conductor_label(c.spec.kind()).to_string())
+    } else {
+        branch_tool_of(store, &chip.edge).map(|t| branch_tool_label(store, &t))
+    };
+    let Some(current_label) = current_label else {
+        st.type_chip = None;
+        return;
+    };
+    let chip_pos = mid + vec2(0.0, -26.0);
+    let area = Area::new(Id::new(("type-chip", group_tab)))
+        .order(Order::Foreground)
+        .pivot(Align2::CENTER_BOTTOM)
+        .fixed_pos(chip_pos)
+        .constrain_to(rect)
+        .show(ui.ctx(), |ui| {
+            ui.set_opacity(alpha);
+            let text = format!("{current_label}  {}", Icon::CaretDown.glyph());
+            let r = ui.add(
+                egui::Button::new(RichText::new(text).size(12.0))
+                    .corner_radius(10.0)
+                    .fill(theme::BG_2)
+                    .stroke(theme::stroke(1.0, theme::LINE_2))
+                    .selected(chip.open),
+            );
+            relabel(
+                &r,
+                WidgetType::Button,
+                &format!("Change type: {current_label}"),
+                Some(chip.open),
+            );
+            let r = r.on_hover_text("Change the type of this connection (keeps its endpoints)");
+            if r.clicked() {
+                chip.open = !chip.open;
+                chip.query.clear();
+                chip.all = false;
+            }
+            r.rect
+        });
+    let chip_rect = area.inner;
+    if chip.open {
+        let mut pick: Option<String> = None;
+        let resp = Area::new(Id::new(("type-chip-list", group_tab)))
+            .order(Order::Foreground)
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(chip_rect.center_bottom() + vec2(0.0, 4.0))
+            .constrain_to(rect)
+            .show(ui.ctx(), |ui| {
+                Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(190.0);
+                    if chip.conductor {
+                        let (from, to) = store
+                            .config()
+                            .conductors
+                            .iter()
+                            .flatten()
+                            .find(|c| c.id == chip.edge)
+                            .map(|c| (c.from.clone(), c.to.clone()))
+                            .unwrap_or_default();
+                        for kind in compatible_conductor_kinds(store.config(), &from, &to) {
+                            let label = conductor_label(kind.as_str());
+                            if ui.selectable_label(label == current_label, label).clicked() {
+                                pick = Some(kind.as_str().to_string());
+                            }
+                        }
+                        return;
+                    }
+                    let search = ui.add(
+                        egui::TextEdit::singleline(&mut chip.query)
+                            .id(Id::new("type-chip-search"))
+                            .hint_text("Change to…")
+                            .desired_width(180.0),
+                    );
+                    if !search.has_focus() && chip.query.is_empty() && !chip.all {
+                        search.request_focus();
+                    }
+                    let choices = type_choices(&store.library().components);
+                    let shown: Vec<&(String, String)> = if chip.all && chip.query.trim().is_empty()
+                    {
+                        choices.iter().collect()
+                    } else {
+                        filter_type_choices(&choices, &chip.query)
+                    };
+                    egui::ScrollArea::vertical()
+                        .max_height(260.0)
+                        .show(ui, |ui| {
+                            for (tool, label) in &shown {
+                                if ui
+                                    .selectable_label(label == &current_label, label.as_str())
+                                    .clicked()
+                                {
+                                    pick = Some(tool.clone());
+                                }
+                            }
+                            if shown.is_empty() {
+                                ui.label(RichText::new("No match").small().color(theme::TEXT_3));
+                            }
+                        });
+                    if (search.has_focus() || search.lost_focus())
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        && let Some((tool, _)) = shown.first()
+                    {
+                        pick = Some(tool.clone());
+                    }
+                    if !chip.all && chip.query.trim().is_empty() {
+                        let more = choices.len().saturating_sub(shown.len());
+                        if more > 0
+                            && ui
+                                .link(format!("All {} components…", choices.len()))
+                                .clicked()
+                        {
+                            chip.all = true;
+                        }
+                    }
+                });
+            });
+        let list_rect = Some(resp.response.rect);
+        if let Some(tool) = pick {
+            if chip.conductor {
+                if let Some(spec) = default_conductor(&tool) {
+                    let edge = chip.edge.clone();
+                    store.update_conductor(&edge, |c| c.spec = spec);
+                }
+            } else {
+                match store.set_branch_type(&chip.edge, &tool) {
+                    Ok(()) => store.set_last_component(&tool),
+                    Err(e) => st.connect_error = Some(e),
+                }
+            }
+            chip.open = false;
+        }
+        // A click outside the chip and its list closes the list.
+        let outside = ui.input(|i| {
+            i.pointer.any_pressed()
+                && i.pointer.interact_pos().is_some_and(|p| {
+                    !chip_rect.contains(p) && !list_rect.is_some_and(|r| r.contains(p))
+                })
+        });
+        if outside {
+            chip.open = false;
+        }
+    }
+    st.type_chip = Some(chip);
+}
+
+/// Right-click menu on an element.
+fn context_menu(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut CanvasState,
     rect: Rect,
     requests: &mut Vec<CanvasRequest>,
 ) {
-    Area::new(Id::new(("canvas-rail", group_tab)))
+    use super::paint::Hit;
+    let Some(menu) = st.context.clone() else {
+        return;
+    };
+    let mut close = false;
+    let resp = Area::new(Id::new("canvas-context-menu"))
         .order(Order::Foreground)
-        .fixed_pos(rect.min + vec2(8.0, 8.0))
+        .fixed_pos(menu.pos)
+        .constrain_to(rect)
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(4.0, 3.0);
-                ui.label(RichText::new("CANVAS TOOLS").size(9.5).color(theme::TEXT_3));
-                if rail_button(
-                    ui,
-                    Icon::Pan,
-                    "Pan",
-                    st.tool == CanvasTool::Pan,
-                    "Drag to move the canvas",
-                )
-                .clicked()
+            Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_min_width(160.0);
+                if let Hit::Branch(id) | Hit::Conductor(id) = &menu.hit
+                    && ui.button("Change type…").clicked()
                 {
-                    st.tool = CanvasTool::Pan;
+                    st.type_chip = Some(TypeChip::new(
+                        id,
+                        matches!(menu.hit, Hit::Conductor(_)),
+                        true,
+                    ));
+                    close = true;
                 }
-                if rail_button(
-                    ui,
-                    Icon::BoxZoom,
-                    "Select",
-                    st.tool == CanvasTool::Select,
-                    "Drag a marquee to multi-select",
-                )
-                .clicked()
+                if let Hit::Branch(id) = &menu.hit
+                    && ui.button("Split…").clicked()
                 {
-                    st.tool = CanvasTool::Select;
+                    requests.push(CanvasRequest::Split(id.clone()));
+                    close = true;
                 }
-                let inspectable =
-                    crate::state::selection_inspect::has_inspectable_result(store.results().result.as_deref());
-                if !inspectable {
-                    st.inspect = false;
+                if ui.button("Duplicate").on_hover_text("Ctrl/Cmd+D").clicked() {
+                    store.duplicate_selection();
+                    close = true;
                 }
-                ui.add_enabled_ui(inspectable, |ui| {
-                    if rail_button(
-                        ui,
-                        Icon::Search,
-                        "Inspect",
-                        st.inspect,
-                        "Read every result property of the selection",
-                    )
-                    .clicked()
-                    {
-                        st.inspect = !st.inspect;
-                    }
-                })
-                .response
-                .on_disabled_hover_text("Needs a converged run");
-                let physical = store.view.canvas_view == CanvasView::Physical;
-                if rail_button(
-                    ui,
-                    Icon::Cube,
-                    if physical { "Schematic view" } else { "3D view" },
-                    physical,
-                    "Project the same model onto its physical positions (metres), or back to the schematic",
-                )
-                .clicked()
-                {
-                    store.set_canvas_view(if physical {
-                        CanvasView::Schematic
-                    } else {
-                        CanvasView::Physical
-                    });
-                    st.refit = true;
-                }
-                let labels = store.prefs.show_labels;
-                if rail_button(
-                    ui,
-                    if labels { Icon::EyeOff } else { Icon::Eye },
-                    if labels { "Hide labels" } else { "Show labels" },
-                    false,
-                    "Names and readouts on the canvas (a pure P&ID when off)",
-                )
-                .clicked()
-                {
-                    store.set_show_labels(!labels);
-                }
-                // A check list: toggling a box keeps it open; a click outside
-                // or Escape closes it (§2.1).
-                let keep_open = egui::containers::menu::MenuConfig::new()
-                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                egui::containers::menu::MenuButton::new(
-                    RichText::new(Icon::Sliders.with("View")).size(11.5),
-                )
-                .config(keep_open)
-                .ui(ui, |ui| {
-                    let mut v = store.prefs.canvas_visibility;
-                    ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
-                    ui.checkbox(&mut v.fluid_nodes, "Fluid nodes");
-                    ui.checkbox(&mut v.thermal_nodes, "Thermal nodes");
-                    ui.label(RichText::new("Connections").small().color(theme::TEXT_3));
-                    ui.checkbox(&mut v.fluid_branches, "Fluid branches");
-                    ui.checkbox(&mut v.conduction, "Conduction ties");
-                    ui.checkbox(&mut v.convection, "Convection ties");
-                    ui.checkbox(&mut v.radiation, "Radiation ties");
-                    if !v.all_shown() && icon_text_button(ui, Icon::Refresh, "Reset").clicked() {
-                        v = Default::default();
-                    }
-                    if v != store.prefs.canvas_visibility {
-                        store.set_canvas_visibility(v);
-                    }
-                });
-                ui.menu_button(
-                    RichText::new(match armed(store) {
-                        Some(ArmedTool::Branch(c)) => {
-                            Icon::Link.with(&format!("Connect: {}", branch_tool_label(store, &c)))
-                        }
-                        Some(ArmedTool::Conductor(k)) => {
-                            Icon::Link.with(&format!("Connect: {}", conductor_label(k.as_str())))
-                        }
-                        None => Icon::Link.with("Connect"),
-                    })
-                    .size(11.5),
-                    |ui| {
-                        ui.label(
-                            RichText::new("Arm a component, then click source and target nodes")
-                                .small()
-                                .color(theme::TEXT_3),
-                        );
-                        if ui.button("None (drag handles)").clicked() {
-                            store.set_branch_tool(None);
-                            store.set_conductor_tool(None);
-                            ui.close();
-                        }
-                        for cat in [
-                            ComponentCategory::Common,
-                            ComponentCategory::Advanced,
-                            ComponentCategory::Custom,
-                        ] {
-                            ui.label(RichText::new(cat.label()).small().color(theme::TEXT_3));
-                            for def in BRANCH_COMPONENTS
-                                .iter()
-                                .filter(|d| d.category == cat && d.id != "userComponent")
-                            {
-                                if ui.button(def.label).clicked() {
-                                    store.set_conductor_tool(None);
-                                    store.set_branch_tool(Some(def.id.to_string()));
-                                    ui.close();
-                                }
-                            }
-                            if cat == ComponentCategory::Custom {
-                                if let Some(tool) = library_buttons(ui, store) {
-                                    store.set_conductor_tool(None);
-                                    store.set_branch_tool(Some(tool));
-                                    ui.close();
-                                }
-                                ui.horizontal(|ui| {
-                                    if icon_text_button(ui, Icon::Add, "New component…").clicked() {
-                                        requests.push(CanvasRequest::NewComponent(None));
-                                        ui.close();
-                                    }
-                                    if icon_text_button(ui, Icon::Package, "Library…").clicked() {
-                                        requests.push(CanvasRequest::LibraryWindow);
-                                        ui.close();
-                                    }
-                                });
-                            }
-                        }
-                        ui.label(RichText::new("Thermal ties").small().color(theme::TEXT_3));
-                        for c in CONDUCTORS {
-                            if ui.button(c.label).clicked() {
-                                store.set_branch_tool(None);
-                                store.set_conductor_tool(Some(c.id.to_string()));
-                                ui.close();
-                            }
-                        }
-                    },
-                );
-                ui.add_space(2.0);
-                ui.label(RichText::new("FLUID NODES").size(9.5).color(theme::TEXT_3));
-                place_button(
-                    ui,
-                    store,
-                    st,
-                    group_tab,
-                    PlaceKind::Internal,
-                    "Internal node",
-                );
-                place_button(
-                    ui,
-                    store,
-                    st,
-                    group_tab,
-                    PlaceKind::Boundary,
-                    "Boundary node",
-                );
-                ui.label(
-                    RichText::new("THERMAL NODES")
-                        .size(9.5)
-                        .color(theme::TEXT_3),
-                );
-                place_button(ui, store, st, group_tab, PlaceKind::Solid, "Solid node");
-                place_button(ui, store, st, group_tab, PlaceKind::Ambient, "Ambient node");
-                ui.label(RichText::new("ANNOTATIONS").size(9.5).color(theme::TEXT_3));
-                place_button(ui, store, st, group_tab, PlaceKind::Note, "Text note");
-                ui.label(RichText::new("MODEL VIEWS").size(9.5).color(theme::TEXT_3));
-                if rail_button(ui, Icon::Text, "Text view", false, "The .fn source of the model").clicked() {
-                    requests.push(CanvasRequest::TextView);
-                }
-                if rail_button(ui, Icon::Table, "Table view", false, "Every element in sortable tables")
+                if ui
+                    .button(RichText::new("Delete").color(theme::DANGER))
+                    .on_hover_text("Delete / Backspace")
                     .clicked()
                 {
-                    requests.push(CanvasRequest::TableView);
+                    store.delete_selection();
+                    close = true;
                 }
             });
         });
-}
-
-fn place_button(
-    ui: &mut Ui,
-    store: &mut Store,
-    st: &mut CanvasState,
-    group_tab: Option<&str>,
-    kind: PlaceKind,
-    tip: &str,
-) {
-    let r = ui
-        .add(
-            egui::Button::new(
-                RichText::new(Icon::Add.with(&kind.label().replace(" node", ""))).size(11.5),
-            )
-            .min_size(vec2(RAIL_BUTTON_WIDTH, 24.0))
-            .sense(Sense::click_and_drag()),
-        )
-        .on_hover_text(format!(
-            "{tip}: click to place at the centre, or drag onto the canvas"
-        ));
-    if r.drag_started() {
-        st.placing = Some(kind);
-    }
-    if r.clicked() {
-        let (x, y) = super::drop_position(st, group_tab);
-        place(store, kind, Placement::Free(x, y), group_tab);
+    let outside = ui.input(|i| {
+        i.pointer.any_pressed()
+            && i.pointer
+                .interact_pos()
+                .is_some_and(|p| !resp.response.rect.contains(p))
+    });
+    if close || outside {
+        st.context = None;
     }
 }
 
-fn place(store: &mut Store, kind: PlaceKind, at: Placement, group_tab: Option<&str>) {
+// ── placement ───────────────────────────────────────────────────────────
+
+/// Place a node-like part with its canvas defaults.
+pub fn place(store: &mut Store, kind: PlaceKind, at: Placement, group_tab: Option<&str>) {
     match kind {
         PlaceKind::Internal => {
             store.place_fluid_node(NodeKind::Internal, at, group_tab);
@@ -750,46 +725,306 @@ fn place(store: &mut Store, kind: PlaceKind, at: Placement, group_tab: Option<&s
     }
 }
 
-/// Drop an element dragged in from the rail.
+/// Finish a drag from the Parts panel: draw the part under the pointer, and on
+/// release over the canvas place a node there, or retype the connection under
+/// the pointer with a flow or thermal part (dropped elsewhere, the part is
+/// armed for click-click connecting instead).
 pub fn finish_placing(
+    ui: &mut Ui,
+    store: &mut Store,
+    st: &mut CanvasState,
+    scene: &Scene,
+    group_tab: Option<&str>,
+    rect: Rect,
+) {
+    let Some(kind) = st.placing.clone() else {
+        return;
+    };
+    let pointer = ui.input(|i| i.pointer.interact_pos());
+    let down = ui.input(|i| i.pointer.primary_down());
+    let label = match &kind {
+        PartKind::Place(k) => k.label().to_string(),
+        PartKind::Branch(t) => branch_tool_label(store, t),
+        PartKind::Conductor(k) => conductor_label(k.as_str()).to_string(),
+    };
+    if let Some(p) = pointer {
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(
+            Order::Tooltip,
+            Id::new("part-drag-ghost"),
+        ));
+        painter.circle_stroke(p, 12.0, theme::stroke(1.5, theme::SELECT));
+        painter.text(
+            p + vec2(16.0, 0.0),
+            Align2::LEFT_CENTER,
+            &label,
+            egui::FontId::proportional(11.0),
+            theme::TEXT_1,
+        );
+    }
+    if down {
+        return;
+    }
+    st.placing = None;
+    let Some(p) = pointer.filter(|p| rect.contains(*p)) else {
+        return;
+    };
+    let view = *st.view_for(group_tab);
+    let w = view.to_world(rect.min, p);
+    match kind {
+        PartKind::Place(k) => place(
+            store,
+            k,
+            Placement::Pointer(w.x as f64, w.y as f64),
+            group_tab,
+        ),
+        PartKind::Branch(tool) => {
+            let hit = super::hit_test(scene, w, view.zoom, true);
+            if let Some(super::paint::Hit::Branch(id)) = hit {
+                match store.set_branch_type(&id, &tool) {
+                    Ok(()) => {
+                        store.set_last_component(&tool);
+                        store.set_selection(Selection::Branch(id.clone()));
+                        st.type_chip = Some(TypeChip::new(&id, false, false));
+                    }
+                    Err(e) => st.connect_error = Some(e),
+                }
+            } else {
+                store.set_conductor_tool(None);
+                store.set_branch_tool(Some(tool));
+            }
+        }
+        PartKind::Conductor(k) => {
+            let hit = super::hit_test(scene, w, view.zoom, true);
+            let edge = match hit {
+                Some(super::paint::Hit::Conductor(id)) => scene
+                    .edges
+                    .iter()
+                    .find(|e| e.id == id)
+                    .map(|e| (id.clone(), e.from.clone(), e.to.clone())),
+                _ => None,
+            };
+            match edge {
+                Some((id, from, to))
+                    if compatible_conductor_kinds(store.config(), &from, &to).contains(&k) =>
+                {
+                    if let Some(spec) = default_conductor(k.as_str()) {
+                        store.update_conductor(&id, |c| c.spec = spec);
+                        store.set_selection(Selection::Conductor(id));
+                    }
+                }
+                _ => {
+                    store.set_branch_tool(None);
+                    store.set_conductor_tool(Some(k.as_str().to_string()));
+                }
+            }
+        }
+    }
+}
+
+// ── the view cluster ────────────────────────────────────────────────────
+
+/// Bottom-left, icon-only: zoom − / % / + / Fit, 3D, labels, view options
+/// (visibility), the global map and an overflow with the model views and the
+/// component library.
+fn view_cluster(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut CanvasState,
     group_tab: Option<&str>,
     rect: Rect,
+    requests: &mut Vec<CanvasRequest>,
 ) {
-    let Some(kind) = st.placing else { return };
-    let pointer = ui.input(|i| i.pointer.interact_pos());
-    let down = ui.input(|i| i.pointer.primary_down());
-    if let Some(p) = pointer {
-        ui.painter()
-            .circle_stroke(p, 12.0, theme::stroke(1.5, theme::SELECT));
-        ui.painter().text(
-            p + vec2(16.0, 0.0),
-            Align2::LEFT_CENTER,
-            kind.label(),
-            egui::FontId::proportional(11.0),
-            theme::TEXT_1,
-        );
-    }
-    if !down {
-        st.placing = None;
-        if let Some(p) = pointer.filter(|p| rect.contains(*p) && p.x > rect.min.x + 110.0) {
-            let w = st.view_for(group_tab).to_world(rect.min, p);
-            place(
-                store,
-                kind,
-                Placement::Pointer(w.x as f64, w.y as f64),
-                group_tab,
-            );
-        }
-    }
+    let resp = Area::new(Id::new(("canvas-view-cluster", group_tab)))
+        .order(Order::Foreground)
+        .pivot(Align2::LEFT_BOTTOM)
+        .fixed_pos(rect.left_bottom() + vec2(8.0, -8.0))
+        .constrain_to(rect)
+        .show(ui.ctx(), |ui| {
+            Frame::popup(ui.style()).inner_margin(3.0).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let physical = store.view.canvas_view == CanvasView::Physical;
+                    let zoom_by = |st: &mut CanvasState, f: f32| {
+                        let v = st.view_for(group_tab);
+                        v.zoom_about(rect.min, rect.center(), f);
+                    };
+                    // A narrow canvas keeps Fit and drops the step buttons
+                    // (pinch and Ctrl/Cmd + scroll still zoom).
+                    if rect.width() >= 340.0 {
+                        if icon_button(ui, Icon::ZoomOut, "Zoom out (Ctrl/Cmd + scroll, or pinch)")
+                            .clicked()
+                        {
+                            zoom_by(st, 1.0 / 1.25);
+                        }
+                        let pct = (st.view_for(group_tab).zoom * 100.0).round() as i32;
+                        ui.label(
+                            RichText::new(format!("{pct}%"))
+                                .small()
+                                .color(theme::TEXT_2),
+                        );
+                        if icon_button(ui, Icon::ZoomIn, "Zoom in (Ctrl/Cmd + scroll, or pinch)")
+                            .clicked()
+                        {
+                            zoom_by(st, 1.25);
+                        }
+                    }
+                    if icon_button(ui, Icon::Fit, "Fit to view (F)").clicked() {
+                        st.refit = true;
+                    }
+                    ui.separator();
+                    if icon_toggle(
+                        ui,
+                        Icon::Cube,
+                        physical,
+                        "3D view: project the model onto its physical positions (metres)",
+                    )
+                    .clicked()
+                    {
+                        store.set_canvas_view(if physical {
+                            CanvasView::Schematic
+                        } else {
+                            CanvasView::Physical
+                        });
+                        st.refit = true;
+                    }
+                    let labels = store.prefs.show_labels;
+                    let mut b =
+                        egui::Button::new(RichText::new("Aa").size(12.5).color(if labels {
+                            theme::TEXT_1
+                        } else {
+                            theme::TEXT_3
+                        }))
+                        .min_size(vec2(24.0, 24.0))
+                        .frame_when_inactive(false);
+                    if labels {
+                        b = b
+                            .fill(theme::with_alpha(theme::ACCENT, 110))
+                            .stroke(theme::stroke(1.0, theme::LINE_FOCUS));
+                    }
+                    let r = ui.add(b);
+                    relabel(&r, WidgetType::Button, "Labels", Some(labels));
+                    if r.on_hover_text(
+                        "Labels: names and readouts on the canvas (a pure P&ID when off)",
+                    )
+                    .clicked()
+                    {
+                        store.set_show_labels(!labels);
+                    }
+                    // A check list: toggling a box keeps it open; a click outside
+                    // or Escape closes it (§2.1).
+                    icon_menu(
+                        ui,
+                        Icon::Sliders,
+                        "View options: which elements and ties are shown",
+                        true,
+                        |ui| {
+                            let mut v = store.prefs.canvas_visibility;
+                            ui.label(RichText::new("Elements").small().color(theme::TEXT_3));
+                            ui.checkbox(&mut v.fluid_nodes, "Fluid nodes");
+                            ui.checkbox(&mut v.thermal_nodes, "Thermal nodes");
+                            ui.label(RichText::new("Connections").small().color(theme::TEXT_3));
+                            ui.checkbox(&mut v.fluid_branches, "Fluid branches");
+                            ui.checkbox(&mut v.conduction, "Conduction ties");
+                            ui.checkbox(&mut v.convection, "Convection ties");
+                            ui.checkbox(&mut v.radiation, "Radiation ties");
+                            if !v.all_shown()
+                                && icon_text_button(ui, Icon::Refresh, "Reset").clicked()
+                            {
+                                v = Default::default();
+                            }
+                            if v != store.prefs.canvas_visibility {
+                                store.set_canvas_visibility(v);
+                            }
+                        },
+                    );
+                    let map = store.prefs.global_map_open;
+                    if icon_toggle(
+                        ui,
+                        Icon::Grid,
+                        map,
+                        "Global map: an overview of the whole network",
+                    )
+                    .clicked()
+                    {
+                        store.set_global_map_open(!map);
+                    }
+                    icon_menu(ui, Icon::More, "More canvas tools", false, |ui| {
+                        if icon_text_button(ui, Icon::Text, "Text view")
+                            .on_hover_text("The .fn source of the model")
+                            .clicked()
+                        {
+                            requests.push(CanvasRequest::TextView);
+                            ui.close();
+                        }
+                        if icon_text_button(ui, Icon::Table, "Table view")
+                            .on_hover_text("Every element in sortable tables")
+                            .clicked()
+                        {
+                            requests.push(CanvasRequest::TableView);
+                            ui.close();
+                        }
+                        ui.separator();
+                        if icon_text_button(ui, Icon::Add, "New component…").clicked() {
+                            requests.push(CanvasRequest::NewComponent(None));
+                            ui.close();
+                        }
+                        if icon_text_button(ui, Icon::Package, "Component library…").clicked() {
+                            requests.push(CanvasRequest::LibraryWindow);
+                            ui.close();
+                        }
+                    });
+                });
+            });
+        });
+    st.cluster_rect = resp.response.rect;
 }
 
+/// The selection's screen bounds: its nodes, groups and notes, and the runs
+/// of selected connections.
+fn selection_bounds(
+    store: &Store,
+    scene: &Scene,
+    st: &mut CanvasState,
+    group_tab: Option<&str>,
+    rect: Rect,
+) -> Option<Rect> {
+    let view = *st.view_for(group_tab);
+    let keys = super::selected_item_keys(store, scene);
+    let mut world: Option<Rect> = None;
+    let mut add = |r: Rect| world = Some(world.map_or(r, |w| w.union(r)));
+    for n in scene.nodes.iter().filter(|n| keys.contains(&n.id)) {
+        add(n.rect());
+    }
+    for g in scene.groups.iter().filter(|g| keys.contains(&g.id)) {
+        add(g.rect());
+    }
+    for n in scene.notes.iter().filter(|n| keys.contains(&n.id)) {
+        add(n.rect());
+    }
+    for e in &scene.edges {
+        let kind = match e.kind {
+            super::scene::EdgeKind::Branch(_) => crate::state::selection::EntityKind::Branch,
+            super::scene::EdgeKind::Conductor(_) => crate::state::selection::EntityKind::Conductor,
+        };
+        if store.selection().contains(kind, &e.id) {
+            let (a, b) = e.run();
+            add(Rect::from_two_pos(a, b));
+        }
+    }
+    let w = world?;
+    Some(Rect::from_two_pos(
+        view.to_screen(rect.min, w.min),
+        view.to_screen(rect.min, w.max),
+    ))
+}
+
+/// A small bar just above the selection: Duplicate, Delete and an overflow
+/// with Repeat, Split and Create subnetwork.  Kept inside the canvas.
 fn selection_menu(
     ui: &mut Ui,
     store: &mut Store,
-    st: &CanvasState,
+    st: &mut CanvasState,
+    scene: &Scene,
     group_tab: Option<&str>,
     rect: Rect,
     requests: &mut Vec<CanvasRequest>,
@@ -797,69 +1032,98 @@ fn selection_menu(
     if store.selection().is_none() && store.canvas_selection().is_empty() {
         return;
     }
+    if st.type_chip.as_ref().is_some_and(|c| c.open) {
+        return;
+    }
+    let Some(bounds) = selection_bounds(store, scene, st, group_tab, rect) else {
+        return;
+    };
     let cfg = store.config().clone();
     let repeat = analyze_repeat_selection(&cfg, store.selection(), store.canvas_selection());
     let split = analyze_split_selection(&cfg, store.selection(), store.canvas_selection());
     let eligible = store.eligible_subnetwork_members();
-    let _ = st;
+    // Above the selection, or below it when there is no room; a fresh
+    // connection's type chip sits above its run, so the bar goes below it.
+    let chip = st.type_chip.is_some();
+    let above = bounds.top() - 34.0 > rect.top() + 4.0 && !chip;
+    let anchor = if above {
+        egui::pos2(bounds.center().x, bounds.top() - 34.0)
+    } else {
+        egui::pos2(bounds.center().x, bounds.bottom() + 26.0)
+    };
+    let anchor = egui::pos2(
+        anchor.x.clamp(
+            rect.left() + 60.0,
+            (rect.right() - 60.0).max(rect.left() + 60.0),
+        ),
+        anchor.y.clamp(
+            rect.top() + 4.0,
+            (rect.bottom() - 40.0).max(rect.top() + 4.0),
+        ),
+    );
     Area::new(Id::new(("selection-menu", group_tab)))
         .order(Order::Foreground)
-        .fixed_pos(pos2c(rect))
+        .pivot(Align2::CENTER_TOP)
+        .fixed_pos(anchor)
+        .constrain_to(rect)
         .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).inner_margin(4.0).show(ui, |ui| {
+            Frame::popup(ui.style()).inner_margin(2.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if icon_text_button(ui, Icon::Duplicate, "Duplicate")
-                        .on_hover_text("Ctrl/Cmd+D")
-                        .clicked()
-                    {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if icon_button(ui, Icon::Duplicate, "Duplicate (Ctrl/Cmd+D)").clicked() {
                         store.duplicate_selection();
                     }
-                    if group_tab.is_none() {
-                        let r = ui
-                            .add_enabled_ui(repeat.can_repeat, |ui| {
-                                icon_text_button(ui, Icon::Stack, "Repeat…")
-                            })
-                            .inner;
-                        if repeat.can_repeat {
-                            if r.clicked() {
-                                requests.push(CanvasRequest::Repeat);
-                            }
-                        } else {
-                            r.on_disabled_hover_text(repeat.reason.clone().unwrap_or_default());
-                        }
-                    }
-                    if let Some(branch) = &split.branch_id
-                        && icon_text_button(ui, Icon::Pipe, "Split…").clicked()
-                    {
-                        requests.push(CanvasRequest::Split(branch.clone()));
-                    }
-                    if group_tab.is_none() {
-                        let r = ui
-                            .add_enabled_ui(eligible.len() >= 2, |ui| {
-                                icon_text_button(ui, Icon::Tree, "Create subnetwork")
-                            })
-                            .inner;
-                        if eligible.len() >= 2 {
-                            if r.clicked() {
-                                store.create_subnetwork();
-                            }
-                        } else {
-                            r.on_disabled_hover_text("Select at least two ungrouped nodes");
-                        }
-                    }
-                    if icon_text_button_with(ui, Icon::Delete, "Delete", None, Some(theme::DANGER))
-                        .on_hover_text("Delete / Backspace")
-                        .clicked()
+                    if crate::ui::icons::icon_button_colored(
+                        ui,
+                        Icon::Delete,
+                        "Delete (Delete / Backspace)",
+                        Some(theme::DANGER),
+                    )
+                    .clicked()
                     {
                         store.delete_selection();
                     }
+                    icon_menu(ui, Icon::More, "More selection actions", false, |ui| {
+                        if group_tab.is_none() {
+                            let r = ui
+                                .add_enabled_ui(repeat.can_repeat, |ui| {
+                                    icon_text_button(ui, Icon::Stack, "Repeat…")
+                                })
+                                .inner;
+                            if repeat.can_repeat {
+                                if r.clicked() {
+                                    requests.push(CanvasRequest::Repeat);
+                                    ui.close();
+                                }
+                            } else {
+                                r.on_disabled_hover_text(repeat.reason.clone().unwrap_or_default());
+                            }
+                        }
+                        if let Some(branch) = &split.branch_id
+                            && icon_text_button(ui, Icon::Pipe, "Split…").clicked()
+                        {
+                            requests.push(CanvasRequest::Split(branch.clone()));
+                            ui.close();
+                        }
+                        if group_tab.is_none() {
+                            let r = ui
+                                .add_enabled_ui(eligible.len() >= 2, |ui| {
+                                    icon_text_button(ui, Icon::Tree, "Create subnetwork")
+                                })
+                                .inner;
+                            if eligible.len() >= 2 {
+                                if r.on_hover_text("Ctrl/Cmd+G").clicked() {
+                                    store.create_subnetwork();
+                                    ui.close();
+                                }
+                            } else {
+                                r.on_disabled_hover_text("Select at least two ungrouped nodes");
+                            }
+                        }
+                    });
                 });
             });
         });
-}
-
-fn pos2c(rect: Rect) -> Pos2 {
-    Pos2::new(rect.center().x - 200.0, rect.min.y + 8.0)
 }
 
 fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
@@ -904,7 +1168,8 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
         let notice = store.notice().to_string();
         Area::new(Id::new("canvas-notice"))
             .order(Order::Foreground)
-            .anchor(Align2::LEFT_BOTTOM, vec2(8.0, -8.0))
+            .pivot(Align2::LEFT_BOTTOM)
+            .fixed_pos(rect.left_bottom() + vec2(8.0, -48.0))
             .show(ui.ctx(), |ui| {
                 Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1016,9 +1281,11 @@ pub fn show_overlays(
     rect: Rect,
     requests: &mut Vec<CanvasRequest>,
 ) {
-    rail(ui, store, st, group_tab, rect, requests);
-    selection_menu(ui, store, st, group_tab, rect, requests);
-    chooser_popup(ui, store, st, requests);
+    view_cluster(ui, store, st, group_tab, rect, requests);
+    selection_menu(ui, store, st, scene, group_tab, rect, requests);
+    type_chip(ui, store, st, scene, group_tab, rect);
+    chooser_popup(ui, store, st);
+    context_menu(ui, store, st, rect, requests);
     if store.view.canvas_view == CanvasView::Physical
         && let Some(preset) = super::physical::controls(ui, rect, store.view.camera3d)
     {
@@ -1026,7 +1293,9 @@ pub fn show_overlays(
         st.refit = true;
     }
     banners(ui, store, st, rect);
-    minimap(ui, store, st, scene, group_tab, rect);
+    if store.prefs.global_map_open {
+        minimap(ui, store, st, scene, group_tab, rect);
+    }
 }
 
 /// In-place note editor over the double-clicked card.
@@ -1116,5 +1385,25 @@ pub fn note_editor(
     }
 }
 
-#[allow(dead_code)]
-fn unused(_: &SceneNode, _: Color32, _: EntityKind) {}
+/// The note beside a port drag over empty canvas: what releasing will create.
+pub fn extend_hint(ui: &mut Ui, store: &Store, scene: &Scene, at: Pos2) {
+    let _ = scene;
+    let what = match armed(store) {
+        Some(ArmedTool::Branch(t)) => branch_tool_label(store, &t),
+        _ => branch_tool_label(store, store.last_component()),
+    };
+    Area::new(Id::new("canvas-extend-hint"))
+        .order(Order::Tooltip)
+        .fixed_pos(at + vec2(18.0, 14.0))
+        .interactable(false)
+        .show(ui.ctx(), |ui| {
+            Frame::popup(ui.style()).show(ui, |ui| {
+                ui.label(RichText::new(format!("Release: add {what} + node")).size(12.0));
+                ui.label(
+                    RichText::new("drop on a node to join · Esc cancels")
+                        .size(10.5)
+                        .color(theme::TEXT_3),
+                );
+            });
+        });
+}

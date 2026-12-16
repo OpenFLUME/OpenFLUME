@@ -99,18 +99,17 @@ fn a_click_outside_the_palette_does_not_reach_the_widget_under_it() {
         h.query_by_label("Blank model").is_none() && h.state().store.can_undo() == undo,
         "the dismissing click is swallowed by the palette's backdrop"
     );
-    // The same over a canvas overlay (an `Area` of the same order).
     // The same over a canvas overlay (an `Area` of the same order): the
-    // rail's "+ Boundary" would place a node.
-    let nodes = h.state().store.config().nodes.len();
-    let place = h.get_by_label_contains("Boundary").rect().center();
+    // view cluster's "Global map" toggle would open the map.
+    let map = h.state().store.prefs.global_map_open;
+    let toggle = h.get_by_label("Global map").rect().center();
     open_palette(&mut h);
-    click_at(&mut h, place);
+    click_at(&mut h, toggle);
     assert!(!palette_open(&h));
-    assert_eq!(h.state().store.config().nodes.len(), nodes);
-    // without the palette the same click does place one (the probe is real)
-    click_at(&mut h, place);
-    assert_eq!(h.state().store.config().nodes.len(), nodes + 1);
+    assert_eq!(h.state().store.prefs.global_map_open, map);
+    // without the palette the same click does toggle it (the probe is real)
+    click_at(&mut h, toggle);
+    assert_eq!(h.state().store.prefs.global_map_open, !map);
 }
 
 #[test]
@@ -311,7 +310,7 @@ fn a_pointer_resting_on_a_results_chart_does_not_repaint_continuously() {
     h.run_steps(4);
     let more = h.get_by_label("More").rect();
     // A point inside the first chart, under the plot toolbar and legend.
-    let on_chart = pos2(more.center().x - 300.0, more.bottom() + 150.0);
+    let on_chart = pos2(more.center().x + 300.0, more.bottom() + 150.0);
     h.hover_at(on_chart);
     h.run_steps(3);
     let frames = idle_frames(&mut h).expect("the app goes idle with the pointer on a chart");
@@ -368,7 +367,7 @@ fn the_chart_arrow_keys_do_not_fire_while_typing_in_a_field() {
     h.state_mut().store.set_active_tab(AppTab::Results);
     h.run_steps(4);
     let more = h.get_by_label("More").rect();
-    let on_chart = pos2(more.center().x - 300.0, more.bottom() + 150.0);
+    let on_chart = pos2(more.center().x + 300.0, more.bottom() + 150.0);
     // the probe is real: over the chart, ArrowRight steps the cursor
     h.hover_at(on_chart);
     h.run_steps(2);

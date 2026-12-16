@@ -532,41 +532,20 @@ fn plot_column(
         }
         let cs = st.charts.entry(plot.id.clone()).or_default();
         let mut outcome = ChartOutcome::default();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
-            if plot.kind == PlotKind::Custom {
+        if plot.kind == PlotKind::Custom {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_SM, theme::SPACE_SM);
                 axis_controls(ui, store, fr);
-            } else {
-                path_control(ui, store, fr);
-                match fr.rule {
-                    Some(rule) => {
-                        ui.label(RichText::new(rule).small().color(theme::TEXT_3))
-                            .on_hover_text(
-                                "The default-series rule picked these; editing them hands the view to you",
-                            );
-                    }
-                    None => {
-                        ui.label(RichText::new("Edited").small().color(theme::TEXT_3));
-                        if icons::icon_text_button(ui, Icon::Refresh, "Reset to auto")
-                            .on_hover_text("Go back to the series the default rule picks")
-                            .clicked()
-                        {
-                            store.reset_plot_to_auto(&plot.id);
-                        }
-                    }
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                overflow_menu(ui, store, cs, fr, &mut outcome);
-                chart::fit_button(ui, cs);
             });
-        });
+        }
         ui.add_space(theme::SPACE_SM);
         if let Some(m) = &view.empty_message {
             super::widgets::empty_state(ui, Icon::Chart, m);
         }
         if spec.is_none() {
-            add_menu(ui, store, &mut st.picker, fr);
+            ui.horizontal_wrapped(|ui| {
+                tools(ui, store, &mut st.picker, cs, fr, &mut outcome);
+            });
         }
         for note in [&view.skipped_note, &view.cap_note, &view.ordinal_note]
             .into_iter()
@@ -586,7 +565,7 @@ fn plot_column(
                     preview: fr.preview,
                 },
                 &mut outcome,
-                |ui| add_menu(ui, store, picker, fr),
+                |ui, cs, outcome| tools(ui, store, picker, cs, fr, outcome),
             );
             ui.add_space(theme::SPACE_SM);
             // The transient cursor is the scrubber's sample.
@@ -600,7 +579,7 @@ fn plot_column(
             let cap = inp
                 .fit_bottom
                 .map(|bottom| bottom - ui.cursor().top() - 24.0);
-            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, &mut outcome);
+            chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, fr.rule, &mut outcome);
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time
                 && let Some(i) = nearest_index(&spec.x, x)
@@ -734,6 +713,33 @@ fn path_label(p: &crate::state::flow_path::FlowPath) -> String {
             ""
         }
     )
+}
+
+/// The plot's tools at the end of the legend row: + Add, the profile's path
+/// (when there is a choice), Reset to auto on an edited view, Fit (while
+/// zoomed) and the ⋯ menu.
+fn tools(
+    ui: &mut Ui,
+    store: &mut Store,
+    picker: &mut Picker,
+    cs: &mut ChartState,
+    fr: &Frame<'_>,
+    outcome: &mut ChartOutcome,
+) {
+    let plot = fr.plot;
+    add_menu(ui, store, picker, fr);
+    if plot.kind != PlotKind::Custom {
+        path_control(ui, store, fr);
+        if fr.rule.is_none()
+            && icons::icon_text_button(ui, Icon::Refresh, "Reset to auto")
+                .on_hover_text("Edited: go back to the series the default rule picks")
+                .clicked()
+        {
+            store.reset_plot_to_auto(&plot.id);
+        }
+    }
+    chart::fit_button(ui, cs);
+    overflow_menu(ui, store, cs, fr, outcome);
 }
 
 /// The ⋯ menu: compare runs, the exports (this view and every channel), the
