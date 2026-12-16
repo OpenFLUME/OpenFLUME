@@ -252,6 +252,7 @@ pub struct TabularStats {
 
 impl TabularStats {
     /// All fallbacks.
+    #[must_use]
     pub fn fallback_total(&self) -> u64 {
         self.fallbacks.iter().sum()
     }

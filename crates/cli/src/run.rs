@@ -20,6 +20,7 @@ pub enum Solution {
 }
 
 impl Solution {
+    #[must_use]
     pub fn mode(&self) -> SolveMode {
         match self {
             Solution::Steady(_) => SolveMode::Steady,
@@ -27,6 +28,7 @@ impl Solution {
         }
     }
 
+    #[must_use]
     pub fn converged(&self) -> bool {
         match self {
             Solution::Steady(r) => r.converged,
@@ -37,6 +39,7 @@ impl Solution {
     /// True when the solve stopped early: cancelled, or ended by a user-logic
     /// stop rule. A cancelled solve returns its best (steady) or partial
     /// (transient) state.
+    #[must_use]
     pub fn aborted(&self) -> bool {
         match self {
             Solution::Steady(r) => r.aborted.unwrap_or(false),
@@ -46,6 +49,7 @@ impl Solution {
 
     /// The core's JSON result object (camelCase, SI). Non-finite numbers
     /// become `null`: JSON cannot carry them.
+    #[must_use]
     pub fn to_value(&self) -> Value {
         match self {
             Solution::Steady(r) => serde_json::to_value(r),
@@ -55,6 +59,7 @@ impl Solution {
     }
 }
 
+#[must_use]
 pub fn mode_name(mode: SolveMode) -> &'static str {
     match mode {
         SolveMode::Steady => "steady",
@@ -62,6 +67,7 @@ pub fn mode_name(mode: SolveMode) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn parse_mode(text: &str) -> Option<SolveMode> {
     match text {
         "steady" => Some(SolveMode::Steady),

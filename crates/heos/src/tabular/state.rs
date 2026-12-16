@@ -83,21 +83,25 @@ impl TabularState {
     }
 
     /// The tables.
+    #[must_use]
     pub fn tables(&self) -> &Arc<TabularFluid> {
         &self.tab
     }
 
     /// The fluid.
+    #[must_use]
     pub fn fluid(&self) -> &Arc<Fluid> {
         self.tab.fluid()
     }
 
     /// Why the last update went to HEOS (`None`: answered by the tables).
+    #[must_use]
     pub fn last_fallback(&self) -> Option<FallbackReason> {
         self.last_fallback
     }
 
     /// Whether the last update was answered by the tables.
+    #[must_use]
     pub fn is_tabular(&self) -> bool {
         matches!(self.mode, Mode::Table(_))
     }
@@ -188,6 +192,7 @@ impl TabularState {
     // ------------------------------------------------------------------
 
     /// Temperature \[K\].
+    #[must_use]
     pub fn t(&self) -> f64 {
         match self.mode {
             Mode::Table(Point::Single { t, .. }) | Mode::Table(Point::Two { t, .. }) => t,
@@ -195,6 +200,7 @@ impl TabularState {
         }
     }
     /// Pressure \[Pa\].
+    #[must_use]
     pub fn p(&self) -> f64 {
         match self.mode {
             Mode::Table(Point::Single { p, .. }) | Mode::Table(Point::Two { p, .. }) => p,
@@ -202,6 +208,7 @@ impl TabularState {
         }
     }
     /// Vapor quality [-] (HEOS's flag −1 for single-phase states).
+    #[must_use]
     pub fn q(&self) -> f64 {
         match self.mode {
             Mode::Table(Point::Single { .. }) => -1.0,
@@ -210,6 +217,7 @@ impl TabularState {
         }
     }
     /// Phase flag.
+    #[must_use]
     pub fn phase(&self) -> Phase {
         match self.mode {
             Mode::Table(Point::Single { phase, .. }) => phase,
@@ -218,6 +226,7 @@ impl TabularState {
         }
     }
     /// Mass density [kg/m³].
+    #[must_use]
     pub fn rhomass(&self) -> f64 {
         match self.mode {
             Mode::Table(Point::Single { it, .. }) => it.v[P_RHO],
@@ -226,6 +235,7 @@ impl TabularState {
         }
     }
     /// Molar density [mol/m³].
+    #[must_use]
     pub fn rhomolar(&self) -> f64 {
         match self.mode {
             Mode::Table(_) => self.rhomass() / self.mm(),
@@ -233,14 +243,17 @@ impl TabularState {
         }
     }
     /// Molar mass [kg/mol].
+    #[must_use]
     pub fn molar_mass(&self) -> f64 {
         self.mm()
     }
     /// Molar gas constant [J/mol/K].
+    #[must_use]
     pub fn gas_constant(&self) -> f64 {
         self.tab.fluid().gas_constant()
     }
     /// τ = Tr/T.
+    #[must_use]
     pub fn tau(&self) -> f64 {
         match self.mode {
             Mode::Table(_) => self.tab.fluid().t_reducing() / self.t(),
@@ -248,6 +261,7 @@ impl TabularState {
         }
     }
     /// δ = ρ/ρr.
+    #[must_use]
     pub fn delta(&self) -> f64 {
         match self.mode {
             Mode::Table(_) => self.rhomolar() / self.tab.fluid().rhomolar_reducing(),
@@ -612,6 +626,7 @@ impl TabularState {
     }
 
     /// Saturated-liquid density [mol/m³] of the last two-phase update.
+    #[must_use]
     pub fn saturated_liquid_rhomolar(&self) -> f64 {
         match self.mode {
             Mode::Table(Point::Two { sat, .. }) => sat.v[S_RL] / self.mm(),
@@ -620,6 +635,7 @@ impl TabularState {
         }
     }
     /// Saturated-vapor density [mol/m³] of the last two-phase update.
+    #[must_use]
     pub fn saturated_vapor_rhomolar(&self) -> f64 {
         match self.mode {
             Mode::Table(Point::Two { sat, .. }) => sat.v[S_RV] / self.mm(),

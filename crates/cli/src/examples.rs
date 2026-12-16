@@ -103,11 +103,13 @@ pub fn list() -> &'static [ExampleInfo] {
 }
 
 /// Look an example up by slug or display name.
+#[must_use]
 pub fn find(key: &str) -> Option<&'static ExampleInfo> {
     list().iter().find(|e| e.slug == key || e.name == key)
 }
 
 /// The `.fn` source of an example.
+#[must_use]
 pub fn source(info: &ExampleInfo) -> &'static str {
     FILES
         .iter()

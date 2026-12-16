@@ -24,6 +24,7 @@ pub enum ExitStatus {
 
 impl ExitStatus {
     /// The process exit code.
+    #[must_use]
     pub const fn code(self) -> u8 {
         match self {
             ExitStatus::Ok => 0,

@@ -33,6 +33,7 @@ pub enum Inputs {
 }
 
 impl Inputs {
+    #[must_use]
     pub fn arity(self) -> usize {
         match self {
             Inputs::None => 0,
@@ -92,6 +93,7 @@ pub enum PropValue {
 impl PropValue {
     /// JSON form (non-finite numbers become `null`). The state has keys
     /// `T, rho, quality, mu, k, cp, phase`; absent optionals are `null`.
+    #[must_use]
     pub fn to_json(&self) -> Value {
         match self {
             PropValue::Number(x) => json!(x),
@@ -108,6 +110,7 @@ impl PropValue {
     }
 }
 
+#[must_use]
 pub fn inputs_of(method: &str) -> Option<Inputs> {
     METHODS.iter().find(|(m, _)| *m == method).map(|(_, i)| *i)
 }
@@ -161,6 +164,7 @@ pub fn build_fluid(spec: &FluidSpec) -> Result<Arc<dyn FluidModel>, FluidError> 
 }
 
 /// The spec for a real fluid by name.
+#[must_use]
 pub fn real_fluid_spec(name: &str) -> FluidSpec {
     FluidSpec {
         model: FluidModelKind::RealFluid,
@@ -178,6 +182,7 @@ pub fn real_fluid_spec(name: &str) -> FluidSpec {
 
 /// The spec for a CoolProp INCOMP library fluid from its CoolProp string
 /// (`"INCOMP::MPG-40%"`, `"MPG[0.4]"`, `"T66"`).
+#[must_use]
 pub fn incomp_spec(name: &str) -> FluidSpec {
     FluidSpec {
         model: FluidModelKind::IncompCoolant,
@@ -197,6 +202,7 @@ pub fn incomp_spec(name: &str) -> FluidSpec {
 /// objects: `{name, description, reference, basis, tMin, tMax, xMin, xMax,
 /// viscosity, conductivity, saturationPressure, freezingCurve}` (x bounds
 /// are `null` for pure fluids).
+#[must_use]
 pub fn incomp_catalogue_json() -> Vec<Value> {
     incomp_coolant_catalogue()
         .map(|e| {
@@ -268,6 +274,7 @@ fn transport_name(t: Transport) -> &'static str {
 
 /// The CoolProp HEOS catalogue as JSON objects:
 /// `{name, cas, pure, aliases, transport: {viscosity, conductivity}, curated}`.
+#[must_use]
 pub fn catalogue_json() -> Vec<Value> {
     FLUID_CATALOGUE
         .iter()

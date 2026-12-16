@@ -450,6 +450,7 @@ pub enum CaseStatus {
 }
 
 impl CaseStatus {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             CaseStatus::Converged => "converged",
@@ -491,11 +492,13 @@ pub struct SweepOutcome {
 
 impl SweepOutcome {
     /// True when every case converged.
+    #[must_use]
     pub fn all_converged(&self) -> bool {
         self.rows.iter().all(|r| r.status == CaseStatus::Converged)
     }
 
     /// True when any case's input was invalid.
+    #[must_use]
     pub fn any_invalid(&self) -> bool {
         self.rows.iter().any(|r| r.status == CaseStatus::Invalid)
     }
@@ -525,6 +528,7 @@ impl SweepOutcome {
 
     /// The table as JSON. With `include_results`, each row carries the full
     /// result of its case (when it was kept).
+    #[must_use]
     pub fn to_json(&self, include_results: bool) -> Value {
         let rows: Vec<Value> = self
             .rows
@@ -787,6 +791,7 @@ fn run_case(
 }
 
 /// The mode a sweep runs in, for messages.
+#[must_use]
 pub fn describe_mode(spec: &SweepSpec, config: &NetworkConfig) -> &'static str {
     mode_name(spec.mode.unwrap_or(config.settings.mode))
 }

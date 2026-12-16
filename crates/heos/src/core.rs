@@ -40,6 +40,7 @@ pub enum Phase {
 
 impl Phase {
     /// CoolProp's integer value of the phase.
+    #[must_use]
     pub fn index(self) -> u8 {
         self as u8
     }

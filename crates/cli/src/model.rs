@@ -111,11 +111,13 @@ pub fn read_input(path: &Path) -> Result<(String, Option<&Path>), ModelError> {
 }
 
 /// The `.fn` text of a config.
+#[must_use]
 pub fn to_fn(config: &NetworkConfig) -> String {
     serialize_text(config)
 }
 
 /// The pretty-printed JSON of a config (one trailing newline).
+#[must_use]
 pub fn to_json(config: &NetworkConfig) -> String {
     let mut text = serde_json::to_string_pretty(config).expect("a NetworkConfig serialises");
     text.push('\n');

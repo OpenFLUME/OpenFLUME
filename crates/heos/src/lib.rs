@@ -58,6 +58,11 @@
 //! ulp, which is amplified only where CoolProp's own iterations are
 //! ill-conditioned; see the tolerances documented in `tests/common/mod.rs`.
 
+// A dropped result of a pure public function is a bug (a forgotten `?`, a
+// property computed and not used); the workspace does not enable this lint
+// for the other crates.
+#![warn(clippy::must_use_candidate)]
+
 mod ancillary;
 mod core;
 mod data;

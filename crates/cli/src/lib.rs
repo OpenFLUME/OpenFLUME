@@ -6,6 +6,9 @@
 //! interfaces cannot drift: one definition of "load a model", "apply a path
 //! assignment" and "run a sweep".
 
+// See crates/heos/src/lib.rs.
+#![warn(clippy::must_use_candidate)]
+
 pub mod assign;
 pub mod error;
 pub mod examples;

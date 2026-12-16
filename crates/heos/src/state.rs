@@ -74,6 +74,7 @@ impl HeosState {
     }
 
     /// The fluid of this state.
+    #[must_use]
     pub fn fluid(&self) -> &Arc<Fluid> {
         &self.core.fluid
     }
@@ -153,43 +154,53 @@ impl HeosState {
     // ------------------------------------------------------------------
 
     /// Temperature \[K\].
+    #[must_use]
     pub fn t(&self) -> f64 {
         self.core.t
     }
     /// Pressure \[Pa\].
+    #[must_use]
     pub fn p(&self) -> f64 {
         self.core.p
     }
     /// Vapor quality [-] (CoolProp's flag values such as -1 or ±1000
     /// outside the dome).
+    #[must_use]
     pub fn q(&self) -> f64 {
         self.core.q
     }
     /// Phase flag.
+    #[must_use]
     pub fn phase(&self) -> Phase {
         self.core.phase
     }
     /// Molar density [mol/m³].
+    #[must_use]
     pub fn rhomolar(&self) -> f64 {
         self.core.rhomolar
     }
     /// Mass density [kg/m³].
+    #[must_use]
     pub fn rhomass(&self) -> f64 {
         self.core.rhomolar * self.core.mm()
     }
     /// Molar mass [kg/mol].
+    #[must_use]
     pub fn molar_mass(&self) -> f64 {
         self.core.mm()
     }
     /// Molar gas constant [J/mol/K].
+    #[must_use]
     pub fn gas_constant(&self) -> f64 {
         self.core.r()
     }
     /// τ = Tr/T.
+    #[must_use]
     pub fn tau(&self) -> f64 {
         self.core.tau
     }
     /// δ = ρ/ρr.
+    #[must_use]
     pub fn delta(&self) -> f64 {
         self.core.delta
     }
@@ -396,10 +407,12 @@ impl HeosState {
     }
 
     /// Saturated-liquid density [mol/m³] of the last two-phase update.
+    #[must_use]
     pub fn saturated_liquid_rhomolar(&self) -> f64 {
         self.sat_l.rhomolar
     }
     /// Saturated-vapor density [mol/m³] of the last two-phase update.
+    #[must_use]
     pub fn saturated_vapor_rhomolar(&self) -> f64 {
         self.sat_v.rhomolar
     }

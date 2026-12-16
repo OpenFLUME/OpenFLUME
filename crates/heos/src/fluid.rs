@@ -521,6 +521,7 @@ fn name_index() -> &'static NameIndex {
 }
 
 /// Resolve a user-supplied name to its canonical catalogue name.
+#[must_use]
 pub fn canonical_name(input: &str) -> Option<&'static str> {
     canonical_index(input).map(|i| catalogue()[i].name.as_str())
 }
