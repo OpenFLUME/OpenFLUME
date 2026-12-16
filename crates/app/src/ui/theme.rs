@@ -1,49 +1,68 @@
-//! Colours and egui style: the dark studio theme of `index.css` and the diagram
-//! palette of `canvasPalette.ts`.
+//! The egui style built from [`super::tokens`], the shared frames, and the
+//! legacy colour names the screens still use.
+//!
+//! [`apply`] installs the fonts and maps every token onto egui's `Style`
+//! (widget states, selection, window and panel fills, separators, scroll
+//! bars, tooltips, menus, combo boxes, text styles, spacing), so stock
+//! widgets come out right with no per-call styling.  The rules are in
+//! `docs/dev/design-system.md`.
 //!
 //! Two rules keep the drawing readable: a base colour says which NETWORK an
-//! element belongs to (cyan fluid, copper thermal), never a magnitude (that is
-//! the colour-by ramp's job); and amber belongs to SELECTION alone.
+//! element belongs to (teal fluid, copper thermal), never a magnitude (that is
+//! the colour map's job); and the accent belongs to SELECTION and interaction.
 
-use egui::{Color32, CornerRadius, FontFamily, FontId, RichText, Stroke, TextStyle, Ui, Visuals};
+use egui::{FontFamily, FontId, RichText, Stroke, TextStyle, Ui, Visuals};
 
-pub const BG_0: Color32 = Color32::from_rgb(0x17, 0x17, 0x17);
-pub const BG_1: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x1f);
-pub const BG_2: Color32 = Color32::from_rgb(0x29, 0x29, 0x29);
-pub const BG_3: Color32 = Color32::from_rgb(0x35, 0x35, 0x35);
-pub const BG_INPUT: Color32 = Color32::from_rgb(0x18, 0x18, 0x18);
-pub const LINE_1: Color32 = Color32::from_rgb(0x39, 0x39, 0x39);
-pub const LINE_2: Color32 = Color32::from_rgb(0x51, 0x51, 0x51);
-pub const LINE_FOCUS: Color32 = Color32::from_rgb(0x4b, 0x9b, 0xc9);
-pub const TEXT_1: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
-pub const TEXT_2: Color32 = Color32::from_rgb(0xb5, 0xb5, 0xb5);
-pub const TEXT_3: Color32 = Color32::from_rgb(0x85, 0x85, 0x85);
-pub const ACCENT: Color32 = Color32::from_rgb(0x19, 0x7c, 0xb4);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x39, 0x8e, 0xbe);
+pub use super::tokens::color::with_alpha;
+use super::tokens::{color, elevation, font, radius, size, space, stroke as stroke_w};
+
+// ── Legacy names ────────────────────────────────────────────────────────
+//
+// The screens predate the tokens and name these.  Each is now an alias of a
+// role, so the whole app takes the design system's colours without a
+// migration; new code names the role (`tokens::color::…`) instead, and the
+// migration replaces these one screen at a time.
+
+use egui::Color32;
+
+pub const BG_0: Color32 = color::BACKGROUND;
+pub const BG_1: Color32 = color::LAYER_01;
+pub const BG_2: Color32 = color::LAYER_02;
+pub const BG_3: Color32 = color::LAYER_03;
+pub const BG_INPUT: Color32 = color::FIELD;
+pub const LINE_1: Color32 = color::BORDER_SUBTLE_00;
+pub const LINE_2: Color32 = color::BORDER_SUBTLE_01;
+pub const LINE_FOCUS: Color32 = color::FOCUS;
+pub const TEXT_1: Color32 = color::TEXT_PRIMARY;
+pub const TEXT_2: Color32 = color::TEXT_SECONDARY;
+pub const TEXT_3: Color32 = color::TEXT_HELPER;
+pub const ACCENT: Color32 = color::BUTTON_PRIMARY;
+pub const ACCENT_HOVER: Color32 = color::LINK_PRIMARY;
 /// Selection / pending-connect ONLY.
-pub const SELECT: Color32 = Color32::from_rgb(0xc9, 0x9a, 0x43);
-pub const OK: Color32 = Color32::from_rgb(0x58, 0xb9, 0x8b);
-pub const WARN: Color32 = Color32::from_rgb(0xc9, 0x9a, 0x43);
-pub const DANGER: Color32 = Color32::from_rgb(0xd6, 0x6b, 0x7c);
-pub const INFO: Color32 = Color32::from_rgb(0x59, 0xa9, 0xba);
+pub const SELECT: Color32 = color::SELECTION;
+pub const OK: Color32 = color::SUPPORT_SUCCESS;
+pub const WARN: Color32 = color::SUPPORT_WARNING;
+/// Used as text and icon colour, so the legible error text role.
+pub const DANGER: Color32 = color::TEXT_ERROR;
+/// Used as text, so the link step of the accent.
+pub const INFO: Color32 = color::LINK_PRIMARY;
 
-// Diagram palette (canvasPalette.ts).
-pub const NODE_FLUID: Color32 = Color32::from_rgb(0x2f, 0x91, 0xc6);
-pub const NODE_BOUNDARY: Color32 = Color32::from_rgb(0x2f, 0xa3, 0x96);
-pub const EDGE_BRANCH: Color32 = Color32::from_rgb(0x7e, 0x9e, 0xae);
-pub const NODE_SOLID: Color32 = Color32::from_rgb(0xcd, 0x85, 0x70);
-pub const NODE_AMBIENT: Color32 = Color32::from_rgb(0xa1, 0x63, 0x53);
-pub const EDGE_CONDUCTOR: Color32 = Color32::from_rgb(0xd0, 0x90, 0x80);
-pub const EDGE_RADIATION: Color32 = Color32::from_rgb(0xd0, 0x8a, 0x68);
-pub const NODE_OUTLINE: Color32 = Color32::from_rgb(0x13, 0x13, 0x13);
-pub const NODE_GHOST: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
-pub const GROUP_FILL: Color32 = Color32::from_rgb(0x1c, 0x2a, 0x32);
-pub const GROUP_LINE: Color32 = Color32::from_rgb(0x3d, 0x62, 0x73);
-pub const GRID_MINOR: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
-pub const GRID_MAJOR: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
-pub const NOTE_PAPER: Color32 = Color32::from_rgb(0x26, 0x23, 0x20);
-pub const NOTE_LINE: Color32 = Color32::from_rgb(0x3f, 0x38, 0x2e);
-pub const NOTE_EDGE: Color32 = Color32::from_rgb(0x8a, 0x75, 0x50);
+pub const NODE_FLUID: Color32 = color::DIAGRAM_FLUID;
+pub const NODE_BOUNDARY: Color32 = color::DIAGRAM_BOUNDARY;
+pub const EDGE_BRANCH: Color32 = color::DIAGRAM_BRANCH;
+pub const NODE_SOLID: Color32 = color::DIAGRAM_SOLID;
+pub const NODE_AMBIENT: Color32 = color::DIAGRAM_AMBIENT;
+pub const EDGE_CONDUCTOR: Color32 = color::DIAGRAM_CONDUCTOR;
+pub const EDGE_RADIATION: Color32 = color::DIAGRAM_RADIATION;
+pub const NODE_OUTLINE: Color32 = color::DIAGRAM_OUTLINE;
+pub const NODE_GHOST: Color32 = color::DIAGRAM_GHOST;
+pub const GROUP_FILL: Color32 = color::DIAGRAM_GROUP_FILL;
+pub const GROUP_LINE: Color32 = color::DIAGRAM_GROUP_LINE;
+pub const GRID_MINOR: Color32 = color::DIAGRAM_GRID_MINOR;
+pub const GRID_MAJOR: Color32 = color::DIAGRAM_GRID_MAJOR;
+pub const NOTE_PAPER: Color32 = color::NOTE_PAPER;
+pub const NOTE_LINE: Color32 = color::NOTE_LINE;
+pub const NOTE_EDGE: Color32 = color::NOTE_EDGE;
 
 /// A stroke with an explicit `f32` width (avoids the float-literal fallback lint
 /// on `Stroke::new`'s `impl Into<f32>` parameter).
@@ -51,66 +70,63 @@ pub fn stroke(width: f32, color: Color32) -> Stroke {
     Stroke::new(width, color)
 }
 
-pub fn with_alpha(c: Color32, a: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
-}
-
-// ── Spacing ─────────────────────────────────────────────────────────────
-//
-// One scale for every panel, so the docks, the workspace tabs and the dialogs
-// breathe the same.  Values are logical points.
+// ── Spacing (legacy names, now on the Carbon scale) ─────────────────────
 
 /// Gap between related widgets in a row or column.
-pub const SPACE_SM: f32 = 4.0;
+pub const SPACE_SM: f32 = space::S02;
 /// Gap between groups inside a card.
-pub const SPACE_MD: f32 = 8.0;
+pub const SPACE_MD: f32 = space::S03;
 /// Gap between cards / sections.
-pub const SPACE_LG: f32 = 12.0;
-/// Inner margin of a side dock (outline, inspector).
-pub const DOCK_MARGIN: i8 = 10;
+pub const SPACE_LG: f32 = space::S04;
+/// Inner margin of a side dock (outline, inspector): a tool window's padding.
+pub const DOCK_MARGIN: i8 = space::m(space::S03);
 /// Inner margin of a workspace tab's page (Setup, Sweep, Results): the content
 /// never touches the panel edge.
-pub const PAGE_MARGIN_X: i8 = 20;
-pub const PAGE_MARGIN_Y: i8 = 14;
+pub const PAGE_MARGIN_X: i8 = space::m(space::S06);
+pub const PAGE_MARGIN_Y: i8 = space::m(space::S05);
 /// Inner margin of a card.
-pub const CARD_MARGIN: i8 = 12;
+pub const CARD_MARGIN: i8 = space::m(space::S04);
 /// Corner radius of cards and banners.
-pub const CARD_RADIUS: u8 = 6;
+pub const CARD_RADIUS: u8 = radius::SURFACE.nw;
 /// Setup forms stay readable on wide windows; plots and tables use the width.
-pub const FORM_MAX_WIDTH: f32 = 720.0;
+pub const FORM_MAX_WIDTH: f32 = size::FORM_MAX_WIDTH;
 
-/// The frame of the toolbar and the tab strip: a little air above and below.
+/// The frame of the toolbar and the tab strip: `CONTROL_XS` controls in a
+/// `CONTROL_SM` bar.
 pub fn bar_frame(fill: Color32) -> egui::Frame {
     egui::Frame::new()
         .fill(fill)
-        .inner_margin(egui::Margin::symmetric(10, 6))
+        .inner_margin(egui::Margin::symmetric(
+            space::m(space::S03),
+            space::m((size::CONTROL_SM - size::CONTROL_XS) / 2.0),
+        ))
 }
 
 /// The frame of a modal dialog: popup chrome with a roomy margin.
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::popup(&ctx.style()).inner_margin(egui::Margin::same(16))
+    egui::Frame::popup(&ctx.style()).inner_margin(egui::Margin::same(space::m(space::S05)))
 }
 
 /// The frame of a side dock: the same margin on all four sides.
 pub fn dock_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(BG_1)
+        .fill(color::LAYER_01)
         .inner_margin(egui::Margin::same(DOCK_MARGIN))
 }
 
 /// The frame of a workspace tab's page.
 pub fn page_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(BG_0)
+        .fill(color::BACKGROUND)
         .inner_margin(egui::Margin::symmetric(PAGE_MARGIN_X, PAGE_MARGIN_Y))
 }
 
 /// A card: a bordered panel grouping one topic of a page.
 pub fn card_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(BG_1)
-        .stroke(Stroke::new(1.0_f32, LINE_1))
-        .corner_radius(CornerRadius::same(CARD_RADIUS))
+        .fill(color::LAYER_01)
+        .stroke(stroke_w::border(color::BORDER_SUBTLE_00))
+        .corner_radius(radius::SURFACE)
         .inner_margin(egui::Margin::same(CARD_MARGIN))
 }
 
@@ -140,92 +156,194 @@ pub fn tab_page<R>(
         .inner
 }
 
-/// A section header: a small-caps title with a hairline under it.
+/// A section header: a `HEADING_01` title with a hairline under it (see
+/// `components::section_header` for the version with actions).
 pub fn section_header(ui: &mut Ui, title: &str) {
-    ui.add_space(SPACE_SM);
-    ui.label(
-        RichText::new(title.to_uppercase())
-            .small()
-            .strong()
-            .color(TEXT_3),
-    );
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, LINE_1);
-    ui.add_space(SPACE_SM);
+    super::components::section_header(ui, title);
 }
 
-/// Install the studio dark style and font fallbacks.
-///
-/// egui's bundled proportional fonts lack the arrows and geometric shapes the UI
-/// uses (`→ ▲ ● ▾`); the monospace "Hack" font that ships with egui has them, so
-/// it is appended as a fallback.  The icon font (see [`super::icons`]) is
-/// registered right after the primary face in the proportional family, so an
-/// icon codepoint resolves to it before any fallback.
-pub fn apply(ctx: &egui::Context) {
+/// The proportional fallback chain after the primary face: the icon font
+/// first (private-use codepoints, so it can never shadow text), the Noto
+/// subset for Greek, ṁ and sub/superscripts, then egui's Hack for arrows and
+/// geometric shapes (→ ▲ ● ▾), then egui's own fallbacks (Ubuntu, emoji).
+const FALLBACKS: [&str; 6] = [
+    super::icons::FONT_NAME,
+    NOTO_FALLBACK,
+    "Hack",
+    "Ubuntu-Light",
+    "NotoEmoji-Regular",
+    "emoji-icon-font",
+];
+
+const ATKINSON_REGULAR: &str = "atkinson-next-regular";
+const ATKINSON_SEMIBOLD: &str = "atkinson-next-semibold";
+const ATKINSON_MONO: &str = "atkinson-mono-regular";
+const NOTO_FALLBACK: &str = "noto-fallback-subset";
+
+/// The bundled faces (SIL OFL 1.1, `assets/fonts/OFL.txt`, `OFL-Noto.txt`).
+pub const FONT_FILES: [(&str, &[u8]); 4] = [
+    (
+        ATKINSON_REGULAR,
+        include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf"),
+    ),
+    (
+        ATKINSON_SEMIBOLD,
+        include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf"),
+    ),
+    (
+        ATKINSON_MONO,
+        include_bytes!("../../assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf"),
+    ),
+    (
+        NOTO_FALLBACK,
+        include_bytes!("../../assets/fonts/noto-fallback-subset.ttf"),
+    ),
+];
+
+/// The font definitions: Atkinson Hyperlegible Next (regular and semibold
+/// families) and Mono, each followed by [`FALLBACKS`].
+pub fn font_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         super::icons::FONT_NAME.to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(super::icons::FONT_BYTES)),
     );
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-        family.insert(1, super::icons::FONT_NAME.to_owned());
-        family.push("Hack".to_owned());
+    for (name, bytes) in FONT_FILES {
+        fonts.font_data.insert(
+            name.to_owned(),
+            std::sync::Arc::new(egui::FontData::from_static(bytes)),
+        );
     }
-    ctx.set_fonts(fonts);
-    let mut style = (*ctx.style()).clone();
+    let chain = |primary: &str| {
+        std::iter::once(primary)
+            .chain(FALLBACKS)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    fonts
+        .families
+        .insert(FontFamily::Proportional, chain(ATKINSON_REGULAR));
+    fonts.families.insert(
+        FontFamily::Name(font::FAMILY_SEMIBOLD.into()),
+        chain(ATKINSON_SEMIBOLD),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Monospace, chain(ATKINSON_MONO));
+    fonts
+}
+
+fn font_id(style: &font::TypeStyle) -> FontId {
+    style.font_id()
+}
+
+/// The style: every token mapped onto egui.
+pub fn style(base: &egui::Style) -> egui::Style {
+    let mut style = base.clone();
     let mut v = Visuals::dark();
-    v.panel_fill = BG_1;
-    v.window_fill = BG_3;
-    v.extreme_bg_color = BG_INPUT;
-    v.faint_bg_color = BG_2;
-    v.window_stroke = Stroke::new(1.0_f32, LINE_2);
-    v.override_text_color = Some(TEXT_1);
-    v.hyperlink_color = ACCENT_HOVER;
-    v.selection.bg_fill = with_alpha(ACCENT, 90);
-    v.selection.stroke = Stroke::new(1.0_f32, LINE_FOCUS);
-    let r = CornerRadius::same(4);
-    for w in [
-        &mut v.widgets.noninteractive,
-        &mut v.widgets.inactive,
-        &mut v.widgets.hovered,
-        &mut v.widgets.active,
-        &mut v.widgets.open,
+    let border = stroke_w::border;
+
+    v.panel_fill = color::LAYER_01;
+    v.window_fill = color::LAYER_02;
+    v.window_stroke = border(color::BORDER_SUBTLE_01);
+    v.window_corner_radius = radius::SURFACE;
+    v.menu_corner_radius = radius::SURFACE;
+    v.window_shadow = elevation::FLOATING;
+    v.popup_shadow = elevation::FLOATING;
+    v.extreme_bg_color = color::BACKGROUND;
+    v.text_edit_bg_color = Some(color::FIELD);
+    v.faint_bg_color = color::LAYER_HOVER_01;
+    v.code_bg_color = color::LAYER_02;
+    v.override_text_color = None;
+    v.weak_text_color = Some(color::TEXT_HELPER);
+    v.hyperlink_color = color::LINK_PRIMARY;
+    v.warn_fg_color = color::SUPPORT_WARNING;
+    v.error_fg_color = color::TEXT_ERROR;
+    v.selection.bg_fill = color::HIGHLIGHT;
+    v.selection.stroke = stroke_w::focus(color::FOCUS);
+    v.text_cursor.stroke = stroke_w::focus(color::TEXT_PRIMARY);
+    v.slider_trailing_fill = true;
+    v.striped = false;
+    v.indent_has_left_vline = true;
+
+    // Labels, separators, frames of non-interactive groups.
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = color::LAYER_01;
+    w.noninteractive.weak_bg_fill = color::LAYER_01;
+    w.noninteractive.bg_stroke = border(color::BORDER_SUBTLE_01);
+    w.noninteractive.fg_stroke = border(color::TEXT_PRIMARY);
+    // At rest: a raised secondary control; fields are inset (`FIELD`), both
+    // edged with the strong border (≥ 3:1 on LAYER_01, WCAG 1.4.11).
+    w.inactive.bg_fill = color::FIELD;
+    w.inactive.weak_bg_fill = color::BUTTON_SECONDARY;
+    w.inactive.bg_stroke = border(color::BORDER_STRONG_01);
+    w.inactive.fg_stroke = border(color::TEXT_PRIMARY);
+    w.hovered.bg_fill = color::FIELD_HOVER;
+    w.hovered.weak_bg_fill = color::BUTTON_SECONDARY_HOVER;
+    w.hovered.bg_stroke = border(color::BORDER_STRONG_02);
+    w.hovered.fg_stroke = border(color::TEXT_PRIMARY);
+    w.active.bg_fill = color::INTERACTIVE;
+    w.active.weak_bg_fill = color::BUTTON_SECONDARY_ACTIVE;
+    w.active.bg_stroke = border(color::BORDER_INTERACTIVE);
+    w.active.fg_stroke = border(color::TEXT_ON_COLOR);
+    w.open.bg_fill = color::FIELD_HOVER;
+    w.open.weak_bg_fill = color::BUTTON_SECONDARY_HOVER;
+    w.open.bg_stroke = border(color::BORDER_INTERACTIVE);
+    w.open.fg_stroke = border(color::TEXT_PRIMARY);
+    for s in [
+        &mut w.noninteractive,
+        &mut w.inactive,
+        &mut w.hovered,
+        &mut w.active,
+        &mut w.open,
     ] {
-        w.corner_radius = r;
+        s.corner_radius = radius::CONTROL;
+        s.expansion = 0.0;
     }
-    v.widgets.noninteractive.bg_fill = BG_1;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE_1);
-    v.widgets.inactive.bg_fill = BG_2;
-    v.widgets.inactive.weak_bg_fill = BG_2;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE_1);
-    v.widgets.hovered.bg_fill = BG_3;
-    v.widgets.hovered.weak_bg_fill = BG_3;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, LINE_2);
-    v.widgets.active.bg_fill = ACCENT;
-    v.widgets.active.weak_bg_fill = ACCENT;
     style.visuals = v;
-    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-    style.spacing.button_padding = egui::vec2(8.0, 4.0);
+
+    let sp = &mut style.spacing;
+    sp.item_spacing = egui::vec2(space::S03, space::S02);
+    // A one-line control is `CONTROL_XS` tall: buttons through
+    // `interact_size`, combo boxes (which ignore it) through the padding.
+    sp.button_padding = egui::vec2(
+        space::S03,
+        (size::CONTROL_XS - font::BODY.row_height()) / 2.0,
+    );
+    sp.interact_size = egui::vec2(space::S08, size::CONTROL_XS);
+    sp.icon_width = size::INDICATOR;
+    sp.icon_width_inner = space::S03;
+    sp.icon_spacing = space::S03;
+    sp.indent = space::S05;
+    sp.window_margin = egui::Margin::same(space::m(space::S05));
+    sp.menu_margin = egui::Margin::same(space::m(space::S02));
+    sp.menu_spacing = space::S01;
+    sp.slider_rail_height = space::S02;
+    sp.combo_height = size::MENU_MAX_HEIGHT;
+    sp.scroll = egui::style::ScrollStyle::thin();
+    sp.scroll.bar_width = space::S03;
+    sp.scroll.floating_width = space::S01;
+
     style.text_styles = [
-        (
-            TextStyle::Small,
-            FontId::new(10.5, FontFamily::Proportional),
-        ),
-        (TextStyle::Body, FontId::new(12.5, FontFamily::Proportional)),
-        (
-            TextStyle::Button,
-            FontId::new(12.5, FontFamily::Proportional),
-        ),
-        (
-            TextStyle::Heading,
-            FontId::new(16.0, FontFamily::Proportional),
-        ),
-        (
-            TextStyle::Monospace,
-            FontId::new(12.0, FontFamily::Monospace),
-        ),
+        (TextStyle::Small, font_id(&font::LABEL)),
+        (TextStyle::Body, font_id(&font::BODY)),
+        (TextStyle::Button, font_id(&font::BODY)),
+        (TextStyle::Heading, font_id(&font::HEADING_02)),
+        (TextStyle::Monospace, font_id(&font::MONO)),
     ]
     .into();
-    ctx.set_style(style);
+    style
+}
+
+/// Install the fonts and the style.
+pub fn apply(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
+    let s = style(&ctx.style());
+    ctx.set_style(s);
+}
+
+/// A label in a type style and colour role (the one way screens should set
+/// both).
+pub fn text(style: &font::TypeStyle, text: impl Into<String>, color: Color32) -> RichText {
+    style.rich(text).color(color)
 }

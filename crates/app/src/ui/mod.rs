@@ -6,6 +6,7 @@
 pub mod app;
 pub mod canvas;
 pub mod canvas_glyph;
+pub mod components;
 pub mod ctx;
 pub mod dialogs;
 pub mod icons;
@@ -19,5 +20,6 @@ pub mod results;
 pub mod setup;
 pub mod sweep;
 pub mod theme;
+pub mod tokens;
 
 pub use app::StudioApp;
