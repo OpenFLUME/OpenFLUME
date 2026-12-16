@@ -108,6 +108,20 @@ pub(super) struct TrialResult {
     pub(super) threw: bool,
 }
 
+/// Backtracking line search: at most this many halvings of the step.
+const LINE_SEARCH_MAX_HALVINGS: usize = 8;
+
+/// The physically admissible box a trial iterate is projected into.
+/// Pressure \[Pa\]: the lower bound is the positivity clamp (see
+/// `STEADY_ORIFICE_MAX_P_DROP` for why the Newton step is damped before it
+/// reaches it); mass flow \[kg/s\]: symmetric bound; analytic temperature
+/// \[K\]: "T in [1, 1e5] K directly".
+const P_BOX_MIN: f64 = 1.0;
+const P_BOX_MAX: f64 = 1e9;
+const MDOT_BOX: f64 = 1e3;
+const T_BOX_MIN: f64 = 1.0;
+const T_BOX_MAX: f64 = 1e5;
+
 pub(super) const TR_MAX_DELTA: f64 = 1e6;
 pub(super) const TR_MIN_DELTA: f64 = 1e-12;
 pub(super) const TR_MAX_RETRIES: usize = 2;
@@ -247,11 +261,11 @@ impl Newton<'_> {
         let dof = &self.kernel.dof;
         for &node in &io.ctx.internal_nodes {
             let c = dof.pressure_col(node).unwrap();
-            xt[c] = js_max(1.0, js_min(1e9, xt[c]));
+            xt[c] = js_max(P_BOX_MIN, js_min(P_BOX_MAX, xt[c]));
         }
         for j in 0..io.ctx.n_branch {
             let c = dof.mdot_col(j);
-            xt[c] = js_max(-1e3, js_min(1e3, xt[c]));
+            xt[c] = js_max(-MDOT_BOX, js_min(MDOT_BOX, xt[c]));
         }
         for &node in &dof.energy_nodes {
             if dof.energy_kind(node) != EnergyKind::H {
@@ -274,83 +288,101 @@ impl Newton<'_> {
         io: &KernelIo<'_>,
         dx_try: &[f64],
     ) -> SolverResult<TrialResult> {
-        let n = self.x.len();
         if !self.is_real_fluid {
-            let mut xt = self.x.clone();
-            for k in 0..n {
-                let mut step = 1.0 * self.relax * dx_try[k];
-                if self.kinetic_energy {
-                    // Compressible mode: the discrete equations of a near-choked
-                    // duct admit spurious mixed subsonic/supersonic roots.  An
-                    // unclamped Newton step can throw an interior node's pressure
-                    // across the sonic transition into the wrong root's basin (and
-                    // the residual there is just as small, so it certifies).  Limit
-                    // each iteration to a 20 % pressure move, a bounded ṁ move and
-                    // a 20 % temperature move — pure damping, the converged
-                    // solution is unchanged.
-                    let kind = self.kernel.dof.kind_of(k);
-                    if kind == DofKind::P {
-                        let max_step = 0.2 * js_max(self.x[k].abs(), 1e3);
-                        step = js_max(-max_step, js_min(max_step, step));
-                    } else if kind == DofKind::Mdot {
-                        let max_step = js_max(self.x[k].abs(), 0.1) * 0.5;
-                        step = js_max(-max_step, js_min(max_step, step));
-                    } else {
-                        let max_step = 0.2 * js_max(self.x[k].abs(), 50.0);
-                        step = js_max(-max_step, js_min(max_step, step));
-                    }
-                }
-                xt[k] += step;
-            }
-            self.bound_orifice_pressure_drop(io, &mut xt);
-            let dof = &self.kernel.dof;
-            for &node in &io.ctx.internal_nodes {
-                let c = dof.pressure_col(node).unwrap();
-                xt[c] = js_max(1.0, js_min(1e9, xt[c]));
-            }
-            for &node in &dof.energy_nodes {
-                // Keep the energy unknown physical: T in [1, 1e5] K directly;
-                // an h column gets the SAME temperature box mapped through
-                // the node fluid's own h(P, T), or the real-fluid envelope.
-                let c = dof.energy_col(node).unwrap();
-                if dof.energy_kind(node) == EnergyKind::T {
-                    xt[c] = js_max(1.0, js_min(1e5, xt[c]));
+            return self.try_step_single(io, dx_try);
+        }
+        self.try_step_backtracking(io, dx_try)
+    }
+
+    /// Ideal-gas / incompressible trial: a single clamped Newton step (no
+    /// backtracking), accepted or rejected by the caller on the merit norm.
+    fn try_step_single(&mut self, io: &KernelIo<'_>, dx_try: &[f64]) -> SolverResult<TrialResult> {
+        let n = self.x.len();
+        let mut xt = self.x.clone();
+        for k in 0..n {
+            let mut step = 1.0 * self.relax * dx_try[k];
+            if self.kinetic_energy {
+                // Compressible mode: the discrete equations of a near-choked
+                // duct admit spurious mixed subsonic/supersonic roots.  An
+                // unclamped Newton step can throw an interior node's pressure
+                // across the sonic transition into the wrong root's basin (and
+                // the residual there is just as small, so it certifies).  Limit
+                // each iteration to a 20 % pressure move, a bounded ṁ move and
+                // a 20 % temperature move — pure damping, the converged
+                // solution is unchanged.
+                let kind = self.kernel.dof.kind_of(k);
+                if kind == DofKind::P {
+                    let max_step = 0.2 * js_max(self.x[k].abs(), 1e3);
+                    step = js_max(-max_step, js_min(max_step, step));
+                } else if kind == DofKind::Mdot {
+                    let max_step = js_max(self.x[k].abs(), 0.1) * 0.5;
+                    step = js_max(-max_step, js_min(max_step, step));
                 } else {
-                    let f = &io.ctx.node_fluid[node];
-                    let p_trial = xt[dof.pressure_col(node).unwrap()];
-                    if f.capabilities().bounded {
-                        xt[c] = clamp_to_valid_ph_for(&**f, p_trial, xt[c]).1;
-                    } else {
-                        let h_min = f.enthalpy_pt(p_trial, 1.0)?;
-                        let h_max = f.enthalpy_pt(p_trial, 1e5)?;
-                        xt[c] = js_max(h_min, js_min(h_max, xt[c]));
-                    }
+                    let max_step = 0.2 * js_max(self.x[k].abs(), 50.0);
+                    step = js_max(-max_step, js_min(max_step, step));
                 }
             }
-            let mut rtrial = Vec::new();
-            if self.kernel.compute_residual(io, &xt, &mut rtrial).is_err() {
-                return Ok(TrialResult {
-                    trial_norm: self.res_norm,
-                    xtrial: xt,
-                    reduced: false,
-                    rtrial: None,
-                    threw: true,
-                });
+            xt[k] += step;
+        }
+        self.bound_orifice_pressure_drop(io, &mut xt);
+        let dof = &self.kernel.dof;
+        for &node in &io.ctx.internal_nodes {
+            let c = dof.pressure_col(node).unwrap();
+            xt[c] = js_max(P_BOX_MIN, js_min(P_BOX_MAX, xt[c]));
+        }
+        for &node in &dof.energy_nodes {
+            // Keep the energy unknown physical: T in [1, 1e5] K directly;
+            // an h column gets the SAME temperature box mapped through
+            // the node fluid's own h(P, T), or the real-fluid envelope.
+            let c = dof.energy_col(node).unwrap();
+            if dof.energy_kind(node) == EnergyKind::T {
+                xt[c] = js_max(T_BOX_MIN, js_min(T_BOX_MAX, xt[c]));
+            } else {
+                let f = &io.ctx.node_fluid[node];
+                let p_trial = xt[dof.pressure_col(node).unwrap()];
+                if f.capabilities().bounded {
+                    xt[c] = clamp_to_valid_ph_for(&**f, p_trial, xt[c]).1;
+                } else {
+                    let h_min = f.enthalpy_pt(p_trial, T_BOX_MIN)?;
+                    let h_max = f.enthalpy_pt(p_trial, T_BOX_MAX)?;
+                    xt[c] = js_max(h_min, js_min(h_max, xt[c]));
+                }
             }
-            let tn = self.merit_norm(&rtrial);
+        }
+        let mut rtrial = Vec::new();
+        if self.kernel.compute_residual(io, &xt, &mut rtrial).is_err() {
             return Ok(TrialResult {
-                trial_norm: tn,
+                trial_norm: self.res_norm,
                 xtrial: xt,
-                reduced: tn < self.res_norm,
-                rtrial: Some(rtrial),
-                threw: false,
+                reduced: false,
+                rtrial: None,
+                threw: true,
             });
         }
+        let tn = self.merit_norm(&rtrial);
+        Ok(TrialResult {
+            trial_norm: tn,
+            xtrial: xt,
+            reduced: tn < self.res_norm,
+            rtrial: Some(rtrial),
+            threw: false,
+        })
+    }
+
+    /// Real-fluid trial: backtracking line search (up to `LINE_SEARCH_MAX_HALVINGS`
+    /// halvings of the step), returning the first step that reduces the merit
+    /// norm or else the best one tried.
+    fn try_step_backtracking(
+        &mut self,
+        io: &KernelIo<'_>,
+        dx_try: &[f64],
+    ) -> SolverResult<TrialResult> {
+        let n = self.x.len();
         let mut alpha = 1.0;
         let mut best_trial_norm = 1e99;
         let mut best_xtrial = self.x.clone();
         let mut best_rtrial: Option<Vec<f64>> = None;
-        for _ in 0..8 {
+        for _ in 0..LINE_SEARCH_MAX_HALVINGS {
             let mut xt = self.x.clone();
             for k in 0..n {
                 let mut step = alpha * self.relax * dx_try[k];

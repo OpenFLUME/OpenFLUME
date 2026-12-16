@@ -7,7 +7,9 @@ use std::cell::RefCell;
 
 use indexmap::IndexMap;
 
-use super::admissibility::{ViolationKind, audit_second_law, reseed_inadmissible, violation_score};
+use super::admissibility::{
+    AdmissibilityViolation, ViolationKind, audit_second_law, reseed_inadmissible, violation_score,
+};
 use super::conductor_h::{compute_conductor_h_map, effective_h};
 use super::context::{
     build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_config,
@@ -16,7 +18,7 @@ use super::derived_properties::{branch_derived_properties, conductor_heat_flux, 
 use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
 use super::junction_summary::compute_junction_summaries;
 use super::step::{CancelToken, SolveStepResult, solve_state_step};
-use super::step_controls::steady_step_controls;
+use super::step_controls::{StepControls, steady_step_controls};
 use super::thermal::compute_conductor_heat_rate;
 use super::types::{SolverContext, SolverError, SolverResult, StepState};
 use crate::fluids::FluidModelExt;
@@ -136,70 +138,15 @@ pub fn solve_steady(
         return Err(e);
     }
 
-    // Transonic second-law audit (settings.transonicAdmissibility, default
-    // on): only where the inadmissible roots live — steady momentum-flux
-    // solves with a γ-carrying branch under the CENTRAL scheme.  Root
-    // selection, never residual modification.
-    let mut warnings: Option<Vec<String>> = None;
-    let audit_on = config.settings.transonic_admissibility != Some(false)
-        && ctx.momentum_flux
-        && ctx.momentum_flux_scheme == MomentumFluxScheme::Central
-        && ctx.branch_fluid.iter().any(|f| f.gamma().is_some());
-    if audit_on && res.converged && !res.aborted {
-        let mut violations = audit_second_law(&ctx, &state)?;
-        let mut attempt = 0;
-        while !violations.is_empty() && attempt < MAX_ADMISSIBILITY_RETRIES {
-            let mut seeded = reseed_inadmissible(&ctx, &state, &violations);
-            let mut opts = controls.options();
-            opts.should_abort = Some(&abort);
-            opts.cancel = cancel.as_ref();
-            let retry = solve_state_step(&mut ctx, &mut seeded, &mut opts)?;
-            if !retry.converged {
-                break;
-            }
-            let retry_violations = audit_second_law(&ctx, &seeded)?;
-            if !retry_violations.is_empty()
-                && violation_score(&retry_violations) >= 0.9 * violation_score(&violations)
-            {
-                break; // no meaningful progress — keep the current root
-            }
-            res = retry;
-            state = seeded;
-            violations = retry_violations;
-            attempt += 1;
-        }
-        if !violations.is_empty() {
-            warnings = Some(
-                violations
-                    .iter()
-                    .map(|v| {
-                        let head = match v.kind {
-                            ViolationKind::Entropy => format!(
-                                "second-law violation on branch {} ({} \u{2192} {}): \u{0394}s = {} J/(kg\u{00b7}K) vs allowance {} \u{2212} tolerance {}",
-                                v.branch_id,
-                                v.donor,
-                                v.downwind,
-                                to_fixed(v.delta_s, 1),
-                                to_fixed(v.allowance, 1),
-                                to_fixed(v.tolerance, 1)
-                            ),
-                            ViolationKind::SonicCrossing => format!(
-                                "subsonic-to-supersonic jump on branch {} ({} \u{2192} {}): M {} \u{2192} {} away from an area minimum",
-                                v.branch_id,
-                                v.donor,
-                                v.downwind,
-                                to_fixed(v.mach_donor, 3),
-                                to_fixed(v.mach_downwind, 3)
-                            ),
-                        };
-                        format!(
-                            "{head} \u{2014} the converged root is likely a nonphysical transonic branch jump near these nodes (re-seeded re-solves did not find an admissible root; try a warm start on the subsonic branch)"
-                        )
-                    })
-                    .collect(),
-            );
-        }
-    }
+    let warnings = transonic_admissibility_retry(
+        &mut ctx,
+        &mut state,
+        &mut res,
+        config,
+        &controls,
+        &abort,
+        cancel.as_ref(),
+    )?;
 
     if let Some(l) = logic.borrow_mut().as_mut() {
         let info = LogicEventInfo {
@@ -223,6 +170,83 @@ pub fn solve_steady(
         &res,
         warnings,
         logic.borrow().as_ref(),
+    )
+}
+
+/// Transonic second-law audit (settings.transonicAdmissibility, default
+/// on): only where the inadmissible roots live — steady momentum-flux
+/// solves with a γ-carrying branch under the CENTRAL scheme.  Root
+/// selection, never residual modification: a converged root with violations
+/// is re-seeded and re-solved up to `MAX_ADMISSIBILITY_RETRIES` times, each
+/// retry kept only if its violation score improves meaningfully; the
+/// violations that remain become warnings.
+fn transonic_admissibility_retry(
+    ctx: &mut SolverContext,
+    state: &mut StepState,
+    res: &mut SolveStepResult,
+    config: &NetworkConfig,
+    controls: &StepControls,
+    abort: &dyn Fn() -> bool,
+    cancel: Option<&CancelToken>,
+) -> SolverResult<Option<Vec<String>>> {
+    let mut warnings: Option<Vec<String>> = None;
+    let audit_on = config.settings.transonic_admissibility != Some(false)
+        && ctx.momentum_flux
+        && ctx.momentum_flux_scheme == MomentumFluxScheme::Central
+        && ctx.branch_fluid.iter().any(|f| f.gamma().is_some());
+    if audit_on && res.converged && !res.aborted {
+        let mut violations = audit_second_law(ctx, state)?;
+        let mut attempt = 0;
+        while !violations.is_empty() && attempt < MAX_ADMISSIBILITY_RETRIES {
+            let mut seeded = reseed_inadmissible(ctx, state, &violations);
+            let mut opts = controls.options();
+            opts.should_abort = Some(abort);
+            opts.cancel = cancel;
+            let retry = solve_state_step(ctx, &mut seeded, &mut opts)?;
+            if !retry.converged {
+                break;
+            }
+            let retry_violations = audit_second_law(ctx, &seeded)?;
+            if !retry_violations.is_empty()
+                && violation_score(&retry_violations) >= 0.9 * violation_score(&violations)
+            {
+                break; // no meaningful progress — keep the current root
+            }
+            *res = retry;
+            *state = seeded;
+            violations = retry_violations;
+            attempt += 1;
+        }
+        if !violations.is_empty() {
+            warnings = Some(violations.iter().map(violation_warning).collect());
+        }
+    }
+    Ok(warnings)
+}
+
+/// The user-facing warning for one remaining second-law violation.
+fn violation_warning(v: &AdmissibilityViolation) -> String {
+    let head = match v.kind {
+        ViolationKind::Entropy => format!(
+            "second-law violation on branch {} ({} \u{2192} {}): \u{0394}s = {} J/(kg\u{00b7}K) vs allowance {} \u{2212} tolerance {}",
+            v.branch_id,
+            v.donor,
+            v.downwind,
+            to_fixed(v.delta_s, 1),
+            to_fixed(v.allowance, 1),
+            to_fixed(v.tolerance, 1)
+        ),
+        ViolationKind::SonicCrossing => format!(
+            "subsonic-to-supersonic jump on branch {} ({} \u{2192} {}): M {} \u{2192} {} away from an area minimum",
+            v.branch_id,
+            v.donor,
+            v.downwind,
+            to_fixed(v.mach_donor, 3),
+            to_fixed(v.mach_downwind, 3)
+        ),
+    };
+    format!(
+        "{head} \u{2014} the converged root is likely a nonphysical transonic branch jump near these nodes (re-seeded re-solves did not find an admissible root; try a warm start on the subsonic branch)"
     )
 }
 
