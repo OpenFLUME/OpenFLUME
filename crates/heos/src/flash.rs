@@ -84,7 +84,7 @@ impl HeosState {
     }
 
     fn superanc_enabled(&self) -> bool {
-        self.core.fluid.is_pure() && self.core.fluid.superanc.is_some()
+        self.core.fluid.superancillary().is_some()
     }
 
     /// `p_phase_determination_pure_or_pseudopure`; returns `saturation_called`.
@@ -143,8 +143,7 @@ impl HeosState {
             self.core.phase = ph;
             return Ok(false);
         } else if self.core.p >= ptriple * 0.9999 && self.core.p <= psat_max {
-            if self.superanc_enabled() {
-                let sa = fluid.superanc.as_ref().unwrap();
+            if let Some(sa) = fluid.superancillary() {
                 let pmax_num = sa.pmax;
                 if self.core.p > pmax_num {
                     return Err(value_err!(
@@ -423,8 +422,7 @@ impl HeosState {
                 }
             };
         } else if t < t_crit {
-            if self.superanc_enabled() {
-                let sa = fluid.superanc.as_ref().unwrap();
+            if let Some(sa) = fluid.superancillary() {
                 let rho_l = sa.rho(t, 0);
                 let rho_v = sa.rho(t, 1);
                 let psat = sa.p(t);
@@ -658,8 +656,7 @@ impl HeosState {
         let t = self.core.t;
         let q = self.core.q;
         let fluid = self.core.fluid.clone();
-        if self.superanc_enabled() {
-            let sa = fluid.superanc.as_ref().unwrap();
+        if let Some(sa) = fluid.superancillary() {
             if t > sa.tcrit_num {
                 return Err(value_err!(
                     "Temperature to QT_flash [{t} K] may not be above the numerical critical point of {} K",
@@ -719,8 +716,7 @@ impl HeosState {
     /// `PQ_flash` (pure / pseudo-pure).
     pub(crate) fn pq_flash(&mut self) -> Result<()> {
         let fluid = self.core.fluid.clone();
-        if self.superanc_enabled() {
-            let sa = fluid.superanc.as_ref().unwrap();
+        if let Some(sa) = fluid.superancillary() {
             if self.core.p > sa.pmax {
                 return Err(value_err!(
                     "Pressure to PQ_flash [{} Pa] may not be above the numerical critical point of {} Pa",
@@ -804,8 +800,7 @@ impl HeosState {
                 tmax = 1.5 * fluid.eos.tmax;
                 if p < fluid.eos.ptriple {
                     tmin = fluid.eos.tmin.max(fluid.eos.ttriple);
-                } else if self.superanc_enabled() {
-                    let sa = fluid.superanc.as_ref().unwrap();
+                } else if let Some(sa) = fluid.superancillary() {
                     if p > sa.pmax {
                         return Err(value_err!(
                             "Pressure to PQ_flash [{p} Pa] may not be above the numerical critical point of {} Pa",
@@ -824,8 +819,7 @@ impl HeosState {
                     Some(m) if p > m.pmin => m.t_of_p(p)? - 1e-3,
                     _ => fluid.eos.tmin - 1e-3,
                 };
-                if self.superanc_enabled() {
-                    let sa = fluid.superanc.as_ref().unwrap();
+                if let Some(sa) = fluid.superancillary() {
                     if p > sa.pmax {
                         return Err(value_err!(
                             "Pressure to PQ_flash [{p} Pa] may not be above the numerical critical point of {} Pa",

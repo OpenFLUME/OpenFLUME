@@ -259,6 +259,16 @@ impl Fluid {
     pub fn is_pure(&self) -> bool {
         !self.eos.pseudo_pure
     }
+    /// The superancillary equations, when the saturation solvers use them:
+    /// pure fluids only (CoolProp's default; pseudo-pure mixtures go through
+    /// the saturation solvers of `vle`).
+    pub(crate) fn superancillary(&self) -> Option<&SuperAncillary> {
+        if self.is_pure() {
+            self.superanc.as_ref()
+        } else {
+            None
+        }
+    }
     /// Molar mass [kg/mol].
     pub fn molar_mass(&self) -> f64 {
         self.eos.molar_mass
