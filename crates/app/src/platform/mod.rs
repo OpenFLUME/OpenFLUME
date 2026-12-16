@@ -41,6 +41,15 @@ use crate::state::component_library::{
 use crate::state::persistence::Storage;
 use crate::state::solver_runner::{InlineBackend, SolveBackend};
 
+/// The window and Dock icon of the native app: the OpenFLUME "O" mark
+/// (`assets/icon-256.png`, rendered from `docs/public/favicon.svg` by
+/// `tools/render-app-icon.py`).  `None` only if the embedded PNG were
+/// corrupt; the window then keeps eframe's default icon.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn window_icon() -> Option<egui::IconData> {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon-256.png")).ok()
+}
+
 /// Wakes the UI thread when a background event is ready.
 pub type Waker = std::sync::Arc<dyn Fn() + Send + Sync>;
 

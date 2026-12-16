@@ -131,6 +131,11 @@ buffers). It implements `eframe::App`.
 
 ## Icons and theme
 
+The window and macOS Dock icon is the OpenFLUME "O" mark: `assets/icon-256.png`,
+rendered from `docs/public/favicon.svg` by `uv run tools/render-app-icon.py`
+(`platform::window_icon`); the web build's favicon is the same SVG
+(`assets/favicon.svg`, kept identical by `tests/icons.rs`).
+
 Controls carry icons from a **subsetted Phosphor Regular** font
 (`assets/fonts/phosphor-subset.ttf`, ~20 KiB; the full font is 488 KiB).  Phosphor
 Icons are MIT licensed (© 2020-2021 Phosphor Icons, `assets/fonts/LICENSE-phosphor.txt`

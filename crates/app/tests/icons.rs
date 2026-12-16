@@ -47,3 +47,31 @@ fn the_subset_font_stays_small() {
         FONT_BYTES.len()
     );
 }
+
+#[test]
+fn the_window_icon_decodes_to_the_256_px_mark() {
+    let icon = openflume_app::platform::window_icon().expect("assets/icon-256.png decodes");
+    assert_eq!((icon.width, icon.height), (256, 256));
+    assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+    // The mark's blue (#197cb4) is there, on a transparent ground.
+    let px = |x: usize, y: usize| &icon.rgba[(y * 256 + x) * 4..(y * 256 + x) * 4 + 4];
+    assert_eq!(px(0, 0)[3], 0, "the corner is transparent");
+    assert!(
+        icon.rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] == 255 && (p[0], p[1], p[2]) == (0x19, 0x7c, 0xb4)),
+        "the mark is drawn in the OpenFLUME blue"
+    );
+}
+
+#[test]
+fn the_web_favicon_is_the_same_mark_as_the_site() {
+    let app = include_str!("../assets/favicon.svg");
+    let site = include_str!("../../../docs/public/favicon.svg");
+    assert_eq!(
+        app, site,
+        "crates/app/assets/favicon.svg drifted from docs/public/favicon.svg"
+    );
+}
