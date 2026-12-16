@@ -105,6 +105,9 @@ Designed around the most common path: open or draw a network, run it, read press
 - Delete, undo and the other shortcuts no longer act on the model behind an open dialog, and chart arrow keys no longer fire while typing.
 - The outline's variant picker stays open for Rename and for typing a new variant name; the canvas View menu stays open while toggling visibility.
 - Clicking a formula autocomplete suggestion inserts it instead of committing the half-typed text.
+- The Model table and Text views fit the window at every size (they ran off both edges, or stopped at 400 px), the Model table sorts numbers by value (thousands separators made "517,000 Pa" sort before "83,000 Pa"), and Open returns to the diagram with the element selected.
+- Results tables pin their header row, scroll to the row of an element selected on the diagram, and add the ID to names that repeat ("Chamber · barrel1").
+- 3D view: Back, Bottom and Left presets join Front, Top and Right ("Side" is now "Right"), so every side, including −Z from below, is one click away; the axis gizmo marks both ends of each axis.
 - Setup number fields keep a rejected entry, show why under the field, write nothing to the model until the entry is valid, and revert on Escape (an invalid dt, end time or relaxation used to clear the field). Fluid constants, concentration, species weights and Arrhenius constants are required where they used to keep the old value silently.
 - A species file with mismatched property-array lengths is reported as a validation issue with its path instead of crashing the editor; the solver reports a short cp, formation-enthalpy or viscosity array as an error.
 - Trust region can be selected for transient solves again (the port had locked it; the solver supports it). A hint says that both strategies apply only to real-fluid networks.
