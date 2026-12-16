@@ -99,8 +99,9 @@ Read `AGENTS.md` first. Then:
   tables by `tools/typescript-reference/overlay/scripts/rust-port/cea_tables_from_ts.py` through the generator's emitter, and
   verified bit-identical (all 6600 numbers). The file is `#[rustfmt::skip]`.
 - **Fluids and components** (`fluids`, `components`): `Arc<dyn FluidModel>` (`components::SharedFluid`),
-  real-fluid-only API via `fluid.as_real() -> Option<&dyn RealFluidApi>` (no downcasting); fallible
-  property methods return `FluidResult`. Components implement `BranchComponent`
+  every query a method of the trait, gated by the model's declared `FluidCapabilities` flags (an
+  unsupported query returns `FluidError::Unsupported`; the clamps pass through; no downcasting for
+  properties; see `docs/dev/fluid-model-api.md`); fallible property methods return `FluidResult`. Components implement `BranchComponent`
   (`pressure_drop`/`pressure_drop_dual` taking a `DropContext`; one generic `drop_generic<S: Scalar>`
   per component; `supports_dual()` false ⇒ FD column). Solver special cases downcast with
   `as_any()`, `as_pipe()` covers Pipe + HeatedPipe (`instanceof Pipe`). Stateful components use
@@ -111,10 +112,10 @@ Read `AGENTS.md` first. Then:
   the next, verified bitwise), so flashes never run under a lock and threads sharing one instance scale. Every
   `PropsSI`-style site of `realFluid.ts` maps a failed flash to `+∞` (coolprop-wasm's `PropsSI` never throws),
   so the `isFinite` fallback chains (limits, compressed-liquid floor, inverses, `getSurfaceTension`) behave as
-  in TypeScript. Beyond the trait: `RealFluid::cache_sizes()` (`getFluidCacheSizes`), and the
-  `RealFluidApi::{props_si_ph, props_si_pq, fresh_state_ph}` hooks the `solver::safe_props` cascade uses.
+  in TypeScript. Beyond the core queries: `RealFluid::cache_sizes()` (`getFluidCacheSizes`), and the
+  `FluidModel::{fresh_state_ph, direct_state_ph}` hooks the `solver::safe_props` cascade uses.
   `getFluidLimits(name)` / `clampToValidPH(name, …)` / `getSatProps(name, …)` become methods on the fluid
-  (`as_real().limits()`, `clamp_to_valid_ph`, `saturation_properties`). The TS fresh-`AbstractState` retries on
+  (`FluidModel::limits`, `clamp_to_valid_ph`, `saturation`). The TS fresh-`AbstractState` retries on
   "abort / out of bounds" errors are kept (an abort-class error replaces the pooled state and re-flashes) but no
   `openflume-heos` error carries those words. Cross-check: `tests/real_fluid_golden.rs`
   (`golden/real_fluid_cases.json`, `gen_real_fluid_cases.ts`): agreement with the TS `RealFluid` ~1e-12 relative

@@ -59,6 +59,13 @@ OpenFLUME's value is its verification record. Every change must keep it valid.
   be clean.
 - Errors are typed (`thiserror`); library code does not panic on user input.
   Panics are reserved for violated internal invariants.
+- A closed set of names (component and conductor kinds, node kinds, axes, fluid
+  models) is an enum with `ALL`, `as_str()` and an exhaustive `match`, never a
+  list of string literals; strings appear only at the persisted and
+  user-facing edge. Validation problems are `ValidationIssue`s (their
+  `Display` is the user-facing message), formula-binding failures are
+  `BindingError`s, and code that needs to know what an issue is about asks
+  the issue instead of parsing its sentence.
 - Persisted model types use `serde` with camelCase field names; the `.fn` text
   format and JSON field names are the user-facing contract documented in
   `docs/user-manual.md` §3.
