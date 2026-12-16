@@ -6,6 +6,7 @@
 //! live in the sibling modules; this one owns the interaction state machine.
 
 mod glyphs;
+mod header;
 mod overlays;
 mod paint;
 mod physical;
@@ -340,14 +341,28 @@ fn snapped(scene: &Scene, key: &str, pos: Pos2) -> Pos2 {
 /// Draw and drive the canvas for the main tab (`group_tab = None`) or one
 /// subnetwork tab.  Requests that need app-level UI (dialogs, model views) are
 /// appended to `requests`.
+///
+/// `issues` are the live validation issues (the header's next-step pill reads
+/// them) and `busy` is true while a solve or a sweep holds the solver.
 pub fn show(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut CanvasState,
     group_tab: Option<&str>,
+    issues: &[String],
+    busy: bool,
     requests: &mut Vec<CanvasRequest>,
 ) {
-    let rect = ui.available_rect_before_wrap();
+    let full = ui.available_rect_before_wrap();
+    let header_rect = Rect::from_min_size(full.min, vec2(full.width(), header::HEADER_HEIGHT));
+    let rect = Rect::from_min_max(egui::pos2(full.min.x, header_rect.max.y), full.max);
+    header::show(
+        &mut ui.new_child(egui::UiBuilder::new().max_rect(header_rect)),
+        store,
+        issues,
+        busy,
+        requests,
+    );
     st.rect = rect;
     let response = ui.interact(
         rect,
@@ -949,26 +964,14 @@ pub fn show(
         );
     }
 
-    // Empty-canvas hint.
+    // Empty canvas: the start card.
     if scene.nodes.is_empty()
         && scene.notes.is_empty()
         && scene.groups.is_empty()
         && group_tab.is_none()
+        && st.placing.is_none()
     {
-        painter.text(
-            rect.center() - vec2(0.0, 12.0),
-            egui::Align2::CENTER_CENTER,
-            "Get started",
-            egui::FontId::proportional(18.0),
-            theme::TEXT_2,
-        );
-        painter.text(
-            rect.center() + vec2(0.0, 10.0),
-            egui::Align2::CENTER_CENTER,
-            "Drag a Boundary from Parts onto the canvas, then drag from its port into empty space.",
-            egui::FontId::proportional(12.0),
-            theme::TEXT_3,
-        );
+        header::start_card(ui, rect, requests);
     }
 
     st.views.insert(key, view);

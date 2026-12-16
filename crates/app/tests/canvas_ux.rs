@@ -1053,3 +1053,164 @@ fn every_new_gesture_is_one_undo_step() {
     }
     assert_eq!(h.state().store.undo_depth(), *steps.last().unwrap());
 }
+
+// ── phase 7: the start card, the canvas header, the next-step pill ─────
+
+/// Let the live validation debounce (300 ms wall clock) expire.
+fn validated(h: &mut H) {
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    h.run_steps(3);
+}
+
+#[test]
+fn an_empty_canvas_offers_examples_templates_and_three_steps() {
+    let mut h = ready(empty_app());
+    assert!(h.query_by_label_contains("Open an example").is_some());
+    assert!(h.query_by_label_contains("Start from a template").is_some());
+    assert!(
+        h.query_by_label_contains("Drag a Boundary from Parts")
+            .is_some()
+    );
+    h.get_by_label_contains("Open an example").click();
+    h.run_steps(3);
+    h.get_by_label("Sanity: orifice hand-calc").click();
+    h.run_steps(4);
+    assert!(
+        !h.state().store.config().nodes.is_empty(),
+        "the example loaded"
+    );
+    assert!(
+        h.query_by_label_contains("Open an example").is_none(),
+        "the card is gone once the canvas has elements"
+    );
+    // a template
+    let mut h = ready(empty_app());
+    h.get_by_label_contains("Start from a template").click();
+    h.run_steps(3);
+    let first = openflume_app::state::problem_templates::problem_templates()[0]
+        .label
+        .clone();
+    h.get_by_label(&first).click();
+    h.run_steps(4);
+    assert!(
+        !h.state().store.config().nodes.is_empty(),
+        "the template loaded"
+    );
+}
+
+#[test]
+fn placing_the_first_part_removes_the_start_card() {
+    let mut h = parts_open(empty_app());
+    h.key_press(Key::B);
+    h.run_steps(3);
+    assert_eq!(h.state().store.config().nodes.len(), 1);
+    assert!(h.query_by_label_contains("Open an example").is_none());
+}
+
+#[test]
+fn the_status_pill_says_what_is_missing_then_ready() {
+    let mut h = ready(empty_app());
+    validated(&mut h);
+    assert!(h.query_by_label("Add a part to start").is_some());
+    // one boundary: nothing to connect yet
+    h.key_press(Key::B);
+    h.run_steps(2);
+    validated(&mut h);
+    assert!(
+        h.query_by_label("Connect the nodes: drag from a port")
+            .is_some(),
+        "incomplete model"
+    );
+    // a boundary without pressure is named, and a click selects it
+    let mut c = line();
+    c.nodes[0].pressure = None;
+    let mut h = ready(app_with(c));
+    validated(&mut h);
+    h.get_by_label("Set the pressure and temperature of B1")
+        .click();
+    h.run_steps(2);
+    assert_eq!(h.state().store.selection(), &Selection::Node("B1".into()));
+    // a complete model is ready, and the pill runs it
+    let mut h = ready(app_with(cfg("Ready")));
+    validated(&mut h);
+    h.get_by_label("Ready — Run").click();
+    h.run_steps(4);
+    assert!(
+        h.state().store.results().result.is_some(),
+        "the pill ran the model"
+    );
+}
+
+#[test]
+fn the_fluid_and_mode_chips_edit_the_model_in_one_step() {
+    let mut h = ready(app_with(line()));
+    let depth = h.state().store.undo_depth();
+    h.get_by_label("Fluid: Water").click();
+    h.run_steps(3);
+    h.get_by_label("Air (ideal gas)").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().store.config().fluid.model,
+        openflume_core::schema::FluidModelKind::IdealGas
+    );
+    assert_eq!(h.state().store.undo_depth(), depth + 1);
+    assert!(h.query_by_label("Fluid: Air").is_some());
+    h.get_by_label("Mode: Steady").click();
+    h.run_steps(3);
+    h.get_by_label("Transient").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().store.config().settings.mode,
+        openflume_core::schema::SolveMode::Transient
+    );
+    assert_eq!(h.state().store.undo_depth(), depth + 2);
+    h.state_mut().store.undo();
+    h.state_mut().store.undo();
+    assert_eq!(
+        h.state().store.config().fluid.model,
+        openflume_core::schema::FluidModelKind::Incompressible
+    );
+    assert_eq!(
+        h.state().store.config().settings.mode,
+        openflume_core::schema::SolveMode::Steady
+    );
+}
+
+#[test]
+fn the_header_fits_at_the_minimum_window_size() {
+    for selected in [false, true] {
+        let mut h = harness_sized(app_with(line()), 760.0, 520.0);
+        h.run_steps(4);
+        if selected {
+            h.state_mut()
+                .store
+                .set_selection(Selection::Node("N1".into()));
+            h.run_steps(4);
+        }
+        validated(&mut h);
+        let canvas = h.state_mut().canvas_for_tests().rect;
+        let tabs: Vec<Rect> = ["Model", "Setup", "Sweep"]
+            .iter()
+            .map(|l| rect_of(&h, l))
+            .collect();
+        let header: Vec<Rect> = ["Fluid: Water", "Mode: Steady", "Ready — Run"]
+            .iter()
+            .map(|l| rect_of(&h, l))
+            .collect();
+        for r in &header {
+            assert!(
+                r.bottom() <= canvas.top() + 1.0,
+                "{r:?} above the canvas {canvas:?}"
+            );
+            assert!(r.left() >= canvas.left() - 1.0);
+            for t in &tabs {
+                assert!(!r.intersects(*t), "header {r:?} overlaps tab {t:?}");
+            }
+        }
+        for (i, a) in header.iter().enumerate() {
+            for b in &header[i + 1..] {
+                assert!(!a.intersects(*b), "{a:?} overlaps {b:?}");
+            }
+        }
+    }
+}

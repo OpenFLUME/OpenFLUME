@@ -1204,11 +1204,14 @@ impl eframe::App for StudioApp {
                 match self.store.view.active_tab {
                     AppTab::Editor => {
                         let group = self.store.view.active_group_tab.clone();
+                        let busy = self.run_is_busy() || self.sweep_is_running();
                         canvas::show(
                             ui,
                             &mut self.store,
                             &mut self.canvas,
                             group.as_deref(),
+                            &issues,
+                            busy,
                             &mut requests,
                         );
                     }
