@@ -42,7 +42,7 @@ mod state;
 pub use state::TabularState;
 
 use crate::core::Phase;
-use crate::error::{HeosError, Result, value_err};
+use crate::error::{HeosError, Result, saturation_err, value_err};
 use crate::fluid::Fluid;
 use crate::math;
 use hermite::Axis;
@@ -539,7 +539,7 @@ impl TabularFluid {
                 hv_max = hv_max.max(s[S_HV]);
             }
             if !(dh_s.is_finite() && hl_min.is_finite() && hv_max.is_finite()) {
-                return Err(value_err!(
+                return Err(saturation_err!(
                     "fluid {}: saturation states near the critical point failed",
                     fluid.name()
                 ));

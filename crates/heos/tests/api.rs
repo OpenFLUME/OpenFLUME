@@ -119,7 +119,7 @@ fn error_kinds() {
     let psat = s.p();
     let e = s.update(InputPair::PT, psat, 373.0).unwrap_err();
     assert!(
-        matches!(e, HeosError::Value(ref m) if m.contains("Saturation pressure")),
+        matches!(e, HeosError::Saturation(ref m) if m.contains("Saturation pressure")),
         "{e}"
     );
     // Quality outside [0, 1].

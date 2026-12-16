@@ -8,7 +8,7 @@
 //! tabular backend.
 
 use crate::core::{Core, Param, Phase};
-use crate::error::{Result, value_err};
+use crate::error::{Result, saturation_err, value_err};
 use crate::fluid::Fluid;
 use crate::state::{HeosState, InputPair};
 use std::sync::Arc;
@@ -116,7 +116,7 @@ pub(crate) fn flash_sat(fluid: &Arc<Fluid>, p: f64) -> Result<(Trp, Trp)> {
         p: s.sat_v.p,
     };
     if !(l.t.is_finite() && l.rhomolar > 0.0 && v.t.is_finite() && v.rhomolar > 0.0) {
-        return Err(value_err!("invalid saturation state"));
+        return Err(saturation_err!("invalid saturation state"));
     }
     Ok((l, v))
 }
@@ -305,7 +305,7 @@ pub(crate) fn sample_sat(fluid: &Arc<Fluid>, p: f64, want: (bool, bool)) -> Resu
     o[S_KV] = b[5];
     for i in [S_TL, S_TV, S_HL, S_HV, S_RL, S_RV, S_SL, S_SV, S_CPL, S_CPV] {
         if !o[i].is_finite() {
-            return Err(value_err!("non-finite saturation node"));
+            return Err(saturation_err!("non-finite saturation node"));
         }
     }
     Ok(o)

@@ -4,7 +4,7 @@
 //! fluids with superancillaries enabled (CoolProp's default).
 
 use crate::core::{Core, Param, Phase};
-use crate::error::{HeosError, Result, value_err};
+use crate::error::{HeosError, Result, saturation_err, value_err};
 use crate::math::DetMath;
 use crate::numerics::{
     DBL_EPSILON, HUGE, Resid1D, brent, colpiv_qr_solve2, eps_tolerance, halley, is_in_closed_range,
@@ -216,7 +216,7 @@ impl HeosState {
                             ));
                         }
                     } else if self.core.t < fluid.eos.tmin - 0.001 {
-                        return Err(value_err!(
+                        return Err(saturation_err!(
                             "For now, we don't support T [{} K] below Tmin(saturation) [{} K]",
                             g(self.core.t),
                             g(fluid.eos.tmin)
@@ -434,7 +434,7 @@ impl HeosState {
                 self.core.c.rho_v_molar = Some(rho_v);
                 if other == Param::P {
                     if (psat / value - 1.0).abs() < 1e-6 {
-                        return Err(value_err!(
+                        return Err(saturation_err!(
                             "Saturation pressure [{} Pa] corresponding to T [{} K] is within 1e-4 % of given p [{} Pa]",
                             g(psat),
                             g(t),
@@ -564,7 +564,7 @@ impl HeosState {
                     self.core.q = 1000.0;
                     return Ok(());
                 }
-                return Err(value_err!(
+                return Err(saturation_err!(
                     "Saturation pressure [{} Pa] corresponding to T [{} K] is within 1e-4 % of given p [{} Pa]",
                     g(tmp.sat_l.p),
                     g(t),

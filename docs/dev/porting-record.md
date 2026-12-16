@@ -115,8 +115,9 @@ Read `AGENTS.md` first. Then:
   `RealFluidApi::{props_si_ph, props_si_pq, fresh_state_ph}` hooks the `solver::safe_props` cascade uses.
   `getFluidLimits(name)` / `clampToValidPH(name, …)` / `getSatProps(name, …)` become methods on the fluid
   (`as_real().limits()`, `clamp_to_valid_ph`, `saturation_properties`). The TS fresh-`AbstractState` retries on
-  "abort / out of bounds" errors are kept (an abort-class error replaces the pooled state and re-flashes) but no
-  `openflume-heos` error carries those words. Cross-check: `tests/real_fluid_golden.rs`
+  "abort / out of bounds" errors (a WASM `abort()` symptom) were dropped from the adapter: no `openflume-heos`
+  error carries those words, and a failed `update` already resets the pooled state. The saturation / two-phase
+  rejection of a PT flash, which `realFluid.ts` found by substring, is the typed `HeosError::Saturation`. Cross-check: `tests/real_fluid_golden.rs`
   (`golden/real_fluid_cases.json`, `gen_real_fluid_cases.ts`): agreement with the TS `RealFluid` ~1e-12 relative
   (bars 1e-9 / derivatives 1e-8 / near-critical 1e-7). Throughput: `cargo run --release -p openflume-core
   --example bench_real_fluid` vs `npx tsx tools/typescript-reference/overlay/scripts/rust-port/bench-real-fluid-state-ph.ts`.

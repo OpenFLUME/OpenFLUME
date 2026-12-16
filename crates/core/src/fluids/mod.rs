@@ -74,8 +74,8 @@ pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
 pub use incompressible::{INCOMP_FLUID_CAPABILITIES, IncompCoolant};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
 pub use real_fluid::{
-    EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY,
-    RealFluid, TabularRealFluid,
+    EosError, EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap,
+    PROPERTY_CACHE_CAPACITY, RealFluid, TabularRealFluid,
 };
 
 /// Failure of a fluid-property evaluation.  The TypeScript code throws; the
