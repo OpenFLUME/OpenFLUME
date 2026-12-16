@@ -1,7 +1,7 @@
 //! Structural form components for the Setup pages: sections, field rows,
 //! callouts and advanced groups.  Every colour, size and gap comes from the
-//! `theme::form_*` / `theme::FORM_*` placeholders, which the design-system
-//! work repoints; no page uses these components yet.
+//! `theme::form_*` / `theme::FORM_*` items, which point at the design
+//! tokens; the Setup pages are built from them.
 //!
 //! Layout rules (docs/dev/setup-forms-design.md):
 //!
@@ -16,6 +16,10 @@
 //! * help wraps at `FORM_HELP_MAX_WIDTH` (the line-length cap);
 //! * a control that has no effect in the current configuration is disabled,
 //!   its label dimmed, and the reason replaces its help.
+//!
+//! On the design system: the token bans apply here whether or not the
+//! `design-lint` feature is on (see `ui/setup`).
+#![deny(clippy::disallowed_methods)]
 
 use egui::text::LayoutJob;
 use egui::{Align, FontSelection, Id, Label, Layout, Margin, RichText, Ui, vec2};

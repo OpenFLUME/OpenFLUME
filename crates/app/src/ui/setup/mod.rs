@@ -1,5 +1,11 @@
 //! The Setup workspace tab: solver, physics, fluids, species, units and
 //! extensibility.  Edits belong to the active variant (recorded as a patch).
+//!
+//! Migrated to the design system: the token bans of `crates/app/clippy.toml`
+//! apply here whether or not the `design-lint` feature is on, and
+//! `tests/design_lint.rs` (`the_setup_pages_use_tokens_only`) scans these
+//! files on every run.
+#![deny(clippy::disallowed_methods)]
 
 mod extensibility;
 pub mod fluids;
