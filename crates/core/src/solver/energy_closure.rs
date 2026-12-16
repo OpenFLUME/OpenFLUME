@@ -11,9 +11,10 @@
 //!
 //! — the same terms, upwinding, kinetic-energy evaluation, conductor h map and
 //! branch-heat closure call as the energy update of the path that owns the
-//! node (coupled h-system row in `kernel.rs`, segregated real-fluid balance or
-//! legacy T balance in `step.rs`).  Pump work does not appear because no
-//! energy row carries it.  R_i is not normalised by an enthalpy: enthalpy
+//! node (coupled h-system row in `kernel.rs`, segregated real-fluid balance in
+//! `step/real_fluid_energy.rs`, legacy T balance in `step/legacy_energy.rs`).
+//! Pump work does not appear because no energy row carries it.  R_i is not
+//! normalised by an enthalpy: enthalpy
 //! offsets are arbitrary (the reference state of each EOS), so a relative
 //! closure built on |ṁ h| would be offset-dependent.  The scale is instead
 //! the network's energy THROUGHPUT, built only from offset-free magnitudes:
@@ -42,7 +43,7 @@ use super::conductor_h::{HMap, effective_h};
 use super::props::safe_state_ph;
 use super::types::{ConductorKind, SolverContext, SolverResult, StepState, TempRef};
 use crate::components::{BranchEnd, kinetic_end_area};
-use crate::fluids::{FluidModelExt, MixtureFluidModel};
+use crate::fluids::{FluidModelExt, IdealGasMixture, MixtureFluidModel};
 use crate::js_compat::js_max;
 
 /// Relative bound on the steady energy closure (global and per node, both
@@ -105,33 +106,32 @@ enum RowPath {
     Legacy,
 }
 
-/// Steady energy closure of `state` (see the module doc).  `h_map` is the
-/// conductor h map the next energy update would use (the solver's own,
-/// relaxed map — not a fresh one); `use_coupled_h` selects the coupled
-/// h-system bookkeeping.
-pub fn steady_energy_closure(
-    ctx: &SolverContext,
-    state: &StepState,
-    h_map: &HMap,
+/// The property readers of the closure, each exactly as the energy update
+/// that owns the node reads it.
+struct ClosureReader<'a> {
+    ctx: &'a SolverContext,
+    state: &'a StepState,
+    /// The species mixture, when the network has one.
+    mix: Option<&'a IdealGasMixture>,
     use_coupled_h: bool,
-) -> SolverResult<EnergyClosure> {
-    let mix = if ctx.has_species {
-        ctx.mixture_fluid.as_ref()
-    } else {
-        None
-    };
-    let path_of = |node: usize| {
-        if use_coupled_h {
+}
+
+impl ClosureReader<'_> {
+    /// Which energy update owns `node`.
+    fn path_of(&self, node: usize) -> RowPath {
+        if self.use_coupled_h {
             RowPath::Coupled
-        } else if ctx.node_fluid[node].capabilities().enthalpy_state {
+        } else if self.ctx.node_fluid[node].capabilities().enthalpy_state {
             RowPath::Segregated
         } else {
             RowPath::Legacy
         }
-    };
-    // Node enthalpy as the owning update reads it: the h unknown on the
-    // h-primary paths, the (mixture-aware) h(P, T) on the legacy one.
-    let enthalpy = |node: usize, path: RowPath| -> SolverResult<f64> {
+    }
+
+    /// Node enthalpy as the owning update reads it: the h unknown on the
+    /// h-primary paths, the (mixture-aware) h(P, T) on the legacy one.
+    fn enthalpy(&self, node: usize, path: RowPath) -> SolverResult<f64> {
+        let (ctx, state) = (self.ctx, self.state);
         if path != RowPath::Legacy
             && let Some(h) = state.h(node)
         {
@@ -139,15 +139,19 @@ pub fn steady_energy_closure(
         }
         let (p, t) = (state.node_p[node], state.node_t[node]);
         if path == RowPath::Legacy {
-            if let Some(m) = mix {
+            if let Some(m) = self.mix {
                 let y = state.node_y[node].as_deref().cloned().unwrap_or_default();
                 return Ok(m.enthalpy_mix(p, t, &y));
             }
             return Ok(ctx.node_fluid[node].enthalpy(p, t)?);
         }
         Ok(ctx.node_fluid[node].enthalpy_pt(p, t)?)
-    };
-    let half_v2 = |j: usize, end: BranchEnd, mdot: f64, rho: f64| -> f64 {
+    }
+
+    /// Specific kinetic energy v²/2 \[J/kg\] carried by branch `j` at the
+    /// given end and density (0 unless settings.kineticEnergy).
+    fn half_v2(&self, j: usize, end: BranchEnd, mdot: f64, rho: f64) -> f64 {
+        let ctx = self.ctx;
         if !ctx.kinetic_energy {
             return 0.0;
         }
@@ -159,6 +163,150 @@ pub fn steady_energy_closure(
         }
         let v = mdot / (rho * a);
         0.5 * v * v
+    }
+
+    /// Branch heat \[W\] a HeatedPipe-type branch `j` delivers into `node`,
+    /// evaluated as the owning update does (`path`).
+    fn branch_heat_into(&self, node: usize, j: usize, path: RowPath) -> SolverResult<f64> {
+        let (ctx, state) = (self.ctx, self.state);
+        let b = &ctx.branches[j];
+        let mdot = state.mdots[j];
+        let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
+        let p_up = state.node_p[up];
+        Ok(match path {
+            RowPath::Legacy => {
+                let bf = &ctx.branch_fluid[j];
+                let t_up = state.node_t[up];
+                let cp_up = bf.cp(p_up, t_up)?;
+                b.component
+                    .branch_heat(mdot, t_up, cp_up, Some(bf), Some(p_up), None)?
+            }
+            RowPath::Coupled | RowPath::Segregated => {
+                let h_up = self.enthalpy(up, path)?;
+                // The kernel evaluates the upstream state with the
+                // upstream node's fluid; the segregated update
+                // (like the TS) with THIS node's.
+                let fluid = if path == RowPath::Coupled {
+                    &ctx.node_fluid[up]
+                } else {
+                    &ctx.node_fluid[node]
+                };
+                let ph_up = safe_state_ph(&**fluid, p_up, h_up)?;
+                b.component.branch_heat(
+                    mdot,
+                    ph_up.t,
+                    ph_up.cp.unwrap_or(0.0),
+                    Some(&ctx.branch_fluid[j]),
+                    Some(p_up),
+                    Some(h_up),
+                )?
+            }
+        })
+    }
+}
+
+/// The energy bookkeeping of one node.
+struct NodeClosure {
+    /// Residual of the node's energy balance \[W\].
+    bal: f64,
+    /// Throughput of the node: Σ |each energy flow| \[W\].
+    throughput: f64,
+    /// Σ ṁ_out \[kg/s\].
+    sum_out: f64,
+}
+
+/// Energy balance of one internal node from the branch flows, branch heat and
+/// convection (not yet the node's own heat input).
+fn node_closure(
+    ctx: &SolverContext,
+    reader: &ClosureReader<'_>,
+    h_map: &HMap,
+    node: usize,
+    path: RowPath,
+) -> SolverResult<NodeClosure> {
+    let state = reader.state;
+    let h_i = reader.enthalpy(node, path)?;
+    let t_i = state.node_t[node];
+    let rho_i = state.node_rho[node];
+    let mut bal = 0.0;
+    let mut throughput = 0.0;
+    let mut sum_out = 0.0;
+    for &j in &ctx.incident_branches[node] {
+        let b = &ctx.branches[j];
+        let mdot = state.mdots[j];
+        let inflow = if b.to_idx == node && mdot > 0.0 {
+            Some((b.from_idx, BranchEnd::From, mdot))
+        } else if b.from_idx == node && mdot < 0.0 {
+            Some((b.to_idx, BranchEnd::To, -mdot))
+        } else {
+            None
+        };
+        if let Some((up, end, m)) = inflow {
+            let h_up = reader.enthalpy(up, path)?;
+            let ke = reader.half_v2(j, end, mdot, state.node_rho[up]);
+            bal += m * (h_up + ke);
+            throughput += m * ((h_up - h_i).abs() + ke);
+        } else if mdot != 0.0 {
+            let end = if b.from_idx == node {
+                BranchEnd::From
+            } else {
+                BranchEnd::To
+            };
+            let m = mdot.abs();
+            let ke = reader.half_v2(j, end, mdot, rho_i);
+            sum_out += m;
+            bal -= m * (h_i + ke);
+            throughput += m * ke;
+        }
+        if b.component.has_branch_heat() {
+            let dn = if mdot >= 0.0 { b.to_idx } else { b.from_idx };
+            if dn == node {
+                let q = reader.branch_heat_into(node, j, path)?;
+                bal += q;
+                throughput += q.abs();
+            }
+        }
+    }
+    for &k in &ctx.convection_conductors[node] {
+        let cond = &ctx.conductors[k];
+        let ConductorKind::Convection { area, .. } = cond.kind else {
+            continue;
+        };
+        let other: TempRef = if cond.from == ctx.nodes[node].id {
+            cond.to_ref
+        } else {
+            cond.from_ref
+        };
+        let q = effective_h(ctx, Some(h_map), k) * area * (other.temperature(state) - t_i);
+        bal += q;
+        throughput += q.abs();
+    }
+    Ok(NodeClosure {
+        bal,
+        throughput,
+        sum_out,
+    })
+}
+
+/// Steady energy closure of `state` (see the module doc).  `h_map` is the
+/// conductor h map the next energy update would use (the solver's own,
+/// relaxed map — not a fresh one); `use_coupled_h` selects the coupled
+/// h-system bookkeeping.
+pub fn steady_energy_closure(
+    ctx: &SolverContext,
+    state: &StepState,
+    h_map: &HMap,
+    use_coupled_h: bool,
+) -> SolverResult<EnergyClosure> {
+    let reader = ClosureReader {
+        ctx,
+        state,
+        mix: if ctx.has_species {
+            ctx.mixture_fluid.as_ref()
+        } else {
+            None
+        },
+        use_coupled_h,
     };
 
     let mut out = EnergyClosure::default();
@@ -169,101 +317,12 @@ pub fn steady_energy_closure(
             out.nodes_excluded += 1;
             continue;
         }
-        let path = path_of(node);
-        let h_i = enthalpy(node, path)?;
-        let t_i = state.node_t[node];
-        let rho_i = state.node_rho[node];
-        let mut bal = 0.0;
-        let mut throughput = 0.0;
-        let mut sum_out = 0.0;
-        for &j in &ctx.incident_branches[node] {
-            let b = &ctx.branches[j];
-            let mdot = state.mdots[j];
-            let inflow = if b.to_idx == node && mdot > 0.0 {
-                Some((b.from_idx, BranchEnd::From, mdot))
-            } else if b.from_idx == node && mdot < 0.0 {
-                Some((b.to_idx, BranchEnd::To, -mdot))
-            } else {
-                None
-            };
-            if let Some((up, end, m)) = inflow {
-                let h_up = enthalpy(up, path)?;
-                let ke = half_v2(j, end, mdot, state.node_rho[up]);
-                bal += m * (h_up + ke);
-                throughput += m * ((h_up - h_i).abs() + ke);
-            } else if mdot != 0.0 {
-                let end = if b.from_idx == node {
-                    BranchEnd::From
-                } else {
-                    BranchEnd::To
-                };
-                let m = mdot.abs();
-                let ke = half_v2(j, end, mdot, rho_i);
-                sum_out += m;
-                bal -= m * (h_i + ke);
-                throughput += m * ke;
-            }
-            if b.component.has_branch_heat() {
-                let dn = if mdot >= 0.0 { b.to_idx } else { b.from_idx };
-                if dn == node {
-                    let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
-                    let p_up = state.node_p[up];
-                    let q = match path {
-                        RowPath::Legacy => {
-                            let bf = &ctx.branch_fluid[j];
-                            let t_up = state.node_t[up];
-                            let cp_up = bf.cp(p_up, t_up)?;
-                            b.component.branch_heat(
-                                mdot,
-                                t_up,
-                                cp_up,
-                                Some(bf),
-                                Some(p_up),
-                                None,
-                            )?
-                        }
-                        RowPath::Coupled | RowPath::Segregated => {
-                            let h_up = enthalpy(up, path)?;
-                            // The kernel evaluates the upstream state with the
-                            // upstream node's fluid; the segregated update
-                            // (like the TS) with THIS node's.
-                            let fluid = if path == RowPath::Coupled {
-                                &ctx.node_fluid[up]
-                            } else {
-                                &ctx.node_fluid[node]
-                            };
-                            let ph_up = safe_state_ph(&**fluid, p_up, h_up)?;
-                            b.component.branch_heat(
-                                mdot,
-                                ph_up.t,
-                                ph_up.cp.unwrap_or(0.0),
-                                Some(&ctx.branch_fluid[j]),
-                                Some(p_up),
-                                Some(h_up),
-                            )?
-                        }
-                    };
-                    bal += q;
-                    throughput += q.abs();
-                }
-            }
-        }
-        let convection = &ctx.convection_conductors[node];
-        for &k in convection {
-            let cond = &ctx.conductors[k];
-            let ConductorKind::Convection { area, .. } = cond.kind else {
-                continue;
-            };
-            let other: TempRef = if cond.from == ctx.nodes[node].id {
-                cond.to_ref
-            } else {
-                cond.from_ref
-            };
-            let q = effective_h(ctx, Some(h_map), k) * area * (other.temperature(state) - t_i);
-            bal += q;
-            throughput += q.abs();
-        }
-        if !(sum_out > 1e-12) && convection.is_empty() {
+        let NodeClosure {
+            mut bal,
+            mut throughput,
+            sum_out,
+        } = node_closure(ctx, &reader, h_map, node, reader.path_of(node))?;
+        if !(sum_out > 1e-12) && ctx.convection_conductors[node].is_empty() {
             out.nodes_excluded += 1;
             continue;
         }

@@ -15,15 +15,15 @@ use super::types::{
     SolverJunctionEntry, SolverNode, SolverResult, SolverSolidNode, StepState, TempRef,
 };
 use crate::capillary::CapillaryNetwork;
-use crate::closure_params::resolve_closure_params;
+use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
 use crate::combustion::model::create_combustion_model;
+use crate::components::SharedFluid;
 use crate::components::factory::build_branch_components;
-use crate::components::{CavitatingVenturi, FlowSource, Orifice, Regulator, SharedFluid};
 use crate::correlations::{
     CorrelationBranch, CorrelationConductor, CorrelationCtx, CorrelationNodeKind,
     CustomExpressionCache, DarrHartwigSharedState, TtWfSharedState, TtWfWall,
 };
-use crate::fluid_assignment::{FluidAssignmentMaps, create_fluid_assignment};
+use crate::fluid_assignment::{FluidAssignment, FluidAssignmentMaps, create_fluid_assignment};
 use crate::fluid_front::FluidFrontSharedState;
 use crate::fluids::{FluidModelExt, IdealGasMixture, MassFractions, create_fluid_model};
 use crate::logic_runtime::{LogicStateScope, StateRecord};
@@ -48,21 +48,6 @@ pub fn resolve_config(config: &NetworkConfig, caller: &str) -> SolverResult<Reso
     resolve_network_parameters_or_err(config, caller).map_err(err)
 }
 
-fn classify(component: &dyn crate::components::BranchComponent) -> MomentumClosure {
-    let any = component.as_any();
-    if any.is::<FlowSource>() {
-        MomentumClosure::FlowSource
-    } else if any.is::<Orifice>() {
-        MomentumClosure::Orifice
-    } else if any.is::<CavitatingVenturi>() {
-        MomentumClosure::CavitatingVenturi
-    } else if any.is::<Regulator>() {
-        MomentumClosure::Regulator
-    } else {
-        MomentumClosure::PressureDrop
-    }
-}
-
 /// Build the immutable per-solve context.  Static parameter bindings are
 /// resolved here as defense in depth — the context is built from the
 /// resolved clone, so node volumes and component/conductor geometry are
@@ -83,29 +68,186 @@ pub fn build_solver_context_resolved(
         config.fluid.params.as_ref(),
     )?;
     let closure_params = resolve_closure_params(config.closure_params.as_ref());
-    // "Any real fluid present": drives the GLOBAL numerics strategy (PTC,
-    // trust region, retry cascade, convergence floors, the extended transient
-    // system).  In a mixed-EOS network the conservative real-fluid strategy
-    // wins, while property access and state publishing dispatch per node.
-    // Keyed on the enthalpy-state capability of the spec kind, so an
-    // `incompCoolant` (P–h unknowns, bounded fits, no dome) takes the same
-    // P–h machinery as a HEOS fluid; for every other kind this is exactly
-    // `model == realFluid`.
-    let is_real_fluid = config.fluid.model.enthalpy_state()
+    let is_real_fluid = any_real_fluid(config);
+    let SpeciesSetup {
+        has_species,
+        species_names,
+        mixture_fluid,
+    } = build_species(config)?;
+
+    let NodeTables {
+        nodes,
+        node_index,
+        internal_nodes,
+        boundary_nodes,
+        internal_ids,
+        boundary_ids,
+    } = build_fluid_nodes(config);
+    let n_int = internal_nodes.len();
+
+    let (branches, branch_index) = build_branches(resolved, &closure_params, &node_index)?;
+    let n_branch = branches.len();
+
+    let AssignedFluids {
+        has_named_fluids,
+        fluid_assignment,
+        node_fluid,
+        branch_fluid,
+    } = build_fluid_assignment(config, &fluid, &nodes, &branches)?;
+
+    let junctions = build_junctions(config, &branch_index, &node_index)?;
+
+    let SolidTables {
+        solid_nodes,
+        solid_node_index,
+        solid_ids,
+        solid_unknowns,
+        solid_index,
+    } = build_solid_nodes(config);
+    let n_solid = solid_ids.len();
+
+    let conductors = build_conductors(config, &node_index, &solid_node_index)?;
+    let corr_conductors: Vec<CorrelationConductor> = conductors
+        .iter()
+        .filter_map(|c| c.correlation_conductor.clone())
+        .collect();
+    let any_correlation = conductors.iter().any(|c| {
+        matches!(
+            c.kind,
+            ConductorKind::Convection {
+                has_correlation: true,
+                ..
+            }
+        )
+    });
+
+    let dar_hartwig = build_dar_hartwig_state(config);
+    let custom_expressions = compile_custom_expressions(config);
+    let cp_scale = closure_params.solid_cp_scale;
+    let (solid_cp_curves, solid_cp_time_curves) =
+        build_solid_cp_curves(config, &solid_nodes, cp_scale)?;
+    let tt_wf = build_tt_wf_state(
+        config,
+        &node_index,
+        &solid_node_index,
+        &solid_nodes,
+        &solid_cp_curves,
+        cp_scale,
+    );
+    let fluid_front = build_fluid_front(config, &internal_ids);
+
+    let (incident_branches, convection_conductors) =
+        build_incidence_tables(&node_index, &nodes, &branches, &conductors);
+
+    let corr = build_correlation_ctx(
+        &fluid,
+        is_real_fluid,
+        &nodes,
+        &branches,
+        &fluid_assignment,
+        closure_params,
+        CorrelationStepStates {
+            dar_hartwig,
+            tt_wf,
+            fluid_front,
+            custom_expressions,
+        },
+    );
+
+    let mut ctx = SolverContext {
+        fluid,
+        fluid_assignment,
+        node_fluid,
+        branch_fluid,
+        mixture_fluid,
+        is_real_fluid,
+        has_species,
+        momentum_flux: config.settings.momentum_flux == Some(true),
+        momentum_flux_scheme: config
+            .settings
+            .momentum_flux_scheme
+            .unwrap_or(MomentumFluxScheme::Upwind),
+        kinetic_energy: config.settings.kinetic_energy == Some(true),
+        species_names,
+        reactions: config.species.as_ref().and_then(|s| s.reactions.clone()),
+        nodes,
+        node_index,
+        internal_nodes,
+        boundary_nodes,
+        internal_ids,
+        boundary_ids,
+        branches,
+        branch_index,
+        n_int,
+        n_branch,
+        incident_branches,
+        convection_conductors,
+        solid_nodes,
+        solid_node_index,
+        solid_ids,
+        solid_unknowns,
+        solid_index,
+        conductors,
+        n_solid,
+        solid_cp_curves,
+        solid_cp_time_curves,
+        closure_params,
+        last_good_cascade_tier: None,
+        corr,
+        any_correlation,
+        corr_conductors,
+        capillary: None,
+        boundary_pressure_override: HashMap::new(),
+        boundary_temperature_override: HashMap::new(),
+        heat_input_override: HashMap::new(),
+        junctions,
+        has_named_fluids,
+    };
+    if config
+        .branches
+        .iter()
+        .any(|b| matches!(b.component, BranchSpec::CapillaryChannel { .. }))
+    {
+        ctx.capillary = Some(CapillaryNetwork::new(config, &mut ctx.branches));
+    }
+    Ok(ctx)
+}
+
+/// "Any real fluid present": drives the GLOBAL numerics strategy (PTC,
+/// trust region, retry cascade, convergence floors, the extended transient
+/// system).  In a mixed-EOS network the conservative real-fluid strategy
+/// wins, while property access and state publishing dispatch per node.
+/// Keyed on the enthalpy-state capability of the spec kind, so an
+/// `incompCoolant` (P–h unknowns, bounded fits, no dome) takes the same
+/// P–h machinery as a HEOS fluid; for every other kind this is exactly
+/// `model == realFluid`.
+fn any_real_fluid(config: &NetworkConfig) -> bool {
+    config.fluid.model.enthalpy_state()
         || config
             .fluids
             .iter()
             .flat_map(|f| f.values())
-            .any(|s| s.model.enthalpy_state());
-    let has_species = config.species.as_ref().is_some_and(|s| !s.names.is_empty());
-    let species_names: Vec<String> = if has_species {
-        config.species.as_ref().unwrap().names.clone()
-    } else {
-        Vec::new()
-    };
+            .any(|s| s.model.enthalpy_state())
+}
+
+/// Species transport setup: the species names and, for an ideal-gas network
+/// with species, the mixture model.
+struct SpeciesSetup {
+    has_species: bool,
+    species_names: Vec<String>,
+    mixture_fluid: Option<IdealGasMixture>,
+}
+
+/// Species names and, for an ideal-gas network, the mixture model.
+fn build_species(config: &NetworkConfig) -> SolverResult<SpeciesSetup> {
+    // A network "has species" only when the declaration lists at least one.
+    let species = config.species.as_ref().filter(|s| !s.names.is_empty());
+    let has_species = species.is_some();
+    let species_names: Vec<String> = species.map(|s| s.names.clone()).unwrap_or_default();
     let mut mixture_fluid = None;
-    if has_species && config.fluid.model == FluidModelKind::IdealGas {
-        let sp = config.species.as_ref().unwrap();
+    if let Some(sp) = species
+        && config.fluid.model == FluidModelKind::IdealGas
+    {
         let names: Vec<&str> = sp.names.iter().map(String::as_str).collect();
         mixture_fluid = Some(IdealGasMixture::new(
             &names,
@@ -115,8 +257,26 @@ pub fn build_solver_context_resolved(
             sp.viscosity.as_deref(),
         )?);
     }
+    Ok(SpeciesSetup {
+        has_species,
+        species_names,
+        mixture_fluid,
+    })
+}
 
-    // Fluid nodes.
+/// The fluid nodes and their index tables.
+struct NodeTables {
+    nodes: Vec<SolverNode>,
+    node_index: HashMap<String, usize>,
+    internal_nodes: Vec<usize>,
+    boundary_nodes: Vec<usize>,
+    internal_ids: Vec<String>,
+    boundary_ids: Vec<String>,
+}
+
+/// Index the fluid nodes (internal nodes get consecutive pressure columns in
+/// config order).
+fn build_fluid_nodes(config: &NetworkConfig) -> NodeTables {
     let mut nodes = Vec::with_capacity(config.nodes.len());
     let mut node_index = HashMap::new();
     let mut internal_nodes = Vec::new();
@@ -152,11 +312,24 @@ pub fn build_solver_context_resolved(
             config: node.clone(),
         });
     }
-    let n_int = internal_nodes.len();
+    NodeTables {
+        nodes,
+        node_index,
+        internal_nodes,
+        boundary_nodes,
+        internal_ids,
+        boundary_ids,
+    }
+}
 
-    // Branch component instantiation + user-component library compilation
-    // live in components::factory.
-    let built = build_branch_components(resolved, &closure_params).map_err(err)?;
+/// Branch component instantiation (+ user-component library compilation,
+/// which lives in components::factory) and the branch index.
+fn build_branches(
+    resolved: &ResolvedNetworkConfig,
+    closure_params: &ResolvedClosureParams,
+    node_index: &HashMap<String, usize>,
+) -> SolverResult<(Vec<SolverBranch>, HashMap<String, usize>)> {
+    let built = build_branch_components(resolved, closure_params).map_err(err)?;
     let mut branches = Vec::with_capacity(built.len());
     let mut branch_index = HashMap::new();
     for (j, b) in built.into_iter().enumerate() {
@@ -167,7 +340,7 @@ pub fn build_solver_context_resolved(
             .get(&b.to)
             .ok_or_else(|| SolverError::msg(format!("branch {}: unknown node {}", b.id, b.to)))?;
         branch_index.insert(b.id.clone(), j);
-        let closure = classify(b.component.as_ref());
+        let closure = MomentumClosure::classify(b.component.as_ref());
         let pipe_inertia = if b.inertia == Some(true) {
             b.component.as_pipe().map(|p| (p.length, p.area))
         } else {
@@ -185,9 +358,24 @@ pub fn build_solver_context_resolved(
             pipe_inertia,
         });
     }
-    let n_branch = branches.len();
+    Ok((branches, branch_index))
+}
 
-    // Fluid assignment: single-fluid-backed when no named fluids are declared.
+/// The fluid of every node and branch.
+struct AssignedFluids {
+    has_named_fluids: bool,
+    fluid_assignment: FluidAssignment<SharedFluid>,
+    node_fluid: Vec<SharedFluid>,
+    branch_fluid: Vec<SharedFluid>,
+}
+
+/// Fluid assignment: single-fluid-backed when no named fluids are declared.
+fn build_fluid_assignment(
+    config: &NetworkConfig,
+    fluid: &SharedFluid,
+    nodes: &[SolverNode],
+    branches: &[SolverBranch],
+) -> SolverResult<AssignedFluids> {
     let mut named_models: HashMap<String, SharedFluid> = HashMap::new();
     if let Some(fluids) = &config.fluids {
         for (name, spec) in fluids {
@@ -206,7 +394,7 @@ pub fn build_solver_context_resolved(
     let has_named_fluids = !named_models.is_empty() || !node_fluid_names.is_empty();
     let maps = if has_named_fluids {
         let mut branch_from = HashMap::new();
-        for b in &branches {
+        for b in branches {
             branch_from.insert(b.id.clone(), b.from.clone());
         }
         Some(FluidAssignmentMaps {
@@ -231,8 +419,20 @@ pub fn build_solver_context_resolved(
         .iter()
         .map(|b| fluid_assignment.branch(&b.id).cloned().map_err(err))
         .collect::<SolverResult<_>>()?;
+    Ok(AssignedFluids {
+        has_named_fluids,
+        fluid_assignment,
+        node_fluid,
+        branch_fluid,
+    })
+}
 
-    // Reacting junctions.
+/// Reacting junctions: inlet roles, model and product fluid.
+fn build_junctions(
+    config: &NetworkConfig,
+    branch_index: &HashMap<String, usize>,
+    node_index: &HashMap<String, usize>,
+) -> SolverResult<Vec<SolverJunctionEntry>> {
     let mut junctions = Vec::new();
     for jn in config.junctions.iter().flatten() {
         let mut role_branches: IndexMap<String, Vec<usize>> = IndexMap::new();
@@ -269,8 +469,20 @@ pub fn build_solver_context_resolved(
             product_fluid_name: jn.product_fluid.clone(),
         });
     }
+    Ok(junctions)
+}
 
-    // Thermal context.
+/// The solid nodes and their index tables.
+struct SolidTables {
+    solid_nodes: Vec<SolverSolidNode>,
+    solid_node_index: HashMap<String, usize>,
+    solid_ids: Vec<String>,
+    solid_unknowns: Vec<usize>,
+    solid_index: Vec<Option<usize>>,
+}
+
+/// Thermal context: the solid nodes (ambient ones carry no unknown).
+fn build_solid_nodes(config: &NetworkConfig) -> SolidTables {
     let mut solid_nodes = Vec::new();
     let mut solid_node_index = HashMap::new();
     let mut solid_ids = Vec::new();
@@ -298,7 +510,22 @@ pub fn build_solver_context_resolved(
             config: s.clone(),
         });
     }
-    let n_solid = solid_ids.len();
+    SolidTables {
+        solid_nodes,
+        solid_node_index,
+        solid_ids,
+        solid_unknowns,
+        solid_index,
+    }
+}
+
+/// Conductors with their resolved geometry, T-dependent / time-dependent k
+/// curves and correlation records.
+fn build_conductors(
+    config: &NetworkConfig,
+    node_index: &HashMap<String, usize>,
+    solid_node_index: &HashMap<String, usize>,
+) -> SolverResult<Vec<ConductorEntry>> {
     let temp_ref = |id: &str| -> TempRef {
         if let Some(&k) = solid_node_index.get(id) {
             TempRef::Solid(k)
@@ -378,22 +605,12 @@ pub fn build_solver_context_resolved(
             correlation_conductor: CorrelationConductor::from_resolved(c),
         });
     }
-    let corr_conductors: Vec<CorrelationConductor> = conductors
-        .iter()
-        .filter_map(|c| c.correlation_conductor.clone())
-        .collect();
-    let any_correlation = conductors.iter().any(|c| {
-        matches!(
-            c.kind,
-            ConductorKind::Convection {
-                has_correlation: true,
-                ..
-            }
-        )
-    });
+    Ok(conductors)
+}
 
-    // darrHartwig step-level state: immutable axial positions; the latch map
-    // starts EMPTY and is updated only at step boundaries.
+/// darrHartwig step-level state: immutable axial positions; the latch map
+/// starts EMPTY and is updated only at step boundaries.
+fn build_dar_hartwig_state(config: &NetworkConfig) -> DarrHartwigSharedState {
     let mut dar_hartwig = DarrHartwigSharedState::default();
     for c in config.conductors.iter().flatten() {
         if let ConductorType::Convection {
@@ -407,10 +624,13 @@ pub fn build_solver_context_resolved(
                 .insert(c.id.clone(), corr.axial_position.resolved().unwrap_or(0.0));
         }
     }
+    dar_hartwig
+}
 
-    // 'custom' convection correlations: compile the h expression ONCE per
-    // context; conductors generated from one template share the same source,
-    // so each distinct source is parsed once and the compiled form shared.
+/// 'custom' convection correlations: compile the h expression ONCE per
+/// context; conductors generated from one template share the same source,
+/// so each distinct source is parsed once and the compiled form shared.
+fn compile_custom_expressions(config: &NetworkConfig) -> Arc<CustomExpressionCache> {
     let custom_expressions = Arc::new(CustomExpressionCache::new());
     let mut compiled_by_source: HashMap<String, Arc<CompiledExpression>> = HashMap::new();
     for c in config.conductors.iter().flatten() {
@@ -439,11 +659,18 @@ pub fn build_solver_context_resolved(
             }
         }
     }
+    custom_expressions
+}
 
-    // Solid cp curves.  The material-property nuisance multiplier is baked
-    // into T-dependent curves (scaled knots) here, and applied at the storage
-    // term for constant cp; scale 1 keeps the exact legacy arithmetic.
-    let cp_scale = closure_params.solid_cp_scale;
+/// Per solid node: its cp(T) curve, if any.
+type SolidCpCurves = Vec<Option<PiecewiseLinearProperty>>;
+
+/// The T-dependent and time-dependent cp curves of the solid nodes.
+fn build_solid_cp_curves(
+    config: &NetworkConfig,
+    solid_nodes: &[SolverSolidNode],
+    cp_scale: f64,
+) -> SolverResult<(SolidCpCurves, SolidCpCurves)> {
     let scale_curve = |c: PiecewiseLinearProperty| -> SolverResult<PiecewiseLinearProperty> {
         if cp_scale == 1.0 {
             return Ok(c);
@@ -471,10 +698,20 @@ pub fn build_solver_context_resolved(
             }
         }
     }
+    Ok((solid_cp_curves, solid_cp_time_curves))
+}
 
-    // ttWf accepted-step state: immutable axial positions + wall energy
-    // contexts (m′_wall = m_wall/Δz; H_s(T) the exact enthalpy integral of the
-    // resolved — possibly cpScale-scaled — cp curve, or cp·T for constant cp).
+/// ttWf accepted-step state: immutable axial positions + wall energy
+/// contexts (m′_wall = m_wall/Δz; H_s(T) the exact enthalpy integral of the
+/// resolved — possibly cpScale-scaled — cp curve, or cp·T for constant cp).
+fn build_tt_wf_state(
+    config: &NetworkConfig,
+    node_index: &HashMap<String, usize>,
+    solid_node_index: &HashMap<String, usize>,
+    solid_nodes: &[SolverSolidNode],
+    solid_cp_curves: &[Option<PiecewiseLinearProperty>],
+    cp_scale: f64,
+) -> TtWfSharedState {
     let mut tt_wf = TtWfSharedState::default();
     for c in config.conductors.iter().flatten() {
         if let ConductorType::Convection {
@@ -524,14 +761,20 @@ pub fn build_solver_context_resolved(
             }
         }
     }
+    tt_wf
+}
 
-    // Fluid-front transport state: allocated ONLY when at least one ttWf
-    // conductor opts in via correlation.fluidFront.
+/// Fluid-front transport state: allocated ONLY when at least one ttWf
+/// conductor opts in via correlation.fluidFront.
+fn build_fluid_front(
+    config: &NetworkConfig,
+    internal_ids: &[String],
+) -> Option<FluidFrontSharedState> {
     let front_enabled = config.conductors.iter().flatten().any(|c| {
         matches!(&c.spec, ConductorType::Convection { correlation: Some(corr), .. }
             if corr.model == CorrelationModel::TtWf && corr.fluid_front == Some(true))
     });
-    let fluid_front = if front_enabled {
+    if front_enabled {
         let mut boundary = IndexMap::new();
         for node in &config.nodes {
             if node.node_type == NodeKind::Boundary
@@ -543,15 +786,22 @@ pub fn build_solver_context_resolved(
         Some(FluidFrontSharedState {
             a: IndexMap::new(),
             boundary,
-            node_ids: internal_ids.clone(),
+            node_ids: internal_ids.to_vec(),
             prev_mass: IndexMap::new(),
         })
     } else {
         None
-    };
+    }
+}
 
-    // Static incidence tables.  Branch order within each list is the
-    // contract that keeps the replaced scans' summation order intact.
+/// Static incidence tables.  Branch order within each list is the contract
+/// that keeps the replaced scans' summation order intact.
+fn build_incidence_tables(
+    node_index: &HashMap<String, usize>,
+    nodes: &[SolverNode],
+    branches: &[SolverBranch],
+    conductors: &[ConductorEntry],
+) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
     let mut incident_branches = vec![Vec::new(); nodes.len()];
     for (j, b) in branches.iter().enumerate() {
         incident_branches[b.from_idx].push(j);
@@ -574,8 +824,33 @@ pub fn build_solver_context_resolved(
             }
         }
     }
+    (incident_branches, convection_conductors)
+}
 
-    // The correlation layer's context (owned; carries the step-level states).
+/// The step-level states of the correlation layer.
+struct CorrelationStepStates {
+    dar_hartwig: DarrHartwigSharedState,
+    tt_wf: TtWfSharedState,
+    fluid_front: Option<FluidFrontSharedState>,
+    custom_expressions: Arc<CustomExpressionCache>,
+}
+
+/// The correlation layer's context (owned; carries the step-level states).
+fn build_correlation_ctx(
+    fluid: &SharedFluid,
+    is_real_fluid: bool,
+    nodes: &[SolverNode],
+    branches: &[SolverBranch],
+    fluid_assignment: &FluidAssignment<SharedFluid>,
+    closure_params: ResolvedClosureParams,
+    states: CorrelationStepStates,
+) -> CorrelationCtx {
+    let CorrelationStepStates {
+        dar_hartwig,
+        tt_wf,
+        fluid_front,
+        custom_expressions,
+    } = states;
     let mut corr = CorrelationCtx::new(
         fluid.clone(),
         is_real_fluid,
@@ -612,64 +887,7 @@ pub fn build_solver_context_resolved(
     } else {
         Some(custom_expressions)
     };
-
-    let mut ctx = SolverContext {
-        fluid,
-        fluid_assignment,
-        node_fluid,
-        branch_fluid,
-        mixture_fluid,
-        is_real_fluid,
-        has_species,
-        momentum_flux: config.settings.momentum_flux == Some(true),
-        momentum_flux_scheme: config
-            .settings
-            .momentum_flux_scheme
-            .unwrap_or(MomentumFluxScheme::Upwind),
-        kinetic_energy: config.settings.kinetic_energy == Some(true),
-        species_names,
-        reactions: config.species.as_ref().and_then(|s| s.reactions.clone()),
-        nodes,
-        node_index,
-        internal_nodes,
-        boundary_nodes,
-        internal_ids,
-        boundary_ids,
-        branches,
-        branch_index,
-        n_int,
-        n_branch,
-        incident_branches,
-        convection_conductors,
-        solid_nodes,
-        solid_node_index,
-        solid_ids,
-        solid_unknowns,
-        solid_index,
-        conductors,
-        n_solid,
-        solid_cp_curves,
-        solid_cp_time_curves,
-        closure_params,
-        last_good_cascade_tier: None,
-        corr,
-        any_correlation,
-        corr_conductors,
-        capillary: None,
-        boundary_pressure_override: HashMap::new(),
-        boundary_temperature_override: HashMap::new(),
-        heat_input_override: HashMap::new(),
-        junctions,
-        has_named_fluids,
-    };
-    if config
-        .branches
-        .iter()
-        .any(|b| matches!(b.component, BranchSpec::CapillaryChannel { .. }))
-    {
-        ctx.capillary = Some(CapillaryNetwork::new(config, &mut ctx.branches));
-    }
-    Ok(ctx)
+    corr
 }
 
 /// Initial state from the config (`createInitialState`).

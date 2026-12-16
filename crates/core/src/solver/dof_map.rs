@@ -131,6 +131,22 @@ impl DofMap {
         self.pressure_col[node]
     }
 
+    /// Column of an INTERNAL node's pressure.  `with_layout` gives every
+    /// internal node one, so loops over `ctx.internal_nodes` use this instead
+    /// of unwrapping [`pressure_col`](Self::pressure_col).
+    #[inline]
+    pub fn internal_pressure_col(&self, node: usize) -> usize {
+        self.pressure_col[node]
+            .expect("internal node without a pressure column (set by with_layout)")
+    }
+
+    /// Column of the energy unknown of a node listed in `energy_nodes`
+    /// (`with_layout` assigns one to each of them).
+    #[inline]
+    pub fn energy_col_of(&self, node: usize) -> usize {
+        self.energy_col[node].expect("energy node without an energy column (set by with_layout)")
+    }
+
     #[inline]
     pub fn mdot_col(&self, branch: usize) -> usize {
         self.n_int + branch

@@ -128,7 +128,7 @@ a new backend:
 ## 5. Remaining downcasts
 
 No `as_real()` remains, in production code or in tests. One `as_any()`
-downcast stays in production (`solver/step.rs`, the junction product-gas
+downcast stays in production (`solver/step/outer_coupling.rs`, the junction product-gas
 parameter check), and it is not a property query. It compares the current
 `IdealGas`'s `R`, `γ`, `μ` and `cp` against the next combustion-gas state in
 order to rebuild the analytic model, which is an operation on the concrete

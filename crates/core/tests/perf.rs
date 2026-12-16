@@ -203,7 +203,10 @@ fn custom_h_and_outer_cycle_counters_accumulate_only_when_enabled() {
 fn dense_solve_is_attributed_by_linalg() {
     let _r = Reset;
     set_perf_enabled(true);
-    let x = openflume_core::solver::linalg::solve_dense(&[vec![2.0]], &[4.0]);
+    let x = openflume_core::solver::linalg::solve_dense(
+        &openflume_core::solver::matrix::Matrix::from_rows(&[vec![2.0]]),
+        &[4.0],
+    );
     assert_eq!(x, [2.0]);
     let snap = get_perf_snapshot();
     assert_eq!(snap.dense_solve_calls, 1);

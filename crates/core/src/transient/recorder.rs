@@ -231,6 +231,14 @@ pub fn init_transient_results(
     })
 }
 
+/// `init_transient_results` creates an accumulator for every node, branch,
+/// solid node and conductor of the context, keyed by id; the recording loops
+/// look them up by the same ids of the same context.
+const ACC_NODE: &str = "an accumulator exists for every node (init_transient_results)";
+const ACC_BRANCH: &str = "an accumulator exists for every branch (init_transient_results)";
+const ACC_SOLID: &str = "an accumulator exists for every solid node (init_transient_results)";
+const ACC_CONDUCTOR: &str = "an accumulator exists for every conductor (init_transient_results)";
+
 /// Append one accepted step (at time `t`).  `prev`/`dt` are the pair the
 /// accepted step's momentum rows were solved against (fluid-inertia term of
 /// the reported dP).
@@ -245,7 +253,7 @@ pub fn record_transient_step(
     acc.times.push(t);
     let props = node_derived_map(ctx, state);
     for (i, n) in ctx.nodes.iter().enumerate() {
-        let r = acc.nodes.get_mut(&n.id).unwrap();
+        let r = acc.nodes.get_mut(&n.id).expect(ACC_NODE);
         r.pressure.push(state.node_p[i]);
         r.temperature.push(state.node_t[i]);
         r.density.push(state.node_rho[i]);
@@ -275,14 +283,14 @@ pub fn record_transient_step(
     }
     for j in 0..ctx.n_branch {
         let d = branch_derived_properties(ctx, state, j, Some(&props), Some(t), prev)?;
-        let e = acc.branches.get_mut(&ctx.branches[j].id).unwrap();
+        let e = acc.branches.get_mut(&ctx.branches[j].id).expect(ACC_BRANCH);
         e.mdot.push(state.mdots[j]);
         append_branch(&mut e.flow, &d);
     }
     for (k, s) in ctx.solid_nodes.iter().enumerate() {
         acc.solids
             .get_mut(&s.id)
-            .unwrap()
+            .expect(ACC_SOLID)
             .temperature
             .push(state.solid_t[k]);
     }
@@ -297,7 +305,7 @@ pub fn record_transient_step(
         let tf = c.from_ref.temperature(state);
         let tt = c.to_ref.temperature(state);
         let q = compute_conductor_heat_rate(ctx, k, tf, tt, Some(&h_map), Some(t))?;
-        let e = acc.conductors.get_mut(&c.id).unwrap();
+        let e = acc.conductors.get_mut(&c.id).expect(ACC_CONDUCTOR);
         e.heat_rate.push(q);
         if c.is_convection()
             && let Some(h) = e.heat_transfer_coeff.as_mut()
