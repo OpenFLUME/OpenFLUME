@@ -157,7 +157,7 @@ enum ExamplesCmd {
     /// Write an example to a file (never overwrites unless --force)
     Write {
         slug: String,
-        /// Output file (default: <slug>.fn / .json in --dir)
+        /// Output file (default: SLUG.fn / .json in --dir)
         #[arg(long, short = 'o', value_name = "FILE")]
         out: Option<PathBuf>,
         /// Output directory
@@ -201,16 +201,16 @@ struct PropsArgs {
     /// Analytic model parameter KEY=NUMBER (repeatable), e.g. --param R=287
     #[arg(long = "param", value_name = "KEY=NUMBER")]
     params: Vec<String>,
-    /// Pressure [Pa]
+    /// Pressure (Pa)
     #[arg(short = 'P', long, allow_negative_numbers = true)]
     pressure: Option<f64>,
-    /// Temperature [K]
+    /// Temperature (K)
     #[arg(short = 'T', long, allow_negative_numbers = true)]
     temperature: Option<f64>,
-    /// Specific enthalpy [J/kg]
+    /// Specific enthalpy (J/kg)
     #[arg(short = 'H', long, allow_negative_numbers = true)]
     enthalpy: Option<f64>,
-    /// Vapour quality [-]
+    /// Vapour quality (-)
     #[arg(short = 'Q', long, allow_negative_numbers = true)]
     quality: Option<f64>,
     /// Properties to evaluate (comma-separated method names); default depends on the inputs
