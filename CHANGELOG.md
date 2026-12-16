@@ -48,6 +48,7 @@ OpenFLUME is rewritten in Rust. The physics, tolerances, iteration limits and fa
 - **Incompressible coolants** (`fluid: {"model": "incompCoolant", "params": {"fluidName": "MPG", "concentration": 0.4}}`): CoolProp's INCOMP library, 74 pure heat-transfer fluids (Therminols, Syltherm, Dowtherm, HFEs, Paratherms, …) and 52 aqueous and other solutions (MEG, MPG, brines, ice slurries, …) with temperature- and concentration-dependent ρ, cp, h, s, μ, k. They agree with native CoolProp 7.2.0 (whose INCOMP code and data equal the ported revision) to 1e-12 relative or better (entropy 5.4e-12). Validation checks the fit range, the freezing point (error below it, warning within 2 K above it), the vapour pressure and the concentration with its mass or volume basis, and suggests the closest names. CLI `fluids list --incomp` and `fluids props INCOMP::…`; Python `Fluid.coolant(name, x)` and `fluids(incomp=True)`; an "Incompressible coolants" picker in the editor. New example "Glycol coolant loop" (MPG-40 % cold plate and radiator), checked against a hand calculation (energy balance, ε-NTU, Darcy–Weisbach with the fit viscosity).
 - **`openflume` command line** (`crates/cli`, [docs/cli.md](docs/cli.md)): `solve`, `validate`, `convert` (`.fn` ⇄ JSON), `examples`, `fluids`, `sweep` (parallel, on all cores) and `serve`. `--set PATH=VALUE` edits any field of the persisted model before a run. Exit codes: 0 success, 1 not converged or solver failure, 2 invalid input, 130 interrupted.
 - **Checked library examples** for using `openflume-core` from Rust (`crates/core/examples/library_*.rs`, user manual §5.5).
+- The native app shows the OpenFLUME "O" as its window and Dock icon.
 - **Editor About box** (toolbar Info button) with version, licence and credits, including "Fluid properties: pure-Rust port of CoolProp's HEOS (MIT, Bell et al.)".
 - **Autosave recovery**: an autosave from 0.2–0.4 that no longer decodes is backed up under `fluids-network-config-v1.unreadable`, opened without its unknown fields when possible, and never overwritten silently; a banner offers download and dismissal.
 - **Transport-model warning**: a real fluid with no viscosity or conductivity model (for example NitrousOxide) gets a validation warning, because the solver falls back to zero (frictionless flow, or k = 0 in convection correlations). The fallback itself is unchanged from 0.4.1.
@@ -63,6 +64,15 @@ OpenFLUME is rewritten in Rust. The physics, tolerances, iteration limits and fa
 - **`openflume serve`** reads its bind host from `OPENFLUME_HOST` (not `HOST`), refuses requests whose `Host` header is not loopback on a loopback bind (DNS-rebinding protection), and finds `crates/app/dist` and `library/components` from anywhere in a checkout.
 - **Editor**: PNG chart export is not ported (charts export SVG and CSV), and the chart box-zoom is a secondary-button drag. The Sweep tab is ported (linear ranges and option lists, CSV and JSON export; [user manual §6.9](docs/user-manual.md#_6-9-parameter-sweeps)). The companion server `scripts/serve.ts` is replaced by `openflume serve`.
 - `npm` scripts, Vite, Vitest, Playwright, ESLint and Prettier are gone from the code base; the documentation site (`site/`) is the only remaining Node project.
+
+### Fixed (editor, since the first 0.5.0 review)
+
+- The command palette closes on a click outside, on Escape, when the window loses focus and after running a command; the dismissing click no longer reaches the widget underneath.
+- The canvas time scrubber's Play plays through to the end and stops, and the bar no longer shifts while playing.
+- Resting the pointer on a results chart no longer keeps the app repainting.
+- Delete, undo and the other shortcuts no longer act on the model behind an open dialog, and chart arrow keys no longer fire while typing.
+- The outline's variant picker stays open for Rename and for typing a new variant name; the canvas View menu stays open while toggling visibility.
+- Clicking a formula autocomplete suggestion inserts it instead of committing the half-typed text.
 
 ### Known deviations and findings
 
