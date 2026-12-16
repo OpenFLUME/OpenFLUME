@@ -1145,6 +1145,8 @@ impl eframe::App for StudioApp {
                     .show_inside(ui, |ui| self.tabs(ui));
                 match self.store.view.active_tab {
                     AppTab::Editor => {
+                        // The results dock takes the bottom of the Model tab.
+                        results_actions = results::dock(ui, &mut self.store, &mut self.results_ui);
                         let group = self.store.view.active_group_tab.clone();
                         canvas::show(
                             ui,

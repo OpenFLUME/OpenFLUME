@@ -19,7 +19,7 @@ use openflume_core::schema::NetworkConfig;
 
 use super::{Store, resolve_active};
 use crate::state::channels::ResultMode;
-use crate::state::color_data::{ColorBy, ColorDomainOverrides};
+use crate::state::color_data::{ColorBy, ColorDomainOverrides, default_color_field};
 use crate::state::convergence_diary::RunDiary;
 use crate::state::persistence::KEY_RUNS;
 use crate::state::provenance::config_hash;
@@ -66,6 +66,13 @@ pub struct ResultsState {
     pub plots: Vec<ResultPlot>,
     pub active_plot_id: Option<String>,
     plot_ids: PlotIds,
+    /// The results dock under the canvas was collapsed to its strip by the
+    /// user.  Session state: it survives new documents and every later Run
+    /// (a Run opens the dock unless this is set), and is never saved.
+    pub dock_collapsed: bool,
+    /// The user picked a colour quantity this session, so Run no longer
+    /// chooses one (the user's choice wins until the app is closed).
+    pub color_by_chosen: bool,
 }
 
 impl ResultsState {
@@ -450,6 +457,36 @@ impl Store {
 
     pub fn set_color_by(&mut self, color_by: ColorBy) {
         self.results.color_by = color_by;
+    }
+
+    /// A colour quantity picked by the user (a chip, the More list): it
+    /// replaces Run's automatic choice for the rest of the session.
+    pub fn choose_color_by(&mut self, color_by: ColorBy) {
+        self.results.color_by = color_by;
+        self.results.color_by_chosen = true;
+    }
+
+    /// Run's automatic colouring: unless the user picked a quantity this
+    /// session, colour by [`default_color_field`] of the displayed result
+    /// (Pressure while nothing is displayed yet, so a streaming run is
+    /// coloured from its first sample).
+    pub fn apply_default_color(&mut self) {
+        if self.results.color_by_chosen {
+            return;
+        }
+        let field = match (
+            self.results.result_config.as_deref(),
+            self.results.result.as_deref(),
+        ) {
+            (Some(c), Some(r)) => default_color_field(c, Some(r)),
+            _ => default_color_field(&self.config, None),
+        };
+        self.results.color_by = Some(field);
+    }
+
+    /// Collapse the results dock to its one-line strip, or expand it.
+    pub fn set_dock_collapsed(&mut self, collapsed: bool) {
+        self.results.dock_collapsed = collapsed;
     }
 
     /// Pin a legend range for the current colour-by field; `None` reverts to auto.

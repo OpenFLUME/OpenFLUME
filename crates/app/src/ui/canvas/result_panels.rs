@@ -1,5 +1,5 @@
-//! Result overlays of the canvas: the Color-by picker with its legend and range
-//! sliders (§2.11), the transient time scrubber (§2.12) and the inspect panel
+//! Result overlays of the canvas: the colour quantity chips with the inline
+//! legend and its range sliders (§2.11), the transient time scrubber (§2.12) and the inspect panel
 //! (§2.13).  All state lives in the store (`results()`) except the inspect toggle
 //! and the play head, which are canvas session state.
 
@@ -9,13 +9,16 @@ use super::CanvasState;
 use crate::state::channel_explorer::format_channel_value;
 use crate::state::channels::{ChannelField, resolve_channel_at};
 use crate::state::color_data::{
-    ColorData, DataMode, color_by_groups, color_for_value, move_slider_edge, ramp_gradient_stops,
+    ColorData, DataMode, color_by_groups, color_for_value, move_slider_edge, primary_color_fields,
+    ramp_gradient_stops,
 };
 use crate::state::format::{format_sig, resolve_scale};
 use crate::state::selection_inspect::{channels_for_selection, has_inspectable_result};
 use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
-use crate::ui::icons::{Icon, icon_button, icon_button_small, icon_text_button};
+use crate::ui::icons::{
+    Icon, icon_button, icon_button_small, icon_text_button, icon_toggle, relabel,
+};
 use crate::ui::theme;
 
 /// Frames of the time scrubber per second of playback: a whole run plays in ~6 s.
@@ -25,7 +28,18 @@ fn rgb(c: crate::state::color_data::Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
 }
 
-/// Color-by picker (top right) and its legend.
+/// The short chip label of a colour quantity ("ΔP" for the pressure drop).
+fn chip_label(field: ChannelField) -> &'static str {
+    match field {
+        ChannelField::DP => "ΔP",
+        f => crate::state::channels::channel_field_info(f.as_str()).map_or("—", |i| i.label),
+    }
+}
+
+/// The colour quantity chips (top right): Pressure · Temperature · Mass flow ·
+/// ΔP (+ Quality for a two-phase result) and More ▾ for every other quantity
+/// (and None), with the legend inline and its range sliders behind ⇔.  A
+/// click is the user's choice, which Run then keeps for the session.
 pub fn color_panel(
     ui: &mut Ui,
     store: &mut Store,
@@ -33,23 +47,45 @@ pub fn color_panel(
     rect: Rect,
     group_tab: Option<&str>,
 ) {
+    let ranges_id = Id::new(("canvas-colour-ranges", group_tab));
+    let max_w = (rect.width() * 0.55).clamp(240.0, 430.0);
     Area::new(Id::new(("canvas-colorby", group_tab)))
         .order(Order::Foreground)
         .fixed_pos(rect.right_top() + vec2(-8.0, 8.0))
         .pivot(egui::Align2::RIGHT_TOP)
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                ui.set_max_width(230.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Color by").size(11.0).color(theme::TEXT_3));
-                    let current = store.results().color_by;
-                    let text = current.map_or("None", |f| {
-                        crate::state::channels::channel_field_info(f.as_str())
-                            .map_or("—", |i| i.label)
-                    });
-                    let mut chosen: Option<Option<ChannelField>> = None;
-                    egui::ComboBox::from_id_salt("color-by-select")
-                        .selected_text(text)
+                ui.set_max_width(max_w);
+                let current = store.results().color_by;
+                let primary = primary_color_fields(store.results().result.as_deref());
+                let mut chosen: Option<Option<ChannelField>> = None;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                    ui.label(RichText::new("Colour").size(11.0).color(theme::TEXT_3));
+                    for f in &primary {
+                        let on = current == Some(*f);
+                        let r = ui.selectable_label(on, chip_label(*f));
+                        relabel(
+                            &r,
+                            egui::WidgetType::SelectableLabel,
+                            &format!("Colour by {}", chip_label(*f)),
+                            Some(on),
+                        );
+                        if r.on_hover_text(format!("Colour the network by {}", chip_label(*f)))
+                            .clicked()
+                        {
+                            chosen = Some(Some(*f));
+                        }
+                    }
+                    let other = current.filter(|f| !primary.contains(f));
+                    let more = other.map_or("More".to_string(), |f| chip_label(f).to_string());
+                    let r = egui::ComboBox::from_id_salt(("color-by-more", group_tab))
+                        .selected_text(RichText::new(more).color(if other.is_some() {
+                            theme::ACCENT_HOVER
+                        } else {
+                            theme::TEXT_1
+                        }))
+                        .width(70.0)
                         .show_ui(ui, |ui| {
                             if ui.selectable_label(current.is_none(), "None").clicked() {
                                 chosen = Some(None);
@@ -65,19 +101,26 @@ pub fn color_panel(
                                     }
                                 }
                             }
-                        });
-                    if let Some(c) = chosen {
-                        store.set_color_by(c);
-                    }
+                        })
+                        .response;
+                    relabel(
+                        &r,
+                        egui::WidgetType::ComboBox,
+                        "More colour quantities",
+                        None,
+                    );
                 });
+                if let Some(c) = chosen {
+                    store.choose_color_by(c);
+                }
                 if let Some(cd) = color {
-                    legend(ui, store, cd);
+                    legend(ui, store, cd, ranges_id);
                 }
             });
         });
 }
 
-fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
+fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData, ranges_id: Id) {
     let units = store.prefs.units.clone();
     let sig = store.prefs.sig_figs;
     let scale = resolve_scale(
@@ -90,17 +133,57 @@ fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
     } else {
         format!(" ({})", scale.unit_label())
     };
-    ui.label(RichText::new(format!("{}{unit}", cd.label)).strong());
     if !cd.has_data {
         ui.label(
-            RichText::new("No values to show yet.")
+            RichText::new(format!("{}{unit}: no values to show yet.", cd.label))
                 .small()
                 .color(theme::TEXT_3),
         );
         return;
     }
-    // Gradient bar.
-    let (rect, _) = ui.allocate_exact_size(vec2(210.0, 12.0), egui::Sense::hover());
+    let mut show_ranges = ui.data(|d| d.get_temp::<bool>(ranges_id).unwrap_or(false));
+    let mut bar = Rect::NOTHING;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.label(RichText::new(format_sig(scale.convert(cd.domain.0), sig)).small());
+        bar = ui
+            .allocate_exact_size(vec2(150.0, 10.0), egui::Sense::hover())
+            .0;
+        ui.label(RichText::new(format_sig(scale.convert(cd.domain.1), sig)).small());
+        if !unit.is_empty() {
+            ui.label(
+                RichText::new(scale.unit_label())
+                    .small()
+                    .color(theme::TEXT_3),
+            );
+        }
+        if icon_toggle(
+            ui,
+            Icon::Axes,
+            show_ranges,
+            "Colour range: pin the legend minimum and maximum",
+        )
+        .clicked()
+        {
+            show_ranges = !show_ranges;
+            ui.data_mut(|d| d.insert_temp(ranges_id, show_ranges));
+        }
+    });
+    gradient(ui, cd, bar);
+    if show_ranges {
+        ranges(ui, store, cd);
+    }
+    if cd.data_mode == DataMode::Initial {
+        ui.label(
+            RichText::new("Showing initial values; run the model to colour by results.")
+                .small()
+                .color(theme::TEXT_3),
+        );
+    }
+}
+
+/// The legend's gradient bar in `rect`.
+fn gradient(ui: &Ui, cd: &ColorData, rect: Rect) {
     let stops = ramp_gradient_stops(cd.signed);
     let n = 48;
     for i in 0..n {
@@ -128,13 +211,10 @@ fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
         );
     }
     let _ = stops;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(format_sig(scale.convert(cd.domain.0), sig)).small());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(format_sig(scale.convert(cd.domain.1), sig)).small());
-        });
-    });
-    // Range sliders: pin a sub-range of the natural domain.
+}
+
+/// Range sliders: pin a sub-range of the natural domain.
+fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
     let (lo, hi) = cd.natural_domain;
     if hi > lo {
         let mut dom = cd.domain;
@@ -162,13 +242,6 @@ fn legend(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
             let field = store.results().color_by;
             store.set_color_domain_override(field, None);
         }
-    }
-    if cd.data_mode == DataMode::Initial {
-        ui.label(
-            RichText::new("Showing initial values; run the model to color by results.")
-                .small()
-                .color(theme::TEXT_3),
-        );
     }
 }
 

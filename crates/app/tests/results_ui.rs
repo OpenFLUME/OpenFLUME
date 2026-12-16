@@ -150,6 +150,8 @@ fn the_canvas_shows_the_scrubber_colour_legend_and_readouts_after_a_transient_ru
     // legend, scrubber and the rail's Inspect toggle are live
     h.get_by_label("Play");
     h.get_by_label("Time index");
+    h.get_by_label("Colour range").click();
+    h.run_steps(2);
     h.get_by_label("Scale minimum");
     h.get_by_label("Inspect");
     // scrubbing moves the displayed sample

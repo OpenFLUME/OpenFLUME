@@ -131,6 +131,7 @@ impl RunController {
             }
         };
         store.set_run_status(RunStatus::Running);
+        store.apply_default_color();
         // One diary collector per run, created only AFTER the validated config
         // snapshot exists.
         let session = RunDiarySession::new(&cloned, DiaryExtras::default());
@@ -244,6 +245,7 @@ fn finish_done(store: &mut Store, mut active: ActiveRun, result: SolveOutput) {
     let result = Arc::new(result);
     if store.active_variant() == active.owner.variant_id.as_deref() {
         store.set_result(Some(result.clone()));
+        store.apply_default_color();
     }
     // Ring-buffer the completed run under the variant it started from; this also
     // makes the run's diary the current one when that variant is still active.
