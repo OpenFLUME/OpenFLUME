@@ -2967,62 +2967,86 @@ These settings belong to the **active variant** (§6.12): editing them while a
 variant is active records the change into that variant, exactly as editing an
 element does.
 
-**Solver** sets **Mode** (Steady / Transient), **Tolerance**, **Max
-Iterations**, and **Relaxation**; in transient mode it adds the time-stepping
-choice of **Fixed dt** or **Adaptive**, with **Time Step** and **End Time** for
-fixed stepping and **Min dt**, **Max dt**, **Initial dt**, **Relative
-tolerance**, **Safety factor**, and the two absolute floors **Absolute pressure
-tolerance** and **Absolute temperature tolerance** for adaptive. An **Advanced
-numerics** disclosure holds the Newton strategy: **Steady solver**
-(pseudo-transient continuation or direct Newton, steady mode only),
-**Globalization** (trust region or line search), **Jacobian** (hybrid
-analytic/FD or finite difference), and the experimental **Re-certify after
-coupling**. The defaults suit every shipped example; reach for these only when a
-solve will not converge.
+Every section is laid out the same way: a row per setting with its label on
+the left, the control on the right and a line of help under the control (on a
+narrow window the label sits above the control). A setting the current
+configuration ignores stays visible but disabled, with **No effect now:** and
+the reason in place of its help, so you can find it and see what would bring
+it into play. Settings most models never change sit in collapsed **Advanced**
+groups whose header says **Defaults** (or **All published values**) or how many
+of their settings you have changed; a group with a change opens by itself.
 
-**Physics** holds the compressible formulation. **Momentum flux** adds the
-convective-acceleration term and **Kinetic energy** switches branch transport to
-stagnation enthalpy; together they make the network quasi-1-D. A derived summary
-line names the formulation the current combination selects, so the interaction
-between the flags is visible rather than inferred. **Momentum-flux scheme**
-(limited upwind or central) is disabled until momentum flux is on, and the
-**Second-law admissibility audit** — on by default — is enabled only for the
-steady central-scheme case it applies to. A **Closure calibration** disclosure
-exposes the empirical constants of the Dittus–Boelter, Miropolskii, and
-Swamee–Jain correlations plus the `solidCpScale` material multiplier; each field
-shows its published default as a placeholder, and clearing a field returns the
-network to the published value rather than writing it in. Solver numerics are
-structurally unreachable from that surface (see `crates/core/src/closure_params.rs`).
+**Solver** opens with a one-line summary of the configuration (mode, stepping,
+step count, globalization; tolerance, iterations, relaxation) and, when the
+model calls for it, a **Suggested for this model** box: the advisor's
+recommendations with their reasons and one **Apply suggestions** button (the
+flux-term suggestions appear on Physics instead). **Mode and time** holds
+**Mode** (Steady / Transient), **End time**, **Stepping** (**Fixed dt** or
+**Adaptive**) and **Time step**, or for adaptive stepping **Initial dt**, **Min
+dt**, **Max dt** and **Relative tolerance**; times use your time unit. In steady
+mode these rows are dimmed under one note: steady solves have no time axis.
+**Convergence** holds **Tolerance**, **Max iterations** and **Relaxation** (empty
+means 1, full Newton steps; new models start at 0.9). Two Advanced groups
+follow: **Error control** (adaptive only: **Safety factor** and the
+**Pressure floor** and **Temperature floor** that scale each state's error as
+abs + rel·|y|) and **Newton strategy**: **Steady solver** (pseudo-transient
+continuation or direct Newton, steady mode only), **Globalization** (trust
+region or line search), **Jacobian** (hybrid analytic/FD or finite difference)
+and the experimental **Re-certify after coupling** (transient only). The
+defaults suit every shipped example; reach for these only when a solve will not
+converge.
 
-**Fluids** is a single roster: the default fluid is the first card, and **+ Add
-fluid** appends named isolated continua. Every card — default and named alike —
-offers the same editor: a model of **Incompressible**, **Ideal Gas**,
-**Expandable Liquid**, or **Real fluid (CoolProp)**, then either a preset
-(**Water**, **Air**, **Water Expandable**, shown read-only) or **Custom**, which
-seeds the preset's constants into editable fields (`rho`, `mu`, `cp` and the
-model's other parameters, plus arbitrary extra keys). Real fluids replace the
-preset with a searchable 124-fluid catalogue (favorites first, then search by
-name, alias, or CAS, with warnings for no-transport and unknown names).
+**Physics** opens with the formulation the flags select, named in a summary
+box, so the interaction between them is visible rather than inferred.
+**Momentum and energy** holds **Momentum flux** (the convective-acceleration term
+ΔP = (ṁ/A)²·(1/ρ_out − 1/ρ_in)) and **Kinetic energy** (branches transport
+ṁ·(h + V²/2)); together they make the network quasi-1-D. **Transonic handling**
+holds the **Flux scheme** (limited upwind or central), which has no effect until
+momentum flux is on, and the **Second-law audit**, on by default, which applies
+only to steady solves with momentum flux and the central scheme. The Advanced
+**Closure calibration** group exposes the empirical constants of the
+Dittus–Boelter, Miropolskii and Swamee–Jain correlations, each with its formula,
+plus the `solidCpScale` material multiplier. Each field shows its published
+value as a placeholder; clearing a field returns the network to the published
+value rather than writing it in, and a changed field names the published value
+beside it. Solver numerics are structurally unreachable from that surface (see
+`crates/core/src/closure_params.rs`).
 
-**Species** turns multi-species transport on and off. The roster is a table of
-species names and molecular weights, with optional whole-column properties for
-specific heat, formation enthalpy, and viscosity (whole-column because the
-solver rejects a ragged set). Beside it, the reaction list edits Arrhenius
-reactions: stoichiometry is entered per declared species, so a reaction can
-never name a species the roster does not have, and each card shows its equation
-as it is built. Removing the last species removes the block, and node mass
-fractions that named a departed species go with it. Species transport requires a
-single ideal-gas continuum; the tab says so when the network cannot support it.
+**Fluids** lists the default fluid first (nodes with no fluid assignment), then
+each named fluid with its **Name** and a **Delete fluid** action; **Add fluid**
+appends another isolated continuum. Every fluid offers the same editor: a
+**Model** of **Incompressible**, **Ideal Gas**, **Expandable Liquid**, **Real
+fluid (CoolProp)** or **Incompressible coolant (CoolProp INCOMP)**, then either a
+preset (**Water**, **Air**, **Water Expandable**, its constants shown read-only
+with their SI units) or **Custom**, which seeds the preset's constants into
+editable fields. Real fluids replace the preset with a searchable 124-fluid
+catalogue (favorites first, then search by name, alias or CAS; fluids without a
+transport model are marked and offer **transport: external**) and the
+**Property backend**; coolants with a searchable list and their concentration.
 
-**Units** selects the display preset and per-quantity preferences.
-**Extensibility** holds the registers, logic-rules, and controllers JSON
-editors.
+**Species** turns multi-species transport on and off. The **Roster** is one
+table of species names and molecular weights, with a column for each optional
+property you switch on (specific heat, formation enthalpy, viscosity: whole
+columns, because the solver rejects a ragged set). **Reactions** lists the
+Arrhenius reactions, each headed by its equation; stoichiometry is entered per
+declared species, so a reaction can never name a species the roster does not
+have. Renaming a species renames it in the reactions; removing one removes it
+from them, and a reaction left with an empty side goes too. Removing the last
+species removes the block, and node mass fractions that named a departed
+species go with it. Species transport requires a single ideal-gas continuum;
+the section says so when the network cannot support it.
+
+**Units** selects the display preset and per-quantity units. **Extensibility**
+holds the registers, logic-rules and controllers JSON editors; each is applied
+as a whole, and JSON that does not parse or does not fit the schema is reported
+and changes nothing.
 
 ![The Setup tab on its Solver section](figures/user-manual/configuration-view.png)
 
-_Figure 6-2. The Setup tab on its Solver section: the section tabs
-across the top, solution tolerances on the left, time stepping in the center,
-and the Advanced numerics disclosure on the right._
+_Figure 6-2. The Setup tab on its Solver section: the section tabs across the
+top, the summary of the solver configuration, a suggestion for this model, the
+time rows dimmed because the model is steady, and the convergence settings with
+their help, above the collapsed Newton strategy group._
 
 ## 6.7 Running a Model
 

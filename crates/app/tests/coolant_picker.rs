@@ -90,13 +90,10 @@ fn harness(store: Store) -> Harness<'static, Store> {
         .with_size(egui::vec2(600.0, 900.0))
         .build_ui_state(
             |ui, store: &mut Store| {
-                // The page's section headers name the theme's semibold
-                // family: install the fonts first (they bind next pass),
-                // as the app does.
-                let id = egui::Id::new("theme-installed");
-                if !ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
+                // The page uses the design system's fonts, which bind on
+                // the pass after `theme::apply` (as StudioApp does).
+                if ui.ctx().cumulative_pass_nr() == 0 {
                     openflume_app::ui::theme::apply(ui.ctx());
-                    ui.data_mut(|d| d.insert_temp(id, true));
                     return;
                 }
                 fluids::show(ui, store)
@@ -119,7 +116,7 @@ fn the_card_shows_the_list_concentration_and_issues_and_persists_picks() {
         "params.concentration 0.9 is outside the INCOMP::MPG fit range [0, 0.6] (mass fraction)",
     );
     // A row near the top of the (scrolled) list: Antifrogen N, volume basis.
-    h.get_by_label("AN — Antifrogen N, Ethylene Glycol").click();
+    h.get_by_label("AN").click();
     h.run_steps(2);
     let spec = h.state().config().fluid.clone();
     assert_eq!(spec.model, FluidModelKind::IncompCoolant);

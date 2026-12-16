@@ -88,7 +88,13 @@ Designed around the most common path: open or draw a network, run it, read press
 - One status rule: the toolbar pill follows the canvas header's next step and then shows the run outcome; Run on an empty model opens Parts, and a refused run says why.
 - The results dock opens tall enough for a readable chart on short windows, and the canvas refits when it opens unless you have moved the view.
 
+- **Setup pages redesigned** (Physics, Solver, Fluids, Units, Species, Extensibility): a label column with the help under each control, "No effect now" reasons on controls that don't apply, a live summary at the top of Physics and Solver, the model advisor's suggestions where they exist, and Advanced groups that show what has been changed from the published values. The 0.4 help text the port had dropped is back. Time fields use the display time unit, and choosing Adaptive stepping stores the adaptive settings shown.
+
 ### Fixed (editor, since the first 0.5.0 review)
+
+- The Miropolskii closure fields showed wrong published values as placeholders (0.8/1/0/0 instead of 0.4/0.1/0.4/0.4).
+- A wrongly shaped Extensibility JSON cleared the whole section instead of being rejected.
+- Renaming or removing a species updates the reactions that use it, as in 0.4.
 
 - The command palette closes on a click outside, on Escape, when the window loses focus and after running a command; the dismissing click no longer reaches the widget underneath.
 - The canvas time scrubber's Play plays through to the end and stops, and the bar no longer shifts while playing.

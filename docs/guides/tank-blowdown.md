@@ -157,7 +157,7 @@ reference and the closed form:
 Each change below is a single edit. After an edit, the existing result is
 marked **stale** until you run again (manual §8.7).
 
-**Run longer.** In **Setup → Solver**, set **End Time** to 15 s and rerun. At
+**Run longer.** In **Setup → Solver**, set **End time** to 15 s and rerun. At
 about 6.1 s the orifice unchokes; the decay slows and the closed form no
 longer applies. Tank pressure approaches 101 325 Pa without overshooting.
 
@@ -166,7 +166,7 @@ longer applies. Tank pressure approaches 101 325 Pa without overshooting.
 unchoking pressure (≈ 191.8 kPa) after roughly 3 s instead of 6 s, so the
 choked closed form no longer agrees over the subsonic remainder of the run.
 
-**Change the time step.** Set **Time Step** to 0.1 s, then 0.2 s, and compare
+**Change the time step.** Set **Time step** to 0.1 s, then 0.2 s, and compare
 runs on one plot (see below). The deviation from the closed form should grow
 in proportion to dt, the first-order behavior the report measures. You can
 also try **Adaptive** stepping (manual §4.6.3).

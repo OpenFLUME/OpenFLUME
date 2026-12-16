@@ -13,6 +13,8 @@ use openflume_core::schema::{
     SolveMode, SteadySolverKind, TimeStepping,
 };
 
+use openflume_core::model_advisor::SettingsSuggestion;
+
 use crate::state::units::format_number;
 
 /// A page summary: a short headline and a sentence of consequence.
@@ -36,11 +38,21 @@ pub struct PhysicsApplicability {
 pub fn physics_applicability(s: &Settings) -> PhysicsApplicability {
     let momentum = s.momentum_flux == Some(true);
     let central = s.momentum_flux_scheme == Some(MomentumFluxScheme::Central);
+    let steady = s.mode == SolveMode::Steady;
+    // One condition (steady + momentum flux + central), but the reason names
+    // the first unmet part, so the user knows which switch to change.
+    let audit = if !momentum {
+        Some("Momentum flux is off.")
+    } else if !central {
+        Some("the limited-upwind scheme has no expansion-shock roots to audit.")
+    } else if !steady {
+        Some("the audit runs after steady solves only.")
+    } else {
+        None
+    };
     PhysicsApplicability {
-        scheme: (!momentum).then_some("enable Momentum flux to choose a scheme."),
-        audit: (!(momentum && central && s.mode == SolveMode::Steady)).then_some(
-            "the audit applies to steady solves using Momentum flux with the central scheme.",
-        ),
+        scheme: (!momentum).then_some("Momentum flux is off."),
+        audit,
     }
 }
 
@@ -76,15 +88,15 @@ pub fn formulation_summary(cfg: &NetworkConfig) -> Summary {
             (
                 "Quasi-1-D compressible".to_string(),
                 format!(
-                    "{scheme} momentum faces with stagnation-enthalpy transport. Fanno and \
+                    "{scheme} momentum faces with stagnation-enthalpy transport: Fanno and \
                      Rayleigh choking and tapered nozzles are in scope."
                 ),
             )
         }
         (true, false) => (
             "Convective acceleration only".to_string(),
-            "Branch momentum carries the flow-acceleration term, but energy transport stays \
-             static-enthalpy. Add Kinetic energy for a full quasi-1-D formulation."
+            "Momentum carries the flow-acceleration term; energy stays static-enthalpy. Add \
+             Kinetic energy for a full quasi-1-D formulation."
                 .to_string(),
         ),
         (false, true) => (
@@ -94,15 +106,11 @@ pub fn formulation_summary(cfg: &NetworkConfig) -> Summary {
                 .to_string(),
         ),
         (false, false) => {
-            let mut d = "Branch momentum is closed algebraically and energy transport uses \
-                         static enthalpy. Exact at constant density; negligible error at low \
-                         Mach."
+            let mut d = "Algebraic momentum, static enthalpy: exact at constant density, \
+                         negligible error at low Mach."
                 .to_string();
             if has_compressible_fluid(cfg) {
-                d.push_str(
-                    " The fluid model itself is still compressible: these flags only control \
-                     the branch momentum / energy discretisation, not the equation of state.",
-                );
+                d.push_str(" The fluid's equation of state is still compressible.");
             }
             ("No flux terms (default)".to_string(), d)
         }
@@ -128,7 +136,9 @@ pub fn solver_applicability(s: &Settings) -> SolverApplicability {
             "steady solves have no time axis. Switch Mode to Transient to set a time step and \
              end time.",
         ),
-        steady_solver: (!steady).then_some("steady mode only."),
+        steady_solver: (!steady).then_some(
+            "transient steps start from the previous state, so they need no continuation.",
+        ),
         certify_after_coupling: steady.then_some("transient mode only."),
     }
 }
@@ -239,4 +249,92 @@ pub fn solver_summary(s: &Settings) -> Summary {
         }
     );
     Summary { headline, detail }
+}
+
+/// The Setup page a suggested setting is edited on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuggestionPage {
+    Physics,
+    Solver,
+}
+
+/// Where the advisor's `field` (a persisted settings key) lives: the flux
+/// flags on Physics, everything else on Solver.
+pub fn suggestion_page(field: &str) -> SuggestionPage {
+    match field {
+        "momentumFlux" | "kineticEnergy" => SuggestionPage::Physics,
+        _ => SuggestionPage::Solver,
+    }
+}
+
+/// The form label of the advisor's `field`, as the page names it.
+pub fn suggestion_label(field: &str) -> &str {
+    match field {
+        "mode" => "Mode",
+        "endTime" => "End time",
+        "dt" => "Time step",
+        "timeStepping" => "Stepping",
+        "momentumFlux" => "Momentum flux",
+        "kineticEnergy" => "Kinetic energy",
+        "relaxation" => "Relaxation",
+        "maxIterations" => "Max iterations",
+        other => other,
+    }
+}
+
+/// The part of `suggest_solver_settings` that `page` shows: its rationale
+/// entries and a patch holding only their fields, so "Apply" on one page
+/// never changes a setting the other page owns.  The rules themselves are
+/// the advisor's (`openflume_core::model_advisor`); nothing is added here.
+pub fn page_suggestion(s: &SettingsSuggestion, page: SuggestionPage) -> SettingsSuggestion {
+    let mut patch = s.patch.clone();
+    match page {
+        SuggestionPage::Physics => {
+            patch = openflume_core::model_advisor::SettingsPatch {
+                momentum_flux: patch.momentum_flux,
+                kinetic_energy: patch.kinetic_energy,
+                ..Default::default()
+            };
+        }
+        SuggestionPage::Solver => {
+            patch.momentum_flux = None;
+            patch.kinetic_energy = None;
+        }
+    }
+    SettingsSuggestion {
+        patch,
+        rationale: s
+            .rationale
+            .iter()
+            .filter(|r| suggestion_page(&r.field) == page)
+            .cloned()
+            .collect(),
+    }
+}
+
+/// How many closure constants (and the solid cp scale) differ from the
+/// published values: the count the collapsed calibration group shows.
+pub fn closure_overrides(cfg: &NetworkConfig) -> usize {
+    let Some(c) = cfg.closure_params.as_ref() else {
+        return 0;
+    };
+    match serde_json::to_value(c) {
+        Ok(serde_json::Value::Object(m)) => m
+            .values()
+            .map(|v| match v {
+                serde_json::Value::Object(g) => g.len(),
+                _ => 1,
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// The collapsed-group status line: "All published values" / "1 override".
+pub fn overrides_status(n: usize, none: &str) -> String {
+    match n {
+        0 => none.to_string(),
+        1 => "1 changed".to_string(),
+        n => format!("{n} changed"),
+    }
 }
