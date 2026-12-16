@@ -102,3 +102,58 @@ fn the_relaxation_help_states_the_solver_default() {
     h.get_by_label(&relaxation_help());
     assert!(h.query_by_label("0.9 (default)").is_none());
 }
+
+/// Trust region is selectable in a transient model (whose default is line
+/// search, so picking trust region must be stored), and picking the mode's
+/// default stores nothing.  Both globalizations run in transient steps, as
+/// in the TypeScript app (`transientStepControls`).
+#[test]
+fn a_transient_model_can_select_trust_region() {
+    use openflume_core::schema::{Globalization, SolveMode};
+    let mut store = store_with({
+        let mut c = cfg("t");
+        c.settings.mode = SolveMode::Transient;
+        c.settings.dt = Some(0.1);
+        c.settings.end_time = Some(1.0);
+        c
+    });
+    on_setup(&mut store, SettingsTab::Solver);
+    let mut h = harness(store);
+    h.run_steps(3);
+    h.get_by_label("Advanced numerics — Newton strategy")
+        .click();
+    h.run_steps(3);
+    h.get_by_value("Line search (default)").click();
+    h.run_steps(2);
+    h.get_by_label("Trust region").click();
+    h.run_steps(3);
+    let glob = |h: &Harness<'static, StudioApp>| h.state().store.config().settings.globalization;
+    assert_eq!(glob(&h), Some(Globalization::TrustRegion));
+    h.get_by_value("Trust region").click();
+    h.run_steps(2);
+    h.get_by_label("Line search (default)").click();
+    h.run_steps(3);
+    assert_eq!(glob(&h), None);
+}
+
+/// The solver honours trust region in a transient real-fluid solve (the
+/// only kind that uses it): a short run of the cryogenic vent example
+/// completes with either globalization.
+#[test]
+fn a_transient_real_fluid_solve_runs_with_trust_region() {
+    use openflume_core::schema::Globalization;
+    let mut config = openflume_app::state::examples::example_by_slug(
+        "extension-cryo-tank-vent-control-transient",
+    )
+    .unwrap()
+    .load()
+    .unwrap();
+    config.settings.end_time = Some(1.0);
+    for g in [Globalization::LineSearch, Globalization::TrustRegion] {
+        config.settings.globalization = Some(g);
+        let r = openflume_core::transient::solve_transient(&config, Default::default())
+            .unwrap_or_else(|e| panic!("{g:?}: {e}"));
+        assert!(r.converged, "{g:?} did not converge");
+        assert!(r.times.last().is_some_and(|t| *t >= 1.0 - 1e-9), "{g:?}");
+    }
+}

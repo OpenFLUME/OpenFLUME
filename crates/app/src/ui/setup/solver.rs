@@ -4,7 +4,7 @@ use openflume_core::schema::{
     Globalization, JacobianKind, SolveMode, SteadySolverKind, TimeStepping,
 };
 
-use crate::state::setup_summary::{relaxation_help, relaxation_placeholder};
+use crate::state::setup_summary::{default_globalization, relaxation_help, relaxation_placeholder};
 use crate::state::store::Store;
 use crate::ui::icons::{Icon, icon_text_button};
 use crate::ui::inspector::widgets::{self, plain_number, section, select};
@@ -236,21 +236,37 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                     st.steady_solver = (k != SteadySolverKind::Ptc).then_some(k)
                 });
             }
-            let glob = s.globalization.unwrap_or(Globalization::TrustRegion);
+            // The default depends on the mode (trust region steady, line
+            // search transient), so "(default)" follows the mode and only a
+            // choice that differs from it is stored.  Both are valid in
+            // either mode, as in the TypeScript app.
+            let default = default_globalization(s.mode);
+            let glob = s.globalization.unwrap_or(default);
+            let label = |g: Globalization, text: &'static str| -> String {
+                if g == default {
+                    format!("{text} (default)")
+                } else {
+                    text.to_string()
+                }
+            };
+            let tr = label(Globalization::TrustRegion, "Trust region");
+            let ls = label(Globalization::LineSearch, "Line search");
             if let Some(g) = select(
                 ui,
                 Id::new("settings-glob"),
                 "Globalization",
                 &glob,
                 &[
-                    (Globalization::TrustRegion, "Trust region"),
-                    (Globalization::LineSearch, "Line search"),
+                    (Globalization::TrustRegion, tr.as_str()),
+                    (Globalization::LineSearch, ls.as_str()),
                 ],
             ) {
-                store.update_settings(|st| {
-                    st.globalization = (g != Globalization::TrustRegion).then_some(g)
-                });
+                store.update_settings(|st| st.globalization = (g != default).then_some(g));
             }
+            widgets::hint(
+                ui,
+                "Only real-fluid (enthalpy-state) networks use the trust region; other networks take line-search steps either way.",
+            );
             let jac = s.jacobian.unwrap_or(JacobianKind::Hybrid);
             if let Some(j) = select(
                 ui,
