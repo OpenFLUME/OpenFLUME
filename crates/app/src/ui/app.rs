@@ -59,6 +59,8 @@ pub enum LeftTab {
 
 pub struct StudioApp {
     pub store: Store,
+    /// The design-system specimen window (palette: "Design system specimen").
+    specimen: Option<super::specimen::SpecimenState>,
     platform: Box<dyn Platform>,
     validation: LiveValidation,
     canvas: CanvasState,
@@ -147,6 +149,7 @@ impl StudioApp {
             solver_prewarmed: false,
             started: web_time::Instant::now(),
             frames: 0,
+            specimen: None,
         }
     }
 
@@ -1443,6 +1446,12 @@ impl eframe::App for StudioApp {
                 self.canvas.parts.focus_search = true;
             }
             PaletteOutcome::FitView => self.canvas.refit = true,
+            PaletteOutcome::OpenSpecimen => self.specimen = Some(Default::default()),
+        }
+        if let Some(sp) = self.specimen.as_mut()
+            && !super::specimen::window(ctx, sp)
+        {
+            self.specimen = None;
         }
     }
 }

@@ -18,6 +18,7 @@ pub struct PaletteState {
 /// What the palette asks the shell to do beyond store-level actions.
 pub enum PaletteOutcome {
     None,
+    OpenSpecimen,
     Run,
     CancelRun,
     /// Focus the Parts panel's search.
@@ -178,6 +179,7 @@ fn apply(store: &mut Store, action: &CommandAction) -> PaletteOutcome {
         CommandAction::OpenSetup => store.set_active_tab(AppTab::Config),
         CommandAction::GoTab(tab) => store.set_active_tab(*tab),
         CommandAction::Jump(sel) => store.jump_to(sel.clone()),
+        CommandAction::OpenSpecimen => return PaletteOutcome::OpenSpecimen,
     }
     PaletteOutcome::None
 }

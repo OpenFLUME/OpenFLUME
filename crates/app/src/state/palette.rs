@@ -26,6 +26,8 @@ pub enum CommandAction {
     OpenSetup,
     GoTab(AppTab),
     Jump(Selection),
+    /// Open the design-system specimen (a developer page, hidden until typed).
+    OpenSpecimen,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +37,8 @@ pub struct Command {
     pub hint: Option<String>,
     pub keywords: String,
     pub action: CommandAction,
+    /// Listed only when the query matches it, never in the unfiltered list.
+    pub hidden: bool,
 }
 
 fn cmd(id: &str, label: &str, hint: &str, keywords: &str, action: CommandAction) -> Command {
@@ -44,6 +48,7 @@ fn cmd(id: &str, label: &str, hint: &str, keywords: &str, action: CommandAction)
         hint: Some(hint.into()),
         keywords: keywords.into(),
         action,
+        hidden: false,
     }
 }
 
@@ -165,6 +170,16 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             "parameter exploration",
             CommandAction::GoTab(AppTab::Sweep),
         ),
+        Command {
+            hidden: true,
+            ..cmd(
+                "design-specimen",
+                "Design system specimen",
+                "developer",
+                "tokens colours type components",
+                CommandAction::OpenSpecimen,
+            )
+        },
     ];
     for n in &config.nodes {
         let label = match n.label.as_deref().filter(|l| !l.is_empty() && *l != n.id) {
@@ -221,16 +236,19 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
 pub const MAX_PALETTE_ROWS: usize = 30;
 
 /// Case-insensitive substring match over `label + keywords`; an empty query
-/// lists the first rows.
+/// lists the first rows that are not hidden.
 pub fn filter_commands<'a>(commands: &'a [Command], query: &str) -> Vec<&'a Command> {
     let q = query.trim().to_lowercase();
     commands
         .iter()
         .filter(|c| {
-            q.is_empty()
-                || format!("{} {}", c.label, c.keywords)
+            if q.is_empty() {
+                !c.hidden
+            } else {
+                format!("{} {}", c.label, c.keywords)
                     .to_lowercase()
                     .contains(&q)
+            }
         })
         .take(MAX_PALETTE_ROWS)
         .collect()

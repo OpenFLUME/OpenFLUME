@@ -316,7 +316,7 @@ pub fn style(base: &egui::Style) -> egui::Style {
     sp.icon_spacing = space::S03;
     sp.indent = space::S05;
     sp.window_margin = egui::Margin::same(space::m(space::S05));
-    sp.menu_margin = egui::Margin::same(space::m(space::S02));
+    sp.menu_margin = egui::Margin::symmetric(space::m(space::S03), space::m(space::S02));
     sp.menu_spacing = space::S01;
     sp.slider_rail_height = space::S02;
     sp.combo_height = size::MENU_MAX_HEIGHT;
@@ -335,7 +335,10 @@ pub fn style(base: &egui::Style) -> egui::Style {
     style
 }
 
-/// Install the fonts and the style.
+/// Install the fonts and the style.  egui installs fonts at the start of the
+/// next pass, so nothing in the frame that calls this may name
+/// [`font::FAMILY_SEMIBOLD`] (`HEADING_01`, `HEADING_02`): call it from the
+/// eframe creation context, or skip drawing that frame.
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions());
     let s = style(&ctx.style());

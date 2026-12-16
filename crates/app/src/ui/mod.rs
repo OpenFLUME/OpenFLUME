@@ -18,6 +18,7 @@ pub mod palette;
 pub mod parts;
 pub mod results;
 pub mod setup;
+pub mod specimen;
 pub mod sweep;
 pub mod theme;
 pub mod tokens;
