@@ -363,6 +363,7 @@ pub fn apply_variant(
 ///
 /// A config that cannot be serialised (not expected for any `NetworkConfig`)
 /// is reported as "no patch"; [`diff_variant_checked`] returns the error.
+#[must_use]
 pub fn diff_variant(base: &NetworkConfig, resolved: &NetworkConfig) -> Option<VariantPatch> {
     diff_variant_checked(base, resolved).unwrap_or(None)
 }

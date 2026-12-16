@@ -1098,7 +1098,7 @@ impl Parser {
                     None,
                     format!(
                         "validation failed unexpectedly: {}",
-                        panic_message(&payload)
+                        panic_message(&*payload)
                     ),
                     ParseErrorStage::Validate,
                 );
@@ -1121,7 +1121,7 @@ fn number_value(v: &Value) -> Option<f64> {
     }
 }
 
-fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = payload.downcast_ref::<&str>() {
         (*s).to_string()
     } else if let Some(s) = payload.downcast_ref::<String>() {
@@ -1149,8 +1149,9 @@ pub fn parse_text_with_options(text: &str, options: &ParseOptions) -> ParseResul
 /// stage.  The messages carry no line attribution (a sentence does not say
 /// which entity it concerns); use [`parse_text_with_issue_validator`] for that.
 ///
-/// Never panics: an internal panic (including one from `validator`) is
-/// reported as a [`ParseError`].
+/// A panic (including one from `validator`) is caught and reported as a
+/// [`ParseError`].  That net is a defence, not a design: the parser has no
+/// intentional panic path, and a caught panic is a bug to fix.
 #[must_use]
 pub fn parse_text_with_validator(
     text: &str,
@@ -1162,8 +1163,9 @@ pub fn parse_text_with_validator(
 /// Parse with an explicit typed semantic validator for the `validate` stage.
 /// Each issue is shown on the line of the entity or field it names.
 ///
-/// Never panics: an internal panic (including one from `validator`) is
-/// reported as a [`ParseError`].
+/// A panic (including one from `validator`) is caught and reported as a
+/// [`ParseError`].  That net is a defence, not a design: the parser has no
+/// intentional panic path, and a caught panic is a bug to fix.
 #[must_use]
 pub fn parse_text_with_issue_validator(
     text: &str,
@@ -1171,13 +1173,16 @@ pub fn parse_text_with_issue_validator(
 ) -> ParseResult {
     match catch_unwind(AssertUnwindSafe(|| Parser::new().run(text, validator))) {
         Ok(result) => result,
-        // Never-panic safety net: the parser must not crash on any input.
+        // A defence, not a design: the parser reports every problem it knows
+        // about as a `ParseError` and never panics on purpose.  This net only
+        // catches a bug (an invariant violated by input nobody tried), so the
+        // editor shows an error instead of crashing.
         Err(payload) => ParseResult {
             document: None,
             config: None,
             errors: vec![ParseError {
                 line: None,
-                message: format!("internal parser error: {}", panic_message(&payload)),
+                message: format!("internal parser error: {}", panic_message(&*payload)),
                 severity: ParseErrorSeverity::Error,
                 stage: ParseErrorStage::Syntax,
             }],

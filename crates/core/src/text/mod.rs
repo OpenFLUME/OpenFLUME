@@ -171,6 +171,7 @@ pub enum ParseErrorSeverity {
 ///    NetworkConfig, but not one the solver would accept (dangling reference,
 ///    missing required field for the mode, bad range).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParseErrorStage {
     Syntax,
     Decode,

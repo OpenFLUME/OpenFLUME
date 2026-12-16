@@ -214,6 +214,7 @@ impl UserCodePhase {
 
 /// What stopped a user script.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum UserCodeErrorKind {
     /// The script itself failed (syntax, runtime error, bad result, Rhai
     /// limits).

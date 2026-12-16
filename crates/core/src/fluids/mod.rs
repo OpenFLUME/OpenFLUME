@@ -86,6 +86,7 @@ pub use real_fluid::{
 /// Failure of a fluid-property evaluation.  The TypeScript code throws; the
 /// callers implement their fallback chains on `Err`.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum FluidError {
     /// The model does not define this quantity (an analytic model asked for a
     /// saturation curve, a model without a sound-speed asked for `a(P,T)`…).

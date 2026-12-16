@@ -52,6 +52,7 @@ use crate::schema::{
 use crate::text::js::{js_string, js_stringify};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ConfigDecodeErrorCode {
     /// Top-level value (or a required object field) is not a plain object.
     NotAnObject,
