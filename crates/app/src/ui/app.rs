@@ -295,6 +295,11 @@ impl StudioApp {
         self.run_requested_for_tests = run;
     }
 
+    /// Test hook: the Results UI (chart states).
+    pub fn results_ui_mut_for_tests(&mut self) -> &mut ResultsUi {
+        &mut self.results_ui
+    }
+
     /// Test hook: a plot's log y axis.
     pub fn set_chart_log_for_tests(&mut self, plot_id: &str, on: bool) {
         self.results_ui.chart_state_mut(plot_id).log_y = on;

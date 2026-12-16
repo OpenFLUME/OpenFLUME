@@ -488,3 +488,52 @@ fn compared_runs_each_take_their_own_dash_and_name() {
     );
     h.get_by_label("Stop comparing Run 1");
 }
+
+// ── zoom, log axis, stacks ──────────────────────────────────────────────
+
+#[test]
+fn zoomed_away_from_the_cursor_it_is_not_pinned_to_the_edge() {
+    let mut h = solved("cryogenic-line-cooldown", 1440.0, 900.0);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(4);
+    assert!(
+        chart(&h).cursor_visible(),
+        "at the end of the run, on the edge"
+    );
+    let id = h.state().store.results().active_plot_id.clone().unwrap();
+    h.state_mut()
+        .results_ui_mut_for_tests()
+        .chart_state_mut(&id)
+        .zoom(4.0);
+    h.run_steps(4);
+    assert!(
+        !chart(&h).cursor_visible(),
+        "zoomed into the middle, the cursor at 80 s is off the view"
+    );
+}
+
+#[test]
+fn a_log_axis_under_a_decade_still_has_several_ticks() {
+    let mut h = solved("tank-blowdown", 1440.0, 900.0);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(3);
+    let id = h.state().store.results().active_plot_id.clone().unwrap();
+    h.state_mut().set_chart_log_for_tests(&id, true);
+    h.run_steps(4);
+    let ticks = chart(&h).y_ticks().to_vec();
+    assert!(ticks.len() >= 3, "225–500 kPa on a log axis: {ticks:?}");
+}
+
+#[test]
+fn a_stack_on_the_results_tab_keeps_each_plot_readable() {
+    let mut h = solved("cryogenic-line-cooldown", 1024.0, 700.0);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.run_steps(3);
+    h.state_mut().seed_plot_for_tests();
+    h.run_steps(4);
+    let rects = chart(&h).plot_rects().to_vec();
+    assert_eq!(rects.len(), 2, "pressure and temperature");
+    for r in rects {
+        assert!(r.height() >= 140.0, "{r:?}");
+    }
+}

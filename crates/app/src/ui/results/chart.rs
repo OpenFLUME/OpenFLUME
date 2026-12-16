@@ -118,6 +118,10 @@ pub struct ChartState {
     /// The x ticks (labels and grid lines) of the last stacked plot, in
     /// screen x, as last drawn.
     x_ticks: Vec<f32>,
+    /// The y ticks of the first plot, in display units, as last drawn.
+    y_ticks: Vec<f64>,
+    /// Whether the time cursor was inside the (possibly zoomed) view.
+    cursor_visible: bool,
     /// A drag that started on the time cursor is scrubbing.
     scrubbing: bool,
     /// The series as last drawn (tests).
@@ -164,6 +168,8 @@ impl Default for ChartState {
             plot_rects: Vec::new(),
             plot_bounds: Vec::new(),
             x_ticks: Vec::new(),
+            y_ticks: Vec::new(),
+            cursor_visible: false,
             scrubbing: false,
             drawn: Vec::new(),
             drawn_references: Vec::new(),
@@ -225,6 +231,17 @@ impl ChartState {
     /// (log10 on a log axis).
     pub fn plot_bounds(&self) -> &[([f64; 2], [f64; 2])] {
         &self.plot_bounds
+    }
+
+    /// The y ticks of the first plot (each a label and a grid line), in
+    /// display units, as last drawn.
+    pub fn y_ticks(&self) -> &[f64] {
+        &self.y_ticks
+    }
+
+    /// Whether the time cursor was drawn: inside the (zoomed) view.
+    pub fn cursor_visible(&self) -> bool {
+        self.cursor_visible
     }
 
     /// The x ticks of the bottom plot (each a label and a grid line), in
@@ -954,7 +971,7 @@ pub fn plots(
     id_salt: &str,
     st: &mut ChartState,
     cursor_x: Option<f64>,
-    height_cap: Option<f32>,
+    height_cap: Option<(f32, f32)>,
     out: &mut ChartOutcome,
 ) {
     let link = Id::new(("chart-link", id_salt, st.reset_nonce));
@@ -964,9 +981,9 @@ pub fn plots(
     // height fills it: the stack shares it, each plot at least readable.
     let auto = height_cap.map_or_else(
         || default_plot_height(window_h, n_groups),
-        |cap| {
+        |(cap, min)| {
             let gaps = theme::SPACE_SM * n_groups.saturating_sub(1) as f32;
-            ((cap - gaps) / n_groups.max(1) as f32).max(plot_tokens::MIN_HEIGHT)
+            ((cap - gaps) / n_groups.max(1) as f32).max(min)
         },
     );
     let height = st.height.unwrap_or(auto);
@@ -1181,6 +1198,17 @@ pub fn plots(
         }
         let b = resp.transform.bounds();
         st.plot_bounds.push((b.min(), b.max()));
+        if gi == 0 {
+            let h = f64::from(resp.transform.frame().height());
+            st.y_ticks = if log {
+                crate::ui::plot_grid::log_marks(b.min()[1], b.max()[1], h)
+                    .into_iter()
+                    .map(|(v, _)| 10f64.powf(v))
+                    .collect()
+            } else {
+                crate::state::chart_math::axis_ticks(b.min()[1], b.max()[1], h, tick_y).1
+            };
+        }
         if last {
             let frame = *resp.transform.frame();
             st.x_ticks = crate::state::chart_math::axis_ticks(
@@ -1229,8 +1257,13 @@ pub fn plots(
                 .position_from_point(&PlotPoint::new(cx, 0.0))
                 .x;
             cursor_screen.push((resp.response.rect, x));
+            let frame = *resp.transform.frame();
+            let visible = (frame.left() - 1.0..=frame.right() + 1.0).contains(&x);
             if gi == 0 {
-                paint_cursor_handle(ui, *resp.transform.frame(), x, cursor_hot);
+                st.cursor_visible = visible;
+                if visible {
+                    paint_cursor_handle(ui, frame, x, cursor_hot);
+                }
             }
             if scrubbing
                 && let Some(p) = pointer

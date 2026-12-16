@@ -682,6 +682,8 @@ pub mod plot {
     /// A plot on the Results tab fills the page down to where the
     /// collapsed sections below it begin, but never less than this.
     pub const PAGE_MIN_HEIGHT: f32 = 320.0;
+    /// Each plot of a stack on the Results tab keeps this much.
+    pub const PAGE_GROUP_MIN_HEIGHT: f32 = 200.0;
     /// The time control (play, step, a usable slider, step, the time) on
     /// one line; with less room left on its row it starts the next.
     pub const TIME_CONTROL_MIN_WIDTH: f32 = 360.0;

@@ -707,7 +707,16 @@ fn plot_column(
                     (n > 0).then(|| spec.x[fr.time_index.unwrap_or(n - 1).min(n - 1)])
                 })
                 .flatten();
-            let cap = inp.fit_bottom.map(|bottom| bottom - ui.cursor().top());
+            let cap = inp.fit_bottom.map(|bottom| {
+                // A stacked plot in the dock gives way to the canvas; on the
+                // page it keeps a readable height (the page scrolls).
+                let min = if inp.docked {
+                    crate::ui::tokens::plot::MIN_HEIGHT
+                } else {
+                    crate::ui::tokens::plot::PAGE_GROUP_MIN_HEIGHT
+                };
+                (bottom - ui.cursor().top(), min)
+            });
             chart::plots(ui, spec, &plot.id, cs, cursor_x, cap, &mut outcome);
             if let Some(x) = outcome.clicked_x
                 && spec.x_is_time

@@ -69,7 +69,24 @@ fn marks(input: &GridInput, sp: TickSpacing) -> Vec<GridMark> {
 
 /// The 2× and 5× marks of a log axis are kept when a decade spans enough
 /// points for them.
-fn log_marks(lo: f64, hi: f64, px: f64) -> Vec<(f64, bool)> {
+pub fn log_marks(lo: f64, hi: f64, px: f64) -> Vec<(f64, bool)> {
+    // Under a decade the decades and their 2× and 5× leave one tick or
+    // none (225–500 kPa had only "500"): 1-2-5 ticks of the values, placed
+    // at their logarithms.
+    if hi - lo < 1.0 {
+        let sp = TickSpacing {
+            min_px: f64::from(plot::Y_TICK_MIN_SPACING),
+            char_px: 0.0,
+            gap_px: 0.0,
+        };
+        let (a, b) = (10f64.powf(lo), 10f64.powf(hi));
+        return axis_ticks(a, b, px, sp)
+            .1
+            .into_iter()
+            .filter(|v| *v > 0.0)
+            .map(|v| (v.log10(), true))
+            .collect();
+    }
     let decade_px = px / (hi - lo).max(f64::MIN_POSITIVE);
     // log10(2) is the tightest gap, between the decade and its 2×.
     let minors = decade_px * 2f64.log10() >= f64::from(plot::LOG_MINOR_MIN_SPACING);
@@ -168,15 +185,15 @@ pub fn show_with_cursor<'a, R>(
     if let Some((x, hot)) = cursor {
         let w = if hot { stroke::FOCUS } else { stroke::BORDER };
         let p = ui.painter();
-        let x = t
-            .position_from_point_x(x)
-            .clamp(frame.left() + w / 2.0, frame.right() - w / 2.0);
-        let x = if hot {
-            x.round()
-        } else {
-            p.round_to_pixel_center(x)
-        };
-        if (frame.left() - 1.0..=frame.right() + 1.0).contains(&x) {
+        let raw = t.position_from_point_x(x);
+        // Off a zoomed view the cursor is not drawn (never pinned to an edge).
+        if (frame.left() - 1.0..=frame.right() + 1.0).contains(&raw) {
+            let x = raw.clamp(frame.left() + w / 2.0, frame.right() - w / 2.0);
+            let x = if hot {
+                x.round()
+            } else {
+                p.round_to_pixel_center(x)
+            };
             shapes.push(Shape::line_segment(
                 [Pos2::new(x, frame.top()), Pos2::new(x, frame.bottom())],
                 egui::Stroke::new(w, color::PLOT_CURSOR),
