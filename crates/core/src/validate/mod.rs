@@ -69,7 +69,7 @@ pub mod transient_settings;
 use std::collections::HashSet;
 
 use crate::closure_params::validate_closure_params;
-use crate::param_bindings::resolve_network_parameters;
+use crate::param_bindings::resolve_network_parameters_typed;
 use crate::schema::{NetworkConfig, ResolvedNetworkConfig};
 use crate::topology::create_topology_model;
 
@@ -105,8 +105,11 @@ pub fn validate_network(config: &NetworkConfig) -> Vec<String> {
 /// order, each carrying what it is about.
 #[must_use]
 pub fn validate_network_issues(config: &NetworkConfig) -> Vec<ValidationIssue> {
-    match resolve_network_parameters(config) {
-        Err(errors) => ValidationIssue::others(errors),
+    match resolve_network_parameters_typed(config) {
+        Err(errors) => errors
+            .into_iter()
+            .map(|e| ValidationIssue::Other(e.to_string()))
+            .collect(),
         Ok(resolution) => validate_resolved_network_issues(&resolution.config),
     }
 }
