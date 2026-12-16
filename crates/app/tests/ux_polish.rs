@@ -310,3 +310,49 @@ fn the_selection_bar_never_covers_the_selected_elements_label() {
         }
     }
 }
+
+// ── 6. the colour legend always sits in the canvas header ──────────────
+
+#[test]
+fn the_colour_legend_stays_in_the_header_at_every_width() {
+    use openflume_app::state::selection::Selection;
+    for (slug, sel, w, hgt) in [
+        ("three-pipe-junction", None, 1440.0, 900.0),
+        (
+            "three-pipe-junction",
+            Some(Selection::Branch("b1".into())),
+            1440.0,
+            900.0,
+        ),
+        ("cryogenic-line-cooldown", None, 1024.0, 700.0),
+        (
+            "cryogenic-line-cooldown",
+            Some(Selection::Node("n7".into())),
+            1024.0,
+            700.0,
+        ),
+        (
+            "tank-blowdown",
+            Some(Selection::Node("tank".into())),
+            760.0,
+            520.0,
+        ),
+    ] {
+        let mut h = solved(slug, w, hgt);
+        if let Some(s) = sel.clone() {
+            h.state_mut().store.set_selection(s);
+        }
+        h.run_steps(6);
+        let canvas = h.state_mut().canvas_for_tests().rect;
+        let toggle = h.get_by_label("Colour range").rect();
+        let case = format!("{slug} {w}×{hgt} {sel:?}");
+        assert!(
+            toggle.bottom() <= canvas.top() + 0.5,
+            "{case}: the legend {toggle:?} sits in the header, above the canvas {canvas:?}"
+        );
+        assert!(
+            toggle.left() >= canvas.left() && toggle.right() <= canvas.right() + 0.5,
+            "{case}: the legend {toggle:?} stays within the canvas column {canvas:?}"
+        );
+    }
+}

@@ -353,7 +353,10 @@ pub fn show(
     requests: &mut Vec<CanvasRequest>,
 ) {
     let full = ui.available_rect_before_wrap();
-    let header_rect = Rect::from_min_size(full.min, vec2(full.width(), header::HEADER_HEIGHT));
+    // A second header row when the colour controls do not fit beside the
+    // Fluid / Mode / next-step chips (decided by the previous frame).
+    let header_h = header::HEADER_HEIGHT * f32::from(result_panels::header_rows(ui, group_tab));
+    let header_rect = Rect::from_min_size(full.min, vec2(full.width(), header_h));
     let rect = Rect::from_min_max(egui::pos2(full.min.x, header_rect.max.y), full.max);
     let header_used = header::show(
         &mut ui.new_child(egui::UiBuilder::new().max_rect(header_rect)),

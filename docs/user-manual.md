@@ -2722,8 +2722,10 @@ fraction** for conductors) and **None**. Pressure and temperature colour the
 nodes, mass flow and ΔP the branches; elements a quantity does not apply to are
 muted. The legend sits inline beside the chips (minimum, the blue-to-red
 colormap, maximum and unit); its **⇔** toggle shows the range sliders that pin
-the legend's minimum and maximum. On a narrow canvas the chips fold into one
-**Colour** picker and the legend hangs just below the header.
+the legend's minimum and maximum. The legend always stays in the header, never
+over the diagram: on a narrower canvas the gradient shortens, **More** shrinks
+to **+**, the chips fold into one **Colour** picker, and when even that does not
+fit beside Fluid and Mode the colour controls take a second header row.
 
 **Run colours the network for you.** After a run the diagram is coloured by
 pressure (by temperature when the result has no pressure variation, as in a

@@ -69,7 +69,10 @@ pub fn show(
         [rect.left_bottom(), rect.right_bottom()],
         theme::stroke(1.0, theme::LINE_1),
     );
-    let inner = rect.shrink2(vec2(8.0, 4.0));
+    // The chips take the first row; a second row, when there is one, holds
+    // the colour controls.
+    let first = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_HEIGHT));
+    let inner = first.shrink2(vec2(8.0, 4.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
