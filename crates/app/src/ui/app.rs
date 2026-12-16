@@ -598,6 +598,14 @@ impl StudioApp {
             let open = self.store.view.show_command_palette;
             self.store.set_show_command_palette(!open);
         }
+        // Escape closes an open palette and goes no further: the canvas reads
+        // Escape (disarm a tool, drop a pending source) before the palette is
+        // drawn, so it is consumed here, as the TypeScript capture handler did.
+        if self.store.view.show_command_palette
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.store.set_show_command_palette(false);
+        }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Backslash)) {
             self.outline_open = !self.outline_open;
         }
