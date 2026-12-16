@@ -40,6 +40,7 @@ pub enum Phase {
 
 impl Phase {
     /// CoolProp's integer value of the phase.
+    #[must_use]
     pub fn index(self) -> u8 {
         self as u8
     }
@@ -243,20 +244,17 @@ impl Core {
 
     #[inline]
     pub fn ar(&mut self) -> &HelmholtzDerivatives {
-        if self.c.ar.is_none() {
-            let d = self.fluid.eos.alphar.all(self.tau, self.delta);
-            self.c.ar = Some(d);
-        }
-        self.c.ar.as_ref().unwrap()
+        self.c
+            .ar
+            .get_or_insert_with(|| self.fluid.eos.alphar.all(self.tau, self.delta))
     }
 
     #[inline]
     pub fn a0_all(&mut self) -> HelmholtzDerivatives {
-        if self.c.a0.is_none() {
-            let d = self.fluid.eos.alpha0.all(self.tau, self.delta);
-            self.c.a0 = Some(d);
-        }
-        self.c.a0.unwrap()
+        *self
+            .c
+            .a0
+            .get_or_insert_with(|| self.fluid.eos.alpha0.all(self.tau, self.delta))
     }
 
     /// Checked ideal-gas derivative (`calc_alpha0_deriv_nocache`).

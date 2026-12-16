@@ -174,7 +174,9 @@ pub fn collect_schedule_breakpoints(config: &ResolvedNetworkConfig, end_time: f6
             }
         }
     }
-    bps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    // `add` only admits times in (0, end_time), so the order is the same as
+    // with `partial_cmp`; `total_cmp` just cannot panic on a NaN end time.
+    bps.sort_by(f64::total_cmp);
     bps
 }
 
@@ -247,4 +249,47 @@ pub fn stateful_component_state(ctx: &SolverContext) -> Vec<f64> {
         out.extend(cap.dynamic_state(&ctx.branches));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::config::decode_network_config;
+
+    /// One boundary node with a pressure schedule over `times`.
+    fn config_with_schedule(times: &[f64]) -> ResolvedNetworkConfig {
+        let mut config = decode_network_config(&json!({
+            "meta": { "name": "bps", "version": 2 },
+            "settings": { "mode": "transient", "tolerance": 1e-6, "maxIterations": 100 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ],
+            "branches": [
+                { "id": "b1", "from": "A", "to": "B",
+                  "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } }
+            ]
+        }))
+        .expect("fixture decodes");
+        config.nodes[0].pressure_schedule = Some(times.iter().map(|&t| [t, 2e5]).collect());
+        ResolvedNetworkConfig::new(config).expect("no formulas")
+    }
+
+    #[test]
+    fn breakpoints_are_sorted_deduplicated_and_end_with_the_end_time() {
+        let config = config_with_schedule(&[0.7, 0.2, 0.7, 0.0, -0.0, 3.0, 5.0]);
+        assert_eq!(collect_schedule_breakpoints(&config, 3.0), [0.2, 0.7, 3.0]);
+    }
+
+    #[test]
+    fn a_non_finite_schedule_time_is_not_a_breakpoint_and_does_not_panic() {
+        let config = config_with_schedule(&[0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.25]);
+        assert_eq!(collect_schedule_breakpoints(&config, 1.0), [0.25, 0.5, 1.0]);
+        // A NaN end time leaves it the only breakpoint (nothing compares).
+        let bps = collect_schedule_breakpoints(&config, f64::NAN);
+        assert!(bps.len() == 1 && bps[0].is_nan());
+    }
 }

@@ -19,12 +19,14 @@ pub const ENTITY_TABLES: [(&str, &str); 5] = [
     ("junctions", "junction"),
 ];
 
+#[must_use]
 pub fn to_json(solution: &Solution, compact: bool) -> String {
     value_to_json(&solution.to_value(), compact)
 }
 
 /// A JSON value as the CLI prints results (pretty unless `compact`, newline
 /// terminated).
+#[must_use]
 pub fn value_to_json(value: &Value, compact: bool) -> String {
     let mut text = if compact {
         serde_json::to_string(value)
@@ -37,6 +39,7 @@ pub fn value_to_json(value: &Value, compact: bool) -> String {
 }
 
 /// A CSV field: quoted when it contains a delimiter, quote or newline.
+#[must_use]
 pub fn csv_field(text: &str) -> String {
     if text.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", text.replace('"', "\"\""))
@@ -48,6 +51,7 @@ pub fn csv_field(text: &str) -> String {
 /// Plain scalars as they appear in a CSV cell. `null` (a non-finite number in
 /// the result) is written as `nan` so a spreadsheet or pandas reads it as
 /// missing rather than as zero.
+#[must_use]
 pub fn csv_cell(value: &Value) -> String {
     match value {
         Value::Null => "nan".into(),

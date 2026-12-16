@@ -53,6 +53,7 @@ impl Assignment {
 }
 
 /// Read `text` as JSON, falling back to a string.
+#[must_use]
 pub fn parse_value(text: &str) -> Value {
     let t = text.trim();
     serde_json::from_str(t).unwrap_or_else(|_| Value::String(text.to_string()))
@@ -210,7 +211,7 @@ pub fn apply_to_config(
     }
     let mut doc = serde_json::to_value(config).expect("a NetworkConfig serialises");
     for a in assignments {
-        apply(&mut doc, a).map_err(|e| ModelError::Other(format!("--set: {e}")))?;
+        apply(&mut doc, a).map_err(ModelError::Assign)?;
     }
     Ok(decode_network_config_owned(doc)?)
 }

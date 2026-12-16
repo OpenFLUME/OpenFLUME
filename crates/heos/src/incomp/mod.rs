@@ -297,10 +297,12 @@ impl IncompFluid {
     // ----- identity and limits ---------------------------------------------
 
     /// CoolProp name without prefix or concentration (`"MEG"`).
+    #[must_use]
     pub fn name(&self) -> &'static str {
         &self.data.name
     }
     /// Round-trippable fluid string, `"INCOMP::MEG[0.3]"` or `"INCOMP::T66"`.
+    #[must_use]
     pub fn canonical_name(&self) -> String {
         if self.is_pure() {
             format!("INCOMP::{}", self.data.name)
@@ -308,40 +310,50 @@ impl IncompFluid {
             format!("INCOMP::{}[{}]", self.data.name, self.x)
         }
     }
+    #[must_use]
     pub fn description(&self) -> &'static str {
         &self.data.description
     }
+    #[must_use]
     pub fn catalogue_entry(&self) -> IncompCatalogueEntry {
         entry(self.data)
     }
+    #[must_use]
     pub fn is_pure(&self) -> bool {
         self.data.is_pure()
     }
+    #[must_use]
     pub fn basis(&self) -> FractionBasis {
         self.data.basis
     }
     /// Concentration (fraction in [`Self::basis`]); 1 for pure fluids.
+    #[must_use]
     pub fn fraction(&self) -> f64 {
         self.x
     }
     /// Lower temperature limit of the fits \[K\] (CoolProp `Tmin`).  For a
     /// solution the freezing temperature may be higher; see
     /// [`Self::min_temperature`].
+    #[must_use]
     pub fn t_min(&self) -> f64 {
         self.data.t_min
     }
     /// Upper temperature limit \[K\] (CoolProp `Tmax`).
+    #[must_use]
     pub fn t_max(&self) -> f64 {
         self.data.t_max
     }
     /// Concentration limits (CoolProp `fraction_min`/`fraction_max`).
+    #[must_use]
     pub fn x_min(&self) -> f64 {
         self.data.x_min
     }
+    #[must_use]
     pub fn x_max(&self) -> f64 {
         self.data.x_max
     }
     /// Lowest temperature accepted at pressure `p`: `max(Tmin, Tfreeze(p))`.
+    #[must_use]
     pub fn min_temperature(&self, p: f64) -> f64 {
         match self.freezing_temperature(p) {
             Ok(tf) if tf > self.data.t_min => tf,

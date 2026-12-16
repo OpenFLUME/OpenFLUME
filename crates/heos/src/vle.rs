@@ -13,6 +13,12 @@ fn sol(m: String) -> HeosError {
     HeosError::Solution(m)
 }
 
+/// A failure of a saturation solver: [`HeosError::Saturation`], so a flash
+/// that needed the saturation state is told apart from an unrelated failure.
+fn sat(m: String) -> HeosError {
+    HeosError::Saturation(m)
+}
+
 impl HeosState {
     /// `saturation_D_pure` (Akasaka-style Newton on τ and the other density).
     pub(crate) fn saturation_d_pure(
@@ -99,10 +105,10 @@ impl HeosState {
             let error = (r[0].dpowf(2.0) + r[1].dpowf(2.0)).sqrt();
             iter += 1;
             if t < 0.0 {
-                return Err(sol("saturation_D_pure solver T < 0".into()));
+                return Err(sat("saturation_D_pure solver T < 0".into()));
             }
             if iter > max_iterations {
-                return Err(sol(format!(
+                return Err(sat(format!(
                     "saturation_D_pure solver did not converge after {max_iterations} iterations with rho: {rhomolar} mol/m^3"
                 )));
             }
@@ -111,7 +117,7 @@ impl HeosState {
             }
         }
         if p_error.abs() > 1e-3 {
-            return Err(sol(format!(
+            return Err(sat(format!(
                 "saturation_D_pure solver abs error on p [{p_error}] > limit [0.001]"
             )));
         }
@@ -207,7 +213,7 @@ impl HeosState {
         let p_error = (p_l - p_v) / p_l;
         if p_error.abs() > 1e-3 {
             self.akasaka_guess = Some((p_l, rho_l, rho_v));
-            return Err(sol(format!(
+            return Err(sat(format!(
                 "saturation_T_pure_Akasaka solver abs error on p [{}] > limit [0.001]",
                 p_error.abs()
             )));
@@ -351,17 +357,17 @@ impl HeosState {
 
     fn saturation_t_pure_1d_p(&mut self, t: f64, p: f64, rho_l: f64, rho_v: f64) -> Result<()> {
         if !valid(p) {
-            return Err(HeosError::Value(format!(
+            return Err(HeosError::Saturation(format!(
                 "options.p is not valid in saturation_T_pure_1D_P for T = {t}"
             )));
         }
         if !valid(rho_l) {
-            return Err(HeosError::Value(format!(
+            return Err(HeosError::Saturation(format!(
                 "options.rhoL is not valid in saturation_T_pure_1D_P for T = {t}"
             )));
         }
         if !valid(rho_v) {
-            return Err(HeosError::Value(format!(
+            return Err(HeosError::Saturation(format!(
                 "options.rhoV is not valid in saturation_T_pure_1D_P for T = {t}"
             )));
         }

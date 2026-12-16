@@ -233,15 +233,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "approx"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b26ef1abb587d09002f7f3167b3fffc877cbcbb4639fb6c1a701579b4510757a"
-dependencies = [
- "paste",
-]
-
-[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2613,7 +2604,6 @@ dependencies = [
 name = "openflume-core"
 version = "0.5.0"
 dependencies = [
- "approx",
  "indexmap",
  "openflume-heos",
  "rhai",
@@ -2628,7 +2618,6 @@ dependencies = [
 name = "openflume-heos"
 version = "0.5.0"
 dependencies = [
- "approx",
  "flate2",
  "libm",
  "serde_json",

@@ -33,6 +33,7 @@ pub enum Inputs {
 }
 
 impl Inputs {
+    #[must_use]
     pub fn arity(self) -> usize {
         match self {
             Inputs::None => 0,
@@ -92,6 +93,7 @@ pub enum PropValue {
 impl PropValue {
     /// JSON form (non-finite numbers become `null`). The state has keys
     /// `T, rho, quality, mu, k, cp, phase`; absent optionals are `null`.
+    #[must_use]
     pub fn to_json(&self) -> Value {
         match self {
             PropValue::Number(x) => json!(x),
@@ -108,6 +110,7 @@ impl PropValue {
     }
 }
 
+#[must_use]
 pub fn inputs_of(method: &str) -> Option<Inputs> {
     METHODS.iter().find(|(m, _)| *m == method).map(|(_, i)| *i)
 }
@@ -161,6 +164,7 @@ pub fn build_fluid(spec: &FluidSpec) -> Result<Arc<dyn FluidModel>, FluidError> 
 }
 
 /// The spec for a real fluid by name.
+#[must_use]
 pub fn real_fluid_spec(name: &str) -> FluidSpec {
     FluidSpec {
         model: FluidModelKind::RealFluid,
@@ -178,6 +182,7 @@ pub fn real_fluid_spec(name: &str) -> FluidSpec {
 
 /// The spec for a CoolProp INCOMP library fluid from its CoolProp string
 /// (`"INCOMP::MPG-40%"`, `"MPG[0.4]"`, `"T66"`).
+#[must_use]
 pub fn incomp_spec(name: &str) -> FluidSpec {
     FluidSpec {
         model: FluidModelKind::IncompCoolant,
@@ -197,6 +202,7 @@ pub fn incomp_spec(name: &str) -> FluidSpec {
 /// objects: `{name, description, reference, basis, tMin, tMax, xMin, xMax,
 /// viscosity, conductivity, saturationPressure, freezingCurve}` (x bounds
 /// are `null` for pure fluids).
+#[must_use]
 pub fn incomp_catalogue_json() -> Vec<Value> {
     incomp_coolant_catalogue()
         .map(|e| {
@@ -219,19 +225,30 @@ pub fn incomp_catalogue_json() -> Vec<Value> {
         .collect()
 }
 
+/// Why [`analytic_spec`] refused its names.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum AnalyticSpecError {
+    #[error(
+        "unknown fluid model \"{0}\" (incompressible, idealGas, expandableLiquid, realFluid, incompCoolant)"
+    )]
+    UnknownModel(String),
+    #[error("unknown preset \"{0}\" (water, air, waterExpandable)")]
+    UnknownPreset(String),
+}
+
 /// The spec for an analytic model from CLI-style names.
 pub fn analytic_spec(
     model: &str,
     preset: Option<&str>,
     params: &[(String, f64)],
-) -> Result<FluidSpec, String> {
+) -> Result<FluidSpec, AnalyticSpecError> {
     let model: FluidModelKind = serde_json::from_value(json!(model))
-        .map_err(|_| format!("unknown fluid model \"{model}\" (incompressible, idealGas, expandableLiquid, realFluid, incompCoolant)"))?;
+        .map_err(|_| AnalyticSpecError::UnknownModel(model.to_string()))?;
     let preset: Option<FluidPreset> = match preset {
         None => None,
         Some(p) => Some(
             serde_json::from_value(json!(p))
-                .map_err(|_| format!("unknown preset \"{p}\" (water, air, waterExpandable)"))?,
+                .map_err(|_| AnalyticSpecError::UnknownPreset(p.to_string()))?,
         ),
     };
     let params = (!params.is_empty()).then(|| {
@@ -257,6 +274,7 @@ fn transport_name(t: Transport) -> &'static str {
 
 /// The CoolProp HEOS catalogue as JSON objects:
 /// `{name, cas, pure, aliases, transport: {viscosity, conductivity}, curated}`.
+#[must_use]
 pub fn catalogue_json() -> Vec<Value> {
     FLUID_CATALOGUE
         .iter()

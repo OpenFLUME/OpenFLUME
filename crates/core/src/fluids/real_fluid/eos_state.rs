@@ -22,8 +22,7 @@
 //! fails.  The impls below therefore replace the state with a fresh one
 //! whenever `update` returns an error, so a failure can never leak into a
 //! later call through the pool (`tests/real_fluid.rs`,
-//! `failed_update_does_not_poison_pooled_state`).  The adapter's older,
-//! narrower recovery (`replace_fresh` on abort-class messages) is kept as is.
+//! `failed_update_does_not_poison_pooled_state`).
 
 use std::fmt;
 use std::sync::Arc;
@@ -36,11 +35,26 @@ use openflume_heos::{
 use crate::diagnostics::{TabularLookup, record_tabular_lookup};
 use crate::fluids::PropertyBackend;
 
+/// What the adapter needs to know about a backend's failures beyond their
+/// text.
+pub trait EosError: fmt::Display {
+    /// The state is on, or inside, the saturation dome, or the saturation
+    /// calculation that classifies it failed (`HeosError::Saturation`): a
+    /// single-phase PT flash refuses it.
+    fn is_saturation(&self) -> bool;
+}
+
+impl EosError for HeosError {
+    fn is_saturation(&self) -> bool {
+        matches!(self, HeosError::Saturation(_))
+    }
+}
+
 /// The immutable, shareable fluid data a state is built from
 /// (`openflume_heos::Fluid` for HEOS, the generated table for a tabular
 /// backend).
 pub trait EosSource: Send + Sync + fmt::Debug + 'static {
-    type Error: fmt::Display;
+    type Error: EosError;
 
     /// Load the fluid by canonical catalogue name.
     fn load(name: &str) -> Result<Arc<Self>, Self::Error>;
@@ -63,7 +77,7 @@ pub trait EosSource: Send + Sync + fmt::Debug + 'static {
 /// [`update`](Self::update), then read.
 pub trait EosState: Send + 'static {
     type Source: EosSource<Error = Self::Error>;
-    type Error: fmt::Display;
+    type Error: EosError;
 
     /// The backend this state implements (reported by `metadata()`).
     const BACKEND: PropertyBackend;

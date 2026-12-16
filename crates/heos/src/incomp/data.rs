@@ -22,6 +22,7 @@ pub enum FractionBasis {
 }
 
 impl FractionBasis {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             FractionBasis::Pure => "pure",

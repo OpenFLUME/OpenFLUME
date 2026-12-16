@@ -72,15 +72,6 @@ pub(super) struct PooledState<'a, S: EosState> {
     state: Option<S>,
 }
 
-impl<S: EosState> PooledState<'_, S> {
-    /// Replace the state with a brand-new one (`getFreshState`): the recovery
-    /// for a state an unrecoverable EOS failure may have left corrupted.  The
-    /// old state is dropped, never returned to the pool.
-    pub(super) fn replace_fresh(&mut self) {
-        self.state = Some(S::new(self.pool.fluid.clone()));
-    }
-}
-
 impl<S: EosState> std::ops::Deref for PooledState<'_, S> {
     type Target = S;
     fn deref(&self) -> &S {

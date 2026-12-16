@@ -40,12 +40,14 @@ mod musl_data;
 
 /// `eˣ` (musl, ≤ 0.511 ulp).
 #[inline]
+#[must_use]
 pub fn exp(x: f64) -> f64 {
     musl::exp(x)
 }
 
 /// Natural logarithm (musl, ≤ 0.52 ulp).
 #[inline]
+#[must_use]
 pub fn ln(x: f64) -> f64 {
     musl::log(x)
 }
@@ -53,36 +55,42 @@ pub fn ln(x: f64) -> f64 {
 /// C99 `pow(x, y)` (musl, ≤ 0.54 ulp), with C semantics at the edges
 /// (`pow(1, NaN) = 1`); JavaScript's are [`js::pow`].
 #[inline]
+#[must_use]
 pub fn pow(x: f64, y: f64) -> f64 {
     musl::pow(x, y)
 }
 
 /// Base-10 logarithm (`libm::log10`).
 #[inline]
+#[must_use]
 pub fn log10(x: f64) -> f64 {
     libm::log10(x)
 }
 
 /// Base-2 logarithm (`libm::log2`).
 #[inline]
+#[must_use]
 pub fn log2(x: f64) -> f64 {
     libm::log2(x)
 }
 
 /// `2ˣ` (`libm::exp2`).
 #[inline]
+#[must_use]
 pub fn exp2(x: f64) -> f64 {
     libm::exp2(x)
 }
 
 /// `ln(1 + x)` (`libm::log1p`).
 #[inline]
+#[must_use]
 pub fn ln_1p(x: f64) -> f64 {
     libm::log1p(x)
 }
 
 /// `eˣ − 1` (`libm::expm1`).
 #[inline]
+#[must_use]
 pub fn exp_m1(x: f64) -> f64 {
     libm::expm1(x)
 }
@@ -92,6 +100,7 @@ pub fn exp_m1(x: f64) -> f64 {
 /// itself is banned because its precision is documented as unspecified (LLVM
 /// may expand or fold it differently per target and optimisation level).
 #[inline]
+#[must_use]
 pub fn powi(x: f64, n: i32) -> f64 {
     let recip = n < 0;
     let mut b = n.unsigned_abs();
@@ -112,84 +121,98 @@ pub fn powi(x: f64, n: i32) -> f64 {
 
 /// `∛x` (`libm::cbrt`).
 #[inline]
+#[must_use]
 pub fn cbrt(x: f64) -> f64 {
     libm::cbrt(x)
 }
 
 /// Sine (`libm::sin`).
 #[inline]
+#[must_use]
 pub fn sin(x: f64) -> f64 {
     libm::sin(x)
 }
 
 /// Cosine (`libm::cos`).
 #[inline]
+#[must_use]
 pub fn cos(x: f64) -> f64 {
     libm::cos(x)
 }
 
 /// Tangent (`libm::tan`).
 #[inline]
+#[must_use]
 pub fn tan(x: f64) -> f64 {
     libm::tan(x)
 }
 
 /// Arcsine (`libm::asin`).
 #[inline]
+#[must_use]
 pub fn asin(x: f64) -> f64 {
     libm::asin(x)
 }
 
 /// Arccosine (`libm::acos`).
 #[inline]
+#[must_use]
 pub fn acos(x: f64) -> f64 {
     libm::acos(x)
 }
 
 /// Arctangent (`libm::atan`).
 #[inline]
+#[must_use]
 pub fn atan(x: f64) -> f64 {
     libm::atan(x)
 }
 
 /// `atan2(y, x)` (`libm::atan2`).
 #[inline]
+#[must_use]
 pub fn atan2(y: f64, x: f64) -> f64 {
     libm::atan2(y, x)
 }
 
 /// Hyperbolic sine (`libm::sinh`).
 #[inline]
+#[must_use]
 pub fn sinh(x: f64) -> f64 {
     libm::sinh(x)
 }
 
 /// Hyperbolic cosine (`libm::cosh`).
 #[inline]
+#[must_use]
 pub fn cosh(x: f64) -> f64 {
     libm::cosh(x)
 }
 
 /// Hyperbolic tangent (`libm::tanh`).
 #[inline]
+#[must_use]
 pub fn tanh(x: f64) -> f64 {
     libm::tanh(x)
 }
 
 /// Inverse hyperbolic sine (`libm::asinh`).
 #[inline]
+#[must_use]
 pub fn asinh(x: f64) -> f64 {
     libm::asinh(x)
 }
 
 /// Inverse hyperbolic cosine (`libm::acosh`).
 #[inline]
+#[must_use]
 pub fn acosh(x: f64) -> f64 {
     libm::acosh(x)
 }
 
 /// Inverse hyperbolic tangent (`libm::atanh`).
 #[inline]
+#[must_use]
 pub fn atanh(x: f64) -> f64 {
     libm::atanh(x)
 }
@@ -200,6 +223,7 @@ pub fn atanh(x: f64) -> f64 {
 /// it reproduces V8 bit for bit (2·10⁶ random arguments), where `libm::hypot`
 /// and the platform `hypot` differ from it on ~37 % of arguments.  Shared by
 /// both families (no C-derived code calls `hypot`).
+#[must_use]
 pub fn hypot(x: f64, y: f64) -> f64 {
     if x.is_infinite() || y.is_infinite() {
         return f64::INFINITY;

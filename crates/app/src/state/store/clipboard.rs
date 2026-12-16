@@ -6,7 +6,9 @@
 //! app windows.  Paste mints fresh ids (the editor's first-free naming),
 //! offsets the copies, retargets `{ expr }` references among the pasted
 //! entities, drops references that dangle in the target document (group, named
-//! fluid) and commits the whole thing as exactly ONE undo step.
+//! fluid) and commits the whole thing as exactly ONE undo step.  The payload is
+//! untrusted text, so a branch or conductor whose endpoint is not among the
+//! payload's nodes is dropped and the rest is pasted.
 
 use std::collections::{HashMap, HashSet};
 
@@ -166,14 +168,27 @@ impl Store {
             taken_nodes.insert(new_id.clone());
             node_map.insert(id.clone(), new_id);
         }
+        // Only edges between pasted nodes can be retargeted; a hand-edited or
+        // foreign clipboard text may carry others.
+        let is_pasted_node = |id: &String| node_map.contains_key(id);
+        let branches: Vec<&Branch> = clip
+            .branches
+            .iter()
+            .filter(|b| is_pasted_node(&b.from) && is_pasted_node(&b.to))
+            .collect();
+        let conductors: Vec<&Conductor> = clip
+            .conductors
+            .iter()
+            .filter(|k| is_pasted_node(&k.from) && is_pasted_node(&k.to))
+            .collect();
         let mut branch_map: HashMap<String, String> = HashMap::new();
-        for b in &clip.branches {
+        for b in &branches {
             let new_id = create_id("b", &taken_branches);
             taken_branches.insert(new_id.clone());
             branch_map.insert(b.id.clone(), new_id);
         }
         let mut conductor_map: HashMap<String, String> = HashMap::new();
-        for k in &clip.conductors {
+        for k in &conductors {
             let new_id = create_id("c", &taken_conductors);
             taken_conductors.insert(new_id.clone());
             conductor_map.insert(k.id.clone(), new_id);
@@ -184,8 +199,8 @@ impl Store {
         let mut scratch = super::super::store::default_config();
         scratch.nodes = clip.nodes.clone();
         scratch.solid_nodes = Some(clip.solid_nodes.clone());
-        scratch.branches = clip.branches.clone();
-        scratch.conductors = Some(clip.conductors.clone());
+        scratch.branches = branches.into_iter().cloned().collect();
+        scratch.conductors = Some(conductors.into_iter().cloned().collect());
         let mut id_map: HashMap<String, String> = node_map.clone();
         id_map.extend(branch_map.clone());
         id_map.extend(conductor_map.clone());
@@ -249,6 +264,7 @@ impl Store {
             counts.solid_nodes += 1;
             cfg.solid_nodes.get_or_insert_with(Vec::new).push(n);
         }
+        // The edges left in `scratch` all have both endpoints in `node_map`.
         for mut b in scratch.branches {
             b.id = branch_map[&b.id].clone();
             b.from = node_map[&b.from].clone();
@@ -290,5 +306,93 @@ impl Store {
             super::super::repeat_selection::format_repeat_counts(&counts)
         );
         Some(counts)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use openflume_core::config::decode_network_config;
+    use serde_json::json;
+
+    use super::*;
+
+    /// Two fluid nodes joined by a pipe, a wall and ambient joined by a
+    /// conduction conductor.
+    fn store() -> Store {
+        let config = decode_network_config(&json!({
+            "meta": { "name": "clip", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                { "id": "B", "type": "boundary", "x": 100, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ],
+            "solidNodes": [
+                { "id": "w1", "type": "solid", "x": 0, "y": 60, "temperature": 350, "mass": 2, "cp": 385 },
+                { "id": "amb", "type": "ambient", "x": 100, "y": 60, "temperature": 290 }
+            ],
+            "branches": [
+                { "id": "b1", "from": "A", "to": "B",
+                  "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } }
+            ],
+            "conductors": [
+                { "id": "c1", "from": "w1", "to": "amb",
+                  "type": { "kind": "conduction", "k": 200, "area": 0.01, "length": 0.05 } }
+            ]
+        }))
+        .expect("fixture decodes");
+        Store::in_memory_with(config)
+    }
+
+    fn whole_network(store: &mut Store) -> ClipPayload {
+        store.set_canvas_selection(["A", "B", "w1", "amb"].map(String::from).to_vec());
+        store.copy_selection().expect("something is selected")
+    }
+
+    /// The clipboard is text from anywhere: a branch or conductor whose
+    /// endpoint is not among the payload's nodes must not crash the paste.
+    /// The dangling element is dropped, the rest of the payload is pasted.
+    #[test]
+    fn paste_drops_a_branch_or_conductor_with_an_endpoint_outside_the_payload() {
+        let mut store = store();
+        let mut clip = whole_network(&mut store);
+        assert_eq!((clip.branches.len(), clip.conductors.len()), (1, 1));
+        clip.branches[0].to = "nowhere".into();
+        clip.conductors[0].from = "nowhere".into();
+        let clip = ClipPayload::from_text(&clip.to_text()).expect("still a clip");
+
+        let counts = store.paste_clip(&clip).expect("the nodes are pasted");
+
+        assert_eq!(
+            (
+                counts.nodes,
+                counts.solid_nodes,
+                counts.branches,
+                counts.conductors
+            ),
+            (2, 2, 0, 0)
+        );
+        assert_eq!(store.config().nodes.len(), 4);
+        assert_eq!(store.config().branches.len(), 1, "only the original branch");
+    }
+
+    #[test]
+    fn paste_keeps_the_valid_branches_next_to_a_dangling_one() {
+        let mut store = store();
+        let mut clip = whole_network(&mut store);
+        let mut dangling = clip.branches[0].clone();
+        dangling.id = "b2".into();
+        dangling.from = "ghost".into();
+        clip.branches.push(dangling);
+
+        let counts = store.paste_clip(&clip).expect("the rest is pasted");
+
+        assert_eq!((counts.branches, counts.conductors), (1, 1));
+        assert_eq!(store.config().branches.len(), 2);
+        let pasted = &store.config().branches[1];
+        assert!(
+            pasted.from != "A" && pasted.to != "B",
+            "joins the pasted nodes"
+        );
     }
 }

@@ -68,7 +68,7 @@ use jsfmt::{to_exponential, to_fixed};
 use pool::{PooledState, StatePool, lock};
 use probe::HeosProbe;
 
-pub use eos_state::{EosSource, EosState};
+pub use eos_state::{EosError, EosSource, EosState};
 
 use super::clamp::{FluidLimits, PhClamper};
 use super::{
@@ -193,18 +193,6 @@ fn two_phase_error(name: &str, p: f64, t: f64, quality: f64) -> FluidError {
     ))
 }
 
-/// The error text signals CoolProp's saturation/two-phase rejection of a
-/// `(P, T)` flash.
-fn is_saturation_message(msg: &str) -> bool {
-    msg.contains("Saturation") || msg.contains("saturation") || msg.contains("two-phase")
-}
-
-/// The error text signals an unrecoverable EOS failure after which a cached
-/// state may be corrupted (WASM `abort()` / out-of-bounds access).
-fn is_abort_message(msg: &str) -> bool {
-    msg.contains("abort") || msg.contains("Abort") || msg.contains("out of bounds")
-}
-
 /// `safeRead`: one finite scalar, `None` when the read fails or is not finite.
 fn safe_read<E>(r: Result<f64, E>) -> Option<f64> {
     r.ok().filter(|v| v.is_finite())
@@ -286,30 +274,10 @@ impl<S: EosState> EosFluid<S> {
 
     // ---- EOS access helpers -------------------------------------------------
 
-    /// `updateWithFallback` / the corruption retry shared by every flash site:
-    /// an abort-class failure replaces the (possibly poisoned) state with a
-    /// fresh one and flashes once more.
-    fn flash(
-        &self,
-        st: &mut PooledState<'_, S>,
-        pair: InputPair,
-        v1: f64,
-        v2: f64,
-    ) -> Result<(), S::Error> {
-        match st.update(pair, v1, v2) {
-            Err(e) if is_abort_message(&e.to_string()) => {
-                st.replace_fresh();
-                st.update(pair, v1, v2)
-            }
-            other => other,
-        }
-    }
-
-    /// `HmassP` flash with the corruption retry, failures labelled
-    /// `operation` (`updateHmassP`).
+    /// `HmassP` flash, failures labelled `operation` (`updateHmassP`).
     fn update_hmass_p(&self, p: f64, h: f64, operation: &str) -> FluidResult<PooledState<'_, S>> {
         let mut st = self.pool.take();
-        self.flash(&mut st, InputPair::HmassP, h, p)
+        st.update(InputPair::HmassP, h, p)
             .map_err(|e| property_error(self.name, operation, p, Some(h), &e.to_string()))?;
         Ok(st)
     }
@@ -349,28 +317,8 @@ impl<S: EosState> EosFluid<S> {
         let _g = PropertyGuard::new(PropertyCallKind::PtFlash);
         let mut st = self.pool.take();
         match st.update(InputPair::PT, p, t) {
-            Err(e) => {
-                let msg = e.to_string();
-                if is_saturation_message(&msg) {
-                    return Err(two_phase_error(self.name, p, t, -1.0));
-                }
-                if is_abort_message(&msg) {
-                    // Cached state may be corrupted; retry with a fresh state.
-                    st.replace_fresh();
-                    if let Err(e2) = st.update(InputPair::PT, p, t) {
-                        if is_saturation_message(&e2.to_string()) {
-                            return Err(two_phase_error(self.name, p, t, -1.0));
-                        }
-                        return Err(raw(e2));
-                    }
-                    let q = st.q();
-                    if (0.0..=1.0).contains(&q) {
-                        return Err(two_phase_error(self.name, p, t, q));
-                    }
-                    return Ok(st);
-                }
-                Err(raw(e))
-            }
+            Err(e) if e.is_saturation() => Err(two_phase_error(self.name, p, t, -1.0)),
+            Err(e) => Err(raw(e)),
             Ok(()) => {
                 let q = st.q();
                 if (0.0..=1.0).contains(&q) {
@@ -464,7 +412,7 @@ impl<S: EosState> EosFluid<S> {
         let want_derivs = self.sat_derivs.get(&key).is_none();
 
         // Saturated liquid (Q=0)
-        self.flash(&mut st, InputPair::PQ, p, 0.0).map_err(raw)?;
+        st.update(InputPair::PQ, p, 0.0).map_err(raw)?;
         let tsat = st.t();
         let hf = st.hmass().map_err(raw)?;
         let rhof = st.rhomass();
@@ -487,7 +435,7 @@ impl<S: EosState> EosFluid<S> {
         };
 
         // Saturated vapor (Q=1)
-        self.flash(&mut st, InputPair::PQ, p, 1.0).map_err(raw)?;
+        st.update(InputPair::PQ, p, 1.0).map_err(raw)?;
         let hg = st.hmass().map_err(raw)?;
         let rhog = st.rhomass();
         let mug = self.safe_viscosity(&mut st);
@@ -548,7 +496,7 @@ impl<S: EosState> EosFluid<S> {
         }
         let mut st = self.pool.take();
         let mut read = |q: f64| -> FluidResult<(f64, f64, f64)> {
-            self.flash(&mut st, InputPair::PQ, p, q).map_err(raw)?;
+            st.update(InputPair::PQ, p, q).map_err(raw)?;
             Ok((
                 st.first_saturation_deriv(Param::T, Param::P).map_err(raw)?,
                 st.first_saturation_deriv(Param::Hmass, Param::P)
@@ -629,18 +577,9 @@ impl<S: EosState> EosFluid<S> {
     /// on an HmassP-updated state (the same update `state_ph` performs).
     fn single_phase_derivs(&self, p: f64, h: f64, phase: FluidPhase) -> FluidResult<PHDerivatives> {
         let mut st = self.pool.take();
-        // Same corruption fallback as state_ph: retry once on a fresh state.
-        let attempt = |st: &mut PooledState<'_, S>| -> Result<PHDerivatives, S::Error> {
-            st.update(InputPair::HmassP, h, p)?;
-            Self::read_ph_derivs_on_state(st, phase)
-        };
-        let result = match attempt(&mut st) {
-            Err(e) if is_abort_message(&e.to_string()) => {
-                st.replace_fresh();
-                attempt(&mut st)
-            }
-            other => other,
-        };
+        let result = st
+            .update(InputPair::HmassP, h, p)
+            .and_then(|()| Self::read_ph_derivs_on_state(&mut st, phase));
         result.map_err(|e| {
             property_error(
                 self.name,
@@ -1013,17 +952,7 @@ impl<S: EosState> EosFluid<S> {
     fn internal_energy_ph_body(&self, p: f64, h: f64) -> FluidResult<f64> {
         let hmass_p_umass = |this: &Self| -> FluidResult<f64> {
             let mut st = this.pool.take();
-            let attempt = |st: &mut PooledState<'_, S>| -> Result<f64, S::Error> {
-                st.update(InputPair::HmassP, h, p)?;
-                st.umass()
-            };
-            let result = match attempt(&mut st) {
-                Err(e) if is_abort_message(&e.to_string()) => {
-                    st.replace_fresh();
-                    attempt(&mut st)
-                }
-                other => other,
-            };
+            let result = st.update(InputPair::HmassP, h, p).and_then(|()| st.umass());
             result.map_err(|e| {
                 property_error(this.name, "internalEnergyPH", p, Some(h), &e.to_string())
             })
@@ -1621,18 +1550,6 @@ fn read_output<S: EosState>(s: &mut S, output: PropsSiOutput) -> Result<f64, S::
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn abort_and_saturation_messages_are_recognised() {
-        assert!(is_abort_message("Aborted(native code called abort())"));
-        assert!(is_abort_message("memory access out of bounds"));
-        assert!(!is_abort_message("Hmolar is below the minimum value"));
-        assert!(is_saturation_message(
-            "Saturation pressure [101325 Pa] corresponding to T [373.124 K] is within 1e-4 % of given p"
-        ));
-        assert!(is_saturation_message("not defined in the two-phase region"));
-        assert!(!is_saturation_message("p is not a valid number"));
-    }
 
     #[test]
     fn real_fluid_is_send_and_sync() {

@@ -46,7 +46,7 @@ use openflume_core::solver::CancelToken;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::assign::{Assignment, apply_to_config, parse_value};
+use crate::assign::{AssignError, Assignment, apply_to_config, parse_value};
 use crate::error::SolveError;
 use crate::output::{csv_cell, csv_field};
 use crate::run::{Solution, SolveOptions, mode_name, parse_mode, solve};
@@ -54,9 +54,48 @@ use crate::run::{Solution, SolveOptions, mode_name, parse_mode, solve};
 /// Upper bound on the number of cases one sweep may expand to.
 pub const MAX_CASES: usize = 1_000_000;
 
+/// Why a sweep spec, parameter or output selector was refused.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("{0}")]
-pub struct SweepError(pub String);
+pub enum SweepError {
+    #[error("range: num must be at least 1")]
+    RangeNumZero,
+    #[error("range: start and stop must be finite")]
+    RangeNotFinite,
+    #[error("range: a log range needs positive start and stop")]
+    LogRangeNotPositive,
+    #[error("the sweep exceeds {MAX_CASES} cases")]
+    TooManyCases,
+    /// A `--param` without `=`.
+    #[error("expected PATH=VALUES, got \"{0}\"")]
+    ExpectedPathValues(String),
+    /// A malformed `lin:` / `log:` range; `prefix` includes the colon.
+    #[error("expected {prefix}START:STOP:N, got \"{got}\"")]
+    BadRangeForm { prefix: &'static str, got: String },
+    #[error("{path}: give exactly one of \"values\" or \"range\"")]
+    ValuesOrRange { path: String },
+    #[error("{path}: no values")]
+    NoValues { path: String },
+    #[error("a sweep needs at least one parameter")]
+    NoParameters,
+    #[error("zip needs every parameter to have the same number of values")]
+    ZipLengthMismatch,
+    /// The JSON spec did not deserialise (the serde message).
+    #[error("invalid sweep spec: {0}")]
+    InvalidSpec(String),
+    /// A parameter path that does not parse (see [`assign`](crate::assign)).
+    #[error("{path}: {source}")]
+    InvalidPath { path: String, source: AssignError },
+    #[error(
+        "output \"{selector}\": unknown reduction \"{reduction}\" (final, first, min, max, mean)"
+    )]
+    UnknownReduction { selector: String, reduction: String },
+    #[error("output \"{0}\": expected table.id.quantity")]
+    BadSelector(String),
+    #[error("output \"{0}\": table must be one of {names}", names = Table::NAMES)]
+    BadSelectorTable(String),
+    #[error("could not start a sweep worker thread: {0}")]
+    WorkerSpawn(String),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,15 +126,17 @@ pub struct Range {
 impl Range {
     pub fn points(&self) -> Result<Vec<f64>, SweepError> {
         if self.num == 0 {
-            return Err(SweepError("range: num must be at least 1".into()));
+            return Err(SweepError::RangeNumZero);
+        }
+        // Before the allocation below: `num` comes straight from the user.
+        if self.num > MAX_CASES {
+            return Err(SweepError::TooManyCases);
         }
         if !self.start.is_finite() || !self.stop.is_finite() {
-            return Err(SweepError("range: start and stop must be finite".into()));
+            return Err(SweepError::RangeNotFinite);
         }
         if self.scale == Scale::Log && !(self.start > 0.0 && self.stop > 0.0) {
-            return Err(SweepError(
-                "range: a log range needs positive start and stop".into(),
-            ));
+            return Err(SweepError::LogRangeNotPositive);
         }
         if self.num == 1 {
             return Ok(vec![self.start]);
@@ -145,11 +186,14 @@ impl SweepParam {
     pub fn parse_cli(text: &str) -> Result<SweepParam, SweepError> {
         let (path, rhs) = text
             .split_once('=')
-            .ok_or_else(|| SweepError(format!("expected PATH=VALUES, got \"{text}\"")))?;
+            .ok_or_else(|| SweepError::ExpectedPathValues(text.to_string()))?;
         for (prefix, scale) in [("lin:", Scale::Linear), ("log:", Scale::Log)] {
             if let Some(spec) = rhs.strip_prefix(prefix) {
                 let parts: Vec<&str> = spec.split(':').collect();
-                let bad = || SweepError(format!("expected {prefix}START:STOP:N, got \"{rhs}\""));
+                let bad = || SweepError::BadRangeForm {
+                    prefix,
+                    got: rhs.to_string(),
+                };
                 if parts.len() != 3 {
                     return Err(bad());
                 }
@@ -177,14 +221,15 @@ impl SweepParam {
             (Some(v), None) => v.clone(),
             (None, Some(r)) => r.points()?.into_iter().map(|x| json!(x)).collect(),
             _ => {
-                return Err(SweepError(format!(
-                    "{}: give exactly one of \"values\" or \"range\"",
-                    self.path
-                )));
+                return Err(SweepError::ValuesOrRange {
+                    path: self.path.clone(),
+                });
             }
         };
         if values.is_empty() {
-            return Err(SweepError(format!("{}: no values", self.path)));
+            return Err(SweepError::NoValues {
+                path: self.path.clone(),
+            });
         }
         Ok(values)
     }
@@ -196,63 +241,65 @@ pub struct SweepSpec {
     pub parameters: Vec<SweepParam>,
     #[serde(default)]
     pub combine: Combine,
-    /// `"steady"` / `"transient"`.
-    #[serde(default)]
-    pub mode: Option<String>,
+    /// `"steady"` / `"transient"`; overrides `settings.mode`.
+    #[serde(default, deserialize_with = "deserialize_mode")]
+    pub mode: Option<SolveMode>,
     #[serde(default)]
     pub outputs: Vec<String>,
 }
 
+/// `"steady"` / `"transient"`, refused with the same words everywhere a solve
+/// mode is named (`parse_mode`).
+fn deserialize_mode<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<SolveMode>, D::Error> {
+    let Some(name) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    parse_mode(&name)
+        .map(Some)
+        .ok_or_else(|| serde::de::Error::custom(format!("unknown solve mode \"{name}\"")))
+}
+
 impl SweepSpec {
     pub fn from_json_str(text: &str) -> Result<SweepSpec, SweepError> {
-        serde_json::from_str(text).map_err(|e| SweepError(format!("invalid sweep spec: {e}")))
+        serde_json::from_str(text).map_err(|e| SweepError::InvalidSpec(e.to_string()))
     }
 
     pub fn from_value(value: Value) -> Result<SweepSpec, SweepError> {
-        serde_json::from_value(value).map_err(|e| SweepError(format!("invalid sweep spec: {e}")))
-    }
-
-    fn solve_mode(&self) -> Result<Option<SolveMode>, SweepError> {
-        match &self.mode {
-            None => Ok(None),
-            Some(m) => parse_mode(m)
-                .map(Some)
-                .ok_or_else(|| SweepError(format!("unknown solve mode \"{m}\""))),
-        }
+        serde_json::from_value(value).map_err(|e| SweepError::InvalidSpec(e.to_string()))
     }
 
     /// Every case's parameter values, in run order.
     pub fn cases(&self) -> Result<Vec<Vec<Value>>, SweepError> {
         if self.parameters.is_empty() {
-            return Err(SweepError("a sweep needs at least one parameter".into()));
+            return Err(SweepError::NoParameters);
         }
-        let axes: Vec<Vec<Value>> = self
-            .parameters
-            .iter()
-            .map(SweepParam::expand)
-            .collect::<Result<_, _>>()?;
+        // The cap is applied axis by axis, so an oversized sweep is refused
+        // before the remaining axes are expanded.
+        let mut axes: Vec<Vec<Value>> = Vec::with_capacity(self.parameters.len());
+        let mut total: usize = 1;
+        for param in &self.parameters {
+            let axis = param.expand()?;
+            total = match self.combine {
+                Combine::Product => total.checked_mul(axis.len()),
+                Combine::Zip => Some(axis.len()),
+            }
+            .filter(|t| *t <= MAX_CASES)
+            .ok_or(SweepError::TooManyCases)?;
+            axes.push(axis);
+        }
         match self.combine {
             Combine::Zip => {
                 let n = axes[0].len();
                 if axes.iter().any(|a| a.len() != n) {
-                    return Err(SweepError(
-                        "zip needs every parameter to have the same number of values".into(),
-                    ));
+                    return Err(SweepError::ZipLengthMismatch);
                 }
                 Ok((0..n)
                     .map(|i| axes.iter().map(|a| a[i].clone()).collect())
                     .collect())
             }
             Combine::Product => {
-                let mut total: usize = 1;
-                for a in &axes {
-                    total = total
-                        .checked_mul(a.len())
-                        .filter(|t| *t <= MAX_CASES)
-                        .ok_or_else(|| {
-                            SweepError(format!("the sweep exceeds {MAX_CASES} cases"))
-                        })?;
-                }
                 let mut cases = Vec::with_capacity(total);
                 for index in 0..total {
                     // First parameter slowest.
@@ -283,13 +330,47 @@ enum Reduce {
 /// A parsed output selector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Selector {
-    table: String,
+    table: Table,
     id: String,
     quantity: String,
     reduce: Reduce,
 }
 
-const TABLES: [&str; 5] = ["nodes", "branches", "solidNodes", "conductors", "junctions"];
+/// The result table a selector reads from (the keys of the result JSON).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Table {
+    Nodes,
+    Branches,
+    SolidNodes,
+    Conductors,
+    Junctions,
+}
+
+impl Table {
+    /// For the error message: every name [`Table::parse`] accepts.
+    const NAMES: &'static str = "nodes, branches, solidNodes, conductors, junctions";
+
+    fn parse(name: &str) -> Option<Table> {
+        match name {
+            "nodes" => Some(Table::Nodes),
+            "branches" => Some(Table::Branches),
+            "solidNodes" => Some(Table::SolidNodes),
+            "conductors" => Some(Table::Conductors),
+            "junctions" => Some(Table::Junctions),
+            _ => None,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Table::Nodes => "nodes",
+            Table::Branches => "branches",
+            Table::SolidNodes => "solidNodes",
+            Table::Conductors => "conductors",
+            Table::Junctions => "junctions",
+        }
+    }
+}
 
 impl Selector {
     fn parse(text: &str) -> Result<Selector, SweepError> {
@@ -303,25 +384,24 @@ impl Selector {
                     "max" => Reduce::Max,
                     "mean" => Reduce::Mean,
                     other => {
-                        return Err(SweepError(format!(
-                            "output \"{text}\": unknown reduction \"{other}\" (final, first, min, max, mean)"
-                        )));
+                        return Err(SweepError::UnknownReduction {
+                            selector: text.to_string(),
+                            reduction: other.to_string(),
+                        });
                     }
                 },
             ),
             None => (text, Reduce::Final),
         };
-        let bad = || SweepError(format!("output \"{text}\": expected table.id.quantity"));
+        let bad = || SweepError::BadSelector(text.to_string());
         let (table, rest) = body.split_once('.').ok_or_else(bad)?;
         let (id, quantity) = rest.rsplit_once('.').ok_or_else(bad)?;
-        if !TABLES.contains(&table) || id.is_empty() || quantity.is_empty() {
-            return Err(SweepError(format!(
-                "output \"{text}\": table must be one of {}",
-                TABLES.join(", ")
-            )));
-        }
+        let table = Table::parse(table).filter(|_| !id.is_empty() && !quantity.is_empty());
+        let Some(table) = table else {
+            return Err(SweepError::BadSelectorTable(text.to_string()));
+        };
         Ok(Selector {
-            table: table.into(),
+            table,
             id: id.into(),
             quantity: quantity.into(),
             reduce,
@@ -330,7 +410,7 @@ impl Selector {
 
     fn pick(&self, result: &Value) -> Option<f64> {
         let v = result
-            .get(&self.table)?
+            .get(self.table.key())?
             .get(&self.id)?
             .get(&self.quantity)?;
         let series: Vec<f64> = match v {
@@ -370,6 +450,7 @@ pub enum CaseStatus {
 }
 
 impl CaseStatus {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             CaseStatus::Converged => "converged",
@@ -411,11 +492,13 @@ pub struct SweepOutcome {
 
 impl SweepOutcome {
     /// True when every case converged.
+    #[must_use]
     pub fn all_converged(&self) -> bool {
         self.rows.iter().all(|r| r.status == CaseStatus::Converged)
     }
 
     /// True when any case's input was invalid.
+    #[must_use]
     pub fn any_invalid(&self) -> bool {
         self.rows.iter().any(|r| r.status == CaseStatus::Invalid)
     }
@@ -445,6 +528,7 @@ impl SweepOutcome {
 
     /// The table as JSON. With `include_results`, each row carries the full
     /// result of its case (when it was kept).
+    #[must_use]
     pub fn to_json(&self, include_results: bool) -> Value {
         let rows: Vec<Value> = self
             .rows
@@ -531,7 +615,7 @@ pub fn run_sweep(
     options: &SweepOptions<'_>,
 ) -> Result<SweepOutcome, SweepError> {
     let cases = spec.cases()?;
-    let mode = spec.solve_mode()?;
+    let mode = spec.mode;
     let outputs: Vec<String> = if spec.outputs.is_empty() {
         default_outputs(base)
     } else {
@@ -542,8 +626,10 @@ pub fn run_sweep(
         .map(|o| Selector::parse(o))
         .collect::<Result<_, _>>()?;
     for p in &spec.parameters {
-        crate::assign::parse_path(p.path.trim())
-            .map_err(|e| SweepError(format!("{}: {e}", p.path)))?;
+        crate::assign::parse_path(p.path.trim()).map_err(|source| SweepError::InvalidPath {
+            path: p.path.clone(),
+            source,
+        })?;
     }
 
     let total = cases.len();
@@ -569,15 +655,29 @@ pub fn run_sweep(
             }
         }
     };
+    // The workers pull cases from a shared counter, so fewer threads than
+    // asked for still finish every case; only having none is an error.
     std::thread::scope(|scope| {
+        let mut started = 0;
+        let mut spawn_failure = None;
         for k in 0..threads {
-            std::thread::Builder::new()
+            let spawned = std::thread::Builder::new()
                 .name(format!("openflume-sweep-{k}"))
                 .stack_size(WORKER_STACK_BYTES)
-                .spawn_scoped(scope, work)
-                .expect("spawn sweep worker");
+                .spawn_scoped(scope, work);
+            match spawned {
+                Ok(_) => started += 1,
+                Err(e) => {
+                    spawn_failure = Some(e);
+                    break;
+                }
+            }
         }
-    });
+        match spawn_failure {
+            Some(e) if started == 0 => Err(SweepError::WorkerSpawn(e.to_string())),
+            _ => Ok(()),
+        }
+    })?;
 
     let rows = rows
         .into_inner()
@@ -691,11 +791,9 @@ fn run_case(
 }
 
 /// The mode a sweep runs in, for messages.
+#[must_use]
 pub fn describe_mode(spec: &SweepSpec, config: &NetworkConfig) -> &'static str {
-    spec.mode
-        .as_deref()
-        .and_then(parse_mode)
-        .map_or_else(|| mode_name(config.settings.mode), mode_name)
+    mode_name(spec.mode.unwrap_or(config.settings.mode))
 }
 
 #[cfg(test)]
@@ -778,5 +876,84 @@ mod tests {
         assert!(Selector::parse("pressure").is_err());
         assert!(Selector::parse("zones.a.b").is_err());
         assert!(Selector::parse("nodes.a.b:median").is_err());
+    }
+
+    #[test]
+    fn a_range_longer_than_the_case_cap_is_refused_before_it_is_allocated() {
+        // Past the cap, and (for the CLI form) far past what memory could hold.
+        let over = Range {
+            start: 0.0,
+            stop: 1.0,
+            num: MAX_CASES + 1,
+            scale: Scale::Linear,
+        };
+        assert_eq!(
+            over.points().unwrap_err().to_string(),
+            format!("the sweep exceeds {MAX_CASES} cases")
+        );
+        let err = SweepParam::parse_cli("a=lin:0:1:99999999999")
+            .unwrap()
+            .expand()
+            .unwrap_err();
+        assert!(err.to_string().contains("exceeds"), "{err}");
+        assert!(
+            Range {
+                num: MAX_CASES,
+                ..over
+            }
+            .points()
+            .is_ok(),
+            "the cap itself is allowed"
+        );
+    }
+
+    #[test]
+    fn a_zip_sweep_is_capped_like_a_product() {
+        let long = |path| SweepParam::list(path, vec![json!(0); MAX_CASES + 1]);
+        let spec = SweepSpec {
+            parameters: vec![long("a"), long("b")],
+            combine: Combine::Zip,
+            ..Default::default()
+        };
+        let err = spec.cases().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("the sweep exceeds {MAX_CASES} cases")
+        );
+    }
+
+    #[test]
+    fn error_messages_are_user_facing_text() {
+        let text = |r: Result<SweepParam, SweepError>| r.unwrap_err().to_string();
+        assert_eq!(
+            text(SweepParam::parse_cli("nothing")),
+            "expected PATH=VALUES, got \"nothing\""
+        );
+        assert_eq!(
+            text(SweepParam::parse_cli("a=log:1:2")),
+            "expected log:START:STOP:N, got \"log:1:2\""
+        );
+        assert_eq!(
+            Selector::parse("zones.a.b").unwrap_err().to_string(),
+            "output \"zones.a.b\": table must be one of nodes, branches, solidNodes, conductors, junctions"
+        );
+        assert_eq!(
+            Selector::parse("nodes.a.b:median").unwrap_err().to_string(),
+            "output \"nodes.a.b:median\": unknown reduction \"median\" (final, first, min, max, mean)"
+        );
+        assert_eq!(
+            SweepSpec::from_json_str(r#"{"parameters":[],"mode":"sideways"}"#)
+                .unwrap_err()
+                .to_string()
+                .split(" at line")
+                .next(),
+            Some("invalid sweep spec: unknown solve mode \"sideways\"")
+        );
+        let spec = SweepSpec::from_json_str(r#"{"parameters":[],"mode":"transient"}"#).unwrap();
+        assert_eq!(spec.mode, Some(SolveMode::Transient));
+        assert_eq!(
+            SweepSpec::default().cases().unwrap_err().to_string(),
+            "a sweep needs at least one parameter"
+        );
     }
 }

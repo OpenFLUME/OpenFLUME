@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use openflume_cli::assign::apply_to_config;
@@ -354,6 +354,16 @@ where
     })
 }
 
+/// Lock `mutex` even if a panic poisoned it.
+///
+/// Both mutexes of this module (the progress throttle and the fluid cache)
+/// are only ever changed by one assignment, insert or clear, so a panic while
+/// one is held cannot leave its data half updated; refusing every later call
+/// of a long-lived Python process because of one panic would be worse.
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Rate limiter for the worker side of progress events.
 struct Throttle {
     last: Mutex<Option<Instant>>,
@@ -367,7 +377,7 @@ impl Throttle {
     }
 
     fn ready(&self, force: bool) -> bool {
-        let mut last = self.last.lock().expect("throttle lock");
+        let mut last = lock_unpoisoned(&self.last);
         let now = Instant::now();
         if !force && last.is_some_and(|t| now.duration_since(t) < PROGRESS_INTERVAL) {
             return false;
@@ -626,7 +636,7 @@ fn fluid_for(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<Arc<dyn FluidM
     let value = to_value(spec, "fluid")?;
     let key = value.to_string();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(f) = cache.lock().expect("fluid cache lock").get(&key) {
+    if let Some(f) = lock_unpoisoned(cache).get(&key) {
         return Ok(f.clone());
     }
     // `model` defaults to realFluid, like the bridge.
@@ -637,7 +647,7 @@ fn fluid_for(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<Arc<dyn FluidM
     let spec: FluidSpec = serde_json::from_value(value)
         .map_err(|e| value_error(py, format!("invalid fluid spec: {e}")))?;
     let fluid = create_fluid_model_from_spec(&spec).map_err(|e| fluid_error(py, &e))?;
-    let mut cache = cache.lock().expect("fluid cache lock");
+    let mut cache = lock_unpoisoned(cache);
     if cache.len() >= 64 {
         cache.clear();
     }
@@ -846,4 +856,37 @@ fn _openflume(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_py, m)?)?;
     m.add_function(wrap_pyfunction!(assign, m)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn poisoned<T: Send + 'static>(value: T) -> Arc<Mutex<T>> {
+        let mutex = Arc::new(Mutex::new(value));
+        let held = Arc::clone(&mutex);
+        let panicked = std::thread::spawn(move || {
+            let _guard = held.lock().unwrap();
+            panic!("poison the lock");
+        })
+        .join();
+        assert!(panicked.is_err() && mutex.is_poisoned());
+        mutex
+    }
+
+    #[test]
+    fn the_progress_throttle_survives_a_poisoned_lock() {
+        let throttle = Throttle {
+            last: Arc::try_unwrap(poisoned(None)).expect("sole owner"),
+        };
+        assert!(throttle.ready(false), "first event is always let through");
+        assert!(!throttle.ready(false), "the next one is rate limited");
+        assert!(throttle.ready(true), "forced events are not");
+    }
+
+    #[test]
+    fn a_poisoned_lock_still_yields_its_data() {
+        let mutex = poisoned(vec![1, 2, 3]);
+        assert_eq!(*lock_unpoisoned(&mutex), [1, 2, 3]);
+    }
 }

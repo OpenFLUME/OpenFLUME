@@ -20,12 +20,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 rhai = { workspace = true }
-web-time = "1"
-indexmap = { version = "2", features = ["serde"] }
+web-time = { workspace = true }
+indexmap = { workspace = true }
 serde_path_to_error = "0.1"
-
-[dev-dependencies]
-approx = { workspace = true }
 
 [lints]
 workspace = true

@@ -49,6 +49,10 @@ maturin develop --release
 pytest && ruff check . && ruff format --check .
 ```
 
+The `Hygiene` workflow also checks the dependency tree and the declared Rust version. To run its checks locally: `cargo install cargo-deny cargo-machete --locked`, then `cargo deny check` (licences, advisories, sources; policy in `deny.toml`) and `cargo machete --with-metadata` (unused dependencies). A new dependency needs a licence from the `deny.toml` allow list.
+
+Before tagging a release that changes the public API of `openflume-heos`, run [`cargo semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks) (`cargo install cargo-semver-checks --locked`, then `cargo semver-checks -p openflume-heos`) against the previous tag. It is not part of CI.
+
 ## Change expectations
 
 - **Focused:** Keep changes narrow in scope. Do not alter existing behavior unless it is the explicit goal of the change.

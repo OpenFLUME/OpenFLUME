@@ -62,6 +62,7 @@ fn with_lo(x: f64, l: u32) -> f64 {
 /// `Math.pow(x, y)`: ECMAScript edges (`y = NaN` → NaN, `|x| = 1` with
 /// infinite `y` → NaN) and V8's inline `y = 2` / `y = 0.5` cases, then musl
 /// `pow` (see the module doc).
+#[must_use]
 pub fn pow(x: f64, y: f64) -> f64 {
     if y.is_nan() {
         return f64::NAN;
@@ -522,6 +523,7 @@ fn kernel_tan(mut x: f64, mut y: f64, iy: i32) -> f64 {
 }
 
 /// `Math.sin`.
+#[must_use]
 pub fn sin(x: f64) -> f64 {
     let ix = hi(x) & 0x7FFFFFFF;
     if ix <= 0x3FE921FB {
@@ -541,6 +543,7 @@ pub fn sin(x: f64) -> f64 {
 }
 
 /// `Math.cos`.
+#[must_use]
 pub fn cos(x: f64) -> f64 {
     let ix = hi(x) & 0x7FFFFFFF;
     if ix <= 0x3FE921FB {
@@ -560,6 +563,7 @@ pub fn cos(x: f64) -> f64 {
 }
 
 /// `Math.tan`.
+#[must_use]
 pub fn tan(x: f64) -> f64 {
     let ix = hi(x) & 0x7FFFFFFF;
     if ix <= 0x3FE921FB {
@@ -574,6 +578,7 @@ pub fn tan(x: f64) -> f64 {
 }
 
 /// `Math.atan`.
+#[must_use]
 pub fn atan(x: f64) -> f64 {
     const ATANHI: [f64; 4] = [
         4.63647609000806093515e-01,
@@ -660,6 +665,7 @@ pub fn atan(x: f64) -> f64 {
 }
 
 /// `Math.atan2(y, x)`.
+#[must_use]
 pub fn atan2(y: f64, x: f64) -> f64 {
     const TINY: f64 = 1.0e-300;
     const PI_O_4: f64 = 7.8539816339744827900E-01;
@@ -737,6 +743,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
 }
 
 /// `Math.exp`.
+#[must_use]
 pub fn exp(x: f64) -> f64 {
     const HALF: [f64; 2] = [0.5, -0.5];
     const O_THRESHOLD: f64 = 7.09782712893383973096e+02;
@@ -826,6 +833,7 @@ pub fn exp(x: f64) -> f64 {
 }
 
 /// `Math.log`.
+#[must_use]
 pub fn ln(x: f64) -> f64 {
     const LN2_HI: f64 = 6.93147180369123816490e-01;
     const LN2_LO: f64 = 1.90821492927058770002e-10;
@@ -901,6 +909,7 @@ pub fn ln(x: f64) -> f64 {
 }
 
 /// `Math.log1p`.
+#[must_use]
 pub fn ln_1p(x: f64) -> f64 {
     const LN2_HI: f64 = 6.93147180369123816490e-01;
     const LN2_LO: f64 = 1.90821492927058770002e-10;
@@ -1026,6 +1035,7 @@ fn k_log1p(f: f64) -> f64 {
 }
 
 /// `Math.log2`.
+#[must_use]
 pub fn log2(x: f64) -> f64 {
     const TWO54: f64 = 1.80143985094819840000e+16;
     const IVLN2HI: f64 = 1.44269504072144627571e+00;
@@ -1071,6 +1081,7 @@ pub fn log2(x: f64) -> f64 {
 }
 
 /// `Math.log10`.
+#[must_use]
 pub fn log10(x: f64) -> f64 {
     const TWO54: f64 = 1.80143985094819840000e+16;
     const IVLN10: f64 = 4.34294481903251816668e-01;
@@ -1108,6 +1119,7 @@ pub fn log10(x: f64) -> f64 {
 }
 
 /// `Math.expm1`.
+#[must_use]
 pub fn exp_m1(x: f64) -> f64 {
     const TINY: f64 = 1.0e-300;
     const O_THRESHOLD: f64 = 7.09782712893383973096e+02;
@@ -1222,6 +1234,7 @@ pub fn exp_m1(x: f64) -> f64 {
 }
 
 /// `Math.tanh`.
+#[must_use]
 pub fn tanh(x: f64) -> f64 {
     const TINY: f64 = 1.0e-300;
     let jx = hi(x);
@@ -1252,6 +1265,7 @@ pub fn tanh(x: f64) -> f64 {
 }
 
 /// `Math.cbrt`.
+#[must_use]
 pub fn cbrt(x: f64) -> f64 {
     const B1: u32 = 715094163;
     const B2: u32 = 696219795;

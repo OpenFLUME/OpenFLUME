@@ -92,6 +92,7 @@ const MAX_CONNECTIONS: usize = 64;
 /// or `localhost`. Everything else — including the wildcards `0.0.0.0` and
 /// `::` and other hostnames — is non-loopback. Unrecognised spellings fail
 /// CLOSED (writes disabled), never open.
+#[must_use]
 pub fn is_loopback_host(host: &str) -> bool {
     let mut h = host.trim().to_lowercase();
     if h.starts_with('[') && h.ends_with(']') {
@@ -145,6 +146,7 @@ fn host_header_name(value: &str) -> &str {
 /// network anyway, under names the server cannot know, so it accepts any
 /// `Host` (component creation there is already off unless explicitly
 /// allowed).
+#[must_use]
 pub fn host_header_allowed(bind_host: &str, header: Option<&str>) -> bool {
     if !is_loopback_host(bind_host) {
         return true;
@@ -167,6 +169,7 @@ fn find_repo_root(cwd: &Path) -> Option<&Path> {
 /// else the trunk output `crates/app/dist` of the checkout containing `cwd`,
 /// else `./dist`. The old Node server resolved its defaults against the
 /// repository root the same way.
+#[must_use]
 pub fn default_dist_dir(cwd: &Path) -> PathBuf {
     let local = cwd.join("dist");
     if local.join("index.html").is_file() {
@@ -181,6 +184,7 @@ pub fn default_dist_dir(cwd: &Path) -> PathBuf {
 /// `openflume serve`'s component library when `--library` is not given:
 /// `library/components` of the checkout containing `cwd`, else
 /// `./library/components`.
+#[must_use]
 pub fn default_library_dir(cwd: &Path) -> PathBuf {
     find_repo_root(cwd)
         .unwrap_or(cwd)
@@ -247,6 +251,7 @@ fn to_posix(path: &Path) -> String {
 }
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ` (UTC) for a timestamp.
+#[must_use]
 pub fn iso_timestamp(time: SystemTime) -> String {
     let millis = match time.duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_millis() as i64,
@@ -431,6 +436,7 @@ pub fn scan_library(library_dir: &Path, limits: ScanLimits) -> io::Result<Librar
 /// joined by single hyphens (`pump`, `pump-2stage`). No separators, no dots,
 /// no leading/trailing hyphens, so `<fileName>.component.rhai` can never
 /// escape the library root.
+#[must_use]
 pub fn is_valid_component_file_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_COMPONENT_FILE_NAME_LENGTH
@@ -495,6 +501,7 @@ pub fn create_library_component(
 // Static file helpers
 // ---------------------------------------------------------------------------
 
+#[must_use]
 pub fn mime_type_for(path: &str) -> &'static str {
     let ext = Path::new(path)
         .extension()
@@ -545,6 +552,7 @@ fn percent_decode(text: &str) -> Option<String> {
 /// unsafe (undecodable escapes, NUL bytes, or a result outside the root). Dot
 /// segments — including percent-encoded ones — are normalised away lexically,
 /// so `/../x` can never escape; the containment check is belt and braces.
+#[must_use]
 pub fn resolve_static_path(root: &Path, url_path: &str) -> Option<PathBuf> {
     let decoded = percent_decode(url_path)?;
     if decoded.contains('\0') {
@@ -603,6 +611,7 @@ impl ServerConfig {
     }
 
     /// Whether `POST /api/library/components` is enabled.
+    #[must_use]
     pub fn writes_enabled(&self) -> bool {
         is_loopback_host(&self.host) || self.allow_remote_writes
     }
@@ -682,6 +691,7 @@ impl Server {
         self.listener.local_addr()
     }
 
+    #[must_use]
     pub fn config(&self) -> &ServerConfig {
         &self.shared.config
     }
