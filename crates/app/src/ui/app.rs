@@ -65,6 +65,14 @@ const INSPECTOR_MAX: f32 = 560.0;
 /// The most of a small window the inspector opens at.
 const INSPECTOR_SHARE_SMALL: f32 = 0.3;
 
+/// The sweep's half of the shell, for tests that drive it directly.
+pub struct SweepParts<'a> {
+    pub store: &'a mut Store,
+    pub sweep: &'a mut SweepStore,
+    pub runner: &'a mut crate::state::solver_runner::SolverRunner,
+    pub ui: &'a mut SweepUi,
+}
+
 /// The tabs of the left dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeftTab {
@@ -239,16 +247,12 @@ impl StudioApp {
         if self.run.is_none() {
             let ctx = ctx.clone();
             let wake: crate::platform::Waker = std::sync::Arc::new(move || ctx.request_repaint());
-            // One solver for both: a sweep and a manual run share the runner and
-            // lock each other out.
-            let runner = std::rc::Rc::new(std::cell::RefCell::new(
+            // One solver for both: the run controller owns it and lends it to
+            // the sweep store; each refuses while the other holds it.
+            self.run = Some(RunController::new(
                 crate::state::solver_runner::SolverRunner::new(self.platform.solver_backend(wake)),
             ));
-            let sweep = SweepStore::new(runner.clone());
-            let mut run = RunController::with_shared(runner);
-            run.set_lock(sweep.lock());
-            self.run = Some(run);
-            self.sweep = Some(sweep);
+            self.sweep = Some(SweepStore::new());
         }
     }
 
@@ -265,12 +269,13 @@ impl StudioApp {
             self.refresh_library();
         }
         self.ensure_controller(ctx);
-        let outcome = self
-            .run
-            .as_mut()
-            .expect("created above")
-            .start(&mut self.store);
-        if outcome == StartOutcome::Started {
+        // A running sweep holds the solver, even between two of its variants.
+        if self.sweep_is_running() {
+            return;
+        }
+        if let Some(run) = self.run.as_mut()
+            && run.start(&mut self.store) == StartOutcome::Started
+        {
             ctx.request_repaint();
         }
     }
@@ -355,10 +360,10 @@ impl StudioApp {
 
     /// Cancel the in-flight run, or the running sweep (no-op when idle).
     pub fn cancel_run(&mut self) {
-        if let Some(sw) = self.sweep.as_mut()
+        if let (Some(sw), Some(run)) = (self.sweep.as_mut(), self.run.as_mut())
             && let Some(id) = sw.active_job_id().map(str::to_string)
         {
-            let _ = sw.cancel_job(&id);
+            let _ = sw.cancel_job(run.runner_mut(), &id);
             return;
         }
         if let Some(r) = self.run.as_mut() {
@@ -372,9 +377,15 @@ impl StudioApp {
 
     /// Test hook: the sweep store and the Sweep tab's state (created on the first
     /// frame).
-    pub fn sweep_parts_for_tests(&mut self) -> Option<(&mut Store, &mut SweepStore, &mut SweepUi)> {
+    pub fn sweep_parts_for_tests(&mut self) -> Option<SweepParts<'_>> {
         let sweep = self.sweep.as_mut()?;
-        Some((&mut self.store, sweep, &mut self.sweep_ui))
+        let runner = self.run.as_mut()?.runner_mut();
+        Some(SweepParts {
+            store: &mut self.store,
+            sweep,
+            runner,
+            ui: &mut self.sweep_ui,
+        })
     }
 
     fn run_is_busy(&self) -> bool {
@@ -1263,15 +1274,15 @@ impl eframe::App for StudioApp {
         // worker's wasm download competes with it.
         if !self.solver_prewarmed && self.frames >= 2 {
             self.solver_prewarmed = true;
-            if let Some(run) = self.run.as_ref() {
+            if let Some(run) = self.run.as_mut() {
                 run.prewarm();
             }
         }
         if let Some(run) = self.run.as_mut() {
             run.poll(&mut self.store);
         }
-        if let Some(sweep) = self.sweep.as_mut() {
-            sweep.poll();
+        if let (Some(sweep), Some(run)) = (self.sweep.as_mut(), self.run.as_mut()) {
+            sweep.poll(run.runner_mut());
         }
         if self.run_is_busy() || self.sweep_is_running() {
             // The backend wakes the UI on every event; this is the safety net.
@@ -1472,12 +1483,13 @@ impl eframe::App for StudioApp {
                     }
                     AppTab::Config => setup::show(ui, &mut self.store),
                     AppTab::Sweep => {
-                        if let Some(sw) = self.sweep.as_mut() {
+                        if let (Some(sw), Some(run)) = (self.sweep.as_mut(), self.run.as_mut()) {
                             let manual_busy = self.store.results().run_status == RunStatus::Running;
                             results_actions = sweep::show(
                                 ui,
                                 &mut self.store,
                                 sw,
+                                run.runner_mut(),
                                 &mut self.sweep_ui,
                                 manual_busy,
                             );

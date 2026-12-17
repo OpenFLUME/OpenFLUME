@@ -9,6 +9,7 @@ use super::chart;
 use super::{SweepUi, theme};
 use crate::state::convergence_diary::RunDiary;
 use crate::state::diary_presentation::{DiaryExportContext, diary_indicator_text};
+use crate::state::solver_runner::SolverRunner;
 use crate::state::store::Store;
 use crate::state::sweep::ui_policy::{
     CsvOptions, RowFormat, build_sweep_csv, build_sweep_json, format_sweep_value,
@@ -48,6 +49,7 @@ pub(super) fn show(
     ui: &mut Ui,
     store: &mut Store,
     sweep: &mut SweepStore,
+    runner: &mut SolverRunner,
     st: &mut SweepUi,
     start_blocked: bool,
     out: &mut Vec<ResultsAction>,
@@ -85,7 +87,7 @@ pub(super) fn show(
         ui.add_space(space::S03);
     }
     for a in actions {
-        apply(a, store, sweep, st, out);
+        apply(a, store, sweep, runner, st, out);
     }
 }
 
@@ -93,6 +95,7 @@ fn apply(
     action: JobAction,
     store: &mut Store,
     sweep: &mut SweepStore,
+    runner: &mut SolverRunner,
     st: &mut SweepUi,
     out: &mut Vec<ResultsAction>,
 ) {
@@ -100,13 +103,13 @@ fn apply(
         JobAction::Select(id) => st.selected_job = Some(id),
         JobAction::Start(id) => {
             st.notice = None;
-            match sweep.start_job(&id, store) {
+            match sweep.start_job(runner, &id, store) {
                 Ok(()) => st.selected_job = Some(id),
                 Err(reason) => st.notice = Some(reason),
             }
         }
         JobAction::Cancel(id) => {
-            if let Err(reason) = sweep.cancel_job(&id) {
+            if let Err(reason) = sweep.cancel_job(runner, &id) {
                 st.notice = Some(reason);
             }
         }
@@ -116,7 +119,7 @@ fn apply(
                 st.notice = Some(reason);
                 return;
             }
-            match sweep.start_job(&id, store) {
+            match sweep.start_job(runner, &id, store) {
                 Ok(()) => st.selected_job = Some(id),
                 Err(reason) => {
                     st.notice = Some(format!(

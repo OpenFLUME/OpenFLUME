@@ -49,7 +49,7 @@ fn seen(h: &Harness<'static, StudioApp>, text: &str) {
 }
 
 fn job_status(h: &mut Harness<'static, StudioApp>, i: usize) -> SolveJobStatus {
-    h.state_mut().sweep_parts_for_tests().unwrap().1.jobs()[i].status
+    h.state_mut().sweep_parts_for_tests().unwrap().sweep.jobs()[i].status
 }
 
 fn variant_config(
@@ -57,7 +57,7 @@ fn variant_config(
     job: usize,
     variant: usize,
 ) -> std::sync::Arc<openflume_core::schema::NetworkConfig> {
-    let (_, sweep, _) = h.state_mut().sweep_parts_for_tests().unwrap();
+    let sweep = h.state_mut().sweep_parts_for_tests().unwrap().sweep;
     openflume_app::state::sweep::runner::sweep_solve_units(&sweep.jobs()[job]).unwrap()[variant]
         .config
         .clone()
@@ -147,13 +147,18 @@ fn a_transient_option_free_sweep_on_a_real_example_completes_and_is_charted() {
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     h.run_steps(3);
     {
-        let (store, sweep, ui) = h
+        let openflume_app::ui::app::SweepParts {
+            store,
+            sweep,
+            runner,
+            ui,
+        } = h
             .state_mut()
             .sweep_parts_for_tests()
             .expect("created on frame 1");
         assert!(ui.choose_target_for_tests(store, "Settings · endTime"));
         ui.set_range_for_tests(0.5, 1.0, 2.0);
-        assert_eq!(ui.submit(store, sweep, true), None);
+        assert_eq!(ui.submit(store, sweep, runner, true), None);
     }
     h.run_steps(6);
     assert_eq!(job_status(&mut h, 0), SolveJobStatus::Completed);
@@ -169,10 +174,15 @@ fn a_blocked_definition_creates_no_job() {
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     h.run_steps(3);
     {
-        let (store, sweep, ui) = h.state_mut().sweep_parts_for_tests().unwrap();
+        let openflume_app::ui::app::SweepParts {
+            store,
+            sweep,
+            runner,
+            ui,
+        } = h.state_mut().sweep_parts_for_tests().unwrap();
         assert!(ui.choose_target_for_tests(store, "Settings · tolerance"));
         ui.set_range_for_tests(1e-8, 1e-6, 99.0);
-        let notice = ui.submit(store, sweep, true).expect("blocked");
+        let notice = ui.submit(store, sweep, runner, true).expect("blocked");
         assert!(notice.contains("count"), "{notice}");
         assert!(sweep.jobs().is_empty());
     }
@@ -322,7 +332,8 @@ fn an_option_sweep_shows_the_checklist_and_names_the_options_in_the_table() {
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     h.run_steps(3);
     let label = {
-        let (store, _, ui) = h.state_mut().sweep_parts_for_tests().unwrap();
+        let openflume_app::ui::app::SweepParts { store, ui, .. } =
+            h.state_mut().sweep_parts_for_tests().unwrap();
         let label = openflume_app::state::sweep::list_sweep_targets(store.config())
             .into_iter()
             .find(|d| !d.is_numeric())
@@ -338,7 +349,7 @@ fn an_option_sweep_shows_the_checklist_and_names_the_options_in_the_table() {
     h.get_by_label("Run Sweep").click();
     h.run_steps(4);
     let (id, status) = {
-        let (_, sweep, _) = h.state_mut().sweep_parts_for_tests().unwrap();
+        let sweep = h.state_mut().sweep_parts_for_tests().unwrap().sweep;
         (sweep.jobs()[0].id.clone(), sweep.jobs()[0].status)
     };
     assert!(

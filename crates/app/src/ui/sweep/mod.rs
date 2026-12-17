@@ -21,6 +21,7 @@ use super::results::widgets::banner;
 use super::theme;
 use crate::state::format::format_sig;
 use crate::state::selection::Selection;
+use crate::state::solver_runner::SolverRunner;
 use crate::state::store::Store;
 use crate::state::sweep::ui_policy::{
     DEFAULT_SWEEP_COUNT, SweepOptionValidity, check_sweep_options, default_option_selection,
@@ -166,8 +167,14 @@ impl SweepUi {
 
     /// Create the job for the current form (and start it), as the buttons do.
     /// Returns the notice, if the attempt was refused.
-    pub fn submit(&mut self, store: &Store, sweep: &mut SweepStore, run: bool) -> Option<String> {
-        self.handle_create(store, sweep, run);
+    pub fn submit(
+        &mut self,
+        store: &Store,
+        sweep: &mut SweepStore,
+        runner: &mut SolverRunner,
+        run: bool,
+    ) -> Option<String> {
+        self.handle_create(store, sweep, runner, run);
         self.notice.clone()
     }
 
@@ -240,7 +247,13 @@ impl SweepUi {
         }
     }
 
-    fn handle_create(&mut self, store: &Store, sweep: &mut SweepStore, run: bool) {
+    fn handle_create(
+        &mut self,
+        store: &Store,
+        sweep: &mut SweepStore,
+        runner: &mut SolverRunner,
+        run: bool,
+    ) {
         self.notice = None;
         let descriptor = self
             .cache
@@ -292,7 +305,7 @@ impl SweepUi {
             }
         };
         self.selected_job = Some(job.id.clone());
-        if run && let Err(reason) = sweep.start_job(&job.id, store) {
+        if run && let Err(reason) = sweep.start_job(runner, &job.id, store) {
             self.notice = Some(format!(
                 "{reason} — the job was created; start it from its card below."
             ));
@@ -337,10 +350,12 @@ fn notice_frame() -> egui::Frame {
         ))
 }
 
+/// The Sweep tab.  `runner` is the session's solver, lent for the frame.
 pub fn show(
     ui: &mut Ui,
     store: &mut Store,
     sweep: &mut SweepStore,
+    runner: &mut SolverRunner,
     st: &mut SweepUi,
     manual_busy: bool,
 ) -> Vec<ResultsAction> {
@@ -348,7 +363,7 @@ pub fn show(
     st.preselect(store);
     let mut out = Vec::new();
     theme::tab_page(ui, "sweep", None, |ui| {
-        definition_card(ui, store, sweep, st, manual_busy);
+        definition_card(ui, store, sweep, runner, st, manual_busy);
         let sweep_running = sweep.is_running();
         let start_blocked = sweep_running || manual_busy;
         if start_blocked {
@@ -365,7 +380,7 @@ pub fn show(
         if let Some(n) = st.notice.clone() {
             banner(ui, &n, theme::DANGER);
         }
-        jobs::show(ui, store, sweep, st, start_blocked, &mut out);
+        jobs::show(ui, store, sweep, runner, st, start_blocked, &mut out);
     });
     jobs::diary_window(ui.ctx(), sweep, st, &mut out);
     out
@@ -375,6 +390,7 @@ fn definition_card(
     ui: &mut Ui,
     store: &mut Store,
     sweep: &mut SweepStore,
+    runner: &mut SolverRunner,
     st: &mut SweepUi,
     manual_busy: bool,
 ) {
@@ -453,7 +469,7 @@ fn definition_card(
                     "Create the sweep and run all variants sequentially"
                 });
             if run.clicked() {
-                st.handle_create(store, sweep, true);
+                st.handle_create(store, sweep, runner, true);
             }
             if ui
                 .add_enabled_ui(can_submit, |ui| icon_text_button(ui, Icon::Check, "Create"))
@@ -465,7 +481,7 @@ fn definition_card(
                 })
                 .clicked()
             {
-                st.handle_create(store, sweep, false);
+                st.handle_create(store, sweep, runner, false);
             }
             if icon_text_button(ui, Icon::Add, "New sweep")
                 .on_hover_text("Reset the form to selection-based defaults")

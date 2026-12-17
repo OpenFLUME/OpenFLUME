@@ -47,15 +47,18 @@
 //! **Gates.**  [`start_job`](SweepStore::start_job) refuses while a manual run is
 //! active, while another sweep job is active, and unless the job is `pending`.
 //! The run preflight (trust, un-embedded components, validation) applies to the
-//! job's frozen base before any variant reaches the solver.  The lock cell
-//! ([`lock`](SweepStore::lock)) is what makes manual Run refuse in the other
-//! direction.
+//! job's frozen base before any variant reaches the solver.  In the other
+//! direction the shell refuses manual Run while
+//! [`is_running`](SweepStore::is_running).
+//!
+//! **The solver.**  The store does not own a solver: manual runs and sweeps
+//! share one, owned by the [`RunController`](crate::state::run_controller::RunController)
+//! and lent to every call that submits, polls or cancels
+//! (`runner: &mut SolverRunner`), so the two can never use it at once.
 //!
 //! **Staleness.**  [`is_stale`](SweepStore::is_stale) compares the job's frozen
 //! base hash with the current document config hash: informational only.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use openflume_core::js_compat::js_number_to_string;
@@ -112,12 +115,10 @@ struct ActiveRun {
 }
 
 pub struct SweepStore {
-    runner: Rc<RefCell<SolverRunner>>,
     jobs: Vec<SolveJob>,
     active: Option<ActiveRun>,
     active_variant_index: Option<usize>,
     active_progress: Option<ProgressPayload>,
-    lock: Rc<Cell<bool>>,
     now: Box<dyn Fn() -> i64>,
     prepare: PrepareFn,
     job_counter: u64,
@@ -196,24 +197,23 @@ fn duration_since(start: Option<i64>, end: i64) -> f64 {
     (end - start.unwrap_or(end)) as f64
 }
 
+impl Default for SweepStore {
+    fn default() -> Self {
+        SweepStore::new()
+    }
+}
+
 impl SweepStore {
-    pub fn new(runner: Rc<RefCell<SolverRunner>>) -> Self {
+    pub fn new() -> Self {
         SweepStore {
-            runner,
             jobs: Vec::new(),
             active: None,
             active_variant_index: None,
             active_progress: None,
-            lock: Rc::new(Cell::new(false)),
             now: Box::new(default_clock),
             prepare: Box::new(default_prepare),
             job_counter: 0,
         }
-    }
-
-    /// A store over its own synchronous runner (tests, headless UI).
-    pub fn inline() -> Self {
-        SweepStore::new(Rc::new(RefCell::new(SolverRunner::inline())))
     }
 
     /// Replace the clock (epoch ms) for deterministic tests.
@@ -229,12 +229,6 @@ impl SweepStore {
     ) -> Self {
         self.prepare = Box::new(prepare);
         self
-    }
-
-    /// Raised while a sweep owns the solver; hand it to the `RunController` so
-    /// manual Run refuses in the other direction too.
-    pub fn lock(&self) -> Rc<Cell<bool>> {
-        self.lock.clone()
     }
 
     pub fn jobs(&self) -> &[SolveJob] {
@@ -290,7 +284,6 @@ impl SweepStore {
         self.active = None;
         self.active_variant_index = None;
         self.active_progress = None;
-        self.lock.set(false);
     }
 
     /// Create a pending job from the CURRENT document config and a definition.
@@ -321,7 +314,12 @@ impl SweepStore {
     /// synchronous backend has already finished it); refusal is an `Err` with the
     /// reason.  A failed preflight is not a refusal: the job ends `failed` with
     /// the reasons and no solver is spent.
-    pub fn start_job(&mut self, id: &str, store: &Store) -> Result<(), String> {
+    pub fn start_job(
+        &mut self,
+        runner: &mut SolverRunner,
+        id: &str,
+        store: &Store,
+    ) -> Result<(), String> {
         let Some(job) = self.get_job(id) else {
             return Err(format!("Unknown sweep job {id}"));
         };
@@ -340,7 +338,7 @@ impl SweepStore {
         if self.active.is_some() {
             return Err("Another sweep job is already running".into());
         }
-        if store.results().is_running() || self.runner.borrow().is_busy() {
+        if store.results().is_running() || runner.is_busy() {
             return Err("A manual run/preparation is active".into());
         }
         let base = job.base_config.clone();
@@ -353,7 +351,6 @@ impl SweepStore {
             j.duration_ms = None;
             j.error = None;
         });
-        self.lock.set(true);
         self.active_variant_index = None;
         self.active_progress = None;
         self.active = Some(ActiveRun {
@@ -392,9 +389,9 @@ impl SweepStore {
         if let Some(a) = self.active.as_mut() {
             a.queue = SolveQueue::new(pending);
         }
-        self.advance();
+        self.advance(runner);
         // A synchronous backend has already finished.
-        self.poll();
+        self.poll(runner);
         Ok(())
     }
 
@@ -436,7 +433,7 @@ impl SweepStore {
 
     /// Start the next pending variant, or finalise the job when none is left.
     /// Returns whether anything happened.
-    pub fn advance(&mut self) -> bool {
+    pub fn advance(&mut self, runner: &mut SolverRunner) -> bool {
         let Some(active) = self.active.as_mut() else {
             return false;
         };
@@ -448,10 +445,7 @@ impl SweepStore {
             self.finalize_finished(&job_id);
             return true;
         }
-        let start = {
-            let mut runner = self.runner.borrow_mut();
-            active.queue.start_next(&mut runner)
-        };
+        let start = active.queue.start_next(runner);
         match start {
             QueueStart::Idle => false,
             QueueStart::Started(unit) => {
@@ -559,12 +553,12 @@ impl SweepStore {
     /// Fold the solver events that arrived into the active job.  Returns whether
     /// anything changed.  (`poll` is this plus starting the next variant; tests
     /// use the split to observe the instant between two variants.)
-    pub fn drain_events(&mut self) -> bool {
+    pub fn drain_events(&mut self, runner: &mut SolverRunner) -> bool {
         let Some(active) = self.active.as_mut() else {
             return false;
         };
         let job_id = active.job_id.clone();
-        let events = self.runner.borrow_mut().poll();
+        let events = runner.poll();
         let outcomes: Vec<QueueOutcome> = events
             .into_iter()
             .filter_map(|ev| active.queue.on_event(ev))
@@ -579,11 +573,11 @@ impl SweepStore {
     /// Advance the sweep: fold solver events, start the next variant, finalise
     /// the job.  Call every frame; a synchronous backend runs the whole sweep
     /// inside one call.  Returns whether anything changed.
-    pub fn poll(&mut self) -> bool {
+    pub fn poll(&mut self, runner: &mut SolverRunner) -> bool {
         let mut changed = false;
         loop {
-            let events = self.drain_events();
-            let advanced = self.advance();
+            let events = self.drain_events(runner);
+            let advanced = self.advance(runner);
             changed |= events | advanced;
             if !events && !advanced {
                 return changed;
@@ -593,7 +587,7 @@ impl SweepStore {
 
     /// Cancel a running job, synchronously.  `Err` for anything that is not
     /// running.
-    pub fn cancel_job(&mut self, id: &str) -> Result<(), String> {
+    pub fn cancel_job(&mut self, runner: &mut SolverRunner, id: &str) -> Result<(), String> {
         let running = self
             .get_job(id)
             .is_some_and(|j| j.status == SolveJobStatus::Running);
@@ -625,7 +619,7 @@ impl SweepStore {
             finalize_cancelled(j, finished, running_index.zip(cancelled_diary));
         });
         self.clear_active();
-        self.runner.borrow_mut().abandon();
+        runner.abandon();
         Ok(())
     }
 
