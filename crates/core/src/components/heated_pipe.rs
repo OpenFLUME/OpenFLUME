@@ -48,8 +48,8 @@ pub fn miropolskii_pipe_h_stub(
 /// crude UA·ΔT two-phase fallback with the Miropolskii film-boiling
 /// correlation.
 ///
-/// Composition replaces the TypeScript `extends Pipe`; `as_pipe` exposes the
-/// inner pipe wherever the solver tests `instanceof Pipe`.
+/// A `HeatedPipe` wraps a [`Pipe`]; `as_pipe` exposes the inner pipe wherever
+/// the solver special-cases pipes.
 #[derive(Debug, Clone)]
 pub struct HeatedPipe {
     pub pipe: Pipe,

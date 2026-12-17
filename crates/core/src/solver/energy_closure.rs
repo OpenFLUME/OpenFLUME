@@ -183,9 +183,8 @@ impl ClosureReader<'_> {
             }
             RowPath::Coupled | RowPath::Segregated => {
                 let h_up = self.enthalpy(up, path)?;
-                // The kernel evaluates the upstream state with the
-                // upstream node's fluid; the segregated update
-                // (like the TS) with THIS node's.
+                // The kernel evaluates the upstream state with the upstream
+                // node's fluid; the segregated update with THIS node's.
                 let fluid = if path == RowPath::Coupled {
                     &ctx.node_fluid[up]
                 } else {

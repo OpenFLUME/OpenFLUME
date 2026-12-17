@@ -1,4 +1,4 @@
-//! Crash-proof real-fluid property access (`solver/safeProps.ts`).
+//! Crash-proof real-fluid property access.
 //!
 //! The EOS can fail on states near the saturation dome or outside its valid
 //! range, and a single unhandled failure would kill the whole solve.  These
@@ -25,15 +25,11 @@
 //!    survives instead of dying; counted, and the step solver refuses to
 //!    certify any attempt during which it fired.
 //!
-//! Deviation from the TypeScript (documented, intentional): coolprop-wasm's
-//! `PropsSI` never throws, it returns `Infinity`, so the TypeScript `propsSI`
-//! rung "succeeded" with an all-`Infinity` state whenever the direct calls
-//! failed too (non-finite input, a flash the EOS rejects), and the dome and
-//! last-resort rungs below it were unreachable except through a WASM abort.
-//! That contradicts the cascade's stated purpose (a FINITE state so the solve
-//! survives).  Here the rung accepts a result only when `T` and `ρ` are
-//! finite, and non-finite `μ`/`k`/`cp` take the "fluid lacks the model"
-//! defaults (`0` / `None` / `None`) the TypeScript `catch` blocks intended.
+//! The `propsSI` rung accepts a result only when `T` and `ρ` are finite, so the
+//! cascade delivers what it is for: a FINITE state so the solve survives.
+//! Non-finite `μ`/`k`/`cp` take the "fluid lacks the model" defaults (`0` /
+//! `None` / `None`).  This deliberately differs from the TypeScript reference,
+//! whose `propsSI` rung accepted an all-`Infinity` state.
 
 use crate::diagnostics::{StatePhFallbackTier, record_state_ph_fallback};
 use crate::fluids::real_fluid::{js_to_exponential, js_to_fixed};

@@ -21,10 +21,9 @@
 //! caller can report them ([`resolve_variant`] returns them) but the model
 //! must still open.
 //!
-//! The one failure the TypeScript version could not have: a patch whose
-//! fields, applied, no longer form a valid `NetworkConfig` (a typed schema
-//! cannot hold `temperature: "hot"`).  That is reported as a
-//! [`VariantError`] carrying the decode path.
+//! The one hard failure is a patch whose fields, applied, do not form a valid
+//! `NetworkConfig` (a typed schema cannot hold `temperature: "hot"`).  That is
+//! reported as a [`VariantError`] carrying the decode path.
 
 use indexmap::IndexMap;
 use serde_json::{Map, Value};

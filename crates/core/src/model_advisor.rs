@@ -1,7 +1,6 @@
 //! Deterministic, explainable model assistance.
 //!
-//! Port of `modelAdvisor.ts`. Two pure functions over a [`NetworkConfig`], with
-//! NO solver involvement:
+//! Two pure functions over a [`NetworkConfig`], with NO solver involvement:
 //!
 //! * [`suggest_solver_settings`] inspects the model (fluids, components,
 //!   schedules, chemistry) and proposes solver settings with a human-readable
@@ -12,10 +11,10 @@
 //!   `validate_network`: validation says "this is illegal", readiness says "you
 //!   probably have not finished setting this up yet".
 //!
-//! * [`transport_model_warnings`] (Rust-side addition) flags real fluids that
-//!   the solver will run with a zero transport fallback; it feeds a readiness
-//!   check and the CLI's `warning:` lines.  `validate::incomp::
-//!   incomp_coolant_warnings` does the same for `incompCoolant` fit limits.
+//! * [`transport_model_warnings`] flags real fluids that the solver will run
+//!   with a zero transport fallback; it feeds a readiness check and the CLI's
+//!   `warning:` lines.  `validate::incomp::incomp_coolant_warnings` does the
+//!   same for `incompCoolant` fit limits.
 //!
 //! Both are heuristics: they must never claim physics the solver does not have
 //! (no shock capture, no acoustics) and must stay cheap enough to run on every
@@ -120,8 +119,8 @@ fn has_rows(rows: &Option<Vec<Pair>>) -> bool {
     rows.as_ref().is_some_and(|r| !r.is_empty())
 }
 
-/// The `positionSchedule` / `massFlowSchedule` of a component, when present
-/// (the TypeScript tested `Array.isArray`, so an empty array counts).
+/// The `positionSchedule` / `massFlowSchedule` of a component, when present (an
+/// empty array counts).
 fn component_schedule(c: &BranchComponent) -> Option<&Vec<Pair>> {
     match c {
         BranchComponent::Valve {
@@ -608,9 +607,8 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
         ));
     }
 
-    // 4b. (Rust-side addition) Transport models.  Pushed ONLY when there is
-    // something to report, so the checklist of every other model is
-    // unchanged from the TypeScript advisor.
+    // 4b. Transport models.  Pushed ONLY when there is something to report, so
+    // the checklist of every other model matches the TypeScript goldens.
     let transport = transport_model_warnings(config);
     if !transport.is_empty() {
         let mut targets: Vec<ReadinessTarget> = Vec::new();
@@ -634,9 +632,9 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
         ));
     }
 
-    // 4c. (Rust-side addition) incompCoolant fit limits: states near the
-    // freezing point and library fluids without a viscosity fit.  Pushed
-    // only when there is something to report, like 4b.
+    // 4c. incompCoolant fit limits: states near the freezing point and library
+    // fluids without a viscosity fit.  Pushed only when there is something to
+    // report, like 4b.
     let coolant = crate::validate::incomp::incomp_coolant_warnings(config);
     if !coolant.is_empty() {
         let mut targets: Vec<ReadinessTarget> = Vec::new();
@@ -733,13 +731,12 @@ pub struct TransportWarning {
 /// Real fluids in use that lack a confirmed viscosity or thermal-conductivity
 /// model in the shipped HEOS build.
 ///
-/// The solver keeps the TypeScript fallback for such fluids (`safeViscosity`
-/// returns μ = 0, the inviscid limit; a missing k reads as 0 in the convection
-/// correlations), so results stay identical to the TypeScript, but the
-/// fallback is not physics and was silent.  `validate_network` already
-/// REJECTS a fluid without viscosity unless it is on the curated list or
-/// declares `params.transport = "external"`; this reports the cases it lets
-/// through:
+/// The solver falls back for such fluids (`safeViscosity` returns μ = 0, the
+/// inviscid limit; a missing k reads as 0 in the convection correlations), so
+/// results match the TypeScript goldens, but the fallback is not physics and is
+/// otherwise silent.  `validate_network` already REJECTS a fluid without
+/// viscosity unless it is on the curated list or declares `params.transport =
+/// "external"`; this reports the cases it lets through:
 ///
 /// * a curated fluid without viscosity (NitrousOxide in the current build),
 ///   whenever a fluid node uses it;

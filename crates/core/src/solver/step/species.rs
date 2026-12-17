@@ -103,9 +103,9 @@ thread_local! {
     static FORCE_CHEMISTRY_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Test hook (the TS suite mocks `integrateBDF1`): make every reaction
-/// sub-step integration on this thread fail, as a stiff integrator exceeding
-/// its step budget would.  Not part of the public API.
+/// Test hook: make every reaction sub-step integration on this thread fail, as
+/// a stiff integrator exceeding its step budget would.  Not part of the public
+/// API.
 #[doc(hidden)]
 pub fn set_force_chemistry_failure(on: bool) {
     FORCE_CHEMISTRY_FAILURE.with(|c| c.set(on));

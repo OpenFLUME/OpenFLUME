@@ -1,7 +1,5 @@
 //! STATIC model formula bindings.
 //!
-//! Port of `paramBindings.ts`.
-//!
 //! Scalar Property Panel inputs (the allowlist of `formula_fields`, typed as
 //! `schema::Param`) may hold a formula object instead of a literal SI number:
 //!
@@ -56,14 +54,13 @@
 //! state (P/T/rho/mdot/…), and logic-mutated registers. Referencing them
 //! fails with the expression engine's "Unknown identifier" error.
 //!
-//! # Port notes
+//! # Implementation notes
 //!
-//! * Identity fast path: TypeScript returns the SAME config reference when no
-//!   formulas are present. Rust returns an owned [`ResolvedNetworkConfig`]
-//!   either way (a clone); callers that only need to know whether anything was
+//! * The result is an owned [`ResolvedNetworkConfig`] whether or not formulas
+//!   are present (a clone); callers that only need to know whether anything was
 //!   resolved can check `resolved.is_empty()`.
-//! * The TypeScript deep-freezes the resolved clone. A `ResolvedNetworkConfig`
-//!   is immutable by construction (it only derefs to `&NetworkConfig`).
+//! * A `ResolvedNetworkConfig` is immutable by construction (it only derefs to
+//!   `&NetworkConfig`).
 //! * Malformed formula objects (`{ expr: 42 }`) cannot exist in a typed
 //!   `Param`; the decoder rejects them. The "expected a number or
 //!   `{ expr: string }`" error survives for a non-finite literal.
@@ -447,7 +444,7 @@ struct ModelIndex {
 
 impl ModelIndex {
     fn new(config: Arc<NetworkConfig>) -> Self {
-        // Later duplicates win, like the TS `new Map(entries)`.
+        // Later duplicates win, like a JS `new Map(entries)`.
         let ids = |ids: Vec<&str>| -> HashMap<String, usize> {
             ids.into_iter()
                 .enumerate()

@@ -13,16 +13,15 @@ use crate::usercode::sandbox::{UserComponentDefinition, UserHeatArgs, UserPressu
 /// in `UserCodeError` naming the source and phase.  Scalar-only: no dual
 /// support (the solver falls back to the FD Jacobian).
 ///
-/// PURE CALLBACK CONTRACT: `pressure_drop` / `heat` MUST be pure,
-/// deterministic functions of their args — same args in, same number out.  The
-/// solver invokes these callbacks at interior operating points of its own
-/// choosing (Newton iterates, FD Jacobian perturbations, zero-flow
-/// linearization), so an impure callback would silently break convergence and
-/// reproducibility.  In the Rhai sandbox this holds by construction: script
-/// functions cannot see globals, there is no clock or random source, and
-/// every call gets a fresh args map.  The factory still compiles a fresh
-/// definition per branch (isolation is free and keeps the TypeScript
-/// semantics).
+/// PURE CALLBACK CONTRACT: `pressure_drop` / `heat` MUST be pure, deterministic
+/// functions of their args — same args in, same number out.  The solver invokes
+/// these callbacks at interior operating points of its own choosing (Newton
+/// iterates, FD Jacobian perturbations, zero-flow linearization), so an impure
+/// callback would silently break convergence and reproducibility.  In the Rhai
+/// sandbox this holds by construction: script functions cannot see globals,
+/// there is no clock or random source, and every call gets a fresh args map.
+/// The factory still compiles a fresh definition per branch (isolation is free
+/// and keeps each branch's state separate).
 #[derive(Debug, Clone)]
 pub struct UserDefinedComponent {
     pub definition: UserComponentDefinition,

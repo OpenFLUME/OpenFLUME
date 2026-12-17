@@ -1,5 +1,5 @@
-//! Convection-conductor coupling (`solver/conductorH.ts`): the effective h map
-//! and the step-boundary commits of the correlation/front shared states.
+//! Convection-conductor coupling: the effective h map and the step-boundary
+//! commits of the correlation/front shared states.
 //!
 //! The convection coefficient h of each conductor can come from a fixed value
 //! or from a correlation evaluated at the current fluid/wall state.
@@ -24,9 +24,8 @@ use crate::fluid_front::{
     FluidFrontAdvectionInput, FluidFrontBranch, advect_fluid_front_upwind_be,
 };
 
-/// Effective convection h per conductor (indexed like `ctx.conductors`;
-/// `None` for non-convection conductors — the TS map only holds convection
-/// entries).
+/// Effective convection h per conductor (indexed like `ctx.conductors`; `None`
+/// for non-convection conductors).
 pub type HMap = Vec<Option<f64>>;
 
 /// `hMap.get(id) ?? type.h ?? FALLBACK_H_FLOOR` for conductor `k`.

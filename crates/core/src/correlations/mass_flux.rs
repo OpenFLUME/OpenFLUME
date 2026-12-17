@@ -1,5 +1,5 @@
 //! `massFluxAtNode` / `conductorFluid` — tiny helpers shared by every model
-//! path (port of `correlations/massFlux.ts`).
+//! path.
 
 use super::types::{CorrelationBranch, CorrelationCtx};
 use crate::fluids::FluidModel;
@@ -15,8 +15,7 @@ use crate::fluids::FluidModel;
 /// shared by unequal branches.  Attach the conductor to a dedicated
 /// series node when a specific pipe's G is intended.
 ///
-/// A `mdots` shorter than `branches` reads the missing entries as NaN (the
-/// TypeScript `Math.abs(undefined)`).
+/// A `mdots` shorter than `branches` reads the missing entries as NaN.
 pub fn mass_flux_at_node(node_id: &str, branches: &[CorrelationBranch], mdots: &[f64]) -> f64 {
     let mut sum_abs_mdot = 0.0;
     for (j, b) in branches.iter().enumerate() {

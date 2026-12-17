@@ -1,8 +1,8 @@
 //! The persisted model schema (`NetworkConfig` and friends) and result types.
 //!
-//! Port of `src/core/schema.ts`.  JSON field names are camelCase and identical
-//! to the TypeScript schema, so existing `.fn` files and JSON configs load
-//! unchanged.  Unknown fields are rejected; see [`crate::config`].
+//! JSON field names are camelCase and identical to those of OpenFLUME 0.4, so
+//! its `.fn` files and JSON configs load unchanged.  Unknown fields are
+//! rejected; see [`crate::config`].
 
 pub mod branches;
 pub mod fluids;

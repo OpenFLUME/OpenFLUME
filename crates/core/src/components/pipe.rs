@@ -98,12 +98,12 @@ impl Pipe {
     /// partials w.r.t. the seeded unknown); constants reproduce the legacy
     /// mdot-only derivative.
     ///
-    /// The TypeScript scalar `pressureDrop` and dual `pressureDropDual`
-    /// associate the Re, friction and elevation products differently; each
-    /// order is kept on its own path (`S::HAS_DERIVATIVE`) so the residual and
-    /// the Jacobian both reproduce TypeScript bit for bit.  With the scalar
-    /// order on both paths, two entries of the first Jacobian of
-    /// `lox-rp-1-thruster-transient-startup` differed from TypeScript by 1 ulp.
+    /// The scalar and dual paths associate the Re, friction and elevation
+    /// products differently; each order is kept on its own path
+    /// (`S::HAS_DERIVATIVE`) so the residual and the Jacobian both match the
+    /// TypeScript goldens bit for bit.  With the scalar order on both paths,
+    /// two entries of the first Jacobian of
+    /// `lox-rp-1-thruster-transient-startup` differ from the goldens by 1 ulp.
     pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S, mu: S) -> S {
         let a = self.friction_area();
         let d = self.friction_diameter();

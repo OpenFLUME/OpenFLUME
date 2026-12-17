@@ -1,10 +1,10 @@
 //! Traversal of every formula-bindable site of a `NetworkConfig`.
 //!
-//! The set of sites mirrors the TypeScript allowlist (`formulaFields.ts`):
-//! node and solid fields, physical-position axes, gas-cushion fields,
-//! component fields per type, conductor fields, the conduction `k` formula
-//! and the convection-correlation fields.  Paths use the readable form of
-//! `paramBindings.ts` (`node 'a'.pressure`, `branch 'p1'.diameter`, …).
+//! The set of sites is the `formula_fields` allowlist: node and solid fields,
+//! physical-position axes, gas-cushion fields, component fields per type,
+//! conductor fields, the conduction `k` formula and the convection-correlation
+//! fields.  Paths use the readable form (`node 'a'.pressure`, `branch
+//! 'p1'.diameter`, …).
 
 use super::NetworkConfig;
 use super::branches::BranchComponent;

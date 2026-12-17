@@ -1,7 +1,7 @@
 //! Darr–Hartwig 2020 cryogenic flow-boiling correlation set (LH2) — opt-in
 //! convection-correlation model for chilldown simulation.
 //!
-//! Full design notes (transcribed from the TypeScript module header):
+//! Design notes:
 //!
 //! ```text
 //! PRIMARY SOURCE: Darr & Hartwig, "Two-Phase Convection Heat Transfer
@@ -459,10 +459,10 @@ pub fn darr_hartwig_film_boiling_flux(ctx: &DhFilmCtx<'_>, tw: f64) -> f64 {
 
 /// The C1-blended DB→NB→TB→FB flux map q″(T_w) with anchors cached lazily.
 ///
-/// `evaluateDarrHartwig` (anchored at T_wet,eff) and `evaluateTtWf`
-/// (anchored at the raw T_wet) share the identical term-for-term,
-/// operation-order-for-operation construction of this map in the TypeScript
-/// source; here it lives in one place so the two cannot drift apart.
+/// `evaluateDarrHartwig` (anchored at T_wet,eff) and `evaluateTtWf` (anchored
+/// at the raw T_wet) share the identical term-for-term,
+/// operation-order-for-operation construction of this map; it lives in one
+/// place so the two cannot drift apart.
 pub(crate) struct DhRegimeMap<'a> {
     pub(crate) fb_ctx: DhFilmCtx<'a>,
     pub(crate) g: f64,
@@ -589,7 +589,7 @@ pub enum DhClampKind {
 }
 
 impl DhClampKind {
-    /// The TypeScript `DHClampKind` string.
+    /// The persisted `DHClampKind` string.
     pub fn as_str(self) -> &'static str {
         match self {
             DhClampKind::Relin => "relin",
@@ -614,7 +614,7 @@ impl From<DhClampKind> for crate::diagnostics::DarrHartwigValidityClamp {
     }
 }
 
-/// Insertion-ordered set semantics of the TypeScript `Set<DHClampKind>`.
+/// Insertion-ordered set semantics (a JS `Set<DHClampKind>`).
 pub(crate) fn add_clamp(clamps: &mut Vec<DhClampKind>, kind: DhClampKind) {
     if !clamps.contains(&kind) {
         clamps.push(kind);
@@ -631,7 +631,7 @@ pub enum DhRegime {
 }
 
 impl DhRegime {
-    /// The TypeScript `DHRegime` string.
+    /// The persisted `DHRegime` string.
     pub fn as_str(self) -> &'static str {
         match self {
             DhRegime::Db => "DB",

@@ -10,9 +10,9 @@
 //! bracketing + bisection (the Picard iteration on it is unstable in the
 //! dome).  Either way the result is applied with under-relaxation `h_relax`.
 //!
-//! The transient branch is kept from the TypeScript solver but is not reached
-//! by the current mode selection: a transient solve with any real-fluid node
-//! always uses the extended system, which carries h in the Newton unknowns.
+//! The transient branch is not reached by the mode selection: a transient solve
+//! with any real-fluid node always uses the extended system, which carries h in
+//! the Newton unknowns.
 
 use crate::fluids::FluidModel;
 use crate::js_compat::{js_max, js_min};
@@ -181,7 +181,8 @@ fn add_branch_heat(
                 let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
                 let p_up = state.node_p[up];
                 let h_up = state.h_or_nan(up);
-                // (The TS evaluates the upstream state with THIS node's fluid.)
+                // The upstream state is evaluated with THIS node's fluid, as
+                // the TypeScript goldens expect.
                 let ph_up = safe_state_ph(fluid, p_up, h_up)?;
                 h_sum += b.component.branch_heat(
                     mdot,

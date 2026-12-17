@@ -1,10 +1,9 @@
 //! Branch (fluid-pipe) component models.
 //!
-//! Each component implements [`BranchComponent`]: a pressure drop
-//! `ΔP(ṁ, ρ, μ, …)` evaluated for plain numbers and — where the TypeScript has
-//! a `pressureDropDual` — for forward-mode [`Dual`]s, plus
-//! optional heat exchange, stateful time integration and geometry accessors.
-//! One module per component:
+//! Each component implements [`BranchComponent`]: a pressure drop `ΔP(ṁ, ρ, μ,
+//! …)` evaluated for plain numbers and, where the component supports it, for
+//! forward-mode [`Dual`]s, plus optional heat exchange, stateful time
+//! integration and geometry accessors. One module per component:
 //!
 //! | module                 | component                                                    |
 //! | ---------------------- | ------------------------------------------------------------ |
@@ -33,15 +32,14 @@
 //!
 //! # One generic pressure drop per component
 //!
-//! The TypeScript carries a scalar and a dual copy of every residual.  Here
-//! each component writes its `ΔP` once, generic over
+//! Each component writes its `ΔP` once, generic over
 //! [`Scalar`](crate::scalar::Scalar), and the two trait methods instantiate it
 //! for `f64` and `Dual`.  The generic code follows the operation order of the
-//! TypeScript *scalar* path, so the `f64` instantiation reproduces it to the
-//! bit; where the TS dual path associated products differently the Dual
-//! values agree to a few ulp (the derivative is exact in both).  Components
-//! with no TS dual path (pump, dpTable, regulator, reliefValve,
-//! cavitatingVenturi, flowSource, user components) return
+//! scalar path of the TypeScript reference solver, so the `f64` instantiation
+//! matches the goldens bit for bit; where the reference dual path associates
+//! products differently the Dual values agree to a few ulp (the derivative is
+//! exact in both).  Components with no dual path (pump, dpTable, regulator,
+//! reliefValve, cavitatingVenturi, flowSource, user components) return
 //! `supports_dual() == false` and the solver falls back to its
 //! finite-difference Jacobian column.
 //!
@@ -55,7 +53,7 @@
 //! [`BranchComponent::advance_state`], once per accepted transient step.
 
 // `!(x > 0.0)` is deliberate throughout: unlike `x <= 0.0` it is also true for
-// NaN, which is how the TypeScript guards reject failed property evaluations.
+// NaN, which is how the guards reject failed property evaluations.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use std::any::Any;
@@ -136,8 +134,7 @@ pub enum ComponentError {
 
 pub type ComponentResult<T> = Result<T, ComponentError>;
 
-/// The optional/contextual arguments of `pressureDrop` beyond `(ṁ, ρ, μ)`
-/// (`t, T, fluid, pFrom, pTo` in TypeScript).
+/// The optional/contextual arguments of `pressureDrop` beyond `(ṁ, ρ, μ)`.
 #[derive(Clone, Copy, Default)]
 pub struct DropContext<'a> {
     /// Solver time \[s\]; `None` for steady solves.
@@ -200,13 +197,11 @@ pub trait BranchComponent: Send + Sync + fmt::Debug {
     /// The persisted component `type` string (`"pipe"`, …, `"userComponent"`).
     fn type_name(&self) -> &'static str;
 
-    /// Concrete-type access for the solver sites that special-case a
-    /// component (`b.component instanceof Orifice` in TypeScript).
+    /// Concrete-type access for the solver sites that special-case a component.
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 
-    /// The underlying [`Pipe`] for `Pipe` and its subclass `HeatedPipe`
-    /// (`instanceof Pipe` is true for both in TypeScript).
+    /// The underlying [`Pipe`] for `Pipe` and `HeatedPipe`.
     fn as_pipe(&self) -> Option<&Pipe> {
         None
     }

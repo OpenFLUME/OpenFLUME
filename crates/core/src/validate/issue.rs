@@ -2,12 +2,12 @@
 //!
 //! The validators build [`ValidationIssue`]s; `validate_network` and the other
 //! string entry points render them with `Display`, so the user-facing wording
-//! (pinned by the TypeScript golden corpus and the unit tests) lives in one
+//! (pinned by the TypeScript goldens and the unit tests) lives in one
 //! `#[error("...")]` per variant.  Front ends that need to know *what* a
-//! message is about (the `.fn` text parser attributes a message to the line
-//! of the entity or the singleton field it concerns) ask the issue
-//! ([`ValidationIssue::subject`], [`ValidationIssue::field`]) instead of
-//! taking the sentence apart again.
+//! message is about (the `.fn` text parser attributes a message to the line of
+//! the entity or the singleton field it concerns) ask the issue
+//! ([`ValidationIssue::subject`], [`ValidationIssue::field`]) instead of taking
+//! the sentence apart again.
 //!
 //! Typed variants exist for the branch, conductor and controller checks and
 //! for the reference and id checks.  The remaining modules (junctions,

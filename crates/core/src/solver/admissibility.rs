@@ -1,5 +1,5 @@
-//! Transonic second-law admissibility audit (`solver/admissibility.ts`,
-//! settings.transonicAdmissibility).
+//! Transonic second-law admissibility audit
+//! (`settings.transonicAdmissibility`).
 //!
 //! Applies to CENTRAL-scheme solves only.  The central momentum-flux
 //! discretization is an exact integral balance, so besides the physical root

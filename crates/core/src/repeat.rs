@@ -2,7 +2,7 @@
 //! member fluid/solid nodes plus the edges fully inside it) into a chain of
 //! per-instance copies.
 //!
-//! Port of `repeat.ts`. One primitive powers three commands:
+//! One primitive powers three commands:
 //!
 //! * **Duplicate** — `seam_branch: None`. Free-floating copies; every crossing
 //!   edge stays attached to the template only (mirrors the store's
@@ -50,16 +50,13 @@
 //! default "instance" strategy (trailing-integer bump) and the "firstFree"
 //! strategy, which replicates the editor's `createId` exactly.
 //!
-//! # Port notes
+//! # Implementation notes
 //!
-//! * The TypeScript retargets fields by name on dynamic objects. Here the
-//!   bindable-field walk runs over the entity's persisted JSON form (the
-//!   camelCase names of `formula_fields`), then decodes it back — the same
-//!   allowlist-driven logic, with no second per-component field table to keep
-//!   in sync.
-//! * `count` / `segments` are signed integers; the TypeScript also rejects a
-//!   non-integer, which the typed argument cannot express (the UI's
-//!   `parseSplitCount` owns that).
+//! * The bindable-field walk runs over the entity's persisted JSON form (the
+//!   camelCase names of `formula_fields`), then decodes it back, so there is no
+//!   second per-component field table to keep in sync.
+//! * `count` / `segments` are signed integers; rejecting a non-integer count is
+//!   the UI's job (`parseSplitCount`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -342,11 +339,10 @@ fn is_word_char(c: char) -> bool {
 /// `new RegExp("(^|[^A-Za-z0-9_])" + escape(id) + "(?![A-Za-z0-9_])", "g")`
 /// and the replacer `(m, left) => left + mapped`.
 ///
-/// The boundary is matched WITHOUT a lookbehind (the TypeScript avoided
-/// `(?<!…)` for Safari < 16.4): the left boundary is either the start of the
-/// string or one consumed non-word character, which is re-emitted. Matches are
-/// non-overlapping and scanned left to right, so the consumed boundary
-/// character can never be part of the previous match.
+/// The boundary is matched WITHOUT a lookbehind: the left boundary is either
+/// the start of the string or one consumed non-word character, which is
+/// re-emitted. Matches are non-overlapping and scanned left to right, so the
+/// consumed boundary character can never be part of the previous match.
 fn replace_bounded(text: &[char], id: &[char], mapped: &str) -> Vec<char> {
     let n = text.len();
     let m = id.len();

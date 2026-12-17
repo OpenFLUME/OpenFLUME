@@ -1,15 +1,13 @@
 //! Static formula fields shared by decoding, resolution, and UI discovery.
 //!
-//! Port of `formulaFields.ts`. These lists are the TypeScript decoder's
-//! allowlist of formula-bindable (`{ expr }`) scalar fields. The typed schema
-//! expresses the same set as `schema::Param` fields and
+//! These lists are the allowlist of formula-bindable (`{ expr }`) scalar fields. The
+//! typed schema expresses the same set as `schema::Param` fields and
 //! [`NetworkConfig::visit_params_mut`](crate::schema::NetworkConfig::visit_params_mut)
-//! walks them; the tests in `config` check the two agree. The per-component
-//! and per-conductor lists live on
-//! [`ComponentKind::bindable_fields`] and [`ConductorKind::bindable_fields`]
-//! (exhaustive `match`es); they remain the shared source for the dynamic
-//! (JSON-level) decoder, the `branch('id')` accessor of `param_bindings`, and
-//! UI field discovery.
+//! walks them; the tests in `config` check the two agree. The per-component and
+//! per-conductor lists live on [`ComponentKind::bindable_fields`] and
+//! [`ConductorKind::bindable_fields`] (exhaustive `match`es); they remain the shared
+//! source for the dynamic (JSON-level) decoder, the `branch('id')` accessor of
+//! `param_bindings`, and UI field discovery.
 
 use crate::schema::{Axis, ComponentKind, ConductorKind};
 

@@ -2,12 +2,11 @@
 //! enum.
 //!
 //! The match is exhaustive over [`schema::BranchComponent`], so a new schema
-//! variant without a constructor is a compile error (the TypeScript needed a
-//! mapped `ComponentRegistry` type for the same guarantee), and there is no
-//! runtime "unknown type" path that could silently substitute a resistance.
-//! This is the place a new component is plugged in.  It is also the seam for
-//! the other per-type concerns that still live in parallel chains
-//! (`validate::branches`, `param_bindings`).
+//! variant without a constructor is a compile error, and there is no runtime
+//! "unknown type" path that could silently substitute a resistance. This is the
+//! place a new component is plugged in.  It is also the seam for the other
+//! per-type concerns that still live in parallel chains (`validate::branches`,
+//! `param_bindings`).
 
 use super::capillary_channel::CapillaryChannelOptions;
 use super::heated_pipe::MiropolskiiPipeH;

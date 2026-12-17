@@ -1,5 +1,5 @@
-//! Thin `SolverResult` adapters over [`super::safe_props`] (`solver/safeProps.ts`)
-//! for the step solver and kernel.
+//! Thin `SolverResult` adapters over [`super::safe_props`] for the step solver
+//! and kernel.
 
 use super::safe_props;
 use super::types::{SolverError, SolverResult};
@@ -15,10 +15,10 @@ thread_local! {
     static FABRICATE_NEXT_LAST_RESORT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Test hook (the TS suite mocks `safeStatePH`): the next [`safe_state_ph`]
-/// call on this thread records a last-resort fallback and returns a
-/// fabricated, physically wrong finite state, as the final tier would.  The
-/// flag clears itself when it fires.  Not part of the public API.
+/// Test hook: the next [`safe_state_ph`] call on this thread records a
+/// last-resort fallback and returns a fabricated, physically wrong finite
+/// state, as the final tier would.  The flag clears itself when it fires.  Not
+/// part of the public API.
 #[doc(hidden)]
 pub fn set_fabricate_next_last_resort(on: bool) {
     FABRICATE_NEXT_LAST_RESORT.with(|c| c.set(on));

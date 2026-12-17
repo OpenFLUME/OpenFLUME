@@ -17,14 +17,13 @@
 //!     certify an attempt during which it advanced, so a fabricated value can
 //!     never reach a state reported as converged.
 //!
-//! # Design (differs from the TS module-level globals)
+//! # Design
 //!
 //! Counters are **thread-local**: each thread has its own set, reset and
-//! snapshot by free functions with the TS names in snake_case. A solve is
-//! attributed to the thread that runs it (the solvers are single-threaded), so
-//! no locking is needed, recording stays one increment on the rare
-//! clamp/fallback paths, and parallel test threads cannot see each other's
-//! counts. Snapshot on the thread that ran the solve:
+//! snapshot by free functions. A solve is attributed to the thread that runs it
+//! (the solvers are single-threaded), so no locking is needed, recording stays
+//! one increment on the rare clamp/fallback paths, and parallel test threads
+//! cannot see each other's counts. Snapshot on the thread that ran the solve:
 //!
 //! ```
 //! use openflume_core::diagnostics::*;
@@ -140,7 +139,7 @@ pub struct TtWfDiagnostics {
     pub not_integrated_count: u64,
 }
 
-/// Counter selector for [`record_tt_wf_event`] (the TS `keyof TtWfDiagnostics`).
+/// Counter selector for [`record_tt_wf_event`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TtWfEvent {
     FWetClamp,
@@ -409,10 +408,10 @@ pub enum TtWfLimiter {
     Supply,
 }
 
-/// The fields of a TT-WF evaluation outcome that the counters read. The
-/// `tt_wf` module is not ported yet (and `diagnostics` must not depend on it),
-/// so its port builds this summary from its own outcome type — `ok: false`
-/// for an invalid-input outcome (all other fields then ignored).
+/// The fields of a TT-WF evaluation outcome that the counters read.
+/// `diagnostics` must not depend on `tt_wf`, so `tt_wf` builds this summary
+/// from its own outcome type — `ok: false` for an invalid-input outcome (all
+/// other fields then ignored).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TtWfEvaluationSummary {
     pub ok: bool,

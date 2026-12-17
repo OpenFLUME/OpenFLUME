@@ -1,9 +1,8 @@
-//! Per-solve setup (`solver/context.ts`): build the immutable
-//! [`SolverContext`] from a network config, create the initial
-//! [`StepState`], and expose the state to the user-logic runtime.  Everything
-//! downstream of this module works with plain numbers and pre-resolved models
-//! — no config parsing or parameter-binding resolution happens on the solver
-//! hot path.
+//! Per-solve setup: build the immutable [`SolverContext`] from a network
+//! config, create the initial [`StepState`], and expose the state to the
+//! user-logic runtime.  Everything downstream of this module works with plain
+//! numbers and pre-resolved models — no config parsing or parameter-binding
+//! resolution happens on the solver hot path.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -1020,9 +1019,8 @@ pub fn create_initial_state(
 
 /// The node/branch/solid state accessors for the user-logic runtime over ONE
 /// state (`buildLogicScope`).  The scope holds a snapshot of the state: the
-/// runtime evaluates synchronously, so this is exactly what the TypeScript
-/// closures over the live maps observe.  Unknown ids fail with an `evaluate`
-/// error.
+/// runtime evaluates synchronously, so the snapshot equals the live state.
+/// Unknown ids fail with an `evaluate` error.
 pub fn build_logic_scope(ctx: &SolverContext, state: &StepState) -> Arc<dyn LogicStateScope> {
     Arc::new(LogicScope {
         node_index: ctx.node_index.clone(),

@@ -1,6 +1,5 @@
 //! TT-WF — proposed two-temperature / wetted-fraction chilldown closure
-//! (port of `correlations/ttWfWrapper.ts`; [`crate::tt_wf`] is the pure local
-//! model).
+//! ([`crate::tt_wf`] is the pure local model).
 //!
 //! This module is the fluid-bound wrapper plus the ACCEPTED-STEP state
 //! lifecycle — the exact analogue of the D-H latch discipline in
@@ -135,9 +134,8 @@ pub fn tt_wf_quench_front_z(shared: &TtWfSharedState) -> f64 {
 /// Shared by the h-map path (via `evaluate_convection_h`) and the commit path.
 /// L = z − z_qf uses the supplied (frozen) front coordinate.
 ///
-/// `Err` only out of the unguarded `enthalpy_pt` of the no-node-enthalpy
-/// path (the TypeScript lets that throw); the closure itself reports through
-/// the inner [`TtWfOutcome`].
+/// `Err` only out of the unguarded `enthalpy_pt` of the no-node-enthalpy path;
+/// the closure itself reports through the inner [`TtWfOutcome`].
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_tt_wf_conductor(
     ctx: &CorrelationCtx,
@@ -268,7 +266,7 @@ fn tt_wf_snapshot_from(
 /// Returns one snapshot per ttWf conductor (for the transient result's ttWf
 /// recording), or `None` when no ttWf state is configured.  `Err` only for an
 /// unguarded property failure (see [`evaluate_tt_wf_conductor`]); conductors
-/// processed before it keep their committed state, as in the TypeScript.
+/// processed before it keep their committed state.
 pub fn update_tt_wf_states(
     ctx: &mut CorrelationCtx,
     conductors: &[CorrelationConductor],

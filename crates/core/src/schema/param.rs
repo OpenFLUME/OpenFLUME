@@ -2,9 +2,8 @@
 //!
 //! # Design: one config type, `Param` fields, checked `ResolvedNetworkConfig`
 //!
-//! The TypeScript schema types bindable fields as `NumberOrExpression` and
-//! derives `ResolvedNetworkConfig` with a deep mapped type that strips every
-//! `{ expr }`. Rust has no such type-level mapping, so the equivalent is:
+//! Rust has no type-level mapping that strips every `{ expr }` from a config,
+//! so the design is:
 //!
 //! * [`Param`] is `Value(f64)` or `Expr { expr }` and appears in the single
 //!   persisted [`NetworkConfig`] wherever a field can be bound;
@@ -50,10 +49,8 @@ pub type Pair = [f64; 2];
 /// solver settings, and dynamic runtime expression systems remain separate
 /// and stay literal.
 ///
-/// Which fields are bindable is exactly the set the TypeScript decoder
-/// allowlists (`formulaFields.ts`), which is wider than the handful the
-/// TypeScript schema annotates: every field typed `Param` here accepts a
-/// formula, every `f64` field is literal.
+/// Which fields are bindable is exactly the `formula_fields` allowlist: every
+/// field typed `Param` here accepts a formula, every `f64` field is literal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Param {
     Value(f64),

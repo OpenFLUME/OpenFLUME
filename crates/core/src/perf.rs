@@ -9,16 +9,16 @@
 //! Property time is reentrant: nested `get_sat_props`-inside-`state_ph` does
 //! not double-count wall. Call counts still increment at every entry.
 //!
-//! # Design (differs from the TS module-level globals)
+//! # Design
 //!
-//! The TS profiler is a set of module globals. Here the state is
-//! **thread-local**: each thread has its own enabled flag and accumulators, and
-//! a solve is attributed to the thread that runs it (the solvers are
-//! single-threaded). This keeps the profiler thread-safe with no locking on the
-//! hot path and, as a side effect, isolates parallel test threads from each
-//! other. Enable, run and snapshot on the same thread. The enter/leave pairs
-//! also have RAII guards ([`PropertyGuard`], [`DenseSolveGuard`],
-//! [`JacobianGuard`]) so early returns cannot unbalance the depth counters.
+//! The profiler state is **thread-local**: each thread has its own enabled flag
+//! and accumulators, and a solve is attributed to the thread that runs it (the
+//! solvers are single-threaded). This keeps the profiler thread-safe with no
+//! locking on the hot path and, as a side effect, isolates parallel test
+//! threads from each other. Enable, run and snapshot on the same thread. The
+//! enter/leave pairs also have RAII guards ([`PropertyGuard`],
+//! [`DenseSolveGuard`], [`JacobianGuard`]) so early returns cannot unbalance
+//! the depth counters.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -51,7 +51,7 @@ pub enum PhKeyKind {
     InternalEnergyPh,
 }
 
-/// Per-kind call counters (the TS `Record<PropertyCallKind, number>`).
+/// Per-kind call counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PropertyCallCounts {
     pub state_ph: u64,
@@ -92,7 +92,7 @@ impl PropertyCallCounts {
     }
 }
 
-/// Per-kind LRU cache-hit counters (the TS `Record<PHCacheKind, number>`).
+/// Per-kind LRU cache-hit counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheHitCounts {
     pub state_ph: u64,
@@ -196,7 +196,7 @@ fn ms_since(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
-/// Whether the profiler is on for this thread (the TS `perfEnabled`).
+/// Whether the profiler is on for this thread.
 #[inline]
 pub fn perf_enabled() -> bool {
     ENABLED.with(Cell::get)
@@ -270,8 +270,8 @@ pub fn record_cache_hit(kind: PhCacheKind) {
 }
 
 /// Record the exact (fluid, P, h) key of a `state_ph`-like call. Keys compare
-/// by IEEE bits with `-0 ≡ 0` and all NaNs equal, matching the TS string keys
-/// (`String(-0) === "0"`).
+/// by IEEE bits with `-0 ≡ 0` and all NaNs equal, as JS string keys do
+/// (`String(-0) === "0"`), so the counts match the TypeScript profiles.
 pub fn record_ph_key(kind: PhKeyKind, fluid_name: &str, p: f64, h: f64) {
     if !perf_enabled() {
         return;

@@ -1,8 +1,8 @@
-//! The step solver (`solver/step.ts`): converge ONE state — a steady state, or
-//! one implicit (backward-Euler) transient step of size dt — by a nested
-//! iteration.  This page is the map of the algorithm; every statement below is
-//! checked against the code it names.  The calibration of the stopping rules is
-//! in `docs/solver-convergence.md`.
+//! The step solver: converge ONE state — a steady state, or one implicit
+//! (backward-Euler) transient step of size dt — by a nested iteration.  This
+//! page is the map of the algorithm; every statement below is checked against
+//! the code it names.  The calibration of the stopping rules is in
+//! `docs/solver-convergence.md`.
 //!
 //! # Where things are
 //!

@@ -1,6 +1,5 @@
 //! Hand-written query layer over the generated CoolProp HEOS fluid catalogue
-//! (`catalogue_data`, regenerated with
-//! `scripts/rust-port/gen-fluid-catalogue.ts`).
+//! (`catalogue_data`).
 //!
 //! Everything here is synchronous, side-effect free and independent of the
 //! EOS backend: parsing or validating a config never needs a real-fluid model
@@ -74,7 +73,7 @@ pub const CURATED_REAL_FLUIDS: [&str; 9] = [
     "NitrousOxide",
 ];
 
-/// Alias of [`CURATED_REAL_FLUIDS`] (the TypeScript `SUPPORTED_REAL_FLUIDS`).
+/// Alias of [`CURATED_REAL_FLUIDS`].
 pub const SUPPORTED_REAL_FLUIDS: [&str; 9] = CURATED_REAL_FLUIDS;
 
 struct Indexes {

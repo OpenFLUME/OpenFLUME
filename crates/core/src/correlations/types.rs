@@ -3,25 +3,21 @@
 //! functions operate on, and the two tuning constants ([`FALLBACK_H_FLOOR`],
 //! [`H_RELAX`]) every model path shares.
 //!
-//! Port of `src/core/correlations/types.ts`.
+//! # Implementation notes
 //!
-//! # Port notes
-//!
-//! * The TypeScript union of "named model with a required `diameter`" and
-//!   "`custom` with optional geometry" is one struct here; named models read
-//!   the diameter through [`ConvectionCorrelation::named_diameter`] (validation
-//!   guarantees it is set and positive; an absent value reads as NaN, exactly
-//!   like the TypeScript `corr.diameter!` on `undefined`).
+//! * "Named model with a required `diameter`" and "`custom` with optional
+//!   geometry" are one struct; named models read the diameter through
+//!   [`ConvectionCorrelation::named_diameter`] (validation guarantees it is set
+//!   and positive; an absent value reads as NaN).
 //! * The conductor's `type: { kind: "convection", … }` wrapper is flattened:
 //!   a [`CorrelationConductor`] is always a convection conductor.
 //! * Shared step-level stores (`DarrHartwigSharedState`, `TtWfSharedState`,
-//!   `FluidFrontSharedState`) are plain fields of [`CorrelationCtx`].  Where
-//!   the TypeScript mutates them through a shared reference
-//!   (`updateDarrHartwigLatches`, `updateTtWfStates`) the Rust functions take
-//!   `&mut CorrelationCtx`; evaluation (`evaluate_convection_h`) takes `&`.
-//!   The one exception is the compiled-expression cache
-//!   ([`CustomExpressionCache`]), which is memoised from inside evaluation and
-//!   is therefore internally synchronised and shared by `Arc`.
+//!   `FluidFrontSharedState`) are plain fields of [`CorrelationCtx`].  The
+//!   latch updates take `&mut CorrelationCtx`; evaluation
+//!   (`evaluate_convection_h`) takes `&`. The one exception is the
+//!   compiled-expression cache ([`CustomExpressionCache`]), which is memoised
+//!   from inside evaluation and is therefore internally synchronised and shared
+//!   by `Arc`.
 //! * `ctx.fluidAssignment` is the [`NodeFluidLookup`] seam: the real
 //!   `fluid_assignment::FluidAssignment<SharedFluid>` implements it (see the
 //!   trait docs); this module does not depend on it.
@@ -127,9 +123,8 @@ impl ConvectionCorrelation {
     }
 
     /// Diameter of a NAMED model.  Validation requires it to be positive; an
-    /// absent value yields NaN (the TypeScript `corr.diameter!` on
-    /// `undefined`), so a violated validation contract shows up as NaN rather
-    /// than a silently substituted number.
+    /// absent value yields NaN, so a violated validation contract shows up as
+    /// NaN instead of a silently substituted number.
     pub fn named_diameter(&self) -> f64 {
         self.diameter.unwrap_or(f64::NAN)
     }
@@ -248,9 +243,8 @@ pub struct TtWfStepSnapshot {
     pub regime: TtWfRegimeLabel,
 }
 
-/// Owned wall energy context of a ttWf conductor (the TypeScript
-/// `TtWfWallContext`; the borrowed [`TtWfWallContext`] of the pure model
-/// cannot live in a shared store).
+/// Owned wall energy context of a ttWf conductor (the borrowed
+/// [`TtWfWallContext`] of the pure model cannot live in a shared store).
 #[derive(Clone)]
 pub struct TtWfWall {
     /// Wall mass per axial length m′_wall \[kg/m\].

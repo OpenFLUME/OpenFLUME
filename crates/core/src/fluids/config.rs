@@ -15,10 +15,10 @@
 //!   would-be error, for validation and the readiness advisor, which report a
 //!   bad value in their own words and keep checking the rest of the spec.
 //!
-//! Coercions are the TypeScript ones and are kept exactly: a numeric
-//! parameter that is missing or given as a string takes its default; a
-//! numeric `realFluid.fluidName` is rendered the way JavaScript prints a
-//! number when the model is built, but validation requires a string.
+//! Coercions match the TypeScript goldens exactly: a numeric parameter that is
+//! missing or given as a string takes its default; a numeric
+//! `realFluid.fluidName` is rendered the way JavaScript prints a number when
+//! the model is built, but validation requires a string.
 //!
 //! [`create_fluid_model`]: super::create_fluid_model
 

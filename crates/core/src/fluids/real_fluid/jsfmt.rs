@@ -1,5 +1,5 @@
 //! JavaScript `Number.prototype.toExponential` / `toFixed` for the error
-//! messages (the TypeScript text is part of the contract: tests and the
+//! messages (the text is part of the contract: the TypeScript goldens and the
 //! solver's fallback logic match on it).
 //!
 //! Both differ from Rust's `{:e}` / `{:.N}` only in the tie rule: JS picks the

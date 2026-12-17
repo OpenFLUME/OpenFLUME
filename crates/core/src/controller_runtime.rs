@@ -1,4 +1,4 @@
-//! Runtime for the declarative controller layer (`controllerRuntime.ts`):
+//! Runtime for the declarative controller layer:
 //!   - PID controllers at stepAccepted (after each accepted step);
 //!   - register-following controllers at stepStart (after logic stepStart
 //!     rules, before the candidate solve).
@@ -7,8 +7,8 @@
 //! flow) or the context's override maps; the written value takes effect on
 //! the NEXT solve.
 
-// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN,
-// which is how the TypeScript guards reject failed property evaluations.
+// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN, which
+// is how the guards reject failed property evaluations.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use std::collections::HashMap;

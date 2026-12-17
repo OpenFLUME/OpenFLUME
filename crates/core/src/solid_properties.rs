@@ -1,8 +1,6 @@
 //! Temperature-dependent solid properties (specific heat cp, thermal
 //! conductivity k).
 //!
-//! Port of `solidProperties.ts`.
-//!
 //! # Schema
 //!
 //! A solid property is a [`SolidPropertySpec`]:
@@ -63,20 +61,15 @@
 //! recorded as a material uncertainty in `docs/solid-properties-results.md`.
 //!
 //! The registry stores the NIST fit evaluators and samples them ONCE (on first
-//! use; the TypeScript did it at module load) into piecewise-linear tables
-//! (adaptive midpoint refinement to ≤ 0.1 % relative interpolation error —
-//! ~50× tighter than the fits' own stated 5 % accuracy). Sampling is
-//! deterministic pure arithmetic.
+//! use) into piecewise-linear tables (adaptive midpoint refinement to ≤ 0.1 %
+//! relative interpolation error — ~50× tighter than the fits' own stated 5 %
+//! accuracy). Sampling is deterministic pure arithmetic.
 //!
-//! # Port notes
+//! # Parity with the TypeScript tables
 //!
-//! * `Math.pow`/`Math.log10`/`Math.log` come from the platform libm in Rust
-//!   and from V8's fdlibm port in the TypeScript, so a sampled knot value can
-//!   differ in the last ulp (see `js_compat`); the sampled tables are checked
-//!   against TypeScript-generated tables knot-for-knot (relative 1e-9 on values).
-//! * Typed specs cannot be malformed, so the "unrecognized specification" and
-//!   "tRange is not a pair" error branches of the TypeScript have no Rust
-//!   counterpart.
+//! A sampled knot value can differ from the TypeScript-generated tables in the
+//! last ulp (see `js_compat`); the sampled tables are checked against them
+//! knot-for-knot (relative 1e-9 on values).
 
 use crate::math::DetMath;
 use std::sync::OnceLock;
@@ -1005,10 +998,8 @@ fn build_registry() -> Vec<(&'static str, SolidMaterial)> {
 // Spec shape classification (single dispatch order, shared by every consumer)
 // ---------------------------------------------------------------------------
 
-/// Spec shape. In TypeScript this was a runtime classification with the
-/// precedence number → table → material → expression → timeTable; a typed
-/// [`SolidPropertySpec`] carries exactly one shape, so the classification is
-/// the variant (and `Unknown` only for an absent spec).
+/// Spec shape. A typed [`SolidPropertySpec`] carries exactly one shape, so the
+/// classification is the variant (and `Unknown` only for an absent spec).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SolidPropertyShape {
     Constant,

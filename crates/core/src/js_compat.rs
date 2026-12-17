@@ -2,9 +2,8 @@
 //!
 //! The TypeScript solver is the specification, and it is written against
 //! `Math.*` and the `%` operator. A few of those differ from the obvious Rust
-//! counterpart in ways that change results (NaN handling above all), so a port
-//! that reaches for the "natural" Rust method silently changes behaviour.
-//! Every porter must know the table below.
+//! counterpart in ways that change results (NaN handling above all), so code
+//! that reaches for the "natural" Rust method silently breaks the goldens.
 //!
 //! | JavaScript                | Rust trap                          | Use here             |
 //! | ------------------------- | ---------------------------------- | -------------------- |
@@ -20,9 +19,9 @@
 //!
 //! `f64::max`/`min` are the worst offender: `Math.max(NaN, 1)` is `NaN` (it
 //! poisons the result so a failed property evaluation stays visible), whereas
-//! `f64::max(NAN, 1.0)` quietly returns `1.0` and hides it. Grep the TS you are
-//! porting for `Math.max`/`Math.min` and use the helpers here (or the
-//! [`Scalar::js_max`](crate::scalar::Scalar::js_max) methods in generic code).
+//! `f64::max(NAN, 1.0)` quietly returns `1.0` and hides it. Use the helpers
+//! here (or the [`Scalar::js_max`](crate::scalar::Scalar::js_max) methods in
+//! generic code).
 //!
 //! Transcendental functions (`exp`, `ln`, `pow`, `sin`, …) come from
 //! [`crate::math`], ports of V8's own `Math.*` that give the same bits on
@@ -70,9 +69,9 @@ pub fn js_min_all<I: IntoIterator<Item = f64>>(values: I) -> f64 {
     values.into_iter().fold(f64::INFINITY, js_min)
 }
 
-/// `Math.min(Math.max(x, lo), hi)` — the TS clamp idiom. Unlike
-/// `f64::clamp` it never panics: with `lo > hi` the result is `hi`, and a NaN
-/// anywhere gives NaN.
+/// `Math.min(Math.max(x, lo), hi)`, the JS clamp idiom. Unlike `f64::clamp` it
+/// never panics: with `lo > hi` the result is `hi`, and a NaN anywhere gives
+/// NaN.
 #[inline]
 pub fn js_clamp(x: f64, lo: f64, hi: f64) -> f64 {
     js_min(js_max(x, lo), hi)

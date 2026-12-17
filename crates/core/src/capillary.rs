@@ -1,5 +1,5 @@
-//! Capillary-network state (`capillary.ts`): node wetting, meniscus
-//! integration and the discrete events of capillary-driven microfluidics.
+//! Capillary-network state: node wetting, meniscus integration and the discrete
+//! events of capillary-driven microfluidics.
 //!
 //! Every `CapillaryChannel`'s pressure drop is a pure function of its frozen
 //! fill state.  This module is the ONLY place that state changes, once per
@@ -32,14 +32,11 @@
 //! Front overshoot past a channel end within one step is clamped (O(dt)
 //! timing error per event).
 //!
-//! # Port note
-//!
-//! The TypeScript network holds references to the channel components; here it
-//! holds their branch indices and reaches them through the solver's branch
-//! list (`as_any_mut` downcast).
+//! The network holds the channels' branch indices and reaches them through the
+//! solver's branch list (`as_any_mut` downcast).
 
-// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN,
-// which is how the TypeScript guards reject failed property evaluations.
+// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN, which
+// is how the guards reject failed property evaluations.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use std::collections::{HashMap, HashSet};
@@ -58,10 +55,10 @@ use crate::schema::{BranchId, NodeId};
 use crate::solver::pressure_drop::component_pressure_drop;
 use crate::solver::types::{MomentumClosure, SolverBranch, SolverContext, StepState};
 
-/// Initial wetness of every node touched by a capillary channel:
-/// `initiallyWet` when given; otherwise a node is dry exactly when every
-/// branch touching it is a capillaryChannel.  Nodes no capillary channel
-/// touches are absent.  Ordered like `nodes` (the TS map insertion order).
+/// Initial wetness of every node touched by a capillary channel: `initiallyWet`
+/// when given; otherwise a node is dry exactly when every branch touching it is
+/// a capillaryChannel.  Nodes no capillary channel touches are absent.  Ordered
+/// like `nodes`.
 pub fn initial_node_wetness(nodes: &[FluidNode], branches: &[Branch]) -> IndexMap<NodeId, bool> {
     let mut touches_ordinary: HashSet<&NodeId> = HashSet::new();
     let mut touches_capillary: HashSet<&NodeId> = HashSet::new();

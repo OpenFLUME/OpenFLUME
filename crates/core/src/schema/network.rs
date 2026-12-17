@@ -422,11 +422,10 @@ pub struct SwameeJainOverrides {
 /// wall friction) plus the clearly-labeled `solidCpScale` MATERIAL-PROPERTY
 /// nuisance parameter.  Optional; unspecified groups take the published
 /// constants (`DEFAULT_CLOSURE_PARAMS`), and the arithmetic is then
-/// bit-identical to a config without this field.  Solver NUMERICS
-/// (relaxation, trust-region, floors, blend sharpness, thresholds, iteration
-/// caps, FD steps) are structurally NOT reachable through this object — see
-/// `closure_params` — and, unlike the TypeScript resolver which silently
-/// drops unknown keys, the decoder rejects them.
+/// bit-identical to a config without this field.  Solver NUMERICS (relaxation,
+/// trust-region, floors, blend sharpness, thresholds, iteration caps, FD steps)
+/// are structurally NOT reachable through this object — see `closure_params` —
+/// and the decoder rejects unknown keys.
 ///
 /// This is the persisted (config-facing) form; the `closure_params` module
 /// owns the resolved form and the defaults.
@@ -489,8 +488,7 @@ pub struct Note {
 /// Optional collections distinguish ABSENT (`None`) from PRESENT-BUT-EMPTY
 /// (`Some(vec![])`): the text projection round-trips the difference.
 ///
-/// Unknown fields anywhere in the document are a decode error (see
-/// `config`), unlike the TypeScript decoder which passed them through.
+/// Unknown fields anywhere in the document are a decode error (see `config`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NetworkConfig {

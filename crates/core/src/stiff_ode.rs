@@ -23,15 +23,15 @@
 //!   accept if err ≤ 1, shrink dt and retry otherwise.
 //! ```
 //!
-//! All `Math.max`/`Math.min` of the TS are [`js_max`]/[`js_min`], so a NaN in
-//! the state or the derivative poisons the error estimate exactly as in JS.
+//! Every max/min is [`js_max`]/[`js_min`], so a NaN in the state or the
+//! derivative poisons the error estimate exactly as in JS.
 
 use crate::js_compat::{js_max, js_min, js_number_to_string};
 
 /// Pivot below which the dense solve regularises. Unlike
 /// `solver::linalg::solve_dense` this private copy replaces a tiny pivot by
-/// `+1e-14` regardless of sign (as the TS `stiffOde.ts` always did); it is
-/// kept separate because the two behaviours are both pinned by results.
+/// `+1e-14` regardless of sign; it is kept separate because the two behaviors
+/// are both pinned by results.
 const PIVOT_FLOOR: f64 = 1e-14;
 
 fn solve_dense(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
@@ -127,8 +127,8 @@ pub struct Bdf1Result {
 pub enum StiffOdeError {
     #[error("BDF1 exceeded maxSteps ({max_steps}) at t={} dt={}", js_number_to_string(*.t), js_number_to_string(*.dt))]
     MaxSteps { max_steps: u32, t: f64, dt: f64 },
-    /// The step size or error estimate became NaN (non-finite derivative).
-    /// The TS version loops forever in this case; here it is an error.
+    /// The step size or error estimate became NaN (non-finite derivative). An
+    /// error, so the integrator cannot loop forever.
     #[error("BDF1 step size became non-finite at t={}", js_number_to_string(*.t))]
     NonFinite { t: f64 },
 }

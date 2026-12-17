@@ -3,11 +3,11 @@
 //! Several caches are keyed by the EXACT pressure double (deliberately:
 //! quantized keys can flip the phase branch across tiny finite-difference
 //! steps).  Exact keys never collide across a continuously drifting pressure
-//! field, so an unbounded map grows by one entry per (node, step, call-site)
-//! on long transients — the 2026-08-07 Darr–Hartwig 161.72 psia run died of
-//! exactly that in the TypeScript tool.  Eviction only discards a memoized
-//! value that is recomputed identically on the next call (the EOS is
-//! deterministic), so results stay bit-exact while memory stays bounded.
+//! field, so an unbounded map grows by one entry per (node, step, call-site) on
+//! long transients and can exhaust memory on a long Darr–Hartwig run. Eviction
+//! only discards a memoized value that is recomputed identically on the next
+//! call (the EOS is deterministic), so results stay bit-exact while memory
+//! stays bounded.
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -49,8 +49,8 @@ impl Hasher for BitsHasher {
 
 pub type BitsBuild = BuildHasherDefault<BitsHasher>;
 
-/// Cache key of an `f64`: its IEEE bits with `-0 ≡ +0` and all NaNs equal
-/// (the TypeScript string keys print `-0` as `"0"` and every NaN as `"NaN"`).
+/// Cache key of an `f64`: its IEEE bits with `-0 ≡ +0` and all NaNs equal (as
+/// JS string keys do: `-0` prints as `"0"` and every NaN as `"NaN"`).
 #[inline]
 pub fn key_bits(x: f64) -> u64 {
     if x == 0.0 {
@@ -74,7 +74,7 @@ pub struct LruMap<K, V> {
 
 impl<K: Hash + Eq + Clone, V: Clone> LruMap<K, V> {
     /// # Panics
-    /// If `capacity < 1` (an invariant of the call sites; TypeScript throws).
+    /// If `capacity < 1` (an invariant of the call sites).
     pub fn new(capacity: usize) -> Self {
         assert!(
             capacity >= 1,
@@ -156,7 +156,7 @@ pub struct GenCacheMap<K, V> {
 
 impl<K: Hash + Eq + Clone, V: Clone> GenCacheMap<K, V> {
     /// # Panics
-    /// If `capacity < 2` (an invariant of the call sites; TypeScript throws).
+    /// If `capacity < 2` (an invariant of the call sites).
     pub fn new(capacity: usize) -> Self {
         assert!(
             capacity >= 2,

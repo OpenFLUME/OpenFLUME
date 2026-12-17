@@ -1,5 +1,4 @@
-//! The one place `settings` becomes step-solver options
-//! (`solver/stepControls.ts`).
+//! The one place `settings` becomes step-solver options.
 //!
 //! Steady and transient solves share the same Newton kernel but not the same
 //! defaults:

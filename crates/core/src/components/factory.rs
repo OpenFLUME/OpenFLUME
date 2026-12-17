@@ -1,4 +1,4 @@
-//! Branch-component factory (`componentFactory.ts`).
+//! Branch-component factory.
 //!
 //! Responsibilities, all in ONE place:
 //!

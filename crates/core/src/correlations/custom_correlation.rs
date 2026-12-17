@@ -1,5 +1,4 @@
 //! CUSTOM correlation model — user h expression (safe expression language).
-//! Port of `correlations/customCorrelation.ts`.
 
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -76,7 +75,7 @@ pub fn evaluate_custom_correlation_h(
 }
 
 /// Fluid properties of the node state; a failure of ANY property call leaves
-/// all of them absent (the TypeScript assigns inside one `try`).
+/// all of them absent.
 #[derive(Default)]
 struct CustomFluidProps {
     mu: Option<f64>,

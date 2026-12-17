@@ -5,30 +5,26 @@
 //! `EosFluid<openflume_heos::HeosState>`.  A backend with the same state API
 //! (tabular P–h) is `EosFluid<ItsState>` and shares everything below.
 //!
-//! Port of `src/core/fluids/realFluid.ts`.  The class there is a thin API over
-//! CoolProp (via WASM) with a heap of caches and fallback chains; this module
-//! keeps every one of them, with the thread-safety design below.
+//! [`RealFluid`] is a thin API over `openflume-heos` with caches and fallback
+//! chains, and the thread-safety design below.
 //!
 //! # Thread safety and caching
 //!
-//! The TypeScript caches are module globals keyed by fluid name and one
-//! `AbstractState` per fluid is repositioned for every call.  Here each
-//! [`RealFluid`] owns its caches and a `pool` of [`HeosState`]s
+//! Each [`RealFluid`] owns its caches and a `pool` of [`HeosState`]s
 //! (`RealFluid: Send + Sync`).  Every cache is a small `Mutex<…>` that is held
 //! only for the lookup or the insert, never across a flash, so concurrent
 //! callers overlap their EOS work; the state a flash runs on is checked out of
 //! the pool for the whole operation, so `get_sat_props` cannot reposition the
-//! state `state_ph` is about to read (the TypeScript re-flashes in that case;
-//! here the earlier flash is simply still valid and is reused — the EOS is
-//! deterministic, so the values are identical).
+//! state `state_ph` is about to read (the earlier flash stays valid and is
+//! reused; the EOS is deterministic, so the values equal a re-flash).
 //!
 //! Caches are keyed by the EXACT IEEE doubles (quantized keys can flip the
 //! phase branch across tiny finite-difference steps) and bounded
 //! ([`PROPERTY_CACHE_CAPACITY`]); an eviction only forces a bit-identical
-//! recompute.  Cached values are `Copy`, which replaces the TypeScript
-//! `Object.freeze` of shared objects.
+//! recompute.  Cached values are `Copy`, so a caller cannot mutate a shared
+//! entry.
 //!
-//! # Differences from the TypeScript failure handling
+//! # Failure handling
 //!
 //! * The "abort / out of bounds" retries on a fresh `AbstractState` guard a
 //!   corrupted WASM heap, which does not exist here.  They are kept as
@@ -37,16 +33,16 @@
 //!   words, but `openflume-heos` never produces them.
 //! * CoolProp error TEXT inside messages is `openflume-heos`'s (close to
 //!   CoolProp's wording, same words for the cases the code branches on:
-//!   "saturation", "two-phase").  Messages built by `realFluid.ts` itself
-//!   (`Failed … for … at P=…`, the two-phase guard) are byte-identical.
+//!   "saturation", "two-phase").  Messages built by this module (`Failed … for
+//!   … at P=…`, the two-phase guard) are byte-identical to the TypeScript
+//!   goldens.
 //! * `PropsSI`-based calls never throw in coolprop-wasm; they return
 //!   `Infinity`.  Every such site maps a failed flash to `+∞` and then runs
 //!   the same `isFinite` checks, so the messages match ("Invalid temperature
 //!   Infinity from enthalpy inverse").
 //! * The critical point is infallible in the [`FluidModel`] contract
-//!   ([`FluidModel::metadata`]); the TypeScript throws on first use when the
-//!   critical point is unusable.  [`RealFluid::new`] performs that check once,
-//!   at construction.
+//!   ([`FluidModel::metadata`]), so [`RealFluid::new`] checks once, at
+//!   construction, that the critical point is usable.
 
 mod cache;
 pub mod eos_state;
@@ -83,10 +79,9 @@ use crate::perf::{
     record_ph_key,
 };
 
-/// Current sizes of the per-instance caches (`getFluidCacheSizes`).  The
-/// TypeScript also lists `stateCache`/`criticalCache`/`fluidLimitsCache`
-/// (one entry per fluid, process-wide); per instance they are the idle pooled
-/// states and the 0/1 "limits computed" flag.
+/// Current sizes of the per-instance caches (`getFluidCacheSizes`).
+/// `stateCache`/`criticalCache`/`fluidLimitsCache` are the idle pooled states
+/// and the 0/1 "limits computed" flag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FluidCacheSizes {
     pub sat_prop_cache: usize,
@@ -179,7 +174,7 @@ fn property_error(name: &str, operation: &str, p: f64, h: Option<f64>, cause: &s
     FluidError::Property(format!("Failed {operation} for {name} at {ctx}: {cause}"))
 }
 
-/// A raw EOS error propagating unchanged (a CoolProp `Error` in TypeScript).
+/// A raw EOS error propagating unchanged.
 fn raw<E: fmt::Display>(e: E) -> FluidError {
     FluidError::Property(e.to_string())
 }
@@ -995,8 +990,7 @@ fn finite_or(v: f64, default: f64) -> f64 {
     if v.is_finite() { v } else { default }
 }
 
-/// The `fluidModel` operation name a saturation scalar reports in its errors
-/// (the TypeScript method name).
+/// The `fluidModel` operation name a saturation scalar reports in its errors.
 fn sat_operation(prop: SatProperty) -> &'static str {
     match prop {
         SatProperty::Tsat => "saturationTemperature",
@@ -1471,9 +1465,9 @@ impl<S: EosState> FluidModel for EosFluid<S> {
         fresh.update(InputPair::HmassP, h, p).map_err(raw)?;
         let q = fresh.q();
         let in_dome = (0.0..=1.0).contains(&q);
-        // Phase labels exactly as the TypeScript rung computes them: it
-        // compares the requested h with the flashed state's own enthalpy, so
-        // every single-phase state labels as vapor up to round-off.
+        // Phase labels as the TypeScript goldens expect them: the rung compares
+        // the requested h with the flashed state's own enthalpy, so every
+        // single-phase state labels as vapor up to round-off.
         let hmass = fresh.hmass().map_err(raw)?;
         let phase = if in_dome {
             FluidPhase::TwoPhase
@@ -1508,7 +1502,7 @@ impl<S: EosState> FluidModel for EosFluid<S> {
         }
         let in_dome = (0.0..=1.0).contains(&q);
         // A failed saturated-liquid query answers +∞, which labels the state
-        // liquid — as in the TypeScript.
+        // liquid.
         let phase = if in_dome {
             FluidPhase::TwoPhase
         } else if h < self.props_si_pq(PropsSiOutput::Hmass, p, 0.0) {

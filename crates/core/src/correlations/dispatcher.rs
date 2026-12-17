@@ -1,7 +1,6 @@
 //! The convection h dispatcher: picks the correlation model configured on a
 //! conductor, evaluates it, and applies the shared fallback-floor clamp +
 //! under-relaxation every model path goes through.
-//! Port of `correlations/dispatcher.ts`.
 
 use std::f64::consts::PI;
 
@@ -35,10 +34,10 @@ enum HRaw {
 /// Evaluate the state-dependent heat-transfer coefficient for a convection
 /// conductor.  Returns the constant h if no correlation is configured.
 ///
-/// `Err` is a property failure the TypeScript lets propagate (the
-/// dittusBoelter / miropolskii / ttWf / darrHartwig paths call the fluid
-/// outside any `try`); custom-expression failures never reach here (they fall
-/// back to the floor inside the custom model).
+/// `Err` is a property failure that propagates (the dittusBoelter / miropolskii
+/// / ttWf / darrHartwig paths call the fluid outside any `try`);
+/// custom-expression failures never reach here (they fall back to the floor
+/// inside the custom model).
 pub fn evaluate_convection_h(
     cond: &CorrelationConductor,
     ctx: &CorrelationCtx,

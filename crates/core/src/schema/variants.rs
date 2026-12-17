@@ -52,9 +52,7 @@ pub struct VariantAdditions {
 /// `fields`, a JSON `null` value means "delete this key from the base". `null`
 /// is never a legal value anywhere in a `NetworkConfig` (the decode boundary
 /// rejects it), so the marker cannot collide with data, and it survives JSON —
-/// patches travel in the `.fn` file and the runs sidecar as JSON.  (The
-/// TypeScript marker also honoured in-memory `undefined`; JSON has no
-/// equivalent, so only `null` exists here.)
+/// patches travel in the `.fn` file and the runs sidecar as JSON.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VariantPatch {

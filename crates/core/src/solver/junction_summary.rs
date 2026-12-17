@@ -1,7 +1,7 @@
-//! Per-junction reporting summary (`solver/junctionSummary.ts`): the
-//! thermochemistry model re-evaluated once at a given solved state.  Reporting
-//! only — the coupling itself lives in the kernel's closure rows.  Shared by
-//! the steady packer and the transient recorder.
+//! Per-junction reporting summary: the thermochemistry model re-evaluated once
+//! at a given solved state.  Reporting only — the coupling itself lives in the
+//! kernel's closure rows.  Shared by the steady packer and the transient
+//! recorder.
 
 use indexmap::IndexMap;
 

@@ -11,15 +11,15 @@
 //! These are standard convex-analysis subgradients that avoid favouring either
 //! side and keep the derivative finite at the kink.
 //!
-//! The free functions mirror `dual.ts` one-for-one (`add`, `div`, `pow`, …)
-//! and accept `f64` or [`Dual`] operands (`impl Into<Dual>`, a plain `f64`
-//! being a constant). The functions and operators here are the source of the
-//! [`Scalar`](crate::scalar::Scalar) implementation for `Dual`; residual code
-//! should normally be written generically over `Scalar` instead of calling
+//! The free functions match the reference `dual.ts` one-for-one (`add`, `div`,
+//! `pow`, …) and accept `f64` or [`Dual`] operands (`impl Into<Dual>`, a plain
+//! `f64` being a constant). The functions and operators here are the source of
+//! the [`Scalar`](crate::scalar::Scalar) implementation for `Dual`; residual
+//! code should normally be written generically over `Scalar` instead of calling
 //! these directly.
 //!
-//! Domain-edge conventions (kept from `dual.ts`; they differ from IEEE `f64`
-//! arithmetic, see the table in [`crate::scalar`]):
+//! Domain-edge conventions (those of `dual.ts`, so the goldens hold; they
+//! differ from IEEE `f64` arithmetic, see the table in [`crate::scalar`]):
 //!   - `div` by a zero value gives `±∞` (sign of the numerator, `+∞` for a
 //!     zero numerator) with derivative 0, never NaN;
 //!   - `pow` with a non-positive base or a non-finite result returns a finite
@@ -169,7 +169,7 @@ pub fn exp(a: impl Into<Dual>) -> Dual {
     Dual { v, d: a.d * v }
 }
 
-/// Natural logarithm (`log` in `dual.ts`).
+/// Natural logarithm.
 pub fn log(a: impl Into<Dual>) -> Dual {
     let a = a.into();
     if a.v <= 0.0 {
@@ -192,10 +192,10 @@ pub fn log10(a: impl Into<Dual>) -> Dual {
             d: 0.0,
         };
     }
-    // Deliberately ln(x)/ln(10) as in dual.ts (not f64::log10): the TS dual path
-    // differs from Math.log10 in the last ulp and the golden values carry it.
-    // `Math.log(10)` is `LN_10` exactly (asserted below); the constant saves
-    // a logarithm per call on the friction-factor hot path.
+    // Deliberately ln(x)/ln(10) as in dual.ts (not f64::log10): the reference
+    // dual path differs from Math.log10 in the last ulp and the golden values
+    // carry it. `Math.log(10)` is `LN_10` exactly (asserted below); the
+    // constant saves a logarithm per call on the friction-factor hot path.
     let ln10 = std::f64::consts::LN_10;
     Dual {
         v: a.v.dln() / ln10,

@@ -8,8 +8,7 @@
 //! algebraic/quasi-steady even though the row is now reached every implicit
 //! step — see the comment at the junction block in `solver::kernel`.
 //!
-//! The model type and propellant pair are closed enums here (the
-//! TypeScript membership checks have no counterpart), and `inlets`' role
+//! The model type and propellant pair are closed enums, and `inlets`' role
 //! strings are checked against the roles the model consumes.
 
 use std::collections::{HashMap, HashSet};

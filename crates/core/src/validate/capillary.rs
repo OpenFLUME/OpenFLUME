@@ -178,9 +178,6 @@ pub fn capillary_channel_param_errors(id: &str, component: &BranchComponent) -> 
 ///    other component assumes liquid throughout);
 ///  - the initial liquid column of each channel starts at a wet node, and
 ///    no channel starts with gas enclosed between two wet ends.
-///
-/// (`initiallyWet` is a typed boolean here, so the TypeScript type check has
-/// no counterpart.)
 pub fn validate_capillary_network(config: &ResolvedNetworkConfig) -> Vec<String> {
     let mut errors: Vec<String> = Vec::new();
     let caps: Vec<_> = config

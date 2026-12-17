@@ -1,4 +1,4 @@
-//! Thermal-fluid network solver (`solver.ts` + `solver/*`).
+//! Thermal-fluid network solver.
 //!
 //! Start with the two drivers and drill down as needed:
 //!
@@ -21,8 +21,8 @@
 //! | [`admissibility`]      | transonic second-law audit (root selection) |
 //! | [`step_controls`]      | the one place `settings` becomes step options |
 
-// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN,
-// which is how the TypeScript guards reject failed property evaluations.
+// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN, which
+// is how the guards reject failed property evaluations.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod admissibility;

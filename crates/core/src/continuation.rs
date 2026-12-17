@@ -1,12 +1,12 @@
-//! Continuation (homotopy) solver (`continuation.ts`).
+//! Continuation (homotopy) solver.
 //!
 //! Marches a scalar build parameter from an easy starting case toward a
 //! harder target, re-seeding each config's initial conditions from the
 //! previous converged result ([`seed_config_from_result`]) and adaptively
 //! growing/shrinking the step on success/failure.
 
-// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN,
-// which is how the TypeScript guards reject failed property evaluations.
+// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN, which
+// is how the guards reject failed property evaluations.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::js_compat::{js_max, js_min, js_sign};

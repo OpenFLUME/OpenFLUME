@@ -1,4 +1,4 @@
-//! Shared solver data structures (`solver/types.ts`).
+//! Shared solver data structures.
 //!
 //! - [`SolverContext`] — everything immutable-per-solve (fluid models, network
 //!   topology/indexing, conductors, resolved property curves) plus the few
@@ -11,16 +11,14 @@
 //!   temperatures).  Steady solves converge one `StepState` in place;
 //!   transient solves evolve it step by step.
 //!
-//! # Port note: indices instead of id-keyed maps
+//! # Indices instead of id-keyed maps
 //!
-//! The TypeScript state is a set of `Map<string, …>` keyed by node id.  Here
-//! every per-node quantity is a `Vec` indexed by the node's position in
+//! Every per-node quantity is a `Vec` indexed by the node's position in
 //! `config.nodes` ([`SolverContext::node_index`]), every solid quantity by its
 //! position in `config.solidNodes`, so the hot residual loops do no string
-//! hashing.  Every TypeScript read `state.nodeX.get(id)` therefore becomes
-//! `state.node_x[idx]`; ids stay available for messages and results.  The
-//! TypeScript maps are always populated for every node (or absent as a whole),
-//! which is exactly what an optional `Vec` represents.
+//! hashing.  Ids stay available for messages and results.  A per-node quantity
+//! is populated for every node or absent as a whole, which is what an optional
+//! `Vec` represents.
 
 use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
@@ -50,14 +48,13 @@ use crate::schema::{
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
 use crate::usercode::expression::ExpressionError;
 
-/// A solver failure.  The TypeScript code throws; every `catch` of the
-/// solver is an `Err` arm here.
+/// A solver failure.
 ///
-/// The `Display` text of every variant is the user-facing message of the
-/// TypeScript solver (the CLI, the Python exceptions and the editor print it,
-/// and tests pin it).  Where the cause is another typed error it is kept as
-/// that error (`#[from]` / `#[source]`), so a caller can match on it instead
-/// of parsing the sentence.  Python maps [`Fluid`](SolverError::Fluid) and
+/// The `Display` text of every variant is the user-facing message (the CLI, the
+/// Python exceptions and the editor print it, and the TypeScript goldens pin
+/// it).  Where the cause is another typed error it is kept as that error
+/// (`#[from]` / `#[source]`), so a caller can match on it instead of parsing
+/// the sentence.  Python maps [`Fluid`](SolverError::Fluid) and
 /// [`Component`](SolverError::Component) to their own exception classes and
 /// every other variant to `SolverError`.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -173,10 +170,8 @@ pub enum SolverError {
 
 pub type SolverResult<T> = Result<T, SolverError>;
 
-/// How the momentum row of a branch is closed.  The TypeScript kernel decides
-/// this with `instanceof` chains on every residual evaluation; the answer is a
-/// static property of the component, so it is classified once at context
-/// build.
+/// How the momentum row of a branch is closed.  The answer is a static property
+/// of the component, so it is classified once at context build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MomentumClosure {
     /// `ṁ − ṁ_imposed(t)` (FlowSource).
@@ -227,15 +222,13 @@ pub struct SolverBranch {
     pub component: Box<dyn BranchComponent>,
     pub inertia: Option<bool>,
     pub closure: MomentumClosure,
-    /// `(L, A)` of a `Pipe`/`HeatedPipe` with `inertia: true` (the
-    /// `b.inertia && b.component instanceof Pipe` gate of the TS kernel).
+    /// `(L, A)` of a `Pipe`/`HeatedPipe` with `inertia: true`.
     pub pipe_inertia: Option<(f64, f64)>,
 }
 
 /// Flow area \[m²\] of a component, or NaN when it has none — the same
-/// deliberate NaN as [`StepState::h_or_nan`] (TypeScript `undefined`
-/// arithmetic), so an areal formula applied to an arealess component
-/// poisons the result rather than reading as zero area.
+/// deliberate NaN as [`StepState::h_or_nan`], so an areal formula applied to an
+/// arealess component poisons the result rather than reading as zero area.
 pub fn area_or_nan(component: &dyn BranchComponent) -> f64 {
     component.area().unwrap_or(f64::NAN)
 }
@@ -503,11 +496,10 @@ pub struct SolverContext {
     pub closure_params: ResolvedClosureParams,
     /// Retry-cascade tier that converged the most recent hard step.
     pub last_good_cascade_tier: Option<usize>,
-    /// The correlation layer's context, OWNED here: it carries the
-    /// darrHartwig latch, the ttWf accepted-step state and the fluid-front
-    /// state (`ctx.darrHartwig` / `ctx.ttWf` / `ctx.fluidFront` in
-    /// TypeScript), all FROZEN within a time step and advanced only at step
-    /// acceptance (`update_conductor_latches` / `update_fluid_front_states`).
+    /// The correlation layer's context, OWNED here: it carries the darrHartwig
+    /// latch, the ttWf accepted-step state and the fluid-front state, all
+    /// FROZEN within a time step and advanced only at step acceptance
+    /// (`update_conductor_latches` / `update_fluid_front_states`).
     pub corr: CorrelationCtx,
     /// True when any convection conductor carries a correlation (the h map
     /// then needs the full correlation state).
@@ -618,8 +610,8 @@ pub struct StepState {
     pub node_h: Option<Vec<f64>>,
     pub node_quality: Option<Vec<Option<f64>>>,
     pub node_phase: Option<Vec<Option<FluidPhase>>>,
-    /// Composition records, shared by reference as in TypeScript (the outer
-    /// loop replaces a node's whole record rather than mutating it).
+    /// Composition records, shared by reference (the outer loop replaces a
+    /// node's whole record instead of mutating it).
     pub node_y: Vec<Option<Arc<MassFractions>>>,
     pub mdots: Vec<f64>,
     /// Temperatures of every solid node (solid and ambient), `solid_nodes`
@@ -635,10 +627,10 @@ impl StepState {
     }
 
     /// Enthalpy of node `i`, or NaN when the state tracks none.  The NaN is
-    /// deliberate: it mirrors the TypeScript solver, where reading a missing
-    /// `nodeH` entry gives `undefined` and every arithmetic expression built
-    /// on it becomes NaN, so a missing enthalpy poisons the result (and is
-    /// caught by the finite checks) instead of silently acting as 0 J/kg.
+    /// deliberate and matches the TypeScript reference solver: every arithmetic
+    /// expression built on it becomes NaN, so a missing enthalpy poisons the
+    /// result (and is caught by the finite checks) instead of silently acting
+    /// as 0 J/kg.
     #[inline]
     pub fn h_or_nan(&self, i: usize) -> f64 {
         self.h(i).unwrap_or(f64::NAN)

@@ -1,7 +1,5 @@
 //! `FluidAssignment` answers "which fluid serves node/branch X".
 //!
-//! Port of `fluidAssignment.ts`.
-//!
 //! v1 (no `maps`) is SINGLE-FLUID-BACKED: the whole network shares the one
 //! fluid built from `config.fluid`, so both lookups return that same instance
 //! (identity — `assignment.branch(id)` and `assignment.node(id)` are the same
@@ -14,13 +12,13 @@
 //! Unknown ids fail loudly (a lookup with an id outside the network is a
 //! solver bug, not physics).
 //!
-//! # Port note: the model type is a parameter
+//! # The model type is a parameter
 //!
-//! The TypeScript module imports `FluidModel` from `fluids`. This module is
-//! generic over the model type `M` (the solver instantiates it with its
-//! shared fluid-model handle, e.g. `Arc<dyn FluidModel>`), so it depends only
-//! on the schema. The spec-resolution helpers below ([`resolve_fluid_spec`],
-//! [`each_fluid_spec`], …) work purely on `schema::FluidSpec`.
+//! This module is generic over the model type `M` (the solver instantiates it
+//! with its shared fluid-model handle, e.g. `Arc<dyn FluidModel>`), so it
+//! depends only on the schema. The spec-resolution helpers below
+//! ([`resolve_fluid_spec`], [`each_fluid_spec`], …) work purely on
+//! `schema::FluidSpec`.
 
 use std::collections::{HashMap, HashSet};
 
