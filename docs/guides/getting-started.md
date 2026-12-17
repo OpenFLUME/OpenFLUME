@@ -120,7 +120,7 @@ parameter sweep.
 
 The web app, the desktop app, the command line and the Python package run the
 same solver. Install locally to work offline, keep user components on disk or
-script runs. The desktop app builds from source with Rust 1.92 or newer
+script runs. The desktop app builds from source with Rust 1.95 or newer
 ([rustup](https://rustup.rs)):
 
 ```bash

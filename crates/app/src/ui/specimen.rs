@@ -910,7 +910,7 @@ fn patterns(ui: &mut Ui, st: &mut SpecimenState) {
                 .into_iter()
                 .enumerate()
                 {
-                    c::list_row(ui, ui.id().with(("tree", i)), d, ic, l, det, sel);
+                    c::list_row(ui, ui.scope_id().with(("tree", i)), d, ic, l, det, sel);
                 }
             });
         ui.add_space(space::S05);
@@ -998,7 +998,7 @@ fn setup_preview(ui: &mut Ui, st: &mut SpecimenState) {
                 .no_effect(reason)
                 .select(
                     ui,
-                    Id::new("spec-scheme"),
+                    Id::unique("spec-scheme"),
                     &st.scheme,
                     &[(0, "Upwind"), (1, "Central")],
                 )
@@ -1013,7 +1013,7 @@ fn setup_preview(ui: &mut Ui, st: &mut SpecimenState) {
             .help("Static head from the nodes' elevation (z).")
             .number(
                 ui,
-                Id::new("spec-gravity"),
+                Id::unique("spec-gravity"),
                 Number::plain(Some(9.80665), "9.80665").check(form::positive),
             );
     });
@@ -1039,7 +1039,7 @@ fn setup_preview(ui: &mut Ui, st: &mut SpecimenState) {
             {
                 let _ = Row::new(l).number(
                     ui,
-                    Id::new(("spec-dittus", k)),
+                    Id::unique(("spec-dittus", k)),
                     Number::plain(None, &format!("{v}")),
                 );
             }
@@ -1318,7 +1318,7 @@ fn frame_mock(ui: &mut Ui, st: &mut SpecimenState) {
                         (1, None, "Run 1 · Base", Some("converged"), false),
                     ];
                     for (i, (d, ic, l, det, sel)) in rows.into_iter().enumerate() {
-                        c::list_row(ui, ui.id().with(("mock-tree", i)), d, ic, l, det, sel);
+                        c::list_row(ui, ui.scope_id().with(("mock-tree", i)), d, ic, l, det, sel);
                     }
                 });
         },
@@ -1687,7 +1687,8 @@ impl SpecimenApp {
 }
 
 impl eframe::App for SpecimenApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if !self.styled {
             // Fonts are installed at the start of the next pass, and the
             // specimen names the semibold family: draw from the next frame.
@@ -1698,7 +1699,7 @@ impl eframe::App for SpecimenApp {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::BACKGROUND))
-            .show(ctx, |ui| page(ui, &mut self.state));
+            .show(ui, |ui| page(ui, &mut self.state));
         self.edge_light.light_edges(ctx);
     }
 }

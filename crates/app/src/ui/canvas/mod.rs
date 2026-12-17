@@ -418,7 +418,7 @@ pub fn show(
     st.rect = rect;
     let response = ui.interact(
         rect,
-        Id::new(("canvas", group_tab)),
+        Id::unique(("canvas", group_tab)),
         Sense::click_and_drag(),
     );
     let painter = ui.painter_at(rect);

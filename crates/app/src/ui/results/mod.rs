@@ -664,7 +664,7 @@ fn explorer_header(
     ui.horizontal_wrapped(|ui| {
         // The run title doubles as the run selector.
         let mut pick: Option<Option<String>> = None;
-        crate::ui::components::combo(
+        let run_select = crate::ui::components::combo(
             ui,
             egui::ComboBox::from_id_salt("run-title-select")
                 .selected_text(RichText::new(&strip.title).strong()),
@@ -685,6 +685,7 @@ fn explorer_header(
                 }
             },
         );
+        let _ = run_select.response.accessible_name("Run");
         if let Some(p) = pick {
             store.select_run(p.as_deref());
         }

@@ -71,14 +71,15 @@ fn field_error(ui: &mut Ui, message: Option<&str>, hint: &str) {
     }
 }
 
-fn code_box(ui: &mut Ui, id: &str, text: &mut String, rows: usize) {
-    ui.add(
+fn code_box(ui: &mut Ui, id: &str, text: &mut String, rows: usize) -> egui::Response {
+    crate::ui::components::text_edit(
+        ui,
         TextEdit::multiline(text)
-            .id(Id::new(("component-editor", id)))
+            .id(Id::unique(("component-editor", id)))
             .code_editor()
-            .desired_rows(rows)
-            .desired_width(f32::INFINITY),
-    );
+            .desired_rows(rows),
+        f32::INFINITY,
+    )
 }
 
 /// The New-component dialog.  `library` supplies the location text and the
@@ -102,7 +103,7 @@ pub fn component_editor(
     let mut create_clicked = false;
     let modal = crate::ui::surface::modal_dialog(
         ctx,
-        Id::new("component-editor-dialog"),
+        Id::unique("component-editor-dialog"),
         crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
     )
     .show(ctx, |ui| {
@@ -129,12 +130,13 @@ pub fn component_editor(
         ui.add_space(space::S03);
         ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
             let d = &mut st.draft;
-            ui.label("Component key");
-            ui.add(
-                TextEdit::singleline(&mut d.name)
-                    .id(Id::new(("component-editor", "name")))
-                    .desired_width(f32::INFINITY),
-            );
+            let l = ui.label("Component key");
+            crate::ui::components::text_edit(
+                ui,
+                TextEdit::singleline(&mut d.name).id(Id::unique(("component-editor", "name"))),
+                f32::INFINITY,
+            )
+            .labelled_by(l.id);
             field_error(
                 ui,
                 show(DraftField::Name).as_deref(),
@@ -142,35 +144,46 @@ pub fn component_editor(
             );
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label("Display label");
-                    ui.add(TextEdit::singleline(&mut d.label).desired_width(300.0));
+                    let l = ui.label("Display label");
+                    crate::ui::components::text_edit(ui, TextEdit::singleline(&mut d.label), 300.0)
+                        .labelled_by(l.id);
                 });
                 ui.vertical(|ui| {
-                    ui.label("Version");
-                    ui.add(TextEdit::singleline(&mut d.version).desired_width(120.0));
+                    let l = ui.label("Version");
+                    crate::ui::components::text_edit(
+                        ui,
+                        TextEdit::singleline(&mut d.version),
+                        120.0,
+                    )
+                    .labelled_by(l.id);
                 });
             });
-            ui.label("Description");
-            ui.add(TextEdit::singleline(&mut d.description).desired_width(f32::INFINITY));
+            let l = ui.label("Description");
+            crate::ui::components::text_edit(
+                ui,
+                TextEdit::singleline(&mut d.description),
+                f32::INFINITY,
+            )
+            .labelled_by(l.id);
             ui.add_space(space::S02);
-            ui.label("Parameter definitions (JSON)");
-            code_box(ui, "params", &mut d.params, 5);
+            let l = ui.label("Parameter definitions (JSON)");
+            code_box(ui, "params", &mut d.params, 5).labelled_by(l.id);
             field_error(
                 ui,
                 show(DraftField::Params).as_deref(),
                 "Array fields: name, label, unit, default, min, max.",
             );
             ui.add_space(space::S02);
-            ui.label("pressure_drop(args) body");
-            code_box(ui, "pressure", &mut d.pressure_drop_body, 5);
+            let l = ui.label("pressure_drop(args) body");
+            code_box(ui, "pressure", &mut d.pressure_drop_body, 5).labelled_by(l.id);
             field_error(
                 ui,
                 show(DraftField::PressureDropBody).as_deref(),
                 "Return Pa. args includes mdot, rho, mu, t, area, params, and fluid.",
             );
             ui.add_space(space::S02);
-            ui.label("heat(args) body (optional)");
-            code_box(ui, "heat", &mut d.heat_body, 3);
+            let l = ui.label("heat(args) body (optional)");
+            code_box(ui, "heat", &mut d.heat_body, 3).labelled_by(l.id);
             field_error(
                 ui,
                 show(DraftField::HeatBody).as_deref(),
@@ -183,12 +196,13 @@ pub fn component_editor(
                     let mut preview = preview_component_source(d).unwrap_or_else(|_| {
                         "Complete valid parameter JSON to preview the source.".into()
                     });
-                    ui.add(
+                    crate::ui::components::text_edit(
+                        ui,
                         TextEdit::multiline(&mut preview)
                             .code_editor()
                             .desired_rows(10)
-                            .desired_width(f32::INFINITY)
                             .interactive(false),
+                        f32::INFINITY,
                     );
                 });
         });

@@ -13,13 +13,7 @@ fn harness(store: Store) -> Harness<'static, StudioApp> {
     let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
     Harness::builder()
         .with_size(egui::vec2(1360.0, 860.0))
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        )
+        .build_eframe(|_cc| app)
 }
 
 fn on_setup(store: &mut Store, tab: SettingsTab) {

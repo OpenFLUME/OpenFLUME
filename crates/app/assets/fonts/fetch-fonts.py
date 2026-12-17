@@ -23,11 +23,12 @@ ship a modified subset under the same name, so each file is:
   arrows, the math operators the UI uses); `noto-sans-fallback.ttf`
   (`subset-fallback.py`) and egui's faces cover the rest;
 * with `tnum` baked into the cmap: the digits map to Inter's tabular
-  figures, so columns of numbers align with no OpenType shaping (egui does
-  none).  `ui::fonts` does the same at runtime for the system font;
+  figures, so columns of numbers align with egui's default OpenType
+  features (`tnum` is not one).  `ui::fonts` does the same at runtime for
+  the system font;
 * with the `kern` pairs of printable ASCII written as a legacy `kern`
-  table, the only kerning egui's `ab_glyph` backend reads;
-* with no layout tables and no hinting (egui uses neither).
+  table;
+* with no layout tables (GSUB, GPOS) and no hinting instructions.
 
 `tests/design_tokens.rs` checks the digits are tabular and the faces load;
 `tests/glyph_coverage.rs` checks every character the UI shows has a glyph.

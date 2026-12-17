@@ -79,7 +79,7 @@ pub fn register(ctx: &Context, layer: LayerId, level: Level) {
 }
 
 fn level_key(layer: LayerId) -> egui::Id {
-    egui::Id::new("surface-level").with(layer)
+    egui::Id::unique("surface-level").with(layer)
 }
 
 /// A modal dialog with id `id`: the modal level's frame with `margin`

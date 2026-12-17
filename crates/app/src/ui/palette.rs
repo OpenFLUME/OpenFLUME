@@ -80,52 +80,53 @@ pub fn show(
     let mut close = escape || blurred;
     // A modal: its backdrop swallows the click that dismisses it, so a click
     // outside closes the palette and never reaches the widget underneath.
-    let modal = super::surface::modal_dialog(ctx, Id::new("command-palette"), space::m(space::S03))
-        .area(
-            egui::Modal::default_area(Id::new("command-palette"))
-                .anchor(Align2::CENTER_TOP, [0.0, space::S09 + space::S07]),
-        )
-        .show(ctx, |ui| {
-            ui.set_width(PALETTE_WIDTH.min(ctx.content_rect().width() - 2.0 * space::S05));
-            let resp = c::Field::bare()
-                .id(Id::new("palette-input"))
-                .placeholder(&Icon::Search.with("Type a command or an element id…"))
-                .show(ui, &mut st.query);
-            resp.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Search commands")
-            });
-            resp.request_focus();
-            if resp.changed() {
-                st.active = 0;
-            }
-            ui.add_space(space::S02);
-            egui::ScrollArea::vertical()
-                .max_height(size::MENU_MAX_HEIGHT)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    if filtered.is_empty() {
-                        c::list_hint(ui, 0, "No matching commands.");
-                    }
-                    for (i, cmd) in filtered.iter().enumerate() {
-                        let r = ListRow {
-                            selected: i == st.active,
-                            ..ListRow::new(&cmd.label)
-                        }
-                        .show(ui, Id::new(("palette-row", i)), |ui| {
-                            if let Some(h) = &cmd.hint {
-                                ui.label(theme::text(&font::LABEL, h, color::TEXT_HELPER));
-                            }
-                        })
-                        .response;
-                        if r.clicked() {
-                            run = Some(cmd.clone());
-                        }
-                        if i == st.active && (down || up) {
-                            r.scroll_to_me(None);
-                        }
-                    }
+    let modal =
+        super::surface::modal_dialog(ctx, Id::unique("command-palette"), space::m(space::S03))
+            .area(
+                egui::Modal::default_area(Id::unique("command-palette"))
+                    .anchor(Align2::CENTER_TOP, [0.0, space::S09 + space::S07]),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(PALETTE_WIDTH.min(ctx.content_rect().width() - 2.0 * space::S05));
+                let resp = c::Field::bare()
+                    .id(Id::unique("palette-input"))
+                    .placeholder(&Icon::Search.with("Type a command or an element id…"))
+                    .show(ui, &mut st.query);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search commands")
                 });
-        });
+                resp.request_focus();
+                if resp.changed() {
+                    st.active = 0;
+                }
+                ui.add_space(space::S02);
+                egui::ScrollArea::vertical()
+                    .max_height(size::MENU_MAX_HEIGHT)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if filtered.is_empty() {
+                            c::list_hint(ui, 0, "No matching commands.");
+                        }
+                        for (i, cmd) in filtered.iter().enumerate() {
+                            let r = ListRow {
+                                selected: i == st.active,
+                                ..ListRow::new(&cmd.label)
+                            }
+                            .show(ui, Id::unique(("palette-row", i)), |ui| {
+                                if let Some(h) = &cmd.hint {
+                                    ui.label(theme::text(&font::LABEL, h, color::TEXT_HELPER));
+                                }
+                            })
+                            .response;
+                            if r.clicked() {
+                                run = Some(cmd.clone());
+                            }
+                            if i == st.active && (down || up) {
+                                r.scroll_to_me(None);
+                            }
+                        }
+                    });
+            });
     if modal.backdrop_response.clicked() {
         close = true;
     }

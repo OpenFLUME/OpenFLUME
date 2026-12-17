@@ -146,7 +146,7 @@ fn closure_row(ui: &mut Ui, store: &mut Store, group: &str, key: Option<&str>, l
     };
     if let Some(v) = Row::new(label).unit(unit).number(
         ui,
-        Id::new(("closure", group, key.unwrap_or(""))),
+        Id::unique(("closure", group, key.unwrap_or(""))),
         Number::plain(cur, &default),
     ) {
         set_closure(store, group, key, v);
@@ -222,7 +222,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
                 .no_effect(applies.scheme)
                 .select(
                     ui,
-                    Id::new("settings-momentum-scheme"),
+                    Id::unique("settings-momentum-scheme"),
                     &scheme,
                     &[
                         (MomentumFluxScheme::Upwind, "Limited upwind (default)"),

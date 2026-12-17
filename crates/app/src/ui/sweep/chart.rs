@@ -141,7 +141,7 @@ pub fn summary_chart(
     if points.is_empty() {
         return false;
     }
-    let id = Id::new(("sweep-chart", &job.id, metric.label()));
+    let id = Id::unique(("sweep-chart", &job.id, metric.label()));
     let color = theme::INFO;
     let title = y_title(metric, scale.as_ref());
     if job.sweep.is_options() {
@@ -219,7 +219,7 @@ pub fn sparkline(ui: &mut Ui, job: &SolveJob) {
         return;
     }
     let color: Color32 = theme::TEXT_2;
-    Plot::new(Id::new(("sweep-spark", &job.id)))
+    Plot::new(Id::unique(("sweep-spark", &job.id)))
         .width(110.0)
         .height(26.0)
         .show_axes([false, false])

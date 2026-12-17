@@ -18,13 +18,7 @@ fn harness(app: StudioApp) -> Harness<'static, StudioApp> {
         .with_size(egui::vec2(1360.0, 900.0))
         // 60 Hz, so two clicks a few frames apart are a double-click
         .with_step_dt(1.0 / 60.0)
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        )
+        .build_eframe(|_cc| app)
 }
 
 fn app_for(slug: &str) -> StudioApp {
@@ -196,6 +190,9 @@ fn fit_appears_once_zoomed_and_a_double_click_fits() {
     });
     h.run_steps(3);
     assert!(chart(&h).zoomed);
+    // Past the double-click delay since the Fit click: egui counts a click
+    // within it of the two before as a triple-click, wherever it was.
+    h.run_steps(20);
     h.hover_at(mid);
     h.step();
     for pressed in [true, false, true, false] {

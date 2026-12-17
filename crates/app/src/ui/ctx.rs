@@ -20,5 +20,5 @@ pub struct FieldCtx<'a> {
 /// open, because the canvas and the shell read keys before the dialogs are
 /// drawn and would act on the document hidden behind them.
 pub fn shortcuts_allowed(ctx: &egui::Context) -> bool {
-    !ctx.wants_keyboard_input() && ctx.memory(|m| m.top_modal_layer().is_none())
+    !ctx.egui_wants_keyboard_input() && ctx.memory(|m| m.top_modal_layer().is_none())
 }

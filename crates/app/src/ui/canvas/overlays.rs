@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use egui::{Align2, Area, Frame, Id, Order, Pos2, Rect, RichText, Sense, Ui, WidgetType, vec2};
+use egui::{Align2, Area, Frame, Id, Order, Pos2, Rect, RichText, Role, Sense, Ui, vec2};
 use openflume_core::schema::{BranchId, ConductorId, NodeKind, SolidKind};
 
 use super::CanvasState;
@@ -403,7 +403,7 @@ fn chooser_popup(ui: &mut Ui, store: &mut Store, st: &mut CanvasState) {
         return;
     };
     let mut close = false;
-    Area::new(Id::new("canvas-chooser"))
+    Area::new(Id::unique("canvas-chooser"))
         .order(Order::Foreground)
         .fixed_pos(chooser.pos)
         .show(ui.ctx(), |ui| {
@@ -492,7 +492,7 @@ fn type_chip(
         Selection::Conductor(id) => chip.conductor && *id == chip.edge,
         _ => false,
     };
-    let fade_id = Id::new(("type-chip-fade", &chip.edge));
+    let fade_id = Id::unique(("type-chip-fade", &chip.edge));
     let alpha = ui.ctx().animate_bool_with_time(fade_id, selected, 0.25);
     if !selected {
         chip.open = false;
@@ -526,7 +526,7 @@ fn type_chip(
         return;
     };
     let chip_pos = mid + vec2(0.0, -26.0);
-    let area = Area::new(Id::new(("type-chip", group_tab)))
+    let area = Area::new(Id::unique(("type-chip", group_tab)))
         .order(Order::Foreground)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(chip_pos)
@@ -536,7 +536,7 @@ fn type_chip(
             let r = ui.add(c::select_button(&current_label).selected(chip.open));
             relabel(
                 &r,
-                WidgetType::Button,
+                Role::Button,
                 &format!("Change type: {current_label}"),
                 Some(chip.open),
             );
@@ -551,7 +551,7 @@ fn type_chip(
     let chip_rect = area.inner;
     if chip.open {
         let mut pick: Option<String> = None;
-        let resp = Area::new(Id::new(("type-chip-list", group_tab)))
+        let resp = Area::new(Id::unique(("type-chip-list", group_tab)))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_TOP)
             .fixed_pos(chip_rect.center_bottom() + vec2(0.0, 4.0))
@@ -578,11 +578,12 @@ fn type_chip(
                         }
                         return;
                     }
-                    let search = ui.add(
+                    let search = crate::ui::components::text_edit(
+                        ui,
                         egui::TextEdit::singleline(&mut chip.query)
-                            .id(Id::new("type-chip-search"))
-                            .hint_text("Change to…")
-                            .desired_width(180.0),
+                            .id(Id::unique("type-chip-search"))
+                            .hint_text("Change to…"),
+                        180.0,
                     );
                     if !search.has_focus() && chip.query.is_empty() && !chip.all {
                         search.request_focus();
@@ -671,7 +672,7 @@ fn context_menu(
         return;
     };
     let mut close = false;
-    let resp = Area::new(Id::new("canvas-context-menu"))
+    let resp = Area::new(Id::unique("canvas-context-menu"))
         .order(Order::Foreground)
         .fixed_pos(menu.pos)
         .constrain_to(rect)
@@ -770,7 +771,7 @@ pub fn finish_placing(
     if let Some(p) = pointer {
         let painter = ui.ctx().layer_painter(egui::LayerId::new(
             Order::Tooltip,
-            Id::new("part-drag-ghost"),
+            Id::unique("part-drag-ghost"),
         ));
         painter.circle_stroke(p, space::S04, stroke::focus(color::SELECTION));
         painter.text(
@@ -854,7 +855,7 @@ fn view_cluster(
     rect: Rect,
     requests: &mut Vec<CanvasRequest>,
 ) {
-    let resp = Area::new(Id::new(("canvas-view-cluster", group_tab)))
+    let resp = Area::new(Id::unique(("canvas-view-cluster", group_tab)))
         .order(Order::Foreground)
         .pivot(Align2::LEFT_BOTTOM)
         .fixed_pos(rect.left_bottom() + vec2(8.0, -8.0))
@@ -935,7 +936,7 @@ fn view_cluster(
                                 .stroke(theme::stroke(1.0, theme::LINE_FOCUS));
                         }
                         let r = ui.add(b);
-                        relabel(&r, WidgetType::Button, "Labels", Some(labels));
+                        relabel(&r, Role::Button, "Labels", Some(labels));
                         if r.on_hover_text(
                             "Labels: names and readouts on the canvas (a pure P&ID when off)",
                         )
@@ -1231,7 +1232,7 @@ fn selection_menu(
         ),
         selection_bar_top(bounds, rect, chip),
     );
-    Area::new(Id::new(("selection-menu", group_tab)))
+    Area::new(Id::unique(("selection-menu", group_tab)))
         .order(Order::Foreground)
         .pivot(Align2::CENTER_TOP)
         .fixed_pos(anchor)
@@ -1257,12 +1258,7 @@ fn selection_menu(
                                 )
                                 .frame_when_inactive(false),
                             );
-                            relabel(
-                                &r,
-                                WidgetType::Button,
-                                &format!("Change type: {label}"),
-                                None,
-                            );
+                            relabel(&r, Role::Button, &format!("Change type: {label}"), None);
                             if r.on_hover_text("Change type (keeps its endpoints)")
                                 .clicked()
                             {
@@ -1295,7 +1291,7 @@ fn selection_menu(
 fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
     let pos = Pos2::new(rect.center().x, rect.max.y - 18.0);
     if let Some(err) = st.connect_error.clone() {
-        Area::new(Id::new("connect-error"))
+        Area::new(Id::unique("connect-error"))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos)
@@ -1313,7 +1309,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
         };
         let pending = store.view.pending_source_node_id.is_some()
             || store.view.pending_conductor_source_id.is_some();
-        Area::new(Id::new("connect-hint"))
+        Area::new(Id::unique("connect-hint"))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos)
@@ -1332,7 +1328,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
     }
     if !store.notice().is_empty() {
         let notice = store.notice().to_string();
-        Area::new(Id::new("canvas-notice"))
+        Area::new(Id::unique("canvas-notice"))
             .order(Order::Foreground)
             .pivot(Align2::LEFT_BOTTOM)
             .fixed_pos(rect.left_bottom() + vec2(8.0, -48.0))
@@ -1358,7 +1354,7 @@ fn minimap(
     rect: Rect,
 ) {
     let open = store.prefs.global_map_open;
-    Area::new(Id::new(("global-map", group_tab)))
+    Area::new(Id::unique(("global-map", group_tab)))
         .order(Order::Foreground)
         .pivot(Align2::RIGHT_BOTTOM)
         .fixed_pos(rect.max - vec2(8.0, 8.0))
@@ -1512,12 +1508,12 @@ pub fn note_editor(
         view.to_screen(rect.min, note.rect().min),
         view.to_screen(rect.min, note.rect().max),
     );
-    let buf_id = Id::new(("note-buf", &id));
+    let buf_id = Id::unique(("note-buf", &id));
     let mut text: String = ui
         .data_mut(|d| d.get_temp(buf_id))
         .unwrap_or_else(|| note.text.clone());
     let mut finish: Option<bool> = None;
-    Area::new(Id::new(("note-editor", &id)))
+    Area::new(Id::unique(("note-editor", &id)))
         .order(Order::Foreground)
         .fixed_pos(r.min)
         .show(ui.ctx(), |ui| {
@@ -1527,11 +1523,11 @@ pub fn note_editor(
                 .inner_margin(6.0)
                 .show(ui, |ui| {
                     let te = egui::TextEdit::multiline(&mut text)
-                        .id(Id::new(("note-text", &id)))
-                        .desired_width((r.width() - 14.0).max(80.0))
+                        .id(Id::unique(("note-text", &id)))
                         .desired_rows(3)
                         .hint_text("Write a note…");
-                    let resp = ui.add(te);
+                    let resp =
+                        crate::ui::components::text_edit(ui, te, (r.width() - 14.0).max(80.0));
                     if !resp.has_focus() && !resp.lost_focus() {
                         resp.request_focus();
                     }
@@ -1571,7 +1567,7 @@ pub fn extend_hint(ui: &mut Ui, store: &Store, scene: &Scene, at: Pos2) {
         Some(ArmedTool::Branch(t)) => branch_tool_label(store, &t),
         _ => branch_tool_label(store, store.last_component()),
     };
-    Area::new(Id::new("canvas-extend-hint"))
+    Area::new(Id::unique("canvas-extend-hint"))
         .order(Order::Tooltip)
         .fixed_pos(at + vec2(space::S05, space::S04))
         .interactable(false)

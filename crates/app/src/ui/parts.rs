@@ -5,7 +5,7 @@
 //! to arm it for click-click connecting.  The catalogue is
 //! [`crate::state::parts`]; arming and placing go through the canvas state.
 
-use egui::{Align2, Id, Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
+use egui::{Align2, Id, Rect, Role, Sense, Ui, WidgetInfo, vec2};
 
 use super::canvas::{CanvasRequest, CanvasState};
 use super::components as c;
@@ -77,7 +77,7 @@ fn part_row(ui: &mut Ui, part: &Part, selected: bool) -> egui::Response {
             part.label
         ),
     };
-    r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, &part.label));
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &part.label));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter_at(rect);
         let fill = if selected {
@@ -186,12 +186,11 @@ pub fn show(
     requests: &mut Vec<CanvasRequest>,
 ) {
     let search = c::Field::bare()
-        .id(Id::new(SEARCH_ID))
+        .id(Id::unique(SEARCH_ID))
         .placeholder(&Icon::Search.with("Search parts (/)"))
         .show(ui, &mut st.parts.query);
-    search.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Search parts (/)")
-    });
+    search
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search parts (/)"));
     if std::mem::take(&mut st.parts.focus_search) {
         search.request_focus();
     }

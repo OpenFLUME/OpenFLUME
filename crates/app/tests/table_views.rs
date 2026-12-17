@@ -20,13 +20,9 @@ fn harness(slug: &str, w: f32, h: f32) -> H {
     let mut store = Store::in_memory();
     store.load_example(example_by_slug(slug).unwrap().load().unwrap());
     let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
-    let mut h = Harness::builder().with_size(egui::vec2(w, h)).build_state(
-        |ctx, app: &mut StudioApp| {
-            let mut frame = eframe::Frame::_new_kittest();
-            eframe::App::update(app, ctx, &mut frame);
-        },
-        app,
-    );
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(w, h))
+        .build_eframe(|_cc| app);
     h.run_steps(3);
     h
 }
@@ -84,7 +80,7 @@ fn the_model_table_opens_inside_the_window() {
             );
             let area = h
                 .ctx
-                .memory(|m| m.area_rect(egui::Id::new("model-view-dialog")))
+                .memory(|m| m.area_rect(egui::Id::unique("model-view-dialog")))
                 .expect("the dialog's area");
             assert!(
                 screen.contains_rect(area),
@@ -163,7 +159,7 @@ fn the_dock_table_scrolls_to_the_canvas_selection() {
             .expect("the selected branch's row");
         let visible = visible_rects(&h);
         let r = visible
-            .get(&row.accesskit_node().id().0)
+            .get(&row.accesskit_node().locate().0.0)
             .map_or(row.rect(), |v| v.intersect(row.rect()));
         assert!(
             r.height() > 0.0 && r.width() > 0.0,
@@ -186,7 +182,7 @@ fn the_text_view_uses_the_window_height_and_fits_with_problems() {
             let screen = h.ctx.content_rect();
             let area = |h: &H| {
                 h.ctx
-                    .memory(|m| m.area_rect(egui::Id::new("model-view-dialog")))
+                    .memory(|m| m.area_rect(egui::Id::unique("model-view-dialog")))
                     .expect("the dialog's area")
             };
             let a = area(&h);
@@ -296,7 +292,7 @@ fn visible_of(h: &H, prefix: &str) -> (egui::Rect, egui::Rect) {
         .unwrap_or_else(|| panic!("{prefix:?}"));
     let full = n.rect();
     let r = visible
-        .get(&n.accesskit_node().id().0)
+        .get(&n.accesskit_node().locate().0.0)
         .map_or(full, |v| v.intersect(full));
     (full, r)
 }
@@ -342,6 +338,8 @@ fn the_results_tab_table_header_stays_pinned_and_aligned() {
         let wheel = |h: &mut H, dy: f32| {
             h.hover_at(screen.center());
             h.event(egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -dy),
                 modifiers: egui::Modifiers::NONE,

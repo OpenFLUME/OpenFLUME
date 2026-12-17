@@ -15,13 +15,10 @@ use openflume_app::ui::StudioApp;
 use openflume_app::ui::specimen::{Page, SpecimenApp};
 
 fn harness(app: StudioApp, w: f32, h: f32) -> Harness<'static, StudioApp> {
-    Harness::builder().with_size(egui::vec2(w, h)).build_state(
-        |ctx, app: &mut StudioApp| {
-            let mut frame = eframe::Frame::_new_kittest();
-            eframe::App::update(app, ctx, &mut frame);
-        },
-        app,
-    )
+    Harness::builder()
+        .with_render_cursor(false)
+        .with_size(egui::vec2(w, h))
+        .build_eframe(|_cc| app)
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -102,14 +99,9 @@ fn render_app_canvas_controls() {
 
 fn specimen_harness(page: Page) -> Harness<'static, SpecimenApp> {
     Harness::builder()
+        .with_render_cursor(false)
         .with_size(egui::vec2(1440.0, 900.0))
-        .build_state(
-            |ctx, app: &mut SpecimenApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            SpecimenApp::new(page),
-        )
+        .build_eframe(|_cc| SpecimenApp::new(page))
 }
 
 #[test]

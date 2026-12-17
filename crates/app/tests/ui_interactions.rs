@@ -20,13 +20,7 @@ fn harness(app: StudioApp) -> Harness<'static, StudioApp> {
         .with_step_dt(1.0 / 60.0)
         // `try_run` fails past this: a continuous repaint, not a slow settle
         .with_max_steps(120)
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        )
+        .build_eframe(|_cc| app)
 }
 
 fn app_for(slug: &str) -> StudioApp {
@@ -388,9 +382,12 @@ fn the_chart_arrow_keys_do_not_fire_while_typing_in_a_field() {
     assert_eq!(h.state().store.results().time_index, Some(11));
     // typing in the network name with the pointer resting on the chart
     h.ctx
-        .memory_mut(|m| m.request_focus(egui::Id::new("network-name")));
+        .memory_mut(|m| m.request_focus(egui::Id::unique("network-name")));
     h.run_steps(2);
-    assert!(h.ctx.wants_keyboard_input(), "the name field has focus");
+    assert!(
+        h.ctx.egui_wants_keyboard_input(),
+        "the name field has focus"
+    );
     h.key_press(Key::ArrowRight);
     h.run_steps(2);
     assert_eq!(
@@ -421,7 +418,10 @@ fn renaming_a_variant_keeps_the_picker_open_and_is_not_resumed_after_closing() {
         h.query_by_label("Rename variant").is_some(),
         "the picker stays open after Rename"
     );
-    assert!(h.ctx.wants_keyboard_input(), "the name field has focus");
+    assert!(
+        h.ctx.egui_wants_keyboard_input(),
+        "the name field has focus"
+    );
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.event(egui::Event::Text("Hot day".into()));
     h.run_steps(1);
@@ -436,7 +436,10 @@ fn renaming_a_variant_keeps_the_picker_open_and_is_not_resumed_after_closing() {
     assert!(h.query_by_label("Rename variant").is_none(), "closed");
     h.get_by_label_contains("Variant: Base").click();
     h.run_steps(3);
-    assert!(!h.ctx.wants_keyboard_input(), "no rename resumed on reopen");
+    assert!(
+        !h.ctx.egui_wants_keyboard_input(),
+        "no rename resumed on reopen"
+    );
     assert!(h.query_by_label_contains("Hot day").is_some());
 }
 
@@ -547,9 +550,9 @@ mod formula_popup {
             EXPR,
             "the half-typed text was not committed to the model"
         );
-        assert!(h.ctx.wants_keyboard_input(), "the field keeps focus");
+        assert!(h.ctx.egui_wants_keyboard_input(), "the field keeps focus");
         // a click away still commits what is in the field
         click_at(&mut h, pos2(700.0, 650.0));
-        assert!(!h.ctx.wants_keyboard_input());
+        assert!(!h.ctx.egui_wants_keyboard_input());
     }
 }

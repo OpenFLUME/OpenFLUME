@@ -24,7 +24,7 @@ Open a model in one click: [tank blowdown](https://openflume.github.io/OpenFLUME
 | You want | Do this |
 | --- | --- |
 | The editor, no install | Open [openflume.github.io/OpenFLUME](https://openflume.github.io/OpenFLUME/) |
-| The desktop editor | Install Rust 1.92 or newer with [rustup](https://rustup.rs), then `git clone https://github.com/OpenFLUME/OpenFLUME.git && cd OpenFLUME && cargo run -p openflume-app --release` |
+| The desktop editor | Install Rust 1.95 or newer with [rustup](https://rustup.rs), then `git clone https://github.com/OpenFLUME/OpenFLUME.git && cd OpenFLUME && cargo run -p openflume-app --release` |
 | The command line | Download `openflume` for Linux x86_64, macOS or Windows x86_64 from the [latest release](https://github.com/OpenFLUME/OpenFLUME/releases/latest), or run `cargo install --path crates/cli`. See [Command line](docs/cli.md). |
 | Python | `pip install openflume`. See [Python package](docs/python.md). |
 | The solver as a Rust library | Depend on `crates/core` (`openflume-core`). See [manual §5.5](docs/user-manual.md#55-using-the-core-as-a-library). |

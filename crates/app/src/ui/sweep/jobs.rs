@@ -551,7 +551,7 @@ pub(super) fn diary_window(
     let mut open = true;
     egui::Window::new(format!("Solver diary — variant {}", index + 1))
         .frame(crate::ui::theme::window_frame(ctx))
-        .id(egui::Id::new("sweep-diary-window"))
+        .id(egui::Id::unique("sweep-diary-window"))
         .open(&mut open)
         .default_width(520.0)
         .show(ctx, |ui| {

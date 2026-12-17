@@ -60,7 +60,7 @@ fn bulk_field(
     match values {
         Shared::Same(v) => widgets::param_field(
             ui,
-            Id::new((salt, def.key)),
+            Id::unique((salt, def.key)),
             ctx,
             def,
             &format!("multi.{}", def.key),
@@ -78,7 +78,7 @@ fn bulk_field(
                 ui.label(RichText::new("Mixed").italics().color(theme::TEXT_3));
                 if let Some(t) = widgets::text_commit(
                     ui,
-                    Id::new((salt, def.key, "mixed")),
+                    Id::unique((salt, def.key, "mixed")),
                     "",
                     ui.available_width(),
                     "set all…",

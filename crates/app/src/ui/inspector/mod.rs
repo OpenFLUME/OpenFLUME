@@ -98,7 +98,8 @@ pub(crate) fn param_row(
     path: &str,
     value: Option<&Param>,
 ) -> Option<Option<Param>> {
-    widgets::param_field(ui, Id::new((salt, def.key)), ctx, def, path, value).map(change_to_option)
+    widgets::param_field(ui, Id::unique((salt, def.key)), ctx, def, path, value)
+        .map(change_to_option)
 }
 
 /// Show the inspector for the current selection.  `inventory` is the channel
