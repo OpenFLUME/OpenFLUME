@@ -1,5 +1,4 @@
-//! Fluid labels and naming for the Setup → Fluids section (port of
-//! `src/ui/fluidsUi.ts`).
+//! Fluid labels and naming for the Setup → Fluids section.
 
 use openflume_core::fluids::IncompCoolant;
 use openflume_core::fluids::incompressible::{
@@ -103,7 +102,7 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
         FluidModelKind::Incompressible => Some((FluidPreset::Water, "Water")),
         FluidModelKind::IdealGas => Some((FluidPreset::Air, "Air")),
         FluidModelKind::ExpandableLiquid => {
-            Some((FluidPreset::WaterExpandable, "Water Expandable"))
+            Some((FluidPreset::WaterExpandable, "Water expandable"))
         }
         FluidModelKind::RealFluid | FluidModelKind::IncompCoolant => None,
     }

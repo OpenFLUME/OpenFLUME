@@ -1,5 +1,4 @@
-//! Chip semantics of formula fields (the pure parts of
-//! `FormulaExpressionEditor.tsx`).
+//! Chip semantics of formula fields.
 //!
 //! The web editor rendered a formula's model references as atomic *chips* in a
 //! contenteditable.  The egui field edits the formula source as text, so what

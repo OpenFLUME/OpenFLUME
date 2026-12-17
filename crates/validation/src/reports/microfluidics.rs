@@ -1,7 +1,6 @@
-//! Microfluidic network validation report
-//! (`scripts/microfluidics-validation-report.ts`): exact-solution checks of
-//! the capillary / rectangular-channel closures (Part A) and six published
-//! networks (Part B).
+//! Microfluidic network validation report: exact-solution checks of the
+//! capillary / rectangular-channel closures (Part A) and six published networks
+//! (Part B).
 
 use openflume_core::components::{
     rect_capillary_pressure, rect_hydraulic_diameter, rect_laminar_resistance,

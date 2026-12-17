@@ -1,8 +1,7 @@
-//! Thermochemistry model unit tests — port of the model-level blocks
-//! ("createCombustionModel (ceaTable)" and "lookupChamberT0Dual
-//! derivatives") of `src/ui/tests/reactingJunction.test.ts`, plus table
-//! integrity checks. The junction validation and the thruster / transient
-//! integration blocks (steady thruster, transient ramp) run the solvers.
+//! Thermochemistry model unit tests (the `ceaTable` model and the
+//! `lookup_chamber_t0_dual` derivatives), plus table integrity checks. The
+//! junction validation and the thruster / transient integration blocks (steady
+//! thruster, transient ramp) run the solvers.
 
 use indexmap::IndexMap;
 use openflume_core::combustion::cea_tables::{LOX_CH4, LOX_RP1, N_OF, N_PC};
@@ -248,7 +247,7 @@ mod table_integrity_and_lookup_errors {
     }
 }
 
-/// Port of the `junction validation` block of `src/ui/tests/reactingJunction.test.ts`.
+/// Junction validation.
 mod junction_validation {
     use openflume_core::config::{decode_and_validate_network, decode_network_config};
     use serde_json::{Value, json};

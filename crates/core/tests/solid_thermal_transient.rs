@@ -1,5 +1,4 @@
-//! Port of `solidThermalTransient.test.ts`: T-dependent solid properties —
-//! SOLVER-COUPLING tests.
+//! T-dependent solid properties — SOLVER-COUPLING tests.
 //!
 //!  A. Thermal-subsystem analytic Jacobian vs central FD
 //!     (`probe_thermal_subsystem`): enthalpy-form storage, T-dependent

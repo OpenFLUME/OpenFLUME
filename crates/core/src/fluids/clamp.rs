@@ -1,5 +1,5 @@
 //! The valid P–h / P–T box of an EOS fluid and the clamps built on it
-//! (`getFluidLimits`, `clampToValidPH`, `clampToValidPT` of `realFluid.ts`).
+//! (`getFluidLimits`, `clampToValidPH`, `clampToValidPT`).
 //!
 //! The clamp algorithms are EOS-independent: they need only a handful of
 //! `PropsSI`-style queries, which an EOS backend supplies through
@@ -15,7 +15,7 @@ use super::FluidResult;
 use crate::js_compat::{js_max, js_min};
 
 /// The `PropsSI` surface the limits and clamps need.  Every method may fail
-/// (the TypeScript wraps each call in `try/catch` and keeps a default).
+/// (the caller then keeps a default).
 pub trait EosProbe: Send + Sync {
     /// Minimum valid temperature `TMIN` \[K\].
     fn t_min(&self) -> FluidResult<f64>;
@@ -198,8 +198,8 @@ impl PhClamper {
     fn melting_temperature(&self, p: f64, pmin: f64) -> f64 {
         // At and just above the triple-point pressure the melting line is at
         // (or below) Tmin and the probe may reject the query; it must not
-        // disable the probe for the pressures where it is needed.
-        // `!(p > …)` rather than `p <= …`: also true for NaN, as in TypeScript.
+        // disable the probe for the pressures where it is needed. `!(p > …)`
+        // rather than `p <= …`: also true for NaN.
         #[allow(clippy::neg_cmp_op_on_partial_ord)]
         let at_triple_point = !(p > 1.05 * pmin);
         if at_triple_point {

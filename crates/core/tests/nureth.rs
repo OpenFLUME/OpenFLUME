@@ -1,11 +1,11 @@
-//! Port of `src/ui/tests/nureth.test.ts`: Williams & McLean, "Using NASA's GFSSP
-//! Code for Steady State and Transient Modeling of Gas Cooled Reactor Passive
-//! Safety Systems", NURETH-16 (2015) paper 13066.  The geometry is
-//! representative (the paper's tables are unavailable), so assertions target the
-//! paper's PUBLISHED TRENDS.  Option sets of `buildGfrLoop` are the
-//! `tests/golden/builders/gfr-*.fn` files; the `-segregated` ones carry the TS
-//! `applySegregatedTemps` initial temperatures (they avoid the zero-flow fixed
-//! point of the steady solve at very low pressure).
+//! Williams & McLean, "Using NASA's GFSSP Code for Steady State and Transient
+//! Modeling of Gas Cooled Reactor Passive Safety Systems", NURETH-16 (2015)
+//! paper 13066.  The geometry is representative (the paper's tables are
+//! unavailable), so assertions target the paper's PUBLISHED TRENDS.  Option
+//! sets of `buildGfrLoop` are the `tests/golden/builders/gfr-*.fn` files; the
+//! `-segregated` ones carry the TS `applySegregatedTemps` initial temperatures
+//! (they avoid the zero-flow fixed point of the steady solve at very low
+//! pressure).
 
 use openflume_core::math::DetMath;
 

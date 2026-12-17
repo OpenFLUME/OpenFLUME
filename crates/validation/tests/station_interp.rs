@@ -1,5 +1,5 @@
 //! Analytical unit tests for the station-interpolation and smooth
-//! threshold-crossing utilities (port of `stationInterp.test.ts`).
+//! threshold-crossing utilities.
 //!
 //! The smoothness test is the point of the exercise: the naive "first index
 //! below threshold" is piecewise-constant in any parameter (gradient

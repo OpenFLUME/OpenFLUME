@@ -1,5 +1,5 @@
-//! The Newton kernel (`solver/kernel.ts`): the nonlinear residual R(x) of one
-//! solve attempt and its two Jacobian builders.
+//! The Newton kernel: the nonlinear residual R(x) of one solve attempt and its
+//! two Jacobian builders.
 //!
 //! The unknown vector x is laid out by the [`DofMap`]: internal-node pressures
 //! P \[Pa\], branch mass flows ṁ \[kg/s\], then a packed energy block holding
@@ -22,11 +22,9 @@
 //!
 //! # One residual, two instantiations
 //!
-//! The TypeScript carries a scalar `computeResidual` and a dual
-//! `computeResidualDual` (~750 lines each).  Here the rows are written once,
-//! generic over the evaluation `Mode`: `f64` reproduces the scalar path and
-//! [`Dual`] the dual path.  Where the two TS copies genuinely differ, both
-//! behaviours are kept and selected on `S::HAS_DERIVATIVE`:
+//! The rows are written once, generic over the evaluation `Mode`: `f64` is the
+//! scalar path and [`Dual`] the dual path.  Where the two paths differ, the
+//! difference is selected on `S::HAS_DERIVATIVE`:
 //!
 //! * **property source** — the scalar path calls `safeStatePH` at the iterate,
 //!   the dual path chains a per-build cache of `statePH` + `derivativesPH`
@@ -39,14 +37,13 @@
 //!   recorded for the FD patch (`Mode::mark_fd`).  The dual path never
 //!   needs their value (only `.d` of the dual residual is read), so it is not
 //!   computed;
-//! * **operation order** — the few products the TS dual code associates
-//!   differently from the scalar code (`(L/A)·(Δṁ/dt)`, `½·(v·v)`, the
-//!   elevation `ρ·(g·Δz)`, the absolute value of ṁ as `sign·ṁ`, the limiter
-//!   clamp by value comparison) follow the TS dual code on the dual path, so
-//!   both Jacobian paths reproduce their TypeScript counterparts.
+//! * **operation order** — a few products associate differently on the dual
+//!   path (`(L/A)·(Δṁ/dt)`, `½·(v·v)`, the elevation `ρ·(g·Δz)`, the absolute
+//!   value of ṁ as `sign·ṁ`, the limiter clamp by value comparison), so both
+//!   Jacobian paths match the TypeScript reference solver bit for bit.
 //!
-//! The `instanceof` component special cases of the TS momentum rows are a
-//! static [`MomentumClosure`] classification made once at context build.
+//! The component special cases of the momentum rows are a static
+//! [`MomentumClosure`] classification made once at context build.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,9 +66,9 @@ use crate::perf::{
 use crate::scalar::Scalar;
 use crate::schema::MomentumFluxScheme;
 
-/// The per-evaluation inputs of the kernel (the TS kernel env captured them
-/// by closure; here they are passed in, so the step driver can mutate the
-/// state and context between outer iterations while the kernel persists).
+/// The per-evaluation inputs of the kernel, passed in so the step driver can
+/// mutate the state and context between outer iterations while the kernel
+/// persists.
 #[derive(Clone, Copy)]
 pub struct KernelIo<'a> {
     pub ctx: &'a SolverContext,
@@ -317,7 +314,7 @@ pub struct NewtonKernel {
     any_ph: bool,
     /// The segregated ideal-gas stagnation-temperature closure (provably dead
     /// since `use_coupled_h_mode` covers transient analytic kineticEnergy
-    /// solves; kept, as in TypeScript, as the documented fallback).
+    /// solves; kept as the documented fallback).
     compressible_ke: bool,
     junction_of_node: Vec<Option<usize>>,
     junction_inlet: Vec<bool>,
@@ -497,10 +494,10 @@ impl NewtonKernel {
     /// Drop the memoized per-node stagnation temperatures of the compressible
     /// closure.  Must be called whenever the frozen state maps change.
     ///
-    /// Also drops the memoized u_prev: TypeScript re-evaluates it from the
-    /// LIVE node fluid on every residual, and a reacting junction's outer
-    /// update swaps the product gas (new cp), so a u_prev cached across outers
-    /// would keep the old gas's internal energy in the storage term.
+    /// Also drops the memoized u_prev: it must come from the LIVE node fluid,
+    /// and a reacting junction's outer update swaps the product gas (new cp),
+    /// so a u_prev cached across outers would keep the old gas's internal
+    /// energy in the storage term.
     pub fn invalidate_stag_t_cache(&mut self) {
         self.stag_t_cache.fill(None);
         self.u_prev = None;

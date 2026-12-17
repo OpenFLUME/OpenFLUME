@@ -1,6 +1,5 @@
-//! Choked cryogenic flow through nozzles and a sharp-edged orifice against
-//! NASA TP-1484 and TM X-71760 measurements (scientific tier — excluded from
-//! the fast PR gate in `vitest.fast.config.ts`; port of `chokedFlow.test.ts`).
+//! Choked cryogenic flow through nozzles and a sharp-edged orifice against NASA
+//! TP-1484 and TM X-71760 measurements (scientific tier).
 //!
 //! Cases, QC and models are defined once in `choked_flow` and rendered by the
 //! choked-flow report.  The bands below are regression sentinels around the

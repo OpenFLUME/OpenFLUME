@@ -1,11 +1,9 @@
-//! Port of `sweepVariants.test.ts`: the linspace, definition validation, option
-//! sweeps, immutable variant materialisation, job creation and the interplay with
-//! formula bindings.
+//! Sweep variants: the linspace, definition validation, option sweeps,
+//! immutable variant materialization, job creation and formula bindings.
 //!
-//! TypeScript's `Object.isFrozen` assertions have no Rust counterpart: a variant
-//! config is an `Arc<NetworkConfig>` that nothing can mutate, and the tests below
-//! assert the observable half of the same guarantee (the base is untouched, the
-//! variants share nothing with it, hashes are stable).
+//! A variant config is an `Arc<NetworkConfig>` that nothing can mutate, and the
+//! tests below assert the observable half of that guarantee (the base is
+//! untouched, the variants share nothing with it, hashes are stable).
 mod common;
 
 use std::sync::Arc;

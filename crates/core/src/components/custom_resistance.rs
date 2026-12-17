@@ -16,8 +16,8 @@ use crate::schema::{Pair, ResistanceK};
 /// `Re = ρ·|v|·D/μ` with `v = ṁ/(ρ·A)`; `diameter` is required when a table is
 /// used.  With `μ ≤ 0` Re is taken as `+∞` (fully-turbulent endpoint K).
 ///
-/// The TypeScript scalar path takes `μ ≤ 0 → ∞` while its dual path only
-/// maps a non-finite Re; they differ only for `μ < 0`, which is non-physical
+/// The reference scalar path takes `μ ≤ 0 → ∞` while its dual path only maps a
+/// non-finite Re; they differ only for `μ < 0`, which is non-physical
 /// (validation rejects it), so the single generic path uses the scalar rule.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CustomResistance {

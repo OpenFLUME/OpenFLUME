@@ -1,4 +1,4 @@
-//! Port of `src/core/__tests__/controllers.test.ts` — the PID controller layer.
+//! The PID controller layer.
 //!
 //! The validation block and the actuation cases (transient solves through
 //! `controller_runtime`), each with its embedded `validate_network(cfg) == []`

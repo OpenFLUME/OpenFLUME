@@ -1,9 +1,9 @@
-//! Port of `capillaryChannel.test.ts` — the component-level parts
-//! (Young–Laplace / Cho et al. thresholds, the per-state pressure drop and
-//! its dual twin, snapshot/restore).  The dynamic cases (Washburn filling,
-//! Jurin rise, T-junction splitting, pinning/valves/air traps, adaptive
-//! stepping, text format, validation) run through the solvers in `dynamic_network_cases`; the validation and
-//! text-format cases run in `validation_and_text_format`.
+//! Capillary channel: the component-level parts (Young–Laplace / Cho et al.
+//! thresholds, the per-state pressure drop and its dual twin,
+//! snapshot/restore).  The dynamic cases (Washburn filling, Jurin rise,
+//! T-junction splitting, pinning/valves/air traps, adaptive stepping, text
+//! format, validation) run through the solvers in `dynamic_network_cases`; the
+//! validation and text-format cases run in `validation_and_text_format`.
 
 use openflume_core::components::capillary_channel::FillSide;
 use openflume_core::components::{

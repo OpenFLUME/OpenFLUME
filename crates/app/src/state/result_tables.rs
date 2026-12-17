@@ -1,7 +1,6 @@
-//! The Results tab's tables (port of `SteadyTables`, `TransientFinalState` and
-//! `ResultTable` of `ResultsPanel.tsx`) as plain data: columns and rows with
-//! their display text, CSV text and sort key already resolved, so the UI only
-//! lays them out and the whole thing is unit-tested without a window.
+//! The Results tab's tables as plain data: columns and rows with their display
+//! text, CSV text and sort key already resolved, so the UI only lays them out
+//! and the whole thing is unit-tested without a window.
 //!
 //! One scale per column (`resolve_scale` over the column's own values), display
 //! units from the preferences, significant figures from the Precision selector.
@@ -703,7 +702,7 @@ pub fn result_tables(result: &SolveOutput, ctx: &TableContext<'_>) -> Vec<Result
         }
         tables.push(assemble(
             &format!("{prefix}-solid-nodes"),
-            "Solid Nodes",
+            "Solid nodes",
             cfg,
             ChannelEntity::SolidNode,
             &rows,
@@ -727,7 +726,7 @@ pub fn result_tables(result: &SolveOutput, ctx: &TableContext<'_>) -> Vec<Result
         let q = scale_for(&rows, ChannelField::HeatRate, QuantityKind::Power, units);
         let mut parts = vec![value_column(
             "q",
-            "Heat Rate",
+            "Heat rate",
             ChannelField::HeatRate,
             &q,
             &rows,

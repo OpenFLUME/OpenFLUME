@@ -1,6 +1,6 @@
 //! Pure, config-aware autocomplete for the formula editor's static model
-//! bindings (port of `src/ui/formulaCompletion.ts`; `param_bindings` in core is
-//! the resolution authority, `Param` the storage form).
+//! bindings (`param_bindings` in core is the resolution authority, `Param` the
+//! storage form).
 //!
 //! Built on the tolerant lexer of `usercode::formula_tokens` (tokens only: no
 //! chips, no parsing, no evaluation) plus the PUBLIC core surface.  Nothing
@@ -22,8 +22,7 @@
 //! ```
 //!
 //! plus the helpers circleArea / circleDiameter / cylinderVolume / cylinderArea
-//! and the expression builtins.  Offsets are BYTE offsets (the TypeScript used
-//! UTF-16 units; both coincide for ASCII).
+//! and the expression builtins.  Offsets are BYTE offsets.
 
 use openflume_core::formula_fields::{
     BINDABLE_CORRELATION_FIELDS, BINDABLE_NODE_FIELDS, BINDABLE_POSITION_AXES,

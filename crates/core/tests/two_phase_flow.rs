@@ -1,9 +1,9 @@
-//! Port of `twoPhaseFlow.test.ts` (scientific tier): two-phase (HEM) real-fluid
-//! transients and steady strings — water boiling pot staircase, N₂ condensation
-//! staircase, saturated LN₂ blowdown vs an RK4 reference, LN₂ flow-boiling
-//! string energy balance, the single-phase blowdown regression, the
-//! supercritical→subcritical robustness run (a TS `describeSlow` case: ~74 s
-//! there, well under a second here) and quality-initialisation validation.
+//! Scientific tier: two-phase (HEM) real-fluid transients and steady strings —
+//! water boiling pot staircase, N₂ condensation staircase, saturated LN₂
+//! blowdown vs an RK4 reference, LN₂ flow-boiling string energy balance, the
+//! single-phase blowdown regression, the supercritical→subcritical robustness
+//! run (a TS `describeSlow` case: ~74 s there, well under a second here) and
+//! quality-initialisation validation.
 
 mod support;
 

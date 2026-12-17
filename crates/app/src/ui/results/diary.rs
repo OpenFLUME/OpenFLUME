@@ -1,6 +1,6 @@
-//! The solver diary section (port of `ConvergenceDiarySection.tsx`): outcome
-//! badge, digest, meta line, the timeline collapsed to the first five events,
-//! and JSON / text downloads named after the owning run.
+//! The solver diary section: outcome badge, digest, meta line, the timeline
+//! collapsed to the first five events, and JSON / text downloads named after
+//! the owning run.
 
 use egui::{RichText, Ui};
 

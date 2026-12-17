@@ -1,5 +1,5 @@
-//! Local-first companion server for the OpenFLUME web build
-//! (`openflume serve`; replaces `scripts/serve.ts`).
+//! Local-first companion server for the OpenFLUME web build (`openflume
+//! serve`).
 //!
 //! What it does:
 //!

@@ -1,5 +1,5 @@
 //! Single source of truth for every branch component type and conductor kind
-//! the UI offers (port of `src/ui/componentRegistry.ts`).
+//! the UI offers.
 //!
 //! Connection choices, the inspector's type dropdown, canvas glyphs and
 //! new-element defaults ALL read from here, so a component that exists in the
@@ -54,21 +54,21 @@ pub const BRANCH_COMPONENTS: [BranchComponentDef; 19] = [
     def("valve", "Valve", Common),
     def("orifice", "Orifice", Common),
     def("pump", "Pump", Common),
-    def("checkValve", "Check Valve", Common),
-    def("reliefValve", "Relief Valve", Common),
-    def("dynamicCheckValve", "Dynamic Check Valve", Advanced),
-    def("flowSource", "Flow Source", Common),
-    def("cavitatingVenturi", "Cavitating Venturi", Advanced),
+    def("checkValve", "Check valve", Common),
+    def("reliefValve", "Relief valve", Common),
+    def("dynamicCheckValve", "Dynamic check valve", Advanced),
+    def("flowSource", "Flow source", Common),
+    def("cavitatingVenturi", "Cavitating venturi", Advanced),
     def("resistance", "Resistance", Advanced),
     def("bend", "Bend", Advanced),
-    def("areaChange", "Area Change", Advanced),
+    def("areaChange", "Area change", Advanced),
     def("regulator", "Regulator", Advanced),
-    def("heatedPipe", "Heated Pipe", Advanced),
-    def("dpTable", "Pressure Drop Table", Custom),
-    def("rectChannel", "Rectangular Channel", Common),
-    def("capillaryChannel", "Capillary Channel", Advanced),
-    def("customResistance", "Custom Resistance", Custom),
-    def("userComponent", "Local Component", Custom),
+    def("heatedPipe", "Heated pipe", Advanced),
+    def("dpTable", "Pressure drop table", Custom),
+    def("rectChannel", "Rectangular channel", Common),
+    def("capillaryChannel", "Capillary channel", Advanced),
+    def("customResistance", "Custom resistance", Custom),
+    def("userComponent", "Local component", Custom),
 ];
 
 #[derive(Debug, Clone, Copy)]

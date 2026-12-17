@@ -1,4 +1,4 @@
-//! Port of `cavitatingVenturi.test.ts` (scientific tier).
+//! Cavitating venturi (scientific tier).
 //!
 //! The component needs a saturation-capable `FluidModel` (vapour pressure `Pv(T)`).  The
 //! component-level cases run against a small analytic stand-in EOS

@@ -1,10 +1,8 @@
-//! Port of `orificeReverseFlow.test.ts`.
-//!
-//! Regression: a compressible orifice (one whose fluid supplies an isentropic
-//! exponent, so the solver uses the ṁ − ṁ_expected residual) must carry flow
-//! in either direction.  The closure used to pick the upstream/downstream pair
-//! by sgn(ṁ); an orifice declared against the pressure gradient then had no
-//! root at ṁ < 0 and converged to ṁ ≈ 0.
+//! Orifice reverse flow: a compressible orifice (one whose fluid supplies an
+//! isentropic exponent, so the solver uses the ṁ − ṁ_expected residual) must
+//! carry flow in either direction.  The closure used to pick the
+//! upstream/downstream pair by sgn(ṁ); an orifice declared against the pressure
+//! gradient then had no root at ṁ < 0 and converged to ṁ ≈ 0.
 //!
 //! Component level: the momentum-row residual `Orifice::residual_pa` must have
 //! its root at `±ṁ_exp` for either declaration, and the dead-end orifice must

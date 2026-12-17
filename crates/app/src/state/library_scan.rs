@@ -1,5 +1,4 @@
-//! Bounds on a component-library scan (port of the `scanLibrary` limits in
-//! `scripts/serve.ts`).
+//! Bounds on a component-library scan.
 //!
 //! A library directory is untrusted input: a huge or hostile one must not
 //! exhaust memory.  The same bounds apply to every source of components

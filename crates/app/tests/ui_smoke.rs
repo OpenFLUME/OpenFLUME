@@ -437,8 +437,8 @@ mod save_embeds {
         assert_eq!(saved.len(), 1, "banner: {}", app.banner_len());
         assert!(saved[0].1.contains("componentLibrary"), "{}", saved[0].1);
         assert!(saved[0].1.contains("example-resistance"));
-        // The open model is untouched (the TypeScript saved a clone too) and the
-        // save marks it clean once its answer lands (the next frame).
+        // The open model is untouched (the save writes a clone) and the save
+        // marks it clean once its answer lands (the next frame).
         assert!(app.store.config().component_library.is_none());
         drop(saved);
         app.poll_dialogs_for_tests();

@@ -1,5 +1,4 @@
-//! Port of `src/core/__tests__/externalTransport.test.ts` — real fluids that
-//! declare `fluid.params.transport = "external"`.
+//! Real fluids that declare `fluid.params.transport = "external"`.
 //!
 //! R21 (Freon-21) has density, specific heat and enthalpy in CoolProp but no
 //! viscosity or conductivity.  It is rejected by default.  A flowSource-driven

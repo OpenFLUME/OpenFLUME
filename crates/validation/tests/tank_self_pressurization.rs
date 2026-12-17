@@ -1,8 +1,7 @@
-//! Hasan, Lin & Van Dresar (NASA TM-103804, 1991) self-pressurization of a
-//! 4.89 m³ liquid-hydrogen tank against OpenFLUME's lumped real-fluid tank
-//! (scientific tier — see `vitest.fast.config.ts`; port of
-//! `tankSelfPressurization.test.ts`).  Defined once in
-//! `tank_self_pressurization` and rendered by the tank-pressurization report.
+//! Hasan, Lin & Van Dresar (NASA TM-103804, 1991) self-pressurization of a 4.89
+//! m³ liquid-hydrogen tank against OpenFLUME's lumped real-fluid tank
+//! (scientific tier).  Defined once in `tank_self_pressurization` and rendered
+//! by the tank-pressurization report.
 //!
 //! The transient solves run the transient solver; the geometry, the
 //! transcribed cases, the analytic (ρ, u)-flash reference and the network are

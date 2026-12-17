@@ -1,4 +1,4 @@
-//! Ports of `projection3d.test.ts` and `physicalLayout.test.ts`.
+//! The 3D view's camera and the inferred physical layout.
 
 use openflume_app::state::canvas_geometry::{fluid_node_center, solid_node_center};
 use openflume_app::state::physical_layout::*;

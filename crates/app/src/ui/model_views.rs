@@ -1,4 +1,4 @@
-//! The Model Text and Model Table full-workspace views.
+//! The Model text and Model table full-workspace views.
 
 use egui::{Id, Key, RichText, TextEdit, Ui};
 use openflume_core::text::ParseErrorSeverity;
@@ -55,7 +55,7 @@ pub fn show(
 ) -> bool {
     let mut open = true;
     let title = match view {
-        ModelView::Text => "Model Text",
+        ModelView::Text => "Model text",
         ModelView::Table => "Model table",
     };
     let screen = ctx.content_rect();
@@ -376,7 +376,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
     let c = store.config();
     let mut out = Vec::new();
     out.push(Table {
-        title: "Fluid Nodes",
+        title: "Fluid nodes",
         kind: K::Node,
         headers: vec![
             col("ID"),
@@ -450,7 +450,7 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .collect(),
     });
     out.push(Table {
-        title: "Solid Nodes",
+        title: "Solid nodes",
         kind: K::SolidNode,
         headers: vec![
             col("ID"),

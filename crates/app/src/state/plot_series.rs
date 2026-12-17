@@ -1,5 +1,4 @@
-//! Turn a plot (an x axis plus some channels) into chart data (port of
-//! `plotSeries.ts`).
+//! Turn a plot (an x axis plus some channels) into chart data.
 //!
 //! * TIME: a channel is a series — three node pressures make three lines.
 //! * SPATIAL (station / position / index): a channel is a POINT — three node

@@ -1,5 +1,4 @@
-//! Port of `derivedProperties.test.ts`: reporting-only derived properties as
-//! they reach the published result.
+//! Reporting-only derived properties as they reach the published result.
 
 use openflume_core::math::DetMath;
 

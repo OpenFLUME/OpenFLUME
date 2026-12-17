@@ -1,7 +1,6 @@
-//! Synthetic-trace tests for `trace_objectives` (port of
-//! `traceObjectives.test.ts`) — every expectation is hand-computed from a
-//! known curve.  No experimental data is used in the synthetic cases; corpus
-//! integrity is covered by `nbs_trace_corpus.rs`.
+//! Synthetic-trace tests for `trace_objectives` — every expectation is
+//! hand-computed from a known curve.  No experimental data is used in the
+//! synthetic cases; corpus integrity is covered by `nbs_trace_corpus.rs`.
 
 use openflume_core::math::DetMath;
 use openflume_validation::nbs_chilldown::Station;

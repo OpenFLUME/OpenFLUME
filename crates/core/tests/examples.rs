@@ -1,10 +1,8 @@
-//! Port of `src/ui/tests/examples.test.ts`: every shipped example validates with
-//! zero errors and converges, and the per-example physics invariants hold.  The
-//! TypeScript test loops over the `examples` record; here each example has its own
-//! tests //! entrapped-air / vent-control / LH₂-tank / water-water-HX showcases).
+//! Every shipped example validates with zero errors and converges, and the
+//! per-example physics invariants hold; each example has its own tests.
 //!
 //! (The same examples are also compared field by field with the TypeScript
-//! solver's results in `examples_golden.rs`; this file keeps the TS invariants.)
+//! goldens in `examples_golden.rs`.)
 //! `toBeCloseTo(x, d)` is |Δ| < 10⁻ᵈ/2.
 
 use openflume_core::math::DetMath;

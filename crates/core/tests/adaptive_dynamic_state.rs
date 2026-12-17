@@ -1,6 +1,6 @@
-//! Port of `adaptiveDynamicState.test.ts`: adaptive step doubling controls
-//! EVERY dynamic state — fluid-inertia mass flows and stateful components
-//! (advanced along both candidates, rolled back on rejection).
+//! Adaptive step doubling controls EVERY dynamic state — fluid-inertia mass
+//! flows and stateful components (advanced along both candidates, rolled back
+//! on rejection).
 
 mod support;
 

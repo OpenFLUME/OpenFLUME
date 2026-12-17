@@ -1,6 +1,5 @@
-//! Port of `analyticJacobian.test.ts` (scientific tier): the analytic
-//! real-fluid Jacobian vs finite differences — permanent entry-by-entry
-//! regression guard.
+//! Scientific tier: the analytic real-fluid Jacobian vs finite differences —
+//! permanent entry-by-entry regression guard.
 //!
 //! For real-fluid networks at several states the Jacobian is built BOTH ways at
 //! the SAME state (via `solver::probe_jacobians`: the hybrid analytic +

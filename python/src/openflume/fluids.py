@@ -235,7 +235,7 @@ class Fluid:
 
 
 def fluids(*, curated: bool = False, incomp: bool = False, session: Any = UNSET) -> list[dict[str, Any]]:
-    """The real-fluid catalogue (CoolProp HEOS fluids, ported to Rust).
+    """The real-fluid catalogue (the CoolProp HEOS fluids).
 
     Each entry has ``name``, ``aliases``, ``cas``, ``pure`` and ``transport`` flags.
 

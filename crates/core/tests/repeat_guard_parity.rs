@@ -1,22 +1,17 @@
 //! Repeat/Split guard parity — the EXECUTION half.
 //!
-//! Port of the core-logic part of `src/ui/tests/repeatGuardParity.test.ts`.
+//! The UI enablement predicate (`analyze_repeat_selection` /
+//! `analyze_split_selection` in the app) must never disagree with execution:
+//! `can_repeat: true` for exactly the (members, seam) pairs
+//! `validate_repeat_unit` accepts, with the UI reason being the execution error
+//! character for character. This file holds the half that lives in core: one
+//! trigger config per `validate_repeat_unit` guard, the execution outcome each
+//! row must produce, the "no rotted rows" distinct-guard meta-test,
+//! Duplicate-mode and share-vs-drop behaviour, and the split rejections.
 //!
-//! The TypeScript suite proves that the UI enablement predicate
-//! (`analyzeRepeatSelection` / `analyzeSplitSelection`, in `src/ui/repeatSelection.ts`)
-//! can never disagree with execution: `canRepeat: true` for exactly the
-//! (members, seam) pairs `validate_repeat_unit` accepts, with the UI reason
-//! being the execution error character for character. This file ports the
-//! half that lives in core: one trigger config per `validate_repeat_unit`
-//! guard, the execution outcome each row must produce, the "no rotted rows"
-//! distinct-guard meta-test, Duplicate-mode and share-vs-drop behaviour, and
-//! the split rejections.
-//!
-//! **For the app port:** the UI half (selection → members/seam derivation,
-//! `can_repeat`/`reason`, `analyze_split_selection`) still has to be ported
-//! with these same rows: every row below carries the `canvas_selection` /
-//! `selection` the UI was fed (kept in comments) and whether the UI reason must
-//! be the execution error verbatim (`verbatim`).
+//! Every row below carries the `canvas_selection` / `selection` the UI was fed
+//! (kept in comments) and whether the UI reason must be the execution error
+//! verbatim (`verbatim`).
 //!
 //! COVERAGE DISCIPLINE (read this when adding a guard): every topology-level
 //! rejection `validate_repeat_unit` can produce MUST have a row here whose

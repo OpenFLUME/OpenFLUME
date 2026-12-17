@@ -1,6 +1,5 @@
 //! Experimental tables behind the choked-flow, cavitating-venturi and tank
-//! self-pressurization validations (port of
-//! `scripts/build-experimental-data.ts` → `generated/experimentalData.ts`).
+//! self-pressurization validations.
 //!
 //! The parser transcribes; it does not filter.  Every data row is kept with
 //! its values as printed (numbers, or [`Cell::Null`] for blank cells) and its
@@ -76,7 +75,7 @@ pub struct ExperimentalTable {
 }
 
 impl ExperimentalTable {
-    /// Index of a column; the TypeScript `col` helpers throw on a miss.
+    /// Index of a column; a missing column is an error.
     pub fn column_index(&self, name: &str) -> Result<usize> {
         self.columns
             .iter()

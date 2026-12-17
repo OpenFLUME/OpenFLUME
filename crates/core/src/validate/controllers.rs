@@ -4,8 +4,7 @@
 //! terms.
 //!
 //! The sense kind/quantity, the output kind, and the `on` trigger are closed
-//! enums in the typed schema (the TypeScript membership checks have no
-//! counterpart); the reference and range checks are ported one-for-one.
+//! enums in the typed schema; this module does the reference and range checks.
 
 use std::collections::{HashMap, HashSet};
 

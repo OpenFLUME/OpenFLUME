@@ -1,13 +1,13 @@
-//! Port of `components.test.ts` and `components2.test.ts`.
+//! Branch components.
 //!
-//! The TypeScript cases build one- or two-branch networks between boundary
-//! nodes and call `solveSteady`.  For a single branch (or a pump + resistance
-//! loop) the steady solution is the root of the branch momentum balance, so
-//! the component-level cases below solve that balance by bisection on the
-//! component's own `pressure_drop` — same physics, same tolerances, no solver
-//! needed.  The cases that genuinely need the network solver (energy
-//! equation, regulator residual, transient schedules, momentumFlux flags) are
-//! run through `solve_steady` / `solve_transient` in the `network` module.
+//! The cases build one- or two-branch networks between boundary nodes and call
+//! `solveSteady`.  For a single branch (or a pump + resistance loop) the steady
+//! solution is the root of the branch momentum balance, so the component-level
+//! cases below solve that balance by bisection on the component's own
+//! `pressure_drop` — same physics, same tolerances, no solver needed.  The
+//! cases that genuinely need the network solver (energy equation, regulator
+//! residual, transient schedules, momentumFlux flags) are run through
+//! `solve_steady` / `solve_transient` in the `network` module.
 
 use openflume_core::components::heated_pipe::miropolskii_pipe_h_stub;
 use openflume_core::components::{

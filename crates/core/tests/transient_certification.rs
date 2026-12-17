@@ -1,5 +1,5 @@
-//! Port of `transientCertification.test.ts`: `converged` on a transient step
-//! means the inner Newton met the certifying bar, for every fluid model.
+//! `converged` on a transient step means the inner Newton met the certifying
+//! bar, for every fluid model.
 
 mod support;
 

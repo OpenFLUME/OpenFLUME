@@ -21,14 +21,11 @@
 //!
 //! Guarantees:
 //!  - none of these functions ever panics, on any input;
-//!  - spans are exact **byte** offsets into the original source (the TS used
-//!    UTF-16 code units; both coincide for ASCII, and byte offsets are what
-//!    Rust slicing needs). Every span boundary falls on a `char` boundary;
+//!  - spans are exact **byte** offsets into the original source (what Rust
+//!    slicing needs). Every span boundary falls on a `char` boundary;
 //!  - `source_from_segments(source, &segment_formula(source)) == source`.
 //!
-//! Port note: an unrecognised character becomes one `Unknown` token per
-//! Unicode scalar (the TS emitted one per UTF-16 unit, i.e. two lone
-//! surrogates for an astral character).
+//! An unrecognized character becomes one `Unknown` token per Unicode scalar.
 
 use serde::{Deserialize, Serialize};
 

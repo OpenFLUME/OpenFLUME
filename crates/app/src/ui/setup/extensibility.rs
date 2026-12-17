@@ -95,7 +95,7 @@ fn editor_body(
             ButtonKind::Secondary,
             ControlSize::Xs,
             None,
-            &format!("Apply {} JSON", sec.label()),
+            &format!("Apply {} JSON", sec.label().to_lowercase()),
         )
         .clicked()
         {

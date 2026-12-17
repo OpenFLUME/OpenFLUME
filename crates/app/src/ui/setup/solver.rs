@@ -357,10 +357,9 @@ fn newton_strategy(ui: &mut Ui, store: &mut Store) {
                     st.steady_solver = (k != SteadySolverKind::Ptc).then_some(k)
                 });
             }
-            // The default depends on the mode (trust region steady, line
-            // search transient), so "(default)" follows the mode and only a
-            // choice that differs from it is stored.  Both are valid in
-            // either mode, as in the TypeScript app.
+            // The default depends on the mode (trust region steady, line search
+            // transient), so "(default)" follows the mode and only a choice
+            // that differs from it is stored.  Both are valid in either mode.
             let default = default_globalization(s.mode);
             let glob = s.globalization.unwrap_or(default);
             let label = |g: Globalization, text: &'static str| -> String {

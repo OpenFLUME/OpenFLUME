@@ -1,5 +1,5 @@
-//! Port of src/core/__tests__/dual.test.ts, plus generic-`Scalar` checks that
-//! the single-source residual style agrees between `f64` and `Dual`.
+//! Dual numbers, plus generic-`Scalar` checks that the single-source residual
+//! style agrees between `f64` and `Dual`.
 
 use openflume_core::dual::{
     abs, add, constant, derivative, div, exp, log, max, min, mul, neg, pow, sqr, sqrt, sub, tanh,

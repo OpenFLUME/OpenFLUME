@@ -1,4 +1,4 @@
-//! Degree-of-freedom layout for the Newton unknown vector (`solver/dofMap.ts`).
+//! Degree-of-freedom layout for the Newton unknown vector.
 //!
 //! Columns are laid out as
 //!

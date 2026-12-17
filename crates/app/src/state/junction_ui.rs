@@ -1,6 +1,5 @@
-//! The pure half of the reacting-junction editor and its results readout (the
-//! logic of `JunctionSection` and `JunctionResultsSection` in
-//! `PropertyPanel.tsx`; docs/combustion.md).
+//! The pure half of the reacting-junction editor and its results readout
+//! (docs/combustion.md).
 
 use indexmap::IndexMap;
 use openflume_core::combustion::list_combustion_propellants;

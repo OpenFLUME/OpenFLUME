@@ -1,14 +1,14 @@
-//! Port of `src/ui/tests/chilldown.test.ts`: cryogenic line chilldown validation
-//! (GFSSP Fig. 14 / AIAA 2015-3850 §IV.C / NBS Report 9264), SINGLE-PHASE
-//! surrogate (cold ideal-gas N₂ in a copper line): only structure and trends are
-//! validated, not absolute chilldown times.  The `buildChilldown` option sets the
-//! TS test used are the `tests/golden/builders/chilldown-*.fn` exports.
+//! Cryogenic line chilldown validation (GFSSP Fig. 14 / AIAA 2015-3850 §IV.C /
+//! NBS Report 9264), SINGLE-PHASE surrogate (cold ideal-gas N₂ in a copper
+//! line): only structure and trends are validated, not absolute chilldown
+//! times.  The `buildChilldown` option sets the TS test used are the
+//! `tests/golden/builders/chilldown-*.fn` exports.
 //!
 //! TRUE FIG-15 STRUCTURE asserted: (1) sequential completion, (2) contracting
 //! gaps, (3) plateau-then-plunge (the strongest defensible single-phase bound,
 //! ≈0.45), (4) common asymptote.  Downstream steepening is impossible for a
 //! single-phase surrogate (the inlet station sees the coldest fluid first) and
-//! is deliberately not asserted — see the TS header.
+//! is deliberately not asserted.
 
 mod support;
 
@@ -202,7 +202,7 @@ fn with_inlet_pressure(c: &NetworkConfig, p_in: f64, p_out: f64) -> NetworkConfi
     cfg(v)
 }
 
-// TS `describeSlow` (RUN_SLOW=1): "3. Table 6 trend (3 full solves, slow)".
+// Slow tier: "3. Table 6 trend (3 full solves)".
 #[test]
 #[ignore = "slow: TS describeSlow (RUN_SLOW=1), 3 full N=15 chilldown solves"]
 fn chilldown_3_table_6_trend_chilldown_time_decreases_with_driving_pressure() {

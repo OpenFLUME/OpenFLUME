@@ -1,6 +1,5 @@
-//! Port of `realFluidTransonic.test.ts`: real nitrogen through a choked
-//! converging–diverging nozzle (steady coupled h-system, default
-//! limited-upwind momentum faces).
+//! Real nitrogen through a choked converging–diverging nozzle (steady coupled
+//! h-system, default limited-upwind momentum faces).
 //!
 //! The steady kineticEnergy formulation carries the full Mach coupling for
 //! EVERY EOS (static h is a Newton unknown, energy rows flux h + v²/2, and

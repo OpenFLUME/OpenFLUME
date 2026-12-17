@@ -1,10 +1,9 @@
 //! Shared property-bundle assembly for the D-H-based correlation wrappers
-//! (darrHartwig and ttWf; port of `correlations/dhSatBundle.ts`): the
-//! saturation state at local P plus the vapor PT lookup clamped into the
-//! single-phase validity window.
+//! (darrHartwig and ttWf): the saturation state at local P plus the vapor PT
+//! lookup clamped into the single-phase validity window.
 
 // `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN, which
-// is how the TypeScript guards reject failed property evaluations.
+// is how the guards reject failed property evaluations.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use std::cell::RefCell;
@@ -16,11 +15,10 @@ use crate::js_compat::{js_max, js_min};
 /// The superheated-vapor `(T) → {ρ, μ, c_p, k}` lookup at one pressure.
 ///
 /// The pure Darr–Hartwig/TT-WF cores take an infallible `Fn(f64) ->
-/// DhVaporProps`, while the TypeScript lets `transportPropsPT` throw out of
-/// the evaluation (the wrappers catch it).  Here a failed property call
-/// returns NaN properties and records the FIRST error; the wrapper checks
-/// [`VaporLookup::take_error`] after the (pure, side-effect-free) evaluation
-/// and discards the result, which is observationally identical to the abort.
+/// DhVaporProps`.  A failed property call returns NaN properties and records
+/// the FIRST error; the wrapper checks [`VaporLookup::take_error`] after the
+/// (pure, side-effect-free) evaluation and discards the result, which is
+/// observationally identical to aborting the evaluation.
 pub struct VaporLookup<'a> {
     fluid: &'a dyn FluidModel,
     p: f64,

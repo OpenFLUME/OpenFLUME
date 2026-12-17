@@ -1,4 +1,4 @@
-//! "What is this thing?" in a handful of rows (port of `src/ui/entitySummary.ts`).
+//! "What is this thing?" in a handful of rows.
 //!
 //! Pure: takes a config and an entity reference and returns the few facts that
 //! identify the element: its type, endpoints and the two or three parameters

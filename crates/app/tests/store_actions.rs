@@ -1,7 +1,7 @@
-//! Port of the model-editing half of `src/ui/tests/storeActions.test.ts`
-//! (graph removal, duplicate, metadata/history, selection sync, notes,
-//! simulation variants, reorder).  Run-history cases belong to the results
-//! phase.  Every action is followed by the store-invariant check.
+//! Model-editing store actions (graph removal, duplicate, metadata/history,
+//! selection sync, notes, simulation variants, reorder).  Run-history cases
+//! belong to the results phase.  Every action is followed by the
+//! store-invariant check.
 
 mod common;
 
@@ -455,8 +455,8 @@ fn routes_edits_into_the_active_variant_leaving_the_base_untouched() {
 
 #[test]
 fn records_non_entity_document_edits_made_while_a_variant_is_active() {
-    // Regression (TypeScript): these edits used to be displayed but never reached
-    // the patch, so they vanished on the next variant switch or reload.
+    // These edits must reach the patch, or they vanish on the next variant
+    // switch or reload.
     let mut s = store();
     let id = s.create_variant("V");
     s.add_note(note("n1", "assumption", 0.0, 0.0));

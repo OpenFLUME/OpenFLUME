@@ -1,5 +1,4 @@
-//! The NBS-9264 wall-temperature trace data (port of
-//! `scripts/build-nbs-trace-corpus.ts` → `generated/nbsTraceCorpusData.ts`).
+//! The NBS-9264 wall-temperature trace data.
 //!
 //! Reads the 11 digitized figure CSVs plus the run-metadata CSV and fails
 //! loudly on any integrity violation, exactly as the generator did before

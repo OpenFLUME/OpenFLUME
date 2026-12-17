@@ -33,7 +33,7 @@ use crate::scalar::Scalar;
 pub use crate::constants::R_UNIVERSAL;
 pub use crate::schema::{CombustionGasState, CombustionPropellants};
 
-/// Provenance of the committed tables (`CEA_PROVENANCE` in TS).
+/// Provenance of the committed tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CeaProvenance {
     pub cea_version: &'static str,
@@ -176,10 +176,9 @@ pub fn lookup_chamber_t0_dual(propellants: CombustionPropellants, pc_pa: Dual, o
     lookup_chamber_t0(propellants, pc_pa, of)
 }
 
-/// `log(x)` (`dual.ts: log`) with the primal on [`js_log`], so the dual
-/// fraction's value stays bit-identical to the scalar lookup's bracket; the
-/// derivative 1/x is unchanged (the shift is a constant of at most 1 ulp,
-/// added exactly).
+/// `log(x)` with the primal on [`js_log`], so the dual fraction's value stays
+/// bit-identical to the scalar lookup's bracket; the derivative 1/x is
+/// unchanged (the shift is a constant of at most 1 ulp, added exactly).
 fn js_ln<S: Scalar>(x: S) -> S {
     let ln = x.ln();
     if !(x.value() > 0.0) {

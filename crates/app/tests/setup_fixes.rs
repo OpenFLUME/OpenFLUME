@@ -67,8 +67,8 @@ fn a_ragged_species_file_is_reported_and_editable_without_a_panic() {
 }
 
 /// An empty Relaxation field means the solver's default, which is 1.0 for
-/// steady and transient solves (`step_controls`, as `stepControls.ts`), not
-/// the 0.9 new models are seeded with; the page says so.
+/// steady and transient solves (`step_controls`), not the 0.9 new models are
+/// seeded with; the page says so.
 #[test]
 fn the_relaxation_help_states_the_solver_default() {
     use openflume_app::state::setup_summary::{
@@ -104,8 +104,7 @@ fn the_relaxation_help_states_the_solver_default() {
 
 /// Trust region is selectable in a transient model (whose default is line
 /// search, so picking trust region must be stored), and picking the mode's
-/// default stores nothing.  Both globalizations run in transient steps, as
-/// in the TypeScript app (`transientStepControls`).
+/// default stores nothing.  Both globalizations run in transient steps.
 #[test]
 fn a_transient_model_can_select_trust_region() {
     use openflume_core::schema::{Globalization, SolveMode};

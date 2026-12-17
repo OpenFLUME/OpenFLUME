@@ -1,4 +1,4 @@
-//! Clipboard → schedule rows (port of `src/ui/scheduleParse.ts`).
+//! Clipboard → schedule rows.
 //!
 //! Analysts copy two-column data out of Excel / Sheets (tab-separated) or a CSV
 //! file (comma-separated) and paste it into a schedule / curve grid.  Pasted

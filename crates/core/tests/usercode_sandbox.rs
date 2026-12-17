@@ -1,6 +1,5 @@
-//! Port of the `defineComponent compiler` block of `usercode.test.ts`,
-//! rewritten for the Rhai sandbox (same behaviours asserted), plus the
-//! sandbox-confinement guarantees that replace the trusted-JS caveats.
+//! The Rhai component sandbox: compiling user components and the
+//! sandbox-confinement guarantees.
 
 use indexmap::IndexMap;
 use openflume_core::schema::ComponentSourceFormat;

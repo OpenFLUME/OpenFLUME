@@ -550,10 +550,10 @@ impl Newton<'_> {
                 let mut tau = 0.0;
                 if disc >= 0.0 && a_norm2 > 0.0 {
                     tau = (-2.0 * a_dot_b + disc.sqrt()) / (2.0 * a_norm2);
-                    // TS: `if (tau < 0) tau = 0; if (tau > 1) tau = 1;`.
+                    // `if (tau < 0) tau = 0; if (tau > 1) tau = 1;`.
                     // `f64::clamp` is that exactly (NaN and −0 pass through;
-                    // constant bounds, so it cannot panic); `js_clamp` is
-                    // not: its `Math.max(-0, 0)` turns −0 into +0.
+                    // constant bounds, so it cannot panic); `js_clamp` is not:
+                    // its `Math.max(-0, 0)` turns −0 into +0.
                     tau = tau.clamp(0.0, 1.0);
                 }
                 a.iter().zip(b).map(|(v, bi)| bi + tau * v).collect()

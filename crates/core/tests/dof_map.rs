@@ -1,4 +1,4 @@
-//! Port of `dofMap.test.ts`: column layout of the Newton unknown vector.
+//! Column layout of the Newton unknown vector.
 //!
 //! The layout-compatibility tests matter most — the map replaced hand-written
 //! block arithmetic, so for the uniform modes it must reproduce the historical

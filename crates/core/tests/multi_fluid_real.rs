@@ -1,6 +1,5 @@
-//! Port of `multiFluidReal.test.ts` (scientific tier): two CoolProp-class
-//! continua (nitrogen default, hydrogen named) on the (P, h) path in one
-//! network, coupled only through a solid wall.
+//! Scientific tier: two CoolProp-class continua (nitrogen default, hydrogen
+//! named) on the (P, h) path in one network, coupled only through a solid wall.
 
 use openflume_core::math::DetMath;
 

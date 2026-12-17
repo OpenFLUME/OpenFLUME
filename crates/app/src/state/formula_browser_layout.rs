@@ -1,5 +1,4 @@
-//! Placement math for the "Build a formula" popover (port of
-//! `src/ui/formulaBrowserLayout.ts`).
+//! Placement math for the "Build a formula" popover.
 //!
 //! The regression that motivated it: opened from an f(x) button low in the
 //! property panel, the panel kept its full height and ran off the bottom of the

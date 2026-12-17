@@ -1,6 +1,5 @@
-//! Transported cryogenic-front / liquid-availability state — kernel-level
-//! tests (port of the pure-kernel blocks of
-//! `src/core/__tests__/fluidFrontTransport.test.ts`; `docs/fluid-front-transport.md`).
+//! Transported cryogenic-front / liquid-availability state — kernel-level tests
+//! (`docs/fluid-front-transport.md`).
 //!
 //! Motivation: the early downstream pre-cooling defect is carried by an
 //! ADVECTED cold vapor enthalpy tail and only a conservation-speed transport

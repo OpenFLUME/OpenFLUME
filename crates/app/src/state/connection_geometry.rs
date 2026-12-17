@@ -1,4 +1,4 @@
-//! Geometry-aware edge anchoring (port of `src/ui/connectionGeometry.ts`).
+//! Geometry-aware edge anchoring.
 //!
 //! The connection sides are picked from the relative geometry of the two
 //! endpoints.  Axis choice is dominant-axis with a modest tie band: the

@@ -1,14 +1,13 @@
 //! `settings.mode == transient` requirements: `dt`/`endTime` for fixed
 //! stepping, or the `adaptive` block (dtMin/dtMax/relTol/dtInitial) plus
 //! `endTime` for adaptive stepping.  Also the transient solver control
-//! `maxOuterIterations` (checked in every mode so a typo is reported even
-//! when the model is solved steady).  `closureFluidState` is a closed enum
-//! here, so the TypeScript membership check has no counterpart.
+//! `maxOuterIterations` (checked in every mode so a typo is reported even when
+//! the model is solved steady).  `closureFluidState` is a closed enum, so it
+//! needs no membership check.
 //!
-//! Rust-side addition: a non-finite `endTime`/`dt`, or a fixed step count
-//! `round(endTime / dt)` above [`MAX_TRANSIENT_STEPS`], is rejected here so
-//! it reaches the user as a normal validation message instead of a failed
-//! allocation (the TypeScript let a JS array grow until the tab hung).
+//! A non-finite `endTime`/`dt`, or a fixed step count `round(endTime / dt)`
+//! above [`MAX_TRANSIENT_STEPS`], is rejected here so it reaches the user as a
+//! normal validation message instead of a failed allocation.
 
 use super::issue::{IssueField, IssueList, ValidationIssue};
 use crate::schema::{ResolvedNetworkConfig, SolveMode, TimeStepping};

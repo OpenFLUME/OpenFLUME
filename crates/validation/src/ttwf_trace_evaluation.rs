@@ -19,9 +19,9 @@
 //! - NO solver physics lives here; this module is pure extraction /
 //!   summarization / comparison over solved TransientResults.
 //!
-//! Conventions inherited unchanged from traceBaseline.ts: station
+//! Conventions inherited unchanged from `trace_baseline`: station
 //! interpolation, alignment, knee/onset/rate-window conventions, QC gating,
-//! run-level pooling (see traceBaseline.ts §Scope).
+//! run-level pooling (see `trace_baseline` §Scope).
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};

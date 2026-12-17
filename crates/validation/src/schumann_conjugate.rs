@@ -1,7 +1,6 @@
-//! Anzelius–Schumann verification case: network builder, closed-form
-//! comparison and convergence helpers.  Shared by the CI gates
-//! (src/validation/__tests__/schumannConjugate.test.ts) and the thermal
-//! validation report (scripts/thermal-validation-report.ts, case 6).
+//! Anzelius–Schumann verification case: network builder, closed-form comparison
+//! and convergence helpers.  Shared by the CI gates
+//! (`tests/schumann_conjugate.rs`) and the thermal validation report (case 6).
 //!
 //! Setup (Cross, Majumdar, Bennett and Malla 2002, model 1 geometry): a 26 in
 //! long, 3/16 in ID, 1/2 in OD aluminium tube.  The fluid is incompressible

@@ -1,4 +1,4 @@
-//! Port of `clampToValidPH.test.ts` — the compressed-liquid enthalpy floor.
+//! `clamp_to_valid_ph`: the compressed-liquid enthalpy floor.
 //!
 //! The global hmin is the saturated liquid at Tmin (the triple point), which
 //! lies BELOW the lowest liquid enthalpy at every higher pressure (the

@@ -82,7 +82,7 @@ fn retake_user_manual_figures() {
     ));
     shot(&mut h, &dir, "radiator-panel-temperature");
 
-    // The Setup tab (Solver) and the Model Text view of the same model.
+    // The Setup tab (Solver) and the Model text view of the same model.
     h.state_mut().store.set_active_tab(AppTab::Config);
     shot(&mut h, &dir, "configuration-view");
     h.state_mut().store.set_active_tab(AppTab::Editor);

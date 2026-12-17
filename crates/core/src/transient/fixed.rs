@@ -67,8 +67,8 @@ struct FixedRun {
     cancel: Option<CancelToken>,
 }
 
-/// `settings.timeStepping: 'fixed'` (`transient/fixedStepping.ts`): uniform
-/// dt; every step is appended to the trajectory, even a non-converged one.
+/// `settings.timeStepping: 'fixed'`: uniform dt; every step is appended to the
+/// trajectory, even a non-converged one.
 pub(super) fn run_fixed(
     config: &ResolvedNetworkConfig,
     end_time: f64,

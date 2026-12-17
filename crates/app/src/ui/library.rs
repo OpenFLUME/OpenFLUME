@@ -1,5 +1,5 @@
-//! The component library UI: the structured "New component" dialog
-//! (`ComponentEditorDialog.tsx`) and the library window.
+//! The component library UI: the structured "New component" dialog and the
+//! library window.
 
 use egui::{Id, RichText, ScrollArea, TextEdit, Ui};
 

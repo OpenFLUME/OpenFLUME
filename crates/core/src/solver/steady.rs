@@ -1,7 +1,6 @@
-//! Steady-state driver (`solver/steady.ts`): resolve the config, build the
-//! context and initial state, run ONE `solve_state_step` to convergence (no dt
-//! ⇒ steady residuals), and package the converged state into the public
-//! [`SteadyResult`].
+//! Steady-state driver: resolve the config, build the context and initial
+//! state, run ONE `solve_state_step` to convergence (no dt ⇒ steady residuals),
+//! and package the converged state into the public [`SteadyResult`].
 
 use std::cell::RefCell;
 

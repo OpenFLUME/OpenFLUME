@@ -1,8 +1,8 @@
 //! `model_advisor` — deterministic settings suggestions and readiness checks.
 //!
-//! Port of `src/core/__tests__/modelAdvisor.test.ts`. These are UX-facing
-//! heuristics, so the tests pin BEHAVIOR (what is suggested and why) rather
-//! than exact numbers where the numbers are derived (dt from endTime, etc.).
+//! These are UX-facing heuristics, so the tests pin BEHAVIOR (what is suggested
+//! and why) rather than exact numbers where the numbers are derived (dt from
+//! endTime, etc.).
 
 use openflume_core::config::decode_network_config;
 use openflume_core::model_advisor::{
@@ -300,7 +300,7 @@ mod assess_model_readiness_tests {
 /* ------------------------------------------------------------------ */
 
 /// The exact output of the TypeScript advisor for every shipped example and
-/// four variants of it (`golden/gen_model_advisor_cases.ts`).
+/// four variants of it.
 mod typescript_golden {
     use super::*;
     use openflume_core::text::parse_text;

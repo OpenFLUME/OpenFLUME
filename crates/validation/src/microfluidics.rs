@@ -1,25 +1,23 @@
 //! Published microfluidic network cases, rebuilt in OpenFLUME.
 //!
-//! Each case returns the solver's numbers, the published numbers (with where
-//! in the paper they are stated) and, where one exists, an independent
-//! reference computed here.  The scientific test suite
-//! (src/validation/__tests__/microfluidics.test.ts) gates on these and the
-//! report (scripts/microfluidics-validation-report.ts →
-//! docs/validation/microfluidics-report.md) renders them — one definition of
-//! every network, so the CI gate and the report can never drift apart.
+//! Each case returns the solver's numbers, the published numbers (with where in
+//! the paper they are stated) and, where one exists, an independent reference
+//! computed here.  The scientific test suite (`tests/microfluidics.rs`) gates
+//! on these and the report (`docs/validation/microfluidics-report.md`) renders
+//! them — one definition of every network, so the CI gate and the report can
+//! never drift apart.
 //!
 //! Only parameters stated in the papers' open-access full text are used; the
 //! few modelling assumptions are named in each case.
 //!
-//! # Rust port
+//! # Structure
 //!
-//! Every case that solves a network is split in the same way: `*_config`
-//! builds the [`NetworkConfig`] exactly as the TypeScript did, `*_from_result`
-//! post-processes a solved result, and the plain case function takes the
-//! solver as a closure (`SteadySolver` / `TransientSolver`), so the solver port
-//! only has to supply `solve_steady` / `solve_transient`.  Independent
-//! references (the nodal ladder solve, the RK4 bubble ODE, Hagen–Poiseuille,
-//! Young–Laplace) are pure and tested without a solver.
+//! Every case that solves a network is split in the same way: `*_config` builds
+//! the [`NetworkConfig`], `*_from_result` post-processes a solved result, and
+//! the plain case function takes the solver as a closure (`SteadySolver` /
+//! `TransientSolver`).  Independent references (the nodal ladder solve, the RK4
+//! bubble ODE, Hagen–Poiseuille, Young–Laplace) are pure and tested without a
+//! solver.
 
 use serde_json::{Map, Value, json};
 

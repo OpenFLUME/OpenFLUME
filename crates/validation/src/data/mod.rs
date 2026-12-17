@@ -1,16 +1,13 @@
 //! Digitized experimental data (`validation/data/digitized/**`).
 //!
-//! The TypeScript tree generated committed data modules from the CSVs
-//! (`scripts/build-experimental-data.ts`, `scripts/build-nbs-trace-corpus.ts`)
-//! because a plain TS module imports identically in Node, tsx, vitest, Vite
-//! and the browser.  Rust has the same property for free: the CSVs are
-//! embedded with `include_str!` and parsed lazily by the code below, which
-//! ports the generators' parsers and integrity checks one for one.  There is
-//! no generated code to keep in sync, hence no `--check` mode; the source
-//! hash (SHA-256 over the sorted file names and bytes, as in the generators)
-//! is computed from the embedded bytes, and `tests/experimental_data.rs`
-//! pins it — and every transcribed number — against the TypeScript
-//! generator output (`tests/golden/experimental_data.json`).
+//! The CSVs are embedded with `include_str!` and parsed lazily by the code
+//! below, with the parsers and integrity checks of the TypeScript generators.
+//! There is no generated code to keep in sync, hence no `--check` mode; the
+//! source hash (SHA-256 over the sorted file names and bytes, as in the
+//! generators) is computed from the embedded bytes, and
+//! `tests/experimental_data.rs` pins it — and every transcribed number —
+//! against the TypeScript generator output
+//! (`tests/golden/experimental_data.json`).
 
 mod experimental;
 mod nbs_trace;

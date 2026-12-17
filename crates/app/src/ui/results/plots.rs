@@ -1,6 +1,5 @@
-//! The plots panel (port of `ResultPlots.tsx`, `PlotChannelPicker.tsx` and the
-//! interactive part of `ChannelExplorer.tsx`): plot tabs, the channel picker, the
-//! x-axis / path / compare controls, and the stacked charts.
+//! The plots panel: plot tabs, the channel picker, the x-axis / path / compare
+//! controls, and the stacked charts.
 
 use egui::{Id, RichText, Sense, Ui};
 use openflume_core::schema::{NetworkConfig, SolidKind};

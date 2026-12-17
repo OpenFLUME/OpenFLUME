@@ -1,6 +1,5 @@
 //! The component library as the store sees it: the current snapshot, the armed
-//! library tool, and the actions that embed a library component into the model
-//! (port of the library parts of `store.ts`).
+//! library tool, and the actions that embed a library component into the model.
 
 use openflume_core::schema::{Branch, BranchComponent, Param};
 

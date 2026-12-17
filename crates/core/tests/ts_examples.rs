@@ -33,8 +33,8 @@ fn has_the_expected_corpus() {
 #[test]
 fn every_ts_example_decodes_and_round_trips() {
     for (name, text) in fixtures() {
-        // The semantic validator is not ported yet; referential integrity is
-        // the part of it this crate owns.
+        // Only referential integrity is checked here; semantic validation has
+        // its own suites.
         let parsed = parse_text_with_validator(&text, &validate_references);
         assert!(parsed.errors.is_empty(), "{name}: {:?}", parsed.errors);
         let config = parsed.config.expect(&name);

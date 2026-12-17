@@ -19,10 +19,9 @@
 //! # What is structurally excluded, and why
 //!
 //! A calibration that adjusts solver NUMERICS is scientifically indefensible:
-//! it would fit the integrator, not the physics. The following are
-//! therefore NOT reachable from this type — there is simply no field for
-//! them, and the decoder rejects unknown keys (the TypeScript resolver dropped
-//! them silently), so they cannot be smuggled in:
+//! it would fit the integrator, not the physics. The following are therefore
+//! NOT reachable from this type — there is simply no field for them, and the
+//! decoder rejects unknown keys, so they cannot be smuggled in:
 //!
 //!   - PTC constants, trust-region radii/growth, line-search parameters
 //!     (solver globalization);
@@ -118,10 +117,10 @@ pub struct SwameeJainClosureParams {
 // ---------------------------------------------------------------------------
 // The config-facing type (all groups optional; partials merge over defaults).
 //
-// The persisted form (`ClosureParams` and the `*Overrides` groups, `Partial<T>`
-// in the TS) is owned by the schema (`crate::schema`), which rejects unknown
-// keys at decode; it is re-exported here so callers of this module keep one
-// import path. This module owns defaults, resolution and validation.
+// The persisted form (`ClosureParams` and the `*Overrides` groups) is owned by
+// the schema (`crate::schema`), which rejects unknown keys at decode; it is
+// re-exported here so callers of this module keep one import path. This module
+// owns defaults, resolution and validation.
 // ---------------------------------------------------------------------------
 
 pub use crate::schema::{

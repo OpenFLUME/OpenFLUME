@@ -1,4 +1,4 @@
-//! Shared parse-only expression check (`validate/expressions.ts`).
+//! Shared parse-only expression check.
 
 use crate::usercode::expression::parse_expression;
 

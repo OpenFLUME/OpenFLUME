@@ -1,6 +1,5 @@
-//! Port of the expression-language part of src/core/__tests__/usercode.test.ts
-//! (`describe("expression evaluation")`). The `defineComponent` / inline
-//! pressure-drop sandbox cases belong to the Rhai port of `usercode::sandbox`.
+//! The user-code expression language.  The component sandbox is tested with
+//! `usercode::sandbox`.
 
 use openflume_core::usercode::expression::{
     ExprNode, ExprValue, ExpressionError, ExpressionPhase, Scope, Value, compile_expression,

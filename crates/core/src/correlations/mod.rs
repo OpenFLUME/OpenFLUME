@@ -1,7 +1,6 @@
 //! Convection-correlation models — public entry point.
 //!
-//! Port of `src/core/correlations.ts` and `src/core/correlations/*`.  The
-//! implementation is split by concern:
+//! The implementation is split by concern:
 //!
 //! | module                | role |
 //! | --------------------- | ---- |

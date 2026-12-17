@@ -1,6 +1,6 @@
-//! Per-step timing and exact-attribution counters of a transient solve
-//! (`scripts/transient-perf-harness.ts`): the decode → validate → solve path
-//! of the Python bridge, with the `openflume_core::perf` counters.
+//! Per-step timing and exact-attribution counters of a transient solve: the
+//! decode → validate → solve path of the Python bridge, with the
+//! `openflume_core::perf` counters.
 //!
 //! ```text
 //! cargo run -p openflume-validation --release --example transient_perf -- \

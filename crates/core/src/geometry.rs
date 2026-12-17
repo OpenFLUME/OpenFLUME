@@ -4,8 +4,8 @@
 //! `axialPosition` / `segmentLength` when the connected pipe graph is a
 //! unique simple path. Explicit numbers and `{ expr }` bindings always win.
 //!
-//! Port of `geometry.ts`. The TypeScript legacy top-level node `z` is folded
-//! into `position.z` by the decoder, so only `position` is consulted here.
+//! The legacy top-level node `z` is folded into `position.z` by the decoder, so
+//! only `position` is consulted here.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

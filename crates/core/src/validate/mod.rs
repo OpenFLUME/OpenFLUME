@@ -1,10 +1,9 @@
 //! Network validation — public entry point.
 //!
-//! Port of `src/core/validate.ts`.  The implementation lives in one module
-//! per concern, run in this order by [`validate_resolved_network`] (later
-//! sections depend on id sets built by earlier ones — nodes / solid nodes /
-//! branches feed the topology model and the reference checks in conductors
-//! and controllers):
+//! The implementation lives in one module per concern, run in this order by
+//! [`validate_resolved_network`] (later sections depend on id sets built by
+//! earlier ones — nodes / solid nodes / branches feed the topology model and
+//! the reference checks in conductors and controllers):
 //!
 //! | module                | concern                                                   |
 //! | --------------------- | --------------------------------------------------------- |
@@ -26,26 +25,25 @@
 //!
 //! Every validator returns typed [`ValidationIssue`]s (empty = no errors from
 //! that section); this file only threads the id sets between them and
-//! concatenates.  [`validate_network`] and [`validate_resolved_network`]
-//! render them as strings, which are user-facing: wording, ordering and paths
-//! match the TypeScript implementation exactly.  The typed forms
+//! concatenates.  [`validate_network`] and [`validate_resolved_network`] render
+//! them as strings, which are user-facing: wording, ordering and paths are
+//! pinned by the TypeScript goldens.  The typed forms
 //! ([`validate_network_issues`]) also say which entity or document field an
 //! issue concerns, which is how the `.fn` text parser puts a message on the
 //! right line.
 //!
-//! # Rust-side differences
+//! # Typed checks
 //!
-//! The persisted schema is typed, so the TypeScript checks that guard against
-//! values outside the declared types (`typeof x !== "number"`, an unknown
-//! `model`/`kind`/`type` tag, a hook event or controller trigger outside its
-//! union, an `inertia` flag on a non-pipe) are rejected by the decoder
-//! (`config::decode_network_config`) and have no counterpart here.  Range,
-//! reference and cross-field checks are ported one-for-one, including their
-//! NaN behaviour (`!(x > 0)` is not `x <= 0`).
+//! The persisted schema is typed, so values outside the declared types (a
+//! non-number, an unknown `model`/`kind`/`type` tag, a hook event or controller
+//! trigger outside its union, an `inertia` flag on a non-pipe) are rejected by
+//! the decoder (`config::decode_network_config`) and have no check here.
+//! Range, reference and cross-field checks keep their NaN behavior (`!(x > 0)`
+//! is not `x <= 0`).
 
-// NaN-aware guards: `!(x > 0.0)` is deliberately not `x <= 0.0`, and
-// `x < 0.0 || x > 1.0` is not `!(0.0..=1.0).contains(&x)` (NaN passes the
-// TypeScript range checks and fails the negated forms).
+// NaN-aware guards: `!(x > 0.0)` is deliberately not `x <= 0.0`, and `x < 0.0
+// || x > 1.0` is not `!(0.0..=1.0).contains(&x)` (NaN passes the range checks
+// and fails the negated forms).
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::manual_range_contains)]
 
 pub mod branches;

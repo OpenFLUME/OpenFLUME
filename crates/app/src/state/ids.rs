@@ -1,5 +1,4 @@
-//! Id minting, file-name hygiene and placement of new canvas elements
-//! (the pure half of `src/ui/utils.ts`).
+//! Id minting, file-name hygiene and placement of new canvas elements.
 
 use std::borrow::Borrow;
 use std::collections::HashSet;

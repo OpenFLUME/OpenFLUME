@@ -1,5 +1,4 @@
-//! Ports of `formulaBrowserLayout.test.ts` and the pure parts of
-//! `formulaExpressionEditor.test.tsx` (`isFormulaChipValid`), plus the atomic
+//! Placement of the formula browser, formula-chip validity and the atomic
 //! chip-removal rule of the editor's key handler.
 
 use openflume_app::state::formula_browser_layout::*;

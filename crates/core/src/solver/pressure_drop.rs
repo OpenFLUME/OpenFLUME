@@ -1,5 +1,4 @@
-//! Branch pressure-drop wrapper shared by every residual evaluation
-//! (`solver/pressureDrop.ts`).
+//! Branch pressure-drop wrapper shared by every residual evaluation.
 //!
 //! The wrapper adds two things on top of the component's own `pressure_drop`:
 //!   1. the hydrostatic elevation term ρ·g·Δz, and
@@ -9,9 +8,9 @@
 //!      Components flagged `exact_near_zero_flow` (already smooth at ṁ = 0,
 //!      possibly with an intercept, e.g. a capillary pressure) skip it.
 //!
-//! The TypeScript scalar and dual wrappers are one function here, generic over
-//! [`DropScalar`].  The only place they differ is the association of the
-//! elevation product (`(ρ·g)·Δz` scalar, `ρ·(g·Δz)` dual); both are kept.
+//! The scalar and dual wrappers are one function, generic over [`DropScalar`].
+//! The only place they differ is the association of the elevation product
+//! (`(ρ·g)·Δz` scalar, `ρ·(g·Δz)` dual); both are kept.
 
 use crate::components::{BranchComponent, ComponentResult, DropContext};
 use crate::dual::Dual;

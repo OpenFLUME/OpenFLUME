@@ -1,6 +1,6 @@
-//! The plot model of the Results tab (port of `resultPlots.ts`): a plot is an
-//! x axis and a list of channels.  Pure functions returning new plots, so the
-//! caller can assign the result directly.
+//! The plot model of the Results tab: a plot is an x axis and a list of
+//! channels.  Pure functions returning new plots, so the caller can assign the
+//! result directly.
 //!
 //! Every plot is one of three [`PlotKind`]s: a *quantity view* (one quantity
 //! against time, its series chosen by the default-series rule until the user

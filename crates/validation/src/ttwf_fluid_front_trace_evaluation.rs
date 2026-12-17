@@ -1,18 +1,18 @@
 //! TT-WF + fluid-front trace evaluation — pure plumbing for the Phase-3B
-//! FIXED-PARAMETER falsification test of the transported cryogenic-front
-//! model (src/core/fluidFront.ts, docs/fluid-front-transport.md) gating the
+//! FIXED-PARAMETER falsification test of the transported cryogenic-front model
+//! (`openflume_core` fluid front, docs/fluid-front-transport.md) gating the
 //! TT-WF dry side, against the trusted NBS-9264 digitized wall-temperature
-//! corpus, compared with the FROZEN Miropolskii / Darr–Hartwig trace
-//! baseline and the FROZEN ungated TT-WF evaluation — both read-only.
+//! corpus, compared with the FROZEN Miropolskii / Darr–Hartwig trace baseline
+//! and the FROZEN ungated TT-WF evaluation — both read-only.
 //!
 //! ============================================================================
 //! WHAT THIS IS / IS NOT
 //! ============================================================================
 //! - The SAME measurement pipeline as the TT-WF trace evaluation
-//!   (src/validation/ttwfTraceEvaluation.ts) with the closure switched to
-//!   ttWf + correlation.fluidFront: true at the pre-registered defaults
-//!   (C_q = 1, ΔT_h = 2 K; the front model has NO parameter at all — no
-//!   transport-speed, no threshold).  NOTHING is fitted, swept, or tuned.
+//!   (src/validation/`ttwf_trace_evaluation`) with the closure switched to ttWf
+//!   + correlation.fluidFront: true at the pre-registered defaults (C_q = 1,
+//!   ΔT_h = 2 K; the front model has NO parameter at all — no transport-speed,
+//!   no threshold).  NOTHING is fitted, swept, or tuned.
 //! - Additional front-specific accounting: per-node accepted-step a
 //!   histories, a-arrival at the exact NBS stations (spatial interpolation
 //!   of the front-fraction field), the fluidFront diagnostic counters
@@ -21,8 +21,8 @@
 //! - NO solver physics lives here; this module is pure extraction /
 //!   summarization / comparison over solved TransientResults.
 //!
-//! Conventions inherited unchanged from traceBaseline.ts /
-//! ttwfTraceEvaluation.ts: station interpolation, alignment, knee/onset/
+//! Conventions inherited unchanged from `trace_baseline` /
+//! `ttwf_trace_evaluation`: station interpolation, alignment, knee/onset/
 //! rate-window conventions, QC gating, run-level pooling.
 
 use indexmap::IndexMap;

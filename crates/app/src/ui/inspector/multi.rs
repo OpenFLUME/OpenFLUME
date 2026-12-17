@@ -21,14 +21,14 @@ const NODE_FIELDS: [FieldDef; 4] = [
     FieldDef::new("pressure", "Pressure", Q::Pressure, 1e3).optional(),
     FieldDef::new("temperature", "Temperature", Q::Temperature, 1.0).optional(),
     FieldDef::new("volume", "Volume", Q::Volume, 1e-3).optional(),
-    FieldDef::new("heatInput", "Heat Input", Q::Power, 1.0).optional(),
+    FieldDef::new("heatInput", "Heat input", Q::Power, 1.0).optional(),
 ];
 const SOLID_FIELDS: [FieldDef; 3] = [
     FieldDef::new("temperature", "Temperature", Q::Temperature, 1.0),
     FieldDef::new("mass", "Mass", Q::Dimensionless, 0.1)
         .optional()
         .with_note("kg"),
-    FieldDef::new("heatInput", "Heat Input", Q::Power, 1.0).optional(),
+    FieldDef::new("heatInput", "Heat input", Q::Power, 1.0).optional(),
 ];
 
 /// The shared value of a field across entities: the value, `Mixed`, or absent.

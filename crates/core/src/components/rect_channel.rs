@@ -110,8 +110,8 @@ pub fn rect_section(width: f64, height: f64) -> RectSection {
 /// hydraulic-diameter approximation for non-circular ducts).  The two limbs
 /// agree in value at `Re = RE_LAMINAR`.
 ///
-/// The TypeScript has a scalar and a dual twin with identical branching on the
-/// primal; this is the single generic form (scalar operation order).
+/// One generic form for the scalar and dual paths, which branch identically on
+/// the primal (scalar operation order).
 pub fn rect_friction_drop<S: Scalar>(
     s: &RectSection,
     length: f64,

@@ -1,6 +1,5 @@
-//! UI-side helpers for formula-capable numeric fields (port of
-//! `src/ui/formulaBinding.ts`; `param_bindings` in core is the resolution
-//! authority).
+//! UI-side helpers for formula-capable numeric fields (`param_bindings` in core
+//! is the resolution authority).
 //!
 //! Pure and egui-free so the parse / preview / error logic is unit-testable.
 //! The preview path ALWAYS goes through core's `preview_network_parameters`: it

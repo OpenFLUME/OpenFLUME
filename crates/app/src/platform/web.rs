@@ -13,7 +13,7 @@ fn window() -> Option<web_sys::Window> {
     web_sys::window()
 }
 
-/// `window.localStorage` (the keys the TypeScript build used).
+/// `window.localStorage` (the keys OpenFLUME 0.2–0.4 used).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LocalStorageBackend;
 

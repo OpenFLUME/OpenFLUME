@@ -1,16 +1,13 @@
 //! Errors of the validation harness.
 //!
-//! The TypeScript modules signal violated preconditions with `throw new
-//! Error(...)` / `RangeError`; the messages are part of the contract (tests
-//! match them), so the variants carry the message verbatim.
+//! The messages are part of the contract (the TypeScript goldens match them),
+//! so the variants carry the message verbatim.
 
 use openflume_core::fluids::FluidError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Malformed or inconsistent embedded data (the generator `fail()`s of
-    /// `build-experimental-data.ts` / `build-nbs-trace-corpus.ts`, corpus
-    /// validation).
+    /// Malformed or inconsistent embedded data (data and corpus validation).
     #[error("{0}")]
     Data(String),
     /// A violated precondition of a pure function (`throw new Error`).
@@ -30,7 +27,7 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl From<openflume_heos::HeosError> for Error {
-    /// A rejected EOS flash (the TypeScript `getCoolProp()` calls threw).
+    /// A rejected EOS flash.
     fn from(e: openflume_heos::HeosError) -> Self {
         Error::Fluid(FluidError::property(e.to_string()))
     }

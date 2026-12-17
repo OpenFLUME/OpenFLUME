@@ -1,6 +1,5 @@
-//! Boundary conditions (`transient/boundaryConditions.ts`), schedule
-//! breakpoints (`transient/breakpoints.ts`) and the stateful-component
-//! lifecycle (`transient/statefulComponents.ts`).
+//! Boundary conditions, schedule breakpoints and the stateful-component
+//! lifecycle.
 
 use crate::capillary::CapillaryNetworkSnapshot;
 use crate::components::{ComponentSnapshot, interpolate_schedule};

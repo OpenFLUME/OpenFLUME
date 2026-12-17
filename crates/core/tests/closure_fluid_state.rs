@@ -1,6 +1,5 @@
-//! Port of `closureFluidState.test.ts`: `settings.closureFluidState`
-//! ("lagged" closure fluid state) and `settings.maxOuterIterations` (exposed
-//! outer-iteration cap).
+//! `settings.closureFluidState` ("lagged" closure fluid state) and
+//! `settings.maxOuterIterations` (exposed outer-iteration cap).
 //!
 //! The reproducer is a 3-segment LN₂ transfer line whose custom h has a steep
 //! but continuous dry-out taper in the node quality, smoothstep(0.95, 1,

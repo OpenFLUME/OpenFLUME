@@ -1,7 +1,6 @@
-//! Rigid-column fluid-transient validation report
-//! (`scripts/fluid-transient-validation-report.ts`): flow startup and decay
-//! in an inertial pipe, a gas-cushion oscillator and quasi-static cushion
-//! compression against closed forms and RK4 references.
+//! Rigid-column fluid-transient validation report: flow startup and decay in an
+//! inertial pipe, a gas-cushion oscillator and quasi-static cushion compression
+//! against closed forms and RK4 references.
 
 use openflume_core::components::{DropContext, Pipe};
 use openflume_core::math;

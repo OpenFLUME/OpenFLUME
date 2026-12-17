@@ -335,7 +335,7 @@ fn clicking_an_element_selects_it_and_shows_it_in_the_inspector() {
     click_at(&mut h, b1 + (n1 - b1) * 0.5 + vec2(0.0, 1.0));
     assert_eq!(h.state().store.selection(), &Selection::Branch("P1".into()));
     h.run_steps(2);
-    assert!(h.query_by_label("Component Type").is_some());
+    assert!(h.query_by_label("Component type").is_some());
     // an empty click clears it
     let spot = empty_spot(&mut h);
     click_at(&mut h, spot);
@@ -389,7 +389,7 @@ fn searching_parts_filters_the_list() {
     assert!(h.query_by_label("Pipe").is_some());
     h.state_mut().canvas_for_tests().parts.query = "valve".into();
     h.run_steps(3);
-    for label in ["Valve", "Check Valve", "Relief Valve"] {
+    for label in ["Valve", "Check valve", "Relief valve"] {
         assert!(h.query_by_label(label).is_some(), "{label} matches");
     }
     for label in ["Pipe", "Boundary", "Pump", "Conduction"] {
@@ -754,7 +754,7 @@ fn the_type_chip_changes_the_type_in_place_and_is_remembered() {
     let depth = h.state().store.undo_depth();
     h.get_by_label("Change type: Pipe").click();
     h.run_steps(3);
-    for common in ["Pipe", "Orifice", "Pump", "Check Valve"] {
+    for common in ["Pipe", "Orifice", "Pump", "Check valve"] {
         assert!(
             h.query_all_by_label(common).next().is_some(),
             "{common} listed"

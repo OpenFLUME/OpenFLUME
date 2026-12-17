@@ -116,7 +116,7 @@ validation and all presentation state, and implements `eframe::App`.
   `findings`.
 * `sweep/`: the Sweep tab.
 * `library`, `palette`, `dialogs`, `model_views`: the component library
-  window, the command palette (Ctrl/Cmd+K), dialogs, Model Text and Model
+  window, the command palette (Ctrl/Cmd+K), dialogs, Model text and Model
   Table.
 
 ## Design system

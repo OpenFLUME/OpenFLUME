@@ -1,10 +1,9 @@
 //! Deterministic reading of a solved result.
 //!
-//! Port of `resultFindings.ts`. The companion to `model_advisor`: that one
-//! inspects a model before it runs, this one inspects the answer afterwards.
-//! Both are pure rules with stated reasons — no heuristics that cannot be
-//! explained, no scoring, nothing that changes between runs of the same
-//! numbers.
+//! The companion to `model_advisor`: that one inspects a model before it runs,
+//! this one inspects the answer afterwards. Both are pure rules with stated
+//! reasons — no heuristics that cannot be explained, no scoring, nothing that
+//! changes between runs of the same numbers.
 //!
 //! A finding is something a reviewer would circle: the loss that dominates the
 //! system, a branch flowing backwards, a near-sonic component, mass that does

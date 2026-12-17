@@ -1,8 +1,7 @@
 //! Sandboxed compilation of user-authored branch components (Rhai).
 //!
-//! Port of `usercode/sandbox.ts`.  The TypeScript compiled trusted JavaScript
-//! with `new Function`; here user components are [Rhai](https://rhai.rs)
-//! scripts executed in a locked-down engine.
+//! User components are [Rhai](https://rhai.rs) scripts executed in a
+//! locked-down engine.
 //!
 //! # Source formats (`schema::ComponentSourceFormat`)
 //!

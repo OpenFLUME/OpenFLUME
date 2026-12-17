@@ -1,35 +1,31 @@
 //! Versioned runtime boundary decoder for [`NetworkConfig`].
 //!
-//! Port of `src/core/config.ts`.  `validate_network` assumes a well-typed
-//! `NetworkConfig`; [`decode_network_config`] is the boundary layer for
-//! untrusted input — file uploads, autosave hydration, worker messages.
+//! `validate_network` assumes a well-typed `NetworkConfig`;
+//! [`decode_network_config`] is the boundary layer for untrusted input — file
+//! uploads, autosave hydration, worker messages.
 //!
 //! Decoding is two stages:
 //!
-//! 1. A structural pre-pass over the raw JSON that reproduces the TypeScript
-//!    decoder's checks, error codes and dotted paths exactly (the UI and the
-//!    tests key off them), and applies the two legacy migrations (a
-//!    top-level `z` is folded into `position.z`; `orificeCompressible` is
-//!    renamed `orifice`).  It also rejects any JSON `null`: `null` is never
-//!    a legal value in a `NetworkConfig` (it is the deletion marker of
-//!    variant patches, which are exempt), so an optional field is either
-//!    absent or has a value.
-//! 2. Typed deserialisation into [`NetworkConfig`], whose serde derives
-//!    enforce the leaf types the TypeScript decoder left to
-//!    `validate_network`.
+//! 1. A structural pre-pass over the raw JSON with fixed checks, error codes
+//!    and dotted paths (the UI and the TypeScript goldens key off them), which
+//!    also applies the two legacy migrations (a top-level `z` is folded into
+//!    `position.z`; `orificeCompressible` is renamed `orifice`).  It also
+//!    rejects any JSON `null`: `null` is never a legal value in a
+//!    `NetworkConfig` (it is the deletion marker of variant patches, which are
+//!    exempt), so an optional field is either absent or has a value.
+//! 2. Typed deserialization into [`NetworkConfig`], whose serde derives enforce
+//!    the leaf types.
 //!
 //! # Unknown fields
 //!
-//! Unknown fields are **rejected** at every level (`deny_unknown_fields`),
-//! with code `invalid-type` and the path of the unknown key.  The TypeScript
-//! decoder passed unknown keys through untouched; a typed Rust model cannot
-//! carry them, so the choices were to drop them silently (a typo in an
-//! optional field, or a field written by a newer build, would vanish and
-//! change the physics without notice) or to reject.  Rejecting is also what
-//! the user manual promises ("Decoding rejects unknown structure before
-//! validation runs").  The one exception is the legacy `z` alias on nodes and
-//! solids, which is migrated rather than rejected.  Every TypeScript example
-//! and fixture decodes under this policy.
+//! Unknown fields are **rejected** at every level (`deny_unknown_fields`), with
+//! code `invalid-type` and the path of the unknown key.  A typed model cannot
+//! carry unknown keys, and dropping them silently would let a typo in an
+//! optional field, or a field written by a newer build, vanish and change the
+//! physics without notice.  The user manual promises the same ("Decoding
+//! rejects unknown structure before validation runs").  The one exception is
+//! the legacy `z` alias on nodes and solids, which is migrated.  Every example
+//! and golden fixture decodes under this policy.
 //!
 //! Missing required fields and wrongly-typed leaves are decode errors rather
 //! than semantic-validation messages, since a typed config cannot represent
@@ -65,7 +61,7 @@ pub enum ConfigDecodeErrorCode {
 }
 
 impl ConfigDecodeErrorCode {
-    /// The TypeScript code string (`"not-an-object"`, …).
+    /// The persisted code string (`"not-an-object"`, …).
     pub fn as_str(self) -> &'static str {
         match self {
             ConfigDecodeErrorCode::NotAnObject => "not-an-object",
@@ -91,8 +87,7 @@ pub struct ConfigDecodeError {
     /// Dotted path to the offending value, e.g. `"meta.version"` or
     /// `"nodes[2].component"`; empty for the top-level value.
     pub path: String,
-    /// Full message, prefixed with the path (`"<path>: <detail>"`) like the
-    /// TypeScript `Error.message`.
+    /// Full message, prefixed with the path (`"<path>: <detail>"`).
     pub message: String,
 }
 
@@ -295,9 +290,8 @@ fn check_number_or_expression(value: Option<&Value>, path: &str) -> Result<()> {
                         ),
                     ));
                 }
-                // The TypeScript decoder reported this case with the same
-                // "must be a string" text even though it is a string; say
-                // what is actually wrong.
+                // Say what is actually wrong: the value is a string, so "must
+                // be a string" would mislead.
                 let extra = m.keys().find(|k| *k != "expr").map_or("", String::as_str);
                 return Err(ConfigDecodeError::invalid(
                     path,
@@ -569,7 +563,7 @@ fn check_variant(variant: &Map<String, Value>, path: &str) -> Result<()> {
         "conductors",
         "added",
     ] {
-        // The path omits ".patch" like the TypeScript decoder it mirrors.
+        // The path omits ".patch", as the TypeScript goldens expect.
         optional_object(patch.get(key), &format!("{path}.{key}"))?;
     }
     if let Some(removed) = patch.get("removed") {
@@ -922,8 +916,8 @@ fn precheck(input: &Value) -> Result<()> {
         "nodes",
         Some(check_node),
     )?;
-    // The legacy `orificeCompressible` rename happens before the branch check
-    // in the TypeScript decoder; the check below must see the migrated name.
+    // The legacy `orificeCompressible` rename happens before the branch check;
+    // the check below must see the migrated name.
     let branches = require_array(root.get("branches"), "branches")?;
     for (i, branch) in branches.iter().enumerate() {
         if let Value::Object(branch) = branch {
@@ -1071,7 +1065,7 @@ mod tests {
 
     #[test]
     fn bindable_tables_match_typed_schema() {
-        // Every field the TypeScript allowlist makes bindable accepts a
+        // Every field the `formula_fields` allowlist makes bindable accepts a
         // formula in the typed schema, and the visitor reaches exactly those.
         for kind in ComponentKind::ALL {
             let (ty, fields) = (kind.as_str(), kind.bindable_fields());

@@ -1,4 +1,4 @@
-//! The local component library (port of `src/ui/componentLibrary.ts`; inventory §12).
+//! The local component library.
 //!
 //! User components are Rhai scripts (`*.component.rhai`, see `docs/usercode.md`).
 //! A *library* is whatever [`Platform::scan_library`](crate::platform::Platform)
@@ -292,7 +292,7 @@ pub fn resolve_branch_tool<'a>(
 }
 
 /// A new instance of a library component: the declared parameter defaults and
-/// an `area` of 0.001 m², as the TypeScript chooser created them.
+/// an `area` of 0.001 m².
 pub fn component_instance_defaults(component: &LocalComponent) -> BranchComponent {
     BranchComponent::UserComponent {
         component: component.key.clone(),

@@ -2,9 +2,8 @@
 //!
 //! * every setting on every page is reachable and editable: each case
 //!   drives one control as a user would and checks the model;
-//! * the "No effect now" controls are disabled exactly when the
-//!   applicability rules (`state::setup_summary`, the TypeScript
-//!   `PhysicsTab` / `stepControls.ts`) say the setting is ignored;
+//! * the "No effect now" controls are disabled exactly when the applicability
+//!   rules (`state::setup_summary`) say the setting is ignored;
 //! * no overlapping controls or labels, nothing past the window edge, at
 //!   1440 × 900, 1024 × 700 and 760 × 520;
 //! * no widget ID clashes; the pages go idle.
@@ -597,7 +596,7 @@ const CASES: &[Case] = &[
         "fluid model",
         T::Fluids,
         store,
-        &[Select("Model", "Ideal Gas")],
+        &[Select("Model", "Ideal gas")],
         |c| c.fluid.model == FluidModelKind::IdealGas,
     ),
     case(
@@ -669,7 +668,7 @@ const CASES: &[Case] = &[
         "named fluid model",
         T::Fluids,
         store,
-        &[Click("Add fluid"), SelectNth("Model", 1, "Ideal Gas")],
+        &[Click("Add fluid"), SelectNth("Model", 1, "Ideal gas")],
         |c| {
             c.fluid.model == FluidModelKind::Incompressible
                 && c.fluids
@@ -915,24 +914,24 @@ fn extensibility_applies_valid_json_and_refuses_a_wrong_shape() {
         h.run_steps(2);
     };
     replace(&mut h, 0, r#"{"keep": "not a number"}"#);
-    act(&mut h, Click("Apply Registers JSON"));
+    act(&mut h, Click("Apply registers JSON"));
     assert_eq!(
         config(&h).registers.as_ref().map(|r| r["keep"]),
         Some(1.0),
         "a schema error leaves the section as it was"
     );
     replace(&mut h, 0, r#"{"a": 2}"#);
-    act(&mut h, Click("Apply Registers JSON"));
+    act(&mut h, Click("Apply registers JSON"));
     assert_eq!(config(&h).registers.as_ref().map(|r| r["a"]), Some(2.0));
     replace(
         &mut h,
         1,
         r#"[{"id": "r", "on": "stepStart", "when": "t > 1", "set": {"a": "3"}}]"#,
     );
-    act(&mut h, Click("Apply Logic Rules JSON"));
+    act(&mut h, Click("Apply logic rules JSON"));
     assert_eq!(config(&h).logic.as_ref().map(Vec::len), Some(1));
     replace(&mut h, 2, "[]");
-    act(&mut h, Click("Apply Controllers JSON"));
+    act(&mut h, Click("Apply controllers JSON"));
     assert!(config(&h).controllers.is_none());
     ok(&h.state().store);
 }

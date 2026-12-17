@@ -13,8 +13,7 @@ pub fn decode(v: Value) -> NetworkConfig {
     decode_network_config(&v).unwrap_or_else(|e| panic!("fixture must decode: {e}"))
 }
 
-/// Port of `cfg(name)` from `storeActions.test.ts`: two boundary nodes joined by
-/// one pipe.
+/// Two boundary nodes joined by one pipe.
 pub fn cfg(name: &str) -> NetworkConfig {
     decode(json!({
         "meta": { "name": name, "version": 2 },
@@ -122,8 +121,7 @@ impl openflume_app::platform::Platform for TestPlatform {
     }
 }
 
-/// Result fixtures shared by the results-phase tests (ports of the
-/// `steadyResult` / `transientResult` helpers in the TypeScript tests).
+/// Result fixtures shared by the results-phase tests.
 pub mod results {
     use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
     use serde_json::{Value, json};
@@ -197,8 +195,8 @@ pub mod results {
     }
 }
 
-/// The `channels.test.ts` fixture: two fluid nodes, a pipe, a solid and a
-/// conducting wall, with a rich steady and transient result.
+/// Two fluid nodes, a pipe, a solid and a conducting wall, with a rich steady
+/// and transient result.
 pub mod channel_fixture {
     use openflume_app::state::solve::SolveOutput;
     use openflume_core::schema::NetworkConfig;

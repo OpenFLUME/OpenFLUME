@@ -1,9 +1,8 @@
 //! Hord, Anderson & Hall (NASA CR-2054, 1972) liquid-hydrogen venturi
 //! cavitation data against the cavitatingVenturi throat-pressure assumption
-//! (scientific tier — see `vitest.fast.config.ts`; port of
-//! `cavitationHord.test.ts`).  Defined once in `cavitation_hord` and rendered
-//! by the choked-flow report.  Bands are regression sentinels around the
-//! measured values, not accuracy claims.
+//! (scientific tier).  Defined once in `cavitation_hord` and rendered by the
+//! choked-flow report.  Bands are regression sentinels around the measured
+//! values, not accuracy claims.
 //!
 //! The assertions that need a closure solve (`converged`, the closure mass
 //! flux) run the steady solver; every quantity that does not (`P_v`, `p_c`,

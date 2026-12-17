@@ -1,6 +1,6 @@
-//! Port of `jacobianConsistency.test.ts`: dual-number (AD) derivatives of the
-//! components and fluids against central finite differences, and the hybrid
-//! (analytic + FD-patched) vs pure-FD Newton Jacobians on whole networks.
+//! Dual-number (AD) derivatives of the components and fluids against central
+//! finite differences, and the hybrid (analytic + FD-patched) vs pure-FD Newton
+//! Jacobians on whole networks.
 
 mod support;
 

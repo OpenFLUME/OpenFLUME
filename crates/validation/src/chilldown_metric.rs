@@ -1,18 +1,18 @@
 //! Compute OUR predicted chilldown time from a transient solve, under the
-//! (configurable) NBS chilldown-time definition — see nbsChilldown.ts
-//! header for the definition, its primary-source justification, and the
-//! rejected alternatives.
+//! (configurable) NBS chilldown-time definition — see `nbs_chilldown` header
+//! for the definition, its primary-source justification, and the rejected
+//! alternatives.
 //!
 //! Pipeline (all steps differentiable-by-construction except the explicit
 //! late-time pressure average, which is a fixed smoother):
 //!   1. wall temperature traces are linearly interpolated IN SPACE to the
-//!      physical station coordinate (stationInterp.ts — no node snapping);
+//!      physical station coordinate (`station_interp` — no node snapping);
 //!   2. the threshold temperature is formed per the configured mode
 //!      (local-Tsat uses the mean of the spatially-interpolated pressure
 //!      trace at the station over the final 10% of samples — the wall's
 //!      asymptote is the LOCAL saturation temperature);
 //!   3. the chilldown time is the smooth (linearly interpolated) first
-//!      crossing of that threshold (stationInterp.ts — not the naive
+//!      crossing of that threshold (`station_interp` — not the naive
 //!      piecewise-constant first-below).
 
 use crate::error::Result;

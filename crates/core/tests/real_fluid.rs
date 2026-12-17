@@ -1,6 +1,6 @@
-//! Port of `realFluid.test.ts` (scientific tier): property spot checks, cp/cv/h
-//! consistency, inverse robustness, the two-phase guard, reporting
-//! properties, the supported-fluid list, and the bounded exact-key caches.
+//! Scientific tier: property spot checks, cp/cv/h consistency, inverse
+//! robustness, the two-phase guard, reporting properties, the supported-fluid
+//! list, and the bounded exact-key caches.
 //!
 //! The network-level cases (steady/transient solves over real fluids, the
 //! `validate_network` cases) run the solvers and the validator.

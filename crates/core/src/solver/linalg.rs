@@ -53,7 +53,7 @@ fn solve_dense_body(a: &Matrix, b: &[f64]) -> Vec<f64> {
             }
         }
         // `<` (not `!(>=)`): a NaN pivot column is neither small nor swapped,
-        // exactly as in the TS, so NaN propagates into the solution.
+        // so NaN propagates into the solution.
         if max_val < 1e-14 {
             m[i * w + i] = if m[i * w + i] < 0.0 { -1e-14 } else { 1e-14 };
         } else if max_row != i {
@@ -114,7 +114,7 @@ pub fn mat_vec(j: &Matrix, v: &[f64]) -> Vec<f64> {
 }
 
 /// Transposed matrix-vector product Jᵀ·v. A matrix without rows gives an empty
-/// vector (the TS threw a TypeError on `J[0].length`).
+/// vector.
 pub fn mat_vec_trans(j: &Matrix, v: &[f64]) -> Vec<f64> {
     let n = if j.is_empty() { 0 } else { j.n_cols() };
     let mut out = vec![0.0; n];

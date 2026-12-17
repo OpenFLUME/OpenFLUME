@@ -1,5 +1,4 @@
-//! Port of `fluidCapabilities.test.ts` plus the analytic-model cases the
-//! TypeScript suite covers through `FluidModel` consumers.
+//! Fluid capabilities, including the analytic models.
 //!
 //! Every fluid model declares what the solver may assume about it, so the
 //! solver's formulation decisions (energy unknown, dome possible) dispatch on

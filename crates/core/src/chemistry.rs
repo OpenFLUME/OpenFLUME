@@ -29,8 +29,7 @@ pub struct ChemistryRates {
 ///
 /// `mixture_r` and `cp_mix` are in J/kg/K. A species missing from `y` counts as
 /// zero. A reaction whose `heat_of_reaction` is set but whose first reactant is
-/// not among `species_names` (or that has no reactant) yields a NaN `d_t_dt`,
-/// exactly as the TypeScript `-undefined` does.
+/// not among `species_names` (or that has no reactant) yields a NaN `d_t_dt`.
 pub fn compute_chemistry_rates(
     y: &IndexMap<String, f64>,
     t: f64,

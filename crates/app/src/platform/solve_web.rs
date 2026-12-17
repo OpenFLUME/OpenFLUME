@@ -10,17 +10,14 @@
 //! binary (`openflume-worker`, `trunk` `data-type="worker"`); it receives the
 //! preflighted config as JSON and posts back [`WorkerMessage`]s as JSON.
 //!
-//! Tradeoffs: the worker is a second wasm module to download and instantiate
-//! (it carries the solver and the 3.2 MB HEOS fluid data, which the page's
-//! own module does not link: the linker drops it there), a solve pays one
-//! JSON round trip of the config and result, and cancellation cannot be cooperative (no shared memory without
-//! cross-origin isolation), so Cancel **terminates the worker** — as the
-//! TypeScript app did — and the partial data is the last live progress report.
-//! A worker is created per page (pre-warmed after the first frame, so the
-//! first Run does not wait for the second wasm download), reused between jobs,
-//! and replaced only after a cancel or a crash.  An ordinary solver error
-//! (non-convergence, a rejected fluid state) is a normal reply from a healthy
-//! worker and keeps it.
+//! Tradeoffs: the worker is a second wasm module to download and instantiate (it carries the solver
+//! and the 3.2 MB HEOS fluid data, which the page's own module does not link: the linker drops it
+//! there), a solve pays one JSON round trip of the config and result, and cancellation cannot be
+//! cooperative (no shared memory without cross-origin isolation), so Cancel **terminates the
+//! worker** and the partial data is the last live progress report. A worker is created per page
+//! (pre-warmed after the first frame, so the first Run does not wait for the second wasm download),
+//! reused between jobs, and replaced only after a cancel or a crash.  An ordinary solver error
+//! (non-convergence, a rejected fluid state) is a normal reply from a healthy worker and keeps it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

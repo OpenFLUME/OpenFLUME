@@ -1,7 +1,6 @@
-//! Compressible-flow validation report
-//! (`scripts/compressible-validation-report.ts`): Fanno, Rayleigh, combined
-//! friction + heat and converging–diverging nozzle flow of an ideal gas
-//! against RK4 integration of the generalized 1-D flow equations.
+//! Compressible-flow validation report: Fanno, Rayleigh, combined friction +
+//! heat and converging–diverging nozzle flow of an ideal gas against RK4
+//! integration of the generalized 1-D flow equations.
 
 use openflume_core::math::DetMath;
 use openflume_core::schema::NetworkConfig;

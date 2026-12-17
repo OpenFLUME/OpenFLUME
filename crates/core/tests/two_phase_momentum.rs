@@ -1,6 +1,6 @@
-//! Port of `twoPhaseMomentum.test.ts` (scientific tier): homogeneous-
-//! equilibrium (HEM) pipe/orifice momentum closures for two-phase nitrogen
-//! against independent hand calculations, plus the single-phase regression.
+//! Scientific tier: homogeneous- equilibrium (HEM) pipe/orifice momentum
+//! closures for two-phase nitrogen against independent hand calculations, plus
+//! the single-phase regression.
 
 use openflume_core::math::DetMath;
 

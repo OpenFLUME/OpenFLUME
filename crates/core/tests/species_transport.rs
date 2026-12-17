@@ -1,4 +1,4 @@
-//! Port of `speciesTransport.test.ts`: species transport without reactions.
+//! Species transport without reactions.
 
 use openflume_core::math::DetMath;
 

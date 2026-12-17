@@ -1,6 +1,6 @@
-//! Ports of `textModelSync.test.ts` and `modelText.test.ts`: line/offset math,
-//! selection ⇔ line-map mapping, the two sync policies, and the store's text
-//! entry point (apply / draft / revert, one undo step, invariants).
+//! The text model: line/offset math, selection ⇔ line-map mapping, the two sync
+//! policies, and the store's text entry point (apply / draft / revert, one undo
+//! step, invariants).
 
 mod common;
 

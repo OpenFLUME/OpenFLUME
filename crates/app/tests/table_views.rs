@@ -110,7 +110,7 @@ fn the_model_table_sorts_numbers_by_value() {
     let pressure = h
         .query_all_by_role_and_label(egui::accesskit::Role::Button, "Pressure (Pa)")
         .next()
-        .expect("the Fluid Nodes pressure header");
+        .expect("the Fluid nodes pressure header");
     pressure.click();
     h.run_steps(3);
     let y = |label: &str| {
@@ -385,7 +385,7 @@ fn the_model_table_right_aligns_its_numbers_under_a_unit_header() {
         .query_all_by_role(egui::accesskit::Role::Label)
         .filter(|n| n.accesskit_node().value().is_some_and(|l| numeric(&l)))
         .map(|n| n.rect())
-        // The Fluid Nodes rows just under the header (not a later table's).
+        // The Fluid nodes rows just under the header (not a later table's).
         .filter(|r| {
             r.center().x > p.left()
                 && r.center().x < t.left()

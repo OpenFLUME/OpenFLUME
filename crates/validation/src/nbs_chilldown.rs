@@ -77,21 +77,20 @@
 //!       the local liquid temperature.  It is a visual/graphical quantity,
 //!       not a hard threshold.
 //!
-//! Our operationalization (see `ChilldownTimeDefinition` below): the knee
-//! is approximated as the first time the wall temperature — linearly
-//! interpolated in space to station 4 — crosses
-//! `Tsat_local(station 4) + marginK` from above, where Tsat_local uses the
-//! late-time local pressure at the station (the wall's physical asymptote
-//! is the LOCAL saturation temperature, not the inlet one — pressure falls
-//! along the line).  This ONE definition is used for the Table-6 times and,
-//! with the same threshold temperature taken from the model solve of the
-//! run at its driving pressure, for the knees of the digitized traces
-//! (src/validation/traceBaseline.ts), so the model's and the data's knees
-//! are compared like for like.  The digitized record carries no pressure,
-//! which is why the model supplies it; a data trace that never reaches the
-//! threshold has no knee under the definition.  The knee region is STEEP
-//! (the wall drops of order 100 K within seconds of front passage), so any
-//! threshold inside the knee band recovers nearly the same time; the
+//! Our operationalization (see `ChilldownTimeDefinition` below): the knee is
+//! approximated as the first time the wall temperature — linearly interpolated
+//! in space to station 4 — crosses `Tsat_local(station 4) + marginK` from
+//! above, where Tsat_local uses the late-time local pressure at the station
+//! (the wall's physical asymptote is the LOCAL saturation temperature, not the
+//! inlet one — pressure falls along the line).  This ONE definition is used for
+//! the Table-6 times and, with the same threshold temperature taken from the
+//! model solve of the run at its driving pressure, for the knees of the
+//! digitized traces (src/validation/`trace_baseline`), so the model's and the
+//! data's knees are compared like for like.  The digitized record carries no
+//! pressure, which is why the model supplies it; a data trace that never
+//! reaches the threshold has no knee under the definition.  The knee region is
+//! STEEP (the wall drops of order 100 K within seconds of front passage), so
+//! any threshold inside the knee band recovers nearly the same time; the
 //! residual sensitivity to `margin_k` is QUANTIFIED in the chilldown report
 //! rather than hidden.  Because the paper's definition is graphical, the
 //! definition is kept CONFIGURABLE.
@@ -100,7 +99,7 @@
 //!   - "First sample with T < threshold" (the repo's old convention):
 //!     piecewise-constant in every model parameter ⇒ gradient identically
 //!     zero a.e. — fatal for gradient-based calibration (measured trap;
-//!     see stationInterp.ts).
+//!     see `station_interp`).
 //!   - Nearest-node sampling instead of spatial interpolation: at N=3–4
 //!     three of the four experimental stations collapse onto the same
 //!     solid node (measured completion-time gaps [30, 0, 0] s), so the
@@ -128,7 +127,7 @@
 //!   [Later re-analysis, passed-down context — CRTech digitization study]
 //!     Dominant modeling unknowns: initial liquid temperature not
 //!     recorded (the initial WALL temperature is: the digitized traces start
-//!     at 269–307 K, see nbsInitialTemperature.ts); ortho/para hydrogen fraction unknown (LH2 cases);
+//!     at 269–307 K, see `nbs_initial_temperature`); ortho/para hydrogen fraction unknown (LH2 cases);
 //!     copper-alloy heat capacity unknown; ±1 % tube-ID tolerance
 //!     identified as a dominant sensitivity.
 //!   [This module] GFSSP's "predicted" times are MODEL OUTPUT (a 33-node
@@ -297,8 +296,8 @@ pub const NBS_CHILLDOWN_RIG: ChilldownRig = ChilldownRig {
 };
 
 /// Wall discretization of every NBS 9264 validation solve (options of
-/// `buildChilldownTwoPhase`, `src/ui/examples.ts`) — single source of truth for
-/// the report, the CI gate and the manual N sweep.
+/// [`build_chilldown_two_phase`](crate::chilldown_two_phase::build_chilldown_two_phase))
+/// — single source of truth for the report, the CI gate and the manual N sweep.
 ///
 /// GFSSP's layout of this line (AIAA 2015-3850 §4.3): 30 pipe segments of
 /// 80 in between 31 INTERNAL fluid nodes, each with its own solid node

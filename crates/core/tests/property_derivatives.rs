@@ -1,10 +1,9 @@
-//! Port of `propertyDerivatives.test.ts` (scientific tier): validation of
-//! `RealFluid::derivatives_ph` (analytic ∂ρ/∂P|_h, ∂ρ/∂h|_P, ∂T/∂P|_h,
-//! ∂T/∂h|_P) against high-accuracy CENTRAL FINITE DIFFERENCES OF OUR OWN
-//! `state_ph` — deliberately NOT against the EOS's own derivative numbers,
-//! which would be circular for the in-dome case (the EOS's in-dome
-//! `first_partial_deriv` uses a different two-phase convention than our HEM
-//! mixture density).
+//! Scientific tier: validation of `RealFluid::derivatives_ph` (analytic
+//! ∂ρ/∂P|_h, ∂ρ/∂h|_P, ∂T/∂P|_h, ∂T/∂h|_P) against high-accuracy CENTRAL FINITE
+//! DIFFERENCES OF OUR OWN `state_ph` — deliberately NOT against the EOS's own
+//! derivative numbers, which would be circular for the in-dome case (the EOS's
+//! in-dome `first_partial_deriv` uses a different two-phase convention than our
+//! HEM mixture density).
 //!
 //! Coverage per fluid (Nitrogen, NitrousOxide, Water, Hydrogen):
 //!   - single-phase liquid (Tsat−10 K), vapor (Tsat+40 K), supercritical

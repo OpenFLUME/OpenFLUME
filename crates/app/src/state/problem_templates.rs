@@ -1,5 +1,4 @@
-//! Problem-type templates for the New-model flow (port of
-//! `src/ui/problemTemplates.ts`).
+//! Problem-type templates for the New-model flow.
 //!
 //! Each template seeds a runnable starting point for a class of problem (fluid,
 //! solver mode and numerics, physics flags, a starter topology), so the user

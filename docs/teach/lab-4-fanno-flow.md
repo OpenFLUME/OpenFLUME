@@ -124,7 +124,7 @@ In the status bar, set **Units: …** to **SI**. Every number below is SI.
 
 1. Click **New**.
 2. Open the **Setup** tab.
-   - **Fluids**: set the model to **Ideal Gas** and choose **Custom**. Enter
+   - **Fluids**: set the model to **Ideal gas** and choose **Custom**. Enter
      `R` = 296.8, `gamma` = 1.4, `mu` = 1.78e-5, `cp` = 1038.8.
    - **Solver**: leave **Mode** on Steady.
    - **Physics**: tick **Include momentum flux** and **Include kinetic
@@ -236,7 +236,7 @@ Go back to 20 segments: click **Undo** once, then **Split…** the pipe into 20.
   evidence of a physical answer here."_ Then seed it: set each segment's
   **Initial flow guess** to your hand `ṁ`, and the internal node pressures and
   temperatures to a falling profile. Does the result change?
-- **Rayleigh flow.** Set the friction factor to 0 and add a **Heat Input** to
+- **Rayleigh flow.** Set the friction factor to 0 and add a **Heat input** to
   each internal node (case 2 of the validation report). Compare the
   temperature peak with the Rayleigh maximum at `M = 1/sqrt(γ)`.
 - **Long duct.** Set **Length** to `1.5 L*` with the exit still at `P*`.

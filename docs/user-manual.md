@@ -282,7 +282,7 @@ The editor displays and accepts other units. The **Units** menu in the status
 bar offers three presets, **SI**, **Metric engineering** and **US customary**,
 including °F, °R and psi; **Setup → Units** sets units per quantity. Conversion
 happens only at entry and display, and the stored model stays SI. Values typed
-into the Sweep tab and into **Model Text** are SI whatever the display units.
+into the Sweep tab and into **Model text** are SI whatever the display units.
 
 ### 1.4 Sign conventions
 
@@ -2536,7 +2536,7 @@ share. The chosen type becomes the one the next port drag creates. For a
 conductor the chip lists the tie kinds the two ends allow. To change a type
 later, select the connection and use the type button at the start of the bar
 above it, right-click it and choose **Change type…**, double-click it, or use
-**Component Type** in the property panel.
+**Component type** in the property panel.
 
 **Click, then click.** Arm a component (click it in **Parts**, or press **P**,
 **V** or **O** for a pipe, valve or orifice), click a source node, then click a
@@ -2575,7 +2575,7 @@ above the selection offers, for a single connection, its type button, then
 with **Change type…** first on a connection.
 
 **Groups.** Select two or more nodes and choose **Create subnetwork**; a colored
-container appears. Double-click it, or use **Open Tab** in its property panel,
+container appears. Double-click it, or use **Open tab** in its property panel,
 to work on its members in their own tab, with ghost ports for connections that
 cross the boundary (drawn dashed on the main canvas). **Ungroup** returns the
 members to the main canvas in place. Groups never affect results.
@@ -2589,7 +2589,7 @@ a subnetwork tab stays there.
 ### 6.5 Property panel
 
 With nothing selected the panel reads _Select a node, branch, or group to edit
-properties._ Otherwise its title names the selection: **Node**, **Solid Node**,
+properties._ Otherwise its title names the selection: **Node**, **Solid node**,
 **Branch**, **Conductor**, **Subnetwork**, **Note** or **N selected**.
 
 **Results.** After a converged steady run, or a transient with at least two
@@ -2603,8 +2603,8 @@ edit is marked **stale**.
 **Fluid node.** **Label**, **Type** (Internal or Boundary), **Subnetwork**,
 **Fluid** when named fluids exist, and **Position (m)** as **X**, **Y**, **Z**.
 Then the conditions: **Pressure**, **Temperature**, **Volume** for internal
-nodes, **Trapped gas cushion** with **Initial Gas Volume** and **Polytropic
-Index (1.0–1.4)**, and **Heat Input**. Boundary nodes add **Pressure schedule**
+nodes, **Trapped gas cushion** with **Initial gas volume** and **Polytropic
+index (1.0–1.4)**, and **Heat input**. Boundary nodes add **Pressure schedule**
 and **Temperature schedule** tables. Physical **Position (m)** is separate from
 the diagram position.
 
@@ -2644,7 +2644,7 @@ flow, 0 for fluid at rest behind a closed valve.
 Pipes have a **Friction** selector, **Correlation (Swamee–Jain)** or **Constant
 f**. The constant form is a separate mode because absent and zero mean different
 things: `frictionFactor: 0` is a frictionless pipe. **Tapered outlet** reveals
-**Outlet Diameter** (`diameterOut`); friction uses the mean diameter, and the
+**Outlet diameter** (`diameterOut`); friction uses the mean diameter, and the
 hint says whether the endpoint areas feed the acceleration and kinetic-energy
 terms. Heated pipes add a **Boiling model** selector, **UA·ΔT only** or
 **Miropolskii film boiling**. To split a pipe into segments, use **Split…**
@@ -2661,7 +2661,7 @@ parameters. Convection conductors have a heat-transfer-model editor with
 per-model inputs and suitability warnings; **Specified h (constant or
 equation)** takes a number or an equation (the `custom` model).
 
-**Subnetwork.** **Label**, position, member count, **Open Tab**, **Ungroup**.
+**Subnetwork.** **Label**, position, member count, **Open tab**, **Ungroup**.
 
 **Note.** **Text**, **X**, **Y**, **Width**, **Height**, **Delete note**.
 
@@ -2730,9 +2730,9 @@ be reached from here (see `crates/core/src/closure_params.rs`).
 **Fluids** lists the default fluid first (for nodes with no fluid assignment),
 then each named fluid with its **Name** and **Delete fluid**; **Add fluid**
 adds another isolated continuum. Every fluid has the same editor: a **Model** of
-**Incompressible**, **Ideal Gas**, **Expandable Liquid**, **Real fluid
+**Incompressible**, **Ideal gas**, **Expandable liquid**, **Real fluid
 (CoolProp)** or **Incompressible coolant (CoolProp INCOMP)**, then a preset
-(**Water**, **Air**, **Water Expandable**, its constants shown read-only in SI)
+(**Water**, **Air**, **Water expandable**, its constants shown read-only in SI)
 or **Custom**, which copies the preset's constants into editable fields. Real
 fluids replace the preset with a searchable 124-fluid catalog (favorites first,
 then search by name, alias or CAS number) and the **Property backend**. Fluids
@@ -2792,7 +2792,7 @@ and **Select** shows the element on the diagram. Findings belong to a run. The
 status bar's issue count belongs to the model's live check.
 
 - **Steady runs** open on compact **Nodes** and **Branches** tables, plus
-  **Solid Nodes** and **Conductors** when present: pressure, temperature,
+  **Solid nodes** and **Conductors** when present: pressure, temperature,
   density and quality per node; mass flow, velocity, ΔP and Reynolds number per
   branch, in your display units, with Δ columns against a pinned baseline. Click
   a header to sort and a row to select that element. **Tables CSV** downloads
@@ -2962,7 +2962,7 @@ Under **Define a sweep**, pick a **Sweep target** from the grouped list of
 settings, fluid-node, solid-node, branch and conductor fields (with a filter box
 for large models), then set **Start**, **End** and **Variants** (1 to 25,
 linear spacing including both ends). Values are in SI whatever the display
-units. **Run Sweep** creates and starts the job, **Create** defines it without
+units. **Run sweep** creates and starts the job, **Create** defines it without
 running, and **New sweep** resets the form.
 
 Variants solve one at a time on the editor's solver runner. A failed variant is
@@ -2980,15 +2980,15 @@ That is how a sweep result outlives the session.
 
 ### 6.10 Model text and model table
 
-**Text view** opens **Model Text**, a full-workspace editor over the `.fn` text
+**Text view** opens **Model text**, a full-workspace editor over the `.fn` text
 of the model. Keystrokes stay local until **Apply** (Cmd/Ctrl+Enter), which
 commits valid text as one undoable history entry. Invalid text stays in the
 editor with line-level diagnostics under **Text problems** and never reaches
 the model. Selection syncs with the diagram both ways.
 
-![The Model Text dialog showing the lossless text projection of the spacecraft radiator panel model](figures/user-manual/model-text-view.png)
+![The Model text dialog showing the lossless text projection of the spacecraft radiator panel model](figures/user-manual/model-text-view.png)
 
-_Figure 6-3. Model Text over the spacecraft radiator panel example, with
+_Figure 6-3. Model text over the spacecraft radiator panel example, with
 **Apply** and **Revert** in the header and an up-to-date status._
 
 **Table view** opens **Model table**, every element in sortable tables,
@@ -3089,7 +3089,7 @@ Save the sidecar first if the results matter. The model is never touched.
 | Delete / Backspace | Canvas        | Delete selection                                     |
 | Escape             | Canvas        | Unwind one level: type list, picker, part to place, pending source, armed tool; cancel a port drag |
 | Escape             | Dialogs       | Close dialog                                         |
-| Ctrl/Cmd+Enter     | Model Text    | Apply edits                                          |
+| Ctrl/Cmd+Enter     | Model text    | Apply edits                                          |
 | Arrow keys         | Focused chart | Step the chart cursor                                |
 
 Canvas shortcuts act only while no text field has focus and no dialog or
@@ -3102,7 +3102,7 @@ the field's text, not the model.
 
 Validation runs on every model change, debounced, and again before any solve.
 Issues appear in four places: the status bar, whose list selects the offending
-element; the **Model table** summary; line-level diagnostics in **Model Text**;
+element; the **Model table** summary; line-level diagnostics in **Model text**;
 and red banners on the canvas for rejected connections. A solver failure that is
 not a model defect, such as a user component that raises an error, is reported
 as the run's error with the solver's message.
@@ -3729,7 +3729,7 @@ excludes notes, so documenting a model never invalidates a run.
 ## Appendix A. Branch component quick reference
 
 Editor labels are grouped **Common**, **Advanced** and **Custom** in the
-**Component Type** selector. Areas are m², lengths m, pressures Pa.
+**Component type** selector. Areas are m², lengths m, pressures Pa.
 
 | `type`              | Label               | Parameters                                                                                           | Relation | Restrictions                                                   |
 | ------------------- | ------------------- | ---------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------- |
@@ -3737,21 +3737,21 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`                                                        | §4.3.6   | `position` on [0,1]                                            |
 | `orifice`           | Orifice             | `area`, `cd`                                                                                         | §4.3.2   | $Y(r,\kappa)$ from the branch fluid; chokes when $r < r_*$     |
 | `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs                                                          | §4.3.10  | rise must decrease monotonically                               |
-| `checkValve`        | Check Valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
-| `dynamicCheckValve` | Dynamic Check Valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`  | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1] |
-| `reliefValve`       | Relief Valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
-| `flowSource`        | Flow Source         | `massFlow`, `massFlowSchedule?`                                                                      | §4.3.13  | —                                                              |
-| `cavitatingVenturi` | Cavitating Venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid`                                           |
+| `checkValve`        | Check valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
+| `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`  | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1] |
+| `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
+| `flowSource`        | Flow source         | `massFlow`, `massFlowSchedule?`                                                                      | §4.3.13  | —                                                              |
+| `cavitatingVenturi` | Cavitating venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid`                                           |
 | `resistance`        | Resistance          | `k`, `area`                                                                                          | §4.3.4   | $k \ge 0$                                                      |
 | `bend`              | Bend                | `diameter`, `angle`, `rOverD`, `roughness?`                                                          | §4.3.11  | angle on (0,180]                                               |
-| `areaChange`        | Area Change         | `areaIn`, `areaOut`                                                                                  | §4.3.12  | both positive                                                  |
+| `areaChange`        | Area change         | `areaIn`, `areaOut`                                                                                  | §4.3.12  | both positive                                                  |
 | `regulator`         | Regulator           | `setPressure`, `maxCdA`                                                                              | §4.3.14  | both positive                                                  |
-| `heatedPipe`        | Heated Pipe         | pipe fields plus `ua`, `wallTemperature`, `boilingModel?`                                            | §4.3.15  | $UA \ge 0$                                                     |
-| `dpTable`           | Pressure Drop Table | `points`, `extrapolate?`                                                                             | §4.3.16  | ≥2 points, $\dot m$ increasing                                 |
-| `customResistance`  | Custom Resistance   | `k` or `{kTable}`, `area`, `diameter?`                                                               | §4.3.5   | `kTable` requires `diameter`                                   |
-| `rectChannel`       | Rectangular Channel | `width`, `height`, `length`, `roughness?`, `elevationChange?`                                        | §4.3.18  | dimensions positive                                            |
-| `capillaryChannel`  | Capillary Channel   | rect fields, `contactAngle` (+ per-wall), `surfaceTension?`, `stopValve?`, `initialFill?`, …         | §4.3.19  | incompressible fluid; angles on [0,180]                        |
-| `userComponent`     | Local Component     | `component`, `params?`, `area?`                                                                      | §4.3.17  | must exist in the library                                      |
+| `heatedPipe`        | Heated pipe         | pipe fields plus `ua`, `wallTemperature`, `boilingModel?`                                            | §4.3.15  | $UA \ge 0$                                                     |
+| `dpTable`           | Pressure drop table | `points`, `extrapolate?`                                                                             | §4.3.16  | ≥2 points, $\dot m$ increasing                                 |
+| `customResistance`  | Custom resistance   | `k` or `{kTable}`, `area`, `diameter?`                                                               | §4.3.5   | `kTable` requires `diameter`                                   |
+| `rectChannel`       | Rectangular channel | `width`, `height`, `length`, `roughness?`, `elevationChange?`                                        | §4.3.18  | dimensions positive                                            |
+| `capillaryChannel`  | Capillary channel   | rect fields, `contactAngle` (+ per-wall), `surfaceTension?`, `stopValve?`, `initialFill?`, …         | §4.3.19  | incompressible fluid; angles on [0,180]                        |
+| `userComponent`     | Local component     | `component`, `params?`, `area?`                                                                      | §4.3.17  | must exist in the library                                      |
 
 ## Appendix B. Conductor quick reference
 

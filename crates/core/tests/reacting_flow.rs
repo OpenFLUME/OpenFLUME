@@ -1,12 +1,10 @@
-//! Reacting flow (transient only) — port of
-//! `src/core/__tests__/reactingFlow.test.ts`.
+//! Reacting flow (transient only).
 //!
-//! The TypeScript cases drive `solveTransient` on a well-mixed tank
+//! The cases drive `solveTransient` on a well-mixed tank
 //! (`solver_level_cases`).  The chemistry model they exercise —
 //! `chemistry::make_chemistry_rhs` integrated by the production BDF1 stepper
-//! over the same tank conditions — is also checked directly: exponential
-//! decay of Y_A and the heat-release temperature rise, with the same
-//! tolerances.
+//! over the same tank conditions — is also checked directly: exponential decay
+//! of Y_A and the heat-release temperature rise, with the same tolerances.
 
 use openflume_core::math::DetMath;
 

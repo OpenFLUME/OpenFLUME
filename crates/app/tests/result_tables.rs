@@ -1,5 +1,4 @@
-//! Result tables (the `SteadyTables` / `TransientFinalState` / `ResultTable`
-//! logic of `ResultsPanel.tsx`): columns, scales, deltas, sorting and CSV.
+//! Result tables: columns, scales, deltas, sorting and CSV.
 mod common;
 
 use common::channel_fixture::{config, steady, steady_json, transient};

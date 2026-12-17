@@ -1,4 +1,4 @@
-//! Report / export provenance (port of `src/ui/provenance.ts`).
+//! Report / export provenance.
 //!
 //! Every exported artifact carries a self-describing block: model name, ISO
 //! generation timestamp, solve mode, key solver settings and a content hash of
@@ -7,7 +7,7 @@
 //! numbers are rendered the way `JSON.stringify` renders them
 //! ([`js_number_to_string`]) and object keys are ordered by UTF-16 code unit,
 //! like `Array.prototype.sort()`.  A hash computed here therefore equals the
-//! one the TypeScript app recorded for the same model.
+//! one OpenFLUME 0.4 recorded for the same model.
 //!
 //! The hashed view excludes canvas annotations (see [`hashable_config`]): the
 //! hash identifies what produced the numbers, not the prose written beside it.

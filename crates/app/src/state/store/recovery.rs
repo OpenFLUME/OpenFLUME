@@ -1,7 +1,7 @@
 //! Recovery of an autosave this build cannot read.
 //!
-//! The browser autosave key is shared with the TypeScript app (0.2–0.4), and
-//! the Rust decoder rejects unknown fields, so an old autosave can fail to
+//! The browser autosave key is shared with OpenFLUME 0.2–0.4, and the decoder
+//! rejects unknown fields, so an autosave those versions wrote can fail to
 //! decode.  Booting the default model and letting the next autosave overwrite
 //! the key would destroy the user's work, so instead [`Store::boot`] keeps the
 //! raw text under a backup key, tries a lenient decode that drops only the

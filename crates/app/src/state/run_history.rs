@@ -1,4 +1,4 @@
-//! Run records and baseline comparison (port of `runHistory.ts`).
+//! Run records and baseline comparison.
 //!
 //! Every completed run appends an immutable [`RunRecord`] to a ring buffer (the
 //! last [`RUN_HISTORY_CAP`] **per variant**).  A record snapshots the EXACT
@@ -11,8 +11,8 @@
 //! deltas and overlays meaningful.  Baselines may come from a DIFFERENT variant —
 //! comparing variants is the point of having them.
 //!
-//! The serialised form is the TypeScript app's `RunRecord`, so `.runs.json`
-//! sidecars move between the two builds.
+//! The serialized form is the `RunRecord` of OpenFLUME 0.4, so `.runs.json`
+//! sidecars move between the two versions.
 
 use std::collections::HashSet;
 use std::sync::Arc;

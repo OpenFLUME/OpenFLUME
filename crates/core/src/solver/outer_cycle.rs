@@ -35,8 +35,7 @@ pub struct OuterSnapshot {
     pub hash: u32,
 }
 
-/// A map value an [`OuterSnapshotBuilder::map`] entry can carry (the TS
-/// `number | string | undefined | Record<string, number>`).
+/// A map value an [`OuterSnapshotBuilder::map`] entry can carry.
 #[derive(Clone, Copy, Debug)]
 pub enum OuterValue<'a> {
     Num(f64),
@@ -108,8 +107,8 @@ impl OuterSnapshotBuilder {
         const PRIME: u32 = 16777619;
         let mut h: u32 = 2166136261; // FNV-1a over the IEEE bits and the strings
         for v in &self.nums {
-            // The TS hashes the Float64Array through a little-endian Uint32Array
-            // view: low word first, then high word.
+            // Low word first, then high word (a little-endian `Uint32Array`
+            // view of the `Float64Array`), as the TypeScript goldens hash it.
             let bits = v.to_bits();
             for w in [bits as u32, (bits >> 32) as u32] {
                 h ^= w;

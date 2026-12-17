@@ -1,5 +1,4 @@
-//! Port of `src/substrate/__tests__/textProjection.test.ts`: tests for the
-//! NetworkConfig text projection.
+//! Tests for the NetworkConfig text projection.
 //!
 //! Coverage:
 //!  - every representative fixture (`fixtures.rs`) round-trips through

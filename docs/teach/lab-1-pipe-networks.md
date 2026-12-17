@@ -52,7 +52,7 @@ hydrostatic term (user manual §4.3.1):
 V  = ṁ / (ρ A),   A = π D² / 4,   Re = ρ V D / μ
 ```
 
-`Δz` is the pipe's **Elevation Change**, positive when the `to` end is higher
+`Δz` is the pipe's **Elevation change**, positive when the `to` end is higher
 (manual §1.4). Entrance and fitting losses must be added as separate
 components.
 
@@ -350,7 +350,7 @@ branch "b12": "N4" -> "N6" resistance data: {"k":2,"area":0.001}
 - **Friction-factor sensitivity.** In Part A, set every pipe to **Constant f**
   = 0.02 and rerun. How much does the junction pressure move? The shift is the
   effect of the Swamee–Jain correction.
-- **Elevation.** In Part D, raise **Leg1 pipe**'s **Elevation Change** from 3 m
+- **Elevation.** In Part D, raise **Leg1 pipe**'s **Elevation change** from 3 m
   to 6 m and predict the change in Leg1 flow before running. The user manual
   (§7.4) states that raising a leg must reduce its flow. Check this.
 - **Sweep.** Use the **Sweep** tab (or `openflume sweep`, or

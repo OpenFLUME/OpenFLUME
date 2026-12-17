@@ -175,13 +175,13 @@ impl OuterLoop<'_> {
     /// BALANCE (global and every node within ENERGY_CLOSURE_REL_BOUND of the
     /// throughput scale; see energy_closure.rs).  The per-outer Δh bar alone
     /// does not bound the remaining error of the segregated energy sweep: it
-    /// converges geometrically (ratio ρ per outer), so its remaining error is
-    /// ≈ Δh/(1 − ρ), and in a closed real-fluid loop (ρ → 1) the TS rule
-    /// certified states far from closure (a pumped water loop: 2.2e-3 of its
+    /// converges geometrically (ratio ρ per outer), so its remaining error is ≈
+    /// Δh/(1 − ρ), and in a closed real-fluid loop (ρ → 1) the Δh bar alone
+    /// certifies states far from closure (a pumped water loop: 2.2e-3 of its
     /// throughput, 0.9 % of its duty, at outer 13; closes to 8.8e-5 at outer 33
     /// under the gate — docs/solver-convergence.md §3.4).  A refused candidate
     /// keeps iterating to the strict settle bar or the outer cap, with the
-    /// usual non-convergence reporting.  Transient steps keep the TS rule
+    /// usual non-convergence reporting.  Transient steps keep the Δh bar alone
     /// (their extended system solves h inside the Newton).
     fn soft_converged(
         &self,

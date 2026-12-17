@@ -1,6 +1,6 @@
-//! Port of `src/ui/tests/leeMartin.test.ts`: the Lee & Martin entrapped-air
-//! water-hammer benchmark (`buildLeeMartin` option sets, exported to
-//! `tests/golden/builders/lee-martin-*.fn`).  Tolerances are the TypeScript ones.
+//! The Lee & Martin entrapped-air water-hammer benchmark (`buildLeeMartin`
+//! option sets, exported to `tests/golden/builders/lee-martin-*.fn`).
+//! Tolerances are the TypeScript ones.
 
 use openflume_core::math::DetMath;
 

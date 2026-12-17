@@ -1,6 +1,6 @@
-//! Port of `ttWfNetwork.test.ts` (scientific tier): TT-WF (two-temperature /
-//! wetted-fraction) chilldown closure — NETWORK-level integration tests of the
-//! solver/conductor lifecycle contract:
+//! Scientific tier: TT-WF (two-temperature / wetted-fraction) chilldown closure
+//! — NETWORK-level integration tests of the solver/conductor lifecycle
+//! contract:
 //!
 //!  1. ACCEPTED-STEP IMMUTABILITY — an adaptive run with rejected step-doubling
 //!     trials: the recorded fWet/latch history is replayed by re-evaluating the

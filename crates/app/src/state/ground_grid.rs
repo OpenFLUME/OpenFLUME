@@ -161,8 +161,7 @@ pub fn canvas_grid_spacing(zoom: f64) -> (f64, f64, f64) {
     (minor, minor * 10.0, fade)
 }
 
-/// 2D minor lines closer than this on screen (px) are not drawn (the old
-/// fixed grid's cut-off).
+/// 2D minor lines closer than this on screen (px) are not drawn.
 pub const MIN_MINOR_PX_2D: f64 = 6.0;
 /// 2D minor lines this far apart or more are fully drawn: the snapping grid
 /// (15 px) is at full strength from 100 % zoom down to about 93 %.

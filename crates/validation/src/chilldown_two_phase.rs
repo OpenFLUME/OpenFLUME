@@ -1,9 +1,8 @@
-//! `buildChilldownTwoPhase` (`src/ui/examples.ts`): the two-phase cryogenic
-//! line chilldown of the NBS 9264 / GFSSP Fig. 14 validation (copper line,
-//! 5/8 in ID, real-fluid nitrogen or para-hydrogen).
+//! `buildChilldownTwoPhase`: the two-phase cryogenic line chilldown of the NBS
+//! 9264 / GFSSP Fig. 14 validation (copper line, 5/8 in ID, real-fluid nitrogen
+//! or para-hydrogen).
 //!
-//! The option names and defaults are the TypeScript ones; the builder is
-//! checked against the configurations the TypeScript builder produced
+//! The builder is checked against the golden configurations
 //! (`crates/core/tests/golden/builders/chilldown2p-*.fn`).
 
 use openflume_core::schema::NetworkConfig;

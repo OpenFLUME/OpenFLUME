@@ -51,8 +51,8 @@ fn set_spec(store: &mut Store, t: &Target, spec: FluidSpec) {
 
 const MODELS: [(FluidModelKind, &str); 5] = [
     (FluidModelKind::Incompressible, "Incompressible"),
-    (FluidModelKind::IdealGas, "Ideal Gas"),
-    (FluidModelKind::ExpandableLiquid, "Expandable Liquid"),
+    (FluidModelKind::IdealGas, "Ideal gas"),
+    (FluidModelKind::ExpandableLiquid, "Expandable liquid"),
     (FluidModelKind::RealFluid, "Real fluid (CoolProp)"),
     (
         FluidModelKind::IncompCoolant,

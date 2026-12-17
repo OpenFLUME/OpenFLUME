@@ -2,9 +2,8 @@
 //! `{ expr }` at the allowlisted geometry-like fields, resolved ONCE at
 //! validation/solve entry against the static model scope.
 //!
-//! Port of `src/core/__tests__/paramBindings.test.ts`. Configs are built as
-//! JSON and decoded, exactly as a file would be. Solver-dependent cases run
-//! `solve_steady` / `solve_transient`.
+//! Configs are built as JSON and decoded, exactly as a file would be.
+//! Solver-dependent cases run `solve_steady` / `solve_transient`.
 
 use openflume_core::config::{ConfigDecodeError, decode_network_config};
 use openflume_core::math::DetMath;
@@ -831,8 +830,7 @@ mod decode_network_config_expression_objects {
 /* ------------------------------------------------------------------ */
 
 /// Exact outcomes (resolved values in evaluation order, error strings) of the
-/// TypeScript resolver on a battery of single- and multi-binding configs
-/// (`golden/gen_param_binding_cases.ts`).
+/// TypeScript resolver on a battery of single- and multi-binding configs.
 mod typescript_golden {
     use super::*;
 

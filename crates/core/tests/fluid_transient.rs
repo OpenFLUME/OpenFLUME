@@ -1,6 +1,5 @@
-//! Port of `fluidTransient.test.ts`: pipe inertia (L/A·dṁ/dt), gas-cushion
-//! compression, the compliance oscillator against an RK4 reference, adaptive
-//! compatibility and gas-cushion validation.
+//! Pipe inertia (L/A·dṁ/dt), gas-cushion compression, the compliance oscillator
+//! against an RK4 reference, adaptive compatibility and gas-cushion validation.
 //!
 //! `run_fixed_transient` mirrors the TS helper of the same name: a manual
 //! fixed-step loop over `solve_state_step` with an optional initial-ṁ override

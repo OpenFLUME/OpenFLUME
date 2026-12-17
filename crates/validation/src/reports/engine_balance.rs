@@ -1,5 +1,5 @@
-//! SP-125 A-1 stage engine balance report (`scripts/engine-balance-report.ts`);
-//! the comparison choices are fixed in `docs/validation/engine-balance-protocol.md`.
+//! SP-125 A-1 stage engine balance report; the comparison choices are fixed in
+//! `docs/validation/engine-balance-protocol.md`.
 
 use super::charts::{BarChart, BarSeries, Legend, LineChart, MarkerShape, Series, colors as C};
 use super::jsfmt::{exponential, fixed};

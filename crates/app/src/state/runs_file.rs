@@ -1,4 +1,4 @@
-//! The results sidecar (port of `runsFile.ts`): `<model>.runs.json`.
+//! The results sidecar: `<model>.runs.json`.
 //!
 //! The `.fn` file carries the model and its variants; results are bulky and
 //! regenerable, so they live beside it.  The same payload is mirrored into

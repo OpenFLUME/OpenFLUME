@@ -1,5 +1,4 @@
-//! Port of `src/core/__tests__/config.test.ts`: the NetworkConfig boundary
-//! decoder.
+//! The NetworkConfig boundary decoder.
 //!
 //! Differences from the TypeScript suite, all consequences of the typed
 //! schema (see `openflume_core::config` docs):

@@ -1,4 +1,4 @@
-//! Dittus–Boelter Nu correlation (port of `correlations/dittusBoelter.ts`).
+//! Dittus–Boelter Nu correlation.
 
 use crate::closure_params::{DEFAULT_CLOSURE_PARAMS, DittusBoelterClosureParams};
 use crate::js_compat::{js_max, js_pow};

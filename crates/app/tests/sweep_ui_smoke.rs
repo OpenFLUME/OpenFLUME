@@ -73,7 +73,7 @@ fn a_default_sweep_runs_to_completion_through_the_buttons_and_the_table_renders(
     h.get_by_label("Define a sweep");
     h.get_by_label("New sweep");
     h.get_by_label("Create");
-    h.get_by_label("Run Sweep").click();
+    h.get_by_label("Run sweep").click();
     h.run_steps(4);
 
     // The synchronous backend ran the whole job inside the click.
@@ -103,7 +103,7 @@ fn export_csv_writes_one_row_per_variant_and_promote_files_the_run() {
     h.run_steps(2);
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     h.run_steps(3);
-    h.get_by_label("Run Sweep").click();
+    h.get_by_label("Run sweep").click();
     h.run_steps(4);
 
     h.get_by_label("Export JSON").click();
@@ -233,7 +233,7 @@ fn a_running_sweep_locks_manual_run_and_cancel_keeps_the_finished_rows() {
     h.run_steps(2);
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     h.run_steps(3);
-    h.get_by_label("Run Sweep").click();
+    h.get_by_label("Run sweep").click();
     h.run_steps(3);
 
     // Variant 1 is in flight on the scripted solver.
@@ -295,7 +295,7 @@ fn a_variants_diary_opens_in_a_window_and_a_promoted_run_keeps_it() {
     h.run_steps(2);
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     h.run_steps(3);
-    h.get_by_label("Run Sweep").click();
+    h.get_by_label("Run sweep").click();
     h.run_steps(4);
 
     // The diary column: one button per completed variant ("N events").
@@ -338,7 +338,7 @@ fn an_option_sweep_shows_the_checklist_and_names_the_options_in_the_table() {
     // The checklist: one row per option, with the "Options" caption.
     h.get_by_label("Options");
     seen(&h, "Quasi-steady");
-    h.get_by_label("Run Sweep").click();
+    h.get_by_label("Run sweep").click();
     h.run_steps(4);
     let (id, status) = {
         let sweep = h.state_mut().sweep_parts_for_tests().unwrap().sweep;

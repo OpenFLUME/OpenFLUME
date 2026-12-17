@@ -1,4 +1,4 @@
-//! Transient thermal-fluid network solver (`transient.ts` + `transient/*`).
+//! Transient thermal-fluid network solver.
 //!
 //! | module       | role |
 //! | ------------ | ---- |
@@ -12,8 +12,8 @@
 //! [`solve_state_step`] with the options
 //! `solver::step_controls` derives from `settings`.
 
-// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN,
-// which is how the TypeScript guards reject failed property evaluations.
+// `!(x > 0.0)` is deliberate: unlike `x <= 0.0` it is also true for NaN, which
+// is how the guards reject failed property evaluations.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 mod adaptive;
@@ -83,16 +83,14 @@ impl TransientOptions<'_> {
 
 /// Upper bound on the fixed-stepping step count `round(endTime / dt)`.
 ///
-/// The TypeScript had no limit: a JS array grows lazily and an absurd ratio
-/// simply ran (or hung the tab).  Here an unbounded count reached
-/// `Vec::with_capacity` and aborted the process on a failed allocation, and
-/// even below that the run is not useful: every step records at least the
-/// step statistics plus ~12 f64 per node and ~7 per branch, so the smallest
-/// network (one interior node, one branch) keeps ≳ 200 B per step and 10⁷
-/// steps is already ≳ 2 GB of history and hours of Newton solves.  Ten
-/// million is three orders of magnitude above the longest shipped example
-/// (2 400 steps) and the validation suites, so it only rejects inputs that
-/// could not complete anyway.  Adaptive stepping has no such count and is
+/// An unbounded count would reach `Vec::with_capacity` and abort the process on
+/// a failed allocation, and even below that the run is not useful: every step
+/// records at least the step statistics plus ~12 f64 per node and ~7 per
+/// branch, so the smallest network (one interior node, one branch) keeps ≳ 200
+/// B per step and 10⁷ steps is already ≳ 2 GB of history and hours of Newton
+/// solves.  Ten million is three orders of magnitude above the longest shipped
+/// example (2 400 steps) and the validation suites, so it only rejects inputs
+/// that could not complete anyway.  Adaptive stepping has no such count and is
 /// not limited.
 pub const MAX_TRANSIENT_STEPS: usize = 10_000_000;
 
@@ -116,9 +114,9 @@ pub enum TransientStepCountError {
     TooMany { steps: f64 },
 }
 
-/// The number of fixed steps `round(endTime / dt)` (`fixedStepping.ts`),
-/// rejected when it is not finite or exceeds [`MAX_TRANSIENT_STEPS`].
-/// Callers have already checked `dt > 0` and `endTime > 0`.
+/// The number of fixed steps `round(endTime / dt)`, rejected when it is not
+/// finite or exceeds [`MAX_TRANSIENT_STEPS`]. Callers have already checked `dt
+/// > 0` and `endTime > 0`.
 pub fn fixed_step_count(end_time: f64, dt: f64) -> Result<usize, TransientStepCountError> {
     if !end_time.is_finite() || !dt.is_finite() {
         return Err(TransientStepCountError::NonFinite { end_time, dt });
@@ -156,7 +154,7 @@ pub fn solve_transient(
     }
 }
 
-/// What fixed and adaptive stepping share (`transient/runSetup.ts`).
+/// What fixed and adaptive stepping share.
 pub(super) struct Run {
     pub(super) ctx: SolverContext,
     pub(super) state: StepState,

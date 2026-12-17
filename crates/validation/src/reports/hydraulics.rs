@@ -1,6 +1,5 @@
-//! Steady incompressible network-hydraulics validation report
-//! (`scripts/hydraulics-validation-report.ts`): six cases with exact or
-//! independently converged references.
+//! Steady incompressible network-hydraulics validation report: six cases with
+//! exact or independently converged references.
 
 use openflume_core::js_compat::js_sign;
 use openflume_core::math;

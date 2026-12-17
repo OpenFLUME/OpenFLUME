@@ -15,9 +15,8 @@ use crate::fluids::{
 use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, FluidParamValue, FluidSpec, ResolvedNetworkConfig};
 
-/// Catalogue / model checks for one `FluidSpec`.  `named = None` is the
-/// network default.  (The TypeScript "unknown model" arm cannot occur: the
-/// model is a closed enum.)
+/// Catalogue / model checks for one `FluidSpec`.  `named = None` is the network
+/// default.  The model is a closed enum, so there is no "unknown model" case.
 fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     let mut errors = Vec::new();
     let label = match named {

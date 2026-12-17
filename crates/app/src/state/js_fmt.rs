@@ -1,7 +1,7 @@
 //! JavaScript `Number.prototype.toPrecision / toExponential / toFixed`.
 //!
-//! The TypeScript UI formats every number through these, and the exact digits
-//! are user-visible (and pinned by tests), so the ties-round-up rule is kept:
+//! The UI formats every number through these, and the exact digits are
+//! user-visible (and pinned by tests), so the ties-round-up rule holds:
 //! ECMAScript picks "the larger n" when two candidates are equally close, i.e.
 //! it rounds a tie away from zero, whereas Rust's formatter rounds a tie to
 //! even.  A tie can only occur when the decimal expansion of the (binary)

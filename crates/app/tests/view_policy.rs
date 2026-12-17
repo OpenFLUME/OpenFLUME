@@ -1,6 +1,6 @@
-//! Ports of `scheduleParse.test.ts`, `settingsJson.test.ts`, `zoomTiers.test.ts`,
-//! `workspaceLayout.test.ts`, `canvasVisibility.test.ts` and
-//! `componentRegistry.test.ts`, plus the command-palette list.
+//! Schedule pasting, the Extensibility JSON editors, zoom tiers, workspace
+//! layout, canvas visibility, the component registry and the command-palette
+//! list.
 
 use openflume_app::state::component_registry::{default_component, default_conductor};
 use openflume_app::state::palette::{
@@ -275,8 +275,8 @@ fn a_subnetwork_tab_keeps_the_canvas_chrome_and_leaving_clears_it() {
     s.set_active_tab(AppTab::Sweep);
     assert_eq!(s.view.active_group_tab, None);
     assert!(!show_canvas_sidebars(s.view.active_tab));
-    // Re-selecting the still-open tab restores the canvas chrome (the TS test
-    // sets `activeTab` directly here, as the tab strip does).
+    // Re-selecting the still-open tab restores the canvas chrome (the test sets
+    // the active tab directly, as the tab strip does).
     s.set_active_group_tab(Some("g1".into()));
     s.view.active_tab = AppTab::Editor;
     assert!(show_canvas_sidebars(s.view.active_tab));

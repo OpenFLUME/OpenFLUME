@@ -1,7 +1,5 @@
-//! Channel value formatting and search (port of `channelExplorer.ts`): the pure
-//! bits the Results tab needs.  The explorer's old pinned/primary policy was
-//! replaced by the plot model (`result_plots`): a plot simply owns its channel
-//! list.
+//! Channel value formatting and search: the pure bits the Results tab needs.
+//! A plot owns its channel list (`result_plots`).
 
 use super::channels::ChannelDescriptor;
 use super::format::{clamp_display_delta, format_sig, resolve_scale};

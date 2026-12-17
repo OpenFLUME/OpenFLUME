@@ -1,6 +1,6 @@
-//! Port of `frictionContinuity.test.ts`: Darcy friction factor continuity and
-//! correctness (f vs Reynolds number), regression guard for the C0
-//! discontinuity of the old laminar→turbulent blend.
+//! Darcy friction factor continuity and correctness (f vs Reynolds number),
+//! regression guard for the C0 discontinuity of the old laminar→turbulent
+//! blend.
 //!
 //! The fixed correlation:
 //!   Re < 2300         → f = 64/Re (Hagen–Poiseuille, exact)

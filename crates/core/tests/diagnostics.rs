@@ -1,4 +1,4 @@
-//! Port of src/core/__tests__/diagnostics.test.ts (scientific tier).
+//! Solver diagnostics counters (scientific tier).
 //!
 //! Baseline for the calibration pre-flight diagnostics (`diagnostics.rs`).
 //!

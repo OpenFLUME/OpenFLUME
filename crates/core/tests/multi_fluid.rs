@@ -1,4 +1,4 @@
-//! Port of the validation half of `src/core/__tests__/multiFluid.test.ts`.
+//! Multi-fluid network validation.
 //!
 //! The "FluidAssignment identity" cases are in `fluid_assignment.rs` (the
 //! `build_solver_context` ones run there); the two-loop heat exchanger solve

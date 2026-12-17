@@ -1,7 +1,6 @@
-//! Port of the solver-level blocks of `solver.test.ts` (the "Fluid models"
-//! block is the `fluid_models` module at the end, the `validateNetwork` block in
-//! `validate_network.rs`).  Plus the cooperative-cancellation contract of the
-//! Rust API.
+//! Steady solver cases, the fluid models (the `fluid_models` module at the end)
+//! and the cooperative-cancellation contract.  Network validation is in
+//! `validate_network.rs`.
 
 use openflume_core::math::DetMath;
 

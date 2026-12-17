@@ -1,10 +1,10 @@
 //! TT-WF — proposed two-temperature / wetted-fraction (TT-WF) cryogenic
 //! chilldown closure.
 //!
-//! Design notes (transcribed from the TypeScript module header):
+//! Design notes:
 //!
 //! ```text
-//! Integrated at Phase 2: the correlations module wires it into
+//! The correlations module wires it into
 //! the conductor heat-transfer path with the accepted-step state lifecycle
 //! (fWet/latch frozen mid-step, committed once per accepted transient step).
 //!
@@ -315,7 +315,7 @@ pub enum TtWfLimiter {
 }
 
 impl TtWfLimiter {
-    /// The TypeScript `TtWfLimiter` string.
+    /// The persisted `TtWfLimiter` string.
     pub fn as_str(self) -> &'static str {
         match self {
             TtWfLimiter::Energy => "energy",
@@ -333,7 +333,7 @@ pub enum TtWfLatchTransition {
 }
 
 impl TtWfLatchTransition {
-    /// The TypeScript `TtWfLatchTransition` string.
+    /// The persisted `TtWfLatchTransition` string.
     pub fn as_str(self) -> &'static str {
         match self {
             TtWfLatchTransition::Set => "set",
@@ -403,9 +403,9 @@ pub struct TtWfResult {
     pub params: TtWfParams,
 }
 
-/// Rejected input of [`evaluate_tt_wf`] (fail loud, never silently repair —
-/// the `invalidInput` counter of the caller). The text is the TypeScript
-/// `{ ok: false, reason }` string.
+/// Rejected input of [`evaluate_tt_wf`] (fail loud, never silently repair — the
+/// `invalidInput` counter of the caller). The text is the `reason` string the
+/// TypeScript goldens pin.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{reason}")]
 pub struct TtWfInvalidInput {
@@ -415,7 +415,7 @@ pub struct TtWfInvalidInput {
 pub type TtWfOutcome = Result<TtWfResult, TtWfInvalidInput>;
 
 /// The fields of an evaluation outcome that the diagnostics counters read
-/// (`diagnostics::record_tt_wf_evaluation`, the TS `recordTtWfEvaluation`).
+/// (`diagnostics::record_tt_wf_evaluation`).
 pub fn tt_wf_evaluation_summary(outcome: &TtWfOutcome) -> TtWfEvaluationSummary {
     match outcome {
         Err(_) => TtWfEvaluationSummary {
@@ -518,9 +518,6 @@ pub struct TtWfFractionUpdate {
 /// speed is deliberately deferred by the DESIGN). The (1−f) factor gives a
 /// bounded, monotone smeared front; f can never decrease while latched
 /// (r_q ≥ −ε_u/2 by smoothMin construction, and the clamp is counted).
-///
-/// The TypeScript signature also carries an unused `segmentLength`; it is
-/// dropped here.
 pub fn tt_wf_wetted_fraction_update(
     f: f64,
     latched_next: bool,

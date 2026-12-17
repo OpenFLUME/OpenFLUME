@@ -1,6 +1,6 @@
-//! Reporting-only derived properties (`solver/derivedProperties.ts`), shared
-//! by the steady result packer and the transient trajectory recorder so the
-//! two modes publish the SAME quantities computed the SAME way.
+//! Reporting-only derived properties, shared by the steady result packer and
+//! the transient trajectory recorder so the two modes publish the SAME
+//! quantities computed the SAME way.
 //!
 //! Two rules govern the module:
 //!

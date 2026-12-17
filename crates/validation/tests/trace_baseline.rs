@@ -1,7 +1,6 @@
-//! Integration tests for the trace-baseline plumbing (port of
-//! `traceBaseline.test.ts`) — the objective/data-extraction layer of the
-//! pre-fit Miropolskii vs Darr–Hartwig comparison against the trusted
-//! NBS-9264 corpus.
+//! Integration tests for the trace-baseline plumbing — the
+//! objective/data-extraction layer of the pre-fit Miropolskii vs Darr–Hartwig
+//! comparison against the trusted NBS-9264 corpus.
 //!
 //! SCOPE DISCIPLINE (per the tasking protocol): these tests pin the PLUMBING —
 //! station extraction on synthetic data with hand-computed expectations,

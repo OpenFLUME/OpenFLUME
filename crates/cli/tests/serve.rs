@@ -1,7 +1,6 @@
-//! Port of `scripts/__tests__/serve.test.ts`: the scan / path / create helpers
-//! are called directly; the HTTP layer, including the constrained
-//! `POST /api/library/components` endpoint, runs on an ephemeral localhost
-//! port against temp directories.
+//! `openflume serve`: the scan / path / create helpers are called directly; the
+//! HTTP layer, including the constrained `POST /api/library/components`
+//! endpoint, runs on an ephemeral localhost port against temp directories.
 
 use std::fs;
 use std::io::{Read, Write};

@@ -46,8 +46,8 @@ fn swamee_jain_f64(re: f64, eps_over_d: f64, sj: &SwameeJainClosureParams) -> f6
 /// which produced a ~13 % jump in `f` at `Re = 2000`; the laminar cutoff and
 /// the blend lower edge are now the same number, `RE_LAMINAR`.)
 ///
-/// Written once for `f64` and [`Dual`](crate::dual::Dual) (the TypeScript has a
-/// scalar and a dual twin with identical branching on the primal).
+/// Written once for `f64` and [`Dual`](crate::dual::Dual), which branch
+/// identically on the primal.
 pub fn darcy_friction_factor<S: Scalar>(
     re: S,
     eps_over_d: f64,
@@ -82,7 +82,7 @@ pub fn darcy_friction_factor<S: Scalar>(
 }
 
 /// [`darcy_friction_factor`] with the published Swamee–Jain constants and the
-/// circular-pipe Poiseuille number (the TypeScript default arguments).
+/// circular-pipe Poiseuille number.
 pub fn darcy_friction_factor_default<S: Scalar>(re: S, eps_over_d: f64) -> S {
     darcy_friction_factor(
         re,

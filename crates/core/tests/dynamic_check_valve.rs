@@ -1,5 +1,4 @@
-//! Port of `dynamicCheckValve.test.ts` (component-level ODE tests; the
-//! transient network cases need the transient solver).
+//! Dynamic check valve: component-level ODE tests.
 
 use openflume_core::math::DetMath;
 

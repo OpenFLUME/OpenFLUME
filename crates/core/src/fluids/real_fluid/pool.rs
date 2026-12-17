@@ -1,14 +1,11 @@
 //! Pool of mutable EOS states ([`EosState`]) shared by the operations of one
 //! [`EosFluid`](super::EosFluid).
 //!
-//! The TypeScript model keeps ONE cached `AbstractState` per fluid and
-//! repositions it for every call; that is fast but only valid single-threaded
-//! (and forces `getSatProps` to re-flash the state it clobbered).  Here every
-//! operation checks a state out for its duration and returns it afterwards,
-//! so concurrent callers never serialize on a flash — the pool lock is held
-//! only for the push/pop — and an operation's state can never be repositioned
-//! under it.  An [`EosState`] carries no result from one `update` to the next
-//! (`update` clears it first; verified bit-for-bit by
+//! Every operation checks a state out for its duration and returns it
+//! afterwards, so concurrent callers never serialize on a flash — the pool lock
+//! is held only for the push/pop — and an operation's state can never be
+//! repositioned under it.  An [`EosState`] carries no result from one `update`
+//! to the next (`update` clears it first; verified bit-for-bit by
 //! `tests/real_fluid_threads.rs`), so a pooled state is interchangeable with a
 //! fresh one and results are independent of the pool's history.
 

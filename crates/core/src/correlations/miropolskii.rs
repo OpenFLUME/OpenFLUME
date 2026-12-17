@@ -1,4 +1,4 @@
-//! Miropolskii film-boiling correlation (port of `correlations/miropolskii.ts`).
+//! Miropolskii film-boiling correlation.
 
 use std::f64::consts::PI;
 
@@ -16,9 +16,6 @@ fn falsy(x: f64) -> bool {
 /// Miropolskii film-boiling correlation (Cross, Majumdar et al., J. Spacecraft
 /// & Rockets 2002).  Falls back to Dittus–Boelter when the node is
 /// single-phase.
-///
-/// (The TypeScript also takes the flow area, which it never reads; it is
-/// dropped here.)
 pub fn miropolskii_h(
     g: f64,
     d: f64,

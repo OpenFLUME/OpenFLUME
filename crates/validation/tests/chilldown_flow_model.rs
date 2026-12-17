@@ -1,5 +1,5 @@
-//! Port of `src/ui/tests/chilldownFlowModel.test.ts`: flow model of the NBS 9264
-//! validation solves (`NBS_LINE_FLOW_MODEL`) — short real-fluid solves.
+//! Flow model of the NBS 9264 validation solves (`NBS_LINE_FLOW_MODEL`) — short
+//! real-fluid solves.
 //!
 //!   - the inlet restriction is a K-factor resistance: the solved pressure drop
 //!     across it is K ṁ|ṁ| / (2 ρ A²) with ρ between the two end states;

@@ -1,6 +1,4 @@
-//! Port of `src/ui/tests/advancedComponents.test.ts`: the advanced user-component
-//! examples shipped in `library/components/` (Rhai now; the TS test read the
-//! `*.component.js` sources):
+//! The advanced user-component examples shipped in `library/components/`:
 //!
 //!   - dome-regulator: proportional-opening pressure law (tanh opening vs `pTo`,
 //!     fully-open fallback when `pTo` is unavailable);
@@ -8,7 +6,7 @@
 //!     behaviour at zero / near-zero flow);
 //!   - heated-resistance: K-factor pressure drop plus the ε-NTU `heat` callback
 //!     (sign of Q, graceful ṁ → 0 limit);
-//!   - the extension example network validates (the TS "embedded code matches the
+//!   - the extension example network validates (the "embedded code matches the
 //!     library file" drift check is `crates/app/tests/component_library.rs`).
 //!
 //! The closed-form physics of the three components is in `library_components.rs`.

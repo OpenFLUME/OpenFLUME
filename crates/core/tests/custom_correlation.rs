@@ -1,5 +1,3 @@
-//! Port of `src/core/__tests__/customCorrelation.test.ts`.
-//!
 //! Custom convection heat-transfer correlation (`correlation.model: 'custom'`).
 //!
 //! A convection conductor may carry a user h expression in the SAFE expression

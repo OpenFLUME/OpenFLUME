@@ -77,12 +77,12 @@ const fn fs(quantity: QuantityKind) -> FieldSpec {
 }
 
 impl FieldSpec {
-    /// Strictly > 0 per `validate.ts` (the bound is reported as `min: 0`).
+    /// Strictly > 0 per `validate` (the bound is reported as `min: 0`).
     const fn positive(mut self) -> Self {
         self.min = Some(0.0);
         self
     }
-    /// ≥ 0 per `validate.ts`.
+    /// ≥ 0 per `validate`.
     const fn nonneg(mut self) -> Self {
         self.min = Some(0.0);
         self
@@ -295,8 +295,7 @@ const CORRELATION_FIELDS: &Table = &[
 
 /// The sweepable scalar field names of a branch component type (`None` for a type
 /// the catalogue does not know: a registry test keeps this in step with
-/// `BRANCH_COMPONENTS`, replacing the compile-time exhaustiveness of the
-/// TypeScript mapped types).
+/// `BRANCH_COMPONENTS`).
 pub fn sweepable_component_fields(type_name: &str) -> Option<Vec<&'static str>> {
     component_fields(type_name).map(|t| t.iter().map(|(k, _)| *k).collect())
 }

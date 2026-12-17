@@ -1,6 +1,5 @@
-//! Ports of `componentLibrary.test.ts`, `componentAuthoring.test.ts`,
-//! `runPreflight.test.ts` and the scan / create parts of
-//! `scripts/__tests__/serve.test.ts`, for the Rhai component library.
+//! The Rhai component library: the library itself, structured authoring, the
+//! run preflight, and the scan limits and name rules.
 
 mod common;
 
@@ -62,7 +61,7 @@ fn user_cfg(embedded: Option<&str>) -> NetworkConfig {
     c
 }
 
-// ── componentLibrary.test.ts ───────────────────────────────────────────
+// ── component library ──────────────────────────────────────────────────
 
 #[test]
 fn captures_metadata_without_calling_pressure_drop() {
@@ -329,7 +328,7 @@ fn trust_storage_that_refuses_writes_does_not_panic() {
     assert!(!is_component_source_trusted(&Refusing, &hash));
 }
 
-// ── runPreflight.test.ts ───────────────────────────────────────────────
+// ── run preflight ──────────────────────────────────────────────────────
 
 const EMBEDDED: &str = "const metadata = #{ name: \"needle\" };\nfn pressure_drop(args) { 0.0 }\n";
 const LOCAL_SRC: &str = "const metadata = #{ name: \"needle\" };\nfn pressure_drop(args) { 1.0 }\n";
@@ -434,8 +433,7 @@ fn bundled_component_sources_are_trusted_without_approval() {
 #[test]
 fn every_bundled_example_runs_without_a_trust_prompt() {
     // Embedded component sources shipped with an example are bundled (none of
-    // the current `.fn` examples embeds one; the library files cover the
-    // TypeScript "Extension" examples' components).
+    // the current `.fn` examples embeds one).
     use openflume_app::state::examples::examples;
     let lib = ComponentLibrary::default();
     for ex in examples() {
@@ -506,7 +504,7 @@ fn the_load_prompt_names_each_untrusted_component() {
     assert!(trust_prompt_message(&untrusted).contains("(not in the local library)"));
 }
 
-// ── componentAuthoring.test.ts ─────────────────────────────────────────
+// ── structured authoring ───────────────────────────────────────────────
 
 fn draft() -> ComponentDraft {
     ComponentDraft {
@@ -707,7 +705,7 @@ fn preview_needs_valid_parameter_json() {
     assert!(preview_component_source(&d).is_err());
 }
 
-// ── serve.test.ts: scan limits and name rules ──────────────────────────
+// ── scan limits and name rules ─────────────────────────────────────────
 
 fn scan(files: &[(&str, u64)], limits: ScanLimits) -> LibraryScan {
     let mut set = CandidateSet::new(limits);

@@ -230,7 +230,7 @@ fn snapshot_outer_carry(
             .collect::<Vec<_>>()
     });
     b.map("phase", ph.as_deref());
-    // Species records (empty without species, like the TS empty map).
+    // Species records (empty without species).
     let y_recs: Vec<(&str, Vec<(&str, f64)>)> = ids
         .iter()
         .zip(&state.node_y)

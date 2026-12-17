@@ -213,7 +213,7 @@ impl StudioApp {
         }
     }
 
-    /// Test hook: open the Model Text (`true`) or Model Table (`false`) view.
+    /// Test hook: open the Model text (`true`) or Model table (`false`) view.
     pub fn request_model_view_for_tests(&mut self, text: bool) {
         self.model_view = Some(if text {
             ModelView::Text
@@ -838,7 +838,7 @@ impl StudioApp {
         }
         // Escape closes an open palette and goes no further: the canvas reads
         // Escape (disarm a tool, drop a pending source) before the palette is
-        // drawn, so it is consumed here, as the TypeScript capture handler did.
+        // drawn, so it is consumed here.
         if self.store.view.show_command_palette
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
@@ -992,10 +992,9 @@ impl StudioApp {
         });
     }
 
-    /// The status bar (the IDE pattern; see the spec): the run state (what
-    /// the old toolbar pill said, and what clicking it does), the issues
-    /// count, fluid · mode on the left; the save state and the unit preset
-    /// on the right.
+    /// The status bar (the IDE pattern; see the spec): the run state (and what
+    /// clicking it does), the issues count, fluid · mode on the left; the save
+    /// state and the unit preset on the right.
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         let busy = self.run_is_busy() || self.sweep_is_running();
         let step = next_step(self.store.config(), self.validation.issues(), busy);

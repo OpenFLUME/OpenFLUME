@@ -1,7 +1,7 @@
-//! Port of `src/ui/tests/formulaCompletion.test.ts`: catalog scope and type
-//! filters, value hints, context detection, deterministic ranking, safe
-//! insertion / escaping, malformed-input tolerance, and parity with core's
-//! `preview_network_parameters` for every suggested reference.
+//! Formula completion: catalog scope and type filters, value hints, context
+//! detection, deterministic ranking, safe insertion / escaping, malformed-input
+//! tolerance, and parity with core's `preview_network_parameters` for every
+//! suggested reference.
 
 mod common;
 

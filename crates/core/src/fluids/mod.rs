@@ -1,7 +1,7 @@
 //! The [`FluidModel`] abstraction and the built-in analytic (non-EOS) fluids.
 //!
-//! Port of `src/core/fluids/index.ts`, reshaped into a state-based API (see
-//! `docs/dev/fluid-model-api.md` for the design record).
+//! The API is state-based (see `docs/dev/fluid-model-api.md` for the design
+//! record).
 //!
 //! * [`FluidModel`]        what every fluid — analytic or EOS-backed —
 //!   implements: `(P, T)` and `(P, h)` states with optional analytic partials
@@ -21,26 +21,24 @@
 //! # How `RealFluid` (the `openflume-heos` adapter) plugs in
 //!
 //! [`RealFluid`] ([`real_fluid`]) implements the trait on top of
-//! `openflume-heos`.  The mapping of `realFluid.ts` onto this module is:
+//! `openflume-heos`:
 //!
-//! | TypeScript `RealFluid`                    | Rust                                                        |
-//! | ----------------------------------------- | ----------------------------------------------------------- |
-//! | `capabilities = {twoPhase, enthalpyState}` | `FluidModel::capabilities` → [`REAL_FLUID_CAPABILITIES`]    |
-//! | `density/viscosity/cp/cv/enthalpy/internalEnergy(P,T)` (dome-guarded PT path, one `getProps` bundle) | [`FluidModel::state_pt`] → [`PTState`]; the dome guard becomes `Err(FluidError::Property)` |
-//! | `temperatureFromEnthalpy/…InternalEnergy` | same methods, `Err` on failed inversion                     |
-//! | `saturationTemperature/hSat*/rhoSat*`     | [`FluidModel::saturation_property`] (one `getSatProps` bundle) |
-//! | `criticalPressure/Temperature`, `fluidName` | [`FluidModel::metadata`] (criticals checked at construction) |
-//! | `statePH`, `internalEnergyPH`, `enthalpyPQ`, `enthalpyFromInternalEnergy`, `derivativesPH` | same `FluidModel` methods; the `(P,h)` cache lives in the adapter |
-//! | `statePHDual`                             | default method [`FluidModel::state_ph_dual`] (built from `state_ph` + `derivatives_ph`, exactly as TS) |
-//! | `entropy/speedOfSound/thermalConductivity` | [`FluidModel::reporting_pt`] (analytic models return `Unsupported`) |
-//! | `instanceof RealFluid`                    | the [`FluidCapabilities`] flag the site actually needs       |
-//! | `saturationPressure(T)`, `saturationProperties(P)` (= `getSatProps`), `surfaceTension(P)`, `transportPropsPT`, `reportingPropertiesPH` | [`FluidModel::saturation_pressure`], [`FluidModel::saturation`], [`FluidModel::surface_tension`], [`FluidModel::transport_pt`], [`FluidModel::reporting_ph`] |
-//! | `getFluidLimits(name)`                    | [`FluidModel::limits`]                                       |
-//! | `clampToValidPH/PT(name, …)`              | `FluidModel::clamp_to_valid_ph`/`clamp_to_valid_pt`, implemented once for every EOS by [`clamp::PhClamper`] over an [`clamp::EosProbe`] |
-//! | `clampToValidPHFor(fluid, …)` (solver)    | the free function [`clamp_to_valid_ph`] (analytic models pass through) |
-//! | `new RealFluid(name)` in `createFluidModel` | [`RealFluid::new`] (`create_fluid_model` calls it)            |
+//! * `(P, T)` properties come from one [`FluidModel::state_pt`] bundle
+//!   ([`PTState`]); a state on or inside the dome is
+//!   `Err(FluidError::Property)`.
+//! * `(P, h)` states, their partials and [`FluidModel::state_ph_dual`] (built
+//!   from `state_ph` + `derivatives_ph`) go through a cache in the adapter.
+//! * Saturation, transport and reporting properties have their own methods
+//!   ([`FluidModel::saturation`], [`FluidModel::transport_pt`],
+//!   [`FluidModel::reporting_ph`], …); analytic models return `Unsupported`
+//!   where they have no answer.
+//! * The validity-box clamps are implemented once for every EOS by
+//!   [`clamp::PhClamper`] over an [`clamp::EosProbe`]; the free function
+//!   [`clamp_to_valid_ph`] passes analytic models through.
+//! * Callers check the [`FluidCapabilities`] flag a site needs (see
+//!   [`REAL_FLUID_CAPABILITIES`]), never the concrete type.
 //!
-//! The TypeScript `safeStatePH` cascade (`freshFactory`, `propsSI`,
+//! The crash-proof `safe_state_ph` cascade (fresh state, direct flash,
 //! saturation dome, last resort) lives in `solver::safe_props`; its first two
 //! rungs reach the EOS through [`FluidModel::fresh_state_ph`] and
 //! [`FluidModel::direct_state_ph`].
@@ -83,8 +81,8 @@ pub use real_fluid::{
     PROPERTY_CACHE_CAPACITY, RealFluid, TabularRealFluid,
 };
 
-/// Failure of a fluid-property evaluation.  The TypeScript code throws; the
-/// callers implement their fallback chains on `Err`.
+/// Failure of a fluid-property evaluation.  The callers implement their
+/// fallback chains on `Err`.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum FluidError {
@@ -213,7 +211,7 @@ pub enum PropertyBackend {
     /// (`openflume_heos::tabular`), with HEOS answering the states the tables
     /// do not serve (near-critical band, cells HEOS rejects, phase boundaries).
     Tabular,
-    /// `openflume-heos` port of CoolProp's `INCOMP` library
+    /// `openflume-heos` implementation of CoolProp's `INCOMP` library
     /// ([`IncompCoolant`], `model: "incompCoolant"`); not selectable by
     /// `params.backend`.
     Incomp,
@@ -321,7 +319,7 @@ pub enum FluidPhase {
 }
 
 impl FluidPhase {
-    /// The persisted / TypeScript string (`"liquid" | "twoPhase" | …`).
+    /// The persisted string (`"liquid" | "twoPhase" | …`).
     pub fn as_str(self) -> &'static str {
         match self {
             FluidPhase::Liquid => "liquid",
@@ -570,7 +568,7 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
     // ---- (P, T) ------------------------------------------------------------
 
     /// Single-phase state at `(P, T)`.  On an EOS a state on or inside the
-    /// saturation dome is an `Err` (the TypeScript two-phase guard).
+    /// saturation dome is an `Err` (the two-phase guard).
     fn state_pt(&self, p: f64, t: f64) -> FluidResult<PTState>;
 
     /// Dual-number `(ρ, μ)` at `(P, T)` for a seeded pressure
@@ -753,8 +751,8 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
     fn as_any(&self) -> &dyn Any;
 }
 
-/// Scalar views of the [`FluidModel`] state API, the camelCase method set of
-/// the TypeScript fluid interface (`density(P, T)`, `hSatLiquid(P)`, …).
+/// Scalar views of the [`FluidModel`] state API (`density(P, T)`,
+/// `hSatLiquid(P)`, …).
 ///
 /// Blanket-implemented for every model; backends never implement it.  Each
 /// method is exactly one state-API call, so it does the same work as the
@@ -840,10 +838,10 @@ pub fn clamp_to_valid_pt(fluid: &dyn FluidModel, p: f64, t: f64) -> (f64, f64) {
 
 /// Construct the fluid model for a schema `fluid.model` (`createFluidModel`).
 ///
-/// Missing numeric parameters take the TypeScript defaults.  `realFluid`
-/// builds a [`TabularRealFluid`] or a [`RealFluid`] on `openflume-heos`, per
-/// `params.backend` (the fluid name is validated against the catalogue, as
-/// `new RealFluid` does).
+/// Missing numeric parameters take their defaults.  `realFluid` builds a
+/// [`TabularRealFluid`] or a [`RealFluid`] on `openflume-heos`, per
+/// `params.backend` (the fluid name is validated against the catalogue, as `new
+/// RealFluid` does).
 pub fn create_fluid_model(
     model: FluidModelKind,
     preset: Option<FluidPreset>,

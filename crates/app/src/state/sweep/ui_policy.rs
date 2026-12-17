@@ -687,8 +687,7 @@ pub fn sweep_csv_filename(job: &SolveJob) -> String {
 }
 
 /// The job as JSON: the same provenance and one object per variant as the CSV,
-/// but with the raw (SI) numbers and the full summary.  Not part of the
-/// TypeScript app, which exports CSV only.
+/// but with the raw (SI) numbers and the full summary.
 pub fn build_sweep_json(job: &SolveJob, now: i64) -> String {
     use serde_json::{Value, json};
 

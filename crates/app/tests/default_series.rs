@@ -135,8 +135,7 @@ fn a_steady_result_has_no_default_series() {
 
 // ── migration ───────────────────────────────────────────────────────────
 
-/// A plot as it was serialised before views existed (the `resultPlots.ts`
-/// shape: no `kind`, no `auto`).
+/// A plot saved without views: no `kind`, no `auto`.
 const OLD_PLOT: &str = r#"{
     "id": "plot-3",
     "name": "Tank pressure",

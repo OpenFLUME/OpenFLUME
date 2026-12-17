@@ -1,6 +1,5 @@
-//! Port of `src/core/__tests__/validateReferences.test.ts` — the editor's own
-//! invariants, separable from solver validation so a document boundary can
-//! accept unfinished models while rejecting malformed ones.
+//! The editor's own invariants, separable from solver validation so a document
+//! boundary can accept unfinished models while rejecting malformed ones.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::schema::NetworkConfig;

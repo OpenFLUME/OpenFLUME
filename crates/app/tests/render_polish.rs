@@ -78,7 +78,7 @@ fn render_polish() {
         if short == "tank" || short == "junction" {
             h.state_mut().store.set_active_tab(AppTab::Sweep);
             shot(&mut h, &dir, &format!("{short}-sweep"));
-            h.get_by_label("Run Sweep").click();
+            h.get_by_label("Run sweep").click();
             shot(&mut h, &dir, &format!("{short}-sweep-done"));
         }
         h.state_mut().store.set_active_tab(AppTab::Results);

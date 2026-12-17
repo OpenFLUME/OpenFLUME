@@ -1,7 +1,6 @@
-//! Series colours (the colour half of `chartMath.ts`; tick generation is
-//! `egui_plot`'s job).
+//! Series colours (tick generation is `egui_plot`'s job).
 
-/// 32-bit FNV-1a over the UTF-16 code units (what the TypeScript hashed).
+/// 32-bit FNV-1a over the UTF-16 code units.
 fn fnv1a_u32(text: &str) -> u32 {
     let mut h: u32 = 0x811c_9dc5;
     for unit in text.encode_utf16() {

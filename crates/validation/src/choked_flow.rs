@@ -2,9 +2,7 @@
 //! orifice — NASA Lewis measurements against OpenFLUME's restriction
 //! closures.
 //!
-//! Data (validation/data/digitized/choked_flow_cavitation/, transcribed into
-//! src/validation/generated/experimentalData.ts by
-//! scripts/build-experimental-data.ts):
+//! Data (validation/data/digitized/choked_flow_cavitation/):
 //!   - Simoneau & Hendricks, NASA TP-1484 (1979): maximum mass flux of
 //!     nitrogen through four converging–diverging nozzles (7° and 3.5°
 //!     conical, elliptical, two-dimensional) and of methane through the
@@ -220,9 +218,9 @@ fn num(c: &Cell) -> Option<f64> {
     c.num()
 }
 
-/// Digitizer cell flags that make a value unusable (the TypeScript
-/// `/^(ocr|fused|unparsed|ditto|ditto_arrow|missing|dash)$/`).  An absent
-/// kind is the string `"undefined"` there, which never matches.
+/// Digitizer cell flags that make a value unusable
+/// (`/^(ocr|fused|unparsed|ditto|ditto_arrow|missing|dash)$/`).  An absent kind
+/// never matches.
 fn bad_flag(kind: Option<&str>) -> bool {
     matches!(
         kind,

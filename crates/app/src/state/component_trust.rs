@@ -1,5 +1,4 @@
-//! Executable-code consent and the run preflight (port of the trust half of
-//! `componentLibrary.ts` and of `runPreflight.ts`; inventory §6.2, §10.3).
+//! Executable-code consent and the run preflight.
 //!
 //! Embedded user components execute inside the solver, so every path that
 //! reaches the solver (a manual run, a sweep) must refuse embedded source the
@@ -236,7 +235,7 @@ fn referenced_but_not_embedded(config: &NetworkConfig) -> Vec<String> {
 /// 3. Semantic validation of the clone.
 ///
 /// The input is never mutated; the result is a clone.  The caller supplies the
-/// freshly scanned `library` (the TypeScript refreshed it here).
+/// freshly scanned `library`.
 pub fn prepare_run_config(
     config: &NetworkConfig,
     library: &ComponentLibrary,

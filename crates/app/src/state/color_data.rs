@@ -1,5 +1,5 @@
 //! Canvas colouring: map ONE published quantity across the whole network onto a
-//! colour ramp, plus the legend-domain arithmetic (port of `colorData.ts`).
+//! colour ramp, plus the legend-domain arithmetic.
 //!
 //! The colourable quantities are not maintained here — they are the channel
 //! field registry, so anything the solver publishes and the Results tab can plot
@@ -264,7 +264,7 @@ pub fn slider_fraction(bounds: (f64, f64), value: f64) -> f64 {
 }
 
 /// One arrow-key step of a legend knob: 2 % of the track (`bounds`), clamped
-/// against the other knob like a drag (`nudge` in `FlowCanvas.tsx`).
+/// against the other knob like a drag.
 pub fn nudge_slider_edge(
     domain: (f64, f64),
     bounds: (f64, f64),
@@ -276,10 +276,9 @@ pub fn nudge_slider_edge(
     move_slider_edge(domain, edge_is_min, edge + direction.signum() * step)
 }
 
-/// A typed legend bound (SI): the new domain, or `None` when the value is not
-/// a finite number or the range would invert or collapse.  Unlike a drag,
-/// typing never clamps: the edit is rejected (`commitBound` in
-/// `FlowCanvas.tsx`).
+/// A typed legend bound (SI): the new domain, or `None` when the value is not a
+/// finite number or the range would invert or collapse.  Unlike a drag, typing
+/// never clamps: the edit is rejected.
 pub fn commit_legend_bound(domain: (f64, f64), edge_is_min: bool, si: f64) -> Option<(f64, f64)> {
     if !si.is_finite() {
         return None;

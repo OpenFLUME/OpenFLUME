@@ -48,9 +48,9 @@ fn a_search_for_valve_lists_the_valves_and_nothing_else() {
         .collect();
     for want in [
         "Valve",
-        "Check Valve",
-        "Relief Valve",
-        "Dynamic Check Valve",
+        "Check valve",
+        "Relief valve",
+        "Dynamic check valve",
     ] {
         assert!(labels.contains(&want), "{want} in {labels:?}");
     }

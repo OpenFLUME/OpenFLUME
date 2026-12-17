@@ -1,12 +1,12 @@
 //! Cross-check of `validate_network` against the TypeScript implementation.
 //!
-//! `golden/validate_cases.json` (`golden/gen_validate_cases.ts`) records the
-//! exact issue list of `validateNetwork` for every shipped model, a few hundred
-//! seeded mutations of them (deleted/altered fields, dangling references,
-//! duplicate ids, out-of-range values, flipped enums, reversed schedules,
-//! removed elements) and a table of targeted cases, one or more per validation
-//! rule.  Each case is replayed here — base model, mutation ops, decode,
-//! validate — and the message list (wording, order, paths) must match exactly.
+//! `golden/validate_cases.json` records the exact issue list of
+//! `validateNetwork` for every shipped model, a few hundred seeded mutations of
+//! them (deleted/altered fields, dangling references, duplicate ids,
+//! out-of-range values, flipped enums, reversed schedules, removed elements)
+//! and a table of targeted cases, one or more per validation rule.  Each case
+//! is replayed here — base model, mutation ops, decode, validate — and the
+//! message list (wording, order, paths) must match exactly.
 
 use std::fs;
 use std::path::PathBuf;
@@ -23,9 +23,9 @@ use serde_json::Value;
 /// removed before the TS comparison, and the cases they fire in are pinned
 /// below so the deviation stays explicit.
 ///
-/// * The fixed-stepping step-count limit (`transient::MAX_TRANSIENT_STEPS`):
-///   the TS let `Math.round(endTime / dt)` grow a JS array until the tab hung;
-///   the port rejects it instead of aborting on a failed allocation.
+/// * The fixed-stepping step-count limit (`transient::MAX_TRANSIENT_STEPS`): an
+///   absurd `Math.round(endTime / dt)` is rejected instead of aborting on a
+///   failed allocation.
 const RUST_ONLY_RULE_PREFIXES: [&str; 3] = [
     "settings.endTime / settings.dt gives ",
     "settings.endTime and settings.dt must be finite",

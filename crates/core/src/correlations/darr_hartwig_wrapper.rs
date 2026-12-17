@@ -1,5 +1,4 @@
-//! Darr–Hartwig 2020 LH2 set — fluid-bound wrapper + step-level latch update
-//! (port of `correlations/darrHartwigWrapper.ts`).
+//! Darr–Hartwig 2020 LH2 set — fluid-bound wrapper + step-level latch update.
 //!
 //! The pure algebra lives in [`crate::dar_hartwig`] (every constant cited to
 //! the spec); this section only assembles the property bundle from a real

@@ -1,11 +1,9 @@
 //! Helpers shared by the network builders of the validation cases.
 //!
-//! The TypeScript builders return plain object literals typed as
-//! `NetworkConfig`.  Here each builder assembles the same literal as JSON
-//! and decodes it through the core decoder, so a mistyped field or a value
-//! outside the schema is a build error rather than a silent default, and the
-//! persisted form is exactly the user-facing contract (`docs/user-manual.md`
-//! §3) that the TypeScript builders produced.
+//! Each builder assembles its network as JSON and decodes it through the core
+//! decoder, so a mistyped field or a value outside the schema is a build error
+//! instead of a silent default, and the persisted form is exactly the
+//! user-facing contract (`docs/user-manual.md` §3).
 
 use openflume_core::config::decode_network_config_owned;
 use openflume_core::schema::NetworkConfig;
@@ -22,14 +20,12 @@ pub fn decode_config(name: &str, value: Value) -> Result<NetworkConfig> {
     })
 }
 
-/// `{x, y: 0, z: 0}` — the `m` helper of the TypeScript builders (a physical
-/// position along the x axis).
+/// `{x, y: 0, z: 0}`: a physical position along the x axis.
 pub fn pos_x(x: f64) -> Value {
     json!({ "x": x, "y": 0, "z": 0 })
 }
 
-/// Reject a network that fails semantic validation (the
-/// `validateNetwork(cfg)` + `throw` pair of the TypeScript solves).
+/// Reject a network that fails semantic validation.
 pub fn require_valid(name: &str, config: &NetworkConfig) -> Result<()> {
     let errors = openflume_core::validate::validate_network(config);
     if errors.is_empty() {

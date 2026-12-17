@@ -1,9 +1,8 @@
-//! Port of `analyticDerivativesPH.test.ts`: closed-form `derivatives_ph` of the
-//! analytic fluid models vs central finite differences of their own
-//! `state_ph`.  These partials feed the coupled-h Newton system's dual-number
-//! Jacobian, so an error here shows up as a wrong search direction, not a wrong
-//! answer — exactly the kind of bug that converges slowly instead of failing
-//! loudly.
+//! Closed-form `derivatives_ph` of the analytic fluid models vs central finite
+//! differences of their own `state_ph`.  These partials feed the coupled-h
+//! Newton system's dual-number Jacobian, so an error here shows up as a wrong
+//! search direction, not a wrong answer — exactly the kind of bug that
+//! converges slowly instead of failing loudly.
 
 use openflume_core::fluids::{ExpandableLiquid, FluidModel, IdealGas, IncompressibleLiquid};
 

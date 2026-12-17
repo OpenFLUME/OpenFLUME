@@ -1,6 +1,6 @@
-//! Port of `mixedEos.test.ts` — an idealGas hot duct thermally coupled through
-//! a solid wall to a realFluid (CoolProp Water) coolant loop.  Every case is a
-//! whole-network solve over a real fluid.
+//! An idealGas hot duct thermally coupled through a solid wall to a realFluid
+//! (CoolProp Water) coolant loop.  Every case is a whole-network solve over a
+//! real fluid.
 //!
 //! Fluid-level behaviour it relies on (per-node property dispatch through the
 //! `FluidModel` trait, capabilities declaring the energy unknown) is covered

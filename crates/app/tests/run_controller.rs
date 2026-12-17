@@ -1,6 +1,6 @@
-//! Port of `runController.test.ts` (ownership of a manual run's result) plus the
-//! cancel / error / progress paths and a real end-to-end run of the shipped
-//! examples through the runner.
+//! The run controller: ownership of a manual run's result, the cancel / error /
+//! progress paths and a real end-to-end run of the shipped examples through the
+//! runner.
 mod common;
 
 use common::{cfg, store_with};

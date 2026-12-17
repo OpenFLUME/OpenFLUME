@@ -1,15 +1,13 @@
 //! Runtime-level tests of `logic_runtime` (declarative registers + logic
 //! rules).
 //!
-//! The TypeScript suite exercises the runtime only through solves
-//! (`usercodeIntegration.test.ts`, "logic runtime — steady / transient
-//! lifecycle"); those solver-driven cases stay pending with the solver
-//! (`tests/declarative_components.rs::pending`).  The cases here drive the
-//! runtime directly with a mock state and check the same documented
-//! semantics: default hook, the scope (`t`, `dt`, `iter`, `residual`,
-//! `node()`, `branch()`, `solid()`, `reg()`), simultaneous commit of `set`,
-//! visibility of earlier writes, register creation, `stop` / `reason`,
-//! speculative-write rollback, loud failures, and `create_logic_runtime`.
+//! The solver-driven cases are in `tests/declarative_components.rs`.  The cases
+//! here drive the runtime directly with a mock state and check the same
+//! documented semantics: default hook, the scope (`t`, `dt`, `iter`,
+//! `residual`, `node()`, `branch()`, `solid()`, `reg()`), simultaneous commit
+//! of `set`, visibility of earlier writes, register creation, `stop` /
+//! `reason`, speculative-write rollback, loud failures, and
+//! `create_logic_runtime`.
 
 use std::sync::Arc;
 

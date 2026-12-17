@@ -22,20 +22,19 @@
 //! smoothstep(e0,e1,x)`. Constant `pi`.
 //!
 //! All errors are [`ExpressionError`] with a [`ExpressionPhase`] of `Parse` or
-//! `Evaluate` and (for parse errors) a character position `pos` into the
-//! source — a count of Unicode scalar values, which equals the TS's UTF-16
-//! offset for every character in the Basic Multilingual Plane.
+//! `Evaluate` and (for parse errors) a character position `pos` into the source
+//! — a count of Unicode scalar values, which equals the UTF-16 offset for every
+//! character in the Basic Multilingual Plane.
 //!
 //! # Values and scopes (Rust form of the JS dynamic scope)
 //!
-//! The TS evaluates over arbitrary JS values. Here a [`Value`] is a number,
-//! string, boolean, `null`/`undefined`, a scope [`ExprObject`] (property
-//! lookup by name, own properties only) or a callable ([`Value::func`]).
-//! Numbers are plain `f64`: the expression language has no dual path. A scope
-//! is any [`ExprObject`]; [`Scope`] is the ready-made map-backed one.
-//! `ExprObject::get` may compute its value lazily (a JS getter), which is how
-//! the DAG evaluator's "each distinct identifier is read once per evaluation"
-//! guarantee is observable.
+//! A [`Value`] is a number, string, boolean, `null`/`undefined`, a scope
+//! [`ExprObject`] (property lookup by name, own properties only) or a callable
+//! ([`Value::func`]). Numbers are plain `f64`: the expression language has no
+//! dual path. A scope is any [`ExprObject`]; [`Scope`] is the ready-made
+//! map-backed one. `ExprObject::get` may compute its value lazily (a JS
+//! getter), which is how the DAG evaluator's "each distinct identifier is read
+//! once per evaluation" guarantee is observable.
 //!
 //! Own properties of JS function objects (`f.name`, `f.length`) are not
 //! exposed: any property read on a callable is "Unknown property".
@@ -67,12 +66,10 @@
 //!     so failures are never memoized; short-circuit `&&` / `||` and `?:`
 //!     still evaluate only the branch the tree walk would.
 //!
-//! Port note: the memo lives in each evaluation (allocated per call) instead
-//! of in the compiled object. The TS reused one memo and bumped an epoch per
-//! evaluation, so no memoized value ever survived into another evaluation
-//! anyway; a per-call memo gives the same results, makes reentrant evaluation
-//! (a scope function evaluating the same compiled expression) trivially safe
-//! and keeps `CompiledExpression` `Send + Sync`.
+//! The memo lives in each evaluation (allocated per call), not in the compiled
+//! object: no memoized value survives into another evaluation, reentrant
+//! evaluation (a scope function evaluating the same compiled expression) is
+//! safe, and `CompiledExpression` stays `Send + Sync`.
 
 use crate::js_compat::{js_clamp, js_max_all, js_min_all, js_number_to_string, js_pow};
 use crate::math;
@@ -99,8 +96,8 @@ impl ExpressionPhase {
     }
 }
 
-/// Parse or evaluation failure. `message` is the full text including the
-/// `" (at N)"` suffix when `pos` is set, exactly as the TS `Error.message`.
+/// Parse or evaluation failure. `message` is the full text including the `" (at
+/// N)"` suffix when `pos` is set.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 #[error("{message}")]
 pub struct ExpressionError {

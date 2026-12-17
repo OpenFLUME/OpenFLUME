@@ -2,8 +2,6 @@
 //! and `logic`): named numeric registers plus `LogicRule` expressions fired
 //! at the solve lifecycle events (`HookEvent`).
 //!
-//! Port of `src/core/logicRuntime.ts`.
-//!
 //! Expression scope (built on the `usercode::expression` evaluator and its
 //! builtins — min/max/abs/sqrt/exp/log/sin/cos/tanh/clamp/smoothstep/pi):
 //!
@@ -58,8 +56,7 @@ use crate::usercode::expression::{
 pub type StateRecord = IndexMap<String, f64>;
 
 /// State accessors handed to the runtime by the solver at each event.  Each
-/// fails (with an `evaluate` error naming the unknown id) like the throwing
-/// TypeScript accessors.
+/// fails with an `evaluate` error naming the unknown id.
 pub trait LogicStateScope: Send + Sync {
     fn node(&self, id: &str) -> Result<StateRecord, ExpressionError>;
     fn branch(&self, id: &str) -> Result<StateRecord, ExpressionError>;

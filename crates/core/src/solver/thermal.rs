@@ -1,4 +1,4 @@
-//! Solid/ambient thermal subsystem (`solver/thermal.ts`).
+//! Solid/ambient thermal subsystem.
 //!
 //! Solid-node temperatures are solved in their own small Newton iteration
 //! ([`solve_thermal_subsystem`]), segregated from the fluid unknowns: the

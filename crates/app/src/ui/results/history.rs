@@ -1,6 +1,6 @@
-//! The run-history panel (port of `RunHistoryPanel.tsx`): every recorded run,
-//! newest first, with an editable name, view / diary / pin / discard actions,
-//! the baseline indicator, the comparison CSV and the `.runs.json` sidecar.
+//! The run-history panel: every recorded run, newest first, with an editable
+//! name, view / diary / pin / discard actions, the baseline indicator, the
+//! comparison CSV and the `.runs.json` sidecar.
 
 use egui::{RichText, Ui};
 

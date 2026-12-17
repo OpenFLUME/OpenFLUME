@@ -1,9 +1,7 @@
 //! The `Scalar` abstraction: write residual code once, instantiate it for
 //! plain values (`f64`) and for exact Jacobian columns ([`Dual`]).
 //!
-//! The TypeScript solver carries two parallel implementations of every
-//! residual (`number` and `Dual`); the Rust port replaces them with one
-//! function generic over [`Scalar`]:
+//! Each residual is one function generic over [`Scalar`]:
 //!
 //! ```
 //! use openflume_core::scalar::Scalar;
@@ -25,28 +23,28 @@
 //!   "`f64: Mul<S>` for every `S: Scalar`" as an implied bound). Use
 //!   `S::constant(2.0) - x`, [`Scalar::rsub`] / [`Scalar::rdiv`], or reorder
 //!   (`x * 2.0`). On concrete [`Dual`] values `2.0 - x` works.
-//! * Branch on [`Scalar::value`] (`if mdot.value() > 0.0`), never on the
-//!   scalar itself: only the primal value drives control flow, which is what
-//!   the TS dual code does with `.v`.
+//! * Branch on [`Scalar::value`] (`if mdot.value() > 0.0`), never on the scalar
+//!   itself: only the primal value drives control flow.
 //! * **Use `js_max` / `js_min` / `js_clamp`, not `max`/`min`/`clamp`.** See the
 //!   pitfall below.
 //!
 //! # Pitfall: `f64::max` is not `Math.max`
 //!
-//! `Math.max(NaN, 1)` is `NaN`; `f64::max(NAN, 1.0)` is `1.0`. A TS
-//! `Math.max`/`Math.min` therefore must **not** be ported to `.max()`/`.min()`:
-//! a failed property evaluation that produced NaN would be silently replaced by
-//! the other operand. Likewise `f64::clamp` panics when `lo > hi` and
-//! `f64::round` rounds half away from zero (`Math.round` rounds half up).
-//! Use [`js_max`], [`js_min`], [`js_clamp`], [`js_round`] and [`js_pow`] from
-//! [`crate::js_compat`] for `f64`, and the `js_*` methods of this trait for
-//! generic `S`. Rust's `%` on floats equals JS `%` (C `fmod`) and is safe.
+//! `Math.max(NaN, 1)` is `NaN`; `f64::max(NAN, 1.0)` is `1.0`. The solver
+//! relies on the `Math.max`/`Math.min` behavior, so never use
+//! `.max()`/`.min()`: a failed property evaluation that produced NaN would be
+//! silently replaced by the other operand. Likewise `f64::clamp` panics when
+//! `lo > hi` and `f64::round` rounds half away from zero (`Math.round` rounds
+//! half up). Use [`js_max`], [`js_min`], [`js_clamp`], [`js_round`] and
+//! [`js_pow`] from [`crate::js_compat`] for `f64`, and the `js_*` methods of
+//! this trait for generic `S`. Rust's `%` on floats equals JS `%` (C `fmod`)
+//! and is safe.
 //!
-//! # `f64` vs `Dual` behaviour at domain edges
+//! # `f64` vs `Dual` behavior at domain edges
 //!
-//! The two implementations reproduce the TypeScript behaviour of the path they
-//! replace, which differ at domain edges (inherited from `dual.ts` and from
-//! `Math.*`). Values agree everywhere both are finite and in-domain.
+//! The two implementations differ at domain edges, exactly as the scalar
+//! (`Math.*`) and dual (`dual.ts`) paths of the TypeScript reference solver do,
+//! so the goldens hold. Values agree everywhere both are finite and in-domain.
 //!
 //! | operation        | `f64` (= JS `Math`/operators)      | `Dual` (= `dual.ts`)               |
 //! | ---------------- | ---------------------------------- | ---------------------------------- |
@@ -102,7 +100,7 @@ pub trait Scalar:
     /// work that only matters for exact Jacobians.
     const HAS_DERIVATIVE: bool;
 
-    /// A constant (zero derivative); `dual.ts: constant`.
+    /// A constant (zero derivative).
     fn constant(x: f64) -> Self;
 
     /// Alias of [`Scalar::constant`].
@@ -111,7 +109,7 @@ pub trait Scalar:
         Self::constant(x)
     }
 
-    /// The primal value (`dual.ts: value`).
+    /// The primal value.
     fn value(self) -> f64;
 
     /// The derivative with respect to the seeded input; `0` for `f64`.
@@ -132,7 +130,7 @@ pub trait Scalar:
     fn sqrt(self) -> Self;
     fn abs(self) -> Self;
     fn exp(self) -> Self;
-    /// Natural logarithm (`Math.log`, `dual.ts: log`).
+    /// Natural logarithm (`Math.log`).
     fn ln(self) -> Self;
     fn log10(self) -> Self;
     /// `Math.pow(self, e)` with a scalar exponent (derivative w.r.t. both).
@@ -143,12 +141,12 @@ pub trait Scalar:
         self.powf(Self::constant(e))
     }
     /// `Math.pow(self, n)` with an integer exponent. Goes through `pow`, not
-    /// repeated multiplication, to keep the TS domain-edge behaviour.
+    /// repeated multiplication, to keep the `pow` domain-edge behavior.
     #[inline]
     fn powi(self, n: i32) -> Self {
         self.powc(f64::from(n))
     }
-    /// `x²`; `dual.ts: sqr`.
+    /// `x²`.
     fn sqr(self) -> Self;
     /// `1/self` (through `div`, so `Dual` keeps its divide-by-zero rule).
     #[inline]
@@ -323,8 +321,8 @@ impl Scalar for Dual {
     fn sqr(self) -> Dual {
         dual::sqr(self)
     }
-    // The functions below have no counterpart in dual.ts (the TS dual path
-    // never needed them); plain chain rule, no domain-edge special cases.
+    // The functions below have no counterpart in the reference `dual.ts`; plain
+    // chain rule, no domain-edge special cases.
     #[inline]
     fn sin(self) -> Dual {
         Dual::new(self.v.dsin(), self.d * self.v.dcos())

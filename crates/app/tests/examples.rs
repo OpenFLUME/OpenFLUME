@@ -1,5 +1,4 @@
-//! Examples registry, templates and example links (ports of `exampleLink.test.ts`,
-//! `problemTemplates.test.ts`, `examplesTextRoundTrip.test.ts`).
+//! Examples registry, templates and example links.
 
 use openflume_app::state::example_link::*;
 use openflume_app::state::examples::*;

@@ -1,5 +1,4 @@
-//! Port of src/core/__tests__/graph.test.ts — adjacency, traversal and
-//! station-axis primitives.
+//! Adjacency, traversal and station-axis primitives.
 //!
 //! These back both the physical-geometry derivation and the Runs view's
 //! flow-path profiles, so the cases that matter are the shapes real models

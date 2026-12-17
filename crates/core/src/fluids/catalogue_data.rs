@@ -1,8 +1,7 @@
-//! GENERATED FILE — do not edit by hand.
-//! Derived from the TypeScript-era generated catalogue (CoolProp 7.2.1dev
-//! `fluids_list` of the coolprop-wasm build); two comma-containing alias
-//! lists the old generator split are corrected by hand. The test
-//! `catalogue_matches_heos` keeps this table in step with `openflume-heos`.
+//! GENERATED FILE — do not edit by hand. Derived from the `fluids_list` of
+//! CoolProp 7.2.1dev (coolprop-wasm build); two comma-containing alias lists
+//! are corrected by hand. The test `catalogue_matches_heos` keeps this table in
+//! step with `openflume-heos`.
 
 use super::catalogue::{CatalogueEntry, Transport};
 

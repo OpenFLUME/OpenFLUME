@@ -1,11 +1,10 @@
 //! `serde_json::to_value` that keeps non-finite numbers distinguishable.
 //!
-//! serde_json writes NaN, +∞ and −∞ as `null`, the same as an absent
-//! (`None`) value.  The TypeScript goldens carry the class: the dumper
-//! (`tools/typescript-reference/overlay/scripts/rust-port/dump-goldens.ts`,
-//! `encode`) writes them as the strings `"NaN"`, `"Infinity"`, `"-Infinity"`
-//! and keeps `null` for `undefined`.  [`to_js_value`] encodes the Rust result
-//! the same way, so the golden comparator can match the classes exactly.
+//! serde_json writes NaN, +∞ and −∞ as `null`, the same as an absent (`None`)
+//! value.  The TypeScript goldens carry the class: the dumper writes them as
+//! the strings `"NaN"`, `"Infinity"`, `"-Infinity"` and keeps `null` for
+//! `undefined`.  [`to_js_value`] encodes the Rust result the same way, so the
+//! golden comparator can match the classes exactly.
 //!
 //! The serializer delegates everything to `serde_json::value::Serializer`
 //! except `f32`/`f64`; compound values re-enter it through [`Enc`] so nested

@@ -1,4 +1,4 @@
-//! Port of src/core/__tests__/stiffOde.test.ts — BDF1 stiff ODE integrator.
+//! BDF1 stiff ODE integrator.
 
 use openflume_core::math::DetMath;
 use openflume_core::stiff_ode::{Bdf1Options, StiffOdeError, integrate_bdf1};
@@ -157,7 +157,7 @@ fn exceeding_max_steps_is_an_error_with_the_ts_message() {
 
 #[test]
 fn a_nan_derivative_is_an_error_not_an_endless_loop() {
-    // The TS loops forever here; the port must terminate.
+    // A NaN derivative must end the integration with an error.
     let e = integrate_bdf1(
         |_t, _y: &[f64]| vec![f64::NAN],
         &[1.0],

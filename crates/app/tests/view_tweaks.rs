@@ -435,8 +435,8 @@ fn auto_resets_to_the_data_range() {
 fn a_pinned_range_survives_time_scrubbing_and_auto_follows_the_step() {
     let mut h = range_editor();
     let last = canvas_colors(&h);
-    // auto: the range follows the displayed time step (TypeScript: the
-    // natural domain is the data at that step, not the whole history)
+    // auto: the range follows the displayed time step (the natural domain is
+    // the data at that step, not the whole history)
     h.state_mut().store.set_time_index(Some(0));
     h.run_steps(3);
     let first = canvas_colors(&h);

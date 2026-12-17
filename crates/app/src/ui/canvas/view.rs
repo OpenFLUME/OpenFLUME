@@ -4,7 +4,7 @@ use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 pub const MIN_ZOOM: f32 = 0.2;
 pub const MAX_ZOOM: f32 = 4.0;
-/// `fitView` padding and zoom cap of the React Flow canvas.
+/// Fit-view padding (fraction of the viewport) and zoom cap.
 pub const FIT_PADDING: f32 = 0.15;
 pub const FIT_MAX_ZOOM: f32 = 1.25;
 

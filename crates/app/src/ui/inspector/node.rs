@@ -17,12 +17,12 @@ use crate::ui::theme;
 const PRESSURE: FieldDef = FieldDef::new("pressure", "Pressure", Q::Pressure, 1e3);
 const TEMPERATURE: FieldDef = FieldDef::new("temperature", "Temperature", Q::Temperature, 1.0);
 const VOLUME: FieldDef = FieldDef::new("volume", "Volume", Q::Volume, 1e-3);
-const HEAT_INPUT: FieldDef = FieldDef::new("heatInput", "Heat Input", Q::Power, 1.0);
+const HEAT_INPUT: FieldDef = FieldDef::new("heatInput", "Heat input", Q::Power, 1.0);
 const GAS_VOLUME: FieldDef =
-    FieldDef::new("initialGasVolume", "Initial Gas Volume", Q::Volume, 1e-3);
+    FieldDef::new("initialGasVolume", "Initial gas volume", Q::Volume, 1e-3);
 const POLYTROPIC: FieldDef = FieldDef::new(
     "polytropicIndex",
-    "Polytropic Index (1.0–1.4)",
+    "Polytropic index (1.0–1.4)",
     Q::Dimensionless,
     0.01,
 );

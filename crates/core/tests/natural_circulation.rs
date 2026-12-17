@@ -1,9 +1,9 @@
-//! Port of `naturalCirculation.test.ts` (scientific tier): a closed
-//! rectangular loop with a boundary node (N1) anchoring pressure, a heated
-//! riser (node heatInput), a cooled downcomer (heatedPipe with cold wall) and
-//! adiabatic legs, on the buoyant `expandableLiquid` water preset.  Buoyancy
-//! must balance friction within 2 % at two heater powers, and the transient
-//! loop must circulate in the clockwise direction.
+//! Scientific tier: a closed rectangular loop with a boundary node (N1)
+//! anchoring pressure, a heated riser (node heatInput), a cooled downcomer
+//! (heatedPipe with cold wall) and adiabatic legs, on the buoyant
+//! `expandableLiquid` water preset.  Buoyancy must balance friction within 2 %
+//! at two heater powers, and the transient loop must circulate in the clockwise
+//! direction.
 
 mod support;
 

@@ -1,7 +1,6 @@
-//! Port of `flowScaledTolerance.test.ts`: flow-scaled mass rows in the Newton
-//! stopping test (`MASS_ROW_REF_FLOW` in `solver::step`).  A syringe pump
-//! charging a trapped bubble must follow its exact ODE at the default
-//! tolerances, including the UI default 1e-6.
+//! Flow-scaled mass rows in the Newton stopping test (`MASS_ROW_REF_FLOW` in
+//! `solver::step`).  A syringe pump charging a trapped bubble must follow its
+//! exact ODE at the default tolerances, including the UI default 1e-6.
 
 mod support;
 

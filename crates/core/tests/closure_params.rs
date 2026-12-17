@@ -1,4 +1,4 @@
-//! Port of src/core/__tests__/closureParams.test.ts (scientific tier).
+//! Closure parameters (scientific tier).
 //!
 //! ClosureParams — resolution semantics, structural exclusion of solver
 //! numerics, bit-identity of the default path, and end-to-end plumbing.

@@ -157,13 +157,13 @@ impl OuterLoop<'_> {
 
     /// Reacting-junction product-gas property lag (Picard).
     ///
-    /// T0 itself is coupled inside the Newton residual (kernel.ts); only the
+    /// T0 itself is coupled inside the Newton residual (`kernel`); only the
     /// weakly-sensitive property closure (R, γ, μ, cp) of each junction's
-    /// product continuum is refreshed here, from the model at the
-    /// just-published (Pc, per-role ṁ).  The swap goes through the LIVE
-    /// named-fluid map backing fluidAssignment, so the property refresh
-    /// that follows and the next inner Newton read the updated gas.  The largest
-    /// relative parameter change gates certification (settle criterion).
+    /// product continuum is refreshed here, from the model at the just-published
+    /// (Pc, per-role ṁ).  The swap goes through the LIVE named-fluid map backing
+    /// fluidAssignment, so the property refresh that follows and the next inner
+    /// Newton read the updated gas.  The largest relative parameter change gates
+    /// certification (settle criterion).
     pub(super) fn update_junction_product_gas(
         &self,
         ctx: &mut SolverContext,

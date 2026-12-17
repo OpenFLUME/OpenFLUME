@@ -1,5 +1,5 @@
 //! Resolves every canvas element to a physical point in the z-up lab frame so
-//! the 3D view has something to project (port of `src/ui/physicalLayout.ts`).
+//! the 3D view has something to project.
 //!
 //! The model carries two independent coordinate systems: canvas `x` / `y` are
 //! schematic PIXELS (grid-snapped, never solver input) while `position {x,y,z}`

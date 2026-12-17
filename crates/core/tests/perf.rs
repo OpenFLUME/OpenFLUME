@@ -1,5 +1,4 @@
-//! Port of src/core/__tests__/perf.test.ts — opt-in profiler API (no real
-//! fluids, safe for the fast suite).
+//! Opt-in profiler API (no real fluids, safe for the fast suite).
 //!
 //! The timers themselves are exercised by the performance study scripts on
 //! real solves; this file only pins enable/disable, snapshot isolation, and

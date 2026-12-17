@@ -9,10 +9,6 @@
 //! `{ id, from, to }` records, so callers keep their own payloads indexed by
 //! link id rather than threading generics through the traversal. Node ids are
 //! user text and are never parsed.
-//!
-//! Port note: the TS version also skipped links whose `from`/`to` were not
-//! strings (untyped JS callers). `GraphLink` fields are always `String`, so
-//! that case cannot arise here.
 
 use std::collections::{HashMap, HashSet};
 

@@ -1,7 +1,7 @@
-//! Presentation and export helpers for the convergence diary (port of
-//! `diaryPresentation.ts`): coordinate / outcome labels, the collapsed
-//! timeline window, retention accounting lines, JSON / text exports and
-//! filesystem-safe filenames.  Pure and clock-free like the diary itself.
+//! Presentation and export helpers for the convergence diary: coordinate /
+//! outcome labels, the collapsed timeline window, retention accounting lines,
+//! JSON / text exports and filesystem-safe filenames.  Pure and clock-free like
+//! the diary itself.
 
 use super::convergence_diary::{
     DiaryCoordinate, DiaryEvent, DiaryJsonPayload, DiaryOutcome, DiaryRunContext, DiarySeverity,

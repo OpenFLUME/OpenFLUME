@@ -1,7 +1,7 @@
-//! Port of `src/ui/tests/chilldownWallModel.test.ts`: wall discretisation and
-//! flow model of the NBS 9264 chilldown line (`build_chilldown_two_phase` options
-//! `end_node_layout` / `end_wall_lumping`, used by every validation solve through
-//! `NBS_LINE_WALL_MODEL`).  Structural, no solve.
+//! Wall discretisation and flow model of the NBS 9264 chilldown line
+//! (`build_chilldown_two_phase` options `end_node_layout` / `end_wall_lumping`,
+//! used by every validation solve through `NBS_LINE_WALL_MODEL`).  Structural,
+//! no solve.
 //!
 //!   - GFSSP's layout (AIAA 2015-3850 §4.3): N pipe segments between N + 1
 //!     INTERNAL fluid nodes at x = 0 … L, a wall node on each, the boundary

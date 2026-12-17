@@ -1,5 +1,4 @@
-//! Trajectory recording (`transient/resultRecorder.ts`,
-//! `transient/historyRecorders.ts`).
+//! Trajectory recording.
 //!
 //! The per-step arrays are seeded from the t = 0 state; which reporting-only
 //! properties a run carries is decided ONCE from that state (a property the

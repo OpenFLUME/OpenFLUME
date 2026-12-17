@@ -1,4 +1,4 @@
-//! The job queue every solve goes through (`workerClient.ts` replaced).
+//! The job queue every solve goes through.
 //!
 //! [`SolverRunner`] owns the rules that are independent of *where* a solve
 //! executes: one job at a time, job ids so a late event of a finished job can

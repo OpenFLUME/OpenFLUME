@@ -1,9 +1,7 @@
-//! Port of `sweepStore.test.ts`: the lifecycle of the session-only sweep job store
-//! and its sequential runner, through a scripted solver backend.
+//! The lifecycle of the session-only sweep job store and its sequential runner,
+//! through a scripted solver backend.
 //!
-//! The TypeScript tests injected a fake `SolverWorkerClient` whose runs settled
-//! on a microtask, by hand, or late.  The Rust store is advanced by `poll`
-//! instead of promises, and the same four behaviours are scripted on a
+//! The store is advanced by `poll`, and four behaviors are scripted on a
 //! [`SolveBackend`]: `Resolve` / `Reject` settle at once (the frame loop sees
 //! them on its next `poll`; `start_job` already polls once, so these run the
 //! whole sweep inside it), `Manual` settles when the test says so, `LateResolve`

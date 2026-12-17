@@ -2,11 +2,10 @@
 //! settings: the one-line summaries at the top of each page and which
 //! controls have an effect in the current configuration.
 //!
-//! The applicability rules are those of the solver, not of the form: a
-//! control is "no effect" exactly when the setting it writes is ignored by
-//! `openflume_core::solver::step_controls` (or the momentum-flux / audit
-//! code) for the current flags, as in the TypeScript app's `PhysicsTab` and
-//! `stepControls.ts`.
+//! The applicability rules are those of the solver, not of the form: a control
+//! is "no effect" exactly when the setting it writes is ignored by
+//! `openflume_core::solver::step_controls` (or the momentum-flux / audit code)
+//! for the current flags.
 
 use openflume_core::schema::{
     FluidModelKind, Globalization, JacobianKind, MomentumFluxScheme, NetworkConfig, Settings,
@@ -156,10 +155,9 @@ pub fn default_globalization(mode: SolveMode) -> Globalization {
 
 /// The relaxation a solve uses when the setting is absent (no
 /// under-relaxation): `settings.relaxation ?? 1.0` in both
-/// `steady_step_controls` and `transient_step_controls` (as in
-/// `stepControls.ts`).  New models are seeded with an explicit 0.9 (the
-/// store's blank document, as in the TypeScript `store.ts`), which is why
-/// the field often shows 0.9; that is a starting value, not the default.
+/// `steady_step_controls` and `transient_step_controls`.  New models are seeded
+/// with an explicit 0.9 (the store's blank document), which is why the field
+/// often shows 0.9; that is a starting value, not the default.
 pub const DEFAULT_RELAXATION: f64 = 1.0;
 
 /// The Relaxation field's placeholder: what an empty field means.

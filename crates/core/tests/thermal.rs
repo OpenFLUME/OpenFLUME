@@ -1,7 +1,7 @@
-//! Port of the solver cases of `thermal.test.ts` (sections 1–7: conduction rod,
-//! series resistance, radiation equilibrium, lumped capacitance, conjugate
-//! pipe wall, ε-NTU counterflow exchanger, transient solid + fluid coupling).
-//! Section 8 (validation errors) is in `thermal_validation.rs`.
+//! Thermal network solves: conduction rod, series resistance, radiation
+//! equilibrium, lumped capacitance, conjugate pipe wall, ε-NTU counterflow
+//! exchanger, transient solid + fluid coupling.  Validation errors are in
+//! `thermal_validation.rs`.
 
 use openflume_core::math::DetMath;
 

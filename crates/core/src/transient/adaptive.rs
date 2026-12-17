@@ -203,11 +203,10 @@ struct AdaptiveRun {
     cancel: Option<CancelToken>,
 }
 
-/// `settings.timeStepping: 'adaptive'` (`transient/adaptiveStepping.ts`):
-/// step-doubling local error estimation over the dynamic states.  A rejected
-/// step is retried with a smaller dt; dt is adapted within [dtMin, dtMax] and
-/// truncated so every accepted step lands exactly on schedule breakpoints and
-/// `endTime`.
+/// `settings.timeStepping: 'adaptive'`: step-doubling local error estimation
+/// over the dynamic states.  A rejected step is retried with a smaller dt; dt
+/// is adapted within [dtMin, dtMax] and truncated so every accepted step lands
+/// exactly on schedule breakpoints and `endTime`.
 ///
 /// Each step of size dt is solved twice by backward Euler from the accepted
 /// state: once as one step (`s1`) and once as two steps of dt/2 (`s2`, the

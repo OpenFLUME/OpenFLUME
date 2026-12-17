@@ -1,5 +1,5 @@
 //! CI gates for the Anzelius–Schumann verification of transient conjugate
-//! wall–fluid heat transfer (port of `schumannConjugate.test.ts`; case 6 of
+//! wall–fluid heat transfer (case 6 of
 //! `docs/validation/thermal-network-report.md`).
 //!
 //! The network (`schumann_conjugate`) is the 26 in × 3/16 in ID × 1/2 in OD

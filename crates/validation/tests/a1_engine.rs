@@ -1,8 +1,8 @@
-//! SP-125 A-1 engine balance case (port of `a1Engine.test.ts`;
-//! `docs/validation/engine-balance-protocol.md`).  One baseline solve at
-//! 7000 rpm and one nested balance on the shaft speed (about 6 s in all).
-//! Gates are about 1.5 times the error measured when the case was first run.
-//! Measured values at that run, model against the book
+//! SP-125 A-1 engine balance case
+//! (`docs/validation/engine-balance-protocol.md`).  One baseline solve at 7000
+//! rpm and one nested balance on the shaft speed (about 6 s in all). Gates are
+//! about 1.5 times the error measured when the case was first run. Measured
+//! values at that run, model against the book
 //!
 //! ```text
 //! baseline at 7000 rpm: balance residual +209 bhp (+0.77 % of the turbine

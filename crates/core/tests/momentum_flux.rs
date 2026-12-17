@@ -1,6 +1,6 @@
-//! Port of `momentumFlux.test.ts`: the convective-acceleration term
-//! ΔP_accel = (ṁ/A)²·(1/ρ_downstream − 1/ρ_upstream) against the closed form
-//! of one resistance between two fixed boundary states.
+//! The convective-acceleration term ΔP_accel = (ṁ/A)²·(1/ρ_downstream −
+//! 1/ρ_upstream) against the closed form of one resistance between two fixed
+//! boundary states.
 
 mod support;
 

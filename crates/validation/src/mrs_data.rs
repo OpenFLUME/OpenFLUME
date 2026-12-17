@@ -145,8 +145,7 @@ pub fn read_registry(text: &str) -> Result<Vec<MrsRegistryEntry>> {
                 "secondary" => MrsSet::Secondary,
                 "excluded" => MrsSet::Excluded,
                 other => {
-                    // TypeScript casts the string and carries it along; the
-                    // protocol only defines these three sets.
+                    // The protocol only defines these three sets.
                     return Err(Error::Data(format!(
                         "readRegistry: test point {} has unknown set \"{other}\"",
                         get("test_point")
