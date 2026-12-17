@@ -105,7 +105,12 @@ trajectory, labeled as partial.
    stations as the two-phase region moves along the line.
 4. Flow: the **Mass flow** view shows low flow while the warm line boils
    liquid into vapor, rising as the line chills and liquid reaches further
-   downstream.
+   downstream. Upstream of the front the flow carries a sawtooth, one tooth
+   per segment. Each tooth is a fluid node filling with liquid once its wall
+   quenches, and the inlet branch supplies that mass. The period is the
+   segment length over the front speed, independent of the time step. It is
+   a discretization effect of the lumped segments and does not represent the
+   flow oscillations of a real chilldown.
 
 The example is checked against its golden result in
 `crates/core/tests/examples_golden.rs` (a slow case). Every wall ends below its
