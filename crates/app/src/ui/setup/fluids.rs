@@ -98,14 +98,14 @@ fn fluid(ui: &mut Ui, store: &mut Store, t: Target) {
     form::section(ui, &title, Some(&description), |ui| {
         if let Target::Named(name) = &t
             && let Some(next) =
-                Row::new("Name").text(ui, Id::new(("fluid-name", &key)), name, "name")
+                Row::new("Name").text(ui, Id::unique(("fluid-name", &key)), name, "name")
         {
             store.rename_named_fluid(name, &next);
             return;
         }
         if let Some(m) = Row::new("Model").help(model_help(spec.model)).select(
             ui,
-            Id::new(("fluid-model", &key)),
+            Id::unique(("fluid-model", &key)),
             &spec.model,
             &MODELS,
         ) {
@@ -158,7 +158,7 @@ fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidS
     ];
     if let Some(is_custom) = Row::new("Preset")
         .help("Custom starts from the preset's constants.")
-        .select(ui, Id::new(("fluid-preset", key)), &custom, &choices)
+        .select(ui, Id::unique(("fluid-preset", key)), &custom, &choices)
     {
         if is_custom {
             // Seed the preset constants into editable fields.
@@ -190,7 +190,7 @@ fn analytic(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidS
                 .and_then(FluidParamValue::as_number);
             if let Some(Some(v)) = Row::new(def.label).unit(param_unit(def.key)).number(
                 ui,
-                Id::new(("fluid-param", key, def.key)),
+                Id::unique(("fluid-param", key, def.key)),
                 Number::plain(cur, "").required(),
             ) {
                 let mut next = spec.clone();
@@ -223,12 +223,13 @@ fn picker<T>(
     let w = theme::FORM_HELP_MAX_WIDTH.min(ui.available_width().max(theme::FORM_CONTROL_WIDTH));
     let out = form::aligned(ui, |ui| {
         let w = w.min(ui.available_width());
-        ui.add(
+        crate::ui::components::text_edit(
+            ui,
             TextEdit::singleline(&mut search)
                 .id(search_id.with("field"))
                 .hint_text(hint)
-                .desired_width(w)
                 .min_size(vec2(w, size::CONTROL_XS)),
+            w,
         );
         egui::ScrollArea::vertical()
             .max_height(LIST_HEIGHT)
@@ -293,7 +294,7 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
     };
     let pick = picker(
         ui,
-        Id::new(("fluid-search", key)),
+        Id::unique(("fluid-search", key)),
         ("fluid-list", key),
         "Search name, alias or CAS…",
         |ui, search| {
@@ -307,7 +308,7 @@ fn real_fluid(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &Flui
                 let selected = canonical == Some(e.name);
                 if components::list_row(
                     ui,
-                    ui.id().with(("fluid-row", list, e.name)),
+                    ui.scope_id().with(("fluid-row", list, e.name)),
                     0,
                     no_transport.then_some(Icon::Warning),
                     e.name,
@@ -409,7 +410,7 @@ fn property_backend(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec:
     };
     if let Some(b) = Row::new("Property backend").help(help).select(
         ui,
-        Id::new(("fluid-backend", key)),
+        Id::unique(("fluid-backend", key)),
         &current,
         &choices,
     ) && b != current
@@ -450,7 +451,7 @@ fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &
     .value(ui, &fluid_spec_label(spec));
     let pick = picker(
         ui,
-        Id::new(("coolant-search", key)),
+        Id::unique(("coolant-search", key)),
         ("coolant-list", key),
         "Search coolants (MEG, glycol, Therminol…)",
         |ui, search| {
@@ -466,7 +467,7 @@ fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &
                 let selected = current.as_ref().is_some_and(|c| c.name == row.name);
                 if components::list_row(
                     ui,
-                    ui.id().with(("coolant-row", row.name)),
+                    ui.scope_id().with(("coolant-row", row.name)),
                     0,
                     None,
                     row.name,
@@ -502,7 +503,7 @@ fn incomp_coolant(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &
         let help = format!("Fraction, not percent: {hint}");
         if let Some(Some(v)) = Row::new(&label).help(&help).number(
             ui,
-            Id::new(("coolant-x", key)),
+            Id::unique(("coolant-x", key)),
             Number::plain(cur, &hint).required(),
         ) {
             let mut next = spec.clone();

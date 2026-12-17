@@ -198,7 +198,9 @@ fn every_shown_character_has_a_glyph() {
     let ctx = egui::Context::default();
     openflume_app::ui::theme::apply(&ctx);
     // fonts are (re)built at the start of a pass
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    ctx.run_ui(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     let chars = shown_chars();
     let mut missing = Vec::new();
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {

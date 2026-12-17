@@ -98,15 +98,10 @@ fn render_demo_frames() {
     );
     let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
     let mut h = egui_kittest::Harness::builder()
+        .with_render_cursor(false)
         .with_size(egui::vec2(1440.0, 900.0))
         .with_pixels_per_point(PPP)
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        );
+        .build_eframe(|_cc| app);
     h.run_steps(4);
     let mut film = Film {
         h,

@@ -38,7 +38,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
             let options: Vec<(&str, &str)> = units(kind).iter().map(|u| (u.id, u.symbol)).collect();
             if let Some(id) = Row::new(kind.label()).select(
                 ui,
-                Id::new(("unit-select", kind as u8)),
+                Id::unique(("unit-select", kind as u8)),
                 &current.as_str(),
                 &options,
             ) {

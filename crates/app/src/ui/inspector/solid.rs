@@ -36,7 +36,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     labelled(ui, "Label", |ui| {
         if let Some(text) = widgets::text_commit(
             ui,
-            Id::new((&salt, "label")),
+            Id::unique((&salt, "label")),
             node.label.as_deref().unwrap_or(""),
             ui.available_width(),
             id,
@@ -47,7 +47,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     });
     if let Some(kind) = select(
         ui,
-        Id::new((&salt, "type")),
+        Id::unique((&salt, "type")),
         "Type",
         &node.solid_type,
         &[(SolidKind::Solid, "Solid"), (SolidKind::Ambient, "Ambient")],
@@ -89,7 +89,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         let transient = ctx.config.settings.mode == SolveMode::Transient;
         if let Some(spec) = solid_property_field(
             ui,
-            Id::new((&salt, "cp")),
+            Id::unique((&salt, "cp")),
             ctx,
             "cp",
             SolidProperty::Cp,

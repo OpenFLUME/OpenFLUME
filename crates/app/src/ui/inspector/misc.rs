@@ -38,7 +38,7 @@ pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
     labelled(ui, "Label", |ui| {
         if let Some(text) = widgets::text_commit(
             ui,
-            Id::new(("group-label", id)),
+            Id::unique(("group-label", id)),
             &g.label,
             ui.available_width(),
             id,
@@ -90,7 +90,7 @@ pub fn note(ui: &mut Ui, store: &mut Store, id: &str) {
     section(ui, "Note");
     labelled(ui, "Text", |ui| {
         if let Some(text) =
-            widgets::multiline_commit(ui, Id::new(("note-text-inspector", id)), &n.text, 5)
+            widgets::multiline_commit(ui, Id::unique(("note-text-inspector", id)), &n.text, 5)
         {
             store.update_note(id, |n| n.text = text);
         }
@@ -104,7 +104,7 @@ pub fn note(ui: &mut Ui, store: &mut Store, id: &str) {
         let fit = matches!(key, "w" | "h");
         if let Some(v) = widgets::plain_number(
             ui,
-            Id::new(("note", id, key)),
+            Id::unique(("note", id, key)),
             label,
             value,
             if fit { "fit to text" } else { "" },

@@ -286,9 +286,9 @@ fn roster(ui: &mut Ui, store: &mut Store, sp: &SpeciesConfig) -> bool {
                     }
                     ui.end_row();
                     for (i, name) in sp.names.iter().enumerate() {
-                        if let Some(n) =
-                            form::text_input(ui, Id::new(("sp-name", i)), name, CELL, "")
-                        {
+                        if let Some(n) = ui.name_inputs(format!("Species {}", i + 1), |ui| {
+                            form::text_input(ui, Id::unique(("sp-name", i)), name, CELL, "")
+                        }) {
                             let n = n.trim();
                             if !n.is_empty() && !sp.names.iter().any(|x| x == n) {
                                 let mut next = sp.clone();
@@ -297,11 +297,13 @@ fn roster(ui: &mut Ui, store: &mut Store, sp: &SpeciesConfig) -> bool {
                                 changed = true;
                             }
                         }
-                        if let Some(Some(v)) = cell(
-                            ui,
-                            Id::new(("sp-mw", i)),
-                            sp.molecular_weights.get(i).copied(),
-                        ) {
+                        if let Some(Some(v)) = ui.name_inputs(format!("{name} M (kg/mol)"), |ui| {
+                            cell(
+                                ui,
+                                Id::unique(("sp-mw", i)),
+                                sp.molecular_weights.get(i).copied(),
+                            )
+                        }) {
                             let mut next = sp.clone();
                             if let Some(slot) = next.molecular_weights.get_mut(i) {
                                 *slot = v;
@@ -311,7 +313,10 @@ fn roster(ui: &mut Ui, store: &mut Store, sp: &SpeciesConfig) -> bool {
                         }
                         for c in &shown {
                             let cur = c.of(sp).as_ref().and_then(|col| col.get(i)).copied();
-                            if let Some(Some(v)) = cell(ui, Id::new(("sp-col", c.label(), i)), cur)
+                            if let Some(Some(v)) = ui
+                                .name_inputs(format!("{name} {}", c.header()), |ui| {
+                                    cell(ui, Id::unique(("sp-col", c.label(), i)), cur)
+                                })
                             {
                                 let mut next = sp.clone();
                                 if let Some(slot) =
@@ -435,7 +440,7 @@ fn reaction(ui: &mut Ui, store: &mut Store, sp: &SpeciesConfig, ri: usize, r: &A
     ] {
         if let Some(Some(v)) = Row::new(label).unit(unit).number(
             ui,
-            Id::new(("rx", ri, key)),
+            Id::unique(("rx", ri, key)),
             Number::plain(Some(cur), "").required(),
         ) {
             edit_reaction(store, sp, ri, |rx| match key {
@@ -450,7 +455,7 @@ fn reaction(ui: &mut Ui, store: &mut Store, sp: &SpeciesConfig, ri: usize, r: &A
         .help("Enthalpy change per kilogram of mixture; empty for an athermal reaction.")
         .number(
             ui,
-            Id::new(("rx", ri, "h")),
+            Id::unique(("rx", ri, "h")),
             Number::plain(r.heat_of_reaction, ""),
         )
     {
@@ -470,7 +475,7 @@ fn reaction(ui: &mut Ui, store: &mut Store, sp: &SpeciesConfig, ri: usize, r: &A
                 for name in &sp.names {
                     let map = if reactants { &r.reactants } else { &r.products };
                     ui.label(theme::form_caption(name));
-                    let id = Id::new(("rx-st", ri, side, name));
+                    let id = Id::unique(("rx-st", ri, side, name));
                     if let Some(v) =
                         number_cell(ui, id, &Number::plain(map.get(name).copied(), "–"), CELL)
                     {

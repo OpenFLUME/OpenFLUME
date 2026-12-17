@@ -10,8 +10,8 @@
 //! disabled, and for fields, error.
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, Id, Margin, Rect, Response, RichText, Sense, Shape,
-    StrokeKind, TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText, WidgetType, vec2,
+    Align, Align2, Color32, CornerRadius, Id, Margin, Rect, Response, RichText, Role, Sense, Shape,
+    StrokeKind, TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText, vec2,
 };
 
 use super::icons::Icon;
@@ -264,7 +264,7 @@ pub fn chip(ui: &mut Ui, selected: bool, icon: Option<Icon>, label: &str) -> Res
         vec2(pad + icon_w + text.size().x + pad, size::CONTROL_XS),
         Sense::click(),
     );
-    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, label));
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
     if ui.is_rect_visible(rect) {
         let mut state = State::of(&r, selected);
         if selected && state == State::Hover {
@@ -350,7 +350,7 @@ fn button_impl(
     if !enabled {
         r.flags.remove(egui::response::Flags::ENABLED);
     }
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     if ui.is_rect_visible(rect) {
         let state = force.unwrap_or_else(|| State::of(&r, false));
         let look = button_look(kind, state, super::surface::level_of(ui));
@@ -488,8 +488,8 @@ fn icon_button_kind(
     }
     let label = super::icons::accessible_label(tooltip);
     r.widget_info(|| match on {
-        Some(s) => WidgetInfo::selected(WidgetType::Button, enabled, s, label),
-        None => WidgetInfo::labeled(WidgetType::Button, enabled, label),
+        Some(s) => WidgetInfo::selected(Role::Button, enabled, s, label),
+        None => WidgetInfo::labeled(Role::Button, enabled, label),
     });
     if ui.is_rect_visible(rect) {
         let state = force.unwrap_or_else(|| State::of(&r, on == Some(true)));
@@ -573,7 +573,7 @@ fn checkbox_impl(
         r.mark_changed();
     }
     let on = *checked;
-    r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, on, label));
+    r.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, on, label));
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let b = Rect::from_center_size(
@@ -665,10 +665,10 @@ pub fn segmented_labelled<T: PartialEq + Copy>(
     for (i, ((value, shown, label), text)) in options.iter().zip(texts).enumerate() {
         let rect = Rect::from_min_size(egui::pos2(x, outer.top()), vec2(widths[i], outer.height()));
         x += widths[i];
-        let id = ui.id().with(("segmented", shown, i));
+        let id = ui.scope_id().with(("segmented", shown, i));
         let mut r = ui.interact(rect, id, Sense::click());
         let selected = *current == *value;
-        r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, *label));
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, *label));
         if label != shown {
             r = r.on_hover_text(*label);
         }
@@ -757,7 +757,7 @@ pub fn tab_sized(
         vec2(pad + icon_w + text.size().x + pad, size::CONTROL_SM),
         Sense::click(),
     );
-    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, label));
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let fill = if selected {
@@ -819,7 +819,7 @@ pub fn tag(ui: &mut Ui, kind: TagKind, text: &str) -> Response {
         font::LABEL.line_height + 2.0 * space::S01,
     );
     let (rect, r) = ui.allocate_exact_size(desired, Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     let p = ui.painter();
     p.rect_filled(rect, radius::CONTROL, bg);
     p.galley(
@@ -845,7 +845,7 @@ pub fn tag_button(ui: &mut Ui, kind: TagKind, text: &str, max_width: f32) -> Res
         font::LABEL.line_height + 2.0 * space::S01,
     );
     let (rect, r) = ui.allocate_exact_size(desired, Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         p.rect_filled(rect, radius::CONTROL, bg);
@@ -1020,7 +1020,7 @@ pub fn row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// in a fixed column, `LABEL` in `TEXT_SECONDARY`, centred on the first 24 px
 /// line; the editor fills the rest and may be taller (a formula's preview, a
 /// grid).  A label wider than its column goes above the editor instead of
-/// being cut.
+/// being cut.  The label names the editor's inputs for assistive technology.
 pub fn property_row<R>(
     ui: &mut Ui,
     label: &str,
@@ -1032,14 +1032,14 @@ pub fn property_row<R>(
         return ui
             .vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = space::S01;
-                ui.label(font::LABEL.rich(label).color(color::TEXT_SECONDARY));
-                editor(ui)
+                let l = ui.label(font::LABEL.rich(label).color(color::TEXT_SECONDARY));
+                ui.label_inputs_by(l.id, editor)
             })
             .inner;
     }
     ui.with_layout(egui::Layout::left_to_right(Align::Min), |ui| {
         let (rect, r) = ui.allocate_exact_size(vec2(label_width, size::CONTROL_XS), Sense::hover());
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, label));
+        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
         ui.painter().galley(
             egui::pos2(rect.left(), rect.center().y - g.size().y / 2.0),
             g,
@@ -1047,7 +1047,7 @@ pub fn property_row<R>(
         );
         ui.vertical(|ui| {
             ui.set_min_height(size::CONTROL_XS);
-            editor(ui)
+            ui.label_inputs_by(r.id, editor)
         })
         .inner
     })
@@ -1063,7 +1063,7 @@ pub fn value(ui: &mut Ui, text: &str, c: Color32) -> Response {
     let (number, unit) = split_value(text);
     let full = vec2(ui.available_width(), size::CONTROL_XS);
     let (rect, r) = ui.allocate_exact_size(full, Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     let p = ui.painter_at(rect);
     let y = rect.center().y;
     // A missing value ("—") stands where its number would.
@@ -1248,7 +1248,7 @@ impl<'a> Field<'a> {
             })
             .inner;
         if let Some(l) = self.label {
-            r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, self.enabled, l));
+            r.widget_info(|| WidgetInfo::labeled(Role::TextInput, self.enabled, l));
         }
         r
     }
@@ -1261,25 +1261,28 @@ impl<'a> Field<'a> {
         let edit_rect =
             Rect::from_min_max(rect.min, egui::pos2(rect.right() - unit_w, rect.bottom()));
         let mut edit = egui::TextEdit::singleline(value)
-            .frame(false)
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(space::m(space::S03), 0)))
             .font(font::BODY.font_id())
-            .margin(Margin::symmetric(space::m(space::S03), 0))
-            .vertical_align(Align::Center)
+            .align(egui::Align2::LEFT_CENTER)
             .min_size(edit_rect.size())
             .desired_width(edit_rect.width());
         if self.numeric {
-            edit = edit.horizontal_align(Align::RIGHT);
+            edit = edit.align(egui::Align2::RIGHT_CENTER);
         }
         if let Some(id) = self.id {
             edit = edit.id(id);
         }
         if let Some(p) = self.placeholder {
-            edit = edit.hint_text(font::BODY.rich(p).color(color::TEXT_PLACEHOLDER));
+            edit = edit.hint_text(font::BODY.rich(p));
         }
         if !self.enabled {
             edit = edit.text_color(color::TEXT_DISABLED);
         }
-        let r = ui.put(edit_rect, |ui: &mut Ui| ui.add_enabled(self.enabled, edit));
+        let r = ui.put(edit_rect, |ui: &mut Ui| {
+            // egui paints a hint in the weak text colour, whatever its own.
+            ui.visuals_mut().weak_text_color = Some(color::TEXT_PLACEHOLDER);
+            ui.add_enabled(self.enabled, edit)
+        });
         let state = self.preview.unwrap_or_else(|| State::of(&r, false));
         // The fill step of the level the field sits on (a raised level's is
         // lighter, so the unit inside stays readable).
@@ -1321,12 +1324,39 @@ impl<'a> Field<'a> {
     }
 }
 
+/// The text inset of a plain [`egui::TextEdit`] ([`text_edit`]).
+pub const TEXT_EDIT_MARGIN: Margin = Margin::symmetric(space::m(space::S02), space::m(space::S01));
+
+/// A plain egui text field: a [`TEXT_EDIT_MARGIN`] inset around a text area
+/// `text_width` wide (`f32::INFINITY` fills the row), as tall as its text
+/// rows unless the edit sets a `min_size`.  egui's theme would pad it like a
+/// button and hold it at `interact_size` height.
+pub fn text_edit(ui: &mut Ui, edit: egui::TextEdit<'_>, text_width: f32) -> Response {
+    text_edit_output(ui, edit, text_width).response.response
+}
+
+/// [`text_edit`], returning egui's whole output (cursor and galley).
+pub fn text_edit_output(
+    ui: &mut Ui,
+    edit: egui::TextEdit<'_>,
+    text_width: f32,
+) -> egui::text_edit::TextEditOutput {
+    let floor = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = 0.0;
+    let out = edit
+        .margin(TEXT_EDIT_MARGIN)
+        .desired_width(text_width + TEXT_EDIT_MARGIN.sum().x)
+        .show(ui);
+    ui.spacing_mut().interact_size.y = floor;
+    out
+}
+
 /// A select (Carbon "dropdown" at XS): egui's combo box with the field look,
 /// a caret-down icon from the icon font at [`size::INDICATOR`], and the
 /// selected text truncated, so a narrow select never clips its label.
 pub fn select<T: PartialEq + Clone>(
     ui: &mut Ui,
-    id: impl std::hash::Hash,
+    id: impl egui::AsIdSalt,
     width: f32,
     current: &mut T,
     options: &[(T, &str)],
@@ -1355,7 +1385,7 @@ pub fn select<T: PartialEq + Clone>(
     if let Some(v) = picked {
         *current = v;
     }
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &selected));
+    r.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, &selected));
     r
 }
 
@@ -1458,7 +1488,7 @@ pub fn status_item(ui: &mut Ui, icon: Option<Icon>, text: &str, c: Color32) -> R
         None => text.to_owned(),
     };
     let r = ui.label(font::LABEL.rich(label).color(c));
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     r
 }
 
@@ -1474,7 +1504,7 @@ pub fn status_button(ui: &mut Ui, icon: Option<Icon>, text: &str, c: Color32) ->
         vec2(g.size().x + 2.0 * space::S02, size::CONTROL_XS),
         Sense::click(),
     );
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
     if ui.is_rect_visible(rect) {
         let state = State::of(&r, false);
         let look = button_look(ButtonKind::Ghost, state, super::surface::level_of(ui));
@@ -1570,13 +1600,8 @@ impl<'a> ListRow<'a> {
         };
         let r = ui.interact(rect, id, sense);
         let a11y = self.accessible.unwrap_or(self.label);
-        let typ = if self.caret.is_some() {
-            WidgetType::CollapsingHeader
-        } else {
-            WidgetType::SelectableLabel
-        };
         let selected = self.selected;
-        r.widget_info(|| WidgetInfo::selected(typ, true, selected, a11y));
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, a11y));
         let bg = ui.painter().add(Shape::Noop);
         // The trailing actions, right to left inside the row.
         let mut tail = ui.new_child(
@@ -1708,6 +1733,6 @@ pub fn list_hint(ui: &mut Ui, depth: usize, text: &str) -> Response {
         g,
         color::TEXT_HELPER,
     );
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     r
 }

@@ -133,8 +133,11 @@ pub fn show(
                     }
                     match &mut st.editing {
                         Some((id, draft)) if id == &r.id => {
-                            let resp =
-                                ui.add(egui::TextEdit::singleline(draft).desired_width(120.0));
+                            let resp = crate::ui::components::text_edit(
+                                ui,
+                                egui::TextEdit::singleline(draft),
+                                120.0,
+                            );
                             if resp.lost_focus() {
                                 if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                                     store.rename_run(&r.id, draft);

@@ -79,7 +79,7 @@ pub(super) fn header_rows(ui: &Ui, group_tab: Option<&str>) -> u8 {
 }
 
 fn rows_id(group_tab: Option<&str>) -> Id {
-    Id::new(("canvas-header-rows", group_tab))
+    Id::unique(("canvas-header-rows", group_tab))
 }
 
 /// The first arrangement that fits, trying the roomiest first: chips and the
@@ -169,7 +169,7 @@ pub fn color_panel(
     used_right: f32,
     group_tab: Option<&str>,
 ) {
-    let ranges_id = Id::new(("canvas-colour-ranges", group_tab));
+    let ranges_id = Id::unique(("canvas-colour-ranges", group_tab));
     let current = store.results().color_by;
     let primary = primary_color_fields(store.results().result.as_deref());
     let font = font::BODY.font_id();
@@ -195,7 +195,7 @@ pub fn color_panel(
     // The widths above are estimates; when the laid-out strip overran them
     // the overrun is remembered and added, so the fit converges on the real
     // width whatever the type and padding tokens are.
-    let slack_id = Id::new(("canvas-header-slack", group_tab));
+    let slack_id = Id::unique(("canvas-header-slack", group_tab));
     let slack = ui.data(|d| d.get_temp::<f32>(slack_id).unwrap_or(0.0));
     let has_legend = color.is_some_and(|c| c.has_data);
     let legend_w = color.filter(|_| has_legend).map(|cd| {
@@ -281,7 +281,7 @@ pub fn color_panel(
     }
     // The range editor is a popover the user opened with ⇔.
     if show_ranges && let Some(cd) = color {
-        Area::new(Id::new(("canvas-colour-legend", group_tab)))
+        Area::new(Id::unique(("canvas-colour-legend", group_tab)))
             .order(Order::Foreground)
             .fixed_pos(egui::pos2(
                 header.right() - space::S03,
@@ -381,12 +381,7 @@ fn chips(
                 .ui(ui, |ui| more_list(ui, current, chosen))
         })
         .inner;
-    relabel(
-        &r,
-        egui::WidgetType::ComboBox,
-        "More color quantities",
-        None,
-    );
+    relabel(&r, egui::Role::ComboBox, "More color quantities", None);
 }
 
 /// The narrow-canvas form: one picker with the chips' quantities first.
@@ -416,7 +411,7 @@ fn compact_picker(
                 let r = ui.selectable_label(on, chip_label(*f));
                 relabel(
                     &r,
-                    egui::WidgetType::SelectableLabel,
+                    egui::Role::Button,
                     &format!("Color by {}", chip_label(*f)),
                     Some(on),
                 );
@@ -429,7 +424,7 @@ fn compact_picker(
         },
     )
     .response;
-    relabel(&r, egui::WidgetType::ComboBox, "Color quantity", None);
+    relabel(&r, egui::Role::ComboBox, "Color quantity", None);
 }
 
 /// The inline legend: min, the gradient bar (`bar` px), max, unit, and the
@@ -554,7 +549,7 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
         if cd.domain_is_override {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let r = ui.link(font::LABEL.rich("auto"));
-                relabel(&r, egui::WidgetType::Link, "auto", None);
+                relabel(&r, egui::Role::Link, "auto", None);
                 if r.on_hover_text("Reset to automatic range").clicked() {
                     next = Some(None);
                 }
@@ -569,7 +564,7 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
         let bound = |ui: &mut Ui, is_min: bool| {
             let si = if is_min { cd.domain.0 } else { cd.domain.1 };
             let edge = if is_min { "minimum" } else { "maximum" };
-            let id = ui.id().with(("legend-bound", is_min));
+            let id = ui.scope_id().with(("legend-bound", is_min));
             let label = if unit == "-" {
                 format!("{title} scale {edge}")
             } else {
@@ -616,14 +611,15 @@ fn bound_field(ui: &mut Ui, id: Id, model: &str, label: &str) -> Option<String> 
         buf = model.to_string();
     }
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    let resp = ui.add(
+    let resp = crate::ui::components::text_edit(
+        ui,
         egui::TextEdit::singleline(&mut buf)
             .id(id)
-            .desired_width(BOUND_W)
-            .horizontal_align(egui::Align::Center)
+            .align(egui::Align2::CENTER_CENTER)
             .font(font::LABEL.font_id()),
+        BOUND_W,
     );
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, label));
     let mut out = None;
     if resp.has_focus() && escape {
         buf = model.to_string();
@@ -692,7 +688,7 @@ fn range_track(ui: &mut Ui, cd: &ColorData) -> Option<(f64, f64)> {
     let mut out = None;
     for is_min in order {
         let x = if is_min { x_min } else { x_max };
-        let id = ui.id().with(("legend-knob", is_min));
+        let id = ui.scope_id().with(("legend-knob", is_min));
         let knob = Rect::from_center_size(
             egui::pos2(x, rect.center().y),
             vec2(size::INDICATOR, size::CONTROL_XS),

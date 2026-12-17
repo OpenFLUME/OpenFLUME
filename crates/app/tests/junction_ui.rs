@@ -225,13 +225,7 @@ fn harness(config: NetworkConfig, selected: &str) -> Harness<'static, StudioApp>
     store.set_selection(Selection::Node(selected.into()));
     let mut h = Harness::builder()
         .with_size(egui::vec2(1360.0, 1100.0))
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            StudioApp::with_store(Box::new(TestPlatform::default()), store),
-        );
+        .build_eframe(|_cc| StudioApp::with_store(Box::new(TestPlatform::default()), store));
     h.run_steps(3);
     h
 }

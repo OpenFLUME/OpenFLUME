@@ -52,14 +52,13 @@ pyo3 = { version = "0.30", features = ["abi3-py310"] }
 pythonize = "0.30"
 
 # openflume-app (egui front end)
-egui = "0.33"
-egui_plot = "0.34"
-# Reads the system UI font to rebuild it at a static instance (`ui::fonts`);
-# the same parser egui's `ab_glyph` uses.
+egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
+egui_plot = "0.39"
+# Reads the system UI font to rebuild it at a static instance (`ui::fonts`).
 owned_ttf_parser = "0.25"
-egui-phosphor = { version = "0.11", default-features = false, features = ["regular"] }
-eframe = "0.33"
-egui_kittest = { version = "0.33", features = ["eframe", "wgpu"] }
+egui-phosphor = { version = "0.15", default-features = false, features = ["regular"] }
+eframe = { version = "0.38.1", default-features = false }
+egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu"] }
 rfd = "0.18"
 # Waits for an rfd async file dialog on a helper thread (already in the tree through rfd).
 pollster = "1"

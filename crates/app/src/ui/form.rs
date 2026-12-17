@@ -572,13 +572,14 @@ pub fn text_input(ui: &mut Ui, id: Id, model: &str, width: f32, hint: &str) -> O
         buf = model.to_string();
     }
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    let resp = ui.add(
+    let resp = crate::ui::components::text_edit(
+        ui,
         egui::TextEdit::singleline(&mut buf)
             .id(id)
-            .desired_width(width)
             .min_size(vec2(width, size::CONTROL_XS))
-            .vertical_align(Align::Center)
+            .align(egui::Align2::LEFT_CENTER)
             .hint_text(hint),
+        width,
     );
     let mut out = None;
     if resp.has_focus() && escape {
@@ -696,14 +697,14 @@ fn number_input_in(
         shown
     };
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    let resp = ui.add(
+    let resp = crate::ui::components::text_edit(
+        ui,
         egui::TextEdit::singleline(&mut buf)
             .id(id)
-            .desired_width(width)
             .min_size(vec2(width, size::CONTROL_XS))
-            .vertical_align(Align::Center)
-            .horizontal_align(align)
+            .align(egui::Align2([align, Align::Center]))
             .hint_text(n.placeholder),
+        width,
     );
     let mut out = None;
     if escape && (resp.has_focus() || resp.lost_focus()) {
@@ -733,10 +734,10 @@ fn number_input_in(
     ui.data_mut(|d| {
         d.insert_temp(buf_id, buf);
         match draft {
-            Some(dr) => d.insert_temp(draft_id(id), dr),
-            None => {
-                d.remove::<Draft>(draft_id(id));
+            Some(dr) => {
+                d.insert_temp(draft_id(id), dr);
             }
+            None => d.remove::<Draft>(draft_id(id)),
         }
     });
     out

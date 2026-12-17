@@ -19,13 +19,7 @@ use std::rc::Rc;
 fn harness(app: StudioApp) -> Harness<'static, StudioApp> {
     Harness::builder()
         .with_size(egui::vec2(1360.0, 900.0))
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        )
+        .build_eframe(|_cc| app)
 }
 
 fn store_for(slug: &str) -> Store {

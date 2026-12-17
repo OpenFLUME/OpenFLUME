@@ -81,7 +81,7 @@ fn adaptive_row(
     n: Number<'_>,
     set: fn(&mut AdaptiveSettings, Option<f64>),
 ) {
-    if let Some(v) = row.number(ui, Id::new(id), n) {
+    if let Some(v) = row.number(ui, Id::unique(id), n) {
         let mut next = store
             .config()
             .settings
@@ -109,7 +109,7 @@ fn time_section(ui: &mut Ui, store: &mut Store, prefs: &UnitPreferences) {
                 )
                 .select(
                     ui,
-                    Id::new("settings-mode"),
+                    Id::unique("settings-mode"),
                     &s.mode,
                     &[
                         (SolveMode::Steady, "Steady"),
@@ -124,7 +124,7 @@ fn time_section(ui: &mut Ui, store: &mut Store, prefs: &UnitPreferences) {
             }
             if let Some(v) = Row::new("End time").inactive(steady).number(
                 ui,
-                Id::new("settings-end"),
+                Id::unique("settings-end"),
                 Number::plain(s.end_time, "")
                     .quantity(QuantityKind::Time, prefs)
                     .check(form::positive),
@@ -140,7 +140,7 @@ fn time_section(ui: &mut Ui, store: &mut Store, prefs: &UnitPreferences) {
                 .inactive(steady)
                 .select(
                     ui,
-                    Id::new("settings-time-stepping"),
+                    Id::unique("settings-time-stepping"),
                     &stepping,
                     &[
                         (TimeStepping::Fixed, "Fixed dt"),
@@ -160,7 +160,7 @@ fn time_section(ui: &mut Ui, store: &mut Store, prefs: &UnitPreferences) {
             if stepping == TimeStepping::Fixed {
                 if let Some(v) = Row::new("Time step").inactive(steady).number(
                     ui,
-                    Id::new("settings-dt"),
+                    Id::unique("settings-dt"),
                     Number::plain(s.dt, "")
                         .quantity(QuantityKind::Time, prefs)
                         .check(form::positive),
@@ -285,7 +285,7 @@ fn convergence(ui: &mut Ui, store: &mut Store) {
                 )
                 .number(
                     ui,
-                    Id::new("settings-tol"),
+                    Id::unique("settings-tol"),
                     Number::plain(Some(s.tolerance), "")
                         .required()
                         .check(form::positive),
@@ -299,7 +299,7 @@ fn convergence(ui: &mut Ui, store: &mut Store) {
                 )
                 .number(
                     ui,
-                    Id::new("settings-maxit"),
+                    Id::unique("settings-maxit"),
                     Number::plain(Some(f64::from(s.max_iterations)), "")
                         .required()
                         .check(iteration_count),
@@ -311,7 +311,7 @@ fn convergence(ui: &mut Ui, store: &mut Store) {
             let help = relaxation_help();
             if let Some(v) = Row::new("Relaxation").help(&help).number(
                 ui,
-                Id::new("settings-relax"),
+                Id::unique("settings-relax"),
                 Number::plain(s.relaxation, &placeholder).check(relaxation_range),
             ) {
                 store.update_settings(|st| st.relaxation = v);
@@ -345,7 +345,7 @@ fn newton_strategy(ui: &mut Ui, store: &mut Store) {
                 .no_effect(applies.steady_solver)
                 .select(
                     ui,
-                    Id::new("settings-steady-solver"),
+                    Id::unique("settings-steady-solver"),
                     &steady,
                     &[
                         (SteadySolverKind::Ptc, "Pseudo-transient (default)"),
@@ -380,7 +380,7 @@ fn newton_strategy(ui: &mut Ui, store: &mut Store) {
                 )
                 .select(
                     ui,
-                    Id::new("settings-glob"),
+                    Id::unique("settings-glob"),
                     &glob,
                     &[
                         (Globalization::TrustRegion, tr.as_str()),
@@ -398,7 +398,7 @@ fn newton_strategy(ui: &mut Ui, store: &mut Store) {
                 )
                 .select(
                     ui,
-                    Id::new("settings-jac"),
+                    Id::unique("settings-jac"),
                     &jac,
                     &[
                         (JacobianKind::Hybrid, "Hybrid analytic / FD (default)"),

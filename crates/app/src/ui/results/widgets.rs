@@ -76,7 +76,7 @@ pub fn disclosure<R>(
                 egui::Label::new(RichText::new(arrow.with(title)).strong())
                     .sense(egui::Sense::click()),
             );
-            relabel(&r, egui::WidgetType::CollapsingHeader, title, Some(*open));
+            relabel(&r, egui::Role::Button, title, Some(*open));
             if r.clicked() {
                 *open = !*open;
             }

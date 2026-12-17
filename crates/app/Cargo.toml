@@ -37,12 +37,13 @@ indexmap = { workspace = true }
 sha2 = { workspace = true }
 web-time = { workspace = true }
 thiserror = { workspace = true }
-eframe = { workspace = true }
 egui = { workspace = true }
 egui_plot = { workspace = true }
 egui-phosphor = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# eframe's defaults (winit's window decorations among them), with glow.
+eframe = { workspace = true, default-features = true, features = ["glow"] }
 owned_ttf_parser = { workspace = true }
 rfd = { workspace = true }
 pollster = { workspace = true }
@@ -50,6 +51,8 @@ dirs = { workspace = true }
 env_logger = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# glow (WebGL) only: wgpu would add 4.5 MB to the wasm.
+eframe = { workspace = true, features = ["accesskit", "default_fonts", "glow", "web_screen_reader"] }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 js-sys = { workspace = true }

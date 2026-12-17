@@ -20,13 +20,7 @@ fn harness_sized(app: StudioApp, w: f32, h: f32) -> H {
         .with_size(egui::vec2(w, h))
         .with_step_dt(1.0 / 60.0)
         .with_max_steps(120)
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        )
+        .build_eframe(|_cc| app)
 }
 
 fn harness(app: StudioApp) -> H {
@@ -111,7 +105,7 @@ fn pan(h: &mut H) -> egui::Vec2 {
 /// A pointer drag from `a` to `b` with `button`, moving in steps (as a real
 /// pointer does), with `modifiers` held throughout.
 fn drag(h: &mut H, a: Pos2, b: Pos2, button: PointerButton, modifiers: Modifiers) {
-    h.input_mut().modifiers = modifiers;
+    h.event(egui::Event::ModifiersChanged(modifiers));
     h.hover_at(a);
     h.step();
     h.event(egui::Event::PointerButton {
@@ -133,7 +127,7 @@ fn drag(h: &mut H, a: Pos2, b: Pos2, button: PointerButton, modifiers: Modifiers
         modifiers,
     });
     h.run_steps(4);
-    h.input_mut().modifiers = Modifiers::NONE;
+    h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
 }
 
 fn click_at(h: &mut H, pos: Pos2) {
@@ -243,9 +237,9 @@ fn shift_box_and_shift_click_add_to_the_selection() {
     assert_eq!(items.len(), 2);
     // Shift-click toggles N1 in as well
     let n1 = node_screen(&mut h, "N1");
-    h.input_mut().modifiers = Modifiers::SHIFT;
+    h.event(egui::Event::ModifiersChanged(Modifiers::SHIFT));
     click_at(&mut h, n1);
-    h.input_mut().modifiers = Modifiers::NONE;
+    h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
     let Selection::Multi(items) = h.state().store.selection().clone() else {
         panic!("still a multi-selection");
     };
@@ -297,6 +291,8 @@ fn scrolling_pans_and_ctrl_scroll_zooms() {
     let before = pan(&mut h);
     let zoom = h.state_mut().canvas_for_tests().view_for(None).zoom;
     h.event(egui::Event::MouseWheel {
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, -40.0),
         modifiers: Modifiers::NONE,
@@ -308,14 +304,16 @@ fn scrolling_pans_and_ctrl_scroll_zooms() {
         zoom,
         "a plain scroll does not zoom"
     );
-    h.input_mut().modifiers = Modifiers::COMMAND;
+    h.event(egui::Event::ModifiersChanged(Modifiers::COMMAND));
     h.event(egui::Event::MouseWheel {
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, 40.0),
         modifiers: Modifiers::COMMAND,
     });
     h.run_steps(30);
-    h.input_mut().modifiers = Modifiers::NONE;
+    h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
     assert!(
         h.state_mut().canvas_for_tests().view_for(None).zoom > zoom,
         "Ctrl/Cmd + scroll zooms in"
@@ -804,7 +802,7 @@ fn the_type_chip_searches_every_type_and_fades_when_the_user_moves_on() {
     drag(&mut h, from, to, PointerButton::Primary, Modifiers::NONE);
     h.get_by_label("Change type: Pipe").click();
     h.run_steps(3);
-    assert!(h.ctx.wants_keyboard_input(), "the search has focus");
+    assert!(h.ctx.egui_wants_keyboard_input(), "the search has focus");
     h.event(egui::Event::Text("venturi".into()));
     h.run_steps(2);
     h.key_press(Key::Enter);
@@ -919,13 +917,18 @@ fn bare_key_shortcuts_place_and_arm_on_the_canvas() {
     h.key_press(Key::Slash);
     h.run_steps(3);
     assert_eq!(h.state().left_tab(), Some(LeftTab::Parts));
-    assert!(h.ctx.wants_keyboard_input(), "the parts search has focus");
+    assert!(
+        h.ctx.egui_wants_keyboard_input(),
+        "the parts search has focus"
+    );
     // F refits after a pan
     h.key_press(Key::Escape);
     h.run_steps(2);
     let fitted = pan(&mut h);
     h.hover_at(spot);
     h.event(egui::Event::MouseWheel {
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, -80.0),
         modifiers: Modifiers::NONE,
@@ -951,9 +954,9 @@ fn shortcuts_do_not_fire_while_typing() {
     h.hover_at(spot);
     h.run_steps(2);
     h.ctx
-        .memory_mut(|m| m.request_focus(egui::Id::new("network-name")));
+        .memory_mut(|m| m.request_focus(egui::Id::unique("network-name")));
     h.run_steps(2);
-    assert!(h.ctx.wants_keyboard_input());
+    assert!(h.ctx.egui_wants_keyboard_input());
     let before = h.state().store.config().clone();
     for key in [
         Key::B,
@@ -1016,7 +1019,7 @@ fn every_new_gesture_is_one_undo_step() {
     // the empty note's editor has focus: a click elsewhere leaves it
     click_at(&mut h, target + vec2(150.0, -40.0));
     h.run_steps(2);
-    assert!(!h.ctx.wants_keyboard_input());
+    assert!(!h.ctx.egui_wants_keyboard_input());
     h.key_press(Key::N);
     h.run_steps(2);
     expect_step(&mut h, "N at the pointer");

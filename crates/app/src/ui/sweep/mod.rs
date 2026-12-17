@@ -506,10 +506,10 @@ fn definition_card(
 fn target_picker(ui: &mut Ui, store: &Store, st: &mut SweepUi) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Filter targets").small().color(theme::TEXT_3));
-        ui.add(
-            egui::TextEdit::singleline(&mut st.query)
-                .hint_text("Type to filter…")
-                .desired_width(200.0),
+        crate::ui::components::text_edit(
+            ui,
+            egui::TextEdit::singleline(&mut st.query).hint_text("Type to filter…"),
+            200.0,
         );
         ui.label(RichText::new("Sweep target").small().color(theme::TEXT_3));
         // The picker keeps the selected target visible even when the filter hides it.
@@ -626,14 +626,14 @@ fn number_input(
             .color(theme::TEXT_3),
         );
         let invalid = !raw.trim().is_empty() && value.is_none();
-        let r = ui.add(
-            egui::TextEdit::singleline(raw)
-                .desired_width(110.0)
-                .text_color(if invalid {
-                    theme::DANGER
-                } else {
-                    theme::TEXT_1
-                }),
+        let r = crate::ui::components::text_edit(
+            ui,
+            egui::TextEdit::singleline(raw).text_color(if invalid {
+                theme::DANGER
+            } else {
+                theme::TEXT_1
+            }),
+            110.0,
         );
         if r.changed() {
             *touched = true;

@@ -12,7 +12,9 @@ fn every_icon_has_a_glyph_in_the_embedded_font() {
     let ctx = egui::Context::default();
     openflume_app::ui::theme::apply(&ctx);
     // Fonts are applied at the start of the next frame.
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    ctx.run_ui(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     // Control: the check can fail (an unassigned private-use codepoint).
     assert!(!ctx.fonts_mut(|f| f.has_glyph(&FontId::proportional(14.0), '\u{F8FE}')));
     let missing: Vec<String> = ctx.fonts_mut(|f| {

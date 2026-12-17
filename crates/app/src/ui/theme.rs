@@ -185,7 +185,7 @@ pub fn dialog_frame(_ctx: &egui::Context) -> egui::Frame {
 /// The frame of a floating (non-modal) tool window: the modal level with
 /// egui's window margin.
 pub fn window_frame(ctx: &egui::Context) -> egui::Frame {
-    super::surface::frame(Level::Modal).inner_margin(ctx.style().spacing.window_margin)
+    super::surface::frame(Level::Modal).inner_margin(ctx.global_style().spacing.window_margin)
 }
 
 /// The frame of a tool window (the side docks, the results dock): the
@@ -283,7 +283,7 @@ pub fn style(base: &egui::Style) -> egui::Style {
     v.extreme_bg_color = color::BACKGROUND;
     v.text_edit_bg_color = Some(color::FIELD);
     v.faint_bg_color = color::LAYER_HOVER_01;
-    v.code_bg_color = color::BACKGROUND_HOVER;
+    v.code.bg_color = color::BACKGROUND_HOVER;
     v.override_text_color = None;
     v.weak_text_color = Some(color::TEXT_HELPER);
     v.hyperlink_color = color::LINK_PRIMARY;
@@ -293,7 +293,7 @@ pub fn style(base: &egui::Style) -> egui::Style {
     v.selection.stroke = stroke_w::focus(color::FOCUS);
     v.text_cursor.stroke = stroke_w::focus(color::TEXT_PRIMARY);
     v.slider_trailing_fill = true;
-    v.striped = false;
+    v.grid.striped = false;
     v.indent_has_left_vline = true;
 
     // Labels, separators, frames of non-interactive groups.
@@ -359,6 +359,12 @@ pub fn style(base: &egui::Style) -> egui::Style {
     sp.scroll = egui::style::ScrollStyle::thin();
     sp.scroll.bar_width = space::S03;
     sp.scroll.floating_width = space::S01;
+    // Lists and pages end at a hard edge: no fade over the last rows.
+    sp.scroll.fade.strength = 0.0;
+    // Panels and collapsing sections open and close in 0.1 s.
+    style.animation_time = 0.1;
+    // A dock's edge takes a resize drag 5 px either side of it.
+    style.interaction.resize_grab_radius_side = 5.0;
 
     style.text_styles = [
         (TextStyle::Small, font_id(&font::LABEL)),
@@ -377,8 +383,8 @@ pub fn style(base: &egui::Style) -> egui::Style {
 /// eframe creation context, or skip drawing that frame.
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions());
-    let s = style(&ctx.style());
-    ctx.set_style(s);
+    let s = style(&ctx.global_style());
+    ctx.set_global_style(s);
 }
 
 /// A label in a type style and colour role (the one way screens should set

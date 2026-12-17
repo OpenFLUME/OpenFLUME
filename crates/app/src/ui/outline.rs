@@ -60,7 +60,7 @@ fn override_mark(ui: &mut Ui) {
 /// opens and closes it, remembered per section.  Returns whether it is open.
 /// Its accessible label is "Title (count)".
 fn section_row(ui: &mut Ui, salt: &str, icon: Icon, title: &str, count: usize) -> bool {
-    let id = Id::new(("outline-section", salt));
+    let id = Id::unique(("outline-section", salt));
     let open = ui.data_mut(|d| *d.get_persisted_mut_or(id, true));
     let a11y = format!("{title} ({count})");
     let n = count.to_string();
@@ -208,7 +208,7 @@ pub fn show(
                         detail: Some(&annotation),
                         ..ListRow::new(&label)
                     }
-                    .show(ui, Id::new(("outline-setup-row", &label)), |ui| {
+                    .show(ui, Id::unique(("outline-setup-row", &label)), |ui| {
                         if modified {
                             override_mark(ui);
                         }
@@ -237,7 +237,7 @@ pub fn show(
                 let selected = store.selection().contains(kind, id);
                 let (status, tip) = element_status(id, &errors, &warns);
                 let mut reorder_request = None;
-                let item_id = Id::new(("outline-row", kind as u8, id));
+                let item_id = Id::unique(("outline-row", kind as u8, id));
                 let a11y = if label == id {
                     id.to_string()
                 } else {
@@ -269,20 +269,22 @@ pub fn show(
                 let drag = drag.on_hover_ui(|ui| hover_card(ui, store, &cfg, kind, id));
                 if let (Some(r), false) = (reorder, filtering) {
                     if drag.drag_started() {
-                        ui.data_mut(|d| d.insert_temp(Id::new("outline-drag"), (r as u8, index)));
+                        ui.data_mut(|d| {
+                            d.insert_temp(Id::unique("outline-drag"), (r as u8, index))
+                        });
                     }
                     if drag.dragged() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     }
                     if ui.input(|i| i.pointer.any_released())
                         && let Some((k, from)) =
-                            ui.data_mut(|d| d.get_temp::<(u8, usize)>(Id::new("outline-drag")))
+                            ui.data_mut(|d| d.get_temp::<(u8, usize)>(Id::unique("outline-drag")))
                         && k == r as u8
                         && ui.rect_contains_pointer(drag.rect)
                         && from != index
                     {
                         reorder_request = Some((r, from, index));
-                        ui.data_mut(|d| d.remove::<(u8, usize)>(Id::new("outline-drag")));
+                        ui.data_mut(|d| d.remove::<(u8, usize)>(Id::unique("outline-drag")));
                     }
                 }
                 reorder_request
@@ -537,7 +539,7 @@ fn results_section(
             selected: selected.as_ref() == Some(&r.id),
             ..ListRow::new(&label)
         }
-        .show(ui, Id::new(("outline-run", &r.id)), |ui| {
+        .show(ui, Id::unique(("outline-run", &r.id)), |ui| {
             discard = ui
                 .add_enabled_ui(!running, |ui| {
                     icon_button_small(ui, Icon::Delete, &format!("Discard {}", r.name))
@@ -614,7 +616,7 @@ fn sweeps_section(
             icon_color: Some(status_color),
             ..ListRow::new(&r.label)
         }
-        .show(ui, Id::new(("outline-sweep", &r.id)), |_| {});
+        .show(ui, Id::unique(("outline-sweep", &r.id)), |_| {});
         if row.response.on_hover_text(tip).clicked() {
             store.set_active_tab(AppTab::Sweep);
             actions.push(ResultsAction::OpenSweepJob(r.id.clone()));
@@ -761,8 +763,10 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
                 if let Some((rid, buf)) = &mut st.renaming
                     && Some(rid.as_str()) == id.as_deref()
                 {
-                    let r = ui.add(
-                        egui::TextEdit::singleline(buf).desired_width(size::FORM_NUMBER_WIDTH),
+                    let r = crate::ui::components::text_edit(
+                        ui,
+                        egui::TextEdit::singleline(buf),
+                        size::FORM_NUMBER_WIDTH,
                     );
                     r.request_focus();
                     if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -793,10 +797,10 @@ fn variant_picker(ui: &mut Ui, store: &mut Store, st: &mut OutlineState) {
         }
         ui.separator();
         ui.horizontal(|ui| {
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut st.new_variant)
-                    .hint_text("New variant name")
-                    .desired_width(size::FORM_NUMBER_WIDTH),
+            let r = crate::ui::components::text_edit(
+                ui,
+                egui::TextEdit::singleline(&mut st.new_variant).hint_text("New variant name"),
+                size::FORM_NUMBER_WIDTH,
             );
             let go = icon_text_button(ui, Icon::Add, "New variant from current").clicked()
                 || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));

@@ -48,7 +48,7 @@ fn decode(sec: AdvancedSection, value: Value) -> Result<Decoded, String> {
 
 fn editor(ui: &mut Ui, store: &mut Store, sec: AdvancedSection, title: &str, help: &str) {
     let model = current_json(store.config(), sec);
-    let id = Id::new(("advanced-json", sec.label()));
+    let id = Id::unique(("advanced-json", sec.label()));
     let draft_id = id.with("draft");
     let mut draft: String = ui
         .data_mut(|d| d.get_temp(draft_id))
@@ -77,13 +77,15 @@ fn editor_body(
     dirty_flag: bool,
 ) {
     let err_id = id.with("err");
-    let resp = ui.add(
+    let resp = crate::ui::components::text_edit(
+        ui,
         TextEdit::multiline(draft)
             .id(id)
             .code_editor()
-            .desired_rows(8)
-            .desired_width(ui.available_width().min(form::row_width())),
-    );
+            .desired_rows(8),
+        ui.available_width().min(form::row_width()),
+    )
+    .accessible_name(format!("{} JSON", sec.label()));
     if resp.changed() {
         ui.data_mut(|d| d.insert_temp(id.with("dirty"), *draft != model));
     }
@@ -113,7 +115,9 @@ fn editor_body(
                         d.insert_temp(id.with("dirty"), false);
                     });
                 }
-                Err(e) => ui.data_mut(|d| d.insert_temp(err_id, e)),
+                Err(e) => ui.data_mut(|d| {
+                    d.insert_temp(err_id, e);
+                }),
             }
         }
         if dirty_flag

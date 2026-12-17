@@ -15,7 +15,7 @@
 //! Every helper therefore overrides the widget's accessible label with the
 //! tooltip / text it was given, so a control is found by what it does.
 
-use egui::{Align2, Color32, Response, RichText, Ui, WidgetInfo, WidgetType};
+use egui::{Align2, Color32, Response, RichText, Role, Ui, WidgetInfo};
 
 use crate::ui::components::{self, ButtonKind, ControlSize};
 use crate::ui::tokens;
@@ -152,7 +152,7 @@ pub const SMALL_BUTTON_SIZE: f32 = tokens::size::CONTROL_XS;
 
 /// Replace the accessible label (and role) of a button whose visible content is
 /// a glyph.  The label is what `egui_kittest` and screen readers find it by.
-pub fn relabel(r: &Response, typ: WidgetType, label: &str, selected: Option<bool>) {
+pub fn relabel(r: &Response, typ: Role, label: &str, selected: Option<bool>) {
     let enabled = r.enabled();
     r.widget_info(|| match selected {
         Some(s) => WidgetInfo::selected(typ, enabled, s, label),
@@ -242,7 +242,7 @@ pub fn eye_toggle(ui: &mut Ui, shown: bool, label: &str) -> Response {
         if shown { "Hide" } else { "Show" },
         label.to_lowercase()
     );
-    relabel(&r, WidgetType::Button, &action, None);
+    relabel(&r, Role::Button, &action, None);
     tip(r, &action)
 }
 
@@ -315,7 +315,7 @@ pub fn icon_menu<R>(
             .config(config)
             .ui(ui, add_contents)
     });
-    relabel(&r, WidgetType::Button, accessible_label(tooltip), None);
+    relabel(&r, Role::Button, accessible_label(tooltip), None);
     tip(r, tooltip)
 }
 
@@ -343,7 +343,7 @@ pub fn icon_text_menu<R>(
     use egui::containers::menu::MenuButton;
     let b = egui::Button::new(tokens::font::BODY.rich(icon.with(text))).frame_when_inactive(false);
     let (r, _) = MenuButton::from_button(b).ui(ui, add_contents);
-    relabel(&r, WidgetType::Button, text, None);
+    relabel(&r, Role::Button, text, None);
     r
 }
 

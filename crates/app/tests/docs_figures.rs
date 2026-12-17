@@ -20,15 +20,10 @@ fn harness(slug: &str) -> H {
     store.load_example(example_by_slug(slug).unwrap().load().unwrap());
     let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
     let mut h = egui_kittest::Harness::builder()
+        .with_render_cursor(false)
         .with_size(egui::vec2(1400.0, 920.0))
         .with_pixels_per_point(2.0)
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        );
+        .build_eframe(|_cc| app);
     h.run_steps(3);
     h
 }

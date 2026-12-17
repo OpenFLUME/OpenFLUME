@@ -407,10 +407,12 @@ fn the_type_scale_is_carbon_productive_and_nothing_is_below_12_px() {
 fn a_stock_button_and_combo_box_are_exactly_control_xs_tall() {
     let ctx = egui::Context::default();
     openflume_app::ui::theme::apply(&ctx);
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    ctx.run_ui(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     let mut heights = (0.0, 0.0);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
                 heights.0 = ui.button("Export").rect.height();
                 heights.1 = egui::ComboBox::from_id_salt("c")
@@ -422,6 +424,7 @@ fn a_stock_button_and_combo_box_are_exactly_control_xs_tall() {
             });
         });
     });
+    out.textures_delta.clear();
     assert!(
         (heights.0 - size::CONTROL_XS).abs() < 0.6,
         "button {}",
@@ -482,7 +485,9 @@ fn the_bundled_face_leads_after_the_icon_font_with_fallbacks_after_it() {
 fn the_ui_symbols_have_glyphs_in_every_style() {
     let ctx = egui::Context::default();
     openflume_app::ui::theme::apply(&ctx);
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    ctx.run_ui(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     let needed = "→←↑↓↔⇔▲▼●○▾▸°²³·×±≤≥≈−–—…ṁΔρμηλσθφωπ₀₁₂₃⁻¹ˣ′″0Oo1lI";
     for style in font::ALL {
         let id = style.font_id();
@@ -504,7 +509,9 @@ fn the_ui_symbols_have_glyphs_in_every_style() {
 fn the_digits_are_tabular_in_every_style() {
     let ctx = egui::Context::default();
     openflume_app::ui::theme::apply(&ctx);
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    ctx.run_ui(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     for style in font::ALL {
         let id = style.font_id();
         let widths: Vec<f32> =
@@ -527,14 +534,10 @@ fn every_specimen_page_renders_without_id_clashes() {
     for page in Page::ALL {
         let mut h = Harness::builder()
             .with_size(egui::vec2(1440.0, 900.0))
-            .build_state(
-                |ctx, app: &mut SpecimenApp| {
-                    ctx.options_mut(|o| o.warn_on_id_clash = true);
-                    let mut frame = eframe::Frame::_new_kittest();
-                    eframe::App::update(app, ctx, &mut frame);
-                },
-                SpecimenApp::new(page),
-            );
+            .build_eframe(|cc| {
+                cc.egui_ctx.options_mut(|o| o.warn_on_id_clash = true);
+                SpecimenApp::new(page)
+            });
         h.run_steps(4);
         let clashes: Vec<String> = h
             .output()
