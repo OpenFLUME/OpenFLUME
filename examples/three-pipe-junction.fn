@@ -9,5 +9,5 @@ node "out2" boundary @ (407, -103) data: {"pressure":150000,"temperature":300,"l
 branch "b1": "in" -> "j" pipe data: {"label":"Pipe 1","length":2,"diameter":0.03,"roughness":0.00001}
 branch "b2": "j" -> "out1" pipe data: {"label":"Pipe 2","length":3,"diameter":0.02,"roughness":{"expr":"pipe('b1').roughness"}}
 branch "b3": "j" -> "out2" pipe data: {"label":"Pipe 3","length":4,"diameter":0.015,"roughness":{"expr":"pipe('b1').roughness"}}
-note "overview" @ (-15, 180) data: {"text":"Water enters one pipe and splits into two.\nThe two outlets are at different pressures, so the split is not even.\nPress Run. The two branch flows should add up to the inlet flow.","width":255}
+note "overview" @ (-15, 180) data: {"text":"Water enters one pipe and splits into two.\nThe two outlets are at different pressures, so the split is uneven.\nClick Run. The two branch flows should add up to the inlet flow.","width":255}
 }
