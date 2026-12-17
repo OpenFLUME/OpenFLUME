@@ -4,6 +4,7 @@
 
 use egui::{Id, Key, RichText, TextEdit, Ui};
 
+use crate::state::cli_tool::CliToolAction;
 use crate::state::problem_templates::{ProblemTemplate, problem_templates};
 use crate::state::repeat_selection::*;
 use crate::state::selection::Selection;
@@ -362,9 +363,19 @@ pub const ABOUT_CREDITS: &[&str] = &[
     "Combustion tables: generated with NASA CEA.",
 ];
 
-/// The About box: version, licence and credits.  Returns true when closed.
-pub fn about(ctx: &egui::Context) -> bool {
-    let mut close = false;
+/// What the About box asks for this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AboutOutcome {
+    Open,
+    Close,
+    /// **Install command-line tool** (macOS: the app bundle carries the CLI).
+    CliTool(CliToolAction),
+}
+
+/// The About box: version, licence and credits, and on macOS the
+/// command-line tool.
+pub fn about(ctx: &egui::Context) -> AboutOutcome {
+    let mut outcome = AboutOutcome::Open;
     let m = crate::ui::surface::modal_dialog(
         ctx,
         Id::new("about-openflume"),
@@ -387,11 +398,23 @@ pub fn about(ctx: &egui::Context) -> bool {
             "https://github.com/OpenFLUME/OpenFLUME",
         );
         ui.add_space(space::S03);
-        if icon_text_button(ui, Icon::Close, "Close").clicked() {
-            close = true;
-        }
+        ui.horizontal(|ui| {
+            if icon_text_button(ui, Icon::Close, "Close").clicked() {
+                outcome = AboutOutcome::Close;
+            }
+            if cfg!(target_os = "macos")
+                && icon_text_button(ui, Icon::Commands, "Install command-line tool")
+                    .on_hover_text("Link /usr/local/bin/openflume to the CLI inside OpenFLUME.app")
+                    .clicked()
+            {
+                outcome = AboutOutcome::CliTool(CliToolAction::Install);
+            }
+        });
     });
-    close || m.should_close()
+    if m.should_close() && outcome == AboutOutcome::Open {
+        outcome = AboutOutcome::Close;
+    }
+    outcome
 }
 
 #[allow(dead_code)]

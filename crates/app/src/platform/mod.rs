@@ -40,6 +40,7 @@ pub use native::{FileStorage, NativePlatform};
 #[cfg(target_arch = "wasm32")]
 pub use web::{LocalStorageBackend, WebPlatform};
 
+use crate::state::cli_tool::CliToolAction;
 use crate::state::component_library::{
     LibraryCreateError, LibraryScan, LocalComponentSource, create_stored_component,
     scan_bundled_and_stored,
@@ -188,6 +189,9 @@ impl<P> FileDialogs<P> {
 pub struct StartupArgs {
     /// `--example <slug>` / `#example=<slug>`.
     pub example: Option<String>,
+    /// The first argument that is not an option: a model file to open
+    /// (native only).
+    pub file: Option<String>,
 }
 
 pub trait Platform {
@@ -227,7 +231,26 @@ pub trait Platform {
     /// Remove the startup link from the URL so a reload does not re-apply it
     /// (web only; a no-op natively).
     fn clear_startup_link(&self) {}
+    /// The model file named on the command line (a double-click on a `.fn`
+    /// file on Windows and Linux), read.  `None` when there is none.
+    fn startup_file(&self) -> Option<Result<OpenedFile, String>> {
+        None
+    }
+    /// **Install command-line tool** and its inverse (`state::cli_tool`).
+    /// The answer arrives on the returned channel, `Ok` for the notice line
+    /// and `Err` for the error banner, and `wake` is called when it does:
+    /// the macOS password prompt must not block the window.  The default
+    /// answers at once with the browser's note.
+    fn cli_tool(&self, _action: CliToolAction, wake: Waker) -> CliToolReply {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = tx.send(Ok(crate::state::cli_tool::NOTE_WEB.to_string()));
+        wake();
+        rx
+    }
 }
+
+/// Where the answer of [`Platform::cli_tool`] arrives.
+pub type CliToolReply = std::sync::mpsc::Receiver<Result<String, String>>;
 
 /// The platform of the current build target.
 pub fn current() -> Box<dyn Platform> {
@@ -241,7 +264,9 @@ pub fn current() -> Box<dyn Platform> {
     }
 }
 
-/// Parse `--example <slug>` / `--example=<slug>` out of an argument list.
+/// Parse `--example <slug>` / `--example=<slug>` and a model file path out
+/// of an argument list.  Other options (`--specimen`, the `-psn_…` process
+/// serial number old macOS versions pass) are skipped.
 pub fn parse_startup_args<I: IntoIterator<Item = String>>(args: I) -> StartupArgs {
     let mut out = StartupArgs::default();
     let mut it = args.into_iter();
@@ -250,6 +275,8 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(args: I) -> StartupArg
             out.example = Some(slug.to_string());
         } else if arg == "--example" {
             out.example = it.next();
+        } else if !arg.starts_with('-') && out.file.is_none() {
+            out.file = Some(arg);
         }
     }
     out

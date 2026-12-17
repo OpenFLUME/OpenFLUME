@@ -2,6 +2,7 @@
 
 use egui::{Align2, Id, Key};
 
+use crate::state::cli_tool::CliToolAction;
 use crate::state::palette::{Command, CommandAction, build_commands, filter_commands};
 use crate::state::selection::Selection;
 use crate::state::store::Store;
@@ -31,6 +32,8 @@ pub enum PaletteOutcome {
     SearchParts,
     /// Fit the canvas to the model.
     FitView,
+    /// Install or remove the `openflume` command.
+    CliTool(CliToolAction),
 }
 
 pub fn show(
@@ -187,6 +190,7 @@ fn apply(store: &mut Store, action: &CommandAction) -> PaletteOutcome {
         CommandAction::GoTab(tab) => store.set_active_tab(*tab),
         CommandAction::Jump(sel) => store.jump_to(sel.clone()),
         CommandAction::OpenSpecimen => return PaletteOutcome::OpenSpecimen,
+        CommandAction::CliTool(action) => return PaletteOutcome::CliTool(*action),
     }
     PaletteOutcome::None
 }

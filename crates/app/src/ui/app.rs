@@ -7,7 +7,7 @@ use super::canvas::{self, CanvasRequest, CanvasState};
 use super::components::{self as c, ButtonKind, ControlSize, NotificationKind};
 use super::ctx::FieldCtx;
 use super::dialogs::{
-    self, Confirm, NewModelOutcome, NewModelState, PendingAction, RepeatDialogState,
+    self, AboutOutcome, Confirm, NewModelOutcome, NewModelState, PendingAction, RepeatDialogState,
     SplitDialogState,
 };
 use super::icons::{
@@ -23,6 +23,7 @@ use super::sweep::{self, SweepUi};
 use super::tokens::{color, font, radius, size, space};
 use super::{inspector, setup, theme};
 use crate::platform::{FileDialogs, FileReply, FileRequest, OpenedFile, Platform};
+use crate::state::cli_tool::CliToolAction;
 use crate::state::component_library::{
     ComponentLibrary, embed_referenced_components, local_component_tool_id, prepare_import,
     remove_stored_component,
@@ -146,6 +147,8 @@ pub struct StudioApp {
     sweep_ui: SweepUi,
     /// Errors shown in a dismissible banner ("Failed to load file: …").
     banner: Vec<String>,
+    /// The answer of **Install command-line tool** in flight, if any.
+    cli_tool: Option<crate::platform::CliToolReply>,
     startup_done: bool,
     /// The solver backend has been asked to warm up (see `update`).
     solver_prewarmed: bool,
@@ -202,6 +205,7 @@ impl StudioApp {
             results_ui: ResultsUi::default(),
             sweep_ui: SweepUi::default(),
             banner: Vec::new(),
+            cli_tool: None,
             startup_done: false,
             solver_prewarmed: false,
             started: web_time::Instant::now(),
@@ -804,9 +808,42 @@ impl StudioApp {
         }
     }
 
-    /// Apply the startup link (`--example <slug>` / `#example=<slug>`) once.
+    /// **Install command-line tool** / **Uninstall command-line tool**
+    /// (palette, About box).  One at a time: a second request while the
+    /// first waits for its password prompt is dropped.
+    pub fn cli_tool(&mut self, ctx: &egui::Context, action: CliToolAction) {
+        if self.cli_tool.is_some() {
+            return;
+        }
+        let ctx = ctx.clone();
+        let wake: crate::platform::Waker = std::sync::Arc::new(move || ctx.request_repaint());
+        self.cli_tool = Some(self.platform.cli_tool(action, wake));
+    }
+
+    /// Show the answer of the command-line tool request, once it is in.
+    fn poll_cli_tool(&mut self) {
+        let Some(rx) = &self.cli_tool else { return };
+        let answer = match rx.try_recv() {
+            Ok(answer) => answer,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err("Failed to run Install command-line tool.".to_string())
+            }
+        };
+        self.cli_tool = None;
+        match answer {
+            Ok(message) => self.store.set_notice(message),
+            Err(message) => self.banner.push(message),
+        }
+    }
+
+    /// Open the file named on the command line, then apply the startup link
+    /// (`--example <slug>` / `#example=<slug>`), once.
     fn startup(&mut self) {
         self.startup_done = true;
+        if let Some(opened) = self.platform.startup_file() {
+            self.dialog_answered(DialogFor::OpenModel, FileReply::Opened(opened));
+        }
         let args = self.platform.startup_args();
         let Some(slug) = args.example else { return };
         self.platform.clear_startup_link();
@@ -1453,6 +1490,7 @@ impl StudioApp {
         if let Some((purpose, reply)) = self.dialogs.poll() {
             self.dialog_answered(purpose, reply);
         }
+        self.poll_cli_tool();
 
         // Live validation (debounced 300 ms).
         match self
@@ -1596,8 +1634,15 @@ impl StudioApp {
         if self.issues_open && dialogs::issues(ctx, &mut self.store, issues) {
             self.issues_open = false;
         }
-        if self.about_open && dialogs::about(ctx) {
-            self.about_open = false;
+        if self.about_open {
+            match dialogs::about(ctx) {
+                AboutOutcome::Open => {}
+                AboutOutcome::Close => self.about_open = false,
+                AboutOutcome::CliTool(action) => {
+                    self.about_open = false;
+                    self.cli_tool(ctx, action);
+                }
+            }
         }
         let mut table_csv = None;
         if let Some(view) = self.model_view
@@ -1627,6 +1672,7 @@ impl StudioApp {
             }
             PaletteOutcome::FitView => self.canvas.refit = true,
             PaletteOutcome::OpenSpecimen => self.specimen = Some(Default::default()),
+            PaletteOutcome::CliTool(action) => self.cli_tool(ctx, action),
         }
         if let Some(sp) = self.specimen.as_mut()
             && !super::specimen::window(ctx, sp)

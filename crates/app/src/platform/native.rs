@@ -4,9 +4,10 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use super::{
-    DialogReply, FileReply, FileRequest, OpenedFile, Platform, StartupArgs,
+    CliToolReply, DialogReply, FileReply, FileRequest, OpenedFile, Platform, StartupArgs, Waker,
     create_library_component_in, resolve_library_dir, scan_library_dir,
 };
+use crate::state::cli_tool::CliToolAction;
 use crate::state::component_library::{
     KEY_LIBRARY_DIR, LibraryCreateError, LibraryScan, LocalComponentSource,
 };
@@ -216,6 +217,41 @@ impl Platform for NativePlatform {
         self.args.clone()
     }
 
+    fn startup_file(&self) -> Option<Result<OpenedFile, String>> {
+        self.args.file.as_deref().map(|p| read_picked(Path::new(p)))
+    }
+
+    fn cli_tool(&self, action: CliToolAction, wake: Waker) -> CliToolReply {
+        let (tx, rx) = std::sync::mpsc::channel();
+        #[cfg(target_os = "macos")]
+        {
+            // On a helper thread: the administrator prompt waits for the user.
+            // If the thread cannot start, the dropped sender reads as a failure.
+            let _ = std::thread::Builder::new()
+                .name("cli-tool".into())
+                .spawn(move || {
+                    let answer = match std::env::current_exe() {
+                        Ok(exe) => crate::state::cli_tool::run(&macos::Host, action, &exe),
+                        Err(e) => Err(format!("Failed to locate the running app: {e}")),
+                    };
+                    let _ = tx.send(answer);
+                    wake();
+                });
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = action;
+            let note = if cfg!(windows) {
+                crate::state::cli_tool::NOTE_WINDOWS
+            } else {
+                crate::state::cli_tool::NOTE_LINUX
+            };
+            let _ = tx.send(Ok(note.to_string()));
+            wake();
+        }
+        rx
+    }
+
     fn library_location(&self) -> String {
         resolve_library_dir(&FileStorage::new(self.storage_dir.clone()))
             .display()
@@ -234,5 +270,59 @@ impl Platform for NativePlatform {
     ) -> Result<LocalComponentSource, LibraryCreateError> {
         let dir = resolve_library_dir(&FileStorage::new(self.storage_dir.clone()));
         create_library_component_in(&dir, stem, source)
+    }
+}
+
+/// The macOS [`CliToolHost`](crate::state::cli_tool::CliToolHost): the real
+/// file system, and `osascript` for the administrator prompt.
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::path::Path;
+    use std::process::Command;
+
+    use crate::state::cli_tool::{AdminError, CliToolHost, LinkState, admin_script};
+
+    pub struct Host;
+
+    impl CliToolHost for Host {
+        fn link_state(&self, path: &Path) -> LinkState {
+            match std::fs::symlink_metadata(path) {
+                Err(_) => LinkState::Missing,
+                Ok(m) if m.file_type().is_symlink() => {
+                    std::fs::read_link(path).map_or(LinkState::Other, LinkState::Symlink)
+                }
+                Ok(_) => LinkState::Other,
+            }
+        }
+
+        fn is_file(&self, path: &Path) -> bool {
+            path.is_file()
+        }
+
+        fn symlink(&self, target: &Path, link: &Path) -> std::io::Result<()> {
+            std::os::unix::fs::symlink(target, link)
+        }
+
+        fn remove_link(&self, link: &Path) -> std::io::Result<()> {
+            std::fs::remove_file(link)
+        }
+
+        fn run_as_admin(&self, command: &str) -> Result<(), AdminError> {
+            let out = Command::new("/usr/bin/osascript")
+                .arg("-e")
+                .arg(admin_script(command))
+                .output()
+                .map_err(|e| AdminError::Failed(format!("cannot run osascript: {e}")))?;
+            if out.status.success() {
+                return Ok(());
+            }
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            // AppleScript error -128: the user dismissed the prompt.
+            if stderr.contains("(-128)") {
+                Err(AdminError::Canceled)
+            } else {
+                Err(AdminError::Failed(stderr.trim().to_string()))
+            }
+        }
     }
 }

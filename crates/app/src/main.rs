@@ -4,6 +4,14 @@
 //!   opens the design-system specimen instead of the editor
 //! * web: `trunk serve` / `trunk build --release` in `crates/app` (the same
 //!   `StudioApp` on a `<canvas>`, persistence in `localStorage`, `#example=<slug>`).
+//!
+//! A path argument (`openflume-app model.fn`) opens that model; the Windows
+//! and Linux installers register it for `.fn` files.  Release builds on
+//! Windows are GUI programs, so no console window opens beside the editor;
+//! with no console attached, writes to stdout and stderr (the logger, the
+//! font report) are discarded by std rather than failing.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {

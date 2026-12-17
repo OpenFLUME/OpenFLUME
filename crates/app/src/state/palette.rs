@@ -4,6 +4,7 @@
 
 use openflume_core::schema::{NetworkConfig, NodeKind, SolidKind};
 
+use super::cli_tool::CliToolAction;
 use super::selection::Selection;
 use super::workspace::AppTab;
 
@@ -30,6 +31,8 @@ pub enum CommandAction {
     Jump(Selection),
     /// Open the design-system specimen (a developer page, hidden until typed).
     OpenSpecimen,
+    /// Install or remove the `openflume` command (`state::cli_tool`).
+    CliTool(CliToolAction),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -190,6 +193,26 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             )
         },
     ];
+    // The desktop app carries the CLI; on Windows and Linux the command
+    // answers with where the installer put it.
+    if cfg!(not(target_arch = "wasm32")) {
+        commands.push(cmd(
+            "install-cli",
+            "Install command-line tool",
+            "app",
+            "openflume cli terminal shell path command line",
+            CommandAction::CliTool(CliToolAction::Install),
+        ));
+    }
+    if cfg!(target_os = "macos") {
+        commands.push(cmd(
+            "uninstall-cli",
+            "Uninstall command-line tool",
+            "app",
+            "openflume cli terminal shell path command line remove",
+            CommandAction::CliTool(CliToolAction::Uninstall),
+        ));
+    }
     for n in &config.nodes {
         let label = match n.label.as_deref().filter(|l| !l.is_empty() && *l != n.id) {
             Some(l) => format!("Go to node {} ({l})", n.id),

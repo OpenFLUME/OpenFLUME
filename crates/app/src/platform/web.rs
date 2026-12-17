@@ -254,7 +254,10 @@ impl Platform for WebPlatform {
             .filter_map(|p| p.split_once('='))
             .find(|(k, v)| *k == "example" && !v.is_empty())
             .map(|(_, v)| v.to_string());
-        StartupArgs { example }
+        StartupArgs {
+            example,
+            file: None,
+        }
     }
 
     fn clear_startup_link(&self) {
