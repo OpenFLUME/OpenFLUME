@@ -305,7 +305,7 @@ pub fn style(base: &egui::Style) -> egui::Style {
     w.noninteractive.fg_stroke = border(color::TEXT_PRIMARY);
     // Controls are fills, not outlines: a secondary button is
     // `secondarySystemFill`, a field `tertiarySystemFill` (sunken: its inner
-    // shadow comes from `surface::light_edges`); only focus and an open
+    // shadow comes from `surface::EdgeLight`); only focus and an open
     // combo draw an edge.
     w.inactive.bg_fill = color::FIELD;
     w.inactive.weak_bg_fill = color::BUTTON_SECONDARY;

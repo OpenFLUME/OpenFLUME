@@ -49,7 +49,7 @@ pub struct PlotViewInputs<'a> {
     /// Name of the displayed run (labels series only when overlays exist).
     pub primary_run_name: Option<&'a str>,
     /// The session's series colour slots (`None`: this chart alone).
-    pub slots: Option<&'a std::cell::RefCell<SeriesSlots>>,
+    pub slots: Option<&'a mut SeriesSlots>,
     /// Channels drawn as boundary references, not series (a quantity
     /// view's constant boundaries): they take no colour slot and land in
     /// their group's `references`.
@@ -111,7 +111,7 @@ pub fn overlay_pattern(k: usize) -> u8 {
 /// What an empty view says (its empty state holds the Add series action).
 pub const EMPTY_VIEW: &str = "No series on this view yet: add channels to plot them.";
 
-pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
+pub fn build_plot_view(inp: PlotViewInputs<'_>) -> PlotView {
     let mode = result_mode(inp.result);
     let plot = coerce_plot_axis(inp.plot, mode);
     let all = plot_channels(&plot, inp.inventory);
@@ -340,7 +340,7 @@ pub fn build_plot_view(inp: &PlotViewInputs<'_>) -> PlotView {
         })
         .collect::<Vec<_>>();
     let colors = match inp.slots {
-        Some(slots) => assign_series_colors_in(&color_inputs, &mut slots.borrow_mut()),
+        Some(slots) => assign_series_colors_in(&color_inputs, slots),
         None => assign_series_colors_in(&color_inputs, &mut SeriesSlots::default()),
     };
 

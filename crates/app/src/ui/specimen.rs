@@ -308,7 +308,7 @@ fn swatch_row(ui: &mut Ui, (name, ios, c): Role) {
 
 /// The elevation stack: one tile per level on the content plane, each its
 /// level's surface (fill, rim, shadow; the top light comes from
-/// `surface::light_edges`, as for every surface), with the label roles and
+/// `surface::EdgeLight`, as for every surface), with the label roles and
 /// a sunken field on it.
 fn elevation_stack(ui: &mut Ui) {
     title(ui, "Elevation");
@@ -1670,6 +1670,7 @@ fn frame_mock(ui: &mut Ui, st: &mut SpecimenState) {
 pub struct SpecimenApp {
     pub state: SpecimenState,
     styled: bool,
+    edge_light: super::surface::EdgeLight,
 }
 
 impl SpecimenApp {
@@ -1680,6 +1681,7 @@ impl SpecimenApp {
                 ..SpecimenState::default()
             },
             styled: false,
+            edge_light: Default::default(),
         }
     }
 }
@@ -1697,6 +1699,6 @@ impl eframe::App for SpecimenApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::BACKGROUND))
             .show(ctx, |ui| page(ui, &mut self.state));
-        super::surface::light_edges(ctx);
+        self.edge_light.light_edges(ctx);
     }
 }

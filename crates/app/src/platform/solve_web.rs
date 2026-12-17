@@ -39,6 +39,11 @@ use crate::state::solver_runner::{JobEvent, RunEvent, SolveBackend};
 /// The loader shim `trunk` emits for the worker bin (`data-loader-shim`).
 const WORKER_URL: &str = "./openflume-worker_loader.js";
 
+/// The worker's `onmessage` / `onerror` closures must be `'static`, so the
+/// state they share with the backend is `Rc<RefCell<…>>` / `Rc<Cell<…>>`.
+/// No borrow can overlap another: the browser runs the closures from its
+/// event loop, never while backend code is on the stack (`post_message` only
+/// queues), and every borrow ends within the statement that takes it.
 type Inbox = Rc<RefCell<VecDeque<JobEvent>>>;
 
 /// Handshake state shared with the worker's message handler.  A message posted

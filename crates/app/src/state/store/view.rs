@@ -55,7 +55,7 @@ pub struct ViewState {
     pub camera3d: Camera3D,
     /// The plot series' colour slots for the session (presentation only):
     /// an element keeps its categorical colour in every view.
-    pub series_slots: std::cell::RefCell<crate::state::chart_math::SeriesSlots>,
+    pub series_slots: crate::state::chart_math::SeriesSlots,
 }
 
 impl Default for ViewState {

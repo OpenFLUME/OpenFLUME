@@ -131,6 +131,8 @@ pub struct StudioApp {
     /// The channel inventory of the config and its result, for the
     /// inspector's Results section.
     inspector_inventory: crate::state::channels::InventoryMemo,
+    /// The edge light's buffers (`ui::surface`).
+    edge_light: super::surface::EdgeLight,
     /// Test hook: set to press the command-palette shortcut etc. is not needed;
     /// kept public for the smoke tests that inspect the shell.
     pub frames: u64,
@@ -179,6 +181,7 @@ impl StudioApp {
             started: web_time::Instant::now(),
             catalog: None,
             inspector_inventory: Default::default(),
+            edge_light: Default::default(),
             frames: 0,
             specimen: None,
         }
@@ -1626,6 +1629,6 @@ impl eframe::App for StudioApp {
             self.specimen = None;
         }
         // Last: the edge light of every surface painted this frame.
-        super::surface::light_edges(ctx);
+        self.edge_light.light_edges(ctx);
     }
 }

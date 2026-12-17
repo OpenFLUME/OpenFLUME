@@ -52,7 +52,9 @@ pub trait Storage {
 }
 
 /// In-memory storage: tests, and the fallback when no platform storage exists.
-/// Clones share one backing map.
+/// Clones share one backing map, as handles onto one disk or `localStorage`
+/// would (the [`Storage`] trait takes `&self` for that reason).  Every borrow
+/// of the map lasts one map operation, so none can overlap.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStorage {
     map: Rc<RefCell<HashMap<String, String>>>,

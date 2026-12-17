@@ -189,7 +189,7 @@ between the toolbar and the docks, the docks and the status bar.
 rim, radius and shadow; `theme::style` gives egui's own popups, menus,
 combos, tooltips and windows the popover / modal surface (`window_fill`,
 `window_stroke`, `popup_shadow`, `window_shadow`). The top light and the
-field shadow are painted by `surface::light_edges`, called once at the end
+field shadow are painted by `surface::EdgeLight::light_edges`, called once at the end
 of every frame: it walks the frame's shapes, recognises a surface by its
 paint (a level's fill with its rim; the docked fill with square or surface
 corners; the field fill with control corners) and appends the line to the
