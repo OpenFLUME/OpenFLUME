@@ -5,8 +5,8 @@
 use egui::Ui;
 
 use crate::state::channel_explorer::format_channel_value;
-use crate::state::channels::{field_meta, resolve_channel_at};
-use crate::state::selection_inspect::{channels_for_selection, has_inspectable_result};
+use crate::state::channels::{ChannelDescriptor, field_meta, resolve_channel_at};
+use crate::state::selection_inspect::{channels_for_selection_in, has_inspectable_result};
 use crate::state::store::Store;
 use crate::ui::components as c;
 use crate::ui::icons::{Icon, icon_button};
@@ -15,14 +15,16 @@ use crate::ui::tokens::{color, font, size};
 
 /// Draw the section when a converged result covers the selection; a stale
 /// result says so in the heading.
-pub fn show(ui: &mut Ui, store: &Store) {
+/// `inventory` is the channel inventory of the current config and result
+/// (`None` without a result).
+pub fn show(ui: &mut Ui, store: &Store, inventory: Option<&[ChannelDescriptor]>) {
     let result = store.results().result.clone();
-    if !has_inspectable_result(result.as_deref()) {
+    let Some(inventory) = inventory.filter(|_| has_inspectable_result(result.as_deref())) else {
         return;
-    }
-    let channels = channels_for_selection(
+    };
+    let channels = channels_for_selection_in(
+        inventory,
         store.config(),
-        result.as_deref(),
         store.selection(),
         store.canvas_selection(),
     );

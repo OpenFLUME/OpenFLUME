@@ -101,8 +101,14 @@ pub(crate) fn param_row(
     widgets::param_field(ui, Id::new((salt, def.key)), ctx, def, path, value).map(change_to_option)
 }
 
-/// Show the inspector for the current selection.
-pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx) {
+/// Show the inspector for the current selection.  `inventory` is the channel
+/// inventory of the current config and its result, if there is one.
+pub fn show(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    inventory: Option<&[crate::state::channels::ChannelDescriptor]>,
+) {
     let sel = store.selection().clone();
     // The tool-window header: what is selected, and its name.
     let title = match title_label(store, &sel) {
@@ -114,7 +120,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = space::S02;
-            results::show(ui, store);
+            results::show(ui, store, inventory);
             show_selection(ui, store, ctx, &sel)
         });
     widgets::formula_browser(ui.ctx(), ctx);

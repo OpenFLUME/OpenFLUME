@@ -6,7 +6,7 @@
 //! `theme::style` (`window_fill`, `window_stroke`, `popup_shadow`, …).
 //!
 //! The brighter line along the top edge, light from above, and the inner
-//! shadow of a sunken field are painted by [`light_edges`], once per frame
+//! shadow of a sunken field are painted by [`EdgeLight::light_edges`], once per frame
 //! after the UI: it finds every surface by what it was painted with (a
 //! level's fill with its rim, a docked fill with square corners, a field's
 //! fill with control corners) in the frame's shape lists and appends the
@@ -14,8 +14,6 @@
 //! anywhere, by our code or by egui, is lit the same way, and nothing has to
 //! remember to call it.  Cost: one pass over the shapes (no tessellation,
 //! a few line segments added, the buffers reused).
-
-use std::cell::RefCell;
 
 use egui::epaint::{RectShape, Shape};
 use egui::{Context, CornerRadius, LayerId, Order, Pos2, Rect, Stroke};
@@ -169,55 +167,57 @@ enum Lit {
     Sunken,
 }
 
-thread_local! {
-    static LAYERS: RefCell<Vec<LayerId>> = const { RefCell::new(Vec::new()) };
-    static FOUND: RefCell<Vec<(Rect, Rect, CornerRadius, Lit)>> = const { RefCell::new(Vec::new()) };
+/// The buffers [`EdgeLight::light_edges`] reuses from frame to frame; the
+/// app that draws the frame owns one.
+#[derive(Default)]
+pub struct EdgeLight {
+    layers: Vec<LayerId>,
+    found: Vec<(Rect, Rect, CornerRadius, Lit)>,
 }
 
-/// Light every surface painted this frame (see the module docs).  Call
-/// once, after all UI of the frame.
-pub fn light_edges(ctx: &Context) {
-    LAYERS.with_borrow_mut(|layers| {
+impl EdgeLight {
+    /// Light every surface painted this frame (see the module docs).  Call
+    /// once, after all UI of the frame.
+    pub fn light_edges(&mut self, ctx: &Context) {
+        let EdgeLight { layers, found } = self;
         layers.clear();
         ctx.memory(|m| layers.extend(m.layer_ids()));
         if !layers.contains(&LayerId::background()) {
             layers.push(LayerId::background());
         }
-        FOUND.with_borrow_mut(|found| {
-            ctx.graphics_mut(|g| {
-                for &layer in layers.iter() {
-                    if layer.order == Order::Debug {
-                        continue;
-                    }
-                    let Some(list) = g.get_mut(layer) else {
-                        continue;
-                    };
-                    found.clear();
-                    for clipped in list.all_entries() {
-                        visit(&clipped.shape, &mut |r| {
-                            if let Some(lit) = classify(r) {
-                                found.push((clipped.clip_rect, r.rect, r.corner_radius, lit));
+        ctx.graphics_mut(|g| {
+            for &layer in layers.iter() {
+                if layer.order == Order::Debug {
+                    continue;
+                }
+                let Some(list) = g.get_mut(layer) else {
+                    continue;
+                };
+                found.clear();
+                for clipped in list.all_entries() {
+                    visit(&clipped.shape, &mut |r| {
+                        if let Some(lit) = classify(r) {
+                            found.push((clipped.clip_rect, r.rect, r.corner_radius, lit));
+                        }
+                    });
+                }
+                for &(clip, rect, corner, lit) in found.iter() {
+                    match lit {
+                        Lit::Raised(level) => {
+                            if let Some(s) = top_light(rect, corner, level) {
+                                list.add(clip, s);
                             }
-                        });
-                    }
-                    for &(clip, rect, corner, lit) in found.iter() {
-                        match lit {
-                            Lit::Raised(level) => {
-                                if let Some(s) = top_light(rect, corner, level) {
-                                    list.add(clip, s);
-                                }
-                            }
-                            Lit::Sunken => {
-                                for s in inset_shadow(rect, corner) {
-                                    list.add(clip, s);
-                                }
+                        }
+                        Lit::Sunken => {
+                            for s in inset_shadow(rect, corner) {
+                                list.add(clip, s);
                             }
                         }
                     }
                 }
-            });
+            }
         });
-    });
+    }
 }
 
 fn visit(shape: &Shape, f: &mut impl FnMut(&RectShape)) {

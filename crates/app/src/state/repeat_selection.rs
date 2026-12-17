@@ -20,7 +20,9 @@ use openflume_core::repeat::{
     CrossingConductors, RepeatMembers, analyze_repeat_unit, validate_repeat_unit,
     validate_split_branch,
 };
-use openflume_core::schema::{BranchComponent, ControllerConfig, ControllerSense, NetworkConfig};
+use openflume_core::schema::{
+    BranchComponent, ControllerConfig, ControllerSense, NetworkConfig, NodeId,
+};
 use openflume_core::usercode::formula_tokens::{FormulaAccessor, FormulaSegment, segment_formula};
 
 use super::canvas_geometry::{
@@ -54,7 +56,7 @@ pub struct RepeatSelection {
 pub fn repeat_members_from_selection(
     config: &NetworkConfig,
     selection: &Selection,
-    canvas_selection: &[String],
+    canvas_selection: &[NodeId],
 ) -> RepeatSelection {
     let node_ids: HashSet<&str> = config.nodes.iter().map(|n| n.id.as_str()).collect();
     let solid_ids: HashSet<&str> = config
@@ -72,7 +74,7 @@ pub fn repeat_members_from_selection(
         }
     }
     let mut members = RepeatMembers::default();
-    let from_canvas: Vec<&String> = canvas_selection
+    let from_canvas: Vec<&NodeId> = canvas_selection
         .iter()
         .filter(|id| node_ids.contains(id.as_str()) || solid_ids.contains(id.as_str()))
         .collect();
@@ -134,7 +136,7 @@ pub struct Repeatability {
 pub fn analyze_repeat_selection(
     config: &NetworkConfig,
     selection: &Selection,
-    canvas_selection: &[String],
+    canvas_selection: &[NodeId],
 ) -> Repeatability {
     let RepeatSelection {
         members,
@@ -565,7 +567,7 @@ pub struct Splittability {
 pub fn analyze_split_selection(
     config: &NetworkConfig,
     selection: &Selection,
-    canvas_selection: &[String],
+    canvas_selection: &[NodeId],
 ) -> Splittability {
     let no = |reason: String| Splittability {
         branch_id: None,

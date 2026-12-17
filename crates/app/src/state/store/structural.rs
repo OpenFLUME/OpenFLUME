@@ -6,7 +6,7 @@ use openflume_core::repeat::{
     CanvasOffset, CreatedIds, CrossingConductors, IdStrategy, PhysicalOffset, RepeatMembers,
     RepeatOptions, analyze_repeat_unit, repeat_unit, split_pipe_branch,
 };
-use openflume_core::schema::{Group, NetworkConfig};
+use openflume_core::schema::{Group, NetworkConfig, NodeId};
 
 use super::Store;
 use crate::state::canvas_geometry::*;
@@ -50,22 +50,18 @@ impl Store {
     // ── groups (subnetworks) ────────────────────────────────────────────
 
     /// Add a group and move `node_ids` (fluid or solid nodes) into it.
-    pub fn add_group(&mut self, group: Group, node_ids: &[String]) -> bool {
+    pub fn add_group(&mut self, group: Group, node_ids: &[NodeId]) -> bool {
         let gid = group.id.clone();
         self.edit(|c| {
             c.groups.get_or_insert_with(Vec::new).push(group);
-            for n in c
-                .nodes
-                .iter_mut()
-                .filter(|n| node_ids.iter().any(|v| *v == n.id))
-            {
+            for n in c.nodes.iter_mut().filter(|n| node_ids.contains(&n.id)) {
                 n.group = Some(gid.clone());
             }
             for n in c
                 .solid_nodes
                 .iter_mut()
                 .flatten()
-                .filter(|n| node_ids.iter().any(|v| *v == n.id))
+                .filter(|n| node_ids.contains(&n.id))
             {
                 n.group = Some(gid.clone());
             }
@@ -132,7 +128,7 @@ impl Store {
     }
 
     /// Selected canvas ids that can go into a new subnetwork: real, ungrouped nodes.
-    pub fn eligible_subnetwork_members(&self) -> Vec<String> {
+    pub fn eligible_subnetwork_members(&self) -> Vec<NodeId> {
         self.canvas_selection
             .iter()
             .filter(|id| {
@@ -285,7 +281,7 @@ impl Store {
             .collect();
 
         // Targets: canvas multi-selection, else a single panel-selected node.
-        let mut target_ids: Vec<String> = self
+        let mut target_ids: Vec<NodeId> = self
             .canvas_selection
             .iter()
             .filter(|id| node_ids.contains(id.as_str()) || solid_ids.contains(id.as_str()))
@@ -295,7 +291,7 @@ impl Store {
             && let Selection::Node(id) | Selection::SolidNode(id) = &self.selection
             && (node_ids.contains(id.as_str()) || solid_ids.contains(id.as_str()))
         {
-            target_ids = vec![id.to_string()];
+            target_ids = vec![id.clone()];
         }
 
         // Single selected branch: duplicate as a parallel branch (endpoints are
@@ -331,16 +327,17 @@ impl Store {
             });
         }
 
+        // Core's repeat is string-keyed: convert at its boundary.
         let members = RepeatMembers {
             nodes: target_ids
                 .iter()
                 .filter(|id| node_ids.contains(id.as_str()))
-                .cloned()
+                .map(NodeId::to_string)
                 .collect(),
             solid_nodes: target_ids
                 .iter()
                 .filter(|id| solid_ids.contains(id.as_str()))
-                .cloned()
+                .map(NodeId::to_string)
                 .collect(),
         };
         let analysis = analyze_repeat_unit(&self.config, &members).ok()?;
@@ -362,12 +359,12 @@ impl Store {
             &result.created,
         );
         self.commit_edited(cfg.clone(), true);
-        let new_nodes: Vec<String> = result
+        let new_nodes: Vec<NodeId> = result
             .created
             .nodes
             .iter()
             .chain(&result.created.solid_nodes)
-            .cloned()
+            .map(NodeId::from)
             .collect();
         let (branch_count, conductor_count) = (
             result.created.branches.len(),
@@ -394,13 +391,13 @@ impl Store {
 
     /// Canvas selection becomes the created nodes; exactly one created node
     /// also selects it in the inspector.
-    fn select_created_nodes(&mut self, created: &[String]) {
+    fn select_created_nodes(&mut self, created: &[NodeId]) {
         self.canvas_selection = created.to_vec();
         if let [only] = created {
             let sel = if self.config.nodes.iter().any(|n| &n.id == only) {
-                Selection::Node(only.clone().into())
+                Selection::Node(only.clone())
             } else {
-                Selection::SolidNode(only.clone().into())
+                Selection::SolidNode(only.clone())
             };
             self.selection = sel;
         }
@@ -456,12 +453,12 @@ impl Store {
         // single-member case IS a duplicate); a multi-instance repeat keeps the
         // panel on the template, the sweepable / editable instance 1 whenever
         // parameters are linked.
-        let created: Vec<String> = out
+        let created: Vec<NodeId> = out
             .created
             .nodes
             .iter()
             .chain(&out.created.solid_nodes)
-            .cloned()
+            .map(NodeId::from)
             .collect();
         self.notice = format!("Repeated unit {count}×: {}", format_repeat_counts(&counts));
         self.select_created_nodes(&created);
@@ -492,7 +489,7 @@ impl Store {
             .nodes
             .iter()
             .chain(&out.created.solid_nodes)
-            .cloned()
+            .map(NodeId::from)
             .collect();
         self.notice = format!(
             "Split {branch_id} into {segments} segments: {}",
@@ -505,7 +502,7 @@ impl Store {
     /// selection removes every member in ONE undo step.
     pub fn delete_selection(&mut self) -> bool {
         let sel = self.selection.clone();
-        let canvas: Vec<String> = self.canvas_selection.clone();
+        let canvas: Vec<NodeId> = self.canvas_selection.clone();
         let mut node_ids: Vec<String> = Vec::new();
         let mut branch_ids: Vec<String> = Vec::new();
         let mut conductor_ids: Vec<String> = Vec::new();
@@ -530,8 +527,8 @@ impl Store {
             }
         }
         for id in canvas {
-            if !node_ids.contains(&id) {
-                node_ids.push(id);
+            if !node_ids.iter().any(|n| *n == id) {
+                node_ids.push(id.into_string());
             }
         }
         if node_ids.is_empty()

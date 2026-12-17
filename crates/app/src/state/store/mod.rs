@@ -40,9 +40,10 @@ mod variants;
 mod view;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use openflume_core::schema::{
-    FluidModelKind, FluidPreset, FluidSpec, Meta, NetworkConfig, Settings, SolveMode,
+    FluidModelKind, FluidPreset, FluidSpec, Meta, NetworkConfig, NodeId, Settings, SolveMode,
 };
 use openflume_core::text::{LineMap, ParseError, serialize_text_with_line_map};
 use openflume_core::variants::{apply_variant, diff_variant};
@@ -115,7 +116,9 @@ pub fn default_config() -> NetworkConfig {
 /// the view as well.
 #[derive(Debug, Clone, PartialEq)]
 struct HistoryEntry {
-    base: NetworkConfig,
+    /// Shared with the store (and with neighbouring entries) until an edit
+    /// replaces the store's copy: a snapshot costs a reference count.
+    base: Arc<NetworkConfig>,
     active_variant: Option<String>,
 }
 
@@ -125,19 +128,22 @@ pub struct SaveSnapshot(u64);
 
 pub struct Store {
     storage: Box<dyn Storage>,
-    /// The file: base network + variants.
-    base: NetworkConfig,
+    /// The file: base network + variants.  Shared, never mutated in place:
+    /// every commit installs a new `Arc`, so undo entries and the UI's
+    /// per-frame snapshots ([`Store::config_arc`]) share one copy.
+    base: Arc<NetworkConfig>,
     /// `None` = the implicit Base variant.
     active_variant: Option<String>,
-    /// The resolved active variant.
-    config: NetworkConfig,
+    /// The resolved active variant (shared like `base`).
+    config: Arc<NetworkConfig>,
     past: Vec<HistoryEntry>,
     future: Vec<HistoryEntry>,
 
     selection: Selection,
-    /// Node ids of the canvas multi-selection (drives "Create subnetwork",
-    /// Duplicate and Repeat); separate from the single inspector `selection`.
-    canvas_selection: Vec<String>,
+    /// Node ids (fluid or solid) of the canvas multi-selection (drives
+    /// "Create subnetwork", Duplicate and Repeat); separate from the single
+    /// inspector `selection`.
+    canvas_selection: Vec<NodeId>,
 
     /// Canonical `.fn` text of the file and its entity line map.
     model_text: String,
@@ -208,11 +214,11 @@ impl Store {
         base: NetworkConfig,
         token: String,
     ) -> Store {
-        let config = resolve_active(&base, None).expect("Base always resolves");
+        let config = Arc::new(resolve_active(&base, None).expect("Base always resolves"));
         let (model_text, line_map) = serialize_text_with_line_map(&base);
         let mut store = Store {
             storage,
-            base,
+            base: Arc::new(base),
             active_variant: None,
             config,
             past: Vec::new(),
@@ -263,6 +269,11 @@ impl Store {
     pub fn config(&self) -> &NetworkConfig {
         &self.config
     }
+    /// The resolved active variant as a shared snapshot: a reference count,
+    /// not a copy.  It stays valid (and unchanged) across later edits.
+    pub fn config_arc(&self) -> Arc<NetworkConfig> {
+        Arc::clone(&self.config)
+    }
     /// The file: base network + variant list.
     pub fn base(&self) -> &NetworkConfig {
         &self.base
@@ -273,7 +284,7 @@ impl Store {
     pub fn selection(&self) -> &Selection {
         &self.selection
     }
-    pub fn canvas_selection(&self) -> &[String] {
+    pub fn canvas_selection(&self) -> &[NodeId] {
         &self.canvas_selection
     }
     pub fn model_text(&self) -> &str {
@@ -360,7 +371,7 @@ impl Store {
             return Err("active variant does not exist in the file".into());
         }
         let resolved = apply_variant(&self.base, spec).map_err(|e| e.to_string())?;
-        if resolved != self.config {
+        if resolved != *self.config {
             return Err("config != apply_variant(base, active)".into());
         }
         if self.text_diagnostics.is_empty()
@@ -451,7 +462,7 @@ impl Store {
                 // config).
                 let mut next_base = cfg.clone();
                 next_base.variants = self.base.variants.clone();
-                (next_base, cfg)
+                (Arc::new(next_base), Arc::new(cfg))
             }
             Some(active) => {
                 // Editing a variant: re-record its patch against the unchanged
@@ -462,7 +473,7 @@ impl Store {
                     return false;
                 };
                 let patch = diff_variant(&base_only, &cfg);
-                let mut next_base = self.base.clone();
+                let mut next_base = NetworkConfig::clone(&self.base);
                 next_base.meta = cfg.meta.clone();
                 for v in next_base.variants.iter_mut().flatten() {
                     if v.id == active {
@@ -474,7 +485,7 @@ impl Store {
                 // than trusting `cfg`) guarantees an edit the patch cannot
                 // express is never shown as though it had been saved.
                 match resolve_active(&next_base, Some(&active)) {
-                    Ok(resolved) => (next_base, resolved),
+                    Ok(resolved) => (Arc::new(next_base), Arc::new(resolved)),
                     Err(e) => {
                         self.notice = format!("Edit could not be recorded in the variant: {e}");
                         return false;
@@ -498,9 +509,9 @@ impl Store {
     /// variant, and derived text / persistence follow.  Used by every
     /// wholesale replacement (new / load / example / template).
     fn adopt_file(&mut self, file: NetworkConfig) {
-        self.base = file;
+        self.config = Arc::new(resolve_active(&file, None).expect("Base always resolves"));
+        self.base = Arc::new(file);
         self.active_variant = None;
-        self.config = resolve_active(&self.base, None).expect("Base always resolves");
         self.revision += 1;
         self.sync_text();
         self.autosave();
@@ -518,17 +529,17 @@ impl Store {
     }
 
     /// All fluid- and solid-node ids (one id namespace).
-    fn node_id_set(&self) -> HashSet<String> {
+    fn node_id_set(&self) -> HashSet<NodeId> {
         self.config
             .nodes
             .iter()
-            .map(|n| n.id.to_string())
+            .map(|n| n.id.clone())
             .chain(
                 self.config
                     .solid_nodes
                     .iter()
                     .flatten()
-                    .map(|n| n.id.to_string()),
+                    .map(|n| n.id.clone()),
             )
             .collect()
     }

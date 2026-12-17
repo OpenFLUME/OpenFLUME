@@ -54,7 +54,7 @@ fn view<'a>(
     let r = store.results();
     let units = si_preset();
     let units: &'static _ = Box::leak(Box::new(units));
-    build_plot_view(&PlotViewInputs {
+    build_plot_view(PlotViewInputs {
         config: r.result_config.as_ref().unwrap(),
         result: r.result.as_deref().unwrap(),
         plot,
@@ -280,7 +280,7 @@ fn a_station_plot_without_flow_explains_why() {
         .map(|c| c.key.clone())
         .collect();
     let units = si_preset();
-    let v = build_plot_view(&PlotViewInputs {
+    let v = build_plot_view(PlotViewInputs {
         config: &cfg,
         result: &result,
         plot: &p,

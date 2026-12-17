@@ -22,7 +22,7 @@ use super::results::{self, ResultsAction, ResultsUi};
 use super::sweep::{self, SweepUi};
 use super::tokens::{color, font, radius, size, space};
 use super::{inspector, setup, theme};
-use crate::platform::{OpenedFile, Platform, SaveOutcome};
+use crate::platform::{FileDialogs, FileReply, FileRequest, OpenedFile, Platform};
 use crate::state::component_library::{
     ComponentLibrary, embed_referenced_components, local_component_tool_id, prepare_import,
     remove_stored_component,
@@ -32,7 +32,7 @@ use crate::state::component_trust::{
 };
 use crate::state::example_link::{LinkAction, plan_link, resolve_example_link};
 use crate::state::examples::{example_by_name, example_by_slug, example_groups};
-use crate::state::formula_completion::build_formula_catalog;
+use crate::state::formula_completion::{FormulaCatalog, build_formula_catalog};
 use crate::state::ids::model_file_name;
 use crate::state::next_step::{NextAction, next_step, status_pill};
 use crate::state::persistence::Storage;
@@ -43,11 +43,12 @@ use crate::state::runs_file::{
     RunsFile, is_runs_file_text, parse_runs_file, runs_file_name, serialize_runs_file,
 };
 use crate::state::solve::ProgressPayload;
-use crate::state::store::{RunStatus, Store, parse_model_file};
+use crate::state::store::{RunStatus, SaveSnapshot, Store, parse_model_file};
 use crate::state::sweep::SweepStore;
 use crate::state::units::{PRESET_NAMES, active_unit_preset};
 use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, is_authored};
 use crate::state::workspace::{AppTab, show_canvas_sidebars};
+use openflume_core::schema::NetworkConfig;
 
 /// Window width below which the toolbar uses its compact form.
 const TOOLBAR_COMPACT_BELOW: f32 = 1240.0;
@@ -65,6 +66,36 @@ const INSPECTOR_MAX: f32 = 560.0;
 /// The most of a small window the inspector opens at.
 const INSPECTOR_SHARE_SMALL: f32 = 0.3;
 
+/// The sweep's half of the shell, for tests that drive it directly.
+pub struct SweepParts<'a> {
+    pub store: &'a mut Store,
+    pub sweep: &'a mut SweepStore,
+    pub runner: &'a mut crate::state::solver_runner::SolverRunner,
+    pub ui: &'a mut SweepUi,
+}
+
+/// What the open file dialog's answer is for.
+enum DialogFor {
+    OpenModel,
+    ImportComponents,
+    /// A file written through a save dialog (a download on the web); a
+    /// failure is reported with `name` and the platform's reason (which
+    /// names the path).
+    Save {
+        name: String,
+        then: AfterSave,
+    },
+    LibraryFolder,
+}
+
+/// What follows a successful save.
+enum AfterSave {
+    /// The model, saved from the snapshot taken when Save was pressed: mark
+    /// it saved, then write the `.runs.json` sidecar.
+    Model(SaveSnapshot),
+    Nothing,
+}
+
 /// The tabs of the left dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeftTab {
@@ -77,6 +108,8 @@ pub struct StudioApp {
     /// The design-system specimen window (palette: "Design system specimen").
     specimen: Option<super::specimen::SpecimenState>,
     platform: Box<dyn Platform>,
+    /// The file dialog in flight, if any (one at a time).
+    dialogs: FileDialogs<DialogFor>,
     validation: LiveValidation,
     canvas: CanvasState,
     outline: OutlineState,
@@ -117,6 +150,14 @@ pub struct StudioApp {
     /// The solver backend has been asked to warm up (see `update`).
     solver_prewarmed: bool,
     started: web_time::Instant,
+    /// The formula catalog of the config at a store revision: rebuilt only
+    /// when the model changes, not every frame.
+    catalog: Option<(u64, std::sync::Arc<FormulaCatalog>)>,
+    /// The channel inventory of the config and its result, for the
+    /// inspector's Results section.
+    inspector_inventory: crate::state::channels::InventoryMemo,
+    /// The edge light's buffers (`ui::surface`).
+    edge_light: super::surface::EdgeLight,
     /// Test hook: set to press the command-palette shortcut etc. is not needed;
     /// kept public for the smoke tests that inspect the shell.
     pub frames: u64,
@@ -132,6 +173,7 @@ impl StudioApp {
         StudioApp {
             store,
             platform,
+            dialogs: FileDialogs::default(),
             validation: LiveValidation::default(),
             canvas: CanvasState::default(),
             outline: OutlineState::default(),
@@ -163,6 +205,9 @@ impl StudioApp {
             startup_done: false,
             solver_prewarmed: false,
             started: web_time::Instant::now(),
+            catalog: None,
+            inspector_inventory: Default::default(),
+            edge_light: Default::default(),
             frames: 0,
             specimen: None,
         }
@@ -231,16 +276,12 @@ impl StudioApp {
         if self.run.is_none() {
             let ctx = ctx.clone();
             let wake: crate::platform::Waker = std::sync::Arc::new(move || ctx.request_repaint());
-            // One solver for both: a sweep and a manual run share the runner and
-            // lock each other out.
-            let runner = std::rc::Rc::new(std::cell::RefCell::new(
+            // One solver for both: the run controller owns it and lends it to
+            // the sweep store; each refuses while the other holds it.
+            self.run = Some(RunController::new(
                 crate::state::solver_runner::SolverRunner::new(self.platform.solver_backend(wake)),
             ));
-            let sweep = SweepStore::new(runner.clone());
-            let mut run = RunController::with_shared(runner);
-            run.set_lock(sweep.lock());
-            self.run = Some(run);
-            self.sweep = Some(sweep);
+            self.sweep = Some(SweepStore::new());
         }
     }
 
@@ -257,12 +298,13 @@ impl StudioApp {
             self.refresh_library();
         }
         self.ensure_controller(ctx);
-        let outcome = self
-            .run
-            .as_mut()
-            .expect("created above")
-            .start(&mut self.store);
-        if outcome == StartOutcome::Started {
+        // A running sweep holds the solver, even between two of its variants.
+        if self.sweep_is_running() {
+            return;
+        }
+        if let Some(run) = self.run.as_mut()
+            && run.start(&mut self.store) == StartOutcome::Started
+        {
             ctx.request_repaint();
         }
     }
@@ -347,10 +389,10 @@ impl StudioApp {
 
     /// Cancel the in-flight run, or the running sweep (no-op when idle).
     pub fn cancel_run(&mut self) {
-        if let Some(sw) = self.sweep.as_mut()
+        if let (Some(sw), Some(run)) = (self.sweep.as_mut(), self.run.as_mut())
             && let Some(id) = sw.active_job_id().map(str::to_string)
         {
-            let _ = sw.cancel_job(&id);
+            let _ = sw.cancel_job(run.runner_mut(), &id);
             return;
         }
         if let Some(r) = self.run.as_mut() {
@@ -364,13 +406,32 @@ impl StudioApp {
 
     /// Test hook: the sweep store and the Sweep tab's state (created on the first
     /// frame).
-    pub fn sweep_parts_for_tests(&mut self) -> Option<(&mut Store, &mut SweepStore, &mut SweepUi)> {
+    pub fn sweep_parts_for_tests(&mut self) -> Option<SweepParts<'_>> {
         let sweep = self.sweep.as_mut()?;
-        Some((&mut self.store, sweep, &mut self.sweep_ui))
+        let runner = self.run.as_mut()?.runner_mut();
+        Some(SweepParts {
+            store: &mut self.store,
+            sweep,
+            runner,
+            ui: &mut self.sweep_ui,
+        })
     }
 
     fn run_is_busy(&self) -> bool {
         self.store.results().run_status == RunStatus::Running
+    }
+
+    /// The formula catalog of the current model (cached per revision).
+    fn formula_catalog(&mut self) -> std::sync::Arc<FormulaCatalog> {
+        let revision = self.store.revision();
+        match &self.catalog {
+            Some((rev, catalog)) if *rev == revision => std::sync::Arc::clone(catalog),
+            _ => {
+                let catalog = std::sync::Arc::new(build_formula_catalog(self.store.config()));
+                self.catalog = Some((revision, std::sync::Arc::clone(&catalog)));
+                catalog
+            }
+        }
     }
 
     fn now_ms(&self) -> f64 {
@@ -603,6 +664,9 @@ impl StudioApp {
     /// silently replaced.  A reference that is neither embedded nor in the
     /// library blocks the save.
     pub fn save(&mut self) {
+        if self.dialogs.is_open() {
+            return;
+        }
         self.refresh_library();
         let snapshot = self.store.save_snapshot();
         let name = model_file_name(&self.store.config().meta.name);
@@ -621,27 +685,111 @@ impl StudioApp {
         } else {
             openflume_core::text::serialize_text(&file)
         };
-        match self.platform.save_model(&name, &text) {
-            SaveOutcome::Saved(_) => {
-                self.store.mark_saved(snapshot);
-                // Results are bulky and regenerable: they live beside the model.
-                let runs = self.store.results().run_history.clone();
-                if !runs.is_empty() {
-                    let sidecar = serialize_runs_file(self.store.base(), &runs, None);
-                    let sidecar_name = runs_file_name(self.store.base());
-                    if let SaveOutcome::Failed(e) = self.platform.save_text(
-                        &sidecar_name,
-                        &sidecar,
-                        "OpenFLUME results",
-                        "json",
-                    ) {
-                        self.banner.push(format!("Failed to save results: {e}"));
-                    }
+        self.save_text(
+            AfterSave::Model(snapshot),
+            name,
+            text,
+            "OpenFLUME model",
+            "fn",
+        );
+    }
+
+    /// Ask the platform for a file dialog (dropped while another is open).
+    fn open_dialog(&mut self, purpose: DialogFor, request: FileRequest) {
+        self.dialogs.open(self.platform.as_ref(), purpose, request);
+    }
+
+    /// Ask where to save `text` (a download on the web).
+    fn save_text(
+        &mut self,
+        then: AfterSave,
+        name: String,
+        text: String,
+        filter: &'static str,
+        ext: &'static str,
+    ) {
+        self.open_dialog(
+            DialogFor::Save {
+                name: name.clone(),
+                then,
+            },
+            FileRequest::Save {
+                suggested_name: name,
+                contents: text,
+                filter,
+                ext,
+            },
+        );
+    }
+
+    /// Act on the answer of the file dialog that was open.
+    fn dialog_answered(&mut self, purpose: DialogFor, reply: FileReply) {
+        match (purpose, reply) {
+            (_, FileReply::Cancelled) => {}
+            (DialogFor::OpenModel, FileReply::Opened(Ok(OpenedFile { name, text }))) => {
+                if is_runs_file_text(&text) {
+                    self.import_runs_file(&name, &text);
+                } else {
+                    self.request(PendingAction::OpenFile { name, text })
                 }
             }
-            SaveOutcome::Cancelled => {}
-            SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
+            (DialogFor::OpenModel, FileReply::Opened(Err(e))) => {
+                self.banner.push(format!("Failed to load file: {e}"))
+            }
+            (DialogFor::ImportComponents, FileReply::Imported(files)) => {
+                self.import_components(files)
+            }
+            (
+                DialogFor::Save {
+                    then: AfterSave::Model(snapshot),
+                    ..
+                },
+                FileReply::Saved(Ok(_)),
+            ) => {
+                self.store.mark_saved(snapshot);
+                // Results are bulky and regenerable: they live beside the model.
+                let runs = &self.store.results().run_history;
+                if !runs.is_empty() {
+                    let sidecar = serialize_runs_file(self.store.base(), runs, None);
+                    let sidecar_name = runs_file_name(self.store.base());
+                    self.save_text(
+                        AfterSave::Nothing,
+                        sidecar_name,
+                        sidecar,
+                        "OpenFLUME results",
+                        "json",
+                    );
+                }
+            }
+            // Every write that fails says so, the same way: which file, and
+            // the platform's reason (with the path it tried).
+            (DialogFor::Save { name, .. }, FileReply::Saved(Err(e))) => {
+                self.banner.push(format!("Failed to save {name}: {e}"))
+            }
+            (DialogFor::LibraryFolder, FileReply::LibraryFolder(Err(e))) => self
+                .banner
+                .push(format!("Failed to save the component library folder: {e}")),
+            (DialogFor::LibraryFolder, FileReply::LibraryFolder(Ok(_))) => {
+                self.library_notice = None;
+                self.refresh_library();
+            }
+            // A save that worked (nothing more to do), or an answer of
+            // another kind than asked for (a platform bug: ignored).
+            _ => {}
         }
+    }
+
+    /// Test hook: act on a file dialog's answer now, as the next frame
+    /// would.
+    pub fn poll_dialogs_for_tests(&mut self) {
+        if let Some((purpose, reply)) = self.dialogs.poll() {
+            self.dialog_answered(purpose, reply);
+        }
+    }
+
+    /// Whether a file dialog is open (waiting for its answer).
+    pub fn dialog_open(&self) -> bool {
+        self.dialogs.is_open()
     }
 
     /// Attach a `.runs.json` sidecar to the open model (never asks to confirm).
@@ -786,8 +934,7 @@ impl StudioApp {
                 self.new_model = Some(NewModelState::default());
             }
             if icon_button(ui, Icon::Open, "Load: open a model (.fn)").clicked() {
-                let ctx = ui.ctx().clone();
-                self.platform.request_open_model(&ctx);
+                self.open_dialog(DialogFor::OpenModel, FileRequest::OpenModel);
             }
             if icon_button(ui, Icon::Save, "Save: save the model (.fn) — Ctrl/Cmd+S").clicked() {
                 self.save();
@@ -989,7 +1136,6 @@ impl StudioApp {
             return;
         };
         let lines = recovery.banner_lines(self.store.autosave_held());
-        let raw = recovery.raw.clone();
         let (title, body) = match lines.split_first() {
             Some((t, rest)) => (t.clone(), rest.join(" ")),
             None => (String::new(), String::new()),
@@ -1002,22 +1148,23 @@ impl StudioApp {
             None,
         );
         ui.add_space(space::S02);
+        let (mut download, mut dismiss) = (false, false);
         ui.horizontal_wrapped(|ui| {
-            if icon_text_button(ui, Icon::Download, "Download original autosave").clicked() {
-                match self.platform.save_text(
-                    "openflume-unreadable-autosave.json",
-                    &raw,
-                    "JSON",
-                    "json",
-                ) {
-                    SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
-                    SaveOutcome::Saved(_) | SaveOutcome::Cancelled => {}
-                }
-            }
-            if icon_text_button(ui, Icon::Close, "Dismiss and resume autosave").clicked() {
-                self.store.dismiss_autosave_recovery();
-            }
+            download = icon_text_button(ui, Icon::Download, "Download original autosave").clicked();
+            dismiss = icon_text_button(ui, Icon::Close, "Dismiss and resume autosave").clicked();
         });
+        if download && let Some(raw) = self.store.autosave_recovery().map(|r| r.raw.clone()) {
+            self.save_text(
+                AfterSave::Nothing,
+                "openflume-unreadable-autosave.json".into(),
+                raw,
+                "JSON",
+                "json",
+            );
+        }
+        if dismiss {
+            self.store.dismiss_autosave_recovery();
+        }
     }
 
     /// The health pill's run state from the results store.
@@ -1200,10 +1347,7 @@ impl StudioApp {
                 text,
                 filter,
                 ext,
-            } => match self.platform.save_text(&name, &text, filter, ext) {
-                SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save {name}: {e}")),
-                SaveOutcome::Saved(_) | SaveOutcome::Cancelled => {}
-            },
+            } => self.save_text(AfterSave::Nothing, name, text, filter, ext),
             ResultsAction::Locate(sel) => self.store.jump_to(sel),
             ResultsAction::DiscardRun(id) => self.request(PendingAction::DiscardRun(id)),
             ResultsAction::DiscardAll => self.request(PendingAction::DiscardAllRuns),
@@ -1213,18 +1357,67 @@ impl StudioApp {
             }
         }
     }
-}
 
-impl eframe::App for StudioApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.frames += 1;
-        if self.frames == 1 {
-            // egui installs fonts at the start of the next pass, and the
-            // headings name the semibold family: draw from the next frame.
-            theme::apply(ctx);
-            ctx.request_repaint();
-            return;
-        }
+    /// The left dock: the Parts / Outline switch and the chosen tab.
+    fn left_dock(
+        &mut self,
+        ctx: &egui::Context,
+        left_tab: LeftTab,
+        issues: &[String],
+        requests: &mut Vec<CanvasRequest>,
+        outline_actions: &mut Vec<ResultsAction>,
+    ) {
+        // A fifth of the window on small screens, never more than 250 px
+        // by default (the user's own resize is remembered by egui).
+        let outline_width =
+            (ctx.content_rect().width() * 0.2).clamp(LEFT_DOCK_MIN, LEFT_DOCK_DEFAULT_MAX);
+        egui::SidePanel::left("outline")
+            .frame(theme::dock_frame())
+            .default_width(outline_width)
+            .width_range(LEFT_DOCK_MIN..=LEFT_DOCK_MAX)
+            .show(ctx, |ui| {
+                // Long names truncate instead of widening the dock.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                // The tool-window header: the Parts / Outline switch and
+                // the hide action.
+                c::row(ui, size::CONTROL_SM, |ui| {
+                    let mut t = left_tab;
+                    if c::segmented(
+                        ui,
+                        &mut t,
+                        &[(LeftTab::Parts, "Parts"), (LeftTab::Outline, "Outline")],
+                    )
+                    .is_some()
+                    {
+                        self.left_tab = Some(t);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icon_button(ui, Icon::Sidebar, "Hide panel (Ctrl/Cmd+\\)").clicked() {
+                            self.outline_open = false;
+                        }
+                    });
+                });
+                ui.add_space(space::S02);
+                match left_tab {
+                    LeftTab::Parts => {
+                        super::parts::show(ui, &mut self.store, &mut self.canvas, requests)
+                    }
+                    LeftTab::Outline => {
+                        let sweeps: Vec<outline::SweepRow> = self
+                            .sweep
+                            .as_ref()
+                            .map(|s| s.jobs().iter().map(outline::SweepRow::of).collect())
+                            .unwrap_or_default();
+                        *outline_actions =
+                            outline::show(ui, &mut self.store, &mut self.outline, issues, &sweeps);
+                    }
+                }
+            });
+    }
+
+    /// Per-frame bookkeeping before anything is drawn: startup, the solver,
+    /// file-dialog answers, live validation and the shortcuts.
+    fn frame_start(&mut self, ctx: &egui::Context) {
         if !self.library_loaded {
             self.refresh_library();
         }
@@ -1242,35 +1435,24 @@ impl eframe::App for StudioApp {
         // worker's wasm download competes with it.
         if !self.solver_prewarmed && self.frames >= 2 {
             self.solver_prewarmed = true;
-            if let Some(run) = self.run.as_ref() {
+            if let Some(run) = self.run.as_mut() {
                 run.prewarm();
             }
         }
         if let Some(run) = self.run.as_mut() {
             run.poll(&mut self.store);
         }
-        if let Some(sweep) = self.sweep.as_mut() {
-            sweep.poll();
+        if let (Some(sweep), Some(run)) = (self.sweep.as_mut(), self.run.as_mut()) {
+            sweep.poll(run.runner_mut());
         }
         if self.run_is_busy() || self.sweep_is_running() {
             // The backend wakes the UI on every event; this is the safety net.
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
-        if let Some(files) = self.platform.take_imported() {
-            self.import_components(files);
-        }
-        // A file picked in the previous frame (or by an async browser picker).
-        if let Some(result) = self.platform.take_opened() {
-            match result {
-                Ok(OpenedFile { name, text }) => {
-                    if is_runs_file_text(&text) {
-                        self.import_runs_file(&name, &text);
-                    } else {
-                        self.request(PendingAction::OpenFile { name, text })
-                    }
-                }
-                Err(e) => self.banner.push(format!("Failed to load file: {e}")),
-            }
+        // The answer of a file dialog opened in an earlier frame.
+        self.dialogs.set_wake(ctx);
+        if let Some((purpose, reply)) = self.dialogs.poll() {
+            self.dialog_answered(purpose, reply);
         }
 
         // Live validation (debounced 300 ms).
@@ -1284,11 +1466,193 @@ impl eframe::App for StudioApp {
             Poll::Idle | Poll::Updated => {}
         }
         self.shortcuts(ctx);
+    }
 
-        let catalog = build_formula_catalog(self.store.config());
-        let config = self.store.config().clone();
+    /// The inspector dock (right) for the current selection.
+    fn inspector_dock(
+        &mut self,
+        ctx: &egui::Context,
+        config: &NetworkConfig,
+        prefs: &crate::state::units::UnitPreferences,
+        catalog: &FormulaCatalog,
+    ) {
+        egui::SidePanel::right("inspector")
+            .frame(theme::dock_frame())
+            // A small window opens it narrower, so the canvas column
+            // keeps room for its tabs and header.
+            .default_width(
+                self.inspector_width
+                    .min(ctx.content_rect().width() * INSPECTOR_SHARE_SMALL)
+                    .max(INSPECTOR_MIN),
+            )
+            .width_range(INSPECTOR_MIN..=INSPECTOR_MAX)
+            .resizable(true)
+            .show(ctx, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                self.inspector_width = ui.available_width();
+                let fc = FieldCtx {
+                    config,
+                    prefs,
+                    catalog,
+                };
+                let inventory = self
+                    .store
+                    .results()
+                    .result
+                    .as_ref()
+                    .map(|r| self.inspector_inventory.get(&self.store.config_arc(), r));
+                inspector::show(ui, &mut self.store, &fc, inventory.as_deref());
+            });
+    }
+
+    /// Act on what the canvas and the Parts panel asked for this frame.
+    fn canvas_requests(&mut self, ctx: &egui::Context, requests: Vec<CanvasRequest>) {
+        for r in requests {
+            match r {
+                CanvasRequest::Repeat => self.repeat = Some(RepeatDialogState::open(&self.store)),
+                CanvasRequest::Split(id) => self.split = Some(SplitDialogState::open(&id)),
+                CanvasRequest::TextView => self.model_view = Some(ModelView::Text),
+                CanvasRequest::TableView => self.model_view = Some(ModelView::Table),
+                CanvasRequest::NewComponent(connection) => {
+                    self.component_editor = Some(ComponentEditorState::new(connection))
+                }
+                CanvasRequest::RefreshLibrary => self.refresh_library(),
+                CanvasRequest::LibraryWindow => self.library_open = true,
+                CanvasRequest::ShowParts => self.show_parts(),
+                CanvasRequest::Run => self.apply_next_action(ctx, NextAction::Run),
+                CanvasRequest::LoadExample(name) => self.request(PendingAction::LoadExample(name)),
+                CanvasRequest::NewTemplate(id) => self.request(PendingAction::NewTemplate(id)),
+                CanvasRequest::ShowIssues => self.issues_open = true,
+            }
+        }
+    }
+
+    /// The dialogs, windows and palette drawn over the panels.
+    fn modal_layers(&mut self, ctx: &egui::Context, issues: &[String]) {
+        if let Some(c) = self.confirm.clone()
+            && let Some(accepted) = dialogs::confirm(ctx, &c)
+        {
+            self.resolve_confirm(accepted);
+        }
+        if let Some(st) = &mut self.new_model {
+            match dialogs::new_model(ctx, st) {
+                NewModelOutcome::Open => {}
+                NewModelOutcome::Cancel => self.new_model = None,
+                NewModelOutcome::Accept(action) => {
+                    self.new_model = None;
+                    self.request(action);
+                }
+            }
+        }
+        if let Some(st) = &mut self.repeat
+            && !dialogs::repeat(ctx, &mut self.store, st)
+        {
+            self.repeat = None;
+        }
+        if let Some(st) = &mut self.split
+            && !dialogs::split(ctx, &mut self.store, st)
+        {
+            self.split = None;
+        }
+        if let Some(mut st) = self.component_editor.take() {
+            match library::component_editor(ctx, &mut st, self.store.library()) {
+                EditorOutcome::Open => self.component_editor = Some(st),
+                EditorOutcome::Cancel => {}
+                EditorOutcome::Create { stem, key, source } => {
+                    match self.create_component(&stem, &key, &source, st.connection.clone()) {
+                        Ok(()) => {}
+                        Err(e) => {
+                            st.save_error = Some(e);
+                            self.component_editor = Some(st);
+                        }
+                    }
+                }
+            }
+        }
+        if self.library_open {
+            let mut open = true;
+            let notice = self.library_notice.clone();
+            match library::library_window(ctx, &mut open, self.store.library(), notice.as_deref()) {
+                Some(LibraryAction::Refresh) => {
+                    self.library_notice = None;
+                    self.refresh_library();
+                }
+                Some(LibraryAction::Import) => {
+                    self.open_dialog(DialogFor::ImportComponents, FileRequest::ImportComponents)
+                }
+                Some(LibraryAction::New) => {
+                    self.component_editor = Some(ComponentEditorState::new(None))
+                }
+                Some(LibraryAction::ChooseFolder) => {
+                    self.open_dialog(DialogFor::LibraryFolder, FileRequest::LibraryFolder)
+                }
+                Some(LibraryAction::Remove(path)) => {
+                    remove_stored_component(self.store.storage(), &path);
+                    self.refresh_library();
+                }
+                None => {}
+            }
+            self.library_open = open;
+        }
+        if self.issues_open && dialogs::issues(ctx, &mut self.store, issues) {
+            self.issues_open = false;
+        }
+        if self.about_open && dialogs::about(ctx) {
+            self.about_open = false;
+        }
+        let mut table_csv = None;
+        if let Some(view) = self.model_view
+            && !model_views::show(
+                ctx,
+                &mut self.store,
+                view,
+                &mut self.text_view,
+                &mut self.table_state,
+                &mut table_csv,
+            )
+        {
+            self.model_view = None;
+        }
+        if let Some((name, text)) = table_csv {
+            self.save_text(AfterSave::Nothing, name, text, "CSV", "csv");
+        }
+        let busy = self.run_is_busy() || self.sweep_is_running();
+        match palette::show(ctx, &mut self.store, &mut self.palette, busy) {
+            PaletteOutcome::None => {}
+            PaletteOutcome::Run => self.start_run(ctx),
+            PaletteOutcome::CancelRun => self.cancel_run(),
+            PaletteOutcome::SearchParts => {
+                self.outline_open = true;
+                self.left_tab = Some(LeftTab::Parts);
+                self.canvas.parts.focus_search = true;
+            }
+            PaletteOutcome::FitView => self.canvas.refit = true,
+            PaletteOutcome::OpenSpecimen => self.specimen = Some(Default::default()),
+        }
+        if let Some(sp) = self.specimen.as_mut()
+            && !super::specimen::window(ctx, sp)
+        {
+            self.specimen = None;
+        }
+    }
+}
+
+impl eframe::App for StudioApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.frames += 1;
+        if self.frames == 1 {
+            // egui installs fonts at the start of the next pass, and the
+            // headings name the semibold family: draw from the next frame.
+            theme::apply(ctx);
+            ctx.request_repaint();
+            return;
+        }
+        self.frame_start(ctx);
+
+        let catalog = self.formula_catalog();
+        let config = self.store.config_arc();
         let prefs = self.store.prefs.units.clone();
-        let issues: Vec<String> = self.validation.issues().to_vec();
+        let issues = self.validation.shared_issues();
 
         egui::TopBottomPanel::top("toolbar")
             .frame(theme::bar_frame(color::LAYER_01))
@@ -1340,82 +1704,11 @@ impl eframe::App for StudioApp {
             }
         });
         if self.outline_open {
-            // A fifth of the window on small screens, never more than 250 px
-            // by default (the user's own resize is remembered by egui).
-            let outline_width =
-                (ctx.content_rect().width() * 0.2).clamp(LEFT_DOCK_MIN, LEFT_DOCK_DEFAULT_MAX);
-            egui::SidePanel::left("outline")
-                .frame(theme::dock_frame())
-                .default_width(outline_width)
-                .width_range(LEFT_DOCK_MIN..=LEFT_DOCK_MAX)
-                .show(ctx, |ui| {
-                    // Long names truncate instead of widening the dock.
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    // The tool-window header: the Parts / Outline switch and
-                    // the hide action.
-                    c::row(ui, size::CONTROL_SM, |ui| {
-                        let mut t = left_tab;
-                        if c::segmented(
-                            ui,
-                            &mut t,
-                            &[(LeftTab::Parts, "Parts"), (LeftTab::Outline, "Outline")],
-                        )
-                        .is_some()
-                        {
-                            self.left_tab = Some(t);
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icon_button(ui, Icon::Sidebar, "Hide panel (Ctrl/Cmd+\\)").clicked()
-                            {
-                                self.outline_open = false;
-                            }
-                        });
-                    });
-                    ui.add_space(space::S02);
-                    match left_tab {
-                        LeftTab::Parts => {
-                            super::parts::show(ui, &mut self.store, &mut self.canvas, &mut requests)
-                        }
-                        LeftTab::Outline => {
-                            let sweeps: Vec<outline::SweepRow> = self
-                                .sweep
-                                .as_ref()
-                                .map(|s| s.jobs().iter().map(outline::SweepRow::of).collect())
-                                .unwrap_or_default();
-                            outline_actions = outline::show(
-                                ui,
-                                &mut self.store,
-                                &mut self.outline,
-                                &issues,
-                                &sweeps,
-                            );
-                        }
-                    }
-                });
+            self.left_dock(ctx, left_tab, &issues, &mut requests, &mut outline_actions);
         }
         let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
         if show_inspector {
-            egui::SidePanel::right("inspector")
-                .frame(theme::dock_frame())
-                // A small window opens it narrower, so the canvas column
-                // keeps room for its tabs and header.
-                .default_width(
-                    self.inspector_width
-                        .min(ctx.content_rect().width() * INSPECTOR_SHARE_SMALL)
-                        .max(INSPECTOR_MIN),
-                )
-                .width_range(INSPECTOR_MIN..=INSPECTOR_MAX)
-                .resizable(true)
-                .show(ctx, |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    self.inspector_width = ui.available_width();
-                    let fc = FieldCtx {
-                        config: &config,
-                        prefs: &prefs,
-                        catalog: &catalog,
-                    };
-                    inspector::show(ui, &mut self.store, &fc);
-                });
+            self.inspector_dock(ctx, &config, &prefs, &catalog);
         }
 
         let mut results_actions: Vec<ResultsAction> = Vec::new();
@@ -1445,12 +1738,13 @@ impl eframe::App for StudioApp {
                     }
                     AppTab::Config => setup::show(ui, &mut self.store),
                     AppTab::Sweep => {
-                        if let Some(sw) = self.sweep.as_mut() {
+                        if let (Some(sw), Some(run)) = (self.sweep.as_mut(), self.run.as_mut()) {
                             let manual_busy = self.store.results().run_status == RunStatus::Running;
                             results_actions = sweep::show(
                                 ui,
                                 &mut self.store,
                                 sw,
+                                run.runner_mut(),
                                 &mut self.sweep_ui,
                                 manual_busy,
                             );
@@ -1464,129 +1758,10 @@ impl eframe::App for StudioApp {
         for a in outline_actions.into_iter().chain(results_actions) {
             self.results_action(a);
         }
-        for r in requests {
-            match r {
-                CanvasRequest::Repeat => self.repeat = Some(RepeatDialogState::open(&self.store)),
-                CanvasRequest::Split(id) => self.split = Some(SplitDialogState::open(&id)),
-                CanvasRequest::TextView => self.model_view = Some(ModelView::Text),
-                CanvasRequest::TableView => self.model_view = Some(ModelView::Table),
-                CanvasRequest::NewComponent(connection) => {
-                    self.component_editor = Some(ComponentEditorState::new(connection))
-                }
-                CanvasRequest::RefreshLibrary => self.refresh_library(),
-                CanvasRequest::LibraryWindow => self.library_open = true,
-                CanvasRequest::ShowParts => self.show_parts(),
-                CanvasRequest::Run => self.apply_next_action(ctx, NextAction::Run),
-                CanvasRequest::LoadExample(name) => self.request(PendingAction::LoadExample(name)),
-                CanvasRequest::NewTemplate(id) => self.request(PendingAction::NewTemplate(id)),
-                CanvasRequest::ShowIssues => self.issues_open = true,
-            }
-        }
+        self.canvas_requests(ctx, requests);
 
-        // Modal layers.
-        if let Some(c) = self.confirm.clone()
-            && let Some(accepted) = dialogs::confirm(ctx, &c)
-        {
-            self.resolve_confirm(accepted);
-        }
-        if let Some(st) = &mut self.new_model {
-            match dialogs::new_model(ctx, st) {
-                NewModelOutcome::Open => {}
-                NewModelOutcome::Cancel => self.new_model = None,
-                NewModelOutcome::Accept(action) => {
-                    self.new_model = None;
-                    self.request(action);
-                }
-            }
-        }
-        if let Some(st) = &mut self.repeat
-            && !dialogs::repeat(ctx, &mut self.store, st)
-        {
-            self.repeat = None;
-        }
-        if let Some(st) = &mut self.split
-            && !dialogs::split(ctx, &mut self.store, st)
-        {
-            self.split = None;
-        }
-        if let Some(mut st) = self.component_editor.take() {
-            match library::component_editor(ctx, &mut st, self.store.library()) {
-                EditorOutcome::Open => self.component_editor = Some(st),
-                EditorOutcome::Cancel => {}
-                EditorOutcome::Create { stem, key, source } => {
-                    match self.create_component(&stem, &key, &source, st.connection.clone()) {
-                        Ok(()) => {}
-                        Err(e) => {
-                            st.save_error = Some(e);
-                            self.component_editor = Some(st);
-                        }
-                    }
-                }
-            }
-        }
-        if self.library_open {
-            let mut open = true;
-            let notice = self.library_notice.clone();
-            match library::library_window(ctx, &mut open, self.store.library(), notice.as_deref()) {
-                Some(LibraryAction::Refresh) => {
-                    self.library_notice = None;
-                    self.refresh_library();
-                }
-                Some(LibraryAction::Import) => self.platform.request_import_components(ctx),
-                Some(LibraryAction::New) => {
-                    self.component_editor = Some(ComponentEditorState::new(None))
-                }
-                Some(LibraryAction::ChooseFolder) => {
-                    if self.platform.choose_library_dir().is_some() {
-                        self.library_notice = None;
-                        self.refresh_library();
-                    }
-                }
-                Some(LibraryAction::Remove(path)) => {
-                    remove_stored_component(self.store.storage(), &path);
-                    self.refresh_library();
-                }
-                None => {}
-            }
-            self.library_open = open;
-        }
-        if self.issues_open && dialogs::issues(ctx, &mut self.store, &issues) {
-            self.issues_open = false;
-        }
-        if self.about_open && dialogs::about(ctx) {
-            self.about_open = false;
-        }
-        if let Some(view) = self.model_view
-            && !model_views::show(
-                ctx,
-                &mut self.store,
-                view,
-                &mut self.text_view,
-                &mut self.table_state,
-                self.platform.as_ref(),
-            )
-        {
-            self.model_view = None;
-        }
-        let busy = self.run_is_busy() || self.sweep_is_running();
-        match palette::show(ctx, &mut self.store, &mut self.palette, busy) {
-            PaletteOutcome::None => {}
-            PaletteOutcome::Run => self.start_run(ctx),
-            PaletteOutcome::CancelRun => self.cancel_run(),
-            PaletteOutcome::SearchParts => {
-                self.outline_open = true;
-                self.left_tab = Some(LeftTab::Parts);
-                self.canvas.parts.focus_search = true;
-            }
-            PaletteOutcome::FitView => self.canvas.refit = true,
-            PaletteOutcome::OpenSpecimen => self.specimen = Some(Default::default()),
-        }
-        if let Some(sp) = self.specimen.as_mut()
-            && !super::specimen::window(ctx, sp)
-        {
-            self.specimen = None;
-        }
+        self.modal_layers(ctx, &issues);
         // Last: the edge light of every surface painted this frame.
-        super::surface::light_edges(ctx);
+        self.edge_light.light_edges(ctx);
     }
 }

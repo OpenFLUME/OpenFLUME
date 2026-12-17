@@ -520,7 +520,7 @@ fn reaction(ui: &mut Ui, store: &mut Store, sp: &SpeciesConfig, ri: usize, r: &A
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store) {
-    let cfg = store.config().clone();
+    let cfg = store.config_arc();
     let Some(sp) = transport(ui, store, &cfg) else {
         return;
     };

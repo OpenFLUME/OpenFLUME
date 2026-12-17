@@ -1,12 +1,12 @@
 //! Web platform: `localStorage`, Blob downloads and a hidden file input.
 
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use super::{OpenedFile, PickedFiles, Platform, SaveOutcome, StartupArgs};
+use super::{DialogReply, FileReply, FileRequest, OpenedFile, Platform, StartupArgs};
 use crate::state::persistence::{Storage, StorageError};
 
 fn window() -> Option<web_sys::Window> {
@@ -45,15 +45,146 @@ impl Storage for LocalStorageBackend {
 }
 
 #[derive(Default)]
-pub struct WebPlatform {
-    opened: Rc<RefCell<Option<Result<OpenedFile, String>>>>,
-    imported: Rc<RefCell<Option<PickedFiles>>>,
-}
+pub struct WebPlatform;
 
 impl WebPlatform {
     pub fn new() -> Self {
-        WebPlatform::default()
+        WebPlatform
     }
+}
+
+/// What one open file picker answers with (finish: what to make of the
+/// files read).
+type Finish = Box<dyn FnOnce(Vec<Result<OpenedFile, String>>) -> FileReply>;
+
+/// One open file picker: its watch (`super::picker`), the reply it owes
+/// and the window listeners to remove once it has answered.  `Cell`s only:
+/// no borrow is ever held.
+struct Picker {
+    win: web_sys::Window,
+    input: web_sys::HtmlInputElement,
+    watch: Cell<super::picker::PickerWatch>,
+    reply: Cell<Option<DialogReply>>,
+    finish: Cell<Option<Finish>>,
+    listeners: Cell<Option<(js_sys::Function, js_sys::Function)>>,
+}
+
+impl Picker {
+    fn on(self: &Rc<Self>, event: super::picker::PickerEvent) {
+        use super::picker::{FOCUS_GRACE_MS, PickerAction, PickerEvent};
+        let mut w = self.watch.get();
+        let action = w.on(event);
+        self.watch.set(w);
+        if w.is_settled()
+            && let Some((blur, focus)) = self.listeners.take()
+        {
+            let _ = self.win.remove_event_listener_with_callback("blur", &blur);
+            let _ = self
+                .win
+                .remove_event_listener_with_callback("focus", &focus);
+        }
+        match action {
+            PickerAction::Nothing => {}
+            PickerAction::Cancel => {
+                if let Some(reply) = self.reply.take() {
+                    reply.send(FileReply::Cancelled);
+                }
+            }
+            PickerAction::ArmTimer { .. } => {
+                let me = self.clone();
+                let fire = Closure::once_into_js(move || {
+                    me.on(PickerEvent::Timer {
+                        at_ms: js_sys::Date::now(),
+                    })
+                });
+                let _ = self
+                    .win
+                    .set_timeout_with_callback_and_timeout_and_arguments_0(
+                        fire.unchecked_ref(),
+                        FOCUS_GRACE_MS as i32,
+                    );
+            }
+            PickerAction::ReadFiles => {
+                let (Some(reply), Some(finish)) = (self.reply.take(), self.finish.take()) else {
+                    return;
+                };
+                let files: Vec<web_sys::File> = self
+                    .input
+                    .files()
+                    .map(|list| (0..list.length()).filter_map(|i| list.get(i)).collect())
+                    .unwrap_or_default();
+                wasm_bindgen_futures::spawn_local(async move {
+                    let mut out = Vec::new();
+                    for file in files {
+                        let name = file.name();
+                        out.push(
+                            match wasm_bindgen_futures::JsFuture::from(file.text()).await {
+                                Ok(text) => Ok(OpenedFile {
+                                    name,
+                                    text: text.as_string().unwrap_or_default(),
+                                }),
+                                Err(_) => Err(format!("cannot read {name}")),
+                            },
+                        );
+                    }
+                    reply.send(finish(out));
+                });
+            }
+        }
+    }
+}
+
+/// Open the browser's file picker (a hidden `<input type=file>`) and answer
+/// `reply` once: with what `finish` makes of the files read, or with Cancel
+/// on the input's `cancel` event or, for a browser without it, when the
+/// page regains focus and no `change` follows (`super::picker`).  The
+/// browser runs the handlers from its event loop, after this call returns.
+fn pick_files(
+    accept: &str,
+    multiple: bool,
+    reply: DialogReply,
+    finish: impl FnOnce(Vec<Result<OpenedFile, String>>) -> FileReply + 'static,
+) {
+    use super::picker::{PickerEvent, PickerWatch};
+    let (Some(win), Some(input)) = (
+        window(),
+        window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.create_element("input").ok())
+            .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok()),
+    ) else {
+        reply.send(FileReply::Cancelled);
+        return;
+    };
+    input.set_type("file");
+    input.set_accept(accept);
+    input.set_multiple(multiple);
+    let picker = Rc::new(Picker {
+        win: win.clone(),
+        input: input.clone(),
+        watch: Cell::new(PickerWatch::default()),
+        reply: Cell::new(Some(reply)),
+        finish: Cell::new(Some(Box::new(finish))),
+        listeners: Cell::new(None),
+    });
+    let listener = |event: fn() -> PickerEvent| {
+        let picker = picker.clone();
+        Closure::<dyn FnMut()>::new(move || picker.on(event())).into_js_value()
+    };
+    let on_change = listener(|| PickerEvent::Change);
+    let on_cancel = listener(|| PickerEvent::Cancel);
+    let on_blur = listener(|| PickerEvent::Blur);
+    let on_focus = listener(|| PickerEvent::Focus {
+        at_ms: js_sys::Date::now(),
+    });
+    let _ = input.add_event_listener_with_callback("change", on_change.unchecked_ref());
+    let _ = input.add_event_listener_with_callback("cancel", on_cancel.unchecked_ref());
+    let _ = win.add_event_listener_with_callback("blur", on_blur.unchecked_ref());
+    let _ = win.add_event_listener_with_callback("focus", on_focus.unchecked_ref());
+    picker
+        .listeners
+        .set(Some((on_blur.unchecked_into(), on_focus.unchecked_into())));
+    input.click();
 }
 
 fn download(file_name: &str, contents: &str) -> Result<(), String> {
@@ -92,105 +223,25 @@ impl Platform for WebPlatform {
         Box::new(LocalStorageBackend)
     }
 
-    fn save_text(
-        &self,
-        suggested_name: &str,
-        contents: &str,
-        _filter: &str,
-        _ext: &str,
-    ) -> SaveOutcome {
-        match download(suggested_name, contents) {
-            Ok(()) => SaveOutcome::Saved("downloads".into()),
-            Err(e) => SaveOutcome::Failed(e),
-        }
-    }
-
-    fn request_open_model(&self, ctx: &egui::Context) {
-        let Some(document) = window().and_then(|w| w.document()) else {
-            return;
-        };
-        let Ok(element) = document.create_element("input") else {
-            return;
-        };
-        let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() else {
-            return;
-        };
-        input.set_type("file");
-        input.set_accept(".fn,.json");
-        let slot = self.opened.clone();
-        let ctx = ctx.clone();
-        let input_for_cb = input.clone();
-        let on_change = Closure::once_into_js(move || {
-            let Some(file) = input_for_cb.files().and_then(|f| f.get(0)) else {
-                return;
-            };
-            let name = file.name();
-            wasm_bindgen_futures::spawn_local(async move {
-                let result = match wasm_bindgen_futures::JsFuture::from(file.text()).await {
-                    Ok(text) => Ok(OpenedFile {
-                        name,
-                        text: text.as_string().unwrap_or_default(),
-                    }),
-                    Err(_) => Err("cannot read the selected file".to_string()),
-                };
-                *slot.borrow_mut() = Some(result);
-                ctx.request_repaint();
-            });
-        });
-        input.set_onchange(Some(on_change.unchecked_ref()));
-        input.click();
-    }
-
-    fn take_opened(&self) -> Option<Result<OpenedFile, String>> {
-        self.opened.borrow_mut().take()
-    }
-
-    fn request_import_components(&self, ctx: &egui::Context) {
-        let Some(document) = window().and_then(|w| w.document()) else {
-            return;
-        };
-        let Ok(element) = document.create_element("input") else {
-            return;
-        };
-        let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() else {
-            return;
-        };
-        input.set_type("file");
-        input.set_accept(".rhai");
-        input.set_multiple(true);
-        let slot = self.imported.clone();
-        let ctx = ctx.clone();
-        let input_for_cb = input.clone();
-        let on_change = Closure::once_into_js(move || {
-            let Some(list) = input_for_cb.files() else {
-                return;
-            };
-            let files: Vec<web_sys::File> =
-                (0..list.length()).filter_map(|i| list.get(i)).collect();
-            wasm_bindgen_futures::spawn_local(async move {
-                let mut out = Vec::new();
-                for file in files {
-                    let name = file.name();
-                    out.push(
-                        match wasm_bindgen_futures::JsFuture::from(file.text()).await {
-                            Ok(text) => Ok(OpenedFile {
-                                name,
-                                text: text.as_string().unwrap_or_default(),
-                            }),
-                            Err(_) => Err(format!("cannot read {name}")),
-                        },
-                    );
+    fn open_dialog(&self, request: FileRequest, reply: DialogReply) {
+        match request {
+            FileRequest::OpenModel => pick_files(".fn,.json", false, reply, |files| {
+                match files.into_iter().next() {
+                    Some(file) => FileReply::Opened(file),
+                    None => FileReply::Cancelled,
                 }
-                *slot.borrow_mut() = Some(out);
-                ctx.request_repaint();
-            });
-        });
-        input.set_onchange(Some(on_change.unchecked_ref()));
-        input.click();
-    }
-
-    fn take_imported(&self) -> Option<PickedFiles> {
-        self.imported.borrow_mut().take()
+            }),
+            FileRequest::ImportComponents => pick_files(".rhai", true, reply, FileReply::Imported),
+            // A download needs no dialog: it is answered at once.
+            FileRequest::Save {
+                suggested_name,
+                contents,
+                ..
+            } => reply.send(FileReply::Saved(
+                download(&suggested_name, &contents).map(|()| "downloads".to_string()),
+            )),
+            FileRequest::LibraryFolder => reply.send(FileReply::Cancelled),
+        }
     }
 
     fn startup_args(&self) -> StartupArgs {

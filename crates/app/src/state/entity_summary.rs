@@ -247,6 +247,46 @@ fn labelled(label: &Option<String>, id: &str, rows: &mut Vec<SummaryRow>) {
     }
 }
 
+/// The glyph of one element's card, or `None` for an unknown id: what
+/// [`summarize_entity`] puts in `glyph`, without building the card (the
+/// outline draws one per row every frame).
+pub fn entity_glyph(config: &NetworkConfig, kind: EntityKind, id: &str) -> Option<GlyphSpec> {
+    Some(match kind {
+        EntityKind::Node => {
+            let node = config.nodes.iter().find(|n| n.id == id)?;
+            GlyphSpec::Node {
+                boundary: node.node_type == openflume_core::schema::NodeKind::Boundary,
+            }
+        }
+        EntityKind::Branch => {
+            let branch = config.branches.iter().find(|b| b.id == id)?;
+            GlyphSpec::Branch {
+                component: branch.component.type_name().into(),
+            }
+        }
+        EntityKind::SolidNode => {
+            let node = config.solid_nodes.iter().flatten().find(|n| n.id == id)?;
+            GlyphSpec::SolidNode {
+                ambient: node.solid_type == openflume_core::schema::SolidKind::Ambient,
+            }
+        }
+        EntityKind::Conductor => {
+            let c = config.conductors.iter().flatten().find(|c| c.id == id)?;
+            GlyphSpec::Conductor {
+                kind: c.spec.kind().into(),
+            }
+        }
+        EntityKind::Group => {
+            config.groups.iter().flatten().find(|g| g.id == id)?;
+            GlyphSpec::Group
+        }
+        EntityKind::Note => {
+            config.notes.iter().flatten().find(|n| n.id == id)?;
+            GlyphSpec::Note
+        }
+    })
+}
+
 /// The card for one element, or `None` for an unknown id.
 pub fn summarize_entity(
     config: &NetworkConfig,

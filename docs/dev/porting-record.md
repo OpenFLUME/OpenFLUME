@@ -889,3 +889,26 @@ Throughput: `cargo run --release -p openflume-heos --example bench_flash`.
 | `openflume-cli`            | `python/bridge`, `scripts/serve.ts`, tools | done — `solve`, `validate`, `convert`, `examples`, `fluids`, `sweep`, `serve` (docs/cli.md); library layer shared with `openflume-python`. TODO: an `openflume report` subcommand over the `openflume-validation` report generators once their library API lands |
 | `openflume-python`         | `python/`                                | done — PyO3 extension `openflume._openflume` (maturin, abi3), Python API kept, native sweeps; `bridge/`, `_bridge.py`, `hatch_build.py` and the Node dependency removed (docs/python.md). No sdist (see below) |
 | `openflume-app`            | `src/ui`, `src/App.tsx`                  | done: phases A–D (state, platform, model editor, Setup, text/table views, native + web builds; component library + trust + authoring, 3D view, formula parity, provenance hash; running solves on a thread / web worker, results, charts, run history, solver diary, colour-by-result, time scrubber, inspect, `.runs.json`; parameter sweeps over the shared solver with promote and CSV / JSON export; the reacting-junction editor). Intentional non-ports (PNG chart export, the unused channel-context graph) are listed in `crates/app/README.md` |
+
+### Deliberate deviations of `openflume-app`
+
+The editor's user-facing differences are listed in `crates/app/README.md`
+("Other deliberate differences from the TypeScript app"). Two are fixes of
+bugs the TypeScript app had, found when the editor's ids were typed
+(2026-12-16):
+
+- **Paste rewrites formula references per namespace.** The TypeScript paste
+  (and the first Rust port) merged the node, branch and conductor id maps
+  into one map for `rewriteExpressionIds`, which matches ids whatever the
+  accessor. Node and branch ids are separate namespaces, so when a pasted
+  node and a pasted branch shared an id, `node('x')` was repointed at the
+  branch's copy. The clipboard now looks each reference up in the map of
+  its accessor's namespace (`state::store::clipboard`, test
+  `a_pasted_formula_follows_each_reference_to_the_copy_of_its_own_kind`).
+  Core's `rewrite_expression_ids` is unchanged (its callers pass a disjoint
+  map).
+- **Inspecting a canvas selection lists only its nodes.**
+  `selectionInspect.ts` matched each canvas-selection id against branches
+  and conductors too; the canvas selection holds node ids, so a branch or
+  conductor sharing a selected node's id had its values listed as well
+  (test `an_inferred_canvas_node_does_not_pull_in_a_same_id_branch`).

@@ -273,7 +273,7 @@ pub fn show(
         config: &r.config,
         result: &r.result,
     });
-    let mut view = build_plot_view(&PlotViewInputs {
+    let mut view = build_plot_view(PlotViewInputs {
         config: inp.config,
         result: inp.result,
         plot: &drawn_plot,
@@ -283,7 +283,7 @@ pub fn show(
         baseline,
         comparable: &compar,
         primary_run_name: inp.primary_run_name,
-        slots: Some(&store.view.series_slots),
+        slots: Some(&mut store.view.series_slots),
         references: &vc.references,
     });
     decorate_view_series(

@@ -1014,7 +1014,7 @@ fn updating_from_local_re_embeds_and_keeps_existing_parameter_values() {
     let id = s
         .connect_branch_with_tool("A", "B", "userComponent:needle")
         .unwrap();
-    s.update_branch(&id, |b| {
+    s.update_branch(id.as_str(), |b| {
         if let BranchComponent::UserComponent { params, .. } = &mut b.component {
             params.as_mut().unwrap().insert("K".into(), 9.0);
         }

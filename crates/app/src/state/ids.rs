@@ -5,6 +5,8 @@ use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::hash::Hash;
 
+use openflume_core::schema::{BranchId, ConductorId};
+
 /// First free `<prefix><n>` (n from 1), of the same id type as `existing`
 /// (a `NodeId` among node ids, a `String` for notes and groups).
 pub fn create_id<T>(prefix: &str, existing: &HashSet<T>) -> T
@@ -141,4 +143,47 @@ fn base36(mut n: u64) -> String {
         n /= 36;
     }
     digits.iter().rev().collect()
+}
+
+/// One connection on the canvas: a fluid branch or a thermal conductor.
+/// Branch and conductor ids are separate namespaces (a branch and a
+/// conductor may share an id), so a key for either carries its kind.
+/// Ordered by id text first, then branches before conductors.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum EdgeId {
+    Branch(BranchId),
+    Conductor(ConductorId),
+}
+
+impl EdgeId {
+    pub fn as_str(&self) -> &str {
+        match self {
+            EdgeId::Branch(id) => id.as_str(),
+            EdgeId::Conductor(id) => id.as_str(),
+        }
+    }
+
+    pub fn is_conductor(&self) -> bool {
+        matches!(self, EdgeId::Conductor(_))
+    }
+}
+
+impl Ord for EdgeId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.as_str()
+            .cmp(other.as_str())
+            .then_with(|| self.is_conductor().cmp(&other.is_conductor()))
+    }
+}
+
+impl PartialOrd for EdgeId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl std::fmt::Display for EdgeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }

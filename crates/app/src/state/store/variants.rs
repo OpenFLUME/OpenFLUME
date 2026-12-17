@@ -28,14 +28,16 @@ impl Store {
     /// Install a new file body (already derived by the caller) as one undo step.
     fn commit_file(&mut self, next: NetworkConfig, active: Option<String>) {
         self.push_history();
-        self.base = next;
+        self.base = std::sync::Arc::new(next);
         self.active_variant = active;
-        self.config = resolve_active(&self.base, self.active_variant.as_deref())
-            .or_else(|_| {
-                self.active_variant = None;
-                resolve_active(&self.base, None)
-            })
-            .expect("Base always resolves");
+        self.config = std::sync::Arc::new(
+            resolve_active(&self.base, self.active_variant.as_deref())
+                .or_else(|_| {
+                    self.active_variant = None;
+                    resolve_active(&self.base, None)
+                })
+                .expect("Base always resolves"),
+        );
         self.dirty = true;
         self.revision += 1;
         self.sync_text();
@@ -58,7 +60,7 @@ impl Store {
             return;
         };
         self.active_variant = id.map(str::to_string);
-        self.config = config;
+        self.config = std::sync::Arc::new(config);
         // The displayed result belongs to whichever variant produced it.
         self.clear_displayed_result();
         if !self.selection.exists_in(&self.config) {
@@ -83,7 +85,7 @@ impl Store {
         let patch = apply_variant(&self.base, None)
             .ok()
             .and_then(|base_only| diff_variant(&base_only, config));
-        let mut next = self.base.clone();
+        let mut next = NetworkConfig::clone(&self.base);
         next.variants
             .get_or_insert_with(Vec::new)
             .push(VariantSpec {
@@ -105,7 +107,7 @@ impl Store {
         if trimmed.is_empty() || trimmed == existing.name {
             return false;
         }
-        let mut next = self.base.clone();
+        let mut next = NetworkConfig::clone(&self.base);
         for v in next.variants.iter_mut().flatten() {
             if v.id == id {
                 v.name = trimmed.to_string();
@@ -121,7 +123,7 @@ impl Store {
     pub fn duplicate_variant(&mut self, id: Option<&str>) -> String {
         let source = id.and_then(|id| self.variant(id)).cloned();
         let new_id = self.next_variant_id();
-        let mut next = self.base.clone();
+        let mut next = NetworkConfig::clone(&self.base);
         next.variants
             .get_or_insert_with(Vec::new)
             .push(VariantSpec {
@@ -142,7 +144,7 @@ impl Store {
         if self.variant(id).is_none() {
             return false;
         }
-        let mut next = self.base.clone();
+        let mut next = NetworkConfig::clone(&self.base);
         if let Some(list) = next.variants.as_mut() {
             list.retain(|v| v.id != id);
             if list.is_empty() {

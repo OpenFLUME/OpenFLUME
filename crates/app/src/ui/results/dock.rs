@@ -74,14 +74,14 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
         egui::TopBottomPanel::bottom(Id::new("results-dock-strip"))
             .resizable(false)
             .frame(theme::bar_frame(theme::BG_1))
-            .show_inside(ui, |ui| strip(ui, store, too_short));
+            .show_inside(ui, |ui| strip(ui, store, &mut st.inventory, too_short));
         return out;
     }
     let max_h = (total_h - CANVAS_MIN_HEIGHT - CANVAS_HEADER).max(160.0);
     // A chart needs more height than the steady tables: the two forms are
     // separate panels, so each opens at its own height and keeps its own
     // resize.
-    let chart = super::displayed(store)
+    let chart = super::displayed(store, &mut st.inventory)
         .is_some_and(|d| !matches!(*d.shown, SolveOutput::Steady(_)) || store.results().dock_plot);
     egui::TopBottomPanel::bottom(Id::new(("results-dock", chart)))
         .resizable(true)
@@ -97,7 +97,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             let hovered = ui.rect_contains_pointer(ui.max_rect());
             super::time_control::keys(ui, store, &mut st.playback, hovered);
-            let shown = super::displayed(store);
+            let shown = super::displayed(store, &mut st.inventory);
             c::row(ui, size::CONTROL_SM, |ui| {
                 header(ui, store, st, shown.as_ref());
             });
@@ -143,14 +143,19 @@ fn outcome(ui: &mut Ui, store: &Store, shown: Option<&Displayed>) {
 
 /// The collapsed (or squeezed) dock: one line with the outcome and the way
 /// back.
-fn strip(ui: &mut Ui, store: &mut Store, too_short: bool) {
+fn strip(
+    ui: &mut Ui,
+    store: &mut Store,
+    inventory: &mut crate::state::channels::InventoryMemo,
+    too_short: bool,
+) {
     c::row(ui, size::CONTROL_SM, |ui| {
         ui.label(theme::text(
             &font::HEADING_01,
             "Results",
             color::TEXT_PRIMARY,
         ));
-        let shown = super::displayed(store);
+        let shown = super::displayed(store, inventory);
         outcome(ui, store, shown.as_ref());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(

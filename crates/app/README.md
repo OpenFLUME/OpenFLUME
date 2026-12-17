@@ -93,6 +93,18 @@ taken at save time.
 | Save / Load | `rfd` dialogs | download / file upload |
 | Startup link | `--example <slug>` | `#example=<slug>` |
 
+Every file dialog is asynchronous (`Platform::open_dialog` answers through a
+`DialogReply`; the shell's `FileDialogs` keeps the one open dialog and polls
+its answer each frame), so the window keeps drawing while one is open and
+the result lands on the next frame. Natively the `rfd` async dialog is
+started on the UI thread (a sheet of the window on macOS) and awaited, with
+the file I/O, on a helper thread (`pollster`); the web build's file input
+answers Cancel on its `cancel` event or, where a browser lacks it, when the
+page regains focus and no `change` follows within 400 ms
+(`platform::picker`). A failed write is reported in the banner as "Failed
+to save <file>: <reason>", for every save and export. One dialog at a time: a request made
+while one is open is dropped.
+
 Storage keys keep the web build's names (`fluids-network-config-v1`, …) so the
 two builds agree. Native-only dependencies (`rfd`, `dirs`, `env_logger`) sit
 behind `cfg(not(target_arch = "wasm32"))`; web-only ones behind `wasm32`.
@@ -260,9 +272,10 @@ replaced; Cancel finalises a partial CANCELLED diary and never files a record.
 Progress is throttled to 10 Hz inside `execute_solve`, and a transient report
 carries the trajectory so far for the live charts. The queue is generic (a
 config and a mode): sweeps submit their variant solves through the same
-`SolverRunner`, which the `RunController` and the `SweepStore` share
-(`Rc<RefCell<SolverRunner>>`): there is one solver, one job at a time, and the
-two lock each other out (see "Parameter sweeps").
+`SolverRunner`: the `RunController` owns it and lends it to the `SweepStore`
+for each call (`run.runner_mut()`), so there is one solver and one job at a
+time; the shell refuses manual Run while a sweep runs, and a sweep refuses to
+start while the solver is busy (see "Parameter sweeps").
 
 ## Results
 
@@ -375,8 +388,8 @@ tab only paints.
   frozen base before any variant is solved; a refusal fails the job and spends no
   solver.
 * **Mutual exclusion, both ways.**  `start_job` refuses while a manual run is
-  active (`RunStatus::Running` or a busy runner) or another sweep is active; a
-  lock cell the sweep raises makes `RunController::start` return `Refused`, so
+  active (`RunStatus::Running` or a busy runner) or another sweep is active;
+  while `SweepStore::is_running` the shell does not start a manual run, so
   the toolbar Run is disabled ("A parameter sweep is running — manual Run is
   paused") and the palette offers Cancel, which cancels the sweep.
 * **Cancellation is synchronous and generation-guarded.**  `cancel_job`

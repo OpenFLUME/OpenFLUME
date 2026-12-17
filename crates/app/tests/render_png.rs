@@ -198,7 +198,8 @@ fn render_sweep_screens() {
     h.get_by_label("Run Sweep").click();
     shot(&mut h, &dir, "sweep-done");
     {
-        let (store, _, ui) = h.state_mut().sweep_parts_for_tests().unwrap();
+        let openflume_app::ui::app::SweepParts { store, ui, .. } =
+            h.state_mut().sweep_parts_for_tests().unwrap();
         let label = openflume_app::state::sweep::list_sweep_targets(store.config())
             .into_iter()
             .find(|d| !d.is_numeric())

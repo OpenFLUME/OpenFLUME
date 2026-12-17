@@ -13,7 +13,7 @@ use openflume_core::repeat::{
     CrossingConductors, RepeatMembers, RepeatOptions, repeat_unit, split_pipe_branch,
     validate_repeat_unit,
 };
-use openflume_core::schema::NetworkConfig;
+use openflume_core::schema::{NetworkConfig, NodeId};
 use serde_json::{Value, json};
 
 // ── fixtures ────────────────────────────────────────────────────────────
@@ -193,8 +193,8 @@ fn members(nodes: &[&str], solids: &[&str]) -> RepeatMembers {
         solid_nodes: solids.iter().map(|s| s.to_string()).collect(),
     }
 }
-fn canvas(ids: &[&str]) -> Vec<String> {
-    ids.iter().map(|s| s.to_string()).collect()
+fn canvas(ids: &[&str]) -> Vec<NodeId> {
+    ids.iter().map(|&s| NodeId::from(s)).collect()
 }
 fn multi(items: Vec<MultiItem>) -> Selection {
     Selection::Multi(items)
@@ -213,7 +213,7 @@ struct Row {
     name: &'static str,
     config: NetworkConfig,
     selection: Selection,
-    canvas: Vec<String>,
+    canvas: Vec<NodeId>,
     /// `Some(seam)` ⇒ the UI must report `can_repeat` with that seam.
     ui_ok: Option<&'static str>,
     ui_reason: &'static str,

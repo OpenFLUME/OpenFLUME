@@ -470,6 +470,33 @@ fn lists_every_available_property_of_the_selected_elements() {
     assert!(channels_for_selection(&c, None, &Selection::Node("in".into()), &[]).is_empty());
 }
 
+/// The canvas selection holds node ids: a node and a branch may share an
+/// id (separate namespaces), and selecting the node lists only its values.
+#[test]
+fn an_inferred_canvas_node_does_not_pull_in_a_same_id_branch() {
+    let c = common::decode(json!({
+        "meta": { "name": "Shared", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "in", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+            { "id": "b1", "type": "boundary", "x": 100, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ],
+        "branches": [ { "id": "b1", "from": "in", "to": "b1",
+            "component": { "type": "valve", "area": 1e-4, "cd": 0.6, "position": 0.5 } } ]
+    }));
+    let r = SolveOutput::Steady(Box::new(steady_result(json!({
+        "nodes": { "b1": { "pressure": 1e5, "temperature": 300, "density": 1000 } }
+    }))));
+    let inferred = channels_for_selection(&c, Some(&r), &Selection::None, &["b1".into()]);
+    assert_eq!(inferred.len(), 3, "{inferred:?}");
+    assert!(
+        inferred
+            .iter()
+            .all(|d| d.channel.entity == openflume_app::state::channels::ChannelEntity::Node)
+    );
+}
+
 // ── analysisShell ───────────────────────────────────────────────────────
 
 #[test]

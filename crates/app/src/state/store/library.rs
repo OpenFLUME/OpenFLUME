@@ -91,7 +91,7 @@ impl Store {
         from: &str,
         to: &str,
         tool: &str,
-    ) -> Result<String, String> {
+    ) -> Result<openflume_core::schema::BranchId, String> {
         let resolved = resolve_branch_tool(Some(tool), &self.library.components);
         let local = match resolved {
             ResolvedTool::Local(l) => l.clone(),
@@ -129,7 +129,8 @@ impl Store {
             },
             Some((local.key.clone(), local.library_entry())),
         );
-        self.set_selection(Selection::Branch(id.clone().into()));
+        let id = openflume_core::schema::BranchId::from(id);
+        self.set_selection(Selection::Branch(id.clone()));
         Ok(id)
     }
 }

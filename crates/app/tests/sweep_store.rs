@@ -161,7 +161,7 @@ struct Rig {
     sweep: SweepStore,
     fake: Fake,
     store: Store,
-    runner: Rc<RefCell<SolverRunner>>,
+    runner: SolverRunner,
 }
 
 fn rig(behaviors: Vec<Behavior>) -> Rig {
@@ -173,11 +173,9 @@ fn rig_with(behaviors: Vec<Behavior>, f: impl FnOnce(SweepStore) -> SweepStore) 
         behaviors,
         ..Default::default()
     }));
-    let runner = Rc::new(RefCell::new(SolverRunner::new(Box::new(FakeBackend(
-        fake.clone(),
-    )))));
+    let runner = SolverRunner::new(Box::new(FakeBackend(fake.clone())));
     Rig {
-        sweep: f(SweepStore::new(runner.clone())),
+        sweep: f(SweepStore::new()),
         fake,
         store: make_store(),
         runner,
@@ -199,17 +197,13 @@ impl Rig {
     }
 
     fn start(&mut self, id: &str) -> Result<(), String> {
-        self.sweep.start_job(id, &self.store)
+        self.sweep.start_job(&mut self.runner, id, &self.store)
     }
 
     fn job(&self, id: &str) -> &SolveJob {
         self.sweep
             .get_job(id)
             .unwrap_or_else(|| panic!("no job {id}"))
-    }
-
-    fn sweep_runner(&self) -> Rc<RefCell<SolverRunner>> {
-        self.runner.clone()
     }
 
     fn statuses(&self, id: &str) -> Vec<SolveJobStatus> {
@@ -370,11 +364,11 @@ fn exposes_per_variant_progress_and_status_while_running() {
         residual: 1e-7,
     };
     push(&r.fake, 0, RunEvent::Progress(progress.clone()));
-    assert!(r.sweep.poll());
+    assert!(r.sweep.poll(&mut r.runner));
     assert_eq!(r.sweep.active_progress(), Some(&progress));
 
     push(&r.fake, 0, RunEvent::Done(steady_at(180e3)));
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
     assert_eq!(r.job("j1").status, Completed);
     assert_eq!(r.sweep.active_progress(), None);
     assert_eq!(
@@ -438,7 +432,7 @@ fn completed_variants_get_a_live_progress_diary_tied_to_the_variant_config() {
     // Live progress for variant 0: a residual-decade crossing is observable.
     feed_progress(&r.fake, 0, &[1e-2, 1e-5]);
     push(&r.fake, 0, RunEvent::Done(steady_at(190e3)));
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
 
     let job = r.job("j1");
     assert_eq!(job.status, Completed);
@@ -487,7 +481,7 @@ fn a_failed_variant_gets_a_partial_error_diary_carrying_the_sanitized_message() 
         0,
         RunEvent::Error("solver exploded\nat row 7".into()),
     );
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
 
     let job = r.job("j1");
     let v0 = &job.variants[0];
@@ -516,9 +510,9 @@ fn cancel_mid_flight_the_running_variant_gets_a_partial_cancelled_diary_and_pend
     r.create("j1", &sweep3());
     r.start("j1").unwrap(); // variant 0 completed, variant 1 in flight
     feed_progress(&r.fake, 1, &[1e-2, 1e-3, 1e-4]);
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
 
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
     let job = r.job("j1");
     assert_eq!(
         job.variants.iter().map(|v| v.status).collect::<Vec<_>>(),
@@ -550,8 +544,8 @@ fn late_callbacks_after_cancel_are_ignored_the_cancelled_diary_never_flips() {
     r.create("j1", &sweep_n(1.0));
     r.start("j1").unwrap();
     feed_progress(&r.fake, 0, &[1e-2]);
-    r.sweep.poll();
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.poll(&mut r.runner);
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
 
     let cancelled = r.job("j1").variants[0].diary.clone().unwrap();
     assert_eq!(cancelled.summary.outcome, DiaryOutcome::Cancelled);
@@ -566,7 +560,7 @@ fn late_callbacks_after_cancel_are_ignored_the_cancelled_diary_never_flips() {
         }),
     );
     push(&r.fake, 0, RunEvent::Done(steady_at(190e3)));
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
 
     let v = &r.job("j1").variants[0];
     assert_eq!(v.status, Cancelled);
@@ -633,17 +627,17 @@ fn promote_variant_threads_the_exact_variant_diary_into_the_run_record_and_curre
     r.start("j1").unwrap();
     feed_progress(&r.fake, 0, &[1e-2, 1e-6]);
     push(&r.fake, 0, RunEvent::Done(steady_at(190e3)));
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
 
     let variant_diary = r.job("j1").variants[0].diary.clone().unwrap();
     assert_eq!(variant_diary.summary.progress_updates, 2);
 
     let record = r.sweep.promote_variant(&mut r.store, "j1", 0).unwrap();
     // The record carries the variant diary's exact content.
-    assert_eq!(record.diary.as_ref(), Some(&variant_diary));
+    assert_eq!(record.diary.as_deref(), Some(&variant_diary));
     // And it is the current displayed diary.
     assert_eq!(
-        r.store.results().result_diary.as_ref(),
+        r.store.results().result_diary.as_deref(),
         Some(&variant_diary)
     );
     assert_eq!(
@@ -668,7 +662,7 @@ fn cancels_during_a_variant_stops_the_solve_marks_active_and_pending_cancelled_r
     assert_eq!(r.job("j1").variants[0].status, Completed);
     assert_eq!(r.sweep.active_variant_index(), Some(1));
 
-    assert_eq!(r.sweep.cancel_job("j1"), Ok(()));
+    assert_eq!(r.sweep.cancel_job(&mut r.runner, "j1"), Ok(()));
     let job = r.job("j1");
     assert_eq!(job.status, Cancelled);
     assert_eq!(
@@ -684,7 +678,7 @@ fn cancels_during_a_variant_stops_the_solve_marks_active_and_pending_cancelled_r
     drop(fake);
     assert_eq!(r.sweep.active_job_id(), None);
     // Late events change nothing.
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
     assert_eq!(r.job("j1").status, Cancelled);
 }
 
@@ -696,10 +690,10 @@ fn cancels_between_variants_completed_kept_remaining_cancelled_and_no_further_so
     // Variant 0 lands completed — before variant 1 starts (`drain_events` is
     // `poll` without the "start the next variant" step).
     push(&r.fake, 0, RunEvent::Done(steady_at(190e3)));
-    assert!(r.sweep.drain_events());
+    assert!(r.sweep.drain_events(&mut r.runner));
     assert_eq!(r.job("j1").variants[0].status, Completed);
     assert_eq!(r.job("j1").status, Running);
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
 
     let job = r.job("j1");
     assert_eq!(job.status, Cancelled);
@@ -720,12 +714,12 @@ fn race_a_late_completion_after_cancel_can_never_flip_the_job_back_to_done() {
     r.start("j1").unwrap();
     assert_eq!(r.job("j1").variants[0].status, Running);
 
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
     assert_eq!(r.job("j1").status, Cancelled);
 
     // The misbehaving solver resolves AFTER the cancel settled.
     push(&r.fake, 0, RunEvent::Done(steady_at(190e3)));
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
 
     let job = r.job("j1");
     assert_eq!(job.status, Cancelled);
@@ -741,10 +735,10 @@ fn a_new_solve_after_a_cancel_is_not_confused_by_the_old_ones_late_events() {
     r.create("j1", &sweep_n(1.0));
     r.create("j2", &sweep_n(1.0));
     r.start("j1").unwrap();
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
     r.start("j2").unwrap(); // spawn 1, resolves itself
     push(&r.fake, 0, RunEvent::Done(steady_at(1.0))); // stale
-    r.sweep.poll();
+    r.sweep.poll(&mut r.runner);
     assert_eq!(r.job("j2").status, Completed);
     assert_eq!(r.job("j1").status, Cancelled);
 }
@@ -753,8 +747,8 @@ fn a_new_solve_after_a_cancel_is_not_confused_by_the_old_ones_late_events() {
 fn cancel_is_an_error_for_jobs_that_are_not_running() {
     let mut r = rig(vec![]);
     r.create("j1", &sweep3());
-    assert!(r.sweep.cancel_job("j1").is_err());
-    assert!(r.sweep.cancel_job("ghost").is_err());
+    assert!(r.sweep.cancel_job(&mut r.runner, "j1").is_err());
+    assert!(r.sweep.cancel_job(&mut r.runner, "ghost").is_err());
 }
 
 // ── rerun policy ───────────────────────────────────────────────────────────
@@ -844,7 +838,7 @@ fn rerun_is_refused_while_the_job_is_running() {
     r.create("j1", &sweep_n(1.0));
     r.start("j1").unwrap();
     assert!(r.sweep.rerun_job("j1", RerunScope::Incomplete).is_err());
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
 }
 
 // ── discard ────────────────────────────────────────────────────────────────
@@ -867,7 +861,7 @@ fn discard_refuses_unknown_ids_and_running_jobs_and_allows_terminal_ones() {
 
     r.start("j1").unwrap();
     assert!(r.sweep.discard_job("j1").is_err());
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
 
     assert_eq!(r.sweep.discard_job("j1"), Ok(()));
     assert!(r.sweep.jobs().is_empty());
@@ -991,9 +985,7 @@ fn refuses_to_start_while_the_solver_is_busy_with_a_manual_job() {
     r.create("j1", &sweep3());
     // A manual run occupies the shared runner (the store's run status is the
     // controller's business; the runner is the ground truth).
-    let runner = r.sweep_runner();
-    runner
-        .borrow_mut()
+    r.runner
         .submit(base_config("x"), openflume_core::schema::SolveMode::Steady)
         .unwrap();
     assert!(r.start("j1").is_err());
@@ -1017,7 +1009,7 @@ fn allows_only_one_active_sweep_job_and_rejects_starting_the_same_job_twice() {
     );
     assert!(r.sweep.is_running());
 
-    r.sweep.cancel_job("j1").unwrap();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
     assert!(!r.sweep.is_running());
     assert!(r.start("j2").is_ok());
 }
@@ -1033,22 +1025,25 @@ fn refuses_to_start_a_terminal_job_without_a_rerun() {
 }
 
 #[test]
-fn the_lock_makes_manual_run_refuse_in_the_other_direction() {
+fn a_running_sweep_holds_the_solver_against_a_manual_run() {
     let mut r = rig(vec![Behavior::Manual]);
-    let mut manual = RunController::with_shared(r.sweep_runner());
-    manual.set_lock(r.sweep.lock());
+    // The run controller owns the session's solver and lends it to the sweep.
+    let runner = std::mem::replace(&mut r.runner, SolverRunner::inline());
+    let mut manual = RunController::new(runner);
     r.create("j1", &sweep_n(1.0));
 
-    // Idle: the manual run is possible (and then freed again by cancelling).
-    r.start("j1").unwrap();
-    // The sweep holds the solver: Run is refused, no state change.
-    assert!(r.sweep.lock().get());
+    r.sweep
+        .start_job(manual.runner_mut(), "j1", &r.store)
+        .unwrap();
+    // The sweep holds the solver: the shell refuses Run while it is running,
+    // and the controller refuses too (the solver is busy), with no state change.
+    assert!(r.sweep.is_running());
     assert_eq!(manual.start(&mut r.store), StartOutcome::Refused);
     assert_eq!(r.store.results().run_status, RunStatus::Idle);
 
-    // Cancelling the sweep releases the lock (and the runner).
-    r.sweep.cancel_job("j1").unwrap();
-    assert!(!r.sweep.lock().get());
+    // Cancelling the sweep releases the solver.
+    r.sweep.cancel_job(manual.runner_mut(), "j1").unwrap();
+    assert!(!r.sweep.is_running());
     assert_eq!(manual.start(&mut r.store), StartOutcome::Started);
 }
 
@@ -1114,8 +1109,8 @@ fn a_cancelled_sweep_never_touches_the_document_either() {
     let before = snapshot(&r.store);
     r.create("j1", &sweep_n(1.0));
     r.start("j1").unwrap();
-    r.sweep.cancel_job("j1").unwrap();
-    r.sweep.poll();
+    r.sweep.cancel_job(&mut r.runner, "j1").unwrap();
+    r.sweep.poll(&mut r.runner);
     assert_same(&before, &snapshot(&r.store));
     ok(&r.store);
 }
@@ -1220,11 +1215,12 @@ fn promote_refuses_variants_without_a_completed_result_and_unknown_jobs_and_vari
 #[test]
 fn a_real_steady_sweep_runs_to_completion_on_the_synchronous_backend() {
     let mut store = make_store();
-    let mut sweep = SweepStore::inline();
+    let mut sweep = SweepStore::new();
+    let mut runner = SolverRunner::inline();
     let job = sweep
         .create_job(&store, &sweep3(), CreateOptions::default())
         .unwrap();
-    sweep.start_job(&job.id, &store).unwrap();
+    sweep.start_job(&mut runner, &job.id, &store).unwrap();
     let job = sweep.get_job(&job.id).unwrap();
     assert_eq!(job.status, Completed, "{:?}", job.error);
     // More valve opening passes more flow: the sweep is monotone.
@@ -1285,6 +1281,6 @@ fn every_change_of_what_is_sweepable_bumps_the_store_revision() {
 fn is_a_no_op_result_for_jobs_that_are_not_running() {
     let mut r = rig(vec![]);
     r.create("j1", &sweep3());
-    assert!(r.sweep.cancel_job("j1").is_err());
-    assert!(r.sweep.cancel_job("ghost").is_err());
+    assert!(r.sweep.cancel_job(&mut r.runner, "j1").is_err());
+    assert!(r.sweep.cancel_job(&mut r.runner, "ghost").is_err());
 }

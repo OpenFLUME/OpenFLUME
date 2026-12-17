@@ -676,3 +676,25 @@ fn capillary_fill_and_wetness_come_from_the_side_table() {
         })
     );
 }
+
+/// The inventory memo lists a run once, and again only when the config or
+/// the result it was listed from is replaced.
+#[test]
+fn the_inventory_memo_relists_only_for_a_new_config_or_result() {
+    use std::sync::Arc;
+    let cfg = Arc::new(config());
+    let result = Arc::new(steady());
+    let mut memo = InventoryMemo::default();
+    let first = memo.get(&cfg, &result);
+    assert_eq!(&first[..], &list_channels(&cfg, Some(&result))[..]);
+    assert!(Arc::ptr_eq(&first, &memo.get(&cfg, &result)), "reused");
+    let other = Arc::new(transient());
+    let second = memo.get(&cfg, &other);
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert_eq!(&second[..], &list_channels(&cfg, Some(&other))[..]);
+    let cfg2 = Arc::new(config());
+    assert!(
+        !Arc::ptr_eq(&second, &memo.get(&cfg2, &other)),
+        "a new config relists"
+    );
+}

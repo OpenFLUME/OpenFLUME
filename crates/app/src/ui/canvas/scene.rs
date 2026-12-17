@@ -10,6 +10,7 @@ use openflume_core::schema::{NetworkConfig, NodeKind, SolidKind};
 use super::view::p;
 use crate::state::canvas_geometry::*;
 use crate::state::connection_geometry::{ConnectionOrientation, Side, connection_orientation};
+use crate::state::ids::EdgeId;
 use crate::state::persistence::CanvasVisibility;
 use crate::state::projection3d::depth_opacity;
 
@@ -89,8 +90,9 @@ impl SceneNote {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EdgeKind {
     /// Branch, with its component type name.
-    Branch(String),
-    Conductor(String),
+    Branch(&'static str),
+    /// Conductor, with its kind ("conduction", …).
+    Conductor(&'static str),
 }
 
 /// One end of an edge: where it attaches and how big the body is.
@@ -125,6 +127,7 @@ impl Anchor {
 
 #[derive(Debug, Clone)]
 pub struct SceneEdge {
+    /// The branch's or conductor's id (two namespaces: see [`SceneEdge::key`]).
     pub id: String,
     pub kind: EdgeKind,
     /// Endpoint node (or group) ids.
@@ -145,6 +148,14 @@ pub struct SceneEdge {
 }
 
 impl SceneEdge {
+    /// The edge's id with its kind: a branch and a conductor may share an id.
+    pub fn key(&self) -> EdgeId {
+        match self.kind {
+            EdgeKind::Branch(_) => EdgeId::Branch(self.id.as_str().into()),
+            EdgeKind::Conductor(_) => EdgeId::Conductor(self.id.as_str().into()),
+        }
+    }
+
     pub fn orientation(&self) -> ConnectionOrientation {
         connection_orientation(
             CanvasPoint::new(self.a.center.x as f64, self.a.center.y as f64),
@@ -506,7 +517,7 @@ impl Scene {
                 };
                 edges.push(SceneEdge {
                     id: b.id.to_string(),
-                    kind: EdgeKind::Branch(b.component.type_name().to_string()),
+                    kind: EdgeKind::Branch(b.component.type_name()),
                     from: b.from.to_string(),
                     to: b.to.to_string(),
                     a,
@@ -540,7 +551,7 @@ impl Scene {
             };
             edges.push(SceneEdge {
                 id: k.id.to_string(),
-                kind: EdgeKind::Conductor(k.spec.kind().to_string()),
+                kind: EdgeKind::Conductor(k.spec.kind()),
                 from: k.from.to_string(),
                 to: k.to.to_string(),
                 a,

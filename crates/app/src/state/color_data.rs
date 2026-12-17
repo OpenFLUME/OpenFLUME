@@ -12,7 +12,9 @@
 use std::collections::HashMap;
 
 use openflume_core::fluid_assignment::resolve_fluid_spec;
-use openflume_core::schema::{FluidModelKind, FluidNode, FluidPreset, NetworkConfig, Param};
+use openflume_core::schema::{
+    BranchId, ConductorId, FluidModelKind, FluidNode, FluidPreset, NetworkConfig, NodeId, Param,
+};
 
 use super::channels::{
     ChannelEntity, ChannelField, ChannelFieldInfo, ChannelId, channel_field_info, field_meta,
@@ -138,10 +140,10 @@ pub enum DataMode {
 
 #[derive(Debug, Clone)]
 pub struct ColorData {
-    pub node_values: HashMap<String, f64>,
-    pub branch_values: HashMap<String, f64>,
-    pub solid_values: HashMap<String, f64>,
-    pub conductor_values: HashMap<String, f64>,
+    pub node_values: HashMap<NodeId, f64>,
+    pub branch_values: HashMap<BranchId, f64>,
+    pub solid_values: HashMap<NodeId, f64>,
+    pub conductor_values: HashMap<ConductorId, f64>,
     pub domain: (f64, f64),
     /// The un-overridden `[min, max]` of every value feeding the ramp: the fixed
     /// reference frame the legend sliders drag within.
@@ -380,10 +382,10 @@ fn is_fraction_field(f: ChannelField) -> bool {
 }
 
 fn finalize(
-    node_values: HashMap<String, f64>,
-    branch_values: HashMap<String, f64>,
-    solid_values: HashMap<String, f64>,
-    conductor_values: HashMap<String, f64>,
+    node_values: HashMap<NodeId, f64>,
+    branch_values: HashMap<BranchId, f64>,
+    solid_values: HashMap<NodeId, f64>,
+    conductor_values: HashMap<ConductorId, f64>,
     color_by: ColorBy,
     data_mode: DataMode,
     domain_override: Option<(f64, f64)>,
@@ -482,13 +484,13 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
     if !has_result || inp.result_stale {
         for n in &inp.config.nodes {
             if let Some(v) = editing_node_value(inp.config, n, color_by) {
-                nodes.insert(n.id.to_string(), v);
+                nodes.insert(n.id.clone(), v);
             }
         }
         if color_by == ChannelField::Temperature {
             for s in inp.config.solid_nodes.iter().flatten() {
                 if let Some(v) = si_number(Some(&s.temperature)) {
-                    solids.insert(s.id.to_string(), v);
+                    solids.insert(s.id.clone(), v);
                 }
             }
         }
@@ -525,24 +527,60 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
     };
 
     let ids = result_ids(source);
-    let collect = |entity: ChannelEntity, ids: &[String], into: &mut HashMap<String, f64>| {
+    fn collect<K: AsRef<str> + Clone + Eq + std::hash::Hash>(
+        source: &SolveOutput,
+        color_by: ChannelField,
+        time_index: Option<usize>,
+        entity: ChannelEntity,
+        ids: &[K],
+        into: &mut HashMap<K, f64>,
+    ) {
         if field_meta(entity, color_by).is_none() {
             return;
         }
         for id in ids {
             if let Some(v) = resolve_channel_at(
                 Some(source),
-                &ChannelId::new(entity, id, color_by),
-                inp.time_index,
+                &ChannelId::new(entity, id.as_ref(), color_by),
+                time_index,
             ) {
                 into.insert(id.clone(), v);
             }
         }
-    };
-    collect(ChannelEntity::Node, &ids.nodes, &mut nodes);
-    collect(ChannelEntity::Branch, &ids.branches, &mut branches);
-    collect(ChannelEntity::SolidNode, &ids.solids, &mut solids);
-    collect(ChannelEntity::Conductor, &ids.conductors, &mut conductors);
+    }
+    let ti = inp.time_index;
+    collect(
+        source,
+        color_by,
+        ti,
+        ChannelEntity::Node,
+        &ids.nodes,
+        &mut nodes,
+    );
+    collect(
+        source,
+        color_by,
+        ti,
+        ChannelEntity::Branch,
+        &ids.branches,
+        &mut branches,
+    );
+    collect(
+        source,
+        color_by,
+        ti,
+        ChannelEntity::SolidNode,
+        &ids.solids,
+        &mut solids,
+    );
+    collect(
+        source,
+        color_by,
+        ti,
+        ChannelEntity::Conductor,
+        &ids.conductors,
+        &mut conductors,
+    );
     finalize(
         nodes,
         branches,
@@ -555,56 +593,56 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
 }
 
 struct ResultIds {
-    nodes: Vec<String>,
-    branches: Vec<String>,
-    solids: Vec<String>,
-    conductors: Vec<String>,
+    nodes: Vec<NodeId>,
+    branches: Vec<BranchId>,
+    solids: Vec<NodeId>,
+    conductors: Vec<ConductorId>,
 }
 
 fn result_ids(r: &SolveOutput) -> ResultIds {
     match r {
         SolveOutput::Steady(s) => ResultIds {
-            nodes: s.nodes.keys().map(ToString::to_string).collect(),
-            branches: s.branches.keys().map(ToString::to_string).collect(),
+            nodes: s.nodes.keys().cloned().collect(),
+            branches: s.branches.keys().cloned().collect(),
             solids: s
                 .solid_nodes
                 .iter()
                 .flatten()
-                .map(|(k, _)| k.to_string())
+                .map(|(k, _)| k.clone())
                 .collect(),
             conductors: s
                 .conductors
                 .iter()
                 .flatten()
-                .map(|(k, _)| k.to_string())
+                .map(|(k, _)| k.clone())
                 .collect(),
         },
         SolveOutput::Transient(t) => {
-            let mut nodes: Vec<String> = t.nodes.keys().map(ToString::to_string).collect();
+            let mut nodes: Vec<NodeId> = t.nodes.keys().cloned().collect();
             for k in t.fluid_front.iter().flatten().map(|(k, _)| k) {
-                if !nodes.iter().any(|v| *v == *k) {
-                    nodes.push(k.to_string());
+                if !nodes.contains(k) {
+                    nodes.push(k.clone());
                 }
             }
-            let mut conductors: Vec<String> = t
+            let mut conductors: Vec<ConductorId> = t
                 .conductors
                 .iter()
                 .flatten()
-                .map(|(k, _)| k.to_string())
+                .map(|(k, _)| k.clone())
                 .collect();
             for k in t.tt_wf.iter().flatten().map(|(k, _)| k) {
                 if !conductors.iter().any(|c| k == c) {
-                    conductors.push(k.to_string());
+                    conductors.push(k.clone());
                 }
             }
             ResultIds {
                 nodes,
-                branches: t.branches.keys().map(ToString::to_string).collect(),
+                branches: t.branches.keys().cloned().collect(),
                 solids: t
                     .solid_nodes
                     .iter()
                     .flatten()
-                    .map(|(k, _)| k.to_string())
+                    .map(|(k, _)| k.clone())
                     .collect(),
                 conductors,
             }
@@ -633,10 +671,10 @@ pub struct BranchSnapshot {
 /// the time index (the live trajectory while running).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
-    pub nodes: HashMap<String, NodeSnapshot>,
-    pub branches: HashMap<String, BranchSnapshot>,
-    pub solid_nodes: HashMap<String, Option<f64>>,
-    pub conductors: HashMap<String, Option<f64>>,
+    pub nodes: HashMap<NodeId, NodeSnapshot>,
+    pub branches: HashMap<BranchId, BranchSnapshot>,
+    pub solid_nodes: HashMap<NodeId, Option<f64>>,
+    pub conductors: HashMap<ConductorId, Option<f64>>,
 }
 
 pub fn resolve_snapshot(
@@ -648,17 +686,16 @@ pub fn resolve_snapshot(
 ) -> Snapshot {
     let mut s = Snapshot::default();
     for n in &config.nodes {
-        s.nodes.insert(n.id.to_string(), NodeSnapshot::default());
+        s.nodes.insert(n.id.clone(), NodeSnapshot::default());
     }
     for b in &config.branches {
-        s.branches
-            .insert(b.id.to_string(), BranchSnapshot::default());
+        s.branches.insert(b.id.clone(), BranchSnapshot::default());
     }
     for n in config.solid_nodes.iter().flatten() {
-        s.solid_nodes.insert(n.id.to_string(), None);
+        s.solid_nodes.insert(n.id.clone(), None);
     }
     for c in config.conductors.iter().flatten() {
-        s.conductors.insert(c.id.to_string(), None);
+        s.conductors.insert(c.id.clone(), None);
     }
     let source = match (running, result, live_result) {
         (_, Some(SolveOutput::Steady(_)), _) => result,
@@ -669,7 +706,7 @@ pub fn resolve_snapshot(
         Some(SolveOutput::Steady(r)) => {
             for (id, n) in &r.nodes {
                 s.nodes.insert(
-                    id.to_string(),
+                    id.clone(),
                     NodeSnapshot {
                         pressure: Some(n.pressure),
                         temperature: Some(n.temperature),
@@ -679,7 +716,7 @@ pub fn resolve_snapshot(
             }
             for (id, b) in &r.branches {
                 s.branches.insert(
-                    id.to_string(),
+                    id.clone(),
                     BranchSnapshot {
                         mdot: Some(b.mdot),
                         d_p: Some(b.d_p),
@@ -689,10 +726,10 @@ pub fn resolve_snapshot(
                 );
             }
             for (id, n) in r.solid_nodes.iter().flatten() {
-                s.solid_nodes.insert(id.to_string(), Some(n.temperature));
+                s.solid_nodes.insert(id.clone(), Some(n.temperature));
             }
             for (id, c) in r.conductors.iter().flatten() {
-                s.conductors.insert(id.to_string(), Some(c.heat_rate));
+                s.conductors.insert(id.clone(), Some(c.heat_rate));
             }
         }
         Some(SolveOutput::Transient(t)) if !t.times.is_empty() => {
@@ -702,7 +739,7 @@ pub fn resolve_snapshot(
             let at = |v: &[f64]| v.get(idx).copied();
             for (id, n) in &t.nodes {
                 s.nodes.insert(
-                    id.to_string(),
+                    id.clone(),
                     NodeSnapshot {
                         pressure: at(&n.pressure),
                         temperature: at(&n.temperature),
@@ -712,7 +749,7 @@ pub fn resolve_snapshot(
             }
             for (id, b) in &t.branches {
                 s.branches.insert(
-                    id.to_string(),
+                    id.clone(),
                     BranchSnapshot {
                         mdot: at(&b.mdot),
                         ..Default::default()
@@ -720,10 +757,10 @@ pub fn resolve_snapshot(
                 );
             }
             for (id, n) in t.solid_nodes.iter().flatten() {
-                s.solid_nodes.insert(id.to_string(), at(&n.temperature));
+                s.solid_nodes.insert(id.clone(), at(&n.temperature));
             }
             for (id, c) in t.conductors.iter().flatten() {
-                s.conductors.insert(id.to_string(), at(&c.heat_rate));
+                s.conductors.insert(id.clone(), at(&c.heat_rate));
             }
         }
         _ => {}

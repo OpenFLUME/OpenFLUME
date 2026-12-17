@@ -44,7 +44,7 @@ pub struct PaintCtx<'a> {
     pub rect: Rect,
     pub view: View,
     pub selection: &'a Selection,
-    pub canvas_selection: &'a [String],
+    pub canvas_selection: &'a [openflume_core::schema::NodeId],
     pub hover: Option<&'a Hit>,
     pub show_labels: bool,
     /// Ids eligible as the next endpoint of an armed connection tool.

@@ -45,6 +45,7 @@ egui-phosphor = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 owned_ttf_parser = { workspace = true }
 rfd = { workspace = true }
+pollster = { workspace = true }
 dirs = { workspace = true }
 env_logger = { workspace = true }
 

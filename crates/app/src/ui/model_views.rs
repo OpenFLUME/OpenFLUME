@@ -3,7 +3,6 @@
 use egui::{Id, Key, RichText, TextEdit, Ui};
 use openflume_core::text::ParseErrorSeverity;
 
-use crate::platform::Platform;
 use crate::state::component_registry::{component_label, conductor_label};
 use crate::state::fields::get_param;
 use crate::state::format::format_sig;
@@ -44,14 +43,15 @@ const LINE_HEIGHT: f32 = 16.0;
 /// The tallest the Text view's "Text problems" list grows before it scrolls.
 const DIAGNOSTICS_HEIGHT: f32 = 120.0;
 
-/// Show the active model view; returns false when it was closed.
+/// Show the active model view; returns false when it was closed.  A table's
+/// CSV download sets `csv` to the file's name and text.
 pub fn show(
     ctx: &egui::Context,
     store: &mut Store,
     view: ModelView,
     text: &mut TextViewState,
     table: &mut TableState,
-    platform: &dyn Platform,
+    csv: &mut Option<(String, String)>,
 ) -> bool {
     let mut open = true;
     let title = match view {
@@ -78,7 +78,7 @@ pub fn show(
         match view {
             ModelView::Text => text_view(ui, store, text, screen.height() * 0.7),
             ModelView::Table => {
-                if table_view(ui, store, table, platform, screen.height() * 0.7) {
+                if table_view(ui, store, table, csv, screen.height() * 0.7) {
                     open = false;
                 }
             }
@@ -575,7 +575,7 @@ fn table_view(
     ui: &mut Ui,
     store: &mut Store,
     st: &mut TableState,
-    platform: &dyn Platform,
+    csv: &mut Option<(String, String)>,
     height: f32,
 ) -> bool {
     let c = store.config();
@@ -679,7 +679,7 @@ fn table_view(
                             crate::state::ids::safe_filename(&store.config().meta.name),
                             t.title.to_lowercase().replace(' ', "-")
                         );
-                        platform.save_text(&name, &table_csv(store, t), "CSV", "csv");
+                        *csv = Some((name, table_csv(store, t)));
                     }
                 });
                 egui::Grid::new(("mt", t.title))

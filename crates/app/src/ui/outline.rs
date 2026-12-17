@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use egui::{Id, Sense, Ui, vec2};
 use openflume_core::variants::count_variant_changes;
 
-use crate::state::entity_summary::{GlyphSpec, summarize_entity};
+use crate::state::entity_summary::{GlyphSpec, entity_glyph, summarize_entity};
 use crate::state::fluids_ui::fluid_spec_label;
 use crate::state::selection::{EntityKind, Selection};
 use crate::state::store::{Reorderable, Store};
@@ -114,7 +114,7 @@ pub fn show(
         .show(ui, &mut st.filter);
     ui.add_space(space::S02);
     let filtering = !st.filter.trim().is_empty();
-    let cfg = store.config().clone();
+    let cfg = store.config_arc();
     let (errors, warns) = flagged_elements(&cfg, issues);
     let overrides = override_ids(store);
 
@@ -259,8 +259,8 @@ pub fn show(
                         override_mark(ui);
                     }
                 });
-                if let Some(summary) = summarize_entity(&cfg, kind, id, Some(&store.prefs.units)) {
-                    canvas_glyph::paint(ui.painter(), row.glyph, &summary.glyph);
+                if let Some(glyph) = entity_glyph(&cfg, kind, id) {
+                    canvas_glyph::paint(ui.painter(), row.glyph, &glyph);
                 }
                 let drag = row.response;
                 if drag.clicked() {
@@ -353,7 +353,7 @@ pub fn show(
                     }
                 },
             );
-            let solids = cfg.solid_nodes.clone().unwrap_or_default();
+            let solids = cfg.solid_nodes.as_deref().unwrap_or_default();
             section(
                 ui,
                 Icon::Thermometer,
@@ -377,7 +377,7 @@ pub fn show(
                     }
                 },
             );
-            let conductors = cfg.conductors.clone().unwrap_or_default();
+            let conductors = cfg.conductors.as_deref().unwrap_or_default();
             section(
                 ui,
                 Icon::Link,
@@ -401,7 +401,7 @@ pub fn show(
                     }
                 },
             );
-            let groups = cfg.groups.clone().unwrap_or_default();
+            let groups = cfg.groups.as_deref().unwrap_or_default();
             section(
                 ui,
                 Icon::Tree,
@@ -409,12 +409,12 @@ pub fn show(
                 groups.len(),
                 "Select two or more nodes, then Create subnetwork.",
                 &mut |ui| {
-                    for g in &groups {
+                    for g in groups {
                         row(ui, store, EntityKind::Group, &g.id, &g.label, "", 0, None);
                     }
                 },
             );
-            let notes = cfg.notes.clone().unwrap_or_default();
+            let notes = cfg.notes.as_deref().unwrap_or_default();
             section(
                 ui,
                 Icon::Note,

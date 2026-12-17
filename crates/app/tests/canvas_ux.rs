@@ -1214,3 +1214,41 @@ fn the_header_fits_at_the_minimum_window_size() {
         }
     }
 }
+
+/// Branch and conductor ids are separate namespaces: the type chip of
+/// branch "x" is not the selected conductor "x"'s, so it fades away.
+#[test]
+fn a_branch_type_chip_does_not_follow_a_conductor_with_the_same_id() {
+    let mut store = Store::in_memory();
+    store.new_network_from(decode(json!({
+        "meta": { "name": "Shared", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "A", "type": "internal", "x": 100, "y": 100, "volume": 0.01 },
+            { "id": "B", "type": "internal", "x": 400, "y": 100, "volume": 0.01 }
+        ],
+        "branches": [ { "id": "x", "from": "A", "to": "B",
+            "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } } ],
+        "solidNodes": [ { "id": "S", "type": "solid", "x": 250, "y": 300, "temperature": 300, "mass": 1, "cp": 500 } ],
+        "conductors": [ { "id": "x", "from": "A", "to": "S",
+            "type": { "kind": "convection", "h": 100, "area": 0.01 } } ]
+    })));
+    let mut h = ready(StudioApp::with_store(
+        Box::new(TestPlatform::default()),
+        store,
+    ));
+    h.state_mut()
+        .store
+        .set_selection(Selection::Conductor("x".into()));
+    h.state_mut().canvas_for_tests().type_chip =
+        Some(openflume_app::ui::canvas::TypeChip::new("x", false, false));
+    h.run_steps(40);
+    assert_eq!(h.state_mut().canvas_for_tests().type_chip, None);
+
+    // The conductor's own chip stays while it is selected.
+    h.state_mut().canvas_for_tests().type_chip =
+        Some(openflume_app::ui::canvas::TypeChip::new("x", true, false));
+    h.run_steps(40);
+    assert!(h.state_mut().canvas_for_tests().type_chip.is_some());
+}

@@ -2,6 +2,8 @@
 //! the setters of persisted preferences.  Session-only (not persisted) except
 //! the preferences in [`Prefs`](crate::state::persistence::Prefs).
 
+use openflume_core::schema::NodeId;
+
 use super::Store;
 use crate::state::persistence::CanvasVisibility;
 use crate::state::projection3d::{Camera3D, DEFAULT_CAMERA, normalize_camera, orbit};
@@ -55,7 +57,7 @@ pub struct ViewState {
     pub camera3d: Camera3D,
     /// The plot series' colour slots for the session (presentation only):
     /// an element keeps its categorical colour in every view.
-    pub series_slots: std::cell::RefCell<crate::state::chart_math::SeriesSlots>,
+    pub series_slots: crate::state::chart_math::SeriesSlots,
 }
 
 impl Default for ViewState {
@@ -100,13 +102,13 @@ impl Store {
     pub fn set_selection(&mut self, sel: Selection) {
         self.canvas_selection = match &sel {
             Selection::Multi(_) => std::mem::take(&mut self.canvas_selection),
-            Selection::Node(id) | Selection::SolidNode(id) => vec![id.to_string()],
+            Selection::Node(id) | Selection::SolidNode(id) => vec![id.clone()],
             _ => Vec::new(),
         };
         self.selection = sel;
     }
 
-    pub fn set_canvas_selection(&mut self, ids: Vec<String>) {
+    pub fn set_canvas_selection(&mut self, ids: Vec<NodeId>) {
         self.canvas_selection = ids;
     }
 

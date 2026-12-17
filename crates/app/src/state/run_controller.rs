@@ -18,8 +18,6 @@
 //! * Cancel finalises a partial CANCELLED diary and never fabricates a completed
 //!   run record.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use openflume_core::schema::NetworkConfig;
@@ -54,39 +52,28 @@ pub enum StartOutcome {
 }
 
 pub struct RunController {
-    /// Shared with the sweep store: one solver, one job at a time.
-    runner: Rc<RefCell<SolverRunner>>,
+    /// The one solver of the session.  A parameter sweep borrows it for each
+    /// call ([`runner_mut`](Self::runner_mut)): one job at a time, whoever
+    /// submitted it.
+    runner: SolverRunner,
     active: Option<ActiveRun>,
-    /// Raised by the sweep store while a sweep owns the solver (manual Run is
-    /// refused even between two variants).
-    lock: Option<Rc<Cell<bool>>>,
 }
 
 impl RunController {
     pub fn new(runner: SolverRunner) -> Self {
-        RunController::with_shared(Rc::new(RefCell::new(runner)))
-    }
-
-    /// A controller over a runner another component (the sweep store) shares.
-    pub fn with_shared(runner: Rc<RefCell<SolverRunner>>) -> Self {
         RunController {
             runner,
             active: None,
-            lock: None,
         }
     }
 
-    pub fn shared_runner(&self) -> Rc<RefCell<SolverRunner>> {
-        self.runner.clone()
-    }
-
-    /// Refuse manual runs while `lock` is raised.
-    pub fn set_lock(&mut self, lock: Rc<Cell<bool>>) {
-        self.lock = Some(lock);
-    }
-
-    fn locked(&self) -> bool {
-        self.lock.as_ref().is_some_and(|l| l.get())
+    /// The solver, for the sweep store's calls.  While a sweep holds it the
+    /// shell refuses manual Run ([`SweepStore::is_running`]); `start` itself
+    /// refuses while the solver is busy.
+    ///
+    /// [`SweepStore::is_running`]: crate::state::sweep::SweepStore::is_running
+    pub fn runner_mut(&mut self) -> &mut SolverRunner {
+        &mut self.runner
     }
 
     /// A controller that solves synchronously inside `start` (tests, headless UI).
@@ -96,8 +83,8 @@ impl RunController {
 
     /// Warm the solver backend up before the first run (see
     /// [`super::solver_runner::SolveBackend::prewarm`]).
-    pub fn prewarm(&self) {
-        self.runner.borrow_mut().prewarm();
+    pub fn prewarm(&mut self) {
+        self.runner.prewarm();
     }
 
     pub fn is_running(&self) -> bool {
@@ -106,7 +93,7 @@ impl RunController {
 
     /// Start a manual run of the active variant.  Refused while one is running.
     pub fn start(&mut self, store: &mut Store) -> StartOutcome {
-        if self.active.is_some() || self.runner.borrow().is_busy() || self.locked() {
+        if self.active.is_some() || self.runner.is_busy() {
             return StartOutcome::Refused;
         }
         store.begin_run_state();
@@ -136,7 +123,7 @@ impl RunController {
         // snapshot exists.
         let session = RunDiarySession::new(&cloned, DiaryExtras::default());
         let mode = cloned.settings.mode;
-        let submitted = self.runner.borrow_mut().submit((*cloned).clone(), mode);
+        let submitted = self.runner.submit((*cloned).clone(), mode);
         match submitted {
             Ok(_) => {
                 self.active = Some(ActiveRun {
@@ -161,7 +148,7 @@ impl RunController {
         if let Some(a) = self.active.as_mut() {
             a.session.request_cancel();
         }
-        self.runner.borrow_mut().cancel();
+        self.runner.cancel();
     }
 
     /// Drain solver events into the store.  Returns true when anything changed.
@@ -171,7 +158,7 @@ impl RunController {
         if self.active.is_none() {
             return false;
         }
-        let events = self.runner.borrow_mut().poll();
+        let events = self.runner.poll();
         let changed = !events.is_empty();
         for ev in events {
             let Some(active) = self.active.as_mut() else {
