@@ -1,13 +1,21 @@
 name: Release
 
-# Builds the `openflume` command-line binary for Linux, macOS (Apple silicon
-# and Intel) and Windows when a release tag vX.Y.Z is pushed, and attaches the
-# archives (with SHA-256 sums) to the GitHub release of that tag. The tag must
-# equal the Cargo workspace version. The PyPI wheels are published by
-# python-publish.yml on the same tag.
+# When a release tag vX.Y.Z is pushed, builds and attaches to the GitHub
+# release of that tag, with SHA-256 sums:
 #
-# Manual runs (workflow_dispatch) build the archives and upload them as
-# workflow artifacts only; nothing is attached to a release.
+# * the `openflume` command-line binary for Linux, macOS (Apple silicon and
+#   Intel) and Windows, as archives (`build`);
+# * the desktop app with the CLI inside: a .dmg per macOS architecture, a
+#   Windows .msi, a Linux .deb and an AppImage (`package`, cargo-packager).
+#
+# The tag must equal the Cargo workspace version. The PyPI wheels are
+# published by python-publish.yml on the same tag. docs/dev/releasing.md has
+# the steps and the Apple signing secrets: without them the macOS app is
+# signed ad hoc, which the job summary says.
+#
+# Manual runs (workflow_dispatch) are a dry run: they build, package and
+# smoke-test everything and upload it as workflow artifacts only; nothing is
+# attached to a release.
 
 on:
   push:
@@ -23,6 +31,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Checked against crates.io when bumped; see docs/dev/releasing.md.
+  CARGO_PACKAGER_VERSION: 0.11.8
 
 jobs:
   check-version:
@@ -100,9 +110,227 @@ jobs:
           path: ${{ steps.package.outputs.archive }}
           retention-days: 7
 
+  package:
+    needs: check-version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            arch: aarch64
+            formats: dmg
+          # One .dmg per architecture rather than a universal app: each
+          # download is half the size, and the matrix stays the CLI's.
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            arch: x86_64
+            formats: dmg
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            arch: x86_64
+            formats: wix
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            arch: x86_64
+            formats: deb,appimage
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Secrets cannot appear in `if:`; this flag can.
+      APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' && secrets.APPLE_TEAM_ID != '' }}
+      # linuxdeploy is itself an AppImage; the runner has no FUSE to mount it.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package-${{ matrix.target }}
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
+      - run: cargo build --release --locked -p openflume-app -p openflume-cli --target ${{ matrix.target }}
+
+      - name: Import the Developer ID certificate into a temporary keychain
+        if: runner.os == 'macOS' && env.APPLE_SIGNING == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/openflume-signing.keychain-db"
+          password=$(openssl rand -base64 24)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          # The temporary keychain first, then the runner's own (one word each).
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # The certificate's SHA-1, so the identity is exact and safe in sed.
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | grep "Developer ID Application: .*($APPLE_TEAM_ID)" | head -n 1 | awk '{print $2}')
+          if [ -z "$identity" ]; then
+            echo "::error::No Developer ID Application certificate for team $APPLE_TEAM_ID in APPLE_CERTIFICATE"
+            exit 1
+          fi
+          sed -i '' "s/^signing-identity = \"-\"$/signing-identity = \"$identity\"/" crates/app/Cargo.toml
+          grep -q "^signing-identity = \"$identity\"$" crates/app/Cargo.toml
+          printf '%s' "$APPLE_API_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+          echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      # Windows code signing hook (not set up). For Azure Trusted Signing:
+      # log in here (azure/login with a federated credential), install the
+      # signing tool, and set `sign-command = "<tool> … %1"` in
+      # [package.metadata.packager.windows] of crates/app/Cargo.toml (or
+      # write it there in this step, as the macOS step writes the identity).
+      # cargo-packager then signs both .exe files and the .msi.
+
+      - name: Package
+        id: package
+        env:
+          # cargo-packager's notarization variables: APPLE_API_KEY is the key
+          # *ID* there, and the .p8 file is APPLE_API_KEY_PATH (set above).
+          APPLE_API_KEY: ${{ env.APPLE_SIGNING == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ env.APPLE_SIGNING == 'true' && secrets.APPLE_API_ISSUER || '' }}
+        run: |
+          [ -n "$APPLE_API_KEY" ] || unset APPLE_API_KEY APPLE_API_ISSUER
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          cargo packager --release --target ${{ matrix.target }} --packages openflume-app \
+            --formats ${{ matrix.formats }} --out-dir "${{ github.workspace }}/packages"
+          mkdir dist
+          name="OpenFLUME-${version}-${{ matrix.arch }}"
+          shopt -s nullglob
+          for f in packages/*.dmg; do mv "$f" "dist/$name.dmg"; done
+          for f in packages/*.msi; do mv "$f" "dist/$name.msi"; done
+          for f in packages/*.AppImage; do mv "$f" "dist/$name.AppImage"; done
+          for f in packages/*.deb; do mv "$f" "dist/openflume_${version}_amd64.deb"; done
+          ls -l dist
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Notarize and staple the disk image
+        if: runner.os == 'macOS' && env.APPLE_SIGNING == 'true'
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          dmg="dist/${{ steps.package.outputs.name }}.dmg"
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$dmg"
+
+      - name: Smoke test the disk image
+        if: runner.os == 'macOS'
+        run: |
+          dmg="dist/${{ steps.package.outputs.name }}.dmg"
+          mount=$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')
+          app="$mount/OpenFLUME.app"
+          test -L "$mount/Applications"
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = io.github.openflume.OpenFLUME
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "${{ steps.package.outputs.version }}"
+          test "$(plutil -extract CFBundleExecutable raw "$plist")" = openflume-app
+          test -f "$app/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$plist")"
+          test -f "$app/Contents/Resources/licenses/LICENSE-CoolProp"
+          want=$([ "${{ matrix.arch }}" = aarch64 ] && echo arm64 || echo x86_64)
+          for bin in openflume-app openflume; do
+            test "$(lipo -archs "$app/Contents/MacOS/$bin")" = "$want"
+          done
+          codesign --verify --deep --strict --verbose=2 "$app"
+          if [ "$APPLE_SIGNING" = true ]; then
+            codesign --verify --verbose=2 "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl --assess --type execute --verbose=2 "$app"
+          fi
+          # The Intel build cannot run on the Apple silicon runner.
+          if [ "${{ matrix.arch }}" = aarch64 ]; then
+            "$app/Contents/MacOS/openflume" --version
+            "$app/Contents/MacOS/openflume" solve example:sanity-orifice-hand-calc > /dev/null
+          fi
+          hdiutil detach "$mount"
+          if [ "$APPLE_SIGNING" = true ]; then
+            echo "macOS ${{ matrix.arch }}: signed with the Developer ID certificate, notarized and stapled." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "macOS ${{ matrix.arch }}: **unsigned** (ad hoc signature; the Apple signing secrets are not set). Users open it with right-click > Open." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Remove the temporary keychain
+        if: always() && runner.os == 'macOS' && env.KEYCHAIN != ''
+        run: |
+          security delete-keychain "$KEYCHAIN"
+          rm -f "$APPLE_API_KEY_PATH"
+
+      - name: Smoke test the .deb and the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          deb="dist/openflume_${{ steps.package.outputs.version }}_amd64.deb"
+          dpkg-deb --info "$deb"
+          dpkg -c "$deb" | tee contents.txt
+          for path in ./usr/bin/openflume ./usr/bin/openflume-app \
+              ./usr/share/applications/openflume-app.desktop \
+              ./usr/share/mime/packages/openflume.xml \
+              ./usr/share/icons/hicolor/256x256/apps/openflume-app.png; do
+            grep -q " $path\$" contents.txt || { echo "::error::$path is missing from the .deb"; exit 1; }
+          done
+          sudo apt-get update -q
+          sudo apt-get install -y -q "./$deb" desktop-file-utils
+          openflume --version
+          openflume solve example:sanity-orifice-hand-calc > /dev/null
+          desktop-file-validate /usr/share/applications/openflume-app.desktop
+          if ldd /usr/bin/openflume-app | grep "not found"; then exit 1; fi
+          appimage="dist/${{ steps.package.outputs.name }}.AppImage"
+          chmod +x "$appimage"
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract > /dev/null)
+          test -x "$RUNNER_TEMP/squashfs-root/usr/bin/openflume-app"
+          "$RUNNER_TEMP/squashfs-root/usr/bin/openflume" --version
+
+      - name: Smoke test the .msi
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = "dist\${{ steps.package.outputs.name }}.msi"
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /l*v install.log"
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 50; exit $p.ExitCode }
+          $dir = (Get-ItemProperty "HKCU:\Software\OpenFLUME\OpenFLUME").InstallDir
+          Write-Output "installed in $dir"
+          if (-not (Test-Path (Join-Path $dir "openflume-app.exe"))) { throw "openflume-app.exe is missing" }
+          & (Join-Path $dir "openflume.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "openflume.exe --version failed" }
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if (-not ($userPath -split ";" | Where-Object { $_.TrimEnd("\") -eq $dir.TrimEnd("\") })) {
+            throw "the install folder is not on the user's PATH: $userPath"
+          }
+          $assoc = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\.fn")."(default)"
+          if ($assoc -ne "OpenFLUME.Model") { throw ".fn is associated with '$assoc'" }
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$msi`" /qn"
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          if (Test-Path (Join-Path $dir "openflume.exe")) { throw "uninstall left openflume.exe behind" }
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if ($userPath -and ($userPath -split ";" | Where-Object { $_.TrimEnd("\") -eq $dir.TrimEnd("\") })) {
+            throw "uninstall left the install folder on the PATH"
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.target }}
+          path: dist/*
+          retention-days: 7
+
   publish:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -111,6 +339,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: cli-*
+          merge-multiple: true
+          path: dist/
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
           merge-multiple: true
           path: dist/
       - name: Checksums
