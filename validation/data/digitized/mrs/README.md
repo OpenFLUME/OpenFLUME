@@ -1,6 +1,6 @@
 # MRS thermal-vacuum test data (1973 Shuttle Modular Radiator System)
 
-Data for the OpenFLUME system validation case built on the 1973 Shuttle Modular Radiator System (MRS) thermal-vacuum tests. The comparison set, the exclusions, the modelling choices and the metrics are fixed in `docs/validation/mrs-protocol.md`, which was committed together with these files before any OpenFLUME run.
+Data for the OpenFLUME system validation case built on the 1973 Shuttle Modular Radiator System (MRS) thermal-vacuum tests. The comparison set, the exclusions, the modeling choices and the metrics are fixed in `docs/validation/mrs-protocol.md`, which was committed together with these files before any OpenFLUME run.
 
 ## Source documents
 
@@ -36,7 +36,7 @@ Temperatures are in degrees Fahrenheit, flows in pound mass per hour, absorbed f
 
 The report is a scan of a typed report with poor print quality, and the text layer from NTRS is not usable for tables. Every number was read twice and independently.
 
-1. Read A is a visual read of 200 dpi page images, done by an agent looking at each table and map.
+1. Read A is a visual read of 200 dpi page images by an AI agent, table by table and map by map.
 2. Read B is Tesseract OCR of 300 dpi images of the same pages.
 
 Tables 3 to 20 hold 876 numbers. The two reads agree on 784. In 57 cases the OCR row was not usable and in 35 cases the reads differ. Read A was kept after the differences were examined by eye against the page, and 29 numbers carry the flag `uncertain` in `mrs_heat_rejection_tables3_20_two_reads.csv`. Each table row was also checked for prime plus main equal to total, and the check column in `mrs_heat_rejection_tables3_20.csv` shows the residual. The panel outlet temperatures on the maps used in the scoring were read once visually on 220 dpi images. Each of the 208 numbers was then searched for in a second OCR pass on 300 dpi images of the map page. The OCR confirmed 190. The other 18 were checked again on the page image in this work and all agree with the transcription except where noted. The exception is the TP45 map, which prints poorly. Its five unconfirmed values (model panels 1, 2, 5, 6 and test panel 1) rest on a single read of a 400 dpi crop. TP45 is a secondary point and does not enter the primary statistics.
@@ -59,7 +59,7 @@ Panel order within a leg is the order of flow. The leg orders are alpha 1-3-4-2 
 | TP56 per-panel test heats in Volume III sum to more than the system total | Excluded from the primary set |
 | TP59 environment in Table 2 repeats TP54 | Volume II Appendix A page A-3 values are used and were read from the page image |
 | TP45 main inlet prints 150.8 in Table 2, 160.8 on the Figure 16 map and 161.1 in Volume II Table 15. Energy balance supports about 161 | 160.8, secondary point only |
-| Leg flows in the maps exceed the printed total by 3 to 14 percent | Measured leg flows are normalised to unit sum and scaled to the printed total, as the 1973 correlation did |
+| Leg flows in the maps exceed the printed total by 3 to 14 percent | Measured leg flows are normalized to unit sum and scaled to the printed total, as the 1973 correlation did |
 | TP55 test flow of leg 6 and 8 is not printed and the model value 292.5 is a misprint | Model leg fractions are used, with 416.6 implied by the printed total |
 | TP54, 55, 56, 59 inlet and flow blank in Table 2 | Taken from the Figure 26 to 29 test values. Volume II Table 14 agrees |
 | TP4 panel 6 environment prints 139.5 in Table 2 and 139.4 in Appendix A | 139.5 as in Table 2. The difference is immaterial |
@@ -70,7 +70,7 @@ Panel order within a leg is the order of flow. The leg orders are alpha 1-3-4-2 
 
 ## R21 transport source
 
-CoolProp 8.0.0 provides R21 density, specific heat and enthalpy from the equation of state of Platzer, Polt and Maurer (1990, Helmholtz form, validity 200 to 473 K). It does not provide viscosity or conductivity. The repository wasm build is the same. No published table of Freon-21 liquid viscosity and conductivity could be retrieved from open sources for this work. DuPont's Freon 21 bulletin, the ASHRAE refrigerant tables, Yaws and Perry's were not reachable, and the 1973 Shuttle reports (Volumes I to VIII) contain no property tables. The NIST/TRC Web Thermo Tables list evaluated R21 viscosity (46 data points) and conductivity (152 liquid data points) but the data themselves are behind a subscription.
+CoolProp 8.0.0 provides R21 density, specific heat and enthalpy from the equation of state of Platzer, Polt and Maurer (1990, Helmholtz form, validity 200 to 473 K). It does not provide viscosity or conductivity. No published table of Freon-21 liquid viscosity and conductivity could be retrieved from open sources for this work. DuPont's Freon 21 bulletin, the ASHRAE refrigerant tables, Yaws and Perry's were not reachable, and the 1973 Shuttle reports (Volumes I to VIII) contain no property tables. The NIST/TRC Web Thermo Tables list evaluated R21 viscosity (46 data points) and conductivity (152 liquid data points) but the data themselves are behind a subscription.
 
 The most authoritative reachable source is the transport block of the REFPROP fluid file `R21.FLD` (transport added by M. L. Huber, 2010). It holds an Extended Corresponding States model with R134a as the reference fluid, after Huber, Laesecke and Perkins, Industrial and Engineering Chemistry Research 42, 3163 (2003). The block was read from copies of the file in public GitHub repositories (two distinct file versions were found and the transport blocks are identical, REFPROP version number 8.0). The file states
 
@@ -100,7 +100,7 @@ TC1                  model for reference fluid thermal conductivity
 TK3                  critical enhancement (Olchowy and Sengers), not important in the liquid at these states
 ```
 
-`tools/reference/mrs_r21_transport_table.py` maps these parameters onto the CoolProp ECS schema (the same machinery CoolProp uses for R22), registers a copy of the CoolProp R21 fluid with that transport block and writes `mrs_r21_transport_table.csv`. This reproduces the REFPROP model only to the extent that CoolProp implements the same ECS equations. It was not compared with REFPROP output because no REFPROP licence was available. Treat the values as a documented estimate with an uncertainty of about 5 percent plus the unquantified implementation difference.
+`tools/reference/mrs_r21_transport_table.py` maps these parameters onto the CoolProp ECS schema (the same machinery CoolProp uses for R22), registers a copy of the CoolProp R21 fluid with that transport block and writes `mrs_r21_transport_table.csv`. This reproduces the REFPROP model only to the extent that CoolProp implements the same ECS equations. It was not compared with REFPROP output because no REFPROP license was available. Treat the values as a documented estimate with an uncertainty of about 5 percent plus the unquantified implementation difference.
 
 Selected values at 1.5 MPa.
 
@@ -116,14 +116,14 @@ Selected values at 1.5 MPa.
 
 Cross-checks that were possible.
 
-- The viscosity at 20 C is 0.337 mPa s. The earlier hand calculation anchored viscosity at 0.34 mPa s at 20 C, so the two agree to 1 percent.
-- A NASA Tech Brief (B72-10651) gives the liquid conductivity at 77 F as 0.063 Btu per hour foot F (26.02e-5 cal per second centimetre C at 25 C), which is 0.109 W per metre per kelvin. The model value is 0.1006, so the Tech Brief is 8 percent higher. This is outside the stated 5 percent model uncertainty and is the reason the protocol uses a 15 percent conductivity sensitivity.
+- The viscosity at 20 C is 0.337 mPa s, within 1 percent of the 0.34 mPa s at 20 C used as an anchor in the hand calculation.
+- A NASA Tech Brief (B72-10651) gives the liquid conductivity at 77 F as 0.063 Btu per hour foot F (26.02e-5 cal per second centimeter C at 25 C), which is 0.109 W per meter per kelvin. The model value is 0.1006, so the Tech Brief is 8 percent higher. This is outside the stated 5 percent model uncertainty and is the reason the protocol uses a 15 percent conductivity sensitivity.
 - The viscosity and conductivity are used only in the fluid-side Nusselt number through Re = 4 mdot / (pi D mu) and h = Nu k / D. The sensitivity of the result to viscosity plus and minus 25 percent and conductivity plus and minus 15 percent is reported with the results.
 
 ## OpenFLUME results
 
-The OpenFLUME results are not stored here. They are computed by `scripts/mrs-validation-report.ts` (through `scripts/mrs-validation-run.ts`) from the model in `src/validation/mrsRadiator.ts` and written into `docs/validation/mrs-report.md`.
+The OpenFLUME results are not stored here. `openflume-report run mrs` computes them from the model in `crates/validation/src/mrs_radiator.rs` and writes `docs/validation/mrs-report.md`.
 
 ## Hand calculation
 
-`tools/reference/mrs_hand_calc.py` is the independent first-principles comparator. It reads the registry, the panel outlet file and the transport table, uses CoolProp for R21 density, specific heat and enthalpy, and does not use OpenFLUME. Install with `pip install -r tools/reference/requirements-mrs.txt` and run `python tools/reference/mrs_hand_calc.py --set all --out validation/data/digitized/mrs/mrs_hand_calc_results.csv`. The run takes about 30 seconds. `mrs_hand_calc_results.csv` and `mrs_hand_calc_results_system.csv` are computed output and are labelled by the `set` column.
+`tools/reference/mrs_hand_calc.py` is the independent first-principles comparator. It reads the registry, the panel outlet file and the transport table, uses CoolProp for R21 density, specific heat and enthalpy, and does not use OpenFLUME. Install with `pip install -r tools/reference/requirements-mrs.txt` and run `python tools/reference/mrs_hand_calc.py --set all --out validation/data/digitized/mrs/mrs_hand_calc_results.csv`. The run takes about 30 seconds. `mrs_hand_calc_results.csv` and `mrs_hand_calc_results_system.csv` are computed output and are labeled by the `set` column.
