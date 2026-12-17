@@ -12,6 +12,8 @@ use openflume_core::schema::{
     SpeciesConfig, UserComponentLibraryEntry,
 };
 
+use std::sync::Arc;
+
 use super::{SaveSnapshot, Store, resolve_active};
 use crate::state::selection::{MultiItem, Selection};
 
@@ -30,7 +32,7 @@ impl Store {
     }
 
     fn edit_with(&mut self, stale: bool, f: impl FnOnce(&mut NetworkConfig)) -> bool {
-        let mut cfg = self.config.clone();
+        let mut cfg = NetworkConfig::clone(&self.config);
         f(&mut cfg);
         self.commit_edited(cfg, stale)
     }
@@ -38,7 +40,7 @@ impl Store {
     /// Commit an already-edited clone of the resolved config as one undo step
     /// (no-op when equal to the current config).
     pub(super) fn commit_edited(&mut self, cfg: NetworkConfig, stale: bool) -> bool {
-        if cfg == self.config {
+        if cfg == *self.config {
             return false;
         }
         let snapshot = (self.base.clone(), self.active_variant.clone());
@@ -138,7 +140,7 @@ impl Store {
         };
         self.base = entry.base;
         self.active_variant = active;
-        self.config = config;
+        self.config = Arc::new(config);
         self.selection = Selection::None;
         self.canvas_selection.clear();
         self.result_stale = true;

@@ -250,7 +250,7 @@ impl Store {
 
         let mut counts = RepeatCounts::default();
         let mut created_nodes: Vec<String> = Vec::new();
-        let mut cfg: NetworkConfig = self.config.clone();
+        let mut cfg = NetworkConfig::clone(&self.config);
         for mut n in scratch.nodes {
             n.id = node_map[n.id.as_str()].as_str().into();
             n.x += PASTE_OFFSET;

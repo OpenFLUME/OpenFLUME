@@ -71,7 +71,7 @@ pub struct RunRecord {
     pub result: Arc<SolveOutput>,
     /// The convergence diary captured alongside the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diary: Option<RunDiary>,
+    pub diary: Option<Arc<RunDiary>>,
     pub converged: bool,
     /// One-line outcome, e.g. "converged · 12 iter · res 3.20e-9".
     pub summary: String,
@@ -136,7 +136,7 @@ pub fn make_run_record(
         summary: summarize_result(&result),
         config,
         result,
-        diary,
+        diary: diary.map(Arc::new),
     }
 }
 

@@ -809,3 +809,30 @@ fn placing_nodes_uses_the_canvas_defaults_and_unique_ids() {
     // round(200 / 15) * 15 = 195, minus half the glyph.
     assert_eq!((node.x, node.y), (184.0, 184.0));
 }
+
+// ── shared snapshots ───────────────────────────────────────────────────
+
+/// The UI takes `config_arc` every frame: without an edit it is the same
+/// allocation (no copy), an edit installs a new one, and the snapshot taken
+/// before the edit still shows the model as it was.
+#[test]
+fn config_snapshots_are_shared_until_an_edit() {
+    let mut s = store();
+    let a = s.config_arc();
+    let b = s.config_arc();
+    assert!(std::sync::Arc::ptr_eq(&a, &b), "no copy per frame");
+    let before = a.meta.name.clone();
+    assert!(s.update_meta_name("Renamed"));
+    let c = s.config_arc();
+    assert!(
+        !std::sync::Arc::ptr_eq(&a, &c),
+        "an edit installs a new snapshot"
+    );
+    assert_eq!(a.meta.name, before, "the old snapshot is unchanged");
+    assert_eq!(c.meta.name, "Renamed");
+    s.undo();
+    assert_eq!(s.config().meta.name, before);
+    s.redo();
+    assert_eq!(s.config().meta.name, "Renamed");
+    ok(&s);
+}

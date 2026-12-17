@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use openflume_core::schema::{
-    Branch, Conductor, FluidNode, NodeKind, Note, Param, SolidKind, SolidNode,
+    Branch, Conductor, FluidNode, NetworkConfig, NodeKind, Note, Param, SolidKind, SolidNode,
 };
 
 use super::Store;
@@ -347,7 +347,7 @@ impl Store {
             node.temperature = Some(Param::Value(293.0));
             node.volume = Some(Param::Value(0.1));
             node.group = group.map(str::to_string);
-            let mut hypo = self.config.clone();
+            let mut hypo = NetworkConfig::clone(&self.config);
             hypo.nodes.push(node.clone());
             if let Some(err) = fluid_branch_endpoint_error(&hypo, from, &id) {
                 return Err(err.to_string());
@@ -381,7 +381,7 @@ impl Store {
             node.mass = Some(Param::Value(1.0));
             node.cp = Some(openflume_core::schema::SolidPropertySpec::Constant(500.0));
             node.group = group.map(str::to_string);
-            let mut hypo = self.config.clone();
+            let mut hypo = NetworkConfig::clone(&self.config);
             hypo.solid_nodes
                 .get_or_insert_with(Vec::new)
                 .push(node.clone());

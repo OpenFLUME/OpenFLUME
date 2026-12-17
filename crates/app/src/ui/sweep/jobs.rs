@@ -52,7 +52,7 @@ pub(super) fn show(
     start_blocked: bool,
     out: &mut Vec<ResultsAction>,
 ) {
-    let jobs: Vec<SolveJob> = sweep.jobs().to_vec();
+    let jobs: &[SolveJob] = sweep.jobs();
     if jobs.is_empty() {
         ui.label(RichText::new("No sweeps yet this session.").color(theme::TEXT_3));
         return;
@@ -67,7 +67,7 @@ pub(super) fn show(
             .or_else(|| jobs.last().map(|j| j.id.clone())),
     };
     let mut actions: Vec<JobAction> = Vec::new();
-    for job in &jobs {
+    for job in jobs {
         let is_active = active_job.as_deref() == Some(job.id.as_str());
         let stale = job.base_config_hash != st.cache.live_hash;
         card(

@@ -22,7 +22,6 @@ pub use self::chart::{ChartState, LegendItem};
 pub use self::dock::{dock_visible, show as dock};
 use self::widgets::{banner, disclosure, fact, pill, tone_color};
 use crate::state::analysis_shell::{RunStripOutcome, RunStripState, run_strip_view};
-use crate::state::channels::list_channels;
 use crate::state::diary_presentation::{DiaryExportContext, diary_indicator_text};
 use crate::state::fluids_ui::fluids_summary;
 use crate::state::format::format_with_unit;
@@ -74,6 +73,8 @@ pub struct ResultsUi {
     /// card's, as last drawn (the plot fills the page above them).
     section_h: f32,
     findings_h: f32,
+    /// The displayed run's channel inventory (see [`InventoryMemo`]).
+    inventory: crate::state::channels::InventoryMemo,
 }
 
 impl Default for ResultsUi {
@@ -93,6 +94,7 @@ impl Default for ResultsUi {
                 + 2.0 * f32::from(theme::CARD_MARGIN)
                 + theme::SPACE_MD,
             findings_h: 0.0,
+            inventory: Default::default(),
         }
     }
 }
@@ -122,22 +124,25 @@ pub(crate) struct Displayed {
     /// True while what is shown is the live trajectory (no final result).
     pub is_live: bool,
     pub config: std::sync::Arc<NetworkConfig>,
-    pub inventory: Vec<crate::state::channels::ChannelDescriptor>,
+    pub inventory: std::sync::Arc<[crate::state::channels::ChannelDescriptor]>,
     pub selected_record: Option<RunRecord>,
     pub baseline: Option<RunRecord>,
-    pub history: Vec<RunRecord>,
+    pub history: std::sync::Arc<Vec<RunRecord>>,
 }
 
-pub(crate) fn displayed(store: &Store) -> Option<Displayed> {
+pub(crate) fn displayed(
+    store: &Store,
+    memo: &mut crate::state::channels::InventoryMemo,
+) -> Option<Displayed> {
     let r = store.results();
     let shown = r.result.clone().or(r.live_result.clone())?;
     let config = r
         .result_config
         .clone()
-        .unwrap_or_else(|| std::sync::Arc::new(store.config().clone()));
+        .unwrap_or_else(|| store.config_arc());
     Some(Displayed {
         is_live: r.result.is_none(),
-        inventory: list_channels(&config, Some(&shown)),
+        inventory: memo.get(&config, &shown),
         config,
         shown,
         selected_record: store.selected_record().cloned(),
@@ -313,7 +318,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
     let display_config: std::sync::Arc<NetworkConfig> = r
         .result_config
         .clone()
-        .unwrap_or_else(|| std::sync::Arc::new(store.config().clone()));
+        .unwrap_or_else(|| store.config_arc());
     let mode_is_steady = store.config().settings.mode == openflume_core::schema::SolveMode::Steady;
 
     // ── banners ─────────────────────────────────────────────────────────
@@ -420,7 +425,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
         return;
     };
     let is_live = final_result.is_none();
-    let inventory = list_channels(&display_config, Some(&shown));
+    let inventory = st.inventory.get(&display_config, &shown);
     let history = store.results().run_history.clone();
     let baseline: Option<RunRecord> = store.baseline_record().cloned();
     let selected_record: Option<RunRecord> = store.selected_record().cloned();
@@ -457,7 +462,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
         + f32::from(theme::PAGE_MARGIN_Y);
     let bottom = (page_top + page_h - reserve)
         .max(ui.cursor().top() + crate::ui::tokens::plot::PAGE_MIN_HEIGHT);
-    if let Some(d) = displayed(store) {
+    if let Some(d) = displayed(store, &mut st.inventory) {
         plots_for(ui, store, st, &d, false, Some(bottom), false, out);
     }
 
@@ -589,7 +594,7 @@ fn explorer_header(
     selected: &Option<RunRecord>,
     baseline: &Option<RunRecord>,
     history: &[RunRecord],
-    diary: &Option<crate::state::convergence_diary::RunDiary>,
+    diary: &Option<std::sync::Arc<crate::state::convergence_diary::RunDiary>>,
     status: RunStatus,
     stale: bool,
     progress: &Option<ProgressPayload>,

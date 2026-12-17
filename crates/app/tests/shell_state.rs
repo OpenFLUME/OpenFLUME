@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use openflume_app::platform::FileStorage;
-use openflume_app::state::entity_summary::{GlyphSpec, summarize_entity};
+use openflume_app::state::entity_summary::{GlyphSpec, entity_glyph, summarize_entity};
 use openflume_app::state::persistence::{
     KEY_CONFIG, KEY_DOCUMENT, MemoryStorage, Storage, StorageError,
 };
@@ -232,6 +232,56 @@ fn solid_nodes_and_conductors_are_identified() {
 #[test]
 fn an_unknown_id_has_no_summary() {
     assert!(summarize_entity(&summary_config(), EntityKind::Node, "nope", None).is_none());
+    assert!(entity_glyph(&summary_config(), EntityKind::Node, "nope").is_none());
+}
+
+/// The outline draws `entity_glyph` on every row instead of building the
+/// whole card: it must be the card's glyph, for every element of every
+/// shipped example.
+#[test]
+fn the_outline_glyph_is_the_cards_glyph() {
+    for ex in openflume_app::state::examples::examples() {
+        let cfg = ex.load().unwrap();
+        let mut elements: Vec<(EntityKind, String)> = Vec::new();
+        elements.extend(
+            cfg.nodes
+                .iter()
+                .map(|n| (EntityKind::Node, n.id.to_string())),
+        );
+        elements.extend(
+            cfg.branches
+                .iter()
+                .map(|b| (EntityKind::Branch, b.id.to_string())),
+        );
+        elements.extend(
+            cfg.solid_nodes
+                .iter()
+                .flatten()
+                .map(|n| (EntityKind::SolidNode, n.id.to_string())),
+        );
+        elements.extend(
+            cfg.conductors
+                .iter()
+                .flatten()
+                .map(|c| (EntityKind::Conductor, c.id.to_string())),
+        );
+        elements.extend(
+            cfg.groups
+                .iter()
+                .flatten()
+                .map(|g| (EntityKind::Group, g.id.clone())),
+        );
+        elements.extend(
+            cfg.notes
+                .iter()
+                .flatten()
+                .map(|n| (EntityKind::Note, n.id.clone())),
+        );
+        for (kind, id) in elements {
+            let card = summarize_entity(&cfg, kind, &id, None).map(|s| s.glyph);
+            assert_eq!(entity_glyph(&cfg, kind, &id), card, "{} {id}", ex.name);
+        }
+    }
 }
 
 // ── clipboard ──────────────────────────────────────────────────────────

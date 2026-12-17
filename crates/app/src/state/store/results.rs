@@ -43,8 +43,9 @@ pub enum RunStatus {
 
 #[derive(Debug, Default)]
 pub struct ResultsState {
-    /// Newest last.
-    pub run_history: Vec<RunRecord>,
+    /// Newest last.  Shared: the panels take a snapshot every frame (a
+    /// reference count), and the few edits copy on write.
+    pub run_history: Arc<Vec<RunRecord>>,
     /// Highest "Run N" seen, so new runs keep unique default names.
     pub run_seq: u64,
     pub selected_run_id: Option<String>,
@@ -54,7 +55,7 @@ pub struct ResultsState {
     pub result_config: Option<Arc<NetworkConfig>>,
     /// Convergence diary of the displayed result / selection (also the partial
     /// diary of a cancelled or errored run, which owns no record).
-    pub result_diary: Option<RunDiary>,
+    pub result_diary: Option<Arc<RunDiary>>,
     pub run_status: RunStatus,
     pub run_progress: Option<ProgressPayload>,
     /// The trajectory so far of a streaming (or cancelled) transient run.
@@ -103,7 +104,7 @@ impl ResultsState {
 
     fn clear_runs(&mut self) {
         self.clear_displayed();
-        self.run_history.clear();
+        self.run_history = Arc::default();
         self.run_seq = 0;
         self.baseline_run_id = None;
     }
@@ -149,7 +150,7 @@ impl Store {
         self.results.result_config = Some(latest.config.clone());
         self.results.result_diary = latest.diary.clone();
         self.result_stale = latest.config_hash != config_hash(&self.config);
-        self.results.run_history = runs;
+        self.results.run_history = Arc::new(runs);
     }
 
     /// Everything a new document must forget (called by `clear_session`).
@@ -178,8 +179,7 @@ impl Store {
     /// Drop the runs of a deleted variant (they cannot be reproduced or
     /// meaningfully compared); fix the selection and baseline up.
     pub(super) fn drop_runs_of_variant(&mut self, id: &str, was_active: bool) {
-        self.results
-            .run_history
+        Arc::make_mut(&mut self.results.run_history)
             .retain(|r| r.variant_id.as_deref() != Some(id));
         let has = |s: &Option<String>, h: &[RunRecord]| {
             s.as_ref().is_some_and(|s| h.iter().any(|r| &r.id == s))
@@ -228,7 +228,7 @@ impl Store {
 
     /// Display a result of the CURRENT config (a fresh result is never stale).
     pub fn set_result(&mut self, result: Option<Arc<SolveOutput>>) {
-        self.results.result_config = result.as_ref().map(|_| Arc::new(self.config.clone()));
+        self.results.result_config = result.as_ref().map(|_| Arc::clone(&self.config));
         self.results.result = result;
         self.result_stale = false;
         // A fresh / cleared result has no diary yet; the run paths re-attach it.
@@ -236,7 +236,7 @@ impl Store {
     }
 
     pub fn set_result_diary(&mut self, diary: Option<RunDiary>) {
-        self.results.result_diary = diary;
+        self.results.result_diary = diary.map(Arc::new);
     }
 
     pub fn set_run_status(&mut self, status: RunStatus) {
@@ -271,7 +271,7 @@ impl Store {
             .duration_since(web_time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as i64);
         let record = make_run_record(seq, run.config, run.result, now, run.diary, owner.clone());
-        let mut history = std::mem::take(&mut self.results.run_history);
+        let mut history = Arc::unwrap_or_clone(std::mem::take(&mut self.results.run_history));
         history.push(record.clone());
         // The cap is per variant: one you iterate on hard must not evict the runs
         // of the variant you compare it against.
@@ -301,7 +301,7 @@ impl Store {
         {
             self.results.baseline_run_id = None;
         }
-        self.results.run_history = history;
+        self.results.run_history = Arc::new(history);
         self.results.run_seq = seq;
         // Pushing under the active variant selects the new record — its diary
         // becomes current.  Filing under another variant leaves the display alone.
@@ -365,7 +365,7 @@ impl Store {
             .filter(|r| !existing.contains(&r.id))
             .collect();
         let added = fresh.len();
-        let mut history = std::mem::take(&mut self.results.run_history);
+        let mut history = Arc::unwrap_or_clone(std::mem::take(&mut self.results.run_history));
         history.extend(fresh);
         history.sort_by_key(|r| r.timestamp);
         self.results.run_seq = history
@@ -376,7 +376,7 @@ impl Store {
                     .and_then(|n| n.parse::<u64>().ok())
             })
             .fold(self.results.run_seq, u64::max);
-        self.results.run_history = history;
+        self.results.run_history = Arc::new(history);
         self.persist_runs();
         added
     }
@@ -386,7 +386,7 @@ impl Store {
         if name.is_empty() {
             return;
         }
-        for r in &mut self.results.run_history {
+        for r in Arc::make_mut(&mut self.results.run_history) {
             if r.id == id {
                 r.name = name.to_string();
             }
@@ -396,7 +396,7 @@ impl Store {
 
     pub fn delete_run(&mut self, id: &str) {
         let was_selected = self.results.selected_run_id.as_deref() == Some(id);
-        self.results.run_history.retain(|r| r.id != id);
+        Arc::make_mut(&mut self.results.run_history).retain(|r| r.id != id);
         if self.results.baseline_run_id.as_deref() == Some(id) {
             self.results.baseline_run_id = None;
         }

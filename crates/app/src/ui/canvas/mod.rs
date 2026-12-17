@@ -10,6 +10,7 @@ mod header;
 mod overlays;
 mod paint;
 mod physical;
+mod result_paint;
 mod result_panels;
 mod route;
 mod scene;
@@ -30,8 +31,6 @@ pub use view::View;
 use view::p;
 
 use crate::state::canvas_geometry::*;
-use crate::state::canvas_readouts::build_readouts;
-use crate::state::color_data::{ColorInputs, resolve_color_data, resolve_snapshot};
 use crate::state::ground_grid::{GridPiece, ground_grid};
 use crate::state::parts::{PartKind, part_for_shortcut, parts_catalog};
 use crate::state::selection::{EntityKind, MultiItem, Selection};
@@ -131,6 +130,8 @@ pub struct CanvasState {
     router: route::EdgeRouter,
     /// The edges drawn last frame (screen polylines).
     edge_paths: DrawnEdges,
+    /// Result colouring and readouts, rebuilt when their inputs change.
+    result_paint: result_paint::ResultPaintMemo,
 }
 
 impl Default for CanvasState {
@@ -159,6 +160,7 @@ impl Default for CanvasState {
             grid_lines_2d: 0,
             router: route::EdgeRouter::default(),
             edge_paths: DrawnEdges::default(),
+            result_paint: Default::default(),
         }
     }
 }
@@ -910,45 +912,12 @@ pub fn show(
         _ => st.ground.clear(),
     }
     let eligible: Option<HashSet<String>> = overlays::eligible_targets(store, &scene);
-    // Result colouring and readouts (editing values until a fresh result exists).
-    let (color_data, readouts) = {
-        let r = store.results();
-        let cd = r.color_by.map(|f| {
-            resolve_color_data(&ColorInputs {
-                config: store.config(),
-                result: r.result.as_deref(),
-                live_result: r.live_result.as_deref(),
-                running: r.is_running(),
-                color_by: Some(f),
-                time_index: r.time_index,
-                result_stale: store.result_stale(),
-                domain_override: r.color_domain_overrides.get(&f).copied(),
-            })
-        });
-        let fresh = (r.result.is_some() || (r.is_running() && r.live_result.is_some()))
-            && !store.result_stale();
-        let ro = fresh.then(|| {
-            let snap = resolve_snapshot(
-                store.config(),
-                r.result.as_deref(),
-                r.live_result.as_deref(),
-                r.is_running(),
-                r.time_index,
-            );
-            build_readouts(
-                store.config(),
-                &snap,
-                &store.prefs.units,
-                store.prefs.sig_figs,
-            )
-        });
-        (cd, ro.filter(|r| !r.is_empty()))
-    };
+    let result_paint = st.result_paint.get(store);
     {
         let hover = st.hover.clone();
         let pc = PaintCtx {
-            colors: color_data.as_ref(),
-            readouts: readouts.as_ref(),
+            colors: result_paint.colors.as_ref(),
+            readouts: result_paint.readouts.as_ref(),
             painter: &painter,
             rect,
             view,
@@ -1070,7 +1039,7 @@ pub fn show(
     result_panels::color_panel(
         ui,
         store,
-        color_data.as_ref(),
+        result_paint.colors.as_ref(),
         header_rect,
         header_used,
         group_tab,

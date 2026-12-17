@@ -40,7 +40,9 @@ pub fn live_issues(config: &NetworkConfig) -> Vec<String> {
 /// testable without waiting.
 #[derive(Debug, Clone, Default)]
 pub struct LiveValidation {
-    issues: Vec<String>,
+    /// Shared so the shell can hand this frame's list to every panel without
+    /// copying it.
+    issues: std::sync::Arc<[String]>,
     /// Revision the current `issues` were computed for.
     validated: Option<u64>,
     /// Revision awaiting validation and when it becomes due.
@@ -63,6 +65,11 @@ impl LiveValidation {
         &self.issues
     }
 
+    /// The current issues as a shared snapshot (a reference count, not a copy).
+    pub fn shared_issues(&self) -> std::sync::Arc<[String]> {
+        std::sync::Arc::clone(&self.issues)
+    }
+
     /// Advance the machine at `now_ms` for the document `revision`.  The first
     /// tick for a revision starts the debounce (the very first pass after boot
     /// is debounced too, so the pill never flashes during hydration).
@@ -80,7 +87,7 @@ impl LiveValidation {
             }
         };
         if now_ms >= due {
-            self.issues = live_issues(config);
+            self.issues = live_issues(config).into();
             self.validated = Some(revision);
             self.pending = None;
             Poll::Updated
@@ -92,7 +99,7 @@ impl LiveValidation {
     /// Validate immediately (before a solve, or after a load that should show
     /// its issues at once).
     pub fn validate_now(&mut self, revision: u64, config: &NetworkConfig) {
-        self.issues = live_issues(config);
+        self.issues = live_issues(config).into();
         self.validated = Some(revision);
         self.pending = None;
     }

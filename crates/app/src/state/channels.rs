@@ -24,6 +24,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::sync::{Arc, Weak};
 
 use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
 use serde_json::json;
@@ -850,10 +851,13 @@ pub fn list_channels(
     let mode = result_mode(result);
     let labels = build_label_map(config);
     let mut out = Vec::new();
-    let emitted: std::cell::RefCell<HashSet<(ChannelEntity, String)>> = Default::default();
+    let mut emitted: HashSet<(ChannelEntity, String)> = HashSet::new();
 
-    let emit = |entity: ChannelEntity, id: &str, out: &mut Vec<ChannelDescriptor>| {
-        if emitted.borrow().contains(&(entity, id.to_string())) {
+    let emit = |entity: ChannelEntity,
+                id: &str,
+                emitted: &mut HashSet<(ChannelEntity, String)>,
+                out: &mut Vec<ChannelDescriptor>| {
+        if emitted.contains(&(entity, id.to_string())) {
             return;
         }
         let fields: Vec<(ChannelField, FieldMeta)> = entity_fields(entity)
@@ -878,24 +882,54 @@ pub fn list_channels(
         if fields.is_empty() {
             return;
         }
-        emitted.borrow_mut().insert((entity, id.to_string()));
+        emitted.insert((entity, id.to_string()));
         for (field, m) in fields {
             out.push(descriptor(&labels, ChannelId::new(entity, id, field), m));
         }
     };
 
     for (entity, id) in element_ids(config) {
-        emit(entity, &id, &mut out);
+        emit(entity, &id, &mut emitted, &mut out);
     }
     let mut extras: Vec<(ChannelEntity, String)> = result_elements(result)
         .into_iter()
-        .filter(|(e, id)| !emitted.borrow().contains(&(*e, id.clone())))
+        .filter(|(e, id)| !emitted.contains(&(*e, id.clone())))
         .collect();
     extras.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     for (entity, id) in extras {
-        emit(entity, &id, &mut out);
+        emit(entity, &id, &mut emitted, &mut out);
     }
     out
+}
+
+/// The channel inventory of the run on display, listed once and reused
+/// until the config or the result it was listed from is replaced (the
+/// panels ask for it every frame).  The key holds weak references, so a
+/// discarded result is not kept alive, and its address cannot be reused by
+/// another result while the key exists.
+#[derive(Debug, Default)]
+pub struct InventoryMemo {
+    key: Option<(Weak<NetworkConfig>, Weak<SolveOutput>)>,
+    inventory: Arc<[ChannelDescriptor]>,
+}
+
+impl InventoryMemo {
+    /// `list_channels(config, Some(result))`, from the memo when it matches.
+    pub fn get(
+        &mut self,
+        config: &Arc<NetworkConfig>,
+        result: &Arc<SolveOutput>,
+    ) -> Arc<[ChannelDescriptor]> {
+        let fresh = self.key.as_ref().is_some_and(|(c, r)| {
+            std::ptr::eq(c.as_ptr(), Arc::as_ptr(config))
+                && std::ptr::eq(r.as_ptr(), Arc::as_ptr(result))
+        });
+        if !fresh {
+            self.inventory = list_channels(config, Some(result)).into();
+            self.key = Some((Arc::downgrade(config), Arc::downgrade(result)));
+        }
+        Arc::clone(&self.inventory)
+    }
 }
 
 /* ---------------- resolution ---------------- */

@@ -32,7 +32,7 @@ use crate::state::component_trust::{
 };
 use crate::state::example_link::{LinkAction, plan_link, resolve_example_link};
 use crate::state::examples::{example_by_name, example_by_slug, example_groups};
-use crate::state::formula_completion::build_formula_catalog;
+use crate::state::formula_completion::{FormulaCatalog, build_formula_catalog};
 use crate::state::ids::model_file_name;
 use crate::state::next_step::{NextAction, next_step, status_pill};
 use crate::state::persistence::Storage;
@@ -117,6 +117,12 @@ pub struct StudioApp {
     /// The solver backend has been asked to warm up (see `update`).
     solver_prewarmed: bool,
     started: web_time::Instant,
+    /// The formula catalog of the config at a store revision: rebuilt only
+    /// when the model changes, not every frame.
+    catalog: Option<(u64, std::sync::Arc<FormulaCatalog>)>,
+    /// The channel inventory of the config and its result, for the
+    /// inspector's Results section.
+    inspector_inventory: crate::state::channels::InventoryMemo,
     /// Test hook: set to press the command-palette shortcut etc. is not needed;
     /// kept public for the smoke tests that inspect the shell.
     pub frames: u64,
@@ -163,6 +169,8 @@ impl StudioApp {
             startup_done: false,
             solver_prewarmed: false,
             started: web_time::Instant::now(),
+            catalog: None,
+            inspector_inventory: Default::default(),
             frames: 0,
             specimen: None,
         }
@@ -371,6 +379,19 @@ impl StudioApp {
 
     fn run_is_busy(&self) -> bool {
         self.store.results().run_status == RunStatus::Running
+    }
+
+    /// The formula catalog of the current model (cached per revision).
+    fn formula_catalog(&mut self) -> std::sync::Arc<FormulaCatalog> {
+        let revision = self.store.revision();
+        match &self.catalog {
+            Some((rev, catalog)) if *rev == revision => std::sync::Arc::clone(catalog),
+            _ => {
+                let catalog = std::sync::Arc::new(build_formula_catalog(self.store.config()));
+                self.catalog = Some((revision, std::sync::Arc::clone(&catalog)));
+                catalog
+            }
+        }
     }
 
     fn now_ms(&self) -> f64 {
@@ -1285,10 +1306,10 @@ impl eframe::App for StudioApp {
         }
         self.shortcuts(ctx);
 
-        let catalog = build_formula_catalog(self.store.config());
-        let config = self.store.config().clone();
+        let catalog = self.formula_catalog();
+        let config = self.store.config_arc();
         let prefs = self.store.prefs.units.clone();
-        let issues: Vec<String> = self.validation.issues().to_vec();
+        let issues = self.validation.shared_issues();
 
         egui::TopBottomPanel::top("toolbar")
             .frame(theme::bar_frame(color::LAYER_01))
@@ -1414,7 +1435,13 @@ impl eframe::App for StudioApp {
                         prefs: &prefs,
                         catalog: &catalog,
                     };
-                    inspector::show(ui, &mut self.store, &fc);
+                    let inventory = self
+                        .store
+                        .results()
+                        .result
+                        .as_ref()
+                        .map(|r| self.inspector_inventory.get(&self.store.config_arc(), r));
+                    inspector::show(ui, &mut self.store, &fc, inventory.as_deref());
                 });
         }
 

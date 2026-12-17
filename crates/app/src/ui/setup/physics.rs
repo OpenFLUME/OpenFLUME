@@ -174,7 +174,7 @@ fn suggestions(ui: &mut Ui, store: &mut Store) {
 }
 
 pub fn show(ui: &mut Ui, store: &mut Store) {
-    let cfg = store.config().clone();
+    let cfg = store.config_arc();
     let s = &cfg.settings;
     let summary = formulation_summary(&cfg);
     form::summary(ui, &summary.headline, &summary.detail);

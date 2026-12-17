@@ -640,10 +640,10 @@ fn promote_variant_threads_the_exact_variant_diary_into_the_run_record_and_curre
 
     let record = r.sweep.promote_variant(&mut r.store, "j1", 0).unwrap();
     // The record carries the variant diary's exact content.
-    assert_eq!(record.diary.as_ref(), Some(&variant_diary));
+    assert_eq!(record.diary.as_deref(), Some(&variant_diary));
     // And it is the current displayed diary.
     assert_eq!(
-        r.store.results().result_diary.as_ref(),
+        r.store.results().result_diary.as_deref(),
         Some(&variant_diary)
     );
     assert_eq!(

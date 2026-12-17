@@ -45,6 +45,23 @@ pub fn channels_for_selection(
     if result.is_none() {
         return Vec::new();
     }
+    channels_for_selection_in(
+        &list_channels(config, result),
+        config,
+        selection,
+        canvas_selection,
+    )
+}
+
+/// [`channels_for_selection`] over an inventory already listed for `config`
+/// and the result (`list_channels`), as the inspector keeps it between
+/// frames.
+pub fn channels_for_selection_in(
+    inventory: &[ChannelDescriptor],
+    config: &NetworkConfig,
+    selection: &Selection,
+    canvas_selection: &[String],
+) -> Vec<ChannelDescriptor> {
     let items: Vec<(ChannelEntity, String)> = match selection {
         Selection::Multi(items) => items
             .iter()
@@ -64,12 +81,13 @@ pub fn channels_for_selection(
         Selection::Conductor(id) => vec![(ChannelEntity::Conductor, id.to_string())],
         _ => inferred_items(config, canvas_selection),
     };
-    list_channels(config, result)
-        .into_iter()
+    inventory
+        .iter()
         .filter(|d| {
             items
                 .iter()
                 .any(|(e, id)| *e == d.channel.entity && *id == d.channel.id)
         })
+        .cloned()
         .collect()
 }

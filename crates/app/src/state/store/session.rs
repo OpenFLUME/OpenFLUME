@@ -167,9 +167,9 @@ impl Store {
                 resolve_active(&parsed, None).expect("Base always resolves"),
             ),
         };
-        self.config = config;
+        self.config = std::sync::Arc::new(config);
         self.active_variant = active;
-        self.base = parsed;
+        self.base = std::sync::Arc::new(parsed);
         self.result_stale = true;
         self.dirty = true;
         self.revision += 1;
