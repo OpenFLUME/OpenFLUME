@@ -469,9 +469,11 @@ to the command line inside the app and asks for your password when that folder
 is protected. **Uninstall command-line tool** removes the link. Run both from
 the copy in Applications, not from the disk image.
 
-The Windows installer and the .deb register OpenFLUME for `.fn` files, so a
-double-click opens a model in the editor. `openflume-app model.fn` does the
-same from a terminal.
+The Mac app, the Windows installer and the .deb register OpenFLUME for `.fn`
+files, so a double-click opens a model in the editor; on a Mac, OpenFLUME is
+also listed under **Open With**. The editor holds one model: if you open
+several files at once, it opens the first and names the others. With unsaved
+changes it asks first. `openflume-app model.fn` opens a model from a terminal.
 
 To build from source instead:
 

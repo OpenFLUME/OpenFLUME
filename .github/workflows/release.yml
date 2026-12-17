@@ -242,6 +242,7 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = io.github.openflume.OpenFLUME
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "${{ steps.package.outputs.version }}"
           test "$(plutil -extract CFBundleExecutable raw "$plist")" = openflume-app
+          test "$(plutil -extract UTExportedTypeDeclarations.0.UTTypeIdentifier raw "$plist")" = io.github.openflume.model
           test -f "$app/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$plist")"
           test -f "$app/Contents/Resources/licenses/LICENSE-CoolProp"
           want=$([ "${{ matrix.arch }}" = aarch64 ] && echo arm64 || echo x86_64)

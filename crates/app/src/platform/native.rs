@@ -221,6 +221,17 @@ impl Platform for NativePlatform {
         self.args.file.as_deref().map(|p| read_picked(Path::new(p)))
     }
 
+    fn take_opened_files(&self) -> Vec<Result<OpenedFile, String>> {
+        openflume_macos_open::take()
+            .iter()
+            .map(|p| read_picked(p))
+            .collect()
+    }
+
+    fn watch_opened_files(&self, wake: Waker) {
+        openflume_macos_open::set_waker(wake);
+    }
+
     fn cli_tool(&self, action: CliToolAction, wake: Waker) -> CliToolReply {
         let (tx, rx) = std::sync::mpsc::channel();
         #[cfg(target_os = "macos")]

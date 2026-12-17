@@ -1,0 +1,31 @@
+[package]
+name = "openflume-macos-open"
+description = "Receives the files the macOS Finder asks OpenFLUME to open (the workspace's one unsafe crate)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL",
+  "NSObject", "objc2-core-services",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication"] }
+
+# The workspace lints, except that `unsafe_code` is allowed here instead of
+# forbidden (AGENTS.md, "The one unsafe crate"). Cargo cannot override one
+# inherited lint, so the table is repeated.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "allow"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"

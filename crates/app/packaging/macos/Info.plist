@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged into the Info.plist cargo-packager writes ([package.metadata.packager.macos]
+  info-plist-path). It declares the .fn model format as a type OpenFLUME owns,
+  a plain-text file with its own UTI, so Finder opens .fn files in OpenFLUME
+  and lists it under Open With. The files arrive as an Apple Event, which the
+  openflume-macos-open crate receives.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>OpenFLUME model</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>icon.icns</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>io.github.openflume.model</string>
+      </array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>io.github.openflume.model</string>
+      <key>UTTypeDescription</key>
+      <string>OpenFLUME model</string>
+      <key>UTTypeIconFile</key>
+      <string>icon.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.plain-text</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>fn</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

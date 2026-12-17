@@ -236,6 +236,13 @@ pub trait Platform {
     fn startup_file(&self) -> Option<Result<OpenedFile, String>> {
         None
     }
+    /// The model files the system asked to open since the last call (the
+    /// macOS Finder, at launch or while running), read.  The default has none.
+    fn take_opened_files(&self) -> Vec<Result<OpenedFile, String>> {
+        Vec::new()
+    }
+    /// Call `wake` when the system hands over files to open.
+    fn watch_opened_files(&self, _wake: Waker) {}
     /// **Install command-line tool** and its inverse (`state::cli_tool`).
     /// The answer arrives on the returned channel, `Ok` for the notice line
     /// and `Err` for the error banner, and `wake` is called when it does:

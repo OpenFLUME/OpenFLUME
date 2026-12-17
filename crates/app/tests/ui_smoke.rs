@@ -166,16 +166,8 @@ fn a_startup_link_over_existing_work_asks_before_replacing() {
 
 #[test]
 fn a_model_named_on_the_command_line_opens_at_startup() {
-    let mut cfg = openflume_app::state::examples::example_by_slug("tank-blowdown")
-        .expect("example")
-        .load()
-        .expect("loads");
-    cfg.meta.name = "From the command line".into();
     let platform = TestPlatform {
-        startup_file: Some(Ok(openflume_app::platform::OpenedFile {
-            name: "model.fn".into(),
-            text: openflume_core::text::serialize_text(&cfg),
-        })),
+        startup_file: Some(Ok(model_file("model.fn", "From the command line"))),
         ..Default::default()
     };
     let mut h = harness(StudioApp::with_store(
@@ -184,6 +176,59 @@ fn a_model_named_on_the_command_line_opens_at_startup() {
     ));
     h.run_steps(2);
     assert_eq!(h.state().store.config().meta.name, "From the command line");
+}
+
+fn model_file(name: &str, model: &str) -> openflume_app::platform::OpenedFile {
+    let mut cfg = openflume_app::state::examples::example_by_slug("tank-blowdown")
+        .expect("example")
+        .load()
+        .expect("loads");
+    cfg.meta.name = model.into();
+    openflume_app::platform::OpenedFile {
+        name: name.into(),
+        text: openflume_core::text::serialize_text(&cfg),
+    }
+}
+
+#[test]
+fn files_from_the_finder_open_the_first_and_name_the_rest() {
+    let platform = TestPlatform {
+        opened_files: std::cell::RefCell::new(vec![
+            Ok(model_file("a.fn", "Model A")),
+            Ok(model_file("b.fn", "Model B")),
+            Err("cannot read /m/c.fn: denied".into()),
+        ]),
+        ..Default::default()
+    };
+    let mut h = harness(StudioApp::with_store(
+        Box::new(platform),
+        Store::in_memory(),
+    ));
+    h.run_steps(2);
+    assert_eq!(h.state().store.config().meta.name, "Model A");
+    let notice = h.state().store.notice().to_string();
+    assert!(
+        notice.contains("b.fn") && notice.contains("c.fn"),
+        "{notice}"
+    );
+    assert_eq!(h.state().banner_len(), 0);
+}
+
+#[test]
+fn a_file_from_the_finder_asks_before_replacing_unsaved_work() {
+    let platform = TestPlatform {
+        opened_files: std::cell::RefCell::new(vec![Ok(model_file("a.fn", "Model A"))]),
+        ..Default::default()
+    };
+    let mut edited = store();
+    edited.update_meta_name("Unsaved");
+    assert!(edited.would_discard_work());
+    let mut h = harness(StudioApp::with_store(Box::new(platform), edited));
+    h.run_steps(2);
+    assert_eq!(h.state().confirm_title(), Some("Load file"));
+    assert_eq!(h.state().store.config().meta.name, "Unsaved");
+    h.state_mut().resolve_confirm(true);
+    assert_eq!(h.state().store.config().meta.name, "Model A");
 }
 
 #[test]

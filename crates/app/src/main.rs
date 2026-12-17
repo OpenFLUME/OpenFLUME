@@ -6,7 +6,9 @@
 //!   `StudioApp` on a `<canvas>`, persistence in `localStorage`, `#example=<slug>`).
 //!
 //! A path argument (`openflume-app model.fn`) opens that model; the Windows
-//! and Linux installers register it for `.fn` files.  Release builds on
+//! and Linux installers register it for `.fn` files.  On macOS the Finder
+//! sends an Apple Event instead, which `openflume_macos_open` receives once
+//! installed before the event loop starts.  Release builds on
 //! Windows are GUI programs, so no console window opens beside the editor;
 //! with no console attached, writes to stdout and stderr (the logger, the
 //! font report) are discarded by std rather than failing.
@@ -30,6 +32,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Glow,
+        // Before the application finishes launching, when macOS hands over
+        // the files it was opened with.
+        event_loop_builder: Some(Box::new(|_| openflume_macos_open::install())),
         ..Default::default()
     };
     if std::env::args().any(|a| a == "--specimen") {

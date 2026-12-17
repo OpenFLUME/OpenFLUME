@@ -42,10 +42,10 @@ editor (`openflume-app`) and the CLI (`openflume`):
 | `.deb` | `/usr/bin/openflume` |
 | AppImage | inside the image only |
 
-The Windows installer and the .deb register `.fn` files. macOS delivers a
-double-clicked document as an Apple Event, which winit does not forward and
-which only `unsafe` Objective-C code could receive, so the app bundle declares
-no document type.
+All three register `.fn` files. On macOS, `packaging/macos/Info.plist`
+declares the type (UTI `io.github.openflume.model`, plain text), and the
+Finder hands the files over as an Apple Event, which
+`crates/macos-open` receives (AGENTS.md, "The one unsafe crate").
 
 To build the macOS package locally:
 

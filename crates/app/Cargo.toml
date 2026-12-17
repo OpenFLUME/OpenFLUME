@@ -40,8 +40,11 @@ thiserror = { workspace = true }
 egui = { workspace = true }
 egui_plot = { workspace = true }
 egui-phosphor = { workspace = true }
+log = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Files opened from the macOS Finder (empty on other targets).
+openflume-macos-open = { path = "../macos-open" }
 # eframe's defaults (winit's window decorations among them), with glow.
 eframe = { workspace = true, default-features = true, features = ["glow"] }
 owned_ttf_parser = { workspace = true }
@@ -57,7 +60,6 @@ wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 js-sys = { workspace = true }
 web-sys = { workspace = true }
-log = { workspace = true }
 
 # The icon resource of the Windows executables (build.rs).
 [target.'cfg(windows)'.build-dependencies]
@@ -131,6 +133,8 @@ digest-algorithm = "sha256"
 
 [package.metadata.packager.macos]
 minimum-system-version = "11.0"
+# The .fn document type and its UTI.
+info-plist-path = "packaging/macos/Info.plist"
 # "-" signs ad hoc: the bundle gets a consistent seal, which Gatekeeper needs
 # before it offers Open Anyway for an app from outside the App Store.
 # release.yml replaces this line with the Developer ID identity when the

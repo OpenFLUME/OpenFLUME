@@ -149,6 +149,8 @@ pub struct StudioApp {
     banner: Vec<String>,
     /// The answer of **Install command-line tool** in flight, if any.
     cli_tool: Option<crate::platform::CliToolReply>,
+    /// The platform wakes the UI when the system hands over files to open.
+    watching_opened_files: bool,
     startup_done: bool,
     /// The solver backend has been asked to warm up (see `update`).
     solver_prewarmed: bool,
@@ -206,6 +208,7 @@ impl StudioApp {
             sweep_ui: SweepUi::default(),
             banner: Vec::new(),
             cli_tool: None,
+            watching_opened_files: false,
             startup_done: false,
             solver_prewarmed: false,
             started: web_time::Instant::now(),
@@ -834,6 +837,41 @@ impl StudioApp {
         match answer {
             Ok(message) => self.store.set_notice(message),
             Err(message) => self.banner.push(message),
+        }
+    }
+
+    /// Open the files the system handed over (the macOS Finder).  The editor
+    /// holds one model, so the first opens, through the same path as File >
+    /// Open with its unsaved-work and trust prompts, and the notice line
+    /// names the others.
+    fn open_handed_files(&mut self, ctx: &egui::Context) {
+        if !self.watching_opened_files {
+            self.watching_opened_files = true;
+            let ctx = ctx.clone();
+            self.platform
+                .watch_opened_files(std::sync::Arc::new(move || ctx.request_repaint()));
+        }
+        let mut files = self.platform.take_opened_files().into_iter();
+        let Some(first) = files.next() else { return };
+        log::info!(
+            "open request from the system: {}",
+            match &first {
+                Ok(f) => f.name.as_str(),
+                Err(e) => e.as_str(),
+            }
+        );
+        let rest: Vec<String> = files
+            .map(|f| match f {
+                Ok(f) => f.name,
+                Err(e) => e,
+            })
+            .collect();
+        self.dialog_answered(DialogFor::OpenModel, FileReply::Opened(first));
+        if !rest.is_empty() {
+            self.store.set_notice(format!(
+                "OpenFLUME opens one model at a time. Not opened: {}.",
+                rest.join(", ")
+            ));
         }
     }
 
@@ -1487,6 +1525,7 @@ impl StudioApp {
             self.dialog_answered(purpose, reply);
         }
         self.poll_cli_tool();
+        self.open_handed_files(ctx);
 
         // Live validation (debounced 300 ms).
         match self
