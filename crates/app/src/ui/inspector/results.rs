@@ -40,7 +40,7 @@ pub fn show(ui: &mut Ui, store: &Store, inventory: Option<&[ChannelDescriptor]>)
         format!("Results ({})", channels.len())
     };
     // A section like the others, which the caret folds (remembered).
-    let open_id = egui::Id::new("inspector-results-open");
+    let open_id = egui::Id::unique("inspector-results-open");
     let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(open_id, true));
     c::section_header_with(ui, &title, |ui| {
         let (icon, tip) = if open {

@@ -77,7 +77,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
     labelled(ui, "Junction label", |ui| {
         if let Some(text) = widgets::text_commit(
             ui,
-            Id::new((&salt, "label")),
+            Id::unique((&salt, "label")),
             junction.label.as_deref().unwrap_or(""),
             ui.available_width(),
             &junction.id,
@@ -93,7 +93,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
     } = junction.model;
     let _ = select(
         ui,
-        Id::new((&salt, "model")),
+        Id::unique((&salt, "model")),
         "Thermochemistry model",
         &"ceaTable",
         &[("ceaTable", "NASA CEA equilibrium table")],
@@ -104,7 +104,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
         .collect();
     if let Some(p) = select(
         ui,
-        Id::new((&salt, "propellants")),
+        Id::unique((&salt, "propellants")),
         "Propellants",
         &propellants,
         &props,
@@ -118,7 +118,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
     }
     if let Some(v) = plain_number(
         ui,
-        Id::new((&salt, "efficiency")),
+        Id::unique((&salt, "efficiency")),
         "Efficiency (enthalpy rise, 0–1]",
         efficiency,
         "1",
@@ -134,7 +134,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
     let fluid_opts: Vec<(String, &str)> = fluids.iter().map(|n| (n.clone(), n.as_str())).collect();
     if let Some(name) = select(
         ui,
-        Id::new((&salt, "product")),
+        Id::unique((&salt, "product")),
         "Product fluid",
         &junction.product_fluid,
         &fluid_opts,
@@ -168,7 +168,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
         options.extend(roles.iter().map(|r| (Some((*r).to_string()), *r)));
         if let Some(role) = select(
             ui,
-            Id::new((&salt, "role", branch)),
+            Id::unique((&salt, "role", branch)),
             name,
             &current,
             &options,

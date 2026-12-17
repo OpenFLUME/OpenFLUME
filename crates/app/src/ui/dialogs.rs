@@ -51,7 +51,7 @@ pub fn confirm(ctx: &egui::Context, c: &Confirm) -> Option<bool> {
     let mut result = None;
     let m = crate::ui::surface::modal_dialog(
         ctx,
-        Id::new("confirm-dialog"),
+        Id::unique("confirm-dialog"),
         crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
     )
     .show(ctx, |ui| {
@@ -94,7 +94,7 @@ pub fn new_model(ctx: &egui::Context, st: &mut NewModelState) -> NewModelOutcome
     let templates: Vec<ProblemTemplate> = problem_templates();
     let m = crate::ui::surface::modal_dialog(
         ctx,
-        Id::new("new-model-dialog"),
+        Id::unique("new-model-dialog"),
         crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
     )
     .show(ctx, |ui| {
@@ -186,7 +186,7 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
     let r = analyze_repeat_selection(store.config(), store.selection(), store.canvas_selection());
     let parsed = build_repeat_args(&st.draft);
     let mut keep = true;
-    let m = crate::ui::surface::modal_dialog(ctx, Id::new("repeat-dialog"), crate::ui::tokens::space::m(crate::ui::tokens::space::S05)).show(ctx, |ui| {
+    let m = crate::ui::surface::modal_dialog(ctx, Id::unique("repeat-dialog"), crate::ui::tokens::space::m(crate::ui::tokens::space::S05)).show(ctx, |ui| {
         ui.set_width(420.0);
         ui.heading("Repeat as chain");
         ui.label(RichText::new(format!("Chains the selected unit into N total instances in series (original included), {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}. For one plain copy, use Duplicate (Ctrl/Cmd+D).")).small().color(theme::TEXT_3));
@@ -195,19 +195,19 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
         }
         egui::Grid::new("repeat-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Total instances");
-            ui.add(TextEdit::singleline(&mut st.draft.count).desired_width(80.0));
+            crate::ui::components::text_edit(ui, TextEdit::singleline(&mut st.draft.count), 80.0);
             ui.end_row();
             ui.label("Canvas offset X / Y (px)");
             ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut st.draft.canvas_x).desired_width(70.0));
-                ui.add(TextEdit::singleline(&mut st.draft.canvas_y).desired_width(70.0));
+                crate::ui::components::text_edit(ui, TextEdit::singleline(&mut st.draft.canvas_x), 70.0);
+                crate::ui::components::text_edit(ui, TextEdit::singleline(&mut st.draft.canvas_y), 70.0);
             });
             ui.end_row();
             ui.label("Physical offset X / Y / Z (m)");
             ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut st.draft.phys_x).desired_width(54.0));
-                ui.add(TextEdit::singleline(&mut st.draft.phys_y).desired_width(54.0));
-                ui.add(TextEdit::singleline(&mut st.draft.phys_z).desired_width(54.0));
+                crate::ui::components::text_edit(ui, TextEdit::singleline(&mut st.draft.phys_x), 54.0);
+                crate::ui::components::text_edit(ui, TextEdit::singleline(&mut st.draft.phys_y), 54.0);
+                crate::ui::components::text_edit(ui, TextEdit::singleline(&mut st.draft.phys_z), 54.0);
             });
             ui.end_row();
         });
@@ -277,13 +277,13 @@ pub fn split(ctx: &egui::Context, store: &mut Store, st: &mut SplitDialogState) 
     let parsed = build_split_args(&st.draft);
     let length = resolved_branch_length(store.config(), &st.branch);
     let mut keep = true;
-    let m = crate::ui::surface::modal_dialog(ctx, Id::new("split-dialog"), crate::ui::tokens::space::m(crate::ui::tokens::space::S05)).show(ctx, |ui| {
+    let m = crate::ui::surface::modal_dialog(ctx, Id::unique("split-dialog"), crate::ui::tokens::space::m(crate::ui::tokens::space::S05)).show(ctx, |ui| {
         ui.set_width(400.0);
         ui.heading(format!("Split {}", st.branch));
         ui.label(RichText::new(format!("Divides the pipe into N equal series segments, {REPEAT_COUNT_MIN}–{REPEAT_COUNT_MAX}. Length, elevation change and UA are divided, not duplicated.")).small().color(theme::TEXT_3));
         ui.horizontal(|ui| {
             ui.label("Segments");
-            ui.add(TextEdit::singleline(&mut st.draft.segments).desired_width(80.0));
+            crate::ui::components::text_edit(ui, TextEdit::singleline(&mut st.draft.segments), 80.0);
         });
         crate::ui::components::checkbox(ui, &mut st.draft.link_params, "Link parameters");
         match &parsed {
@@ -320,7 +320,7 @@ pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool
     let mut close = false;
     let m = crate::ui::surface::modal_dialog(
         ctx,
-        Id::new("issues-panel"),
+        Id::unique("issues-panel"),
         crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
     )
     .show(ctx, |ui| {
@@ -378,7 +378,7 @@ pub fn about(ctx: &egui::Context) -> AboutOutcome {
     let mut outcome = AboutOutcome::Open;
     let m = crate::ui::surface::modal_dialog(
         ctx,
-        Id::new("about-openflume"),
+        Id::unique("about-openflume"),
         crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
     )
     .show(ctx, |ui| {

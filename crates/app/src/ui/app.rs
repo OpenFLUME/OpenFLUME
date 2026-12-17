@@ -917,21 +917,22 @@ impl StudioApp {
             ui.add_space(space::S03);
             let name = self.store.config().meta.name.clone();
             let mut buf = self.name_edit.clone().unwrap_or_else(|| name.clone());
-            let focused = ui.memory(|m| m.has_focus(Id::new("network-name")));
+            let focused = ui.memory(|m| m.has_focus(Id::unique("network-name")));
             if !focused {
                 buf = name.clone();
             }
             let escape = ui.input(|i| i.key_pressed(Key::Escape));
-            let r = ui.add(
+            let r = crate::ui::components::text_edit(
+                ui,
                 egui::TextEdit::singleline(&mut buf)
-                    .id(Id::new("network-name"))
+                    .id(Id::unique("network-name"))
                     .font(font::BODY.font_id())
-                    .desired_width(if compact {
-                        size::FORM_NUMBER_WIDTH
-                    } else {
-                        size::FORM_CONTROL_WIDTH
-                    })
                     .hint_text("Network name (used as the save-file name)"),
+                if compact {
+                    size::FORM_NUMBER_WIDTH
+                } else {
+                    size::FORM_CONTROL_WIDTH
+                },
             );
             if r.has_focus() && escape {
                 buf = name.clone();
@@ -1072,7 +1073,7 @@ impl StudioApp {
             let r = c::status_button(ui, Some(icon), &text, tone);
             relabel(
                 &r,
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 &format!("Status: {}", pill.text),
                 None,
             );
@@ -1145,12 +1146,7 @@ impl StudioApp {
                         ui.close();
                     }
                 });
-                relabel(
-                    &r,
-                    egui::WidgetType::ComboBox,
-                    &format!("Units: {preset}"),
-                    None,
-                );
+                relabel(&r, egui::Role::ComboBox, &format!("Units: {preset}"), None);
                 r.on_hover_text("Display units: pick a preset");
                 if let Some(e) = self.store.persist_error() {
                     c::status_item(ui, Some(Icon::Error), "autosave failed", color::TEXT_ERROR)
@@ -1397,7 +1393,7 @@ impl StudioApp {
     /// The left dock: the Parts / Outline switch and the chosen tab.
     fn left_dock(
         &mut self,
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         left_tab: LeftTab,
         issues: &[String],
         requests: &mut Vec<CanvasRequest>,
@@ -1406,12 +1402,12 @@ impl StudioApp {
         // A fifth of the window on small screens, never more than 250 px
         // by default (the user's own resize is remembered by egui).
         let outline_width =
-            (ctx.content_rect().width() * 0.2).clamp(LEFT_DOCK_MIN, LEFT_DOCK_DEFAULT_MAX);
-        egui::SidePanel::left("outline")
+            (ui.ctx().content_rect().width() * 0.2).clamp(LEFT_DOCK_MIN, LEFT_DOCK_DEFAULT_MAX);
+        egui::Panel::left("outline")
             .frame(theme::dock_frame())
-            .default_width(outline_width)
-            .width_range(LEFT_DOCK_MIN..=LEFT_DOCK_MAX)
-            .show(ctx, |ui| {
+            .default_size(outline_width)
+            .size_range(LEFT_DOCK_MIN..=LEFT_DOCK_MAX)
+            .show(ui, |ui| {
                 // Long names truncate instead of widening the dock.
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 // The tool-window header: the Parts / Outline switch and
@@ -1508,23 +1504,23 @@ impl StudioApp {
     /// The inspector dock (right) for the current selection.
     fn inspector_dock(
         &mut self,
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         config: &NetworkConfig,
         prefs: &crate::state::units::UnitPreferences,
         catalog: &FormulaCatalog,
     ) {
-        egui::SidePanel::right("inspector")
+        egui::Panel::right("inspector")
             .frame(theme::dock_frame())
             // A small window opens it narrower, so the canvas column
             // keeps room for its tabs and header.
-            .default_width(
+            .default_size(
                 self.inspector_width
-                    .min(ctx.content_rect().width() * INSPECTOR_SHARE_SMALL)
+                    .min(ui.ctx().content_rect().width() * INSPECTOR_SHARE_SMALL)
                     .max(INSPECTOR_MIN),
             )
-            .width_range(INSPECTOR_MIN..=INSPECTOR_MAX)
+            .size_range(INSPECTOR_MIN..=INSPECTOR_MAX)
             .resizable(true)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 self.inspector_width = ui.available_width();
                 let fc = FieldCtx {
@@ -1683,7 +1679,8 @@ impl StudioApp {
 }
 
 impl eframe::App for StudioApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.frames += 1;
         if self.frames == 1 {
             // egui installs fonts at the start of the next pass, and the
@@ -1699,17 +1696,17 @@ impl eframe::App for StudioApp {
         let prefs = self.store.prefs.units.clone();
         let issues = self.validation.shared_issues();
 
-        egui::TopBottomPanel::top("toolbar")
+        egui::Panel::top("toolbar")
             .frame(theme::bar_frame(color::LAYER_01))
             // Regions of one level meet at a lit edge (`ui::surface`), not a
             // line; only the side docks keep iOS's split-view divider.
             .show_separator_line(false)
-            .show(ctx, |ui| self.toolbar(ui));
+            .show(ui, |ui| self.toolbar(ui));
 
         if !self.banner.is_empty() {
-            egui::TopBottomPanel::top("banner")
+            egui::Panel::top("banner")
                 .frame(theme::notice_frame())
-                .show(ctx, |ui| {
+                .show(ui, |ui| {
                     let mut dismiss = false;
                     let last = self.banner.len() - 1;
                     for (i, msg) in self.banner.iter().enumerate() {
@@ -1727,16 +1724,16 @@ impl eframe::App for StudioApp {
         }
 
         if self.store.autosave_recovery().is_some() {
-            egui::TopBottomPanel::top("autosave-recovery")
+            egui::Panel::top("autosave-recovery")
                 .frame(theme::notice_frame())
-                .show(ctx, |ui| self.autosave_recovery_banner(ui));
+                .show(ui, |ui| self.autosave_recovery_banner(ui));
         }
 
-        egui::TopBottomPanel::bottom("status-bar")
+        egui::Panel::bottom("status-bar")
             .frame(theme::bar_frame(color::LAYER_01))
             .show_separator_line(false)
-            .exact_height(size::CONTROL_XS)
-            .show(ctx, |ui| self.status_bar(ui));
+            .exact_size(size::CONTROL_XS)
+            .show(ui, |ui| self.status_bar(ui));
 
         let tab = self.store.view.active_tab;
         let mut outline_actions: Vec<ResultsAction> = Vec::new();
@@ -1749,22 +1746,22 @@ impl eframe::App for StudioApp {
             }
         });
         if self.outline_open {
-            self.left_dock(ctx, left_tab, &issues, &mut requests, &mut outline_actions);
+            self.left_dock(ui, left_tab, &issues, &mut requests, &mut outline_actions);
         }
         let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
         if show_inspector {
-            self.inspector_dock(ctx, &config, &prefs, &catalog);
+            self.inspector_dock(ui, &config, &prefs, &catalog);
         }
 
         let mut results_actions: Vec<ResultsAction> = Vec::new();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::BACKGROUND))
-            .show(ctx, |ui| {
-                egui::TopBottomPanel::top("tabs")
+            .show(ui, |ui| {
+                egui::Panel::top("tabs")
                     .frame(egui::Frame::new().fill(color::LAYER_01))
-                    .exact_height(size::CONTROL_SM)
+                    .exact_size(size::CONTROL_SM)
                     .show_separator_line(false)
-                    .show_inside(ui, |ui| self.tabs(ui));
+                    .show(ui, |ui| self.tabs(ui));
                 match self.store.view.active_tab {
                     AppTab::Editor => {
                         // The results dock takes the bottom of the Model tab.

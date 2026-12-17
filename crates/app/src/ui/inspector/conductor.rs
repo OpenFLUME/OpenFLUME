@@ -49,7 +49,7 @@ fn endpoint(
     let refs: Vec<(String, &str)> = opts.iter().map(|(v, l)| (v.clone(), l.as_str())).collect();
     select(
         ui,
-        Id::new((salt, label)),
+        Id::unique((salt, label)),
         label,
         &current.to_string(),
         &refs,
@@ -78,7 +78,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     labelled(ui, "Label", |ui| {
         if let Some(text) = widgets::text_commit(
             ui,
-            Id::new((&salt, "label")),
+            Id::unique((&salt, "label")),
             c.label.as_deref().unwrap_or(""),
             ui.available_width(),
             id,
@@ -101,7 +101,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         .collect();
     if let Some(new_kind) = select(
         ui,
-        Id::new((&salt, "kind")),
+        Id::unique((&salt, "kind")),
         "Kind",
         &kind_name.to_string(),
         &kinds,
@@ -136,7 +136,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 let transient = ctx.config.settings.mode == SolveMode::Transient;
                 if let Some(new) = solid_property_field(
                     ui,
-                    Id::new((&salt, "k")),
+                    Id::unique((&salt, "k")),
                     ctx,
                     "k",
                     SolidProperty::K,
@@ -278,7 +278,7 @@ fn convection_model(
             describe(Model::Correlation(CorrelationModel::Custom)).0,
         ),
     ];
-    if let Some(next) = select(ui, Id::new((salt, "model")), "Model", &cur, &models) {
+    if let Some(next) = select(ui, Id::unique((salt, "model")), "Model", &cur, &models) {
         store.update_conductor(id, |c| {
             let ConductorType::Convection { h, correlation, .. } = &mut c.spec else {
                 return;
@@ -330,7 +330,7 @@ fn convection_model(
                 labelled(ui, "h expression (W/m²K)", |ui| {
                     if let Some(text) = widgets::text_commit(
                         ui,
-                        Id::new((salt, "hexpr")),
+                        Id::unique((salt, "hexpr")),
                         corr.expression.as_deref().unwrap_or(""),
                         ui.available_width(),
                         "e.g. 0.023 * (G * D / mu)^0.8 * k / D",

@@ -144,7 +144,7 @@ fn triad(ui: &mut Ui, camera: Camera3D) {
 pub fn controls(ui: &mut Ui, rect: Rect, camera: Camera3D) -> Option<ViewPreset> {
     let mut picked = None;
     let active = matching_preset(camera);
-    Area::new(Id::new("canvas-3d-controls"))
+    Area::new(Id::unique("canvas-3d-controls"))
         .order(Order::Foreground)
         .pivot(Align2::LEFT_BOTTOM)
         .fixed_pos(rect.left_bottom() + vec2(8.0, -48.0))

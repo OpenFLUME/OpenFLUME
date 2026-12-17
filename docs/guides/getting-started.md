@@ -127,7 +127,7 @@ command-line tool** in the command palette to put `openflume` on your PATH; the
 Windows and Linux installers do it themselves. Manual §2.2 has the full
 installation notes.
 
-To build from source with Rust 1.92 or newer ([rustup](https://rustup.rs)):
+To build from source with Rust 1.95 or newer ([rustup](https://rustup.rs)):
 
 ```bash
 git clone https://github.com/OpenFLUME/OpenFLUME.git

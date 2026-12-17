@@ -188,10 +188,10 @@ pub fn solid_property_field(
                 for (i, name) in ["T min (K)", "T max (K)"].into_iter().enumerate() {
                     let mut text = range[i].to_string();
                     ui.label(RichText::new(name).small().color(theme::TEXT_2));
-                    let r = ui.add(
-                        TextEdit::singleline(&mut text)
-                            .desired_width(64.0)
-                            .id(id.with(("range", i))),
+                    let r = crate::ui::components::text_edit(
+                        ui,
+                        TextEdit::singleline(&mut text).id(id.with(("range", i))),
+                        64.0,
                     );
                     if r.lost_focus()
                         && let Ok(v) = text.parse::<f64>()

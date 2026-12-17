@@ -813,7 +813,7 @@ fn legend_item(
         );
     }
     c::focus_ring(ui, &r, rect, radius::CONTROL);
-    relabel(&r, egui::WidgetType::Checkbox, &s.label, Some(!hidden));
+    relabel(&r, egui::Role::CheckBox, &s.label, Some(!hidden));
     let r = r.on_hover_text(format!(
         "{}{}: click to {} · Alt-click to show only this series",
         s.label,
@@ -865,7 +865,7 @@ fn legend_item(
         }
         relabel(
             &xr,
-            egui::WidgetType::Button,
+            egui::Role::Button,
             &format!("Remove {} from this view", s.label),
             None,
         );
@@ -891,7 +891,7 @@ fn legend_item(
         };
         relabel(
             &r,
-            egui::WidgetType::Button,
+            egui::Role::Button,
             &format!("Keep {}", s.label.trim_end_matches(" (preview)")),
             None,
         );
@@ -992,7 +992,7 @@ pub fn plots(
     height_cap: Option<(f32, f32)>,
     out: &mut ChartOutcome,
 ) {
-    let link = Id::new(("chart-link", id_salt, st.reset_nonce));
+    let link = Id::unique(("chart-link", id_salt, st.reset_nonce));
     let n_groups = spec.groups.len();
     let window_h = ui.ctx().content_rect().height();
     // Given the room (the dock, the Results tab's page), the automatic
@@ -1061,7 +1061,7 @@ pub fn plots(
         let mut click_x: Option<f64> = None;
         let last = gi + 1 == n_groups;
         let log = st.log_y && group_log_ok(g);
-        let mut plot = Plot::new(Id::new(("chart", id_salt, gi, st.reset_nonce)))
+        let mut plot = Plot::new(Id::unique(("chart", id_salt, gi, st.reset_nonce)))
             .height(height)
             // Room at the right for the last tick label and the cursor at
             // the end of the run.

@@ -152,11 +152,10 @@ pub fn multiline_commit(ui: &mut Ui, id: Id, model: &str, rows: usize) -> Option
         buf = model.to_string();
     }
     let escape = ui.input(|i| i.key_pressed(Key::Escape));
-    let resp = ui.add(
-        TextEdit::multiline(&mut buf)
-            .id(id)
-            .desired_rows(rows)
-            .desired_width(f32::INFINITY),
+    let resp = crate::ui::components::text_edit(
+        ui,
+        TextEdit::multiline(&mut buf).id(id).desired_rows(rows),
+        f32::INFINITY,
     );
     let mut out = None;
     if resp.has_focus() && escape {
@@ -362,11 +361,11 @@ pub fn param_field(
             }
             // A completion chosen in the model browser last frame.
             let inserted: Option<(Id, String)> =
-                ui.data_mut(|d| d.get_temp(Id::new("formula-insert")));
+                ui.data_mut(|d| d.get_temp(Id::unique("formula-insert")));
             if let Some((target, text)) = inserted
                 && target == id
             {
-                ui.data_mut(|d| d.remove::<(Id, String)>(Id::new("formula-insert")));
+                ui.data_mut(|d| d.remove::<(Id, String)>(Id::unique("formula-insert")));
                 let caret = caret_byte(ui.ctx(), id, &buf).min(buf.len());
                 buf.insert_str(caret, &text);
                 set_caret(ui.ctx(), id, &buf, caret + text.len());
@@ -449,12 +448,12 @@ pub fn param_field(
             if fx.clicked() {
                 ui.data_mut(|d| {
                     let nonce = d
-                        .get_temp::<u64>(Id::new("formula-browser-nonce"))
+                        .get_temp::<u64>(Id::unique("formula-browser-nonce"))
                         .unwrap_or(0)
                         + 1;
-                    d.insert_temp(Id::new("formula-browser-nonce"), nonce);
+                    d.insert_temp(Id::unique("formula-browser-nonce"), nonce);
                     d.insert_temp(
-                        Id::new("formula-browser"),
+                        Id::unique("formula-browser"),
                         BrowserOpen {
                             field: id,
                             label: def.label.to_string(),
@@ -618,7 +617,7 @@ fn chips_strip(ui: &mut Ui, source: &str, ctx: &FieldCtx) {
 fn caret_byte(ctx: &egui::Context, id: Id, buf: &str) -> usize {
     let char_idx = TextEdit::load_state(ctx, id)
         .and_then(|s| s.cursor.char_range())
-        .map(|r| r.primary.index)
+        .map(|r| r.primary.index.0)
         .unwrap_or_else(|| buf.chars().count());
     buf.char_indices()
         .nth(char_idx)
@@ -706,7 +705,7 @@ struct BrowserOpen {
 /// the "Model values" tab lists entities per accessor with their properties,
 /// the "Functions" tab the geometry helpers and math.
 pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
-    let slot = Id::new("formula-browser");
+    let slot = Id::unique("formula-browser");
     let Some(open_state): Option<BrowserOpen> = ctx.data_mut(|d| d.get_temp(slot)) else {
         return;
     };
@@ -726,7 +725,7 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
     let mut picked: Option<String> = None;
     let mut window = egui::Window::new("Build a formula")
         .frame(crate::ui::theme::window_frame(ctx))
-        .id(Id::new(("formula-browser-window", open_state.nonce)))
+        .id(Id::unique(("formula-browser-window", open_state.nonce)))
         .open(&mut open)
         .default_width(placement.width as f32)
         .max_height(placement.max_height as f32)
@@ -750,7 +749,7 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
             ),
             color::TEXT_HELPER,
         ));
-        let tab_id = Id::new("formula-browser-tab");
+        let tab_id = Id::unique("formula-browser-tab");
         let mut functions: bool = ui.data_mut(|d| d.get_temp(tab_id)).unwrap_or(false);
         c::segmented(
             ui,
@@ -851,7 +850,7 @@ pub fn formula_browser(ctx: &egui::Context, fc: &FieldCtx) {
             .show(ui, |ui| hint(ui, FORMULA_SCOPE_HELP));
     });
     if let Some(text) = picked {
-        ctx.data_mut(|d| d.insert_temp(Id::new("formula-insert"), (open_state.field, text)));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("formula-insert"), (open_state.field, text)));
         ctx.memory_mut(|m| m.request_focus(open_state.field));
         open = false;
     }
@@ -1009,11 +1008,12 @@ pub fn schedule_editor(
     {
         let text_id = id.with("paste-text");
         let mut text: String = ui.data_mut(|d| d.get_temp(text_id)).unwrap_or_default();
-        ui.add(
+        crate::ui::components::text_edit(
+            ui,
             TextEdit::multiline(&mut text)
                 .desired_rows(4)
-                .desired_width(f32::INFINITY)
                 .hint_text("Paste schedule data (Ctrl/Cmd+V)"),
+            f32::INFINITY,
         );
         ui.horizontal(|ui| {
             if c::button(ui, ButtonKind::Ghost, ControlSize::Xs, None, "Replace rows").clicked() {

@@ -42,7 +42,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     labelled(ui, "Label", |ui| {
         if let Some(text) = widgets::text_commit(
             ui,
-            Id::new((&salt, "label")),
+            Id::unique((&salt, "label")),
             node.label.as_deref().unwrap_or(""),
             ui.available_width(),
             id,
@@ -53,7 +53,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     });
     if let Some(kind) = select(
         ui,
-        Id::new((&salt, "type")),
+        Id::unique((&salt, "type")),
         "Type",
         &node.node_type,
         &[
@@ -76,7 +76,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             .iter()
             .map(|(v, l)| (v.clone(), l.as_str()))
             .collect();
-        if let Some(choice) = select(ui, Id::new((&salt, "fluid")), "Fluid", &node.fluid, &refs) {
+        if let Some(choice) = select(
+            ui,
+            Id::unique((&salt, "fluid")),
+            "Fluid",
+            &node.fluid,
+            &refs,
+        ) {
             store.update_node(id, |n| n.fluid = choice);
         }
     }
@@ -107,7 +113,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         let use_quality = node.quality.is_some();
         if let Some(choice) = select(
             ui,
-            Id::new((&salt, "statevar")),
+            Id::unique((&salt, "statevar")),
             "State variable",
             &use_quality,
             &[(false, "Temperature"), (true, "Vapor quality")],
@@ -126,7 +132,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         if use_quality {
             if let Some(q) = widgets::plain_number(
                 ui,
-                Id::new((&salt, "quality")),
+                Id::unique((&salt, "quality")),
                 "Vapor quality",
                 node.quality,
                 "0–1",
@@ -222,7 +228,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         if front_enabled
             && let Some(v) = widgets::plain_number(
                 ui,
-                Id::new((&salt, "front")),
+                Id::unique((&salt, "front")),
                 "Cryogenic front inlet",
                 node.fluid_front_inlet,
                 "0–1",
@@ -281,9 +287,13 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         let fractions = node.mass_fractions.clone().unwrap_or_default();
         for name in &species.names {
             let cur = fractions.get(name).copied();
-            if let Some(v) =
-                widgets::plain_number(ui, Id::new((&salt, "mf", name)), name, cur, "mass fraction")
-            {
+            if let Some(v) = widgets::plain_number(
+                ui,
+                Id::unique((&salt, "mf", name)),
+                name,
+                cur,
+                "mass fraction",
+            ) {
                 let name = name.clone();
                 store.update_node(id, |n| {
                     let map = n.mass_fractions.get_or_insert_with(Default::default);
@@ -331,7 +341,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     if touches_capillary
         && let Some(choice) = select(
             ui,
-            Id::new((&salt, "wet")),
+            Id::unique((&salt, "wet")),
             "Initially",
             &node.initially_wet,
             &[
@@ -381,7 +391,7 @@ pub(super) fn group_select(
         .map(|(v, l)| (v.clone(), l.as_str()))
         .collect();
     let cur = current.map(str::to_string);
-    if let Some(choice) = select(ui, Id::new((salt, "group")), "Subnetwork", &cur, &refs) {
+    if let Some(choice) = select(ui, Id::unique((salt, "group")), "Subnetwork", &cur, &refs) {
         apply(store, choice);
     }
 }
@@ -408,7 +418,7 @@ pub(super) fn position_fields(
         );
         if let Some(change) = widgets::param_field(
             ui,
-            Id::new((salt, "pos", def.key)),
+            Id::unique((salt, "pos", def.key)),
             ctx,
             def,
             &path,
@@ -450,7 +460,7 @@ pub(super) fn schedule(
 ) {
     let current = rows.unwrap_or(&[]);
     if let Some(next) =
-        widgets::schedule_editor(ui, Id::new((salt, key)), ctx, current, left, right)
+        widgets::schedule_editor(ui, Id::unique((salt, key)), ctx, current, left, right)
     {
         apply(store, (!next.is_empty()).then_some(next));
     }

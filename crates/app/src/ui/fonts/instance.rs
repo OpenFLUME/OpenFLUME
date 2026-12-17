@@ -2,11 +2,11 @@
 //! coordinates, with `tnum` baked into the cmap and the GPOS kerning of
 //! printable ASCII written as a legacy `kern` table.
 //!
-//! egui's font backend (`ab_glyph` over `ttf-parser`) draws a variable font
-//! only at its default instance (SF Pro's is Display, wght 400, a size too
-//! narrow for 13 px text, and SF Mono's is Light), does no shaping (so it
-//! cannot select tabular figures) and reads kerning only from `kern`.  This
-//! rebuilds what it needs, in memory, from the user's own font: every
+//! egui draws a variable font at its default instance unless told otherwise
+//! (SF Pro's is Display, wght 400, a size too narrow for 13 px text, and
+//! SF Mono's is Light) and shapes text with the shaper's default OpenType
+//! features, which leave tabular figures off.  This rebuilds what the UI
+//! needs, in memory, from the user's own font: every
 //! cmap-mapped glyph is outlined through `ttf-parser` with the variations
 //! applied and written back as a simple glyph (composites flattened, CFF
 //! cubics approximated by quadratics), with its varied advance.  Nothing is
@@ -185,7 +185,7 @@ pub fn line_em(data: &[u8], index: u32) -> Option<f32> {
 }
 
 /// Whether the digits of face `index` all advance the same width as egui
-/// will draw them (no shaping, so the default forms).
+/// will draw them (default features, so the default forms).
 pub fn digits_are_tabular(data: &[u8], index: u32) -> bool {
     let Ok(face) = ttf::Face::parse(data, index) else {
         return false;

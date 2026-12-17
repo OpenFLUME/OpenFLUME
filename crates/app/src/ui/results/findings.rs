@@ -94,7 +94,7 @@ pub fn pill(ui: &mut Ui, findings: &[ResultFinding]) -> Option<Selection> {
             }
         }
     });
-    crate::ui::icons::relabel(&r, egui::WidgetType::Button, &text, None);
+    crate::ui::icons::relabel(&r, egui::Role::Button, &text, None);
     r.on_hover_text(tip);
     select
 }

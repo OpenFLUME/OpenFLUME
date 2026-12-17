@@ -32,14 +32,9 @@ fn render_screens() {
     store.load_example(ex.load().unwrap());
     let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
     let mut h = egui_kittest::Harness::builder()
+        .with_render_cursor(false)
         .with_size(egui::vec2(1360.0, 860.0))
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        );
+        .build_eframe(|_cc| app);
     shot(&mut h, &dir, "hx-canvas");
     let first_cond = h
         .state()
@@ -108,14 +103,9 @@ fn render_library_and_3d() {
     store.set_canvas_view(openflume_app::state::store::CanvasView::Physical);
     let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
     let mut h = egui_kittest::Harness::builder()
+        .with_render_cursor(false)
         .with_size(egui::vec2(1360.0, 860.0))
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        );
+        .build_eframe(|_cc| app);
     shot(&mut h, &dir, "3d-iso");
     h.state_mut()
         .store
@@ -148,14 +138,9 @@ fn render_results() {
         let mut app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
         app.set_run_for_tests(true);
         let mut h = egui_kittest::Harness::builder()
+            .with_render_cursor(false)
             .with_size(egui::vec2(1360.0, 900.0))
-            .build_state(
-                |ctx, app: &mut StudioApp| {
-                    let mut frame = eframe::Frame::_new_kittest();
-                    eframe::App::update(app, ctx, &mut frame);
-                },
-                app,
-            );
+            .build_eframe(|_cc| app);
         h.run_steps(3);
         h.state_mut()
             .store
@@ -183,14 +168,9 @@ fn render_sweep_screens() {
     );
     let app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
     let mut h = egui_kittest::Harness::builder()
+        .with_render_cursor(false)
         .with_size(egui::vec2(1360.0, 980.0))
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        );
+        .build_eframe(|_cc| app);
     h.run_steps(2);
     h.state_mut().store.set_active_tab(AppTab::Sweep);
     shot(&mut h, &dir, "sweep-form");

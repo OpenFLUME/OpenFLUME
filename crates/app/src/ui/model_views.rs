@@ -62,7 +62,7 @@ pub fn show(
     let width = (screen.width() * 0.8).clamp(420.0, 1200.0);
     let m = crate::ui::surface::modal_dialog(
         ctx,
-        Id::new("model-view-dialog"),
+        Id::unique("model-view-dialog"),
         crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
     )
     .show(ctx, |ui| {
@@ -90,7 +90,7 @@ pub fn show(
 fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32) {
     let model_text = store.model_text().to_string();
     let canonical = store.text_is_canonical();
-    let draft_id = Id::new("model-text-draft");
+    let draft_id = Id::unique("model-text-draft");
     let mut draft: String = ui
         .data_mut(|d| d.get_temp(draft_id))
         .unwrap_or_else(|| store.text_draft().to_string());
@@ -152,7 +152,7 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
                 offset_for_line(&offs, range.start_line),
                 line_end_offset(&draft, &offs, range.end_line),
             );
-            let text_id = Id::new("model-text-edit");
+            let text_id = Id::unique("model-text-edit");
             let mut state = TextEdit::load_state(ui.ctx(), text_id).unwrap_or_default();
             let cs = draft[..s].chars().count();
             let ce = draft[..e].chars().count();
@@ -182,13 +182,15 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
         scroll = scroll.vertical_scroll_offset(y);
     }
     let out = scroll.show(ui, |ui| {
-        TextEdit::multiline(&mut draft)
-            .id(Id::new("model-text-edit"))
-            .code_editor()
-            .desired_width(f32::INFINITY)
-            .desired_rows(24)
-            .lock_focus(true)
-            .show(ui)
+        crate::ui::components::text_edit_output(
+            ui,
+            TextEdit::multiline(&mut draft)
+                .id(Id::unique("model-text-edit"))
+                .code_editor()
+                .desired_rows(24)
+                .lock_focus(true),
+            f32::INFINITY,
+        )
     });
     let te = out.inner;
     // Text → store: the caret's line selects its entity (only on canonical text).
@@ -197,7 +199,7 @@ fn text_view(ui: &mut Ui, store: &mut Store, st: &mut TextViewState, height: f32
     {
         let byte = draft
             .char_indices()
-            .nth(range.primary.index)
+            .nth(range.primary.index.0)
             .map_or(draft.len(), |(b, _)| b);
         let line = line_for_offset(&line_start_offsets(&draft), byte);
         if line != st.last_line {
@@ -635,10 +637,10 @@ fn table_view(
             pill(ui, format!("{disconnected} not connected"), theme::WARN);
         }
     });
-    ui.add(
-        TextEdit::singleline(&mut st.search)
-            .hint_text("Filter by name, id, type…")
-            .desired_width(260.0),
+    crate::ui::components::text_edit(
+        ui,
+        TextEdit::singleline(&mut st.search).hint_text("Filter by name, id, type…"),
+        260.0,
     );
     let q = st.search.trim().to_lowercase();
     let tables = build_tables(store);

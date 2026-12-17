@@ -247,10 +247,10 @@ the face that loaded, so a stock button stays 24 px on every platform.
 | Linux | `fc-match` `system-ui`, then `sans-serif`, Cantarell, Noto Sans, DejaVu Sans, at weight regular / semibold | `fc-match monospace`, then Noto Sans Mono, DejaVu Sans Mono | `fc-match -f '%{file}\n%{index}'` with a 2 s timeout; a variable match is rebuilt like SF Pro |
 | web; none found | **Inter 4.1** (bundled) | egui's Hack (bundled by egui) | |
 
-**Rebuilding a system face** (`ui::fonts::instance`). egui's backend
-(`ab_glyph` over `ttf-parser`) cannot select a variable instance, does no
-shaping and reads kerning only from a legacy `kern` table. So, once at
-startup, the user's own font is rebuilt in memory: every cmap glyph is
+**Rebuilding a system face** (`ui::fonts::instance`). egui draws a
+variable font at its default instance and shapes text with the default
+OpenType features, so tabular figures stay off. Once at startup, the
+user's own font is rebuilt in memory: every cmap glyph is
 outlined through `ttf-parser` at the chosen coordinates (gvar and HVAR
 applied, composites flattened, CFF cubics approximated by quadratics) and
 written back as a simple TrueType glyph; the `tnum` substitutions are baked

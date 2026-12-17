@@ -4,7 +4,7 @@ Contributions are welcome. Before a large change, open an issue to agree on the 
 
 ## Development setup
 
-OpenFLUME is a Rust workspace: edition 2024, stable Rust 1.92 or newer ([rustup](https://rustup.rs)). `unsafe` code is forbidden workspace-wide.
+OpenFLUME is a Rust workspace: edition 2024, stable Rust 1.95 or newer ([rustup](https://rustup.rs)). `unsafe` code is forbidden workspace-wide.
 
 ```bash
 git clone https://github.com/OpenFLUME/OpenFLUME.git

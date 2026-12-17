@@ -183,10 +183,10 @@ fn pinned_header(
         let rect = rect.translate(egui::vec2(0.0, dy));
         let r = ui.interact(
             rect,
-            egui::Id::new(("result-th", &table.name, *ci)),
+            egui::Id::unique(("result-th", &table.name, *ci)),
             egui::Sense::click(),
         );
-        relabel(&r, egui::WidgetType::Label, galley.text(), None);
+        relabel(&r, egui::Role::Label, galley.text(), None);
         ui.painter()
             .galley(rect.min, galley.clone(), ui.visuals().strong_text_color());
         if r.clicked() {

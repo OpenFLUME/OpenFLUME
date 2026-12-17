@@ -9,8 +9,8 @@
 //! | Linux | `fc-match system-ui` / `sans-serif` (weight 400, 600), else Cantarell, Noto Sans, DejaVu Sans | `fc-match monospace`, else Noto Sans Mono, DejaVu Sans Mono |
 //! | web, or none found | Inter 4.1 (bundled subset, OFL) | egui's Hack |
 //!
-//! egui draws a variable font only at its default instance, does no
-//! shaping and reads kerning only from a `kern` table, so a system face is
+//! egui draws a variable font at its default instance and shapes with the
+//! default OpenType features (no tabular figures), so a system face is
 //! rebuilt in memory at the wanted instance with tabular figures and ASCII
 //! kerning ([`instance`]); a static face with tabular digits is used as is.
 //! The chain of every family is: the primary face, the icon font, the

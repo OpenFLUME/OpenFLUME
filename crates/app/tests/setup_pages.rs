@@ -42,14 +42,10 @@ fn harness_sized(mut store: Store, tab: SettingsTab, w: f32, h: f32) -> H {
         .with_size(egui::vec2(w, h))
         .with_step_dt(1.0 / 60.0)
         .with_max_steps(120)
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                ctx.options_mut(|o| o.warn_on_id_clash = true);
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        );
+        .build_eframe(|cc| {
+            cc.egui_ctx.options_mut(|o| o.warn_on_id_clash = true);
+            app
+        });
     h.run_steps(4);
     h
 }
@@ -1145,7 +1141,7 @@ fn page_items(h: &H) -> Vec<(Role, String, egui::Rect)> {
     .filter_map(|n| {
         let full = n.rect();
         let r = visible
-            .get(&n.accesskit_node().id().0)
+            .get(&n.accesskit_node().locate().0.0)
             .map_or(full, |v| v.intersect(full));
         let inside = r.left() >= tabs.left() - 1.0 && r.top() >= tabs.top() - 1.0;
         // what the page scroll area clips away is not shown
@@ -1209,6 +1205,9 @@ fn no_setup_page_has_an_id_clash_and_each_goes_idle() {
         if page == T::Solver {
             act(&mut h, Open("Newton strategy"));
         }
+        // Past the 0.1 s of the section's opening and of the page's scroll
+        // bar fading in.
+        h.run_steps(12);
         assert!(id_clashes(&h).is_empty(), "{page:?}: {:?}", id_clashes(&h));
         // past the live-validation debounce (300 ms of wall clock)
         std::thread::sleep(std::time::Duration::from_millis(400));

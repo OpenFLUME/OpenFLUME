@@ -412,10 +412,10 @@ pub(super) fn views_row(
             if let Some((id, draft)) = &mut st.rename
                 && id == &p.id
             {
-                let r = ui.add(
-                    egui::TextEdit::singleline(draft)
-                        .desired_width(crate::ui::tokens::size::FORM_NUMBER_WIDTH)
-                        .id(Id::new(("plot-rename", &p.id))),
+                let r = crate::ui::components::text_edit(
+                    ui,
+                    egui::TextEdit::singleline(draft).id(Id::unique(("plot-rename", &p.id))),
+                    crate::ui::tokens::size::FORM_NUMBER_WIDTH,
                 );
                 if r.lost_focus() {
                     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
@@ -456,7 +456,7 @@ pub(super) fn views_row(
         match rule {
             RuleState::Auto(text) if !table_on => {
                 let r = icons::icon_button(ui, Icon::Info, text);
-                relabel(&r, egui::WidgetType::Label, text, None);
+                relabel(&r, egui::Role::Label, text, None);
                 r.on_hover_text(format!(
                     "{text}.\nConstant boundaries are drawn as labelled reference lines where \
                      they fall inside the plotted range. Adding or removing a series hands \
@@ -535,7 +535,7 @@ fn view_menu(
     );
     relabel(
         &r,
-        egui::WidgetType::Button,
+        egui::Role::Button,
         &format!("View actions: {}", p.name),
         None,
     );
@@ -1111,7 +1111,7 @@ fn add_menu(ui: &mut Ui, store: &mut Store, pk: &mut Picker, fr: &Frame<'_>, pri
     } else {
         crate::ui::icons::icon_text_button(ui, Icon::Add, "Add")
     };
-    relabel(&r, egui::WidgetType::Button, "Add series", None);
+    relabel(&r, egui::Role::Button, "Add series", None);
     let r = r.on_hover_text("Add series: search every result channel");
     egui::Popup::menu(&r)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1146,10 +1146,10 @@ fn picker(ui: &mut Ui, store: &mut Store, st: &mut Picker, fr: &Frame<'_>) {
         });
     });
     // Picker controls.
-    ui.add(
-        egui::TextEdit::singleline(&mut st.query)
-            .hint_text(Icon::Search.with("Search channels…"))
-            .desired_width(f32::INFINITY),
+    crate::ui::components::text_edit(
+        ui,
+        egui::TextEdit::singleline(&mut st.query).hint_text(Icon::Search.with("Search channels…")),
+        f32::INFINITY,
     );
     ui.horizontal(|ui| {
         crate::ui::components::combo(
@@ -1302,7 +1302,7 @@ fn list_row(
             theme::TEXT_1,
         );
     }
-    relabel(&r, egui::WidgetType::SelectableLabel, &d.label, Some(on));
+    relabel(&r, egui::Role::Button, &d.label, Some(on));
     let r = r.on_hover_text(format!(
         "{} {}: {} — click to {} this plot",
         d.label,

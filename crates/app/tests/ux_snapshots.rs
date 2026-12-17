@@ -15,14 +15,9 @@ type H = egui_kittest::Harness<'static, StudioApp>;
 
 fn harness(app: StudioApp, w: f32, h: f32) -> H {
     egui_kittest::Harness::builder()
+        .with_render_cursor(false)
         .with_size(egui::vec2(w, h))
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        )
+        .build_eframe(|_cc| app)
 }
 
 fn shot(h: &mut H, dir: &std::path::Path, name: &str) {
@@ -227,6 +222,8 @@ fn ux_table_views() {
             let wheel = |h: &mut H, dy: f32| {
                 h.hover_at(screen.center());
                 h.event(egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -dy),
                     modifiers: egui::Modifiers::NONE,

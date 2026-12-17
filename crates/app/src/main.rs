@@ -26,8 +26,10 @@ fn main() -> eframe::Result {
     if let Some(icon) = openflume_app::platform::window_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
+    // glow (OpenGL); eframe defaults to wgpu.
     let options = eframe::NativeOptions {
         viewport,
+        renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
     if std::env::args().any(|a| a == "--specimen") {
@@ -53,7 +55,11 @@ fn main() {
     use eframe::wasm_bindgen::JsCast as _;
 
     eframe::WebLogger::init(log::LevelFilter::Info).ok();
-    let web_options = eframe::WebOptions::default();
+    // glow (WebGL); eframe defaults to wgpu.
+    let web_options = eframe::WebOptions {
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
     wasm_bindgen_futures::spawn_local(async {
         let document = web_sys::window()
             .expect("no window")

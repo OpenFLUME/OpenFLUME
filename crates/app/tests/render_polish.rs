@@ -16,13 +16,10 @@ use openflume_app::state::workspace::{AppTab, SettingsTab};
 use openflume_app::ui::StudioApp;
 
 fn harness(app: StudioApp, w: f32, h: f32) -> Harness<'static, StudioApp> {
-    Harness::builder().with_size(egui::vec2(w, h)).build_state(
-        |ctx, app: &mut StudioApp| {
-            let mut frame = eframe::Frame::_new_kittest();
-            eframe::App::update(app, ctx, &mut frame);
-        },
-        app,
-    )
+    Harness::builder()
+        .with_render_cursor(false)
+        .with_size(egui::vec2(w, h))
+        .build_eframe(|_cc| app)
 }
 
 fn shot(h: &mut Harness<'static, StudioApp>, dir: &std::path::Path, name: &str) {

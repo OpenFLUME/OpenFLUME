@@ -1,7 +1,7 @@
 //! The canvas header (Fluid and Mode chips, the next-step pill) and the
 //! empty-canvas start card.
 
-use egui::{Align2, Area, Id, Order, Rect, Ui, WidgetType, vec2};
+use egui::{Align2, Area, Id, Order, Rect, Role, Ui, vec2};
 use openflume_core::schema::{FluidModelKind, FluidSpec, SolveMode};
 
 use super::CanvasRequest;
@@ -95,7 +95,7 @@ pub fn show(
                         ui.close();
                     }
                 });
-            relabel(&r, WidgetType::Button, &format!("Fluid: {fluid}"), None);
+            relabel(&r, Role::Button, &format!("Fluid: {fluid}"), None);
             r.on_hover_text("The default working fluid (Setup → Fluids has every option)");
 
             ui.add_space(space::S02);
@@ -127,7 +127,7 @@ pub fn show(
                     ui.close();
                 }
             });
-            relabel(&r, WidgetType::Button, &format!("Mode: {mode_label}"), None);
+            relabel(&r, Role::Button, &format!("Mode: {mode_label}"), None);
             r.on_hover_text(
                 "Steady state, or a transient over time (Setup → Solver for dt, end time)",
             );
@@ -163,7 +163,7 @@ fn next_step_pill(
         step.text.clone()
     };
     let r = c::tag_button(ui, kind, &shown, ui.available_width());
-    relabel(&r, WidgetType::Button, &step.text, None);
+    relabel(&r, Role::Button, &step.text, None);
     let tip = match &step.action {
         NextAction::Run => "Run the model (Ctrl/Cmd+Enter)".to_string(),
         NextAction::ShowParts => "Show the Parts panel".to_string(),
@@ -196,7 +196,7 @@ pub fn start_card(ui: &mut Ui, rect: Rect, requests: &mut Vec<CanvasRequest>) {
     let margin = space::S05;
     let width = (rect.width() - space::S07 - 2.0 * margin)
         .clamp(START_CARD_MIN_WIDTH, START_CARD_MAX_WIDTH);
-    Area::new(Id::new("canvas-start-card"))
+    Area::new(Id::unique("canvas-start-card"))
         .order(Order::Middle)
         .pivot(Align2::CENTER_CENTER)
         .fixed_pos(rect.center())

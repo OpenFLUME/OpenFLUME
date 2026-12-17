@@ -71,10 +71,10 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
     let total_h = ui.available_height();
     let too_short = total_h < DOCK_MIN_TOTAL;
     if store.results().dock_collapsed || too_short {
-        egui::TopBottomPanel::bottom(Id::new("results-dock-strip"))
+        egui::Panel::bottom(Id::unique("results-dock-strip"))
             .resizable(false)
             .frame(theme::bar_frame(theme::BG_1))
-            .show_inside(ui, |ui| strip(ui, store, &mut st.inventory, too_short));
+            .show(ui, |ui| strip(ui, store, &mut st.inventory, too_short));
         return out;
     }
     let max_h = (total_h - CANVAS_MIN_HEIGHT - CANVAS_HEADER).max(160.0);
@@ -83,17 +83,17 @@ pub fn show(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi) -> Vec<ResultsAc
     // resize.
     let chart = super::displayed(store, &mut st.inventory)
         .is_some_and(|d| !matches!(*d.shown, SolveOutput::Steady(_)) || store.results().dock_plot);
-    egui::TopBottomPanel::bottom(Id::new(("results-dock", chart)))
+    egui::Panel::bottom(Id::unique(("results-dock", chart)))
         .resizable(true)
-        .default_height(dock_default_height(total_h, chart))
-        .height_range(140.0..=max_h)
+        .default_size(dock_default_height(total_h, chart))
+        .size_range(140.0..=max_h)
         .frame(theme::dock_frame().inner_margin(egui::Margin {
             left: theme::DOCK_MARGIN,
             right: theme::DOCK_MARGIN,
             top: 0,
             bottom: space::m(space::S02),
         }))
-        .show_inside(ui, |ui| {
+        .show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             let hovered = ui.rect_contains_pointer(ui.max_rect());
             super::time_control::keys(ui, store, &mut st.playback, hovered);
@@ -427,7 +427,7 @@ fn compact_table(
         let name = row[shown[0]].shown();
         relabel(
             &r,
-            egui::WidgetType::SelectableLabel,
+            egui::Role::Button,
             &format!("{name}: {}", values.join(", ")),
             Some(selected),
         );
@@ -455,7 +455,7 @@ fn compact_table(
         let (x, w) = col_x(k);
         let cell =
             egui::Rect::from_min_size(rect.min + egui::vec2(x, 0.0), egui::vec2(w, ROW_HEIGHT));
-        let r = ui.interact(cell, Id::new(("dock-th", &t.name, ci)), Sense::click());
+        let r = ui.interact(cell, Id::unique(("dock-th", &t.name, ci)), Sense::click());
         let arrow = match *sort {
             Some((i, true)) if i == ci => " ▲",
             Some((i, false)) if i == ci => " ▼",
@@ -465,7 +465,7 @@ fn compact_table(
         paint_cell(ui, cell, &text, k > 0, theme::TEXT_3, &font);
         relabel(
             &r,
-            egui::WidgetType::Button,
+            egui::Role::Button,
             &format!("Sort by {}", t.columns[ci].header),
             None,
         );

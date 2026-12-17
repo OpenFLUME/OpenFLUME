@@ -28,7 +28,7 @@ Open a model in one click: [tank blowdown](https://openflume.github.io/OpenFLUME
 | The command line | The desktop editor carries it. On macOS, choose **Install command-line tool** in the command palette (Cmd+K) or the About box. The Windows installer adds `openflume.exe` to your PATH, and the .deb installs `/usr/bin/openflume`. Without the editor, download the `openflume` archive from the same release or run `cargo install --path crates/cli`. See [Command line](docs/cli.md). |
 | Python | `pip install openflume`. See [Python package](docs/python.md). |
 | The solver as a Rust library | Depend on `crates/core` (`openflume-core`). See [manual §5.5](docs/user-manual.md#55-using-the-core-as-a-library). |
-| To build from source | Install Rust 1.92 or newer with [rustup](https://rustup.rs), then `git clone https://github.com/OpenFLUME/OpenFLUME.git && cd OpenFLUME && cargo run -p openflume-app --release` |
+| To build from source | Install Rust 1.95 or newer with [rustup](https://rustup.rs), then `git clone https://github.com/OpenFLUME/OpenFLUME.git && cd OpenFLUME && cargo run -p openflume-app --release` |
 
 The macOS app is not notarized by Apple yet, so macOS blocks its first start. On macOS 15 and later, open **System Settings → Privacy & Security** and click **Open Anyway**; on earlier versions, right-click OpenFLUME in Applications and choose **Open**.
 

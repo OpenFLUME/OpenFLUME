@@ -19,13 +19,7 @@ fn harness(app: StudioApp) -> H {
         .with_size(egui::vec2(1360.0, 860.0))
         .with_step_dt(1.0 / 60.0)
         .with_max_steps(120)
-        .build_state(
-            |ctx, app: &mut StudioApp| {
-                let mut frame = eframe::Frame::_new_kittest();
-                eframe::App::update(app, ctx, &mut frame);
-            },
-            app,
-        )
+        .build_eframe(|_cc| app)
 }
 
 fn app_for(slug: &str) -> StudioApp {

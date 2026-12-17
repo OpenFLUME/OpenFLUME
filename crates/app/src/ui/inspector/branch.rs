@@ -78,7 +78,7 @@ fn endpoint_select(
         .collect();
     select(
         ui,
-        Id::new((salt, label)),
+        Id::unique((salt, label)),
         label,
         &current.to_string(),
         &refs,
@@ -97,7 +97,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     labelled(ui, "Label", |ui| {
         if let Some(text) = widgets::text_commit(
             ui,
-            Id::new((&salt, "label")),
+            Id::unique((&salt, "label")),
             branch.label.as_deref().unwrap_or(""),
             ui.available_width(),
             id,
@@ -126,7 +126,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     let _ = guess_hint;
     if let Some(change) = unit_number(
         ui,
-        Id::new((&salt, "mdot")),
+        Id::unique((&salt, "mdot")),
         ctx,
         "Initial flow guess",
         Q::MassFlow,
@@ -163,7 +163,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         .collect();
     if let Some(new_type) = select(
         ui,
-        Id::new((&salt, "type")),
+        Id::unique((&salt, "type")),
         "Component type",
         &type_name.to_string(),
         &refs,
@@ -224,7 +224,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             ];
             if let Some(m) = select(
                 ui,
-                Id::new((&salt, "boil")),
+                Id::unique((&salt, "boil")),
                 "Boiling model",
                 boiling_model,
                 &opts,
@@ -242,7 +242,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             );
             if let Some(rows) = widgets::schedule_editor(
                 ui,
-                Id::new((&salt, "pos-sched")),
+                Id::unique((&salt, "pos-sched")),
                 ctx,
                 position_schedule.as_deref().unwrap_or(&[]),
                 ("Time", Q::Time),
@@ -266,7 +266,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             );
             if let Some(rows) = widgets::schedule_editor(
                 ui,
-                Id::new((&salt, "mdot-sched")),
+                Id::unique((&salt, "mdot-sched")),
                 ctx,
                 mass_flow_schedule.as_deref().unwrap_or(&[]),
                 ("Time", Q::Time),
@@ -284,7 +284,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             ui.label(RichText::new("Pump curve").small().color(theme::TEXT_2));
             if let Some(rows) = widgets::schedule_editor(
                 ui,
-                Id::new((&salt, "curve")),
+                Id::unique((&salt, "curve")),
                 ctx,
                 curve,
                 ("Flow", Q::VolumetricFlow),
@@ -304,7 +304,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             );
             if let Some(rows) = widgets::schedule_editor(
                 ui,
-                Id::new((&salt, "dp")),
+                Id::unique((&salt, "dp")),
                 ctx,
                 points,
                 ("Mass flow", Q::MassFlow),
@@ -319,7 +319,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             ];
             if let Some(m) = select(
                 ui,
-                Id::new((&salt, "extrap")),
+                Id::unique((&salt, "extrap")),
                 "Extrapolation",
                 extrapolate,
                 &opts,
@@ -401,7 +401,7 @@ fn user_component(
     }
     if let Some(key) = select(
         ui,
-        Id::new((salt, "ucomp")),
+        Id::unique((salt, "ucomp")),
         "Local component",
         &component.to_string(),
         &options,
@@ -453,7 +453,7 @@ fn user_component(
         let hint = spec.unit.as_deref().unwrap_or("");
         if let Some(change) = plain_number(
             ui,
-            Id::new((salt, "uparam", &spec.name)),
+            Id::unique((salt, "uparam", &spec.name)),
             label,
             Some(current),
             hint,
@@ -502,7 +502,7 @@ fn pipe_extras(
     let constant = friction_factor.is_some();
     if let Some(c) = select(
         ui,
-        Id::new((salt, "fmode")),
+        Id::unique((salt, "fmode")),
         "Friction",
         &constant,
         &[(false, "Correlation (Swamee–Jain)"), (true, "Constant f")],
@@ -512,7 +512,7 @@ fn pipe_extras(
     if let Some(f) = friction_factor {
         if let Some(Some(v)) = plain_number(
             ui,
-            Id::new((salt, "f")),
+            Id::unique((salt, "f")),
             "Darcy friction factor f",
             Some(f),
             "",
@@ -541,7 +541,7 @@ fn pipe_extras(
     if tapered {
         if let Some(change) = unit_number(
             ui,
-            Id::new((salt, "dout")),
+            Id::unique((salt, "dout")),
             ctx,
             "Outlet diameter",
             Q::Length,
@@ -579,7 +579,8 @@ fn custom_resistance(
 ) {
     match k {
         ResistanceK::Constant(v) => {
-            if let Some(Some(x)) = plain_number(ui, Id::new((salt, "k")), "K factor", Some(*v), "")
+            if let Some(Some(x)) =
+                plain_number(ui, Id::unique((salt, "k")), "K factor", Some(*v), "")
             {
                 set_json(store, id, "k", Some(json!(x)));
             }
@@ -599,7 +600,7 @@ fn custom_resistance(
             ui.label(RichText::new("K(Re) points").small().color(theme::TEXT_2));
             if let Some(rows) = widgets::schedule_editor(
                 ui,
-                Id::new((salt, "ktable")),
+                Id::unique((salt, "ktable")),
                 ctx,
                 k_table,
                 ("Re", Q::Dimensionless),
@@ -666,7 +667,7 @@ fn capillary_extras(
     let cur = initial_fill_from.unwrap_or(ChannelEnd::From);
     if let Some(e) = select(
         ui,
-        Id::new((salt, "fillfrom")),
+        Id::unique((salt, "fillfrom")),
         "Initial liquid enters from",
         &cur,
         &ends,
@@ -683,14 +684,20 @@ fn capillary_extras(
     }
     if let Some(sv) = stop_valve {
         let end = sv.end.unwrap_or(ChannelEnd::To);
-        if let Some(e) = select(ui, Id::new((salt, "svend")), "Stop valve end", &end, &ends) {
+        if let Some(e) = select(
+            ui,
+            Id::unique((salt, "svend")),
+            "Stop valve end",
+            &end,
+            &ends,
+        ) {
             let mut v = serde_json::to_value(sv).unwrap_or(json!({}));
             v["end"] = json!(if e == ChannelEnd::To { "to" } else { "from" });
             set_json(store, id, "stopValve", Some(v));
         }
         if let Some(change) = unit_number(
             ui,
-            Id::new((salt, "svang")),
+            Id::unique((salt, "svang")),
             ctx,
             "Sidewall expansion angle",
             Q::Angle,
@@ -709,7 +716,7 @@ fn capillary_extras(
         }
         if let Some(change) = unit_number(
             ui,
-            Id::new((salt, "svburst")),
+            Id::unique((salt, "svburst")),
             ctx,
             "Burst pressure override",
             Q::Pressure,
