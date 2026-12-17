@@ -57,7 +57,7 @@ pub fn run_strip_outcome_text(o: RunStripOutcome) -> &'static str {
         RunStripOutcome::Converged => "converged",
         RunStripOutcome::NotConverged => "NOT converged",
         RunStripOutcome::Running => "running",
-        RunStripOutcome::Cancelled => "cancelled",
+        RunStripOutcome::Cancelled => "canceled",
         RunStripOutcome::Error => "error",
     }
 }
@@ -113,7 +113,7 @@ pub fn run_strip_view(state: &RunStripState) -> RunStripView {
         });
     }
     if state.stale {
-        parts.push("stale — rerun before design use".into());
+        parts.push("stale: rerun before design use".into());
     }
     if state.partial {
         parts.push("partial data".into());

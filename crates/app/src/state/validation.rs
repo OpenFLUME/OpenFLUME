@@ -295,7 +295,7 @@ pub fn health_pill(issues: &[String], run: RunState, stale: bool) -> HealthPill 
     match run {
         RunState::LoadingFluids => plain("Loading fluid properties…", PillTone::Info),
         RunState::Running => plain("Solving…", PillTone::Info),
-        RunState::Cancelled => plain("Cancelled", PillTone::Warn),
+        RunState::Cancelled => plain("Canceled", PillTone::Warn),
         RunState::Done {
             converged,
             count,

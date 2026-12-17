@@ -48,7 +48,7 @@ impl AutosaveRecovery {
         if self.recovered {
             lines.push(format!(
                 "Your previous autosave was written by an older OpenFLUME and contains \
-                 fields this version does not recognise. It was opened without them: {}.",
+                 fields this version does not recognize. It was opened without them: {}.",
                 self.dropped_fields.join(", ")
             ));
         } else {

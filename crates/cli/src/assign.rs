@@ -209,7 +209,7 @@ pub fn apply_to_config(
     if assignments.is_empty() {
         return Ok(config.clone());
     }
-    let mut doc = serde_json::to_value(config).expect("a NetworkConfig serialises");
+    let mut doc = serde_json::to_value(config).expect("a NetworkConfig serializes");
     for a in assignments {
         apply(&mut doc, a).map_err(ModelError::Assign)?;
     }

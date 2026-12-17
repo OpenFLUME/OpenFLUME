@@ -257,7 +257,7 @@ use openflume_app::state::color_data::{
 fn canvas_colors(h: &H) -> ColorData {
     let store = &h.state().store;
     let r = store.results();
-    let f = r.color_by.expect("colouring on");
+    let f = r.color_by.expect("coloring on");
     resolve_color_data(&ColorInputs {
         config: store.config(),
         result: r.result.as_deref(),
@@ -280,7 +280,7 @@ fn range_editor() -> H {
         .store
         .choose_color_by(Some(ChannelField::Temperature));
     h.run_steps(3);
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     h.run_steps(3);
     h
 }

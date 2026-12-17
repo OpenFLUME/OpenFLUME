@@ -1,5 +1,5 @@
 //! The sweep-target registry: which fields of a `NetworkConfig` are sweepable,
-//! plus the pure resolve / apply functions (port of `sweep/targets.ts`).
+//! plus the pure resolve / apply functions.
 //!
 //! The persisted types are typed Rust enums, so a config is read and written
 //! through its JSON form (the approach of `state::fields`): a write goes through
@@ -910,7 +910,7 @@ fn option_descriptor(
 /* ------------------------------------------------------------------ */
 
 fn config_json(config: &NetworkConfig) -> Value {
-    serde_json::to_value(config).expect("a NetworkConfig always serialises")
+    serde_json::to_value(config).expect("a NetworkConfig always serializes")
 }
 
 /// All currently sweepable targets of a config (numeric fields holding a finite

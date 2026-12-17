@@ -362,7 +362,7 @@ fn completion_or_error_after_cancel_is_cancelled() {
 fn rejections_are_cancelled_when_named_so_or_after_the_guard_otherwise_error() {
     let mut a = session("steady");
     assert_eq!(
-        a.finalize_rejection("Cancelled").outcome,
+        a.finalize_rejection("Canceled").outcome,
         RunDiaryFinalOutcome::Cancelled
     );
     let mut b = session("steady");
@@ -424,7 +424,7 @@ trait CancelledForTest {
 }
 impl CancelledForTest for RunDiarySession {
     fn finalize_cancelled_for_test(&mut self) -> RunDiaryFinalOutcome {
-        self.finalize_rejection("Cancelled").outcome
+        self.finalize_rejection("Canceled").outcome
     }
 }
 
@@ -509,13 +509,7 @@ fn run_strip_titles_and_outcomes() {
     let text: Vec<_> = all.iter().map(|o| run_strip_outcome_text(*o)).collect();
     assert_eq!(
         text,
-        [
-            "converged",
-            "NOT converged",
-            "running",
-            "cancelled",
-            "error"
-        ]
+        ["converged", "NOT converged", "running", "canceled", "error"]
     );
     let tone: Vec<_> = all.iter().map(|o| run_strip_outcome_tone(*o)).collect();
     assert_eq!(
@@ -546,7 +540,7 @@ fn run_strip_composes_a_status_sentence() {
     });
     assert_eq!(
         v.status_text,
-        "Showing Run 2 · transient · NOT converged (t = 42 s) · stale — rerun before design use · partial data · compared against baseline Run 1."
+        "Showing Run 2 · transient · NOT converged (t = 42 s) · stale: rerun before design use · partial data · compared against baseline Run 1."
     );
     assert_eq!(v.baseline_text.as_deref(), Some("Baseline: Run 1"));
     assert_eq!(

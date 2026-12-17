@@ -355,7 +355,7 @@ pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool
 
 /// The About box's credit lines (also checked by the UI smoke test).
 pub const ABOUT_CREDITS: &[&str] = &[
-    "OpenFLUME is free software under the MIT licence.",
+    "OpenFLUME is free software under the MIT license.",
     "Fluid properties: pure-Rust port of CoolProp's HEOS (MIT, Bell et al.).",
     "Icons: Phosphor Icons (MIT).",
     "Text: your system's UI font; on the web, Inter and Noto Sans (SIL OFL 1.1).",
@@ -383,7 +383,7 @@ pub fn about(ctx: &egui::Context) -> bool {
         }
         ui.add_space(space::S03);
         ui.hyperlink_to(
-            "Source and licences",
+            "Source and licenses",
             "https://github.com/OpenFLUME/OpenFLUME",
         );
         ui.add_space(space::S03);

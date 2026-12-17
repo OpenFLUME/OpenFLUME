@@ -449,7 +449,7 @@ pub fn outcome_label(o: DiaryOutcome) -> &'static str {
         DiaryOutcome::Aborted => "aborted",
         DiaryOutcome::UserTerminated => "user-terminated",
         DiaryOutcome::StoppedShort => "stopped short",
-        DiaryOutcome::Cancelled => "cancelled",
+        DiaryOutcome::Cancelled => "canceled",
         DiaryOutcome::Error => "error",
         DiaryOutcome::Running => "running",
     }

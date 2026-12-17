@@ -1,6 +1,5 @@
-//! Regressions for functional bugs of the Setup pages (see
-//! docs/dev/setup-forms-design.md, finding 8): each drives the real page
-//! through `egui_kittest`.
+//! Regressions for functional bugs of the Setup pages: each drives the real
+//! page through `egui_kittest`.
 mod common;
 
 use common::*;

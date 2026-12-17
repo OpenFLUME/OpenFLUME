@@ -162,7 +162,7 @@ fn the_canvas_shows_the_scrubber_colour_legend_and_readouts_after_a_transient_ru
     // legend and scrubber are live
     h.get_by_label("Play");
     h.get_by_label("Time index");
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     h.run_steps(2);
     h.get_by_label("Scale minimum");
     // scrubbing moves the displayed sample
@@ -288,7 +288,7 @@ fn a_running_solve_shows_cancel_and_progress_and_cancel_keeps_the_partial_diary(
     });
     h.run_steps(3);
     assert_eq!(h.state().store.results().run_status, RunStatus::Cancelled);
-    h.get_by_label_contains("Cancelled before completion");
+    h.get_by_label_contains("Canceled before completion");
     h.get_by_label_contains("Solver diary");
     h.get_by_label("Run"); // the Run button is back
 }

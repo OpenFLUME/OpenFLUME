@@ -1,8 +1,8 @@
-//! Pure UI policy of the Sweep workspace (port of `sweep/uiPolicy.ts`): target
+//! Pure UI policy of the Sweep workspace: target
 //! identity keys, selection-driven preselection, grouping / filtering for the
 //! target picker, default ranges, input parsing, per-variant row formatting, the
 //! progress line and CSV export.  Nothing here touches egui, so the panel's
-//! behaviour is testable without a window.
+//! behavior is testable without a window.
 //!
 //! Both axis kinds pass through here: a numeric target contributes a default
 //! range and a unit, a categorical one a default option selection and
@@ -16,7 +16,7 @@
 //! fields), so entered and submitted values are config-native SI BY
 //! CONSTRUCTION and no conversion is ever applied: raw kinds can never be
 //! mis-converted.  Result-envelope columns (pressure, temperature, peak |ṁ|)
-//! have real quantity kinds and honour the user's unit preferences, exactly like
+//! have real quantity kinds and honor the user's unit preferences, exactly like
 //! the results tables; the CSV envelope columns carry ONE resolved display unit
 //! per column (named in the header).
 
@@ -50,7 +50,7 @@ pub const DEFAULT_SWEEP_COUNT: usize = 5;
 /// Stable string key for a sweep target: the canonical JSON
 /// (`{"kind":"node","id":"in","field":"pressure"}`; settings carry no `id`).
 pub fn target_key(target: &SweepTarget) -> String {
-    serde_json::to_string(target).expect("a target always serialises")
+    serde_json::to_string(target).expect("a target always serializes")
 }
 
 /// Inverse of [`target_key`].  Shape-checked only: the field name is NOT
@@ -479,7 +479,7 @@ pub fn sweep_progress_line(
         _ => job
             .summary
             .clone()
-            .unwrap_or_else(|| job.status.as_str().to_string()),
+            .unwrap_or_else(|| job.status.label().to_string()),
     }
 }
 
@@ -748,7 +748,7 @@ pub fn build_sweep_json(job: &SolveJob, now: i64) -> String {
         "note": "Session-only parameter sweep; values and envelopes are config-native SI.",
         "variants": variants,
     });
-    serde_json::to_string_pretty(&doc).expect("a JSON value serialises")
+    serde_json::to_string_pretty(&doc).expect("a JSON value serializes")
 }
 
 /// Download name of the JSON export (the CSV name with a `.json` extension).

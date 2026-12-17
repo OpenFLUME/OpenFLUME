@@ -244,7 +244,7 @@ fn body(
     let r = store.results();
     if r.run_status == RunStatus::Error {
         let msg = match r.validation_errors.first() {
-            Some(e) => format!("Run failed — {e}"),
+            Some(e) => format!("Run failed: {e}"),
             None => "The run failed before producing results.".into(),
         };
         ui.label(RichText::new(msg).color(theme::DANGER));

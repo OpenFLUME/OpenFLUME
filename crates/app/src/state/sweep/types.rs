@@ -1,5 +1,4 @@
-//! Pure domain contracts of the parameter-sweep ("Exploration") feature (port
-//! of `sweep/types.ts`).
+//! Pure domain contracts of the parameter-sweep ("Exploration") feature.
 //!
 //! A sweep varies exactly ONE field of a `NetworkConfig` (a settings value, a
 //! fluid / solid node value, a branch component value or a conductor value)
@@ -357,6 +356,13 @@ impl SolveJobStatus {
             SolveJobStatus::Completed => "completed",
             SolveJobStatus::Failed => "failed",
             SolveJobStatus::Cancelled => "cancelled",
+        }
+    }
+    /// The status as shown in the editor. `as_str` is the persisted token.
+    pub fn label(self) -> &'static str {
+        match self {
+            SolveJobStatus::Cancelled => "canceled",
+            other => other.as_str(),
         }
     }
     pub fn is_terminal(self) -> bool {

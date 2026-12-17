@@ -122,9 +122,9 @@ pub fn show(
                         view,
                         selected,
                         if selected {
-                            "Currently displayed"
+                            "Shown"
                         } else {
-                            "Show this run’s results"
+                            "Show this run's results"
                         },
                     )
                     .clicked()

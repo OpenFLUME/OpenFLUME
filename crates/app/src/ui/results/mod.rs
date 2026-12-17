@@ -324,7 +324,7 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
     // ── banners ─────────────────────────────────────────────────────────
     if status == RunStatus::Error {
         let msg = match validation_errors.first() {
-            Some(e) => format!("Run failed — {e}"),
+            Some(e) => format!("Run failed: {e}"),
             None => "The run failed before producing results.".into(),
         };
         banner(ui, &msg, theme::DANGER);
@@ -345,12 +345,11 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
             ui,
             &match at {
                 Some(t) => format!(
-                    "Cancelled at t = {} s — showing partial data",
+                    "Canceled at t = {} s. Showing partial data.",
                     to_fixed(t, 2)
                 ),
                 None => {
-                    "Cancelled before completion — the solver diary holds the partial evidence."
-                        .into()
+                    "Canceled before completion. The solver diary holds the partial record.".into()
                 }
             },
             theme::WARN,
@@ -567,7 +566,9 @@ fn view(ui: &mut Ui, store: &mut Store, st: &mut ResultsUi, out: &mut Vec<Result
     } else if selected_record.as_ref().is_some_and(|r| r.diary.is_none()) && final_result.is_some()
     {
         disclosure(ui, "Solver diary", None, &mut st.open[DIARY], |ui| {
-            ui.label(RichText::new("No solver diary was recorded for this run — the record predates diary capture.").color(theme::TEXT_3));
+            ui.label(
+                RichText::new("No solver diary was recorded for this run.").color(theme::TEXT_3),
+            );
         });
     }
     if has_history {

@@ -210,7 +210,7 @@ pub fn show(ui: &mut Ui, store: &mut Store) {
     form::section(
         ui,
         "Transonic handling",
-        Some("How the momentum-flux term is discretised where the flow nears sonic speed."),
+        Some("How the momentum-flux term is discretized where the flow nears sonic speed."),
         |ui| {
             let scheme = s.momentum_flux_scheme.unwrap_or(MomentumFluxScheme::Upwind);
             if let Some(m) = Row::new("Flux scheme")

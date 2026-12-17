@@ -185,7 +185,7 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
                 "design-specimen",
                 "Design system specimen",
                 "developer",
-                "tokens colours type components",
+                "tokens colors type components",
                 CommandAction::OpenSpecimen,
             )
         },

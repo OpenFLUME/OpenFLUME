@@ -325,7 +325,7 @@ pub fn build_plot_view(inp: PlotViewInputs<'_>) -> PlotView {
             && fields
                 .iter()
                 .all(|f| *f == super::channels::ChannelField::Quality))
-        .then(|| "Vapour quality".to_string());
+        .then(|| "Vapor quality".to_string());
         groups_raw.push((axis.quantity, name, series));
     }
     let is_reference =

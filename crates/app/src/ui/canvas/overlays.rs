@@ -906,7 +906,7 @@ fn view_cluster(
                             ui,
                             Icon::Cube,
                             physical,
-                            "3D view: project the model onto its physical positions (metres)",
+                            "3D view: project the model onto its physical positions (meters)",
                         )
                         .clicked()
                         {

@@ -1152,7 +1152,7 @@ fn handle_create_component(
         Ok(component) => write_json(
             stream,
             201,
-            &serde_json::to_value(component).expect("a component record serialises"),
+            &serde_json::to_value(component).expect("a component record serializes"),
         ),
         Err(e @ CreateError::Conflict(_)) => {
             write_json(stream, 409, &json!({ "error": e.to_string() }))

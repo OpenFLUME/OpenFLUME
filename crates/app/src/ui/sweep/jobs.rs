@@ -56,7 +56,7 @@ pub(super) fn show(
 ) {
     let jobs: &[SolveJob] = sweep.jobs();
     if jobs.is_empty() {
-        ui.label(RichText::new("No sweeps yet this session.").color(theme::TEXT_3));
+        ui.label(RichText::new("No sweeps in this session.").color(theme::TEXT_3));
         return;
     }
     let active_job = sweep.active_job_id().map(str::to_string);
@@ -123,7 +123,7 @@ fn apply(
                 Ok(()) => st.selected_job = Some(id),
                 Err(reason) => {
                     st.notice = Some(format!(
-                        "{reason} — the job was reset to pending; start it from its card."
+                        "{reason}. The job was reset to pending; start it from its card."
                     ))
                 }
             }
@@ -227,7 +227,7 @@ fn card(
                     .small()
                     .color(theme::TEXT_3),
             );
-            pill(ui, job.status.as_str(), status_color(job.status));
+            pill(ui, job.status.label(), status_color(job.status));
             if let Some(s) = &job.summary {
                 ui.label(RichText::new(s).small().color(theme::TEXT_3));
             }
@@ -272,7 +272,7 @@ fn card(
                         })
                         .inner
                         .on_hover_text(
-                            "Reset failed/cancelled/unsolved variants to pending and run them \
+                            "Reset failed/canceled/unsolved variants to pending and run them \
                                  (completed results are kept)",
                         )
                         .clicked()
@@ -463,7 +463,7 @@ fn variants_table(
                             &format_sweep_value(&v.value, v.value_label.as_deref(), sig),
                             &None,
                         );
-                        pill(ui, v.status.as_str(), status_color(v.status));
+                        pill(ui, v.status.label(), status_color(v.status));
                         ui.label(&row.converged);
                         let detail = ui.label(if row.error.is_empty() {
                             RichText::new(&row.detail)

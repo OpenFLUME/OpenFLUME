@@ -1,5 +1,5 @@
 //! Developer aid for the design system: renders the specimen pages, the IDE
-//! frame mock and the Model tab with the tokens applied.
+//! frame mock and the Model tab.
 //! `OPENFLUME_DESIGN_DIR=/abs/dir cargo test -p openflume-app --test design_system_render`
 //! (a no-op without the variable, so CI never needs a GPU adapter; the test's
 //! working directory is `crates/app`, so pass an absolute path).
@@ -38,7 +38,7 @@ fn dir() -> Option<std::path::PathBuf> {
 #[test]
 fn render_app_model_tab() {
     let Some(dir) = dir() else { return };
-    let name = std::env::var("OPENFLUME_DESIGN_APP_NAME").unwrap_or("app-tokens-only".into());
+    let name = std::env::var("OPENFLUME_DESIGN_APP_NAME").unwrap_or("app-model".into());
     let mut store = Store::in_memory();
     store.load_example(example_by_slug("tank-blowdown").unwrap().load().unwrap());
     let mut app = StudioApp::with_store(Box::new(TestPlatform::default()), store);
@@ -84,19 +84,19 @@ fn render_app_canvas_controls() {
         h.state_mut().store.set_selection(Selection::Branch(id));
     }
     h.run_steps(4);
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     h.run_steps(4);
     h.render()
         .expect("render")
-        .save(dir.join("app-tokens-only-canvas.png"))
+        .save(dir.join("app-canvas.png"))
         .unwrap();
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     h.run_steps(2);
     h.get_by_label_contains("View options").click();
     h.run_steps(4);
     h.render()
         .expect("render")
-        .save(dir.join("app-tokens-only-view-options.png"))
+        .save(dir.join("app-view-options.png"))
         .unwrap();
 }
 
@@ -115,7 +115,8 @@ fn specimen_harness(page: Page) -> Harness<'static, SpecimenApp> {
 #[test]
 fn render_specimen_pages() {
     let Some(dir) = dir() else { return };
-    for page in Page::ALL {
+    // The data-color page has no figure in design-system.md.
+    for page in Page::ALL.into_iter().filter(|p| *p != Page::Data) {
         let mut h = specimen_harness(page);
         h.run_steps(4);
         let name = match page {

@@ -12,7 +12,7 @@ pub fn confirm_discard_run(name: &str) -> DiscardCopy {
     (
         "Discard this run?".into(),
         format!(
-            "“{name}” and its results will be deleted. This cannot be undone. The model itself is untouched."
+            "\"{name}\" and its results will be deleted. This cannot be undone. The model itself is untouched."
         ),
         "Discard run",
     )

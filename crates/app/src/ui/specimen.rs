@@ -46,7 +46,7 @@ impl Page {
             Page::Controls => "Controls",
             Page::Patterns => "Patterns",
             Page::Setup => "Setup form",
-            Page::Data => "Data colour",
+            Page::Data => "Data color",
             Page::Frame => "Window frame",
         }
     }
@@ -379,10 +379,10 @@ fn elevation_stack(ui: &mut Ui) {
 fn foundations(ui: &mut Ui) {
     ui.columns(2, |cols| {
         let ui = &mut cols[0];
-        title(ui, "Colour roles");
+        title(ui, "Color roles");
         caption(
             ui,
-            "Apple's dark-mode system colours on Carbon's role names; the logo blue is the accent.",
+            "Apple's dark-mode system colors on Carbon's role names; the logo blue is the accent.",
         );
         ui.add_space(space::S03);
         ui.columns(3, |cc| {
@@ -844,7 +844,7 @@ fn patterns(ui: &mut Ui, st: &mut SpecimenState) {
             (
                 NotificationKind::Info,
                 "Initial values",
-                Some("Colours show the inputs."),
+                Some("Colors show the inputs."),
                 None,
             ),
         ] {
@@ -973,7 +973,7 @@ fn setup_preview(ui: &mut Ui, st: &mut SpecimenState) {
         } else {
             "Algebraic momentum + static enthalpy (default)"
         },
-        "Fast and robust for liquids and low-Mach gas flow; add momentum flux for high-speed gas.",
+        "Fast and stable for liquids and low-Mach gas flow; add momentum flux for high-speed gas.",
     );
     form::section(
         ui,
@@ -994,7 +994,7 @@ fn setup_preview(ui: &mut Ui, st: &mut SpecimenState) {
             }
             let reason = (!st.momentum_flux).then_some("momentum flux is off");
             if let Some(v) = Row::new("Flux scheme")
-                .help("Upwind is robust; central is second order but can oscillate.")
+                .help("Upwind is stable; central is second order but can oscillate.")
                 .no_effect(reason)
                 .select(
                     ui,
@@ -1106,12 +1106,12 @@ fn ramp(ui: &mut Ui, map: ColorMap, name: &str, lo: &str, hi: &str) {
 fn data(ui: &mut Ui) {
     ui.columns(2, |cols| {
         let ui = &mut cols[0];
-        title(ui, "Colour maps (per quantity)");
-        caption(ui, "Out-of-range values keep the end colours. Images under CVD simulation: docs/dev/design-system/.");
+        title(ui, "Color maps (per quantity)");
+        caption(ui, "Out-of-range values keep the end colors. Images under CVD simulation: docs/dev/design-system/.");
         ui.add_space(space::S03);
         ramp(ui, ColorMap::Magnitude, "Magnitude: pressure, mass flow, ΔP (viridis 0.15–1)", "low", "high");
         ramp(ui, ColorMap::Temperature, "Temperature: diverging cold → warm (Moreland cool-warm)", "cold", "warm");
-        ramp(ui, ColorMap::Quality, "Quality 0–1 (magma 0.25–0.98)", "liquid", "vapour");
+        ramp(ui, ColorMap::Quality, "Quality 0–1 (magma 0.25–0.98)", "liquid", "vapor");
         ui.add_space(space::S05);
         title(ui, "Categorical series (Carbon dark, in order)");
         for (row, chunk) in colormap::CATEGORICAL.chunks(7).enumerate() {

@@ -548,7 +548,7 @@ pub fn profile_rule(q: QuantityView) -> String {
         QuantityView::MassFlow => "branch mass flow",
         QuantityView::Pressure => "node pressure",
         QuantityView::Temperature => "node temperature",
-        QuantityView::Quality => "node vapour quality",
+        QuantityView::Quality => "node vapor quality",
     };
     format!(
         "Auto: {what} along the main flow path (the most throughput, then the most \

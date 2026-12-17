@@ -692,7 +692,7 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
     let diagnostics = get_solver_diagnostics();
     let text = if args.json && args.diagnostics {
         let mut value = solution.to_value();
-        value["diagnostics"] = serde_json::to_value(diagnostics).expect("diagnostics serialise");
+        value["diagnostics"] = serde_json::to_value(diagnostics).expect("diagnostics serialize");
         output::value_to_json(&value, args.compact)
     } else if args.json {
         output::to_json(&solution, args.compact)
@@ -723,7 +723,7 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
     if args.diagnostics && !args.json {
         eprintln!(
             "diagnostics: {}",
-            serde_json::to_string_pretty(&diagnostics).expect("diagnostics serialise")
+            serde_json::to_string_pretty(&diagnostics).expect("diagnostics serialize")
         );
     }
     if cancel.is_cancelled() {
@@ -825,7 +825,7 @@ fn cmd_examples(cmd: ExamplesCmd) -> Outcome {
     match cmd {
         ExamplesCmd::List { json } => {
             if json {
-                let body = serde_json::to_string_pretty(examples::list()).expect("serialises");
+                let body = serde_json::to_string_pretty(examples::list()).expect("serializes");
                 write_output(None, &format!("{body}\n"))?;
             } else {
                 let w = examples::list()
@@ -893,7 +893,7 @@ fn cmd_fluids(cmd: FluidsCmd) -> Outcome {
         } => {
             let entries = props::incomp_catalogue_json();
             if json {
-                let body = serde_json::to_string_pretty(&entries).expect("serialises");
+                let body = serde_json::to_string_pretty(&entries).expect("serializes");
                 write_output(None, &format!("{body}\n"))?;
             } else {
                 let range = |lo: &Value, hi: &Value| match (lo.as_f64(), hi.as_f64()) {
@@ -923,7 +923,7 @@ fn cmd_fluids(cmd: FluidsCmd) -> Outcome {
                 .filter(|e| !curated || e["curated"] == json!(true))
                 .collect();
             if json {
-                let body = serde_json::to_string_pretty(&entries).expect("serialises");
+                let body = serde_json::to_string_pretty(&entries).expect("serializes");
                 write_output(None, &format!("{body}\n"))?;
             } else {
                 let w = entries
@@ -1146,7 +1146,7 @@ fn cmd_props(args: PropsArgs) -> Outcome {
                 },
             );
         }
-        let body = serde_json::to_string_pretty(&Value::Object(obj)).expect("serialises");
+        let body = serde_json::to_string_pretty(&Value::Object(obj)).expect("serializes");
         write_output(None, &format!("{body}\n"))?;
     } else {
         let w = rows.iter().map(|(n, _, _)| n.len()).max().unwrap_or(0);
@@ -1226,7 +1226,7 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
 
     let text = if args.json {
         let mut s =
-            serde_json::to_string_pretty(&outcome.to_json(args.keep_results)).expect("serialises");
+            serde_json::to_string_pretty(&outcome.to_json(args.keep_results)).expect("serializes");
         s.push('\n');
         s
     } else {

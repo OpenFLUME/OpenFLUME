@@ -110,7 +110,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             Id::new((&salt, "statevar")),
             "State variable",
             &use_quality,
-            &[(false, "Temperature"), (true, "Vapour quality")],
+            &[(false, "Temperature"), (true, "Vapor quality")],
         ) {
             // The two are mutually exclusive: choosing one clears the other.
             store.update_node(id, |n| {
@@ -127,7 +127,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             if let Some(q) = widgets::plain_number(
                 ui,
                 Id::new((&salt, "quality")),
-                "Vapour quality",
+                "Vapor quality",
                 node.quality,
                 "0–1",
             ) {

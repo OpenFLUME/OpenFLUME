@@ -64,9 +64,9 @@ fn a_steady_run_opens_the_dock_with_tables_and_colours_by_pressure() {
     assert_eq!(
         h.state().store.results().color_by,
         Some(ChannelField::Pressure),
-        "Run colours the canvas by pressure"
+        "Run colors the canvas by pressure"
     );
-    assert!(chip_on(&h, "Colour by Pressure"));
+    assert!(chip_on(&h, "Color by Pressure"));
 }
 
 #[test]
@@ -118,12 +118,12 @@ fn clicking_a_colour_chip_recolours_and_the_choice_survives_the_next_run() {
     let mut h = harness(app_for("three-pipe-junction"));
     h.run_steps(2);
     run(&mut h);
-    h.get_by_label("Colour by Mass flow").click();
+    h.get_by_label("Color by Mass flow").click();
     h.run_steps(3);
     assert_eq!(h.state().store.results().color_by, Some(ChannelField::Mdot));
-    assert!(chip_on(&h, "Colour by Mass flow"));
-    assert!(!chip_on(&h, "Colour by Pressure"));
-    h.get_by_label("Colour by ΔP").click();
+    assert!(chip_on(&h, "Color by Mass flow"));
+    assert!(!chip_on(&h, "Color by Pressure"));
+    h.get_by_label("Color by ΔP").click();
     h.run_steps(3);
     assert_eq!(h.state().store.results().color_by, Some(ChannelField::DP));
     run(&mut h);
@@ -139,11 +139,11 @@ fn the_quality_chip_is_offered_only_for_a_two_phase_result() {
     let mut h = harness(app_for("three-pipe-junction"));
     h.run_steps(2);
     run(&mut h);
-    assert!(h.query_by_label("Colour by Quality").is_none());
+    assert!(h.query_by_label("Color by Quality").is_none());
     let mut h = harness(app_for("cryogenic-line-cooldown"));
     h.run_steps(2);
     run(&mut h);
-    h.get_by_label("Colour by Quality").click();
+    h.get_by_label("Color by Quality").click();
     h.run_steps(3);
     assert_eq!(
         h.state().store.results().color_by,
@@ -157,7 +157,7 @@ fn the_colour_range_sliders_sit_behind_the_range_toggle() {
     h.run_steps(2);
     run(&mut h);
     assert!(h.query_by_label("Scale minimum").is_none());
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     h.run_steps(3);
     h.get_by_label("Scale minimum");
     h.get_by_label("Scale maximum");
@@ -231,7 +231,7 @@ fn the_chilldown_opens_on_temperature_and_colours_by_it() {
     assert_eq!(
         h.state().store.results().color_by,
         Some(ChannelField::Temperature),
-        "the colour follows the opening view"
+        "the color follows the opening view"
     );
     for wall in ["Wall 1", "Wall 6", "Wall 11", "Wall 15", "Wall 20"] {
         h.get_by_role_and_label(Role::CheckBox, wall);

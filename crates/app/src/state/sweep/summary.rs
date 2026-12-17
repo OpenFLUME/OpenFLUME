@@ -1,4 +1,4 @@
-//! Per-variant result summarisation (port of `sweep/summary.ts`): reduces a real
+//! Per-variant result summary: reduces a real
 //! steady or transient result to the compact [`VariantSummary`] the sweep table
 //! and job records display.  Empty results omit the envelope / peak fields
 //! (never NaN or infinity).

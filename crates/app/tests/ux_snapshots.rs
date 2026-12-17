@@ -164,7 +164,7 @@ fn ux_view_tweaks() {
     shot(&mut h, &dir, "tweaks-change-type");
     h.state_mut().store.set_selection(Selection::None);
     h.run_steps(3);
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     shot(&mut h, &dir, "tweaks-range-slider-auto");
     // a pinned sub-range part-way through the run
     let natural = h.state().store.results().result.is_some();

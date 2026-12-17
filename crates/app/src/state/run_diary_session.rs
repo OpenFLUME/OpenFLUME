@@ -90,10 +90,10 @@ impl RunDiarySession {
         self.finalize(RunDiaryFinalOutcome::Error, |c| c.finalize_error(message))
     }
 
-    /// The job ended without a result: `"Cancelled"` (or the cancel guard)
+    /// The job ended without a result: `"Canceled"` (or the cancel guard)
     /// finalises cancelled, anything else error.
     pub fn finalize_rejection(&mut self, message: &str) -> RunDiaryFinalization {
-        if self.cancel_requested || message == "Cancelled" {
+        if self.cancel_requested || message == "Canceled" {
             return self.finalize(RunDiaryFinalOutcome::Cancelled, |c| c.finalize_cancelled());
         }
         self.finalize(RunDiaryFinalOutcome::Error, |c| c.finalize_error(message))
