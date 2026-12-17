@@ -1,8 +1,8 @@
 # OpenFLUME design system
 
 The editor (`crates/app`) has one design system: **Apple's dark-mode
-system colours, stacked by elevation, on IBM Carbon's structure**, drawn in
-the platform's UI font, with a handful of OpenFLUME decisions. Every colour,
+system colors, stacked by elevation, on IBM Carbon's structure**, drawn in
+the platform's UI font, with a handful of OpenFLUME decisions. Every color,
 type style, spacing step, radius, stroke width, shadow and control size is a
 token in [`crates/app/src/ui/tokens.rs`](../../crates/app/src/ui/tokens.rs);
 `ui::theme::apply` maps them onto egui's style; `ui::surface` draws
@@ -25,7 +25,7 @@ Nothing else defines a visual value.
 
 | Source | Version read | Used for |
 | --- | --- | --- |
-| Apple [Human Interface Guidelines: Color](https://developer.apple.com/design/human-interface-guidelines/color) | 2025-12-16 revision ("Liquid Glass"), read 2026-12-16 | `systemGray`…`systemGray6` and the tints (Red, Orange, Yellow, Green, Teal, Blue), dark and increased-contrast dark |
+| Apple [Human Interface Guidelines: Color](https://developer.apple.com/design/human-interface-guidelines/color) | 2025-12-16 revision ("Liquid Glass") | `systemGray`…`systemGray6` and the tints (Red, Orange, Yellow, Green, Teal, Blue), dark and increased-contrast dark |
 | UIKit, resolved on macOS 26.7 (Mac Catalyst, `UIColor.resolvedColor` with a dark trait collection) | macOS 26.7.3 | `systemFill`…`quaternarySystemFill`, `opaqueSeparator`, `link` (identical on iOS) |
 | The iOS UIKit dark values as dumped from the runtime ([`NGSystemColorComparison`](https://noahgilmore.com/blog/dark-mode-uicolor-compatibility/)); WWDC19 session 214, "Implementing Dark Mode on iOS", for the elevated set | iOS 13+ | `systemBackground` and the grouped backgrounds (base and elevated), `label`…`quaternaryLabel`, `placeholderText`, `separator`. UIKit on a Mac resolves these to macOS values and the HIG shows them only as pictures, so the published iOS dump is the record |
 | [`@carbon/themes`](https://github.com/carbon-design-system/carbon/tree/main/packages/themes) | 11.87.0 | role names (`layer-01`, `text-secondary`, `button-primary`, …) |
@@ -33,14 +33,14 @@ Nothing else defines a visual value.
 | [`@carbon/layout`](https://github.com/carbon-design-system/carbon/tree/main/packages/layout), [`@carbon/type`](https://github.com/carbon-design-system/carbon/tree/main/packages/type) | 11.64.0, 11.72.0 | spacing scale, `sm` / `xs` sizes, productive type sizes and line heights |
 | [`@carbon/charts`](https://github.com/carbon-design-system/carbon-charts) | 1.27.28 | dark categorical palette (14, in order) |
 
-Apache-2.0 notice for Carbon: `crates/app/LICENSE-Carbon`. Apple's colours
+Apache-2.0 notice for Carbon: `crates/app/LICENSE-Carbon`. Apple's colors
 are values, not artwork; no Apple font or asset is shipped.
 
 ## 2. OpenFLUME's decisions
 
 1. **iOS dark mode for every surface, label, fill and separator** (the
    owner's call), mapped onto Carbon's role names so screens name roles,
-   not iOS colours (§3).
+   not iOS colors (§3).
 2. **Accent from the logo.** Ten OKLCH steps at the logo's hue (h 240.5°),
    each at the OKLab lightness of the Carbon gray step with the same number,
    chroma at the logo's (0.121) or the sRGB gamut edge. The logo `#197cb4`
@@ -52,7 +52,7 @@ are values, not artwork; no Apple font or asset is shipped.
 4. **A 13 px body**: the macOS and Windows UI body size, and the IDEs' (§5).
 5. **Two radii:** 4 px controls, 6 px surfaces (Carbon is square).
 6. **Editor density:** exactly two control heights (§5).
-7. **Colour maps per quantity**, checked for CVD (§7).
+7. **Color maps per quantity**, checked for CVD (§7).
 8. **Controls are fills, not outlines** (iOS): a secondary button is
    `secondarySystemFill`, a field `tertiarySystemFill`, sunken by an inner
    shadow; only the checkbox box keeps an edge (`systemGray`), since it has
@@ -75,17 +75,16 @@ are values, not artwork; no Apple font or asset is shipped.
 | 70 | `#005884` | 2.73 | 2.21 | 1.81 | 1.47 | 7.69 | **highlight** (selected rows, chips), accent tag fill |
 | 80 | `#003d5e` | 1.83 | 1.48 | 1.21 | 1.01 | 11.48 | primary active |
 
-Re-checked on the iOS surfaces, two steps moved. **Highlight** went from 80
-to 70: on the menu level (`#3a3a3c`) step 80 is 1.01:1, an invisible
-selection. **Focus** went from 30 to 20, because egui draws a selected label
-in the focus colour and 30 on 70 is 4.36:1; 20 is 5.85:1 on the highlight
-and ≥ 8.6:1 on every surface.
+Highlight is step 70: on the menu level (`#3a3a3c`) step 80 is 1.01:1, an
+invisible selection. Focus is step 20, because egui draws a selected label in
+the focus color: 30 on 70 is 4.36:1, 20 is 5.85:1 on the highlight and
+≥ 8.6:1 on every surface.
 
 ## 3. Tokens
 
-### iOS colours → roles
+### iOS colors → roles
 
-| Role | iOS colour (dark) | Value | Use |
+| Role | iOS color (dark) | Value | Use |
 | --- | --- | --- | --- |
 | `BACKGROUND` | `systemBackground` | `#000000` | level 0: canvas, tab pages, plot areas |
 | `LAYER_01` | `secondarySystemBackground` (= `systemBackground` elevated) | `#1c1c1e` | level 1: tool windows, toolbar, tabs, status bar, cards |
@@ -118,7 +117,7 @@ and ≥ 8.6:1 on every surface.
 `SUPPORT_INFO` stays the accent and `systemTeal` is unused: the diagram's
 fluid network is teal already, and a second blue would compete with the
 logo's. `opaqueSeparator` (`#38383a`) is recorded in `tokens::ios` for
-future use; nothing needs an opaque line today.
+future use; nothing draws an opaque line.
 
 ### Contrast (WCAG 2.2; `tests/design_tokens.rs`)
 
@@ -164,7 +163,7 @@ takes the next iOS background.
 | 1 docked | Parts / Outline, Inspector, Results dock, toolbar, editor tabs, status bar; cards on a page | `secondarySystemBackground` `#1c1c1e` | | white 6 % | none (docked) |
 | 2 floating | in-canvas controls: selection bar, view cluster, global map, start card, connect hints and notices, 3D controls | `tertiarySystemBackground` `#2c2c2e` | white 6 % | +10 % | 2, 6, 40 % |
 | 3 modal | dialogs, command palette, floating tool windows; with a 60 % black scrim | `#2c2c2e` (the elevated `secondarySystemBackground` a presented sheet takes) | 6 % | +10 % | 4, 12, 45 % |
-| 4 popover | menus, popovers, combo lists, the colour-range editor, the type-chip list, the context menu | `tertiarySystemBackground` elevated `#3a3a3c` | 8 % | +14 % | 6, 16, 50 % |
+| 4 popover | menus, popovers, combo lists, the color-range editor, the type-chip list, the context menu | `tertiarySystemBackground` elevated `#3a3a3c` | 8 % | +14 % | 6, 16, 50 % |
 | 5 tooltip | tooltips, toasts, the extend hint | `#3a3a3c` | 8 % | +14 % | as 4 (egui draws both with `popup_shadow`) |
 
 **Popovers above modals.** A combo list opened inside a dialog must read
@@ -190,7 +189,7 @@ rim, radius and shadow; `theme::style` gives egui's own popups, menus,
 combos, tooltips and windows the popover / modal surface (`window_fill`,
 `window_stroke`, `popup_shadow`, `window_shadow`). The top light and the
 field shadow are painted by `surface::EdgeLight::light_edges`, called once at the end
-of every frame: it walks the frame's shapes, recognises a surface by its
+of every frame: it walks the frame's shapes, recognizes a surface by its
 paint (a level's fill with its rim; the docked fill with square or surface
 corners; the field fill with control corners) and appends the line to the
 same layer with the surface's clip. So stock egui popups are lit exactly
@@ -205,7 +204,7 @@ shadows.
 | The primary action (Run; Create / Save in a dialog) | the only accent fill on screen; white label |
 | Selection and focus | accent: highlight 70 under selected rows and chips, the canvas halo 40, the focus ring 20; active toggles take the highlight |
 | Secondary actions | a fill (`secondarySystemFill`), never an outline; ghost actions have no fill until hovered |
-| Data: the network, plot series, result values | the strongest contrast: `label` values on the darkest plane; data colours from the maps and the categorical palette only |
+| Data: the network, plot series, result values | the strongest contrast: `label` values on the darkest plane; data colors from the maps and the categorical palette only |
 | Chrome: panels, bars, headers | recedes: one level up, `secondaryLabel` for labels and inactive tabs, icons `secondaryLabel` until hovered |
 | Disabled and "no effect" | one label level down (`tertiaryLabel`), with the reason as helper text |
 | Status | the iOS tint, as an icon or a 3 px bar, never a filled block; text beside it in `label` |
@@ -259,19 +258,18 @@ into the cmap; the GPOS kerning of printable ASCII becomes a `kern` table.
 SF Pro and SF Mono rebuild in about 30 ms; the rebuilt faces are cached
 in `<platform cache dir>/openflume/fonts`, keyed by the font file's path,
 size and mtime and the instance, so later starts load them in about 1 ms
-and an OS update that replaces the font rebuilds it. Nothing is shipped. A static face with tabular digits (Segoe UI) is used unchanged.
+and an OS update that changes the font rebuilds it. Nothing is shipped. A
+static face with tabular digits (Segoe UI) is used unchanged.
 
-**The fallback: Inter, not Plex.** One face is bundled, for the web build
-(egui rasterises its own text and cannot read system fonts), the headless
-renders and a desktop without a UI font. Inter 4.1 Regular and SemiBold,
-subset (Latin, Greek, punctuation, arrows, the math the UI uses) with
-`tnum` and ASCII kerning baked in by `assets/fonts/fetch-fonts.py`: 46 KiB
-each, against 590 KiB for the three Plex files it replaces. Inter is the
-open face closest to SF Pro Text: a 13 px UI line sets within 1 % of SF's
-width (Plex: 5 % narrower) with a 1.21 em line box (SF 1.18, Plex 1.30), so
-the CI renders lay out like the native app. Its OFL has no Reserved Font
-Name, so the subset keeps its name (Plex's does, which is why Plex had to
-ship unmodified). Code without a system mono face sets in egui's Hack.
+**The fallback: Inter.** One face is bundled, for the web build (egui
+rasterizes its own text and cannot read system fonts), the headless renders
+and a desktop without a UI font. Inter 4.1 Regular and SemiBold, subset
+(Latin, Greek, punctuation, arrows, the math the UI uses) with `tnum` and
+ASCII kerning baked in by `assets/fonts/fetch-fonts.py`: 46 KiB each. Inter
+is the open face closest to SF Pro Text: a 13 px UI line sets within 1 % of
+SF's width with a 1.21 em line box (SF 1.18), so the CI renders lay out like
+the native app. Its OFL has no Reserved Font Name, so the subset keeps its
+name. Code without a system mono face sets in egui's Hack.
 
 **Numbers.** SF Pro's and Inter's default figures are proportional; the
 rebuild maps them to the tabular forms, so every style's digits advance
@@ -335,7 +333,7 @@ compact modes, which are Carbon's `xs` and `sm`. 13 px is the macOS (13 pt
 body) and Windows (Segoe UI 9 pt = 12 px, 13 px in VS Code) UI size, and in
 the system faces it sets at x-heights of 6.8 px (SF Pro Text, 0.526 em) and
 7.1 px (Inter, 0.546 em), inside the IDEs' 6.6–7.1 px. Body to label stays
-one step (13 / 12) plus colour; headings carry weight (SemiBold), not size.
+one step (13 / 12) plus color; headings carry weight (SemiBold), not size.
 
 ## 6. Patterns (IDE conventions, applied)
 
@@ -363,7 +361,7 @@ one step (13 / 12) plus colour; headings carry weight (SemiBold), not size.
   right (`components::ListRow`, `list_row`, `list_hint` for an empty
   section's hint). The outline, the Parts list and the palette use it.
 * **Row highlight.** Hover `layer-hover-01`; selected `highlight` (selection
-  keeps its colour when the panel loses focus); radius `CONTROL`. The same
+  keeps its color when the panel loses focus); radius `CONTROL`. The same
   everywhere: outline, parts, tables, menus, palette.
 * **Property inspector** (JetBrains / Xcode). Labels in one column
   (`LABEL` `TEXT_SECONDARY`, 192 px wide in Setup, 128 in the inspector),
@@ -378,16 +376,15 @@ one step (13 / 12) plus colour; headings carry weight (SemiBold), not size.
   layer (`background`) and a 2 px `interactive` indicator on top; others
   `TEXT_SECONDARY`, hover `layer-hover-01` (`components::tabs`).
 * **Status bar.** 24 px on `layer-01`, `LABEL`: run state (icon + support
-  colour; this is the old toolbar status pill, with its "Status: …" label
-  and its click action), issues count, fluid · mode on the left; save state
+  color, with its click action), issues count, fluid · mode on the left; save state
   and the unit preset (a menu) on the right. Items are clickable where they
   lead somewhere (issues → the issues list, fluid · mode → Setup → Fluids).
 * **Views.** The quantity views of the results (Pressure, Temperature, …)
   are selectable chips (`components::chip`: ghost, `highlight` when on)
-  because custom views carry their own rename and close actions; the colour
+  because custom views carry their own rename and close actions; the color
   quantities of the canvas header, with no such actions, are one
   `segmented` control.
-* **Command palette.** Centred, 560 px, the modal level over the scrim;
+* **Command palette.** Centered, 560 px, the modal level over the scrim;
   a search field on top; rows 24 px with the label left and a `LABEL` hint
   (category · shortcut) right; arrow keys move the highlight, Enter runs,
   Esc closes; developer commands are hidden until typed.
@@ -395,18 +392,18 @@ one step (13 / 12) plus colour; headings carry weight (SemiBold), not size.
   the keyboard, so the `FOCUS` ring (2 px inside the edge, 1 px inset gap)
   never lingers after a click. Fields show focus with their edge.
 
-## 7. Colour maps
+## 7. Color maps
 
-Out-of-range values keep the end colours (`ColorMap::sample` clamps; the
-colour-range slider relies on it). Signed quantities keep a domain centred
+Out-of-range values keep the end colors (`ColorMap::sample` clamps; the
+color-range slider relies on it). Signed quantities keep a domain centered
 on zero, drawn with the quantity's own map. Strips: normal vision, then
 deuteranopia, protanopia, tritanopia (Machado 2009).
 
-| Map | Quantities | Source (licence) | OKLab L | min ΔE adjacent (of 33) N / D / P / T | ends ΔE N / D / P / T |
+| Map | Quantities | Source (license) | OKLab L | min ΔE adjacent (of 33) N / D / P / T | ends ΔE N / D / P / T |
 | --- | --- | --- | --- | --- | --- |
 | `Magnitude` | pressure, mass flow, ΔP, all others | viridis t ∈ [0.15, 1] (CC0) | 0.39 → 0.92, monotonic in all four | .020 / .017 / .012 / .003 | .61 / .62 / .60 / .53 |
 | `Temperature` | temperature | Moreland smooth cool-warm, 2009 (public algorithm) | 0.48 → 0.90 → 0.49, monotonic per half in all four | .017 / .015 / .015 / .016 | .31 / .27 / .25 / .30 |
-| `Quality` | vapour quality 0–1 | magma t ∈ [0.25, 0.98] (CC0) | 0.35 → 0.96, monotonic in all four | .021 / .016 / .010 / .011 | .65 / .65 / .64 / .61 |
+| `Quality` | vapor quality 0–1 | magma t ∈ [0.25, 0.98] (CC0) | 0.35 → 0.96, monotonic in all four | .021 / .016 / .010 / .011 | .65 / .65 / .64 / .61 |
 
 ![Magnitude](design-system/map-magnitude.png)
 ![Temperature](design-system/map-temperature.png)
@@ -415,7 +412,7 @@ deuteranopia, protanopia, tritanopia (Machado 2009).
 Carbon's own sequential palettes are single-hue (weak at 33 levels) and its
 diverging ones end near black, which vanishes on the dark canvas, so we use
 the established maps. The darkest 15 % / 25 % of viridis / magma is cut so
-the low end stays visible on the black canvas (2.1:1 / 1.7:1 against it; colour
+the low end stays visible on the black canvas (2.1:1 / 1.7:1 against it; color
 fills sit inside an outlined glyph). Viridis under tritanopia has a nearly
 flat stretch in hue but keeps rising in lightness, which carries the order.
 
@@ -426,7 +423,7 @@ cyan-20, red-50, blue-50, teal-40, purple-30, magenta-60. Carbon's own
 order puts magenta-40 and red-50 fourth and fifth (0.133 apart: the pink
 and red walls of a five-series chilldown looked alike) and blue-50 eighth,
 next to cyan-40; red-10, its near-white, is left out because white is the
-**preview**'s colour (`PLOT_PREVIEW`, dashed), so a previewed series never
+**preview**'s color (`PLOT_PREVIEW`, dashed), so a previewed series never
 looks like a plotted one. Minimum pairwise OKLab distance among the first
 n (Carbon's order in brackets):
 
@@ -436,19 +433,19 @@ n (Carbon's order in brackets):
 | every CVD | .108 (.108) | .073 (.053) | .073 (.053) | .072 (.053) |
 
 The first eight stay ≥ 0.07 apart under every CVD and ≥ 0.17 for normal
-vision (tested, and on the colours a chilldown plot actually assigns);
+vision (tested, and on the colors a chilldown plot actually assigns);
 beyond eight, series also need dashes or direct labels.
 
-**Series colours are per element, in order.** `state::chart_math::SeriesSlots`
-(session-only) gives each element the next categorical colour the first
+**Series colors are per element, in order.** `state::chart_math::SeriesSlots`
+(session-only) gives each element the next categorical color the first
 time any view plots it, and the element keeps it in every view: Tank is the
-same colour in the Pressure and Temperature views, in the dock and in the
+same color in the Pressure and Temperature views, in the dock and in the
 Results tab. So the first elements a user sees get the CVD-safe first
-eight. Two different elements of one chart never share a colour while a
+eight. Two different elements of one chart never share a color while a
 slot is free; overlays (baseline, compared runs) take their primary's
-colour, each run in its own dash; the preview is white, dashed; boundary
+color, each run in its own dash; the preview is white, dashed; boundary
 references are `PLOT_REFERENCE` (`systemGray`), a 1 px line dashed on whole
-pixels with a labelled value, never a series. The table lives in
+pixels with a labeled value, never a series. The table lives in
 `state::colormap::CATEGORICAL` (the headless plot model needs it);
 `tokens::colormap::CATEGORICAL` is the same table as `Color32`.
 
@@ -473,7 +470,7 @@ pixels with a labelled value, never a series. The table lives in
 | Views of the same content (quantity, mode) | `segmented` chips | tabs |
 | Pages or documents | `tabs` | segmented chips |
 | Metadata, status words | `tag` (gray, accent, green, red; 20 px, text-sized) | buttons styled as tags |
-| A message about the current state | `inline_notification` (error, warning, success, info; optional ghost action) | coloured paragraphs |
+| A message about the current state | `inline_notification` (error, warning, success, info; optional ghost action) | colored paragraphs |
 | An input another setting makes irrelevant | `no_effect(reason)`: disabled + "No effect: …" helper | hiding it |
 | Nothing to show yet | `empty_state` (icon, headline, one line, optional primary) | a blank panel |
 | Section of a form or inspector | `section_header` / `form::section` | uppercase small text |
@@ -481,15 +478,15 @@ pixels with a labelled value, never a series. The table lives in
 | More actions | ghost `⋯` icon menu; menus on the popover level, 24 px items, destructive last in `TEXT_ERROR` after a separator | |
 
 Setup forms use `ui::form` (`section`, `advanced`, `Row` with `.help`,
-`.no_effect`, `.unit`, `.select`, `.checkbox`, `.number`), now styled by
-the tokens; preview:
+`.no_effect`, `.unit`, `.select`, `.checkbox`, `.number`), styled by the
+tokens:
 
 ![Setup form](design-system/specimen-setup.png)
 
 ## 9. Do and don't
 
 * **Do** name a role (`color::TEXT_HELPER`), never a hex, a `Color32::from_*`
-  or `Color32::WHITE`. **Don't** add a colour to a screen: add a role to the
+  or `Color32::WHITE`. **Don't** add a color to a screen: add a role to the
   tokens, with its contrast, or reuse one.
 * **Do** use `font::*` styles; **don't** call `RichText::size` or build a
   `FontId`. Four sizes exist: 12, 13, 16, 20.
@@ -500,37 +497,33 @@ the tokens; preview:
 * **Do** use `radius::CONTROL` for anything you click and `SURFACE` for
   anything that contains; **don't** round to taste.
 * **Do** keep the accent for interaction and selection; **don't** use it for
-  decoration, headings or a network's colour.
-* **Do** colour data with the quantity's map and the categorical palette;
-  **don't** reuse diagram or support colours for data.
+  decoration, headings or a network's color.
+* **Do** color data with the quantity's map and the categorical palette;
+  **don't** reuse diagram or support colors for data.
 * **Do** show disabled-because-irrelevant controls with the reason; **don't**
   hide them.
 * **Do** show focus rings for keyboard focus only.
 * **Do** give a surface its level (`surface::frame(Level::…)`,
   `surface::floating`, `theme::dialog_frame`); **don't** build a frame with a
   fill and a shadow by hand, or draw your own highlight: `light_edges`
-  recognises surfaces by their paint.
+  recognizes surfaces by their paint.
 * **Do** separate with elevation and spacing; **don't** add a hairline iOS
   would not draw, or an outline to a button or a field at rest.
 
-## 10. Enforcement and migration
+## 10. Enforcement
 
 * `crates/app/clippy.toml` bans `Color32::from_*`, `FontId::{new,
   proportional, monospace}`, `RichText::size`, `CornerRadius::same`;
   `tests/design_lint.rs` scans for numeric `add_space` / `item_spacing` /
   `.size(` / `corner_radius(` literals, raw `Color32::` constants and
   `FontId` constructors outside `ui/tokens.rs`. Both are **on for the whole
-  crate, with no allow-list**: only `ui/tokens.rs` constructs a value. The
-  `design-lint` feature remains as a no-op so existing commands work
-  (`OPENFLUME_DESIGN_LINT_REPORT=1 cargo test -p openflume-app --test design_lint -- --nocapture`
-  prints the count per file).
-* Every screen is migrated (Setup on `ui::form`, the rest on
-  `ui::components`). The old `theme::BG_0 … NOTE_EDGE`, `SPACE_*` names
-  remain as aliases of roles for code not yet renamed; new code names the
-  role. [Before](design-system/app-before.png) /
-  [tokens only, before the migration](design-system/app-tokens-only.png) /
-  [migrated, Carbon g100](design-system/app-migrated.png) /
-  [iOS surfaces, Inter](design-system/app-surfaces.png) /
-  [iOS surfaces, SF Pro (the native app on macOS)](design-system/app-surfaces-sf.png).
+  crate, with no allow-list**: only `ui/tokens.rs` constructs a value.
+  `OPENFLUME_DESIGN_LINT_REPORT=1 cargo test -p openflume-app --test design_lint -- --nocapture`
+  prints the count per file.
+* Setup pages are built on `ui::form`, every other screen on
+  `ui::components`. `theme::BG_0 … NOTE_EDGE` and `SPACE_*` are aliases of
+  roles; new code names the role. The app in
+  [Inter](design-system/app-surfaces.png) and in
+  [SF Pro, the native app on macOS](design-system/app-surfaces-sf.png):
 
 ![iOS surfaces in SF Pro](design-system/app-surfaces-sf.png)
