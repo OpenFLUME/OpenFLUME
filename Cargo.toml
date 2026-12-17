@@ -58,7 +58,7 @@ egui_plot = "0.34"
 # the same parser egui's `ab_glyph` uses.
 owned_ttf_parser = "0.25"
 egui-phosphor = { version = "0.11", default-features = false, features = ["regular"] }
-eframe = "0.33"
+eframe = "0.35"
 egui_kittest = { version = "0.33", features = ["eframe", "wgpu"] }
 rfd = "0.18"
 # Waits for an rfd async file dialog on a helper thread (already in the tree through rfd).
