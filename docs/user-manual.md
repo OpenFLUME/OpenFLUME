@@ -2381,8 +2381,8 @@ the model is not ready it names the next step (**Add a part to start**,
 to solve**, **Solving…**, **Converged** or **Not converged** with the
 iteration or step count, or **Canceled**. A **stale** suffix means the model
 changed after the displayed result was computed. **Run** on an empty model
-opens the Parts panel and the status reads **Nothing to solve yet — add a part
-to start**. A run the pre-run checks refuse reads **Run blocked: …** with the
+opens the Parts panel and the status reads **Nothing to solve. Add a part to
+start**. A run the pre-run checks refuse reads **Run blocked: …** with the
 first reason. Next come the issue count (click it for the list), the default
 fluid and mode (click to open **Setup → Fluids**), and on the right the save
 state and the **Units** preset menu: **SI**, **Metric engineering** or **US
@@ -2476,7 +2476,8 @@ tables), and **None**. Pressure and temperature color the nodes, mass flow and
 ΔP the branches, and elements a quantity does not apply to are muted. The
 legend sits inline beside the chips: minimum, colormap, maximum and unit.
 
-Click the colormap, or the toggle beside it, to open the color range: the
+Click the colormap, or the **Color range** toggle beside it, to open the range
+editor: the
 quantity and unit (for example **TEMPERATURE (K)**), one bar spanning the
 values on the diagram at the displayed time, and two knobs that set the
 colormap's minimum and maximum within it (drag them, or focus one and use the
