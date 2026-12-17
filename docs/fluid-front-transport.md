@@ -138,7 +138,7 @@ Semantics of the limits:
 
 `h_eff` rescaling: `q` and `h_eff` share the reference `(T_w − T_node)`, so the gated secant is `h_eff·(q̄'/q̄)` with no re-evaluation of the guarded secant is needed, and the TT-WF `h_eff` contract (finite as `T_w → T_node`) is preserved.
 
-**Scope:** the gate currently applies to the TT-WF dry side only.
+**Scope:** the gate applies to the TT-WF dry side only.
 
 ## 5. Solver lifecycle (accepted-step discipline)
 

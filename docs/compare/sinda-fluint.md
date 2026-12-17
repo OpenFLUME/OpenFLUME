@@ -34,9 +34,9 @@ Like SINDA/FLUINT, OpenFLUME carries two coupled networks:
 | Fluid control volume         | Lumps (tanks, junctions, plena)           | Internal and boundary **fluid nodes**, with optional volume for transients                                                                                                                        |
 | Flow path                    | Paths (tubes, connectors)                 | **Branches** with one of 19 component types                                                                                                                                                       |
 | Fluid–wall coupling          | Ties                                      | **Convection conductors** between a fluid node and a solid or ambient node, using Dittus–Boelter, Miropolskii, Darr–Hartwig, a specified h, or an expression                                      |
-| Temperature-dependent solids | User arrays and properties                | A sourced material catalogue with validity ranges ([solid properties](../solid-properties-results.md))                                                                                            |
+| Temperature-dependent solids | User arrays and properties                | A sourced material catalog with validity ranges ([solid properties](../solid-properties-results.md))                                                                                            |
 | User logic                   | User-written logic blocks                 | Registers, declarative logic rules, stop rules, PID controllers, and sandboxed Rhai user components ([user code](../usercode.md))                                                                     |
-| Real fluids                  | Fluid property descriptions               | CoolProp's HEOS equations of state (124-fluid catalogue), as a pure-Rust implementation                                                                                                                                      |
+| Real fluids                  | Fluid property descriptions               | CoolProp's HEOS equations of state (124-fluid catalog), as a pure-Rust implementation                                                                                                                                      |
 
 ## SINDA/FLUINT cases reproduced
 
@@ -58,17 +58,17 @@ canvas note and manual
 | Liquid temperature | 38.88 R       | 38.098 R      |
 | TVS flow           | 0.0512 lbm/hr | 0.0522 lbm/hr |
 
-A dedicated test (`crates/core/tests/lh2_storage_tank.rs`, ported from 0.4.1)
+A dedicated test (`crates/core/tests/lh2_storage_tank.rs`)
 gates these values against the deck (fill, temperatures and TVS flow within 5 %,
 pressure within 0.5 %), the tank volume constraint (1e-9) and that tank
-pressure rises toward the source instead of collapsing. The example is also
-compared with the TypeScript-era result (agreement to 1e-7 relative,
+pressure rises toward the source. The example is also compared with the
+golden result of 0.4.1 (agreement to 1e-7 relative,
 `crates/core/tests/examples_golden.rs`).
 
 FLUINT's twinned tanks and moveable ties have no direct equivalent in
-OpenFLUME's schema, so the example **emulates** them with registers, logic
+OpenFLUME's schema, so the example emulates them with registers, logic
 rules, and register controllers. The example's canvas note lists what is emulated and
-what departs from the deck: CoolProp parahydrogen replaces the deck's fluid
+what departs from the deck: CoolProp parahydrogen in place of the deck's fluid
 description, the fill source is 14.0 K instead of the deck's 20 R, and the
 deck's steady TVS-sizing case is not reproduced.
 

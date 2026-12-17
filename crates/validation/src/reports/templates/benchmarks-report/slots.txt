@@ -1,2 +1,0 @@
-## t0  (TS line 355, 84 lines)
-0: table
