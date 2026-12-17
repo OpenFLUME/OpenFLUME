@@ -37,7 +37,7 @@ features:
     details: Every equation, closure, and tolerance is documented in the user manual, and the source is on GitHub. Cite it with the Zenodo DOI.
 ---
 
-![Tank blowdown results in OpenFLUME: pressure and temperature histories of a venting tank](./figures/user-manual/tank-blowdown-results.png){.home-screenshot}
+<video class="home-screenshot" autoplay loop muted playsinline poster="/demo-poster.png" aria-label="A cryogenic transfer line chills down: the canvas colors each station by temperature as the quench front moves down the line, and the plot follows the wall temperature."><source src="/demo.webm" type="video/webm"><source src="/demo.mp4" type="video/mp4"></video>
 
 ## Try a model now
 

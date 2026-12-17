@@ -29,7 +29,7 @@ const BASE = process.env.OPENFLUME_SITE_BASE ?? "/";
 /** The web app, served from the main repository's own GitHub Pages site. */
 const APP = "https://openflume.github.io/OpenFLUME/";
 const DESCRIPTION =
-  "Open-source thermo-fluid network solver (GFSSP / SINDA-FLUINT class) that runs entirely in the browser. Steady and transient, real fluids, two-phase, conjugate heat transfer, combustion — verified against NASA benchmarks.";
+  "Open-source thermo-fluid network solver in the GFSSP and SINDA/FLUINT class, for the desktop, the browser, the command line and Python. Steady and transient, real fluids, two-phase flow, conjugate heat transfer and combustion, verified against NASA benchmarks.";
 
 const docsRoot = path.resolve(__dirname, "../../docs");
 
@@ -60,8 +60,8 @@ export default defineConfig({
     ["meta", { property: "og:type", content: "website" }],
     ["meta", { property: "og:site_name", content: "OpenFLUME" }],
     ["meta", { property: "og:image", content: `${SITE}/og-image.png` }],
-    ["meta", { property: "og:image:width", content: "1280" }],
-    ["meta", { property: "og:image:height", content: "640" }],
+    ["meta", { property: "og:image:width", content: "1200" }],
+    ["meta", { property: "og:image:height", content: "630" }],
     ["meta", { name: "twitter:card", content: "summary_large_image" }],
     ["meta", { name: "twitter:image", content: `${SITE}/og-image.png` }],
   ],
@@ -188,12 +188,12 @@ export default defineConfig({
             { text: "Combustion", link: "/combustion" },
             { text: "User code", link: "/usercode" },
             { text: "Parameter bindings", link: "/parameter-bindings" },
-            { text: "Fluid catalogue", link: "/fluid-catalogue" },
+            { text: "Fluid catalog", link: "/fluid-catalogue" },
             { text: "Solid properties", link: "/solid-properties-results" },
             { text: "Fluid-front transport", link: "/fluid-front-transport" },
             { text: "Solver convergence", link: "/solver-convergence" },
             { text: "Real-fluid performance", link: "/real-fluid-performance" },
-            { text: "Testing tiers", link: "/testing-slow" },
+            { text: "Test tiers", link: "/testing-slow" },
             { text: "Documentation index", link: "/README" },
           ],
         },
@@ -239,6 +239,14 @@ export default defineConfig({
               text: "Tank self-pressurization",
               link: "/validation/tank-self-pressurization-report",
             },
+            {
+              text: "Shuttle radiator thermal-vacuum test (MRS)",
+              link: "/validation/mrs-report",
+            },
+            {
+              text: "Engine balance (NASA SP-125)",
+              link: "/validation/engine-balance-report",
+            },
           ],
         },
         {
@@ -268,7 +276,7 @@ export default defineConfig({
               link: "/teach/lab-2-tank-blowdown",
             },
             {
-              text: "Lab 3: conduction & fins",
+              text: "Lab 3: conduction and fins",
               link: "/teach/lab-3-conduction",
             },
             { text: "Lab 4: Fanno flow", link: "/teach/lab-4-fanno-flow" },
