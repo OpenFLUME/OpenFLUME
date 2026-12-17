@@ -47,21 +47,21 @@ About 45 minutes of pre-lab work and 2 hours in the lab.
 
 | Element      | What it is                                                                                                                 | Key fields                                                        |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Solid node   | Lumped mass. In steady state its temperature floats to balance its heat flows. In a transient it also stores `m cp dT/dt`. | **Temperature** (initial value), **Mass**, **cp**, **Heat Input** |
+| Solid node   | Lumped mass. In steady state its temperature floats to balance its heat flows. In a transient it also stores `m cp dT/dt`. | **Temperature** (initial value), **Mass**, **cp**, **Heat input** |
 | Ambient node | Fixed-temperature reservoir of unlimited capacity                                                                          | **Temperature**                                                   |
 | Conduction   | `Q = (k A / L)(T_from − T_to)`, between two thermal nodes                                                                  | **k**, **Area**, **Length**                                       |
 | Convection   | `Q = h A (T_solid − T_fluid)`, between exactly one fluid node and one thermal node                                         | **Area**, **h**                                                   |
-| Radiation    | `Q = ε σ A F (T_from⁴ − T_to⁴)`, between two thermal nodes                                                                 | **Emissivity**, **Area**, **View Factor**                         |
+| Radiation    | `Q = ε σ A F (T_from⁴ − T_to⁴)`, between two thermal nodes                                                                 | **Emissivity**, **Area**, **View factor**                         |
 
-`σ = 5.670374419×10⁻⁸ W/(m²·K⁴)` (`src/core/solver/thermal.ts`). A conductor's
-heat rate is positive from its `from` end to its `to` end, and a **Heat Input**
+`σ = 5.670374419×10⁻⁸ W/(m²·K⁴)` (`STEFAN_BOLTZMANN` in `crates/core/src/solver/thermal.rs`). A conductor's
+heat rate is positive from its `from` end to its `to` end, and a **Heat input**
 is positive into the node (manual §1.4).
 
 **Every model needs a fluid network:** at least one fluid node, one boundary
 node, and one branch (manual §3.1). Convection also needs a fluid node at one
 end. For the pure-conduction problems below, follow the validation report:
 two fluid boundary nodes at the required temperatures, joined by a
-**Flow Source** branch with zero mass flow, act as fixed-temperature fluid
+**Flow source** branch with zero mass flow, act as fixed-temperature fluid
 reservoirs.
 
 **Series resistances.** In steady state the same `Q` passes through every
@@ -147,11 +147,13 @@ to the other wall (`k = 50`, `A = 0.05 m²`, `L = 0.1 m`).
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI**. The left rail places **Boundary node**, **Solid
-node**, and **Ambient node**. To connect nodes, drag from one node's handle to
-another and choose from **Connect with**; conductors are under **Thermal
-ties**. The canvas rejects illegal connections with a red banner (for example,
-convection must have exactly one fluid end; manual §6.4).
+In the status bar, set **Units: …** to **SI**. The **Parts** panel places **Boundary**, **Solid
+node** and **Ambient** (drag onto the canvas, or press **B**, **S** or **A**).
+To connect nodes, drag from one node's port to another: two thermal nodes get a
+**Conduction** tie, a fluid and a thermal node a **Convection** tie. To make a
+**Radiation** tie instead, click the new tie's type chip (or right-click it,
+**Change type…**) and pick it. The canvas rejects illegal connections with a red
+banner (for example, convection must have exactly one fluid end; manual §6.4).
 
 ### Part A: Composite wall
 
@@ -159,8 +161,8 @@ convection must have exactly one fluid end; manual §6.4).
    what this part needs.
 2. Place two **Boundary node**s. Label them `Hot gas` and `Cold air`, set both
    **Pressure** values to 101325 Pa, and set **Temperature** to 500 K and 300 K.
-3. Connect `Hot gas` to `Cold air` and choose **Flow Source**. Set its
-   **Mass Flow** to 0.
+3. Connect `Hot gas` to `Cold air` and choose **Flow source**. Set its
+   **Mass flow** to 0.
 4. Place three **Solid node**s: `Hot face`, `Interface`, `Cold face`. In
    steady state they need no mass or `cp`. Their **Temperature** is only a
    starting guess.
@@ -202,27 +204,27 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 1. Starting from the Part A model, delete the three solid nodes. Their
    conductors are deleted with them, or you can delete the conductors
    yourself. Set `Hot gas` to 300 K.
-2. Place one **Solid node** with **Heat Input** 500 W, and one **Ambient
+2. Place one **Solid node** with **Heat input** 500 W, and one **Ambient
    node** with **Temperature** 300 K.
 3. Connect the solid node to `Hot gas` with **Convection** (**h** 15, **Area**
    0.05), and to the ambient node with **Radiation** (**Emissivity** 0.8,
-   **Area** 0.05, **View Factor** 1).
+   **Area** 0.05, **View factor** 1).
 4. Run, and record the solid temperature and both heat rates. Repeat with
-   **Heat Input** 1000 W.
+   **Heat input** 1000 W.
 
 ### Part C: Lumped cooldown
 
 1. Starting from Part B, delete the radiation conductor and set the solid's
-   **Heat Input** to 0. Set the solid's **Temperature** to 400 K, **Mass** to
+   **Heat input** to 0. Set the solid's **Temperature** to 400 K, **Mass** to
    1 kg, and **cp** to 500 J/(kg·K). Set the convection **h** to 10 and
    **Area** to 1.
 2. In **Setup** → **Solver**, set **Mode** to Transient, choose **Fixed dt**,
-   and set **Time Step** to 2 s and **End Time** to 150 s.
-3. Run. In the **Results** tab, plot the solid temperature against **Time**
-   (the **Node & solid temperature** set includes it). Read `T` at 50 s and
+   and set **Time step** to 2 s and **End time** to 150 s.
+3. Run. The results dock's **Temperature** view plots the solid temperature
+   against time. Read `T` at 50 s and
    150 s.
-4. Change **Time Step** to 0.5 s and run again. Overlay the two runs with
-   **+ Compare run…**.
+4. Change **Time step** to 0.5 s and run again. Overlay the two runs with
+   **⋯ → Compare runs** on the plot.
 
 ### Part D: Heated pipe with radiating wall
 
@@ -230,15 +232,15 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
    **[Heated pipe with radiating wall (conjugate HT)](https://openflume.github.io/OpenFLUME/#example=heated-pipe-with-radiating-wall-conjugate-ht)**.
    Opening it replaces your model, so **Save** Part C first if you want to
    keep it.
-2. Check the parameters in the property panel. Click **Conv w1-f1**: its
+2. Check the parameters in the inspector. Click **Conv w1-f1**: its
    **Area** is a formula, `pipe('b_in').surfaceArea`. Use the **f(x)** preview
    to read the value.
 3. Click **Run**.
 4. Record the mass flow in the outlet orifice; the temperatures of **Wall 1**,
    **Wall 2**, **Fluid 1**, and **Fluid 2**; and the heat rates of all five
    conductors.
-5. Set **Color by** to **Temperature** and look at where the temperature
-   differences are.
+5. Click **Color by Temperature** in the canvas header and look at where the
+   temperature differences are.
 6. Close the energy balance. Compare the 10 kW input with the heat convected
    to the water plus the heat radiated. Then compare the convected heat with
    `ṁ cp (T_Fluid2 − T_inlet)`.
@@ -266,18 +268,18 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 
 ## Extensions
 
-- **Fin.** Model a pin fin as a ladder of solid nodes: aluminium-like
+- **Fin.** Model a pin fin as a ladder of solid nodes: aluminum-like
   `k = 200 W/(m·K)`, `D = 10 mm`, `L = 100 mm`, base held at 400 K (an
   ambient node), convection `h = 20 W/(m²·K)` to 300 K fluid, adiabatic tip.
-  Use `N` equal cells with a solid node at each cell centre. The base
+  Use `N` equal cells with a solid node at each cell center. The base
   conductor has length `Δx/2`, the cell-to-cell conductors have length `Δx`,
   each cell has a convection conductor of area `π D Δx` to a fluid boundary
   node, and nothing is attached to the tip. Compare the base heat rate for
   `N = 2, 5, 10` with the analytic fin result `Q = sqrt(h P k A_c) θ_b tanh(mL)`.
   The **Repeat…** selection action (manual §3.13) can chain a unit cell, or
   you can place five cells by hand.
-- **Sweep.** In Part B, use the **Sweep** tab with the solid node's
-  **Heat Input** as the target, from 100 to 4000 W. Compare with Figure 4 of
+- **Sweep.** In Part B, use the **Sweep** tab (or `openflume sweep`) with the solid node's **Heat input** as the parameter, from 100 to
+  4000 W. Compare with Figure 4 of
   the validation report.
 - **Heat exchanger.** Open the **Water-water counterflow heat exchanger**
   example. Section 7.9 of the user manual and case 5 of the validation report
@@ -287,7 +289,7 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 
 Hand values were computed in Python from the formulas above, including a
 Newton solve of the quartic and a direct solve of the four-unknown Part D
-energy balance and of the fin ladder. Solver values are OpenFLUME 0.3.1, run
+energy balance and of the fin ladder. Solver values are OpenFLUME 0.5.0, run
 locally on the models described here. In every part, hand and solver agree to
 at least six significant figures. Parts A to C also match the validation
 report.
@@ -371,8 +373,8 @@ Analytic: `Q = 5.561 W`, tip temperature 382.87 K, fin efficiency 0.885.
 | 10  | 5.557      | −0.06 % |
 | 20  | 5.560      | −0.02 % |
 
-The error falls about fourfold when N doubles. This cell-centred ladder is
-second order in `Δx`. OpenFLUME 0.3.1 gives the same values to five
+The error falls about fourfold when N doubles. This cell-centered ladder is
+second order in `Δx`. OpenFLUME 0.5.0 gives the same values to five
 significant figures as the hand solve of the ladder equations.
 
 :::

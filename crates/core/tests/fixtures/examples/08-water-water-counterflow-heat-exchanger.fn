@@ -1,0 +1,96 @@
+// Fluid Network config v2
+network "Water-water counterflow heat exchanger" {
+settings: {"mode":"steady","dt":2,"endTime":200,"tolerance":1e-8,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","preset":"water"}
+node "h_in" boundary @ (2, 2) data: {"pressure":200000,"temperature":310.93,"label":"Hot in","position":{"x":0,"y":0,"z":0.003175}}
+node "h1" internal @ (79, 4) data: {"pressure":200000,"temperature":288.71,"volume":0.00001,"label":"Hot 1","position":{"x":0.26458333333333334,"y":0,"z":0.003175}}
+node "h2" internal @ (154, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 2","position":{"x":0.28575,"y":0,"z":0.003175}}
+node "h3" internal @ (229, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 3","position":{"x":0.30691666666666667,"y":0,"z":0.003175}}
+node "h4" internal @ (304, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 4","position":{"x":0.32808333333333334,"y":0,"z":0.003175}}
+node "h5" internal @ (379, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 5","position":{"x":0.34925,"y":0,"z":0.003175}}
+node "h6" internal @ (454, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 6","position":{"x":0.37041666666666667,"y":0,"z":0.003175}}
+node "h7" internal @ (529, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 7","position":{"x":0.39158333333333334,"y":0,"z":0.003175}}
+node "h8" internal @ (604, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 8","position":{"x":0.41275,"y":0,"z":0.003175}}
+node "h9" internal @ (679, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 9","position":{"x":0.4339166666666667,"y":0,"z":0.003175}}
+node "h10" internal @ (754, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 10","position":{"x":0.45508333333333334,"y":0,"z":0.003175}}
+node "h11" internal @ (829, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 11","position":{"x":0.47625,"y":0,"z":0.003175}}
+node "h12" internal @ (904, 4) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('h1').volume"},"label":"Hot 12","position":{"x":0.4974166666666667,"y":0,"z":0.003175}}
+node "h_out" boundary @ (977, 2) data: {"pressure":200000,"temperature":310.93,"label":"Hot out","position":{"x":0.762,"y":0,"z":0.003175}}
+node "c_in" boundary @ (977, 212) data: {"pressure":200000,"temperature":288.71,"label":"Cold in","position":{"x":0.762,"y":0,"z":-0.00635}}
+node "c1" internal @ (79, 214) data: {"pressure":200000,"temperature":288.71,"volume":0.00001,"label":"Cold 1","position":{"x":0.26458333333333334,"y":0,"z":-0.00635}}
+node "c2" internal @ (154, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 2","position":{"x":0.28575,"y":0,"z":-0.00635}}
+node "c3" internal @ (229, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 3","position":{"x":0.30691666666666667,"y":0,"z":-0.00635}}
+node "c4" internal @ (304, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 4","position":{"x":0.32808333333333334,"y":0,"z":-0.00635}}
+node "c5" internal @ (379, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 5","position":{"x":0.34925,"y":0,"z":-0.00635}}
+node "c6" internal @ (454, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 6","position":{"x":0.37041666666666667,"y":0,"z":-0.00635}}
+node "c7" internal @ (529, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 7","position":{"x":0.39158333333333334,"y":0,"z":-0.00635}}
+node "c8" internal @ (604, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 8","position":{"x":0.41275,"y":0,"z":-0.00635}}
+node "c9" internal @ (679, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 9","position":{"x":0.4339166666666667,"y":0,"z":-0.00635}}
+node "c10" internal @ (754, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 10","position":{"x":0.45508333333333334,"y":0,"z":-0.00635}}
+node "c11" internal @ (829, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 11","position":{"x":0.47625,"y":0,"z":-0.00635}}
+node "c12" internal @ (904, 214) data: {"pressure":200000,"temperature":288.71,"volume":{"expr":"node('c1').volume"},"label":"Cold 12","position":{"x":0.4974166666666667,"y":0,"z":-0.00635}}
+node "c_out" boundary @ (2, 212) data: {"pressure":200000,"temperature":288.71,"label":"Cold out","position":{"x":0,"y":0,"z":-0.00635}}
+solid "w1" solid @ (77, 107) data: {"position":{"x":0.26458333333333334,"y":0,"z":0},"temperature":288.71,"mass":0.1,"cp":500,"label":"Wall 1"}
+solid "w2" solid @ (152, 107) data: {"position":{"x":0.28575,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 2"}
+solid "w3" solid @ (227, 107) data: {"position":{"x":0.30691666666666667,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 3"}
+solid "w4" solid @ (302, 107) data: {"position":{"x":0.32808333333333334,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 4"}
+solid "w5" solid @ (377, 107) data: {"position":{"x":0.34925,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 5"}
+solid "w6" solid @ (452, 107) data: {"position":{"x":0.37041666666666667,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 6"}
+solid "w7" solid @ (527, 107) data: {"position":{"x":0.39158333333333334,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 7"}
+solid "w8" solid @ (602, 107) data: {"position":{"x":0.41275,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 8"}
+solid "w9" solid @ (677, 107) data: {"position":{"x":0.4339166666666667,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 9"}
+solid "w10" solid @ (752, 107) data: {"position":{"x":0.45508333333333334,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 10"}
+solid "w11" solid @ (827, 107) data: {"position":{"x":0.47625,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 11"}
+solid "w12" solid @ (902, 107) data: {"position":{"x":0.4974166666666667,"y":0,"z":0},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"label":"Wall 12"}
+branch "hb0": "h_in" -> "h1" flowSource data: {"label":"Hot flow 0","massFlow":0.4014}
+branch "hb1": "h1" -> "h2" flowSource data: {"label":"Hot flow 1","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb2": "h2" -> "h3" flowSource data: {"label":"Hot flow 2","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb3": "h3" -> "h4" flowSource data: {"label":"Hot flow 3","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb4": "h4" -> "h5" flowSource data: {"label":"Hot flow 4","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb5": "h5" -> "h6" flowSource data: {"label":"Hot flow 5","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb6": "h6" -> "h7" flowSource data: {"label":"Hot flow 6","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb7": "h7" -> "h8" flowSource data: {"label":"Hot flow 7","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb8": "h8" -> "h9" flowSource data: {"label":"Hot flow 8","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb9": "h9" -> "h10" flowSource data: {"label":"Hot flow 9","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb10": "h10" -> "h11" flowSource data: {"label":"Hot flow 10","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb11": "h11" -> "h12" flowSource data: {"label":"Hot flow 11","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "hb12": "h12" -> "h_out" flowSource data: {"label":"Hot flow 12","massFlow":{"expr":"branch('hb0').massFlow"}}
+branch "cb0": "c_in" -> "c12" flowSource data: {"label":"Cold flow 0","massFlow":2.454}
+branch "cb1": "c12" -> "c11" flowSource data: {"label":"Cold flow 1","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb2": "c11" -> "c10" flowSource data: {"label":"Cold flow 2","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb3": "c10" -> "c9" flowSource data: {"label":"Cold flow 3","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb4": "c9" -> "c8" flowSource data: {"label":"Cold flow 4","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb5": "c8" -> "c7" flowSource data: {"label":"Cold flow 5","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb6": "c7" -> "c6" flowSource data: {"label":"Cold flow 6","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb7": "c6" -> "c5" flowSource data: {"label":"Cold flow 7","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb8": "c5" -> "c4" flowSource data: {"label":"Cold flow 8","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb9": "c4" -> "c3" flowSource data: {"label":"Cold flow 9","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb10": "c3" -> "c2" flowSource data: {"label":"Cold flow 10","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb11": "c2" -> "c1" flowSource data: {"label":"Cold flow 11","massFlow":{"expr":"branch('cb0').massFlow"}}
+branch "cb12": "c1" -> "c_out" flowSource data: {"label":"Cold flow 12","massFlow":{"expr":"branch('cb0').massFlow"}}
+conductor "hw1": "h1" -> "w1" convection data: {"label":"Hot conv 1","h":349,"area":1}
+conductor "hw2": "h2" -> "w2" convection data: {"label":"Hot conv 2","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw3": "h3" -> "w3" convection data: {"label":"Hot conv 3","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw4": "h4" -> "w4" convection data: {"label":"Hot conv 4","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw5": "h5" -> "w5" convection data: {"label":"Hot conv 5","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw6": "h6" -> "w6" convection data: {"label":"Hot conv 6","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw7": "h7" -> "w7" convection data: {"label":"Hot conv 7","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw8": "h8" -> "w8" convection data: {"label":"Hot conv 8","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw9": "h9" -> "w9" convection data: {"label":"Hot conv 9","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw10": "h10" -> "w10" convection data: {"label":"Hot conv 10","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw11": "h11" -> "w11" convection data: {"label":"Hot conv 11","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "hw12": "h12" -> "w12" convection data: {"label":"Hot conv 12","h":{"expr":"conductor('hw1').h"},"area":{"expr":"conductor('hw1').area"}}
+conductor "cw1": "w1" -> "c1" convection data: {"label":"Cold conv 1","h":349,"area":1}
+conductor "cw2": "w2" -> "c2" convection data: {"label":"Cold conv 2","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw3": "w3" -> "c3" convection data: {"label":"Cold conv 3","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw4": "w4" -> "c4" convection data: {"label":"Cold conv 4","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw5": "w5" -> "c5" convection data: {"label":"Cold conv 5","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw6": "w6" -> "c6" convection data: {"label":"Cold conv 6","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw7": "w7" -> "c7" convection data: {"label":"Cold conv 7","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw8": "w8" -> "c8" convection data: {"label":"Cold conv 8","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw9": "w9" -> "c9" convection data: {"label":"Cold conv 9","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw10": "w10" -> "c10" convection data: {"label":"Cold conv 10","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw11": "w11" -> "c11" convection data: {"label":"Cold conv 11","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+conductor "cw12": "w12" -> "c12" convection data: {"label":"Cold conv 12","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
+note "overview" @ (-15, 285) data: {"text":"Reference: GFSSP Example 5.\n\nTwo water streams pass each other in opposite directions.\nThey exchange heat through a wall between them.\nHot water moves left to right. Cold water moves right to left.\nThere are 12 segments. After Run, outlet temps should be within 0.44 K (hot) and 0.19 K (cold) of the published values.","width":285}
+}

@@ -1,24 +1,29 @@
 ## Summary
 
-Describe the problem and the approach taken. Keep changes focused; preserve
-existing behavior unless this PR is explicitly behavioral.
+Describe the problem and the approach. Keep the change narrow, and keep
+existing behavior unless changing it is the point.
 
 Linked issue: #<!-- issue number, if any -->
 
 ## Verification performed
 
-Per [CONTRIBUTING.md](../CONTRIBUTING.md), the minimum gate is:
+The minimum gate ([CONTRIBUTING.md](../CONTRIBUTING.md)):
 
-- [ ] `npm run check` passes (typecheck + fast tests + production build)
+- [ ] `cargo fmt --all --check`
+- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+- [ ] `cargo test` (fast tier)
 
-Broader tiers, required when the change affects numerical methods, real-fluid
-properties, validation, or browser workflows (see
-[Architecture — Test tiers](../docs/architecture.md#test-tiers)):
+When the change affects numerical methods, real-fluid properties, validation
+or the app ([test tiers](../docs/testing-slow.md)):
 
-- [ ] `npm run test:all` (all Vitest files)
-- [ ] `npm run test:slow` (expensive suites, `RUN_SLOW=1`)
-- [ ] `npm run test:e2e` (Playwright end-to-end; requires a one-time
-      `npx playwright install --with-deps chromium`)
+- [ ] `cargo test --workspace --features scientific`
+- [ ] `cargo test --workspace --features scientific -- --include-ignored`
+- [ ] `cargo run --release -p openflume-validation --bin openflume-report -- check --quick`
+      (validation reports, when results or validation data change)
+- [ ] `cargo build -p openflume-app --target wasm32-unknown-unknown` and
+      `trunk build --release` in `crates/app` (web build, when the app changes)
+- [ ] Python package tests ([docs/python.md](../docs/python.md#development)), when
+      `crates/python` or `python/` changes
 
 List what you actually ran and the outcome. If a tier was skipped, say why.
 
@@ -39,7 +44,5 @@ validation data without explaining the physical or numerical reason.
 
 ## Scientific and product limitations
 
-Note any limitations a reviewer or user should know (validity ranges, known
-divergences from references, performance trade-offs). Keep research
-calibration and product behavior separate, as described in the architecture
-document.
+Validity ranges, known divergences from references, performance trade-offs.
+Research calibration stays out of product code.

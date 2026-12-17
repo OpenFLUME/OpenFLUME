@@ -1,0 +1,561 @@
+// Fluid Network config v2
+network "LOX/RP-1 thruster (combustor)" {
+settings: {"mode":"steady","tolerance":1e-8,"maxIterations":800,"relaxation":0.6,"momentumFlux":true,"kineticEnergy":true}
+fluid: {"model":"idealGas","params":{"R":361.49837,"gamma":1.2,"mu":0.00008,"cp":2168.9902}}
+fluids: {"gas":{"model":"idealGas","params":{"R":363.633,"gamma":1.126691,"mu":0.00010611,"cp":3235.32}},"lox":{"model":"incompressible","params":{"rho":1141,"mu":0.000195,"cp":1700}},"rp1":{"model":"incompressible","params":{"rho":810,"mu":0.0017,"cp":2000}}}
+junctions: [{"id":"mainCombustor","label":"LOX/RP-1 combustor","node":"chamber","inlets":[{"branch":"loxInjector","role":"oxidizer"},{"branch":"fuelInjector","role":"fuel"}],"model":{"type":"ceaTable","propellants":"lox-rp1","efficiency":0.9409},"productFluid":"gas"}]
+node "chamber" internal @ (469, 454) data: {"pressure":993567,"temperature":3192.19,"fluid":"gas","label":"Chamber (reacting junction)","position":{"x":0.04,"y":0,"z":0}}
+node "barrel1" internal @ (634, 454) data: {"pressure":993444,"temperature":3186.28,"fluid":"gas","label":"Chamber","position":{"x":0.04,"y":0,"z":0.05}}
+node "barrel2" internal @ (784, 454) data: {"pressure":993289,"temperature":3183.04,"fluid":"gas","label":"Chamber","position":{"x":0.04,"y":0,"z":0.1}}
+node "conv1" internal @ (829, 491) data: {"pressure":989594,"temperature":3181.16,"fluid":"gas","label":"Convergent","position":{"x":0.03765625,"y":0,"z":0.104059}}
+node "conv2" internal @ (851, 528) data: {"pressure":984331,"temperature":3178.74,"fluid":"gas","label":"Convergent","position":{"x":0.0353125,"y":0,"z":0.108119}}
+node "conv3" internal @ (873, 560) data: {"pressure":978049,"temperature":3175.96,"fluid":"gas","label":"Convergent","position":{"x":0.03328125,"y":0,"z":0.111637}}
+node "conv4" internal @ (895, 592) data: {"pressure":969438,"temperature":3172.28,"fluid":"gas","label":"Convergent","position":{"x":0.03125,"y":0,"z":0.115155}}
+node "conv5" internal @ (917, 619) data: {"pressure":959273,"temperature":3168.04,"fluid":"gas","label":"Convergent","position":{"x":0.02953125,"y":0,"z":0.118132}}
+node "conv6" internal @ (939, 646) data: {"pressure":945434,"temperature":3162.3,"fluid":"gas","label":"Convergent","position":{"x":0.0278125,"y":0,"z":0.121109}}
+node "conv7" internal @ (961, 668) data: {"pressure":929535,"temperature":3155.8,"fluid":"gas","label":"Convergent","position":{"x":0.02640625,"y":0,"z":0.123545}}
+node "conv8" internal @ (983, 690) data: {"pressure":908225,"temperature":3146.88,"fluid":"gas","label":"Convergent","position":{"x":0.025,"y":0,"z":0.125981}}
+node "conv9" internal @ (1005, 707) data: {"pressure":884594,"temperature":3137.09,"fluid":"gas","label":"Convergent","position":{"x":0.02390625,"y":0,"z":0.127876}}
+node "conv10" internal @ (1027, 725) data: {"pressure":853721,"temperature":3123.5,"fluid":"gas","label":"Convergent","position":{"x":0.0228125,"y":0,"z":0.12977}}
+node "conv11" internal @ (1049, 737) data: {"pressure":820979,"temperature":3109.3,"fluid":"gas","label":"Convergent","position":{"x":0.02203125,"y":0,"z":0.131123}}
+node "conv12" internal @ (1071, 749) data: {"pressure":779777,"temperature":3089.5,"fluid":"gas","label":"Convergent","position":{"x":0.02125,"y":0,"z":0.132476}}
+node "conv13" internal @ (1093, 757) data: {"pressure":738487,"temperature":3070.24,"fluid":"gas","label":"Convergent","position":{"x":0.02078125,"y":0,"z":0.133288}}
+node "conv14" internal @ (1115, 764) data: {"pressure":689249,"temperature":3043.53,"fluid":"gas","label":"Convergent","position":{"x":0.0203125,"y":0,"z":0.1341}}
+node "conv15" internal @ (1137, 767) data: {"pressure":644005,"temperature":3020.66,"fluid":"gas","label":"Convergent","position":{"x":0.02015625,"y":0,"z":0.134371}}
+node "throat" internal @ (1159, 769) data: {"pressure":595147,"temperature":2990.74,"fluid":"gas","label":"Throat","position":{"x":0.02,"y":0,"z":0.134641}}
+node "div1" internal @ (1181, 768) data: {"pressure":552054,"temperature":2966.2,"fluid":"gas","label":"Divergent","position":{"x":0.02006945,"y":0,"z":0.1349}}
+node "div2" internal @ (1203, 767) data: {"pressure":508674,"temperature":2936.16,"fluid":"gas","label":"Divergent","position":{"x":0.0201389,"y":0,"z":0.135159}}
+node "div3" internal @ (1225, 764) data: {"pressure":469857,"temperature":2910.15,"fluid":"gas","label":"Divergent","position":{"x":0.02034725,"y":0,"z":0.135937}}
+node "div4" internal @ (1247, 760) data: {"pressure":430204,"temperature":2877.39,"fluid":"gas","label":"Divergent","position":{"x":0.02055555,"y":0,"z":0.136714}}
+node "div5" internal @ (1269, 755) data: {"pressure":394758,"temperature":2849.86,"fluid":"gas","label":"Divergent","position":{"x":0.0209028,"y":0,"z":0.13801}}
+node "div6" internal @ (1291, 749) data: {"pressure":358757,"temperature":2814.5,"fluid":"gas","label":"Divergent","position":{"x":0.02125,"y":0,"z":0.139306}}
+node "div7" internal @ (1313, 742) data: {"pressure":326978,"temperature":2785.78,"fluid":"gas","label":"Divergent","position":{"x":0.0217361,"y":0,"z":0.14112}}
+node "div8" internal @ (1335, 734) data: {"pressure":295110,"temperature":2748.36,"fluid":"gas","label":"Divergent","position":{"x":0.0222222,"y":0,"z":0.142934}}
+node "div9" internal @ (1357, 724) data: {"pressure":267391,"temperature":2718.99,"fluid":"gas","label":"Divergent","position":{"x":0.0228472,"y":0,"z":0.145267}}
+node "div10" internal @ (1379, 714) data: {"pressure":239954,"temperature":2680.21,"fluid":"gas","label":"Divergent","position":{"x":0.0234722,"y":0,"z":0.1476}}
+node "div11" internal @ (1401, 702) data: {"pressure":216410,"temperature":2650.79,"fluid":"gas","label":"Divergent","position":{"x":0.0242361,"y":0,"z":0.15045}}
+node "div12" internal @ (1423, 690) data: {"pressure":193372,"temperature":2611.39,"fluid":"gas","label":"Divergent","position":{"x":0.025,"y":0,"z":0.153301}}
+node "div13" internal @ (1445, 676) data: {"pressure":173824,"temperature":2582.43,"fluid":"gas","label":"Divergent","position":{"x":0.0259028,"y":0,"z":0.15667}}
+node "div14" internal @ (1467, 662) data: {"pressure":154872,"temperature":2543.07,"fluid":"gas","label":"Divergent","position":{"x":0.02680555,"y":0,"z":0.16004}}
+node "div15" internal @ (1489, 645) data: {"pressure":138932,"temperature":2514.98,"fluid":"gas","label":"Divergent","position":{"x":0.02784725,"y":0,"z":0.163928}}
+node "div16" internal @ (1511, 629) data: {"pressure":123589,"temperature":2476.22,"fluid":"gas","label":"Divergent","position":{"x":0.0288889,"y":0,"z":0.167815}}
+node "div17" internal @ (1533, 610) data: {"pressure":110768,"temperature":2449.3,"fluid":"gas","label":"Divergent","position":{"x":0.03006945,"y":0,"z":0.172221}}
+node "div18" internal @ (1555, 592) data: {"pressure":98489.9,"temperature":2411.57,"fluid":"gas","label":"Divergent","position":{"x":0.03125,"y":0,"z":0.176627}}
+node "div19" internal @ (1577, 571) data: {"pressure":88275.9,"temperature":2385.99,"fluid":"gas","label":"Divergent","position":{"x":0.03256945,"y":0,"z":0.181551}}
+node "div20" internal @ (1599, 550) data: {"pressure":78528.3,"temperature":2349.59,"fluid":"gas","label":"Divergent","position":{"x":0.0338889,"y":0,"z":0.186475}}
+node "div21" internal @ (1621, 527) data: {"pressure":70441.5,"temperature":2325.46,"fluid":"gas","label":"Divergent","position":{"x":0.03534725,"y":0,"z":0.191918}}
+node "div22" internal @ (1643, 504) data: {"pressure":62713.8,"temperature":2290.17,"fluid":"gas","label":"Divergent","position":{"x":0.03680555,"y":0,"z":0.19736}}
+node "div23" internal @ (1665, 479) data: {"pressure":56714.2,"temperature":2274.26,"fluid":"gas","label":"Divergent","position":{"x":0.0384028,"y":0,"z":0.203321}}
+node "exhaust" boundary @ (1687, 454) data: {"pressure":50939.4,"temperature":2283.56,"fluid":"gas","label":"Exhaust (matched expansion)","position":{"x":0.04,"y":0,"z":0.209282}}
+node "loxTank" boundary @ (77, 152) data: {"pressure":1300000,"temperature":90,"fluid":"lox","label":"LOX source","position":{"x":0.2,"y":0.1,"z":-0.1}}
+node "fuelTank" boundary @ (1777, 332) data: {"pressure":1300000,"temperature":300,"fluid":"rp1","label":"RP-1 source","position":{"x":0.046,"y":0,"z":0.259282}}
+node "chamberCoolant" internal @ (469, 244) data: {"pressure":1302060,"temperature":450.589,"fluid":"rp1","label":"RP-1 jacket @ chamber","position":{"x":0.046000000000000006,"y":0,"z":0}}
+node "barrel1Coolant" internal @ (634, 244) data: {"pressure":1301662,"temperature":433.523,"fluid":"rp1","label":"RP-1 jacket @ barrel1","position":{"x":0.046000000000000006,"y":0,"z":0.05}}
+node "barrel2Coolant" internal @ (784, 244) data: {"pressure":1301265,"temperature":399.092,"fluid":"rp1","label":"RP-1 jacket @ barrel2","position":{"x":0.046000000000000006,"y":0,"z":0.1}}
+node "conv1Coolant" internal @ (829, 281) data: {"pressure":1301233,"temperature":380.267,"fluid":"rp1","label":"RP-1 jacket @ conv1","position":{"x":0.04365625000000001,"y":0,"z":0.104059}}
+node "conv2Coolant" internal @ (851, 318) data: {"pressure":1301201,"temperature":377.287,"fluid":"rp1","label":"RP-1 jacket @ conv2","position":{"x":0.0413125,"y":0,"z":0.108119}}
+node "conv3Coolant" internal @ (873, 350) data: {"pressure":1301173,"temperature":374.363,"fluid":"rp1","label":"RP-1 jacket @ conv3","position":{"x":0.039281250000000004,"y":0,"z":0.111637}}
+node "conv4Coolant" internal @ (895, 382) data: {"pressure":1301145,"temperature":371.521,"fluid":"rp1","label":"RP-1 jacket @ conv4","position":{"x":0.037250000000000005,"y":0,"z":0.115155}}
+node "conv5Coolant" internal @ (917, 409) data: {"pressure":1301121,"temperature":368.77,"fluid":"rp1","label":"RP-1 jacket @ conv5","position":{"x":0.03553125,"y":0,"z":0.118132}}
+node "conv6Coolant" internal @ (939, 436) data: {"pressure":1301098,"temperature":366.137,"fluid":"rp1","label":"RP-1 jacket @ conv6","position":{"x":0.0338125,"y":0,"z":0.121109}}
+node "conv7Coolant" internal @ (961, 458) data: {"pressure":1301078,"temperature":363.636,"fluid":"rp1","label":"RP-1 jacket @ conv7","position":{"x":0.03240625,"y":0,"z":0.123545}}
+node "conv8Coolant" internal @ (983, 480) data: {"pressure":1301059,"temperature":361.298,"fluid":"rp1","label":"RP-1 jacket @ conv8","position":{"x":0.031000000000000003,"y":0,"z":0.125981}}
+node "conv9Coolant" internal @ (1005, 497) data: {"pressure":1301044,"temperature":359.137,"fluid":"rp1","label":"RP-1 jacket @ conv9","position":{"x":0.029906250000000002,"y":0,"z":0.127876}}
+node "conv10Coolant" internal @ (1027, 515) data: {"pressure":1301029,"temperature":357.189,"fluid":"rp1","label":"RP-1 jacket @ conv10","position":{"x":0.0288125,"y":0,"z":0.12977}}
+node "conv11Coolant" internal @ (1049, 527) data: {"pressure":1301018,"temperature":355.467,"fluid":"rp1","label":"RP-1 jacket @ conv11","position":{"x":0.02803125,"y":0,"z":0.131123}}
+node "conv12Coolant" internal @ (1071, 539) data: {"pressure":1301007,"temperature":354.001,"fluid":"rp1","label":"RP-1 jacket @ conv12","position":{"x":0.027250000000000003,"y":0,"z":0.132476}}
+node "conv13Coolant" internal @ (1093, 547) data: {"pressure":1301001,"temperature":352.805,"fluid":"rp1","label":"RP-1 jacket @ conv13","position":{"x":0.026781250000000003,"y":0,"z":0.133288}}
+node "conv14Coolant" internal @ (1115, 554) data: {"pressure":1300994,"temperature":351.899,"fluid":"rp1","label":"RP-1 jacket @ conv14","position":{"x":0.026312500000000003,"y":0,"z":0.1341}}
+node "conv15Coolant" internal @ (1137, 557) data: {"pressure":1300992,"temperature":351.291,"fluid":"rp1","label":"RP-1 jacket @ conv15","position":{"x":0.026156250000000002,"y":0,"z":0.134371}}
+node "throatCoolant" internal @ (1159, 559) data: {"pressure":1300990,"temperature":350.988,"fluid":"rp1","label":"RP-1 jacket @ throat","position":{"x":0.026000000000000002,"y":0,"z":0.134641}}
+node "div1Coolant" internal @ (1181, 558) data: {"pressure":1300988,"temperature":350.693,"fluid":"rp1","label":"RP-1 jacket @ div1","position":{"x":0.02606945,"y":0,"z":0.1349}}
+node "div2Coolant" internal @ (1203, 557) data: {"pressure":1300986,"temperature":350.408,"fluid":"rp1","label":"RP-1 jacket @ div2","position":{"x":0.026138900000000003,"y":0,"z":0.135159}}
+node "div3Coolant" internal @ (1225, 554) data: {"pressure":1300980,"temperature":349.845,"fluid":"rp1","label":"RP-1 jacket @ div3","position":{"x":0.026347250000000003,"y":0,"z":0.135937}}
+node "div4Coolant" internal @ (1247, 550) data: {"pressure":1300974,"temperature":349.015,"fluid":"rp1","label":"RP-1 jacket @ div4","position":{"x":0.02655555,"y":0,"z":0.136714}}
+node "div5Coolant" internal @ (1269, 545) data: {"pressure":1300963,"temperature":347.931,"fluid":"rp1","label":"RP-1 jacket @ div5","position":{"x":0.0269028,"y":0,"z":0.13801}}
+node "div6Coolant" internal @ (1291, 539) data: {"pressure":1300953,"temperature":346.605,"fluid":"rp1","label":"RP-1 jacket @ div6","position":{"x":0.027250000000000003,"y":0,"z":0.139306}}
+node "div7Coolant" internal @ (1313, 532) data: {"pressure":1300939,"temperature":345.055,"fluid":"rp1","label":"RP-1 jacket @ div7","position":{"x":0.027736100000000003,"y":0,"z":0.14112}}
+node "div8Coolant" internal @ (1335, 524) data: {"pressure":1300924,"temperature":343.296,"fluid":"rp1","label":"RP-1 jacket @ div8","position":{"x":0.028222200000000003,"y":0,"z":0.142934}}
+node "div9Coolant" internal @ (1357, 514) data: {"pressure":1300906,"temperature":341.347,"fluid":"rp1","label":"RP-1 jacket @ div9","position":{"x":0.028847200000000003,"y":0,"z":0.145267}}
+node "div10Coolant" internal @ (1379, 504) data: {"pressure":1300887,"temperature":339.223,"fluid":"rp1","label":"RP-1 jacket @ div10","position":{"x":0.0294722,"y":0,"z":0.1476}}
+node "div11Coolant" internal @ (1401, 492) data: {"pressure":1300864,"temperature":336.946,"fluid":"rp1","label":"RP-1 jacket @ div11","position":{"x":0.030236100000000002,"y":0,"z":0.15045}}
+node "div12Coolant" internal @ (1423, 480) data: {"pressure":1300842,"temperature":334.528,"fluid":"rp1","label":"RP-1 jacket @ div12","position":{"x":0.031000000000000003,"y":0,"z":0.153301}}
+node "div13Coolant" internal @ (1445, 466) data: {"pressure":1300815,"temperature":331.992,"fluid":"rp1","label":"RP-1 jacket @ div13","position":{"x":0.0319028,"y":0,"z":0.15667}}
+node "div14Coolant" internal @ (1467, 452) data: {"pressure":1300788,"temperature":329.348,"fluid":"rp1","label":"RP-1 jacket @ div14","position":{"x":0.03280555,"y":0,"z":0.16004}}
+node "div15Coolant" internal @ (1489, 435) data: {"pressure":1300757,"temperature":326.618,"fluid":"rp1","label":"RP-1 jacket @ div15","position":{"x":0.03384725,"y":0,"z":0.163928}}
+node "div16Coolant" internal @ (1511, 419) data: {"pressure":1300727,"temperature":323.808,"fluid":"rp1","label":"RP-1 jacket @ div16","position":{"x":0.0348889,"y":0,"z":0.167815}}
+node "div17Coolant" internal @ (1533, 400) data: {"pressure":1300692,"temperature":320.941,"fluid":"rp1","label":"RP-1 jacket @ div17","position":{"x":0.03606945,"y":0,"z":0.172221}}
+node "div18Coolant" internal @ (1555, 382) data: {"pressure":1300657,"temperature":318.02,"fluid":"rp1","label":"RP-1 jacket @ div18","position":{"x":0.037250000000000005,"y":0,"z":0.176627}}
+node "div19Coolant" internal @ (1577, 361) data: {"pressure":1300617,"temperature":315.065,"fluid":"rp1","label":"RP-1 jacket @ div19","position":{"x":0.038569450000000005,"y":0,"z":0.181551}}
+node "div20Coolant" internal @ (1599, 340) data: {"pressure":1300578,"temperature":312.076,"fluid":"rp1","label":"RP-1 jacket @ div20","position":{"x":0.039888900000000005,"y":0,"z":0.186475}}
+node "div21Coolant" internal @ (1621, 317) data: {"pressure":1300535,"temperature":309.073,"fluid":"rp1","label":"RP-1 jacket @ div21","position":{"x":0.04134725,"y":0,"z":0.191918}}
+node "div22Coolant" internal @ (1643, 294) data: {"pressure":1300492,"temperature":306.052,"fluid":"rp1","label":"RP-1 jacket @ div22","position":{"x":0.042805550000000005,"y":0,"z":0.19736}}
+node "div23Coolant" internal @ (1665, 269) data: {"pressure":1300445,"temperature":303.034,"fluid":"rp1","label":"RP-1 jacket @ div23","position":{"x":0.044402800000000006,"y":0,"z":0.203321}}
+solid "chamberLiner" solid @ (469, 391) data: {"position":{"x":0.04075,"y":0,"z":0},"temperature":487.971,"mass":0.08583734337495223,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ chamber"}
+solid "chamberFin" solid @ (469, 349) data: {"position":{"x":0.043000000000000003,"y":0,"z":0},"temperature":474.151,"mass":0.05434609715518448,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ chamber"}
+solid "chamberShell" solid @ (469, 307) data: {"position":{"x":0.045250000000000005,"y":0,"z":0},"temperature":470.245,"mass":0.09531631380899605,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ chamber"}
+solid "barrel1Liner" solid @ (634, 391) data: {"position":{"x":0.04075,"y":0,"z":0.05},"temperature":471.057,"mass":0.17167468674990446,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ barrel1"}
+solid "barrel1Fin" solid @ (634, 349) data: {"position":{"x":0.043000000000000003,"y":0,"z":0.05},"temperature":457.181,"mass":0.10869219431036896,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ barrel1"}
+solid "barrel1Shell" solid @ (634, 307) data: {"position":{"x":0.045250000000000005,"y":0,"z":0.05},"temperature":453.259,"mass":0.1906326276179921,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ barrel1"}
+solid "barrel2Liner" solid @ (784, 391) data: {"position":{"x":0.04075,"y":0,"z":0.1},"temperature":437.051,"mass":0.09280561891013084,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ barrel2"}
+solid "barrel2Fin" solid @ (784, 349) data: {"position":{"x":0.043000000000000003,"y":0,"z":0.1},"temperature":423.018,"mass":0.05875791332224235,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ barrel2"}
+solid "barrel2Shell" solid @ (784, 307) data: {"position":{"x":0.045250000000000005,"y":0,"z":0.1},"temperature":419.052,"mass":0.10305409216401032,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ barrel2"}
+solid "conv1Liner" solid @ (829, 428) data: {"position":{"x":0.03840625,"y":0,"z":0.104059},"temperature":422.661,"mass":0.013136603640620559,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv1"}
+solid "conv1Fin" solid @ (829, 386) data: {"position":{"x":0.040656250000000005,"y":0,"z":0.104059},"temperature":406.977,"mass":0.008343720750096349,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv1"}
+solid "conv1Shell" solid @ (829, 344) data: {"position":{"x":0.04290625000000001,"y":0,"z":0.104059},"temperature":402.549,"mass":0.014675798859700596,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv1"}
+solid "conv2Liner" solid @ (851, 465) data: {"position":{"x":0.0360625,"y":0,"z":0.108119},"temperature":424.656,"mass":0.011513015304633093,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv2"}
+solid "conv2Fin" solid @ (851, 423) data: {"position":{"x":0.0383125,"y":0,"z":0.108119},"temperature":407.115,"mass":0.00733879901047496,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv2"}
+solid "conv2Shell" solid @ (851, 381) data: {"position":{"x":0.0405625,"y":0,"z":0.108119},"temperature":402.171,"mass":0.012949648063616776,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv2"}
+solid "conv3Liner" solid @ (873, 497) data: {"position":{"x":0.03403125,"y":0,"z":0.111637},"temperature":426.808,"mass":0.010087472941057227,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv3"}
+solid "conv3Fin" solid @ (873, 455) data: {"position":{"x":0.03628125,"y":0,"z":0.111637},"temperature":407.372,"mass":0.006452647980477928,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv3"}
+solid "conv3Shell" solid @ (873, 413) data: {"position":{"x":0.03853125,"y":0,"z":0.111637},"temperature":401.9,"mass":0.01142135366053587,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv3"}
+solid "conv4Liner" solid @ (895, 529) data: {"position":{"x":0.032,"y":0,"z":0.115155},"temperature":429.917,"mass":0.008756040955607398,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv4"}
+solid "conv4Fin" solid @ (895, 487) data: {"position":{"x":0.03425,"y":0,"z":0.115155},"temperature":408.255,"mass":0.005623020051179126,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv4"}
+solid "conv4Shell" solid @ (895, 445) data: {"position":{"x":0.036500000000000005,"y":0,"z":0.115155},"temperature":402.166,"mass":0.009987359214989687,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv4"}
+solid "conv5Liner" solid @ (917, 556) data: {"position":{"x":0.03028125,"y":0,"z":0.118132},"temperature":433.042,"mass":0.007595585899361612,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv5"}
+solid "conv5Fin" solid @ (917, 514) data: {"position":{"x":0.03253125,"y":0,"z":0.118132},"temperature":409.179,"mass":0.004895978279402748,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv5"}
+solid "conv5Shell" solid @ (917, 472) data: {"position":{"x":0.03478125,"y":0,"z":0.118132},"temperature":402.48,"mass":0.00872434169864755,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv5"}
+solid "conv6Liner" solid @ (939, 583) data: {"position":{"x":0.0285625,"y":0,"z":0.121109},"temperature":437.217,"mass":0.006513477166800544,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv6"}
+solid "conv6Fin" solid @ (939, 541) data: {"position":{"x":0.030812500000000003,"y":0,"z":0.121109},"temperature":410.8,"mass":0.004215944301837201,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv6"}
+solid "conv6Shell" solid @ (939, 499) data: {"position":{"x":0.0330625,"y":0,"z":0.121109},"temperature":403.396,"mass":0.007539670505990126,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv6"}
+solid "conv7Liner" solid @ (961, 605) data: {"position":{"x":0.02715625,"y":0,"z":0.123545},"temperature":441.118,"mass":0.005573855791194568,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv7"}
+solid "conv7Fin" solid @ (961, 563) data: {"position":{"x":0.029406250000000002,"y":0,"z":0.123545},"temperature":412.295,"mass":0.0036214027384447105,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv7"}
+solid "conv7Shell" solid @ (961, 521) data: {"position":{"x":0.03165625,"y":0,"z":0.123545},"temperature":404.229,"mass":0.006497486670287799,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv7"}
+solid "conv8Liner" solid @ (983, 627) data: {"position":{"x":0.025750000000000002,"y":0,"z":0.125981},"temperature":446.053,"mass":0.004698335953148768,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv8"}
+solid "conv8Fin" solid @ (983, 585) data: {"position":{"x":0.028000000000000004,"y":0,"z":0.125981},"temperature":414.493,"mass":0.003065322097588322,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv8"}
+solid "conv8Shell" solid @ (983, 543) data: {"position":{"x":0.030250000000000003,"y":0,"z":0.125981},"temperature":405.675,"mass":0.005519404372145639,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv8"}
+solid "conv9Liner" solid @ (1005, 644) data: {"position":{"x":0.02465625,"y":0,"z":0.127876},"temperature":450.238,"mass":0.003935775162632356,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv9"}
+solid "conv9Fin" solid @ (1005, 602) data: {"position":{"x":0.026906250000000003,"y":0,"z":0.127876},"temperature":416.286,"mass":0.0025769600114269654,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv9"}
+solid "conv9Shell" solid @ (1005, 560) data: {"position":{"x":0.02915625,"y":0,"z":0.127876},"temperature":406.813,"mass":0.004654091542124194,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv9"}
+solid "conv10Liner" solid @ (1027, 662) data: {"position":{"x":0.0235625,"y":0,"z":0.12977},"temperature":455.277,"mass":0.003223163280208685,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv10"}
+solid "conv10Fin" solid @ (1027, 620) data: {"position":{"x":0.025812500000000002,"y":0,"z":0.12977},"temperature":418.687,"mass":0.0021185672701212526,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv10"}
+solid "conv10Shell" solid @ (1027, 578) data: {"position":{"x":0.0280625,"y":0,"z":0.12977},"temperature":408.493,"mass":0.0038387276201954897,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv10"}
+solid "conv11Liner" solid @ (1049, 674) data: {"position":{"x":0.02278125,"y":0,"z":0.131123},"temperature":458.931,"mass":0.00259707201694542,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv11"}
+solid "conv11Fin" solid @ (1049, 632) data: {"position":{"x":0.02503125,"y":0,"z":0.131123},"temperature":420.308,"mass":0.0017121437741343878,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv11"}
+solid "conv11Shell" solid @ (1049, 590) data: {"position":{"x":0.02728125,"y":0,"z":0.131123},"temperature":409.56,"mass":0.003110073896835873,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv11"}
+solid "conv12Liner" solid @ (1071, 686) data: {"position":{"x":0.022000000000000002,"y":0,"z":0.132476},"temperature":463.104,"mass":0.002006592718993362,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv12"}
+solid "conv12Fin" solid @ (1071, 644) data: {"position":{"x":0.024250000000000004,"y":0,"z":0.132476},"temperature":422.345,"mass":0.0013270874573342462,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv12"}
+solid "conv12Shell" solid @ (1071, 602) data: {"position":{"x":0.026500000000000003,"y":0,"z":0.132476},"temperature":411.016,"mass":0.0024170321387874585,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv12"}
+solid "conv13Liner" solid @ (1093, 694) data: {"position":{"x":0.021531250000000002,"y":0,"z":0.133288},"temperature":465.25,"mass":0.0014731057307759933,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv13"}
+solid "conv13Fin" solid @ (1093, 652) data: {"position":{"x":0.023781250000000004,"y":0,"z":0.133288},"temperature":423.222,"mass":0.000976226526374918,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv13"}
+solid "conv13Shell" solid @ (1093, 610) data: {"position":{"x":0.026031250000000002,"y":0,"z":0.133288},"temperature":411.55,"mass":0.001780982690473733,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv13"}
+solid "conv14Liner" solid @ (1115, 701) data: {"position":{"x":0.0210625,"y":0,"z":0.1341},"temperature":467.536,"mass":0.0009609859217453899,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv14"}
+solid "conv14Fin" solid @ (1115, 659) data: {"position":{"x":0.023312500000000003,"y":0,"z":0.1341},"temperature":424.293,"mass":0.0006381859029276506,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv14"}
+solid "conv14Shell" solid @ (1115, 617) data: {"position":{"x":0.025562500000000002,"y":0,"z":0.1341},"temperature":412.293,"mass":0.0011663004213467788,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv14"}
+solid "conv15Liner" solid @ (1137, 704) data: {"position":{"x":0.02090625,"y":0,"z":0.134371},"temperature":467.435,"mass":0.0004764880958643231,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ conv15"}
+solid "conv15Fin" solid @ (1137, 662) data: {"position":{"x":0.023156250000000003,"y":0,"z":0.134371},"temperature":423.995,"mass":0.0003166615955475009,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ conv15"}
+solid "conv15Shell" solid @ (1137, 620) data: {"position":{"x":0.025406250000000002,"y":0,"z":0.134371},"temperature":411.944,"mass":0.0005790505559606797,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ conv15"}
+solid "throatLiner" solid @ (1159, 706) data: {"position":{"x":0.02075,"y":0,"z":0.134641},"temperature":467.319,"mass":0.000462436838719514,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ throat"}
+solid "throatFin" solid @ (1159, 664) data: {"position":{"x":0.023000000000000003,"y":0,"z":0.134641},"temperature":423.802,"mass":0.0003075483553893636,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ throat"}
+solid "throatShell" solid @ (1159, 622) data: {"position":{"x":0.02525,"y":0,"z":0.134641},"temperature":411.732,"mass":0.0005627243459116978,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ throat"}
+solid "div1Liner" solid @ (1181, 705) data: {"position":{"x":0.02081945,"y":0,"z":0.1349},"temperature":465.302,"mass":0.0004543365360870211,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div1"}
+solid "div1Fin" solid @ (1181, 663) data: {"position":{"x":0.023069450000000002,"y":0,"z":0.1349},"temperature":422.432,"mass":0.00030206256176122035,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div1"}
+solid "div1Shell" solid @ (1181, 621) data: {"position":{"x":0.02531945,"y":0,"z":0.1349},"temperature":410.541,"mass":0.0005525386697837132,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div1"}
+solid "div2Liner" solid @ (1203, 704) data: {"position":{"x":0.020888900000000002,"y":0,"z":0.135159},"temperature":463.073,"mass":0.0009125842681030597,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div2"}
+solid "div2Fin" solid @ (1203, 662) data: {"position":{"x":0.023138900000000004,"y":0,"z":0.135159},"temperature":420.933,"mass":0.000606528714902457,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div2"}
+solid "div2Shell" solid @ (1203, 620) data: {"position":{"x":0.025388900000000002,"y":0,"z":0.135159},"temperature":409.243,"mass":0.0011091781149051303,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div2"}
+solid "div3Liner" solid @ (1225, 701) data: {"position":{"x":0.02109725,"y":0,"z":0.135937},"temperature":459.531,"mass":0.001382085444350559,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div3"}
+solid "div3Fin" solid @ (1225, 659) data: {"position":{"x":0.023347250000000003,"y":0,"z":0.135937},"temperature":418.516,"mass":0.0009176900607599643,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div3"}
+solid "div3Shell" solid @ (1225, 617) data: {"position":{"x":0.025597250000000002,"y":0,"z":0.135937},"temperature":407.133,"mass":0.0016768814248493216,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div3"}
+solid "div4Liner" solid @ (1247, 697) data: {"position":{"x":0.02130555,"y":0,"z":0.136714},"temperature":455.534,"mass":0.001860675771532659,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div4"}
+solid "div4Fin" solid @ (1247, 655) data: {"position":{"x":0.02355555,"y":0,"z":0.136714},"temperature":415.712,"mass":0.001234304897178232,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div4"}
+solid "div4Shell" solid @ (1247, 613) data: {"position":{"x":0.02580555,"y":0,"z":0.136714},"temperature":404.656,"mass":0.0022536738857281136,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div4"}
+solid "div5Liner" solid @ (1269, 692) data: {"position":{"x":0.0216528,"y":0,"z":0.13801},"temperature":450.468,"mass":0.0023644368116843275,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div5"}
+solid "div5Fin" solid @ (1269, 650) data: {"position":{"x":0.023902800000000002,"y":0,"z":0.13801},"temperature":412.148,"mass":0.0015660790352008467,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div5"}
+solid "div5Shell" solid @ (1269, 608) data: {"position":{"x":0.0261528,"y":0,"z":0.13801},"temperature":401.503,"mass":0.0028558266389851605,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div5"}
+solid "div6Liner" solid @ (1291, 686) data: {"position":{"x":0.022000000000000002,"y":0,"z":0.139306},"temperature":445.035,"mass":0.0028824495870990105,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div6"}
+solid "div6Fin" solid @ (1291, 644) data: {"position":{"x":0.024250000000000004,"y":0,"z":0.139306},"temperature":408.263,"mass":0.001906347340558664,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div6"}
+solid "div6Shell" solid @ (1291, 602) data: {"position":{"x":0.026500000000000003,"y":0,"z":0.139306},"temperature":398.043,"mass":0.003472041548096536,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div6"}
+solid "div7Liner" solid @ (1313, 679) data: {"position":{"x":0.022486100000000002,"y":0,"z":0.14112},"temperature":438.828,"mass":0.0034368459539341405,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div7"}
+solid "div7Fin" solid @ (1313, 637) data: {"position":{"x":0.024736100000000004,"y":0,"z":0.14112},"temperature":403.813,"mass":0.0022684458007687495,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div7"}
+solid "div7Shell" solid @ (1313, 595) data: {"position":{"x":0.026986100000000002,"y":0,"z":0.14112},"temperature":394.073,"mass":0.004124640048628357,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div7"}
+solid "div8Liner" solid @ (1335, 671) data: {"position":{"x":0.0229722,"y":0,"z":0.142934},"temperature":432.373,"mass":0.004013426136429747,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div8"}
+solid "div8Fin" solid @ (1335, 629) data: {"position":{"x":0.025222200000000004,"y":0,"z":0.142934},"temperature":399.127,"mass":0.0026439114241977274,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div8"}
+solid "div8Shell" solid @ (1335, 587) data: {"position":{"x":0.027472200000000002,"y":0,"z":0.142934},"temperature":389.872,"mass":0.004799611944229343,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div8"}
+solid "div9Liner" solid @ (1357, 661) data: {"position":{"x":0.023597200000000002,"y":0,"z":0.145267},"temperature":425.441,"mass":0.004638567261399716,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div9"}
+solid "div9Fin" solid @ (1357, 619) data: {"position":{"x":0.025847200000000004,"y":0,"z":0.145267},"temperature":394.073,"mass":0.003048513613111321,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div9"}
+solid "div9Shell" solid @ (1357, 577) data: {"position":{"x":0.028097200000000003,"y":0,"z":0.145267},"temperature":385.333,"mass":0.005523144782304684,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div9"}
+solid "div10Liner" solid @ (1379, 651) data: {"position":{"x":0.0242222,"y":0,"z":0.1476},"temperature":418.38,"mass":0.005288998515408753,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div10"}
+solid "div10Fin" solid @ (1379, 609) data: {"position":{"x":0.0264722,"y":0,"z":0.1476},"temperature":388.869,"mass":0.0034681761318031456,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div10"}
+solid "div10Shell" solid @ (1379, 567) data: {"position":{"x":0.0287222,"y":0,"z":0.1476},"temperature":380.639,"mass":0.006271588590601732,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div10"}
+solid "div11Liner" solid @ (1401, 639) data: {"position":{"x":0.0249861,"y":0,"z":0.15045},"temperature":411.107,"mass":0.006001062713452937,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div11"}
+solid "div11Fin" solid @ (1401, 597) data: {"position":{"x":0.027236100000000003,"y":0,"z":0.15045},"temperature":383.476,"mass":0.0039248752907386645,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div11"}
+solid "div11Shell" solid @ (1401, 555) data: {"position":{"x":0.0294861,"y":0,"z":0.15045},"temperature":375.763,"mass":0.007081854922342608,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div11"}
+solid "div12Liner" solid @ (1423, 627) data: {"position":{"x":0.025750000000000002,"y":0,"z":0.153301},"temperature":403.805,"mass":0.00674755244252723,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div12"}
+solid "div12Fin" solid @ (1423, 585) data: {"position":{"x":0.028000000000000004,"y":0,"z":0.153301},"temperature":378.009,"mass":0.004402286642114853,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div12"}
+solid "div12Shell" solid @ (1423, 543) data: {"position":{"x":0.030250000000000003,"y":0,"z":0.153301},"temperature":370.801,"mass":0.007926736364522279,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div12"}
+solid "div13Liner" solid @ (1445, 613) data: {"position":{"x":0.0266528,"y":0,"z":0.15667},"temperature":396.501,"mass":0.007566881752712122,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div13"}
+solid "div13Fin" solid @ (1445, 571) data: {"position":{"x":0.028902800000000003,"y":0,"z":0.15667},"temperature":372.496,"mass":0.0049234017421574015,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div13"}
+solid "div13Shell" solid @ (1445, 529) data: {"position":{"x":0.0311528,"y":0,"z":0.15667},"temperature":365.782,"mass":0.008844457387812546,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div13"}
+solid "div14Liner" solid @ (1467, 599) data: {"position":{"x":0.02755555,"y":0,"z":0.16004},"temperature":389.242,"mass":0.008425674902633826,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div14"}
+solid "div14Fin" solid @ (1467, 557) data: {"position":{"x":0.029805550000000004,"y":0,"z":0.16004},"temperature":366.968,"mass":0.005468195146042036,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div14"}
+solid "div14Shell" solid @ (1467, 515) data: {"position":{"x":0.03205555,"y":0,"z":0.16004},"temperature":360.732,"mass":0.009801642250839623,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div14"}
+solid "div15Liner" solid @ (1489, 582) data: {"position":{"x":0.02859725,"y":0,"z":0.163928},"temperature":382.129,"mass":0.009367060392575816,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div15"}
+solid "div15Fin" solid @ (1489, 540) data: {"position":{"x":0.030847250000000003,"y":0,"z":0.163928},"temperature":361.498,"mass":0.006062430206293635,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div15"}
+solid "div15Shell" solid @ (1489, 498) data: {"position":{"x":0.03309725,"y":0,"z":0.163928},"temperature":355.717,"mass":0.010841040295069628,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div15"}
+solid "div16Liner" solid @ (1511, 566) data: {"position":{"x":0.0296389,"y":0,"z":0.167815},"temperature":375.111,"mass":0.010355054700543754,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div16"}
+solid "div16Fin" solid @ (1511, 524) data: {"position":{"x":0.0318889,"y":0,"z":0.167815},"temperature":356.056,"mass":0.006684687431183405,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div16"}
+solid "div16Shell" solid @ (1511, 482) data: {"position":{"x":0.0341389,"y":0,"z":0.167815},"temperature":350.711,"mass":0.011927236736734263,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div16"}
+solid "div17Liner" solid @ (1533, 547) data: {"position":{"x":0.03081945,"y":0,"z":0.172221},"temperature":368.33,"mass":0.011441369808385997,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div17"}
+solid "div17Fin" solid @ (1533, 505) data: {"position":{"x":0.03306945,"y":0,"z":0.172221},"temperature":350.74,"mass":0.007365994009820364,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div17"}
+solid "div17Shell" solid @ (1533, 463) data: {"position":{"x":0.03531945,"y":0,"z":0.172221},"temperature":345.801,"mass":0.013111943557681879,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div17"}
+solid "div18Liner" solid @ (1555, 529) data: {"position":{"x":0.032,"y":0,"z":0.176627},"temperature":361.67,"mass":0.012577961834613826,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div18"}
+solid "div18Fin" solid @ (1555, 487) data: {"position":{"x":0.03425,"y":0,"z":0.176627},"temperature":345.478,"mass":0.008077409865666067,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div18"}
+solid "div18Shell" solid @ (1555, 445) data: {"position":{"x":0.036500000000000005,"y":0,"z":0.176627},"temperature":340.926,"mass":0.014346737717606398,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div18"}
+solid "div19Liner" solid @ (1577, 508) data: {"position":{"x":0.03331945,"y":0,"z":0.181551},"temperature":355.295,"mass":0.01382370681737271,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div19"}
+solid "div19Fin" solid @ (1577, 466) data: {"position":{"x":0.03556945,"y":0,"z":0.181551},"temperature":340.381,"mass":0.008854317495430407,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div19"}
+solid "div19Shell" solid @ (1577, 424) data: {"position":{"x":0.037819450000000004,"y":0,"z":0.181551},"temperature":336.185,"mass":0.01569068483406198,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div19"}
+solid "div20Liner" solid @ (1599, 487) data: {"position":{"x":0.0346389,"y":0,"z":0.186475},"temperature":349.052,"mass":0.015128499007418608,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div20"}
+solid "div20Fin" solid @ (1599, 445) data: {"position":{"x":0.0368889,"y":0,"z":0.186475},"temperature":335.352,"mass":0.00966671032338956,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div20"}
+solid "div20Shell" solid @ (1599, 403) data: {"position":{"x":0.039138900000000004,"y":0,"z":0.186475},"temperature":331.494,"mass":0.017093868737213254,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div20"}
+solid "div21Liner" solid @ (1621, 464) data: {"position":{"x":0.03609725,"y":0,"z":0.191918},"temperature":343.11,"mass":0.01655317098875837,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div21"}
+solid "div21Fin" solid @ (1621, 422) data: {"position":{"x":0.03834725,"y":0,"z":0.191918},"temperature":330.506,"mass":0.010550974152302424,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div21"}
+solid "div21Shell" solid @ (1621, 380) data: {"position":{"x":0.04059725,"y":0,"z":0.191918},"temperature":326.954,"mass":0.018616742852249707,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div21"}
+solid "div22Liner" solid @ (1643, 441) data: {"position":{"x":0.03755555,"y":0,"z":0.19736},"temperature":337.291,"mass":0.018041469208909974,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div22"}
+solid "div22Fin" solid @ (1643, 399) data: {"position":{"x":0.03980555,"y":0,"z":0.19736},"temperature":325.73,"mass":0.011473413724502394,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div22"}
+solid "div22Shell" solid @ (1643, 357) data: {"position":{"x":0.042055550000000004,"y":0,"z":0.19736},"temperature":322.468,"mass":0.020203243206098006,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div22"}
+solid "div23Liner" solid @ (1665, 416) data: {"position":{"x":0.0391528,"y":0,"z":0.203321},"temperature":331.875,"mass":0.019664848004883446,"cp":{"material":"ofhc-copper"},"label":"Inner liner @ div23"}
+solid "div23Fin" solid @ (1665, 374) data: {"position":{"x":0.041402800000000003,"y":0,"z":0.203321},"temperature":321.207,"mass":0.012476958516018091,"cp":{"material":"ofhc-copper"},"label":"Channel fins @ div23"}
+solid "div23Shell" solid @ (1665, 332) data: {"position":{"x":0.043652800000000005,"y":0,"z":0.203321},"temperature":318.195,"mass":0.021925013715176855,"cp":{"material":"ofhc-copper"},"label":"Outer shell @ div23"}
+branch "seg1": "chamber" -> "barrel1" pipe data: {"label":"Chamber","initialMdot":0.766519,"length":0.05,"diameter":0.08,"roughness":0,"frictionFactor":0.02}
+branch "seg2": "barrel1" -> "barrel2" pipe data: {"label":"Chamber","initialMdot":0.766519,"length":0.05,"diameter":0.08,"roughness":0,"frictionFactor":0.02}
+branch "seg3": "barrel2" -> "conv1" pipe data: {"label":"Chamber","initialMdot":0.766519,"length":0.004058999999999993,"diameter":0.08,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0753125}
+branch "seg4": "conv1" -> "conv2" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.004060000000000008,"diameter":0.0753125,"roughness":0,"frictionFactor":0.02,"diameterOut":0.070625}
+branch "seg5": "conv2" -> "conv3" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0035179999999999934,"diameter":0.070625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0665625}
+branch "seg6": "conv3" -> "conv4" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0035179999999999934,"diameter":0.0665625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0625}
+branch "seg7": "conv4" -> "conv5" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0029770000000000074,"diameter":0.0625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0590625}
+branch "seg8": "conv5" -> "conv6" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0029769999999999935,"diameter":0.0590625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.055625}
+branch "seg9": "conv6" -> "conv7" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0024360000000000076,"diameter":0.055625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0528125}
+branch "seg10": "conv7" -> "conv8" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0024360000000000076,"diameter":0.0528125,"roughness":0,"frictionFactor":0.02,"diameterOut":0.05}
+branch "seg11": "conv8" -> "conv9" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.00189499999999998,"diameter":0.05,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0478125}
+branch "seg12": "conv9" -> "conv10" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0018940000000000068,"diameter":0.0478125,"roughness":0,"frictionFactor":0.02,"diameterOut":0.045625}
+branch "seg13": "conv10" -> "conv11" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.001352999999999993,"diameter":0.045625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0440625}
+branch "seg14": "conv11" -> "conv12" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0013530000000000209,"diameter":0.0440625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0425}
+branch "seg15": "conv12" -> "conv13" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0008119999999999794,"diameter":0.0425,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0415625}
+branch "seg16": "conv13" -> "conv14" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0008120000000000072,"diameter":0.0415625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.040625}
+branch "seg17": "conv14" -> "conv15" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.00027099999999999347,"diameter":0.040625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0403125}
+branch "seg18": "conv15" -> "throat" pipe data: {"label":"Convergent","initialMdot":0.766519,"length":0.0002700000000000202,"diameter":0.0403125,"roughness":0,"frictionFactor":0.02,"diameterOut":0.04}
+branch "seg19": "throat" -> "div1" pipe data: {"label":"Throat","initialMdot":0.766519,"length":0.00025899999999998147,"diameter":0.04,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0401389}
+branch "seg20": "div1" -> "div2" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0002590000000000092,"diameter":0.0401389,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0402778}
+branch "seg21": "div2" -> "div3" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0007780000000000009,"diameter":0.0402778,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0406945}
+branch "seg22": "div3" -> "div4" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0007769999999999999,"diameter":0.0406945,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0411111}
+branch "seg23": "div4" -> "div5" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0012959999999999916,"diameter":0.0411111,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0418056}
+branch "seg24": "div5" -> "div6" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0012960000000000194,"diameter":0.0418056,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0425}
+branch "seg25": "div6" -> "div7" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0018139999999999823,"diameter":0.0425,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0434722}
+branch "seg26": "div7" -> "div8" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.00181400000000001,"diameter":0.0434722,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0444444}
+branch "seg27": "div8" -> "div9" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0023330000000000017,"diameter":0.0444444,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0456944}
+branch "seg28": "div9" -> "div10" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0023330000000000017,"diameter":0.0456944,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0469444}
+branch "seg29": "div10" -> "div11" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0028499999999999914,"diameter":0.0469444,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0484722}
+branch "seg30": "div11" -> "div12" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0028509999999999924,"diameter":0.0484722,"roughness":0,"frictionFactor":0.02,"diameterOut":0.05}
+branch "seg31": "div12" -> "div13" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.003369000000000011,"diameter":0.05,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0518056}
+branch "seg32": "div13" -> "div14" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.003369999999999984,"diameter":0.0518056,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0536111}
+branch "seg33": "div14" -> "div15" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0038880000000000026,"diameter":0.0536111,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0556945}
+branch "seg34": "div15" -> "div16" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.0038870000000000016,"diameter":0.0556945,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0577778}
+branch "seg35": "div16" -> "div17" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.004406000000000021,"diameter":0.0577778,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0601389}
+branch "seg36": "div17" -> "div18" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.004405999999999993,"diameter":0.0601389,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0625}
+branch "seg37": "div18" -> "div19" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.004923999999999984,"diameter":0.0625,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0651389}
+branch "seg38": "div19" -> "div20" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.004924000000000012,"diameter":0.0651389,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0677778}
+branch "seg39": "div20" -> "div21" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.005443000000000003,"diameter":0.0677778,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0706945}
+branch "seg40": "div21" -> "div22" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.005442000000000002,"diameter":0.0706945,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0736111}
+branch "seg41": "div22" -> "div23" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.005960999999999994,"diameter":0.0736111,"roughness":0,"frictionFactor":0.02,"diameterOut":0.0768056}
+branch "seg42": "div23" -> "exhaust" pipe data: {"label":"Divergent","initialMdot":0.766519,"length":0.005960999999999994,"diameter":0.0768056,"roughness":0,"frictionFactor":0.02,"diameterOut":0.08}
+branch "loxInjector": "loxTank" -> "chamber" orifice data: {"label":"LOX injector orifice (junction inlet)","initialMdot":0.553082,"area":0.0000321774,"cd":0.65}
+branch "fuelInjector": "chamberCoolant" -> "chamber" orifice data: {"label":"RP-1 injector orifice (junction inlet)","initialMdot":0.213437,"area":0.0000146885,"cd":0.65}
+branch "jacketIn": "fuelTank" -> "div23Coolant" pipe data: {"label":"Tank -> jacket inlet","initialMdot":0.213437,"length":0.05,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket1": "div23Coolant" -> "div22Coolant" pipe data: {"label":"Jacket pass div23 -> div22","initialMdot":0.213437,"length":0.0061712825703009195,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket2": "div22Coolant" -> "div21Coolant" pipe data: {"label":"Jacket pass div22 -> div21","initialMdot":0.213437,"length":0.0056340041613403185,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket3": "div21Coolant" -> "div20Coolant" pipe data: {"label":"Jacket pass div21 -> div20","initialMdot":0.213437,"length":0.0056349830277029255,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket4": "div20Coolant" -> "div19Coolant" pipe data: {"label":"Jacket pass div20 -> div19","initialMdot":0.213437,"length":0.005097717558133258,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket5": "div19Coolant" -> "div18Coolant" pipe data: {"label":"Jacket pass div19 -> div18","initialMdot":0.213437,"length":0.005097717558133232,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket6": "div18Coolant" -> "div17Coolant" pipe data: {"label":"Jacket pass div18 -> div17","initialMdot":0.213437,"length":0.004561418014444625,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket7": "div17Coolant" -> "div16Coolant" pipe data: {"label":"Jacket pass div17 -> div16","initialMdot":0.213437,"length":0.004561418014444652,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket8": "div16Coolant" -> "div15Coolant" pipe data: {"label":"Jacket pass div16 -> div15","initialMdot":0.213437,"length":0.004024152547120947,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket9": "div15Coolant" -> "div14Coolant" pipe data: {"label":"Jacket pass div15 -> div14","initialMdot":0.213437,"length":0.004025131412761578,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket10": "div14Coolant" -> "div13Coolant" pipe data: {"label":"Jacket pass div14 -> div13","initialMdot":0.213437,"length":0.0034888189351842116,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket11": "div13Coolant" -> "div12Coolant" pipe data: {"label":"Jacket pass div13 -> div12","initialMdot":0.213437,"length":0.0034878659435247893,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket12": "div12Coolant" -> "div11Coolant" pipe data: {"label":"Jacket pass div12 -> div11","initialMdot":0.213437,"length":0.00295156639938863,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket13": "div11Coolant" -> "div10Coolant" pipe data: {"label":"Jacket pass div11 -> div10","initialMdot":0.213437,"length":0.0029506004829525723,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket14": "div10Coolant" -> "div9Coolant" pipe data: {"label":"Jacket pass div10 -> div9","initialMdot":0.213437,"length":0.0024152668589619668,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket15": "div9Coolant" -> "div8Coolant" pipe data: {"label":"Jacket pass div9 -> div8","initialMdot":0.213437,"length":0.0024152668589619676,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket16": "div8Coolant" -> "div7Coolant" pipe data: {"label":"Jacket pass div8 -> div7","initialMdot":0.213437,"length":0.0018780013871134483,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket17": "div7Coolant" -> "div6Coolant" pipe data: {"label":"Jacket pass div7 -> div6","initialMdot":0.213437,"length":0.0018780013871134216,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket18": "div6Coolant" -> "div5Coolant" pipe data: {"label":"Jacket pass div6 -> div5","initialMdot":0.213437,"length":0.0013417018446734176,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket19": "div5Coolant" -> "div4Coolant" pipe data: {"label":"Jacket pass div5 -> div4","initialMdot":0.213437,"length":0.0013417147843338309,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket20": "div4Coolant" -> "div3Coolant" pipe data: {"label":"Jacket pass div4 -> div3","initialMdot":0.213437,"length":0.0008044363803309738,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket21": "div3Coolant" -> "div2Coolant" pipe data: {"label":"Jacket pass div3 -> div2","initialMdot":0.213437,"length":0.0008054152484898713,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket22": "div2Coolant" -> "div1Coolant" pipe data: {"label":"Jacket pass div2 -> div1","initialMdot":0.213437,"length":0.00026814977624455537,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket23": "div1Coolant" -> "throatCoolant" pipe data: {"label":"Jacket pass div1 -> throat","initialMdot":0.213437,"length":0.00026814977624452756,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket24": "throatCoolant" -> "conv15Coolant" pipe data: {"label":"Jacket pass throat -> conv15","initialMdot":0.213437,"length":0.0003119520195478962,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket25": "conv15Coolant" -> "conv14Coolant" pipe data: {"label":"Jacket pass conv15 -> conv14","initialMdot":0.213437,"length":0.00031281793826441046,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket26": "conv14Coolant" -> "conv13Coolant" pipe data: {"label":"Jacket pass conv14 -> conv13","initialMdot":0.213437,"length":0.0009375876292379353,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket27": "conv13Coolant" -> "conv12Coolant" pipe data: {"label":"Jacket pass conv13 -> conv12","initialMdot":0.213437,"length":0.0009375876292379113,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket28": "conv12Coolant" -> "conv11Coolant" pipe data: {"label":"Jacket pass conv12 -> conv11","initialMdot":0.213437,"length":0.001562357373490474,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket29": "conv11Coolant" -> "conv10Coolant" pipe data: {"label":"Jacket pass conv11 -> conv10","initialMdot":0.213437,"length":0.0015623573734904514,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket30": "conv10Coolant" -> "conv9Coolant" pipe data: {"label":"Jacket pass conv10 -> conv9","initialMdot":0.213437,"length":0.002187127125363322,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket31": "conv9Coolant" -> "conv8Coolant" pipe data: {"label":"Jacket pass conv9 -> conv8","initialMdot":0.213437,"length":0.0021879931586958694,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket32": "conv8Coolant" -> "conv7Coolant" pipe data: {"label":"Jacket pass conv8 -> conv7","initialMdot":0.213437,"length":0.0028127628877137904,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket33": "conv7Coolant" -> "conv6Coolant" pipe data: {"label":"Jacket pass conv7 -> conv6","initialMdot":0.213437,"length":0.0028127628877137956,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket34": "conv6Coolant" -> "conv5Coolant" pipe data: {"label":"Jacket pass conv6 -> conv5","initialMdot":0.213437,"length":0.0034375326271178803,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket35": "conv5Coolant" -> "conv4Coolant" pipe data: {"label":"Jacket pass conv5 -> conv4","initialMdot":0.213437,"length":0.0034375326271178955,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket36": "conv4Coolant" -> "conv3Coolant" pipe data: {"label":"Jacket pass conv4 -> conv3","initialMdot":0.213437,"length":0.004062302372116082,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket37": "conv3Coolant" -> "conv2Coolant" pipe data: {"label":"Jacket pass conv3 -> conv2","initialMdot":0.213437,"length":0.004062302372116082,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket38": "conv2Coolant" -> "conv1Coolant" pipe data: {"label":"Jacket pass conv2 -> conv1","initialMdot":0.213437,"length":0.004687938146189653,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket39": "conv1Coolant" -> "barrel2Coolant" pipe data: {"label":"Jacket pass conv1 -> barrel2","initialMdot":0.213437,"length":0.004687072120471365,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket40": "barrel2Coolant" -> "barrel1Coolant" pipe data: {"label":"Jacket pass barrel2 -> barrel1","initialMdot":0.213437,"length":0.05,"diameter":0.015,"roughness":0,"frictionFactor":0}
+branch "jacket41": "barrel1Coolant" -> "chamberCoolant" pipe data: {"label":"Jacket pass barrel1 -> chamber","initialMdot":0.213437,"length":0.05,"diameter":0.015,"roughness":0,"frictionFactor":0}
+conductor "chamberGasFilm": "chamber" -> "chamberLiner" convection data: {"label":"Gas film @ chamber (Bartz-order h)","h":430.7618831238881,"area":0.0062831853071795875}
+conductor "chamberFinRoot": "chamberLiner" -> "chamberFin" conduction data: {"label":"Fin-root conduction @ chamber","k":{"material":"ofhc-copper"},"area":0.0019556414268596463,"length":0.0022500000000000003}
+conductor "chamberFinTip": "chamberFin" -> "chamberShell" conduction data: {"label":"Fin-tip conduction @ chamber","k":{"material":"ofhc-copper"},"area":0.002097013096271187,"length":0.0022500000000000003}
+conductor "chamberBaseFilm": "chamberLiner" -> "chamberCoolant" convection data: {"label":"Coolant film, channel base @ chamber","h":15000,"area":0.004563163329339175}
+conductor "chamberFinFilm": "chamberFin" -> "chamberCoolant" convection data: {"label":"Coolant film, fin sides @ chamber","h":15000,"area":0.009387078848926304}
+conductor "chamberShellFilm": "chamberShell" -> "chamberCoolant" convection data: {"label":"Coolant film, channel top @ chamber","h":15000,"area":0.0048930305579661035}
+conductor "barrel1GasFilm": "barrel1" -> "barrel1Liner" convection data: {"label":"Gas film @ barrel1 (Bartz-order h)","h":430.7618831238881,"area":0.012566370614359175}
+conductor "barrel1FinRoot": "barrel1Liner" -> "barrel1Fin" conduction data: {"label":"Fin-root conduction @ barrel1","k":{"material":"ofhc-copper"},"area":0.003911282853719293,"length":0.0022500000000000003}
+conductor "barrel1FinTip": "barrel1Fin" -> "barrel1Shell" conduction data: {"label":"Fin-tip conduction @ barrel1","k":{"material":"ofhc-copper"},"area":0.004194026192542374,"length":0.0022500000000000003}
+conductor "barrel1BaseFilm": "barrel1Liner" -> "barrel1Coolant" convection data: {"label":"Coolant film, channel base @ barrel1","h":15000,"area":0.00912632665867835}
+conductor "barrel1FinFilm": "barrel1Fin" -> "barrel1Coolant" convection data: {"label":"Coolant film, fin sides @ barrel1","h":15000,"area":0.01877415769785261}
+conductor "barrel1ShellFilm": "barrel1Shell" -> "barrel1Coolant" convection data: {"label":"Coolant film, channel top @ barrel1","h":15000,"area":0.009786061115932207}
+conductor "barrel2GasFilm": "barrel2" -> "barrel2Liner" convection data: {"label":"Gas film @ barrel2 (Bartz-order h)","h":430.7618831238881,"area":0.006793254290416425}
+conductor "barrel2FinRoot": "barrel2Liner" -> "barrel2Fin" conduction data: {"label":"Fin-root conduction @ barrel2","k":{"material":"ofhc-copper"},"area":0.0021144003978921123,"length":0.0022500000000000003}
+conductor "barrel2FinTip": "barrel2Fin" -> "barrel2Shell" conduction data: {"label":"Fin-tip conduction @ barrel2","k":{"material":"ofhc-copper"},"area":0.002267248619426482,"length":0.0022500000000000003}
+conductor "barrel2BaseFilm": "barrel2Liner" -> "barrel2Coolant" convection data: {"label":"Coolant film, channel base @ barrel2","h":15000,"area":0.004933600928414928}
+conductor "barrel2FinFilm": "barrel2Fin" -> "barrel2Coolant" convection data: {"label":"Coolant film, fin sides @ barrel2","h":15000,"area":0.010149121909882139}
+conductor "barrel2ShellFilm": "barrel2Shell" -> "barrel2Coolant" convection data: {"label":"Coolant film, channel top @ barrel2","h":15000,"area":0.0052902467786617915}
+conductor "conv1GasFilm": "conv1" -> "conv1Liner" convection data: {"label":"Gas film @ conv1 (Bartz-order h)","h":480.2181029569709,"area":0.0009604825580989726}
+conductor "conv1FinRoot": "conv1Liner" -> "conv1Fin" conduction data: {"label":"Fin-root conduction @ conv1","k":{"material":"ofhc-copper"},"area":0.00029962273326921476,"length":0.0022500000000000003}
+conductor "conv1FinTip": "conv1Fin" -> "conv1Shell" conduction data: {"label":"Fin-tip conduction @ conv1","k":{"material":"ofhc-copper"},"area":0.00032257866494826075,"length":0.0022500000000000003}
+conductor "conv1BaseFilm": "conv1Liner" -> "conv1Coolant" convection data: {"label":"Coolant film, channel base @ conv1","h":15000,"area":0.000699119710961501}
+conductor "conv1FinFilm": "conv1Fin" -> "conv1Coolant" convection data: {"label":"Coolant film, fin sides @ conv1","h":15000,"area":0.001438189119692231}
+conductor "conv1ShellFilm": "conv1Shell" -> "conv1Coolant" convection data: {"label":"Coolant film, channel top @ conv1","h":15000,"area":0.0007526835515459418}
+conductor "conv2GasFilm": "conv2" -> "conv2Liner" convection data: {"label":"Gas film @ conv2 (Bartz-order h)","h":539.1058120672843,"area":0.0008406843036144032}
+conductor "conv2FinRoot": "conv2Liner" -> "conv2Fin" conduction data: {"label":"Fin-root conduction @ conv2","k":{"material":"ofhc-copper"},"area":0.00026291843619232754,"length":0.0022500000000000003}
+conductor "conv2FinTip": "conv2Fin" -> "conv2Shell" conduction data: {"label":"Fin-tip conduction @ conv2","k":{"material":"ofhc-copper"},"area":0.00028434472640834067,"length":0.0022500000000000003}
+conductor "conv2BaseFilm": "conv2Liner" -> "conv2Coolant" convection data: {"label":"Coolant film, channel base @ conv2","h":15000,"area":0.0006134763511154308}
+conductor "conv2FinFilm": "conv2Fin" -> "conv2Coolant" convection data: {"label":"Coolant film, fin sides @ conv2","h":15000,"area":0.0012620084937231724}
+conductor "conv2ShellFilm": "conv2Shell" -> "conv2Coolant" convection data: {"label":"Coolant film, channel top @ conv2","h":15000,"area":0.0006634710282861282}
+conductor "conv3GasFilm": "conv3" -> "conv3Liner" convection data: {"label":"Gas film @ conv3 (Bartz-order h)","h":599.7716286637544,"area":0.000735656934214078}
+conductor "conv3FinRoot": "conv3Liner" -> "conv3Fin" conduction data: {"label":"Fin-root conduction @ conv3","k":{"material":"ofhc-copper"},"area":0.00023064399092401937,"length":0.0022500000000000003}
+conductor "conv3FinTip": "conv3Fin" -> "conv3Shell" conduction data: {"label":"Fin-tip conduction @ conv3","k":{"material":"ofhc-copper"},"area":0.0002505378122436114,"length":0.0022500000000000003}
+conductor "conv3BaseFilm": "conv3Liner" -> "conv3Coolant" convection data: {"label":"Coolant film, channel base @ conv3","h":15000,"area":0.0005381693121560453}
+conductor "conv3FinFilm": "conv3Fin" -> "conv3Coolant" convection data: {"label":"Coolant film, fin sides @ conv3","h":15000,"area":0.0011070911564352928}
+conductor "conv3ShellFilm": "conv3Shell" -> "conv3Coolant" convection data: {"label":"Coolant film, channel top @ conv3","h":15000,"area":0.0005845882285684265}
+conductor "conv4GasFilm": "conv4" -> "conv4Liner" convection data: {"label":"Gas film @ conv4 (Bartz-order h)","h":671.7616582307501,"area":0.0006376451339083034}
+conductor "conv4FinRoot": "conv4Liner" -> "conv4Fin" conduction data: {"label":"Fin-root conduction @ conv4","k":{"material":"ofhc-copper"},"area":0.0002004756301007706,"length":0.0022500000000000003}
+conductor "conv4FinTip": "conv4Fin" -> "conv4Shell" conduction data: {"label":"Fin-tip conduction @ conv4","k":{"material":"ofhc-copper"},"area":0.00021883980995732977,"length":0.0022500000000000003}
+conductor "conv4BaseFilm": "conv4Liner" -> "conv4Coolant" convection data: {"label":"Coolant film, channel base @ conv4","h":15000,"area":0.0004677764702351314}
+conductor "conv4FinFilm": "conv4Fin" -> "conv4Coolant" convection data: {"label":"Coolant film, fin sides @ conv4","h":15000,"area":0.000962283024483699}
+conductor "conv4ShellFilm": "conv4Shell" -> "conv4Coolant" convection data: {"label":"Coolant film, channel top @ conv4","h":15000,"area":0.0005106262232337694}
+conductor "conv5GasFilm": "conv5" -> "conv5Liner" convection data: {"label":"Gas film @ conv5 (Bartz-order h)","h":743.7688008828225,"area":0.0005523832910375806}
+conductor "conv5FinRoot": "conv5Liner" -> "conv5Fin" conduction data: {"label":"Fin-root conduction @ conv5","k":{"material":"ofhc-copper"},"area":0.00017413225650803732,"length":0.0022500000000000003}
+conductor "conv5FinTip": "conv5Fin" -> "conv5Shell" conduction data: {"label":"Fin-tip conduction @ conv5","k":{"material":"ofhc-copper"},"area":0.0001909667949015636,"length":0.0022500000000000003}
+conductor "conv5BaseFilm": "conv5Liner" -> "conv5Coolant" convection data: {"label":"Coolant film, channel base @ conv5","h":15000,"area":0.0004063085985187538}
+conductor "conv5FinFilm": "conv5Fin" -> "conv5Coolant" convection data: {"label":"Coolant film, fin sides @ conv5","h":15000,"area":0.0008358348312385793}
+conductor "conv5ShellFilm": "conv5Shell" -> "conv5Coolant" convection data: {"label":"Coolant film, channel top @ conv5","h":15000,"area":0.0004455891881036484}
+conductor "conv6GasFilm": "conv6" -> "conv6Liner" convection data: {"label":"Gas film @ conv6 (Bartz-order h)","h":828.5394663330375,"area":0.00047296382875483073}
+conductor "conv6FinRoot": "conv6Liner" -> "conv6Fin" conduction data: {"label":"Fin-root conduction @ conv6","k":{"material":"ofhc-copper"},"area":0.00014954159709169593,"length":0.0022500000000000003}
+conductor "conv6FinTip": "conv6Fin" -> "conv6Shell" conduction data: {"label":"Fin-tip conduction @ conv6","k":{"material":"ofhc-copper"},"area":0.00016484649402218933,"length":0.0022500000000000003}
+conductor "conv6BaseFilm": "conv6Liner" -> "conv6Coolant" convection data: {"label":"Coolant film, channel base @ conv6","h":15000,"area":0.00034893039321395717}
+conductor "conv6FinFilm": "conv6Fin" -> "conv6Coolant" convection data: {"label":"Coolant film, fin sides @ conv6","h":15000,"area":0.0007177996660401406}
+conductor "conv6ShellFilm": "conv6Shell" -> "conv6Coolant" convection data: {"label":"Coolant film, channel top @ conv6","h":15000,"area":0.0003846418193851084}
+conductor "conv7GasFilm": "conv7" -> "conv7Liner" convection data: {"label":"Gas film @ conv7 (Bartz-order h)","h":909.6475122391561,"area":0.00040416982187514516}
+conductor "conv7FinRoot": "conv7Liner" -> "conv7Fin" conduction data: {"label":"Fin-root conduction @ conv7","k":{"material":"ofhc-copper"},"area":0.0001281385742962738,"length":0.0022500000000000003}
+conductor "conv7FinTip": "conv7Fin" -> "conv7Shell" conduction data: {"label":"Fin-tip conduction @ conv7","k":{"material":"ofhc-copper"},"area":0.0001419138297637344,"length":0.0022500000000000003}
+conductor "conv7BaseFilm": "conv7Liner" -> "conv7Coolant" convection data: {"label":"Coolant film, channel base @ conv7","h":15000,"area":0.0002989900066913056}
+conductor "conv7FinFilm": "conv7Fin" -> "conv7Coolant" convection data: {"label":"Coolant film, fin sides @ conv7","h":15000,"area":0.0006150651566221144}
+conductor "conv7ShellFilm": "conv7Shell" -> "conv7Coolant" convection data: {"label":"Coolant film, channel top @ conv7","h":15000,"area":0.0003311322694487136}
+conductor "conv8GasFilm": "conv8" -> "conv8Liner" convection data: {"label":"Gas film @ conv8 (Bartz-order h)","h":1003.8139704876221,"area":0.0003401559445674339}
+conductor "conv8FinRoot": "conv8Liner" -> "conv8Fin" conduction data: {"label":"Fin-root conduction @ conv8","k":{"material":"ofhc-copper"},"area":0.00010816959037244398,"length":0.0022500000000000003}
+conductor "conv8FinTip": "conv8Fin" -> "conv8Shell" conduction data: {"label":"Fin-tip conduction @ conv8","k":{"material":"ofhc-copper"},"area":0.00012041520437687159,"length":0.0022500000000000003}
+conductor "conv8BaseFilm": "conv8Liner" -> "conv8Coolant" convection data: {"label":"Coolant film, channel base @ conv8","h":15000,"area":0.000252395710869036}
+conductor "conv8FinFilm": "conv8Fin" -> "conv8Coolant" convection data: {"label":"Coolant film, fin sides @ conv8","h":15000,"area":0.0005192140337877311}
+conductor "conv8ShellFilm": "conv8Shell" -> "conv8Coolant" convection data: {"label":"Coolant film, channel top @ conv8","h":15000,"area":0.00028096881021270035}
+conductor "conv9GasFilm": "conv9" -> "conv9Liner" convection data: {"label":"Gas film @ conv9 (Bartz-order h)","h":1087.989311783494,"area":0.0002845679169314231}
+conductor "conv9FinRoot": "conv9Liner" -> "conv9Fin" conduction data: {"label":"Fin-root conduction @ conv9","k":{"material":"ofhc-copper"},"area":0.0000907269476334302,"length":0.0022500000000000003}
+conductor "conv9FinTip": "conv9Fin" -> "conv9Shell" conduction data: {"label":"Fin-tip conduction @ conv9","k":{"material":"ofhc-copper"},"area":0.00010144009274143671,"length":0.0022500000000000003}
+conductor "conv9BaseFilm": "conv9Liner" -> "conv9Coolant" convection data: {"label":"Coolant film, channel base @ conv9","h":15000,"area":0.00021169621114467045}
+conductor "conv9FinFilm": "conv9Fin" -> "conv9Coolant" convection data: {"label":"Coolant film, fin sides @ conv9","h":15000,"area":0.000435489348640465}
+conductor "conv9ShellFilm": "conv9Shell" -> "conv9Coolant" convection data: {"label":"Coolant film, channel top @ conv9","h":15000,"area":0.00023669354973001897}
+conductor "conv10GasFilm": "conv10" -> "conv10Liner" convection data: {"label":"Gas film @ conv10 (Bartz-order h)","h":1183.6793305421697,"area":0.0002327046400853257}
+conductor "conv10FinRoot": "conv10Liner" -> "conv10Fin" conduction data: {"label":"Fin-root conduction @ conv10","k":{"material":"ofhc-copper"},"area":0.00007440173013139044,"length":0.0022500000000000003}
+conductor "conv10FinTip": "conv10Fin" -> "conv10Shell" conduction data: {"label":"Fin-tip conduction @ conv10","k":{"material":"ofhc-copper"},"area":0.00008358240634297588,"length":0.0022500000000000003}
+conductor "conv10BaseFilm": "conv10Liner" -> "conv10Coolant" convection data: {"label":"Coolant film, channel base @ conv10","h":15000,"area":0.00017360403697324434}
+conductor "conv10FinFilm": "conv10Fin" -> "conv10Coolant" convection data: {"label":"Coolant film, fin sides @ conv10","h":15000,"area":0.00035712830463067416}
+conductor "conv10ShellFilm": "conv10Shell" -> "conv10Coolant" convection data: {"label":"Coolant film, channel top @ conv10","h":15000,"area":0.00019502561480027708}
+conductor "conv11GasFilm": "conv11" -> "conv11Liner" convection data: {"label":"Gas film @ conv11 (Bartz-order h)","h":1260.3025113033325,"area":0.0001872909547822777}
+conductor "conv11FinRoot": "conv11Liner" -> "conv11Fin" conduction data: {"label":"Fin-root conduction @ conv11","k":{"material":"ofhc-copper"},"area":0.00006001280380895962,"length":0.0022500000000000003}
+conductor "conv11FinTip": "conv11Fin" -> "conv11Shell" conduction data: {"label":"Fin-tip conduction @ conv11","k":{"material":"ofhc-copper"},"area":0.00006766383855751224,"length":0.0022500000000000003}
+conductor "conv11BaseFilm": "conv11Liner" -> "conv11Coolant" convection data: {"label":"Coolant film, channel base @ conv11","h":15000,"area":0.00014002987555423912}
+conductor "conv11FinFilm": "conv11Fin" -> "conv11Coolant" convection data: {"label":"Coolant film, fin sides @ conv11","h":15000,"area":0.00028806145828300626}
+conductor "conv11ShellFilm": "conv11Shell" -> "conv11Coolant" convection data: {"label":"Coolant film, channel top @ conv11","h":15000,"area":0.0001578822899675286}
+conductor "conv12GasFilm": "conv12" -> "conv12Liner" convection data: {"label":"Gas film @ conv12 (Bartz-order h)","h":1344.9284153355638,"area":0.00014453289701921545}
+conductor "conv12FinRoot": "conv12Liner" -> "conv12Fin" conduction data: {"label":"Fin-root conduction @ conv12","k":{"material":"ofhc-copper"},"area":0.00004642056574852449,"length":0.0022500000000000003}
+conductor "conv12FinTip": "conv12Fin" -> "conv12Shell" conduction data: {"label":"Fin-tip conduction @ conv12","k":{"material":"ofhc-copper"},"area":0.000052541959034044206,"length":0.0022500000000000003}
+conductor "conv12BaseFilm": "conv12Liner" -> "conv12Coolant" convection data: {"label":"Coolant film, channel base @ conv12","h":15000,"area":0.00010831465341322382}
+conductor "conv12FinFilm": "conv12Fin" -> "conv12Coolant" convection data: {"label":"Coolant film, fin sides @ conv12","h":15000,"area":0.00022281871559291758}
+conductor "conv12ShellFilm": "conv12Shell" -> "conv12Coolant" convection data: {"label":"Coolant film, channel top @ conv12","h":15000,"area":0.0001225979044127698}
+conductor "conv13GasFilm": "conv13" -> "conv13Liner" convection data: {"label":"Gas film @ conv13 (Bartz-order h)","h":1400.026482290813,"area":0.00010602482506783766}
+conductor "conv13FinRoot": "conv13Liner" -> "conv13Fin" conduction data: {"label":"Fin-root conduction @ conv13","k":{"material":"ofhc-copper"},"area":0.0000341033234315947,"length":0.0022500000000000003}
+conductor "conv13FinTip": "conv13Fin" -> "conv13Shell" conduction data: {"label":"Fin-tip conduction @ conv13","k":{"material":"ofhc-copper"},"area":0.000038695075254081505,"length":0.0022500000000000003}
+conductor "conv13BaseFilm": "conv13Liner" -> "conv13Coolant" convection data: {"label":"Coolant film, channel base @ conv13","h":15000,"area":0.00007957442134038764}
+conductor "conv13FinFilm": "conv13Fin" -> "conv13Coolant" convection data: {"label":"Coolant film, fin sides @ conv13","h":15000,"area":0.0001636959524716546}
+conductor "conv13ShellFilm": "conv13Shell" -> "conv13Coolant" convection data: {"label":"Coolant film, channel top @ conv13","h":15000,"area":0.00009028850892619019}
+conductor "conv14GasFilm": "conv14" -> "conv14Liner" convection data: {"label":"Gas film @ conv14 (Bartz-order h)","h":1458.717423157308,"area":0.00006911012964045425}
+conductor "conv14FinRoot": "conv14Liner" -> "conv14Fin" conduction data: {"label":"Fin-root conduction @ conv14","k":{"material":"ofhc-copper"},"area":0.000022264094071863264,"length":0.0022500000000000003}
+conductor "conv14FinTip": "conv14Fin" -> "conv14Shell" conduction data: {"label":"Fin-tip conduction @ conv14","k":{"material":"ofhc-copper"},"area":0.000025326204431317236,"length":0.0022500000000000003}
+conductor "conv14BaseFilm": "conv14Liner" -> "conv14Coolant" convection data: {"label":"Coolant film, channel base @ conv14","h":15000,"area":0.000051949552834347616}
+conductor "conv14FinFilm": "conv14Fin" -> "conv14Coolant" convection data: {"label":"Coolant film, fin sides @ conv14","h":15000,"area":0.00010686765154494368}
+conductor "conv14ShellFilm": "conv14Shell" -> "conv14Coolant" convection data: {"label":"Coolant film, channel top @ conv14","h":15000,"area":0.00005909447700640689}
+conductor "conv15GasFilm": "conv15" -> "conv15Liner" convection data: {"label":"Gas film @ conv15 (Bartz-order h)","h":1479.134701006068,"area":0.00003425759526584119}
+conductor "conv15FinRoot": "conv15Liner" -> "conv15Fin" conduction data: {"label":"Fin-root conduction @ conv15","k":{"material":"ofhc-copper"},"area":0.000011042099311268812,"length":0.0022500000000000003}
+conductor "conv15FinTip": "conv15Fin" -> "conv15Shell" conduction data: {"label":"Fin-tip conduction @ conv15","k":{"material":"ofhc-copper"},"area":0.000012571740774301721,"length":0.0022500000000000003}
+conductor "conv15BaseFilm": "conv15Liner" -> "conv15Coolant" convection data: {"label":"Coolant film, channel base @ conv15","h":15000,"area":0.000025764898392960562}
+conductor "conv15FinFilm": "conv15Fin" -> "conv15Coolant" convection data: {"label":"Coolant film, fin sides @ conv15","h":15000,"area":0.000053002076694090306}
+conductor "conv15ShellFilm": "conv15Shell" -> "conv15Coolant" convection data: {"label":"Coolant film, channel top @ conv15","h":15000,"area":0.000029334061806704015}
+conductor "throatGasFilm": "throat" -> "throatLiner" convection data: {"label":"Gas film @ throat (Bartz-order h)","h":1500,"area":0.00003323805027498012}
+conductor "throatFinRoot": "throatLiner" -> "throatFin" conduction data: {"label":"Fin-root conduction @ throat","k":{"material":"ofhc-copper"},"area":0.00001071927121368109,"length":0.0022500000000000003}
+conductor "throatFinTip": "throatFin" -> "throatShell" conduction data: {"label":"Fin-tip conduction @ throat","k":{"material":"ofhc-copper"},"area":0.000012214983476055194,"length":0.0022500000000000003}
+conductor "throatBaseFilm": "throatLiner" -> "throatCoolant" convection data: {"label":"Coolant film, channel base @ throat","h":15000,"area":0.00002501163283192254}
+conductor "throatFinFilm": "throatFin" -> "throatCoolant" convection data: {"label":"Coolant film, fin sides @ throat","h":15000,"area":0.000051452501825669237}
+conductor "throatShellFilm": "throatShell" -> "throatCoolant" convection data: {"label":"Coolant film, channel top @ throat","h":15000,"area":0.000028501628110795452}
+conductor "div1GasFilm": "div1" -> "div1Liner" convection data: {"label":"Gas film @ div1 (Bartz-order h)","h":1490.6696305561447,"area":0.00003265991900106182}
+conductor "div1FinRoot": "div1Liner" -> "div1Fin" conduction data: {"label":"Fin-root conduction @ div1","k":{"material":"ofhc-copper"},"area":0.000010530280947870317,"length":0.0022500000000000003}
+conductor "div1FinTip": "div1Fin" -> "div1Shell" conduction data: {"label":"Fin-tip conduction @ div1","k":{"material":"ofhc-copper"},"area":0.000011994891442973852,"length":0.0022500000000000003}
+conductor "div1BaseFilm": "div1Liner" -> "div1Coolant" convection data: {"label":"Coolant film, channel base @ div1","h":15000,"area":0.000024570655545030738}
+conductor "div1FinFilm": "div1Fin" -> "div1Coolant" convection data: {"label":"Coolant film, fin sides @ div1","h":15000,"area":0.00005054534854977752}
+conductor "div1ShellFilm": "div1Shell" -> "div1Coolant" convection data: {"label":"Coolant film, channel top @ div1","h":15000,"area":0.000027988080033605652}
+conductor "div2GasFilm": "div2" -> "div2Liner" convection data: {"label":"Gas film @ div2 (Bartz-order h)","h":1481.4292302179806,"area":0.00006560914444216117}
+conductor "div2FinRoot": "div2Liner" -> "div2Fin" conduction data: {"label":"Fin-root conduction @ div2","k":{"material":"ofhc-copper"},"area":0.000021148767544446042,"length":0.0022500000000000003}
+conductor "div2FinTip": "div2Fin" -> "div2Shell" conduction data: {"label":"Fin-tip conduction @ div2","k":{"material":"ofhc-copper"},"area":0.000024080815968041425,"length":0.0022500000000000003}
+conductor "div2BaseFilm": "div2Liner" -> "div2Coolant" convection data: {"label":"Coolant film, channel base @ div2","h":15000,"area":0.0000493471242703741}
+conductor "div2FinFilm": "div2Fin" -> "div2Coolant" convection data: {"label":"Coolant film, fin sides @ div2","h":15000,"area":0.00010151408421334102}
+conductor "div2ShellFilm": "div2Shell" -> "div2Coolant" convection data: {"label":"Coolant film, channel top @ div2","h":15000,"area":0.00005618857059209666}
+conductor "div3GasFilm": "div3" -> "div3Liner" convection data: {"label":"Gas film @ div3 (Bartz-order h)","h":1454.236206471017,"area":0.00009939990909277396}
+conductor "div3FinRoot": "div3Liner" -> "div3Fin" conduction data: {"label":"Fin-root conduction @ div3","k":{"material":"ofhc-copper"},"area":0.00003201830218718165,"length":0.0022500000000000003}
+conductor "div3FinTip": "div3Fin" -> "div3Shell" conduction data: {"label":"Fin-tip conduction @ div3","k":{"material":"ofhc-copper"},"area":0.000036414961105880565,"length":0.0022500000000000003}
+conductor "div3BaseFilm": "div3Liner" -> "div3Coolant" convection data: {"label":"Coolant film, channel base @ div3","h":15000,"area":0.00007470937177009051}
+conductor "div3FinFilm": "div3Fin" -> "div3Coolant" convection data: {"label":"Coolant film, fin sides @ div3","h":15000,"area":0.00015368785049847192}
+conductor "div3ShellFilm": "div3Shell" -> "div3Coolant" convection data: {"label":"Coolant film, channel top @ div3","h":15000,"area":0.00008496824258038798}
+conductor "div4GasFilm": "div4" -> "div4Liner" convection data: {"label":"Gas film @ div4 (Bartz-order h)","h":1427.8180517465194,"area":0.00013386846277654111}
+conductor "div4FinRoot": "div4Liner" -> "div4Fin" conduction data: {"label":"Fin-root conduction @ div4","k":{"material":"ofhc-copper"},"area":0.00004309117353986356,"length":0.0022500000000000003}
+conductor "div4FinTip": "div4Fin" -> "div4Shell" conduction data: {"label":"Fin-tip conduction @ div4","k":{"material":"ofhc-copper"},"area":0.00004895244295366602,"length":0.0022500000000000003}
+conductor "div4BaseFilm": "div4Liner" -> "div4Coolant" convection data: {"label":"Coolant film, channel base @ div4","h":15000,"area":0.00010054607159301499}
+conductor "div4FinFilm": "div4Fin" -> "div4Coolant" convection data: {"label":"Coolant film, fin sides @ div4","h":15000,"area":0.00020683763299134513}
+conductor "div4ShellFilm": "div4Shell" -> "div4Coolant" convection data: {"label":"Coolant film, channel top @ div4","h":15000,"area":0.00011422236689188737}
+conductor "div5GasFilm": "div5" -> "div5Liner" convection data: {"label":"Gas film @ div5 (Bartz-order h)","h":1385.4064775612894,"area":0.00017021167092723255}
+conductor "div5FinRoot": "div5Liner" -> "div5Fin" conduction data: {"label":"Fin-root conduction @ div5","k":{"material":"ofhc-copper"},"area":0.000054727854949316915,"length":0.0022500000000000003}
+conductor "div5FinTip": "div5Fin" -> "div5Shell" conduction data: {"label":"Fin-tip conduction @ div5","k":{"material":"ofhc-copper"},"area":0.00006205656229161121,"length":0.0022500000000000003}
+conductor "div5BaseFilm": "div5Liner" -> "div5Coolant" convection data: {"label":"Coolant film, channel base @ div5","h":15000,"area":0.0001276983282150728}
+conductor "div5FinFilm": "div5Fin" -> "div5Coolant" convection data: {"label":"Coolant film, fin sides @ div5","h":15000,"area":0.0002626937037567212}
+conductor "div5ShellFilm": "div5Shell" -> "div5Coolant" convection data: {"label":"Coolant film, channel top @ div5","h":15000,"area":0.00014479864534709284}
+conductor "div6GasFilm": "div6" -> "div6Liner" convection data: {"label":"Gas film @ div6 (Bartz-order h)","h":1344.9284153355638,"area":0.0002076200044941156}
+conductor "div6FinRoot": "div6Liner" -> "div6Fin" conduction data: {"label":"Fin-root conduction @ div6","k":{"material":"ofhc-copper"},"area":0.0000666826602669336,"length":0.0022500000000000003}
+conductor "div6FinTip": "div6Fin" -> "div6Shell" conduction data: {"label":"Fin-tip conduction @ div6","k":{"material":"ofhc-copper"},"area":0.00007547597810433143,"length":0.0022500000000000003}
+conductor "div6BaseFilm": "div6Liner" -> "div6Coolant" convection data: {"label":"Coolant film, channel base @ div6","h":15000,"area":0.0001555928739561784}
+conductor "div6FinFilm": "div6Fin" -> "div6Coolant" convection data: {"label":"Coolant film, fin sides @ div6","h":15000,"area":0.0003200767692812813}
+conductor "div6ShellFilm": "div6Shell" -> "div6Coolant" convection data: {"label":"Coolant film, channel top @ div6","h":15000,"area":0.00017611061557677333}
+conductor "div7GasFilm": "div7" -> "div7Liner" convection data: {"label":"Gas film @ div7 (Bartz-order h)","h":1291.2737696222614,"area":0.0002477415066978701}
+conductor "div7FinRoot": "div7Liner" -> "div7Fin" conduction data: {"label":"Fin-root conduction @ div7","k":{"material":"ofhc-copper"},"area":0.00007945141617561171,"length":0.0022500000000000003}
+conductor "div7FinTip": "div7Fin" -> "div7Shell" conduction data: {"label":"Fin-tip conduction @ div7","k":{"material":"ofhc-copper"},"area":0.00008970934450811307,"length":0.0022500000000000003}
+conductor "div7BaseFilm": "div7Liner" -> "div7Coolant" convection data: {"label":"Coolant film, channel base @ div7","h":15000,"area":0.000185386637743094}
+conductor "div7FinFilm": "div7Fin" -> "div7Coolant" convection data: {"label":"Coolant film, fin sides @ div7","h":15000,"area":0.00038136679764293625}
+conductor "div7ShellFilm": "div7Shell" -> "div7Coolant" convection data: {"label":"Coolant film, channel top @ div7","h":15000,"area":0.00020932180385226386}
+conductor "div8GasFilm": "div8" -> "div8Liner" convection data: {"label":"Gas film @ div8 (Bartz-order h)","h":1240.8764940109597,"area":0.0002895149268056039}
+conductor "div8FinRoot": "div8Liner" -> "div8Fin" conduction data: {"label":"Fin-root conduction @ div8","k":{"material":"ofhc-copper"},"area":0.00009271716117217779,"length":0.0022500000000000003}
+conductor "div8FinTip": "div8Fin" -> "div8Shell" conduction data: {"label":"Fin-tip conduction @ div8","k":{"material":"ofhc-copper"},"area":0.000104442527433171,"length":0.0022500000000000003}
+conductor "div8BaseFilm": "div8Liner" -> "div8Coolant" convection data: {"label":"Coolant film, channel base @ div8","h":15000,"area":0.0002163400427350815}
+conductor "div8FinFilm": "div8Fin" -> "div8Coolant" convection data: {"label":"Coolant film, fin sides @ div8","h":15000,"area":0.0004450423736264535}
+conductor "div8ShellFilm": "div8Shell" -> "div8Coolant" convection data: {"label":"Coolant film, channel top @ div8","h":15000,"area":0.000243699230677399}
+conductor "div9GasFilm": "div9" -> "div9Liner" convection data: {"label":"Gas film @ div9 (Bartz-order h)","h":1180.4453372598534,"area":0.0003349095954200016}
+conductor "div9FinRoot": "div9Liner" -> "div9Fin" conduction data: {"label":"Fin-root conduction @ div9","k":{"material":"ofhc-copper"},"area":0.00010706928072074297,"length":0.0022500000000000003}
+conductor "div9FinTip": "div9Fin" -> "div9Shell" conduction data: {"label":"Fin-tip conduction @ div9","k":{"material":"ofhc-copper"},"area":0.00012026208491022795,"length":0.0022500000000000003}
+conductor "div9BaseFilm": "div9Liner" -> "div9Coolant" convection data: {"label":"Coolant film, channel base @ div9","h":15000,"area":0.0002498283216817336}
+conductor "div9FinFilm": "div9Fin" -> "div9Coolant" convection data: {"label":"Coolant film, fin sides @ div9","h":15000,"area":0.0005139325474595663}
+conductor "div9ShellFilm": "div9Shell" -> "div9Coolant" convection data: {"label":"Coolant film, channel top @ div9","h":15000,"area":0.00028061153145719856}
+conductor "div10GasFilm": "div10" -> "div10Liner" convection data: {"label":"Gas film @ div10 (Bartz-order h)","h":1124.4714068125738,"area":0.0003821948920862482}
+conductor "div10FinRoot": "div10Liner" -> "div10Fin" conduction data: {"label":"Fin-root conduction @ div10","k":{"material":"ofhc-copper"},"area":0.00012198576125147462,"length":0.0022500000000000003}
+conductor "div10FinTip": "div10Fin" -> "div10Shell" conduction data: {"label":"Fin-tip conduction @ div10","k":{"material":"ofhc-copper"},"area":0.0001366403485026749,"length":0.0022500000000000003}
+conductor "div10BaseFilm": "div10Liner" -> "div10Coolant" convection data: {"label":"Coolant film, channel base @ div10","h":15000,"area":0.0002846334429201074}
+conductor "div10FinFilm": "div10Fin" -> "div10Coolant" convection data: {"label":"Coolant film, fin sides @ div10","h":15000,"area":0.0005855316540070782}
+conductor "div10ShellFilm": "div10Shell" -> "div10Coolant" convection data: {"label":"Coolant film, channel top @ div10","h":15000,"area":0.0003188274798395748}
+conductor "div11GasFilm": "div11" -> "div11Liner" convection data: {"label":"Gas film @ div11 (Bartz-order h)","h":1061.4812492377341,"area":0.00043407387611021567}
+conductor "div11FinRoot": "div11Liner" -> "div11Fin" conduction data: {"label":"Fin-root conduction @ div11","k":{"material":"ofhc-copper"},"area":0.00013828176170621663,"length":0.0022500000000000003}
+conductor "div11FinTip": "div11Fin" -> "div11Shell" conduction data: {"label":"Fin-tip conduction @ div11","k":{"material":"ofhc-copper"},"area":0.00015440095945252043,"length":0.0022500000000000003}
+conductor "div11BaseFilm": "div11Liner" -> "div11Coolant" convection data: {"label":"Coolant film, channel base @ div11","h":15000,"area":0.00032265744398117215}
+conductor "div11FinFilm": "div11Fin" -> "div11Coolant" convection data: {"label":"Coolant film, fin sides @ div11","h":15000,"area":0.0006637524561898399}
+conductor "div11ShellFilm": "div11Shell" -> "div11Coolant" convection data: {"label":"Coolant film, channel top @ div11","h":15000,"area":0.00036026890538921435}
+conductor "div12GasFilm": "div12" -> "div12Liner" convection data: {"label":"Gas film @ div12 (Bartz-order h)","h":1003.8139704876221,"area":0.0004885176576332131}
+conductor "div12FinRoot": "div12Liner" -> "div12Fin" conduction data: {"label":"Fin-root conduction @ div12","k":{"material":"ofhc-copper"},"area":0.00015534861512736178,"length":0.0022500000000000003}
+conductor "div12FinTip": "div12Fin" -> "div12Shell" conduction data: {"label":"Fin-tip conduction @ div12","k":{"material":"ofhc-copper"},"area":0.00017293525080215743,"length":0.0022500000000000003}
+conductor "div12BaseFilm": "div12Liner" -> "div12Coolant" convection data: {"label":"Coolant film, channel base @ div12","h":15000,"area":0.00036248010196384415}
+conductor "div12FinFilm": "div12Fin" -> "div12Coolant" convection data: {"label":"Coolant film, fin sides @ div12","h":15000,"area":0.0007456733526113366}
+conductor "div12ShellFilm": "div12Shell" -> "div12Coolant" convection data: {"label":"Coolant film, channel top @ div12","h":15000,"area":0.000403515585205034}
+conductor "div13GasFilm": "div13" -> "div13Liner" convection data: {"label":"Gas film @ div13 (Bartz-order h)","h":941.7186451146258,"area":0.0005483931752569266}
+conductor "div13FinRoot": "div13Liner" -> "div13Fin" conduction data: {"label":"Fin-root conduction @ div13","k":{"material":"ofhc-copper"},"area":0.0001740449893787217,"length":0.0022500000000000003}
+conductor "div13FinTip": "div13Fin" -> "div13Shell" conduction data: {"label":"Fin-tip conduction @ div13","k":{"material":"ofhc-copper"},"area":0.00019309906298200914,"length":0.0022500000000000003}
+conductor "div13BaseFilm": "div13Liner" -> "div13Coolant" convection data: {"label":"Coolant film, channel base @ div13","h":15000,"area":0.0004061049752170173}
+conductor "div13FinFilm": "div13Fin" -> "div13Coolant" convection data: {"label":"Coolant film, fin sides @ div13","h":15000,"area":0.0008354159490178642}
+conductor "div13ShellFilm": "div13Shell" -> "div13Coolant" convection data: {"label":"Coolant film, channel top @ div13","h":15000,"area":0.0004505644802913547}
+conductor "div14GasFilm": "div14" -> "div14Liner" convection data: {"label":"Gas film @ div14 (Bartz-order h)","h":885.4025137049028,"area":0.000611211559378538}
+conductor "div14FinRoot": "div14Liner" -> "div14Fin" conduction data: {"label":"Fin-root conduction @ div14","k":{"material":"ofhc-copper"},"area":0.000193624223579451,"length":0.0022500000000000003}
+conductor "div14FinTip": "div14Fin" -> "div14Shell" conduction data: {"label":"Fin-tip conduction @ div14","k":{"material":"ofhc-copper"},"area":0.00021414573511123022,"length":0.0022500000000000003}
+conductor "div14BaseFilm": "div14Liner" -> "div14Coolant" convection data: {"label":"Coolant film, channel base @ div14","h":15000,"area":0.000451789855018719}
+conductor "div14FinFilm": "div14Fin" -> "div14Coolant" convection data: {"label":"Coolant film, fin sides @ div14","h":15000,"area":0.000929396273181365}
+conductor "div14ShellFilm": "div14Shell" -> "div14Coolant" convection data: {"label":"Coolant film, channel top @ div14","h":15000,"area":0.0004996733819262038}
+conductor "div15GasFilm": "div15" -> "div15Liner" convection data: {"label":"Gas film @ div15 (Bartz-order h)","h":826.6793446742821,"area":0.0006801936670763247}
+conductor "div15FinRoot": "div15Liner" -> "div15Fin" conduction data: {"label":"Fin-root conduction @ div15","k":{"material":"ofhc-copper"},"area":0.0002150497474196447,"length":0.0022500000000000003}
+conductor "div15FinTip": "div15Fin" -> "div15Shell" conduction data: {"label":"Fin-tip conduction @ div15","k":{"material":"ofhc-copper"},"area":0.00023703304201313927,"length":0.0022500000000000003}
+conductor "div15BaseFilm": "div15Liner" -> "div15Coolant" convection data: {"label":"Coolant film, channel base @ div15","h":15000,"area":0.000501782743979171}
+conductor "div15FinFilm": "div15Fin" -> "div15Coolant" convection data: {"label":"Coolant film, fin sides @ div15","h":15000,"area":0.0010322387876142947}
+conductor "div15ShellFilm": "div15Shell" -> "div15Coolant" convection data: {"label":"Coolant film, channel top @ div15","h":15000,"area":0.0005530770980306584}
+conductor "div16GasFilm": "div16" -> "div16Liner" convection data: {"label":"Gas film @ div16 (Bartz-order h)","h":773.8012754484403,"area":0.0007526490947933384}
+conductor "div16FinRoot": "div16Liner" -> "div16Fin" conduction data: {"label":"Fin-root conduction @ div16","k":{"material":"ofhc-copper"},"area":0.00023751868098230064,"length":0.0022500000000000003}
+conductor "div16FinTip": "div16Fin" -> "div16Shell" conduction data: {"label":"Fin-tip conduction @ div16","k":{"material":"ofhc-copper"},"area":0.00026096658607089885,"length":0.0022500000000000003}
+conductor "div16BaseFilm": "div16Liner" -> "div16Coolant" convection data: {"label":"Coolant film, channel base @ div16","h":15000,"area":0.0005542102556253682}
+conductor "div16FinFilm": "div16Fin" -> "div16Coolant" convection data: {"label":"Coolant film, fin sides @ div16","h":15000,"area":0.0011400896687150431}
+conductor "div16ShellFilm": "div16Shell" -> "div16Coolant" convection data: {"label":"Coolant film, channel top @ div16","h":15000,"area":0.0006089220341654306}
+conductor "div17GasFilm": "div17" -> "div17Liner" convection data: {"label":"Gas film @ div17 (Bartz-order h)","h":719.9782537054083,"area":0.0008324340678724846}
+conductor "div17FinRoot": "div17Liner" -> "div17Fin" conduction data: {"label":"Fin-root conduction @ div17","k":{"material":"ofhc-copper"},"area":0.00026218789187029034,"length":0.0022500000000000003}
+conductor "div17FinTip": "div17Fin" -> "div17Shell" conduction data: {"label":"Fin-tip conduction @ div17","k":{"material":"ofhc-copper"},"area":0.00028710323488738036,"length":0.0022500000000000003}
+conductor "div17BaseFilm": "div17Liner" -> "div17Coolant" convection data: {"label":"Coolant film, channel base @ div17","h":15000,"area":0.0006117717476973441}
+conductor "div17FinFilm": "div17Fin" -> "div17Coolant" convection data: {"label":"Coolant film, fin sides @ div17","h":15000,"area":0.0012585018809773934}
+conductor "div17ShellFilm": "div17Shell" -> "div17Coolant" convection data: {"label":"Coolant film, channel top @ div17","h":15000,"area":0.0006699075480705541}
+conductor "div18GasFilm": "div18" -> "div18Liner" convection data: {"label":"Gas film @ div18 (Bartz-order h)","h":671.7616582307501,"area":0.0009159706080622719}
+conductor "div18FinRoot": "div18Liner" -> "div18Fin" conduction data: {"label":"Fin-root conduction @ div18","k":{"material":"ofhc-copper"},"area":0.00028798115917477826,"length":0.0022500000000000003}
+conductor "div18FinTip": "div18Fin" -> "div18Shell" conduction data: {"label":"Fin-tip conduction @ div18","k":{"material":"ofhc-copper"},"area":0.0003143611126869717,"length":0.0022500000000000003}
+conductor "div18BaseFilm": "div18Liner" -> "div18Coolant" convection data: {"label":"Coolant film, channel base @ div18","h":15000,"area":0.0006719560380744826}
+conductor "div18FinFilm": "div18Fin" -> "div18Coolant" convection data: {"label":"Coolant film, fin sides @ div18","h":15000,"area":0.001382309564038936}
+conductor "div18ShellFilm": "div18Shell" -> "div18Coolant" convection data: {"label":"Coolant film, channel top @ div18","h":15000,"area":0.0007335092629362673}
+conductor "div19GasFilm": "div19" -> "div19Liner" convection data: {"label":"Gas film @ div19 (Bartz-order h)","h":623.5718288277716,"area":0.0010076468168971787}
+conductor "div19FinRoot": "div19Liner" -> "div19Fin" conduction data: {"label":"Fin-root conduction @ div19","k":{"material":"ofhc-copper"},"area":0.00031621632707280213,"length":0.0022500000000000003}
+conductor "div19FinTip": "div19Fin" -> "div19Shell" conduction data: {"label":"Fin-tip conduction @ div19","k":{"material":"ofhc-copper"},"area":0.0003440608910800991,"length":0.0022500000000000003}
+conductor "div19BaseFilm": "div19Liner" -> "div19Coolant" convection data: {"label":"Coolant film, channel base @ div19","h":15000,"area":0.0007378380965032049}
+conductor "div19FinFilm": "div19Fin" -> "div19Coolant" convection data: {"label":"Coolant film, fin sides @ div19","h":15000,"area":0.00151783836994945}
+conductor "div19ShellFilm": "div19Shell" -> "div19Coolant" convection data: {"label":"Coolant film, channel top @ div19","h":15000,"area":0.0008028087458535647}
+conductor "div20GasFilm": "div20" -> "div20Liner" convection data: {"label":"Gas film @ div20 (Bartz-order h)","h":580.5529030838101,"area":0.0011037238915575067}
+conductor "div20FinRoot": "div20Liner" -> "div20Fin" conduction data: {"label":"Fin-root conduction @ div20","k":{"material":"ofhc-copper"},"area":0.0003457731684351465,"length":0.0022500000000000003}
+conductor "div20FinTip": "div20Fin" -> "div20Shell" conduction data: {"label":"Fin-tip conduction @ div20","k":{"material":"ofhc-copper"},"area":0.0003750851703709354,"length":0.0022500000000000003}
+conductor "div20BaseFilm": "div20Liner" -> "div20Coolant" convection data: {"label":"Coolant film, channel base @ div20","h":15000,"area":0.0008068040596820085}
+conductor "div20FinFilm": "div20Fin" -> "div20Coolant" convection data: {"label":"Coolant film, fin sides @ div20","h":15000,"area":0.0016597112084887032}
+conductor "div20ShellFilm": "div20Shell" -> "div20Coolant" convection data: {"label":"Coolant film, channel top @ div20","h":15000,"area":0.0008751987308655159}
+conductor "div21GasFilm": "div21" -> "div21Liner" convection data: {"label":"Gas film @ div21 (Bartz-order h)","h":538.1521931250121,"area":0.0012087429041642912}
+conductor "div21FinRoot": "div21Liner" -> "div21Fin" conduction data: {"label":"Fin-root conduction @ div21","k":{"material":"ofhc-copper"},"area":0.00037801117746473365,"length":0.0022500000000000003}
+conductor "div21FinTip": "div21Fin" -> "div21Shell" conduction data: {"label":"Fin-tip conduction @ div21","k":{"material":"ofhc-copper"},"area":0.00040878778989562604,"length":0.0022500000000000003}
+conductor "div21BaseFilm": "div21Liner" -> "div21Coolant" convection data: {"label":"Coolant film, channel base @ div21","h":15000,"area":0.000882026080751045}
+conductor "div21FinFilm": "div21Fin" -> "div21Coolant" convection data: {"label":"Coolant film, fin sides @ div21","h":15000,"area":0.0018144536518307215}
+conductor "div21ShellFilm": "div21Shell" -> "div21Coolant" convection data: {"label":"Coolant film, channel top @ div21","h":15000,"area":0.0009538381764231276}
+conductor "div22GasFilm": "div22" -> "div22Liner" convection data: {"label":"Gas film @ div22 (Bartz-order h)","h":500.38155192177095,"area":0.0013185066027376561}
+conductor "div22FinRoot": "div22Liner" -> "div22Fin" conduction data: {"label":"Fin-root conduction @ div22","k":{"material":"ofhc-copper"},"area":0.0004116725922842949,"length":0.0022500000000000003}
+conductor "div22FinTip": "div22Fin" -> "div22Shell" conduction data: {"label":"Fin-tip conduction @ div22","k":{"material":"ofhc-copper"},"area":0.0004439138152102908,"length":0.0022500000000000003}
+conductor "div22BaseFilm": "div22Liner" -> "div22Coolant" convection data: {"label":"Coolant film, channel base @ div22","h":15000,"area":0.0009605693819966881}
+conductor "div22FinFilm": "div22Fin" -> "div22Coolant" convection data: {"label":"Coolant film, fin sides @ div22","h":15000,"area":0.0019760284429646154}
+conductor "div22ShellFilm": "div22Shell" -> "div22Coolant" convection data: {"label":"Coolant film, channel top @ div22","h":15000,"area":0.0010357989021573452}
+conductor "div23GasFilm": "div23" -> "div23Liner" convection data: {"label":"Gas film @ div23 (Bartz-order h)","h":463.54515729563536,"area":0.0014383410678474682}
+conductor "div23FinRoot": "div23Liner" -> "div23Fin" conduction data: {"label":"Fin-root conduction @ div23","k":{"material":"ofhc-copper"},"area":0.0004483566507814844,"length":0.0022500000000000003}
+conductor "div23FinTip": "div23Fin" -> "div23Shell" conduction data: {"label":"Fin-tip conduction @ div23","k":{"material":"ofhc-copper"},"area":0.0004820653116359721,"length":0.0022500000000000003}
+conductor "div23BaseFilm": "div23Liner" -> "div23Coolant" convection data: {"label":"Coolant film, channel base @ div23","h":15000,"area":0.0010461655184901301}
+conductor "div23FinFilm": "div23Fin" -> "div23Coolant" convection data: {"label":"Coolant film, fin sides @ div23","h":15000,"area":0.002152111923751125}
+conductor "div23ShellFilm": "div23Shell" -> "div23Coolant" convection data: {"label":"Coolant film, channel top @ div23","h":15000,"area":0.001124819060483935}
+note "noteOverview" @ (255, 510) data: {"text":"Combustion happens in a reacting junction. Both injectors discharge straight into it. The hot-gas state comes from a NASA CEA chemical-equilibrium lookup with a fixed enthalpy efficiency of 0.9409, equivalent to 97 % c* efficiency.","width":430}
+note "noteNozzle" @ (1095, 900) data: {"text":"The converging-diverging nozzle is choked. Momentum flux and kinetic energy are on, with 42 stations and an initial mass-flow warm start on every duct branch.\nThe gas properties change during the solve. γ, R, μ and cp follow the CEA lookup as O/F and chamber pressure converge, so the choking condition moves too.\nThe exhaust node holds the matched-expansion pressure. A boundary node imposes a static pressure, and at a supersonic outlet any other value propagates back into the last interior station.","width":430}
+note "noteRegen" @ (1485, 75) data: {"text":"Regenerative cooling. Every gas station has its own wall section: gas film (Bartz-order h, scaled by (Dt/D)^1.8), inner liner, fin conduction, fins and outer shell. Coolant films act on the channel base, the fin sides (fin efficiency 0.8) and the channel top. The three copper layers are separate solid nodes, so the radial gradient from liner to shell is resolved at every station.\nThe full fuel flow runs in counterflow from the nozzle exit to the injector, through one RP-1 node per station, so the coolant temperature profile is resolved station by station too. Click Run and watch the liner and RP-1 temperatures.","width":430}
+}

@@ -1,0 +1,72 @@
+{
+  "capillary-circuit-stop-plus-trigger-valve.fn": {
+    "hash": "69a6d3669a369def",
+    "sha256": "0e0bf119f200a6b0551a49d4cdf8e340121f83acdcf828932ee1c0e861ca0300",
+    "summary": "tol=1e-9; maxIter=200; stepping=fixed; dt=0.0005s; end=0.6s"
+  },
+  "cryogenic-line-cooldown.fn": {
+    "hash": "6100520a4edf26df",
+    "sha256": "dafeb88764812a7b634baa5269ed73eae6354e503cf4d11b2941c5fe599dfcd6",
+    "summary": "tol=0.000001; maxIter=200; relax=0.9; stepping=fixed; dt=1s; end=80s"
+  },
+  "entrapped-air-line.fn": {
+    "hash": "6cd723901d72e6f0",
+    "sha256": "bfea5c18c210661da8e016a443f81c3bcc15a1dbe1661a65f42d69aa00ca7a5b",
+    "summary": "tol=0.000001; maxIter=200; relax=0.9; stepping=fixed; dt=0.01s; end=4s"
+  },
+  "extension-cryo-tank-vent-control-transient.fn": {
+    "hash": "1bb9d5765cd06c51",
+    "sha256": "1bdc6c1dd4859ba72f09587dd5b1686e158053e536e9e039e027487bc5ee112f",
+    "summary": "tol=0.000001; maxIter=200; relax=0.9; stepping=fixed; dt=0.2s; end=120s"
+  },
+  "heated-pipe-with-radiating-wall-conjugate-ht.fn": {
+    "hash": "287fd41e51a67da4",
+    "sha256": "2ce1b39283204f36f514449fa0e6f640c36c6870627eaa835dfa82d62d547439",
+    "summary": "tol=1e-8; maxIter=500; relax=0.9"
+  },
+  "lh2-tank-no-vent-fill.fn": {
+    "hash": "2e69ca6da18fb446",
+    "sha256": "5cecab2a84764aa0e9cbbf4cd6ebb1bc932de96ecb84a29c4212ddfe8d2163e4",
+    "summary": "tol=0.000001; maxIter=200; relax=0.9; stepping=adaptive; dt=2.5s; end=900s"
+  },
+  "lox-rp-1-thruster-combustor.fn": {
+    "hash": "44e5b9c906d92ecc",
+    "sha256": "a79e328f91daef6de91473110ccb5bedd560fd8de510bb181994e0c6f3393e4a",
+    "summary": "tol=1e-8; maxIter=800; relax=0.6"
+  },
+  "lox-rp-1-thruster-transient-startup.fn": {
+    "hash": "1e17b305217a2ee0",
+    "sha256": "5fe279753ae7ad891ad4b7a1668c1a4d7fe87a41db950b90ac068bd9a015e3f7",
+    "summary": "tol=1e-7; maxIter=800; relax=0.6; stepping=fixed; dt=0.25s; end=2s"
+  },
+  "sanity-orifice-hand-calc.fn": {
+    "hash": "784f8171c05d782a",
+    "sha256": "656a51a3cd193349babdabac8b45627feb7bdcf1263de354732a74b1a0392204",
+    "summary": "tol=1e-9; maxIter=500; relax=0.9"
+  },
+  "spacecraft-radiator-panel-ammonia-loop-heat-pipe.fn": {
+    "hash": "45d89a532e95767a",
+    "sha256": "724b94a18e284bc056435257ac07d4156e2b81fa6e42740dedd5b23b8c2a86d6",
+    "summary": "tol=1e-8; maxIter=500; relax=0.9"
+  },
+  "tank-blowdown.fn": {
+    "hash": "066961b2873dc176",
+    "sha256": "f678c29340ead8835f976fd65f5efe862cc5be6331a4c4abc1fc6c91653a889e",
+    "summary": "tol=0.000001; maxIter=200; relax=0.9; stepping=fixed; dt=0.01s; end=5s"
+  },
+  "three-pipe-junction.fn": {
+    "hash": "d73f90621820a852",
+    "sha256": "795706db79970fd808dd55aea28ad4f02d5ffb53ad4ffb20559fcc1c581da3db",
+    "summary": "tol=1e-9; maxIter=500; relax=0.9"
+  },
+  "water-distribution-network.fn": {
+    "hash": "fc15c979b4bcc3d9",
+    "sha256": "3d416a670182ef0525a699590f84d7397186d88cd41610b40bd3dc76bc7c66e4",
+    "summary": "tol=1e-8; maxIter=500; relax=0.8"
+  },
+  "water-water-counterflow-heat-exchanger.fn": {
+    "hash": "b90c2f739edeff69",
+    "sha256": "acabf226181973e43c3ecfcf01ce1e0bfc3da79c8beb1a27e7c9da64ad93eeef",
+    "summary": "tol=1e-8; maxIter=500; relax=0.9"
+  }
+}

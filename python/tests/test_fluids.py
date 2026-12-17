@@ -56,6 +56,28 @@ def test_unsupported_property():
         of.Fluid.water().entropy(1e5, 300.0)
 
 
+def test_incomp_coolant_matches_the_library_and_rejects_frozen_states():
+    # openflume_heos::IncompFluid MPG[0.4] at 2 bar, 300 K (CoolProp 7.2 INCOMP::MPG-40%).
+    pg = of.Fluid.coolant("MPG", 0.4)
+    assert pg.spec == {"model": "incompCoolant", "params": {"fluidName": "MPG", "concentration": 0.4}}
+    assert abs(pg.density(2e5, 300.0) - 1028.300024) < 1e-5
+    assert abs(pg.cp(2e5, 300.0) - 3728.798505) < 1e-5
+    h = pg.enthalpy(2e5, 300.0)
+    assert abs(pg.state_ph(2e5, h)["T"] - 300.0) < 1e-9
+    assert repr(pg) == "Fluid.coolant('MPG', 0.4)"
+    with pytest.raises(of.OpenFLUMEError):
+        pg.density(2e5, 240.0)  # below the 252.6 K freezing point
+    with pytest.raises(of.OpenFLUMEError):
+        of.Fluid.coolant("MPG").density(2e5, 300.0)  # a solution needs a concentration
+
+
+def test_incomp_catalogue():
+    coolants = of.fluids(incomp=True)
+    assert len(coolants) == 120
+    mpg = next(e for e in coolants if e["name"] == "MPG")
+    assert mpg["basis"] == "mass" and mpg["xMax"] == 0.6
+
+
 def test_unknown_real_fluid():
     with pytest.raises(of.CoreError):
         of.Fluid.real("Unobtainium").density(1e5, 300.0)
@@ -77,3 +99,17 @@ def test_combustion_tables():
     assert 3400 < gas["state"]["T0"] < 3900
     assert 1700 < gas["state"]["cstar"] < 1900
     assert not gas["clampedPc"] and not gas["clampedOf"]
+
+
+def test_real_fluid_backend_selection():
+    # Default is the tabular backend; "heos" evaluates the EOS directly. Away from the
+    # critical point the tables reproduce HEOS to ~1e-7 (docs/dev/tabular-backend.md).
+    tab = of.Fluid.real("Nitrogen")
+    heos = of.Fluid.real("Nitrogen", backend="heos")
+    assert heos.params["backend"] == "heos"
+    assert repr(heos) == "Fluid.real('Nitrogen', backend='heos')"
+    for T in (90.0, 300.0):
+        a, b = tab.density(1e6, T), heos.density(1e6, T)
+        assert a == pytest.approx(b, rel=1e-6)
+    with pytest.raises(of.OpenFLUMEError, match="backend"):
+        of.Fluid.real("Nitrogen", backend="bogus").density(1e5, 300.0)

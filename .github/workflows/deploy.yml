@@ -1,7 +1,17 @@
 name: Deploy demo
 
-# Deploys only after CI has passed on main. A red main must never reach the
-# published demo; `workflow_dispatch` remains for a deliberate manual push.
+# Publishes the trunk release build of crates/app (the egui editor compiled to
+# wasm32) to GitHub Pages at https://openflume.github.io/OpenFLUME/, the same
+# address as the TypeScript demo. Deploys only after CI has passed on main:
+# a red main must never reach the published demo; `workflow_dispatch` remains
+# for a deliberate manual push. CI holds the lint, fast-test, web and package
+# jobs only; the hours-long scientific tier is its own workflow
+# (scientific.yml) and does not delay a deploy.
+#
+# `#example=<slug>` deep links need no server support: the app reads the URL
+# fragment itself. The base path comes from `--public-url`; the worker and
+# wasm are fetched relative to the page, so the site also works from any other
+# directory.
 on:
   workflow_run:
     workflows: [CI]
@@ -22,26 +32,31 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: actions/setup-node@v7
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: 22.13.0
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-        env:
-          VITE_BASE_PATH: /OpenFLUME/
-      # The docs moved to https://openflume.github.io/ (built by the
-      # OpenFLUME/openflume.github.io repository). Keep the old
-      # /OpenFLUME/docs/ addresses working with redirect stubs.
-      - run: npx tsx scripts/build-docs-redirects.ts
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+      - run: trunk build --release --public-url /OpenFLUME/
+        working-directory: crates/app
+      # The documentation lives at https://openflume.github.io/ (VitePress,
+      # built from this repository's site/ by the OpenFLUME/openflume.github.io
+      # repository). Keep the old /OpenFLUME/docs/ addresses working with
+      # redirect stubs.
+      - run: python3 tools/build-docs-redirects.py crates/app/dist/docs
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: crates/app/dist
 
   deploy:
     permissions:

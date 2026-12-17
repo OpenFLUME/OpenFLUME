@@ -20,6 +20,9 @@
   --vp-c-brand-3: #197cb4;
 }
 .home-screenshot {
+  display: block;
+  width: 100%;
+  height: auto;
   border: 1px solid var(--vp-c-divider);
   border-radius: 8px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);

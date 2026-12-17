@@ -1,0 +1,20 @@
+// Fluid Network config v2
+network "Glycol coolant loop" {
+settings: {"mode":"steady","tolerance":1e-9,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompCoolant","params":{"fluidName":"MPG","concentration":0.4}}
+node "tank" boundary @ (2, 2) data: {"pressure":150000,"temperature":300,"label":"Expansion tank","position":{"x":0,"y":0,"z":0}}
+node "suction" internal @ (2, 152) data: {"pressure":150000,"temperature":300,"label":"Pump suction","position":{"x":0,"y":0,"z":-0.5}}
+node "discharge" internal @ (212, 152) data: {"pressure":180000,"temperature":300,"label":"Pump discharge","position":{"x":0.3,"y":0,"z":-0.5}}
+node "plate" internal @ (422, 152) data: {"pressure":175000,"temperature":305,"label":"Cold plate","position":{"x":3.3,"y":0,"z":-0.5}}
+node "radIn" internal @ (632, 152) data: {"pressure":170000,"temperature":305,"label":"Radiator in","position":{"x":4.3,"y":0,"z":-0.5}}
+node "radOut" internal @ (632, 302) data: {"pressure":160000,"temperature":300,"label":"Radiator out","position":{"x":4.3,"y":2,"z":-0.5}}
+solid "heatsink" solid @ (422, 2) data: {"position":{"x":3.3,"y":0,"z":-0.49},"temperature":320,"mass":1,"cp":900,"heatInput":5000,"label":"Electronics, 5 kW"}
+branch "fill": "tank" -> "suction" pipe data: {"label":"Tank line","length":0.5,"diameter":0.019,"roughness":0.0000015}
+branch "pump": "suction" -> "discharge" pump data: {"label":"Pump","curve":[[0,40000],[0.0003,34000],[0.0006,22000],[0.0009,0]]}
+branch "supply": "discharge" -> "plate" pipe data: {"label":"Supply line","length":3,"diameter":0.019,"roughness":0.0000015}
+branch "jumper": "plate" -> "radIn" pipe data: {"label":"Plate to radiator","length":1,"diameter":0.019,"roughness":0.0000015}
+branch "radiator": "radIn" -> "radOut" heatedPipe data: {"label":"Radiator","length":2,"diameter":0.019,"roughness":0.0000015,"ua":400,"wallTemperature":290}
+branch "return": "radOut" -> "suction" pipe data: {"label":"Return line","length":3,"diameter":0.019,"roughness":0.0000015}
+conductor "plateConv": "heatsink" -> "plate" convection data: {"label":"Cold-plate channels","h":3000,"area":0.15}
+note "overview" @ (-15, 380) data: {"text":"A pump circulates 40 % propylene glycol–water by mass (CoolProp INCOMP::MPG[0.4], freezing point 252.6 K) through a cold plate and a radiator.\nInputs: expansion tank at 150 kPa and 300 K; pump curve from 40 kPa shut-off to 0.9 L/s free delivery; 9.5 m of 19 mm drawn tubing, roughness 1.5 µm; a 5 kW electronics load into the cold plate through h = 3000 W/(m²·K) over 0.15 m² of channel wall; radiator UA 400 W/K to a 290 K sink.\nClick Run. Expect about 0.54 kg/s and a coolant rise of about 2.5 K across the cold plate (Q = ṁ·cp·ΔT, cp ≈ 3.7 kJ/(kg·K)). The same 5 kW leaves through the radiator. The tank line carries no flow at steady state. It only sets the loop pressure.","width":320}
+}

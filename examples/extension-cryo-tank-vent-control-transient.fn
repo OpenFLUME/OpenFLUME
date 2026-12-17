@@ -1,0 +1,12 @@
+// Fluid Network config v2
+network "Extension: Cryo tank vent control (transient)" {
+settings: {"mode":"transient","dt":0.2,"endTime":120,"timeStepping":"fixed","tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"realFluid","params":{"fluidName":"Nitrogen"}}
+registers: {"P_low":285526.2135341582,"P_high":320000,"ventOpen":0,"peakP":275526.2135341582,"ventEvents":0,"acceptedSteps":0}
+logic: [{"id":"init","on":"init","when":"1","set":{"ventOpen":"0","peakP":"275526.2135341582","ventEvents":"0","acceptedSteps":"0"}},{"id":"open-vent","on":"stepStart","when":"node('tank').P > P_high && ventOpen == 0","set":{"ventOpen":"1","ventEvents":"ventEvents + 1"}},{"id":"close-vent","on":"stepStart","when":"node('tank').P < P_low && ventOpen == 1","set":{"ventOpen":"0"}},{"id":"track","on":"stepAccepted","when":"1","set":{"acceptedSteps":"acceptedSteps + 1","peakP":"max(peakP, node('tank').P)"}},{"id":"stop","on":"stepAccepted","when":"acceptedSteps >= 90","stop":true,"reason":"Demo run complete"}]
+controllers: [{"id":"ventActuator","type":"register","register":"ventOpen","output":{"kind":"valvePosition","id":"vent"},"limits":{"min":0,"max":1}}]
+node "tank" internal @ (2, 4) data: {"pressure":275526.2135341582,"temperature":77,"volume":0.05,"heatInput":400,"label":"LN₂ ullage","position":{"x":0,"y":0,"z":0}}
+node "ambient" boundary @ (302, 2) data: {"pressure":101325,"temperature":300,"label":"Vent atmosphere","position":{"x":1,"y":0,"z":0}}
+branch "vent": "tank" -> "ambient" valve data: {"label":"Vent valve","area":5e-7,"cd":0.6,"position":0}
+note "overview" @ (-15, 75) data: {"text":"A cold nitrogen tank takes in 400 W of heat.\nWhen the pressure gets too high, the vent opens. When it falls low enough, the vent closes. The band is 5 psi wide, centered near 3.2 bar.\nLogic rules set ventOpen, and a controller drives the valve fully open (1) or closed (0).\nRegisters count the vent events and track the peak pressure.\nClick Run and plot the tank pressure to see the vent cycle.","width":270}
+}

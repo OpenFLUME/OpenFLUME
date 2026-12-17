@@ -74,9 +74,9 @@ opt-in settings close the quasi-1-D equations (user manual §4.1.2, §4.1.4, and
   is conserved.
 
 Both are checkboxes in the **Setup** tab, **Physics** section, under
-_Compressible formulation_ (manual §6.6). Together they let a chain of `pipe`
+_Momentum and energy_ (manual §6.6). Together they let a chain of `pipe`
 branches with a constant friction factor reproduce Fanno flow. A third
-control, **Momentum-flux scheme**, sets how the acceleration term is
+control, **Flux scheme** (under _Transonic handling_), sets how the acceleration term is
 evaluated. The default, **Limited upwind**, converges from cold starts but is
 first order at the choking cell; in the validation report its choked mass
 flow is 2–3.5 % from the analytic value on 21-node clustered grids.
@@ -103,7 +103,7 @@ constant-area duct (validation report case 1):
 
 1. From the Fanno relations or a table at `M = 0.5`, find `f L*/D`, `p/p*`,
    and `T/T*`.
-2. Compute `L*` in metres and inches, the sonic pressure `P*`, the sonic
+2. Compute `L*` in meters and inches, the sonic pressure `P*`, the sonic
    temperature `T*`, and the stagnation temperature `T₀`.
 3. Compute the inlet density, velocity, and Reynolds number, and the mass flow
    `ṁ = ρ₁ M₁ a₁ A`.
@@ -118,18 +118,18 @@ constant-area duct (validation report case 1):
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI**. Every number below is SI.
+In the status bar, set **Units: …** to **SI**. Every number below is SI.
 
 ### Part A: Build the duct
 
 1. Click **New**.
 2. Open the **Setup** tab.
-   - **Fluids**: set the model to **Ideal Gas** and choose **Custom**. Enter
+   - **Fluids**: set the model to **Ideal gas** and choose **Custom**. Enter
      `R` = 296.8, `gamma` = 1.4, `mu` = 1.78e-5, `cp` = 1038.8.
    - **Solver**: leave **Mode** on Steady.
-   - **Physics**: tick **Momentum flux** and **Kinetic energy**. Read the
-     formulation summary line beneath them. Leave **Momentum-flux scheme** on
-     **Limited upwind (default)**.
+   - **Physics**: tick **Include momentum flux** and **Include kinetic
+     energy**. Read the formulation summary at the top of the page. Leave
+     **Flux scheme** on **Limited upwind (default)**.
 3. On the **Model** tab, place two **Boundary node**s:
    - `Inlet`: **Pressure** 344738 Pa, **Temperature** 299.82 K.
    - `Exit`: **Pressure** 161236 Pa (your `P*`), **Temperature** 262.34 K
@@ -157,18 +157,20 @@ branch "duct": "in" -> "out" pipe data: {"label":"Duct","length":81.462,"diamete
 
 ### Part B: Run and compare with Fanno
 
-1. Click **Run**. The status pill should read **Converged**.
+1. Click **Run**. The status bar should read **Converged**.
 2. Click any segment to read the mass flow (every segment carries the same
    flow). Compare it with your hand value.
-3. Set **Color by** to **Mach**. Each segment reports the Mach number at its
+3. Color the canvas by **Mach**: open **More** on the right of the canvas
+   header. Each segment reports the Mach number at its
    upstream end.
-4. In the **Results** tab, click **+ Plot**, choose **Station along path** as
-   the x axis, and plot the node pressures and node temperatures. Compare the
+4. In the results dock, click **Profile**: it plots the node
+   pressures, and the node temperatures since they vary. Compare the
    pressure at the midpoint node (the 10th internal node) with your pre-lab
    value.
-5. Look under the plot for **Findings**. Any segment at Mach 0.8 or above is
+5. Open the dock's **findings** count (or the **Findings** under the plot on
+   the **Results** tab). Any segment at Mach 0.8 or above is
    reported as **Near-sonic flow**, and at Mach 1 or above as **Sonic flow**
-   (`src/core/resultFindings.ts`).
+   (`crates/core/src/result_findings.rs`).
 
 ### Part C: Grid convergence
 
@@ -225,8 +227,8 @@ Go back to 20 segments: click **Undo** once, then **Split…** the pipe into 20.
 ## Extensions
 
 - **Central scheme from a cold start.** In **Setup** → **Physics**, set
-  **Momentum-flux scheme** to **Central**, leave the **Second-law
-  admissibility audit** ticked, and run the 20-segment duct with exit at
+  **Flux scheme** to **Central**, leave the **Second-law audit** ticked, and
+  run the 20-segment duct with exit at
   `P*`. Plot pressure along the path and look closely at the last two
   internal nodes. The manual (§4.1.2) explains why the central form can
   converge to a non-physical root unless it is seeded on the physical branch.
@@ -234,7 +236,7 @@ Go back to 20 segments: click **Undo** once, then **Split…** the pipe into 20.
   evidence of a physical answer here."_ Then seed it: set each segment's
   **Initial flow guess** to your hand `ṁ`, and the internal node pressures and
   temperatures to a falling profile. Does the result change?
-- **Rayleigh flow.** Set the friction factor to 0 and add a **Heat Input** to
+- **Rayleigh flow.** Set the friction factor to 0 and add a **Heat input** to
   each internal node (case 2 of the validation report). Compare the
   temperature peak with the Rayleigh maximum at `M = 1/sqrt(γ)`.
 - **Long duct.** Set **Length** to `1.5 L*` with the exit still at `P*`.
@@ -245,7 +247,7 @@ Go back to 20 segments: click **Undo** once, then **Split…** the pipe into 20.
 
 Hand values were computed in Python from the Fanno relations, with bisection
 for inverse Mach lookups. The critical length matches the validation report
-(3207 in). Solver values are OpenFLUME 0.3.1, run locally on the model above
+(3207 in). Solver values are OpenFLUME 0.5.0, run locally on the model above
 with the default scheme and a cold start (internal nodes created by **Split…**
 take the inlet state as their starting guess). Solver numbers to the
 third significant figure may shift between versions. Report differences
@@ -338,7 +340,7 @@ solution as the starting guess.
 
 **Extensions**
 
-- Central scheme, cold start (OpenFLUME 0.3.1, local run): the solve reports
+- Central scheme, cold start (OpenFLUME 0.5.0, local run): the solve reports
   **Converged** with `ṁ = 12.403 kg/s`. However, the pressure at the last
   internal node drops to about 122 kPa, _below_ the 161.2 kPa exit pressure,
   and the last segment reports Mach 1.25. This is an expansion-shock root of

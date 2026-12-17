@@ -1,0 +1,57 @@
+[package]
+name = "openflume-heos"
+description = "Pure-Rust Helmholtz-energy equations of state and transport properties (CoolProp HEOS-compatible) for OpenFLUME"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+# The crate is a port of CoolProp's HEOS backend and embeds CoolProp's fluid
+# data (data/fluids.bin); CoolProp's MIT notice must ship with every copy.
+include = [
+    "/Cargo.toml",
+    "/LICENSE-CoolProp",
+    "/src/**",
+    "/data/**",
+    "/examples/**",
+    "/tests/**",
+]
+
+[features]
+default = []
+# Enables the exhaustive all-fluid comparisons against the CoolProp reference
+# tables (tests/reference_all.rs, tests/incomp_reference.rs).
+scientific = []
+
+[dependencies]
+thiserror = { workspace = true }
+libm = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+flate2 = "1"
+
+[[test]]
+name = "reference_all"
+required-features = ["scientific"]
+
+# Tabular backend against HEOS for the key fluids (builds most of their
+# tables; ~30 s on 4 threads).
+[[test]]
+name = "tabular_accuracy"
+required-features = ["scientific"]
+
+[[test]]
+name = "incomp_reference"
+required-features = ["scientific"]
+
+[[example]]
+name = "bench_flash"
+
+[[example]]
+name = "tabular_bench"
+
+[lints]
+workspace = true

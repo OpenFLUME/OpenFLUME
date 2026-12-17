@@ -1,0 +1,63 @@
+diff --git a/src/core/solver/step.ts b/src/core/solver/step.ts
+index 7aa25ee..b783fcd 100644
+--- a/src/core/solver/step.ts
++++ b/src/core/solver/step.ts
+@@ -330,10 +330,11 @@ export function solveStateStep(
+         : {
+             ...options,
+             maxIterations: Math.min(options.maxIterations, 35),
+-            maxOuter: Math.min(configuredMaxOuter, 6),
++            maxOuter: Math.min(configuredMaxOuter, Number(process.env.CHILL_TIER_OUTER ?? 6)),
+           };
+     const res = solveStateStepAttempt(ctx, state, { ...budgeted, ...tier });
+     tally(res, budgeted.maxOuter ?? MAX_OUTER_DEFAULT);
++    if (process.env.CHILL_TRACE) console.error("CASCADE " + JSON.stringify({ t: options.t, tierIdx, conv: res.converged, outer: res.outerIterations, newton: res.newtonIterations, resid: res.residualScaled }));
+     if (res.converged) {
+       ctx.lastGoodCascadeTier = tierIdx;
+       return withCascadeCounts(res);
+@@ -369,6 +370,7 @@ export function solveStateStep(
+       energyWarmStart: flip,
+     });
+     tally(res, Math.min(configuredMaxOuter, 6));
++    if (process.env.CHILL_TRACE) console.error("DOMEEXIT " + JSON.stringify({ t: options.t, conv: res.converged }));
+     if (res.converged) {
+       return withCascadeCounts(res);
+     }
+@@ -2443,7 +2445,7 @@ function solveStateStepAttemptInner(
+         scaledBestEver = lastInnerBestResScaled;
+         scaledBestOuter = outer;
+       }
+-      if (lastInnerBestResScaled < bestOuterScaled) {
++      if (process.env.CHILL_PICK === "last" || lastInnerBestResScaled < bestOuterScaled) {
+         bestOuterScaled = lastInnerBestResScaled;
+         bestOuterRaw = returnResidual;
+         // Snapshot AFTER the sync + wall solve below so the restored state is
+@@ -2617,6 +2619,10 @@ function solveStateStepAttemptInner(
+       t,
+       laggedFluidState,
+     );
++    if (process.env.CHILL_TRACE && t !== undefined && t >= Number(process.env.CHILL_TRACE) && t <= Number(process.env.CHILL_TRACE_END ?? process.env.CHILL_TRACE)) {
++      const ids = ["f2", "f3", "f4"];
++      console.error("TRACE " + JSON.stringify({ t, outer, ids: ids.map((id) => [id, state.nodeP.get(id), state.nodeH?.get(id), state.nodePhase?.get(id), state.nodeQuality?.get(id)]), h: [...(kernelEnv.conductorHMap as Map<string, number>)].filter(([k]) => k.startsWith("conv")), solidT: [...state.solidT] }));
++    }
+     let maxDeltaSolidT = 0;
+     if (ctx.nSolid > 0) {
+       // `t` (the candidate step's END time) is threaded so `{ timeTable }`
+@@ -2664,13 +2670,16 @@ function solveStateStepAttemptInner(
+         scaledBestEver = lastInnerBestResScaled;
+         scaledBestOuter = outer;
+       }
+-      if (lastInnerBestResScaled < bestOuterScaled) {
++      if (process.env.CHILL_PICK === "last" || lastInnerBestResScaled < bestOuterScaled) {
+         bestOuterScaled = lastInnerBestResScaled;
+         bestOuterRaw = returnResidual;
+         bestOuterPending = true;
+       }
+     }
+ 
++    if (process.env.CHILL_TRACE && t !== undefined && t >= Number(process.env.CHILL_TRACE) && t <= Number(process.env.CHILL_TRACE_END ?? process.env.CHILL_TRACE)) {
++      console.error("SEL " + JSON.stringify({ t, outer, scaled: lastInnerBestResScaled, bestSoFar: bestOuterScaled, picksThisOuter: bestOuterPending, P3: state.nodeP.get("f3") }));
++    }
+     if (bestOuterPending) {
+       bestOuterPending = false;
+       bestOuterState = cloneStepState(state);

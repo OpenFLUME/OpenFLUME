@@ -1,0 +1,10 @@
+// Fluid Network config v2
+network "Sanity: tank equalization" {
+settings: {"mode":"transient","dt":0.1,"endTime":30,"tolerance":1e-8,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"idealGas","preset":"air"}
+node "tank1" internal @ (0, 0) data: {"pressure":200000,"temperature":300,"volume":1,"label":"Tank 1 (expect 150 kPa)","position":{"x":0,"y":0,"z":0}}
+node "tank2" internal @ (200, 0) data: {"pressure":100000,"temperature":300,"volume":1,"label":"Tank 2 (expect 150 kPa)","position":{"x":1,"y":0,"z":0}}
+node "anchor" boundary @ (400, 0) data: {"pressure":150000,"temperature":300,"label":"Anchor","position":{"x":1,"y":0,"z":0}}
+branch "o": "tank1" -> "tank2" orifice data: {"label":"Orifice","area":0.0001,"cd":0.6}
+branch "anchor_flow": "tank1" -> "anchor" flowSource data: {"label":"Anchor (zero flow)","massFlow":0}
+}

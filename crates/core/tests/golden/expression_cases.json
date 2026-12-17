@@ -1,0 +1,6624 @@
+[
+ {
+  "src": "1 + 2 * 3",
+  "kind": "number",
+  "value": "7"
+ },
+ {
+  "src": "(1 + 2) * 3",
+  "kind": "number",
+  "value": "9"
+ },
+ {
+  "src": "10 % 3",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "-7 % 3",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "5 % 0",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "2 ^ 3 ^ 2",
+  "kind": "number",
+  "value": "512"
+ },
+ {
+  "src": "-2 ^ 2",
+  "kind": "number",
+  "value": "-4"
+ },
+ {
+  "src": "2 ^ -2",
+  "kind": "number",
+  "value": "0.25"
+ },
+ {
+  "src": "1.5e-3 * 1000",
+  "kind": "number",
+  "value": "1.5"
+ },
+ {
+  "src": ".5 + 5.",
+  "kind": "number",
+  "value": "5.5"
+ },
+ {
+  "src": "1e3",
+  "kind": "number",
+  "value": "1000"
+ },
+ {
+  "src": "1E-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "0x10",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "1 < 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "2 <= 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "3 > 4",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "3 >= 3",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "3 == 3",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "3 != 'a'",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "'a' == 'a'",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "1 && 0",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "1 || 0",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "!5",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "!'x'",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "!e",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "yes && x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "yes || missing",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "x > 0 ? 'pos' : 'neg'",
+  "kind": "string",
+  "value": "pos"
+ },
+ {
+  "src": "x > 0 ? 1 : 2 ? 3 : 4",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "z ? 1 : z ? 2 : 3",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "min(3, 1, 2)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "max(3, 1, 2)",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "min()",
+  "kind": "number",
+  "value": "Infinity"
+ },
+ {
+  "src": "max()",
+  "kind": "number",
+  "value": "-Infinity"
+ },
+ {
+  "src": "max(1, 0/0)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "min(0/0, 1)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "abs(-4)",
+  "kind": "number",
+  "value": "4"
+ },
+ {
+  "src": "abs()",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got undefined)",
+  "pos": null
+ },
+ {
+  "src": "abs('a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "sqrt(16)",
+  "kind": "number",
+  "value": "4"
+ },
+ {
+  "src": "sqrt(-1)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "exp(0)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "exp(1000)",
+  "kind": "number",
+  "value": "Infinity"
+ },
+ {
+  "src": "log(0)",
+  "kind": "number",
+  "value": "-Infinity"
+ },
+ {
+  "src": "log(-1)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "sin(0)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "cos(0)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "tanh(0)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "tanh(100)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "clamp(5, 0, 3)",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "clamp(-5, 0, 3)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "clamp(5, 3, 0)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "clamp(1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got undefined)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(0, 1, 0.5)",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "smoothstep(0, 1, 2)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "smoothstep(1, 1, 0)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "smoothstep(1, 1, 5)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "smoothstep(0, 1, 0.25)",
+  "kind": "number",
+  "value": "0.15625"
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "pi(1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Attempted to call 3.141592653589793",
+  "pos": null
+ },
+ {
+  "src": "pi * 2",
+  "kind": "number",
+  "value": "6.283185307179586"
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "x * y",
+  "kind": "number",
+  "value": "-2.5"
+ },
+ {
+  "src": "x / z",
+  "kind": "number",
+  "value": "Infinity"
+ },
+ {
+  "src": "-x / z",
+  "kind": "number",
+  "value": "-Infinity"
+ },
+ {
+  "src": "z / z",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "x ^ 0.5",
+  "kind": "number",
+  "value": "1.5811388300841898"
+ },
+ {
+  "src": "y ^ 0.5",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "z ^ -1",
+  "kind": "number",
+  "value": "Infinity"
+ },
+ {
+  "src": "1 ^ (1/0)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "(0-1) ^ (1/0)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "2 ^ 1024",
+  "kind": "number",
+  "value": "Infinity"
+ },
+ {
+  "src": "big",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "big * 10",
+  "kind": "number",
+  "value": "1e+22"
+ },
+ {
+  "src": "tiny",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "tiny / 10",
+  "kind": "number",
+  "value": "1.5e-8"
+ },
+ {
+  "src": "1e21",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "1e-7",
+  "kind": "number",
+  "value": "1e-7"
+ },
+ {
+  "src": "123456789012345680000",
+  "kind": "number",
+  "value": "123456789012345680000"
+ },
+ {
+  "src": "0.1 + 0.2",
+  "kind": "number",
+  "value": "0.30000000000000004"
+ },
+ {
+  "src": "1/3",
+  "kind": "number",
+  "value": "0.3333333333333333"
+ },
+ {
+  "src": "100/3",
+  "kind": "number",
+  "value": "33.333333333333336"
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "s == 'str'",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "s + 1",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "1 + s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "-s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "+s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "+x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "-y",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "--x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "!!x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "o.a + o.b",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "o.missing",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown property \"missing\"",
+  "pos": null
+ },
+ {
+  "src": "o.constructor",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Property \"constructor\" is not allowed",
+  "pos": null
+ },
+ {
+  "src": "o.__proto__",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Property \"__proto__\" is not allowed",
+  "pos": null
+ },
+ {
+  "src": "o.prototype",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Property \"prototype\" is not allowed",
+  "pos": null
+ },
+ {
+  "src": "o.toString",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown property \"toString\"",
+  "pos": null
+ },
+ {
+  "src": "x.a",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Cannot read property \"a\" of 2.5",
+  "pos": null
+ },
+ {
+  "src": "s.length",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Cannot read property \"length\" of string \"str\"",
+  "pos": null
+ },
+ {
+  "src": "f(1, 2)",
+  "kind": "number",
+  "value": "12"
+ },
+ {
+  "src": "f(1)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "f()",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "f.call",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown property \"call\"",
+  "pos": null
+ },
+ {
+  "src": "o()",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Attempted to call an object",
+  "pos": null
+ },
+ {
+  "src": "o.a()",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Attempted to call 1",
+  "pos": null
+ },
+ {
+  "src": "5(1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Attempted to call 5",
+  "pos": null
+ },
+ {
+  "src": "nope",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown identifier \"nope\"",
+  "pos": null
+ },
+ {
+  "src": "nope + 1",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown identifier \"nope\"",
+  "pos": null
+ },
+ {
+  "src": "0 && nope",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "1 || nope",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "1 && nope",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown identifier \"nope\"",
+  "pos": null
+ },
+ {
+  "src": "e.length",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Cannot read property \"length\" of string \"\"",
+  "pos": null
+ },
+ {
+  "src": "1 +",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "1 2",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "'unterminated",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unterminated string literal (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "\"x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unterminated string literal (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "1)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "a.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a property name after \".\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "a.5",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "a.(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a property name after \".\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "1 # 2",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "= 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x = 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "x & y",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"&\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "x | y",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"|\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x ?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "x ? 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \":\" (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "x ? 1 :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "()",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ",",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f(1,)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "f(,1)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "min(1,2",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "1e",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "1e+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "2e5x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "1..2",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "..5",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a\\'b' == \"a'b\"",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "'a\\nb'",
+  "kind": "string",
+  "value": "a\nb"
+ },
+ {
+  "src": "'tab\\there'",
+  "kind": "string",
+  "value": "tab\there"
+ },
+ {
+  "src": "'\\q'",
+  "kind": "string",
+  "value": "q"
+ },
+ {
+  "src": "'café' + 1",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"café\")",
+  "pos": null
+ },
+ {
+  "src": "'café' # 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "x ? 'café' : ",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 13)",
+  "pos": 13
+ },
+ {
+  "src": "  1  +  2  ",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "\t1\n+\r\n2",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "$a",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown identifier \"$a\"",
+  "pos": null
+ },
+ {
+  "src": "_b",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown identifier \"_b\"",
+  "pos": null
+ },
+ {
+  "src": "x ? y : z == 0",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "x == y == z",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "1 < 2 < 3",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "3 > 2 > 1",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "2 * 3 % 4",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "2 + 3 - 4 + 5",
+  "kind": "number",
+  "value": "6"
+ },
+ {
+  "src": "-x ^ 2",
+  "kind": "number",
+  "value": "-6.25"
+ },
+ {
+  "src": "(-x) ^ 2",
+  "kind": "number",
+  "value": "6.25"
+ },
+ {
+  "src": "!x == 0",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "!(x == 0)",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "x > 1 && y < 0 || z",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "x > 1 || y > 0 && z",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "min(x, y) + max(x, y)",
+  "kind": "number",
+  "value": "1.5"
+ },
+ {
+  "src": "f(min(1, 2), max(3, 4))",
+  "kind": "number",
+  "value": "14"
+ },
+ {
+  "src": "f(1, 2) + f(3, 4)",
+  "kind": "number",
+  "value": "46"
+ },
+ {
+  "src": "clamp(x, y, 3) * smoothstep(0, 5, x)",
+  "kind": "number",
+  "value": "1.25"
+ },
+ {
+  "src": "'a' < 'b'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "yes + 1",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "yes == 1",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "yes == yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "e == e",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "z == -0",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "1/-0",
+  "kind": "number",
+  "value": "-Infinity"
+ },
+ {
+  "src": "1/(-1*0)",
+  "kind": "number",
+  "value": "-Infinity"
+ },
+ {
+  "src": "0 * -1",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "-0",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "-(0)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "9007199254740993",
+  "kind": "number",
+  "value": "9007199254740992"
+ },
+ {
+  "src": "0.000001",
+  "kind": "number",
+  "value": "0.000001"
+ },
+ {
+  "src": "0.0000001",
+  "kind": "number",
+  "value": "1e-7"
+ },
+ {
+  "src": "1e21 + 1",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "1e300 * 1e10",
+  "kind": "number",
+  "value": "Infinity"
+ },
+ {
+  "src": "-1e300 * 1e10",
+  "kind": "number",
+  "value": "-Infinity"
+ },
+ {
+  "src": "5e-324",
+  "kind": "number",
+  "value": "5e-324"
+ },
+ {
+  "src": "5e-324 / 2",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "3.25 ? yes : 3.25",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "yes <= yes % 0.5",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "cos(o.a ? big : 'a' <= !100 % z)",
+  "kind": "number",
+  "value": "0.7449501119831339"
+ },
+ {
+  "src": "max('a' <= o.n.c || 3.25, (max(pi, 1e-3, 100)), (1e-3 == z))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(2)",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "!o.n.c",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "o.n.c - x",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "max((2) > 100 * 100, tiny * tiny - y, +2 && 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "0.5 < 'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(z, z, tiny) - 1 + ('a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "'a' + 3.25 && big",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(1 - s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(y ? big : 'a', big + yes, 100) && log(0.5 ? 100 : 100)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "clamp(3.25, 3.25, big) % s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "!z",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "100 ? -clamp(100, 'a', yes) : min(1 < big, s >= pi, 100 >= x)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "tanh(y)",
+  "kind": "number",
+  "value": "-0.7615941559557649"
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "smoothstep(smoothstep(3.25, 1e-3, x) || pi, -3.25 - 3.25 ? x : y, 3.25)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "min(yes, yes, 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "x ^ o.n.c",
+  "kind": "number",
+  "value": "15.625"
+ },
+ {
+  "src": "-s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "(smoothstep(big, y, s)) % 1 * clamp(tiny, (pi / 'a'), log(z + 'a'))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "(o.a) > 'a' ^ 0.5",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "min(s, 3.25, yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "3.25 < z",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "(tanh(0.5 ? yes : s) < (0.5))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "2 <= x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "clamp(tiny, z != 3.25, 1e-3 ? tiny : o.n.c) != clamp(z, big > 1e-3, sin(100)) > clamp(x, 2, 'a' / s) % o.n.c && exp(0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "max('a', 100, (clamp(0.5, big, tiny)) && !+yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"+\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(3.25, (tanh(smoothstep(big, 0.5, 1e-3))), tanh(exp(tiny)))",
+  "kind": "number",
+  "value": "0.9999999999999981"
+ },
+ {
+  "src": "clamp(yes, tiny, z) ? +1e-3 : clamp('a', big, z) + 100 || 1e-3 / (s) * 1e-3 || (o.n.c != 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "3.25 ? yes : 3.25",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "y == (0.5 ^ pi) == s",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "smoothstep(yes, s, s) >= smoothstep(o.a, 100, y)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "1 == 1 % -'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "exp(z)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "x - (y) != 0.5",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "!y == pi || !2 + max(tanh(o.n.c), -tiny, 'a' % o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "!!clamp(tiny, 100, 3.25)",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "abs(pi % o.n.c) ^ min(y, s < 3.25, 1e-3 ^ 1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "(log(0.5) == ('a'))",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "abs('a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "3.25 > pi - -z",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "((y))",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "cos(clamp(3.25, y, o.a) ^ min(pi, 0.5, o.n.c) > sin(abs(tiny)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "3.25",
+  "kind": "number",
+  "value": "3.25"
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "big",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "tiny",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "s <= 0.5 ^ 0.5 || big",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "100 ^ exp(s || o.n.c)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.a ? tiny : big ? 'a' % 1 : pi",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "3.25 != yes / 100 ? z : 100 + (1e-3 < 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "log(s + yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "o.a * big",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "(max(2, 1e-3, 100))",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "x - big < 3.25 % (!3.25)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "0.5 ? s : 2",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "-1e-3 <= 1e-3 <= log(+o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "max(yes, 1, 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "tiny * x",
+  "kind": "number",
+  "value": "3.75e-7"
+ },
+ {
+  "src": "(tiny)",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "exp(clamp(o.a, x, 3.25) > 3.25 + pi)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "(o.a)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "smoothstep(smoothstep(clamp(o.a, o.a, x) > z >= 'a', 'a' - 2 && 100 != pi, (big) * clamp(3.25, pi, 1e-3)), 2 % 100 <= 2 % z / 100 + yes ? o.a : o.n.c, (3.25 ? 'a' : 1) == clamp(100, y, (y)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.a != 1e-3",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "clamp(!3.25, 2 ? x : 100, x % 1) - clamp(s, y, s) == clamp(o.a, 2, o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "clamp(x, z, yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "3.25",
+  "kind": "number",
+  "value": "3.25"
+ },
+ {
+  "src": "max(s, big, 1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "tanh(big)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "cos(x ^ 2)",
+  "kind": "number",
+  "value": "0.9994494182244994"
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "cos(o.n.c)",
+  "kind": "number",
+  "value": "-0.9899924966004454"
+ },
+ {
+  "src": "1 == 0.5",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "('a' + o.a && 'a' != 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "o.a ^ (smoothstep('a', big, o.a))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(pi ? big : 3.25)",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "!o.n.c",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "3.25",
+  "kind": "number",
+  "value": "3.25"
+ },
+ {
+  "src": "+y < yes ? tiny : yes ? sqrt(y ? pi : 3.25) ? +sin(1e-3) : 0.5 + x : 100",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "clamp(abs(pi), (o.n.c), big >= s) <= big",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "tanh(1) - yes / 100 == 2 + smoothstep(2, 100, y) != smoothstep(yes > 2, y, 'a' + yes) < 0.5 ^ o.n.c >= tanh(0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5 ^ 100",
+  "kind": "number",
+  "value": "7.888609052210118e-31"
+ },
+ {
+  "src": "clamp(s >= 0.5 >= z * s, 3.25, x)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "big",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "tiny && tiny",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "tanh(tanh(100 <= o.a + clamp(2, z, 3.25)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "sin(big < 1e-3 <= +x ? big ^ 0.5 + s && y : 'a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "log(1 + pi)",
+  "kind": "number",
+  "value": "1.4210804127942926"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "y != big ? 100 : x % max(3.25 >= 'a', y && o.a, 2 + o.n.c)",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "smoothstep(y, 0.5, tiny)",
+  "kind": "number",
+  "value": "0.7407408740740641"
+ },
+ {
+  "src": "x && s",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "max(tiny != s, big || x, 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "max(min(pi, clamp(yes % 3.25, smoothstep(x, o.a, o.n.c), min(x, 2, 0.5)), o.a), 1e-3, min(y, s, yes) ? pi - o.a : big >= x - y * 100 < (s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "tanh(0.5)",
+  "kind": "number",
+  "value": "0.46211715726000974"
+ },
+ {
+  "src": "max((x), o.a, o.a)",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "('a' == ('a'))",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "(0.5)",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "z / pi < (o.n.c) ? yes : o.n.c",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "big ^ 100 < (3.25)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "3.25 ? 1e-3 : z",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "clamp(tiny <= 'a', sin(2), smoothstep(big, yes, 100))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "!clamp(100, o.a, 100)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "smoothstep(2, big, 1e-3)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "log(z ? x : 3.25 ? +1 : sqrt(big) * max(x < yes, 'a', cos(1)))",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "100 > o.n.c",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "z <= x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "log(2)",
+  "kind": "number",
+  "value": "0.6931471805599453"
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "0.5 + 'a' == x <= x + s && x || s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "cos('a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "log(pi < 1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "sqrt((min(o.a, pi, big) / yes == s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "100 % yes > s ? 'a' : o.n.c",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "clamp(y, tiny, yes) * x",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.n.c == tiny ? 'a' : o.a != x == smoothstep(3.25, o.a, z) == o.n.c - z ? 1 : yes <= z ? yes : 'a' * smoothstep(big * 0.5, pi % 100, yes % big)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "tiny + 1e-3 == 1 > 1e-3 >= big ? 1e-3 / y : (clamp(s, pi, 100)) < 100",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5 % (x)",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "yes % min(pi <= yes, -pi, z ? 3.25 : 1e-3)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5 && 'a'",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "smoothstep(pi, 0.5 || 2 % big && big, clamp('a', clamp((tiny), s, yes && s), clamp(1e-3, x, pi) ? 1 ? x : pi : cos(s)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "-max(3.25, 0.5, o.n.c) != (1 * 'a') <= tiny - smoothstep(s ? s : big, clamp(y, 1e-3, 2), x * y)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "3.25 < big >= o.a ? z : pi ^ clamp(3.25 || 3.25, 0.5, max(2, z, big))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "min((1e-3) * yes, !'a' < 2, log(z && pi))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "s ^ big < !2",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "!tanh((z))",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "2 > x",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "tiny",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "sqrt(clamp(!0.5, 2 != pi, sqrt(100))) && ((0.5) >= -2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "1e-3 <= 1e-3 != 'a' ? 'a' : o.n.c * o.n.c - sin(1)",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "-(s) - 100 == 'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "min(x ? smoothstep(pi && 3.25, big != tiny, 'a' != pi) : !+3.25, max(0.5, z && 2 || o.a && x, (pi == 0.5)), smoothstep(1e-3, pi % z, log(0.5)) > clamp(2, x, pi) ^ 1e-3 <= 1e-3)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "clamp(max(yes, big, 2), tiny >= y, s) && o.a < 3.25 == 2 != yes",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "1 ? tiny : y",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "abs(-+y % pi)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "big - 3.25",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "100 ? z : z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "max(min(log(abs(pi)), 2, +(big)), yes % x + 100 && 1 ? sqrt(yes != 100) : 3.25 ? 1e-3 && 1 : 3.25 >= 'a', pi)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "s ? tiny : x",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "min(!min(2, 0.5, y), clamp(big, 100, max(3.25, o.n.c, 1e-3)), 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "max(3.25, 'a', s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "o.a >= 100",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "clamp(smoothstep(z, 2, 2), 1e-3, (0.5)) ? (min(tiny, pi, 1e-3)) : 1e-3 != z ? 1 : 100 == (sqrt((1)))",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "3.25",
+  "kind": "number",
+  "value": "3.25"
+ },
+ {
+  "src": "max(1e-3, y, y) || yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "o.n.c && tiny",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "min(0.5 ? s : 'a', (y), max(big, big, x))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "'a' ? 100 : pi + !'a' + max(pi, yes, z) && clamp(y, pi, o.n.c) ? smoothstep(min(tiny * tiny, 1 ^ 0.5, y || x), z, clamp(z, o.n.c, tiny - yes)) : y",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "100 + o.n.c > pi ? smoothstep(tiny, 1, o.n.c) : 0.5 && clamp(pi, 0.5, z) ? sqrt(s) : s ? 100 : 3.25 < 'a'",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "('a')",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "tanh(sin(1 || y > x && s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "max(2, clamp(y, 2, yes) ? 1e-3 ? y : tiny : min(o.n.c, pi, y), abs(z % 100)) == (o.a ? 2 ? y : 2 : 1 ? x : tiny)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.n.c % y * log(1e-3)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "pi - -'a' <= o.a / x ? 1e-3 : cos(min(0.5, big, y))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "((2 + x) && -s % o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "+(2 < 2 >= 1e-3)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "sqrt(sin((1e-3 == o.a)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "!sqrt(0.5)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "exp(s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "!(100 != 3.25) ? 'a' - 'a' ? (1e-3) : (0.5) : !yes",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "0.5 < 1e-3 / !min(1, tiny, 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "(o.a)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "(cos((x))) / clamp((2 / yes), smoothstep((pi), min(z, o.n.c, tiny), 2 != yes), min(1e-3 && o.n.c, 3.25 % 1e-3, 1 * s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "x < s % z ? big : z",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "max(!'a', y || 1e-3, z / o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "x || big / max(yes, 1, tiny) > yes || o.a",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "clamp(0.5, z != s < tiny >= 3.25, ('a' || 'a'))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "s ? o.n.c : 0.5",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "min((o.a), max(big, o.n.c, pi), +1) >= ((o.n.c))",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "cos(clamp(min(big, big, y), tiny - 2, (big)) ? clamp(+2, max(o.n.c, s, y), 1 + 'a') : abs(x))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "2",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "'a' / cos(max(x, 3.25, tiny) > abs(2))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "(x <= 'a' < (yes))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "2 && x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "(-2)",
+  "kind": "number",
+  "value": "-2"
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "3.25 ? 2 : 100 == tiny / z / max(exp(2), 1e-3 - 0.5, 100 - s) || tanh('a' / yes) && 2",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "log(('a' ? 100 : 'a') != clamp('a', pi, 100) > 1e-3)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "pi > y % z || z || 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "s / z != clamp(3.25, 100, tiny) == (smoothstep(s, y, tiny)) ? sin(+pi - o.n.c) : +yes - s % !(2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "sqrt(y)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "(0.5)",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "tiny",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "(abs(o.n.c) > (3.25))",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "tiny - 'a' ? smoothstep(z, big, s) : yes / 1e-3",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "cos((1)) - y - +(1e-3) ^ cos(1e-3) / o.a <= yes",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "log(y ^ clamp(y, tiny, 2) % 100)",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "smoothstep(min(smoothstep(pi * 0.5, s >= z, abs(big)), min(1, 0.5, tiny) ^ min(1, 2, 1), 'a'), 100, pi)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "(yes)",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "min(tiny, 1, 2) ^ x",
+  "kind": "number",
+  "value": "8.714212528966688e-18"
+ },
+ {
+  "src": "tiny < o.a",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "z - 1 < 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "smoothstep(big, (big), exp('a'))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "s == tiny ? y : z ^ z ? tanh(2) : 1 * s > pi ? !yes : 1e-3 - o.a",
+  "kind": "number",
+  "value": "0.9640275800758169"
+ },
+ {
+  "src": "o.n.c / exp(max(o.n.c, 1e-3, 0.5)) != tiny > pi || x ? 0.5 : z",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "-o.a > (100)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "max(x, 3.25, pi) && (x) < -'a' ? sqrt(smoothstep('a', 'a', s)) && tiny * y ? 'a' : 1e-3 : smoothstep(3.25, +'a', 1e-3 ^ 0.5 > 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "min(+tiny ? tiny && x : tanh(x) + max(2 ^ o.a, 0.5 + pi, (s)), 1e-3, (!y - 1e-3 ? pi : o.a))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "s != 1",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "100 - 'a' + o.a || x != o.n.c",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "min((log(s)), smoothstep(big, 0.5, y) - y ^ o.a, +1e-3 / 1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "1 ? s : z",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "z % ('a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "big || 3.25",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "(100)",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "o.a ^ x",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "(z) ? y != tiny / y == big ? o.n.c : 100 ^ o.a : 1 ? min(100 ^ y, tiny, 1) : (max(1, o.n.c, 2))",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "clamp(x - yes > 1e-3 <= 3.25, 'a', pi)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5 % ('a') % (0.5) && pi ? x : 1e-3",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "min(big ^ 1e-3, clamp(0.5, pi, z), yes ? s : 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "((3.25 && 0.5))",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "+yes",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"+\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "tanh(pi) >= s < 3.25",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "100 - clamp(smoothstep(y, z, z) > tiny % s, max(1, 0.5, yes) || (3.25), !0.5 / o.n.c)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(2, 100, x)",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "pi ? yes : 3.25 <= o.a ? 100 : x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "s && 2 * 1 / y",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "clamp(tiny <= 0.5, 1e-3 <= x, 0.5 * tiny)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5 % cos(big) ? 0.5 : 'a' ^ 1e-3 != pi - y",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "x < s - x != y ? (clamp(pi, yes, 'a')) : clamp(smoothstep('a', 1, 100), yes ^ 100, 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(pi, yes, s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "min(tiny, y, 3.25)",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "z <= x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "z + 'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(clamp(3.25 ? z : 100 && 100 ? 0.5 : 3.25, big, (sqrt(2))))",
+  "kind": "number",
+  "value": "1.4142135623730951"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "100 * smoothstep(o.n.c, z, 100)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "2 < big ^ 2 <= 100",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "(1e-3) <= pi + o.a == 2",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "(o.n.c) > max(2, 100, yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "(pi) <= tiny + 3.25 - yes * 3.25 % 0.5",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "cos(3.25 <= y) * o.n.c",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "min(sqrt(o.a && 2 ? pi * 0.5 : y ^ 100), sqrt(o.n.c * o.n.c) < sqrt(big) * s / o.n.c, max(yes - pi, x, z || o.a) ^ 2 ? 2 : y <= 100 || 'a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "cos(smoothstep(pi - o.a < 1, sqrt(x && 0.5), 0.5))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "1e-3 ? s : big",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "s && 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "min(100 ? +1 : 0.5 <= tiny, z <= 2 - pi >= 0.5, max(1 || 1, pi, yes ? o.a : 2))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "tanh(sqrt(0.5)) ? min(smoothstep(100, 100, s), clamp(1, 0.5, z), 'a') : abs(+1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "(1e-3)",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "log(3.25) <= z && 2",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "-s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "(2 / pi == z - 1)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "tanh(o.n.c)",
+  "kind": "number",
+  "value": "0.9950547536867305"
+ },
+ {
+  "src": "z == (100) ? z / o.n.c : 2",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "min(tanh(cos(pi) && s ^ 3.25), cos(cos(big)), smoothstep('a', 3.25, x) < z ? o.n.c : yes >= 2 / 2 + y == 'a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "min(-abs(1) > sqrt(big) != s || 0.5, 1 ? 3.25 >= 'a' ? y % o.n.c : 3.25 : min(0.5, 1, 1) ? smoothstep(x, y, 100) : 3.25 < 100, +1e-3)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(min(1 > 3.25, 0.5, clamp(big, 3.25, big)) <= min(clamp(o.a, 3.25, 1), clamp(big, z, z), 'a' + tiny))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(2 - yes, 2 ? o.a : 3.25, 1 % z)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "'a' / 'a' ^ y || 0.5 < (max(z, 'a', s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "1 >= pi >= sqrt(y)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "clamp(clamp(yes, tiny, 2) ? min(100, o.n.c, 100) : s, s ? 100 : z ? max('a', s, s) : 3.25 + 1e-3, o.n.c || 1 ? abs(tiny) : pi - 1)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "3.25",
+  "kind": "number",
+  "value": "3.25"
+ },
+ {
+  "src": "(100) + 1 > 'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(sqrt(0.5), yes * 1, big + x)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5 != tiny ? pi % yes : (100)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "sin(3.25 >= s) <= max(o.a >= 100, big != o.n.c, 2 ? 2 : big)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "(1e-3) == !yes",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "exp(pi)",
+  "kind": "number",
+  "value": "23.140692632779267"
+ },
+ {
+  "src": "tiny < x >= tiny != min(y <= s, (o.a), smoothstep(z, 2, 2)) || yes",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "(o.a) == min(2, pi, z) && smoothstep('a', z, pi)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "1e-3 || s % pi",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "y < tiny ^ smoothstep(o.n.c, 0.5, yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "max('a' >= 2, max(z, tiny, 1e-3), 1) == s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "1 - smoothstep(100, tiny, 2) ^ 3.25 % cos(1e-3)",
+  "kind": "number",
+  "value": "0.003842876432072262"
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "clamp(0.5 / clamp(o.n.c, big, tiny), 0.5 ? y : s ? !yes : 'a' ? o.n.c : o.n.c, 'a' || 'a' <= o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "((pi))",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "log(!x / o.n.c) == smoothstep(big % 3.25, min(100, 3.25, o.a), x) - clamp(min(1e-3, 2, big), 1 + 100, pi)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "2 < pi <= sqrt(100)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "-yes",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "big > s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "z / tanh('a') ^ smoothstep(tiny, 3.25, yes) <= 3.25 ^ 3.25",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "2",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "s - x",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "abs(-2 > clamp(x, 1e-3, x))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "x * 2",
+  "kind": "number",
+  "value": "5"
+ },
+ {
+  "src": "-clamp(o.n.c, x, +100)",
+  "kind": "number",
+  "value": "-3"
+ },
+ {
+  "src": "min(o.n.c, z, max(3.25, o.n.c, yes) > 1e-3 ? big : o.a % x ? y % o.a : tanh('a'))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "min(log(min(1 && o.n.c, min(1, 1, 3.25), yes || pi)), smoothstep(1 ? z : 1, smoothstep(o.a, 2, big), 1 - yes) ? -smoothstep(x, 'a', big) : abs(big ? s : y), +min(z, 100, smoothstep(1, 'a', 100)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "pi ? o.n.c < 3.25 != big : yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "s ^ big",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "sin(x)",
+  "kind": "number",
+  "value": "0.5984721441039564"
+ },
+ {
+  "src": "s ? s : 1",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "min(x, 100, s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "max(s, 3.25 != y, smoothstep(o.n.c, z, x))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "max(o.n.c, 'a', pi) >= max(100, o.a, o.n.c) || smoothstep(smoothstep(yes, o.n.c, tiny), x >= x, (1e-3)) != 100 ? 2 : o.n.c || big <= 3.25 && s - x",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "o.a ^ big",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "clamp(1, 2, s || 100) ^ x || z ? exp(pi) : yes ? tiny : 0.5 < -100 && 3.25 - o.n.c || 1e-3 * pi",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "big * big == 3.25",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "0.5 == o.a && 0.5",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "min(y, 2, 1e-3) ^ 100",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "min(smoothstep(o.n.c, o.a, 3.25), s + 100, max(z, 2, 0.5))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "+yes",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"+\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "'a' <= z",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "abs(abs(3.25) > yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "min(((y) > y ? 1e-3 : tiny), abs(s) && big || z, 3.25)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "max(big, s, o.a) ? tiny : +z && z < big ? s : big && min(pi, 3.25, x) && z",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(!y, x ^ big, 1e-3 + 100)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep('a', 3.25 && tiny == o.a != y <= 'a', (s % 0.5) != min(pi, 100, 2) > clamp(100, 0.5, o.n.c))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(1, y, 2)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "max((100 ? 0.5 : x || 3.25), 1, +tanh(o.n.c <= 'a'))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "+s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "+o.a ^ 100 / max(z, 3.25 ^ tiny, o.n.c ^ yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "(tiny < yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(!o.n.c != 1 && 100, cos(min(o.n.c, tiny, s)), s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "pi != y",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "sqrt(min(pi + big, smoothstep(3.25, x, 'a'), smoothstep(big, y, s)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(big)",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "max(0.5, big, o.a)",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "tanh(z)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "(smoothstep(pi, s, o.n.c))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(max(1e-3, o.n.c, 1e-3), o.n.c == yes, 100) / -+o.n.c ? max(exp(o.a ^ o.n.c), !x ? o.a : big == tiny, (clamp(pi, 3.25, tiny))) : tanh(0.5) + (o.a) ^ yes == 'a' ^ +z",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "max(z, pi, 'a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "'a' % 'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "+clamp(0.5, tanh(1), s ? 0.5 : 1)",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "(tiny)",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "1e-3 || z ? o.n.c < o.a : 0.5 || 0.5",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "smoothstep(log(o.a) * !y, !100, -o.a >= 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "o.n.c ? 2 : sin('a' ? yes : o.a)",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "3.25 % min(tiny || tiny / min(y, o.a, z), pi, 100 ? y : 1 >= 100 % 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "-o.a",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "log(clamp(2, 2, pi))",
+  "kind": "number",
+  "value": "0.6931471805599453"
+ },
+ {
+  "src": "(!tiny)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "1 >= 1 ? ((x)) : abs(s != pi)",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "(yes) > ('a') < (1e-3 < big)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "!'a' == y < min(yes ? y : o.n.c, 0.5, min(x, 1e-3, o.a)) ? -x / 1e-3 >= o.a ? (!1) : 0.5 == 0.5 ^ tiny == s : clamp(clamp(y, pi, 100) >= 100, -(1e-3), max(min(o.n.c, x, tiny), pi ^ yes, tanh(1)))",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "3.25 && 1 || 2 >= 100",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "smoothstep(100 ? 2 : pi, clamp(o.n.c, z, 1), exp(pi)) || (sin(o.n.c))",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "(big || s)",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "1e-3 / 2 < x ? 'a' : 100",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "pi != o.a <= clamp(tiny, 1e-3, 3.25)",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "sin(+z)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "x + tiny * 1e-3 ? pi : x > log(smoothstep(pi, o.a, yes)) / o.n.c / 100 <= 100",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "min(pi < y, +tanh(!big), smoothstep(clamp(smoothstep(s, tiny, yes), 100, big / yes), smoothstep(big, 1, yes) / z, 3.25 >= 1e-3 != min(1e-3, 100, pi)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "(smoothstep(y, 3.25, y)) % ((3.25))",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "smoothstep(log(z) ? x ? y : 1e-3 : sin(yes), max(0.5 > 2, abs(s), z + z), o.a == z + !pi)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "+o.a",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "pi <= 1",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "clamp(z, 0.5 && tiny, 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "-3.25 <= pi",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "-'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(x) && ('a')",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "clamp(o.a <= big, o.n.c ? o.a : o.a, big)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "tanh(exp(tiny)) * (s <= 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "!smoothstep(-1e-3 > 1, tiny, 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "tiny != pi",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "sin(x) ? 0.5 : -1 < 'a' && 1e-3 > o.n.c",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "cos(100)",
+  "kind": "number",
+  "value": "0.8623188722876839"
+ },
+ {
+  "src": "min((100), z, o.n.c < 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "(max(1e-3, x, y)) && abs(!o.a) ^ (s % x ? sin(z) : tiny == 3.25)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "tanh(yes ? o.a : o.n.c) > exp((100)) == y",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "(z)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "s ? yes : 100 ? max(s, 2, 100) : tiny - yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "clamp(100, 0.5, tiny)",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "sin(s - tiny) <= o.n.c",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "sin(2)",
+  "kind": "number",
+  "value": "0.9092974268256817"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "min(o.n.c && o.a / 1e-3 < 0.5, x - tanh(100), !100 || abs(pi)) <= tanh(100 <= x) - (100) && min(o.n.c, 3.25, 0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "pi",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "o.n.c <= x",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "big",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "+1e-3 == s % z",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "s ^ tiny <= x",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "(-big) ^ +pi ^ tiny",
+  "kind": "number",
+  "value": "NaN"
+ },
+ {
+  "src": "(+(sin(tiny)))",
+  "kind": "number",
+  "value": "1.4999999999999944e-7"
+ },
+ {
+  "src": "max(s + s, !o.n.c, 3.25 ? 1 : big) <= cos(y) % 1 > x + max(1, smoothstep(big, big, big) != 1, 1 - z || x ? 1e-3 : tiny)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "1 == big >= (3.25) >= pi * o.n.c != s ? big : y",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "big",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "2 != 0.5",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "tiny",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "smoothstep(+log(z), +100 - 1e-3, (s) && 2 && o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "max(o.a, yes, 100) / o.a",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(o.a, z, 1) <= big > y",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "y / tiny",
+  "kind": "number",
+  "value": "-6666666.666666667"
+ },
+ {
+  "src": "clamp(sin(100 ? 1e-3 / 0.5 : s), sqrt(tiny) && o.n.c == 100 != yes ^ big + 1e-3, z >= s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "(max(tiny, tiny, s) >= big ? 1e-3 : 2 % (s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "max(abs(yes) ? 'a' : 0.5 > 1e-3, z, clamp(s, o.n.c, x) / sin(pi)) ? (o.n.c) : tiny < sqrt(100) ? 2 ? o.n.c : x == x - yes : o.a",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "max(0.5, o.n.c, 0.5)",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "max(2, x ^ pi ? (1e-3) : smoothstep(z, 1e-3, y), s)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "!sqrt(x) <= o.n.c ? 3.25 : 2",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "0.5 == x",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "o.a ? 'a' : 100",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "sqrt(s ? big : 100 < big / 3.25)",
+  "kind": "number",
+  "value": "31622776601.683792"
+ },
+ {
+  "src": "max(y ? 1 : big, 1, x) ? max(big ^ yes, big - big, z) : smoothstep(!o.n.c, 3.25 - o.a, tiny + big)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "pi % x",
+  "kind": "number",
+  "value": "0.6415926535897931"
+ },
+ {
+  "src": "!3.25",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "min((smoothstep(3.25, 1, 'a')), 3.25 ? z : 'a' == yes ? 1 : y, !sin(big)) ^ smoothstep(max(s, big, o.a) == z <= o.a, pi % 0.5, s % big - z / tiny)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "100 ? z : 0.5",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "('a' + 0.5 - yes)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "z - x",
+  "kind": "number",
+  "value": "-2.5"
+ },
+ {
+  "src": "o.n.c ? 3.25 : 'a'",
+  "kind": "number",
+  "value": "3.25"
+ },
+ {
+  "src": "((100))",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "+yes ? pi : smoothstep(big, o.a, x)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"+\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "(3.25 ^ sqrt(100 < o.n.c))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "(abs(clamp(pi, x, o.n.c) || 1))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "1e-3 && big",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "x ^ tiny",
+  "kind": "number",
+  "value": "1.0000001374436192"
+ },
+ {
+  "src": "big - pi",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "2 ? 'a' : yes",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "clamp(y / 3.25, 0.5 ? y : 'a', (yes))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "exp(z)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "1e-3 ? s : 1",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "yes",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "clamp(smoothstep((big), o.a > 1, x ? 2 : 100), !clamp(tiny, 1, 'a'), clamp(z, 100, tiny) >= cos(0.5)) ? 1 : max(o.n.c, abs(s), 'a' != big) ^ sqrt((0.5))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "(big)",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "pi ? x : y",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "y || pi ? +tiny : clamp(0.5, yes, pi) > tiny / big >= o.a ? y : yes",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "-3.25 > s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "2 + z",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "smoothstep(clamp(o.n.c > z || sqrt(pi), big ? pi : yes ^ pi ^ x, y * s + o.n.c), pi % big * pi && s > tiny != x < 1, +100 && 3.25 == exp(+2))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "0.5 && o.a % y < o.n.c && pi",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "s < 0.5",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "max((1), (pi), o.n.c && x)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "min(yes, 0.5, 'a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "1 * s",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "o.a != z",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "min(o.n.c, sqrt(big) && min(0.5, 2, 1e-3), sqrt(1e-3))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5 == 'a'",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "(o.a) < -yes ? yes : min(1e-3 ^ 1, pi + big, y)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "unary \"-\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "3.25 && yes ^ 2 - 1e-3",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"^\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(sqrt(o.a), 3.25 > y, z != 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "(clamp(y == y, o.n.c, s)) <= (3.25)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "tiny",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "min(smoothstep(big <= 3.25, x ? x : 0.5, max(o.a, 100, 100)), 3.25, y % 'a' && max(y, x, s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "sqrt(2)",
+  "kind": "number",
+  "value": "1.4142135623730951"
+ },
+ {
+  "src": "big",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "max(clamp(100 + y, tanh(100), o.n.c && o.n.c), (3.25) + 3.25 > 1, 1e-3) >= clamp(((o.n.c)), smoothstep((100), 'a' % 100, z % 2), clamp(pi, 2, 1e-3) - sqrt('a'))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "exp(2 + 'a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "!sin(1e-3)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "sqrt(2 || big / 1e-3)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "2",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "+o.n.c && yes ? 2 : x",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "max(yes, z - (o.n.c <= 1e-3), min(clamp(big ? 100 : o.n.c, pi, big && o.n.c), smoothstep(2 + s, tanh(y), o.a), min(x, z, 0.5) > clamp(2, 1e-3, big)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"-\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "tiny >= big / tiny % tiny",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "o.a > 2",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "o.a != x",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "(1e-3)",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "-o.n.c == (pi) >= tanh(100)",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "1e-3",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "'a' || big ? x : 'a' >= smoothstep(yes, pi, 100)",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "-3.25",
+  "kind": "number",
+  "value": "-3.25"
+ },
+ {
+  "src": "exp(2)",
+  "kind": "number",
+  "value": "7.38905609893065"
+ },
+ {
+  "src": "2",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "smoothstep((o.a), -x, 1 + 0.5) * 100 == s + sqrt(yes ? 1e-3 : x)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"+\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(0.5 ? o.a : z, abs(3.25), min('a', 2, s))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "max(yes > 0.5 - tiny ? 1e-3 : tiny, big, smoothstep(1e-3 >= z, log(yes), smoothstep(0.5, pi, o.n.c)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "o.n.c >= sqrt(x)",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "clamp(pi, 1, o.a) == pi || 0.5",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "0.5 % o.a >= pi != pi == 1",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "clamp(cos(3.25), o.n.c, pi - pi)",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "clamp(yes, 3.25, o.n.c)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(log(0.5 ? 1e-3 * 0.5 : min(y, y, 1e-3)), 0.5, x)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "y",
+  "kind": "number",
+  "value": "-1"
+ },
+ {
+  "src": "o.a / 0.5",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "(1e-3) != +tanh(max(big, 'a', pi))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "2 || 1 || y >= 1",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "cos(smoothstep('a', yes, yes) / o.n.c) && smoothstep(x < 3.25 ? o.n.c : clamp(tiny, tiny, x), z, big * 1 || yes * pi)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "max((big), o.n.c + pi, smoothstep(big, z, 0.5))",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "1 && 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "o.n.c",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "smoothstep(big, 1e-3, o.a)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "min(big < 2, +y, (pi)) ^ big || abs(pi) - (o.a) ^ (100)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "tanh(!!(1))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "cos('a' <= 3.25 && o.n.c)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(s % y)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "100 % 100 != y > 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "2",
+  "kind": "number",
+  "value": "2"
+ },
+ {
+  "src": "z",
+  "kind": "number",
+  "value": "0"
+ },
+ {
+  "src": "abs(y)",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "big ? pi : 3.25",
+  "kind": "number",
+  "value": "3.141592653589793"
+ },
+ {
+  "src": "s",
+  "kind": "string",
+  "value": "str"
+ },
+ {
+  "src": "+log(o.n.c)",
+  "kind": "number",
+  "value": "1.0986122886681096"
+ },
+ {
+  "src": "z ? y : yes * tanh(3.25) / o.a % pi",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"*\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "min(x, (smoothstep(y, 2, o.n.c) ? exp(s) : y), tanh(big ? o.a : 2) > 3.25 <= s ? 1e-3 ^ tiny : o.a)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "'a' ? o.a % s ? 1 <= yes : big ? z : 1 : exp(yes / o.n.c) || y",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "y ? z + y ? 3.25 ^ z : 3.25 + y != x > (s) : ((100 != 100))",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "3.25 ? yes : tiny",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "(2) / pi / tiny ? 'a' : 2 + x == s",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "clamp(yes / o.n.c, 1, clamp(1e-3, big, 2))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"/\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "clamp('a', o.a, 'a') + 1 + z >= max(2 > 3.25, (1), !0.5)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "0.5 <= z",
+  "kind": "boolean",
+  "value": false
+ },
+ {
+  "src": "+exp(z) > 1e-3 > y",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "abs(big) <= (tiny <= exp(z))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"<=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "max((yes), tanh(z), (yes)) && log(y && 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "(x * x)",
+  "kind": "number",
+  "value": "6.25"
+ },
+ {
+  "src": "(big)",
+  "kind": "number",
+  "value": "1e+21"
+ },
+ {
+  "src": "smoothstep(pi, tanh(yes) + x ? o.a : s, x ? o.n.c : o.a != (tiny))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "pi * z == min(o.a, z, 'a')",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "min requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "z > tiny % o.a != s && exp('a') ^ 3.25",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "pi ? sin('a' % 1) ? tiny : 2 : big",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \"%\" requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "(1e-3) != max(3.25, o.a, big) || z ^ 1 >= z == 100 <= 100 >= 1 < 2",
+  "kind": "boolean",
+  "value": true
+ },
+ {
+  "src": "(tiny)",
+  "kind": "number",
+  "value": "1.5e-7"
+ },
+ {
+  "src": "sqrt((yes)) && -1 ? (y) : 1",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "min(x, 1e-3, 1)",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "0.5",
+  "kind": "number",
+  "value": "0.5"
+ },
+ {
+  "src": "(o.n.c)",
+  "kind": "number",
+  "value": "3"
+ },
+ {
+  "src": "clamp(min(clamp(smoothstep(0.5, 'a', pi), log(x), (yes)), s, 0.5 * -big), (o.n.c) >= smoothstep(3.25, z, o.a) && s + pi, 1e-3 >= big > 'a' / abs(o.a))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "((sqrt(yes)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "builtin argument requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "smoothstep(y, tiny, yes) - min(100, tiny, x) ^ (min(z, 1, 'a')) / min(z == 2 % min(pi, y, 0.5), !o.n.c >= 3.25, yes * o.n.c < 1 != x)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "smoothstep requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "log(tanh(2) >= !yes == !z)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "max('a', o.n.c, 2)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "max requires numbers (got string \"a\")",
+  "pos": null
+ },
+ {
+  "src": "clamp(y, s, z)",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got string \"str\")",
+  "pos": null
+ },
+ {
+  "src": "!clamp(y ? y : 1e-3, y, !yes) ? exp(-0.5) : 'a'",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "clamp requires numbers (got false)",
+  "pos": null
+ },
+ {
+  "src": "(1e-3)",
+  "kind": "number",
+  "value": "0.001"
+ },
+ {
+  "src": "clamp(clamp(tiny % o.n.c ^ big, 1 >= yes, sin(2 <= 2)), o.a, sqrt((0.5 % pi)))",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "operator \">=\" requires numbers (got true)",
+  "pos": null
+ },
+ {
+  "src": "100",
+  "kind": "number",
+  "value": "100"
+ },
+ {
+  "src": "#",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "=.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "#",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&& 'a' && . && #",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 15)",
+  "pos": 15
+ },
+ {
+  "src": "=*f(:",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "=#*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ": 'a' x +",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")'a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ",(1?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f( : -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "*1&&)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a' : , ( ? ?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "!.1-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "&&)(,*,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "* f( ,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "? ? f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ")*&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&&f(:f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "+ 1 (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "! 1 && (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 8)",
+  "pos": 8
+ },
+ {
+  "src": ".)f(+?-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "1)&&*!f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "-,!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "'a' (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "-=-:",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "+ # ? ? = f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ",",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a'+'a''a'*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "?+.=&&*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "1f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "(x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "*:&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x:-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ") =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": ":f(.-#",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "*)'a'x:",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x * , -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ":",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "#*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f( 'a' 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "- - 'a' 'a' &&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 8)",
+  "pos": 8
+ },
+ {
+  "src": "+ x (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "f(=!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "x * 1 ( ,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 8)",
+  "pos": 8
+ },
+ {
+  "src": ", f( *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(#!!,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "x 1 . ? +",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": ", 'a' , )",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ":.!*!(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "= x . (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ",)#.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "&& 'a' && f( -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ":-f(('a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".'a'=",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": ".-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "+!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "f('a'*#=x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 6)",
+  "pos": 6
+ },
+ {
+  "src": "x f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "? : . # ( ,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 6)",
+  "pos": 6
+ },
+ {
+  "src": "1x+(#+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "x ! +",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "*.?=1+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "+x&&f(x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "+=xx",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "&&'a'f(:=",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 8)",
+  "pos": 8
+ },
+ {
+  "src": "#.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x ) - + # )",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 8)",
+  "pos": 8
+ },
+ {
+  "src": "&& f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(:x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "+!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "(1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "( : =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "&&11=.+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "+ x ,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "*-1,=)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": ") 1 ? 'a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "())",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "- - ! x :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 8)",
+  "pos": 8
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "xf(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ",",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "+ * . f( 1 =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 11)",
+  "pos": 11
+ },
+ {
+  "src": "-..",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ".",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&& - f( #",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 8)",
+  "pos": 8
+ },
+ {
+  "src": ") =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "'a'1x:'a'.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "x - + 1",
+  "kind": "number",
+  "value": "1.5"
+ },
+ {
+  "src": ".&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ":",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "?*'a'!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&&'a'=*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 5)",
+  "pos": 5
+ },
+ {
+  "src": ")(+=!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "&&f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ", =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ": = ( )",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "# . x ? , #",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")++&&x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "*:(x#",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "xx)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ".f(?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a'++?:",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "x)?#-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "=1,x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "'a' - ( ( &&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 10)",
+  "pos": 10
+ },
+ {
+  "src": "!!?,.f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "- . * ( ? (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "*-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a' : && *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "= f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "-f(?'a'&&!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a' ) * , = .",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 10)",
+  "pos": 10
+ },
+ {
+  "src": "'a':",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")'a'=!)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "! ) ! - 'a' -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ":x&&(,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "11",
+  "kind": "number",
+  "value": "11"
+ },
+ {
+  "src": "-!.x==",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "?)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ": * f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "*!?,?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "#)#=",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "?*-.'a',",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&& + f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ", && !",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x * 1 :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 6)",
+  "pos": 6
+ },
+ {
+  "src": ".'a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ", ,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x",
+  "kind": "number",
+  "value": "2.5"
+ },
+ {
+  "src": "-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "! ( . ( . 'a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": "-)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ":+!-&&-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "?#?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "'a')x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ":&&)(#?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "#*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "1,-.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "'a'",
+  "kind": "string",
+  "value": "a"
+ },
+ {
+  "src": ":",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ": # x :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "(&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ":",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".#&&&&-(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "=f(f(,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "#?)'a'=",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "+,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ": * * && , :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a' f( , ?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "# ) && :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "=&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "xx",
+  "kind": "error",
+  "phase": "evaluate",
+  "message": "Unknown identifier \"xx\"",
+  "pos": null
+ },
+ {
+  "src": "+ ? #",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": ", * 'a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "!1?.?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ". 1 ? ( (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "- ! , ,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "! ?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ":x=:",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "- )",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "#*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "-.(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "#:",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "1 ? , = +",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 6)",
+  "pos": 6
+ },
+ {
+  "src": "!.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "* , = =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "= : = . ? -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ":?'a'1&&&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "#",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&& x ( =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "! x , * )",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": ") + + . 'a' x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "*'a'-:+!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "1 ( x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "f()#'a'f()",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "?f('a'f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ":#f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "=,&&&&&&(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "!*&&:'a'#",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 8)",
+  "pos": 8
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&&+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")f(,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "..",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".!*?.&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "*(f(,,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a' :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "= * # &&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ", = ) 1 !",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ").",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ": + . ( *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")!!1x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ".!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(f(*#",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f(!+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "? ) ?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "1 x ( : - *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "'a' :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "! . && 1 ?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "1=x:!.",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "),?+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ") ?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "! && && x =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 10)",
+  "pos": 10
+ },
+ {
+  "src": ":&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "!f('a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 6)",
+  "pos": 6
+ },
+ {
+  "src": "'a'#f(*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ", =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": ") f( :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "&& f( ! = = *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 8)",
+  "pos": 8
+ },
+ {
+  "src": "f( + + f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 9)",
+  "pos": 9
+ },
+ {
+  "src": "= :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".+=",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "1 ! # =",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": ",x:=",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ") ( * .",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "? ) f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "#-!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "(=,x--",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ", && , 'a' +",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x+:,",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "?",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x,)=-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": ":",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&&)-:'a')",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".()..x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ")=#?'a'+",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 1)",
+  "pos": 1
+ },
+ {
+  "src": ": 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "# * x !",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "*.'a''a'!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "=)",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ".",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "? x && # :",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 7)",
+  "pos": 7
+ },
+ {
+  "src": "xx,'a'x",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "# x ( ( ? !",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "x .",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a property name after \".\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "'a' 'a' ) && (",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 4)",
+  "pos": 4
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "(x(++",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "?!:.1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "* x + && *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "? , ! f( && 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f( , . . ) .",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "# 1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "=:'a'='a'",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "=*='a'#:",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "-(1",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected \")\" (at 3)",
+  "pos": 3
+ },
+ {
+  "src": "= * )",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "f(,x!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "= x . x ( f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "!*",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 1)",
+  "pos": 1
+ },
+ {
+  "src": "? #",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "?:(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "#x#'a':!",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "'a'.,'a'-",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a property name after \".\" (at 4)",
+  "pos": 4
+ },
+ {
+  "src": ")",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "- - 1 - -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 9)",
+  "pos": 9
+ },
+ {
+  "src": "..'a'=",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 5)",
+  "pos": 5
+ },
+ {
+  "src": "# f( ( f(",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "= *",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "# ! &&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"#\" (at 0)",
+  "pos": 0
+ },
+ {
+  "src": ", 1 && &&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Expected a value (at 0)",
+  "pos": 0
+ },
+ {
+  "src": "1",
+  "kind": "number",
+  "value": "1"
+ },
+ {
+  "src": "+ = - ( - -",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected character \"=\" (at 2)",
+  "pos": 2
+ },
+ {
+  "src": "'a'f(:.*&&",
+  "kind": "error",
+  "phase": "parse",
+  "message": "Unexpected trailing input (at 3)",
+  "pos": 3
+ }
+]

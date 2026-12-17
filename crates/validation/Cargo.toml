@@ -1,0 +1,57 @@
+[package]
+name = "openflume-validation"
+description = "OpenFLUME verification and validation harness: digitized data, comparison metrics, report generators"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+# Enables the scientific-tier test targets (vitest.fast.config.ts exclusions).
+scientific = ["openflume-core/scientific"]
+
+[dependencies]
+openflume-core = { workspace = true }
+openflume-heos = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+indexmap = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
+
+# Scientific-tier test targets: the files excluded by vitest.fast.config.ts
+# (cavitationHord, chokedFlow, microfluidics, tankSelfPressurization).
+[[test]]
+name = "cavitation_hord"
+required-features = ["scientific"]
+
+[[test]]
+name = "choked_flow"
+required-features = ["scientific"]
+
+[[test]]
+name = "microfluidics"
+required-features = ["scientific"]
+
+[[test]]
+name = "tank_self_pressurization"
+required-features = ["scientific"]
+
+# Regenerates every report and compares it with docs/validation (scientific
+# tier; the slow reports inside are #[ignore]d).
+[[test]]
+name = "reports"
+required-features = ["scientific"]
+
+# Statistics of the checked-in subcooled-LN₂ perturbation study (KS, paired
+# TOST) and the ensemble envelopes of the chilldown report check.
+[[test]]
+name = "chill_sensitivity_ensemble"
+required-features = ["scientific"]

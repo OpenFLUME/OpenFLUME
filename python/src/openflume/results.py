@@ -2,7 +2,7 @@
 
 Both result types keep the core's JSON result unchanged in ``raw`` (field names
 and SI units exactly as documented in docs/user-manual.md and
-src/core/schema.ts) and add typed accessors plus optional numpy/pandas
+``openflume_core::schema``) and add typed accessors plus optional numpy/pandas
 conversion. Always check ``converged`` before using numbers: the solver returns
 its best state either way.
 """
@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
+
+from . import _openflume as _native
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -109,7 +111,7 @@ class _Result(Mapping[str, Any]):
         """
         if self.network is None:
             raise ValueError("assess() needs the Network this result was solved from")
-        return self.network._session_call("assessResult", {"config": self.network.config, "result": self.raw})
+        return _native.assess_result(self.network.config, self.raw)
 
 
 class SteadyResult(_Result):
@@ -131,6 +133,20 @@ class SteadyResult(_Result):
     @property
     def residual(self) -> float:
         return float(self.raw.get("residual", float("nan")))
+
+    @property
+    def energy_closure(self) -> dict[str, Any] | None:
+        """Energy closure of the steady state (``raw["energyClosure"]``).
+
+        ``globalW`` and ``worstNodeW`` [W] are the global and the worst nodal
+        energy imbalance (``worstNode`` names the node); ``globalRelative`` and
+        ``worstNodeRelative`` divide them by ``scaleW``, the network's energy
+        throughput [W]; ``bound`` is the relative bound a converged result is
+        held to (a ``warnings`` entry says when it is missed). None when the
+        result does not carry it.
+        """
+        closure = self.raw.get("energyClosure")
+        return dict(closure) if closure is not None else None
 
     def _frame(self, table: str) -> pd.DataFrame:
         pd = _require_pandas()

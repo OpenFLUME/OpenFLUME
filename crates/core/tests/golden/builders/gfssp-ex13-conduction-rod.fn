@@ -1,0 +1,28 @@
+// Fluid Network config v2
+network "GFSSP Ex.13: Conduction rod with convection" {
+settings: {"mode":"transient","dt":100,"endTime":40000,"tolerance":1e-8,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"idealGas","preset":"air"}
+node "air_in" boundary @ (0, 300) data: {"pressure":101325,"temperature":294.26,"label":"Air in","position":{"x":0,"y":0,"z":0}}
+node "air_mid" internal @ (300, 300) data: {"pressure":101325,"temperature":294.26,"volume":0.1,"label":"Air bulk","position":{"x":0.3048,"y":0,"z":0}}
+node "air_out" boundary @ (600, 300) data: {"pressure":101325,"temperature":294.26,"label":"Air out","position":{"x":0.6096,"y":0,"z":0}}
+solid "amb_cold" ambient @ (0, 150) data: {"position":{"x":0,"y":0,"z":0},"temperature":273.15,"label":"Cold end"}
+solid "amb_hot" ambient @ (600, 150) data: {"position":{"x":0.6096,"y":0,"z":0},"temperature":373.15,"label":"Hot end"}
+solid "s0" solid @ (60, 150) data: {"position":{"x":0.06096,"y":0,"z":0},"temperature":294.26,"mass":3.22,"cp":500,"label":"Seg1"}
+solid "s1" solid @ (180, 150) data: {"position":{"x":0.18288,"y":0,"z":0},"temperature":294.26,"mass":3.22,"cp":500,"label":"Seg2"}
+solid "s2" solid @ (300, 150) data: {"position":{"x":0.3048,"y":0,"z":0},"temperature":294.26,"mass":3.22,"cp":500,"label":"Seg3"}
+solid "s3" solid @ (420, 150) data: {"position":{"x":0.42672,"y":0,"z":0},"temperature":294.26,"mass":3.22,"cp":500,"label":"Seg4"}
+solid "s4" solid @ (540, 150) data: {"position":{"x":0.54864,"y":0,"z":0},"temperature":294.26,"mass":3.22,"cp":500,"label":"Seg5"}
+branch "b_air_in": "air_in" -> "air_mid" flowSource data: {"label":"Air inlet","massFlow":1}
+branch "b_air_out": "air_mid" -> "air_out" flowSource data: {"label":"Air outlet","massFlow":1}
+conductor "c_cold_s0": "amb_cold" -> "s0" conduction data: {"label":"Cold end cond","k":16.27,"area":0.002028,"length":0.06096}
+conductor "c_s0_s1": "s0" -> "s1" conduction data: {"label":"Cond 1-2","k":16.27,"area":0.002028,"length":0.12192}
+conductor "c_s1_s2": "s1" -> "s2" conduction data: {"label":"Cond 2-3","k":16.27,"area":0.002028,"length":0.12192}
+conductor "c_s2_s3": "s2" -> "s3" conduction data: {"label":"Cond 3-4","k":16.27,"area":0.002028,"length":0.12192}
+conductor "c_s3_s4": "s3" -> "s4" conduction data: {"label":"Cond 4-5","k":16.27,"area":0.002028,"length":0.12192}
+conductor "c_s4_hot": "s4" -> "amb_hot" conduction data: {"label":"Hot end cond","k":16.27,"area":0.002028,"length":0.06096}
+conductor "c_s0_air": "s0" -> "air_mid" convection data: {"label":"Conv s1-air","h":6.47,"area":0.01946}
+conductor "c_s1_air": "s1" -> "air_mid" convection data: {"label":"Conv s2-air","h":6.47,"area":0.01946}
+conductor "c_s2_air": "s2" -> "air_mid" convection data: {"label":"Conv s3-air","h":6.47,"area":0.01946}
+conductor "c_s3_air": "s3" -> "air_mid" convection data: {"label":"Conv s4-air","h":6.47,"area":0.01946}
+conductor "c_s4_air": "s4" -> "air_mid" convection data: {"label":"Conv s5-air","h":6.47,"area":0.01946}
+}

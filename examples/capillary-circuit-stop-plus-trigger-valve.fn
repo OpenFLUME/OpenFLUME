@@ -1,0 +1,16 @@
+// Fluid Network config v2
+network "Capillary circuit (stop + trigger valve)" {
+settings: {"mode":"transient","tolerance":1e-9,"maxIterations":200,"dt":0.0005,"endTime":0.6}
+fluid: {"model":"incompressible","preset":"water"}
+node "inlet" boundary @ (0, 100) data: {"pressure":101325,"temperature":295,"initiallyWet":true,"label":"Sample inlet","position":{"x":0,"y":0,"z":0}}
+node "bend" internal @ (200, 240) data: {"pressure":101325,"temperature":295,"volume":1e-12,"label":"Delay bend","position":{"x":0.0015,"y":-0.00475,"z":0}}
+node "J" internal @ (400, 100) data: {"pressure":101325,"temperature":295,"volume":1e-12,"label":"Trigger junction","position":{"x":0.003,"y":0,"z":0}}
+node "pumpIn" internal @ (600, 100) data: {"pressure":101325,"temperature":295,"volume":1e-12,"label":"Pump inlet","position":{"x":0.008,"y":0,"z":0}}
+node "vent" boundary @ (800, 100) data: {"pressure":101325,"temperature":295,"label":"Vent","position":{"x":0.028,"y":0,"z":0}}
+branch "A": "inlet" -> "J" capillaryChannel data: {"label":"Stop-valve channel","width":0.0001,"height":0.00005,"length":0.003,"contactAngle":80,"stopValve":{"end":"to"}}
+branch "B1": "inlet" -> "bend" capillaryChannel data: {"label":"Delay channel 1","width":0.0001,"height":0.00005,"length":0.005,"contactAngle":30}
+branch "B2": "bend" -> "J" capillaryChannel data: {"label":"Delay channel 2","width":0.0001,"height":0.00005,"length":0.005,"contactAngle":30}
+branch "out": "J" -> "pumpIn" capillaryChannel data: {"label":"Outlet channel","width":0.0001,"height":0.00005,"length":0.005,"contactAngle":30}
+branch "pump": "pumpIn" -> "vent" capillaryChannel data: {"label":"Capillary pump","width":0.001,"height":0.00005,"length":0.02,"contactAngle":30,"capillaryPressure":4000}
+note "overview" @ (-15, 315) data: {"text":"A water sample wicks from the inlet into two microchannels. No pump pushes it.\nThe short path A ends in a stop valve at the junction J, and its liquid waits there.\nThe longer path B arrives later. When its liquid meets the meniscus of A, the stop valve opens. This is a trigger valve.\nThe stream then wicks into the capillary pump while air leaves through the vent.\nClick Run, then plot the Liquid fill of each channel in Results. A stops at J, B arrives, and A releases at that instant.","width":300}
+}

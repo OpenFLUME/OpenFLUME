@@ -1,0 +1,396 @@
+//! Steady-state driver: resolve the config, build the context and initial
+//! state, run ONE `solve_state_step` to convergence (no dt ⇒ steady residuals),
+//! and package the converged state into the public [`SteadyResult`].
+
+use std::cell::RefCell;
+
+use indexmap::IndexMap;
+
+use super::admissibility::{
+    AdmissibilityViolation, ViolationKind, audit_second_law, reseed_inadmissible, violation_score,
+};
+use super::conductor_h::{compute_conductor_h_map, effective_h};
+use super::context::{
+    build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_config,
+};
+use super::derived_properties::{branch_derived_properties, conductor_heat_flux, node_derived_map};
+use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
+use super::junction_summary::compute_junction_summaries;
+use super::step::{CancelToken, SolveStepResult, solve_state_step};
+use super::step_controls::{StepControls, steady_step_controls};
+use super::thermal::compute_conductor_heat_rate;
+use super::types::{SolverContext, SolverError, SolverResult, StepState};
+use crate::fluids::FluidModelExt;
+use crate::js_compat::js_number_to_string;
+use crate::logic_runtime::{
+    LogicEventInfo, LogicRuntime, create_logic_runtime, logic_result_fields,
+};
+use crate::schema::{
+    ConductorSteadyResult, EnergyClosureResult, HookEvent, MomentumFluxScheme, NetworkConfig,
+    PtcDeltaTau, SolidSteadyResult, SteadyBranchResult, SteadyNodeResult, SteadyResult,
+};
+
+/// Cap on re-seeded re-solves after an inadmissible root.  Each retry must
+/// shrink the total defect by 10 %; a 40-segment Fanno duct needed six retries
+/// from a cold start.
+const MAX_ADMISSIBILITY_RETRIES: usize = 12;
+
+/// Progress of a steady solve: once per outer iteration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SteadyProgress {
+    pub iteration: usize,
+    pub residual: f64,
+}
+
+/// Options of [`solve_steady`].
+#[derive(Default)]
+pub struct SteadyOptions<'a> {
+    pub on_progress: Option<Box<dyn FnMut(SteadyProgress) + 'a>>,
+    pub should_abort: Option<Box<dyn Fn() -> bool + 'a>>,
+    /// Cooperative cancellation, checked once per Newton iteration and once
+    /// per outer iteration; a cancelled solve returns `aborted: true`.
+    pub cancel: Option<CancelToken>,
+}
+
+/// Solve a steady-state thermal-fluid network to convergence (`solveSteady`).
+///
+/// Picard iteration with an inner Newton–Raphson solver: hybrid
+/// analytic/finite-difference Jacobians, pseudo-transient continuation for
+/// real fluids, trust-region or line-search globalization.
+pub fn solve_steady(
+    input: &NetworkConfig,
+    options: SteadyOptions<'_>,
+) -> SolverResult<SteadyResult> {
+    // Defense in depth: replace any formula-bound fields with their static
+    // numbers and solve the resolved clone.
+    let resolved = resolve_config(input, "solveSteady")?;
+    let config: &NetworkConfig = &resolved;
+    let mut ctx = build_solver_context_resolved(&resolved)?;
+    let mut state = create_initial_state(&ctx, config)?;
+
+    // User-logic runtime.  Steady lifecycle: init once at the initial state;
+    // stepAccepted once per OUTER iteration; converged once after the loop
+    // when converged; solveEnd once at the end.  A stop rule turns into an
+    // early (aborted) exit.
+    let logic: RefCell<Option<LogicRuntime>> = RefCell::new(create_logic_runtime(config)?);
+    let logic_error: RefCell<Option<SolverError>> = RefCell::new(None);
+    if let Some(l) = logic.borrow_mut().as_mut() {
+        l.fire(
+            HookEvent::Init,
+            &build_logic_scope(&ctx, &state),
+            LogicEventInfo::default(),
+        )?;
+    }
+    let has_logic = logic.borrow().is_some();
+
+    let SteadyOptions {
+        mut on_progress,
+        should_abort,
+        cancel,
+    } = options;
+    let mut progress = |c: &SolverContext, s: &StepState, outer: usize, residual: f64| {
+        if has_logic
+            && let Some(l) = logic.borrow_mut().as_mut()
+            && let Err(e) = l.fire(
+                HookEvent::StepAccepted,
+                &build_logic_scope(c, s),
+                LogicEventInfo {
+                    t: 0.0,
+                    dt: None,
+                    iter: Some(outer as f64),
+                    residual: Some(residual),
+                },
+            )
+            && logic_error.borrow().is_none()
+        {
+            *logic_error.borrow_mut() = Some(SolverError::from(e));
+        }
+        if let Some(cb) = on_progress.as_mut() {
+            cb(SteadyProgress {
+                iteration: outer,
+                residual,
+            });
+        }
+    };
+    let abort = || -> bool {
+        should_abort.as_ref().is_some_and(|f| f())
+            || logic_error.borrow().is_some()
+            || logic.borrow().as_ref().is_some_and(|l| l.user_terminated)
+    };
+
+    let controls = steady_step_controls(&config.settings);
+    let mut res: SolveStepResult;
+    {
+        let mut opts = controls.options();
+        opts.on_progress = Some(&mut progress);
+        opts.should_abort = Some(&abort);
+        opts.cancel = cancel.as_ref();
+        res = solve_state_step(&mut ctx, &mut state, &mut opts)?;
+    }
+    if let Some(e) = logic_error.borrow_mut().take() {
+        return Err(e);
+    }
+
+    let warnings = transonic_admissibility_retry(
+        &mut ctx,
+        &mut state,
+        &mut res,
+        config,
+        &controls,
+        &abort,
+        cancel.as_ref(),
+    )?;
+
+    if let Some(l) = logic.borrow_mut().as_mut() {
+        let info = LogicEventInfo {
+            t: 0.0,
+            dt: None,
+            iter: Some(res.iterations as f64),
+            residual: Some(res.residual),
+        };
+        if res.converged() {
+            l.fire(HookEvent::Converged, &build_logic_scope(&ctx, &state), info)?;
+        }
+        l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)?;
+    }
+
+    pack_steady_result(
+        &ctx,
+        config,
+        &state,
+        &res,
+        warnings,
+        logic.borrow().as_ref(),
+    )
+}
+
+/// Transonic second-law audit (settings.transonicAdmissibility, default
+/// on): only where the inadmissible roots live — steady momentum-flux
+/// solves with a γ-carrying branch under the CENTRAL scheme.  Root
+/// selection, never residual modification: a converged root with violations
+/// is re-seeded and re-solved up to `MAX_ADMISSIBILITY_RETRIES` times, each
+/// retry kept only if its violation score improves meaningfully; the
+/// violations that remain become warnings.
+fn transonic_admissibility_retry(
+    ctx: &mut SolverContext,
+    state: &mut StepState,
+    res: &mut SolveStepResult,
+    config: &NetworkConfig,
+    controls: &StepControls,
+    abort: &dyn Fn() -> bool,
+    cancel: Option<&CancelToken>,
+) -> SolverResult<Option<Vec<String>>> {
+    let mut warnings: Option<Vec<String>> = None;
+    let audit_on = config.settings.transonic_admissibility != Some(false)
+        && ctx.momentum_flux
+        && ctx.momentum_flux_scheme == MomentumFluxScheme::Central
+        && ctx.branch_fluid.iter().any(|f| f.gamma().is_some());
+    if audit_on && res.converged() {
+        let mut violations = audit_second_law(ctx, state)?;
+        let mut attempt = 0;
+        while !violations.is_empty() && attempt < MAX_ADMISSIBILITY_RETRIES {
+            let mut seeded = reseed_inadmissible(ctx, state, &violations);
+            let mut opts = controls.options();
+            opts.should_abort = Some(abort);
+            opts.cancel = cancel;
+            let retry = solve_state_step(ctx, &mut seeded, &mut opts)?;
+            if !retry.converged() {
+                break;
+            }
+            let retry_violations = audit_second_law(ctx, &seeded)?;
+            if !retry_violations.is_empty()
+                && violation_score(&retry_violations) >= 0.9 * violation_score(&violations)
+            {
+                break; // no meaningful progress — keep the current root
+            }
+            *res = retry;
+            *state = seeded;
+            violations = retry_violations;
+            attempt += 1;
+        }
+        if !violations.is_empty() {
+            warnings = Some(violations.iter().map(violation_warning).collect());
+        }
+    }
+    Ok(warnings)
+}
+
+/// The user-facing warning for one remaining second-law violation.
+fn violation_warning(v: &AdmissibilityViolation) -> String {
+    let head = match v.kind {
+        ViolationKind::Entropy => format!(
+            "second-law violation on branch {} ({} \u{2192} {}): \u{0394}s = {} J/(kg\u{00b7}K) vs allowance {} \u{2212} tolerance {}",
+            v.branch_id,
+            v.donor,
+            v.downwind,
+            to_fixed(v.delta_s, 1),
+            to_fixed(v.allowance, 1),
+            to_fixed(v.tolerance, 1)
+        ),
+        ViolationKind::SonicCrossing => format!(
+            "subsonic-to-supersonic jump on branch {} ({} \u{2192} {}): M {} \u{2192} {} away from an area minimum",
+            v.branch_id,
+            v.donor,
+            v.downwind,
+            to_fixed(v.mach_donor, 3),
+            to_fixed(v.mach_downwind, 3)
+        ),
+    };
+    format!(
+        "{head} \u{2014} the converged root is likely a nonphysical transonic branch jump near these nodes (re-seeded re-solves did not find an admissible root; try a warm start on the subsonic branch)"
+    )
+}
+
+/// Three-significant-digit exponent form for the closure warning.
+fn to_exp(x: f64) -> String {
+    if !x.is_finite() {
+        return js_number_to_string(x);
+    }
+    format!("{x:.2e}")
+}
+
+/// JS `Number.prototype.toFixed` for the warning text (|x| < 1e21).
+fn to_fixed(x: f64, digits: usize) -> String {
+    if !x.is_finite() {
+        return js_number_to_string(x);
+    }
+    format!("{x:.digits$}")
+}
+
+/// Package the solved state into the public [`SteadyResult`]: node, branch,
+/// solid, conductor and junction results, derived properties, energy closure
+/// and warnings.
+fn pack_steady_result(
+    ctx: &SolverContext,
+    config: &NetworkConfig,
+    state: &StepState,
+    res: &SolveStepResult,
+    warnings: Option<Vec<String>>,
+    logic: Option<&LogicRuntime>,
+) -> SolverResult<SteadyResult> {
+    let node_props = node_derived_map(ctx, state);
+    let mut nodes = IndexMap::new();
+    for (i, node) in config.nodes.iter().enumerate() {
+        let mut r = SteadyNodeResult {
+            properties: node_props[i].clone(),
+            pressure: state.node_p[i],
+            temperature: state.node_t[i],
+            density: state.node_rho[i],
+            quality: None,
+            phase: None,
+            mass_fractions: None,
+        };
+        if ctx.is_real_fluid {
+            r.quality = state.quality(i);
+            r.phase = state.phase(i).map(|p| p.as_str().to_string());
+        }
+        if ctx.has_species
+            && let Some(y) = &state.node_y[i]
+        {
+            r.mass_fractions = Some((**y).clone());
+        }
+        nodes.insert(node.id.clone(), r);
+    }
+    let mut branches = IndexMap::new();
+    for j in 0..ctx.n_branch {
+        let d = branch_derived_properties(ctx, state, j, Some(&node_props), None, None)?;
+        branches.insert(
+            ctx.branches[j].id.clone(),
+            SteadyBranchResult {
+                mdot: state.mdots[j],
+                velocity: d.velocity,
+                d_p: d.d_p,
+                reynolds: d.reynolds,
+                mach: d.mach,
+                volumetric_flow: d.volumetric_flow,
+                mass_flux: d.mass_flux,
+                dynamic_pressure: d.dynamic_pressure,
+            },
+        );
+    }
+    let mut solid_nodes = IndexMap::new();
+    for (k, s) in ctx.solid_nodes.iter().enumerate() {
+        solid_nodes.insert(
+            s.id.clone(),
+            SolidSteadyResult {
+                temperature: state.solid_t[k],
+            },
+        );
+    }
+    let junctions = compute_junction_summaries(ctx, state)?;
+
+    // Reported h is a fresh h map (no prevH) at the converged state — see
+    // docs/solver-convergence.md §4 for why it can differ from the relaxed
+    // map the solution was built on.
+    let final_h = compute_conductor_h_map(ctx, state, None, None, None)?;
+    let mut conductors = IndexMap::new();
+    for (k, cond) in ctx.conductors.iter().enumerate() {
+        let tf = cond.from_ref.temperature(state);
+        let tt = cond.to_ref.temperature(state);
+        let heat_rate = compute_conductor_heat_rate(ctx, k, tf, tt, Some(&final_h), None)?;
+        conductors.insert(
+            cond.id.clone(),
+            ConductorSteadyResult {
+                heat_rate,
+                heat_transfer_coeff: cond
+                    .is_convection()
+                    .then(|| effective_h(ctx, Some(&final_h), k)),
+                heat_flux: conductor_heat_flux(cond, heat_rate),
+            },
+        );
+    }
+
+    let energy_closure = res.energy_closure.as_ref().map(|c| EnergyClosureResult {
+        global_w: c.global_w,
+        global_relative: c.global_rel(),
+        worst_node: c.worst_node.map(|i| ctx.nodes[i].id.clone()),
+        worst_node_w: c.worst_node_w,
+        worst_node_relative: c.worst_node_rel(),
+        scale_w: c.scale_w,
+        bound: ENERGY_CLOSURE_REL_BOUND,
+        nodes_excluded: c.nodes_excluded as u32,
+    });
+    // A CONVERGED result must close its energy balance, by whichever exit it
+    // certified (the soft exit is gated on it; the strict settle bar and the
+    // coupled h-system normally close far below the bound): say so when it
+    // does not, rather than certify a state that silently loses energy.
+    let mut warnings = warnings;
+    if res.converged()
+        && let Some(c) = &res.energy_closure
+        && !c.within(ENERGY_CLOSURE_REL_BOUND)
+    {
+        let worst = c
+            .worst_node
+            .map_or_else(|| "-".to_string(), |i| ctx.nodes[i].id.to_string());
+        warnings.get_or_insert_with(Vec::new).push(format!(
+            "energy balance closes only to {} of the {} W throughput (global {} W, worst node {} {} W; bound {}) \u{2014} the converged state is not a steady energy balance to the solver's accuracy; tighten settings.tolerance or check the energy coupling of that node",
+            to_exp(c.global_rel().max(c.worst_node_rel())),
+            to_exp(c.scale_w),
+            to_exp(c.global_w),
+            worst,
+            to_exp(c.worst_node_w),
+            to_exp(ENERGY_CLOSURE_REL_BOUND),
+        ));
+    }
+
+    let lf = logic_result_fields(logic);
+    Ok(SteadyResult {
+        converged: res.converged(),
+        iterations: res.iterations as u32,
+        residual: res.residual,
+        junctions,
+        nodes,
+        branches,
+        solid_nodes: Some(solid_nodes),
+        capillary: ctx.capillary.as_ref().map(|c| c.report(&ctx.branches)),
+        conductors: Some(conductors),
+        aborted: res.aborted().then_some(true),
+        ptc_delta_tau: res.ptc_delta_tau.map(PtcDeltaTau::Scalar),
+        ptc_shrinks: res.ptc_shrinks,
+        user_terminated: lf.user_terminated,
+        termination_reason: lf.termination_reason,
+        final_registers: lf.final_registers,
+        warnings,
+        energy_closure,
+    })
+}

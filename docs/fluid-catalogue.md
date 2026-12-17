@@ -1,21 +1,41 @@
-# CoolProp HEOS fluid catalogue
+# CoolProp HEOS fluid catalog
 
-The real-fluid picker and config validation are driven by a **static, generated
-catalogue** of every fluid in the shipped coolprop-wasm build's HEOS backend:
-`src/core/fluids/generated/fluidCatalogue.ts` (124 fluids at CoolProp
-7.2.1dev).
+Real fluids are evaluated by `openflume-heos`, a Rust implementation of
+CoolProp's Helmholtz-energy (HEOS) backend for pure and pseudo-pure fluids. It
+is checked against reference tables generated from CoolProp; the
+[verification record](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/verification-record.md)
+gives the bars. The real-fluid picker and config validation read a static
+catalog of every fluid in that backend: 124 fluids at CoolProp 7.2.1dev. The
+catalog is the committed, generated file
+`crates/core/src/fluids/catalogue_data.rs`, queried through
+`openflume_core::fluids` (`canonicalize_fluid_name`,
+`get_fluid_catalogue_entry`, `is_catalogue_fluid`, `fluid_has_viscosity_model`,
+`fluid_has_conductivity_model`). `openflume fluids list` prints it, and
+`openflume_heos::catalogue()` returns the same 124 canonical names.
 
-## Why generated instead of probed at runtime
+CoolProp's incompressible coolants (`INCOMP::`) are a separate model,
+`incompCoolant`; `openflume fluids list --incomp` lists them.
 
-Flashing an `AbstractState` can abort the WASM heap for some fluids. An abort can poison every subsequent CoolProp call in the process (this is the failure mode `realFluid.ts` defends against for NitrousOxide). A runtime probe of "is this fluid supported / does it have transport?" is therefore unsafe. Instead:
+## Why the catalog is static
 
-- The catalogue is generated **offline** by `scripts/build-fluid-catalogue.ts` (`npm run gen:fluid-catalogue`), which reads `get_global_param_string('fluids_list')` plus per-fluid `get_fluid_param_string(name, 'CAS' | 'aliases' | 'pure')` (safe, string-only calls). It probes transport-model availability **in one isolated child process per fluid**. This ensures a heap-corrupting abort can never affect another fluid's verdict.
-- Runtime code (validation, the Setup fluid picker, the solver worker) reads only the generated TypeScript file. `validateNetwork` stays synchronous and never requires the CoolProp WASM module to be initialized (this is pinned by a test in `src/core/__tests__/fluidCatalogue.test.ts`).
-- `npm run check:fluid-catalogue` re-derives the catalogue and diffs it
-  against the committed file (exit 1 on drift). It is intentionally **not**
-  part of the test suite: it needs the WASM module and takes ~a minute.
+Parsing and validating a config must not construct an equation of state. It is
+synchronous, free of side effects and independent of the EOS backend. So
+whether a fluid exists, and whether it has transport models, is data:
 
-## Catalogue entry
+- The catalog was generated offline from CoolProp's `fluids_list` and the
+  per-fluid `CAS`, `aliases` and `pure` strings. Transport-model availability
+  was probed once per fluid by flashing a state and asking for the viscosity
+  and conductivity: `yes`, `no`, or `unknown` when no probe state flashed.
+- Validation, the fluid picker in Setup and the solver read only the generated
+  table. `validate_network` never builds a real-fluid model.
+  `crates/core/tests/fluid_catalogue.rs` checks this, along with the count of
+  124, the sort order, landmark fluids, the alias rules and the curated
+  favorites.
+- If the fluid set changes with a CoolProp update of
+  `crates/heos/data/fluids.bin`, regenerate the table from
+  `openflume_heos::catalogue()` and review the diff.
+
+## Catalog entry
 
 | field                                            | meaning                                                                                                 |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
@@ -25,20 +45,18 @@ Flashing an `AbstractState` can abort the WASM heap for some fluids. An abort ca
 | `aliases`                                        | CoolProp-registered aliases (e.g. Water → `water, WATER, H2O, h2o, R718`)                               |
 | `transport.viscosity` / `transport.conductivity` | `'yes'` model confirmed at generation time, `'no'` confirmed absent, `'unknown'` no probe state flashed |
 
-Scope is deliberately HEOS-only: no INCOMP fluids, no REFPROP-only names, and
-no arbitrary mixture strings (`"Water[0.5]&Ammonia[0.5]"` is rejected).
+The catalog holds HEOS fluids only: no REFPROP-only names and no mixture
+strings (`"Water[0.5]&Ammonia[0.5]"` is rejected).
 
-## Validation semantics (`core/validate.ts`)
+## Validation (`openflume_core::validate`, `fluid_spec`)
 
-1. **Unknown name** (not a canonical name or unambiguous alias) → error: _"… is not a CoolProp HEOS fluid."_ The Setup fluid picker renders such a saved value as a visible invalid option instead of silently reverting.
-2. **Catalogue fluid without a viscosity model** (`'no'`/`'unknown'`) → error. The solver would otherwise silently run with zero transport (no Darcy friction, no convection). These fluids remain **discoverable** in the picker, marked _"⚠ no transport model"_.
-   - **Exception:** the curated favorites (`SUPPORTED_REAL_FLUIDS`, the historical 9-fluid allowlist) are grandfathered. NitrousOxide is the only favorite without a transport model, and its inviscid-limit behavior is long-standing and covered by existing tests.
-3. **Missing conductivity only** (viscosity present) → allowed. Convection correlations already fall back when `k` is unavailable. The picker notes it.
+1. An unknown name, one that is neither a canonical name nor an unambiguous alias, is an error: _"… is not a CoolProp HEOS fluid."_ The fluid picker shows such a saved value as an invalid option and keeps it.
+2. A catalog fluid without a viscosity model (`'no'` or `'unknown'`) is an error, because the solver would run with zero transport: no Darcy friction and no convection. These fluids stay in the picker, marked with a warning icon and _no transport model_. The curated favorites are exempt. NitrousOxide is the only favorite without a transport model, and it runs in the inviscid limit.
+3. A fluid with viscosity but no conductivity model is allowed. Convection correlations fall back when `k` is unavailable. The picker gives these fluids the same _no transport model_ mark.
 
 ## Curated favorites
 
-The picker floats nine fluids to the top of the list, the historical allowlist
-that predates the generated catalogue:
+The picker lists nine fluids first:
 
 | Favorite        | Typical use                                                       |
 | --------------- | ----------------------------------------------------------------- |
@@ -52,22 +70,26 @@ that predates the generated catalogue:
 | `Water`         | Process and coolant loops above the analytic-EOS range            |
 | `NitrousOxide`  | Monopropellant and hybrid oxidizer                                |
 
-These are a display and validation convenience, not a capability boundary: any
-of the 124 catalogue fluids may be selected. `NitrousOxide` is the one favorite
-with no transport model (see validation semantics above).
+Any of the 124 fluids may be selected; the favorites only change the order and
+the transport-model exemption above. In code the list is
+`CURATED_REAL_FLUIDS`, also exported as `SUPPORTED_REAL_FLUIDS`.
 
-`SUPPORTED_REAL_FLUIDS` remains exported (backward compatible) as exactly this
-list; `SupportedRealFluid` is now the union of all 124 canonical names.
+## Alias canonicalization (`fluids::catalogue`)
 
-## Alias canonicalization (`core/fluids/fluidCatalogue.ts`)
+`canonicalize_fluid_name(input)` resolves, in order: exact canonical name, exact registered alias, then a case-insensitive match only when it is globally unique. An alias registered for two fluids is left out of the index, so resolution is deterministic and never guesses. `openflume-heos` (`Fluid::by_name`) also accepts the `HEOS::` prefix of CoolProp-style names.
 
-`canonicalizeFluidName(input)` resolves, in order: exact canonical name → exact registered alias → case-insensitive match **only when globally unique**. Ambiguous aliases (a string registered for two fluids) are excluded from the index at module load, so resolution is deterministic and never guesses. The `satisfies`-typed generated table keeps `HeosFluidName` a compile-time union of all canonical names.
+## Known data issues
 
-## Regenerating
+- Two entries, `Dichloroethane` and `R1336mzz(E)`, list aliases that contain commas, such as `1,2-dichloroethane`, as comma-split fragments (`"1"`, `"2-dichloroethane"`). The fragment `"1"` is ambiguous between the two fluids and is left out of the alias index, so these aliases do not resolve. The canonical names and the other aliases do. The `openflume-heos` catalog lists the aliases whole.
+- `MethylOleate` is `unknown` for both transport models in the generated table, while `openflume-heos` reports `No`. Validation treats `unknown` as absent, so the behavior is the same.
+
+## Checking and regenerating
 
 ```sh
-npm run gen:fluid-catalogue   # rewrite the generated file (~1 min, 124 child probes)
-npm run check:fluid-catalogue # diff-only; use after upgrading coolprop-wasm
+openflume fluids list                                  # the catalog the CLI sees (124 lines)
+cargo test -p openflume-core --test fluid_catalogue    # the pinned expectations
+cargo test -p openflume-heos --test reference_key      # key fluids against the CoolProp reference tables
+cargo test -p openflume-heos --features scientific --test reference_all   # every fluid
 ```
 
-After upgrading the `coolprop-wasm` dependency, run the generator, review the diff (new fluids, changed transport flags), and update the pinned expectations in `src/core/__tests__/fluidCatalogue.test.ts` if the fluid set changed.
+After a change to the embedded fluid data (`crates/heos/data/fluids.bin`), regenerate the catalog table, review the diff for new fluids and changed transport flags, and update the pinned expectations in `crates/core/tests/fluid_catalogue.rs` if the fluid set changed. The packer is described in [crates/heos/data/README.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/crates/heos/data/README.md).

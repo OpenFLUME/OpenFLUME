@@ -1,0 +1,58 @@
+// Fluid Network config v2
+network "Cryogenic line chilldown (GFSSP Fig.14, single-phase)" {
+settings: {"mode":"transient","tolerance":0.000001,"maxIterations":500,"relaxation":0.9,"endTime":200,"timeStepping":"adaptive","adaptive":{"dtInitial":1,"dtMin":0.5,"dtMax":20,"relTol":0.001,"absTolP":1000,"absTolT":0.5,"safety":0.9}}
+fluid: {"model":"idealGas","params":{"R":296.8,"gamma":1.4,"mu":0.000017,"cp":1040}}
+node "f0" boundary @ (0, 0) data: {"pressure":5000000,"temperature":90,"label":"Inlet","position":{"x":0,"y":0,"z":0}}
+node "f1" internal @ (170, 0) data: {"pressure":4550000,"temperature":300,"volume":0.0012065971846009164,"label":"Station 1 (20 ft)","position":{"x":6.096,"y":0,"z":0}}
+node "f2" internal @ (340, 0) data: {"pressure":4100000,"temperature":300,"volume":0.0012065971846009164,"label":"Node 2","position":{"x":12.192,"y":0,"z":0}}
+node "f3" internal @ (510, 0) data: {"pressure":3650000,"temperature":300,"volume":0.0012065971846009164,"label":"Node 3","position":{"x":18.288,"y":0,"z":0}}
+node "f4" internal @ (680, 0) data: {"pressure":3200000,"temperature":300,"volume":0.0012065971846009164,"label":"Station 2 (80 ft)","position":{"x":24.384,"y":0,"z":0}}
+node "f5" internal @ (850, 0) data: {"pressure":2750000,"temperature":300,"volume":0.0012065971846009164,"label":"Node 5","position":{"x":30.48,"y":0,"z":0}}
+node "f6" internal @ (1020, 0) data: {"pressure":2300000,"temperature":300,"volume":0.0012065971846009164,"label":"Node 6","position":{"x":36.576,"y":0,"z":0}}
+node "f7" internal @ (1190, 0) data: {"pressure":1850000,"temperature":300,"volume":0.0012065971846009164,"label":"Station 3 (141 ft)","position":{"x":42.672,"y":0,"z":0}}
+node "f8" internal @ (1360, 0) data: {"pressure":1400000,"temperature":300,"volume":0.0012065971846009164,"label":"Node 8","position":{"x":48.768,"y":0,"z":0}}
+node "f9" internal @ (1530, 0) data: {"pressure":950000,"temperature":300,"volume":0.0012065971846009164,"label":"Node 9","position":{"x":54.864000000000004,"y":0,"z":0}}
+node "f10" boundary @ (1700, 0) data: {"pressure":500000,"temperature":300,"label":"Outlet","position":{"x":60.96,"y":0,"z":0}}
+solid "s0" solid @ (0, 80) data: {"position":{"x":0,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall inlet"}
+solid "s1" solid @ (170, 80) data: {"position":{"x":6.096,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 1"}
+solid "s2" solid @ (340, 80) data: {"position":{"x":12.192,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 2"}
+solid "s3" solid @ (510, 80) data: {"position":{"x":18.288,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 3"}
+solid "s4" solid @ (680, 80) data: {"position":{"x":24.384,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 4"}
+solid "s5" solid @ (850, 80) data: {"position":{"x":30.48,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 5"}
+solid "s6" solid @ (1020, 80) data: {"position":{"x":36.576,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 6"}
+solid "s7" solid @ (1190, 80) data: {"position":{"x":42.672,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 7"}
+solid "s8" solid @ (1360, 80) data: {"position":{"x":48.768,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 8"}
+solid "s9" solid @ (1530, 80) data: {"position":{"x":54.864000000000004,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall 9"}
+solid "s10" solid @ (1700, 80) data: {"position":{"x":60.96,"y":0,"z":0},"temperature":300,"mass":4.756888740570654,"cp":385,"label":"Wall outlet"}
+branch "pipe0": "f0" -> "f1" pipe data: {"label":"Pipe 0","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe1": "f1" -> "f2" pipe data: {"label":"Pipe 1","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe2": "f2" -> "f3" pipe data: {"label":"Pipe 2","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe3": "f3" -> "f4" pipe data: {"label":"Pipe 3","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe4": "f4" -> "f5" pipe data: {"label":"Pipe 4","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe5": "f5" -> "f6" pipe data: {"label":"Pipe 5","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe6": "f6" -> "f7" pipe data: {"label":"Pipe 6","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe7": "f7" -> "f8" pipe data: {"label":"Pipe 7","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe8": "f8" -> "f9" pipe data: {"label":"Pipe 8","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+branch "pipe9": "f9" -> "f10" pipe data: {"label":"Pipe 9","length":6.096,"diameter":0.015875,"roughness":0.0000015}
+conductor "conv0": "f0" -> "s0" convection data: {"label":"Conv 0","h":3500,"area":0.30402448745849864}
+conductor "conv1": "f1" -> "s1" convection data: {"label":"Conv 1","h":3500,"area":0.30402448745849864}
+conductor "conv2": "f2" -> "s2" convection data: {"label":"Conv 2","h":3500,"area":0.30402448745849864}
+conductor "conv3": "f3" -> "s3" convection data: {"label":"Conv 3","h":3500,"area":0.30402448745849864}
+conductor "conv4": "f4" -> "s4" convection data: {"label":"Conv 4","h":3500,"area":0.30402448745849864}
+conductor "conv5": "f5" -> "s5" convection data: {"label":"Conv 5","h":3500,"area":0.30402448745849864}
+conductor "conv6": "f6" -> "s6" convection data: {"label":"Conv 6","h":3500,"area":0.30402448745849864}
+conductor "conv7": "f7" -> "s7" convection data: {"label":"Conv 7","h":3500,"area":0.30402448745849864}
+conductor "conv8": "f8" -> "s8" convection data: {"label":"Conv 8","h":3500,"area":0.30402448745849864}
+conductor "conv9": "f9" -> "s9" convection data: {"label":"Conv 9","h":3500,"area":0.30402448745849864}
+conductor "conv10": "f10" -> "s10" convection data: {"label":"Conv 10","h":3500,"area":0.30402448745849864}
+conductor "cond0": "s0" -> "s1" conduction data: {"label":"Cond 0","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond1": "s1" -> "s2" conduction data: {"label":"Cond 1","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond2": "s2" -> "s3" conduction data: {"label":"Cond 2","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond3": "s3" -> "s4" conduction data: {"label":"Cond 3","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond4": "s4" -> "s5" conduction data: {"label":"Cond 4","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond5": "s5" -> "s6" conduction data: {"label":"Cond 5","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond6": "s6" -> "s7" conduction data: {"label":"Cond 6","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond7": "s7" -> "s8" conduction data: {"label":"Cond 7","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond8": "s8" -> "s9" conduction data: {"label":"Cond 8","k":400,"area":0.00008709034796988244,"length":6.096}
+conductor "cond9": "s9" -> "s10" conduction data: {"label":"Cond 9","k":400,"area":0.00008709034796988244,"length":6.096}
+}

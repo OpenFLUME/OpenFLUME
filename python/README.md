@@ -1,25 +1,29 @@
 # openflume (Python)
 
 Python API for [OpenFLUME](https://github.com/OpenFLUME/OpenFLUME), an open-source
-thermal-fluid network solver for steady and transient analysis of propulsion feed
-systems, cryogenic lines, and tank pressurization, with real-fluid properties from
-CoolProp.
+thermo-fluid network solver for steady and transient analysis of propulsion feed
+systems, cryogenic lines and tank pressurization. Real-fluid properties come from a
+Rust implementation of CoolProp's Helmholtz-energy equations of state.
 
 ```bash
 pip install openflume            # add [numpy,pandas] for array/DataFrame output
 ```
 
-No other installation is needed. The solver core is the same TypeScript code as the
-web app, bundled into the package and run on a Node.js runtime that pip installs as
-a dependency (`nodejs-wheel-binaries`). It is the same solver, with the same
-verification record, not a port.
+The wheel contains the solver as a native extension, built from the same Rust code as
+the editor and the command line, with no runtime dependencies. Wheels exist for
+CPython 3.10 and newer on Linux x86_64 and aarch64 (glibc and musl), macOS arm64 and
+x86_64, and Windows x86_64.
+
+There is no source distribution. On any other platform, such as Windows ARM64, ppc64le
+or Pyodide, pip reports that no matching distribution exists. Build from a checkout
+instead (see the notes below).
 
 ## Quick start
 
 ```python
 import openflume as of
 
-net = of.load("feed_system.fn")  # .fn from the web app, or .json
+net = of.load("feed_system.fn")  # .fn saved from the editor, or .json
 print(net.validate())  # [] means runnable
 
 result = net.solve()  # steady or transient per settings.mode
@@ -38,14 +42,12 @@ t, p = tr.times, tr.series("tank", "pressure")  # numpy arrays if numpy is insta
 df = tr.frame()  # pandas: index time, columns (id, quantity)
 ```
 
-Parameter sweeps are ordinary Python:
+Parameter sweeps run in parallel on native threads (the GIL is released):
 
 ```python
 base = of.example("Sanity: orifice hand-calc")
-for cd in (0.55, 0.60, 0.65):
-    net = base.copy()
-    net.branch("o")["component"]["cd"] = cd
-    print(cd, net.solve().branch("o")["mdot"])
+sweep = of.sweep(base, {"branches[o].component.cd": [0.55, 0.60, 0.65]}, outputs=["branches.o.mdot"])
+print(sweep.column("branches.o.mdot"))  # sweep.to_frame() gives a pandas DataFrame
 ```
 
 Fluid properties use the same EOS models as the solver:
@@ -58,28 +60,39 @@ of.fluids(curated=True)  # CoolProp HEOS catalogue
 of.combustion_gas("lox-rp1", pc=7e6, of=2.6)  # NASA CEA equilibrium tables
 ```
 
-Command line:
+Command line (the full `openflume` binary, with `convert`, `sweep`, `fluids` and `serve`,
+is documented in [docs/cli.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/cli.md)):
 
 ```bash
 openflume validate model.fn
-openflume solve model.fn -o result.json
+openflume solve model.fn --json -o result.json
 openflume info
 ```
 
+The wheel installs an `openflume` command, and the standalone binary installs one too.
+Their shared subcommands accept the same options (`MODEL` may be `example:SLUG` or `-`;
+`solve -o/--out --json --compact --mode -q`, `validate --json`), so scripts work with
+either. Pass `--json` to `solve`, because the binary prints a summary without it.
+`python -m openflume` always runs the Python one.
+
+Deprecated: the `session=` keyword, `Session`, `default_session()`, `shutdown()`,
+`BridgeError` and `CoreError.js_type` work with a `DeprecationWarning` and are removed
+in 0.6.
+
 ## Notes
 
-- **Units** are SI throughout: Pa, K, kg/s, m, m², J/kg.
-- **Always check `result.converged`.** The solver returns its best state either way.
-- **Model format.** `Network.config` is the `NetworkConfig` dict (schema v2) defined in
-  `src/core/schema.ts` and documented in the user manual. `.fn` files round-trip
-  losslessly with the web app.
-- **User code.** Models can embed JavaScript user components (`componentLibrary`). That
-  code runs in the Node process with your user's privileges, so only solve models you
-  trust.
-- **Runtime.** One Node process per `Session` is started on first use and stopped at
-  exit. Set `OPENFLUME_NODE` to use a specific Node.js 22+ executable. For parallel
-  sweeps, use one process (and therefore one session) per worker, e.g. with
-  `concurrent.futures.ProcessPoolExecutor`. Ctrl-C interrupts a running solve.
+- Units are SI throughout: Pa, K, kg/s, m, m², J/kg.
+- Always check `result.converged`. The solver returns its best state either way.
+- `Network.config` is the `NetworkConfig` dict (schema v2) documented in user manual §3.
+  `.fn` files round-trip losslessly with the editor. Unknown fields and wrongly typed
+  values are rejected with their path, and a NaN or infinity anywhere in a model is an
+  error.
+- Models can embed user components (`componentLibrary`). They are Rhai scripts that run
+  in the core's sandbox, with no file or network access and bounded work.
+- Solves and sweeps release the GIL, so threads run in parallel. Ctrl-C cancels a
+  running solve within about 50 ms and raises `KeyboardInterrupt`.
+- Building from source needs a Rust toolchain and a repository checkout:
+  `pip install ./python`, or `maturin develop --release` from `python/`.
 
 Full documentation: [docs/python.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/python.md).
 License: MIT.

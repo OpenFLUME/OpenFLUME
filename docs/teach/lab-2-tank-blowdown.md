@@ -54,7 +54,7 @@ About 45 minutes of pre-lab work and 1.5 hours in the lab.
 | Orifice | `orifice` branch          | `A = 1×10⁻⁴ m²`, `Cd = 0.6`                          |
 
 The fluid is the ideal-gas `air` preset: `R = 287 J/(kg·K)`, `γ = 1.4`,
-`cp = 1005 J/(kg·K)` (`src/core/fluids/index.ts`). The solver uses
+`cp = 1005 J/(kg·K)` (`IdealGas::air()` in `crates/core/src/fluids/analytic.rs`). The solver uses
 `cv = cp − R = 718 J/(kg·K)` in the energy equation, so `cp/cv = 1.3997`.
 The resulting difference of about 0.01 % shows up only in the time-step study.
 
@@ -113,39 +113,40 @@ deviation from the exact solution.
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI**.
+In the status bar, set **Units: …** to **SI**.
 
 ### Part A: Baseline run
 
 1. Open the example:
    **[Tank blowdown](https://openflume.github.io/OpenFLUME/#example=tank-blowdown)**.
-   (Or **Examples ▾** → _Applications_ → **Tank blowdown**.)
+   (Or **Examples** → _Applications_ → **Tank blowdown**.)
 2. Click the **Tank** node and check **Pressure**, **Temperature**, and
    **Volume**. Click the **Orifice** and check its area and discharge
    coefficient. Open the **Setup** tab: under **Solver**, **Mode** is
-   Transient, with **Fixed dt**, **Time Step** 0.01 s, and **End Time** 5 s.
+   Transient, with **Fixed dt**, **Time step** 0.01 s, and **End time** 5 s.
 3. Return to the **Model** tab and click **Run**. While it runs, the toolbar
-   shows `t = … s / 5 s`. The status pill should end at **Converged**.
-4. Open the **Results** tab. In the empty plot, use **or plot a whole set…** to
-   choose **Node pressure**. Read the tank pressure at `t = 1, 2, 3, 4, 5 s`.
-   Click the chart and use the arrow keys to step the cursor, or use
-   **Export CSV** and read the values from the file.
-5. Click **+ Plot** and choose the **Node & solid temperature** set. Read the
-   tank temperature at the same times.
-6. Add a third plot with the orifice mass flow. Note the value at the first
-   time step.
+   shows `t = … s / 5 s`. The status bar should end at **Converged**.
+4. The results dock under the canvas opens on the **Pressure** view, which
+   already plots the tank. Read the tank pressure at `t = 1, 2, 3, 4, 5 s`:
+   drag the dock's time slider, or rest the pointer on the chart and use the
+   arrow keys to step the cursor, or use **⋯ → Channels CSV (this view)** and
+   read the values from the file.
+5. Click the **Temperature** view. Read the tank temperature at the same
+   times.
+6. Click the **Mass flow** view for the orifice mass flow. Note the value at
+   the first time step.
 
 ### Part B: Time-step convergence
 
-1. In **Setup** → **Solver**, change **Time Step** to 1 s and click **Run**.
+1. In **Setup** → **Solver**, change **Time step** to 1 s and click **Run**.
    Record the tank pressure at `t = 5 s`.
-2. Repeat with **Time Step** = 0.5, 0.25, 0.1, and 0.05 s. Every run is kept in
-   the run history. On the pressure plot, **+ Compare run…** overlays up to
+2. Repeat with **Time step** = 0.5, 0.25, 0.1, and 0.05 s. Every run is kept in
+   the run history. On the pressure view, **⋯ → Compare runs** overlays up to
    four earlier runs on the same axes.
 3. For each time step, compute the relative error in `P(5 s)` against your
    closed-form value. Plot error against `dt` on log-log axes and measure the
    slope.
-4. Set **Time Step** back to 0.01 s before Part C.
+4. Set **Time step** back to 0.01 s before Part C.
 
 ### Part C: Isothermal tank
 
@@ -153,15 +154,17 @@ To make a gas tank nearly isothermal, tie it to a fixed-temperature reservoir
 with a convection conductor whose `hA` is much larger than 10⁴ W/K (user
 manual §3.6).
 
-1. On the **Model** tab, place an **Ambient node** from the left rail
-   (_Thermal nodes_). Set its **Temperature** to 300 K.
-2. Drag from the **Tank** node's handle to the ambient node. In
-   **Connect with**, under **Thermal ties**, choose **Convection**.
-3. In the conductor's property panel, leave **Heat-transfer model** on
+1. On the **Model** tab, drag an **Ambient** from the **Parts** panel
+   (_Thermal: solids and conductors_) onto the canvas. Set its
+   **Temperature** to 300 K.
+2. Drag from one of the **Tank** node's ports to the ambient node. A fluid
+   node and a thermal node can only be joined by a **Convection** tie, so that
+   is what is created.
+3. In the conductor's inspector, leave **Heat-transfer model** on
    **Specified h (constant or equation)**, and set **h** to 10000 W/(m²·K) and **Area** to 10 m², so
    that `hA = 10⁵ W/K`.
 4. Click **Run**. Compare tank pressure and temperature with the adiabatic run,
-   using **+ Compare run…**.
+   using **⋯ → Compare runs** (on the plot).
 
 ## Questions
 
@@ -185,7 +188,7 @@ manual §3.6).
 
 ## Extensions
 
-- **Past unchoking.** Set **End Time** to 15 s and rerun the adiabatic case.
+- **Past unchoking.** Set **End time** to 15 s and rerun the adiabatic case.
   Find the time at which the flow unchokes and compare it with your pre-lab
   estimate. Once the flow stops, the tank has expanded isentropically to
   ambient pressure. Predict the final temperature from
@@ -193,7 +196,7 @@ manual §3.6).
 - **Validation case.** Rebuild case 1 of the validation report (10 bar tank,
   1 bar boundary, 8 s, `dt = 0.05 s`) and compare your final pressure and
   temperature with the report's 2.91 bar and 210.8 K.
-- **Orifice size.** Use the **Sweep** tab to vary the orifice area. How does
+- **Orifice size.** Use the **Sweep** tab (or `openflume sweep`) to vary the orifice area. How does
   `τ` scale with area, and does the solver agree? The
   [tutorial](../guides/tank-blowdown.md) covers this sweep.
 - **Fill heating.** Reverse the problem: a tank at 1 bar filled from a 5 bar,
@@ -206,7 +209,7 @@ Closed-form values were computed independently in Python from the formulas
 above, with `γ = 1.4` and `R = 287 J/(kg·K)`. A Runge–Kutta (RK4) integration of
 the tank ODEs that uses the preset's actual `cp = 1005` and `cv = 718` gives
 `P(5 s) = 225.425 kPa` and `T(5 s) = 238.96 K`, within 0.013 % of the closed
-form. Solver values are OpenFLUME 0.3.1, run locally with the shipped example.
+form. Solver values are OpenFLUME 0.5.0, run locally with the shipped example.
 
 **Pre-lab**
 
@@ -287,7 +290,7 @@ tank runs 0.3 to 0.5 K cold and `P(5 s) = 273.34 kPa`.
   Answering properly needs a solid wall node with mass and `cp`, tied to the
   gas by a convection conductor with a realistic `h` and to the ambient (see
   Lab 3).
-- Q7: In OpenFLUME 0.3.1 the `t = 0` sample of a branch mass flow is the
+- Q7: The `t = 0` sample of a branch mass flow is the
   solver's starting value, not a solved flow. Here it is the default initial
   flow guess, 0.1 kg/s. Read the flow from the first step onward.
 

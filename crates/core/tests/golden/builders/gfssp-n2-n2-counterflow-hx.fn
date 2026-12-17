@@ -1,0 +1,50 @@
+// Fluid Network config v2
+network "GFSSP-style N2-N2 counterflow HX (conjugate)" {
+settings: {"mode":"transient","dt":2,"endTime":200,"tolerance":1e-8,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"idealGas","params":{"R":296.8,"gamma":1.4,"mu":0.000022,"cp":1040}}
+node "h_in" boundary @ (0, 0) data: {"pressure":2000000,"temperature":394.26,"label":"Hot in","position":{"x":0,"y":0,"z":0}}
+node "h1" internal @ (100, 0) data: {"pressure":2000000,"temperature":294.26,"volume":0.00025,"label":"Hot 1","position":{"x":0.1016,"y":0,"z":0}}
+node "h2" internal @ (200, 0) data: {"pressure":2000000,"temperature":294.26,"volume":0.00025,"label":"Hot 2","position":{"x":0.2032,"y":0,"z":0}}
+node "h3" internal @ (300, 0) data: {"pressure":2000000,"temperature":294.26,"volume":0.00025,"label":"Hot 3","position":{"x":0.3048,"y":0,"z":0}}
+node "h4" internal @ (400, 0) data: {"pressure":2000000,"temperature":294.26,"volume":0.00025,"label":"Hot 4","position":{"x":0.4064,"y":0,"z":0}}
+node "h5" internal @ (500, 0) data: {"pressure":2000000,"temperature":294.26,"volume":0.00025,"label":"Hot 5","position":{"x":0.508,"y":0,"z":0}}
+node "h_out" boundary @ (600, 0) data: {"pressure":2000000,"temperature":394.26,"label":"Hot out","position":{"x":0.6096,"y":0,"z":0}}
+node "c_in" boundary @ (600, 200) data: {"pressure":2000000,"temperature":294.26,"label":"Cold in","position":{"x":0.6096,"y":0,"z":0}}
+node "c1" internal @ (100, 200) data: {"pressure":2000000,"temperature":294.26,"volume":0.00068,"label":"Cold 1","position":{"x":0.1016,"y":0,"z":0}}
+node "c2" internal @ (200, 200) data: {"pressure":2000000,"temperature":294.26,"volume":0.00068,"label":"Cold 2","position":{"x":0.2032,"y":0,"z":0}}
+node "c3" internal @ (300, 200) data: {"pressure":2000000,"temperature":294.26,"volume":0.00068,"label":"Cold 3","position":{"x":0.3048,"y":0,"z":0}}
+node "c4" internal @ (400, 200) data: {"pressure":2000000,"temperature":294.26,"volume":0.00068,"label":"Cold 4","position":{"x":0.4064,"y":0,"z":0}}
+node "c5" internal @ (500, 200) data: {"pressure":2000000,"temperature":294.26,"volume":0.00068,"label":"Cold 5","position":{"x":0.508,"y":0,"z":0}}
+node "c_out" boundary @ (0, 200) data: {"pressure":2000000,"temperature":294.26,"label":"Cold out","position":{"x":0,"y":0,"z":0}}
+solid "w1" solid @ (100, 100) data: {"position":{"x":0.1016,"y":0,"z":0},"temperature":294.26,"mass":0.524,"cp":500,"label":"Wall 1"}
+solid "w2" solid @ (200, 100) data: {"position":{"x":0.2032,"y":0,"z":0},"temperature":294.26,"mass":0.524,"cp":500,"label":"Wall 2"}
+solid "w3" solid @ (300, 100) data: {"position":{"x":0.3048,"y":0,"z":0},"temperature":294.26,"mass":0.524,"cp":500,"label":"Wall 3"}
+solid "w4" solid @ (400, 100) data: {"position":{"x":0.4064,"y":0,"z":0},"temperature":294.26,"mass":0.524,"cp":500,"label":"Wall 4"}
+solid "w5" solid @ (500, 100) data: {"position":{"x":0.508,"y":0,"z":0},"temperature":294.26,"mass":0.524,"cp":500,"label":"Wall 5"}
+branch "hb0": "h_in" -> "h1" flowSource data: {"label":"Hot flow 0","massFlow":1.175}
+branch "hb1": "h1" -> "h2" flowSource data: {"label":"Hot flow 1","massFlow":1.175}
+branch "hb2": "h2" -> "h3" flowSource data: {"label":"Hot flow 2","massFlow":1.175}
+branch "hb3": "h3" -> "h4" flowSource data: {"label":"Hot flow 3","massFlow":1.175}
+branch "hb4": "h4" -> "h5" flowSource data: {"label":"Hot flow 4","massFlow":1.175}
+branch "hb5": "h5" -> "h_out" flowSource data: {"label":"Hot flow 5","massFlow":1.175}
+branch "cb0": "c_in" -> "c5" flowSource data: {"label":"Cold flow 0","massFlow":1.193}
+branch "cb1": "c5" -> "c4" flowSource data: {"label":"Cold flow 1","massFlow":1.193}
+branch "cb2": "c4" -> "c3" flowSource data: {"label":"Cold flow 2","massFlow":1.193}
+branch "cb3": "c3" -> "c2" flowSource data: {"label":"Cold flow 3","massFlow":1.193}
+branch "cb4": "c2" -> "c1" flowSource data: {"label":"Cold flow 4","massFlow":1.193}
+branch "cb5": "c1" -> "c_out" flowSource data: {"label":"Cold flow 5","massFlow":1.193}
+conductor "hw1": "h1" -> "w1" convection data: {"label":"Hot conv 1","h":970,"area":0.01946}
+conductor "hw2": "h2" -> "w2" convection data: {"label":"Hot conv 2","h":970,"area":0.01946}
+conductor "hw3": "h3" -> "w3" convection data: {"label":"Hot conv 3","h":970,"area":0.01946}
+conductor "hw4": "h4" -> "w4" convection data: {"label":"Hot conv 4","h":970,"area":0.01946}
+conductor "hw5": "h5" -> "w5" convection data: {"label":"Hot conv 5","h":970,"area":0.01946}
+conductor "cw1": "w1" -> "c1" convection data: {"label":"Cold conv 1","h":1250,"area":0.0219}
+conductor "cw2": "w2" -> "c2" convection data: {"label":"Cold conv 2","h":1250,"area":0.0219}
+conductor "cw3": "w3" -> "c3" convection data: {"label":"Cold conv 3","h":1250,"area":0.0219}
+conductor "cw4": "w4" -> "c4" convection data: {"label":"Cold conv 4","h":1250,"area":0.0219}
+conductor "cw5": "w5" -> "c5" convection data: {"label":"Cold conv 5","h":1250,"area":0.0219}
+conductor "wcond1": "w1" -> "w2" conduction data: {"label":"Wall cond 1-2","k":16.2,"area":0.0005383,"length":0.12192}
+conductor "wcond2": "w2" -> "w3" conduction data: {"label":"Wall cond 2-3","k":16.2,"area":0.0005383,"length":0.12192}
+conductor "wcond3": "w3" -> "w4" conduction data: {"label":"Wall cond 3-4","k":16.2,"area":0.0005383,"length":0.12192}
+conductor "wcond4": "w4" -> "w5" conduction data: {"label":"Wall cond 4-5","k":16.2,"area":0.0005383,"length":0.12192}
+}

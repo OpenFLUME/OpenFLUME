@@ -1,0 +1,64 @@
+[package]
+name = "openflume-app"
+description = "OpenFLUME visual network editor (egui; native and web)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+default-run = "openflume-app"
+
+[lib]
+name = "openflume_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "openflume-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "openflume-worker"
+path = "src/worker_main.rs"
+
+[features]
+# The design-token lint (clippy.toml bans, tests/design_lint.rs) is always on
+# for the whole crate; the feature is kept, a no-op, so existing commands
+# keep working.
+design-lint = []
+
+[dependencies]
+openflume-core = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
+serde_json = { workspace = true }
+indexmap = { workspace = true }
+sha2 = { workspace = true }
+web-time = { workspace = true }
+thiserror = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+egui_plot = { workspace = true }
+egui-phosphor = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+owned_ttf_parser = { workspace = true }
+rfd = { workspace = true }
+pollster = { workspace = true }
+dirs = { workspace = true }
+env_logger = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+egui_kittest = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

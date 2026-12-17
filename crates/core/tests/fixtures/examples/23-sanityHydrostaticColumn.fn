@@ -1,0 +1,14 @@
+// Fluid Network config v2
+network "Sanity: hydrostatic column" {
+settings: {"mode":"steady","tolerance":1e-12,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","params":{"rho":1000,"mu":0.001,"cp":4182}}
+node "top" boundary @ (0, 0) data: {"pressure":100000,"temperature":300,"label":"Top 100 kPa","position":{"x":0,"y":0,"z":10}}
+node "n1" internal @ (0, 60) data: {"pressure":124516.625,"temperature":300,"label":"expect 124.5 kPa","position":{"x":0,"y":0,"z":7.5}}
+node "n2" internal @ (0, 120) data: {"pressure":149033.25,"temperature":300,"label":"expect 149.0 kPa","position":{"x":0,"y":0,"z":5}}
+node "n3" internal @ (0, 180) data: {"pressure":173549.875,"temperature":300,"label":"expect 173.5 kPa","position":{"x":0,"y":0,"z":2.5}}
+node "bot" boundary @ (0, 240) data: {"pressure":198066.5,"temperature":300,"label":"Bot 198.1 kPa","position":{"x":0,"y":0,"z":0}}
+branch "p1": "top" -> "n1" pipe data: {"label":"Pipe 1","length":1,"diameter":0.1,"roughness":0,"elevationChange":-2.5}
+branch "p2": "n1" -> "n2" pipe data: {"label":"Pipe 2","length":1,"diameter":0.1,"roughness":0,"elevationChange":-2.5}
+branch "p3": "n2" -> "n3" pipe data: {"label":"Pipe 3","length":1,"diameter":0.1,"roughness":0,"elevationChange":-2.5}
+branch "p4": "n3" -> "bot" pipe data: {"label":"Pipe 4","length":1,"diameter":0.1,"roughness":0,"elevationChange":-2.5}
+}

@@ -52,11 +52,11 @@ hydrostatic term (user manual §4.3.1):
 V  = ṁ / (ρ A),   A = π D² / 4,   Re = ρ V D / μ
 ```
 
-`Δz` is the pipe's **Elevation Change**, positive when the `to` end is higher
+`Δz` is the pipe's **Elevation change**, positive when the `to` end is higher
 (manual §1.4). Entrance and fitting losses must be added as separate
 components.
 
-**Friction factor.** The code (`src/core/components/frictionFactor.ts`) uses
+**Friction factor.** The code (`crates/core/src/components/friction_factor.rs`) uses
 `f = 64/Re` below `Re = 2300`, the Swamee–Jain approximation of Colebrook at
 and above `Re = 4000`,
 
@@ -205,21 +205,21 @@ lines that discharge to boundaries at 150 kPa and 120 kPa. The pump curve
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI** before you start. Every value in this lab is then
+In the status bar, set **Units: …** to **SI** before you start. Every value in this lab is then
 displayed in the units used above.
 
 ### Part A: Three-pipe junction
 
 1. Open the example:
    **[Three-pipe junction](https://openflume.github.io/OpenFLUME/#example=three-pipe-junction)**.
-   (Or choose it from **Examples ▾** → _Applications_.) Opening an example
+   (Or choose it from **Examples** → _Applications_.) Opening an example
    replaces the current model.
 2. Click each pipe and check its **Length**, **Diameter**, and **Roughness** in
-   the property panel against the table in Part A. Click each boundary node
+   the inspector against the table in Part A. Click each boundary node
    and check its **Pressure**.
-3. Click **Run**. The status pill should read **Converged**.
-4. Click the **Junction** node. The **Results** block at the bottom of the
-   property panel shows its solved pressure. Click each pipe to read its mass
+3. Click **Run**. The status bar should read **Converged**.
+4. Click the **Junction** node. The **Results** section of the
+   inspector shows its solved pressure. Click each pipe to read its mass
    flow and Reynolds number. Record them next to your hand values.
 5. Change **Pipe 3**'s **Diameter** to 0.02 m and click **Run** again. Compare
    the result with your prediction from Part A, step 4.
@@ -231,11 +231,12 @@ displayed in the units used above.
 
 1. Click **New** in the toolbar. A new model is steady-state incompressible
    water.
-2. From the left rail, place two **Boundary node**s. Set their **Pressure**
-   to 150000 and 100000 Pa and their **Temperature** to 300 K.
-3. Drag from the first node's handle to the second. In the **Connect with**
-   chooser, pick **Pipe**. Repeat twice more so that three pipes join the same
-   two nodes.
+2. From the **Parts** panel on the left, drag two **Boundary** nodes onto the
+   canvas. Set their **Pressure** to 150000 and 100000 Pa and their
+   **Temperature** to 300 K.
+3. Drag from one of the first node's ports (the small circles that appear as
+   the pointer nears it) to the second node. A **Pipe** is created. Repeat
+   twice more so that three pipes join the same two nodes.
 4. For each pipe, set **Length**, **Diameter**, and **Roughness** (1e-5), set
    **Friction** to **Constant f**, and enter the **Darcy friction factor f**
    from the Part B table.
@@ -292,10 +293,10 @@ branch "b12": "N4" -> "N6" resistance data: {"k":2,"area":0.001}
 }
 ```
 
-1. Click **Run**. The status pill shows the number of Newton iterations.
+1. Click **Run**. The status bar shows the number of Newton iterations.
    Compare it with the number of Hardy-Cross sweeps you needed.
 2. Click each branch and node to read the solved flows and pressures in the
-   property panel's **Results** block (hovering a row in the project outline
+   inspector's **Results** block (hovering a row in the project outline
    also shows them). Compare them with your converged spreadsheet.
 3. Check one loop by hand from the solver's numbers: the signed sum of the
    branch pressure drops around L2 should be zero.
@@ -313,9 +314,9 @@ branch "b12": "N4" -> "N6" resistance data: {"k":2,"area":0.001}
 5. For **Leg1**, compute the pipe pressure drop (friction plus `ρ g Δz`) and the
    valve pressure drop by hand from the solved flow. Their sum should equal
    `P(Header) − P(Return merge)`.
-6. Open the **Results** tab, click **+ Plot**, choose **Station along path**
-   as the x axis, pick a path that runs through Leg1 in the **Path** selector,
-   and add the node pressures. This is the pressure along the path. Adding
+6. In the results dock under the canvas, click **Profile**, then
+   pick a path that runs through Leg1 in the **Path** selector: the view plots
+   the node pressures along it. This is the pressure along the path. Adding
    `ρ g z` at each node would give the hydraulic grade line. Identify the
    largest single pressure loss.
 7. Back on the **Model** tab, set **Leg1 valve** **Position** to 1.0 and run
@@ -349,11 +350,12 @@ branch "b12": "N4" -> "N6" resistance data: {"k":2,"area":0.001}
 - **Friction-factor sensitivity.** In Part A, set every pipe to **Constant f**
   = 0.02 and rerun. How much does the junction pressure move? The shift is the
   effect of the Swamee–Jain correction.
-- **Elevation.** In Part D, raise **Leg1 pipe**'s **Elevation Change** from 3 m
+- **Elevation.** In Part D, raise **Leg1 pipe**'s **Elevation change** from 3 m
   to 6 m and predict the change in Leg1 flow before running. The user manual
   (§7.4) states that raising a leg must reduce its flow. Check this.
-- **Sweep.** Use the **Sweep** tab to vary **Leg1 valve** position from 0.1 to
-  1.0 in 10 variants. Plot Leg1 flow against position. Why is the curve not
+- **Sweep.** Use the **Sweep** tab (or `openflume sweep`, or
+  `openflume.sweep` in Python) to vary the **Leg1 valve** position from 0.1
+  to 1.0 in 10 cases. Plot Leg1 flow against position. Why is the curve not
   linear?
 - **Hardy-Cross ordering.** Repeat Part C with simultaneous corrections
   (compute all six from the same flows, then apply them together). Does it
@@ -364,8 +366,8 @@ branch "b12": "N4" -> "N6" resistance data: {"k":2,"area":0.001}
 All values below were computed independently with a Python implementation of
 the same equations (Swamee–Jain with the code's blend, bisection, and the
 Hardy-Cross sweep described above). They were cross-checked against the
-validation report where it covers the case, and against OpenFLUME 0.3.1 run
-locally. Values marked _solver_ are OpenFLUME 0.3.1 results. Hand and solver
+validation report where it covers the case, and against OpenFLUME 0.5.0 run
+locally. Values marked _solver_ are OpenFLUME 0.5.0 results. Hand and solver
 results agree to at least five significant figures wherever both exist.
 
 **Part A: three-pipe junction**
@@ -414,7 +416,7 @@ b7 3.439, b8 3.439, b9 4.587, b10 1.362, b11 0.972, b12 1.148.
 
 Sequential sweeps reach |ΔQ| below 0.001 kg/s after 13 sweeps, and below 10⁻¹⁰
 after 51. The converged solution matches the validation report's independent
-Newton reference and OpenFLUME (report case 4 tables; solver 0.3.1 identical
+Newton reference and OpenFLUME (report case 4 tables; solver 0.5.0 identical
 to the digits shown):
 
 | Branch | ṁ [kg/s] | Branch | ṁ [kg/s] |
@@ -429,7 +431,7 @@ to the digits shown):
 Total flow HP → LP = b1 + b4 = 14.0111 kg/s. Node pressures (kPa): N1 281.286,
 N2 202.429, N3 280.291, N4 201.241, N5 226.643, N6 199.819.
 
-OpenFLUME 0.3.1 reports 28 Newton iterations with the model above (relaxation
+OpenFLUME 0.5.0 reports 28 Newton iterations with the model above (relaxation
 0.8, tolerance 10⁻⁹). The report's own undamped reference Newton solve took 18.
 Each Newton iteration solves all twelve flows and six pressures together with
 a full Jacobian, while each Hardy-Cross correction only updates one loop. The
@@ -439,7 +441,7 @@ converges linearly.
 L2 loop check (solver ΔP, kPa): b2 78.857 + b11 1.189 − b5 79.050 − b10 0.995
 = 0.000.
 
-**Part D: water distribution network** (solver, OpenFLUME 0.3.1)
+**Part D: water distribution network** (solver, OpenFLUME 0.5.0)
 
 | Branch                       | ṁ [kg/s] | ΔP [kPa]         |
 | ---------------------------- | -------- | ---------------- |

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenFLUME: thermo-fluid network solver</title>
+    <meta name="description" content="Open-source thermo-fluid network solver in the GFSSP and SINDA/FLUINT class: steady and transient, real fluids, two-phase flow, conjugate heat transfer. The web edition runs in your browser with no install, and your models stay on your machine." />
+    <link rel="canonical" href="https://openflume.github.io/OpenFLUME/" />
+    <meta name="theme-color" content="#197cb4" />
+    <link data-trunk rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link data-trunk rel="copy-file" href="assets/og-image.png" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OpenFLUME" />
+    <meta property="og:url" content="https://openflume.github.io/OpenFLUME/" />
+    <meta property="og:title" content="OpenFLUME: thermo-fluid network solver" />
+    <meta property="og:description" content="Thermo-fluid network solver in the GFSSP and SINDA/FLUINT class: steady and transient, real fluids, two-phase flow, conjugate heat transfer. Desktop, web, command line and Python. MIT license." />
+    <meta property="og:image" content="https://openflume.github.io/OpenFLUME/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The OpenFLUME editor: a liquid-hydrogen line during chilldown, colored by temperature" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://openflume.github.io/OpenFLUME/og-image.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "OpenFLUME",
+        "alternateName": "Open FLUid Model Environment",
+        "description": "Open-source finite-volume thermo-fluid network solver (GFSSP and SINDA/FLUINT class): steady and transient analysis, real fluids, two-phase flow, conjugate heat transfer, compressible duct flow and CEA-coupled combustion. Runs in the browser, on the desktop, from the command line and from Python.",
+        "url": "https://openflume.github.io/OpenFLUME/",
+        "applicationCategory": "EngineeringApplication",
+        "applicationSubCategory": "Thermal-fluid system simulation",
+        "operatingSystem": "Web browser, macOS, Linux, Windows",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "author": { "@type": "Person", "name": "John Rising" },
+        "codeRepository": "https://github.com/OpenFLUME/OpenFLUME",
+        "softwareHelp": "https://openflume.github.io/",
+        "identifier": "https://doi.org/10.5281/zenodo.22051608",
+        "keywords": "thermo-fluid network, GFSSP, SINDA/FLUINT, propulsion, cryogenics, heat transfer, two-phase flow, rocket feed system"
+      }
+    </script>
+    <link data-trunk rel="rust" data-bin="openflume-app" data-wasm-opt="z" />
+    <link data-trunk rel="rust" data-bin="openflume-worker" data-type="worker" data-loader-shim data-wasm-opt="z" />
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; background: #171717; overflow: hidden; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                 color: #b5b5b5; font: 14px system-ui, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <noscript>
+      The OpenFLUME web edition needs JavaScript and WebAssembly. Documentation:
+      <a href="https://openflume.github.io/">openflume.github.io</a>.
+    </noscript>
+    <div id="loading">Loading OpenFLUME…</div>
+    <canvas id="openflume_canvas"></canvas>
+    <script>
+      // Hide the loading note once the first frame has drawn.
+      window.addEventListener("TrunkApplicationStarted", () => {
+        const el = document.getElementById("loading");
+        if (el) el.remove();
+      });
+    </script>
+  </body>
+</html>

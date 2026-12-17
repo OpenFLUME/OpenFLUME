@@ -1,0 +1,83 @@
+name: Hygiene
+
+# Checks on the dependency tree and the declared Rust version, separate from
+# ci.yml so the demo deployment (deploy.yml, which waits for CI) is not held up
+# by them and a new advisory cannot block it:
+#
+#   * msrv: the workspace compiles on the `rust-version` of Cargo.toml;
+#   * deny: licences, bans, sources and security advisories (deny.toml);
+#   * machete: no unused dependency in any Cargo.toml.
+#
+# Weekly as well, because an advisory can appear without any change here.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hygiene-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # `cargo +VERSION` rather than a toolchain override: rust-toolchain.toml
+  # pins `stable` for everything else. The whole workspace, the editor
+  # included, must build on `rust-version` (1.92: rfd 0.18 needs it).
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: The workspace rust-version
+        id: msrv
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: msrv
+      - run: cargo +${{ steps.msrv.outputs.version }} check --workspace --all-targets
+
+  deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny check bans licenses sources
+      # A new advisory is not a reason to block an unrelated pull request;
+      # the weekly run and main still fail on it.
+      - run: cargo deny check advisories
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+
+  # `--with-metadata` resolves the real dependency graph; the default
+  # text search misses unused dev-dependencies whose name appears in comments.
+  machete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete
+      - run: cargo machete --with-metadata

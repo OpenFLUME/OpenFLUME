@@ -1,0 +1,13 @@
+// Fluid Network config v2
+network "Three-pipe junction" {
+settings: {"mode":"steady","tolerance":1e-9,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","preset":"water"}
+node "in" boundary @ (2, 2) data: {"pressure":300000,"temperature":300,"label":"Inlet","position":{"x":0,"y":0,"z":0}}
+node "j" internal @ (199, 4) data: {"pressure":250000,"temperature":300,"label":"Junction","position":{"x":2,"y":0,"z":0}}
+node "out1" boundary @ (407, 107) data: {"pressure":200000,"temperature":300,"label":"Out 1","position":{"x":2,"y":3,"z":0}}
+node "out2" boundary @ (407, -103) data: {"pressure":150000,"temperature":300,"label":"Out 2","position":{"x":2,"y":-4,"z":0}}
+branch "b1": "in" -> "j" pipe data: {"label":"Pipe 1","length":2,"diameter":0.03,"roughness":0.00001}
+branch "b2": "j" -> "out1" pipe data: {"label":"Pipe 2","length":3,"diameter":0.02,"roughness":{"expr":"pipe('b1').roughness"}}
+branch "b3": "j" -> "out2" pipe data: {"label":"Pipe 3","length":4,"diameter":0.015,"roughness":{"expr":"pipe('b1').roughness"}}
+note "overview" @ (-15, 180) data: {"text":"Water enters one pipe and splits into two.\nThe two outlets are at different pressures, so the split is uneven.\nClick Run. The two branch flows should add up to the inlet flow.","width":255}
+}

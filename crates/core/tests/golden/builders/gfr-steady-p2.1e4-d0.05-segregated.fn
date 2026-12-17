@@ -1,0 +1,19 @@
+// Fluid Network config v2
+network "GFR passive cooling loop" {
+settings: {"mode":"steady","tolerance":0.000001,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"idealGas","params":{"R":189,"gamma":1.3,"mu":0.000015,"cp":819}}
+node "ANCHOR" boundary @ (0, 400) data: {"pressure":21000,"temperature":700,"label":"Anchor","position":{"x":0,"y":0,"z":0}}
+node "CORE" internal @ (0, 500) data: {"pressure":21000,"temperature":373,"volume":2,"label":"Core","position":{"x":0,"y":0,"z":0}}
+node "RISER_BOT" internal @ (120, 500) data: {"pressure":21000,"temperature":1100,"volume":0.5,"label":"Riser bottom","position":{"x":2,"y":0,"z":0}}
+node "RISER_TOP" internal @ (120, 200) data: {"pressure":21000,"temperature":1100,"volume":0.5,"label":"Riser top","position":{"x":2,"y":0,"z":10}}
+node "HX" internal @ (0, 200) data: {"pressure":21000,"temperature":1100,"volume":1,"label":"HX","position":{"x":0,"y":0,"z":10}}
+node "HX_OUT" internal @ (-120, 200) data: {"pressure":21000,"temperature":373,"volume":0.5,"label":"HX out","position":{"x":-2,"y":0,"z":10}}
+node "DC_BOT" internal @ (-120, 500) data: {"pressure":21000,"temperature":373,"volume":1,"label":"Downcomer","position":{"x":-2,"y":0,"z":0}}
+branch "anchor": "ANCHOR" -> "CORE" valve data: {"label":"Anchor leak","area":0.000001,"cd":0.6,"position":1}
+branch "core": "CORE" -> "RISER_BOT" heatedPipe data: {"label":"Core heated pipe","length":2,"diameter":0.05,"roughness":0.000045,"elevationChange":0,"ua":5000,"wallTemperature":1100}
+branch "riser": "RISER_BOT" -> "RISER_TOP" pipe data: {"label":"Hot riser","length":12,"diameter":0.05,"roughness":0.000045,"elevationChange":10}
+branch "conn_top": "RISER_TOP" -> "HX" pipe data: {"label":"Top connector","length":1,"diameter":0.05,"roughness":0.000045,"elevationChange":0}
+branch "hx": "HX" -> "HX_OUT" heatedPipe data: {"label":"HX cooled pipe","length":2,"diameter":0.05,"roughness":0.000045,"elevationChange":0,"ua":3000,"wallTemperature":373}
+branch "conn_left": "HX_OUT" -> "DC_BOT" pipe data: {"label":"Downcomer","length":1,"diameter":0.05,"roughness":0.000045,"elevationChange":-10}
+branch "conn_bot": "DC_BOT" -> "CORE" pipe data: {"label":"Bottom connector","length":1,"diameter":0.05,"roughness":0.000045,"elevationChange":0}
+}

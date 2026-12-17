@@ -1,0 +1,12 @@
+// Fluid Network config v2
+network "Sanity: equal-T mixing" {
+settings: {"mode":"steady","tolerance":1e-9,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","preset":"water"}
+node "hot_in" boundary @ (0, 60) data: {"pressure":200000,"temperature":400,"label":"1 kg/s @ 400 K","position":{"x":0,"y":1,"z":0}}
+node "cold_in" boundary @ (0, -60) data: {"pressure":200000,"temperature":300,"label":"1 kg/s @ 300 K","position":{"x":0,"y":-1,"z":0}}
+node "mix" internal @ (200, 0) data: {"pressure":150000,"temperature":350,"label":"expect 350 K","position":{"x":0,"y":0,"z":0}}
+node "out" boundary @ (400, 0) data: {"pressure":100000,"temperature":300,"label":"Outlet","position":{"x":1,"y":0,"z":0}}
+branch "hot_fs": "hot_in" -> "mix" flowSource data: {"label":"Hot 1.000 kg/s","massFlow":1}
+branch "cold_fs": "cold_in" -> "mix" flowSource data: {"label":"Cold 1.000 kg/s","massFlow":1}
+branch "p": "mix" -> "out" pipe data: {"label":"Outlet pipe","length":1,"diameter":0.05,"roughness":0}
+}

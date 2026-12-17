@@ -112,7 +112,7 @@ All statistics are over the primary set only, and each is reported with its samp
 ## Comparators
 
 1. The 1973 model, as tabulated on the correlation maps of Volume III.
-2. The independent first-principles hand calculation in scripts/reference/mrs_hand_calc.py. It shares the choices above and does not use OpenFLUME. The hand calculation is not used to tune anything, and it is run before any OpenFLUME result for the primary set. An earlier version of the hand calculation used assumed viscosity and conductivity correlations and a fin conductivity of 167 W per metre per kelvin, and gave a different result. That earlier version is not the comparator.
+2. The independent first-principles hand calculation in tools/reference/mrs_hand_calc.py. It shares the choices above and does not use OpenFLUME. The hand calculation is not used to tune anything, and it is run before any OpenFLUME result for the primary set. An earlier version of the hand calculation used assumed viscosity and conductivity correlations and a fin conductivity of 167 W per metre per kelvin, and gave a different result. That earlier version is not the comparator.
 
 ## Sensitivities (reported, not scored)
 

@@ -1,0 +1,129 @@
+// Fluid Network config v2
+network "Spacecraft radiator panel (ammonia loop heat pipe)" {
+settings: {"mode":"steady","tolerance":1e-8,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"realFluid","params":{"fluidName":"Ammonia"}}
+node "cc" boundary @ (-600, 400) data: {"pressure":1268609,"quality":0,"label":"Compensation chamber","position":{"x":-2.1,"y":0,"z":0.006}}
+node "evapIn" internal @ (-600, 200) data: {"pressure":1268609,"temperature":305,"volume":0.00001,"label":"Evaporator inlet","position":{"x":-1.95,"y":0,"z":0.006}}
+node "evapOut" internal @ (-600, 0) data: {"pressure":1268609,"quality":0.9803921568627451,"volume":0.00001,"label":"Evaporator outlet (vapor)","position":{"x":-1.8,"y":0,"z":0.006}}
+node "condIn" internal @ (-200, 0) data: {"pressure":1268609,"quality":0.9803921568627451,"volume":0.00003,"label":"Condenser inlet","position":{"x":-0.3,"y":0,"z":0.006}}
+node "f1" internal @ (200, 0) data: {"pressure":1268607,"quality":0.8986928104575163,"volume":0.00003,"label":"Coolant 1","position":{"x":0.3,"y":0,"z":0.006}}
+node "f2" internal @ (400, 0) data: {"pressure":1268605,"quality":0.8169934640522876,"volume":0.00003,"label":"Coolant 2","position":{"x":0.6,"y":0,"z":0.006}}
+node "f3" internal @ (600, 0) data: {"pressure":1268603,"quality":0.7352941176470588,"volume":0.00003,"label":"Coolant 3","position":{"x":0.9,"y":0,"z":0.006}}
+node "u1" internal @ (800, 100) data: {"pressure":1268601,"quality":0.6535947712418301,"volume":0.00003,"label":"U-bend 1","position":{"x":1.2,"y":0.15,"z":0.006}}
+node "f4" internal @ (600, 200) data: {"pressure":1268601,"quality":0.6535947712418301,"volume":0.00003,"label":"Coolant 4","position":{"x":0.9,"y":0.3,"z":0.006}}
+node "f5" internal @ (400, 200) data: {"pressure":1268599,"quality":0.5718954248366013,"volume":0.00003,"label":"Coolant 5","position":{"x":0.6,"y":0.3,"z":0.006}}
+node "f6" internal @ (200, 200) data: {"pressure":1268597,"quality":0.49019607843137253,"volume":0.00003,"label":"Coolant 6","position":{"x":0.3,"y":0.3,"z":0.006}}
+node "u2" internal @ (0, 300) data: {"pressure":1268595,"quality":0.4084967320261437,"volume":0.00003,"label":"U-bend 2","position":{"x":0,"y":0.45,"z":0.006}}
+node "f7" internal @ (200, 400) data: {"pressure":1268595,"quality":0.4084967320261437,"volume":0.00003,"label":"Coolant 7","position":{"x":0.3,"y":0.6,"z":0.006}}
+node "f8" internal @ (400, 400) data: {"pressure":1268593,"quality":0.32679738562091504,"volume":0.00003,"label":"Coolant 8","position":{"x":0.6,"y":0.6,"z":0.006}}
+node "f9" internal @ (600, 400) data: {"pressure":1268591,"quality":0.24509803921568626,"volume":0.00003,"label":"Coolant 9","position":{"x":0.9,"y":0.6,"z":0.006}}
+node "u3" internal @ (800, 500) data: {"pressure":1268589,"quality":0.1633986928104575,"volume":0.00003,"label":"U-bend 3","position":{"x":1.2,"y":0.75,"z":0.006}}
+node "f10" internal @ (600, 600) data: {"pressure":1268589,"quality":0.1633986928104575,"volume":0.00003,"label":"Coolant 10","position":{"x":0.9,"y":0.9,"z":0.006}}
+node "f11" internal @ (400, 600) data: {"pressure":1268587,"quality":0.08169934640522879,"volume":0.00003,"label":"Coolant 11","position":{"x":0.6,"y":0.9,"z":0.006}}
+node "f12" internal @ (200, 600) data: {"pressure":1268585,"quality":0.02,"volume":0.00003,"label":"Coolant 12","position":{"x":0.3,"y":0.9,"z":0.006}}
+node "condOut" internal @ (-200, 600) data: {"pressure":1268549,"temperature":304,"volume":0.00003,"label":"Condenser outlet (subcooled liquid)","position":{"x":-0.3,"y":0.9,"z":0.006}}
+solid "evaporator" solid @ (-750, 100) data: {"position":{"x":-1.875,"y":0,"z":0},"temperature":314,"mass":0.6,"cp":900,"heatInput":350,"label":"Avionics evaporator (wick + saddle)"}
+solid "w1" solid @ (140, -60) data: {"position":{"x":0.3,"y":0,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 1"}
+solid "w2" solid @ (340, -60) data: {"position":{"x":0.6,"y":0,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 2"}
+solid "w3" solid @ (540, -60) data: {"position":{"x":0.9,"y":0,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 3"}
+solid "w6" solid @ (140, 140) data: {"position":{"x":0.3,"y":0.3,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 6"}
+solid "w5" solid @ (340, 140) data: {"position":{"x":0.6,"y":0.3,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 5"}
+solid "w4" solid @ (540, 140) data: {"position":{"x":0.9,"y":0.3,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 4"}
+solid "w7" solid @ (140, 340) data: {"position":{"x":0.3,"y":0.6,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 7"}
+solid "w8" solid @ (340, 340) data: {"position":{"x":0.6,"y":0.6,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 8"}
+solid "w9" solid @ (540, 340) data: {"position":{"x":0.9,"y":0.6,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 9"}
+solid "w12" solid @ (140, 540) data: {"position":{"x":0.3,"y":0.9,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 12"}
+solid "w11" solid @ (340, 540) data: {"position":{"x":0.6,"y":0.9,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 11"}
+solid "w10" solid @ (540, 540) data: {"position":{"x":0.9,"y":0.9,"z":0},"temperature":305,"mass":0.25,"cp":900,"label":"Tube strip 10"}
+solid "fin11" solid @ (260, 100) data: {"position":{"x":0.3,"y":0.15,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 1-1"}
+solid "fin12" solid @ (460, 100) data: {"position":{"x":0.6,"y":0.15,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 1-2"}
+solid "fin13" solid @ (660, 100) data: {"position":{"x":0.9,"y":0.15,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 1-3"}
+solid "fin21" solid @ (260, 300) data: {"position":{"x":0.3,"y":0.45,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 2-1"}
+solid "fin22" solid @ (460, 300) data: {"position":{"x":0.6,"y":0.45,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 2-2"}
+solid "fin23" solid @ (660, 300) data: {"position":{"x":0.9,"y":0.45,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 2-3"}
+solid "fin31" solid @ (260, 500) data: {"position":{"x":0.3,"y":0.75,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 3-1"}
+solid "fin32" solid @ (460, 500) data: {"position":{"x":0.6,"y":0.75,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 3-2"}
+solid "fin33" solid @ (660, 500) data: {"position":{"x":0.9,"y":0.75,"z":0},"temperature":300,"mass":0.18,"cp":900,"label":"Fin 3-3"}
+solid "space" ambient @ (1000, 300) data: {"position":{"x":0.6,"y":0.45,"z":1},"temperature":4,"label":"Deep space (4 K)"}
+branch "wick": "cc" -> "evapIn" flowSource data: {"label":"Capillary pump (wick)","massFlow":0.00031533453284116416}
+branch "evapCore": "evapIn" -> "evapOut" pipe data: {"label":"Evaporator core","length":0.15,"diameter":0.008,"roughness":0.0000015}
+branch "vaporLine": "evapOut" -> "condIn" pipe data: {"label":"Vapor line","length":1.5,"diameter":0.008,"roughness":0.0000015}
+branch "p1": "condIn" -> "f1" pipe data: {"label":"Manifold","length":0.6,"diameter":0.008,"roughness":0.0000015}
+branch "p2": "f1" -> "f2" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p3": "f2" -> "f3" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p4": "f3" -> "u1" pipe data: {"label":"U-bend","length":0.55,"diameter":0.008,"roughness":0.0000015}
+branch "p5": "u1" -> "f4" pipe data: {"label":"U-bend","length":0.55,"diameter":0.008,"roughness":0.0000015}
+branch "p6": "f4" -> "f5" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p7": "f5" -> "f6" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p8": "f6" -> "u2" pipe data: {"label":"U-bend","length":0.55,"diameter":0.008,"roughness":0.0000015}
+branch "p9": "u2" -> "f7" pipe data: {"label":"U-bend","length":0.55,"diameter":0.008,"roughness":0.0000015}
+branch "p10": "f7" -> "f8" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p11": "f8" -> "f9" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p12": "f9" -> "u3" pipe data: {"label":"U-bend","length":0.55,"diameter":0.008,"roughness":0.0000015}
+branch "p13": "u3" -> "f10" pipe data: {"label":"U-bend","length":0.55,"diameter":0.008,"roughness":0.0000015}
+branch "p14": "f10" -> "f11" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p15": "f11" -> "f12" pipe data: {"label":"Run segment","length":0.3,"diameter":0.008,"roughness":0.0000015}
+branch "p16": "f12" -> "condOut" pipe data: {"label":"Manifold","length":0.6,"diameter":0.008,"roughness":0.0000015}
+branch "liquidLine": "condOut" -> "cc" pipe data: {"label":"Liquid line","length":2,"diameter":0.004,"roughness":0.0000015}
+conductor "evapConv": "evaporator" -> "evapOut" convection data: {"label":"Wick -> vapor","h":5000,"area":0.00942477796076938}
+conductor "conv1": "w1" -> "f1" convection data: {"label":"Conv w1-f1","h":3500,"area":0.007539822368615503}
+conductor "conv2": "w2" -> "f2" convection data: {"label":"Conv w2-f2","h":3500,"area":0.007539822368615503}
+conductor "conv3": "w3" -> "f3" convection data: {"label":"Conv w3-f3","h":3500,"area":0.007539822368615503}
+conductor "conv6": "w6" -> "f6" convection data: {"label":"Conv w6-f6","h":3500,"area":0.007539822368615503}
+conductor "conv5": "w5" -> "f5" convection data: {"label":"Conv w5-f5","h":3500,"area":0.007539822368615503}
+conductor "conv4": "w4" -> "f4" convection data: {"label":"Conv w4-f4","h":3500,"area":0.007539822368615503}
+conductor "conv7": "w7" -> "f7" convection data: {"label":"Conv w7-f7","h":3500,"area":0.007539822368615503}
+conductor "conv8": "w8" -> "f8" convection data: {"label":"Conv w8-f8","h":3500,"area":0.007539822368615503}
+conductor "conv9": "w9" -> "f9" convection data: {"label":"Conv w9-f9","h":3500,"area":0.007539822368615503}
+conductor "conv12": "w12" -> "f12" convection data: {"label":"Conv w12-f12","h":3500,"area":0.007539822368615503}
+conductor "conv11": "w11" -> "f11" convection data: {"label":"Conv w11-f11","h":3500,"area":0.007539822368615503}
+conductor "conv10": "w10" -> "f10" convection data: {"label":"Conv w10-f10","h":3500,"area":0.007539822368615503}
+conductor "ax1": "w1" -> "w2" conduction data: {"label":"Sheet along pass 1","k":167,"area":0.000225,"length":0.3}
+conductor "ax2": "w2" -> "w3" conduction data: {"label":"Sheet along pass 1","k":167,"area":0.000225,"length":0.3}
+conductor "ax3": "w6" -> "w5" conduction data: {"label":"Sheet along pass 2","k":167,"area":0.000225,"length":0.3}
+conductor "ax4": "w5" -> "w4" conduction data: {"label":"Sheet along pass 2","k":167,"area":0.000225,"length":0.3}
+conductor "ax5": "w7" -> "w8" conduction data: {"label":"Sheet along pass 3","k":167,"area":0.000225,"length":0.3}
+conductor "ax6": "w8" -> "w9" conduction data: {"label":"Sheet along pass 3","k":167,"area":0.000225,"length":0.3}
+conductor "ax7": "w12" -> "w11" conduction data: {"label":"Sheet along pass 4","k":167,"area":0.000225,"length":0.3}
+conductor "ax8": "w11" -> "w10" conduction data: {"label":"Sheet along pass 4","k":167,"area":0.000225,"length":0.3}
+conductor "lat11a": "w1" -> "fin11" conduction data: {"label":"Sheet across gap 1","k":167,"area":0.00045,"length":0.15}
+conductor "lat11b": "fin11" -> "w6" conduction data: {"label":"Sheet across gap 1","k":167,"area":0.00045,"length":0.15}
+conductor "lat12a": "w2" -> "fin12" conduction data: {"label":"Sheet across gap 1","k":167,"area":0.00045,"length":0.15}
+conductor "lat12b": "fin12" -> "w5" conduction data: {"label":"Sheet across gap 1","k":167,"area":0.00045,"length":0.15}
+conductor "lat13a": "w3" -> "fin13" conduction data: {"label":"Sheet across gap 1","k":167,"area":0.00045,"length":0.15}
+conductor "lat13b": "fin13" -> "w4" conduction data: {"label":"Sheet across gap 1","k":167,"area":0.00045,"length":0.15}
+conductor "lat21a": "w6" -> "fin21" conduction data: {"label":"Sheet across gap 2","k":167,"area":0.00045,"length":0.15}
+conductor "lat21b": "fin21" -> "w7" conduction data: {"label":"Sheet across gap 2","k":167,"area":0.00045,"length":0.15}
+conductor "lat22a": "w5" -> "fin22" conduction data: {"label":"Sheet across gap 2","k":167,"area":0.00045,"length":0.15}
+conductor "lat22b": "fin22" -> "w8" conduction data: {"label":"Sheet across gap 2","k":167,"area":0.00045,"length":0.15}
+conductor "lat23a": "w4" -> "fin23" conduction data: {"label":"Sheet across gap 2","k":167,"area":0.00045,"length":0.15}
+conductor "lat23b": "fin23" -> "w9" conduction data: {"label":"Sheet across gap 2","k":167,"area":0.00045,"length":0.15}
+conductor "lat31a": "w7" -> "fin31" conduction data: {"label":"Sheet across gap 3","k":167,"area":0.00045,"length":0.15}
+conductor "lat31b": "fin31" -> "w12" conduction data: {"label":"Sheet across gap 3","k":167,"area":0.00045,"length":0.15}
+conductor "lat32a": "w8" -> "fin32" conduction data: {"label":"Sheet across gap 3","k":167,"area":0.00045,"length":0.15}
+conductor "lat32b": "fin32" -> "w11" conduction data: {"label":"Sheet across gap 3","k":167,"area":0.00045,"length":0.15}
+conductor "lat33a": "w9" -> "fin33" conduction data: {"label":"Sheet across gap 3","k":167,"area":0.00045,"length":0.15}
+conductor "lat33b": "fin33" -> "w10" conduction data: {"label":"Sheet across gap 3","k":167,"area":0.00045,"length":0.15}
+conductor "radW1": "w1" -> "space" radiation data: {"label":"Rad w1-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW2": "w2" -> "space" radiation data: {"label":"Rad w2-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW3": "w3" -> "space" radiation data: {"label":"Rad w3-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW4": "w4" -> "space" radiation data: {"label":"Rad w4-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW5": "w5" -> "space" radiation data: {"label":"Rad w5-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW6": "w6" -> "space" radiation data: {"label":"Rad w6-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW7": "w7" -> "space" radiation data: {"label":"Rad w7-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW8": "w8" -> "space" radiation data: {"label":"Rad w8-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW9": "w9" -> "space" radiation data: {"label":"Rad w9-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW10": "w10" -> "space" radiation data: {"label":"Rad w10-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW11": "w11" -> "space" radiation data: {"label":"Rad w11-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radW12": "w12" -> "space" radiation data: {"label":"Rad w12-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF11": "fin11" -> "space" radiation data: {"label":"Rad fin11-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF12": "fin12" -> "space" radiation data: {"label":"Rad fin12-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF13": "fin13" -> "space" radiation data: {"label":"Rad fin13-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF21": "fin21" -> "space" radiation data: {"label":"Rad fin21-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF22": "fin22" -> "space" radiation data: {"label":"Rad fin22-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF23": "fin23" -> "space" radiation data: {"label":"Rad fin23-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF31": "fin31" -> "space" radiation data: {"label":"Rad fin31-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF32": "fin32" -> "space" radiation data: {"label":"Rad fin32-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+conductor "radF33": "fin33" -> "space" radiation data: {"label":"Rad fin33-space","emissivity":0.85,"area":0.045,"viewFactor":1}
+note "overview" @ (-765, 675) data: {"text":"A wicked evaporator boils ammonia with 350 W of avionics heat. The vapor travels 1.5 m to a flat radiator panel that condenses it, and the liquid returns to the compensation chamber.\nThere is no mechanical pump. The wick passes exactly the liquid the heat can boil, 0.32 g/s, and supplies the 68 Pa or so that the loop needs.\nThe panel lies flat in the x-y plane: in microgravity there is no hydrostatic head. Switch to 3D and orbit to see it.\nClick Run. The vapor line should carry vapor at x = 0.98. The quality should fall to about 0 along a flat 306 K condenser, and the last strip should subcool the returning liquid by about 6 K.\nThe temperature drops are in the hardware: 7 K across the wick and about 17 K from tube strip to fin. The fluid stays nearly isothermal, which is what makes this a heat pipe.","width":285}
+}

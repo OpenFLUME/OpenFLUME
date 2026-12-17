@@ -1,0 +1,900 @@
+//! Result types: the serialisable output of steady and transient solves.
+
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+
+use super::ids::{BranchId, ConductorId, NodeId};
+
+/// NaN-tolerant numeric deserialisation.
+///
+/// `JSON.stringify` writes NaN and ±Infinity as `null`, and the solvers use NaN
+/// as a real sentinel in result series (a quality that is undefined outside
+/// the two-phase dome, for example).  Serialising an `f64` NaN already yields
+/// `null` here; these helpers map `null` back to NaN so a result round-trips
+/// through JSON.  (±Infinity cannot be recovered and also reads back as NaN.)
+mod nan {
+    use indexmap::IndexMap;
+    use serde::{Deserialize, Deserializer};
+
+    struct N(f64);
+
+    impl<'de> Deserialize<'de> for N {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            Ok(N(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN)))
+        }
+    }
+
+    pub fn scalar<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        N::deserialize(d).map(|n| n.0)
+    }
+
+    pub fn opt_scalar<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+        // A present `null` is a NaN value, not an absent field.
+        N::deserialize(d).map(|n| Some(n.0))
+    }
+
+    pub fn vec<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
+        Ok(Vec::<N>::deserialize(d)?.into_iter().map(|n| n.0).collect())
+    }
+
+    pub fn opt_vec<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<f64>>, D::Error> {
+        vec(d).map(Some)
+    }
+
+    pub fn map<'de, D: Deserializer<'de>>(d: D) -> Result<IndexMap<String, f64>, D::Error> {
+        Ok(IndexMap::<String, N>::deserialize(d)?
+            .into_iter()
+            .map(|(k, n)| (k, n.0))
+            .collect())
+    }
+
+    pub fn opt_map<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<IndexMap<String, f64>>, D::Error> {
+        map(d).map(Some)
+    }
+
+    pub fn map_vec<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<IndexMap<String, Vec<f64>>, D::Error> {
+        Ok(IndexMap::<String, Vec<N>>::deserialize(d)?
+            .into_iter()
+            .map(|(k, v)| (k, v.into_iter().map(|n| n.0).collect()))
+            .collect())
+    }
+
+    pub fn opt_map_vec<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<IndexMap<String, Vec<f64>>>, D::Error> {
+        map_vec(d).map(Some)
+    }
+}
+
+/// Reporting-only fluid-node properties beyond (P, T, ρ), computed once per
+/// published state by `solver::derived_properties`.  Every field is
+/// optional and absent — never defaulted — when the node's fluid model cannot
+/// supply it: the analytic models define no absolute entropy reference and no
+/// conductivity, and cp / sound speed are not single-valued inside the
+/// two-phase dome.  Downstream, an absent field is simply not a channel.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeStateProperties {
+    /// Specific enthalpy h [J/kg].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub enthalpy: Option<f64>,
+    /// Specific internal energy u [J/kg].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub internal_energy: Option<f64>,
+    /// Absolute specific entropy s [J/(kg·K)] (real fluids only).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub entropy: Option<f64>,
+    /// Dynamic viscosity μ [Pa·s].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub viscosity: Option<f64>,
+    /// Isobaric specific heat cp [J/(kg·K)].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub specific_heat: Option<f64>,
+    /// Isochoric specific heat cv [J/(kg·K)] — real fluids only (the
+    /// reporting bundle carries it; steady results publish it).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub cv: Option<f64>,
+    /// Thermal conductivity k [W/(m·K)].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub thermal_conductivity: Option<f64>,
+    /// Isentropic speed of sound a [m/s].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub speed_of_sound: Option<f64>,
+}
+
+/// Per-accepted-step trajectories of the reporting-only node properties, each
+/// aligned 1:1 with `TransientResult.times`.  Same optionality contract as
+/// [`NodeStateProperties`]: a property the fluid model cannot supply has no
+/// array at all rather than an array of zeros.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeStatePropertyHistories {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub enthalpy: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub internal_energy: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub entropy: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub viscosity: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub specific_heat: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub thermal_conductivity: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub speed_of_sound: Option<Vec<f64>>,
+}
+
+/// Product-gas state from the thermochemistry model (`combustion::combustion_gas`
+/// owns the model; this is the reporting form carried in results).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CombustionGasState {
+    /// Equilibrium chamber (stagnation) temperature \[K\].
+    #[serde(rename = "T0", deserialize_with = "nan::scalar")]
+    pub t0: f64,
+    /// Equilibrium mixture molecular weight [kg/mol].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub mw: f64,
+    /// Specific gas constant R = R_universal / mw [J/(kg*K)].
+    #[serde(rename = "R", deserialize_with = "nan::scalar")]
+    pub r: f64,
+    /// Frozen-flow ideal-gas exponent — CEA's isentropic gamma_s.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub gamma: f64,
+    /// Self-consistent ideal-gas cp = gamma/(gamma-1)*R [J/(kg*K)].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub cp: f64,
+    /// Equilibrium viscosity \[Pa*s\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub mu: f64,
+    /// CEA's own characteristic velocity c* [m/s] — a validation reference
+    /// only; the driver never uses this to set network state.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub cstar: f64,
+}
+
+/// Per-junction reporting summary attached to `SteadyResult` when the network
+/// declares reacting junctions.  Reporting only — every quantity is derived
+/// from the converged state; nothing here feeds back into the solve.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JunctionSummary {
+    /// Solved junction (chamber) pressure \[Pa\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub pc: f64,
+    /// Solved product-node temperature \[K\] (efficiency already applied).
+    #[serde(deserialize_with = "nan::scalar")]
+    pub product_temperature: f64,
+    /// Per-role inlet mass flows [kg/s] (Σ|ṁ| over that role's inlets).
+    #[serde(deserialize_with = "nan::map")]
+    pub mdot_by_role: IndexMap<String, f64>,
+    /// Total product mass flow Σ inlets [kg/s].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub mdot_total: f64,
+    /// Oxidizer/fuel mass ratio — present when the model uses those roles.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub of: Option<f64>,
+    /// Product gas state from the thermochemistry model at the solved
+    /// (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.
+    pub gas: CombustionGasState,
+    /// True when the solved pc fell outside the model's tabulated pressure
+    /// range and was clamped to the nearest edge.
+    pub clamped_pc: bool,
+    /// True when the solved mixture ratio fell outside the tabulated range and
+    /// was clamped to the nearest edge.
+    pub clamped_of: bool,
+}
+
+/// Product-gas state trajectory of a [`JunctionSummaryHistory`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct JunctionGasHistory {
+    #[serde(rename = "T0", deserialize_with = "nan::vec")]
+    pub t0: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub mw: Vec<f64>,
+    #[serde(rename = "R", deserialize_with = "nan::vec")]
+    pub r: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub gamma: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub cp: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub mu: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub cstar: Vec<f64>,
+}
+
+/// Per-accepted-step reacting-junction summary trajectory — the TRANSIENT
+/// analogue of [`JunctionSummary`], aligned 1:1 with `TransientResult.times`.
+/// Same reporting-only contract: nothing here feeds back into the solve, and
+/// in transient the closure itself is still quasi-steady in energy (it is
+/// re-evaluated fresh from each step's converged state, not integrated) —
+/// see docs/combustion.md, "Transient reacting junctions".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JunctionSummaryHistory {
+    /// Solved junction (chamber) pressure \[Pa\].
+    #[serde(deserialize_with = "nan::vec")]
+    pub pc: Vec<f64>,
+    /// Solved product-node temperature \[K\] (efficiency already applied).
+    #[serde(deserialize_with = "nan::vec")]
+    pub product_temperature: Vec<f64>,
+    /// Per-role inlet mass flows [kg/s] (Σ|ṁ| over that role's inlets).
+    #[serde(deserialize_with = "nan::map_vec")]
+    pub mdot_by_role: IndexMap<String, Vec<f64>>,
+    /// Total product mass flow Σ inlets [kg/s].
+    #[serde(deserialize_with = "nan::vec")]
+    pub mdot_total: Vec<f64>,
+    /// Oxidizer/fuel mass ratio — present when the model uses those roles.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub of: Option<Vec<f64>>,
+    /// Product gas state trajectory from the thermochemistry model at each
+    /// step's (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.
+    pub gas: JunctionGasHistory,
+    /// True at steps where the solved pc fell outside the model's tabulated
+    /// pressure range and was clamped to the nearest edge.
+    pub clamped_pc: Vec<bool>,
+    /// True at steps where the solved mixture ratio fell outside the tabulated
+    /// range and was clamped to the nearest edge.
+    pub clamped_of: Vec<bool>,
+}
+
+/// Fill state of one capillaryChannel (see `CapillaryChannel`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CapillaryChannelStatus {
+    Dry,
+    Filling,
+    Full,
+    PinnedInlet,
+    PinnedOutlet,
+    Trapped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CapillaryEventKind {
+    /// Liquid reached a dry node (`branch` delivered it).
+    NodeWetted,
+    /// A meniscus stopped: at a stop valve (node = valve exit) or at a
+    /// hydrophobic / drained entrance (node = entrance).
+    Pinned,
+    /// A pinned meniscus started moving again without bursting.
+    Released,
+    /// A stop valve burst (node = valve exit, now wetted).
+    Burst,
+    /// A stop valve opened because liquid reached its exit from elsewhere.
+    Triggered,
+    /// Gas was enclosed in `branch` when `node` wetted; the channel blocks.
+    AirTrapped,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CapillaryEvent {
+    #[serde(deserialize_with = "nan::scalar")]
+    pub time: f64,
+    pub kind: CapillaryEventKind,
+    pub branch: BranchId,
+    pub node: NodeId,
+}
+
+/// Which end a capillary liquid column entered from (serialised as
+/// `"from"` / `"to"`; absent liquid is `null`).
+pub use super::branches::ChannelEnd as CapillaryFillEnd;
+
+/// Fill state of one capillary branch at one instant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapillaryBranchState {
+    /// Liquid volume fraction of the channel, [0, 1].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub fill: f64,
+    pub status: CapillaryChannelStatus,
+    /// End the liquid entered from; `None` (JSON `null`) while dry.
+    pub fill_end: Option<CapillaryFillEnd>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeWetness {
+    pub wet: bool,
+}
+
+/// Capillary state at one instant (steady result / transient t = 0).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CapillarySnapshot {
+    pub branches: IndexMap<BranchId, CapillaryBranchState>,
+    /// Wetness of every node touched by a capillary channel.
+    pub nodes: IndexMap<NodeId, NodeWetness>,
+    pub events: Vec<CapillaryEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapillaryBranchHistory {
+    #[serde(deserialize_with = "nan::vec")]
+    pub fill: Vec<f64>,
+    pub status: Vec<CapillaryChannelStatus>,
+    pub fill_end: Vec<Option<CapillaryFillEnd>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NodeWetnessHistory {
+    pub wet: Vec<bool>,
+}
+
+/// Capillary trajectories, one entry per recorded time (aligned with
+/// `TransientResult.times`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CapillaryHistory {
+    pub branches: IndexMap<BranchId, CapillaryBranchHistory>,
+    pub nodes: IndexMap<NodeId, NodeWetnessHistory>,
+    pub events: Vec<CapillaryEvent>,
+}
+
+/// Steady state of one fluid node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteadyNodeResult {
+    #[serde(flatten)]
+    pub properties: NodeStateProperties,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub pressure: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub temperature: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub density: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub quality: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub mass_fractions: Option<IndexMap<String, f64>>,
+}
+
+/// Steady state of one branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteadyBranchResult {
+    #[serde(deserialize_with = "nan::scalar")]
+    pub mdot: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub velocity: f64,
+    #[serde(rename = "dP", deserialize_with = "nan::scalar")]
+    pub d_p: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub reynolds: f64,
+    /// Mach number |V|/a at the upstream endpoint state — present only when
+    /// the branch fluid model supplies a speed of sound (√(γRT) for ideal
+    /// gases; the CoolProp value for real fluids outside the dome).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub mach: Option<f64>,
+    /// Volumetric flow Q = ṁ/ρ [m³/s] at the upstream endpoint state.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub volumetric_flow: Option<f64>,
+    /// Mass flux G = ṁ/A [kg/(m²·s)] — components with a flow area only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub mass_flux: Option<f64>,
+    /// Dynamic pressure ½ρV² \[Pa\] — components with a flow area only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub dynamic_pressure: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SolidSteadyResult {
+    #[serde(deserialize_with = "nan::scalar")]
+    pub temperature: f64,
+}
+
+/// Steady heat transfer of one conductor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConductorSteadyResult {
+    #[serde(deserialize_with = "nan::scalar")]
+    pub heat_rate: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub heat_transfer_coeff: Option<f64>,
+    /// Wall heat flux q″ = Q/A [W/m²] — present when the transfer area is
+    /// positive (all three conductor kinds carry one).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub heat_flux: Option<f64>,
+}
+
+/// `SteadyResult.energyClosure`: how well the returned steady state closes
+/// the nodal energy balances the solver solves (`solver::energy_closure`).
+/// Each internal node's imbalance R = Σ ṁ h in − Σ ṁ h out + heat input +
+/// convection + branch heat \[W\], with the solver's own upwinding, kinetic
+/// energy and conductor h map.  Relative values are against `scaleW`, the
+/// network's energy throughput (Σ ṁ |Δh| over node inflows plus every heat
+/// rate's magnitude, floor 1 W) — never against an enthalpy, whose offset is
+/// arbitrary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnergyClosureResult {
+    /// Σ R over the checked internal nodes \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub global_w: f64,
+    /// |globalW| / scaleW.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub global_relative: f64,
+    /// Node with the largest |R| (absent when no node was checked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worst_node: Option<NodeId>,
+    /// R of `worstNode` \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub worst_node_w: f64,
+    /// |worstNodeW| / scaleW.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub worst_node_relative: f64,
+    /// Throughput scale \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub scale_w: f64,
+    /// The relative bound both closures are judged against (a converged
+    /// result above it carries a warning).
+    pub bound: f64,
+    /// Internal nodes not checked: reacting-junction nodes (their energy row
+    /// is the thermochemical closure) and nodes with neither outflow nor a
+    /// convection conductor (their balance does not determine their state).
+    pub nodes_excluded: u32,
+}
+
+/// `SteadyResult.ptcDeltaTau`: one scalar or one value per continuation level.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PtcDeltaTau {
+    Scalar(f64),
+    Levels(Vec<f64>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteadyResult {
+    pub converged: bool,
+    pub iterations: u32,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub residual: f64,
+    /// Per-junction coupling summary, keyed by `JunctionConfig.id` — present
+    /// only when the network declares reacting junctions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub junctions: Option<IndexMap<String, JunctionSummary>>,
+    pub nodes: IndexMap<NodeId, SteadyNodeResult>,
+    pub branches: IndexMap<BranchId, SteadyBranchResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid_nodes: Option<IndexMap<NodeId, SolidSteadyResult>>,
+    /// Capillary-channel state (present only when the network has
+    /// capillaryChannel branches).  Steady solves hold the initial state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capillary: Option<CapillarySnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conductors: Option<IndexMap<ConductorId, ConductorSteadyResult>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aborted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ptc_delta_tau: Option<PtcDeltaTau>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ptc_shrinks: Option<u32>,
+    /// User-logic termination flag (`logic_runtime`): present and true only
+    /// when a logic rule with `stop: true` fired during the solve.  The result
+    /// is then the partial state at the stop point (steady: the best/last
+    /// iterate, also marked aborted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_terminated: Option<bool>,
+    /// Human-readable reason from the stopping logic rule (`reason` field).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination_reason: Option<String>,
+    /// Final register values — present whenever the network configures
+    /// registers and/or logic rules.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub final_registers: Option<IndexMap<String, f64>>,
+    /// Solver advisories that do not invalidate the result — currently only
+    /// the transonic second-law audit (`settings.transonicAdmissibility`):
+    /// present when the converged root violates the entropy condition on some
+    /// branch and re-seeded re-solves could not reach an admissible root.  The
+    /// result is then the original converged (but likely nonphysical near the
+    /// named branches) solution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warnings: Option<Vec<String>>,
+    /// Energy closure of the returned state — present on every steady solve
+    /// (absent only when a property evaluation failed while measuring it, and
+    /// in results written by other tools).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_closure: Option<EnergyClosureResult>,
+}
+
+/// Area-dominant un-blended regime label of the two-side flux map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum TtWfRegime {
+    Db,
+    Nb,
+    Tb,
+    Fb,
+    Sp,
+}
+
+/// Accepted-step TT-WF state history of ONE ttWf conductor, aligned 1:1 with
+/// `TransientResult.times` (recorded at t = 0 and after every accepted step —
+/// never at rejected adaptive trials, so the series advances exactly once per
+/// accepted step by construction).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtWfConductorHistory {
+    /// Wetted fraction f_w ∈ \[0,1\] (subcell front coordinate
+    /// z = z_left + f_w·Δz).
+    #[serde(deserialize_with = "nan::vec")]
+    pub f_wet: Vec<f64>,
+    /// Rewet-hysteresis latch (set: wall rewetted / rewetting allowed).
+    pub rewet_latched: Vec<bool>,
+    /// Area-dominant un-blended regime label of the two-side flux map at the
+    /// committed fWet (≥ 0.5 ⇒ wet side: 'DB'|'NB'|'TB'|'FB'; else dry side:
+    /// 'FB'|'SP').
+    pub regime: Vec<TtWfRegime>,
+}
+
+/// Accepted-step fluid-front history of ONE internal fluid node, aligned 1:1
+/// with `TransientResult.times` (recorded at t = 0 and after every accepted
+/// step — never at rejected adaptive trials; see
+/// docs/fluid-front-transport.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FluidFrontNodeHistory {
+    /// Cryogenic front fraction a ∈ \[0,1\]: the advected cryogenic-inlet-fluid
+    /// inventory fraction of the node (NOT equilibrium quality, NOT vapor
+    /// temperature, NOT wall wetted fraction).
+    #[serde(deserialize_with = "nan::vec")]
+    pub fraction: Vec<f64>,
+}
+
+/// Per-accepted-step branch flow trajectories beyond mass flow.  Recorded for
+/// every branch (ΔP / velocity / Reynolds unconditionally, the rest subject to
+/// the same availability rules as the steady fields), so a transient run can
+/// plot the same flow quantities a steady run reports.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchFlowHistories {
+    /// Bulk velocity V = ṁ/(ρA) at the upstream endpoint state [m/s].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub velocity: Option<Vec<f64>>,
+    /// Branch pressure drop \[Pa\]: the component's own closure evaluated at
+    /// each accepted step (elevation head included, plus the momentum-flux
+    /// term when `settings.momentumFlux` is on).  With fluid inertia this
+    /// deliberately differs from P_from − P_to, because the momentum balance
+    /// also carries ∂ṁ/∂t.
+    #[serde(
+        default,
+        rename = "dP",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub d_p: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub reynolds: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub mach: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub volumetric_flow: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub mass_flux: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub dynamic_pressure: Option<Vec<f64>>,
+}
+
+/// Trajectories of one fluid node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransientNodeResult {
+    #[serde(flatten)]
+    pub properties: NodeStatePropertyHistories,
+    #[serde(deserialize_with = "nan::vec")]
+    pub pressure: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub temperature: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub density: Vec<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub gas_volume: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub quality: Option<Vec<f64>>,
+    /// Phase per sample (`null` where the node's fluid has none — an analytic
+    /// node in a mixed-EOS network).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<Vec<Option<String>>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map_vec"
+    )]
+    pub mass_fractions: Option<IndexMap<String, Vec<f64>>>,
+}
+
+/// Trajectories of one branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransientBranchResult {
+    #[serde(flatten)]
+    pub flow: BranchFlowHistories,
+    #[serde(deserialize_with = "nan::vec")]
+    pub mdot: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SolidTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub temperature: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConductorTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub heat_rate: Vec<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub heat_transfer_coeff: Option<Vec<f64>>,
+    /// Wall heat flux q″ = Q/A [W/m²] per accepted step.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub heat_flux: Option<Vec<f64>>,
+}
+
+/// Adaptive-stepping statistics.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransientStats {
+    pub steps: u32,
+    pub rejected_steps: u32,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub min_dt: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub max_dt: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dt_at_min_count: Option<u32>,
+    /// True when one or more adaptive steps were accepted at dtMin despite the
+    /// step-doubling error estimate exceeding the requested tolerance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accuracy_limited: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransientResult {
+    pub converged: bool,
+    #[serde(deserialize_with = "nan::vec")]
+    pub times: Vec<f64>,
+    pub nodes: IndexMap<NodeId, TransientNodeResult>,
+    pub branches: IndexMap<BranchId, TransientBranchResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid_nodes: Option<IndexMap<NodeId, SolidTransientResult>>,
+    /// Per-junction reporting-summary trajectories, keyed by
+    /// `JunctionConfig.id` — present only when the network declares reacting
+    /// junctions.  Transient analogue of `SteadyResult.junctions`; see
+    /// [`JunctionSummaryHistory`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conductors: Option<IndexMap<ConductorId, ConductorTransientResult>>,
+    /// Per-step inner-Newton residual norms (raw mixed-unit and row-floor
+    /// scaled).  Present for fixed-stepping solves.  The scaled series is the
+    /// per-step convergence measure for stiff real-fluid steps: it is
+    /// ~1e-6…1e-4 on steps that met tolerance and ≥ 0.01 on stalled ones
+    /// (see the convergence-flag comment in `solver`).  `converged` is the AND
+    /// of the per-step flags; these series localise WHICH step failed and by
+    /// how much, which the aggregate flag cannot.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub step_residuals: Option<Vec<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub step_residuals_scaled: Option<Vec<f64>>,
+    /// Per-step inner Newton iterations (Jacobian evaluations) summed over the
+    /// step's outer iterations — the cost of each step, which the residual
+    /// series do not show (a step can certify after running every inner loop
+    /// to maxIterations).  Present for fixed-stepping solves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_newton_iterations: Option<Vec<u32>>,
+    /// Per-step outer (Picard) coupling iterations, summed over every attempt
+    /// of the step's retry cascade (like stepNewtonIterations).  Present for
+    /// fixed-stepping solves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_outer_iterations: Option<Vec<u32>>,
+    /// Number of solved steps (fixed stepping) or candidate solves (adaptive
+    /// stepping) in which an attempt with the full configured budget ran to
+    /// `settings.maxOuterIterations` without converging.  Such a step returns
+    /// its lowest-residual outer iterate.  Present for transient solves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outer_cap_steps: Option<u32>,
+    /// TT-WF accepted-step state histories, keyed by conductor id (present
+    /// only when the network configures ttWf conductors; optional and
+    /// backward-compatible).  See [`TtWfConductorHistory`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tt_wf: Option<IndexMap<ConductorId, TtWfConductorHistory>>,
+    /// Fluid-front accepted-step state histories, keyed by INTERNAL fluid node
+    /// id (present only when at least one ttWf conductor opts in via
+    /// `correlation.fluidFront`; optional and backward-compatible).  See
+    /// [`FluidFrontNodeHistory`] and docs/fluid-front-transport.md.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fluid_front: Option<IndexMap<NodeId, FluidFrontNodeHistory>>,
+    /// Capillary fill / wetting trajectories and the event log — present only
+    /// when the network has capillaryChannel branches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capillary: Option<CapillaryHistory>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aborted: Option<bool>,
+    /// User-logic termination flag (`logic_runtime`): present and true only
+    /// when a logic rule with `stop: true` fired; the result is the partial
+    /// trajectory recorded up to the stop point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_terminated: Option<bool>,
+    /// Human-readable reason from the stopping logic rule (`reason` field).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination_reason: Option<String>,
+    /// Final register values — present whenever the network configures
+    /// registers and/or logic rules.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub final_registers: Option<IndexMap<String, f64>>,
+    /// Final (clamped) PID controller outputs, keyed by controller id —
+    /// present whenever the network configures controllers.  The value is the
+    /// output computed after the LAST accepted step, i.e. the actuation that
+    /// would apply to the next step.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub final_controller_outputs: Option<IndexMap<String, f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<TransientStats>,
+}

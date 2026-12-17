@@ -1,0 +1,58 @@
+name: Validation reports
+
+# Regenerates the docs/validation reports from live Rust solves and compares
+# them with the committed ones (gates and numbers within their stated
+# tolerances: `openflume-report check`).  Quick reports on every change to the
+# validation or core crates; the slow ones (combustion, MRS, chilldown — minutes
+# each) weekly and on demand.
+#
+# Real-fluid backend: the committed reports are evidence for the default
+# backend (tabular; each report states its backend in its
+# provenance line), and `check` regenerates on it with the exact tolerances
+# (1e-6 relative or one printed digit).  HEOS evidence is a cross-check, not
+# a second set of reports: `check --backend heos --against-default`
+# regenerates on HEOS and requires every gate, verdict, mark and flag to equal
+# the committed report's and every number outside the chilldown chaotic
+# units to agree within one printed digit or 1e-5 relative
+# (`Tolerances::cross_backend`; basis in
+# docs/dev/verification-record.md).  Quick reports: both on every
+# pull request (seconds); all reports: both weekly.
+
+on:
+  pull_request:
+    paths:
+      - "crates/validation/**"
+      - "crates/core/**"
+      - "crates/heos/**"
+      - "docs/validation/**"
+      - "validation/data/**"
+  schedule:
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- check --quick
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- check --quick --backend heos --against-default
+
+  full:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- check
+      - run: cargo run --release -p openflume-validation --bin openflume-report -- check --backend heos --against-default
+      - run: cargo test --release -p openflume-validation --features scientific --test reports -- --include-ignored

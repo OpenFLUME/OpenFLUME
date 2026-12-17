@@ -5,7 +5,7 @@ description: BibTeX and APA citations for OpenFLUME (DOI 10.5281/zenodo.22051608
 
 # How to cite OpenFLUME
 
-If OpenFLUME contributes to your research, teaching material, or a
+If OpenFLUME contributes to your research, teaching material or a
 published analysis, please cite the software. The canonical metadata is in
 [`CITATION.cff`](../CITATION.cff), which GitHub's "Cite this repository"
 button reads.
@@ -14,7 +14,7 @@ button reads.
 
 **APA**
 
-> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (Version 0.4.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.22051608
+> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (Version 0.5.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.22051608
 
 **BibTeX**
 
@@ -23,7 +23,7 @@ button reads.
   author    = {Rising, John},
   title     = "{OpenFLUME}: Open {FLUid} Model Environment",
   year      = {2026},
-  version   = {0.4.1},
+  version   = {0.5.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.22051608},
   url       = {https://doi.org/10.5281/zenodo.22051608},
@@ -38,32 +38,32 @@ change the entry type to `@misc` and keep the fields.
 ## Citing a specific version
 
 Results depend on the solver version, so cite the version you ran. The
-citation above is for 0.4.1. Zenodo archives each release, and the
-[Zenodo record](https://doi.org/10.5281/zenodo.22051608) lists the versions
-and their DOIs. For reproducible work, also record:
+citation above is for 0.5.0. Its DOI, 10.5281/zenodo.22051608, is the
+concept DOI: it covers all versions and resolves to the latest release.
+Each release also has its own version DOI, listed on the
+[Zenodo record](https://doi.org/10.5281/zenodo.22051608). To pin the exact
+release, cite its version DOI. For reproducible work, also record:
 
 - the release tag or commit hash (`git rev-parse HEAD`), or the `openflume`
   Python package version;
 - the model file (`.fn`). Every run hashes its configuration, and exports
-  carry the model name, a solver-settings summary, and that config hash
-  ([§8.7 Result Provenance](user-manual.md#_8-7-result-provenance)). Quote the
-  hash alongside the result.
+  carry the model name, a solver-settings summary and that config hash
+  ([manual §8.7](user-manual.md#_8-7-result-provenance)). Quote the hash with
+  the result.
 
 A `.fn` file holds the model but not the solver version, so state the
-version alongside any model you publish.
-
-## Paper in preparation
-
-A paper on OpenFLUME's formulation and verification is in preparation for
-the Journal of Open Source Software (JOSS) and arXiv. Its citation will be
-added here and to `CITATION.cff`; until then, cite the software DOI above.
+version with any model you publish.
 
 ## Citing the libraries OpenFLUME builds on
 
 ### CoolProp (real-fluid properties)
 
-Cite CoolProp for any model that uses the real-fluid equation of state (the
-CoolProp catalogue):
+Cite CoolProp for any model that uses the real-fluid equation of state.
+OpenFLUME's `openflume-heos` crate is a term-by-term Rust translation of
+CoolProp's Helmholtz-energy (HEOS) backend. It embeds CoolProp's fluid data
+and is verified against CoolProp. The equations of state, fluid data,
+transport models and algorithms are CoolProp's work (MIT License; notice in
+`crates/heos/LICENSE-CoolProp`):
 
 > Bell, I. H., Wronski, J., Quoilin, S., & Lemort, V. (2014). Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp. _Industrial & Engineering Chemistry Research_, 53(6), 2498–2508. https://doi.org/10.1021/ie4033999
 
@@ -104,8 +104,8 @@ reacting junctions or the LOX/RP-1 and LOX/CH₄ tables, cite:
 
 ### Benchmarks and correlations
 
-If you quote a benchmark comparison or rely on a specific correlation (for
-example the GFSSP TFAWS-2007 compressible-flow study, NBS Report 9264, or
-Darr–Hartwig chilldown), also cite the original source. User manual
+If you quote a benchmark comparison or rely on a specific correlation, such
+as the GFSSP TFAWS-2007 compressible-flow study, NBS Report 9264 or the
+Darr–Hartwig chilldown correlation, also cite the original source. User manual
 Appendix E and each [validation report](validation/index.md) list the
 references.

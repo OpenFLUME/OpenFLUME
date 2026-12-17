@@ -1,0 +1,21 @@
+// Fluid Network config v2
+network "Heated pipe with radiating wall (conjugate HT)" {
+settings: {"mode":"steady","tolerance":1e-8,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","preset":"water"}
+node "in" boundary @ (2, 302) data: {"pressure":200000,"temperature":300,"label":"Inlet","position":{"x":0,"y":0,"z":0}}
+node "f1" internal @ (199, 304) data: {"pressure":175000,"temperature":300,"volume":0.001,"label":"Fluid 1","position":{"x":0.5,"y":0,"z":0}}
+node "f2" internal @ (409, 304) data: {"pressure":150000,"temperature":300,"volume":{"expr":"node('f1').volume"},"label":"Fluid 2","position":{"x":1,"y":0,"z":0}}
+node "out" boundary @ (602, 302) data: {"pressure":100000,"temperature":300,"label":"Outlet","position":{"x":1.1,"y":0,"z":0}}
+solid "w1" solid @ (197, 152) data: {"position":{"x":0.25,"y":0,"z":0.015},"temperature":350,"mass":1,"cp":500,"heatInput":5000,"label":"Wall 1"}
+solid "w2" solid @ (407, 152) data: {"position":{"x":0.75,"y":0,"z":0.015},"temperature":{"expr":"solid('w1').temperature"},"mass":{"expr":"solid('w1').mass"},"cp":500,"heatInput":{"expr":"solid('w1').heatInput"},"label":"Wall 2"}
+solid "amb" ambient @ (302, 2) data: {"position":{"x":0.5,"y":0,"z":0.5},"temperature":300,"label":"Ambient"}
+branch "b_in": "in" -> "f1" pipe data: {"label":"Inlet pipe","length":0.5,"diameter":0.03,"roughness":0.00001}
+branch "b_mid": "f1" -> "f2" pipe data: {"label":"Mid pipe","length":{"expr":"pipe('b_in').length"},"diameter":{"expr":"pipe('b_in').diameter"},"roughness":{"expr":"pipe('b_in').roughness"}}
+branch "b_out": "f2" -> "out" orifice data: {"label":"Outlet orifice","area":0.0001,"cd":0.6}
+conductor "c1": "w1" -> "f1" convection data: {"label":"Conv w1-f1","h":1000,"area":{"expr":"pipe('b_in').surfaceArea"}}
+conductor "c2": "w2" -> "f2" convection data: {"label":"Conv w2-f2","h":{"expr":"conductor('c1').h"},"area":{"expr":"pipe('b_mid').surfaceArea"}}
+conductor "c3": "w1" -> "w2" conduction data: {"label":"Cond w1-w2","k":50,"area":0.05,"length":0.1}
+conductor "c4": "w1" -> "amb" radiation data: {"label":"Rad w1-amb","emissivity":0.8,"area":0.5,"viewFactor":1}
+conductor "c5": "w2" -> "amb" radiation data: {"label":"Rad w2-amb","emissivity":{"expr":"conductor('c4').emissivity"},"area":{"expr":"conductor('c4').area"},"viewFactor":{"expr":"conductor('c4').viewFactor"}}
+note "overview" @ (-15, 375) data: {"text":"Water flows through a pipe with heated walls, 5000 W on each wall segment.\nHeat moves from the walls into the water, along the walls, and out to 300 K air.\nClick Run to see the steady temperatures.","width":270}
+}

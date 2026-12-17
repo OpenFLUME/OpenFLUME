@@ -1,4 +1,4 @@
-"""OpenFLUME — thermal-fluid network solver, from Python.
+"""OpenFLUME: thermal-fluid network solver, from Python.
 
 Quick start::
 
@@ -12,20 +12,21 @@ Quick start::
     n2 = of.Fluid.real("Nitrogen")
     n2.density(101325, 300.0)              # kg/m³
 
-Everything is SI (Pa, K, kg/s, m, J/kg). The solver core is the same
-TypeScript code that runs the web app, executed in a bundled Node.js runtime
-(see :class:`Session`). Models that embed JavaScript user components run that
-code with the privileges of your Python process — only solve models you trust.
+    of.sweep(net, {"branches[o].component.cd": [0.55, 0.6, 0.65]})   # parallel
+
+Everything is SI (Pa, K, kg/s, m, J/kg). The solver is the OpenFLUME core
+(Rust), linked into the package as the native extension module
+``openflume._openflume``: no other runtime is needed. Solves release the GIL
+and Ctrl-C cancels a running solve. Models can embed user components, which
+are Rhai scripts that run in the core's sandbox (no file or network access).
 """
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _dist_version
+from typing import Any
 
-from ._bridge import Session, default_session, find_node, shutdown
+from . import _compat, _openflume
 from .errors import (
-    BridgeError,
     ConfigDecodeError,
     CoreError,
     InvalidRequestError,
@@ -36,13 +37,18 @@ from .errors import (
     ValidationError,
 )
 from .fluids import Fluid, combustion_gas, combustion_propellants, fluids
-from .network import Network, example, examples, load, solve, validate
+from .network import Network, example, examples, load, solve, sweep, validate
 from .results import SteadyResult, TransientResult
+from .sweep import SweepResult
 
-try:
-    __version__ = _dist_version("openflume")
-except PackageNotFoundError:  # running from a source tree without install
-    __version__ = "0+unknown"
+__version__: str = _openflume.version()
+
+
+def __getattr__(name: str) -> Any:
+    # 0.4's Session / default_session / shutdown / BridgeError, with a
+    # DeprecationWarning, until 0.6 (see openflume._compat).
+    return _compat.deprecated_attribute(name)
+
 
 __all__ = [
     "__version__",
@@ -52,23 +58,19 @@ __all__ = [
     "example",
     "examples",
     "solve",
+    "sweep",
     "validate",
     # results
     "SteadyResult",
     "TransientResult",
+    "SweepResult",
     # fluids
     "Fluid",
     "fluids",
     "combustion_gas",
     "combustion_propellants",
-    # runtime
-    "Session",
-    "default_session",
-    "shutdown",
-    "find_node",
     # errors
     "OpenFLUMEError",
-    "BridgeError",
     "ConfigDecodeError",
     "ValidationError",
     "ParseError",

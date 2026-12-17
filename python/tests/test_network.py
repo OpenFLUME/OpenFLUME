@@ -10,8 +10,13 @@ import openflume as of
 
 def test_examples_listed():
     names = of.examples()
+    assert len(names) == 15
     assert "Tank blowdown" in names
     assert "Sanity: orifice hand-calc" in names
+
+
+def test_examples_are_addressable_by_slug():
+    assert of.example("tank-blowdown").name == "Tank blowdown"
 
 
 def test_unknown_example():
@@ -32,6 +37,30 @@ def test_orifice_matches_hand_calc():
     expected = 0.6 * 1e-4 * math.sqrt(2 * 1000 * 1e5)
     assert result.branch("o")["mdot"] == pytest.approx(expected, rel=1e-6)
     assert result.node("in")["pressure"] == pytest.approx(200_000)
+
+
+def test_glycol_loop_runs_and_its_coolant_is_assignable():
+    net = of.example("glycol-coolant-loop")
+    assert net.config["fluid"] == of.Fluid.coolant("MPG", 0.4).spec
+    result = net.solve()
+    assert result.converged
+    # The plate takes 5 kW: Q = mdot * (h_plate - h_discharge), h from the same coolant model.
+    pg = of.Fluid.coolant("MPG", 0.4)
+    h = {n: pg.enthalpy(result.node(n)["pressure"], result.node(n)["temperature"]) for n in ("discharge", "plate")}
+    assert result.branch("pump")["mdot"] * (h["plate"] - h["discharge"]) == pytest.approx(5000.0, rel=1e-5)
+    # The solver's own energy closure: within its bound, against a throughput of ~4 x 5 kW.
+    closure = result.energy_closure
+    assert closure is not None and closure["bound"] == 1e-4
+    assert closure["globalRelative"] <= closure["bound"]
+    assert closure["worstNodeRelative"] <= closure["bound"]
+    assert closure["scaleW"] == pytest.approx(20_000.0, rel=1e-2)
+    # Swap in 30 % ethylene glycol by path, and by assigning the spec dict.
+    meg = net.assign({"fluid.params.fluidName": "MEG", "fluid.params.concentration": 0.3})
+    assert meg.validate() == []
+    assert meg.solve().converged
+    bad = net.copy()
+    bad.config["fluid"] = of.Fluid.coolant("MEG").spec
+    assert any("requires params.concentration" in e for e in bad.validate())
 
 
 def test_steady_result_mapping_and_frames():
@@ -119,14 +148,17 @@ def test_editing_live_config_changes_result():
     assert net.solve().branch("o")["mdot"] == pytest.approx(2 * base, rel=1e-6)
 
 
-def test_nonfinite_numbers_survive_round_trip():
-    # A NaN in the config must reach the core as NaN — and be rejected by the
-    # decoder as a non-finite number — not silently become null or 0.
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_numbers_are_rejected_not_silently_nulled(bad):
+    # A non-finite float in the config is a decode error that names its path
+    # and value; it must not become null or 0.
     net = of.example("Sanity: orifice hand-calc")
-    net.branch("o")["component"]["area"] = float("nan")
+    net.branch("o")["component"]["area"] = bad
     with pytest.raises(of.ConfigDecodeError) as info:
         net.validate()
     assert info.value.path == "branches[0].component.area"
+    assert info.value.code == "invalid-type"
+    assert "finite" in str(info.value)
 
 
 def test_transient_solver_settings_pass_through():
@@ -144,8 +176,35 @@ def test_transient_solver_settings_pass_through():
     assert all(1 <= n <= 50 for n in outers)
     assert result["outerCapSteps"] == 0
 
+    # An out-of-range number is a validation error ...
     net.settings["maxOuterIterations"] = 0
-    net.settings["closureFluidState"] = "sometimes"
     errors = net.validate()
     assert any("settings.maxOuterIterations" in e for e in errors)
-    assert any("settings.closureFluidState" in e for e in errors)
+    # ... and an unknown enum value is rejected by the typed decoder, with its path.
+    net.settings["maxOuterIterations"] = 50
+    net.settings["closureFluidState"] = "sometimes"
+    with pytest.raises(of.ConfigDecodeError) as info:
+        net.validate()
+    assert info.value.path == "settings.closureFluidState"
+
+
+def test_backend_passthrough_in_config_and_solve():
+    # params.backend in the config dict reaches the core unchanged, and solve(backend=...)
+    # overrides it for every real fluid without editing the config.
+    base = of.example("extension-cryo-tank-vent-control-transient")
+    base.config["settings"]["endTime"] = 2
+    pinned = of.Network(base.to_dict())
+    pinned.config["fluid"]["params"]["backend"] = "heos"
+    assert pinned.validate() == []
+    r_tab = base.solve()
+    r_heos = pinned.solve()
+    r_override = base.solve(backend="heos")
+    assert "backend" not in base.config["fluid"]["params"]
+    p = lambda r: r.node("tank")["pressure"][-1]  # noqa: E731
+    assert p(r_override) == p(r_heos)
+    assert p(r_tab) == pytest.approx(p(r_heos), rel=1e-5)
+    bad = of.Network(base.to_dict())
+    bad.config["fluid"]["params"]["backend"] = "bogus"
+    assert any("params.backend" in e for e in bad.validate())
+    with pytest.raises(ValueError, match="backend"):
+        base.solve(backend="bogus")

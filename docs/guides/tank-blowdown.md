@@ -5,7 +5,7 @@ description: Run the Tank blowdown example, read its time histories, check it ag
 
 # Tutorial: tank blowdown
 
-Using **Tank blowdown**, the smallest shipped transient, you:
+With **Tank blowdown**, the smallest shipped transient, you:
 
 1. run it and read the time-history plots;
 2. check it against the closed-form solution for adiabatic choked blowdown;
@@ -31,7 +31,7 @@ The network has three elements:
 
 ## Parameters
 
-From `tankBlowdown` in [`src/ui/examples.ts`](../../src/ui/examples.ts):
+From [`examples/tank-blowdown.fn`](../../examples/tank-blowdown.fn):
 
 | Item    | Field                                | Value                                               |
 | ------- | ------------------------------------ | --------------------------------------------------- |
@@ -43,46 +43,46 @@ From `tankBlowdown` in [`src/ui/examples.ts`](../../src/ui/examples.ts):
 | Ambient | boundary node                        | 101 325 Pa, 300 K                                   |
 | Orifice | `orifice`                            | area 1×10⁻⁴ m², Cd = 0.6                            |
 
-The air preset constants come from `IdealGas.AIR` in `src/core/fluids/index.ts`.
+The air preset constants come from `IdealGas::air()` in `crates/core/src/fluids/analytic.rs`.
 **Text view** (manual §6.10) shows all of these values in one place as `.fn`
 text.
 
 ## Run it
 
-Click **Run**. The toolbar shows `t = … s / 5 s · dt = 0.01 s` during the run;
-at the end the status pill reads **Converged** with the accepted step count
-(the manual's screenshot shows 501).
+Click **Run**. The toolbar shows `t = … s / 5 s · dt = 0.01 s` during the run.
+At the end the status bar reads **Converged**.
 
 ## Read the time histories
 
-Open the **Results** tab. A plot is one x axis plus a list of channels, and a
-new plot starts empty.
+The run ends on the **Model** tab with the results dock open under the canvas
+(manual §6.8).
 
-1. Under **or plot a whole set…**, choose **Node pressure**: tank pressure
-   falls from 500 kPa, and ambient stays flat at 101 325 Pa.
-2. Click **+ Plot** for a second plot tab, then choose **Node & solid
-   temperature**. Tank temperature falls well below 300 K.
-3. Add a third plot with **Branch mass flow** to see the vent flow decay.
+1. The **Pressure** view is already plotted: tank pressure falls from 500 kPa
+   toward the 101 325 Pa ambient. The ambient is a boundary reference, drawn
+   only when it lies inside the plotted range, so here the axis stays on the
+   tank's range.
+2. Click **Temperature**: tank temperature falls well below 300 K.
+3. Click **Mass flow** to see the vent flow decay.
 
-![The Results tab after the tank blowdown transient, showing tank and ambient pressure versus time](../figures/user-manual/tank-blowdown-results.png)
+![The Model tab after the tank blowdown transient: the canvas colored by pressure and the results dock plotting tank pressure versus time](../figures/user-manual/tank-blowdown-results.png)
 
 When reading these plots:
 
-- **The temperature drop is expected.** The node stores internal energy
+- The temperature drop is expected. The node stores internal energy
   (m·cv·T), while the outgoing flow carries enthalpy (cp·T). For an ideal gas
   in adiabatic blowdown this gives T/T₀ = (m/m₀)^(γ−1). A model that held the
   tank at 300 K throughout would have lost the flow-work term (manual §7.3).
-- **Ignore the branch flow at t = 0.** That sample is the Newton warm start:
+- Ignore the branch flow at t = 0. That sample is the Newton warm start:
   the **Initial flow guess**, _Auto (0.1 kg/s)_ unless you set one (manual
   §6.5). Read flows from the first step onward.
-- Use the arrow keys on a focused chart to step the cursor between samples.
-- **Export CSV** writes the plot's channels with time in the first column,
-  plus provenance (model name, settings summary, config
-  hash).
-- On the **Model** tab, set **Color by** to **Pressure** and drag the time
-  scrubber below the canvas to replay the run on the diagram.
+- Use the arrow keys with the pointer on the chart to step the cursor between
+  samples, or drag the cursor line.
+- **⋯** → **Channels CSV (this view)** writes the view's channels with time in the
+  first column, plus provenance (model name, settings summary, config hash).
+- Press play (▶) in the dock header, or drag its time slider, to replay the
+  run. The colors and labels on the canvas and the plot cursor move together.
 
-![The Model tab after the transient run, colored by pressure, with the time scrubber below the canvas](../figures/user-manual/tank-blowdown-scrubber.png)
+![The Results tab after the transient run, the maximized dock with the time control, views and plot](../figures/user-manual/tank-blowdown-scrubber.png)
 
 ## Check it against the analytic solution
 
@@ -98,12 +98,12 @@ T/T₀ = (m/m₀)^(γ−1)
 τ = V / ( Cd·A · √(γ R T₀) · (2/(γ+1))^((γ+1)/(2(γ−1))) )
 ```
 
-The time constant τ depends on V, Cd·A, T₀ and the gas, but **not** on P₀.
+The time constant τ depends on V, Cd·A, T₀ and the gas. It does not depend on P₀.
 Case 1 of the report uses this example's V = 0.1 m³, Cd = 0.6, A = 10⁻⁴ m², and
-T₀ = 300 K and reports **τ = 8.295 s**; it starts from 10 bar instead of 5 bar,
-which leaves τ unchanged.
+T₀ = 300 K and reports τ = 8.295 s. It starts from 10 bar, which leaves τ
+unchanged.
 
-**Choking.** For γ = 1.4 the orifice chokes while P_ambient / P_tank ≤ 0.5283,
+For γ = 1.4 the orifice chokes while P_ambient / P_tank ≤ 0.5283,
 that is, while the tank is above 101 325 / 0.5283 ≈ 191.8 kPa. The closed form
 reaches that pressure at t ≈ 6.1 s, so it applies to the whole 5 s run.
 
@@ -119,12 +119,13 @@ T₀ = 300 K, τ = 8.295 s) gives these reference values:
 | 5     | 225.4                     | 238.9                   |
 
 Compare these with tank pressure and temperature read from your plots. Expect
-the solver to sit slightly **above** the closed-form pressure: backward Euler
+the solver to sit slightly above the closed-form pressure: backward Euler
 evaluates the vent flow at the lower-pressure end-of-step state, so each step
 discharges slightly too little mass. The lag is one-sided and shrinks linearly
 with dt. In the report's time-step study the maximum pressure-trace deviation
-is 1.16 % of P₀ at dt = 0.4 s and 0.15 % at dt = 0.05 s, with an observed convergence order of 0.99–1.00. The
-example's dt = 0.01 s is five times finer than the finest step in that study.
+is 1.16 % of P₀ at dt = 0.4 s and 0.15 % at dt = 0.05 s, with an observed
+convergence order of 0.99–1.00. The example's dt = 0.01 s is five times finer
+than the finest step in that study.
 
 For a scripted check, run the same model from Python
 ([Python package](../python.md)):
@@ -158,53 +159,82 @@ reference and the closed form:
 Each change below is a single edit. After an edit, the existing result is
 marked **stale** until you run again (manual §8.7).
 
-**Run longer.** In **Setup → Solver**, set **End Time** to 15 s and rerun. At
-about 6.1 s the orifice unchokes; the decay slows and the closed form no
-longer applies. Tank pressure approaches 101 325 Pa without overshooting.
+Run longer. In **Setup** → **Solver**, set **End time** to 15 s and rerun. At
+about 6.1 s the orifice unchokes. The decay slows, and the closed form stops
+applying. Tank pressure approaches 101 325 Pa without overshooting.
 
-**Double the orifice area.** Select the orifice branch and set its area to
-2×10⁻⁴ m². τ halves to about 4.15 s. The tank now reaches the unchanged
-unchoking pressure (≈ 191.8 kPa) after roughly 3 s instead of 6 s, so the
-choked closed form no longer agrees over the subsonic remainder of the run.
+Double the orifice area. Select the orifice branch and set its area to
+2×10⁻⁴ m². τ halves to about 4.15 s. The tank reaches the same unchoking
+pressure (≈ 191.8 kPa) after roughly 3 s, so the choked closed form disagrees
+over the subsonic remainder of the run.
 
-**Change the time step.** Set **Time Step** to 0.1 s, then 0.2 s, and compare
+Change the time step. Set **Time step** to 0.1 s, then 0.2 s, and compare
 runs on one plot (see below). The deviation from the closed form should grow
 in proportion to dt, the first-order behavior the report measures. You can
 also try **Adaptive** stepping (manual §4.6.3).
 
-**Make the tank isothermal.** Add an **Ambient node** at 300 K, drag from the
+Make the tank isothermal. Add an **Ambient node** at 300 K, drag from the
 tank to it, and choose a convection tie with h·A far above 10⁴ W/K; manual
-§3.6 says this holds the tank within about 1 K of the set point. Pressure then
-decays more slowly because the gas no longer cools as it expands, a useful
-control case against the adiabatic default.
+§3.6 says this holds the tank within about 1 K of the set point. Pressure
+decays more slowly because the gas does not cool as it expands. This is a
+control case for the adiabatic default.
 
-**Compare runs.** Every run is kept in the run history. On any plot,
-**+ Compare run…** overlays up to four recorded runs, dashed and interpolated
-onto the plot's axis, so runs with different time steps line up (manual §6.8).
+Compare runs. Every run is kept in the run history. On any plot, the **⋯**
+menu lists recorded runs under **Compare runs**. Pick up to four; they are
+drawn dashed and interpolated onto the plot's axis, so runs with different
+time steps line up (manual §6.8).
 
 ## Sweep the orifice size
 
-The **Sweep** tab runs one parameter across up to 25 values (manual §6.9).
-Sweeps last only for the session and are never written to the model file.
+Sweeps run in the editor's **Sweep** tab (manual §6.9), from the command line
+or from Python. On the command line, a parameter is a path into the saved
+model, and every value is SI whatever your display preset:
 
-1. Open **Sweep**. Under **Define a sweep**, pick the orifice branch's
-   **area** as the **Sweep target** (the filter box helps with long lists).
-2. Set **Start** = `0.5e-4`, **End** = `2e-4`, **Variants** = `4`. Sweep values
-   are always SI, whatever your display preset.
-3. Click **Run Sweep**. Variants solve sequentially in the worker, and the
-   variant table reports each value's status, convergence, peak |ṁ|, pressure
-   and temperature ranges, and duration.
-4. **Export CSV** writes the variant table. **Promote** on a row saves that
-   variant as a named simulation variant with its run attached, to compare
-   against the base run on one plot or save in the `.fn` file.
+```bash
+openflume sweep example:tank-blowdown \
+  --param 'branches[orifice].component.area=lin:0.5e-4:2e-4:4' \
+  --output nodes.tank.pressure:final
+```
 
-Each sweep job solves a frozen, hashed snapshot of the model. If you edit the
-model afterwards, the job shows a staleness banner.
+```
+branches[orifice].component.area,status,iterations,residual,seconds,nodes.tank.pressure:final
+0.00005,converged,500,,0.0099,332003.18708675046
+0.0001,converged,500,,0.0103,225561.76722966632
+0.00015000000000000001,converged,500,,0.0108,156732.93049057308
+0.0002,converged,500,,0.0105,116261.06077339334
+4/4 cases converged
+```
+
+Each case solves the base model with that area applied, in parallel on all
+cores. The table has one row per case, in order, with the case's status and
+the requested output. `:final` is the last time step of the transient; `:min`,
+`:max`, `:first` and `:mean` also exist. The 1×10⁻⁴ m² row is the example
+itself: 225.6 kPa left in the tank after 5 s. A larger orifice empties the tank
+faster, and the 2×10⁻⁴ m² case is within 15 kPa of ambient. `-o sweep.csv`
+writes the table to a file, and `--json` prints it as JSON
+([Command line](../cli.md#sweep)).
+
+The same sweep from Python:
+
+```python
+import openflume as of
+
+sweep = of.sweep(
+    of.example("Tank blowdown"),
+    {"branches[orifice].component.area": {"start": 0.5e-4, "stop": 2e-4, "num": 4}},
+    outputs=["nodes.tank.pressure:final"],
+)
+print(sweep.column("nodes.tank.pressure:final"))
+```
+
+To keep one of the cases as a named model, set the value in the model (or use
+`openflume solve --set 'branches[orifice].component.area=0.00015'`) and create a
+simulation variant from the editor (manual §6.12).
 
 ## Scope
 
 This example is an ideal-gas, adiabatic, lumped tank with no wall heat
-capacity, real-gas effects, or stratification; the validation report lists
+capacity, real-gas effects or stratification; the validation report lists
 wall heat transfer and real-fluid tank thermodynamics as out of scope. For a
 real-fluid tank with wall heat transfer, see the **LH2 tank no-vent fill**
 and **Extension: Cryo tank vent control** examples in the

@@ -1,0 +1,13 @@
+# Tools
+
+| path | what |
+| ---- | ---- |
+| `build-cea-tables.py` | generates `crates/core/src/combustion/cea_tables.rs` from NASA CEA (`pip install cea==3.3.2 numpy`; `--check` byte-compares the committed file, run in CI) |
+| `build-docs-redirects.py` | redirect stubs from `/OpenFLUME/docs/` to the docs site (run by `deploy.yml`) |
+| `render-app-icon.py` | renders the "O" mark of `docs/public/favicon.svg` to the native app icon `crates/app/assets/icon-256.png` (`uv run tools/render-app-icon.py`; needs the Cairo library) |
+| `heos-incomp-pack.py` | packs CoolProp's incompressible liquids into `crates/heos/data/incomp.bin` (provenance in `crates/heos/data/README.md`) |
+| `heos-incomp-reference.py` | native-CoolProp 7.2.0 reference table for the incompressible backend (`crates/heos/tests/reference_incomp/`) |
+| `reference/` | independent Python comparators/table builders for the MRS validation (`validation/data/digitized/mrs/README.md`) |
+| `typescript-reference/` | provenance: the TypeScript scripts that generated the checked-in goldens (README inside) |
+| `render-demo.py` | the demo animation `docs/public/demo.{mp4,webm}`, `demo-poster.png` and `docs/figures/demo.gif`, from `crates/app/tests/demo_animation.rs` (`uv run tools/render-demo.py`) |
+| `render-og-image.py` | the social image `docs/public/og-image.png` and `crates/app/assets/og-image.png` (`uv run tools/render-og-image.py`) |

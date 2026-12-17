@@ -1,64 +1,72 @@
 # Contributing
 
-Contributions are welcome. Before starting a large change, open an issue first to discuss the scope and validation approach.
+Contributions are welcome. Before a large change, open an issue to agree on the scope and how it will be verified.
 
 ## Development setup
 
-This project uses Node.js 22 and npm as the primary package manager, with `package-lock.json` acting as the source of truth for CI.
+OpenFLUME is a Rust workspace: edition 2024, stable Rust 1.92 or newer ([rustup](https://rustup.rs)). `unsafe` code is forbidden workspace-wide.
 
 ```bash
-npm ci
-npm run dev
+git clone https://github.com/OpenFLUME/OpenFLUME.git
+cd OpenFLUME
+cargo build
+cargo run -p openflume-app --release     # the desktop editor
 ```
+
+Read [AGENTS.md](AGENTS.md) first: crate layout, dependency direction, numerical rules, code conventions and writing rules. [Architecture](docs/architecture.md) describes the design.
+
+| You are working on                          | Also needed                                                                                        |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| The web build of the editor (`crates/app`)  | `rustup target add wasm32-unknown-unknown` and `cargo install trunk --locked`; `cd crates/app && trunk serve` |
+| The Python package (`crates/python`, `python/`) | Python ≥ 3.10 and `pip install maturin pytest numpy pandas ruff`; see [Python package](docs/python.md#development) |
+| The documentation site (`site/`)            | Node.js 22 and `cd site && npm ci && npm run dev` (the only place Node is used)                   |
 
 ## Before a pull request
 
-Run the same practical gate used for normal pull requests:
+Run the pull-request gate:
 
 ```bash
-npm run check
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test
 ```
 
-For changes impacting numerical methods, real-fluid properties, validation, or browser workflows, run the extended test tiers:
+`cargo test` is the fast tier. For changes to numerical methods, real-fluid properties, validation or the app, also run:
 
 ```bash
-npm run test:all
-npm run test:slow
-npm run test:e2e
+cargo test --workspace --features scientific                        # scientific targets
+cargo test --workspace --features scientific -- --include-ignored   # + slow cases
+cargo run --release -p openflume-validation --bin openflume-report -- check --quick   # validation reports against docs/validation
 ```
 
-`test:slow` runs expensive tests that are otherwise skipped.
-`test:e2e` requires Playwright.
+The full `openflume-report check` (without `--quick`) also regenerates the combustion, MRS and chilldown reports, which take minutes each. [Test tiers](docs/testing-slow.md) lists every tier and what CI runs.
+
+For changes to the Python package (`crates/python`, `python/`) or the core API it calls, rebuild the extension and run the Python tests ([setup](docs/python.md#development)):
 
 ```bash
-npx playwright install --with-deps chromium
+cd python
+maturin develop --release
+pytest && ruff check . && ruff format --check .
 ```
 
-See [Architecture](docs/architecture.md#test-tiers) for more information.
+The `Hygiene` workflow checks the dependency tree and builds on the declared Rust version. To run its checks locally: `cargo install cargo-deny cargo-machete --locked`, then `cargo deny check` (licenses, advisories, sources; policy in `deny.toml`) and `cargo machete --with-metadata` (unused dependencies). A new dependency needs a license from the `deny.toml` allow list.
 
-For changes to the Python package (`python/`), the bridge (`python/bridge/`), or
-the core API it calls, rebuild the bundle and run the Python tests. See
-[Python package](docs/python.md#development) for the one-time setup.
-
-```bash
-npm run build:python
-cd python && pytest && ruff check . && ruff format --check .
-```
+Before tagging a release that changes the public API of `openflume-heos`, run [`cargo semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks) (`cargo install cargo-semver-checks --locked`, then `cargo semver-checks -p openflume-heos`) against the previous tag. It is not part of CI.
 
 ## Change expectations
 
-- **Focused:** Keep changes narrow in scope. Do not alter existing behavior unless it is the explicit goal of the change.
-- **Testing:** Include tests for all fixes and new features.
-- **Validation:** Do not relax test tolerances or modify validation data without a clear physical or numerical justification.
-- **Security:** All contributions are expected to be strictly confined and must not compromise the application's security and privacy posture. See [Security](SECURITY.md).
-- **Export controls:** Never submit export-controlled material (e.g., ITAR or EAR technical data). Note that public availability does not necessarily mean authorization for release. You are responsible for ensuring your contribution is free of export controls. Always cite lawfully published sources for physical data, correlations, and validation targets.
-- **Documentation:** Update the relevant documentation if your change modifies the `.fn` network schema, save format, or other persistent data structures.
+Keep a change narrow. Do not alter existing behavior unless that is the goal of the change, and include tests for every fix and feature.
 
-Formatting and linting are enforced. `npm run check` runs ESLint with
-`--max-warnings=0` and Prettier in check mode, and continuous integration runs
-the same gate on every pull request. Run `npm run format` to apply Prettier
-before pushing.
+Do not relax a tolerance or modify validation data without a physical or numerical reason. Every numerical claim in a test or report states its reference, tolerance and units. Goldens (`crates/*/tests/golden`) are regression evidence from the 0.4.1 solver. Validation reports (`docs/validation/*.md` and figures) are generated by `openflume-report run`; never edit them by hand.
+
+Physics, tolerances, iteration limits, fallback chains and default values each carry a rationale in a comment. Keep those comments with the code.
+
+A contribution must not weaken the application's security or privacy ([Security](SECURITY.md)).
+
+Never submit export-controlled material, such as ITAR or EAR technical data. Public availability does not by itself authorize release, and you are responsible for keeping your contribution free of export controls. Cite lawfully published sources for physical data, correlations and validation targets.
+
+If your change modifies the `.fn` schema, the save format or another persisted structure, update the documentation: the field names are the user-facing contract in `docs/user-manual.md` §3.
 
 ## Pull requests
 
-In your pull request description, clearly outline the problem, your solution, the verification steps taken, and any resulting physical or functional limitations. As outlined in the architecture document, maintain a strict separation between research/calibration logic and core product behavior.
+Describe the problem, the solution, how you verified it, and any physical or functional limitation it leaves. Keep research and calibration logic out of the product: `crates/core` never depends on UI, CLI, Python or validation code, and production code never imports fitted outcomes or test data from `crates/validation`.
