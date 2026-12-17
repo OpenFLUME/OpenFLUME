@@ -8,6 +8,6 @@ Comment={{comment}}
 Exec={{exec}} %f
 Icon={{icon}}
 Terminal=false
-Categories=Education;Science;Engineering;
+Categories=Science;Engineering;
 Keywords=fluid;network;solver;thermal;cryogenic;GFSSP;SINDA;
 MimeType=application/x-openflume-model;

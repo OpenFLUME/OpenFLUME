@@ -156,6 +156,19 @@ jobs:
         run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
       - run: cargo build --release --locked -p openflume-app -p openflume-cli --target ${{ matrix.target }}
 
+      # cargo-packager 0.11.8 caches the AppRun it copies into the AppDir with
+      # mode 764, and appimagetool rejects an AppRun that is not executable by
+      # all. A copy placed in the cache first, mode 755, is used instead (the
+      # packager downloads only what is missing).
+      - name: Executable AppRun for the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          tools="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$tools"
+          curl -fsSL --retry 3 -o "$tools/AppRun-x86_64" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 "$tools/AppRun-x86_64"
+
       - name: Import the Developer ID certificate into a temporary keychain
         if: runner.os == 'macOS' && env.APPLE_SIGNING == 'true'
         env:
@@ -207,7 +220,7 @@ jobs:
         run: |
           [ -n "$APPLE_API_KEY" ] || unset APPLE_API_KEY APPLE_API_ISSUER
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-          cargo packager --release --target ${{ matrix.target }} --packages openflume-app \
+          cargo packager -v --release --target ${{ matrix.target }} --packages openflume-app \
             --formats ${{ matrix.formats }} --out-dir "${{ github.workspace }}/packages"
           mkdir dist
           name="OpenFLUME-${version}-${{ matrix.arch }}"
@@ -282,6 +295,7 @@ jobs:
           for path in ./usr/bin/openflume ./usr/bin/openflume-app \
               ./usr/share/applications/openflume-app.desktop \
               ./usr/share/mime/packages/openflume.xml \
+              ./usr/share/metainfo/io.github.openflume.OpenFLUME.metainfo.xml \
               ./usr/share/icons/hicolor/256x256/apps/openflume-app.png; do
             grep -q " $path\$" contents.txt || { echo "::error::$path is missing from the .deb"; exit 1; }
           done
@@ -304,7 +318,7 @@ jobs:
           $msi = "dist\${{ steps.package.outputs.name }}.msi"
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /l*v install.log"
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 50; exit $p.ExitCode }
-          $dir = (Get-ItemProperty "HKCU:\Software\OpenFLUME\OpenFLUME").InstallDir
+          $dir = (Get-ItemProperty "HKCU:\Software\OpenFLUME contributors\OpenFLUME").InstallDir
           Write-Output "installed in $dir"
           if (-not (Test-Path (Join-Path $dir "openflume-app.exe"))) { throw "openflume-app.exe is missing" }
           & (Join-Path $dir "openflume.exe") --version
