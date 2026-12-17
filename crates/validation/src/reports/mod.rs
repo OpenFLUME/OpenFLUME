@@ -1,11 +1,11 @@
-//! Validation report generators (`scripts/*-report.ts`, `scripts/lib/*`).
+//! Validation report generators.
 //!
-//! Each generator re-solves its cases with the Rust solvers and writes
-//! `docs/validation/<name>.md` plus its SVG figures.  The prose of the TS
-//! reports is carried over as templates (`templates/<script>/tN.tmpl`,
-//! extracted by `scripts/rust-port/extract-report-templates.mjs`; `{{k}}` is
-//! a computed value) so the Rust reports state the same reference,
-//! tolerance, units and trust levels as the TypeScript ones.
+//! Each generator re-solves its cases and writes `docs/validation/<name>.md`
+//! plus its SVG figures.  The prose lives in templates
+//! (`templates/<report>/tN.tmpl`; `{{k}}` is a computed value).  Edit a
+//! template, regenerate with `openflume-report run <name>`, and commit the
+//! template and the report together: `openflume-report check` compares prose
+//! exactly.
 //!
 //! Library API: [`list`] and [`run`]; `--check` mode is [`check_report`].
 //! The `openflume-report` binary is a thin wrapper.

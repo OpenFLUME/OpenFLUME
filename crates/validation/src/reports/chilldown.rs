@@ -2122,7 +2122,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         "No subcooled diagnostic solve converged.".to_string()
     } else {
         format!(
-            "On the converged subcooled solves (N = {}) the outlet node's two-phase quality falls to\n   {} while the outlet wall is below 150 K (saturated case: {}). The Miropolskii coefficient\n   falls with quality (`src/core/correlations/miropolskii.ts`): its minimum is {} W/m²K on the subcooled\n   shelf against {} W/m²K in the saturated case. When the outlet node turns single-phase liquid the\n   conductor switches to Dittus–Boelter and h is {} W/m²K at the first liquid step, which comes {} relative to the station-4 knee of these solves.",
+            "On the converged subcooled solves (N = {}) the outlet node's two-phase quality falls to\n   {} while the outlet wall is below 150 K (saturated case: {}). The Miropolskii coefficient\n   falls with quality (`crates/core/src/correlations/miropolskii.rs`): its minimum is {} W/m²K on the subcooled\n   shelf against {} W/m²K in the saturated case. When the outlet node turns single-phase liquid the\n   conductor switches to Dittus–Boelter and h is {} W/m²K at the first liquid step, which comes {} relative to the station-4 knee of these solves.",
             join(d_sub.iter().map(|c| c.n), ", "),
             min_max(&sub_min_q, 3),
             min_max(&sat_min_q, 2),
@@ -2367,7 +2367,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         if n_flagged_nok > n_flagged {
             ", and the Newton iteration stalls".to_string()
         } else if n_flagged_nok == 0 {
-            format!(". At N = {CI_N} this no longer leaves a stalled step on any row")
+            format!(". With it, no row at N = {CI_N} has a stalled step")
         } else {
             String::new()
         },                                                                       // 68
