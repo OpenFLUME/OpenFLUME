@@ -78,17 +78,22 @@ pub struct SweepParts<'a> {
 enum DialogFor {
     OpenModel,
     ImportComponents,
-    /// The model, saved from the snapshot taken when Save was pressed.
-    SaveModel(SaveSnapshot),
-    /// The `.runs.json` sidecar that follows a model save.
-    SaveRuns,
-    /// A Results / Sweep export, by file name (for the failure banner).
-    Export(String),
-    /// A Model table's CSV (a failure is not reported, as before).
-    TableCsv,
-    /// The original text of an unreadable autosave.
-    AutosaveCopy,
+    /// A file written through a save dialog (a download on the web); a
+    /// failure is reported with `name` and the platform's reason (which
+    /// names the path).
+    Save {
+        name: String,
+        then: AfterSave,
+    },
     LibraryFolder,
+}
+
+/// What follows a successful save.
+enum AfterSave {
+    /// The model, saved from the snapshot taken when Save was pressed: mark
+    /// it saved, then write the `.runs.json` sidecar.
+    Model(SaveSnapshot),
+    Nothing,
 }
 
 /// The tabs of the left dock.
@@ -680,14 +685,12 @@ impl StudioApp {
         } else {
             openflume_core::text::serialize_text(&file)
         };
-        self.open_dialog(
-            DialogFor::SaveModel(snapshot),
-            FileRequest::Save {
-                suggested_name: name,
-                contents: text,
-                filter: "OpenFLUME model",
-                ext: "fn",
-            },
+        self.save_text(
+            AfterSave::Model(snapshot),
+            name,
+            text,
+            "OpenFLUME model",
+            "fn",
         );
     }
 
@@ -699,14 +702,17 @@ impl StudioApp {
     /// Ask where to save `text` (a download on the web).
     fn save_text(
         &mut self,
-        purpose: DialogFor,
+        then: AfterSave,
         name: String,
         text: String,
         filter: &'static str,
         ext: &'static str,
     ) {
         self.open_dialog(
-            purpose,
+            DialogFor::Save {
+                name: name.clone(),
+                then,
+            },
             FileRequest::Save {
                 suggested_name: name,
                 contents: text,
@@ -733,7 +739,13 @@ impl StudioApp {
             (DialogFor::ImportComponents, FileReply::Imported(files)) => {
                 self.import_components(files)
             }
-            (DialogFor::SaveModel(snapshot), FileReply::Saved(Ok(_))) => {
+            (
+                DialogFor::Save {
+                    then: AfterSave::Model(snapshot),
+                    ..
+                },
+                FileReply::Saved(Ok(_)),
+            ) => {
                 self.store.mark_saved(snapshot);
                 // Results are bulky and regenerable: they live beside the model.
                 let runs = &self.store.results().run_history;
@@ -741,7 +753,7 @@ impl StudioApp {
                     let sidecar = serialize_runs_file(self.store.base(), runs, None);
                     let sidecar_name = runs_file_name(self.store.base());
                     self.save_text(
-                        DialogFor::SaveRuns,
+                        AfterSave::Nothing,
                         sidecar_name,
                         sidecar,
                         "OpenFLUME results",
@@ -749,16 +761,15 @@ impl StudioApp {
                     );
                 }
             }
-            (DialogFor::SaveModel(_) | DialogFor::AutosaveCopy, FileReply::Saved(Err(e))) => {
-                self.banner.push(format!("Failed to save: {e}"))
-            }
-            (DialogFor::SaveRuns, FileReply::Saved(Err(e))) => {
-                self.banner.push(format!("Failed to save results: {e}"))
-            }
-            (DialogFor::Export(name), FileReply::Saved(Err(e))) => {
+            // Every write that fails says so, the same way: which file, and
+            // the platform's reason (with the path it tried).
+            (DialogFor::Save { name, .. }, FileReply::Saved(Err(e))) => {
                 self.banner.push(format!("Failed to save {name}: {e}"))
             }
-            (DialogFor::LibraryFolder, FileReply::LibraryFolder(_)) => {
+            (DialogFor::LibraryFolder, FileReply::LibraryFolder(Err(e))) => self
+                .banner
+                .push(format!("Failed to save the component library folder: {e}")),
+            (DialogFor::LibraryFolder, FileReply::LibraryFolder(Ok(_))) => {
                 self.library_notice = None;
                 self.refresh_library();
             }
@@ -1144,7 +1155,7 @@ impl StudioApp {
         });
         if download && let Some(raw) = self.store.autosave_recovery().map(|r| r.raw.clone()) {
             self.save_text(
-                DialogFor::AutosaveCopy,
+                AfterSave::Nothing,
                 "openflume-unreadable-autosave.json".into(),
                 raw,
                 "JSON",
@@ -1336,7 +1347,7 @@ impl StudioApp {
                 text,
                 filter,
                 ext,
-            } => self.save_text(DialogFor::Export(name.clone()), name, text, filter, ext),
+            } => self.save_text(AfterSave::Nothing, name, text, filter, ext),
             ResultsAction::Locate(sel) => self.store.jump_to(sel),
             ResultsAction::DiscardRun(id) => self.request(PendingAction::DiscardRun(id)),
             ResultsAction::DiscardAll => self.request(PendingAction::DiscardAllRuns),
@@ -1603,7 +1614,7 @@ impl StudioApp {
             self.model_view = None;
         }
         if let Some((name, text)) = table_csv {
-            self.save_text(DialogFor::TableCsv, name, text, "CSV", "csv");
+            self.save_text(AfterSave::Nothing, name, text, "CSV", "csv");
         }
         let busy = self.run_is_busy() || self.sweep_is_running();
         match palette::show(ctx, &mut self.store, &mut self.palette, busy) {

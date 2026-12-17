@@ -97,8 +97,8 @@ pub enum FileReply {
     Imported(PickedFiles),
     /// Written: where (a path, or "downloads"), or why not.
     Saved(Result<String, String>),
-    /// The library folder chosen and saved.
-    LibraryFolder(String),
+    /// The library folder chosen and saved, or why it could not be saved.
+    LibraryFolder(Result<String, String>),
 }
 
 /// Where a platform sends the answer to one dialog, from any thread.

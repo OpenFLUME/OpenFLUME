@@ -219,7 +219,8 @@ fn a_failed_save_or_read_says_so_in_the_banner() {
     h.step();
     assert_eq!(h.state().banner_len(), 2);
     h.run_steps(2);
-    h.get_by_label_contains("Failed to save: cannot write /x: denied");
+    let name = openflume_app::state::ids::model_file_name(&h.state().store.config().meta.name);
+    h.get_by_label_contains(&format!("Failed to save {name}: cannot write /x: denied"));
     h.get_by_label_contains("Failed to load file: cannot read /y: gone");
 }
 
@@ -258,4 +259,124 @@ fn an_answer_wakes_the_ui() {
         .unwrap();
     assert_eq!(rx.try_recv(), Ok(FileReply::Cancelled));
     assert!(ctx.has_requested_repaint());
+}
+
+/// A platform whose every write fails, with the reason and path a native
+/// write gives.
+#[derive(Default)]
+struct ReadOnlyPlatform {
+    inner: TestPlatform,
+}
+
+impl Platform for ReadOnlyPlatform {
+    fn storage(&self) -> Box<dyn Storage> {
+        self.inner.storage()
+    }
+    fn open_dialog(&self, request: FileRequest, reply: DialogReply) {
+        match request {
+            FileRequest::Save { suggested_name, .. } => reply.send(FileReply::Saved(Err(format!(
+                "cannot write /read-only/{suggested_name}: Permission denied (os error 13)"
+            )))),
+            _ => reply.send(FileReply::Cancelled),
+        }
+    }
+    fn startup_args(&self) -> openflume_app::platform::StartupArgs {
+        Default::default()
+    }
+}
+
+/// The banner reads "Failed to save <file ending in name_suffix>: cannot
+/// write /read-only/<file>: …".
+fn last_banner_says(h: &H, name_suffix: &str) {
+    let says = |text: &str| h.query_all_by_label_contains(text).count() > 0;
+    assert!(says("Failed to save "));
+    assert!(
+        says(&format!("{name_suffix}: cannot write /read-only/")),
+        "a banner for {name_suffix}"
+    );
+}
+
+/// Every export and save reports a failed write the same way: "Failed to
+/// save <file>: <reason with the path>", in the banner.
+#[test]
+fn every_failed_write_is_reported_with_the_file_and_the_reason() {
+    use openflume_app::state::workspace::AppTab;
+    let mut store = Store::in_memory();
+    store.load_example(example_by_slug("tank-blowdown").unwrap().load().unwrap());
+    let app = StudioApp::with_store(Box::new(ReadOnlyPlatform::default()), store);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1360.0, 860.0))
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(120)
+        .build_state(
+            |ctx, app: &mut StudioApp| {
+                let mut frame = eframe::Frame::_new_kittest();
+                eframe::App::update(app, ctx, &mut frame);
+            },
+            app,
+        );
+    h.run_steps(3);
+    let mut banners = 0;
+    let mut expect = |h: &mut H, what: &str| {
+        h.run_steps(3);
+        banners += 1;
+        assert_eq!(h.state().banner_len(), banners, "{what}");
+        last_banner_says(h, what);
+    };
+
+    // The model.
+    h.get_by_label("Save").click();
+    let model = openflume_app::state::ids::model_file_name(&h.state().store.config().meta.name);
+    expect(&mut h, &model);
+
+    // A Model table's CSV (it used to fail silently).
+    h.state_mut().request_model_view_for_tests(false);
+    h.run_steps(3);
+    h.get_all_by_label("CSV").next().expect("a table").click();
+    expect(&mut h, "-nodes.csv");
+    h.get_by_label("Close Model table").click();
+    h.run_steps(2);
+
+    // A chart export from the Results tab.
+    h.get_by_label("Run").click();
+    h.run_steps(4);
+    h.state_mut().store.set_active_tab(AppTab::Results);
+    h.state_mut().seed_plot_for_tests();
+    h.run_steps(6);
+    h.get_by_label("More").click();
+    h.run_steps(3);
+    h.get_by_label("CSV").click();
+    expect(&mut h, ".csv");
+}
+
+/// The runs sidecar that follows a model save reports its own failure.
+#[test]
+fn a_failed_runs_sidecar_names_the_sidecar() {
+    let mut store = Store::in_memory();
+    store.load_example(
+        example_by_slug("three-pipe-junction")
+            .unwrap()
+            .load()
+            .unwrap(),
+    );
+    let (mut h, pending) = harness(store);
+    h.state_mut().set_run_for_tests(true);
+    h.run_steps(3);
+    h.get_by_label("Save").click();
+    h.step();
+    answer(&pending, FileReply::Saved(Ok("/tmp/model.fn".into())));
+    h.step();
+    let FileRequest::Save { suggested_name, .. } = answer(
+        &pending,
+        FileReply::Saved(Err(
+            "cannot write /ro/x.runs.json: Read-only file system".into()
+        )),
+    ) else {
+        panic!("the sidecar");
+    };
+    h.run_steps(2);
+    let text = format!(
+        "Failed to save {suggested_name}: cannot write /ro/x.runs.json: Read-only file system"
+    );
+    assert!(h.query_all_by_label_contains(&text).count() > 0, "{text}");
 }

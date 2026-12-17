@@ -196,15 +196,16 @@ impl Platform for NativePlatform {
                         .pick_folder(),
                     reply,
                     move |picked| {
-                        // A folder that cannot be remembered is not chosen.
                         let Some(dir) = picked else {
                             return FileReply::Cancelled;
                         };
                         let text = dir.path().display().to_string();
-                        match storage.set(KEY_LIBRARY_DIR, &text) {
-                            Ok(()) => FileReply::LibraryFolder(text),
-                            Err(_) => FileReply::Cancelled,
-                        }
+                        FileReply::LibraryFolder(
+                            storage
+                                .set(KEY_LIBRARY_DIR, &text)
+                                .map(|()| text.clone())
+                                .map_err(|e| format!("cannot remember {text}: {e}")),
+                        )
                     },
                 )
             }
