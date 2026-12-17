@@ -22,7 +22,7 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ### Known limitations
 
-- The macOS and Linux AppImage packages are not signed. On a Mac, open OpenFLUME the first time with right-click → Open, or System Settings → Privacy & Security → Open Anyway.
+- The desktop packages are not code-signed. On a Mac, open OpenFLUME the first time with right-click → Open, or System Settings → Privacy & Security → Open Anyway. On Windows, SmartScreen may ask you to confirm the installer.
 - Double-clicking a `.fn` file in the macOS Finder does not open it; open it from the editor or with `openflume-app model.fn`.
 
 ## [0.5.0] - 2026-12-16
