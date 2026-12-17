@@ -16,7 +16,9 @@ use openflume_core::schema::{
     Branch, BranchId, Conductor, ConductorId, FluidNode, NetworkConfig, NodeId, Note, ParamSlot,
     SolidNode,
 };
-use openflume_core::usercode::rewrite_ids::rewrite_expression_ids;
+use openflume_core::usercode::formula_tokens::{
+    FormulaAccessor, FormulaSegment, quote_formula_id, segment_formula,
+};
 use serde::{Deserialize, Serialize};
 
 use super::Store;
@@ -64,6 +66,54 @@ impl ClipPayload {
 fn letter_prefix(id: &str) -> String {
     let p: String = id.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     if p.is_empty() { "N".into() } else { p }
+}
+
+/// The new id of every pasted element, per namespace.
+struct PastedIds<'a> {
+    nodes: &'a HashMap<NodeId, NodeId>,
+    branches: &'a HashMap<BranchId, BranchId>,
+    conductors: &'a HashMap<ConductorId, ConductorId>,
+}
+
+impl PastedIds<'_> {
+    /// Repoint a pasted formula's references at the pasted copies.  Each
+    /// reference is looked up in its own namespace (a pasted node and a
+    /// pasted branch may share an id), which core's
+    /// `rewrite_expression_ids`, one map for every accessor, cannot do.
+    /// Otherwise the same splice: only the id literal changes, in its
+    /// original quote style; malformed references are left as they are.
+    fn rewrite(&self, source: &str) -> String {
+        let mut out = source.to_string();
+        // From the end backwards, so earlier spans stay valid in `out`.
+        for seg in segment_formula(source).iter().rev() {
+            let FormulaSegment::Chip { chip, .. } = seg else {
+                continue;
+            };
+            let id = chip.id.as_str();
+            let new = match chip.accessor {
+                FormulaAccessor::Node | FormulaAccessor::Solid => {
+                    self.nodes.get(id).map(NodeId::as_str)
+                }
+                FormulaAccessor::Pipe
+                | FormulaAccessor::HeatedPipe
+                | FormulaAccessor::Bend
+                | FormulaAccessor::Branch => self.branches.get(id).map(BranchId::as_str),
+                FormulaAccessor::Conductor => self.conductors.get(id).map(ConductorId::as_str),
+                // Registers are not elements.
+                FormulaAccessor::Reg => None,
+            };
+            let Some(new) = new else {
+                continue;
+            };
+            let quote = if source.as_bytes().get(chip.id_start) == Some(&b'"') {
+                '"'
+            } else {
+                '\''
+            };
+            out.replace_range(chip.id_start..chip.id_end, &quote_formula_id(new, quote));
+        }
+        out
+    }
 }
 
 impl Store {
@@ -202,27 +252,20 @@ impl Store {
         scratch.solid_nodes = Some(clip.solid_nodes.clone());
         scratch.branches = branches.into_iter().cloned().collect();
         scratch.conductors = Some(conductors.into_iter().cloned().collect());
-        let mut id_map: HashMap<String, String> = HashMap::new();
-        id_map.extend(node_map.iter().map(|(o, n)| (o.to_string(), n.to_string())));
-        id_map.extend(
-            branch_map
-                .iter()
-                .map(|(o, n)| (o.to_string(), n.to_string())),
-        );
-        id_map.extend(
-            conductor_map
-                .iter()
-                .map(|(o, n)| (o.to_string(), n.to_string())),
-        );
+        let maps = PastedIds {
+            nodes: &node_map,
+            branches: &branch_map,
+            conductors: &conductor_map,
+        };
         scratch.visit_params_mut(&mut |_, slot| match slot {
             ParamSlot::Param(p) => {
                 if let openflume_core::schema::Param::Expr { expr } = p {
-                    *expr = rewrite_expression_ids(expr, &id_map);
+                    *expr = maps.rewrite(expr);
                 }
             }
             ParamSlot::ConductionK(k) => {
                 if let openflume_core::schema::ConductionK::Formula { expr } = k {
-                    *expr = rewrite_expression_ids(expr, &id_map);
+                    *expr = maps.rewrite(expr);
                 }
             }
         });
@@ -362,6 +405,43 @@ mod tests {
     /// The clipboard is text from anywhere: a branch or conductor whose
     /// endpoint is not among the payload's nodes must not crash the paste.
     /// The dangling element is dropped, the rest of the payload is pasted.
+    /// A pasted node and a pasted branch may share an id (separate
+    /// namespaces): each formula reference follows the copy of its own
+    /// kind.  One merged id map sent `node('x')` to the branch's copy.
+    #[test]
+    fn a_pasted_formula_follows_each_reference_to_the_copy_of_its_own_kind() {
+        let config = openflume_core::config::decode_network_config(&serde_json::json!({
+            "meta": { "name": "Shared ids", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "x", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+                { "id": "y", "type": "internal", "x": 100, "y": 0, "volume": 0.01,
+                  "pressure": { "expr": "node('x').pressure - branch(\"x\").dP" } }
+            ],
+            "branches": [
+                { "id": "x", "from": "x", "to": "y",
+                  "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } }
+            ]
+        }))
+        .expect("fixture decodes");
+        let mut store = Store::in_memory_with(config);
+        store.set_canvas_selection(["x", "y"].map(NodeId::from).to_vec());
+        let clip = store.copy_selection().expect("copied");
+        store.paste_clip(&clip).expect("pasted");
+        let c = store.config();
+        let new_x = c.nodes[2].id.as_str();
+        let new_branch = c.branches[1].id.as_str();
+        assert_ne!(new_x, new_branch);
+        let Some(openflume_core::schema::Param::Expr { expr }) = &c.nodes[3].pressure else {
+            panic!("the pasted y keeps its formula");
+        };
+        assert_eq!(
+            expr,
+            &format!("node('{new_x}').pressure - branch(\"{new_branch}\").dP")
+        );
+    }
+
     #[test]
     fn paste_drops_a_branch_or_conductor_with_an_endpoint_outside_the_payload() {
         let mut store = store();
