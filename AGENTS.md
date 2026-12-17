@@ -97,7 +97,7 @@ OpenFLUME's value is its verification record. Every change must keep it valid.
 ## Tests
 
 The tiers, their commands and the CI schedule are in
-[docs/testing-slow.md](docs/testing-slow.md). In short: `cargo test` is the
+[docs/testing-slow.md](docs/testing-slow.md): `cargo test` is the
 fast tier; `--features scientific` adds the targets declared with
 `required-features = ["scientific"]`; `-- --include-ignored` adds the cases
 marked `#[ignore = "slow: <reason>"]`.

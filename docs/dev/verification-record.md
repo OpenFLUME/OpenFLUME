@@ -190,7 +190,7 @@ solver and row, D = 0.06–0.11, p ≥ 0.89); at these n it detects only
 D > 0.18–0.25. Equivalence is not shown: a paired TOST on the knee fails at
 ±0.8 s in every row and would need ±1.5 to ±3.7 s
 (`crates/validation/tests/chill_sensitivity_ensemble.rs`). Every perturbed
-solve of every row is late; the sign of the error is robust and its size is
+solve of every row is late; the sign of the error is reproducible and its size is
 not.
 
 The same study on the tabular backend (61.74 psia, the 137-value ladder) gives

@@ -124,7 +124,7 @@ isobar through the table) are served from the same tables.
   triple point, and the table must not answer where HEOS raises);
   `(0.9999·p_t, p_t)` and 2e-9-wide gaps at melting-line breaks.
 - `InvalidCell`: a node HEOS could not compute (e.g. the degenerate liquid
-  column at the triple point), or a cell rejected by the **cell-centre
+  column at the triple point), or a cell rejected by the **cell-center
   check**: when a tile is built each cell's interpolant is compared with a
   HEOS flash at its center; T, ρ, cp deviating by more than 5e-7 reject the
   cell, μ / k by more than 1e-6 drop them from the cell (evaluated directly
@@ -204,7 +204,7 @@ per state: HmassP update + T, ρ, cp, u, μ, k + six (p, h) partials):
 Fallbacks in the bench: 0–0.9 % of calls (InvalidCell; Air: PhaseBoundary).
 
 A tile (≈ 46 kB) costs 5–25 ms to build (≈ 360 node flashes with
-derivatives and transport differences, plus 256 cell-centre checks).  A
+derivatives and transport differences, plus 256 cell-center checks).  A
 solve touches the tiles around its operating states only — typically tens,
 i.e. 0.1–1 s and 1–3 MB per fluid natively.  wasm32 estimate: memory
 identical (f64 data), build time ~1.5–2.5× native (scalar float code in a
@@ -217,7 +217,7 @@ complete table set (never needed in normal use).
   singularities.  Conductivity: HEOS's k has cusps and singular lines the
   C1 interpolant cannot follow — Olchowy–Sengers enhancement switch-off,
   Ammonia's hardcoded critical term singular on the whole isotherm T =
-  405.4 K (|T − Tc|^−ν at any pressure).  The cell-centre check removes most
+  405.4 K (|T − Tc|^−ν at any pressure).  The cell-center check removes most
   affected cells; residual k errors up to ~4e-4 were seen on dedicated
   sweeps in cells where the cusp lies near an edge (≤ 0.1 % of states,
   asserted).
@@ -248,7 +248,7 @@ in that file.  Summary:
   iteration counts (one case −2 Newton iterations of 924).
 - `lh2-tank-no-vent-fill`: 7.7e-5 in ParaHydrogen's liquid k near 23.47 K,
   2.52 bar, a conductivity cusp HEOS and CoolProp 7.2.0 share (critical
-  enhancement switching off) that lies near a cell edge, so the cell-centre
+  enhancement switching off) that lies near a cell edge, so the cell-center
   check keeps the cell.  States agree to 1e-10.
 - `nitrous-oxide-cavitating-venturi`: 2e-5 in a quality of 8.8e-5 (2e-9
   absolute; enthalpies agree to 7e-9).
@@ -260,7 +260,7 @@ in that file.  Summary:
 
 Finding: the vapor cells of the first column of the saturation strip
 (p_t ≤ p ≲ 1.04 p_t; Nitrogen: 12519.8–13000 Pa, every vapor enthalpy) fail
-the cell-centre check, so HEOS answers all of them (`InvalidCell`).  Values
+the cell-center check, so HEOS answers all of them (`InvalidCell`).  Values
 are correct (HEOS's), only slower; the likely cause is the one-sided
 cross-partial at the strip's lower edge (no saturation curve below p_t for
 the halo).  The subcooled-LN2 builders vent to exactly that pressure.
