@@ -1,0 +1,49 @@
+name: Retry dropped jobs
+
+# GitHub sometimes cannot find a hosted macOS arm64 runner and cancels the job
+# with "The job was not acquired by Runner of type hosted". Re-run the failed
+# jobs of such a run, at most twice. Runs that failed for any other reason are
+# left alone.
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Scientific tier
+      - Validation reports
+      - Hygiene
+      - Release
+      - Publish Python package
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run the run's failed jobs if a runner was never acquired
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          dropped=0
+          for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id'); do
+            if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
+                | grep -q "not acquired by Runner"; then
+              dropped=1
+            fi
+          done
+          if [ "$dropped" = 1 ]; then
+            echo "A job was dropped for want of a runner: re-running the failed jobs of run $RUN."
+            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+          else
+            echo "No dropped jobs; nothing to retry."
+          fi
