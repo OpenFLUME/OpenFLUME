@@ -1,26 +1,25 @@
 # Combustion: reacting junctions
 
-This document covers the reacting-junction model (`junctions` in the network
-config), the NASA CEA thermochemistry tables behind it, how the coupling is
-solved inside the core Newton system, and the model's v1 limitations.
+A reacting junction (`junctions` in the network config) is a combustion
+chamber solved inside the core Newton system, with chamber properties from
+NASA CEA tables.
 
-The first validation case is the shipped example **"LOX/RP-1 thruster
-(combustor)"** (`examples/lox-rp-1-thruster-combustor.fn`), whose physics regression
-reference is the formula-coupled twin `basic-lox-rp1-thruster.fn`. A second
-example, **"LOX/RP-1 thruster (transient startup)"**
-(`examples/lox-rp-1-thruster-transient-startup.fn`), reuses the same geometry and
-thermal model to ramp the propellant feed pressures from 100 psi to 1000 psi
-over 1 s and hold there for another second — see "Transient reacting
-junctions" below. Tests live in `crates/core/tests/combustion.rs` (model, tables, dual
-derivatives, junction validation, the steady thruster and the transient ramp) and
-`crates/core/tests/examples_golden.rs` (both shipped examples against the
-TypeScript-era goldens; the transient start-up is a slow, `--include-ignored`
-case).
+Two shipped examples use it. **LOX/RP-1 thruster (combustor)**
+(`examples/lox-rp-1-thruster-combustor.fn`) is the steady case.
+**LOX/RP-1 thruster (transient startup)**
+(`examples/lox-rp-1-thruster-transient-startup.fn`) has the same geometry and
+thermal model, and ramps the propellant feed pressures from 100 psi to
+1000 psi over 1 s, then holds for another second (see
+[Transient reacting junctions](#transient-reacting-junctions)). The tests are
+in `crates/core/tests/combustion.rs` (model, tables, dual derivatives,
+junction validation, the steady thruster and the transient ramp) and
+`crates/core/tests/examples_golden.rs` (both examples against their golden
+results; the transient startup is a slow, `--include-ignored` case).
 
 ## The model
 
 A reacting junction is an internal node where N reactant streams of unlike
-fluids meet, react, and leave as a single product-gas stream:
+fluids meet, react and leave as a single product-gas stream:
 
 ```
 junctions: [{
@@ -35,244 +34,226 @@ junctions: [{
 }]
 ```
 
-The junction node's three balances:
+The junction node has three balances.
 
-- **Mass** — the ordinary nodal balance `Σṁ = 0` (steady) or
-  `Σṁ = d(ρV)/dt` (transient, generic over every internal node — see
-  "Transient reacting junctions" below) already closes; combustion
-  conserves mass, so this row is completely unmodified by the junction.
-- **Momentum** — each inlet branch evaluates its ΔP with upstream (reactant)
-  density, and the junction back-pressures it through the shared nodal
-  pressure unknown. Unchanged, except that the harmonic-mean friction
-  density and the momentum-flux acceleration term are skipped on inlet
-  branches (up- and downstream densities belong to different substances;
-  averaging them is meaningless).
-- **Energy** — replaced by the thermochemical closure
+Mass is the ordinary nodal balance, `Σṁ = 0` (steady) or `Σṁ = d(ρV)/dt`
+(transient, as on every internal node). Combustion conserves mass, so the
+junction does not modify this row.
 
-  ```
-  R = ( h_node − η · h(T0(Pc, O/F)) ) / h_ref
-  ```
+Momentum: each inlet branch evaluates its ΔP with the upstream (reactant)
+density, and the junction back-pressures it through the shared nodal pressure
+unknown. On inlet branches the harmonic-mean friction density and the
+momentum-flux acceleration term are skipped, because the up- and downstream
+densities belong to different substances.
 
-  where `Pc` is the junction's pressure unknown, `O/F = ṁ_ox / ṁ_fuel` comes
-  from the inlet branch mass-flow unknowns, `T0` is the CEA adiabatic
-  chamber temperature, and `h(T) = cp·T` for the ideal-gas product.
-  `η = model.efficiency` is defined on the enthalpy rise; for the rocket
-  convention `η = η_c*²` (the shipped example uses `0.9409 = 0.97²`).
-  `h_ref` is a normalization FROZEN at the current outer state — it must not
-  depend on the unknowns, or the residual's true derivative picks up a term
-  the dual-number Jacobian path does not carry (found the hard way; see
-  the kernel comment).
+Energy is the thermochemical closure
+
+```
+R = ( h_node − η · h(T0(Pc, O/F)) ) / h_ref
+```
+
+where `Pc` is the junction's pressure unknown, `O/F = ṁ_ox / ṁ_fuel` comes
+from the inlet branch mass-flow unknowns, `T0` is the CEA adiabatic chamber
+temperature, and `h(T) = cp·T` for the ideal-gas product.
+`η = model.efficiency` applies to the enthalpy rise; in the rocket convention
+`η = η_c*²`, and the shipped example uses `0.9409 = 0.97²`. `h_ref` is a
+normalization frozen at the current outer state. It must not depend on the
+unknowns, or the true derivative of the residual picks up a term that the
+dual-number Jacobian does not carry.
 
 The closure row and its exact derivatives (dual-number bilinear table
-interpolation for `∂T0/∂Pc`, `∂T0/∂ṁ`) sit **inside the monolithic Newton
-system** (`crates/core/src/solver/kernel.rs`), so the strong feedback loop
+interpolation for `∂T0/∂Pc` and `∂T0/∂ṁ`) sit inside the monolithic Newton
+system (`crates/core/src/solver/kernel.rs`). The strong feedback loop
 
 ```
 Pc → injector ΔP → ṁ → O/F, gas flow → Pc
 ```
 
-is solved simultaneously rather than by nested iteration. This replaced an
-earlier outer fixed-point loop whose gain (≈ Pc/2ΔP_inj) exceeded 1 for
-realistic injector stiffness — it diverged unless started essentially at its
-own solution.
+is therefore solved simultaneously. An outer fixed-point loop around it would
+have a gain of about Pc/2ΔP_inj, above 1 for realistic injector stiffness, and
+would diverge unless started at its own solution.
 
-Within the Jacobian, the junction row's entries are FD-patched
-(`markFd`): the CEA table is only C0 across grid lines and clamped at its
-edges, so a two-sided dual derivative disagrees with the scalar function's
-one-sided behaviour exactly at those kinks (e.g. O/F pinned at the table
-edge by equal default warm-start flows). The patch reproduces the pure-FD
-builder bit-for-bit for that row.
+The Jacobian entries of the junction row are finite-difference patched
+(`mark_fd`). The CEA table is only C0 across grid lines and clamped at its
+edges, so a two-sided dual derivative disagrees with the one-sided behavior
+of the scalar function at those kinks, for example when equal default
+warm-start flows pin O/F at the table edge. The patch reproduces the pure
+finite-difference Jacobian bit for bit for that row.
 
 ### Weak coupling: the property lag
 
-The product gas's transport/state parameters (R, γ, μ, cp) are weak
-functions of (Pc, O/F). They are Picard-lagged in the existing outer loop
-(`crates/core/src/solver/step/outer_coupling.rs`): after each inner Newton solve, the model is
-re-evaluated at the solved state and the named product fluid's `IdealGas`
-instance is swapped through the live fluid-assignment map. Two contracts
-keep the swap consistent:
+The product gas parameters R, γ, μ and cp are weak functions of Pc and O/F.
+They are Picard-lagged in the outer loop
+(`crates/core/src/solver/step/outer_coupling.rs`). After each inner Newton
+solve, the model is re-evaluated at the solved state and the named product
+fluid's `IdealGas` instance is swapped through the fluid-assignment map. Two
+rules keep the swap consistent:
 
-- **Temperature continuity** — swapping cp silently re-interprets every
-  stored enthalpy (`h = cp·T`). The state maps AND the inner Newton's
-  unknown vector are re-seeded so temperature, not enthalpy, is continuous
-  across the swap.
-- **Settle criterion** — an outer iterate may certify only when the largest
-  relative parameter change this iteration is below `1e-6`, so a converged
+- Temperature continuity. Swapping cp re-interprets every stored enthalpy
+  (`h = cp·T`). The state maps and the inner Newton unknown vector are
+  re-seeded so that temperature, and not enthalpy, is continuous across the
+  swap.
+- Settle criterion. An outer iterate may certify only when the largest
+  relative parameter change in that iteration is below `1e-6`. A converged
   result is never reported against properties that moved after its residual
   was measured.
 
 The `junctions` entry in the steady result carries a per-junction summary:
 Pc, O/F, per-role and total mass flows, the full CEA gas state (including
-CEA's own c* as a validation reference), and clamp flags.
+CEA's own c* as a reference), and clamp flags.
 
 ## The CEA tables
 
-`crates/core/src/combustion/cea_tables.rs` is generated OFFLINE by
-`scripts/build-cea-tables.py` (`python3 scripts/build-cea-tables.py`, and
-`--check` byte-compares the committed file; requires a one-time
-`pip install cea numpy` — CEA is never a runtime dependency). For each
-propellant pair it tabulates chamber-equilibrium `T0`, `mw`, `γ_s`, `μ`, and
-`c*` over a log-spaced Pc grid × linear O/F grid, assuming standard-state
-propellant injection (the rocket convention).
+`crates/core/src/combustion/cea_tables.rs` is generated offline by
+`tools/build-cea-tables.py` (`python3 tools/build-cea-tables.py`; `--check`
+byte-compares the committed file). The generator needs `pip install cea numpy`
+once. CEA is never a runtime dependency. For each propellant pair the tables
+hold chamber-equilibrium `T0`, `mw`, `γ_s`, `μ` and `c*` over a log-spaced Pc
+grid and a linear O/F grid, assuming standard-state propellant injection (the
+rocket convention).
 
-Runtime lookups (`crates/core/src/combustion/combustion_gas.rs`) bilinearly
-interpolate in `(ln Pc, O/F)`. Notes:
+Runtime lookups (`crates/core/src/combustion/combustion_gas.rs`) interpolate
+bilinearly in `(ln Pc, O/F)`:
 
-- `gamma` is CEA's **isentropic exponent γ_s**, not `cp_eq/cv_eq`; it is the
-  exponent that reproduces equilibrium sound speed and nozzle expansion.
-- `R` and `cp` are DERIVED from the interpolated `mw` and `γ`
-  (`R = R_u/mw`, `cp = γ/(γ−1)·R`) so the returned state always satisfies
-  the ideal-gas relation exactly and is directly usable as an `IdealGas`.
-- Out-of-range requests are **clamped to the nearest edge** (never
-  extrapolated) and flagged; mid-iteration garbage (zero or negative flows,
-  tiny pressures) is floored rather than thrown, so the residual stays
-  total.
+- `gamma` is CEA's isentropic exponent γ_s, which reproduces the equilibrium
+  sound speed and nozzle expansion. It is not `cp_eq/cv_eq`.
+- `R` and `cp` are derived from the interpolated `mw` and `γ`
+  (`R = R_u/mw`, `cp = γ/(γ−1)·R`), so the returned state satisfies the
+  ideal-gas relation exactly and is usable as an `IdealGas`.
+- Out-of-range requests are clamped to the nearest edge, never extrapolated,
+  and flagged. Mid-iteration values such as zero or negative flows or tiny
+  pressures are floored, so the residual is always defined.
 
-`crates/core/src/combustion/model.rs` wraps the lookup behind the stream-generic
-`CombustionModel` interface — roles are strings and mass flows arrive as a
-per-role map — so future engine types (jet burners, afterburners, ramjets)
-add model types without touching the solver.
+`crates/core/src/combustion/model.rs` wraps the lookup behind the
+stream-generic `CombustionModel` interface. Roles are strings and mass flows
+arrive as a per-role map, so other burner types (jet burners, afterburners,
+ramjets) can be added as model types without changes to the solver.
 
 ## Validation snapshot
 
-Converged junction solution of the shipped thruster example vs. the
-formula-coupled twin: same feed/nozzle/jacket plumbing, but the chamber is
-an ordinary node fed by an imposed total mass flow instead of a reacting
-junction, and each propellant discharges through its unchanged orifice
-formula into a boundary "manifold" node — the coupling closes through an
-outer iteration around repeated solves instead of the junction's
-monolithic Newton system (the architecture that predates junctions). The
-twin is given the SAME CEA-matched gas properties (γ, R, cp) and target
-chamber temperature (η·T0) as the junction's own converged state, so the
-comparison isolates the coupling architecture and nozzle discretization
-rather than conflating it with a different gas assumption. Pc and the
-feed flows land within about 1–2 %; the emergent c\* sits below the ideal
-1-D CEA reference in both formulations, since the discretized nozzle with
+The converged junction solution of the shipped thruster is compared with a
+formula-coupled twin. The twin has the same feed, nozzle and jacket plumbing,
+but its chamber is an ordinary node fed by an imposed total mass flow, and
+each propellant discharges through its orifice formula into a boundary
+manifold node. The coupling closes through an outer iteration around repeated
+solves. The twin gets the same CEA-matched gas properties (γ, R, cp) and
+target chamber temperature (η·T0) as the converged junction, so the
+comparison isolates the coupling method and the nozzle discretization.
+
+Pc and the feed flows agree within about 1–2 %. The emergent c\* is below the
+ideal 1-D CEA value in both formulations, because the discretized nozzle with
 friction passes slightly more flow than the ideal choking relation (see
-the transonic discretization note below). Live numbers and full
-methodology: [docs/validation/combustion-report.md](validation/combustion-report.md#2-thruster-integral-quantities).
+[Transonic discretization](#transonic-discretization)). The numbers and the
+method are in the
+[combustion report](validation/combustion-report.md#2-thruster-integral-quantities).
 
 ## Transient reacting junctions
 
-The closure replaces a coupled-enthalpy energy row, which exists in BOTH the
-steady and the transient coupled-h system (`useCoupledHMode`,
-`crates/core/src/solver/kernel.rs` — steady always takes it; transient takes it too for
-every analytic, non-real-fluid `kineticEnergy` network, not just ones with
-junctions). So a junction node in a transient network is solved exactly like
-steady, with one difference: the node's MASS row now carries a real
+The closure takes the place of a coupled-enthalpy energy row. That row exists
+in the steady and the transient coupled-h system (`use_coupled_h_mode` in
+`crates/core/src/solver/kernel.rs`). Steady solves always use it. Transient
+solves use it for every analytic, non-real-fluid `kineticEnergy` network,
+with or without junctions. A junction node in a transient network is
+therefore solved as in steady, with one difference: its mass row carries a
 `d(ρV)/dt` storage term like any other internal node, which needs
-`node.volume` set (`validate/junctions.rs` and the generic node-volume check
-both enforce this). The ENERGY row stays algebraic/quasi-steady — no
-storage term — because chamber combustion/residence time (~ms) sits far
-below any ramp rate a boundary schedule would realistically author; the
-chamber still has genuine fill/drain dynamics through Pc, it just reaches
-its instantaneous CEA equilibrium enthalpy infinitely fast rather than
-integrating a stored energy of its own. The transient start-up example
-demonstrates this: the chamber pressure visibly lags the ramping feed
-pressure (the mass row's dynamic) while its temperature-vs-Pc relationship
-stays exactly the steady CEA curve at every instant (the energy row's
-closure).
+`node.volume` set. Validation enforces this.
 
-Two things specific to running the closure transiently:
+The energy row stays algebraic, with no storage term. Chamber residence time
+is of order milliseconds, far below any ramp rate a boundary schedule would
+describe. The chamber still fills and drains through Pc, but it reaches its
+instantaneous CEA equilibrium enthalpy without integrating a stored energy.
+The transient startup example shows both: chamber pressure lags the feed
+ramp (the mass row), while temperature against Pc stays on the steady CEA
+curve at every instant (the energy closure).
 
-- **Exhaust boundary.** A downstream boundary node held at a FIXED pressure
-  is the standard steady treatment, but at the low end of a wide feed-pressure
-  ramp (100 psi in the shipped example) it can over-expand the nozzle enough
-  that a sea-level ambient (101.3 kPa) back-propagates an unphysical
-  recompression kink into the last interior station. The shipped example
-  fixes the exhaust at 30 kPa instead — a plausible high-altitude ambient —
-  which was found (empirically, by sweeping the fixed exhaust pressure) to
-  keep the profile monotone at both ends of the ramp without requiring a new
-  dynamic-boundary solver feature.
-- **Newton tolerance.** The extra mass-storage row raises the raw (mixed-unit,
-  un-scaled) residual's noise floor at some points along the ramp enough that
-  the steady example's `1e-8` tolerance is reachable only by grinding many
-  extra inner-Newton iterations right at that floor — measured as one step
-  going from ~15 s to 8+ minutes for no accuracy gain, since outer-loop
-  (Picard) convergence is certified separately via `maxDeltaT < fluidTol` and
-  is unaffected by tightening this bar further. The transient example uses
-  `1e-7` instead.
+Two settings matter when you run the closure in a transient:
 
-## Known limitations (v1)
+- Exhaust boundary. A downstream boundary held at a fixed pressure is the
+  usual steady treatment. At the low end of a wide feed-pressure ramp, 100 psi
+  in the shipped example, sea-level ambient (101.3 kPa) is above the natural
+  nozzle exit pressure and pushes a non-physical recompression into the last
+  interior station. The example fixes the exhaust at 30 kPa, a high-altitude
+  ambient. A sweep of the exhaust pressure showed that 30 kPa keeps the
+  profile monotone at both ends of the ramp.
+- Newton tolerance. The mass-storage row raises the noise floor of the raw,
+  unscaled residual at some points along the ramp. With the steady example's
+  `1e-8`, Newton grinds at that floor: one step took over 8 minutes in place
+  of about 15 s, for no gain in accuracy. Outer-loop (Picard) convergence is
+  certified separately through `maxDeltaT < fluidTol`, so a tighter Newton
+  bar does not change it. The transient example uses `1e-7`.
 
-- **`kineticEnergy` required** (steady or transient) — the closure replaces
-  a coupled-enthalpy energy row, which exists only in that system.
-  Validation rejects species transport, which the coupled-h system does not
-  support at all yet.
-- **Frozen composition downstream.** The product is one constant-parameter
-  ideal gas evaluated at chamber conditions; no shifting equilibrium
-  through the nozzle.
-- **Reactant inlet enthalpy is not a model input.** The committed tables
-  assume standard-state propellant injection — correct for rockets, not for
-  air-breathing burners, whose product state depends strongly on the air
-  inlet enthalpy. The `CombustionModel` interface reserves the slot; the
-  tables need one more dimension.
-- **Product fluid must be a named `idealGas` entry**, because the property
+## Limitations
+
+- `kineticEnergy` is required, steady or transient, because the closure
+  lives in the coupled-enthalpy system. Validation rejects species transport,
+  which that system does not support.
+- Frozen composition downstream. The product is one constant-parameter ideal
+  gas evaluated at chamber conditions, with no shifting equilibrium through
+  the nozzle.
+- Reactant inlet enthalpy is not a model input. The tables assume
+  standard-state propellant injection, which is right for rockets and wrong
+  for air-breathing burners, whose product state depends strongly on the air
+  inlet enthalpy. The `CombustionModel` interface has the slot; the tables
+  would need one more dimension.
+- The product fluid must be a named `idealGas` entry, because the property
   lag swaps its parameters.
 
-### Transonic discretization (predates junctions)
+## Transonic discretization
 
-With throat-clustered stations, the exact-integral (central) quasi-1D
-compressible discretization has **multiple exact roots** near the sonic
-point: mass, momentum, and energy conservation alone admit
-entropy-violating combinations (discrete "expansion shocks" — a subsonic
-donor jumping to a supersonic downwind state away from the area minimum),
-and older builds could converge onto one, with 1–2 stations sitting far off
-the smooth curve on the wrong branch. On this example's grid the central
-system converges readily — but **onto an inadmissible root**: from the
-authored warm start, from a converged upwind solution, and from an exact
-isentropic seed alike, Newton lands on a state carrying a discrete expansion
-shock in the convergent, which the second-law audit certifies as
-entropy-violating. The problem is not that the physical root is unreachable
-in principle; it is that the central system's basin of attraction here
-belongs to the nonphysical root, so a converged, residual-clean answer is
-silently wrong unless the audit is switched on.
+With throat-clustered stations, the exact-integral (central) quasi-1-D
+compressible discretization has several exact roots near the sonic point.
+Mass, momentum and energy conservation alone admit entropy-violating
+combinations: discrete expansion shocks, where a subsonic donor jumps to a
+supersonic downwind state away from the area minimum. On this example's grid
+the central system converges readily, and onto such a root. From the authored
+warm start, from a converged upwind solution and from an exact isentropic
+seed, Newton lands on a state with a discrete expansion shock in the
+convergent section, which the second-law audit flags as entropy-violating.
+The basin of attraction belongs to the nonphysical root, so a converged,
+residual-clean answer is wrong unless the audit is on.
 
-The solver now closes this with **limited-upwind momentum faces**
-(`settings.momentumFluxScheme: "upwind"`, the default): each compressible
-branch (ideal gas; real fluid when `kineticEnergy` is on) carries one
-exit-face velocity built from its _upstream_ node's
-density plus a MUSCL/van Albada slope-limited correction, and its momentum
-row advects the feeding branches' face velocities — the standard
-system-code discretization (GFSSP-style donor-cell advection with a
-second-order limited reconstruction). A momentum row's sensitivity to its
-downwind density is bounded by grid-smooth increments, so the
-expansion-shock roots cease to exist **by construction** and the transonic
-solve is seed-robust: this example reaches the same physical root from the
-authored warm start, from an exact isentropic profile, and from the
-historical artifact root. Liquids, real fluids without `kineticEnergy`,
-species mixtures, junction-inlet branches, and chain entrances keep
-the exact central form bit-identically. The legacy `"central"` scheme
-remains available and is certified post-hoc by a second-law audit
-(`settings.transonicAdmissibility`; see `crates/core/src/solver/admissibility.rs`).
+The default momentum faces are limited upwind
+(`settings.momentumFluxScheme: "upwind"`). Each compressible branch (ideal
+gas, or real fluid with `kineticEnergy` on) carries one exit-face velocity,
+built from the density of its upstream node plus a MUSCL/van Albada
+slope-limited correction, and its momentum row advects the face velocities of
+the feeding branches. This is GFSSP-style donor-cell advection with a
+second-order limited reconstruction. The sensitivity of a momentum row to its
+downwind density is bounded by grid-smooth increments, so the expansion-shock
+roots do not exist and the transonic solve does not depend on the seed. This
+example reaches the same physical root from the authored warm start, from an
+exact isentropic profile and from the expansion-shock state. Liquids, real
+fluids without `kineticEnergy`, species mixtures, junction-inlet branches and
+chain entrances keep the exact central form bit for bit. The `"central"`
+scheme is still selectable and is checked after the solve by a second-law
+audit (`settings.transonicAdmissibility`; see
+`crates/core/src/solver/admissibility.rs`).
 
-What remains is first-order behavior at the sonic cell: the crossing is
-smeared across the segment bounding the throat, and the discretized nozzle
-passes a few percent more flow than the ideal choking relation (the GFSSP
-verification cases measure 2–6 %).
+The sonic cell remains first order. The crossing is smeared across the
+segment bounding the throat, and the discretized nozzle passes a few percent
+more flow than the ideal choking relation; the GFSSP verification cases
+measure 2–6 %.
 
-That choking bias is the **dominant** error in the gas path, and it is worth
-being precise about where it lives, because it is easy to misread. It is set
-at the sonic cell and nowhere else, but it then offsets the _entire_ Mach
-profile — including deep-subsonic barrel stations at M ≈ 0.16, which sit
-high by very nearly the mass-flow error. So a large Mach deviation at the
-nozzle exit is mostly this single throat-side bias showing through, not
-error accumulated cell by cell down the divergent. Two consequences:
+That choking bias is the largest error in the gas path. It is set at the
+sonic cell and nowhere else, but it offsets the entire Mach profile, including
+deep-subsonic barrel stations at M ≈ 0.16, which sit high by almost exactly
+the mass-flow error. A large Mach deviation at the nozzle exit is mostly this
+throat bias, and little of it accumulates cell by cell down the divergent
+section. Two consequences:
 
-- **Grid resolution at the sonic cell is the lever.** On a frictionless
-  replica of the thruster contour, splitting only the two segments either
-  side of the throat four ways cuts the bias from 5.8 % to 1.4 % without
-  touching any other cell. But refining _only_ there is not a shortcut: the
-  downstream Mach profile is governed by the divergent's own truncation and
-  gets worse if the divergent is left coarse, so refine both together.
-- **Mach-gating the scheme does not help.** Blending toward `central` away
-  from M ≈ 1 has to keep upwind at the sonic cell — that is the only place
-  the twin roots live, and the whole reason upwind is the default — so it
-  cannot touch the term that dominates the budget. The same holds for the
-  choked duct cases in the compressible-flow report, which are subsonic
-  throughout and choke at the exit cell.
+- Grid resolution at the sonic cell is the lever. On a frictionless replica
+  of the thruster contour, splitting only the two segments on either side of
+  the throat four ways cuts the bias from 5.8 % to 1.4 %. Refining only there
+  is no shortcut, though: the downstream Mach profile follows the truncation
+  error of the divergent section and gets worse if that section stays coarse.
+  Refine both.
+- Switching the scheme by Mach number does not help. A blend toward `central`
+  away from M ≈ 1 must keep upwind at the sonic cell, where the twin roots
+  live, so it cannot touch the dominant term. The same holds for the choked
+  duct cases in the compressible-flow report, which are subsonic throughout
+  and choke at the exit cell.
 
-Integral quantities are robust — chamber pressure varies by ~1 % and O/F by
-< 0.1 % across formulations — and the profile is monotone and physical
-through the throat. Cold starts and heavily perturbed states converge
-reliably.
+Integral quantities are insensitive to the formulation: chamber pressure
+varies by about 1 % and O/F by less than 0.1 %. The profile is monotone and
+physical through the throat, and cold starts and heavily perturbed states
+converge.

@@ -1,18 +1,16 @@
-# Parameter Bindings, Convection Models, and Solid Property Models
+# Parameter bindings, convection models and solid property models
 
-# User-facing reference for the three property-panel features on top of the plain numeric schema fields:
+Three inspector features go beyond plain numeric fields:
 
-1. Formula bindings: geometry-like fields may hold `{ "expr": "…" }` instead of a literal SI number.
+1. Formula bindings: geometry-like fields may hold `{ "expr": "…" }` in place of a literal SI number.
 2. Convection heat-transfer models: constant h, named correlations, or a custom h equation on convection conductors.
-3. Solid property models: cp and conduction k as constants, built-in materials, temperature tables, temperature equations, or time tables.
+3. Solid property models: cp and conduction k as constants, built-in materials, temperature tables, temperature equations or time tables.
 
-All three are plain data in the network config. They round-trip through the text format and JSON saves unchanged, and every UI edit is one ordinary undoable config change.
-
----
+All three are plain data in the network config. They round-trip through `.fn` and JSON unchanged, and every edit in the inspector is one undoable change.
 
 ## 1. Formula bindings (`{ "expr": "…" }`)
 
-Selected geometry-like fields accept a formula object instead of a literal
+Selected geometry-like fields accept a formula object in place of a literal
 number:
 
 ```json
@@ -28,21 +26,18 @@ number:
 }
 ```
 
-In the property panel, click the **f(x)** button on any formula-capable field (marked with a small `ƒ?` hint icon) to open a config-aware picker of valid model references and helpers. A literal field enters formula mode automatically and the picked item is inserted at the caret. A bound field shows an **ƒ formula** badge, keeps the expression editable (the source is shown with an `=` leader, e.g. `=pipe('seg1').surfaceArea`), and displays the resolved value in the current display unit (`→ 0.152 m²`). Errors (parse, unknown id, dependency cycles, non-positive geometry) are shown inline without deleting the formula. **Use resolved value** replaces the formula with its current literal number.
+In the inspector, type a formula into any formula-capable field, with or without a leading `=`, for example `=pipe('seg1').surfaceArea`. A plain number stays a literal in the display unit. Click **f(x)** beside the field to browse the model values and functions you can use; the one you pick is inserted at the caret with the formula syntax added. A bound field shows its resolved value in the current display unit (`→ 0.152 m²`). Errors such as a parse error, an unknown id, a dependency cycle or non-positive geometry show inline, and the formula is kept. **Use resolved value** replaces the formula with its current number.
 
-### Visual editor (chips + autocomplete)
+### Editing a formula
 
-Formula fields edit the source in a token editor. Complete model references render as inline **chips** (`b_in · surfaceArea`) while helpers, builtins, operators and numbers stay plain text. The underlying source string remains authoritative and byte-exact: chips are just a rendering of it.
-
-- Autocomplete opens as you type (or via `Ctrl+Space` or the **f(x)** button): accessors, helpers and builtins at the top level; ids inside `pipe('…')`-style calls; properties after a dot. `↑`/`↓` move, `Enter`/`Tab` accepts, `Esc` closes. Accepted suggestions insert valid source and become chips immediately. Clicking **f(x)** on a literal field enters formula mode and opens the picker immediately. While editing a formula it reopens the menu at the current caret (or the append position).
-- Chip editing: click a chip to select it, then `Backspace`/`Delete` removes its whole source span. `Enter` explodes it back to raw editable text (double-click does the same), or type to replace it. `Backspace` / `Delete` next to a chip also removes it atomically, and every chip has a `×` remove button.
-- A chip that no longer resolves (renamed id, out-of-scope property) shows a dashed red warning style: the source and the inline error are unchanged, and the field still commits/edits normally.
-- Prefer plain text? The **Aa (Text formula)** toggle next to the field is an optional escape hatch that switches to a plain-text input (no chips, no autocomplete) and back at any time. Both edit the same source. Literal number entry is identical in both modes.
+- Autocomplete opens as you type a formula, or with `Ctrl+Space`. It offers accessors, helpers and builtins at the top level, ids inside `pipe('…')`-style calls, and properties after a dot. `↑` and `↓` move, `Enter` or `Tab` accepts.
+- Below the field, each model reference in the formula shows as a chip (`b_in · surfaceArea`). A reference that does not match the model, such as a renamed id, shows as a red chip. The source and the inline error are kept, and the field still edits normally.
+- `Backspace` or `Delete` next to a model reference removes the whole reference.
 
 ### Semantics
 
-- Formulas are written in the [safe expression language](usercode.md#registers-and-expressions) (hand-written parser, no `eval`), with values in **SI units**.
-- They are resolved **once against the static model** at validation/solve entry, never inside a Newton iteration or transient step, so a binding cannot feed solver state back into the Jacobian. There is deliberately **no `t`, no P/T/ṁ state, and no schedule access** in scope.
+- Formulas use the [expression language](usercode.md#registers-and-expressions) of logic rules, which has its own parser and no `eval`. Values are in SI units.
+- They are resolved once against the static model when validation or a solve starts, never inside a Newton iteration or transient step, so a binding cannot feed solver state back into the Jacobian. There is no `t`, no P, T or ṁ state, and no schedule access in scope.
 - The solver receives an immutable resolved clone. Your model keeps the formula objects.
 
 ### Static scope
@@ -63,7 +58,7 @@ Helpers: `circleArea(d)`, `circleDiameter(a)`, `cylinderVolume(L, d)`,
 `exp`, `log`, …, `pi`). Ids must be string literals: `pipe('seg1')`, never
 `pipe(name)`.
 
-### Bindable fields (v1 allowlist)
+### Bindable fields
 
 Fluid-node `pressure`/`temperature`/`volume`/`heatInput`; solid-node
 `temperature`/`mass`/`heatInput`; every fluid/solid physical-coordinate axis
@@ -85,17 +80,14 @@ numeric convection-correlation fields (`diameter`, `flowArea`, `axialPosition`,
 `inletLiquidReynolds`, `segmentLength`, `frontEnergyFactor`,
 `rewetHysteresisOffsetK`). Geometry derivation runs after coordinate
 formulas resolve. Schedules, controller values, material properties, enum
-keys, and runtime expressions remain separate.
+keys and runtime expressions cannot be bound.
 
-Formulas may reference other bound fields (dependency cycles are reported as
-readable errors). Formula-bound fields cannot be sweep targets directly;
+Formulas may reference other bound fields; a dependency cycle is an error. Formula-bound fields cannot be sweep targets directly;
 sweep the referenced literal field instead.
-
----
 
 ## 2. Convection heat-transfer models
 
-A convection conductor is `Q = h·A·(T_solid − T_fluid)`. The property panel's **Heat-transfer model** selector chooses how `h` is obtained:
+A convection conductor is `Q = h·A·(T_solid − T_fluid)`. The **Heat-transfer model** selector in the inspector chooses how `h` is obtained:
 
 | Model                              | `correlation.model`                       | What it is                                                                                                                                              |
 | ---------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -119,15 +111,15 @@ The block lives inside the conductor's `type` object, beside `area`:
 }
 ```
 
-This is backward compatible in both directions: omitting `correlation` leaves the legacy constant-`h` conductor exactly as it was, and adding it makes `h` optional on that conductor.
+Without a `correlation` block the conductor uses its constant `h`. With one, `h` is optional.
 
-When a named correlation is active, `h` becomes the documented **fallback floor** (used when the correlation cannot evaluate; a 5 W/m²·K floor applies when no `h` is given). The panel exposes the geometry inputs the model needs: `diameter` (required for the named models), optional `flowArea` (defaults to π·D²/4; `G = ½·Σ|ṁ|/flowArea` at the fluid node), and `axialPosition` (distance from the pipe inlet; required to run Darr–Hartwig or TT-WF, including when those models are selected later in a sweep). The panel shows this field for every correlation so `z` can be set before a sweep. If it is left unset and the connected pipes form a unique simple path with physical `position` coordinates, validation/solve fills it from that path (solid `position.x − origin.x` when both exist, otherwise the fluid-node station). A tee or other non-unique graph is not guessed. Diameter and flow area are formula-bindable.
+When a named correlation is active, `h` is the fallback floor, used when the correlation cannot evaluate. With no `h`, the floor is 5 W/(m²·K). The inspector shows the geometry inputs the model needs: `diameter` (required for the named models), optional `flowArea` (defaults to π·D²/4; `G = ½·Σ|ṁ|/flowArea` at the fluid node), and `axialPosition` (distance from the pipe inlet; required to run Darr–Hartwig or TT-WF, including when those models are selected later in a sweep). The inspector shows this field for every correlation so `z` can be set before a sweep. If it is unset and the connected pipes form a unique simple path with physical `position` coordinates, validation fills it from that path: solid `position.x − origin.x` when both exist, otherwise the fluid-node station. A tee or other non-unique graph is not guessed. Diameter and flow area are formula-bindable.
 
-Model suitability is shown inline in the panel. The named models require the `realFluid` fluid model. Darr–Hartwig's fit envelope is LH₂ vertical upflow. TT-WF is research-status and transient-only. `crates/core/src/validate/` remains the authority: invalid combinations are reported as validation issues.
+The inspector shows whether a model suits the conductor. The named models require the `realFluid` fluid model. Darr–Hartwig's fit envelope is LH₂ vertical upflow. TT-WF is research-status and transient-only. Validation reports any invalid combination.
 
 ### Specified h: constant or equation
 
-The **Specified h** entry has one input box and accepts all three of these. Which one you get follows from what the equation reads, not from a second menu:
+**Specified h (constant or equation)** has one input box that accepts all three forms below. What the equation reads decides which form you get:
 
 | Typed                                                                         | Stored as                                      | Evaluated                    |
 | ----------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------- |
@@ -135,11 +127,11 @@ The **Specified h** entry has one input box and accepts all three of these. Whic
 | an equation over the model, e.g. `reg('hScale') * 50`                         | `h: { expr }`                                  | once before each solve (§1)  |
 | an equation over the local flow state, e.g. `0.023 * Re^0.8 * Pr^0.4 * k / D` | `correlation: { model: "custom", expression }` | by the solver, per h refresh |
 
-An equation is treated as the runtime kind when it reads at least one identifier of the scope below and nothing from the model scope. Anything else is a static binding, including a mixed or misspelled equation. This way an unresolvable name is REPORTED as a binding error rather than falling back to the h floor in silence. Writing an equation clears the stored `h`, so the box is the only place h comes from; use `max(…)` for a floor of your own.
+An equation is treated as the runtime kind when it reads at least one identifier of the scope below and nothing from the model scope. Anything else is a static binding, including a mixed or misspelled equation. So an unresolvable name is reported as a binding error and never falls back to the h floor in silence. Writing an equation clears the stored `h`, so the box is the only place h comes from; use `max(…)` for a floor of your own.
 
 ### Runtime h equation scope
 
-`model: "custom"` compiles `correlation.expression` once per solve and refreshes h at attempt start and each **outer** iteration (under-relaxed ×0.5, frozen inside the inner Newton, same cadence as the named models):
+`model: "custom"` compiles `correlation.expression` once per solve and refreshes h at the start of each attempt and at each outer iteration, under-relaxed by 0.5 and frozen inside the inner Newton loop, like the named models:
 
 ```json
 "correlation": {
@@ -153,29 +145,25 @@ An equation is treated as the runtime kind when it reads at least one identifier
 Scope (all SI): `t`, `Tf`, `Tw`, `P`, `G`, `D`, `area`, `flowArea`, `rho`,
 `mu`, `k`, `cp`, `Pr`, `Re`, `quality`, `param('name')` / `params.name`, plus
 the builtins. Fluid-dependent identifiers exist only when the fluid model
-carries them (legacy models have no `k`, so `Pr` is absent there); an
-expression that needs a missing quantity falls back to the floor. `custom`
-does **not** require `realFluid` when it uses only generic quantities.
+carries them. Fluid models without `k` have no `Pr`, and an expression that
+needs a missing quantity falls back to the floor. `custom` does not require
+`realFluid` when it uses only generic quantities.
 `params` is a JSON object of finite numbers, validated as you type.
-
----
 
 ## 3. Solid property models (cp and conduction k)
 
-Solid-node `cp` and conduction-conductor `k` offer five modes in the property panel:
+Solid-node `cp` and conduction-conductor `k` have five modes in the inspector:
 
 | Mode                 | Schema shape                                    | Notes                                                                                                                                                                              |
 | -------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Constant             | `500`                                           | Legacy behaviour, unchanged.                                                                                                                                                       |
-| Built-in material    | `{ "material": "ofhc-copper" }`                 | Named preset from `SOLID_MATERIALS` (OFHC copper, GRCop-84, Al 6061-T6, stainless 304/316, Inconel 718, PTFE, G-10 CR); provenance, validity range and caveats shown in the panel. |
+| Constant             | `500`                                           | A fixed value.                                                                                                                                                                     |
+| Material             | `{ "material": "ofhc-copper" }`                 | Named preset (OFHC copper, GRCop-84, Al 6061-T6, stainless 304/316, Inconel 718, PTFE, G-10 CR); the inspector shows its source, validity range and caveats.      |
 | Temperature table    | `{ "table": [[T, v], …] }`                      | Piecewise-linear in T (K), clamped outside the knot range; ≥ 2 points, strictly increasing positive T, positive values.                                                            |
 | Temperature equation | `{ "expression": "…", "tRange": [Tmin, Tmax] }` | Safe expression with `T` [K] in scope; sampled once over `tRange` into the canonical piecewise-linear curve (exact solver integration thereafter).                                 |
 | Time table           | `{ "timeTable": [[t, v], …] }`                  | Piecewise-linear in time [s]; **transient only**, as the value is frozen at each accepted step's endpoint time (backward Euler); steady solves reject time tables.                 |
 
-Mode switches are explicit, seed sensible defaults from the current value, and commit as one undo step. Core validation constraints are shown inline. Material provenance stays visible in the Material mode.
+Switching mode seeds the new mode from the current value and is one undo step. Validation errors show inline.
 
----
+## Saving
 
-## Persistence
-
-All of the above are ordinary config JSON. The text format (`docs/architecture.md`) carries `{ "expr": … }`, `correlation` blocks, and the solid property spec objects verbatim, and JSON save/load is lossless. No grammar changes were needed.
+All of the above is ordinary config JSON. The `.fn` format carries `{ "expr": … }`, `correlation` blocks and the solid property objects verbatim, and JSON save and load is lossless.

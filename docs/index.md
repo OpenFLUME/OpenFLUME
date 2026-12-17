@@ -28,7 +28,7 @@ features:
   - title: Steady and transient
     details: A Newton–Raphson steady solver and a backward-Euler transient solver with adaptive time steps. Fluid inertia, trapped-gas cushions, schedules, PID control and stop conditions.
   - title: Real fluids, two-phase, compressible
-    details: 124 fluids from CoolProp's Helmholtz-energy equations of state, implemented in Rust and verified against CoolProp, plus 126 incompressible coolants. Homogeneous-equilibrium two-phase flow. Opt-in quasi-1-D compressible flow with Fanno and Rayleigh choking and converging–diverging nozzles.
+    details: 124 fluids from CoolProp's Helmholtz-energy equations of state, implemented in Rust and verified against CoolProp, plus CoolProp's incompressible coolants. Homogeneous-equilibrium two-phase flow. Opt-in quasi-1-D compressible flow with Fanno and Rayleigh choking and converging–diverging nozzles.
   - title: Generated verification reports
     details: Thirteen validation reports are generated from live solves, each labeled analytic, code-to-code or experimental. CI reruns the full scientific suite weekly.
   - title: Scriptable from Python
