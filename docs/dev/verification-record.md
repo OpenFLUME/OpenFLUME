@@ -1,0 +1,315 @@
+# Verification record: 0.5.0 against 0.4.1
+
+0.4.1 is the last TypeScript release. Its last commit, `cfe6a47`, carries the
+tag `last-typescript`. The Rust implementation keeps the algorithms,
+constants, tolerances, iteration order and fallback chains of that tree. This
+record lists what the Rust code is compared against, at what bar, where its
+results differ from 0.4.1 and why. Every comparison runs from the repository;
+the commands are in [section 6](#6-reproduce).
+
+## 1. Verification tiers
+
+| tier | compared | where | bar | measured |
+|---|---|---|---|---|
+| TS → HEOS solver parity | Rust solver on HEOS against the TypeScript solver on `coolprop-wasm`, every shipped example and golden builder, steady and transient, every result field and the iteration counts | `crates/core/tests/examples_golden.rs`, goldens in `crates/core/tests/golden/` | analytic 5e-11 relative; real fluid about 2× the measured deviation per case, never below 2e-11 | 27 of 36 analytic cases bit-identical, worst 1.75e-11; real-fluid worst 6.6e-8 |
+| HEOS → CoolProp | `openflume-heos` against CoolProp reference tables, cell by cell, with the phase flag and error behavior | `crates/heos/tests/reference*` | 1e-9 single-phase and Helmholtz derivatives; 1e-8 saturation, flashes and transport | 985,790 of 1,046,093 cells compared numerically, worst regular cell 9.31e-9 |
+| tabular → HEOS | every real-fluid example and builder solved on both backends, every result field | `crates/core/tests/tabular_vs_heos.rs` | about 2× the measured deviation per case | worst 7.7e-5 (ParaHydrogen conductivity near 23.47 K) |
+| reports on both backends | the 13 reports regenerated on HEOS against the committed tabular reports | `openflume-report check --backend heos --against-default` | gates, verdicts, marks and flags equal; numbers within one printed digit or 1e-5 relative | one printed digit differs (MRS, TP1A panel 5, 144.43 against 144.44 F) |
+
+### TS → HEOS solver parity
+
+The goldens are results of the 0.4.1 solver, dumped before the TypeScript tree
+was deleted ([golden README](../../crates/core/tests/golden/README.md)). The
+non-finite classes NaN, ±∞ and `null` must match.
+
+The documented exceptions sit next to their assertions:
+
+- The five `chilldown-*` analytic-correlation cases use 5e-9. A one-ulp
+  difference of `Math.pow` grows over hundreds of steps; three of the five are
+  bit-identical, the worst is 2.0e-9.
+- `chilldown2p-nbs-subLN2-P74.97…` compares the first 16 samples only. At
+  t = 75–80 s the two EOS implementations take different branches at a
+  dome-edge state (finding 1). After the prefix the Rust trajectory must
+  converge, keep P, T and ρ finite and positive, keep 0 ≤ x ≤ 1, and close
+  mass per step to 1e-8 of the boundary flow.
+- `chilldown2p-n3-lh2-darr-hartwig…`: the inlet sits at quality 0 exactly.
+  `enthalpy_pq(P, 0)` lands 1 ulp above CoolProp, so the state reports as
+  liquid and publishes cp, k, sound speed and Mach, which the TypeScript omits
+  1 ulp inside the dome. Every solved value agrees to 3.5e-8.
+- `lh2-tank-no-vent-fill`: the heat rate of `wallCond2`, a difference of two
+  20 K temperatures, carries a constant 7.4e-15 W offset. Its two fields use a
+  series floor of 1e-4 of the peak; every other field holds 2e-7.
+- `extension-cryo-tank-vent-control-transient`: 6 per-step Newton counts
+  differ by ±1 near the relief valve's switching point.
+
+Model-level utilities have their own goldens. Validation messages, their order
+and their paths are byte-identical on about 950 cases
+(`tests/validate_golden.rs`). The core `RealFluid` adapter agrees with the
+TypeScript one to about 1e-12 relative (`tests/real_fluid_golden.rs`). The
+generated CEA tables are bit-identical on all 6600 numbers.
+
+Every TypeScript test file became a Rust test target with the same cases and
+tolerances. Where a tolerance changed, the reason is next to the assertion.
+Over the `last-typescript` tree: 2832 test call sites (2952 cases) in 203 unit
+test files; every site of `src/core`, `src/substrate` and `src/validation` is
+ported or checked by hand. Cases the typed schema cannot represent (an unknown
+component `type`) are decode errors.
+
+### HEOS → CoolProp
+
+`openflume-heos` follows CoolProp `a3c74302` (7.2.1dev) term by term and
+embeds that revision's fluid data ([data README](../../crates/heos/data/README.md)).
+The reference tables come from `coolprop-wasm` 6.6.0, the build 0.4.1 used.
+MethylOleate, which that build cannot tabulate, and the near-critical band
+(p/pc and T/Tc in 0.99–1.01, 14 fluids) are checked against native CoolProp
+with the same comparison code: 16,329 near-critical cells, 0 failures, worst
+4.5e-10. Both CoolProp and `openflume-heos` refuse the same 20 of those 919
+states. Accepted deviations and their evidence are in
+`crates/heos/tests/common/mod.rs`. The incompressible backend agrees with
+native CoolProp 7.2.0 to 1e-12 relative or better.
+
+### Tabular → HEOS
+
+The [tabular backend](tabular-backend.md) interpolates bicubic tables in
+(P, h) over HEOS. Its interpolation error is at most 1e-7 relative in T and ρ
+and 1e-6 in cp, μ and k away from the critical band. Steady solves pass it
+through about 1:1; transients integrate it; dome crossings amplify it. Three
+subcooled-LN₂ builders split onto another branch at a dome-crossing step, the
+mechanism of finding 1, and are compared up to the split.
+
+### Reports
+
+`openflume-report check` regenerates a report and compares it with the
+committed one: text identical, numbers within 1e-6 relative or one unit of the
+last printed digit. The committed reports are on the default (tabular)
+backend. References, data QC and experiment-derived solve inputs run on HEOS
+whatever the backend (`crates/validation/src/real_fluid.rs`).
+
+Each report generator carries the TypeScript generator's prose as a template.
+Against a fresh TypeScript run on the same machine, twelve of the thirteen
+reports are byte-identical except for residuals at the round-off floor
+(`4.7e-14 %` against `5.9e-14 %`) and wall-clock statements. No gate changes
+and no number leaves its stated tolerance. The chilldown report is in
+[section 4](#4-chilldown-report-against-v041).
+
+### Deterministic math
+
+Every transcendental call in `openflume-heos`, `openflume-core` and
+`openflume-validation` goes through `openflume_heos::math`, and `clippy.toml`
+bans the `std` methods. Platform libm functions are not correctly rounded, so
+each OS rounds a different set of arguments one ulp apart, and the Newton
+solves amplify that. HEOS uses ports of the musl `exp`, `log` and `pow` that
+`coolprop-wasm` ran. The solver uses ports of V8's `Math.*`, bit-identical to
+Node 26 on 3·10⁶ arguments per function. `Math.pow` calls the platform `pow`
+inside V8 and cannot be reproduced portably: `js::pow` is musl `pow` plus V8's
+`y = 2` and `y = 0.5` cases, 0.17 % one-ulp mismatches. Results are
+bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
+(`Cargo.toml`).
+
+## 2. Deliberate deviations from 0.4.1
+
+- **Steady soft-convergence exit.** 0.4.1 accepted a real-fluid iterate with
+  no node in the dome after 5 outer iterations once the inner residual was
+  below 10·tol and the per-outer enthalpy change below 10⁴·fluid_tol. That
+  bounds the last change, not the remaining error of a slowly converging
+  energy sweep. 0.5.0 also requires the steady energy rows to close within
+  1e-4 of the network's throughput, globally and at every node
+  (`crates/core/src/solver/energy_closure.rs`,
+  [solver convergence §3.4](../solver-convergence.md)). On a glycol loop with
+  HEOS water the 0.4.1 rule stopped at 2.2e-3 (43.8 W); 0.5.0 iterates on to
+  8.8e-5, and the loop temperature moves 0.114 K. Every strict-bar steady
+  solve in the core suite closes to 2.0e-6 or better, and no golden changes.
+  Transient steps keep the 0.4.1 rule.
+- **Strict decoding.** Unknown fields and wrongly typed values are decode
+  errors with their path. Checks that guarded values outside the declared
+  types become decode errors, and about 9 % of the golden's random mutations
+  never reach the validator.
+- **User components are Rhai.** Syntax-error messages differ from the
+  JavaScript ones. Rhai functions cannot capture mutable state.
+- **Real fluids default to the tabular backend.** Bounds in section 1.
+- **A pressure bit-equal to the critical pressure** takes the supercritical
+  branch of the (H|S|U, p) flashes. CoolProp decides it from a 0/0 quality
+  whose sign is a rounding accident (`crates/heos/tests/critical_edge.rs`).
+- **Fixed-step transients are limited to 10⁷ steps.** A larger or non-finite
+  `endTime/dt` is a validation error.
+- **A canvas selection inspects only its nodes.** 0.4.1's `selectionInspect`
+  matched each selected id against branches and conductors too, so an element
+  that shared a node's id was listed with it.
+- **Errors are typed.** Messages are kept verbatim where tests match them.
+
+## 3. Findings
+
+### Finding 1: subcooled-LN₂ chilldown is branch-sensitive in both solvers
+
+Given the identical configuration of `subLN2-P61.74` (N = 3, Δt = 5 s), the
+TypeScript and Rust solvers agree to 1e-14–1e-12 relative in every field, with
+identical Newton and outer counts, until t ≈ 150–180 s. There the outlet node
+reaches the saturated-liquid edge of the dome, a 1e-12 difference grows to
+O(1), and the trajectories continue on different branches: station-4 knee
+192.06 s (TS) against 192.40 s (Rust).
+
+Mechanism, located in `src/core/solver/step.ts` and the same code in
+`crates/core/src/solver/step/`:
+
+- The outlet convection coefficient is a step in (P, h) at the
+  saturated-liquid edge: 6420.5 W/m²K just outside the dome (Dittus–Boelter),
+  72.09 W/m²K just inside (Miropolskii at x clamped to 0.01). No smoothing,
+  latch or hysteresis.
+- From t ≈ 40–50 s, every step is accepted from retry tier 1, whose budget is
+  6 outer iterations. The Picard iterates do not settle, and the attempt
+  returns the outer iterate with the smallest scaled residual. All six sit at
+  1e-12–1e-10, so round-off decides which one is returned. At t = 160 s that
+  choice moves the f3 pressure by 0.4 %.
+- Two counterfactual patches to the TypeScript confirm it. Returning the last
+  outer iterate makes the knee smooth in ε inside a branch, but branches still
+  switch at ε ≈ 1e-15. A 30- or 100-outer budget lets the iteration settle and
+  moves the onset of branching up two decades. The discrete branches remain:
+  the latched tier order, the certification pass/fail and the closure step.
+
+Perturbation evidence. Each solid node's initial temperature is set to
+T₀·(1 + ε), the fluid is untouched, and the report's knee definition is
+applied. ε runs over 0, the ladder 1e-15, 1e-13, 1e-11, 1e-9, and seeded random
+values in every decade from 1e-15 to 1e-4 (12 per decade at 61.74 psia, 6 for
+the other rows). Pooled over |ε| ≥ 1e-13:
+
+| row (psia) | exp. [s] | TS ε = 0 | Rust ε = 0 | sd TS / Rust [s] | knee p10 / median / p90 [s] | error range | KS D |
+|---|---|---|---|---|---|---|---|
+| 36.75 | 222 | 320.473 | 320.473 | 18.9 / 21.6 | 320.4 / 320.5 / 353.6 | +20 … +69 % | 0.09 |
+| 49.97 | 170 | 220.040 | 220.040 | 14.2 / 15.1 | 219.2 / 220.2 / 252.7 | +26 … +53 % | 0.11 |
+| 61.74 | 129 | 192.059 | 192.402 | 13.1 / 12.1 | 178.0 / 184.7 / 206.4 | +12 … +67 % | 0.06 |
+| 74.97 | 100 | 149.434 | 149.599 | 10.9 / 8.4 | 148.5 / 149.1 / 171.3 | +45 … +88 % | 0.09 |
+| 86.73 | 85 | 133.215 | 133.249 | 6.2 / 9.5 | 131.1 / 133.3 / 134.3 | +38 … +109 % | 0.09 |
+
+In the TypeScript solver alone, |ε| ≤ 1e-14 moves the 61.74 psia knee by up to
+0.8 s, and |ε| ≥ 1e-13 by a median 9–11 s, with no further growth up to 1e-4.
+The knee is a draw from a fixed multimodal distribution (144.6–215.7 s). In
+every row the TS − Rust difference at ε = 0 (at most 0.34 s) lies inside the
+spread a 1e-15 perturbation causes in TypeScript alone. Two-sample
+Kolmogorov–Smirnov finds no difference between the ensembles (n = 57–111 per
+solver and row, D = 0.06–0.11, p ≥ 0.89); at these n it detects only
+D > 0.18–0.25. Equivalence is not shown: a paired TOST on the knee fails at
+±0.8 s in every row and would need ±1.5 to ±3.7 s
+(`crates/validation/tests/chill_sensitivity_ensemble.rs`). Every perturbed
+solve of every row is late; the sign of the error is reproducible and its size is
+not.
+
+The same study on the tabular backend (61.74 psia, the 137-value ladder) gives
+KS D = 0.099 against HEOS and 0.108 against TypeScript, critical value 0.182.
+Single draws leave the ensemble envelope: HEOS reaches 217.09 s and tabular
+143.32 s, outside the 144.60–215.68 s envelope by 0.40 s and 0.27 s beyond its
+1 s margin.
+
+Data: `tools/typescript-reference/overlay/scripts/rust-port/chill-sensitivity-results/`
+holds the per-solve results of both solvers (`subLN2-P*-N3.json`), the
+pick-last counterfactual, and the subcooled-LH₂ studies below. The trace and
+counterfactual patches are `chill-instrumentation.patch` beside that directory.
+
+### Branch-sensitive subcooled-LH₂ units
+
+Three subcooled-LH₂ units respond to perturbations of the same kind, with a
+spread of about ±1.6 s on a 62 s measurement:
+
+- 86.73 psia, N = 6 (Δt = 1.25 s): 44 perturbed solves give knees on discrete
+  branches from 50.5 to 53.7 s. 51.6 s, the 0.4.1 value, is the most frequent
+  (19 of 44). HEOS at ε = 0 gives 50.5 s; tabular gives 51.6 s. At N = 3, 41
+  of 44 give 51.09 s.
+- 111.72 psia, 300 K start, N = 3: HEOS 40.42 s, tabular 41.17 s. HEOS reaches
+  41.17 s at ε = −1e-10, tabular reaches 40.42 s at ε = +1e-10.
+- Fig. 5 trace run, N = 6, station 4: HEOS 52.09 s, tabular 51.84 s. HEOS
+  gives 51.84 s at ε = ±3e-15.
+
+Files: `subLH2-P86.73-N{3,6}.rust.json`, `subLH2-P111.72-N3-T300.json`,
+`nbs9264-fig05-N6.json` (27 solves per backend).
+
+### Finding 2: none in the other twelve reports
+
+No solver or EOS difference shows in the other reports. The real-fluid cases
+(choked flow, Hord, the LH₂ tank, MRS on R21) agree to every printed digit.
+
+### Defects found by the parity comparison
+
+Three differences from the TypeScript were found by comparing the LOX/RP-1
+transient startup Newton iterate by iterate, and fixed before release. All 230
+Newton iterates of its first step match bit for bit.
+
+- The kernel memoized `u_prev` across a reacting junction's product-gas swap.
+- The dual-number pipe pressure drop used the scalar operation order.
+- The CEA lookup took ln(Pc) from the platform `log` instead of fdlibm's.
+
+## 4. Chilldown report against v0.4.1
+
+The baseline is the published v0.4.1 report, identical at `cfe6a47`:
+
+```bash
+git diff --word-diff v0.4.1 -- docs/validation/chilldown-report.md
+```
+
+The saturated-LN₂ and saturated-LH₂ rows, every subcooled-LH₂ cell outside the
+three units above, and every statistic that excludes subcooled LN₂ agree to
+the printed digit (13 rows: MAE 10.2 %, GFSSP 8.3 %). The subcooled-LN₂ rows
+and the statistics and sentences that quote them differ, by finding 1.
+Headline cells (current values from the
+[committed report](../validation/chilldown-report.md)):
+
+| cell | v0.4.1 | 0.5.0 |
+|---|---|---|
+| 61.74 psia, N = 3 | 191.7 s (+48.6 %) | 184.6 s (+43.1 %) |
+| 61.74 psia, N = 30 | 208.4 s (+61.6 %), flagged | 201.4 s (+56.2 %), flagged |
+| 74.97 psia, N = 3 | 149.6 s (+49.6 %) | 148.8 s (+48.8 %) |
+| four-row subset, N = 30, MAE | 25.5 % | 24.2 % |
+| 61.74 psia, N = 3, outlet 12.05 psia | +174.3 % | +99.6 % |
+| 61.74 psia, N = 30, outlet 12.05 psia | stopped at the time limit | 240.6 s (+86.5 %), flagged |
+
+During the port a fresh TypeScript run gave a 30-segment subset MAE of 22.9 %.
+It is not archived and cannot be reproduced; no number here uses it.
+
+`openflume-report check` leaves the subcooled-LN₂ rows, and the units above,
+out of the digit comparison (`crates/validation/src/reports/chilldown_check.rs`).
+It holds each subcooled-LN₂ row's N = 3 knee to the min–max envelope of its
+checked-in ensemble, widened by 1 s. The measured-T₀ N = 3 values of the LH₂
+units are still compared in Table 6. The slow gate
+(`crates/validation/tests/chilldown_baseline.rs`) checks 74.97 psia as an
+ensemble: every knee finite and above 0.5 × experiment, the median of 11
+perturbed solves below 1.6 × experiment, and the unperturbed solve inside the
+envelope. Single solves exceed 1.6 × experiment in 12 of 71 TypeScript and 9 of
+71 Rust perturbations.
+
+## 5. Known limitations
+
+- The subcooled-LN₂ chilldown rows are one draw from a spread of sd 6–19 s.
+  Differences of that size between builds, platforms or compilers carry no
+  meaning. Read them from the statistics that exclude them, or as bands.
+- The N = 30 and halved-Δt subcooled-LN₂ rows were not perturbation-studied;
+  they share the mechanism.
+- A new draw can leave a 142-draw envelope. The bands are not widened.
+- `nbs-sub74` asserts no energy after its 16-sample prefix: the reported wall
+  heat rates lag the certified energy rows by one outer iterate.
+- Rhai's `**` operator is evaluated by `std` and is not bit-reproducible
+  across platforms; `pow()` is.
+- Nitrogen PT states below the triple pressure are refused, as in CoolProp
+  `a3c74302` and 0.4.1; the PH flash solves them. CoolProp 7.2.0 solves them.
+- `openflume-heos` has no mixtures, cubic or PC-SAFT backends.
+
+## 6. Reproduce
+
+```bash
+# Tier 1: TS goldens (slow case and the LOX/RP-1 startup included)
+cargo test -p openflume-core --release --features scientific --test examples_golden -- --include-ignored
+# Tier 2: HEOS against CoolProp, all fluids; prints the cell summary
+cargo test -p openflume-heos --release --features scientific --test reference_all -- --nocapture
+# Tier 3: tabular against HEOS
+cargo test -p openflume-core --release --features scientific --test tabular_vs_heos -- --nocapture
+# Tier 4: reports, same backend and HEOS cross-check
+cargo run --release -p openflume-validation --bin openflume-report -- check
+cargo run --release -p openflume-validation --bin openflume-report -- check --backend heos --against-default
+# Finding 1: one row of the perturbation study (Rust half)
+cargo run --release -p openflume-validation --example chill_sensitivity -- --row=subLN2-P61.74 --N=3 --eps=0,1e-15,1e-13
+cargo run --release -p openflume-validation --example chill_sensitivity -- --row=subLH2-P111.72 --N=3 --T0=300 --backend=heos --eps=-1e-10
+cargo run --release -p openflume-validation --example chill_sensitivity -- --run=nbs9264-fig05 --backend=tabular --eps=0
+# Ensemble statistics over the checked-in results
+cargo test -p openflume-validation --release --features scientific --test chill_sensitivity_ensemble -- --nocapture
+```
+
+The TypeScript half of the study needs a checkout of `last-typescript` with
+the overlay applied ([TypeScript reference](../../tools/typescript-reference/README.md)):
+`chill_sensitivity.py --row subLN2-P61.74 --out <dir>` runs both halves.

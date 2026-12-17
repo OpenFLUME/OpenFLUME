@@ -1,5 +1,5 @@
-//! Statistics of the checked-in subcooled-LN₂ perturbation study (docs/dev/porting-record.md,
-//! "FINDING 1, follow-up"; raw results in
+//! Statistics of the checked-in subcooled-LN₂ perturbation study (docs/dev/verification-record.md,
+//! finding 1; raw results in
 //! `tools/typescript-reference/overlay/scripts/rust-port/chill-sensitivity-results/`).
 //!
 //! Protocol of the study: the chilldown report's configuration of a Table-6
@@ -19,7 +19,7 @@
 //!    (two one-sided t-tests, α = 0.05 each, i.e. the 90 % confidence interval
 //!    of the mean TS − Rust difference must lie inside ±Δ).  Δ = 0.8 s is the
 //!    TypeScript solver's own knee response to a 1e-15 relative perturbation
-//!    at 61.74 psia (docs/dev/porting-record.md item 1: TS alone, |ε| ≤ 1e-14 moves the knee by
+//!    at 61.74 psia (docs/dev/verification-record.md, finding 1: TS alone, |ε| ≤ 1e-14 moves the knee by
 //!    up to 0.8 s), i.e. the smallest reproducibility band documented.
 //!    Equivalence at that margin is NOT shown for any row; the test pins that
 //!    result and the margins that would be needed, which the docs quote.
@@ -158,7 +158,7 @@ fn paired_ci90(p: &[(f64, f64)]) -> Tost {
 }
 
 /// Equivalence margin [s]: the TS-alone knee response to |ε| ≤ 1e-14 at
-/// 61.74 psia (docs/dev/porting-record.md, FINDING 1 follow-up, item 1).
+/// 61.74 psia (docs/dev/verification-record.md, finding 1).
 const TOST_MARGIN_S: f64 = 0.8;
 
 /// Row, D, smallest margin at which TOST would conclude equivalence

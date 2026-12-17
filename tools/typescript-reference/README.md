@@ -1,19 +1,19 @@
 # TypeScript reference generators
 
-The Rust port was verified against the TypeScript implementation. The
-checked-in evidence — `crates/core/tests/golden/**`, `crates/validation/tests/golden/**`,
+The scripts under `overlay/` produced the checked-in reference data:
+`crates/core/tests/golden/**`, `crates/validation/tests/golden/**`,
 `crates/app/tests/golden/config_hashes.json`, `crates/heos/tests/reference/**`,
-`crates/heos/data/fluids.bin`, `examples/*.fn` — was produced by the scripts
-under `overlay/`. They only run against the TypeScript tree, which was deleted
-from `main`; the last commit that contains it is tagged **`last-typescript`**.
-They are kept unchanged as provenance (the `producedBy` fields of the goldens
-and the comments in the Rust tests name them by their paths *inside the
-overlaid TypeScript checkout*, e.g. `scripts/rust-port/dump-goldens.ts`).
+`crates/heos/data/fluids.bin` and `examples/*.fn`. They run only against the
+0.4.1 TypeScript tree, whose last commit is tagged `last-typescript`, and are
+kept unchanged as provenance. The `producedBy` fields of the goldens and the
+comments in the Rust tests name them by their paths inside the overlaid
+checkout, for example `scripts/rust-port/dump-goldens.ts`.
+`docs/dev/verification-record.md` describes what each data set verifies.
 
 `overlay/` mirrors the repository layout: every file sits at the path where it
-originally ran (`overlay/scripts/rust-port/*`, `overlay/crates/core/tests/golden/gen_*.ts`,
-…), so their relative imports of `src/…`, `node_modules/…` and their output
-paths still resolve.
+runs (`overlay/scripts/rust-port/*`, `overlay/crates/core/tests/golden/gen_*.ts`,
+…), so its relative imports of `src/…` and `node_modules/…` and its output
+paths resolve.
 
 ## Running one
 
@@ -26,9 +26,7 @@ mkdir -p crates/heos/tests/reference crates/heos/tests/reference_native examples
 npx tsx scripts/rust-port/dump-goldens.ts                   # etc., see below
 ```
 
-Copy the generated files back into the Rust repository and review the diff;
-regenerate goldens only for a deliberate change of the reference, and say why
-in the commit message (AGENTS.md).
+Copy the generated files back into the repository and review the diff.
 
 | script (in the overlaid checkout) | produces |
 | --------------------------------- | -------- |
@@ -40,11 +38,11 @@ in the commit message (AGENTS.md).
 | `scripts/rust-port/heos-reference.mjs`, `heos-critical-edge.mjs` | `crates/heos/tests/reference/*.json.gz` (coolprop-wasm 7.2.1dev) |
 | `scripts/rust-port/heos-pack-fluids.mjs` | `crates/heos/data/fluids.bin` (needs the CoolProp checkout named in its header) |
 | `scripts/rust-port/heos-native-spot.{sh,cpp}` | native CoolProp spot values for fluids the wasm build cannot flash (needs a CoolProp checkout) |
-| `scripts/rust-port/gen-fluid-catalogue.ts` | the fluid catalogue cross-checked by `crates/heos/tests/api.rs` (`typescript_fluid_catalogue.ts.txt` is the original `src/core/fluids/generated/fluidCatalogue.ts`) |
+| `scripts/rust-port/gen-fluid-catalogue.ts` | the fluid catalog cross-checked by `crates/heos/tests/api.rs` (`typescript_fluid_catalogue.ts.txt` is the original `src/core/fluids/generated/fluidCatalogue.ts`) |
 | `scripts/rust-port/extract-report-templates.mjs` | `crates/validation/src/reports/templates/**` from the TypeScript report generators |
 | `scripts/rust-port/cea_tables_from_ts.py` | one-off bridge that emitted `cea_tables.rs` from the TS tables through `tools/build-cea-tables.py`'s emitter |
 | `scripts/rust-port/bench-real-fluid-state-ph.ts`, `diff-report.sh`, `svg-diff.mjs` | throughput comparison with `cargo run --release -p openflume-core --example bench_real_fluid`; report and SVG diffing |
+| `scripts/rust-port/chill-sensitivity.ts`, `chill_sensitivity.py`, `chill-closure-probe.ts`, `chill-instrumentation.patch` | the TypeScript half of the chilldown perturbation study; results in `chill-sensitivity-results/` |
 
 The TypeScript report generators (`scripts/*-report.ts`), the Playwright
-end-to-end suite and the rest of the old tree are not copied here; they are in
-the tag.
+end-to-end suite and the rest of the tree are in the tag.

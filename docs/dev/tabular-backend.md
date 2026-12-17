@@ -1,13 +1,12 @@
 # Tabular real-fluid backend (`openflume_heos::tabular`)
 
-Status: the default real-fluid backend since 0.5.0 (project owner's
-decision), wired into core as `PropertyBackend::Tabular` /
-`TabularRealFluid` through the `EosState` / `EosSource` traits (below, and
-`docs/dev/fluid-model-api.md`).  HEOS stays available and unchanged
-(`params.backend = "heos"`).  Verification chain: the TypeScript goldens
-check Rust HEOS (pinned to `"heos"` in every TypeScript-parity suite), and
-`crates/core/tests/tabular_vs_heos.rs` checks the tabular backend against
-HEOS on every shipped example and golden builder that uses a real fluid.
+The default real-fluid backend. Core reaches it as
+`PropertyBackend::Tabular` / `TabularRealFluid` through the `EosState` /
+`EosSource` traits (below, and [fluid-model-api.md](fluid-model-api.md)).
+`params.backend = "heos"` selects HEOS. The goldens check HEOS against the
+0.4.1 results, and `crates/core/tests/tabular_vs_heos.rs` checks the tabular
+backend against HEOS on every shipped example and golden builder that uses a
+real fluid ([verification record](verification-record.md)).
 
 ## Why
 
@@ -61,8 +60,8 @@ tiles built / total, bytes, cell-check rejections), `reset_counters()`,
 
 | strip | range | regions (in h) |
 |---|---|---|
-| sub-triple | `p_t·10⁻³ … 0.9999·p_t` | vapour: `T_lower,gas` … `T_max` |
-| saturation | `p_t … p_s = 0.95·p_sat,max` | liquid: `T_lower(p)` … bubble line; vapour: dew line … `T_max` |
+| sub-triple | `p_t·10⁻³ … 0.9999·p_t` | vapor: `T_lower,gas` … `T_max` |
+| saturation | `p_t … p_s = 0.95·p_sat,max` | liquid: `T_lower(p)` … bubble line; vapor: dew line … `T_max` |
 | near-critical | `p_s … p_c2 = 1.05·p_c` | low: `T_lower(p)` … `h_bl`; **band (HEOS)**; high: `h_bh` … `T_max` |
 | refined | `p_c2 … p_c3 = 6·p_c` | low, band tabulated on a fine grid (`Δln p = 0.008`, 256 nodes), high |
 | supercritical | `p_c3 … p_max`, pieces ≤ 10× in p | dense fluid: `T_lower(p)` … `3·T_lower(p)`; gas: … `T_max` |
@@ -91,7 +90,7 @@ heat at `p_s` on each side.
 - Per node and property `F = ln f` for f ∈ {T, ρ, cp, μ, k}: `F`, `F_x`,
   `F_η` from HEOS's analytic `first_partial_deriv` (transport: central
   differences in (T, ρ) chained with analytic ∂T, ∂ρ), `F_xη` from
-  second-order differences of neighbours' first partials (one-node halo).
+  second-order differences of neighbors' first partials (one-node halo).
   Bicubic Hermite, C1.
 - Derivatives returned are the exact derivatives of the interpolant through
   the coordinate map (including the bound curves' slopes): verified against
@@ -125,9 +124,9 @@ isobar through the table) are served from the same tables.
   triple point, and the table must not answer where HEOS raises);
   `(0.9999·p_t, p_t)` and 2e-9-wide gaps at melting-line breaks.
 - `InvalidCell`: a node HEOS could not compute (e.g. the degenerate liquid
-  column at the triple point), or a cell rejected by the **cell-centre
+  column at the triple point), or a cell rejected by the **cell-center
   check**: when a tile is built each cell's interpolant is compared with a
-  HEOS flash at its centre; T, ρ, cp deviating by more than 5e-7 reject the
+  HEOS flash at its center; T, ρ, cp deviating by more than 5e-7 reject the
   cell, μ / k by more than 1e-6 drop them from the cell (evaluated directly
   instead).  This catches model discontinuities and cusps the data cannot
   represent (HEOS's helium viscosity switches formula at 100 K; the
@@ -154,10 +153,9 @@ thread (tested).  Transcendentals go through `openflume_heos::math`
 (bit-identical across platforms).  `TabularFluid: Send + Sync`; `TabularState` is per
 thread, like `HeosState`.
 
-## Measurements (native, Apple M-series, release)
+## Measurements (Apple M-series, native release build, commit 5fe8cfa)
 
-Accuracy, `tests/tabular_accuracy.rs` (`--features scientific`, on the
-deterministic-math HEOS of `rust-port` 5fe8cfa), relative errors vs HEOS on ~1400 stratified single-phase states per fluid (plus
+Accuracy, `tests/tabular_accuracy.rs` (`--features scientific`), relative errors vs HEOS on ~1400 stratified single-phase states per fluid (plus
 near-dome, band-edge, PQ/QT, PT/PU samples).  sat/2ph: saturation T, p, ρ,
 h, s and in-dome T, q, v/(v_v − v_l).  d/self: partials vs central
 differences of the interpolant; d/HEOS: partials vs HEOS partials (both in
@@ -206,7 +204,7 @@ per state: HmassP update + T, ρ, cp, u, μ, k + six (p, h) partials):
 Fallbacks in the bench: 0–0.9 % of calls (InvalidCell; Air: PhaseBoundary).
 
 A tile (≈ 46 kB) costs 5–25 ms to build (≈ 360 node flashes with
-derivatives and transport differences, plus 256 cell-centre checks).  A
+derivatives and transport differences, plus 256 cell-center checks).  A
 solve touches the tiles around its operating states only — typically tens,
 i.e. 0.1–1 s and 1–3 MB per fluid natively.  wasm32 estimate: memory
 identical (f64 data), build time ~1.5–2.5× native (scalar float code in a
@@ -219,7 +217,7 @@ complete table set (never needed in normal use).
   singularities.  Conductivity: HEOS's k has cusps and singular lines the
   C1 interpolant cannot follow — Olchowy–Sengers enhancement switch-off,
   Ammonia's hardcoded critical term singular on the whole isotherm T =
-  405.4 K (|T − Tc|^−ν at any pressure).  The cell-centre check removes most
+  405.4 K (|T − Tc|^−ν at any pressure).  The cell-center check removes most
   affected cells; residual k errors up to ~4e-4 were seen on dedicated
   sweeps in cells where the cusp lies near an edge (≤ 0.1 % of states,
   asserted).
@@ -244,25 +242,25 @@ complete table set (never needed in normal use).
 
 Every shipped example and golden builder that uses a real fluid is solved on
 both backends and compared field by field; per-case bounds and their basis are
-in that file.  Summary of the integration measurements (0.5.0):
+in that file.  Summary:
 
 - 13 of 18 cases agree to ≤ 1.4e-6 relative on every field, with identical
   iteration counts (one case −2 Newton iterations of 924).
 - `lh2-tank-no-vent-fill`: 7.7e-5 in ParaHydrogen's liquid k near 23.47 K,
   2.52 bar, a conductivity cusp HEOS and CoolProp 7.2.0 share (critical
-  enhancement switching off) that lies near a cell edge, so the cell-centre
+  enhancement switching off) that lies near a cell edge, so the cell-center
   check keeps the cell.  States agree to 1e-10.
 - `nitrous-oxide-cavitating-venturi`: 2e-5 in a quality of 8.8e-5 (2e-9
   absolute; enthalpies agree to 7e-9).
 - The three subcooled-LN2 chilldown builders bifurcate at a dome-edge step
-  (the non-smooth fixed point of docs/solver-convergence.md §2, the same
-  mechanism that separates TypeScript and HEOS in one of them); before it
+  (the non-smooth fixed point of docs/solver-convergence.md §2, the
+  mechanism of finding 1 in the verification record); before it
   they agree to ≤ 8.2e-7.  Newton totals +2.6 %, +6.5 %, +11.5 %.
 - Fallbacks: ≤ 0.4 % of backend updates per case.
 
-Finding: the vapour cells of the first column of the saturation strip
-(p_t ≤ p ≲ 1.04 p_t; Nitrogen: 12519.8–13000 Pa, every vapour enthalpy) fail
-the cell-centre check, so HEOS answers all of them (`InvalidCell`).  Values
+Finding: the vapor cells of the first column of the saturation strip
+(p_t ≤ p ≲ 1.04 p_t; Nitrogen: 12519.8–13000 Pa, every vapor enthalpy) fail
+the cell-center check, so HEOS answers all of them (`InvalidCell`).  Values
 are correct (HEOS's), only slower; the likely cause is the one-sided
 cross-partial at the strip's lower edge (no saturation curve below p_t for
 the halo).  The subcooled-LN2 builders vent to exactly that pressure.
@@ -273,30 +271,28 @@ the halo).  The subcooled-LN2 builders vent to exactly that pressure.
   p_c < p < p_sat,max (e.g. p = 3.7878 MPa, h = 86.8 kJ/kg) fails with
   "unable to solve 1phase PY flash … p is not a valid number" and leaves the
   imposed phase set; every later PT update on that state fails.  `TabularState`
-  uses a fresh `HeosState` per fallback.  **Handled in core (0.5.0):** the
+  uses a fresh `HeosState` per fallback.  **Handled in core:** the
   `EosState` impls replace the state after any failed `update`, so a pooled
-  state never carries a failure into a later call (reproduced through
-  `RealFluid` before the fix: `state_ph` at that point, then `state_pt` at
-  1 bar / 300 K failed; test `failed_update_does_not_poison_pooled_state`).
-  The TypeScript goldens are bit-identical with the change.
+  state never carries a failure into a later call (test
+  `failed_update_does_not_poison_pooled_state`: `state_ph` at that point,
+  then `state_pt` at 1 bar / 300 K).
 - HEOS's PT flash refuses every input below the triple pressure for fluids
   whose melting line starts there (Nitrogen: "unable to calculate melting
   line T(p) … bounds are 12523, …"), although its HmassP flash solves the
   same states.  **Checked, kept:** this is CoolProp `a3c74302`, the revision
-  ported and the one coolprop-wasm (the TypeScript goldens) ran: it added
+  `openflume-heos` follows and the one 0.4.1's coolprop-wasm ran: it added
   melting-line checks to `p_phase_determination` (superancillary liquid and
   supercritical-pressure branches) and to `T_phase_determination`, and the
   melting curve throws below its p_min.  The CoolProp 7.2.0 release wheel,
   which predates those checks, solves the same states (Nitrogen 10 kPa,
-  300 K: ρ = 0.11231 kg/m³, h = 311395.2 J/kg).  The port keeps a3c74302's
-  behaviour (TypeScript parity); the tables do not answer PT there either
+  300 K: ρ = 0.11231 kg/m³, h = 311395.2 J/kg).  `openflume-heos` keeps
+  a3c74302's behavior, as 0.4.1 did; the tables do not answer PT there either
   (`OutOfRange`, so HEOS raises) and serve those states through (P, h).
 - HEOS returns k = NaN (no error) for Helium in part of the dense gas
   (e.g. 344 kPa, 5.78 K).  **Checked:** CoolProp 7.2.0 does the same
   (`AbstractState("HEOS","Helium")`, PT at that state: `conductivity()` =
-  nan; `PropsSI("L", …)` fails "ungracefully"), so it is the model, not the
-  port.  **Handled in core:** the `EosState` impls turn a non-finite
+  nan; `PropsSI("L", …)` fails "ungracefully"), so it is the model.
+  **Handled in core:** the `EosState` impls turn a non-finite
   viscosity or conductivity into `HeosError::OutOfRange`; every adapter site
   then reports "no value" (`None` / 0 / `Err`), and no NaN leaves the fluid
-  model (before, `fresh_state_ph` returned `k = Some(NaN)`; test
-  `helium_nan_conductivity_is_a_typed_failure_not_a_value`).
+  model (test `helium_nan_conductivity_is_a_typed_failure_not_a_value`).

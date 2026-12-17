@@ -36,7 +36,7 @@ rhai = { version = "1.27", features = ["sync"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 # Exact pin: the deterministic math of openflume_heos::math. A new release may
 # change an algorithm, and with it the last bit of every result (see
-# crates/heos/src/math.rs and docs/dev/porting-record.md before bumping).
+# crates/heos/src/math/mod.rs and docs/dev/verification-record.md before bumping).
 libm = "=0.2.16"
 
 # Shared by several crates

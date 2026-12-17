@@ -171,7 +171,7 @@ fn water_loop() -> SteadyResult {
 /// the per-outer Δh < 10⁴·fluid_tol) this loop certified at outer 13 with
 /// 43.8 W unaccounted for at the pump suction — closure 2.2e-3 of the 20 kW
 /// throughput, 0.9 % of the 5 kW duty, loop temperatures 0.12 K low against
-/// the fully settled state (measured, docs/dev/porting-record.md).  Gated, it
+/// the fully settled state (measured, docs/dev/verification-record.md).  Gated, it
 /// iterates on to outer 33 and closes to 8.8e-5 (1.76 W).
 #[test]
 fn closed_real_fluid_loop_converges_to_the_closure_bound() {
