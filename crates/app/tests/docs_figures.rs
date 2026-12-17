@@ -3,7 +3,7 @@
 //! (from the repository root; the test runs in `crates/app`, so give an absolute path)
 //! (a no-op without the variable, so CI never needs a GPU adapter).  Each
 //! figure is the whole window at 1400 × 920 points, rendered at 2× (2800 × 1840
-//! pixels), as the manual's figures have always been.
+//! pixels).
 mod common;
 
 use common::*;
@@ -74,13 +74,13 @@ fn retake_user_manual_figures() {
     h.state_mut().store.set_active_tab(AppTab::Results);
     shot(&mut h, &dir, "tank-blowdown-scrubber");
 
-    // Figure 6-1: a conjugate model coloured by temperature.
+    // Figure 6-1: a conjugate model colored by temperature.
     let mut h = harness("spacecraft-radiator-panel-ammonia-loop-heat-pipe");
     run(&mut h);
     h.state_mut().store.choose_color_by(Some(
         openflume_app::state::channels::ChannelField::Temperature,
     ));
-    shot(&mut h, &dir, "regen-cooling-canvas");
+    shot(&mut h, &dir, "radiator-panel-temperature");
 
     // The Setup tab (Solver) and the Model Text view of the same model.
     h.state_mut().store.set_active_tab(AppTab::Config);
