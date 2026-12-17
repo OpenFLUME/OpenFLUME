@@ -1,6 +1,6 @@
-//! Port of `src/ui/tests/sanity-examples.test.ts`: six closed-form sanity
-//! networks (`examples/` builders `sanity-*`), each solved and compared with a
-//! hand calculation.  Tolerances are the TypeScript ones.
+//! Six closed-form sanity networks (`examples/` builders `sanity-*`), each
+//! solved and compared with a hand calculation.  Tolerances are the TypeScript
+//! ones.
 
 use openflume_core::math::DetMath;
 

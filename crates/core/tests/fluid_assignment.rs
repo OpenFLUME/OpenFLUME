@@ -1,12 +1,10 @@
 //! `fluid_assignment` — which fluid serves node/branch X.
 //!
-//! Ports the standalone-factory cases of `coreCleanup.test.ts` ("standalone
-//! factory rejects unknown ids too") and `multiFluid.test.ts` ("standalone
-//! factory without maps is identity-backed"); the cases that go through the
-//! solver context (`ctx.fluidAssignment…`, `buildSolverContext`) are in the
-//! solver tests. The spec helpers (`resolve_fluid_spec`, …)
-//! have no dedicated TypeScript test (they are exercised by the validators);
-//! they are pinned here directly.
+//! The standalone factory rejects unknown ids and, without maps, is
+//! identity-backed; the cases that go through the solver context
+//! (`ctx.fluidAssignment…`, `buildSolverContext`) are in the solver tests. The
+//! spec helpers (`resolve_fluid_spec`, …) have no dedicated TypeScript test
+//! (they are exercised by the validators); they are pinned here directly.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::fluid_assignment::{

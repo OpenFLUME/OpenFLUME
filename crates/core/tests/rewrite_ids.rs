@@ -1,8 +1,7 @@
-//! Port of src/core/__tests__/rewriteIds.test.ts — entity-id rewriting inside
-//! user formula expressions: exact-span in-place replacement,
-//! formatting/quote-style preservation, register exclusion, escaping,
-//! malformed-input tolerance, and segmentation round-trip invariants after
-//! rewriting.
+//! Entity-id rewriting inside user formula expressions: exact-span in-place
+//! replacement, formatting/quote-style preservation, register exclusion,
+//! escaping, malformed-input tolerance, and segmentation round-trip invariants
+//! after rewriting.
 
 use openflume_core::usercode::formula_tokens::{
     FormulaAccessor, FormulaChip, FormulaSegment, segment_formula, source_from_segments,

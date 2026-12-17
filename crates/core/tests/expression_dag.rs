@@ -1,5 +1,3 @@
-//! Port of src/core/__tests__/expressionDag.test.ts.
-//!
 //! Shared-subexpression (hash-consed DAG) evaluation behind
 //! `compile_expression` (usercode/expression.rs).
 //!

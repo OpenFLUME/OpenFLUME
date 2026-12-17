@@ -1,5 +1,5 @@
-//! Port of `src/ui/tests/lh2StorageTank.test.ts`: SINDA/FLUINT Sample Problem F,
-//! the no-vent fill of an LH2 storage tank (`examples/lh2-tank-no-vent-fill.fn`).
+//! SINDA/FLUINT Sample Problem F, the no-vent fill of an LH2 storage tank
+//! (`examples/lh2-tank-no-vent-fill.fn`).
 //!
 //! The example emulates FLUINT's twinned tanks and moveable ties with
 //! registers, logic rules and register controllers.  These tests pin the

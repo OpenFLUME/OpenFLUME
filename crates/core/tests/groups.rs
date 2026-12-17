@@ -1,7 +1,7 @@
-//! Port of `src/ui/tests/groups.test.ts`: subnetwork groups — schema validation,
-//! solver equivalence (a grouping is presentation only and must not change a
-//! single bit of the solution), and persistence (the TS test round-tripped JSON;
-//! here the JSON form and the `.fn` text form).  `toBeCloseTo(x, 12)` is
+//! Subnetwork groups — schema validation, solver equivalence (a grouping is
+//! presentation only and must not change a single bit of the solution), and
+//! persistence (the JSON form and the `.fn` text form).  `toBeCloseTo(x, 12)`
+//! is
 //! |Δ| < 5e-13.
 
 mod support;

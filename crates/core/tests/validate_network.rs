@@ -1,9 +1,6 @@
-//! The `validate_network` blocks embedded in solver-level TypeScript test
-//! files: `solver.test.ts` ("validateNetwork"), `transient.test.ts`
-//! ("Validation tests"), `realFluid.test.ts` ("RealFluid validation"),
-//! `twoPhaseFlow.test.ts` ("Validation: quality init") and
-//! `closureFluidState.test.ts` ("settings validation").  The solve blocks of
-//! those files port with the solver / transient crates.
+//! `validate_network` for the steady, transient, real-fluid, two-phase
+//! quality-init and closure-fluid-state settings.  The solves are in the solver
+//! and transient suites.
 //!
 //! Rows that the TypeScript tests feed with a value outside the declared
 //! types (`closureFluidState: "explicit"`, `maxOuterIterations: -3 / 2.5 /

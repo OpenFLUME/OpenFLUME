@@ -1,4 +1,4 @@
-//! Port of src/core/__tests__/formulaTokens.test.ts.
+//! Formula tokenization.
 //!
 //! Spans are byte offsets here (UTF-16 offsets in the TS); every source in the
 //! suite is ASCII except labels, so the expected offsets are unchanged.

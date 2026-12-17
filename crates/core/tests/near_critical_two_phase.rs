@@ -1,11 +1,11 @@
-//! Port of `nearCriticalTwoPhase.test.ts`: near-critical two-phase regime.
-//! As P → Pc⁻ the saturation dome degenerates (h_g − h_f → 0) and the HEM
-//! mixture quality/derivative divisions would diverge without the `dhfg` clamp
-//! in `RealFluid` (`two_phase_derivs` / `state_ph`'s dome branch).  These tests
-//! drive `state_ph` and `derivatives_ph` at mid-dome enthalpies for pressures
-//! approaching Pc from below and assert every published number stays finite —
-//! huge derivative magnitudes are acceptable (the Newton globalization handles
-//! them), NaN/∞ in the Jacobian is not.
+//! Near-critical two-phase regime. As P → Pc⁻ the saturation dome degenerates
+//! (h_g − h_f → 0) and the HEM mixture quality/derivative divisions would
+//! diverge without the `dhfg` clamp in `RealFluid` (`two_phase_derivs` /
+//! `state_ph`'s dome branch).  These tests drive `state_ph` and
+//! `derivatives_ph` at mid-dome enthalpies for pressures approaching Pc from
+//! below and assert every published number stays finite — huge derivative
+//! magnitudes are acceptable (the Newton globalization handles them), NaN/∞ in
+//! the Jacobian is not.
 
 use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 

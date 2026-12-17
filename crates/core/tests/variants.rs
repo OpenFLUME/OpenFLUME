@@ -1,5 +1,4 @@
-//! Port of `src/core/__tests__/variants.test.ts` — apply/diff over sparse
-//! variant patches.
+//! Apply/diff over sparse variant patches.
 //!
 //! The contract worth defending is the round trip: whatever the editor
 //! produces while a variant is active must survive being recorded as a patch

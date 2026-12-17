@@ -1,4 +1,4 @@
-//! TT-WF closure tests (port of `src/core/__tests__/ttWf.test.ts`).
+//! TT-WF closure tests.
 //!
 //! Fixture: LH2, 2 bar — identical construction to `tests/dar_hartwig.rs`.
 //! The para-hydrogen properties come from `golden/lh2_properties.json`

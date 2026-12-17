@@ -1,4 +1,4 @@
-//! Port of `src/core/__tests__/chilldownLocalTsat.test.ts` (scientific tier).
+//! Chilldown with the local saturation temperature (scientific tier).
 //!
 //! Two-phase chilldown — wall-vs-LOCAL-Tsat regression guard.
 //!

@@ -1,6 +1,5 @@
-//! Port of src/core/__tests__/outerCycle.test.ts — exact limit-cycle
-//! short-circuit of the transient outer loop (solver/outer_cycle.rs, wired in
-//! solver/step/limit_cycle.rs).
+//! Exact limit-cycle short-circuit of the transient outer loop
+//! (solver/outer_cycle.rs, wired in solver/step/limit_cycle.rs).
 //!
 //! The snapshot/detector unit case and the end-to-end periodic-orbit case
 //! (transient solver, real fluid, perf counters) both run.

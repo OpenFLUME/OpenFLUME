@@ -1,6 +1,5 @@
-//! Port of `src/ui/tests/cavitatingVenturi.test.ts`: the N₂O cavitating-venturi
-//! examples — the emergent six-contraction/diffuser network
-//! (`nitrous-oxide-cavitating-venturi`, dome-seeded throat) and the
+//! The N₂O cavitating-venturi examples — the emergent six-contraction/diffuser
+//! network (`nitrous-oxide-cavitating-venturi`, dome-seeded throat) and the
 //! choked-flow-closure steady model (`nitrous-oxide-cavitating-venturi-steady`).
 //! The component-level suite of the same TS name is `cavitating_venturi.rs`.
 //!

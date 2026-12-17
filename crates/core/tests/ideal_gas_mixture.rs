@@ -1,4 +1,4 @@
-//! Port of `idealGasMixture.test.ts`.
+//! Ideal-gas mixtures.
 
 use indexmap::IndexMap;
 use openflume_core::fluids::{IdealGasMixture, MassFractions, MixtureFluidModel};

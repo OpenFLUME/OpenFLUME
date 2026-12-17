@@ -1,9 +1,8 @@
 //! Solid-property layer tests: NIST OFHC-copper preset validation, catalogue
 //! presets, table mechanics, spec validation.
 //!
-//! Port of `src/core/__tests__/solidProperties.test.ts`, plus a replay of the
-//! TypeScript registry tables / expression samples / validation messages
-//! (`golden/gen_solid_property_cases.ts`).
+//! Includes a replay of the TypeScript registry tables / expression samples /
+//! validation messages.
 //!
 //! Provenance (full text in `solid_properties`): NIST Cryogenic Material
 //! Properties Database, OFHC Copper (UNS C10100/C10200), rev. 02/03/2010 —

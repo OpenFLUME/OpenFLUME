@@ -1,7 +1,4 @@
-//! Port of `declarativeComponents.test.ts` (component-level parts) and the
-//! factory-level cases of `usercodeIntegration.test.ts`
-//! ("buildSolverContext declarative components"), user components rewritten
-//! for Rhai.
+//! Declarative (Rhai) user components: component-level and factory-level cases.
 
 use openflume_core::math::DetMath;
 use std::sync::Arc;
@@ -473,13 +470,12 @@ mod factory {
         );
     }
 
-    // The TS case "throws on an unknown component type" is unrepresentable:
-    // the typed schema rejects `type: "banana"` at decode time
-    // (`config::decode_network_config`, covered by tests/config.rs).
+    // An unknown component type is unrepresentable: the typed schema rejects
+    // `type: "banana"` at decode time (`config::decode_network_config`, covered
+    // by tests/config.rs).
 }
 
-/// Network-level cases of `usercodeIntegration.test.ts`
-/// (`buildSolverContext declarative components`).
+/// Network-level cases: declarative components in the solver context.
 mod solver_integration {
     use openflume_core::config::decode_network_config;
     use openflume_core::schema::NetworkConfig;
@@ -599,9 +595,8 @@ mod solver_integration {
     }
 }
 
-/// `logic runtime — steady / transient lifecycle` blocks of
-/// `usercodeIntegration.test.ts`: the registers + LogicRule lifecycle runtime
-/// driven through `solve_steady` / `solve_transient`.
+/// The registers + LogicRule lifecycle runtime driven through `solve_steady` /
+/// `solve_transient`.
 mod logic_runtime_lifecycle {
     use openflume_core::config::decode_network_config;
     use openflume_core::schema::NetworkConfig;
@@ -766,7 +761,7 @@ mod logic_runtime_lifecycle {
         assert_eq!(res.branches["r1"].mdot.len(), res.times.len());
     }
 
-    /// Tight-tolerance blowdown (mirrors `adaptive.test.ts`) — forces rejections.
+    /// Tight-tolerance blowdown (as in `adaptive.rs`) — forces rejections.
     fn blowdown(extra: Value) -> NetworkConfig {
         let mut v = json!({
             "meta": { "name": "blowdown-logic", "version": 2 },
@@ -839,9 +834,7 @@ mod logic_runtime_lifecycle {
     }
 }
 
-/// `validation of declarative/user components` block of
-/// `declarativeComponents.test.ts` plus `logic validation additions` of
-/// `usercodeIntegration.test.ts`.
+/// Validation of declarative/user components and of user logic.
 ///
 /// Type-level rejections of the TypeScript cases (`on: "bogus"`, a controller
 /// `type: ""`, `stop: 1`, `reason: 2`, an unknown component library `format`)

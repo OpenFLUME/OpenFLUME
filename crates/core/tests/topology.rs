@@ -1,5 +1,4 @@
-//! Port of src/core/__tests__/topology.test.ts — core topology endpoint
-//! rules.
+//! Core topology endpoint rules.
 //!
 //! The "topology consistency with validateNetwork" block compares these rules
 //! with the structural errors of network validation.

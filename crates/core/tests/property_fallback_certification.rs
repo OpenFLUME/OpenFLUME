@@ -1,5 +1,3 @@
-//! Port of `propertyFallbackCertification.test.ts`.
-//!
 //! `safe_state_ph`'s final fallback tier returns a physically wrong but finite
 //! state so an EOS failure does not kill the solve (`diagnostics`
 //! `last_resort`).  A step that consumed such a value anywhere — residual,

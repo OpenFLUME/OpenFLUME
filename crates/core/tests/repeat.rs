@@ -10,17 +10,15 @@
 //!   back to instance 1. Canvas x/y, physical `position.*` and fields already
 //!   holding `{ expr }` are skipped.
 //!
-//! Port of the core-logic parts of `src/ui/tests/repeat.test.ts`. The headline
-//! test rebuilds the shipped 20-segment cryogenic-line example
+//! The headline test rebuilds the shipped 20-segment cryogenic-line example
 //! (`examples/cryogenic-line-cooldown.fn`) from a ONE-segment template and
 //! compares structure + RESOLVED physics against it. Conductor labels match
-//! exactly (`instance_label` remaps the member ids inside them); only
-//! physical position.x — i·segLen shipped vs x+(i−1)·offset here — is compared
-//! to summation-order precision rather than exactly.
+//! exactly (`instance_label` remaps the member ids inside them); only physical
+//! position.x — i·segLen shipped vs x+(i−1)·offset here — is compared to
+//! summation-order precision rather than exactly.
 //!
-//! Not ported here (app port): nothing in that file is UI-only — it imports
-//! only core functions — but the TypeScript non-integer / NaN `count` cases
-//! are unrepresentable with a signed-integer `count`.
+//! Non-integer / NaN `count` cases are unrepresentable with a signed-integer
+//! `count`.
 //!
 //! `validate_network` assertions run against the full validator.
 
@@ -136,7 +134,7 @@ fn members(nodes: &[&str], solids: &[&str]) -> RepeatMembers {
     }
 }
 
-/// Options in the style of the TS tests (explicit link/offset/crossing).
+/// Options with explicit link/offset/crossing.
 fn opts(
     nodes: &[&str],
     solids: &[&str],

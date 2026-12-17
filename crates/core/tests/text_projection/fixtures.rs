@@ -1,11 +1,10 @@
 //! Representative network-config fixtures for the text-projection tests.
 //!
-//! Generated mechanically from `src/substrate/__tests__/fixtures.ts` (the
-//! TypeScript fixtures serialised as JSON).  They mirror a small
-//! representative subset of the examples library — a simple junction, a
-//! conjugate-thermal network (solids + conductors), a component-library
-//! example with multiline user code, and a pump/valve/elevation network.
-//! All fixtures are canonical v2 configs.
+//! Generated mechanically from the TypeScript reference fixtures (serialized as
+//! JSON).  They mirror a small representative subset of the examples library —
+//! a simple junction, a conjugate-thermal network (solids + conductors), a
+//! component-library example with multiline user code, and a
+//! pump/valve/elevation network. All fixtures are canonical v2 configs.
 
 use openflume_core::config::decode_network_config_str;
 use openflume_core::schema::NetworkConfig;

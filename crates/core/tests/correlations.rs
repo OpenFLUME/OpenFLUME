@@ -1,4 +1,4 @@
-//! Port of `src/core/__tests__/correlations.test.ts` (scientific tier).
+//! Convection correlations (scientific tier).
 //!
 //! Convection correlations against real-fluid properties: the thermal
 //! conductivity spot checks, the Dittus–Boelter and Miropolskii hand

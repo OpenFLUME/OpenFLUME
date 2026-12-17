@@ -1,8 +1,6 @@
-//! Loaders for the model files the TypeScript UI suites imported from
-//! `src/ui/examples.ts`: the shipped examples (`examples/<slug>.fn`) and the
-//! test-only builder option sets (`tests/golden/builders/<id>.fn`).  Configs are
-//! also exposed as JSON so a port can read fields the way the TS tests did
-//! (`config.nodes.find(...)`).
+//! Loaders for the model files: the shipped examples (`examples/<slug>.fn`) and
+//! the test-only builder option sets (`tests/golden/builders/<id>.fn`). Configs
+//! are also exposed as JSON so a test can read fields by path.
 
 use std::fs;
 

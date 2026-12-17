@@ -1,5 +1,4 @@
-//! Port of `src/core/__tests__/validateReactions.test.ts`: `validate_network`
-//! on reacting configs.
+//! `validate_network` on reacting configs.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::validate::validate_network;

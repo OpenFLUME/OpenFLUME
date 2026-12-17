@@ -1,5 +1,4 @@
-//! Port of `src/ui/tests/integration.test.ts`: solver + shipped examples, as
-//! the UI results panel consumes them.
+//! Solver + shipped examples, as the UI results panel consumes them.
 
 mod support;
 

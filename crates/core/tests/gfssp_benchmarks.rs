@@ -1,5 +1,5 @@
-//! Port of `src/ui/tests/gfssp-benchmarks.test.ts`: GFSSP-grounded conjugate
-//! thermal-fluid benchmarks, transient end-state validation.
+//! GFSSP-grounded conjugate thermal-fluid benchmarks, transient end-state
+//! validation.
 //!
 //! Sources: A — NASA/TM-2013-217492 §6.13 (Example 11) + Majumdar TFAWS-2004;
 //! B — JANNAF-2024 Majumdar & LeClair conjugate HX; C — GFSSP v5 manual

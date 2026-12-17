@@ -1,5 +1,3 @@
-//! Port of `src/core/__tests__/chemistrySubStepFailure.test.ts`.
-//!
 //! The reaction sub-step is operator-split AFTER the transport Newton and
 //! mutates node species and temperature. If its stiff integration fails, the
 //! node is left at the transport solution, which is not a solution of the

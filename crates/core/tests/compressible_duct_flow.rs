@@ -1,10 +1,9 @@
-//! Port of `compressibleDuctFlow.test.ts`: compressible duct-flow validation —
-//! recreation of the NASA TFAWS-2007 GFSSP verification paper (Bandyopadhyay &
-//! Majumdar, "Modeling of Compressible Flow with Friction and Heat Transfer
-//! using GFSSP", NTRS 20070036728): Fanno, Rayleigh, combined friction + heat,
-//! and converging–diverging nozzle flow with and without heat, against RK4
-//! integrals of the generalized 1-D compressible-flow ODE (paper eqs. 3–6,
-//! Shapiro influence coefficients):
+//! Compressible duct-flow validation — recreation of the NASA TFAWS-2007 GFSSP
+//! verification paper (Bandyopadhyay & Majumdar, "Modeling of Compressible Flow
+//! with Friction and Heat Transfer using GFSSP", NTRS 20070036728): Fanno,
+//! Rayleigh, combined friction + heat, and converging–diverging nozzle flow
+//! with and without heat, against RK4 integrals of the generalized 1-D
+//! compressible-flow ODE (paper eqs. 3–6, Shapiro influence coefficients):
 //!
 //!   dM/dx = M(1 + (γ−1)/2·M²)/(1−M²) ·
 //!           [ (γM²/2)(f/D) + (1+γM²)/(2T₀)·dT₀/dx − (1/A)·dA/dx ]

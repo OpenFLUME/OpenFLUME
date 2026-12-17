@@ -6,8 +6,8 @@
 //! deliberately no second algorithm — these tests pin the wrapper's structural
 //! contract and its error surface.
 //!
-//! Port of `src/core/__tests__/splitPipe.test.ts`. The physics-equivalence
-//! (headline) cases run `solve_steady` before and after the split.
+//! The physics-equivalence (headline) cases run `solve_steady` before and after
+//! the split.
 //!
 //! Headline physics (for the pending cases): a single pipe between two
 //! pressure boundaries is solved, split into 10 segments, and solved again.

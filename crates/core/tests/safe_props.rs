@@ -1,10 +1,9 @@
 //! `solver::safe_props` — the real-fluid failure-recovery cascade
 //! (`safeStatePH`, `safeInternalEnergyPH`, `clampToValidPHFor`).
 //!
-//! The TypeScript has no direct test file for it (it is exercised through the
-//! solver; `propertyFallbackCertification.test.ts` mocks it).  The cascade is
-//! driven here through a `FaultyFluid` wrapper that delegates to a real
-//! `RealFluid` and fails selected calls, so every tier fires on a real EOS:
+//! The cascade is driven here through a `FaultyFluid` wrapper that delegates to
+//! a real `RealFluid` and fails selected calls, so every tier fires on a real
+//! EOS:
 //!
 //! 1. `fresh_factory`  — `state_ph` fails with an abort-class message;
 //! 2. `props_si`       — `state_ph` fails, the direct property calls work;

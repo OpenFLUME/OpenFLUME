@@ -1,5 +1,3 @@
-//! Port of `src/core/__tests__/externalTransport.test.ts`.
-//!
 //! External-transport real fluids (`fluid.params.transport = "external"`).
 //!
 //! R21 (Freon-21) has density, specific heat and enthalpy in CoolProp but no
@@ -65,4 +63,4 @@ mod external_transport_fluids_correlation_level {
     }
 }
 
-// The validation block (9 cases) is ported in `external_transport_validation.rs`.
+// The validation block (9 cases) is in `external_transport_validation.rs`.

@@ -1,5 +1,3 @@
-//! Port of src/core/__tests__/linalg.test.ts.
-//!
 //! `solve_dense` — Gaussian elimination with partial pivoting and the
 //! near-singular pivot regularisation (a pivot below 1e-14 in magnitude is
 //! replaced by ±1e-14, keeping its sign so the returned step direction is not

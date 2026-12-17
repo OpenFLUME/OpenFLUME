@@ -1,10 +1,8 @@
 //! `result_findings` — deterministic reading of a solved result.
 //!
-//! Port of `src/ui/tests/resultFindings.test.ts` (the rules over `assess_result`;
-//! the file lives under `src/ui/tests` only because its last block solves the
-//! shipped examples), plus a replay of the TypeScript implementation on 300
-//! pseudo-random results (`golden/gen_result_findings_cases.ts`) that pins the
-//! number formatting (3-significant-digit ties, exponent form) exactly.
+//! The rules over `assess_result`, plus a replay of the TypeScript
+//! implementation on 300 pseudo-random results that pins the number formatting
+//! (3-significant-digit ties, exponent form) exactly.
 //!
 //! Every rule must be explainable and must not fire on a healthy answer: a
 //! findings strip that cries wolf on the shipped examples is worse than no

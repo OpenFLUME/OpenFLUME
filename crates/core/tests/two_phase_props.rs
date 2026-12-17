@@ -1,7 +1,7 @@
-//! Port of `twoPhaseProps.test.ts` (scientific tier): saturation anchors,
-//! `state_ph` dome behaviour (homogeneous equilibrium mixture), round-trip
-//! consistency, `internal_energy_ph` / `enthalpy_from_internal_energy`,
-//! McAdams viscosity, error handling and the `state_ph` latency contract.
+//! Scientific tier: saturation anchors, `state_ph` dome behaviour (homogeneous
+//! equilibrium mixture), round-trip consistency, `internal_energy_ph` /
+//! `enthalpy_from_internal_energy`, McAdams viscosity, error handling and the
+//! `state_ph` latency contract.
 
 use openflume_core::math::DetMath;
 use std::time::Instant;

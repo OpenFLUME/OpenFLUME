@@ -1,5 +1,4 @@
-//! Solver helpers for integration tests: decode a JSON config (the TS test
-//! fixtures are object literals) and solve it.
+//! Solver helpers for integration tests: decode a JSON config and solve it.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::math::DetMath;

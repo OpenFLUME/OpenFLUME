@@ -1,4 +1,4 @@
-//! Port of `adaptive.test.ts`: step-doubling adaptive time stepping.
+//! Step-doubling adaptive time stepping.
 
 mod support;
 

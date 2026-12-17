@@ -1,5 +1,5 @@
-//! Port of `admissibility.test.ts`: the transonic second-law audit on
-//! hand-crafted converged states (pure root inspection).
+//! The transonic second-law audit on hand-crafted converged states (pure root
+//! inspection).
 
 use openflume_core::math::DetMath;
 

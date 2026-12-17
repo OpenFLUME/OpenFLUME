@@ -1,5 +1,4 @@
-//! Port of `rectChannel.test.ts` — RectChannel, the rectangular microchannel
-//! with the exact laminar duct law.
+//! RectChannel, the rectangular microchannel with the exact laminar duct law.
 //!
 //! References: Shah & London, "Laminar Flow Forced Convection in Ducts"
 //! (1978), Table 41 (fully developed f·Re of rectangular ducts); Bruus,

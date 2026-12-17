@@ -1,5 +1,5 @@
-//! Port of the solver blocks of `transient.test.ts` (the validation block is
-//! in `validate_network.rs`), plus the cancellation contract.
+//! Transient solver cases and the cancellation contract (validation is in
+//! `validate_network.rs`).
 
 use openflume_core::math::DetMath;
 

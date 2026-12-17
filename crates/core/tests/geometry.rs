@@ -1,4 +1,4 @@
-//! Port of `src/core/__tests__/geometry.test.ts`.
+//! Node positions and branch geometry.
 
 use std::borrow::Cow;
 

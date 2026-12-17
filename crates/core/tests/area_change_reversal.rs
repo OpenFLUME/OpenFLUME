@@ -1,4 +1,4 @@
-//! Port of `areaChangeReversal.test.ts`.
+//! Area-change branches:
 //!
 //! 1. Flow reversal: the reversible (Bernoulli) term must change sign with ṁ;
 //!    declaring the geometry either way must give an antisymmetric ΔP.

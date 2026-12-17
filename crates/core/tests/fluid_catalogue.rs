@@ -1,6 +1,5 @@
-//! Port of `fluidCatalogue.test.ts` — the static generated CoolProp HEOS
-//! catalogue and its query layer.  Backend-independent: no real-fluid model is
-//! ever constructed.
+//! The static generated CoolProp HEOS catalogue and its query layer.
+//! Backend-independent: no real-fluid model is ever constructed.
 
 use openflume_core::fluids::{
     CURATED_REAL_FLUIDS, FLUID_CATALOGUE, FLUID_CATALOGUE_COUNT, SUPPORTED_REAL_FLUIDS, Transport,

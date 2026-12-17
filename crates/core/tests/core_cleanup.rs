@@ -1,4 +1,4 @@
-//! Port of `coreCleanup.test.ts`: the bounded core cleanup —
+//! The bounded core cleanup —
 //!  - user-component definitions (purity, loud failure on unknown entries);
 //!  - FluidAssignment identity (context-level; the standalone factory cases are
 //!    in `fluid_assignment.rs`);

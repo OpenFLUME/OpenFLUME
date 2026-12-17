@@ -1,5 +1,5 @@
-//! Port of `realFluidKineticEnergy.test.ts`: `settings.kineticEnergy` with the
-//! `realFluid` model, unlocked by the coupled steady h-system.
+//! `settings.kineticEnergy` with the `realFluid` model, unlocked by the coupled
+//! steady h-system.
 //!
 //! The physics bar: in an adiabatic accelerating duct the STAGNATION enthalpy
 //! h₀ = h + v²/2 is transported unchanged while the static temperature falls,

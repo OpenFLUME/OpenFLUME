@@ -1,7 +1,6 @@
-//! Port of `statePHDual.test.ts` (scientific tier): validation of
-//! `RealFluid::state_ph_dual` — the dual-valued property layer that carries a
-//! seeded forward-mode derivative through `state_ph` via the analytic partials
-//! of `derivatives_ph`.
+//! Scientific tier: validation of `RealFluid::state_ph_dual` — the dual-valued
+//! property layer that carries a seeded forward-mode derivative through
+//! `state_ph` via the analytic partials of `derivatives_ph`.
 //!
 //!  1. VALUE FIDELITY: with constant seeds, every value field must be
 //!     bitwise-identical to `state_ph` (the implementation delegates to it).

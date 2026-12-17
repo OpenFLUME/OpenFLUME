@@ -1,10 +1,9 @@
 //! Custom temperature equations (`{ expression, tRange }`) and time-varying
 //! properties (`{ timeTable }`).
 //!
-//! Port of `src/core/__tests__/solidPropertyTimeVarying.test.ts`: the
-//! sampling / validation / dispatch cases and the text-projection and decode
-//! boundary cases run now; the solver / transient cases run `solve_steady`, `solve_transient` and
-//! `probe_thermal_subsystem`.
+//! The sampling / validation / dispatch cases and the text-projection and
+//! decode boundary cases run now; the solver / transient cases run
+//! `solve_steady`, `solve_transient` and `probe_thermal_subsystem`.
 
 use openflume_core::config::decode_network_config;
 use openflume_core::math::DetMath;

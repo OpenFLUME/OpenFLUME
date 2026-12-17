@@ -1,4 +1,4 @@
-//! Port of `continuation.test.ts`.
+//! Continuation (homotopy) solver.
 
 mod support;
 

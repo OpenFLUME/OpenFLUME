@@ -1,5 +1,4 @@
-//! Darr–Hartwig 2020 LH2 flow-boiling correlation set — validation tests
-//! (port of `src/core/__tests__/darrHartwig.test.ts`).
+//! Darr–Hartwig 2020 LH2 flow-boiling correlation set — validation tests.
 //!
 //! Every constant and formula is traceable to the primary source: Darr &
 //! Hartwig, NTRS 20190029114 (preprint of Cryogenics 105:102999, 2020) —
@@ -11,13 +10,13 @@
 //!
 //! The TypeScript test takes its para-hydrogen properties from `RealFluid`
 //! (CoolProp). The pure correlation is tested here against the same numbers,
-//! recorded from the TypeScript run into `golden/lh2_properties.json`
-//! (`golden/gen_lh2_properties.ts`): the saturation bundles, the
-//! temperatures of superheated nodes, and the superheated-vapor lookup
-//! tabulated in T and interpolated linearly (`support::lh2`). The hand-calcs
-//! call the same lookup as the implementation, so the 1e-10 agreement tests
-//! are independent of the interpolation; the physical-anchor bands are wide
-//! compared with the table's interpolation error.
+//! recorded from the TypeScript run into `golden/lh2_properties.json`: the
+//! saturation bundles, the temperatures of superheated nodes, and the
+//! superheated-vapor lookup tabulated in T and interpolated linearly
+//! (`support::lh2`). The hand-calcs call the same lookup as the implementation,
+//! so the 1e-10 agreement tests are independent of the interpolation; the
+//! physical-anchor bands are wide compared with the table's interpolation
+//! error.
 //!
 //! The conductor-plumbing and latch cases run against the recorded LH2
 //! property calls (`support::recorded`); the network cases run the solver

@@ -1,10 +1,10 @@
-//! Port of `benchmarks.test.ts` (scientific tier): eight solver benchmarks
-//! against independent references — B1 multi-loop water network (nodal Newton
-//! reference), B2 pump + valve + pipe system curve (bisection), B3 ideal-gas
-//! series pipes, B4 two-tank transient equalisation (coupled 4-ODE RK4), B5
-//! heated flow string (analytic cumulative heating), B6 blowdown through a
-//! valve schedule (coupled mass + energy RK4), B7 a 30-node scalability
-//! ladder, B8 regression goldens captured from the passing TS B1–B3 runs.
+//! Scientific tier: eight solver benchmarks against independent references — B1
+//! multi-loop water network (nodal Newton reference), B2 pump + valve + pipe
+//! system curve (bisection), B3 ideal-gas series pipes, B4 two-tank transient
+//! equalisation (coupled 4-ODE RK4), B5 heated flow string (analytic cumulative
+//! heating), B6 blowdown through a valve schedule (coupled mass + energy RK4),
+//! B7 a 30-node scalability ladder, B8 regression goldens captured from the
+//! passing TS B1–B3 runs.
 
 mod support;
 
