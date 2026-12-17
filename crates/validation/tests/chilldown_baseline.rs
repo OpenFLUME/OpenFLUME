@@ -118,7 +118,7 @@ fn run_case(point: &'static ChilldownDataPoint) -> (Case, TransientResult) {
 
 /// `run_case` with every solid node started at T₀·(1 + eps), the fluid
 /// untouched: the protocol of the checked-in perturbation study
-/// (`examples/chill_sensitivity.rs`, docs/dev/porting-record.md "FINDING 1, follow-up").
+/// (`examples/chill_sensitivity.rs`, docs/dev/verification-record.md, finding 1).
 fn run_case_perturbed(point: &'static ChilldownDataPoint, eps: f64) -> (Case, TransientResult) {
     let subcooled = point.inlet_condition == InletCondition::Subcooled;
     let w = NBS_LINE_WALL_MODEL;
@@ -344,7 +344,7 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
         //
         // That band is a statement about the model's chilldown time.  For this
         // row the model's chilldown time is not one number: the knee is
-        // numerically chaotic (docs/dev/porting-record.md, FINDING 1; chilldown report,
+        // numerically chaotic (docs/dev/verification-record.md, finding 1; chilldown report,
         // "Numerical reproducibility of the subcooled-LN₂ rows").  A relative
         // perturbation of 1e-15…1e-4 of the initial wall temperature moves it
         // over 144.9–187.9 s, and 12 of 71 TypeScript and 9 of 71 Rust solves

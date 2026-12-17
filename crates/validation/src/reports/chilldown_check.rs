@@ -4,7 +4,7 @@
 //! station-4 knee of these solves is a draw from a multimodal distribution
 //! whose spread (standard deviation 6–19 s at N = 3) is reached by a relative
 //! perturbation of 1e-13 of the initial wall temperature, and the TypeScript
-//! solver shows the same spread on its own (docs/dev/porting-record.md, FINDING 1; report
+//! solver shows the same spread on its own (docs/dev/verification-record.md, finding 1; report
 //! section "Numerical reproducibility of the subcooled-LN₂ rows").  The last
 //! ulp of a libm function differs between platforms, so the digits of these
 //! rows, and of every statistic and sentence that includes them, are not
@@ -116,7 +116,7 @@ const CHAOTIC_ROW_PREFIXES: &[&str] = &[
     "| Rows with stalled steps",
     // Representative-subset row of subcooled LH₂ 86.73 psia: its N = 6 knee
     // is branch-sensitive (10⁻¹⁵ perturbations give 50.5–53.7 s;
-    // docs/validation/chilldown-port-changes.md).  Its N = 3 value is still
+    // docs/dev/verification-record.md).  Its N = 3 value is still
     // compared exactly in Table 6.
     "| LH₂ subcooled | 86.73 | 62 | 60 (−3.2 %) |",
     // Initial-wall-temperature table, subcooled LH₂ 111.72 psia: its 300 K
@@ -125,7 +125,7 @@ const CHAOTIC_ROW_PREFIXES: &[&str] = &[
     // knees on the branches 38.8, 40.0, 40.4, 41.2 and 42.0 s; HEOS reaches
     // the tabular backend's 41.17 s at ε = −1e-10 and tabular HEOS's 40.42 s
     // at ε = +1e-10 (`chill-sensitivity-results/subLH2-P111.72-N3-T300.json`,
-    // docs/validation/tabular-backend-impact.md).  Its measured-T₀ value is
+    // docs/dev/verification-record.md).  Its measured-T₀ value is
     // still compared exactly in Table 6.
     "| LH₂ subcooled | 111.72 | 296.3 |",
     // Trace run Fig. 5 (subcooled LH₂ 86.73 psia, N = 6, Δt = 1.25 s, its own

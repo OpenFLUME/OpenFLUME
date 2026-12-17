@@ -49,8 +49,8 @@ use crate::js_compat::js_max;
 /// Relative bound on the steady energy closure (global and per node, both
 /// against the throughput scale S): 1e-4.  A converged steady result whose
 /// closure exceeds it carries a warning, and the soft-convergence exit of the
-/// outer loop is refused above it.  Measured (docs/dev/porting-record.md,
-/// "Steady soft-convergence exit gated on energy closure"): the 190 steady
+/// outer loop is refused above it.  Measured (docs/dev/verification-record.md,
+/// "Deliberate deviations from 0.4.1"): the 190 steady
 /// solves of the core test suite certified by the strict settle bar close to
 /// ≤ 2.0e-6 of S (real fluids ≤ 6.5e-7), while the ungated soft exit
 /// certified a pumped water loop at 2.2e-3 (0.9 % of its duty).  The bound

@@ -10,7 +10,7 @@
 //! the right one; nothing is fused across statements).  `fma` is exactly
 //! rounded, so the results are the same on every target, and they match
 //! Node's `Math.*` bit for bit on 2·10⁶ arguments per function
-//! (`docs/dev/porting-record.md`, "Deterministic libm").
+//! (`docs/dev/verification-record.md`, "Deterministic math").
 //!
 //! [`pow`] is V8's `math::pow`: the platform `pow` (Apple's, for the
 //! goldens) with `y = 2` as `x * x` and `y = 0.5` as `sqrt(x + 0)`.  The

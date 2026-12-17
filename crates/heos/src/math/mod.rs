@@ -25,8 +25,8 @@
 //! manipulation), so results are identical on every target.  The `libm` crate
 //! is pinned to an exact version in the workspace `Cargo.toml` because a new
 //! release may change an algorithm and with it the last bit of a result.
-//! `clippy.toml` bans the `std` methods.  `docs/dev/porting-record.md`
-//! ("Deterministic libm") records the measurements behind each choice.
+//! `clippy.toml` bans the `std` methods.  `docs/dev/verification-record.md`
+//! ("Deterministic math") states the rule and its measured basis.
 //!
 //! `sqrt`, `abs`, `floor`, `ceil`, `round`, `trunc`, `%`, `mul_add` and the
 //! arithmetic operators are IEEE-exact and stay on `std`.
@@ -416,8 +416,8 @@ mod tests {
     /// Bit patterns from the C sources (musl as compiled for wasm32, V8 as in
     /// Node 26 on macOS arm64) at arguments where the implementations of the
     /// two families, and the platform libms, round differently.  The full
-    /// agreement runs (millions of arguments per function) are recorded in
-    /// `docs/dev/porting-record.md`; these pin the ports and the `libm`
+    /// agreement runs (millions of arguments per function) are summarized in
+    /// `docs/dev/verification-record.md`; these pin the ports and the `libm`
     /// version against regressions.
     #[test]
     fn family_reference_bits() {

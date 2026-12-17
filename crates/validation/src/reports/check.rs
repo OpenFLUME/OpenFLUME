@@ -67,7 +67,7 @@ impl Tolerances {
     /// the two backends over all thirteen reports, outside the chilldown
     /// report's chaotic units, is at most one unit of the last printed digit
     /// (the largest, MRS 144.43 → 144.44 F, 6.9e-5 of the printed value;
-    /// `docs/validation/tabular-backend-impact.md`).  The same-backend
+    /// `docs/dev/verification-record.md`).  The same-backend
     /// check keeps [`Tolerances::default`].
     pub fn cross_backend() -> Self {
         Tolerances {

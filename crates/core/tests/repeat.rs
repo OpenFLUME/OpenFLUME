@@ -22,8 +22,7 @@
 //! only core functions — but the TypeScript non-integer / NaN `count` cases
 //! are unrepresentable with a signed-integer `count`.
 //!
-//! `validate_network` assertions run against the stub until the `validate`
-//! port lands (see docs/dev/porting-record.md).
+//! `validate_network` assertions run against the full validator.
 
 use openflume_core::math::DetMath;
 use std::collections::HashSet;
