@@ -19,6 +19,7 @@ mod view;
 use std::collections::{HashMap, HashSet};
 
 use egui::{CursorIcon, Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, vec2};
+use openflume_core::schema::NodeId;
 
 pub use overlays::{CanvasRequest, ChooserState, PlaceKind, TypeChip};
 use paint::{
@@ -274,10 +275,10 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
         } else {
             items.push(item);
         }
-        let nodes: Vec<String> = items
+        let nodes: Vec<NodeId> = items
             .iter()
             .filter_map(|i| match i {
-                MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.to_string()),
+                MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.clone()),
                 _ => None,
             })
             .collect();
@@ -324,7 +325,11 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
 }
 
 fn selected_item_keys(store: &Store, scene: &Scene) -> Vec<String> {
-    let mut keys: Vec<String> = store.canvas_selection().to_vec();
+    let mut keys: Vec<String> = store
+        .canvas_selection()
+        .iter()
+        .map(NodeId::to_string)
+        .collect();
     match store.selection() {
         Selection::Group(id) | Selection::Note(id) => keys.push(id.clone()),
         Selection::Node(id) | Selection::SolidNode(id) if !keys.iter().any(|v| *v == *id) => {
@@ -1121,10 +1126,10 @@ fn select_items(store: &mut Store, items: Vec<MultiItem>, additive: bool) {
             all.push(i);
         }
     }
-    let nodes: Vec<String> = all
+    let nodes: Vec<NodeId> = all
         .iter()
         .filter_map(|i| match i {
-            MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.to_string()),
+            MultiItem::Node(id) | MultiItem::SolidNode(id) => Some(id.clone()),
             _ => None,
         })
         .collect();

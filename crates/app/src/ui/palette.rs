@@ -152,14 +152,14 @@ fn apply(store: &mut Store, action: &CommandAction) -> PaletteOutcome {
             let (x, y) = store.free_drop_position(300.0, 200.0, &[]);
             let id =
                 store.place_fluid_node(*kind, crate::state::store::Placement::Free(x, y), None);
-            store.set_selection(Selection::Node(id.into()));
+            store.set_selection(Selection::Node(id));
         }
         CommandAction::PlaceSolidNode(kind) => {
             store.set_active_tab(AppTab::Editor);
             let (x, y) = store.free_drop_position(300.0, 200.0, &[]);
             let id =
                 store.place_solid_node(*kind, crate::state::store::Placement::Free(x, y), None);
-            store.set_selection(Selection::SolidNode(id.into()));
+            store.set_selection(Selection::SolidNode(id));
         }
         CommandAction::PlaceNote => {
             store.set_active_tab(AppTab::Editor);

@@ -43,7 +43,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use openflume_core::schema::{
-    FluidModelKind, FluidPreset, FluidSpec, Meta, NetworkConfig, Settings, SolveMode,
+    FluidModelKind, FluidPreset, FluidSpec, Meta, NetworkConfig, NodeId, Settings, SolveMode,
 };
 use openflume_core::text::{LineMap, ParseError, serialize_text_with_line_map};
 use openflume_core::variants::{apply_variant, diff_variant};
@@ -140,9 +140,10 @@ pub struct Store {
     future: Vec<HistoryEntry>,
 
     selection: Selection,
-    /// Node ids of the canvas multi-selection (drives "Create subnetwork",
-    /// Duplicate and Repeat); separate from the single inspector `selection`.
-    canvas_selection: Vec<String>,
+    /// Node ids (fluid or solid) of the canvas multi-selection (drives
+    /// "Create subnetwork", Duplicate and Repeat); separate from the single
+    /// inspector `selection`.
+    canvas_selection: Vec<NodeId>,
 
     /// Canonical `.fn` text of the file and its entity line map.
     model_text: String,
@@ -283,7 +284,7 @@ impl Store {
     pub fn selection(&self) -> &Selection {
         &self.selection
     }
-    pub fn canvas_selection(&self) -> &[String] {
+    pub fn canvas_selection(&self) -> &[NodeId] {
         &self.canvas_selection
     }
     pub fn model_text(&self) -> &str {
@@ -528,17 +529,17 @@ impl Store {
     }
 
     /// All fluid- and solid-node ids (one id namespace).
-    fn node_id_set(&self) -> HashSet<String> {
+    fn node_id_set(&self) -> HashSet<NodeId> {
         self.config
             .nodes
             .iter()
-            .map(|n| n.id.to_string())
+            .map(|n| n.id.clone())
             .chain(
                 self.config
                     .solid_nodes
                     .iter()
                     .flatten()
-                    .map(|n| n.id.to_string()),
+                    .map(|n| n.id.clone()),
             )
             .collect()
     }

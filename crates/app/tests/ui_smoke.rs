@@ -118,12 +118,12 @@ fn the_command_palette_and_subnetwork_tab_render() {
     let mut store = Store::in_memory();
     let ex = openflume_app::state::examples::example_by_slug("three-pipe-junction").unwrap();
     store.load_example(ex.load().unwrap());
-    let ids: Vec<String> = store
+    let ids: Vec<openflume_core::schema::NodeId> = store
         .config()
         .nodes
         .iter()
         .take(2)
-        .map(|n| n.id.to_string())
+        .map(|n| n.id.clone())
         .collect();
     store.set_canvas_selection(ids);
     let gid = store.create_subnetwork().unwrap();

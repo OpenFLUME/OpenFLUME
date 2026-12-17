@@ -5,7 +5,8 @@
 use std::collections::HashSet;
 
 use openflume_core::schema::{
-    Branch, Conductor, FluidNode, NetworkConfig, NodeKind, Note, Param, SolidKind, SolidNode,
+    Branch, BranchId, Conductor, ConductorId, FluidNode, NetworkConfig, NodeId, NodeKind, Note,
+    Param, SolidKind, SolidNode,
 };
 
 use super::Store;
@@ -14,7 +15,7 @@ use crate::state::component_registry::{default_component, default_conductor};
 use crate::state::connection_rules::{
     ConductorKind, conductor_endpoint_error, fluid_branch_endpoint_error,
 };
-use crate::state::ids::{FlowRect, create_id, find_free_position};
+use crate::state::ids::{EdgeId, FlowRect, create_id, find_free_position};
 use crate::state::selection::Selection;
 
 /// Where a new element lands.
@@ -107,13 +108,13 @@ impl Store {
         kind: NodeKind,
         at: Placement,
         group: Option<&str>,
-    ) -> String {
-        let taken: HashSet<String> = self.node_id_set();
-        let id = create_id(if kind == NodeKind::Boundary { "B" } else { "N" }, &taken);
+    ) -> NodeId {
+        let taken = self.node_id_set();
+        let id: NodeId = create_id(if kind == NodeKind::Boundary { "B" } else { "N" }, &taken);
         let size = fluid_node_size(kind);
         let (x, y) = self.origin_for(at, size, size);
-        let mut node = blank_fluid_node(&id, kind, x, y);
-        node.label = Some(id.clone());
+        let mut node = blank_fluid_node(id.as_str(), kind, x, y);
+        node.label = Some(id.to_string());
         node.pressure = Some(Param::Value(101325.0));
         node.temperature = Some(Param::Value(293.0));
         if kind == NodeKind::Internal {
@@ -122,7 +123,7 @@ impl Store {
         node.group = group.map(str::to_string);
         self.add_node(node);
         if matches!(at, Placement::Pointer(..)) {
-            self.set_selection(Selection::Node(id.clone().into()));
+            self.set_selection(Selection::Node(id.clone()));
         }
         id
     }
@@ -133,12 +134,12 @@ impl Store {
         kind: SolidKind,
         at: Placement,
         group: Option<&str>,
-    ) -> String {
-        let taken: HashSet<String> = self.node_id_set();
-        let id = create_id(if kind == SolidKind::Ambient { "A" } else { "S" }, &taken);
+    ) -> NodeId {
+        let taken = self.node_id_set();
+        let id: NodeId = create_id(if kind == SolidKind::Ambient { "A" } else { "S" }, &taken);
         let (x, y) = self.origin_for(at, SOLID_NODE_SIZE, SOLID_NODE_SIZE);
-        let mut node = blank_solid_node(&id, kind, x, y);
-        node.label = Some(id.clone());
+        let mut node = blank_solid_node(id.as_str(), kind, x, y);
+        node.label = Some(id.to_string());
         if kind == SolidKind::Solid {
             node.mass = Some(Param::Value(1.0));
             node.cp = Some(openflume_core::schema::SolidPropertySpec::Constant(500.0));
@@ -146,7 +147,7 @@ impl Store {
         node.group = group.map(str::to_string);
         self.add_solid_node(node);
         if matches!(at, Placement::Pointer(..)) {
-            self.set_selection(Selection::SolidNode(id.clone().into()));
+            self.set_selection(Selection::SolidNode(id.clone()));
         }
         id
     }
@@ -186,19 +187,14 @@ impl Store {
         from: &str,
         to: &str,
         component_type: &str,
-    ) -> Result<String, String> {
+    ) -> Result<BranchId, String> {
         if let Some(err) = fluid_branch_endpoint_error(&self.config, from, to) {
             return Err(err.to_string());
         }
         let component = default_component(component_type)
             .ok_or_else(|| format!("Unknown component type \"{component_type}\""))?;
-        let taken: HashSet<String> = self
-            .config
-            .branches
-            .iter()
-            .map(|b| b.id.to_string())
-            .collect();
-        let id = create_id("b", &taken);
+        let taken: HashSet<BranchId> = self.config.branches.iter().map(|b| b.id.clone()).collect();
+        let id: BranchId = create_id("b", &taken);
         // Clear endpoint selection before the new selection (a node + a branch
         // would briefly read as a bulk selection).
         self.add_branch(
@@ -212,7 +208,7 @@ impl Store {
             },
             None,
         );
-        self.set_selection(Selection::Branch(id.clone().into()));
+        self.set_selection(Selection::Branch(id.clone()));
         Ok(id)
     }
 
@@ -222,7 +218,7 @@ impl Store {
         from: &str,
         to: &str,
         kind: ConductorKind,
-    ) -> Result<String, String> {
+    ) -> Result<ConductorId, String> {
         if from == to {
             return Err("A thermal conductor requires two different nodes".into());
         }
@@ -230,14 +226,14 @@ impl Store {
             return Err(err.to_string());
         }
         let spec = default_conductor(kind.as_str()).ok_or("unknown conductor kind")?;
-        let taken: HashSet<String> = self
+        let taken: HashSet<ConductorId> = self
             .config
             .conductors
             .iter()
             .flatten()
-            .map(|c| c.id.to_string())
+            .map(|c| c.id.clone())
             .collect();
-        let id = create_id("c", &taken);
+        let id: ConductorId = create_id("c", &taken);
         self.add_conductor(Conductor {
             id: id.as_str().into(),
             label: None,
@@ -245,7 +241,7 @@ impl Store {
             to: to.into(),
             spec,
         });
-        self.set_selection(Selection::Conductor(id.clone().into()));
+        self.set_selection(Selection::Conductor(id.clone()));
         Ok(id)
     }
 }
@@ -254,11 +250,9 @@ impl Store {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Extended {
     /// The new node (fluid internal, or solid).
-    pub node: String,
+    pub node: NodeId,
     /// The new branch or conductor.
-    pub edge: String,
-    /// True for a thermal conductor, false for a fluid branch.
-    pub conductor: bool,
+    pub edge: EdgeId,
 }
 
 impl Store {
@@ -338,21 +332,21 @@ impl Store {
             .flatten()
             .any(|n| n.id == from);
         if fluid {
-            let id = create_id("N", &taken);
+            let id: NodeId = create_id("N", &taken);
             let size = fluid_node_size(NodeKind::Internal);
             let (x, y) = self.origin_for(Placement::Pointer(at.0, at.1), size, size);
-            let mut node = blank_fluid_node(&id, NodeKind::Internal, x, y);
-            node.label = Some(id.clone());
+            let mut node = blank_fluid_node(id.as_str(), NodeKind::Internal, x, y);
+            node.label = Some(id.to_string());
             node.pressure = Some(Param::Value(101325.0));
             node.temperature = Some(Param::Value(293.0));
             node.volume = Some(Param::Value(0.1));
             node.group = group.map(str::to_string);
             let mut hypo = NetworkConfig::clone(&self.config);
             hypo.nodes.push(node.clone());
-            if let Some(err) = fluid_branch_endpoint_error(&hypo, from, &id) {
+            if let Some(err) = fluid_branch_endpoint_error(&hypo, from, id.as_str()) {
                 return Err(err.to_string());
             }
-            let (branch, entry) = self.branch_from_tool(from, &id, tool)?;
+            let (branch, entry) = self.branch_from_tool(from, id.as_str(), tool)?;
             let edge = branch.id.clone();
             self.edit(|c| {
                 c.nodes.push(node);
@@ -366,18 +360,17 @@ impl Store {
             self.set_selection(Selection::Branch(edge.clone()));
             Ok(Extended {
                 node: id,
-                edge: edge.into_string(),
-                conductor: false,
+                edge: EdgeId::Branch(edge),
             })
         } else if solid {
-            let id = create_id("S", &taken);
+            let id: NodeId = create_id("S", &taken);
             let (x, y) = self.origin_for(
                 Placement::Pointer(at.0, at.1),
                 SOLID_NODE_SIZE,
                 SOLID_NODE_SIZE,
             );
-            let mut node = blank_solid_node(&id, SolidKind::Solid, x, y);
-            node.label = Some(id.clone());
+            let mut node = blank_solid_node(id.as_str(), SolidKind::Solid, x, y);
+            node.label = Some(id.to_string());
             node.mass = Some(Param::Value(1.0));
             node.cp = Some(openflume_core::schema::SolidPropertySpec::Constant(500.0));
             node.group = group.map(str::to_string);
@@ -386,20 +379,20 @@ impl Store {
                 .get_or_insert_with(Vec::new)
                 .push(node.clone());
             let kind = ConductorKind::Conduction;
-            if let Some(err) = conductor_endpoint_error(&hypo, kind, from, &id) {
+            if let Some(err) = conductor_endpoint_error(&hypo, kind, from, id.as_str()) {
                 return Err(err.to_string());
             }
             let spec = default_conductor(kind.as_str()).ok_or("unknown conductor kind")?;
-            let taken_c: HashSet<String> = self
+            let taken_c: HashSet<ConductorId> = self
                 .config
                 .conductors
                 .iter()
                 .flatten()
-                .map(|c| c.id.to_string())
+                .map(|c| c.id.clone())
                 .collect();
-            let edge = create_id("c", &taken_c);
+            let edge: ConductorId = create_id("c", &taken_c);
             let conductor = Conductor {
-                id: edge.as_str().into(),
+                id: edge.clone(),
                 label: None,
                 from: from.into(),
                 to: id.as_str().into(),
@@ -409,11 +402,10 @@ impl Store {
                 c.solid_nodes.get_or_insert_with(Vec::new).push(node);
                 c.conductors.get_or_insert_with(Vec::new).push(conductor);
             });
-            self.set_selection(Selection::Conductor(edge.clone().into()));
+            self.set_selection(Selection::Conductor(edge.clone()));
             Ok(Extended {
                 node: id,
-                edge,
-                conductor: true,
+                edge: EdgeId::Conductor(edge),
             })
         } else {
             Err("Connections start from a node".into())

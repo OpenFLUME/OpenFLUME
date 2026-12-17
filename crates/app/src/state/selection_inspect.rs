@@ -1,7 +1,7 @@
 //! Result values for the canvas selection (port of `selectionInspect.ts`):
 //! inspect mode and the "Selected properties" panel.
 
-use openflume_core::schema::NetworkConfig;
+use openflume_core::schema::{NetworkConfig, NodeId};
 
 use super::channels::{ChannelDescriptor, ChannelEntity, list_channels};
 use super::selection::Selection;
@@ -16,20 +16,25 @@ pub fn has_inspectable_result(result: Option<&SolveOutput>) -> bool {
     }
 }
 
-fn inferred_items(config: &NetworkConfig, ids: &[String]) -> Vec<(ChannelEntity, String)> {
+fn inferred_items(config: &NetworkConfig, ids: &[NodeId]) -> Vec<(ChannelEntity, String)> {
     let mut items = Vec::new();
     for id in ids {
         if config.nodes.iter().any(|n| &n.id == id) {
-            items.push((ChannelEntity::Node, id.clone()));
+            items.push((ChannelEntity::Node, id.to_string()));
         }
-        if config.branches.iter().any(|b| &b.id == id) {
-            items.push((ChannelEntity::Branch, id.clone()));
+        if config.branches.iter().any(|b| b.id == id.as_str()) {
+            items.push((ChannelEntity::Branch, id.to_string()));
         }
         if config.solid_nodes.iter().flatten().any(|n| &n.id == id) {
-            items.push((ChannelEntity::SolidNode, id.clone()));
+            items.push((ChannelEntity::SolidNode, id.to_string()));
         }
-        if config.conductors.iter().flatten().any(|c| &c.id == id) {
-            items.push((ChannelEntity::Conductor, id.clone()));
+        if config
+            .conductors
+            .iter()
+            .flatten()
+            .any(|c| c.id == id.as_str())
+        {
+            items.push((ChannelEntity::Conductor, id.to_string()));
         }
     }
     items
@@ -40,7 +45,7 @@ pub fn channels_for_selection(
     config: &NetworkConfig,
     result: Option<&SolveOutput>,
     selection: &Selection,
-    canvas_selection: &[String],
+    canvas_selection: &[NodeId],
 ) -> Vec<ChannelDescriptor> {
     if result.is_none() {
         return Vec::new();
@@ -60,7 +65,7 @@ pub fn channels_for_selection_in(
     inventory: &[ChannelDescriptor],
     config: &NetworkConfig,
     selection: &Selection,
-    canvas_selection: &[String],
+    canvas_selection: &[NodeId],
 ) -> Vec<ChannelDescriptor> {
     let items: Vec<(ChannelEntity, String)> = match selection {
         Selection::Multi(items) => items

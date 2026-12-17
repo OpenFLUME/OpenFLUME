@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use egui::{Align2, Area, Frame, Id, Order, Pos2, Rect, RichText, Sense, Ui, WidgetType, vec2};
-use openflume_core::schema::{NodeKind, SolidKind};
+use openflume_core::schema::{BranchId, ConductorId, NodeKind, SolidKind};
 
 use super::CanvasState;
 use super::scene::Scene;
@@ -203,8 +203,12 @@ pub fn eligible_targets(store: &Store, scene: &Scene) -> Option<HashSet<String>>
 /// type remembered for the next port drag and carries the type chip.
 fn create(store: &mut Store, st: &mut CanvasState, from: &str, to: &str, tool: &ArmedTool) {
     let result = match tool {
-        ArmedTool::Branch(component) => store.connect_branch_with_tool(from, to, component),
-        ArmedTool::Conductor(kind) => store.connect_conductor(from, to, *kind),
+        ArmedTool::Branch(component) => store
+            .connect_branch_with_tool(from, to, component)
+            .map(BranchId::into_string),
+        ArmedTool::Conductor(kind) => store
+            .connect_conductor(from, to, *kind)
+            .map(ConductorId::into_string),
     };
     match result {
         Ok(id) => {
@@ -380,11 +384,15 @@ pub fn extend_into_space(
     };
     match store.extend_from(from, (world.x as f64, world.y as f64), &tool, group_tab) {
         Ok(ext) => {
-            if !ext.conductor {
+            if !ext.edge.is_conductor() {
                 store.set_last_component(&tool);
             }
-            st.type_chip = Some(TypeChip::new(&ext.edge, ext.conductor, false));
-            st.reveal = Some((ext.node, 3));
+            st.type_chip = Some(TypeChip::new(
+                ext.edge.as_str(),
+                ext.edge.is_conductor(),
+                false,
+            ));
+            st.reveal = Some((ext.node.into_string(), 3));
         }
         Err(e) => st.connect_error = Some(e),
     }

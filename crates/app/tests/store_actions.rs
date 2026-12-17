@@ -8,7 +8,7 @@ mod common;
 use common::*;
 use openflume_app::state::selection::{MultiItem, Selection};
 use openflume_app::state::store::{DuplicateCounts, Reorderable};
-use openflume_core::schema::{Group, Note, Param, SolveMode};
+use openflume_core::schema::{Group, NodeId, Note, Param, SolveMode};
 use openflume_core::variants::apply_variant;
 use serde_json::json;
 
@@ -101,7 +101,7 @@ fn duplicates_selected_nodes_with_internal_edges_reminted_ids_offset_and_copy_la
     assert_eq!(copied.to, copy_b.id);
     assert_eq!(copied.label.as_deref(), Some("Pipe copy"));
     let sel: std::collections::HashSet<&str> =
-        s.canvas_selection().iter().map(String::as_str).collect();
+        s.canvas_selection().iter().map(NodeId::as_str).collect();
     assert_eq!(
         sel,
         [copy_a.id.as_str(), copy_b.id.as_str()]
