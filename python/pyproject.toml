@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin>=1.16.0,<2"]
 build-backend = "maturin"
 
 [project]
@@ -51,9 +51,9 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-numpy = ["numpy>=1.24"]
-pandas = ["pandas>=2.0"]
-test = ["pytest>=8"]
+numpy = ["numpy>=2.2.6"]
+pandas = ["pandas>=2.3.3"]
+test = ["pytest>=9.2.0"]
 
 [project.scripts]
 openflume = "openflume.__main__:main"
