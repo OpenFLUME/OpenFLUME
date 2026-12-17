@@ -5,12 +5,25 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # egui, eframe, egui_plot, egui_kittest and egui-phosphor release in
+      # lockstep and only build together, so they update as one PR.
+      egui:
+        patterns:
+          - "egui*"
+          - "eframe"
       cargo:
         patterns:
           - "*"
         update-types:
           - minor
           - patch
+    ignore:
+      # A 0.x minor release of the egui family breaks the API: the editor is
+      # migrated to a new egui version deliberately, not by Dependabot.
+      - dependency-name: "egui*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "eframe"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # The Python package: maturin (build backend) and the test/lint extras.
   - package-ecosystem: pip
@@ -31,6 +44,10 @@ updates:
       npm:
         patterns:
           - "*"
+    ignore:
+      # VitePress 1.x declares markdown-it-mathjax3 ^4 as its peer.
+      - dependency-name: "markdown-it-mathjax3"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
