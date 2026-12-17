@@ -34,13 +34,13 @@
 //!   p_k(b) = e^{−b} b^k / k!,   F_a(k) = Σ_{m ≤ k} e^{−a} a^m / m!.
 //!
 //! Every term is positive, so the sum has no cancellation and keeps full
-//! relative accuracy even where J is tiny (J ~ 1e−54 at a = 200, b = 10).
-//! Each term is formed in log space (log-gamma by Stirling's series), so large
+//! relative accuracy even where J is tiny (J ~ 1e−54 at a = 200, b = 10). Each
+//! term is formed in log space (log-gamma by Stirling's series), so large
 //! arguments do not overflow or underflow before the result itself does.  The
 //! cost is O(max(b, √(ab)) + √b) per call, which is microseconds for the
-//! arguments of a chilldown problem (ζ, τ ≲ 10) and still milliseconds at
-//! 1e5.  Validated against a 80-digit decimal evaluation of the same series
-//! and against scipy.stats.ncx2.sf (src/validation/__tests__/schumann.test.ts).
+//! arguments of a chilldown problem (ζ, τ ≲ 10) and still milliseconds at 1e5.
+//! Validated against a 80-digit decimal evaluation of the same series and
+//! against scipy.stats.ncx2.sf (`tests/schumann.rs`).
 
 use crate::error::{Error, Result};
 use openflume_core::js_compat::{js_max, js_min, js_number_to_string, js_pow};

@@ -1,9 +1,9 @@
-//! Sensitivity of an NBS 9264 chilldown solve to a relative perturbation of
-//! the initial wall temperature (docs/dev/verification-record.md, finding 1).  Rust
-//! half of `scripts/rust-port/chill-sensitivity.ts`, same protocol: build the
-//! report's "P" configuration of a Table-6 row, set every solid node's initial
-//! temperature to T0·(1 + eps), solve, evaluate the report's knee definition
-//! (station 4, T_sat(P_local) + 15 K).
+//! Sensitivity of an NBS 9264 chilldown solve to a relative perturbation of the
+//! initial wall temperature (docs/dev/verification-record.md, finding 1), with
+//! the protocol of the TypeScript reference ensemble: build the report's "P"
+//! configuration of a Table-6 row, set every solid node's initial temperature
+//! to T0·(1 + eps), solve, evaluate the report's knee definition (station 4,
+//! T_sat(P_local) + 15 K).
 //!
 //! ```text
 //! cargo run -p openflume-validation --release --example chill_sensitivity -- \

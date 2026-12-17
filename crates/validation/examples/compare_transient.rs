@@ -1,7 +1,6 @@
 //! `cargo run -p openflume-validation --release --example compare_transient -- a.json b.json [--steps N]`
 //!
-//! Element-wise comparison of two saved `TransientResult` JSON files
-//! (`scripts/compare-transient-results.ts`).
+//! Element-wise comparison of two saved `TransientResult` JSON files.
 
 use openflume_validation::compare_transient::compare_transient_results;
 

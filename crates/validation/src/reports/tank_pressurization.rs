@@ -1,6 +1,5 @@
-//! Liquid-hydrogen tank self-pressurization report
-//! (`scripts/tank-pressurization-validation-report.ts`): Hasan, Lin & Van
-//! Dresar (NASA TM-103804, 1991) against the lumped real-fluid tank.
+//! Liquid-hydrogen tank self-pressurization report: Hasan, Lin & Van Dresar
+//! (NASA TM-103804, 1991) against the lumped real-fluid tank.
 
 use super::charts::{BarChart, BarSeries, colors as C};
 use super::jsfmt::{exponential, fixed, num};

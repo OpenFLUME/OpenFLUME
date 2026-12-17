@@ -29,10 +29,9 @@
 //!    sample interval of a record is always treated as unavailable (the
 //!    record ends there; a true crossing cannot be distinguished from a
 //!    truncation artifact).
-//! 5. WEIGHTS: the per-trace `quality_weight` comes from the corpus'
-//!    documented provisional policy (nbsTraceCorpus.ts
-//!    TRACE_QUALITY_WEIGHT_POLICY).  This is NOT a formal uncertainty
-//!    model.
+//! 5. WEIGHTS: the per-trace `quality_weight` comes from the corpus' documented
+//!    provisional policy (`nbs_trace_corpus` TRACE_QUALITY_WEIGHT_POLICY). This
+//!    is NOT a formal uncertainty model.
 
 use indexmap::IndexMap;
 use serde::ser::SerializeMap;
@@ -415,8 +414,7 @@ impl<T> Feature<T> {
     }
 }
 
-/// JSON form of the TypeScript union: `{available: true, value}` /
-/// `{available: false, reason}`.
+/// JSON form: `{available: true, value}` / `{available: false, reason}`.
 impl<T: Serialize> Serialize for Feature<T> {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         let mut m = s.serialize_map(Some(2))?;
@@ -496,7 +494,7 @@ pub struct TraceFeatures {
     pub peak_cooling_rate: Feature<PeakCoolingRate>,
     /// Plateau fraction of the pre-knee interval: share of pre-knee samples
     /// whose |dT/dt| is below 10 % of the pre-knee peak rate (the repo's
-    /// morphology convention, `tmp_dh_morph.ts`).  Cold-side (needs the knee).
+    /// morphology convention).  Cold-side (needs the knee).
     pub plateau_fraction_pre_knee: Feature<f64>,
     /// Half-window actually used for the derivative (s).
     pub rate_half_window_s: f64,

@@ -1,8 +1,7 @@
-//! Rocket-thruster (reacting junction) validation report
-//! (`scripts/combustion-validation-report.ts`): CEA table consistency,
-//! integral checks of the LOX/RP-1 thruster, nozzle profiles against an
-//! isentrope and an RK4 ODE, the regenerative wall stack against a resistance
-//! network, and the transient startup ramp.
+//! Rocket-thruster (reacting junction) validation report: CEA table
+//! consistency, integral checks of the LOX/RP-1 thruster, nozzle profiles
+//! against an isentrope and an RK4 ODE, the regenerative wall stack against a
+//! resistance network, and the transient startup ramp.
 
 use openflume_core::math::DetMath;
 use std::collections::{HashMap, HashSet};

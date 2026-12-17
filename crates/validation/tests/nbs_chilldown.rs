@@ -1,5 +1,4 @@
-//! Unit tests for the NBS chilldown validation data module (port of
-//! `nbsChilldown.test.ts`).
+//! Unit tests for the NBS chilldown validation data module.
 //!
 //! Conversion checks are hand-verified:
 //!   74.97 psia × 6894.757293 Pa/psi = 516,900 Pa   (≈ 517 kPa)

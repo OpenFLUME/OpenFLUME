@@ -1,7 +1,6 @@
-//! Choked cryogenic flow and cavitating-venturi validation report
-//! (`scripts/choked-flow-validation-report.ts`): Simoneau & Hendricks
-//! nozzles and orifice (NASA TP-1484, TM X-71760) and Hord's LH₂ venturi
-//! (NASA CR-2054).
+//! Choked cryogenic flow and cavitating-venturi validation report: Simoneau &
+//! Hendricks nozzles and orifice (NASA TP-1484, TM X-71760) and Hord's LH₂
+//! venturi (NASA CR-2054).
 
 use std::collections::HashMap;
 

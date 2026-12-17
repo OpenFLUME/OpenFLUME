@@ -8,19 +8,17 @@
 //! WHAT THIS IS / IS NOT
 //! ============================================================================
 //! This module is the trace-data INGESTION substrate only.  It performs no
-//! calibration, fits nothing, and changes no solver physics.  It turns the
-//! 11 digitized NBS-9264 oscillograph figures (Figs 2–7 LH2, 10–14 LN2;
-//! generated data module ./generated/nbsTraceCorpusData.ts, built by
-//! scripts/build-nbs-trace-corpus.ts from the tracked CSVs) into typed,
-//! validated, QC-flagged `TraceRun`s.
+//! calibration, fits nothing, and changes no solver physics.  It turns the 11
+//! digitized NBS-9264 oscillograph figures (Figs 2–7 LH2, 10–14 LN2; embedded
+//! from the tracked CSVs) into typed, validated, QC-flagged `TraceRun`s.
 //!
 //! `CorpusWallTempTrace` EXTENDS the pre-registered drop-in schema
-//! `DigitizedWallTempTrace` (nbsChilldown.ts §"Future digitized transient
+//! `DigitizedWallTempTrace` (`nbs_chilldown` §"Future digitized transient
 //! traces") with exact-station normalization, per-trace QC flags and a
-//! provisional quality weight — so every corpus trace remains assignable to
-//! the drop-in contract.  `NBS_CHILLDOWN_TRACES` in nbsChilldown.ts is left
-//! untouched (backward compatibility); the run-level structure needed for
-//! the §4.3 correlation policy lives here.
+//! provisional quality weight — so every corpus trace remains assignable to the
+//! drop-in contract.  `NBS_CHILLDOWN_TRACES` in `nbs_chilldown` is left
+//! untouched (backward compatibility); the run-level structure needed for the
+//! §4.3 correlation policy lives here.
 //!
 //! ============================================================================
 //! INDEPENDENCE STRUCTURE (protocol §4.3 — binding)
@@ -31,7 +29,7 @@
 //! instrumentation and the digitization pipeline — they are CORRELATED
 //! samples.  Consequently:
 //!   - subsets below are run-level (`TraceRun` with 4 correlated traces);
-//!   - objective aggregation (traceObjectives.ts) pools stations WITHIN a
+//!   - objective aggregation (`trace_objectives`) pools stations WITHIN a
 //!     run first, then weights runs equally — one 4-station run never counts
 //!     as four runs;
 //!   - hold-out partitioning (future) must be by run, never by station or
@@ -125,8 +123,7 @@ pub fn nbs_trace_dataset() -> TraceDataset {
         source_hash_sha256: nbs9264_source_hash_sha256(),
         source_files: nbs9264_source_files(),
         total_samples: nbs9264_total_samples(),
-        // The TypeScript value was "scripts/build-nbs-trace-corpus.ts (npm
-        // run gen:trace-corpus)"; the Rust port embeds and parses the CSVs.
+        // The CSVs are embedded and parsed at run time.
         generator: "openflume_validation::data (embedded CSVs; port of scripts/build-nbs-trace-corpus.ts)",
         runs_metadata_csv: "validation/data/digitized/chilldown/nbs9264_runs_metadata.csv",
         source_doc: NBS_TRACE_SOURCE_DOC,

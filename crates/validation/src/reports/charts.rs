@@ -1,13 +1,12 @@
-//! SVG chart renderer of the validation reports (`scripts/lib/report-charts.ts`
-//! and the older per-report copies of it).
+//! SVG chart renderer of the validation reports.
 //!
-//! The structure and every coordinate follow the TypeScript renderer; numbers
-//! are printed with JavaScript's `String(number)` so a figure regenerated from
-//! the same data is byte-identical.  The per-report copies in the TypeScript
-//! scripts differ in two details, kept as [`ChartStyle`] so each report
-//! reproduces its own figures: the legend width (rounded up in the shared
-//! renderer; unrounded and, in the combustion/thermal copies, measured
-//! without HTML tags in the older ones) and the side of the bar-chart legend.
+//! The structure and every coordinate follow the TypeScript reference renderer;
+//! numbers are printed with JavaScript's `String(number)` so a figure
+//! regenerated from the same data is byte-identical.  Reports differ in two
+//! details, kept as [`ChartStyle`] so each report reproduces its own figures:
+//! the legend width (rounded up in the shared renderer; unrounded and, in the
+//! combustion/thermal copies, measured without HTML tags in the older ones) and
+//! the side of the bar-chart legend.
 
 use super::jsfmt::{fixed, num};
 use openflume_core::math::DetMath;

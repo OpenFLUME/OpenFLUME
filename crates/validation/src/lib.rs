@@ -11,9 +11,8 @@
 //! `*_config` (builder), `*_from_result` (post-processing) and the
 //! combined function, so only the solver itself is missing.
 
-// The comparisons keep JS semantics (`!(x > y)` is true for NaN), and the
-// module docs are the TypeScript headers carried over verbatim (their list
-// layout is not Markdown-clean).
+// The comparisons keep JS semantics (`!(x > y)` is true for NaN), and some
+// module docs use a list layout that is not Markdown-clean.
 #![allow(
     clippy::neg_cmp_op_on_partial_ord,
     clippy::manual_range_contains,

@@ -10,10 +10,10 @@
 //! Library API: [`list`] and [`run`]; `--check` mode is [`check_report`].
 //! The `openflume-report` binary is a thin wrapper.
 
-// The generators are line-for-line ports of the TypeScript scripts (loops,
-// nested conditions and tuple-typed intermediates kept as written so each
-// section can be compared with its source); the style lints that would
-// restructure them are allowed here.
+// The generators follow the TypeScript report scripts line for line (loops,
+// nested conditions and tuple-typed intermediates as written, so each section
+// can be compared with its reference and the reports stay byte-identical); the
+// style lints that would restructure them are allowed here.
 #![allow(
     clippy::type_complexity,
     clippy::collapsible_if,
@@ -61,7 +61,7 @@ pub mod thermal;
 pub struct ReportInfo {
     /// CLI name (`openflume-report run <name>`).
     pub name: &'static str,
-    /// The TypeScript generator it replaces.
+    /// The TypeScript reference script of the report.
     pub script: &'static str,
     /// Markdown file under the output directory.
     pub output: &'static str,

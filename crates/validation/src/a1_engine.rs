@@ -616,7 +616,7 @@ pub fn solve_a1(solve: SteadySolver<'_>, options: &A1Options) -> Result<A1Point>
     }
     let mut p1 = p0 * (1.0 + 0.02 * js_sign(if a.f == 0.0 || a.f.is_nan() { 1.0 } else { a.f }));
     let mut b = g(p1, o.scale_combustor_drop.then_some(flow))?;
-    // TypeScript tracks `best = {p, r}`.  After any loop iteration, and when
+    // The reference tracks `best = {p, r}`.  After any loop iteration, and when
     // the tolerance test fires, it is the latest `(p1, b)`; only a loop that
     // exits on a degenerate slope before iterating keeps the initial pick.
     let initial_is_a = a.f.abs() < b.f.abs();

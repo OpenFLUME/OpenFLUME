@@ -1,8 +1,8 @@
-//! Port of `src/ui/tests/chilldownBaseline.test.ts`: the Stage-0 chilldown
-//! BASELINE against the NBS/GFSSP Table-6 LN₂ data, computed the defensible way —
-//! station-4 knee (NBS-9264 definition), wall traces interpolated in space to the
-//! true station coordinate, smooth (linearly interpolated) threshold crossing,
-//! fixed time stepping, `NBS_LINE_WALL_MODEL` + `NBS_LINE_FLOW_MODEL`.
+//! The Stage-0 chilldown BASELINE against the NBS/GFSSP Table-6 LN₂ data,
+//! computed the defensible way — station-4 knee (NBS-9264 definition), wall
+//! traces interpolated in space to the true station coordinate, smooth
+//! (linearly interpolated) threshold crossing, fixed time stepping,
+//! `NBS_LINE_WALL_MODEL` + `NBS_LINE_FLOW_MODEL`.
 //!
 //! CI scale: ONE representative N = 3 case (saturated 74.97 psia).  The full
 //! 4-case suite and the seven trusted trace runs are TS `describeSlow`

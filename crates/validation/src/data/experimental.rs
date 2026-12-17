@@ -1,6 +1,5 @@
 //! Experimental tables behind the choked-flow, cavitating-venturi and tank
-//! self-pressurization validations (port of
-//! `scripts/build-experimental-data.ts` → `generated/experimentalData.ts`).
+//! self-pressurization validations.
 //!
 //! The parser transcribes; it does not filter.  Every data row is kept with
 //! its values as printed (numbers, or [`Cell::Null`] for blank cells) and its

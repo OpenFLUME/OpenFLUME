@@ -1,12 +1,9 @@
-//! MRS radiator system-level validation report
-//! (`scripts/mrs-validation-report.ts`, `scripts/mrs-validation-run.ts`): the
-//! pre-registered comparison of `docs/validation/mrs-protocol.md` — panel
-//! chains of two test points against the test data, the 1973 model and an
-//! independent hand calculation, with the discretisation and sensitivity runs.
+//! MRS radiator system-level validation report: the pre-registered comparison
+//! of `docs/validation/mrs-protocol.md` — panel chains of two test points
+//! against the test data, the 1973 model and an independent hand calculation,
+//! with the discretisation and sensitivity runs.
 //!
-//! The TypeScript script spawned `mrs-validation-run.ts` processes (three at a
-//! time, about 20 minutes); the Rust report runs the same eleven solve sets on
-//! threads.
+//! The report runs the eleven solve sets on threads.
 
 use std::collections::BTreeMap;
 
@@ -217,7 +214,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         m
     };
 
-    // Runs (eleven solve sets, three at a time like the TypeScript script)
+    // Runs (eleven solve sets, three at a time)
     let mut specs: Vec<RunSpec> = vec![
         RunSpec {
             name: "base_8".into(),

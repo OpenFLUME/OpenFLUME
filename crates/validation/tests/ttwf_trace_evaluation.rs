@@ -1,6 +1,5 @@
-//! Tests for the TT-WF trace-evaluation plumbing (port of
-//! `ttwfTraceEvaluation.test.ts`) — the artifact/summary layer of the Phase-3
-//! fixed-parameter campaign.
+//! Tests for the TT-WF trace-evaluation plumbing — the artifact/summary layer
+//! of the Phase-3 fixed-parameter campaign.
 //!
 //! SCOPE DISCIPLINE (same as `trace_baseline.rs`): these tests pin the
 //! PLUMBING — pre-registered parameter echo, accepted-step history

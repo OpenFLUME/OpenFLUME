@@ -1,6 +1,6 @@
-//! Tests for the TT-WF + fluid-front trace-evaluation plumbing (port of
-//! `ttwfFluidFrontTraceEvaluation.test.ts`) — the artifact/summary layer of the
-//! Phase-3B fixed-parameter falsification campaign.
+//! Tests for the TT-WF + fluid-front trace-evaluation plumbing — the
+//! artifact/summary layer of the Phase-3B fixed-parameter falsification
+//! campaign.
 //!
 //! SCOPE DISCIPLINE (same as `ttwf_trace_evaluation.rs`): these tests pin the
 //! PLUMBING — pre-registered configuration echo, accepted-step front-fraction

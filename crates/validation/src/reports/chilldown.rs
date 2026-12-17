@@ -1,8 +1,7 @@
-//! NBS 9264 cryogenic chilldown validation report
-//! (`scripts/chilldown-validation-report.ts`): predicted against measured
-//! station-4 chilldown time for the eighteen Table-6 rows, the grid, time
-//! step, layout, inertia, inlet-restriction, outlet-pressure and initial
-//! temperature studies, and the trace comparison of the digitized runs.
+//! NBS 9264 cryogenic chilldown validation report: predicted against measured
+//! station-4 chilldown time for the eighteen Table-6 rows, the grid, time step,
+//! layout, inertia, inlet-restriction, outlet-pressure and initial temperature
+//! studies, and the trace comparison of the digitized runs.
 //!
 //! About 170 transient solves run on a thread pool (`chilldown_solves`); every
 //! metric is computed from the stored histories.  `CHILLDOWN_CACHE=<file>` is

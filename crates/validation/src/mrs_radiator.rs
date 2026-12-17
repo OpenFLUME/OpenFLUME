@@ -510,7 +510,7 @@ pub fn build_mrs_panel_network(
 
     // `params.backend` only when the caller names one: an absent key is the
     // default backend, which `resolve` also falls back to, so the TypeScript
-    // golden configs stay as they were.
+    // golden configs stay unchanged.
     let mut fluid =
         json!({ "model": "realFluid", "params": { "fluidName": "R21", "transport": "external" } });
     if let Some(b) = partial.backend {

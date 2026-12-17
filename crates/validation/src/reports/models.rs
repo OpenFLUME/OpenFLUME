@@ -1,11 +1,9 @@
-//! The shipped example models and parameterised-builder configurations the
-//! report scripts import from `src/ui/examples.ts`.
+//! The shipped example models and parameterized-builder configurations the
+//! reports solve.
 //!
-//! The TypeScript builders (`buildLeeMartin`, `buildChilldown…`) were exported
-//! to `.fn` files together with the TS solver goldens
-//! (`crates/core/tests/golden/builders`, `examples/`); the reports load the
-//! option sets they use from there, so a report solves exactly the model the
-//! TypeScript script built.
+//! The builder option sets are `.fn` files next to the solver goldens
+//! (`crates/core/tests/golden/builders`, `examples/`); the reports load them
+//! from there, so a report solves exactly the model the goldens were made from.
 
 use openflume_core::schema::NetworkConfig;
 use openflume_core::text::parse_text;

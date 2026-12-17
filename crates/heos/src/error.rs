@@ -1,9 +1,8 @@
-//! Typed errors.  The kinds mirror CoolProp's exception classes so callers
-//! can reproduce the TypeScript fallback chains that keyed on CoolProp
-//! failures; the messages follow CoolProp's wording where it is useful for
-//! diagnosis.  `realFluid.ts` told a saturation / two-phase rejection from
-//! other failures by substring matching on that wording; the Rust port keys
-//! on [`HeosError::Saturation`] instead.
+//! Typed errors.  The kinds follow CoolProp's exception classes so callers can
+//! run the fallback chains that key on CoolProp failures; the messages follow
+//! CoolProp's wording where it is useful for diagnosis.  A saturation /
+//! two-phase rejection is [`HeosError::Saturation`], so callers never match on
+//! message text.
 
 use thiserror::Error;
 

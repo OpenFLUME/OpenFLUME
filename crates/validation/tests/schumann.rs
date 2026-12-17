@@ -1,4 +1,4 @@
-//! Unit tests of the Anzelius–Schumann closed form (port of `schumann.test.ts`).
+//! Unit tests of the Anzelius–Schumann closed form.
 //!
 //! Reference values for `J(a, b) = Q₁(√(2b), √(2a))` come from an independent
 //! 80-digit decimal evaluation of the Poisson-mixture series (python

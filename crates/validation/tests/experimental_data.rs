@@ -1,8 +1,8 @@
-//! Provenance guard for the embedded experimental tables (port of
-//! `experimentalData.test.ts`): the embedded SHA-256 matches the CSVs on
-//! disk, every table carries its source citation and its full row count.
-//! Plus the cross-check that the Rust parser transcribes exactly what the
-//! TypeScript generator wrote (`golden/experimental_data.json`).
+//! Provenance guard for the embedded experimental tables: the embedded SHA-256
+//! matches the CSVs on disk, every table carries its source citation and its
+//! full row count. Plus the cross-check that the Rust parser transcribes
+//! exactly what the TypeScript generator wrote
+//! (`golden/experimental_data.json`).
 
 mod support;
 

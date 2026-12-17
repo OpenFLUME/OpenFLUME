@@ -1,16 +1,13 @@
-//! Isolated, parallel NBS 9264 chilldown solves for the validation report
-//! (`scripts/lib/chilldown-solves.ts`).
+//! Isolated, parallel NBS 9264 chilldown solves for the validation report.
 //!
 //! Every solve is one [`SolveSpec`]: the network of the spec is built with
 //! [`build_chilldown_two_phase`] and the NBS wall / flow model, solved, and
 //! reduced to the model's wall and pressure histories and, on request, the
 //! diagnostics that explain a result ([`SolveDiag`]).  The report computes
 //! every metric from the histories, so a definition change never needs a
-//! re-solve.  The TypeScript version ran each solve in a child process with a
-//! timeout because a CoolProp-wasm abort poisoned the process; here a solve
-//! is a thread, a wall-time limit stops it cooperatively (`should_abort`) and
-//! returns the partial histories, and a panic or solver error is reported as
-//! `failed`, never dropped.
+//! re-solve.  A solve is a thread; a wall-time limit stops it cooperatively
+//! (`should_abort`) and returns the partial histories, and a panic or solver
+//! error is reported as `failed`, never dropped.
 
 use openflume_core::math::DetMath;
 use std::collections::BTreeMap;

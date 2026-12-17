@@ -1,9 +1,8 @@
-//! Port of `src/ui/tests/chilldownTwoPhase.test.ts`: two-phase LN₂ line chilldown
-//! validation (GFSSP Fig. 14, AIAA 2015-3850 §IV.C) on the real-fluid nitrogen
-//! model with HEM mixture properties and the Miropolskii film-boiling
-//! correlation, plus the TT-WF / fluid-front builder plumbing and the
-//! subcooled-flashing energy-conservation regression.  (The builder-vs-golden
-//! tests are `chilldown_two_phase.rs`.)
+//! Two-phase LN₂ line chilldown validation (GFSSP Fig. 14, AIAA 2015-3850
+//! §IV.C) on the real-fluid nitrogen model with HEM mixture properties and the
+//! Miropolskii film-boiling correlation, plus the TT-WF / fluid-front builder
+//! plumbing and the subcooled-flashing energy-conservation regression.  (The
+//! builder-vs-golden tests are `chilldown_two_phase.rs`.)
 //!
 //! The base solve is N = 4 on the full 60.96 m line (dt 15 s, 300 s).  The two
 //! TS `describeSlow` blocks (RUN_SLOW=1) are `#[ignore]`d with the same marker.

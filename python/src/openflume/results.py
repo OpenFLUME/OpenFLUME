@@ -2,7 +2,7 @@
 
 Both result types keep the core's JSON result unchanged in ``raw`` (field names
 and SI units exactly as documented in docs/user-manual.md and
-src/core/schema.ts) and add typed accessors plus optional numpy/pandas
+``openflume_core::schema``) and add typed accessors plus optional numpy/pandas
 conversion. Always check ``converged`` before using numbers: the solver returns
 its best state either way.
 """

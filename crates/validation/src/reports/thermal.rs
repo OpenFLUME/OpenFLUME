@@ -1,7 +1,6 @@
-//! Thermal-network validation report
-//! (`scripts/thermal-validation-report.ts`): composite wall, radiation–
-//! convection equilibrium, lumped capacitance, heated pipe, counterflow heat
-//! exchanger (ε–NTU) and the Anzelius–Schumann conjugate chilldown.
+//! Thermal-network validation report: composite wall, radiation– convection
+//! equilibrium, lumped capacitance, heated pipe, counterflow heat exchanger
+//! (ε–NTU) and the Anzelius–Schumann conjugate chilldown.
 
 use openflume_core::math::DetMath;
 use std::collections::HashMap;

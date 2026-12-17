@@ -1,6 +1,6 @@
-//! Element-wise comparison of two saved `TransientResult` JSON documents
-//! (`scripts/compare-transient-results.ts`), e.g. the files written by the
-//! `transient_perf` example before and after a solver change.
+//! Element-wise comparison of two saved `TransientResult` JSON documents, e.g.
+//! the files written by the `transient_perf` example before and after a solver
+//! change.
 //!
 //! Every numeric history (node P/T/ρ/h/…, branch ṁ, solid T, conductor Q/h,
 //! per-step residual and iteration series) is compared over the common prefix
@@ -37,7 +37,7 @@ impl TransientComparison {
         self.groups.values().fold(0.0, |w, s| w.max(s.max_rel))
     }
 
-    /// The table the TypeScript script printed.
+    /// The comparison as a text table.
     pub fn format(&self) -> String {
         let mut out = format!(
             "common time points: {} (t = 0 … {})\n",

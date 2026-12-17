@@ -1,8 +1,7 @@
-//! MRS radiator case (port of `mrsRadiator.test.ts`; protocol in
-//! `docs/validation/mrs-protocol.md`): data and registry integrity, builder
-//! size and bookkeeping, the convection expression against an independent
-//! implementation, the energy and mass closure of a panel, and the agreement of
-//! one tube with the independent hand calculation
+//! MRS radiator case (protocol in `docs/validation/mrs-protocol.md`): data and
+//! registry integrity, builder size and bookkeeping, the convection expression
+//! against an independent implementation, the energy and mass closure of a
+//! panel, and the agreement of one tube with the independent hand calculation
 //! (`tools/reference/mrs_hand_calc.py`).
 //!
 //! The panel solves run the steady solver, as does everything else, plus the
@@ -371,8 +370,8 @@ fn does_not_fail_when_the_requested_tolerance_is_below_the_round_off_floor() {
 fn runs_the_tp1a_chain_of_four_full_panels_at_4_segments_against_the_hand_calculation_and_the_test()
 {
     // System-level check of the primary trace (the full N = 8 and N = 16 runs
-    // are in last-typescript: scripts/mrs-validation-report.ts).  Measured at N = 4, panels
-    // 1, 3, 4, 2 of the first TP1A chain (about 6 s):
+    // are in the MRS report).  Measured at N = 4, panels 1, 3, 4, 2 of the
+    // first TP1A chain (about 6 s):
     //   OpenFLUME 145.94, 124.91, 111.90, 103.70 F
     //   hand calc 144.00, 122.49, 109.66, 101.82 F  (OpenFLUME - hand 1.94, 2.42, 2.24, 1.88)
     //   test      139.2,  118.0,  105.0,   98.0 F   (OpenFLUME - test 6.74, 6.91, 6.90, 5.70)

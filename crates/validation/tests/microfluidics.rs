@@ -1,5 +1,4 @@
-//! Published microfluidic network cases (scientific tier — excluded from the
-//! fast PR gate in `vitest.fast.config.ts`; port of `microfluidics.test.ts`).
+//! Published microfluidic network cases (scientific tier).
 //!
 //! Each case is defined once in `microfluidics` and rendered by the
 //! microfluidics report.  Tolerances below reflect what each paper actually

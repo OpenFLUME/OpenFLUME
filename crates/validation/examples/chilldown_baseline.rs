@@ -1,5 +1,5 @@
 //! Manual, timeout-guarded baseline sweep for the NBS/GFSSP Table-6 LN₂
-//! chilldown cases (`scripts/chilldown-baseline.ts`; too slow for CI).
+//! chilldown cases (too slow for CI).
 //!
 //! ```text
 //! cargo run -p openflume-validation --release --example chilldown_baseline -- \

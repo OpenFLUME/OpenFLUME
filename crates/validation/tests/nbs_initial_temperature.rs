@@ -1,5 +1,5 @@
-//! Initial wall temperature of the NBS 9264 runs (port of
-//! `nbsInitialTemperature.test.ts`), plus the TypeScript cross-check.
+//! Initial wall temperature of the NBS 9264 runs, plus the TypeScript
+//! cross-check.
 
 mod support;
 

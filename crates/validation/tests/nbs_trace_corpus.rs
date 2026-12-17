@@ -1,4 +1,4 @@
-//! Tests for the NBS-9264 trace corpus loader (port of `nbsTraceCorpus.test.ts`).
+//! Tests for the NBS-9264 trace corpus loader.
 //!
 //! Coverage:
 //!   - all 11 runs / 44 traces / 10,195 samples load with EXACT station

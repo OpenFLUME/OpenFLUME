@@ -1,7 +1,6 @@
-//! Lumped-tank transient validation report
-//! (`scripts/tank-transient-validation-report.ts`): ideal-gas blowdown,
-//! two-tank equalization, fill heating and a scheduled-valve blowdown
-//! against RK4 references of the tank ODEs and closed forms.
+//! Lumped-tank transient validation report: ideal-gas blowdown, two-tank
+//! equalization, fill heating and a scheduled-valve blowdown against RK4
+//! references of the tank ODEs and closed forms.
 
 use openflume_core::js_compat::js_sign;
 use openflume_core::math::DetMath;

@@ -1,5 +1,5 @@
-//! Code-to-code benchmark report (`scripts/benchmarks-report.ts`): reference
-//! type, achieved error and CI gate for every benchmark of user manual §8.3.
+//! Code-to-code benchmark report: reference type, achieved error and CI gate
+//! for every benchmark of user manual §8.3.
 
 use openflume_core::components::{DropContext, Pipe, Valve};
 use openflume_core::math::DetMath;
