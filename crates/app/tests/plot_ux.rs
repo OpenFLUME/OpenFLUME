@@ -549,7 +549,7 @@ fn the_quality_view_names_its_axis_and_spans_the_whole_run() {
         .expect("a two-phase run has a Quality view");
     h.state_mut().store.choose_result_plot(&id);
     h.run_steps(4);
-    assert_eq!(chart(&h).y_titles(), &["Vapour quality".to_string()]);
+    assert_eq!(chart(&h).y_titles(), &["Vapor quality".to_string()]);
     let (lo, _) = chart(&h).plot_bounds()[0];
     assert!(lo[0].abs() < 1e-9, "the axis starts at t = 0: {lo:?}");
     // the trace is placed by time: at a step where Segment 1 is two-phase

@@ -1111,7 +1111,7 @@ fn data(ui: &mut Ui) {
         ui.add_space(space::S03);
         ramp(ui, ColorMap::Magnitude, "Magnitude: pressure, mass flow, ΔP (viridis 0.15–1)", "low", "high");
         ramp(ui, ColorMap::Temperature, "Temperature: diverging cold → warm (Moreland cool-warm)", "cold", "warm");
-        ramp(ui, ColorMap::Quality, "Quality 0–1 (magma 0.25–0.98)", "liquid", "vapour");
+        ramp(ui, ColorMap::Quality, "Quality 0–1 (magma 0.25–0.98)", "liquid", "vapor");
         ui.add_space(space::S05);
         title(ui, "Categorical series (Carbon dark, in order)");
         for (row, chunk) in colormap::CATEGORICAL.chunks(7).enumerate() {

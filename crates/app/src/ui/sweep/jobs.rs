@@ -272,7 +272,7 @@ fn card(
                         })
                         .inner
                         .on_hover_text(
-                            "Reset failed/cancelled/unsolved variants to pending and run them \
+                            "Reset failed/canceled/unsolved variants to pending and run them \
                                  (completed results are kept)",
                         )
                         .clicked()
