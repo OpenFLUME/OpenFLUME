@@ -16,25 +16,16 @@ pub fn has_inspectable_result(result: Option<&SolveOutput>) -> bool {
     }
 }
 
+/// The canvas selection's nodes (it holds node ids only: a branch or a
+/// conductor with the same id is another element).
 fn inferred_items(config: &NetworkConfig, ids: &[NodeId]) -> Vec<(ChannelEntity, String)> {
     let mut items = Vec::new();
     for id in ids {
         if config.nodes.iter().any(|n| &n.id == id) {
             items.push((ChannelEntity::Node, id.to_string()));
         }
-        if config.branches.iter().any(|b| b.id == id.as_str()) {
-            items.push((ChannelEntity::Branch, id.to_string()));
-        }
         if config.solid_nodes.iter().flatten().any(|n| &n.id == id) {
             items.push((ChannelEntity::SolidNode, id.to_string()));
-        }
-        if config
-            .conductors
-            .iter()
-            .flatten()
-            .any(|c| c.id == id.as_str())
-        {
-            items.push((ChannelEntity::Conductor, id.to_string()));
         }
     }
     items

@@ -1234,20 +1234,21 @@ fn a_branch_type_chip_does_not_follow_a_conductor_with_the_same_id() {
         "conductors": [ { "id": "x", "from": "A", "to": "S",
             "type": { "kind": "convection", "h": 100, "area": 0.01 } } ]
     })));
-    let mut h = ready(StudioApp::with_store(Box::new(TestPlatform::default()), store));
+    let mut h = ready(StudioApp::with_store(
+        Box::new(TestPlatform::default()),
+        store,
+    ));
     h.state_mut()
         .store
         .set_selection(Selection::Conductor("x".into()));
-    h.state_mut().canvas_for_tests().type_chip = Some(
-        openflume_app::ui::canvas::TypeChip::new("x", false, false),
-    );
+    h.state_mut().canvas_for_tests().type_chip =
+        Some(openflume_app::ui::canvas::TypeChip::new("x", false, false));
     h.run_steps(40);
     assert_eq!(h.state_mut().canvas_for_tests().type_chip, None);
 
     // The conductor's own chip stays while it is selected.
-    h.state_mut().canvas_for_tests().type_chip = Some(
-        openflume_app::ui::canvas::TypeChip::new("x", true, false),
-    );
+    h.state_mut().canvas_for_tests().type_chip =
+        Some(openflume_app::ui::canvas::TypeChip::new("x", true, false));
     h.run_steps(40);
     assert!(h.state_mut().canvas_for_tests().type_chip.is_some());
 }

@@ -451,10 +451,9 @@ fn edge_mid(
     rect: Rect,
     group: Option<&str>,
 ) -> Option<Pos2> {
-    let e = scene
-        .edges
-        .iter()
-        .find(|e| e.id == id && matches!(e.kind, super::scene::EdgeKind::Conductor(_)) == conductor)?;
+    let e = scene.edges.iter().find(|e| {
+        e.id == id && matches!(e.kind, super::scene::EdgeKind::Conductor(_)) == conductor
+    })?;
     let v = *st.view_for(group);
     Some(v.to_screen(rect.min, e.mid_point()))
 }
