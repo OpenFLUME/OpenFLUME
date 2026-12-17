@@ -25,6 +25,7 @@
 mod library_fs;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+pub mod picker;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod solve_native;
 #[cfg(target_arch = "wasm32")]

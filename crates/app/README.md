@@ -99,7 +99,10 @@ its answer each frame), so the window keeps drawing while one is open and
 the result lands on the next frame. Natively the `rfd` async dialog is
 started on the UI thread (a sheet of the window on macOS) and awaited, with
 the file I/O, on a helper thread (`pollster`); the web build's file input
-answers Cancel on its `cancel` event. One dialog at a time: a request made
+answers Cancel on its `cancel` event or, where a browser lacks it, when the
+page regains focus and no `change` follows within 400 ms
+(`platform::picker`). A failed write is reported in the banner as "Failed
+to save <file>: <reason>", for every save and export. One dialog at a time: a request made
 while one is open is dropped.
 
 Storage keys keep the web build's names (`fluids-network-config-v1`, …) so the
