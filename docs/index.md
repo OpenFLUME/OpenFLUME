@@ -8,16 +8,14 @@ hero:
   name: OpenFLUME
   text: An open-source thermo-fluid network solver.
   tagline: Model rocket feed lines, spacecraft cooling loops and other fluid systems as nodes and branches. Runs on your desktop, in your browser, from a command line or from Python. Checked against analytic solutions, other codes and experiments.
-  actions:
-    - theme: brand
-      text: Launch the app
+  # After the download button (site/.vitepress/theme/HeroActions.vue).
+  links:
+    - text: Launch the web app
       link: https://openflume.github.io/OpenFLUME/
       target: _self
-    - theme: alt
-      text: Get started in 5 minutes
+    - text: Get started in 5 minutes
       link: /guides/getting-started
-    - theme: alt
-      text: See the verification record
+    - text: See the verification record
       link: /validation/
 
 features:

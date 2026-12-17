@@ -2,6 +2,7 @@ import { defineConfig } from "vitepress";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { unpublishedPosts } from "./blog";
+import { detectPlatform } from "./theme/downloads.js";
 
 // The Markdown sources live outside this package (../docs), so bare imports
 // emitted into compiled pages ("vue", "vue/server-renderer") would resolve
@@ -57,6 +58,13 @@ export default defineConfig({
       { rel: "icon", href: `${BASE}favicon.svg`, type: "image/svg+xml" },
     ],
     ["meta", { name: "theme-color", content: "#0b5cad" }],
+    // <html data-os>, before the page renders: the home hero shows the
+    // download button for this platform without a layout shift.
+    [
+      "script",
+      {},
+      `try{document.documentElement.dataset.os=(${detectPlatform})(navigator)}catch(e){}`,
+    ],
     ["meta", { property: "og:type", content: "website" }],
     ["meta", { property: "og:site_name", content: "OpenFLUME" }],
     ["meta", { property: "og:image", content: `${SITE}/og-image.png` }],
