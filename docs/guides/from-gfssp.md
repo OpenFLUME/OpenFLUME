@@ -8,11 +8,8 @@ description: How GFSSP and SINDA/FLUINT concepts map onto OpenFLUME, what is the
 OpenFLUME solves the same class of problem as NASA's GFSSP and C&R
 Technologies' SINDA/FLUINT: networks of control volumes joined by flow
 elements, thermally coupled to lumped solid structure. Most of what you know
-from either code carries over; the differences and gaps are listed below.
-
-Descriptions of the other codes use only their general, widely documented
-vocabulary. The OpenFLUME side of each mapping follows the
-[user's manual](../user-manual.md).
+from either code carries over; the differences and gaps are listed below. The
+OpenFLUME side of each mapping follows the [user manual](../user-manual.md).
 
 ::: warning No input-deck import
 OpenFLUME cannot read GFSSP or SINDA/FLUINT input files. Rebuild the model in
@@ -29,14 +26,14 @@ below).
 | Branch                                                           | **Branch** with a `component`                                                               | One mass-flow unknown per branch. Positive ṁ runs `from` → `to` (§1.4).                                                                                                                                                                                                                                            |
 | Resistance options (pipe, restriction, valve, pump, fittings, …) | **Component types** (19; Appendix A)                                                        | `pipe` (Darcy–Weisbach + Swamee–Jain), `orifice` (with gas expansibility and choking), `valve` (area·Cd·position, optional schedule), `pump` (ΔP–Q curve), `checkValve`, `dynamicCheckValve`, `reliefValve`, `regulator`, `bend`, `areaChange`, `resistance` (K), `cavitatingVenturi`, `flowSource`, `heatedPipe`. |
 | Tabulated / user-defined resistance                              | `dpTable`, `customResistance` (constant K or K(Re)), `userComponent`                        | §4.3.16, §4.3.5, §4.3.17.                                                                                                                                                                                                                                                                                          |
-| Solid node                                                       | **Solid node**                                                                              | Lumped m·cp. cp can be a constant, a catalogue material, a table, an expression, or a time table (§3.4).                                                                                                                                                                                                           |
+| Solid node                                                       | **Solid node**                                                                              | Lumped m·cp. cp can be a constant, a catalog material, a table, an expression or a time table (§3.4).                                                                                                                                                                                                              |
 | Ambient node                                                     | **Ambient node**                                                                            | Fixed-temperature reservoir, optionally scheduled.                                                                                                                                                                                                                                                                 |
-| Solid-to-solid conductor                                         | **Conduction** conductor (k, A, L)                                                          | k may be temperature-dependent or a catalogue material.                                                                                                                                                                                                                                                            |
+| Solid-to-solid conductor                                         | **Conduction** conductor (k, A, L)                                                          | k may be temperature-dependent or a catalog material.                                                                                                                                                                                                                                                              |
 | Solid-to-fluid conductor                                         | **Convection** conductor                                                                    | Exactly one fluid endpoint. Fixed h or a correlation: Dittus–Boelter, Miropolskii, Darr–Hartwig, TT-WF, custom expression (§4.4).                                                                                                                                                                                  |
 | Solid-to-ambient convection                                      | **Conduction** conductor sized so kA/L = hA                                                 | A convection conductor needs a fluid endpoint, so an h·A film to an ambient node is written as an equivalent conduction tie. Manual §3.6 uses conductances like this to clamp walls.                                                                                                                               |
 | Radiation conductor                                              | **Radiation** conductor (ε, A, view factor)                                                 | Endpoints are solid or ambient nodes.                                                                                                                                                                                                                                                                              |
 | Fluid inertia option                                             | Pipe `inertia` (transient only)                                                             | Lumped (L/A)·dṁ/dt (§4.5.1). Trapped gas uses the internal node's `gasCushion` (§4.5.2).                                                                                                                                                                                                                           |
-| User subroutines                                                 | User components (sandboxed Rhai scripts), registers, logic rules, PID controllers, custom-h expressions | [usercode.md](../usercode.md). Components run in a sandbox, but still decide the physics they return.                                                                                                                                                                                                                                                     |
+| User subroutines                                                 | User components (sandboxed Rhai scripts), registers, logic rules, PID controllers, custom-h expressions | [User code](../usercode.md). Components run in a sandbox, but they still decide the physics they return.                                                                                                                                                                                                                                                     |
 | Multiple fluids                                                  | Named fluids in `fluids` as **isolated continua**                                           | Unlike fluids never mix at a node. They couple only through solid walls (§3.9). The single exception is a CEA reacting junction (§3.9.2).                                                                                                                                                                          |
 
 ## Concept mapping: SINDA/FLUINT
@@ -57,100 +54,98 @@ below).
 | Linear conductor                                              | Conduction conductor                                                            |                                                                                                                                                             |
 | Radiation conductor                                           | Radiation conductor                                                             |                                                                                                                                                             |
 | Logic blocks                                                  | Registers, logic rules (including stop rules), PID controllers, user components | §3.8. Logic can write registers and stop a run, but cannot change component settings directly.                                                              |
-| Twinned tanks (`LTWIN`)                                       | **No equivalent**                                                               | Emulated with registers and logic in the **LH2 tank no-vent fill** example (manual §7.13).                                                                  |
-| Moveable ties (`PUTTIE`)                                      | **No equivalent**                                                               | Conductors bind to two fixed node ids. Emulated in the same example by computing tie heat in logic and applying it as `heatInput`.                          |
+| Twinned tanks (`LTWIN`)                                       | No equivalent                                                                   | Emulated with registers and logic in the **LH2 tank no-vent fill** example (manual §7.13).                                                                  |
+| Moveable ties (`PUTTIE`)                                      | No equivalent                                                                   | Conductors bind to two fixed node ids. Emulated in the same example by computing tie heat in logic and applying it as `heatInput`.                          |
 
 ## What is the same
 
-- **Staggered node/branch formulation.** Mass and energy are conserved at
+- Staggered node and branch formulation. Mass and energy are conserved at
   nodes and momentum is solved on branches (manual §1.2), so junctions with any
   number of branches need no special handling.
-- **You choose the spatial resolution.** One branch has one flow rate; to
-  resolve a gradient along a line, discretize it yourself. **Repeat…** and
-  **Split…** (§3.13) build such chains.
-- **Implicit solution.** Steady state uses coupled Newton–Raphson with
+- You choose the spatial resolution. One branch has one flow rate; to resolve
+  a gradient along a line, discretize it yourself. **Repeat…** and **Split…**
+  (§3.13) build such chains.
+- Implicit solution. Steady state uses coupled Newton–Raphson with
   pseudo-transient continuation and trust-region globalization for hard cases.
   Transients use fully implicit backward Euler with fixed or adaptive steps
   (§4.6).
-- **Some GFSSP conventions are followed deliberately.** The mass flux passed
-  to convection correlations uses the GFSSP convention (§4.4), the default
-  momentum-flux faces are "GFSSP-style" limited-upwind (§4.1.2), and
+- Some GFSSP conventions are followed on purpose. The mass flux passed to
+  convection correlations uses the GFSSP convention (§4.4), the default
+  momentum-flux faces are GFSSP-style limited upwind (§4.1.2), and
   Miropolskii film boiling is the correlation "as used by GFSSP for chilldown"
   (§8.5).
 
 ## What is different
 
-- **It runs locally.** It is a native desktop app or, as WebAssembly, runs in a
-  browser Web Worker; nothing is uploaded, and there is no license server. The
-  same Rust core runs from a command line ([cli.md](../cli.md)) and from Python
-  (`pip install openflume`; [python.md](../python.md)).
-- **SI only in storage.** Models, `.fn` files, and the scripting API are SI
-  with no unit metadata. The **Units ▾** presets (SI, Metric engineering, US
-  customary) affect only what property fields display and accept (§1.3); Model Text and sweeps always take SI.
-- **Text model files.** `.fn` is a line-oriented, lossless text projection of
-  the model (Appendix C) that can be diffed and kept in version control.
-- **Real fluids from CoolProp's equations of state.** 124 HEOS fluids
-  ([fluid-catalogue.md](../fluid-catalogue.md)) sit alongside incompressible,
-  ideal-gas, and thermal-expansion liquid models. Different equation-of-state
-  classes can coexist in one network when coupled only through a wall.
-- **Provenance.** Every run hashes the model that produced it, and results
-  become **stale** as soon as the model changes (§8.7).
-- **Exploration tools.** Parallel parameter sweeps from the command line and
-  Python (§6.9; the editor's sweep tab is pending), named simulation
-  variants in the model file (§6.12), and run overlays (§6.8).
-- **Open source (MIT).** You can read and change the closures; correlation
-  constants are exposed in **Setup → Physics → Closure calibration**.
+- It runs locally, as a desktop app or in the browser as WebAssembly. Nothing
+  is uploaded, and there is no license server. The same solver runs from a
+  [command line](../cli.md) and from [Python](../python.md).
+- Storage is SI only. Models, `.fn` files and the scripting API are SI with no
+  unit metadata. The unit presets (SI, Metric engineering, US customary)
+  change only what inspector fields display and accept (§1.3). **Text view**
+  and sweeps always take SI.
+- Model files are text. `.fn` is a line-oriented, lossless text form of the
+  model (Appendix C) that you can diff and keep in version control.
+- Real fluids come from CoolProp's equations of state. The 124 HEOS fluids
+  ([fluid catalog](../fluid-catalogue.md)) sit alongside incompressible,
+  ideal-gas and thermal-expansion liquid models. Different equation-of-state
+  classes can coexist in one network when they couple only through a wall.
+- Every run hashes the model that produced it, and results are marked
+  **stale** as soon as the model changes (§8.7).
+- Parameter sweeps run in parallel from the **Sweep** tab, the command line and
+  Python (§6.9). Named simulation variants live in the model file (§6.12), and
+  plots overlay earlier runs (§6.8).
+- It is open source (MIT). You can read and change the closures, and the
+  correlation constants are in **Setup** → **Physics** →
+  **Closure calibration**.
 
 ## What is missing
 
 These are listed in manual §1.7 or follow from the validation rules. Check
 them against your model before rebuilding.
 
-- **No shock capture.** Quasi-1-D compressible duct flow (Fanno and Rayleigh
+- No shock capture. Quasi-1-D compressible duct flow (Fanno and Rayleigh
   choking, seeded converging–diverging nozzles) is available as an opt-in, with
   no Rankine–Hugoniot jump and no way to compute thrust.
-- **No acoustic wave propagation.** Lumped inertia captures bulk surge, but
+- No acoustic wave propagation. Lumped inertia captures bulk surge, but
   water-hammer wave timing and reflections cannot be modeled.
-- **Two-phase flow is HEM only.** No slip, flow-regime map, or
-  Lockhart–Martinelli multiplier; pressure drop at high void fraction is
+- Two-phase flow is HEM only. There is no slip, flow-regime map or
+  Lockhart–Martinelli multiplier, and pressure drop at high void fraction is
   under-predicted.
-- **Cavitation is checked only at `cavitatingVenturi`.**
-- **Turbomachinery is a pump curve.** No compressor or turbine maps and no
+- Cavitation is checked only at `cavitatingVenturi`.
+- Turbomachinery is a pump curve. There are no compressor or turbine maps and no
   shaft-work term in the energy equation.
-- **No general mixing of unlike fluids** outside a declared CEA reacting
-  junction. Species transport exists only for transient ideal-gas networks
+- Unlike fluids mix only in a declared CEA reacting junction. Species transport exists only for transient ideal-gas networks
   (§3.9).
-- **No zero-volume nodes in transient runs** (fluid or solid); see the
-  junction and arithmetic-node rows above.
-- **No twinned tanks or moveable ties.** They can be emulated with logic, as
+- Transient runs have no zero-volume nodes, fluid or solid; see the junction
+  and arithmetic-node rows above.
+- There are no twinned tanks or moveable ties. They can be emulated with logic, as
   in the LH₂ fill example, at some effort and with explicit coupling (lagged
   one step).
-- **Solid–fluid coupling at very high NTU per node.** The LH₂ example's
-  canvas note ([`examples/lh2-tank-no-vent-fill.fn`](../../examples/lh2-tank-no-vent-fill.fn))
-  documents heat-exchanger ducts at NTU ≈ 29 per node that the segregated
-  solid–fluid coupling could not solve, which is why that example's
-  vapor-cooled shield and internal heat exchanger are not resolved as flow
-  paths.
-- **Steady closed ideal-gas loops** need a pressure anchor (a boundary node)
-  or a transient run.
-- **No input-deck import** from either code.
+- The segregated solid–fluid coupling cannot solve very high NTU per node.
+  The canvas note of the LH₂ fill example describes heat-exchanger ducts at
+  NTU ≈ 29 per node, which is why that example's vapor-cooled shield and
+  internal heat exchanger are not resolved as flow paths.
+- Steady closed ideal-gas loops need a pressure anchor (a boundary node) or a
+  transient run.
+- Neither code's input decks can be imported.
 
-OpenFLUME is alpha software (0.5.0). Every validation report is regenerated from live solves.
+OpenFLUME 0.5.0 is alpha software.
 
 ## Rebuilding a model
 
-1. **Inventory.** List every lump or node, every path or branch, every thermal
+1. Inventory. List every lump or node, every path or branch, every thermal
    node, and every conductor or tie. Note where the original relies on a
    feature from the "missing" list above.
-2. **Choose the fluid model** for each continuum in **Setup → Fluids**: a
+2. Choose the fluid model for each continuum in **Setup** → **Fluids**: a
    CoolProp name where the original used a property library, incompressible or
    ideal-gas where it used constant properties.
-3. **Translate each flow element by its ΔP(ṁ) relation**, not its name. Manual
+3. Translate each flow element by its ΔP(ṁ) relation. Manual
    §4.3 gives the governing equation for every component. If nothing fits,
    use `dpTable` (tabulated ΔP versus ṁ) or `customResistance` (K versus Re).
-4. **Convert to SI** and check sign conventions: branch direction,
+4. Convert to SI and check sign conventions: branch direction,
    `elevationChange = z_to − z_from`, and positive heat added to a node (§1.4).
-5. **Build it.** Small models are quickest in the editor (manual §6.4; see the
+5. Build it. Small models are quickest in the editor (manual §6.4; see the
    [feed-system tutorial](feed-system.md)). For large or repetitive models,
    generate the configuration in a script; the schema is plain JSON (manual
    §3.0). From Python, for example:
@@ -181,10 +176,10 @@ OpenFLUME is alpha software (0.5.0). Every validation report is regenerated from
        "branches": branches,
    })
    assert net.validate() == []
-   net.save("line.fn")            # open in the web app with Load
+   net.save("line.fn")            # open it in the editor with Load
    ```
 
-6. **Verify before comparing.** Run a sub-case with a known answer, such as
+6. Verify before comparing. Run a sub-case with a known answer, such as
    one branch against its hand calculation, before comparing the full model
    with the original code. Expect differences where the closures differ
    (friction or convection correlation, property source).
@@ -206,7 +201,7 @@ template for the matching kind of model:
 
 Manual §8.3 lists each case's tolerances. The GFSSP Example 5 outlet
 temperatures are reproduced to 0.44 K (hot) and 0.19 K (cold), and the
-SINDA/FLUINT Sample F fill fraction, pressure, vapor
-temperature, and vent flow agree within about 1 % at 15 minutes. Agreement
+SINDA/FLUINT Sample F fill fraction, pressure, vapor temperature and vent
+flow agree within 2 % at 15 minutes. Agreement
 with another code supports the implementation but inherits that code's
 assumptions (§8.1).

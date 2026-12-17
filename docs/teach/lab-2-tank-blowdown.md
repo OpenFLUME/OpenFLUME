@@ -113,19 +113,19 @@ deviation from the exact solution.
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI**.
+In the status bar, set **Units: …** to **SI**.
 
 ### Part A: Baseline run
 
 1. Open the example:
    **[Tank blowdown](https://openflume.github.io/OpenFLUME/#example=tank-blowdown)**.
-   (Or **Examples ▾** → _Applications_ → **Tank blowdown**.)
+   (Or **Examples** → _Applications_ → **Tank blowdown**.)
 2. Click the **Tank** node and check **Pressure**, **Temperature**, and
    **Volume**. Click the **Orifice** and check its area and discharge
    coefficient. Open the **Setup** tab: under **Solver**, **Mode** is
    Transient, with **Fixed dt**, **Time step** 0.01 s, and **End time** 5 s.
 3. Return to the **Model** tab and click **Run**. While it runs, the toolbar
-   shows `t = … s / 5 s`. The status pill should end at **Converged**.
+   shows `t = … s / 5 s`. The status bar should end at **Converged**.
 4. The results dock under the canvas opens on the **Pressure** view, which
    already plots the tank. Read the tank pressure at `t = 1, 2, 3, 4, 5 s`:
    drag the dock's time slider, or rest the pointer on the chart and use the
@@ -160,7 +160,7 @@ manual §3.6).
 2. Drag from one of the **Tank** node's ports to the ambient node. A fluid
    node and a thermal node can only be joined by a **Convection** tie, so that
    is what is created.
-3. In the conductor's property panel, leave **Heat-transfer model** on
+3. In the conductor's inspector, leave **Heat-transfer model** on
    **Specified h (constant or equation)**, and set **h** to 10000 W/(m²·K) and **Area** to 10 m², so
    that `hA = 10⁵ W/K`.
 4. Click **Run**. Compare tank pressure and temperature with the adiabatic run,
@@ -196,7 +196,7 @@ manual §3.6).
 - **Validation case.** Rebuild case 1 of the validation report (10 bar tank,
   1 bar boundary, 8 s, `dt = 0.05 s`) and compare your final pressure and
   temperature with the report's 2.91 bar and 210.8 K.
-- **Orifice size.** Use `openflume sweep` (or `openflume.sweep` in Python) to vary the orifice area. How does
+- **Orifice size.** Use the **Sweep** tab (or `openflume sweep`) to vary the orifice area. How does
   `τ` scale with area, and does the solver agree? The
   [tutorial](../guides/tank-blowdown.md) covers this sweep.
 - **Fill heating.** Reverse the problem: a tank at 1 bar filled from a 5 bar,
@@ -209,7 +209,7 @@ Closed-form values were computed independently in Python from the formulas
 above, with `γ = 1.4` and `R = 287 J/(kg·K)`. A Runge–Kutta (RK4) integration of
 the tank ODEs that uses the preset's actual `cp = 1005` and `cv = 718` gives
 `P(5 s) = 225.425 kPa` and `T(5 s) = 238.96 K`, within 0.013 % of the closed
-form. Solver values are OpenFLUME 0.3.1, run locally with the shipped example.
+form. Solver values are OpenFLUME 0.5.0, run locally with the shipped example.
 
 **Pre-lab**
 
@@ -290,7 +290,7 @@ tank runs 0.3 to 0.5 K cold and `P(5 s) = 273.34 kPa`.
   Answering properly needs a solid wall node with mass and `cp`, tied to the
   gas by a convection conductor with a realistic `h` and to the ambient (see
   Lab 3).
-- Q7: In OpenFLUME 0.3.1 the `t = 0` sample of a branch mass flow is the
+- Q7: The `t = 0` sample of a branch mass flow is the
   solver's starting value, not a solved flow. Here it is the default initial
   flow guess, 0.1 kg/s. Read the flow from the first step onward.
 

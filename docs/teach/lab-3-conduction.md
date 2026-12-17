@@ -147,7 +147,7 @@ to the other wall (`k = 50`, `A = 0.05 m²`, `L = 0.1 m`).
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI**. The **Parts** panel places **Boundary**, **Solid
+In the status bar, set **Units: …** to **SI**. The **Parts** panel places **Boundary**, **Solid
 node** and **Ambient** (drag onto the canvas, or press **B**, **S** or **A**).
 To connect nodes, drag from one node's port to another: two thermal nodes get a
 **Conduction** tie, a fluid and a thermal node a **Convection** tie. To make a
@@ -232,15 +232,15 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
    **[Heated pipe with radiating wall (conjugate HT)](https://openflume.github.io/OpenFLUME/#example=heated-pipe-with-radiating-wall-conjugate-ht)**.
    Opening it replaces your model, so **Save** Part C first if you want to
    keep it.
-2. Check the parameters in the property panel. Click **Conv w1-f1**: its
+2. Check the parameters in the inspector. Click **Conv w1-f1**: its
    **Area** is a formula, `pipe('b_in').surfaceArea`. Use the **f(x)** preview
    to read the value.
 3. Click **Run**.
 4. Record the mass flow in the outlet orifice; the temperatures of **Wall 1**,
    **Wall 2**, **Fluid 1**, and **Fluid 2**; and the heat rates of all five
    conductors.
-5. Click the **Temperature** colour chip (canvas header) and look at where the temperature
-   differences are.
+5. Click **Color by Temperature** in the canvas header and look at where the
+   temperature differences are.
 6. Close the energy balance. Compare the 10 kW input with the heat convected
    to the water plus the heat radiated. Then compare the convected heat with
    `ṁ cp (T_Fluid2 − T_inlet)`.
@@ -271,15 +271,14 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 - **Fin.** Model a pin fin as a ladder of solid nodes: aluminium-like
   `k = 200 W/(m·K)`, `D = 10 mm`, `L = 100 mm`, base held at 400 K (an
   ambient node), convection `h = 20 W/(m²·K)` to 300 K fluid, adiabatic tip.
-  Use `N` equal cells with a solid node at each cell centre. The base
+  Use `N` equal cells with a solid node at each cell center. The base
   conductor has length `Δx/2`, the cell-to-cell conductors have length `Δx`,
   each cell has a convection conductor of area `π D Δx` to a fluid boundary
   node, and nothing is attached to the tip. Compare the base heat rate for
   `N = 2, 5, 10` with the analytic fin result `Q = sqrt(h P k A_c) θ_b tanh(mL)`.
   The **Repeat…** selection action (manual §3.13) can chain a unit cell, or
   you can place five cells by hand.
-- **Sweep.** In Part B, use `openflume sweep` (or `openflume.sweep` in
-  Python) with the solid node's **Heat Input** as the parameter, from 100 to
+- **Sweep.** In Part B, use the **Sweep** tab (or `openflume sweep`) with the solid node's **Heat Input** as the parameter, from 100 to
   4000 W. Compare with Figure 4 of
   the validation report.
 - **Heat exchanger.** Open the **Water-water counterflow heat exchanger**
@@ -290,7 +289,7 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 
 Hand values were computed in Python from the formulas above, including a
 Newton solve of the quartic and a direct solve of the four-unknown Part D
-energy balance and of the fin ladder. Solver values are OpenFLUME 0.3.1, run
+energy balance and of the fin ladder. Solver values are OpenFLUME 0.5.0, run
 locally on the models described here. In every part, hand and solver agree to
 at least six significant figures. Parts A to C also match the validation
 report.
@@ -374,8 +373,8 @@ Analytic: `Q = 5.561 W`, tip temperature 382.87 K, fin efficiency 0.885.
 | 10  | 5.557      | −0.06 % |
 | 20  | 5.560      | −0.02 % |
 
-The error falls about fourfold when N doubles. This cell-centred ladder is
-second order in `Δx`. OpenFLUME 0.3.1 gives the same values to five
+The error falls about fourfold when N doubles. This cell-centered ladder is
+second order in `Δx`. OpenFLUME 0.5.0 gives the same values to five
 significant figures as the hand solve of the ladder equations.
 
 :::
