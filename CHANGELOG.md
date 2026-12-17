@@ -106,6 +106,11 @@ Designed around the most common path: open or draw a network, run it, read press
 
 ### Fixed (editor, since the first 0.5.0 review)
 
+- File dialogs no longer freeze the window: Open, Save, Save As, the exports and library import run asynchronously, one at a time, and Cancel is handled (on the web, also in browsers that don't report cancelling the file picker). An edit made while Save is open stays marked unsaved.
+- Every save and export reports a failed write ("Failed to save <file>: <reason>"); the Model-table CSV and the library-folder setting used to fail silently.
+- When a branch, a conductor and a node share an id: paste no longer repoints `node('x')` formulas at a pasted branch's copy, the inspector no longer shows a same-id branch's results for a node, a branch's type chip no longer stays on for a same-id conductor, and the two connections no longer share one routing side.
+- The editor no longer copies the model and re-derives results every frame (on the LOX/RP-1 thruster, about 94k allocations per idle frame became 12k, and 227k with a result shown became 16k).
+
 - Plotted series with gaps (quality, which is defined only in two-phase states) were placed by sample index instead of time, so they appeared at the wrong times.
 - Steady profiles drew only the first 40 channels of a path (the LOX/RP-1 nozzle profile started at 21 cm); they now cover the whole path.
 - The Results tab overflowed a 760 px window.
