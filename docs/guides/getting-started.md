@@ -120,8 +120,14 @@ parameter sweep.
 
 The web app, the desktop app, the command line and the Python package run the
 same solver. Install locally to work offline, keep user components on disk or
-script runs. The desktop app builds from source with Rust 1.92 or newer
-([rustup](https://rustup.rs)):
+script runs. The [release page](https://github.com/OpenFLUME/OpenFLUME/releases/latest)
+has the desktop app for macOS (.dmg), Windows (.msi) and Linux (.deb and
+AppImage), with the `openflume` command line inside. On macOS, choose **Install
+command-line tool** in the command palette to put `openflume` on your PATH; the
+Windows and Linux installers do it themselves. Manual §2.2 has the full
+installation notes.
+
+To build from source with Rust 1.92 or newer ([rustup](https://rustup.rs)):
 
 ```bash
 git clone https://github.com/OpenFLUME/OpenFLUME.git
@@ -131,14 +137,11 @@ cargo install --path crates/cli          # the `openflume` command line
 openflume solve example:sanity-orifice-hand-calc
 ```
 
-Prebuilt `openflume` binaries are on the
-[release page](https://github.com/OpenFLUME/OpenFLUME/releases/latest). To serve
-the editor in a browser from your own machine, run
+To serve the editor in a browser from your own machine, run
 `cargo install trunk --locked` and `rustup target add wasm32-unknown-unknown`,
 then `cd crates/app && trunk serve` (http://127.0.0.1:8080). The command line
-is described in [Command line](../cli.md); manual §2.2 has the full
-installation notes. To call the solver from your own Rust program, depend on the
-`openflume-core` crate (manual §5.5).
+is described in [Command line](../cli.md). To call the solver from your own
+Rust program, depend on the `openflume-core` crate (manual §5.5).
 
 ### Use it from Python
 

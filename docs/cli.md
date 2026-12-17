@@ -5,9 +5,12 @@ editor. It solves and validates models, converts between the `.fn` text format
 and JSON, runs parameter sweeps on all cores, evaluates fluid properties and
 serves the web build with the component library.
 
-Download it for Linux x86_64, macOS (Apple silicon and Intel) or Windows x86_64
-from the [latest release](https://github.com/OpenFLUME/OpenFLUME/releases/latest),
-or build it from a checkout:
+The desktop app installs it: on macOS choose **Install command-line tool** in
+the command palette, and the Windows .msi and the Linux .deb put it on your PATH
+([manual §2.2](user-manual.md#22-installation)). On its own, download it for
+Linux x86_64, macOS (Apple silicon and Intel) or Windows x86_64 from the
+[latest release](https://github.com/OpenFLUME/OpenFLUME/releases/latest), or
+build it from a checkout:
 
 ```bash
 cargo build --release -p openflume-cli      # target/release/openflume

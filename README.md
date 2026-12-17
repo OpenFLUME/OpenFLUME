@@ -24,10 +24,13 @@ Open a model in one click: [tank blowdown](https://openflume.github.io/OpenFLUME
 | You want | Do this |
 | --- | --- |
 | The editor, no install | Open [openflume.github.io/OpenFLUME](https://openflume.github.io/OpenFLUME/) |
-| The desktop editor | Install Rust 1.92 or newer with [rustup](https://rustup.rs), then `git clone https://github.com/OpenFLUME/OpenFLUME.git && cd OpenFLUME && cargo run -p openflume-app --release` |
-| The command line | Download `openflume` for Linux x86_64, macOS or Windows x86_64 from the [latest release](https://github.com/OpenFLUME/OpenFLUME/releases/latest), or run `cargo install --path crates/cli`. See [Command line](docs/cli.md). |
+| The desktop editor | Download it from the [latest release](https://github.com/OpenFLUME/OpenFLUME/releases/latest): `OpenFLUME-<version>-aarch64.dmg` for a Mac with Apple silicon, `-x86_64.dmg` for an Intel Mac, `OpenFLUME-<version>-x86_64.msi` for Windows, and `openflume_<version>_amd64.deb` or `OpenFLUME-<version>-x86_64.AppImage` for Linux. On a Mac, drag OpenFLUME to Applications. |
+| The command line | The desktop editor carries it. On macOS, choose **Install command-line tool** in the command palette (Cmd+K) or the About box. The Windows installer adds `openflume.exe` to your PATH, and the .deb installs `/usr/bin/openflume`. Without the editor, download the `openflume` archive from the same release or run `cargo install --path crates/cli`. See [Command line](docs/cli.md). |
 | Python | `pip install openflume`. See [Python package](docs/python.md). |
 | The solver as a Rust library | Depend on `crates/core` (`openflume-core`). See [manual §5.5](docs/user-manual.md#55-using-the-core-as-a-library). |
+| To build from source | Install Rust 1.92 or newer with [rustup](https://rustup.rs), then `git clone https://github.com/OpenFLUME/OpenFLUME.git && cd OpenFLUME && cargo run -p openflume-app --release` |
+
+The macOS app is not notarized by Apple yet, so macOS blocks its first start. On macOS 15 and later, open **System Settings → Privacy & Security** and click **Open Anyway**; on earlier versions, right-click OpenFLUME in Applications and choose **Open**.
 
 In the editor, open **Examples**, pick **Sanity: orifice hand-calc** and click **Run**. The flow matches a hand calculation to 0.5 %. From a terminal: `openflume solve example:sanity-orifice-hand-calc`.
 

@@ -448,6 +448,33 @@ data is built in.
 
 ### 2.2 Installation
 
+The [latest release](https://github.com/OpenFLUME/OpenFLUME/releases/latest)
+has the desktop editor for each platform. Each package also installs the
+`openflume` command line ([Command line](cli.md)).
+
+| Platform | Download | The `openflume` command |
+| --- | --- | --- |
+| macOS, Apple silicon | `OpenFLUME-<version>-aarch64.dmg` | **Install command-line tool** in the command palette or the About box |
+| macOS, Intel | `OpenFLUME-<version>-x86_64.dmg` | the same |
+| Windows x86_64 | `OpenFLUME-<version>-x86_64.msi` | on your PATH after installation |
+| Linux x86_64 | `openflume_<version>_amd64.deb` | installed as `/usr/bin/openflume` |
+| Linux x86_64 | `OpenFLUME-<version>-x86_64.AppImage` | not included; use the `openflume` archive |
+
+On a Mac, open the disk image and drag OpenFLUME to Applications. The app is
+not notarized by Apple yet, so macOS blocks its first start. On macOS 15 and
+later, open **System Settings → Privacy & Security** and click **Open
+Anyway**; on earlier versions, right-click OpenFLUME in Applications and
+choose **Open**. **Install command-line tool** links `/usr/local/bin/openflume`
+to the command line inside the app and asks for your password when that folder
+is protected. **Uninstall command-line tool** removes the link. Run both from
+the copy in Applications, not from the disk image.
+
+The Windows installer and the .deb register OpenFLUME for `.fn` files, so a
+double-click opens a model in the editor. `openflume-app model.fn` does the
+same from a terminal.
+
+To build from source instead:
+
 ```bash
 git clone https://github.com/OpenFLUME/OpenFLUME.git
 cd OpenFLUME

@@ -9,6 +9,12 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Added
+
+- Desktop packages on the release page: a .dmg per Mac architecture, a Windows .msi, a Linux .deb and an AppImage. Each holds the editor and the `openflume` command line. The .msi adds `openflume.exe` to your PATH and the .deb installs `/usr/bin/openflume`; both open `.fn` files in the editor.
+- **Install command-line tool** and **Uninstall command-line tool** (macOS, command palette and About box) link `/usr/local/bin/openflume` to the command line inside the app, asking for your password when that folder is protected.
+- `openflume-app model.fn` opens that model at startup.
+
 ## [0.5.0] - 2026-12-16
 
 OpenFLUME is written in Rust. It ships as a desktop editor for macOS, Linux and Windows, the same editor in the browser, an `openflume` command line and a native Python wheel. Models in the `.fn` format load unchanged except as listed under Breaking changes. Results equal 0.4.1's within the tolerances in the [verification record](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/verification-record.md), which also lists every deliberate deviation.
