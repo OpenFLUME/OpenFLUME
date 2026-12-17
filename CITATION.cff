@@ -8,6 +8,10 @@ authors:
     given-names: John
 version: 0.5.0
 doi: 10.5281/zenodo.22051608
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25322632
+    description: OpenFLUME 0.5.0
 date-released: "2026-12-16"
 license: MIT
 repository-code: "https://github.com/OpenFLUME/OpenFLUME"
