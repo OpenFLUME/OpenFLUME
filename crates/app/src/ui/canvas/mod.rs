@@ -1144,10 +1144,10 @@ fn nearest_node(scene: &Scene, view: View, rect: Rect, screen: Pos2, reach: f32)
         .filter_map(|n| {
             let c = view.to_screen(rect.min, n.center());
             let d = (c - screen).length() - n.size() * view.zoom / 2.0;
-            (d <= reach).then_some((d, n.id.clone()))
+            (d <= reach).then_some((d, &n.id))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, id)| id)
+        .map(|(_, id)| id.clone())
 }
 
 /// The port under `screen` (within [`PORT_HIT`]) of a node near the pointer,

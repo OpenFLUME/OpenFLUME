@@ -89,8 +89,9 @@ impl SceneNote {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EdgeKind {
     /// Branch, with its component type name.
-    Branch(String),
-    Conductor(String),
+    Branch(&'static str),
+    /// Conductor, with its kind ("conduction", …).
+    Conductor(&'static str),
 }
 
 /// One end of an edge: where it attaches and how big the body is.
@@ -506,7 +507,7 @@ impl Scene {
                 };
                 edges.push(SceneEdge {
                     id: b.id.to_string(),
-                    kind: EdgeKind::Branch(b.component.type_name().to_string()),
+                    kind: EdgeKind::Branch(b.component.type_name()),
                     from: b.from.to_string(),
                     to: b.to.to_string(),
                     a,
@@ -540,7 +541,7 @@ impl Scene {
             };
             edges.push(SceneEdge {
                 id: k.id.to_string(),
-                kind: EdgeKind::Conductor(k.spec.kind().to_string()),
+                kind: EdgeKind::Conductor(k.spec.kind()),
                 from: k.from.to_string(),
                 to: k.to.to_string(),
                 a,

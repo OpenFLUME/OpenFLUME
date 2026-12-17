@@ -258,7 +258,7 @@ fn glyph_radius(shape: NodeShape) -> f32 {
 fn kind_rank(kind: &EdgeKind) -> u8 {
     match kind {
         EdgeKind::Branch(_) => 0,
-        EdgeKind::Conductor(k) => match k.as_str() {
+        EdgeKind::Conductor(k) => match *k {
             "conduction" => 1,
             "convection" => 2,
             _ => 3,
