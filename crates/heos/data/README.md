@@ -1,4 +1,4 @@
-# `fluids.bin` — embedded CoolProp fluid data
+# `fluids.bin`: embedded CoolProp fluid data
 
 `fluids.bin` holds the equation-of-state, ancillary, superancillary, transport
 and melting-line data of the 124 pure and pseudo-pure fluids that
@@ -13,23 +13,22 @@ and melting-line data of the 124 pure and pseudo-pure fluids that
 | Packer | `tools/typescript-reference/overlay/scripts/rust-port/heos-pack-fluids.mjs` |
 | Decoder | `src/data.rs` |
 
-## Provenance and licence
+## Provenance and license
 
 The data is CoolProp's `dev/fluids/*.json` at CoolProp commit
 [`a3c74302`](https://github.com/CoolProp/CoolProp/tree/a3c743026521ff557f8c2e85701c726898b00e0b)
-(7.2.1dev, 2025-11-10), the source the port follows. It was the head of
-CoolProp's `master` when `coolprop-wasm` 6.6.0 was published (2026-01-02;
+(7.2.1dev, 2025-11-10), the revision this crate implements. It was the head
+of CoolProp's `master` when `coolprop-wasm` 6.6.0 was published (2026-01-02;
 there are no `master` commits in between). That build of `coolprop-wasm`
 generated the reference tables in `tests/reference/`, and reports itself as
-`7.2.1dev 45cb09d9`, which is the npm package's `gitHead`. That commit is not
-in CoolProp's public history. The reference tables agree with the port to
-the tolerances in `tests/common/mod.rs`, which is the evidence that the two
-builds use the same data.
+`7.2.1dev 45cb09d9`, the npm package's `gitHead`. That commit is not in
+CoolProp's public history. The reference tables agree with this crate to the
+tolerances in `tests/common/mod.rs`, which is the evidence that the two builds
+use the same data.
 
-Checked on 2026-12-14 by decoding the blob and comparing it with
-`a3c74302`'s JSON for Nitrogen, Water, R134a and SES36. Every number agrees
-exactly or to within 2 ulp; the ulp-level differences are the rapidjson
-parse described below. CoolProp's current `master` differs in thousands of
+The decoded blob was compared with `a3c74302`'s JSON for Nitrogen, Water,
+R134a and SES36. Every number agrees exactly or to within 2 ulp; the ulp-level
+differences are the rapidjson parse described below. CoolProp's current `master` differs in thousands of
 values. The packer drops documentation-only keys (`BibTeX`, `_note`,
 `description`, `max_abs_error_units`, …) that the solver never reads.
 
@@ -63,7 +62,7 @@ are indices into the shared key table.
 ### Bit-exact numbers
 
 The stored doubles are the values CoolProp holds in memory, not the
-correctly rounded values of the JSON text. CoolProp's build re-serialises
+correctly rounded values of the JSON text. CoolProp's build re-serializes
 each file with Python's `json` module and then parses it with rapidjson's
 default, normal-precision `strtod`, which is not always correctly rounded.
 The packer reproduces that chain, so the coefficients match CoolProp's to
@@ -85,9 +84,10 @@ above. Changing the CoolProp revision changes the physics: regenerate the
 reference tables (`heos-reference.mjs`, `heos-critical-edge.mjs`,
 `heos-native-spot.sh`, `heos-near-critical.py`) with the matching CoolProp
 build, rerun `cargo test -p openflume-heos --features scientific`, and record
-the revision here, in `src/lib.rs` and in `docs/architecture.md`.
+the revision here, in `src/lib.rs` and in
+`docs/dev/verification-record.md`.
 
-# `incomp.bin` — embedded CoolProp incompressible liquids
+# `incomp.bin`: embedded CoolProp incompressible liquids
 
 `incomp.bin` holds CoolProp's whole incompressible library (the `INCOMP`
 backend): 126 fluids, 74 pure heat-transfer fluids and 52 binary solutions
@@ -102,7 +102,7 @@ backend): 126 fluids, 74 pure heat-transfer fluids and 52 binary solutions
 | Packer | `tools/heos-incomp-pack.py` (Python standard library only) |
 | Decoder | `src/incomp/data.rs` |
 
-## Provenance and licence
+## Provenance and license
 
 The data are CoolProp's `dev/incompressible_liquids/json/*.json` at commit
 [`a3c74302`](https://github.com/CoolProp/CoolProp/tree/a3c743026521ff557f8c2e85701c726898b00e0b),
@@ -145,10 +145,10 @@ rejected states. Worst relative deviation from CoolProp 7.2.0: density
 4.6e-15, internal energy 4.7e-15, (∂ρ/∂T)_p 3.6e-14, (∂h/∂p)_T 9.4e-15,
 freezing temperature 2.4e-16, saturation pressure 1.9e-15, T(p,h) 1.4e-15
 (tolerance 1e-12); entropy 5.4e-12 and T(p,s) 1.8e-12 (tolerance 1e-11:
-CoolProp's centred entropy integral is ill-conditioned; against 60-digit
-arithmetic CoolProp and the port are both off by ~1e-12, see
+CoolProp's centered entropy integral is ill-conditioned; against 60-digit
+arithmetic CoolProp and this crate are both off by about 1e-12, see
 `tests/incomp_reference.rs`). Native CoolProp uses the platform libm and
-FMA contraction; the port uses `libm` (`src/incomp/math.rs`), so
+FMA contraction; this crate uses `libm` (`src/incomp/math.rs`), so
 last-ulp differences are expected.
 
 ## Regenerating

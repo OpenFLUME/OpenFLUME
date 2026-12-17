@@ -2,12 +2,12 @@
 layout: home
 title: OpenFLUME
 titleTemplate: Open-source thermo-fluid network solver
-description: GFSSP / SINDA-FLUINT-class thermo-fluid network solver written in Rust that runs on your desktop, entirely in your browser, from a command line, or from Python. Steady and transient, real fluids, two-phase, conjugate heat transfer. Verified against NASA benchmarks.
+description: Open-source thermo-fluid network solver in the class of NASA GFSSP and SINDA/FLUINT. Runs on the desktop, in the browser, from a command line and from Python. Steady and transient, real fluids, two-phase flow, conjugate heat transfer.
 
 hero:
   name: OpenFLUME
   text: An open-source thermo-fluid network solver.
-  tagline: Model rocket feed lines, spacecraft cooling loops, and other fluid systems as nodes and flow paths. MIT-licensed, runs on your desktop, in your browser, from a command line or from Python, and validated against analytic solutions, other codes, and experiments.
+  tagline: Model rocket feed lines, spacecraft cooling loops and other fluid systems as nodes and branches. Runs on your desktop, in your browser, from a command line or from Python. Checked against analytic solutions, other codes and experiments.
   actions:
     - theme: brand
       text: Launch the app
@@ -21,20 +21,20 @@ hero:
       link: /validation/
 
 features:
-  - title: Zero install, local-first
-    details: The browser build runs the whole solver, real-fluid properties included, as WebAssembly in a Web Worker, and the desktop build is one native binary. Nothing is uploaded, so it works on locked-down machines and with sensitive models.
-  - title: Built for propulsion and thermal work
-    details: Tanks, feed lines, orifices, valves, regulators, cavitating venturis, pumps, heated pipes, regenerative cooling, cryogenic chilldown, radiator loops, and CEA-coupled combustion junctions.
+  - title: Nothing to install, nothing uploaded
+    details: The browser build runs the whole solver, real-fluid properties included, as WebAssembly on your machine. The desktop build is one native binary. Both work on locked-down machines and with sensitive models.
+  - title: Propulsion and thermal hardware
+    details: Tanks, feed lines, orifices, valves, regulators, cavitating venturis, pumps, heated pipes, regenerative cooling, cryogenic chilldown, radiator loops and CEA-coupled combustion junctions.
   - title: Steady and transient
-    details: A Newton–Raphson steady solver and a backward-Euler transient solver with adaptive time steps. Fluid inertia, trapped-gas cushions, schedules, PID control, and stop conditions.
+    details: A Newton–Raphson steady solver and a backward-Euler transient solver with adaptive time steps. Fluid inertia, trapped-gas cushions, schedules, PID control and stop conditions.
   - title: Real fluids, two-phase, compressible
-    details: A 124-fluid CoolProp HEOS catalogue, served by a pure-Rust equation-of-state backend verified against CoolProp, and a homogeneous-equilibrium two-phase model. Opt-in quasi-1-D compressible flow with Fanno/Rayleigh choking and converging–diverging nozzles.
+    details: 124 fluids from CoolProp's Helmholtz-energy equations of state, implemented in Rust and verified against CoolProp, plus CoolProp's incompressible coolants. Homogeneous-equilibrium two-phase flow. Opt-in quasi-1-D compressible flow with Fanno and Rayleigh choking and converging–diverging nozzles.
   - title: Generated verification reports
-    details: Thirteen validation reports are generated from live solves, each labeled analytic, code-to-code, or experimental. CI reruns the full scientific suite weekly.
+    details: Thirteen validation reports are generated from live solves, each labeled analytic, code-to-code or experimental. CI reruns the full scientific suite weekly.
   - title: Scriptable from Python
-    details: pip install openflume drives the same Rust solver core from Python, with parallel sweeps and NumPy/pandas output, and the openflume command line solves, validates, converts and sweeps models. Save a model from the app and solve it in a notebook.
-  - title: MIT licensed and auditable
-    details: Every equation, closure, and tolerance is documented in the user manual, and the source is on GitHub. Cite it with the Zenodo DOI.
+    details: pip install openflume runs the same solver from Python, with parallel sweeps and NumPy and pandas output. The openflume command line solves, validates, converts and sweeps models. Save a model in the editor and solve it in a notebook.
+  - title: MIT licensed
+    details: Every equation, closure and tolerance is in the user manual, and the source is on GitHub. Cite it with the Zenodo DOI.
 ---
 
 ![Tank blowdown results in OpenFLUME: pressure and temperature histories of a venting tank](./figures/user-manual/tank-blowdown-results.png){.home-screenshot}
@@ -48,14 +48,14 @@ Each link opens a working model in the app:
 | [Sanity: orifice hand-calc](https://openflume.github.io/OpenFLUME/#example=sanity-orifice-hand-calc)                         | A steady result you can check by hand                                         |
 | [Tank blowdown](https://openflume.github.io/OpenFLUME/#example=tank-blowdown)                                                | Transient ideal-gas tank venting through a choked orifice                     |
 | [Cryogenic line cooldown](https://openflume.github.io/OpenFLUME/#example=cryogenic-line-cooldown)                            | Two-phase chilldown of a cryogenic transfer line with conjugate heat transfer |
-| [LOX/RP-1 thruster (transient startup)](https://openflume.github.io/OpenFLUME/#example=lox-rp-1-thruster-transient-startup)  | Feed system, CEA-coupled combustion chamber, and regen-cooled nozzle          |
+| [LOX/RP-1 thruster (transient startup)](https://openflume.github.io/OpenFLUME/#example=lox-rp-1-thruster-transient-startup)  | Feed system, CEA-coupled combustion chamber and regen-cooled nozzle           |
 | [Spacecraft radiator panel](https://openflume.github.io/OpenFLUME/#example=spacecraft-radiator-panel-ammonia-loop-heat-pipe) | Ammonia loop with a radiating panel                                           |
 | [Capillary circuit](https://openflume.github.io/OpenFLUME/#example=capillary-circuit-stop-plus-trigger-valve)                | Microfluidic stop and trigger valves                                          |
 
 All 15 built-in models are in the [examples gallery](./examples.md).
 
-## Where it stands
+## Limits
 
-OpenFLUME is **alpha** software (v0.5.0, a Rust rewrite of the earlier TypeScript implementation): a lumped-parameter network code (not CFD) with no shock capture, no method-of-characteristics water hammer, and HEM-only two-phase flow. The [scope boundaries](./user-manual.md#_1-7-scope-boundaries) list every limitation. If it disagrees with a reference you trust, [open an issue](https://github.com/OpenFLUME/OpenFLUME/issues/new/choose) with the details; well-documented disagreements are the most useful contributions.
+OpenFLUME 0.5.0 is alpha software. It is a lumped-parameter network code. It has no shock capture, no method-of-characteristics water hammer, and two-phase flow is homogeneous equilibrium only. The [scope boundaries](./user-manual.md#_1-7-scope-boundaries) list every limitation. If it disagrees with a reference you trust, [open an issue](https://github.com/OpenFLUME/OpenFLUME/issues/new/choose) with the reference and its tolerance.
 
 New here? Start with the [5-minute guide](./guides/getting-started.md). Coming from GFSSP or SINDA/FLUINT? Read [the migration notes](./guides/from-gfssp.md). Teaching a course? See the [educator kit](./teach/index.md).

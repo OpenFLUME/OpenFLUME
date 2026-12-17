@@ -103,7 +103,7 @@ constant-area duct (validation report case 1):
 
 1. From the Fanno relations or a table at `M = 0.5`, find `f L*/D`, `p/p*`,
    and `T/T*`.
-2. Compute `L*` in metres and inches, the sonic pressure `P*`, the sonic
+2. Compute `L*` in meters and inches, the sonic pressure `P*`, the sonic
    temperature `T*`, and the stagnation temperature `T₀`.
 3. Compute the inlet density, velocity, and Reynolds number, and the mass flow
    `ṁ = ρ₁ M₁ a₁ A`.
@@ -118,7 +118,7 @@ constant-area duct (validation report case 1):
 
 ## Procedure in OpenFLUME
 
-Set **Units ▾** to **SI**. Every number below is SI.
+In the status bar, set **Units: …** to **SI**. Every number below is SI.
 
 ### Part A: Build the duct
 
@@ -157,13 +157,13 @@ branch "duct": "in" -> "out" pipe data: {"label":"Duct","length":81.462,"diamete
 
 ### Part B: Run and compare with Fanno
 
-1. Click **Run**. The status pill should read **Converged**.
+1. Click **Run**. The status bar should read **Converged**.
 2. Click any segment to read the mass flow (every segment carries the same
    flow). Compare it with your hand value.
-3. Colour the diagram by **Mach** (**More ▾** on the right of the canvas
-   header). Each segment reports the Mach number at its
+3. Color the canvas by **Mach**: open **More** on the right of the canvas
+   header. Each segment reports the Mach number at its
    upstream end.
-4. In the results dock, click **Profile along path**: it plots the node
+4. In the results dock, click **Profile**: it plots the node
    pressures, and the node temperatures since they vary. Compare the
    pressure at the midpoint node (the 10th internal node) with your pre-lab
    value.
@@ -247,7 +247,7 @@ Go back to 20 segments: click **Undo** once, then **Split…** the pipe into 20.
 
 Hand values were computed in Python from the Fanno relations, with bisection
 for inverse Mach lookups. The critical length matches the validation report
-(3207 in). Solver values are OpenFLUME 0.3.1, run locally on the model above
+(3207 in). Solver values are OpenFLUME 0.5.0, run locally on the model above
 with the default scheme and a cold start (internal nodes created by **Split…**
 take the inlet state as their starting guess). Solver numbers to the
 third significant figure may shift between versions. Report differences
@@ -340,7 +340,7 @@ solution as the starting guess.
 
 **Extensions**
 
-- Central scheme, cold start (OpenFLUME 0.3.1, local run): the solve reports
+- Central scheme, cold start (OpenFLUME 0.5.0, local run): the solve reports
   **Converged** with `ṁ = 12.403 kg/s`. However, the pressure at the last
   internal node drops to about 122 kPa, _below_ the 161.2 kPa exit pressure,
   and the last segment reports Mach 1.25. This is an expansion-shock root of

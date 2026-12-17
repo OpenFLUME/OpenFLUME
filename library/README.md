@@ -1,150 +1,66 @@
-# Component Library (local-first)
+# Component library
 
-This directory holds **user component definitions** discovered by the
-local companion server (`openflume serve`) and loaded by the app at
-runtime. It is the extension point for project-specific hardware models
-that don't belong in the built-in component set
-(`crates/core/src/components/`).
-
-## Running
-
-Build the web app once, then launch the companion server, which serves the
-app and the library API from the same process (no proxy involved):
+`library/components/` holds user component definitions: [Rhai](https://rhai.rs)
+scripts for project-specific hardware that the built-in components
+(`crates/core/src/components/`) do not cover. The desktop editor reads this
+directory directly. For the web build, `openflume serve` serves the app and
+the library from one process:
 
 ```bash
 cd crates/app && trunk build --release && cd ../..   # static site in crates/app/dist
 cargo run --release -p openflume-cli -- serve      # finds crates/app/dist itself
 ```
 
-Then open the printed URL (default <http://127.0.0.1:4174/>). For editing the
-app itself, run `trunk serve` in `crates/app` instead; the native desktop app
-reads this directory directly and needs no server.
-
-Either way, the app calls `GET /api/library`, which returns:
-
-```json
-{
-  "components": [
-    {
-      "path": "example-resistance.component.rhai",
-      "source": "...",
-      "modifiedAt": "2026-08-09T..."
-    }
-  ]
-}
-```
-
-`path` is relative to the library root, `source` is the full file text, and
-`modifiedAt` is the file mtime (ISO-8601). Entries are sorted by `path`, so
-the response is deterministic.
-
-Discovery is bounded so a huge or hostile directory cannot exhaust memory:
-individual files over **256 KiB** are skipped, at most **256** files are
-listed, and at most **4 MiB** of source is returned per scan. Skips are
-applied in sorted `path` order (so they are deterministic) and reported in
-an optional top-level **`warnings`** array, which is absent when nothing
-was skipped. Component files are read through their verified real paths, so
-symlinks pointing outside the library root are never followed.
-
-### Creating components over HTTP
-
-The server also exposes one constrained write endpoint for local tooling:
-
-```http
-POST /api/library/components
-Content-Type: application/json
-
-{ "fileName": "my-pump", "source": "let metadata = #{ name: \"my-pump\" };\n..." }
-```
-
-This writes `my-pump.component.rhai` **directly under the library root** and
-returns `201` with the component record (`{ path, source, modifiedAt }`).
-
-Constraints (enforced, not conventions):
-
-- `fileName` must be a slug-like basename: 1–64 characters of lowercase
-  letters, digits, and single hyphens between segments. No slashes, dots, or
-  leading/trailing hyphens — so writes can never escape the library root.
-- The JSON body is capped at **256 KiB** (`413` beyond that).
-- Creation is **exclusive**: if the file already exists the request fails
-  with `409` and the existing file is never overwritten. To change a
-  component, edit or replace the file yourself (e.g. in your editor and
-  version control).
-- Wrong `Content-Type` → `415`; malformed JSON or invalid fields → `400`;
-  a body that stalls mid-upload → `408` (the read is time-limited).
-- The library directory is created automatically if it doesn't exist yet.
-- On a **non-loopback bind** (any `--host`/`OPENFLUME_HOST` other than 127.0.0.0/8, `::1`, or
-  `localhost` — including `0.0.0.0`) this endpoint is **disabled** (`403`)
-  unless `ALLOW_REMOTE_WRITES=1` is set; see the trust model below.
-
-### Configuration (environment variables)
-
-| Variable              | Default                     | Meaning                                                           |
-| --------------------- | --------------------------- | ----------------------------------------------------------------- |
-| `PORT`                | `4174`                      | Listening port                                                    |
-| `OPENFLUME_HOST`      | `127.0.0.1`                 | Bind address (localhost only!)                                    |
-| `DIST_DIR`            | `crates/app/dist`           | Static build directory (`--dir`; see docs/cli.md)                 |
-| `LIBRARY_DIR`         | `library/components`        | Component library root (`--library`)                              |
-| `ALLOW_REMOTE_WRITES` | _(unset)_                   | Set `1` to re-enable the creation endpoint on a non-loopback bind |
-
-Example: `PORT=8080 LIBRARY_DIR=~/my-components openflume serve --dir crates/app/dist`
+Then open the printed URL (default <http://127.0.0.1:4174/>). The library API
+(`GET /api/library`, `POST /api/library/components`), its bounds, status codes
+and options are documented in
+[docs/cli.md](../docs/cli.md#serve). Set `LIBRARY_DIR` or `--library` to use
+another directory.
 
 ## File format
 
-- Files must live under `library/components/` (or `$LIBRARY_DIR`) and end in
-  **`.component.rhai`**. Subdirectories are
-  scanned recursively; every other file is ignored.
-- Each file is a self-contained [Rhai](https://rhai.rs) script with **no
-  imports and no exports**. It declares a `metadata` map
-  (`name`, `label?`, `description?`, `version?`, `params?`) and the functions
-  `pressure_drop(args)` and, optionally, `heat(args)`. `metadata.params` is an
-  array of `#{ name, label?, unit?, "default", min?, max? }` (quote `"default"`:
-  it is a reserved word in Rhai); every default is a finite number. Branches
-  reference `metadata.name` and supply per-instance `params` and an optional
-  contextual `area`.
+- Files live under `library/components/` (or `$LIBRARY_DIR`) and end in
+  `.component.rhai`. Subdirectories are scanned recursively; other files are
+  ignored.
+- Each file is a self-contained Rhai script with no imports and no exports. It
+  declares a `metadata` map (`name`, `label?`, `description?`, `version?`,
+  `params?`) and the function `pressure_drop(args)`, plus an optional
+  `heat(args)`. `metadata.params` is an array of
+  `#{ name, label?, unit?, "default", min?, max? }`; quote `"default"`,
+  because it is a reserved word in Rhai. Every default is a finite number.
+  Branches reference `metadata.name` and supply per-instance `params` and an
+  optional `area`.
 - `pressure_drop(args)` receives `mdot`, `rho`, `mu`, `t`, optional `T`,
-  `pFrom`, `pTo`, `area` (absent = `()`), `params`, and a branch-scoped
-  read-only `fluid` property accessor. It returns a finite pressure drop in Pa.
-  It cannot access registers, the network, or solver internals.
-- Optional `heat(args)` receives `mdot`, `Tup`, `cp`, optional `P`, `h`,
-  `area`, `params`, and `fluid`, and returns a finite heat rate in W.
-- See [`components/example-resistance.component.rhai`](components/example-resistance.component.rhai)
-  for a complete, commented template modeled on the built-in K-factor
-  resistance.
+  `pFrom`, `pTo` and `area` (absent means `()`), `params`, and a read-only
+  `fluid` accessor for the branch. It returns a finite pressure drop in Pa. It
+  cannot read registers, the network or solver internals.
+- `heat(args)` receives `mdot`, `Tup`, `cp`, optional `P`, `h` and `area`,
+  `params` and `fluid`, and returns a finite heat rate in W.
+- [`components/example-resistance.component.rhai`](components/example-resistance.component.rhai)
+  is a commented template, a K-factor resistance.
 
-## Trust model — read this before adding files
+The full contract is in [docs/usercode.md](../docs/usercode.md).
 
-**Component files are code**, but they run in a sandboxed Rhai engine: no
+## Trust model
+
+Component files are code. They run in a sandboxed Rhai engine with no
 file-system, network or module access, no clock, no `eval`, and bounded
-operations/recursion/sizes (see `docs/usercode.md`, "Security Model"). A
-component can only return a number; it can still silently change your physics,
-so review it like source. Loading embedded source that does not match the
-local library triggers a consent prompt remembered by source hash.
+operations, recursion and sizes. A component can only return a number, but
+that number can silently change your physics. When a model embeds source that
+does not match the local library, the editor asks before running it and
+remembers your answer by source hash.
 
-Therefore:
-
-- **Only place files here that you would run as code.** Treat
-  `library/components/` exactly like source code. Never copy component files from
-  untrusted sources without reading them line by line — including files you
-  `POST` to the creation endpoint.
-- The companion server binds **localhost only** by default. Its single write
-  path, `POST /api/library/components`, is deliberately constrained
-  (slug-only file names directly under the library root, a 256 KiB body cap
-  with a read timeout, exclusive create — new files only, never
-  overwrites), but it is **not authenticated**: anything that can reach the
-  port can add executable component code to your library, and it will run
-  in the app on next load.
-- Do **not** set `HOST` to a non-loopback address unless you understand that
-  you are then serving executable source (and the app) to that interface.
-  As a backstop, the creation endpoint answers **403** on any non-loopback
-  bind unless you also set `ALLOW_REMOTE_WRITES=1` — and the server warns
-  loudly at startup when that combination is active.
-- The server blocks path traversal and refuses to follow symlinks that point
-  outside the library root, so a stray symlink can't leak files elsewhere on
-  disk into the library listing. Static files get the same treatment: every
-  served path is realpath-checked against the real `dist/` root.
-- Prefer committing library files to version control (or otherwise tracking
-  them) so changes to executable physics code are reviewable in diffs.
-
-See [`../docs/usercode.md`](../docs/usercode.md) for embedding behavior,
-declarative alternatives, lifecycle logic, PID controllers, and security.
+- Only put files here that you would run as code, and read component files
+  from other people line by line before you add them, including files you
+  `POST` to the server.
+- The server binds to loopback by default. Its write endpoint creates new
+  files only, under slug names directly in the library root, with a 256 KiB
+  body cap and a read timeout. It is not authenticated: anything that can
+  reach the port can add component code, and the editor runs it on the next
+  load.
+- On a non-loopback bind (`--host` or `OPENFLUME_HOST`), the server serves
+  executable source and the app to that interface. The write endpoint answers
+  403 there unless `ALLOW_REMOTE_WRITES=1` is set, and the server prints a
+  warning at startup when it is.
+- Keep library files in version control so changes to physics code show up
+  in diffs.

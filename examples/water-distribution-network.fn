@@ -25,5 +25,5 @@ branch "ret1": "N5" -> "N6" pipe data: {"label":"Return low","length":6,"diamete
 branch "ret2": "N5" -> "N7" pipe data: {"label":"Return high","length":{"expr":"pipe('ret1').length"},"diameter":{"expr":"pipe('ret1').diameter"},"roughness":{"expr":"pipe('main').roughness"}}
 branch "dis_low": "N6" -> "D_LOW" pipe data: {"label":"Discharge low","length":4,"diameter":{"expr":"pipe('ret1').diameter"},"roughness":{"expr":"pipe('main').roughness"},"elevationChange":-5}
 branch "dis_high": "N7" -> "D_HIGH" pipe data: {"label":"Discharge high","length":{"expr":"pipe('dis_low').length"},"diameter":{"expr":"pipe('ret1').diameter"},"roughness":{"expr":"pipe('main').roughness"},"elevationChange":5}
-note "overview" @ (-15, 195) data: {"text":"A pump pushes water through pipes to three paths.\nEach path has a valve that can be partly open.\nSome pipes go up or down, which changes how hard the pump must work.\nChange valve settings to send more or less flow down each path.","width":270}
+note "overview" @ (-15, 195) data: {"text":"A pump pushes water through pipes into three paths. Each path has a valve that can be partly open.\nSome pipes rise or fall, which changes the head the pump must supply.\nChange the valve settings to send more or less flow down each path, then click Run.","width":270}
 }

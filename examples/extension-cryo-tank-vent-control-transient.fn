@@ -8,5 +8,5 @@ controllers: [{"id":"ventActuator","type":"register","register":"ventOpen","outp
 node "tank" internal @ (2, 4) data: {"pressure":275526.2135341582,"temperature":77,"volume":0.05,"heatInput":400,"label":"LN₂ ullage","position":{"x":0,"y":0,"z":0}}
 node "ambient" boundary @ (302, 2) data: {"pressure":101325,"temperature":300,"label":"Vent atmosphere","position":{"x":1,"y":0,"z":0}}
 branch "vent": "tank" -> "ambient" valve data: {"label":"Vent valve","area":5e-7,"cd":0.6,"position":0}
-note "overview" @ (-15, 75) data: {"text":"A cold nitrogen tank receives 400 W of heat.\nWhen pressure gets too high, the vent opens. When it gets low enough, the vent closes.\nThe open/close band is 5 psi wide around ~3.2 bar.\nLogic rules set ventOpen. A controller drives the valve fully open (1) or closed (0).\nRegisters count vent events and track peak pressure.","width":270}
+note "overview" @ (-15, 75) data: {"text":"A cold nitrogen tank takes in 400 W of heat.\nWhen the pressure gets too high, the vent opens. When it falls low enough, the vent closes. The band is 5 psi wide, centered near 3.2 bar.\nLogic rules set ventOpen, and a controller drives the valve fully open (1) or closed (0).\nRegisters count the vent events and track the peak pressure.\nClick Run and plot the tank pressure to see the vent cycle.","width":270}
 }

@@ -8,14 +8,13 @@ assignees: ""
 
 ## Problem statement
 
-What engineering or research problem does this solve? Describe the use case,
-not just the proposed feature.
+What engineering or research problem does this solve? Describe the use case
+as well as the proposed feature.
 
 ## Proposed solution
 
-A clear description of what you want to happen. Sketches, pseudocode, or
-references to how other tools (GFSSP, SINDA/FLUINT, OpenFOAM, etc.) handle it
-are welcome.
+What you want to happen. Sketches, pseudocode and references to how other
+tools such as GFSSP, SINDA/FLUINT or OpenFOAM handle it are welcome.
 
 ## Alternatives considered
 
@@ -23,8 +22,8 @@ Other approaches you evaluated and why they fall short.
 
 ## Scope and impact
 
-- Does this change persisted config / file formats? (Schema documentation must
-  be updated.)
+- Does this change the `.fn` file format or other saved data? If so, the schema
+  documentation must change with it.
 - Does it change numerical behavior of existing networks?
 - Does it affect solver performance?
 

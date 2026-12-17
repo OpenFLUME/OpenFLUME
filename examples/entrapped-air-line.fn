@@ -25,5 +25,5 @@ branch "p7": "8" -> "9" pipe data: {"label":"Pipe 7","initialMdot":0,"length":{"
 branch "p8": "9" -> "10" pipe data: {"label":"Pipe 8","initialMdot":0,"length":{"expr":"pipe('p1').length"},"diameter":{"expr":"pipe('p1').diameter"},"roughness":{"expr":"pipe('p1').roughness"},"inertia":true}
 branch "p9": "10" -> "11" pipe data: {"label":"Pipe 9","initialMdot":0,"length":{"expr":"pipe('p1').length"},"diameter":{"expr":"pipe('p1').diameter"},"roughness":{"expr":"pipe('p1').roughness"},"inertia":true}
 branch "p10": "11" -> "12" pipe data: {"label":"Pipe 10","initialMdot":0,"length":{"expr":"pipe('p1').length"},"diameter":{"expr":"pipe('p1').diameter"},"roughness":{"expr":"pipe('p1').roughness"},"inertia":true}
-note "overview" @ (-15, 135) data: {"text":"Reference: GFSSP Figure 10 (Lee & Martin).\n\nWater fills a long pipe. Trapped air sits at the far end.\nEach pipe segment has fluid inertia — flow cannot change instantly.\nAt about 0.15 s the valve opens.\nPress Run and watch pressure go up and down at node 12.","width":285}
+note "overview" @ (-15, 135) data: {"text":"Reference: GFSSP, Figure 10 (Lee and Martin).\n\nWater fills a long pipe with air trapped at the far end.\nEach pipe segment has fluid inertia, so the flow cannot change instantly.\nThe valve opens at about 0.15 s.\nClick Run and watch the pressure rise and fall at node 12.","width":285}
 }

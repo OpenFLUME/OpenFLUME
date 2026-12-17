@@ -7,13 +7,13 @@ advisory feature for this repository. Do not open a public issue until a fix or
 disclosure plan has been agreed. Include reproduction steps, affected versions
 or commits, and the expected impact.
 
-No formal response-time SLA is currently offered, but reports will be
-acknowledged and assessed as maintainers are available.
+There is no response-time commitment. Reports are acknowledged and assessed
+as maintainers are available.
 
 ## Supported versions
 
-This project is pre-release and currently supports only the latest code on the
-default branch. There are no maintained release branches.
+Security fixes go to the default branch and the next release. There are no
+maintained release branches.
 
 ## Trust boundaries
 
@@ -34,32 +34,34 @@ compiles and runs them in a restricted engine:
 The same limits apply in the desktop app, the web build, the `openflume`
 command line and the Python package, because they all run the one core.
 
-What this does **not** give you:
+What the sandbox does not give you:
 
 - A component still decides the numbers it returns, so a malicious or buggy
-  component can silently change a result. It remains model content to review
-  (the app asks for consent before running embedded code that does not match a
-  local-library source or a source hash you previously trusted; changing the
-  source asks again). Hashes identify content; they are not signatures.
-- The limits are resource bounds, not a formal proof of isolation. The sandbox
-  is only as strong as the Rhai engine and its configuration
+  component can silently change a result. Review it like any other model
+  content. The editor asks for consent before it runs embedded code that
+  matches neither a local-library source nor a source hash you have trusted,
+  and asks again when the source changes. Hashes identify content. They are
+  not signatures.
+- The limits are resource bounds. There is no formal proof of isolation. The
+  sandbox is only as strong as the Rhai engine and its configuration
   (`crates/core/src/usercode/sandbox.rs`); report any escape, or any way to
   exceed the bounds, as a vulnerability.
-- In the browser build the solver runs in a Web Worker for responsiveness. That
-  keeps computation off the UI thread; it is not a security boundary.
+- In the browser build the solver runs in a Web Worker so the page stays
+  responsive. The worker is not a security boundary.
 
 Expressions (formula bindings, logic rules, controllers) use the core's own
 parser and never evaluate code.
 
 The `openflume serve` command exposes files from its configured
 component-library directory and serves the web build. It binds loopback by
-default, blocks path traversal and symlink escapes, restricts writes to
+default, refuses requests whose `Host` header does not name a loopback host
+on a loopback bind, blocks path traversal and symlink escapes, restricts writes to
 exclusive creation of slug-named `*.component.rhai` files with a size-capped,
 time-limited request body, refuses chunked request bodies, and disables the
 creation endpoint on a non-loopback interface unless `ALLOW_REMOTE_WRITES=1`
-is set. Bind it only to intended interfaces and review its directory and
-environment configuration before use. The web app is local-first, but imported
-models, local storage, downloads, and companion server access still cross trust
+is set. Bind it only to the interfaces you intend, and check its directory and
+environment before use. The web app keeps models on your machine, but imported
+models, browser storage, downloads and the companion server still cross trust
 boundaries.
 
 ## Export control
@@ -68,6 +70,6 @@ Nothing in this repository is export controlled. All source code,
 documentation, material property data, and validation data derive from
 lawfully published sources in the public domain (as defined in ITAR §120.34
 and EAR §734.7). Contributions must not include export-controlled material.
-Note that public availability alone is not sufficient: technical data
-released without authorization remains controlled. See
+Public availability alone is not enough: technical data released without
+authorization remains controlled. See
 [Contributing](CONTRIBUTING.md).

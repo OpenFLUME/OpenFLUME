@@ -5,5 +5,5 @@ fluid: {"model":"incompressible","params":{"rho":1000,"mu":0.001,"cp":4182}}
 node "in" boundary @ (2, 2) data: {"pressure":200000,"temperature":300,"label":"200 kPa","position":{"x":0,"y":0,"z":0}}
 node "out" boundary @ (197, 2) data: {"pressure":100000,"temperature":300,"label":"100 kPa","position":{"x":0.1,"y":0,"z":0}}
 branch "o": "in" -> "out" orifice data: {"label":"mdot = 0.6·1e-4·√(2·1000·100000) ≈ 0.849 kg/s","area":0.0001,"cd":0.6}
-note "overview" @ (-15, 75) data: {"text":"Press Run and check the flow on the orifice branch.\nWater goes from 200 kPa to 100 kPa through a small opening.\nBy hand the flow is about 0.849 kg/s. The solver should match within 0.5%.","width":255}
+note "overview" @ (-15, 75) data: {"text":"Water flows from 200 kPa to 100 kPa through a small orifice.\nThe hand calculation gives about 0.849 kg/s. The solver should match it within 0.5 %.\nClick Run and check the flow on the orifice branch.","width":255}
 }

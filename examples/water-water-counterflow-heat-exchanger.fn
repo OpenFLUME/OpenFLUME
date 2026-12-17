@@ -92,5 +92,5 @@ conductor "cw9": "w9" -> "c9" convection data: {"label":"Cold conv 9","h":{"expr
 conductor "cw10": "w10" -> "c10" convection data: {"label":"Cold conv 10","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
 conductor "cw11": "w11" -> "c11" convection data: {"label":"Cold conv 11","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
 conductor "cw12": "w12" -> "c12" convection data: {"label":"Cold conv 12","h":{"expr":"conductor('cw1').h"},"area":{"expr":"conductor('cw1').area"}}
-note "overview" @ (-15, 285) data: {"text":"Reference: GFSSP Example 5.\n\nTwo water streams pass each other in opposite directions.\nThey exchange heat through a wall between them.\nHot water moves left to right. Cold water moves right to left.\nThere are 12 segments. After Run, outlet temps should be within 0.44 K (hot) and 0.19 K (cold) of the published values.","width":285}
+note "overview" @ (-15, 285) data: {"text":"Reference: GFSSP Example 5.\n\nTwo water streams flow in opposite directions and exchange heat through the wall between them. Hot water moves left to right and cold water right to left, over 12 segments.\nClick Run. The outlet temperatures should be within 0.44 K (hot) and 0.19 K (cold) of the published values.","width":285}
 }

@@ -37,7 +37,7 @@ Any disagreement in these analytic checks would be a code defect.
 
 ## Part B: six published networks
 
-Each case is compared against the paper's own kind of result: a measurement with its error bar, the authors' model value, or a statement in the text. `crates/validation/src/microfluidics.rs` (0.4.1: `src/validation/microfluidics.ts`) cites where each parameter appears in its source.
+Each case is compared against the paper's own kind of result: a measurement with its error bar, the authors' model value, or a statement in the text. `src/validation/microfluidics.ts` cites where each parameter appears in its source.
 
 ### B1. Serial-dilution cell (Vasilakis et al. 2019)
 

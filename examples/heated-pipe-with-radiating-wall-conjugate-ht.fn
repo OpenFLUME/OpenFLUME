@@ -17,5 +17,5 @@ conductor "c2": "w2" -> "f2" convection data: {"label":"Conv w2-f2","h":{"expr":
 conductor "c3": "w1" -> "w2" conduction data: {"label":"Cond w1-w2","k":50,"area":0.05,"length":0.1}
 conductor "c4": "w1" -> "amb" radiation data: {"label":"Rad w1-amb","emissivity":0.8,"area":0.5,"viewFactor":1}
 conductor "c5": "w2" -> "amb" radiation data: {"label":"Rad w2-amb","emissivity":{"expr":"conductor('c4').emissivity"},"area":{"expr":"conductor('c4').area"},"viewFactor":{"expr":"conductor('c4').viewFactor"}}
-note "overview" @ (-15, 375) data: {"text":"Water flows through a pipe.\nThe pipe walls are heated (5000 W on each wall piece).\nHeat moves from the walls into the water, along the walls, and out to 300 K air.\nPress Run to see the steady temperatures.","width":270}
+note "overview" @ (-15, 375) data: {"text":"Water flows through a pipe with heated walls, 5000 W on each wall segment.\nHeat moves from the walls into the water, along the walls, and out to 300 K air.\nClick Run to see the steady temperatures.","width":270}
 }

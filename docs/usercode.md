@@ -1,11 +1,10 @@
-# Extensibility and User Code
+# User code
 
-The extension surface has three levels: declarative branch models, sandboxed Rhai branch models, and declarative solve logic/controllers. Prefer a declarative model when it can represent the hardware.
+You can extend a model at three levels: declarative branch models, sandboxed Rhai branch models, and declarative solve logic and controllers. Use a declarative model when it can represent the hardware.
 
-## Local Workflow
+## Local workflow
 
-**Desktop app.** `cargo run -p openflume-app --release` reads a directory of
-component files: `$LIBRARY_DIR` if set, else the folder you choose in the
+In the desktop app, the editor reads a directory of component files: `$LIBRARY_DIR` if set, else the folder you choose in the
 library window, else `library/components/` under the working directory. It
 scans recursively for `*.component.rhai`; other files are ignored. Scans are
 bounded (256 KiB per file, 256 files, 4 MiB aggregate, applied in path order so
@@ -18,25 +17,25 @@ library window without hiding the rest. Each file is a self-contained
 runs only the script's top level (the `metadata` declaration), never
 `pressure_drop` or `heat`.
 
-**Web build.** There is no file system, so the library is the four bundled
+In the web build there is no file system, so the library is the four bundled
 components below plus the `.component.rhai` files you import in the library
 window (stored in the browser's local storage, with the same bounds and checks).
 
-The left sidebar has a dedicated **Custom components** section. Use **New
-component** to open the structured authoring form: enter metadata, parameter
-definitions, and the bodies of `pressure_drop(args)` and optional `heat(args)`.
-The app checks the generated source (it compiles it without evaluating it) and
-previews it, then creates `<slug>.component.rhai` (lower-case letters and digits
-joined by single hyphens, at most 64 characters) exclusively: an existing file or
-an existing key is refused, never overwritten. Newly created components appear as
-named palette tools and are activated immediately. Connect two nodes to place an
-instance with the declared parameter defaults.
+The **Parts** panel has a **Library components** group. Click **New
+component…** to open the authoring form, and enter the metadata, the parameter
+definitions, and the bodies of `pressure_drop(args)` and the optional
+`heat(args)`. The editor compiles the generated source without evaluating it,
+previews it, and creates `<slug>.component.rhai` (lowercase letters and digits
+joined by single hyphens, at most 64 characters). An existing file or key is
+refused and never overwritten. The new component appears in the Parts panel.
+Connect two nodes to place an instance with the declared parameter defaults.
+**Component library…** opens the library window.
 
-**Command line.** `openflume serve` serves the web build and the same library
+From the command line, `openflume serve` serves the web build and the same library
 directory over `GET /api/library` and `POST /api/library/components` with the
 same bounds, for scripts and other clients (see [cli.md](cli.md#serve)).
 
-## Declarative Components
+## Declarative components
 
 Use these before executable code:
 
@@ -75,7 +74,7 @@ Use these before executable code:
 
 `customResistance` uses `dP = K mdot |mdot| / (2 rho A^2)`. `K` may be a finite non-negative constant or a piecewise-linear `[Re, K]` table. A table requires strictly increasing non-negative Reynolds numbers, non-negative K values, and a positive `diameter` for the Reynolds-number length scale.
 
-## User Components
+## User components
 
 A network embeds source under `componentLibrary`; a branch references its key:
 
@@ -103,9 +102,7 @@ A network embeds source under `componentLibrary`; a branch references its key:
 }
 ```
 
-(`"defineComponent"` is the persisted name of the full-script format; the script language is Rhai.)
-
-The current contract is a Rhai script with a `metadata` map and one or two functions:
+`"defineComponent"` is the saved name of the full-script format. The script is a Rhai script with a `metadata` map and one or two functions:
 
 ```rhai
 const metadata = #{
@@ -147,7 +144,7 @@ inside arithmetic: Rhai does not mix `int / int` and `float` silently.
 | `params`       | Numeric defaults merged with branch overrides        |
 | `fluid`        | Read-only accessor for this branch's working fluid   |
 
-Optional entries are **absent**, so reading them yields the unit value `()`:
+Optional entries are absent, so reading them yields the unit value `()`:
 test with `if args.pTo == () { … }`.
 
 The class-agnostic `fluid` accessor provides `fluid.density(P, T)`, `viscosity`,
@@ -155,11 +152,11 @@ The class-agnostic `fluid` accessor provides `fluid.density(P, T)`, `viscosity`,
 `saturationTemperature(P)`, `hSatLiquid(P)`, `hSatVapor(P)`,
 `criticalPressure()` and `criticalTemperature()`. A failed property evaluation
 (for example a saturation property of an incompressible liquid) raises a script
-error that is reported as an `evaluate` (or `heat`) `UserCodeError`. It
-intentionally does not expose solver fluid classes or a global registry. There
-is no register accessor, network accessor, async API, or persistent component
-state: Rhai functions cannot see global variables, so a component cannot keep
-state between calls (the purity contract is enforced by the language). User
+error that is reported as an `evaluate` (or `heat`) `UserCodeError`. The
+accessor does not expose solver fluid classes or a global registry. There is no
+register accessor, network accessor, async API or persistent component state.
+Rhai functions cannot see global variables, so a component cannot keep state
+between calls. User
 components are scalar-only and do not provide dual derivatives, so affected
 Jacobian columns use finite differences. Optional `heat(args)` receives
 `mdot`, `Tup`, `cp`, `params`, optional `P`, `h`, `area` and the same `fluid`
@@ -167,42 +164,38 @@ accessor, and returns a finite heat rate in W.
 
 Math functions (`exp`, `ln`, `log`, `sin`, `cos`, `tan`, `tanh`, `atan`,
 `hypot`, …) are the solver's deterministic implementations, so a component
-evaluates to the same bits on every operating system. **Known limitation:** the
-`**` operator is evaluated inline by Rhai with the platform `pow`, whose last
-bit can differ between macOS, Linux, Windows and the browser. Overriding it
-would mean disabling Rhai's fast operators for every script, which made
-arithmetic-heavy component code about 60 % slower in a benchmark. Where
-cross-platform bit-identity matters, write `exp(y * ln(x))` (deterministic, though a few ulp less accurate than `**`), or use
-repeated multiplication for small integer powers.
+evaluates to the same bits on every operating system. The exception is the
+`**` operator. Rhai evaluates it inline with the platform `pow`, whose last bit
+can differ between macOS, Linux, Windows and the browser. Overriding it would
+disable Rhai's fast operators for every script, which made arithmetic-heavy
+component code about 60 % slower in a benchmark. Where cross-platform
+bit-identity matters, write `exp(y * ln(x))`, which is deterministic but a few
+ulp less accurate, or use repeated multiplication for small integer powers.
 
 For a short one-off law, `format: "inline"` makes `code` a Rhai script body
 evaluated with `args` in scope that yields the pressure drop, for example
 `return args.mdot * 1000.0;`. Inline entries have no declared metadata defaults or heat function. Numeric `params` and `area` can still be supplied by the referencing branch.
 
-## Library Examples
+## Library examples
 
-Four user components ship under `library/components/` (discovered by the
-desktop app, and bundled into the web build) and are also embedded in the built-in _Extension_ examples
-so they run self-contained from the Examples dropdown. Ordered from simplest
-to most advanced:
+Four user components ship under `library/components/`. The desktop app discovers them, the web build bundles them, and the built-in _Extension_ examples embed them so they run self-contained from **Examples**. From simplest to most advanced:
 
-- `example-resistance` (`example-resistance.component.rhai`): basic K-factor resistance. The minimal pattern uses one declared parameter (`K`), a few lines of `pressure_drop(args)`, and the `if args.area == () { default } else { args.area }` idiom for the optional branch area. Study this first. It is the template on which every other local component is built.
-- `dome-regulator` (`dome-regulator.component.rhai`): dome-loaded pressure regulator. It demonstrates reading `args.pTo` (downstream pressure) to modulate valve opening proportionally against a dome-pressure setpoint. The `tanh` smoothing replaces a hard clamp so the finite-difference Jacobian stays well-behaved, a CdA floor avoids a singular closed valve, and a linear `eps` term keeps dP finite at zero flow. It shows how far a pure `pressure_drop` law can go toward control-like behaviour _without_ solver residuals. Contrast this with the built-in `regulator`, which holds its setpoint exactly through a residual constraint. A researcher studying regulator response curves can sweep `P_dome` per instance.
-- `re-k-factor` (`re-k-factor.component.rhai`): Reynolds-dependent K-factor resistance. It demonstrates computing the Reynolds number from `mdot`, `rho`, `mu`, and the declared `diameter`/`area`, then looking K up in an inline `[Re, K]` table with clamped piecewise-linear interpolation written in plain Rhai. This is the user-code equivalent of the declarative `customResistance` `kTable`. Study it when a K(Re) correlation or other lookup is not expressible declaratively.
-- `heated-resistance` (`heated-resistance.component.rhai`): K-factor resistance with a `heat(args)` function. It demonstrates the thermal API (`Tup`, `cp`) with an ε-NTU (effectiveness-NTU) model of convection from a constant-temperature wall, `Q = ε · mdot · cp · (T_wall − T_up)`, guarded so Q → 0 as mdot → 0. It mirrors the built-in `heatedPipe` thermal model and is the reference for adding heat coupling to any custom branch.
+- `example-resistance` (`example-resistance.component.rhai`): basic K-factor resistance. The minimal pattern uses one declared parameter (`K`), a few lines of `pressure_drop(args)`, and the `if args.area == () { default } else { args.area }` idiom for the optional branch area. Start here. Every other shipped component follows this template.
+- `dome-regulator` (`dome-regulator.component.rhai`): dome-loaded pressure regulator. It reads `args.pTo` (downstream pressure) and opens the valve in proportion to the error against a dome-pressure setpoint. A `tanh` smoothing keeps the finite-difference Jacobian well-behaved where a hard clamp would not, a CdA floor avoids a singular closed valve, and a linear `eps` term keeps dP finite at zero flow. It shows how close a pure `pressure_drop` law can get to control behavior without solver residuals. The built-in `regulator` holds its setpoint exactly through a residual constraint. To study regulator response curves, sweep `P_dome` per instance.
+- `re-k-factor` (`re-k-factor.component.rhai`): Reynolds-dependent K-factor resistance. It computes the Reynolds number from `mdot`, `rho`, `mu` and the declared `diameter` and `area`, then looks K up in an inline `[Re, K]` table with clamped piecewise-linear interpolation written in plain Rhai. It is the user-code equivalent of the declarative `customResistance` `kTable`. Use it as a pattern when a K(Re) correlation or other lookup cannot be written declaratively.
+- `heated-resistance` (`heated-resistance.component.rhai`): K-factor resistance with a `heat(args)` function. It uses the thermal API (`Tup`, `cp`) in an ε-NTU model of convection from a constant-temperature wall, `Q = ε · mdot · cp · (T_wall − T_up)`, guarded so Q → 0 as mdot → 0. It follows the built-in `heatedPipe` thermal model. Copy it to add heat coupling to any custom branch.
 
-Each file is fully commented (parameters, units, and smoothing choices are
-stated in the header), and each is a pure function with no state. The shipped _Extension_ example **Cryo tank vent control (transient)**
-models an LN₂ ullage with parasitic `heatInput`, logic rules that open/close a vent valve at `P_high` / `P_low` (5 psi hysteresis), and a register-following
+Each file states its parameters, units and smoothing choices in the header,
+and each is a pure function with no state. The shipped _Extension_ example **Cryo tank vent control (transient)**
+models an LN₂ ullage with parasitic `heatInput`, logic rules that open and close a vent valve at `P_high` and `P_low` (5 psi hysteresis), and a register-following
 controller that drives `valvePosition` from the `ventOpen` register (see
-[Controllers](#controllers) and [Lifecycle Rules](#lifecycle-rules-and-stopping)).
+[Controllers](#controllers) and [Lifecycle rules](#lifecycle-rules-and-stopping)).
 
-## Embedding, Provenance, and Consent
+## Embedding, provenance and consent
 
-On Save and Run, the UI clones the config and embeds each referenced local
-component that is not already present in `componentLibrary`. Existing embedded
-source is retained rather than silently replaced. This makes saved networks
-self-contained. Synchronous FNV-1a hashes are used only for non-security drift
+On **Save** and **Run**, the editor embeds each referenced local component that
+is missing from `componentLibrary`. Source that is already embedded is kept as
+it is. Saved networks are therefore self-contained. Synchronous FNV-1a hashes are used only for non-security drift
 labels. Executable-code consent and remembered trust use SHA-256 over the exact
 source bytes. Hashes identify content; they are not signatures or proof of
 authorship. General result exports separately include a hash of the whole
@@ -211,27 +204,27 @@ config, including every embedded component source.
 Validation syntax-checks embedded code without executing it. A full-script
 source's top level (the `metadata` declaration) runs when the solver builds a
 context for a referenced component; `pressure_drop`/`heat` run during the solve. Loading JSON alone does not execute its embedded
-component, but running it does. The UI prompts before accepting embedded code
-that does not match a local-library source or a source hash the user previously
-trusted; changing the source changes its hash and prompts again.
+component, but running it does. The editor asks before it accepts embedded
+code that matches neither a local-library source nor a source hash you have
+trusted. Changing the source changes its hash, and the editor asks again.
 
-Newly authored/selected components also store their validated metadata beside
-the source. Property editors read that descriptor and never execute embedded
-source during render. Embedded entries without stored metadata (e.g. from a
-hand-authored `.fn` file) remain runnable, but parameter editing is disabled
-until the user explicitly updates them from the local library.
+Components you author or select also store their validated metadata beside the
+source. Property editors read that metadata and never run embedded source to
+draw. Embedded entries without stored metadata, such as those in a hand-written
+`.fn` file, still run, but their parameters cannot be edited until you update
+them from the local library.
 
-## Registers and Expressions
+## Registers and expressions
 
 `registers` initializes named finite numbers. Logic assignments can update or
 create registers, and final values are returned as `finalRegisters`.
 
-> The same safe expression language also backs **static parameter bindings**
-> (`{ "expr": … }` on geometry fields), **custom convection h equations**, and
-> **temperature-equation solid properties**; see
-> [`docs/parameter-bindings.md`](parameter-bindings.md) for those scopes. The
-> scope below is the solve-lifecycle scope (with `t`, node state, etc.), which
-> parameter bindings deliberately do NOT get.
+The same expression language backs static parameter bindings
+(`{ "expr": … }` on geometry fields), custom convection h equations and
+temperature-equation solid properties; see
+[Parameter bindings](parameter-bindings.md) for those scopes. The scope below
+is the solve-lifecycle scope, with `t` and node state. Parameter bindings do
+not get it.
 
 Expressions support numeric and quoted string literals; `+ - * / % ^`;
 comparisons `< <= > >= == !=`; `&& || !`; ternary `?:`; calls; and safe own
@@ -251,7 +244,7 @@ Fixed scope names win over colliding bare register names; use `reg('t')` to
 read a register named `t`. Unknown identifiers, ids, registers, or properties
 are errors.
 
-## Lifecycle Rules and Stopping
+## Lifecycle rules and stopping
 
 ```json
 {
@@ -325,17 +318,17 @@ candidate solve. Copies a named register value directly to an actuation target
 }
 ```
 
-Pair with logic rules on `stepStart` that set the register from hysteresis
-conditions (e.g. open when `node('tank').P > P_high`, close when below
-`P_low`).
+Pair it with logic rules on `stepStart` that set the register from hysteresis
+conditions, for example open when `node('tank').P > P_high` and close below
+`P_low`.
 
 Final outputs are returned as `finalControllerOutputs`.
 
-## Fluid Scope and Forward Compatibility
+## Fluid scope
 
 User component args expose evaluated scalar state plus a branch-scoped, class-agnostic fluid accessor for that branch's continuum. In a multi-fluid network the accessor is the named fluid assigned to the branch endpoints. Do not assume an implicit global fluid or encode access to internal fluid classes. Saved component source does not change when a branch is retargeted onto another same-class continuum.
 
-## Security Model
+## Security model
 
 The expression language is parsed and evaluated without `eval` and only sees
 the supplied scope. User components run in a locked-down Rhai engine: no
@@ -346,8 +339,8 @@ expression depth 64, strings up to 4 KiB, arrays up to 4,096 elements, maps up
 to 256 entries, source up to 256 KiB). A runaway loop therefore fails with an
 `evaluate` `UserCodeError` instead of hanging the solve. Because the sandbox
 has no ambient capabilities, the only effect a component can have is the
-number it returns; it is still code that decides your physics, so review and
-version it like any other model input. The local server binds loopback by
+number it returns. That number still decides your physics, so review and
+version a component like any other model input. The local server binds loopback by
 default. It blocks path traversal and symlink escapes for both library
 discovery and static files. It restricts writes to exclusive creation of
 slug-named component files with a size-capped, time-limited request body. If

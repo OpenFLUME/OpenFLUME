@@ -1,9 +1,13 @@
 # Command line
 
 `openflume` is a single native binary that runs OpenFLUME models without the
-app: solve, validate, convert between the `.fn` text format and JSON, run
-parameter sweeps on all cores, evaluate fluid properties, and serve the web
-build with the component library. It is built from the `openflume-cli` crate:
+editor. It solves and validates models, converts between the `.fn` text format
+and JSON, runs parameter sweeps on all cores, evaluates fluid properties and
+serves the web build with the component library.
+
+Download it for Linux x86_64, macOS (Apple silicon and Intel) or Windows x86_64
+from the [latest release](https://github.com/OpenFLUME/OpenFLUME/releases/latest),
+or build it from a checkout:
 
 ```bash
 cargo build --release -p openflume-cli      # target/release/openflume
@@ -11,7 +15,7 @@ cargo install --path crates/cli             # or install it
 ```
 
 Everything is SI: Pa, K, kg/s, m, m², J/kg, s. The solver is the same code as
-the app and the Python package, so results are identical.
+the editor and the Python package, so results are identical.
 
 A **MODEL** argument is a `.fn` or `.json` file, `-` for standard input (the
 format is detected from the content), or `example:SLUG` for a built-in example
@@ -23,7 +27,7 @@ format is detected from the content), or `example:SLUG` for a built-in example
 | [`validate MODEL`](#validate)                           | List every validation problem                        |
 | [`convert INPUT`](#convert)                             | `.fn` ⇄ JSON                                         |
 | [`examples list \| show SLUG \| write SLUG`](#examples) | The 15 built-in examples                             |
-| [`fluids list`, `fluids props`](#fluids)                | The fluid catalogue and property evaluation          |
+| [`fluids list`, `fluids props`](#fluids)                | The fluid catalog and property evaluation            |
 | [`sweep MODEL`](#sweep)                                 | Solve over parameter values, in parallel             |
 | [`serve`](#serve)                                       | Serve `dist/` and the component library on localhost |
 
@@ -34,7 +38,7 @@ format is detected from the content), or `example:SLUG` for a built-in example
 | `0`   | Success; for `solve` and `sweep`, every solve converged                                                          |
 | `1`   | A solve did not converge, or the solver failed (the best state is still printed where there is one)              |
 | `2`   | Invalid input: unreadable or unparsable model, failed validation, a bad `--set`/`--param`, or a bad command line |
-| `130` | Interrupted with Ctrl-C (the solve is cancelled cooperatively and the partial result is written)                 |
+| `130` | Interrupted with Ctrl-C (the solve is canceled cooperatively and the partial result is written)                  |
 
 Errors go to standard error as `error: …`; results go to standard output (or
 `--out`). Progress is shown on standard error only when it is a terminal, and
@@ -51,29 +55,29 @@ openflume solve model.fn --set settings.endTime=2 --set 'branches[orifice].compo
 openflume solve model.fn --variant "Big orifice"
 ```
 
-- **Summary** (default): converged or not, iterations and residual (steady) or
-  step count (transient), then node pressure/temperature/density and branch
-  mass flow; for a transient, the final state.
-- **`--json`**: the result object exactly as the schema defines it (field
+- The default output is a summary: converged or not, iterations and residual
+  (steady) or step count (transient), then node pressure, temperature and
+  density and branch mass flow. For a transient it shows the final state.
+- `--json` writes the result object exactly as the schema defines it (field
   names, SI units). JSON has no NaN or infinity, so non-finite numbers are
   written as `null`. `--compact` writes one line.
-- **`--csv`**: a steady result is long form, `kind,id,quantity,value` (`kind`
+- `--csv` writes a steady result is long form, `kind,id,quantity,value` (`kind`
   is `node`, `branch`, `solid`, `conductor` or `junction`); a transient result
   is one row per accepted step with a `time` column and one column
   `kind.id.quantity` per history. Nested values (mass fractions, capillary
   state) are not flattened; use `--json` for those. A non-finite number is
   written as `nan`.
-- **`--set PATH=VALUE`** edits the model before it runs; see
+- `--set PATH=VALUE` edits the model before it runs; see
   [Addressing values](#addressing-values). `--set` is applied after `--variant`.
-- **`--variant NAME`** runs a named [variant](user-manual.md) of the model
-  (matched by id or name) instead of the base network.
-- **`--backend tabular|heos`** evaluates every real fluid of the run with that
+- `--variant NAME` runs a named [variant](user-manual.md) of the model,
+  matched by id or name, in place of the base network.
+- `--backend tabular|heos` evaluates every real fluid of the run with that
   property backend, whatever `fluid.params.backend` says in the file
   (user manual §4.2; the default is `tabular`). Unless `-q`, stderr names each
   real fluid's backend before the solve and, after a solve that used the
   tables, how many property updates HEOS answered and why (`tabular backend:
   N property updates, M (x %) answered by HEOS (criticalBand …)`).
-- **`--diagnostics`** reports the solver diagnostics: clamp and fallback
+- `--diagnostics` reports the solver diagnostics: clamp and fallback
   counters, and for tabular fluids `tabular.tableHits` and the HEOS fallbacks
   by reason (`outOfRange`, `criticalBand`, `invalidCell`, `phaseBoundary`,
   `unsupportedInput`). With `--json` they are a `diagnostics` key of the
@@ -102,8 +106,8 @@ last segment is created if it is missing, so optional fields can be set.
 `VALUE` is read as JSON when it parses (`0.65`, `1e5`, `true`, `"text"`,
 `{"expr": "2*Pc"}` for a formula binding) and as a plain string otherwise
 (`Nitrogen`). The edited model goes through the structural decoder, so a typo
-(`settings.bogus`) or a value of the wrong type is rejected with the decoder's
-path, never silently dropped, and then through validation.
+(`settings.bogus`) or a value of the wrong type is rejected with its path. Then
+the model is validated.
 
 ## validate
 
@@ -127,9 +131,9 @@ openflume convert model.fn --to json
 
 The conversion is lossless in both directions. The `.fn` writer orders each
 record's fields canonically, so converting a hand-edited `.fn` may reorder
-fields within a line, but a second round trip is byte-stable. A model that
-still has validation errors converts (with a warning), since saving a work in
-progress must never be refused.
+fields within a line, but a second round trip is byte-stable. A model with
+validation errors still converts, with a warning, so work in progress can
+always be saved.
 
 ## examples
 
@@ -148,7 +152,7 @@ chooses the exact path.
 
 ```bash
 openflume fluids list                      # the 124 CoolProp HEOS fluids (name, CAS, aliases)
-openflume fluids list --curated --json     # the 9 solver-tested favourites
+openflume fluids list --curated --json     # the 9 solver-tested favorites
 openflume fluids list --incomp             # the 120 INCOMP coolants: basis, T and x ranges
 
 openflume fluids props Nitrogen -P 101325 -T 300     # ρ, μ, cp, cv, h, u, s, a, k
@@ -173,9 +177,9 @@ Inputs are `-P` (Pa) plus at most one of `-T` (K), `-H` (J/kg) or `-Q`
 `hSatLiquid`, `hSatVapor`, `rhoSatLiquid`, `rhoSatVapor`, `criticalPressure`,
 `criticalTemperature`, …); without it a default set for the inputs is shown.
 For a real fluid the listing starts with the `backend` that evaluated it;
-`--backend heos` selects HEOS instead of the default tables.
-A property the model does not define (entropy of an incompressible liquid) is
-`n/a` in the listing, `null` in JSON, and an error (exit 2) if you asked for it
+`--backend heos` selects HEOS over the default tables.
+A property the model does not define, such as the entropy of an
+incompressible liquid, is `n/a` in the listing, `null` in JSON, and an error (exit 2) if you asked for it
 by name.
 
 ## sweep
@@ -193,23 +197,23 @@ sets it). A case that is invalid or does not converge is reported in its row
 and does not stop the others. Rows are always in case order, and results are
 independent of the thread count.
 
-**Parameters.** `--param PATH=VALUES` (repeatable), where `VALUES` is
+Parameters: `--param PATH=VALUES` (repeatable), where `VALUES` is
 
 - a comma list: `0.55,0.60,0.65` (each item read like a `--set` value);
 - `lin:START:STOP:N`: `N` evenly spaced points, both ends included;
 - `log:START:STOP:N`: `N` geometrically spaced points (both ends positive).
 
-Parameters combine as a full product (the first varies slowest); `--zip`
-pairs the i-th value of each instead (equal counts).
+Parameters combine as a full product, the first varying slowest. `--zip`
+pairs the i-th value of each, which needs equal counts.
 
-**Outputs.** `--output TABLE.ID.QUANTITY[:REDUCE]` (repeatable) names the
+Outputs: `--output TABLE.ID.QUANTITY[:REDUCE]` (repeatable) names the
 columns. `TABLE` is `nodes`, `branches`, `solidNodes`, `conductors` or
 `junctions`; the id may contain dots. For a transient, a history is reduced
 with `final` (default), `first`, `min`, `max` or `mean`: for example
 `nodes.tank.pressure:min`. Without `--output`, every node `pressure` and branch
 `mdot` is reported.
 
-**Result.** CSV by default: the parameter columns, then `status`
+Result: CSV by default: the parameter columns, then `status`
 (`converged`, `not-converged`, `aborted`, `invalid`, `failed`), `iterations`
 (steady: iterations; transient: accepted steps), `residual` (steady),
 `seconds`, and the outputs; a missing or non-finite output is `nan`. `--json`
@@ -218,7 +222,7 @@ gives `{parameters, outputs, cases, converged, rows}` with a `message` on
 The exit code is 0 only if every case converged, 2 if any case's input was
 invalid, else 1.
 
-**Spec file.** `--spec FILE` takes the same thing as JSON; `--param`, `--zip`,
+Spec file: `--spec FILE` takes the same thing as JSON; `--param`, `--zip`,
 `--mode` and `--output` extend or override it:
 
 ```json
@@ -246,13 +250,13 @@ openflume serve                              # crates/app/dist and library/compo
 openflume serve --dir dist --library ~/my-components --port 8080
 ```
 
-`serve` is a small local server for the **web build** (the wasm app that
-`cd crates/app && trunk build --release` writes to `crates/app/dist/`) that also exposes a
-component-library directory over a JSON API. It replaces `scripts/serve.ts`.
-The editor does not need it: the desktop app reads the library directory
-itself, and the web build currently uses its four bundled components plus the
-files you import in its library window (kept in the browser's local storage)
-rather than calling `/api/library`. The API is for other clients and scripts.
+`serve` is a small local server for the web build (the WebAssembly app that
+`cd crates/app && trunk build --release` writes to `crates/app/dist/`). It also
+exposes a component-library directory over a JSON API. The editor does not
+need it. The desktop app reads the library directory itself, and the web build
+uses its four bundled components plus the files you import in its library
+window, kept in the browser's local storage. The API is for other clients and
+scripts.
 
 | Option                  | Env                   | Default              |                                                 |
 | ----------------------- | --------------------- | -------------------- | ----------------------------------------------- |
@@ -270,11 +274,11 @@ directory, else `./dist`. Without `--library`, the library is
 exists. The bind address is not read from the generic `HOST` variable, which
 shells and containers often set to the machine name.
 
-**Static files.** GET/HEAD. Extension-less paths fall back to `index.html` (the
+Static files: GET and HEAD. Extension-less paths fall back to `index.html` (the
 single-page app shell). The real path of every served file, after resolving
 symlinks, must stay inside the real static root; a symlink in `dist/` cannot
-leak anything outside it. Dot segments (also percent-encoded) are normalised
-away, malformed escapes and NUL bytes are refused.
+leak anything outside it. Dot segments, percent-encoded or not, are normalized
+away. Malformed escapes and NUL bytes are refused.
 
 **`GET /api/library`** returns `{ "components": [{ "path", "source",
 "modifiedAt" }], "warnings"? }` for the `*.component.rhai` files under the
@@ -304,21 +308,23 @@ directly under the library root. Body `{"fileName": "my-pump", "source":
 segments, no slashes or dots, so the write can never leave the library root.
 The library directory is created if it is missing.
 
-**Trust model.** The server binds to loopback by default; it is a local
-companion, not a network service. Any other bind address (`0.0.0.0`, a LAN
+### Trust model
+
+The server binds to loopback by default. It is a local companion for one
+machine. Any other bind address (`0.0.0.0`, a LAN
 address, a hostname) disables creation with 403 unless
 `--allow-remote-writes`/`ALLOW_REMOTE_WRITES=1` is given, because a component
 is code (sandboxed Rhai; see [usercode.md](usercode.md)) and anyone who can
 reach the port could add one. Discovery and static serving stay read-only
-either way. Unrecognised host spellings fail closed. On a loopback bind, a
+either way. Unrecognized host spellings fail closed. On a loopback bind, a
 request whose `Host` header does not name a loopback host (`localhost`,
 127.0.0.0/8, `[::1]`), or has no `Host`, is refused with 403 on every route;
 this stops a web page from reaching the server through DNS rebinding. Server errors are logged
 to the terminal and answered with a generic message; paths and OS error
 details never reach the client.
 
-The server is small and written on `std::net` with `httparse` rather than an
-HTTP framework, so it can bound slow clients: headers must arrive within 15 s,
+The server is written on `std::net` with `httparse`, so it can bound slow
+clients: headers must arrive within 15 s,
 a whole request within 60 s, and a POST body within 15 s. One thread handles
 each connection (at most 64 at a time; more get 503) and every response closes
 the connection.
