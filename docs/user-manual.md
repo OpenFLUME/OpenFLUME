@@ -439,7 +439,7 @@ engineering decision, read section 1.7 (scope boundaries) and section 8
 ### 2.1 Prerequisites
 
 The editor runs as a native desktop program or in a browser. Building from
-source needs a stable Rust toolchain, 1.92 or newer ([rustup](https://rustup.rs)).
+source needs a stable Rust toolchain, 1.95 or newer ([rustup](https://rustup.rs)).
 The web build also needs the `wasm32-unknown-unknown` target and
 [trunk](https://trunkrs.dev), and a current Chromium-, Firefox- or WebKit-based
 browser. The Python package needs Python 3.10 or newer and no toolchain. Nothing

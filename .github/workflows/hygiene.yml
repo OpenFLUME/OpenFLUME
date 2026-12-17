@@ -31,7 +31,7 @@ env:
 jobs:
   # `cargo +VERSION` rather than a toolchain override: rust-toolchain.toml
   # pins `stable` for everything else. The whole workspace, the editor
-  # included, must build on `rust-version` (1.92: rfd 0.18 needs it).
+  # included, must build on `rust-version` (1.95: egui 0.36 and later need it).
   msrv:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -54,7 +54,7 @@ plausibility), state:
 - OS: [e.g. macOS 15, Ubuntu 24.04]
 - Browser (if UI-related): [e.g. Chrome 128, Firefox 130]
 - Editor (web or desktop), command line or Python package: [e.g. `openflume --version`, `pip show openflume`]
-- Rust version (if built from source, `rustc --version`): [e.g. 1.92.0]
+- Rust version (if built from source, `rustc --version`): [e.g. 1.95.0]
 - Commit or version: [e.g. 0.5.0, or `git rev-parse HEAD`]
 
 ## Additional context
