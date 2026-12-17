@@ -817,7 +817,7 @@ impl StudioApp {
                 self.confirm = Some(Confirm {
                     title: "Open example".into(),
                     message: format!(
-                        "Open the example \"{name}\"? It replaces the network currently open. Save first if you want to keep it."
+                        "Open the example \"{name}\"? It replaces the open network. Save first if you want to keep it."
                     ),
                     accept: "Open".into(),
                     action: PendingAction::LoadExample(name),
@@ -967,7 +967,7 @@ impl StudioApp {
                 if icon_button(
                     ui,
                     Icon::Info,
-                    "About OpenFLUME — version, licence and credits",
+                    "About OpenFLUME — version, license and credits",
                 )
                 .clicked()
                 {
@@ -1264,13 +1264,13 @@ impl StudioApp {
                 false,
             )
             .on_disabled_hover_text(
-                "A parameter sweep is running — manual Run is paused (see the Sweep tab)",
+                "A parameter sweep is running. Manual Run is paused (see the Sweep tab)",
             );
         } else if icon_text_button_kind(ui, ButtonKind::Primary, Icon::Play, "Run")
             .on_hover_text(if is_authored(self.store.config()) {
                 "Solve the model (steady or transient, per Setup)"
             } else {
-                "Nothing to solve yet: add a part first"
+                "Nothing to solve. Add a part first"
             })
             .clicked()
         {

@@ -55,7 +55,7 @@ impl Solution {
             Solution::Steady(r) => serde_json::to_value(r),
             Solution::Transient(r) => serde_json::to_value(r),
         }
-        .expect("results serialise")
+        .expect("results serialize")
     }
 }
 

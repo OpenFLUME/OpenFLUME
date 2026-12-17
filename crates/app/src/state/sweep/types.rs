@@ -359,6 +359,13 @@ impl SolveJobStatus {
             SolveJobStatus::Cancelled => "cancelled",
         }
     }
+    /// The status as shown in the editor. `as_str` is the persisted token.
+    pub fn label(self) -> &'static str {
+        match self {
+            SolveJobStatus::Cancelled => "canceled",
+            other => other.as_str(),
+        }
+    }
     pub fn is_terminal(self) -> bool {
         matches!(
             self,

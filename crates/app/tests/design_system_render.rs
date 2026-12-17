@@ -84,13 +84,13 @@ fn render_app_canvas_controls() {
         h.state_mut().store.set_selection(Selection::Branch(id));
     }
     h.run_steps(4);
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     h.run_steps(4);
     h.render()
         .expect("render")
         .save(dir.join("app-tokens-only-canvas.png"))
         .unwrap();
-    h.get_by_label("Colour range").click();
+    h.get_by_label("Color range").click();
     h.run_steps(2);
     h.get_by_label_contains("View options").click();
     h.run_steps(4);

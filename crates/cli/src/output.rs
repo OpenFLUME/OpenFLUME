@@ -33,7 +33,7 @@ pub fn value_to_json(value: &Value, compact: bool) -> String {
     } else {
         serde_json::to_string_pretty(value)
     }
-    .expect("a result value serialises");
+    .expect("a result value serializes");
     text.push('\n');
     text
 }
@@ -232,7 +232,7 @@ pub fn to_summary(solution: &Solution) -> String {
         }
     }
     if solution.aborted() {
-        out.push_str("the solve stopped early (cancelled or ended by a stop rule)\n");
+        out.push_str("the solve stopped early (canceled or ended by a stop rule)\n");
     }
     if let Some(Value::Array(warnings)) = value.get("warnings") {
         for w in warnings.iter().filter_map(Value::as_str) {

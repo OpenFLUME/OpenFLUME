@@ -130,7 +130,7 @@ fn the_status_pill_follows_the_next_step() {
         (PillTone::Warn, NextAction::ShowParts)
     );
     let p = status_pill(&step, RunState::Idle, false, None, true);
-    assert_eq!(p.text, "Nothing to solve yet — add a part to start");
+    assert_eq!(p.text, "Nothing to solve. Add a part to start");
     // a ready model: ready to solve, then the run's outcome
     let ready = openflume_app::state::next_step::NextStep {
         text: "Ready — Run".into(),

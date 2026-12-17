@@ -468,7 +468,7 @@ fn with_json_object<T: Serialize + DeserializeOwned>(
     f: impl FnOnce(&mut Map<String, Value>),
 ) -> Result<(), RepeatError> {
     let Ok(Value::Object(mut obj)) = serde_json::to_value(&*entity) else {
-        return err("internal error: entity did not serialise to an object");
+        return err("internal error: entity did not serialize to an object");
     };
     f(&mut obj);
     match serde_json::from_value(Value::Object(obj)) {

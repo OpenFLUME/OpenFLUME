@@ -259,7 +259,7 @@ impl UserCodeError {
                 "more than {MAX_FLUID_CALLS} fluid-property calls in one call; each runs a full \
                  equation-of-state flash, so hoist repeated calls out of loops"
             ),
-            UserCodeErrorKind::Cancelled => "cancelled".to_string(),
+            UserCodeErrorKind::Cancelled => "canceled".to_string(),
         };
         Self {
             kind,

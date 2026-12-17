@@ -1027,7 +1027,7 @@ fn uncloned_warnings_use_plain_wording_and_entity_labels() {
     assert_eq!(
         repeat_uncloned_warnings(&cfg, &r),
         [
-            "Controller pid1 references n1, Segment 1 and will not be copied — the new instances will be uncontrolled."
+            "Controller pid1 references n1, Segment 1 and will not be copied. The new instances will be uncontrolled."
         ]
     );
     let j = with(
@@ -1039,7 +1039,7 @@ fn uncloned_warnings_use_plain_wording_and_entity_labels() {
     assert_eq!(
         repeat_uncloned_warnings(&j, &jr),
         [
-            "Junction j1 references n1, seg1 and will not be copied — the copies will be plain internal nodes."
+            "Junction j1 references n1, seg1 and will not be copied. The copies will be plain internal nodes."
         ]
     );
     let l = with(
@@ -1050,7 +1050,7 @@ fn uncloned_warnings_use_plain_wording_and_entity_labels() {
     assert_eq!(
         repeat_uncloned_warnings(&l, &lr),
         [
-            "Logic rule r1 references n1, seg1 and will not be copied — it keeps referencing the original instance only."
+            "Logic rule r1 references n1, seg1 and will not be copied. It keeps referencing the original instance only."
         ]
     );
     assert!(repeat_uncloned_warnings(&chain(), &ok_chain()).is_empty());

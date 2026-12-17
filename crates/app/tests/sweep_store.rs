@@ -1021,7 +1021,7 @@ fn refuses_to_start_a_terminal_job_without_a_rerun() {
     r.start("j1").unwrap();
 
     let second = r.start("j1").unwrap_err();
-    assert!(second.contains("rerunJob"), "{second}");
+    assert!(second.contains("Rerun it first"), "{second}");
 }
 
 #[test]

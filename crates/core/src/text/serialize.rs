@@ -37,7 +37,7 @@ fn coord(n: f64) -> String {
 fn object(v: Value) -> Map<String, Value> {
     match v {
         Value::Object(m) => m,
-        other => unreachable!("schema entity serialised to non-object: {other}"),
+        other => unreachable!("schema entity serialized to non-object: {other}"),
     }
 }
 
@@ -81,7 +81,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
         }
     }
 
-    let doc = object(serde_json::to_value(config).expect("a NetworkConfig always serialises"));
+    let doc = object(serde_json::to_value(config).expect("a NetworkConfig always serializes"));
 
     lines.push(HEADER.to_string());
     lines.push(format!("network {} {{", js_string(&config.meta.name)));
@@ -96,7 +96,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
     // Entities: fixed category order, config order within each array.  The
     // empty-array marker sits exactly where that category's records would.
     for node in &config.nodes {
-        let mut data = object(serde_json::to_value(node).expect("node serialises"));
+        let mut data = object(serde_json::to_value(node).expect("node serializes"));
         let id = node.id.clone();
         let ty = str_of(&data, "type").to_string();
         let (x, y) = (number_of(&data, "x"), number_of(&data, "y"));
@@ -126,7 +126,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
         config.solid_nodes.as_ref().map(Vec::len),
     );
     for solid in config.solid_nodes.iter().flatten() {
-        let mut data = object(serde_json::to_value(solid).expect("solid serialises"));
+        let mut data = object(serde_json::to_value(solid).expect("solid serializes"));
         let ty = str_of(&data, "type").to_string();
         let (x, y) = (number_of(&data, "x"), number_of(&data, "y"));
         for key in ["id", "type", "x", "y"] {
@@ -146,7 +146,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
         );
     }
     for branch in &config.branches {
-        let mut b = object(serde_json::to_value(branch).expect("branch serialises"));
+        let mut b = object(serde_json::to_value(branch).expect("branch serializes"));
         let mut component = object(b.shift_remove("component").expect("branch has a component"));
         let ty = str_of(&component, "type").to_string();
         component.shift_remove("type");
@@ -176,7 +176,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
         config.conductors.as_ref().map(Vec::len),
     );
     for conductor in config.conductors.iter().flatten() {
-        let mut c = object(serde_json::to_value(conductor).expect("conductor serialises"));
+        let mut c = object(serde_json::to_value(conductor).expect("conductor serializes"));
         let mut spec = object(c.shift_remove("type").expect("conductor has a type"));
         let kind = str_of(&spec, "kind").to_string();
         spec.shift_remove("kind");
@@ -200,7 +200,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
     }
     push_empty_marker(&mut lines, "groups", config.groups.as_ref().map(Vec::len));
     for group in config.groups.iter().flatten() {
-        let mut data = object(serde_json::to_value(group).expect("group serialises"));
+        let mut data = object(serde_json::to_value(group).expect("group serializes"));
         for key in ["id", "x", "y"] {
             data.shift_remove(key);
         }
@@ -219,7 +219,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
     }
     push_empty_marker(&mut lines, "notes", config.notes.as_ref().map(Vec::len));
     for note in config.notes.iter().flatten() {
-        let mut data = object(serde_json::to_value(note).expect("note serialises"));
+        let mut data = object(serde_json::to_value(note).expect("note serializes"));
         for key in ["id", "x", "y"] {
             data.shift_remove(key);
         }

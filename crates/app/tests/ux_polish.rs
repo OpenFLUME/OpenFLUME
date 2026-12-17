@@ -183,7 +183,7 @@ fn the_toolbar_status_agrees_with_the_header_and_an_empty_run_explains_itself() 
         .set_left_tab(openflume_app::ui::app::LeftTab::Outline);
     h.get_by_label("Run").click();
     h.run_steps(4);
-    h.get_by_label("Status: Nothing to solve yet — add a part to start");
+    h.get_by_label("Status: Nothing to solve. Add a part to start");
     let r = h.state().store.results();
     assert_eq!(
         r.run_status,
@@ -224,7 +224,7 @@ fn run_on_an_invalid_model_says_what_blocks_it() {
         h.state().store.results().run_status,
         openflume_app::state::store::RunStatus::Error
     );
-    h.get_by_label_contains("Run failed —");
+    h.get_by_label_contains("Run failed:");
     h.get_by_label("Status: Connect the nodes: drag from a port");
 }
 
@@ -344,7 +344,7 @@ fn the_colour_legend_stays_in_the_header_at_every_width() {
         }
         h.run_steps(6);
         let canvas = h.state_mut().canvas_for_tests().rect;
-        let toggle = h.get_by_label("Colour range").rect();
+        let toggle = h.get_by_label("Color range").rect();
         let case = format!("{slug} {w}×{hgt} {sel:?}");
         assert!(
             toggle.bottom() <= canvas.top() + 0.5,

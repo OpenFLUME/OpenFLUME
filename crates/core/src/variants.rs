@@ -46,10 +46,10 @@ pub enum VariantError {
     InvalidNetwork(#[source] ConfigDecodeError),
     /// A schema value did not serialise to JSON (not expected for any
     /// `NetworkConfig`: a defence instead of a panic).
-    #[error("a network value could not be serialised to JSON: {0}")]
+    #[error("a network value could not be serialized to JSON: {0}")]
     Serialize(String),
-    /// A `NetworkConfig` did not serialise to a JSON object.
-    #[error("a network did not serialise to a JSON object")]
+    /// A `NetworkConfig` did not serialize to a JSON object.
+    #[error("a network did not serialize to a JSON object")]
     NotAnObject,
 }
 

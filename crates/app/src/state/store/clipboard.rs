@@ -57,7 +57,7 @@ impl ClipPayload {
     }
 
     pub fn to_text(&self) -> String {
-        serde_json::to_string(self).expect("clip payload serialises")
+        serde_json::to_string(self).expect("clip payload serializes")
     }
 }
 

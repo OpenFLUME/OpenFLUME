@@ -175,7 +175,7 @@ pub fn color_panel(
     let font = font::BODY.font_id();
     let small = font::LABEL.font_id();
     // A chip is its text and the XS padding on both sides; then the
-    // "Colour" label and the strip's gaps.
+    // "Color" label and the strip's gaps.
     let chip_pad = 2.0 * c::ControlSize::Xs.padding_x();
     let chips_w: f32 = ui.fonts_mut(|f| {
         primary
@@ -277,7 +277,7 @@ pub fn color_panel(
     if over > 0.5 && !plan.toggle_only && slack < SLACK_MAX {
         ui.data_mut(|d| d.insert_temp(slack_id, slack + over.ceil()));
         ui.ctx()
-            .request_discard("the canvas header's colour strip overran its estimate");
+            .request_discard("the canvas header's color strip overran its estimate");
     }
     // The range editor is a popover the user opened with ⇔.
     if show_ranges && let Some(cd) = color {
@@ -353,10 +353,10 @@ fn chips(
     short_more: bool,
     chosen: &mut Option<Option<ChannelField>>,
 ) {
-    ui.label(theme::text(&font::LABEL, "Colour", color::TEXT_HELPER));
+    ui.label(theme::text(&font::LABEL, "Color", color::TEXT_HELPER));
     let labels: Vec<String> = primary
         .iter()
-        .map(|f| format!("Colour by {}", chip_label(*f)))
+        .map(|f| format!("Color by {}", chip_label(*f)))
         .collect();
     let options: Vec<(Option<ChannelField>, &str, &str)> = primary
         .iter()
@@ -384,7 +384,7 @@ fn chips(
     relabel(
         &r,
         egui::WidgetType::ComboBox,
-        "More colour quantities",
+        "More color quantities",
         None,
     );
 }
@@ -405,7 +405,7 @@ fn compact_picker(
             .selected_text(if width < PICKER_W {
                 text.to_string()
             } else {
-                format!("Colour: {text}")
+                format!("Color: {text}")
             })
             .width(width - space::S03)
             .truncate()
@@ -417,7 +417,7 @@ fn compact_picker(
                 relabel(
                     &r,
                     egui::WidgetType::SelectableLabel,
-                    &format!("Colour by {}", chip_label(*f)),
+                    &format!("Color by {}", chip_label(*f)),
                     Some(on),
                 );
                 if r.clicked() {
@@ -429,7 +429,7 @@ fn compact_picker(
         },
     )
     .response;
-    relabel(&r, egui::WidgetType::ComboBox, "Colour quantity", None);
+    relabel(&r, egui::WidgetType::ComboBox, "Color quantity", None);
 }
 
 /// The inline legend: min, the gradient bar (`bar` px), max, unit, and the
@@ -452,7 +452,7 @@ fn legend_row(
             ui,
             Icon::Axes,
             *show_ranges,
-            "Colour range: pin the legend minimum and maximum",
+            "Color range: pin the legend minimum and maximum",
         )
         .clicked()
         {
@@ -465,7 +465,7 @@ fn legend_row(
     if cd.data_mode == DataMode::Initial {
         let tag = texts.next().unwrap_or_default();
         ui.label(theme::text(&font::LABEL, tag, color::SUPPORT_WARNING))
-            .on_hover_text("Showing initial values; run the model to colour by results.");
+            .on_hover_text("Showing initial values. Run the model to color by results.");
     }
     let readout = if cd.domain_is_override {
         color::LINK_PRIMARY
@@ -479,9 +479,9 @@ fn legend_row(
     paint_ramp(ui, cd.ramp(), rect);
     if bar_r
         .on_hover_text(if cd.domain_is_override {
-            "Colour range pinned: click to edit"
+            "Color range pinned: click to edit"
         } else {
-            "Colour range: click to pin a minimum and maximum"
+            "Color range: click to pin a minimum and maximum"
         })
         .clicked()
     {
@@ -495,7 +495,7 @@ fn legend_row(
         ui,
         Icon::Axes,
         *show_ranges,
-        "Colour range: pin the legend minimum and maximum",
+        "Color range: pin the legend minimum and maximum",
     )
     .clicked()
     {
@@ -594,7 +594,7 @@ fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
                 color::TEXT_SECONDARY,
             )),
         )
-        .on_hover_text("Midpoint of the colour range");
+        .on_hover_text("Midpoint of the color range");
         let hi = bound(ui, false);
         if let Some(d) = lo.or(hi) {
             next = Some(Some(d));

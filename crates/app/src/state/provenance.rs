@@ -56,7 +56,7 @@ fn write_stable(value: &Value, out: &mut String) {
                 },
             ));
         }
-        Value::String(s) => out.push_str(&serde_json::to_string(s).expect("a string serialises")),
+        Value::String(s) => out.push_str(&serde_json::to_string(s).expect("a string serializes")),
         Value::Array(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
@@ -75,7 +75,7 @@ fn write_stable(value: &Value, out: &mut String) {
                 if i > 0 {
                     out.push(',');
                 }
-                out.push_str(&serde_json::to_string(key).expect("a key serialises"));
+                out.push_str(&serde_json::to_string(key).expect("a key serializes"));
                 out.push(':');
                 write_stable(&map[key.as_str()], out);
             }

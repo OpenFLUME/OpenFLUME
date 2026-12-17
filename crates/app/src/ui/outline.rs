@@ -605,8 +605,8 @@ fn sweeps_section(
             SolveJobStatus::Pending => color::ICON_SECONDARY,
         };
         let tip = match &r.summary {
-            Some(s) => format!("{} — {s}", r.status.as_str()),
-            None => r.status.as_str().to_string(),
+            Some(s) => format!("{} — {s}", r.status.label()),
+            None => r.status.label().to_string(),
         };
         let row = ListRow {
             depth: 1,

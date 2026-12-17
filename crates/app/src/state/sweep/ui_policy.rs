@@ -50,7 +50,7 @@ pub const DEFAULT_SWEEP_COUNT: usize = 5;
 /// Stable string key for a sweep target: the canonical JSON
 /// (`{"kind":"node","id":"in","field":"pressure"}`; settings carry no `id`).
 pub fn target_key(target: &SweepTarget) -> String {
-    serde_json::to_string(target).expect("a target always serialises")
+    serde_json::to_string(target).expect("a target always serializes")
 }
 
 /// Inverse of [`target_key`].  Shape-checked only: the field name is NOT
@@ -479,7 +479,7 @@ pub fn sweep_progress_line(
         _ => job
             .summary
             .clone()
-            .unwrap_or_else(|| job.status.as_str().to_string()),
+            .unwrap_or_else(|| job.status.label().to_string()),
     }
 }
 
@@ -748,7 +748,7 @@ pub fn build_sweep_json(job: &SolveJob, now: i64) -> String {
         "note": "Session-only parameter sweep; values and envelopes are config-native SI.",
         "variants": variants,
     });
-    serde_json::to_string_pretty(&doc).expect("a JSON value serialises")
+    serde_json::to_string_pretty(&doc).expect("a JSON value serializes")
 }
 
 /// Download name of the JSON export (the CSV name with a `.json` extension).

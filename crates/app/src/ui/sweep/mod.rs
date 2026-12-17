@@ -307,7 +307,7 @@ impl SweepUi {
         self.selected_job = Some(job.id.clone());
         if run && let Err(reason) = sweep.start_job(runner, &job.id, store) {
             self.notice = Some(format!(
-                "{reason} — the job was created; start it from its card below."
+                "{reason}. The job was created; start it from its card below."
             ));
         }
     }
@@ -370,9 +370,9 @@ pub fn show(
             banner(
                 ui,
                 if manual_busy {
-                    "A manual run is active — sweeps can be defined and created now, but starting is blocked until it finishes."
+                    "A manual run is active. You can define and create sweeps, and start them when the run finishes."
                 } else {
-                    "A sweep is already running — cancel it or wait for completion before starting another."
+                    "A sweep is running. Cancel it or wait for it to finish before you start another."
                 },
                 theme::WARN,
             );

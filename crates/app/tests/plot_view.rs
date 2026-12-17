@@ -167,7 +167,7 @@ fn transient_time_plot_draws_one_series_per_channel_with_a_time_axis() {
         }
     }
     // colours are distinct within each plot (one series per element), and
-    // an element keeps its colour across the quantities (the design system's
+    // an element keeps its color across the quantities (the design system's
     // "same element, same colour")
     for g in &chart.groups {
         let colors: Vec<&str> = g.series.iter().map(|s| s.color.as_str()).collect();
@@ -180,7 +180,7 @@ fn transient_time_plot_draws_one_series_per_channel_with_a_time_axis() {
         for a in &p.series {
             let key = series_element_key(&a.id);
             if let Some(b) = t.series.iter().find(|b| series_element_key(&b.id) == key) {
-                assert_eq!(a.color, b.color, "{key} keeps its colour across quantities");
+                assert_eq!(a.color, b.color, "{key} keeps its color across quantities");
                 shared += 1;
             }
         }

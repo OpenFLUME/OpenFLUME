@@ -197,7 +197,7 @@ impl RunController {
                 }
                 RunEvent::Cancelled => {
                     let mut active = self.active.take().expect("checked above");
-                    let fin = active.session.finalize_rejection("Cancelled");
+                    let fin = active.session.finalize_rejection("Canceled");
                     store.set_run_status(RunStatus::Cancelled);
                     store.set_result_diary(Some(fin.diary));
                 }

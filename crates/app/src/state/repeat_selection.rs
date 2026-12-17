@@ -853,15 +853,15 @@ pub fn repeat_uncloned_warnings(config: &NetworkConfig, r: &Repeatability) -> Ve
             let targets = targets.join(", ");
             match rf.source {
                 UnclonedSource::Controller => format!(
-                    "Controller {} references {targets} and will not be copied — the new instances will be uncontrolled.",
+                    "Controller {} references {targets} and will not be copied. The new instances will be uncontrolled.",
                     rf.id
                 ),
                 UnclonedSource::Junction => format!(
-                    "Junction {} references {targets} and will not be copied — the copies will be plain internal nodes.",
+                    "Junction {} references {targets} and will not be copied. The copies will be plain internal nodes.",
                     rf.id
                 ),
                 UnclonedSource::LogicRule => format!(
-                    "Logic rule {} references {targets} and will not be copied — it keeps referencing the original instance only.",
+                    "Logic rule {} references {targets} and will not be copied. It keeps referencing the original instance only.",
                     rf.id
                 ),
             }
@@ -887,7 +887,7 @@ pub fn split_uncloned_warnings(config: &NetworkConfig, branch_id: &str) -> Vec<S
                 UnclonedSource::LogicRule => format!("Logic rule {}", rf.id),
             };
             format!(
-                "{kind} references this branch — after the split it sees only the last segment (which keeps the id); the new segments are not covered."
+                "{kind} references this branch. After the split it sees only the last segment (which keeps the id); the new segments are not covered."
             )
         })
         .collect()

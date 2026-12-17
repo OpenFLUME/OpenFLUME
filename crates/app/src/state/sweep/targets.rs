@@ -910,7 +910,7 @@ fn option_descriptor(
 /* ------------------------------------------------------------------ */
 
 fn config_json(config: &NetworkConfig) -> Value {
-    serde_json::to_value(config).expect("a NetworkConfig always serialises")
+    serde_json::to_value(config).expect("a NetworkConfig always serializes")
 }
 
 /// All currently sweepable targets of a config (numeric fields holding a finite

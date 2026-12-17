@@ -330,8 +330,8 @@ impl SweepStore {
             SolveJobStatus::Pending => {}
             other => {
                 return Err(format!(
-                    "Sweep job {id} is {} — call rerunJob first",
-                    other.as_str()
+                    "Sweep job {id} is {}. Rerun it first",
+                    other.label()
                 ));
             }
         }

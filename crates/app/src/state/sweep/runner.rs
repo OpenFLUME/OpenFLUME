@@ -138,7 +138,7 @@ impl SolveQueue {
                 self.current = None;
                 Some(QueueOutcome::Failed {
                     index,
-                    message: "Cancelled".into(),
+                    message: "Canceled".into(),
                 })
             }
         }

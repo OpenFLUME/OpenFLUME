@@ -59,7 +59,7 @@ fn blurb(id: &str) -> (&'static str, &'static [&'static str]) {
             ],
         ),
         "cryo-chilldown" => (
-            "Cryogen quenching a warm line — two-phase transients and wall cooldown.",
+            "Cryogen quenching a warm line: two-phase transients and wall chilldown.",
             &[
                 "Real fluid (CoolProp nitrogen)",
                 "Transient solve, adaptive-friendly numerics",

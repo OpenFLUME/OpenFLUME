@@ -119,7 +119,7 @@ pub fn to_fn(config: &NetworkConfig) -> String {
 /// The pretty-printed JSON of a config (one trailing newline).
 #[must_use]
 pub fn to_json(config: &NetworkConfig) -> String {
-    let mut text = serde_json::to_string_pretty(config).expect("a NetworkConfig serialises");
+    let mut text = serde_json::to_string_pretty(config).expect("a NetworkConfig serializes");
     text.push('\n');
     text
 }

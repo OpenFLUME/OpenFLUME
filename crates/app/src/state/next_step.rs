@@ -180,7 +180,7 @@ pub fn status_pill(
         NextTone::Busy => from_health(health_pill(&[], run, stale)),
         NextTone::Todo | NextTone::Problem => {
             let text = if refused && step.action == NextAction::ShowParts {
-                "Nothing to solve yet — add a part to start".to_string()
+                "Nothing to solve. Add a part to start".to_string()
             } else {
                 step.text.clone()
             };
