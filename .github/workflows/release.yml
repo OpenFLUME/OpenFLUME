@@ -347,6 +347,17 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: dist/
+      # The same files under names without the version, so
+      # releases/latest/download/OpenFLUME-aarch64.dmg always answers (the
+      # docs site's download button links these). Listed in SHA256SUMS too.
+      - name: Unversioned copies of the desktop packages
+        working-directory: dist
+        run: |
+          for f in OpenFLUME-[0-9]*-*.dmg OpenFLUME-[0-9]*-*.msi OpenFLUME-[0-9]*-*.AppImage; do
+            cp "$f" "$(printf '%s' "$f" | sed -E 's/^OpenFLUME-[0-9][^-]*-/OpenFLUME-/')"
+          done
+          for f in openflume_[0-9]*_amd64.deb; do cp "$f" openflume_amd64.deb; done
+          ls -l
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS

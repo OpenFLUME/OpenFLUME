@@ -24,7 +24,11 @@ publishes the wheels to PyPI.
 4. On the release page, check the assets: four `openflume-X.Y.Z-<target>`
    archives, `OpenFLUME-X.Y.Z-aarch64.dmg`, `OpenFLUME-X.Y.Z-x86_64.dmg`,
    `OpenFLUME-X.Y.Z-x86_64.msi`, `openflume_X.Y.Z_amd64.deb`,
-   `OpenFLUME-X.Y.Z-x86_64.AppImage` and `SHA256SUMS`.
+   `OpenFLUME-X.Y.Z-x86_64.AppImage`, the same five packages without the
+   version in their names (`OpenFLUME-aarch64.dmg`, `openflume_amd64.deb`, …)
+   and `SHA256SUMS`. The unversioned names make
+   `releases/latest/download/<name>` a permanent link; the docs site's
+   download button uses them once the GitHub API lists them.
 
 `retry-dropped.yml` reruns a job GitHub dropped for want of a macOS runner.
 
