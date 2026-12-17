@@ -1,6 +1,8 @@
 //! **Install command-line tool**: the link decisions of `state::cli_tool`
 //! over a mock file system and a mock administrator prompt (osascript is
-//! never run).
+//! never run). The command exists on macOS and the cases use Unix paths, so
+//! they run on Unix only.
+#![cfg(unix)]
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
