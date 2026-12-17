@@ -2500,7 +2500,7 @@ when a result is stale, colors show initial and boundary conditions. After a
 steady run they show the converged field. After a transient they follow the
 dock's time control.
 
-![A conjugate model colored by temperature, with the colormap legend at top right](figures/user-manual/regen-cooling-canvas.png)
+![A conjugate model colored by temperature, with the colormap legend at top right](figures/user-manual/radiator-panel-temperature.png)
 
 _Figure 6-1. A conjugate model colored by temperature after a converged run,
 with the color chips and the inline legend on the right of the canvas header._

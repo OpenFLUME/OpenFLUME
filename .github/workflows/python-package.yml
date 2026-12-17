@@ -63,9 +63,9 @@ jobs:
   # releases. Only the musllinux x86_64 wheel is smoke-tested (in an Alpine
   # container); the others are not installed here.
   #
-  # Every platform without a wheel here (Windows ARM64, ppc64le, s390x, armv7,
-  # Pyodide, ...) makes `pip install openflume` fall back to 0.4.1, the last
-  # pure-Python (Node.js bridge) release; docs/python.md says so.
+  # Platforms without a wheel here (Windows ARM64, ppc64le, s390x, armv7,
+  # Pyodide, ...) get no matching distribution from `pip install openflume`;
+  # docs/python.md lists the supported platforms.
   build-extra:
     if: inputs.all-targets
     runs-on: ${{ matrix.os }}
