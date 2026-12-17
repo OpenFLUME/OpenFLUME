@@ -89,7 +89,7 @@ The [benchmarks report](../validation/benchmarks-report.md) states each
 reference, achieved error and gate. Three conjugate cases
 (`gfssp-ex13-conduction-rod`, `gfssp-ex5-water-water-hx`,
 `gfssp-n2-n2-counterflow-hx`) and the entrapped-air case (`entrapped-air-line`,
-the Lee & Martin sweep) are also solved against the TypeScript-era results in
+the Lee & Martin sweep) are also solved against the golden results of 0.4.1 in
 `crates/core/tests/examples_golden.rs`, and the report generator
 (`crates/validation/src/reports/benchmarks.rs`) re-solves them for the report. Tolerances are the test tolerances (manual
 [§8.3](../user-manual.md#_8-3-code-to-code-benchmarks)):
