@@ -46,6 +46,7 @@ use egui::{Pos2, Rect, Vec2, vec2};
 
 use super::scene::{EdgeKind, NodeShape, Scene, quad};
 use super::view::View;
+use crate::state::ids::EdgeId;
 use crate::ui::tokens::diagram as d;
 
 /// The grid's smallest cell (screen px) and the most cells it may have:
@@ -232,9 +233,9 @@ pub struct EdgeRouter {
     /// Per edge, the side of its own run its label takes (±1).
     label_sides: Vec<f32>,
     cands: Vec<(f32, f32, i8)>,
-    /// The side each bowed bundle took, by its first edge's id, and the
-    /// frame it was last seen bowed in.
-    sides: HashMap<String, (i8, u64)>,
+    /// The side each bowed bundle took, by its first edge, and the frame it
+    /// was last seen bowed in.
+    sides: HashMap<EdgeId, (i8, u64)>,
     frame: u64,
     /// The largest glyph radius plus the clearance: how far from a run an
     /// obstacle can matter.
@@ -675,8 +676,8 @@ impl EdgeRouter {
             ..lead
         };
         let cap = d::EDGE_BOW_MAX_FRACTION * frame.len;
-        let id = scene.edges[first].id.as_str();
-        let memory = self.sides.get(id).map(|(s, _)| *s);
+        let id = scene.edges[first].key();
+        let memory = self.sides.get(&id).map(|(s, _)| *s);
         let preferred = memory.unwrap_or_else(|| self.quieter_side(&frame));
 
         // Candidates: (cost, centre, side).
@@ -752,12 +753,7 @@ impl EdgeRouter {
             self.bowed += 1;
         }
         if centre != 0.0 {
-            match self.sides.get_mut(id) {
-                Some(v) => *v = (side, self.frame),
-                None => {
-                    self.sides.insert(id.to_string(), (side, self.frame));
-                }
-            }
+            self.sides.insert(id, (side, self.frame));
         }
     }
 
@@ -1034,6 +1030,33 @@ mod tests {
             ],
             "branches": branches
         }))
+    }
+
+    /// A branch and a conductor with one id, each passing over a node in its
+    /// way, so both bow: their side memory must not be shared (branch and
+    /// conductor ids are separate namespaces).
+    #[test]
+    fn a_branch_and_a_conductor_sharing_an_id_keep_separate_sides() {
+        let solid = |id: &str, x: f64| json!({ "id": id, "type": "solid", "x": x, "y": 400, "temperature": 300, "mass": 1, "cp": 500 });
+        let cfg = decode(json!({
+            "meta": { "name": "Shared", "version": 2 },
+            "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+            "fluid": { "model": "incompressible", "preset": "water" },
+            "nodes": [
+                { "id": "A", "type": "internal", "x": 100, "y": 100, "volume": 0.01 },
+                { "id": "M", "type": "internal", "x": 250, "y": 100, "volume": 0.01 },
+                { "id": "B", "type": "internal", "x": 400, "y": 100, "volume": 0.01 }
+            ],
+            "branches": [ { "id": "x", "from": "A", "to": "B",
+                "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } } ],
+            "solidNodes": [ solid("S1", 100.0), solid("SM", 250.0), solid("S2", 400.0) ],
+            "conductors": [ { "id": "x", "from": "S1", "to": "S2",
+                "type": { "kind": "conduction", "k": 400, "area": 1e-4, "length": 0.01 } } ]
+        }));
+        let mut r = EdgeRouter::default();
+        let scene = routed_with(&cfg, &mut r, 1.0);
+        assert!(scene.edges.iter().all(|e| e.bow != 0.0), "both detour");
+        assert_eq!(r.sides.len(), 2, "{:?}", r.sides);
     }
 
     /// The owner's report (as `tests/common::edge_overlap`).

@@ -10,6 +10,7 @@ use openflume_core::schema::{NetworkConfig, NodeKind, SolidKind};
 use super::view::p;
 use crate::state::canvas_geometry::*;
 use crate::state::connection_geometry::{ConnectionOrientation, Side, connection_orientation};
+use crate::state::ids::EdgeId;
 use crate::state::persistence::CanvasVisibility;
 use crate::state::projection3d::depth_opacity;
 
@@ -126,6 +127,7 @@ impl Anchor {
 
 #[derive(Debug, Clone)]
 pub struct SceneEdge {
+    /// The branch's or conductor's id (two namespaces: see [`SceneEdge::key`]).
     pub id: String,
     pub kind: EdgeKind,
     /// Endpoint node (or group) ids.
@@ -146,6 +148,14 @@ pub struct SceneEdge {
 }
 
 impl SceneEdge {
+    /// The edge's id with its kind: a branch and a conductor may share an id.
+    pub fn key(&self) -> EdgeId {
+        match self.kind {
+            EdgeKind::Branch(_) => EdgeId::Branch(self.id.as_str().into()),
+            EdgeKind::Conductor(_) => EdgeId::Conductor(self.id.as_str().into()),
+        }
+    }
+
     pub fn orientation(&self) -> ConnectionOrientation {
         connection_orientation(
             CanvasPoint::new(self.a.center.x as f64, self.a.center.y as f64),
