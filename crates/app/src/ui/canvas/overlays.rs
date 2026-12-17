@@ -447,10 +447,14 @@ fn edge_mid(
     scene: &Scene,
     st: &mut CanvasState,
     id: &str,
+    conductor: bool,
     rect: Rect,
     group: Option<&str>,
 ) -> Option<Pos2> {
-    let e = scene.edges.iter().find(|e| e.id == id)?;
+    let e = scene
+        .edges
+        .iter()
+        .find(|e| e.id == id && matches!(e.kind, super::scene::EdgeKind::Conductor(_)) == conductor)?;
     let v = *st.view_for(group);
     Some(v.to_screen(rect.min, e.mid_point()))
 }
@@ -482,9 +486,11 @@ fn type_chip(
     let Some(mut chip) = st.type_chip.clone() else {
         return;
     };
+    // Branch and conductor ids are separate namespaces: the chip belongs to
+    // the selection only if the kinds match too.
     let selected = match store.selection() {
-        Selection::Branch(id) => *id == chip.edge,
-        Selection::Conductor(id) => *id == chip.edge,
+        Selection::Branch(id) => !chip.conductor && *id == chip.edge,
+        Selection::Conductor(id) => chip.conductor && *id == chip.edge,
         _ => false,
     };
     let fade_id = Id::new(("type-chip-fade", &chip.edge));
@@ -496,15 +502,18 @@ fn type_chip(
         st.type_chip = None;
         return;
     }
-    let Some(mid) = edge_mid(scene, st, &chip.edge, rect, group_tab) else {
+    let Some(mid) = edge_mid(scene, st, &chip.edge, chip.conductor, rect, group_tab) else {
         // Created this frame (the scene predates it): drawn from the next.
-        let exists = store.config().branches.iter().any(|b| b.id == chip.edge)
-            || store
+        let exists = if chip.conductor {
+            store
                 .config()
                 .conductors
                 .iter()
                 .flatten()
-                .any(|c| c.id == chip.edge);
+                .any(|c| c.id == chip.edge)
+        } else {
+            store.config().branches.iter().any(|b| b.id == chip.edge)
+        };
         st.type_chip = exists.then_some(chip);
         return;
     };
