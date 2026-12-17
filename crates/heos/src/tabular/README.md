@@ -1,4 +1,4 @@
-# `tabular` — lazily built bicubic tables over HEOS
+# `tabular`: lazily built bicubic tables over HEOS
 
 Design, fallback rules, measured accuracy and cost:
 [`docs/dev/tabular-backend.md`](../../../../docs/dev/tabular-backend.md).
@@ -7,7 +7,7 @@ Design, fallback rules, measured accuracy and cost:
 | --- | --- |
 | `mod.rs` | `TabularFluid` (strips, regions, lookups for HmassP / PT / PQ / QT / PU, statistics), `TabularConfig`, `FallbackReason` |
 | `state.rs` | `TabularState`: `HeosState`-shaped state, HEOS fallback, direct EOS evaluation of untabulated properties |
-| `region.rs` | 2-D region in (ln p, stretched h): tiles, node data, cross partials, cell-centre check, chain rule to (p, h) |
+| `region.rs` | 2-D region in (ln p, stretched h): tiles, node data, cross partials, cell-center check, chain rule to (p, h) |
 | `line.rs` | 1-D Hermite curves in ln p: saturation curve, bounding isotherms |
 | `sample.rs` | every HEOS evaluation the tables are built from (pure functions of the node coordinates) |
 | `hermite.rs` | Hermite basis, bicubic evaluation, stretch maps, the pressure axis |
