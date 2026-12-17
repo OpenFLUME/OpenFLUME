@@ -78,3 +78,13 @@ fn the_web_favicon_is_the_same_mark_as_the_site() {
         "crates/app/assets/favicon.svg drifted from docs/public/favicon.svg"
     );
 }
+
+#[test]
+fn the_web_social_image_is_the_same_as_the_site() {
+    let app = include_bytes!("../assets/og-image.png");
+    let site = include_bytes!("../../../docs/public/og-image.png");
+    assert!(
+        app == site,
+        "crates/app/assets/og-image.png drifted from docs/public/og-image.png (run tools/render-og-image.py)"
+    );
+}
