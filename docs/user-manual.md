@@ -2143,7 +2143,7 @@ the same cancel token, and Python releases the GIL while a solve runs.
 Real-fluid properties come from `openflume-heos`, a pure-Rust implementation of
 CoolProp's Helmholtz-energy (HEOS) backend with CoolProp's fluid data embedded
 in the binary, verified against reference tables generated from CoolProp (see
-the [verification record](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/verification-record.md)).
+the [verification record](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/verification-record.md#1-verification-tiers)).
 There is nothing to load or initialize and nothing is fetched at run time, in
 the web build too. A real-fluid instance is `Send + Sync`: its bounded caches
 are per instance, and a pool of property states serves concurrent flashes, so
