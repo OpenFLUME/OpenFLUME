@@ -1,15 +1,14 @@
-//! Generic sequential solve queue (port of `sweep/runner.ts`).
+//! Generic sequential solve queue.
 //!
 //! [`SolveQueue`] executes an ordered list of immutable solve units through the
 //! shared [`SolverRunner`], strictly one at a time: the next unit is submitted
-//! only after the previous unit's terminal event has been consumed.  Where the
-//! TypeScript awaited each run's promise, this is an explicit state machine the
-//! frame loop advances (`start_next` / `on_event`), so the same rules hold on
+//! only after the previous unit's terminal event has been consumed.  It is an
+//! explicit state machine the frame loop advances (`start_next` / `on_event`), so the same rules hold on
 //! every backend: the synchronous test backend completes inside the call, a
 //! thread or web worker completes some frames later.
 //!
 //! The queue is deliberately job-kind agnostic: a parameter sweep supplies its
-//! units through [`sweep_solve_units`]; a future optimisation job can reuse the
+//! units through [`sweep_solve_units`]; a future optimization job can reuse the
 //! same queue.  All job-state ownership stays with the caller.  A unit failure
 //! is reported as [`QueueOutcome::Failed`] and the queue CONTINUES.
 

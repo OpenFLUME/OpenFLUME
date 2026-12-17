@@ -1,4 +1,4 @@
-//! The session-only sweep job store and its lifecycle (port of `sweep/store.ts`).
+//! The session-only sweep job store and its lifecycle.
 //!
 //! The [`SweepStore`] holds the parameter-sweep jobs of this session and is
 //! fully separate from the document [`Store`]:
@@ -20,8 +20,8 @@
 //!
 //! **Execution** (see [`runner`](super::runner)): strictly sequential through the
 //! shared [`SolverRunner`], so a sweep and a manual run can never overlap; a
-//! variant failure is recorded and later variants still run.  Where the web app
-//! chained promises, the store is advanced by [`poll`](SweepStore::poll) from
+//! variant failure is recorded and later variants still run.  The store is
+//! advanced by [`poll`](SweepStore::poll) from
 //! the frame loop (a synchronous backend completes inside the call).
 //!
 //! **Cancellation** ([`cancel_job`](SweepStore::cancel_job)) is synchronous: the

@@ -1,8 +1,8 @@
-//! Pure UI policy of the Sweep workspace (port of `sweep/uiPolicy.ts`): target
+//! Pure UI policy of the Sweep workspace: target
 //! identity keys, selection-driven preselection, grouping / filtering for the
 //! target picker, default ranges, input parsing, per-variant row formatting, the
 //! progress line and CSV export.  Nothing here touches egui, so the panel's
-//! behaviour is testable without a window.
+//! behavior is testable without a window.
 //!
 //! Both axis kinds pass through here: a numeric target contributes a default
 //! range and a unit, a categorical one a default option selection and
@@ -16,7 +16,7 @@
 //! fields), so entered and submitted values are config-native SI BY
 //! CONSTRUCTION and no conversion is ever applied: raw kinds can never be
 //! mis-converted.  Result-envelope columns (pressure, temperature, peak |ṁ|)
-//! have real quantity kinds and honour the user's unit preferences, exactly like
+//! have real quantity kinds and honor the user's unit preferences, exactly like
 //! the results tables; the CSV envelope columns carry ONE resolved display unit
 //! per column (named in the header).
 

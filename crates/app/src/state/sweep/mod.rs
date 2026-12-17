@@ -1,15 +1,15 @@
 //! Parameter sweeps ("Exploration"): the UI-agnostic half of the Sweep
-//! workspace (ports of `src/ui/sweep/*`).
+//! workspace.
 //!
-//! | Module | Role (TypeScript source) |
+//! | Module | Role |
 //! | --- | --- |
-//! | `types` | targets, descriptors, definitions, variants, jobs (`types.ts`) |
-//! | `targets` | which fields are sweepable, resolve / apply (`targets.ts`) |
-//! | `variants` | linspace, validation, materialisation, job creation (`variants.ts`) |
-//! | `summary` | per-variant result summary (`summary.ts`) |
-//! | `runner` | the sequential solve queue over the shared runner (`runner.ts`) |
-//! | `store` | the session-only job store and lifecycle (`store.ts`) |
-//! | `ui_policy` | keys, grouping, defaults, row text, progress line, CSV (`uiPolicy.ts`) |
+//! | `types` | targets, descriptors, definitions, variants, jobs |
+//! | `targets` | which fields are sweepable, resolve / apply |
+//! | `variants` | linspace, validation, materialization, job creation |
+//! | `summary` | per-variant result summary |
+//! | `runner` | the sequential solve queue over the shared runner |
+//! | `store` | the session-only job store and lifecycle |
+//! | `ui_policy` | keys, grouping, defaults, row text, progress line, CSV |
 
 pub mod runner;
 pub mod store;

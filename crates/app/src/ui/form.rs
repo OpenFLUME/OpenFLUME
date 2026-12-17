@@ -1,9 +1,9 @@
 //! Structural form components for the Setup pages: sections, field rows,
-//! callouts and advanced groups.  Every colour, size and gap comes from the
+//! callouts and advanced groups.  Every color, size and gap comes from the
 //! `theme::form_*` / `theme::FORM_*` items, which point at the design
 //! tokens; the Setup pages are built from them.
 //!
-//! Layout rules (docs/dev/setup-forms-design.md):
+//! Layout rules (docs/dev/design-system.md, section 8):
 //!
 //! * a section is a title, an optional one-line description and its rows;
 //!   sections are separated by space, never by rules;

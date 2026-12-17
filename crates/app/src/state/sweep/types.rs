@@ -1,5 +1,4 @@
-//! Pure domain contracts of the parameter-sweep ("Exploration") feature (port
-//! of `sweep/types.ts`).
+//! Pure domain contracts of the parameter-sweep ("Exploration") feature.
 //!
 //! A sweep varies exactly ONE field of a `NetworkConfig` (a settings value, a
 //! fluid / solid node value, a branch component value or a conductor value)

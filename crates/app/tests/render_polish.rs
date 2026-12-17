@@ -1,6 +1,6 @@
-//! Developer aid for the UI polish pass: renders the Model, Setup, Sweep and
-//! Results tabs of a few examples at a wide and a narrow window.
-//! `OPENFLUME_RENDER_DIR=docs/dev/ui-polish/after cargo test -p openflume-app --test render_polish`
+//! Developer aid: renders the Model, Setup, Sweep and Results tabs of a few
+//! examples at a wide and a narrow window.
+//! `OPENFLUME_RENDER_DIR=/tmp/shots cargo test -p openflume-app --test render_polish`
 //! (a no-op without the variable, so CI never needs a GPU adapter).
 //! `OPENFLUME_RENDER_ONLY=<slug>` restricts the examples.
 

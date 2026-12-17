@@ -1,6 +1,4 @@
-//! Port of the UI half of `repeatGuardParity.test.ts` (the rows listed in
-//! docs/dev/porting-record.md "Pending tests"), plus the pure parts of `repeatStore.test.ts`,
-//! `repeatDialog.test.tsx` and `splitPipeDialog.test.tsx`: selection →
+//! The UI half of Repeat and Split pipe: selection →
 //! members/seam derivation, `can_repeat` / `reason`, count parsing, dialog
 //! defaults, summaries, the uncloned-record warnings and the store actions.
 

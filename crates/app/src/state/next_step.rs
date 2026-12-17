@@ -2,14 +2,14 @@
 //! between the model and a Run, or that it is ready.
 //!
 //! Nothing here validates.  The pill reads the live validation issues (the same
-//! list as the toolbar's health pill, see [`super::validation`]) and only uses
+//! list as the status bar, see [`super::validation`]) and only uses
 //! the readiness checklist (`model_advisor::assess_model_readiness`) to phrase
 //! the first blocking problem as an action: a model with no validation issue is
 //! always "Ready", whatever the advisor would still suggest.
 //!
-//! The toolbar's status pill beside Run ([`status_pill`]) reads the same next
-//! step, so the two pills never contradict each other; it only adds the run
-//! outcome once a model is ready.
+//! The status bar's run state ([`status_pill`]) reads the same next step, so
+//! the two never contradict each other; it only adds the run outcome once a
+//! model is ready.
 
 use openflume_core::model_advisor::{ReadinessStatus, ReadinessTargetKind, assess_model_readiness};
 use openflume_core::schema::NetworkConfig;
@@ -148,7 +148,7 @@ pub struct StatusPill {
     pub action: NextAction,
 }
 
-/// The toolbar's status pill, read from the same next step as the canvas
+/// The status bar's run state, read from the same next step as the canvas
 /// header so the two never disagree.
 ///
 /// First match wins: a solve in flight (solving, loading fluid properties);
@@ -156,7 +156,7 @@ pub struct StatusPill {
 /// set a boundary, fix an issue), or "Nothing to solve yet" right after Run
 /// was pressed on an empty model (`refused`); a run the preflight blocked
 /// (`blocked`, its first error); the last run's outcome (converged / not
-/// converged / cancelled); "Ready to solve".
+/// converged / canceled); "Ready to solve".
 pub fn status_pill(
     step: &NextStep,
     run: RunState,

@@ -1,6 +1,6 @@
 //! Axis point generation (a deterministic linspace for range sweeps, the chosen
 //! option list for option sweeps), sweep-definition validation and immutable
-//! variant / job materialisation (port of `sweep/variants.ts`).
+//! variant / job materialization.
 //!
 //! Validation is layered so a UI can SHOW invalid variants instead of failing
 //! the whole sweep:
