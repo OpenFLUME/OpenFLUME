@@ -134,7 +134,7 @@ it; the editor selects the element concerned.
 
 ### Or load it as text
 
-Here is the same model as a `.fn` file. Save it as `lox-feed.fn` and open it
+The same model as a `.fn` file follows. Save it as `lox-feed.fn` and open it
 with **Load**, or open **Text view**, replace the contents and click
 **Apply**.
 

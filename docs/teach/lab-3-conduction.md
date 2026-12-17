@@ -268,7 +268,7 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 
 ## Extensions
 
-- **Fin.** Model a pin fin as a ladder of solid nodes: aluminium-like
+- **Fin.** Model a pin fin as a ladder of solid nodes: aluminum-like
   `k = 200 W/(m·K)`, `D = 10 mm`, `L = 100 mm`, base held at 400 K (an
   ambient node), convection `h = 20 W/(m²·K)` to 300 K fluid, adiabatic tip.
   Use `N` equal cells with a solid node at each cell center. The base

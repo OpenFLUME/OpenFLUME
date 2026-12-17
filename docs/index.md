@@ -2,7 +2,7 @@
 layout: home
 title: OpenFLUME
 titleTemplate: Open-source thermo-fluid network solver
-Open-source thermo-fluid network solver in the class of NASA GFSSP and SINDA/FLUINT. Runs on the desktop, in the browser, from a command line and from Python. Steady and transient, real fluids, two-phase flow, conjugate heat transfer.
+description: Open-source thermo-fluid network solver in the class of NASA GFSSP and SINDA/FLUINT. Runs on the desktop, in the browser, from a command line and from Python. Steady and transient, real fluids, two-phase flow, conjugate heat transfer.
 
 hero:
   name: OpenFLUME

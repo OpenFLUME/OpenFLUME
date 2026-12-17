@@ -177,7 +177,7 @@ Inputs are `-P` (Pa) plus at most one of `-T` (K), `-H` (J/kg) or `-Q`
 `hSatLiquid`, `hSatVapor`, `rhoSatLiquid`, `rhoSatVapor`, `criticalPressure`,
 `criticalTemperature`, …); without it a default set for the inputs is shown.
 For a real fluid the listing starts with the `backend` that evaluated it;
-`--backend heos` selects HEOS instead of the default tables.
+`--backend heos` selects HEOS over the default tables.
 A property the model does not define, such as the entropy of an
 incompressible liquid, is `n/a` in the listing, `null` in JSON, and an error (exit 2) if you asked for it
 by name.
