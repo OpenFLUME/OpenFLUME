@@ -3108,13 +3108,13 @@ as the run's error with the solver's message.
 
 ## 7. Example problems
 
-Fifteen models ship with the program, reachable from **Examples ▾**. They are
-grouped by intent: _Verify-by-inspection_ cases whose answers can be checked by
+Fifteen models ship with the program, under **Examples** in the toolbar. They are
+grouped by intent: _Verify-by-inspection_ cases whose answers you can check by
 hand, _Applications_ showing engineering use, _Benchmarks_ reproducing published
-results, and _Extensibility_ cases exercising logic, registers, and controllers.
+results, and _Extensibility_ cases using logic, registers and controllers.
 
-Loading an example replaces the current network, so save any work first. Every
-example is a plain `NetworkConfig`, so the productive way to start a model of
+Loading an example replaces the open network, so save your work first. Every
+example is a plain `NetworkConfig`, and the quickest way to start a model of
 your own is to load the nearest example and edit it.
 
 ### 7.1 Sanity: orifice hand-calc
@@ -3122,31 +3122,31 @@ your own is to load the nearest example and edit it.
 _Verify-by-inspection · steady · incompressible_
 
 **Problem.** Water at constant density flows between two fixed-pressure
-boundaries through a single orifice.
+boundaries through one orifice.
 
-**Model.** Two boundary nodes, one `orifice` branch. The expected answer is
-written on the canvas as a note.
+**Model.** Two boundary nodes and one `orifice` branch. A note on the canvas
+gives the expected answer.
 
-**Check.** The solved mass flow must match $C_d A \sqrt{2\rho\Delta P} \approx
-0.8485$ kg/s within 0.5 %. This is the smallest case that exercises the whole
-chain — decode, validate, assemble, Newton solve, report — so it is the right
-first thing to run after any change to an installation.
+**Check.** The solved mass flow matches $C_d A \sqrt{2\rho\Delta P} \approx
+0.8485$ kg/s within 0.5 %. It is the smallest case that exercises the whole
+chain (decode, validate, assemble, Newton solve, report), so run it first after
+any change to an installation.
 
 ### 7.2 Three-pipe junction
 
 _Applications · steady · incompressible water_
 
-**Problem.** The classic split-flow problem: one inlet at 300 kPa feeds a
+**Problem.** The classic split-flow problem: an inlet at 300 kPa feeds a
 junction that discharges through two pipes to two lower-pressure outlets.
 
-**Model.** Four fluid nodes — one inlet boundary, one internal junction, two
-outlet boundaries — joined by three `pipe` branches of differing length and
-diameter. Tolerance 1×10⁻⁹, 500 maximum iterations, relaxation 0.9.
+**Model.** Four fluid nodes (an inlet boundary, an internal junction, two outlet
+boundaries) joined by three `pipe` branches of different length and diameter.
+Tolerance 1×10⁻⁹, 500 maximum iterations, relaxation 0.9.
 
-**Check.** Inflow must equal the sum of the two outflows to solver tolerance, and
-the junction pressure must lie between the inlet and outlet pressures. The
-smaller-diameter leg must carry less flow. This is the case to modify first when
-learning the program: change a diameter and watch the split move.
+**Check.** Inflow equals the sum of the two outflows to solver tolerance, and the
+junction pressure lies between the inlet and outlet pressures. The
+smaller-diameter leg carries less flow. Modify this case first when you learn the
+program: change a diameter and watch the split move.
 
 ### 7.3 Tank blowdown
 
@@ -3155,26 +3155,24 @@ _Applications · transient · ideal-gas air_
 **Problem.** A 0.1 m³ tank of air, initially at 500 kPa and 300 K, vents to
 atmosphere through an orifice over 5 s.
 
-**Model.** One internal node with volume, one ambient boundary node, one orifice
-branch. Fixed step of 0.01 s.
+**Model.** One internal node with volume, one ambient boundary node and one
+orifice branch. Fixed step of 0.01 s.
 
-**Check.** Tank pressure decays monotonically toward 101 325 Pa. Tank temperature
-must fall substantially below 300 K, because the internal-energy storage
-formulation captures adiabatic expansion cooling — for an ideal gas,
-$T \propto m^{\gamma-1}$. A model that holds the tank at 300 K throughout has
-lost the flow-work term. Discharged mass agrees with a Runge–Kutta reference to
-0.5 %.
+**Check.** Tank pressure decays monotonically toward 101 325 Pa. Tank
+temperature falls well below 300 K, because the internal-energy storage
+formulation captures adiabatic expansion cooling, $T \propto m^{\gamma-1}$ for an
+ideal gas. A model that holds the tank at 300 K has lost the flow-work term.
+Discharged mass agrees with a Runge–Kutta reference to 0.5 %.
 
 ![Tank pressure during adiabatic choked blowdown, numerical solution against the Runge–Kutta reference](validation/figures/tank/fig03-blowdown-pressure.svg)
 
 ![Tank temperature during adiabatic choked blowdown, numerical solution against the Runge–Kutta reference](validation/figures/tank/fig04-blowdown-temperature.svg)
 
 _Figure 7-1 (top) and 7-2 (bottom). The adiabatic choked-blowdown verification
-case from
+case of
 [`docs/validation/tank-transient-report.md`](validation/tank-transient-report.md):
-tank pressure and temperature against the Runge–Kutta reference. The
-temperature trace is the signature of the internal-energy formulation — an
-isothermal model would be a horizontal line._
+tank pressure and temperature against the Runge–Kutta reference. An isothermal
+model would draw the temperature as a horizontal line._
 
 ### 7.4 Water distribution network
 
@@ -3183,14 +3181,13 @@ _Applications · steady · incompressible water_
 **Problem.** A pumped distribution tree serves three demand legs at different
 elevations.
 
-**Model.** Eleven fluid nodes and twelve branches combining a `pump`, pipes, and
-elevation changes.
+**Model.** Eleven fluid nodes and twelve branches: a `pump`, pipes and elevation
+changes.
 
-**Check.** The pump operates at the intersection of its curve and the system
-resistance, total delivered flow equals the sum of the legs, and the highest leg
-sees the lowest pressure. Raising one leg's elevation must reduce its flow. This
-example is the natural place to see how `elevationChange` sign conventions work
-in practice.
+**Check.** The pump runs at the intersection of its curve and the system
+resistance, the delivered flow equals the sum of the legs, and the highest leg
+sees the lowest pressure. Raising one leg's elevation reduces its flow. Use this
+example to see the `elevationChange` sign convention at work.
 
 ### 7.5 Heated pipe with radiating wall
 
@@ -3198,22 +3195,20 @@ _Applications · steady · incompressible water, conjugate_
 
 **Problem.** Water flows through a pipe whose wall is resolved as solid thermal
 mass. Each of two wall segments carries a 5 kW heat source, convects to the
-water inside it, conducts axially to the other segment, and radiates to a
-300 K ambient.
+water inside it, conducts axially to the other segment and radiates to a 300 K
+ambient.
 
-**Model.** Four fluid nodes (two boundaries, two internal), two solid wall
-nodes and one ambient node, three branches (two pipes and an outlet orifice),
-and five conductors spanning all three mechanisms: two convection, one
-conduction, and two radiation.
+**Model.** Four fluid nodes (two boundaries, two internal), two solid wall nodes
+and one ambient node, three branches (two pipes and an outlet orifice), and five
+conductors: two convection, one conduction and two radiation.
 
-**Check.** The global energy balance closes: the 10 kW of wall heat leaves as
-about 9.2 kW convected into the water and about 0.8 kW radiated to ambient.
-The water warms along the flow (300 K to about 302.6 K), so the downstream
-wall runs slightly hotter than the upstream one (about 400.0 K against
-399.4 K) and a small conduction flow, about 15 W, passes from Wall 2 back to
-Wall 1. This is the smallest model that exercises conduction, convection, and
-radiation together, and it is the recommended template for a first conjugate
-model.
+**Check.** The global energy balance closes: of the 10 kW of wall heat, about
+9.2 kW convects into the water and about 0.8 kW radiates to ambient. The water
+warms along the flow, from 300 K to about 302.6 K, so the downstream wall runs
+slightly hotter than the upstream one (about 400.0 K against 399.4 K), and about
+15 W conducts from Wall 2 back to Wall 1. It is the smallest model with
+conduction, convection and radiation together, and the template to start a
+conjugate model from.
 
 ### 7.6 Spacecraft radiator panel (ammonia loop heat pipe)
 
@@ -3224,116 +3219,100 @@ four-pass flat radiator panel to deep space.
 
 **Model.** Twenty fluid nodes (the compensation chamber as a saturated-liquid
 boundary at 306 K, nineteen internal), twenty-three solid nodes (twenty-two
-walls and fins plus the deep-space sink), twenty branches, and sixty
-conductors (thirteen convection, twenty-six conduction, twenty-one
-radiation). The wicked evaporator is a `flowSource` that passes the liquid the
-heat load can boil, ṁ = 1.02·Q/h_fg ≈ 0.315 g/s, rather than a pump curve: a
-loop heat pipe's circulation is evaporation-limited, and the wick then raises
-whatever capillary head the loop needs (about 68 Pa here). The face sheet
-carries genuine two-dimensional in-plane conduction, and the panel is laid
-out in the x–y plane so the 3-D view is meaningful.
+walls and fins plus the deep-space sink), twenty branches and sixty conductors
+(thirteen convection, twenty-six conduction, twenty-one radiation). The wicked
+evaporator is a `flowSource` passing the liquid the heat load can boil,
+ṁ = 1.02·Q/h_fg ≈ 0.315 g/s. A loop heat pipe's circulation is limited by
+evaporation, and the wick supplies whatever capillary head the loop needs, about
+68 Pa here. The face sheet conducts in two dimensions in its plane, and the panel
+lies in the x–y plane, so the 3D view is meaningful.
 
 **Check.** The panel radiates about 360 W at steady state: the 350 W boiled in
-the evaporator plus about 10 W that the compensation-chamber boundary adds by
-re-saturating the subcooled returning liquid. The vapor leaves the evaporator
-at quality about 0.98, condenses at a nearly constant 306 K along the first
-passes, and the last strip subcools the liquid by about 6.6 K. The
-two-dimensional conduction network spreads heat between passes, so face-sheet
-temperature varies in both directions — visible immediately with the **Temperature**
-colour chip. This example also demonstrates using **View options**
-to hide the sixty conductors while working on the flow path.
+the evaporator plus about 10 W the compensation-chamber boundary adds by
+re-saturating the subcooled returning liquid. The vapor leaves the evaporator at
+a quality of about 0.98 and condenses at a nearly constant 306 K along the first
+passes, and the last strip subcools the liquid by about 6.6 K. Conduction spreads
+heat between passes, so the face-sheet temperature varies in both directions;
+click the **Temperature** color chip to see it. Use **View options** to hide the
+sixty conductors while you work on the flow path.
 
 ### 7.7 LOX/RP-1 thruster (combustor)
 
 _Applications · steady · mixed EOS, reacting junction, compressible duct, conjugate_
 
-**Problem.** A small regeneratively cooled LOX/RP-1 thruster: oxidizer and fuel
-feeds meet at a chamber, burn, and expand through a choked converging–diverging
-nozzle. Chamber pressure, mixture ratio, and product-gas properties are
-_solved_, not prescribed.
+**Problem.** A small regeneratively cooled LOX/RP-1 thruster. Oxidizer and fuel
+feeds meet at a chamber, burn and expand through a choked converging–diverging
+nozzle. Chamber pressure, mixture ratio and product-gas properties are solved.
 
-**Model.** Three circuits couple at a reacting junction (`config.junctions`;
-see [`combustion.md`](combustion.md)):
+**Model.** Three circuits couple at a reacting junction (`config.junctions`; see
+[`combustion.md`](combustion.md)):
 
-- **LOX feed** — tank → injector orifice → chamber;
-- **RP-1 feed** — tank → 42-station counterflow regenerative jacket → injector
+- **LOX feed**: tank → injector orifice → chamber;
+- **RP-1 feed**: tank → 42-station counterflow regenerative jacket → injector
   orifice → chamber;
-- **hot gas** — chamber → 42-station choked CD nozzle → exhaust, with
-  `momentumFlux` and `kineticEnergy` on. The `exhaust` boundary is authored
-  at the matched-expansion pressure, not an ambient pressure: a boundary node
-  imposes a static pressure, and at a supersonic outlet any other value
-  back-propagates into the last interior station.
+- **hot gas**: chamber → 42-station choked CD nozzle → exhaust, with
+  `momentumFlux` and `kineticEnergy` on. The `exhaust` boundary is set at the
+  matched-expansion pressure. A boundary node imposes a static pressure, and at
+  a supersonic outlet any other value propagates back into the last interior
+  station.
 
-The chamber energy row is the CEA closure $h = \eta\cdot h(T_0(P_c, O/F))$
-with $\eta = 0.9409$. Every gas station carries a three-layer wall stack
-(inner liner, fins, outer shell) with film coefficients into its own RP-1
-coolant node. Product-gas $R$, $\gamma$, $\mu$, and $c_p$ refresh from the
-same CEA lookup between outer Picard iterations.
+The chamber energy row is the CEA closure $h = \eta\cdot h(T_0(P_c, O/F))$ with
+$\eta = 0.9409$. Every gas station carries a three-layer wall (inner liner,
+fins, outer shell) with film coefficients into its own RP-1 coolant node.
+Product-gas $R$, $\gamma$, $\mu$ and $c_p$ are updated from the same CEA lookup
+between outer iterations.
 
 **Check.** After **Run**, the chamber closes on $T = \eta\cdot T_0$ exactly.
-Injector mass flows match the orifice closed form against the solved chamber
-pressure. The nozzle chokes and the profile is monotone through the throat
-(the default limited-upwind faces, section 4.1.2). The three-layer wall
-stack matches the series–parallel resistance network. Full numbers and
-figures are in [`docs/validation/combustion-report.md`](validation/combustion-report.md).
-The formula-coupled twin (same feed/nozzle/jacket plumbing, but the chamber
-is an ordinary node fed by an imposed total mass flow instead of a
-reacting junction, and the coupling closes through an outer iteration
-instead of the monolithic Newton system) lands within about 1–2% on $P_c$
-and the feed flows even when given the identical CEA-matched gas
-properties — the residual isolates the coupling architecture and
-discretization, not a mismatched gas assumption. See
-[`docs/validation/combustion-report.md`](validation/combustion-report.md)
-for current numbers.
+Injector mass flows match the orifice closed form at the solved chamber
+pressure. The nozzle chokes, and the profile is monotone through the throat with
+the default limited-upwind faces (section 4.1.2). The three-layer wall matches
+the series–parallel resistance network. A formula-coupled twin, with the same
+plumbing but an ordinary chamber node fed by an imposed total mass flow and
+coupled through an outer iteration, lands within about 1–2 % on $P_c$ and the
+feed flows even with identical CEA-matched gas properties. The difference comes
+from the coupling architecture and discretization. Numbers and figures are in
+[`docs/validation/combustion-report.md`](validation/combustion-report.md).
 
-**Scope.** Requires `kineticEnergy`; frozen composition downstream of
-the chamber; standard-state reactant injection. The nozzle is perfectly
-expanded by construction — there is no shock capture (section 1.7). This
-example runs in steady mode; section 7.8 runs the same reacting junction
-transiently.
+**Scope.** Requires `kineticEnergy`; composition is frozen downstream of the
+chamber, and reactants enter at standard state. The nozzle is perfectly expanded
+by construction, and there is no shock capture (section 1.7). Section 7.8 runs
+the same reacting junction as a transient.
 
 ### 7.8 LOX/RP-1 thruster (transient startup)
 
 _Applications · transient · mixed EOS, reacting junction, compressible duct_
 
-**Problem.** The same thruster as section 7.7, started up: LOX and RP-1 feed
-pressure ramps from 100 psi to 1000 psi over the first second and holds there
-for a second more (2 s total), while chamber pressure, mixture ratio, and
-product-gas properties evolve as the reacting junction fills.
+**Problem.** The thruster of section 7.7, started up. LOX and RP-1 feed pressure
+ramps from 100 psi to 1000 psi over the first second and holds for one more
+(2 s in all), while chamber pressure, mixture ratio and product-gas properties
+evolve as the reacting junction fills.
 
-**Model.** Reuses the geometry and thermal model of section 7.7's
-`config.junctions` chamber, feed lines, and 42-station regenerative jacket,
-with two changes: every fluid node (gas-path and coolant) is given a
-`volume` so its mass balance can integrate $d(\rho V)/dt$, and the LOX/RP-1
-tank nodes carry a `pressureSchedule` ramp instead of a fixed pressure. The
-`exhaust` boundary is fixed at 30 kPa (a plausible high-altitude ambient)
-rather than sea-level, because at the low end of the ramp a sea-level
-boundary over-expands the nozzle enough to back-propagate an unphysical
-recompression kink into the last interior station; 30 kPa keeps the profile
-monotone at both ends of the ramp. `settings.tolerance` is relaxed to
-`1e-7` from the steady example's `1e-8`, because the extra mass-storage row
-raises the raw residual's noise floor enough that the tighter bar is
-reachable only by grinding many extra inner-Newton iterations for no
-accuracy gain (outer-loop convergence is certified separately). See
-[`combustion.md`](combustion.md#transient-reacting-junctions) for the full
-rationale.
+**Model.** The chamber, feed lines and 42-station regenerative jacket of section
+7.7, with two changes: every fluid node, gas path and coolant, has a `volume` so
+its mass balance integrates $d(\rho V)/dt$, and the LOX and RP-1 tank nodes carry
+a `pressureSchedule` ramp. The `exhaust` boundary is fixed at 30 kPa, a
+plausible high-altitude ambient. At the low end of the ramp a sea-level boundary
+over-expands the nozzle enough to push an unphysical recompression kink into the
+last interior station; 30 kPa keeps the profile monotone at both ends of the
+ramp. `settings.tolerance` is `1e-7`, against the steady example's `1e-8`,
+because the mass-storage row raises the noise floor of the raw residual, and the
+tighter bar costs many extra inner Newton iterations for no gain in accuracy.
+Outer-loop convergence is certified separately. See
+[`combustion.md`](combustion.md#transient-reacting-junctions).
 
 **Check.** Chamber pressure rises monotonically during the ramp, lagging the
-feed-pressure schedule (the mass row's fill dynamic), then settles to a
-near-constant value during the hold (spread &lt;0.01%). At every instant the
-chamber's temperature-vs-$P_c$ relationship still sits on the same steady CEA
-curve the energy closure enforces in section 7.7 — the energy row itself
-carries no storage term. The final held state matches a steady solve at the
-fully-ramped feed pressure to within 2% on $P_c$, $T_0$, and O/F. Full
-numbers and a figure of the pressure ramp are in
-[`docs/validation/combustion-report.md`](validation/combustion-report.md).
-The property panel's junction summary (Pc, O/F, mass flows, product-gas
-state) is indexed by the results timeline for this example, the same way it
-is scalar for section 7.7's steady run.
+feed-pressure schedule as the chamber fills, then holds nearly constant (spread
+below 0.01 %). At every instant the chamber's temperature against $P_c$ stays on
+the steady CEA curve of section 7.7, because the energy row has no storage
+term. The final held state matches a steady solve at the full feed pressure
+within 2 % on $P_c$, $T_0$ and O/F. Numbers and a figure of the ramp are in
+[`docs/validation/combustion-report.md`](validation/combustion-report.md). The
+property panel's junction summary (Pc, O/F, mass flows, product-gas state)
+follows the dock's time control.
 
-**Scope.** Same as section 7.7, plus: transient reacting junctions require a
-positive `volume` on the chamber node; the exhaust boundary is a fixed
-pressure chosen for this ramp's range rather than a matched-expansion value.
+**Scope.** As in section 7.7. Transient reacting junctions also need a positive
+chamber `volume`, and the exhaust boundary is a fixed pressure chosen for this
+ramp's range.
 
 ### 7.9 Water-water counterflow heat exchanger
 
@@ -3342,17 +3321,19 @@ _Benchmarks · steady · incompressible water, conjugate_
 **Problem.** The counterflow heat exchanger of Example 5 in the GFSSP version 5
 manual.
 
-**Model.** Twenty-eight fluid nodes, twelve solid nodes, twenty-six branches, and
-twenty-four conductors, discretized at twelve passes.
+**Model.** Twenty-eight fluid nodes, twelve solid nodes, twenty-six branches
+and twenty-four conductors, at twelve passes.
 
-**Check.** Published outlet temperatures are reproduced to 0.44 K on the hot side
-and 0.19 K on the cold side, with duty near 25.6 kW. This is the program's
-primary conjugate-heat-transfer benchmark against an independent code.
+**Check.** The hot and cold outlet temperatures and the duty (about 25.6 kW)
+are compared with GFSSP's published values in the
+[benchmarks report](validation/benchmarks-report.md), with gates of 1.0 K,
+0.5 K and 3 %. It is the program's main conjugate heat-transfer benchmark
+against another code.
 
 ![Axial temperature profiles of both streams and the wall in a segmented counterflow heat exchanger](validation/figures/thermal/fig07-hx-profiles.svg)
 
-_Figure 7-3. Axial temperature profiles from the thermal validation suite's
-counterflow heat-exchanger case, which mirrors the architecture of this
+_Figure 7-3. Axial temperature profiles from the counterflow heat-exchanger case
+of the thermal validation suite, which has the same architecture as this
 example: per-segment wall solid nodes convecting to both streams. From
 [`docs/validation/thermal-network-report.md`](validation/thermal-network-report.md)._
 
@@ -3360,45 +3341,44 @@ example: per-segment wall solid nodes convecting to both streams. From
 
 _Benchmarks · transient · incompressible water with gas cushion_
 
-**Problem.** The entrapped-air problem of Lee & Martin, reproduced as Figure 10
-of the GFSSP manual: a water line closed by a pocket of trapped air oscillates
-after a valve operation.
+**Problem.** The entrapped-air problem of Lee and Martin, Figure 10 of the GFSSP
+manual: a water line closed by a pocket of trapped air oscillates after a valve
+operation.
 
-**Model.** Twelve fluid nodes and eleven branches, with fluid inertia enabled on
-every pipe segment and a polytropic gas cushion on the downstream node.
+**Model.** Twelve fluid nodes and eleven branches, with fluid inertia on every
+pipe segment and a polytropic gas cushion on the downstream node.
 
-**Check.** The first pressure peak is near 1.90 MPa, the oscillation period falls
-between 0.55 and 0.65 s, successive peaks decay, and the late-time mean
+**Check.** The first pressure peak is near the published 1.90 MPa, the period
+falls between 0.5 and 0.65 s, successive peaks decay, and the late-time mean
 approaches the reservoir pressure. The trace agrees with an independent
-fourth-order Runge–Kutta rigid-column reference to 8 % at a refined time step.
-This case is the joint test of `inertia` and `gasCushion`; disabling either one
-destroys the oscillation, which makes it a good demonstration of what those
-options actually do.
+fourth-order Runge–Kutta rigid-column reference within 8 % at a refined time
+step (see the [benchmarks report](validation/benchmarks-report.md)). The case
+tests `inertia` and `gasCushion` together; turn either off and the oscillation
+disappears.
 
 ### 7.11 Cryogenic line cooldown
 
 _Benchmarks · transient · real-fluid hydrogen, conjugate_
 
 **Problem.** The C&R Technologies validation case drawn from NBS Report 9264,
-Figure 2 (Brennan et al., 1966): saturated liquid hydrogen at 75 psia is admitted
-to a 61 m copper line of 15.9 mm inside diameter, initially at 300 K, venting to
+Figure 2 (Brennan et al., 1966): saturated liquid hydrogen at 75 psia enters a
+61 m copper line of 15.9 mm inside diameter, initially at 300 K, venting to
 0.82 atm.
 
-**Model.** Twenty axial segments — twenty-two fluid nodes, twenty solid nodes,
-twenty-one branches, and twenty convection conductors. Each segment carries a
-copper wall thermal mass with temperature-dependent NIST OFHC-copper specific
-heat and Miropolskii film-boiling convection. Fixed 1 s step.
+**Model.** Twenty axial segments: twenty-two fluid nodes, twenty solid nodes,
+twenty-one branches and twenty convection conductors. Each segment has a copper
+wall mass with the temperature-dependent NIST OFHC-copper specific heat and
+Miropolskii film-boiling convection. Fixed 1 s step.
 
-**Check.** Walls chill sequentially from inlet to outlet — segment 1 well before
-segment 20 — and the first segment ends below 50 K. The NBS 9264 validation of
-section 8.4 compares chilldown times at the instrumented station with the
-experiment and with GFSSP's predictions using a separate, coarser two-phase
-line model (`buildChilldownTwoPhase`), not this example.
+**Check.** The walls chill in sequence from inlet to outlet, segment 1 well
+before segment 20, and the first segment ends below 50 K. The NBS 9264
+validation of section 8.4 uses a separate, coarser two-phase line model, not this
+example.
 
-This is the most demanding shipped example: real-fluid two-phase flow, a moving
-front, temperature-dependent solid properties, and film boiling at once. It is
-also the clearest illustration of why axial discretization matters — a coarse
-version cannot resolve the front at all.
+It is the most demanding shipped example: real-fluid two-phase flow, a moving
+front, temperature-dependent solid properties and film boiling at once. It also
+shows why axial discretization matters, because a coarse version cannot resolve
+the front.
 
 ### 7.12 Extension: cryo tank vent control
 
@@ -3407,15 +3387,14 @@ _Extensibility · transient · real-fluid nitrogen_
 **Problem.** A pressurized liquid-nitrogen ullage at about 3.2 bar takes a 400 W
 parasitic heat leak. A vent valve must hold pressure inside a band.
 
-**Model.** Two fluid nodes and one branch, with logic rules opening and closing
-the vent on a 5 psi hysteresis band between `P_high` and `P_low`, while registers
-track `ventOpen`, peak pressure, and a vent-event count.
+**Model.** Two fluid nodes and one branch. Logic rules open and close the vent
+on a 5 psi hysteresis band between `P_high` and `P_low`, and registers track
+`ventOpen`, peak pressure and a vent-event count.
 
-**Check.** Pressure cycles within the band, the valve state toggles at the
-thresholds, and the final register values report the peak pressure and number of
-vent events. This is the reference example for registers, logic rules, and
-hysteresis — the smallest complete demonstration of control without writing
-component code.
+**Check.** Pressure cycles within the band, the valve toggles at the thresholds,
+and the final register values report the peak pressure and the number of vent
+events. It is the reference example for registers, logic rules and hysteresis:
+control without component code.
 
 ### 7.13 LH₂ tank no-vent fill
 
@@ -3423,15 +3402,15 @@ _Extensibility · transient · real-fluid parahydrogen, conjugate_
 
 **Problem.** SINDA/FLUINT Sample Problem F, model `TVS`: a half-full, saturated
 42-inch liquid-hydrogen tank is filled from a colder 60 psia source while a
-thermodynamic vent system continuously bleeds liquid.
+thermodynamic vent system bleeds liquid continuously.
 
-**Model.** Four fluid nodes, thirty-eight solid nodes, three branches, and
-sixty-nine conductors. FLUINT's _twinned tanks_ and _moveable ties_ have no
-schema equivalent here, so both are **emulated** from registers, logic rules, and
-register controllers: the liquid and vapor control volumes are boundary nodes
-whose pressure and temperature are integrated in logic and imposed each step,
-with densities and enthalpies read back from CoolProp parahydrogen, and nine wall
-ties reattach between the twins as the liquid level moves. The ullage is free to
+**Model.** Four fluid nodes, thirty-eight solid nodes, three branches and
+sixty-nine conductors. FLUINT's twinned tanks and moveable ties have no schema
+equivalent, so both are emulated with registers, logic rules and register
+controllers. The liquid and vapor control volumes are boundary nodes whose
+pressure and temperature are integrated in logic and imposed each step, with
+densities and enthalpies read back from CoolProp parahydrogen, and nine wall
+ties move between the twins as the liquid level changes. The ullage can
 superheat, and a condensing film on each subcooled dry wall segment sets the
 condensation rate.
 
@@ -3441,39 +3420,39 @@ temperature 47.8 R against 47.4, liquid temperature 38.9 R against 38.1, and
 thermodynamic-vent flow 0.0512 lbm/hr against 0.0522
 (`crates/core/tests/lh2_storage_tank.rs` prints and gates these).
 
-**Caveat.** The vapor-cooled shield and internal heat exchanger are carried as
-solid thermal mass but are not resolved as flow paths — their ducts run at
-NTU ≈ 29 per node, beyond what the segregated solid-fluid coupling can solve. The
-note on the example's canvas (`examples/lh2-tank-no-vent-fill.fn`) records the
-accounting: both are worth about 1 % of the fill energy budget over 900 s, and the
-thermodynamic vent is retained as a sized orifice. Read it before treating this
+**Caveat.** The vapor-cooled shield and the internal heat exchanger are carried
+as solid thermal mass but not resolved as flow paths. Their ducts run at
+NTU ≈ 29 per node, beyond what the segregated solid–fluid coupling can solve. The
+note on the example's canvas (`examples/lh2-tank-no-vent-fill.fn`) gives the
+accounting: each is worth about 1 % of the fill energy over 900 s, and the
+thermodynamic vent is kept as a sized orifice. Read it before you use this
 example as a template.
 
 ### 7.14 Capillary circuit (stop + trigger valve)
 
 _Applications · transient · incompressible water, capillary channels_
 
-**Problem.** A capillary-driven ("capillaric") circuit with no pump: a sample
-wicks from a loaded inlet into a short channel A and a longer delay channel B
-that rejoin at a junction J, then through an outlet channel into a capillary
-pump that vents to atmosphere.
+**Problem.** A capillary-driven circuit with no pump. A sample wicks from a
+loaded inlet into a short channel A and a longer delay channel B, which rejoin at
+a junction J, then through an outlet channel into a capillary pump that vents to
+atmosphere.
 
-**Model.** Five nodes and five `capillaryChannel` branches (§4.3.19), all
+**Model.** Five nodes and five `capillaryChannel` branches (section 4.3.19), all
 100 µm × 50 µm except the pump. Channel A has 80° walls and a stop valve where
 it opens into J; B has 30° walls and twice A's length. The pump is a 1 mm-wide
 region represented by a 4 kPa `capillaryPressure` override. Only `inlet` is
 `initiallyWet`.
 
-**Check.** The event log shows A's meniscus pinning at J (its Cho burst
-pressure is about 0.9 kPa and nothing supplies it), B wetting J about 45 ms
-later, and A being `triggered` at that same instant without bursting. The
-merged liquid then wets the pump inlet and the pump keeps wicking. All four
-circuit channels end `full`, with no `airTrapped` event.
+**Check.** The event log shows A's meniscus pinning at J (its Cho burst pressure
+is about 0.9 kPa, and nothing supplies it), B wetting J about 45 ms later, and A
+`triggered` at that instant without bursting. The merged liquid then wets the
+pump inlet, and the pump keeps wicking. All four circuit channels end `full`,
+with no `airTrapped` event.
 
-**Caveat.** At the very start A briefly pins at its own entrance: B's faster
-front pushes air into J, and that gas back-pressure exceeds A's weak capillary
-pull for one step. This is real behaviour of a vented gas network, not an
-artefact.
+**Caveat.** At the very start A pins briefly at its own entrance: B's faster
+front pushes air into J, and for one step that gas back-pressure exceeds A's
+weak capillary pull. A vented gas network does this; it is not a numerical
+artifact.
 
 ### 7.15 Glycol coolant loop
 
@@ -3500,33 +3479,32 @@ the tank-to-suction hydrostatic head ρ̄·g·0.5 m to 1e-7.
 
 ### 7.16 Additional configurations
 
-Further networks are kept as test fixtures and golden configurations
-(`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and are
-deliberately kept out of the menu, because they exist to be asserted on rather
-than explored: additional
-hand-checkable sanity cases (hydrostatic column, 50/50 flow split, equal-temperature
-mixing, tank equalization, conduction ladder with lumped cooldown), a pump-startup
-transient, a passive gas-cooled reactor loop, further GFSSP benchmark cases,
-single-phase and two-phase chilldown builders, and a nitrous-oxide cavitating
-venturi in steady and transient form. They are consumed by the validation suites
-in section 8 and by the research examples under [`crates/validation/examples/`](../crates/validation/examples/).
+More networks are kept as test fixtures and golden configurations
+(`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
+left out of the menu, because they exist to be asserted on: further
+hand-checkable sanity cases (hydrostatic column, 50/50 flow split,
+equal-temperature mixing, tank equalization, conduction ladder with lumped
+cooldown), a pump-startup transient, a passive gas-cooled reactor loop, more
+GFSSP benchmark cases, single-phase and two-phase chilldown models, and a
+nitrous-oxide cavitating venturi in steady and transient form. The validation
+suites of section 8 and the research examples in
+[`crates/validation/examples/`](../crates/validation/examples/) use them.
 
 ## 8. Verification and validation
 
 ### 8.1 Approach
 
-Verification here means three distinct things, and the distinction matters when
-citing a result. **Analytic verification** compares against a closed-form
-solution — the program should reproduce it to near machine precision, and any
-error is a code defect. **Code-to-code benchmarking** compares against another
-established program's published output; agreement supports the implementation but
-inherits the other code's assumptions. **Validation against experiment** compares
-against measured data; disagreement may be the model, the closure correlation, the
-discretization, or the experiment.
+Three kinds of evidence appear below, and the difference matters when you cite a
+result. **Analytic verification** compares with a closed-form solution; the
+program should reproduce it to near machine precision, and any error is a code
+defect. **Code-to-code benchmarking** compares with another program's published
+output; agreement supports the implementation but inherits the other code's
+assumptions. **Validation against experiment** compares with measured data;
+disagreement can come from the model, the closure correlation, the
+discretization or the experiment.
 
-Cases in the following sections are labeled accordingly. Where a correlation is
-research-status or unvalidated, this manual says so rather than reporting an
-agreement figure.
+Each case below is labeled by kind. Where a correlation has research status or
+is not validated, the manual says so and reports no agreement figure.
 
 ### 8.2 Analytic verification
 
@@ -3555,12 +3533,12 @@ agreement figure.
 
 ![Mach number along the converging-diverging nozzle, friction-only and friction-plus-heat cases against the analytical reference](validation/figures/compressible/fig14-nozzle-mach.svg)
 
-_Figure 8-1. One of the sixteen figures from the compressible-duct validation
-report: Mach number along the TFAWS-2007 converging–diverging nozzle,
-friction-only and friction-plus-heat cases against the Runge–Kutta reference._
+_Figure 8-1. One of the sixteen figures of the compressible-duct validation
+report: Mach number along the TFAWS-2007 converging–diverging nozzle, for the
+friction-only and friction-plus-heat cases, against the Runge–Kutta reference._
 
-The remaining analytic families have their own generated reports, each
-regenerated from a live solve: incompressible hydraulics
+The other analytic families have their own reports, each regenerated from live
+solves: incompressible hydraulics
 ([`docs/validation/incompressible-hydraulics-report.md`](validation/incompressible-hydraulics-report.md)),
 transient tanks
 ([`docs/validation/tank-transient-report.md`](validation/tank-transient-report.md)),
@@ -3568,178 +3546,149 @@ conjugate thermal networks
 ([`docs/validation/thermal-network-report.md`](validation/thermal-network-report.md)),
 rigid-column fluid transients
 ([`docs/validation/fluid-transient-report.md`](validation/fluid-transient-report.md)),
+microfluidics
+([`docs/validation/microfluidics-report.md`](validation/microfluidics-report.md))
 and reacting-junction combustion
 ([`docs/validation/combustion-report.md`](validation/combustion-report.md)).
 
-The thermal report includes a transient conjugate case with an exact solution,
-the Anzelius–Schumann chilldown of an aluminum tube chilled by a constant cold
+The thermal report includes a transient conjugate case with an exact solution:
+the Anzelius–Schumann chilldown of an aluminum tube cooled by a constant cold
 flow. It verifies the advective wall–fluid coupling, the time integration and
-the upwind discretization, and the error falls at the first order of the scheme
-under joint refinement of segments and time step. It does not test any boiling
-closure, because the film coefficient is a constant.
+the upwind discretization, and its error falls at the scheme's first order under
+joint refinement of segments and time step. Because the film coefficient is
+constant, it tests no boiling closure.
 
 ### 8.3 Code-to-code benchmarks
 
-The [benchmarks report](validation/benchmarks-report.md) is generated from
-live solves (`openflume-report run benchmarks`) and gives, for every gated
-quantity, the reference, its type, the error achieved by the current solver,
-and the CI gate. The gates are pass bands; the achieved values are the
+The [benchmarks report](validation/benchmarks-report.md) is generated from live
+solves (`openflume-report run benchmarks`). For every gated quantity it gives the
+reference, the reference type, the error the current solver achieves and the CI
+gate. The gates are pass bands; the achieved errors in the report are the
 agreement. Not every reference is another code's output:
 
-| Benchmark                                        | Reference (type)                                                                                                                                | Achieved                                                                                                                       | Gate                       |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| GFSSP Example 13, conduction rod with convection | NASA/TM-2013-217492 §6.13 (Example 11, §5.11 of the v5 Educational manual): the analytic fin solution (analytic verification, not code-to-code) | Solid temperatures within 2.59 K; end heat flows −4.4 % and −5.6 %; energy balance 0.31 %                                      | 3.0 K; 7 %; 0.5 %          |
-| N₂–N₂ counterflow heat exchanger                 | JANNAF 2024, Majumdar & LeClair: duty against ε-NTU (analytic); outlet temperatures against GFSSP output                                        | Duty −0.84 %; outlets −0.38 K of 390.3 K and +0.33 K of 298.2 K                                                                | 5 %; 2.5 K                 |
-| GFSSP Example 5, water-water heat exchanger      | GFSSP v5 manual (GFSSP output)                                                                                                                  | Hot outlet +0.44 K of 295.67 K; cold outlet +0.19 K of 290.94 K; duty −2.8 % of 25.6 kW                                        | 1.0 K; 0.5 K; 3 %          |
-| Lee & Martin entrapped air                       | GFSSP Figure 10 (GFSSP output); independent Runge–Kutta rigid column                                                                            | First peak 1.69 MPa (−11 % of ≈1.90 MPa); period 0.50–0.51 s; against Runge–Kutta −6.1 % (peak), +0.1 % (time), 0.0 % (period) | ±15 %; 0.5–0.65 s; 8 %     |
-| SINDA/FLUINT Sample F, LH₂ no-vent fill          | C&R Technologies sample deck (SINDA/FLUINT output); emulated with logic rules (section 3.8)                                                     | At 15 min: fill fraction −0.8 %, pressure −0.3 %, vapor temperature +0.8 %, liquid temperature +2.1 %, vent flow −1.9 %        | ±5 % each; ±0.5 % pressure |
-| NURETH-16 gas-cooled reactor loop                | NURETH-16 paper 13066                                                                                                                           | Published _trends_ only; geometry is representative                                                                            | Qualitative                |
+| Benchmark                                        | Reference (type)                                                                                                                                | Gate                       |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| GFSSP Example 13, conduction rod with convection | NASA/TM-2013-217492 §6.13 (Example 11, §5.11 of the v5 Educational manual): the analytic fin solution (analytic verification)                   | 3.0 K; 7 %; 0.5 %          |
+| N₂–N₂ counterflow heat exchanger                 | JANNAF 2024, Majumdar and LeClair: duty against ε-NTU (analytic); outlet temperatures against GFSSP output                                      | 5 %; 2.5 K                 |
+| GFSSP Example 5, water-water heat exchanger      | GFSSP v5 manual (GFSSP output)                                                                                                                  | 1.0 K; 0.5 K; 3 %          |
+| Lee and Martin entrapped air                     | GFSSP Figure 10 (GFSSP output); independent Runge–Kutta rigid column                                                                            | ±15 %; 0.5–0.65 s; 8 %     |
+| SINDA/FLUINT Sample F, LH₂ no-vent fill          | C&R Technologies sample deck (SINDA/FLUINT output); emulated with logic rules (section 3.8)                                                     | ±5 % each; ±0.5 % pressure |
+| NURETH-16 gas-cooled reactor loop                | NURETH-16 paper 13066                                                                                                                           | Qualitative: published trends only; the geometry is representative |
 
-The Lee & Martin gas-cushion polytropic index (1.03) was chosen to recover the
-published first peak and period at the default step, so its GFSSP-figure rows
-are partly calibrated; the Runge–Kutta rows are not. Sample F is reproduced
-only through an emulation of FLUINT's twinned tanks and moveable ties built
-from registers, logic rules, and boundary-node controllers
-(the example's canvas note lists what is emulated); it does not show that
-the core formulation represents a non-equilibrium no-vent fill (section 8.4).
+The Lee and Martin gas-cushion polytropic index (1.03) was chosen to recover the
+published first peak and period at the default step, so its GFSSP-figure rows are
+partly calibrated; the Runge–Kutta rows are not. Sample F is reproduced only
+through an emulation of FLUINT's twinned tanks and moveable ties built from
+registers, logic rules and boundary-node controllers (the example's canvas note
+lists what is emulated). It does not show that the core formulation represents a
+non-equilibrium no-vent fill (section 8.4).
 
 ### 8.4 Validation against experiment
 
-The cryogenic chilldown corpus derives from NBS Report 9264. Table 6 of the
-GFSSP Version 6 paper (Majumdar et al., AIAA 2015-3850) tabulates eighteen
-chilldown times from that report for saturated and subcooled liquid hydrogen
-and nitrogen, with GFSSP's predictions alongside, and eleven digitized
-oscillograph figures of the report supply forty-four station traces totaling
-10 195 samples, loaded from the source CSVs in `validation/data/digitized` (`openflume_validation::data::nbs_trace`, with a source hash pinned by `tests/nbs_trace_corpus.rs`).
+The cryogenic chilldown corpus comes from NBS Report 9264. Table 6 of the GFSSP
+Version 6 paper (Majumdar et al., AIAA 2015-3850) lists eighteen chilldown times
+from that report for saturated and subcooled liquid hydrogen and nitrogen, with
+GFSSP's predictions. Eleven digitized oscillograph figures of the report supply
+forty-four station traces with 10 195 samples, loaded from the source CSVs in
+`validation/data/digitized` (`openflume_validation::data::nbs_trace`; a source
+hash is pinned by `tests/nbs_trace_corpus.rs`).
 
-Trust levels are assigned from the experimental record alone, never from the
-model's error. A digitized run is **diagnostic only** when its record is
-compromised as a whole: the cold tails of several stations overlap so that
-they cannot be assigned to stations, or the valve opened before the chart's
-zero time. That applies to four subcooled hydrogen runs (Figs. 3, 4, 6 and
-7). The other seven runs, twenty-eight traces, saturated and subcooled, are
-**trusted**; per-trace QC flags (curve crossings, truncated cold tails, an
-oscillatory segment) restrict which features of a trusted trace may be
-compared. A Table-6 row inherits the trust level of the digitized run of the
-same test, which makes fourteen rows trusted and four diagnostic only. Every
-row is solved and reported, with its energy closure. The 0.4.1 test suite also
-gated the computed chilldown time at the instrumented station to within a factor
-of 1.6 of experiment, with a mean absolute error under 25 % across a four-case
-slow suite; those solver-driven gates have not been ported to 0.5.0. What now
-guards the chilldown numbers against drift is `openflume-report check`, which
-regenerates the report and compares it with the committed text, number by number,
-within a stated tolerance; that is a regression check, not an agreement criterion.
+Trust levels come from the experimental record alone, never from the model's
+error. A digitized run is **diagnostic only** when its record is compromised as
+a whole: the cold tails of several stations overlap so that they cannot be
+assigned, or the valve opened before the chart's zero time. That applies to four
+subcooled hydrogen runs (Figs. 3, 4, 6 and 7). The other seven runs, twenty-eight
+traces, saturated and subcooled, are **trusted**. Per-trace QC flags (curve
+crossings, truncated cold tails, an oscillatory segment) restrict which features
+of a trusted trace may be compared. A Table 6 row inherits the trust level of the
+digitized run of the same test, which makes fourteen rows trusted and four
+diagnostic only. Every row is solved and reported with its energy closure.
+`openflume-report check` regenerates the report and compares it with the
+committed text, number by number, within a stated tolerance. That is a
+regression check, not an agreement criterion.
 
-Single-phase chilldown surrogates reproduce the qualitative
-plateau-then-plunge structure of the published figures but are **not** comparable
-on absolute times, and are asserted as trends only.
-
-The [chilldown report](validation/chilldown-report.md) tabulates all eighteen
-Table-6 cases three ways: experiment, GFSSP's published prediction, and
-OpenFLUME, with the copper wall's temperature-dependent OFHC specific heat and
-conductivity. The line follows GFSSP's layout (AIAA 2015-3850 §4.3): N pipe
-segments between N + 1 internal fluid nodes, each with its own wall node, the
-dewar and the outlet as boundary nodes on short branches (`endNodeLayout:
+The line model follows GFSSP's layout (AIAA 2015-3850 §4.3): N pipe segments
+between N + 1 internal fluid nodes, each with its own wall node, and the dewar
+and the outlet as boundary nodes on short branches (`endNodeLayout:
 "internal"`), so every wall node convects to a solved fluid node at its own
-position and the total wall mass, wetted area and fluid volume are the line's;
-N = 30 is GFSSP's 30 segments. One knee definition serves the model and the
-data: the first crossing of T_sat at the station's late-time pressure plus 15 K,
-with the same threshold applied to the digitized trace of the run. Each solve
-starts from the measured initial wall temperature of its run (the first samples
-of the digitized traces, 271–307 K, mean 288 K), not 300 K.
+position and the total wall mass, wetted area and fluid volume are the line's.
+The copper wall has the temperature-dependent OFHC specific heat and
+conductivity. The model includes the longitudinal inertia term of GFSSP's
+chilldown formulation (Cross et al. 2002, Eq. 17; without it the outlet flow is
+supersonic) and a K = 2 inlet restriction for the dewar valve and entrance
+(GFSSP's coefficient is not published; K = 1 and 5 are the sensitivity). One
+knee definition serves the model and the data: the first crossing of T_sat at
+the station's late-time pressure plus 15 K. Each solve starts from the measured
+initial wall temperature of its run (the first samples of the digitized traces,
+271–307 K), not 300 K.
 
-All eighteen rows are solved at the 3-segment configuration, with the
-longitudinal inertia term of GFSSP's chilldown formulation (Cross et al. 2002,
-Eq. 17; without it the outlet flow is supersonic) and a K = 2 inlet restriction
-for the dewar valve and entrance (GFSSP's coefficient is not published; K = 1
-and 5 are the sensitivity). The mean absolute error is 19.8 % for OpenFLUME
-(signed mean +5.1 %, 5 of 18 late) against 7.6 % for GFSSP (+7.3 %, 16 late);
-the correlation of the two sets of errors is −0.03. Saturated nitrogen is early
-by 4–14 %, saturated hydrogen early by 6–20 %, subcooled hydrogen early by
-2–18 %, and subcooled nitrogen late by 29–57 % (see the caveat below); no row accepted unconverged
-steps, so none is flagged. Without the subcooled nitrogen rows the mean absolute
-error is 10.2 % over 13 rows (GFSSP 8.3 %). The subcooled nitrogen time depends
-on when the outlet node turns liquid, which depends on the outlet pressure and
-on GFSSP's exit restriction, whose coefficient is not published; the outlet is
-at 101 325 Pa, and at the documented 12.05 psia the outlet node stays two-phase
-and the 61.74 psia knee moves from +49 % to +100 %. A representative subset
-(saturated and subcooled LN₂ at 86.73 and 61.74 psia, saturated LH₂ at 74.97
-psia and subcooled LH₂ at 86.73 psia) is also solved at 6, 12 and 30 segments:
-its mean absolute error is 22.6 % at 3 segments and 25.1 % over the four cases
-at 30, against 5.6 % for GFSSP; saturated nitrogen at 30 segments is +8.1 %
-(GFSSP +7.7 %) and the hydrogen cases are 16–17 % early. The subcooled nitrogen
-solve at 30 segments is +60.0 % late (GFSSP +8.5 %) and accepts one stalled
-step, so it is flagged. The digitized traces of the seven trusted runs show the
-station-4 knee 10 s early to 57 s late where both knees exist (6 segments) and
-the model's quench front 3–4.3 times broader than the measured one.
+The [chilldown report](validation/chilldown-report.md) solves all eighteen
+Table 6 rows at 3 segments and a representative subset at 6, 12 and 30
+segments (GFSSP used 30), and tabulates each against experiment and GFSSP's
+published prediction. It also compares the knees of the digitized traces with
+the model's and gives the sensitivity to time step, inertia, inlet restriction,
+outlet pressure, knee margin, initial wall temperature and layout. Saturated
+nitrogen and hydrogen and subcooled hydrogen are early, and subcooled nitrogen is
+late; the model's quench front is several times broader than the measured one.
+Cryogenic chilldown is the least mature area of the code.
 
-**Caveat on the subcooled liquid-nitrogen rows.** Treat these rows as
-sensitive, not as point values, and do not read them as agreement. They depend
-on the unpublished exit restriction described above, and they are numerically
-chaotic. The outlet wall sits on a film-boiling shelf at near-zero quality until
-the outlet node turns liquid. At that handoff a round-off-level choice between
-unsettled outer iterates puts the solve on one of several branches. The
-sensitivity belongs to the solver, the TypeScript one included: a relative
-perturbation of 10⁻¹⁵ to 10⁻⁴ of the initial wall temperature spreads the
-3-segment knee by a standard deviation of 6–19 s in either implementation. The
-0.4.1 TypeScript implementation reported +48.6 % at 3 segments, +61.6 % at 30
-segments (one stalled step) and +174 % at the 12.05 psia outlet. The Rust
-implementation reports +48.8 %, +60.0 % (one stalled step) and +100 %. Both are
-draws from the same spread: the two ensembles show no detectable difference
-(two-sample KS, p ≥ 0.89), although equivalence within ±0.8 s is not shown. The
-report's section "Numerical reproducibility of the subcooled-LN₂ rows" and
-[Chilldown changes in the Rust port](validation/chilldown-port-changes.md) give
-the details. Saturated nitrogen and saturated hydrogen rows agree between the two
-implementations to the printed digit, and so does subcooled hydrogen except one
-6-segment cell (86.73 psia, −16.8 % → −18.6 %), which is branch-sensitive in the
-same way.
+**Caveat on the subcooled liquid-nitrogen rows.** Read these rows as sensitive,
+not as point values, and not as agreement. They depend on GFSSP's exit
+restriction, whose coefficient is not published, and on the outlet pressure:
+at the documented 12.05 psia the outlet node stays two-phase and the knee moves
+much later. They are also numerically chaotic. The outlet wall sits on a
+film-boiling shelf at near-zero quality until the outlet node turns liquid. At
+that handoff a round-off-level choice between unsettled outer iterates puts the
+solve on one of several branches, and a relative perturbation of 10⁻¹⁵ to 10⁻⁴
+of the initial wall temperature spreads the 3-segment knee by a standard
+deviation of 6–19 s. The report's section "Numerical reproducibility of the
+subcooled-LN₂ rows" gives the ensemble. One subcooled hydrogen cell at 6
+segments (86.73 psia) is branch-sensitive in the same way.
 
 The [choked-flow report](validation/choked-flow-report.md) compares the
 restriction closures with 326 nozzle and 26 sharp-edged-orifice measurements of
 the maximum mass flux of nitrogen and methane (NASA TP-1484, TM X-71760),
-segmented by inlet regime. With C_d = 1 the `cavitatingVenturi` closure is
-within −3.4 % to +17.1 % (median +4.5 %) for subcooled liquid nozzle inlets
-(P₀ ≥ 2P_v), and the `orifice` closure within −5.6 % to +4.7 % for gaseous
-inlets. Near-saturated liquid inlets are under-predicted (thermal
-non-equilibrium, which neither closure represents), and dense supercritical
-inlets are over-predicted by the `orifice` closure (median +30 %), whose
-isentropic exponent is frozen at the inlet state. The same report checks the
-venturi closure's throat pressure against Hord's liquid-hydrogen cavity data
-(NASA CR-2054): the measured leading-edge cavity pressure lies 6–55 % below
-P_v(T₀), so for choked hydrogen venturis near the normal boiling point the
-closure under-predicts flow by 10–41 %.
+segmented by inlet regime. With C_d = 1, the `cavitatingVenturi` closure agrees
+for subcooled liquid nozzle inlets (P₀ ≥ 2P_v) and the `orifice` closure for
+gaseous inlets. Near-saturated liquid inlets are under-predicted, because
+neither closure represents thermal non-equilibrium, and the `orifice` closure,
+whose isentropic exponent is frozen at the inlet state, over-predicts dense
+supercritical inlets. The same report checks the venturi's throat pressure
+against Hord's liquid-hydrogen cavity data (NASA CR-2054): the measured
+leading-edge cavity pressure lies well below P_v(T₀), so for choked hydrogen
+venturis near the normal boiling point the closure under-predicts flow.
 
 The [tank self-pressurization report](validation/tank-self-pressurization-report.md)
 heats a lumped 4.89 m³ liquid-hydrogen tank at the three wall heat fluxes of
-NASA TM-103804. The lumped tank matches an analytic homogeneous calculation to
-0.15 % and the paper's homogeneous model to −3.9 % to +5.6 %; the measured rise
-is 1.07, 2.47 and 3.05 times faster, because the real tank stratifies.
+NASA TM-103804. The lumped tank matches an analytic homogeneous calculation and
+the paper's homogeneous model. The measured pressure rise is one to three times
+faster, because the real tank stratifies.
 
 The [Shuttle radiator report](validation/mrs-report.md) is a small system-level
 check of the thermal network. It recreates two measured series chains of the
 1973 Modular Radiator System thermal-vacuum test (LTV T169-28, NASA CR-140269)
-with a resolved panel model built before the run, with the Freon-21 coolant
-declared `transport = "external"` so that its viscosity and conductivity come
-from the model rather than from the fluid library. Panel outlet temperatures are
-compared with the test, the 1973 model's tabulated predictions and an
-independent hand calculation. The case verifies conduction, radiation,
-convection to the fluid and the series and parallel bookkeeping of imposed
-flows. It does not verify hydraulics, and the flows are imposed.
+with a resolved panel model built before the run. The Freon-21 coolant is
+declared `transport = "external"`, so its viscosity and conductivity come from
+the model, not from the fluid library. Panel outlet temperatures are compared
+with the test, the 1973 model's tabulated predictions and an independent hand
+calculation. The case verifies conduction, radiation, convection to the fluid
+and the series and parallel bookkeeping of imposed flows. The flows are imposed,
+so it does not verify hydraulics.
 
 The [A-1 engine balance report](validation/engine-balance-report.md) is a basic
-code-to-code check against a published design example, the 750 klbf LOX/RP-1
+code-to-code check against a published design example: the 750 klbf LOX/RP-1
 gas-generator-cycle A-1 stage engine of NASA SP-125 (Table 3-2). The network has
 square-law feed-line restrictions sized from the printed pressure drops, two
-pumps with a stated head-flow shape, a reacting junction chamber with a choked
-throat and a choked turbine orifice with the book's gas state. OpenFLUME has no
-turbine component and no shaft speed unknown, so the turbine power, pump powers
-and balance residual are post-processed and the power balance is closed by a
-script-level iteration on the shaft speed. The case is nested, not a
-simultaneous solve. The flows and station pressures at the design point are
-reproduced largely by the sizing of effective areas, so the case verifies the
-bookkeeping of the pressure budgets and the post-processed power balance. It
-does not verify turbomachinery physics, the gas generator thermochemistry (the
-CEA tables do not reach its mixture ratio) or any measured engine behavior.
+pumps with a stated head-flow shape, a reacting-junction chamber with a choked
+throat, and a choked turbine orifice with the book's gas state. OpenFLUME has no
+turbine component and no shaft-speed unknown, so turbine power, pump powers and
+the balance residual are post-processed, and a script-level iteration on shaft
+speed closes the power balance. The case is nested, not a simultaneous solve.
+The design-point flows and station pressures follow largely from the sizing of
+effective areas, so the case verifies the bookkeeping of the pressure budgets
+and the post-processed power balance. It does not verify turbomachinery physics,
+the gas-generator thermochemistry (the CEA tables do not reach its mixture
+ratio) or any measured engine behavior.
 
 ### 8.5 Correlation status
 
@@ -3751,7 +3700,7 @@ CEA tables do not reach its mixture ratio) or any measured engine behavior.
 | Darr–Hartwig             | Darr & Hartwig (2020), NTRS 20190029114                    | Verified structurally against the published equations; fitted envelope is LH₂, vertical upflow, 1 g                         |
 | TT-WF                    | In-tree design                                             | **Research status, not validated**; transient-only                                                                          |
 | Custom expression        | User-supplied                                              | No published range; the user owns its validity                                                                              |
-| Solid property catalogue | NIST cryogenic, ANL-75-55, NASA/CR-2000-210055, and others | Per-material validity ranges with end-value clamping; see [`docs/solid-properties-results.md`](solid-properties-results.md) |
+| Solid property catalog   | NIST cryogenic, ANL-75-55, NASA/CR-2000-210055, and others | Per-material validity ranges with end-value clamping; see [`docs/solid-properties-results.md`](solid-properties-results.md) |
 
 ### 8.6 Test tiers
 
@@ -3762,27 +3711,24 @@ CEA tables do not reach its mixture ratio) or any measured engine behavior.
 | `cargo test --workspace --features scientific -- --include-ignored`     | Adds the slow sweeps and convergence studies                                               |
 | `cargo run -p openflume-validation --bin openflume-report -- check`     | Regenerates every validation report from live solves and compares it with `docs/validation` (`--quick` skips the slow ones) |
 
-Tier composition and the rationale for each opt-in block are documented in
-[`docs/testing-slow.md`](testing-slow.md).
+[`docs/testing-slow.md`](testing-slow.md) describes what each tier contains and
+why each opt-in block is opt-in.
 
 ### 8.7 Result provenance
 
-Every run hashes the configuration that produced it. Results computed from a
-model that has since been edited are marked **stale** beside the run title, in
-the property panel, and on the canvas, and the interface says plainly that a stale
-number should be rerun before it informs a decision. Sweep jobs freeze and hash
-their snapshot at creation, so a later edit raises a staleness banner instead of
-silently changing the basis of a comparison. Channel exports, table exports,
-sweep CSVs, and solver diaries all carry the model name, a solver-settings
-summary, and the config hash.
-
-Notes are excluded from the hash by design, so documenting a model never
-invalidates a run.
+Every run hashes the configuration that produced it. Results from a model that
+has since been edited are marked **stale** beside the run title, in the property
+panel and on the canvas, and the editor warns that a stale number should be
+rerun before it informs a decision. Sweep jobs freeze and hash their snapshot at
+creation, so a later edit raises a staleness banner and does not change the basis
+of a comparison. Channel exports, table exports, sweep CSVs and solver diaries
+carry the model name, a solver-settings summary and the config hash. The hash
+excludes notes, so documenting a model never invalidates a run.
 
 ## Appendix A. Branch component quick reference
 
-Interface labels are grouped **Common**, **Advanced**, and **Custom** in the
-**Component Type** selector. All areas are m², lengths m, pressures Pa.
+Editor labels are grouped **Common**, **Advanced** and **Custom** in the
+**Component Type** selector. Areas are m², lengths m, pressures Pa.
 
 | `type`              | Label               | Parameters                                                                                           | Relation | Restrictions                                                   |
 | ------------------- | ------------------- | ---------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------- |
@@ -3795,7 +3741,7 @@ Interface labels are grouped **Common**, **Advanced**, and **Custom** in the
 | `reliefValve`       | Relief Valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
 | `flowSource`        | Flow Source         | `massFlow`, `massFlowSchedule?`                                                                      | §4.3.13  | —                                                              |
 | `cavitatingVenturi` | Cavitating Venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid`                                           |
-| `resistance`        | Resistance          | `k`, `area`                                                                                          | §4.3.5   | $k \ge 0$                                                      |
+| `resistance`        | Resistance          | `k`, `area`                                                                                          | §4.3.4   | $k \ge 0$                                                      |
 | `bend`              | Bend                | `diameter`, `angle`, `rOverD`, `roughness?`                                                          | §4.3.11  | angle on (0,180]                                               |
 | `areaChange`        | Area Change         | `areaIn`, `areaOut`                                                                                  | §4.3.12  | both positive                                                  |
 | `regulator`         | Regulator           | `setPressure`, `maxCdA`                                                                              | §4.3.14  | both positive                                                  |
@@ -3822,10 +3768,9 @@ models require `realFluid`.
 ## Appendix C. The `.fn` file format
 
 A saved model is a line-oriented text projection of the canonical
-`NetworkConfig`, not JSON, though the same schema is accepted as JSON internally
-for browser autosave. The projection is lossless and includes `groups`, `notes`,
-`variants`, and node group membership. A file with no variants serializes
-identically to one written before the field existed.
+`NetworkConfig`. The browser autosave stores the same schema as JSON. The
+projection is lossless and includes `groups`, `notes`, `variants` and node group
+membership.
 
 ```
 header       ::= "// Fluid Network config v2"
@@ -3838,77 +3783,77 @@ conductorRec ::= "conductor " jsonString ": " jsonString " -> " jsonString
                  " " conductorKind " data: " jsonObject
 ```
 
-One record per line with LF newlines. Values are read and written with
-`JSON.parse` and `JSON.stringify` only — never evaluated. Numbers are always SI;
-a unit preset may appear but is ignored on load. Empty optional collections are
-written explicitly so that a round trip is byte-stable.
+One record per line, with LF newlines. Values are read and written as JSON and
+never evaluated. Numbers are always SI; a unit preset may appear but is ignored on
+load. Empty optional collections are written explicitly, so a round trip is
+byte-stable.
 
 A record's `data` object carries every field not already on the record line. For
 a branch that is `{ label?, initialMdot?, ...component fields except type }`, so
-the Newton mass-flow warm start that central-scheme near-choked compressible
-ducts require (and that remains a useful convenience under the default upwind
-scheme) survives a save/load cycle along with the model geometry.
+the Newton mass-flow warm start survives a save and load with the geometry. The
+central momentum-flux scheme needs it for near-choked compressible ducts
+(section 4.1.2).
 
-Parsing does not panic on malformed input. It returns diagnostics with line numbers, and a file that
-fails to parse never replaces the current network. After parsing, the result goes
-through the same decode and validation pipeline as any other input (section 5.2).
-The implementation is
-`openflume_core::text` ([`crates/core/src/text/`](../crates/core/src/text/)).
+Parsing never panics on malformed input. It returns diagnostics with line
+numbers, and a file that fails to parse never replaces the open network. A parsed
+file then goes through the same decode and validation pipeline as any other input
+(section 5.2). The implementation is `openflume_core::text`
+([`crates/core/src/text/`](../crates/core/src/text/)).
 
 ## Appendix D. Glossary
 
-**Adaptive stepping** — Time-step control by local error estimation through step
+**Adaptive stepping.** Time-step control by local error estimation through step
 doubling.
 
-**Ambient node** — Fixed-temperature thermal reservoir of unbounded capacity.
+**Ambient node.** Fixed-temperature thermal reservoir of unbounded capacity.
 
-**Boundary node** — Fluid node with imposed pressure and temperature; an infinite
-reservoir that anchors the network's pressure level.
+**Boundary node.** Fluid node with imposed pressure and temperature; an infinite
+reservoir that fixes the network's pressure level.
 
-**Branch** — Directed connection between two fluid nodes carrying one mass flow
+**Branch.** Directed connection between two fluid nodes carrying one mass-flow
 unknown.
 
-**Channel** — A named scalar time series or steady value in a result, the unit of
-selection and export in the Results view.
+**Channel.** A named scalar time series or steady value in a result; the unit of
+selection and export in the results dock.
 
-**Conductor** — Directed thermal link carrying heat by conduction, convection, or
+**Conductor.** Directed thermal link carrying heat by conduction, convection or
 radiation.
 
-**Config hash** — Fingerprint of the model that produced a result, used to detect
+**Config hash.** Fingerprint of the model that produced a result, used to detect
 staleness. Excludes notes.
 
-**Conjugate heat transfer** — Simultaneous solution of fluid and solid energy
-with implicit coupling at their interface.
+**Conjugate heat transfer.** Simultaneous solution of fluid and solid energy with
+implicit coupling at their interface.
 
-**Gas cushion** — Trapped compressible gas volume in a liquid node, obeying
+**Gas cushion.** Trapped compressible gas volume in a liquid node, obeying
 $PV_g^n = \text{const}$.
 
-**Globalization** — Strategy ensuring a Newton step reduces the residual;
+**Globalization.** Strategy that makes a Newton step reduce the residual:
 trust-region dogleg or backtracking line search.
 
-**HEM** — Homogeneous equilibrium model; two-phase mixture treated as a single
+**HEM.** Homogeneous equilibrium model; a two-phase mixture treated as a single
 fluid in thermodynamic equilibrium.
 
-**Internal node** — Fluid node whose pressure and temperature are solved.
+**Internal node.** Fluid node whose pressure and temperature are solved.
 
-**Momentum flux** — Optional convective acceleration term in branch momentum.
+**Momentum flux.** Optional convective acceleration term in branch momentum.
 
-**PTC** — Pseudo-transient continuation; regularization of a steady Newton solve
+**PTC.** Pseudo-transient continuation; regularization of a steady Newton solve
 by an artificial time term that vanishes at convergence.
 
-**Solid node** — Lumped thermal mass with finite capacity $m c_p$.
+**Solid node.** Lumped thermal mass with finite capacity $m c_p$.
 
-**Solver diary** — Bounded, provenance-carrying record of a run's convergence
-history.
+**Solver diary.** Bounded record of a run's convergence history, with
+provenance.
 
-**Stale result** — A result whose model has been edited since the run.
+**Stale result.** A result whose model has been edited since the run.
 
-**Subnetwork (group)** — Visual container with no effect on results.
+**Subnetwork (group).** Visual container with no effect on results.
 
-**Upwinding** — Taking a convected property from the upstream node according to
+**Upwinding.** Taking a convected property from the upstream node according to
 the sign of the mass flow.
 
-**Variant** — A named sparse patch over the base network, stored in the `.fn`
+**Variant.** A named sparse patch over the base network, stored in the `.fn`
 file as `config.variants`. The solver never sees variants; the editor resolves
 the active one first. Runs are filed under the variant that produced them.
 
@@ -3955,23 +3900,17 @@ the active one first. Runs are filed under the variant that produced them.
 
 | Document                                                                                 | Contents                                                                                                               |
 | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| [`README`](../README.md)                                                                 | Project overview, quick start, and documentation index                                                                 |
+| [`README`](../README.md)                                                                 | Project overview, quick start and documentation index                                                                  |
 | [`Architecture`](architecture.md)                                                        | Module boundaries, APIs, configuration lifecycle                                                                       |
 | [`User extensibility`](usercode.md)                                                      | User components, registers, logic, controllers, trust model                                                            |
 | [`Parameter bindings`](parameter-bindings.md)                                            | Formula-bound fields, convection models, solid property models                                                         |
 | [`Solver convergence`](solver-convergence.md)                                            | Known convergence behavior                                                                                             |
-| [`Real-fluid performance`](real-fluid-performance.md)                                    | Derivatives and performance (a TypeScript-era study and the current Rust numbers)                                      |
-| [`Fluid catalogue`](fluid-catalogue.md)                                                  | 124-fluid CoolProp HEOS catalogue and the pure-Rust backend                                                            |
-| [`Solid properties`](solid-properties-results.md)                                        | Material catalogue sources and validation                                                                              |
+| [`Real-fluid performance`](real-fluid-performance.md)                                    | Derivatives and performance of the real-fluid backend                                                                  |
+| [`Fluid catalog`](fluid-catalogue.md)                                                    | 124-fluid CoolProp HEOS catalog and the pure-Rust backend                                                              |
+| [`Solid properties`](solid-properties-results.md)                                        | Material catalog sources and validation                                                                                |
 | [`Fluid-front transport`](fluid-front-transport.md)                                      | Front transport model and verification                                                                                 |
-| [`Combustion`](combustion.md)                                                            | CEA-coupled reacting junctions, table generation, and model limitations                                                |
-| [`Testing tiers`](testing-slow.md)                                                       | Fast, scientific, and slow test tiers and validation commands                                                          |
+| [`Combustion`](combustion.md)                                                            | CEA-coupled reacting junctions, table generation and model limitations                                                 |
+| [`Testing tiers`](testing-slow.md)                                                       | Fast, scientific and slow test tiers and validation commands                                                           |
 | [`Command line`](cli.md)                                                                 | `openflume solve`, `validate`, `convert`, `sweep`, `fluids`, `serve`                                                   |
 | [`Python package`](python.md)                                                            | `pip install openflume`: API, sweeps, results                                                                          |
-| [`Compressible duct-flow validation`](validation/compressible-report.md)                 | NASA GFSSP TFAWS-2007 recreation: five cases, sixteen figures                                                          |
-| [`Combustion validation`](validation/combustion-report.md)                               | CEA identities, chamber/injector closure, nozzle profiles, and regenerative wall stack                                 |
-| [`Incompressible hydraulics validation`](validation/incompressible-hydraulics-report.md) | Closed-form pipe hydraulics: Hagen–Poiseuille, Darcy–Weisbach, Hardy-Cross, hydrostatics, pump operating point         |
-| [`Transient tank validation`](validation/tank-transient-report.md)                       | Lumped tank gas dynamics: blowdown, equalization, fill heating                                                         |
-| [`Thermal network validation`](validation/thermal-network-report.md)                     | Composite wall, radiation–convection equilibrium, lumped cooldown, heated pipe, ε–NTU HEX, Anzelius–Schumann chilldown |
-| [`Rigid-column fluid-transient validation`](validation/fluid-transient-report.md)        | Lumped inertia and gas cushion vs rigid-column surge theory                                                            |
-| [`Microfluidics validation`](validation/microfluidics-report.md)                         | Rectangular-duct and capillary closures vs exact solutions; six published microfluidic networks                        |
+| [`Validation reports`](validation/index.md)                                              | Index of the generated verification and validation reports                                                             |
