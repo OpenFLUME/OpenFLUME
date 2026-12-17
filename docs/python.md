@@ -1,10 +1,8 @@
 # Python package
 
-`openflume` is a pip-installable Python API for the OpenFLUME core. It exists
-so propulsion and thermal-fluids engineers can drive the solver from their
-existing Python workflows (sweeps, optimizers, notebooks, post-processing
-with numpy/pandas/matplotlib, CI checks on models) without writing
-any Rust.
+`openflume` is the Python API for the OpenFLUME solver. Use it to drive the
+solver from sweeps, optimizers, notebooks, numpy and pandas post-processing,
+or CI checks on models.
 
 ```bash
 pip install openflume                 # add [numpy,pandas] for array/DataFrame output
@@ -13,7 +11,7 @@ pip install openflume                 # add [numpy,pandas] for array/DataFrame o
 ```python
 import openflume as of
 
-net = of.load("feed_system.fn")       # a model saved from the app
+net = of.load("feed_system.fn")       # a model saved from the editor
 assert net.validate() == []
 result = net.solve()
 print(result.converged, result.node("tank")["pressure"])   # Pa
@@ -21,13 +19,12 @@ print(result.converged, result.node("tank")["pressure"])   # Pa
 
 ## How it works
 
-The package does **not** reimplement the solver and needs no other runtime.
-The same Rust core (`openflume-core`) that powers the app and the
+The Rust core (`openflume-core`) that runs the editor and the
 [command line](cli.md) is compiled into a native extension module,
 `openflume._openflume`, built with [PyO3](https://pyo3.rs) and
-[maturin](https://www.maturin.rs). Results match the app and the CLI bit for
-bit, and every verification and validation result in the user manual applies
-unchanged.
+[maturin](https://www.maturin.rs). No other runtime is needed. Results match
+the editor and the command line bit for bit, so every verification and
+validation result in the user manual applies.
 
 ```
 Python (openflume)  ── direct calls ──▶  openflume._openflume (native, abi3)
@@ -35,19 +32,15 @@ Python (openflume)  ── direct calls ──▶  openflume._openflume (native,
                                              real-fluid EOS, examples, Rhai sandbox
 ```
 
-- **Wheel.** One `abi3` wheel per platform covers every CPython from 3.10. It
-  is about 5 MB (most of it the fluid data) and has no dependencies; numpy and
-  pandas are optional extras. Wheels are published for Linux x86_64 and
-  aarch64 (manylinux and musllinux, so Alpine too), macOS arm64 and x86_64, and
+- **Wheel.** One `abi3` wheel per platform covers CPython 3.10 and newer. It
+  is about 5 MB, most of it fluid data, and has no dependencies; numpy and
+  pandas are optional extras. Wheels exist for Linux x86_64 and aarch64
+  (manylinux and musllinux, so Alpine too), macOS arm64 and x86_64, and
   Windows x86_64.
-- **Other platforms.** There is no source distribution, so on a platform
-  without a wheel (Windows ARM64, ppc64le, s390x, 32-bit, Pyodide, ...)
-  `pip install openflume` cannot install 0.5 and instead quietly resolves to
-  **0.4.1**, the last pure-Python release, which drives the old TypeScript
-  core through Node.js and has a different API. Check with
-  `python -c "import openflume; print(openflume.__version__)"`, pin
-  `openflume>=0.5` to make pip fail loudly instead, or build from a checkout
-  (see [Development](#development)).
+- **Other platforms.** There is no source distribution. On a platform without
+  a wheel, such as Windows ARM64, ppc64le, s390x, 32-bit systems or Pyodide,
+  pip reports that no matching distribution exists. Build from a checkout
+  instead (see [Development](#development)).
 - **Version.** The wheel version is the Cargo workspace version (`openflume.__version__`
   equals `openflume._openflume.version()`), so the CLI, the extension and the
   wheel always agree.
@@ -55,20 +48,19 @@ Python (openflume)  ── direct calls ──▶  openflume._openflume (native,
   through its structural decoder, which rejects unknown fields and wrong types
   with a path (`ConfigDecodeError`). Results come back as dicts built directly
   from the solver's typed result, so NaN and ±inf arrive as ordinary Python
-  floats: nothing is encoded in between. A non-finite number _in a model_ is an
-  error that names its path (`branches[0].component.area: expected a finite
-number, got NaN`), never a silent `null`.
+  floats. A non-finite number _in a model_ is an error that names its path
+  (`branches[0].component.area: expected a finite number, got NaN`).
 - **Threads and the GIL.** Solves, sweeps and property evaluations release the
   GIL, so other Python threads keep running and several threads can solve at
   once. Each solve runs on its own worker thread while the calling thread waits
-  and delivers progress callbacks (so your callback always runs on the thread
-  that called `solve`).
+  and delivers progress callbacks, so your callback always runs on the thread
+  that called `solve`.
 - **Interrupts.** Ctrl-C cancels a running solve through the core's cooperative
   cancel token within about 50 ms and raises `KeyboardInterrupt`; nothing is
   left in a bad state, and the next call works normally. An exception raised
   by a `progress` callback also cancels the solve and propagates.
-- **Parallel sweeps** run on native threads inside one process (see below);
-  there is no need for `multiprocessing`.
+- **Parallel sweeps** run on native threads inside one process (see below),
+  without `multiprocessing`.
 
 ## API
 
@@ -78,7 +70,7 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 
 | Call                                                             | Purpose                                                                                                           |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `of.load(path)`                                                  | Load `.fn` text (what the app saves) or `.json`                                                                   |
+| `of.load(path)`                                                  | Load `.fn` text (what the editor saves) or `.json`                                                                |
 | `of.example(name)`, `of.examples()`                              | The built-in examples (15), by display name or slug                                                               |
 | `Network.from_dict(d)`, `.from_json(s)`, `.from_text(s)`         | Construct from a `NetworkConfig` dict, JSON, or `.fn` text                                                        |
 | `net.config`                                                     | The live `NetworkConfig` dict (schema v2, `docs/user-manual.md` §3). Edit it freely; it is decoded on every call. |
@@ -87,7 +79,7 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 | `net.readiness()`                                                | Model-advisor pre-run checks                                                                                      |
 | `net.solve(mode=None, progress=None, backend=None)`              | Validate then solve; `mode` defaults to `settings.mode`; `backend="heos"`/`"tabular"` overrides every real fluid's property backend for this solve |
 | `net.solve_steady()`, `net.solve_transient()`                    | Typed shortcuts                                                                                                   |
-| `net.to_text()`, `net.to_json()`, `net.save(path)`, `net.copy()` | Serialize; `.fn` round-trips losslessly with the app                                                              |
+| `net.to_text()`, `net.to_json()`, `net.save(path)`, `net.copy()` | Serialize; `.fn` round-trips losslessly with the editor                                                           |
 | `net.assign({path: value})`                                      | A copy with paths applied (`"branches[o].component.cd"`), like the CLI's `--set`; typos raise with their path     |
 | `net.sweep(...)`, `of.sweep(model, ...)`                         | [Parallel parameter sweep](#parallel-sweeps)                                                                      |
 | `of.solve(model)`, `of.validate(model)`                          | Accept a `Network`, a dict, or a path                                                                             |
@@ -102,18 +94,11 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 raw result object (`result.raw`, field names exactly as in the
 schema, `crates/core/src/schema/results.rs`), with accessors on top:
 
-- **Both:**
-  - Status: `converged`, `aborted`, `warnings`.
-  - Entity results: `nodes`, `branches`, `solid_nodes`, `conductors`, `junctions`, `final_registers`.
-  - `node(id)` and `branch(id)`.
-  - `assess()`, the post-solve findings (dominant losses, choking, imbalances, ...).
-- **Steady:**
-  - `iterations` and `residual`.
-  - `nodes_frame()` and `branches_frame()` return pandas DataFrames.
-- **Transient:**
-  - `times` and `series(id, quantity)` return numpy arrays if numpy is installed.
-  - `stats` holds step statistics.
-  - `frame(kind="nodes")` returns a pandas DataFrame indexed by `time`, with `(id, quantity)` columns.
+| Result | Accessors |
+| --- | --- |
+| Both | `converged`, `aborted`, `warnings`; `nodes`, `branches`, `solid_nodes`, `conductors`, `junctions`, `final_registers`; `node(id)`, `branch(id)`; `assess()`, the post-solve findings (dominant losses, choking, imbalances) |
+| Steady | `iterations`, `residual`; `nodes_frame()` and `branches_frame()` return pandas DataFrames |
+| Transient | `times` and `series(id, quantity)` return numpy arrays if numpy is installed; `stats` holds step statistics; `frame(kind="nodes")` returns a pandas DataFrame indexed by `time`, with `(id, quantity)` columns |
 
 Always check `converged`. The solver returns its best state either way.
 
@@ -136,10 +121,9 @@ The methods are `density`, `viscosity`, `cp`, `cv`, `enthalpy`, `internal_energy
 `entropy`, `speed_of_sound`, `thermal_conductivity`,
 `temperature_from_enthalpy`, `state_ph`, `enthalpy_pq`,
 `saturation_temperature`, `h_sat_liquid`, `h_sat_vapor`, `rho_sat_liquid`,
-`rho_sat_vapor`, `critical_pressure`, and `critical_temperature`. A property
-the selected model does not define (for example, entropy of an incompressible
-liquid) raises `UnsupportedPropertyError` rather than returning a made-up
-number.
+`rho_sat_vapor`, `critical_pressure` and `critical_temperature`. A property
+the selected model does not define, such as the entropy of an incompressible
+liquid, raises `UnsupportedPropertyError`.
 
 ### Errors
 
@@ -165,8 +149,8 @@ openflume solve model.fn -o out.json   # raw JSON result; exit 1 if not converge
 
 `python -m openflume ...` does the same. This is the small command line the
 package installs. The full `openflume` binary (`convert`, `sweep`, `fluids`,
-`examples`, `serve`, `--set`) is a separate build of the same core:
-see [cli.md](cli.md). The two use the same exit codes: 0 success, 1 not
+`examples`, `serve`, `--set`) is a separate build of the same core; see
+[Command line](cli.md). The two use the same exit codes: 0 success, 1 not
 converged, 2 invalid input.
 
 Both install a command called `openflume`, and whichever comes first on
@@ -179,11 +163,9 @@ summary, so pass `--json` in scripts. `python -m openflume` always runs the
 Python command, and `openflume --version` tells them apart (the binary's
 `--help` lists `convert`, `sweep` and `serve`).
 
-### Upgrading from 0.4
+### Deprecated names
 
-0.4 ran the TypeScript core in a Node.js subprocess. For one release, 0.5
-keeps the old names working with a `DeprecationWarning`; they are removed in
-0.6:
+These names work with a `DeprecationWarning` and are removed in 0.6:
 
 - the `session=` keyword is accepted and ignored by every function and
   constructor that took it;
@@ -191,7 +173,7 @@ keeps the old names working with a `DeprecationWarning`; they are removed in
 - `BridgeError` exists but is never raised;
 - `CoreError.js_type` returns `CoreError.kind`.
 
-`find_node()` and the Node.js runtime are gone.
+`find_node()` does not exist.
 
 ## Parallel sweeps
 
@@ -234,9 +216,9 @@ sweep[0]["params"], sweep[0]["status"], sweep[0]["outputs"]
   second; Ctrl-C cancels the whole sweep.
 
 The mechanism is the same as the CLI's [`openflume sweep`](cli.md#sweep).
-For anything the sweep spec cannot express, ordinary Python still works: loop
-over `net.copy()`, or run solves from a `ThreadPoolExecutor` (they run in
-parallel because the GIL is released).
+For anything the sweep spec cannot express, loop over `net.copy()` or run
+solves from a `ThreadPoolExecutor`; they run in parallel because the GIL is
+released.
 
 ## Trust model
 
@@ -262,8 +244,8 @@ ruff check . && ruff format --check .
 ```
 
 Re-run `maturin develop --release` after any change under `crates/`; editing
-the Python files needs no rebuild. (A debug build, `maturin develop`, works
-but the solver is much slower.) `pip install ./python` builds and installs a
+the Python files needs no rebuild. A debug build (`maturin develop`) works,
+but the solver is much slower. `pip install ./python` builds and installs a
 wheel the same way, and `maturin build --release -o dist` (in `python/`)
 produces the wheel. There is no sdist: the extension embeds `examples/` from the
 repository root, which maturin cannot carry in a source distribution, so source
@@ -285,15 +267,9 @@ The wheel version is the Cargo workspace version (`version` under
 for Python. The `python-publish.yml` workflow checks that the tag equals it.
 
 Pushing the tag `vX.Y.Z` runs `.github/workflows/python-publish.yml`. It checks
-the version, runs the full build and test matrix (adding the Linux aarch64 and
+the version, runs the full build and test matrix (adding the release-only Linux aarch64, musllinux and
 macOS x86_64 wheels), and then publishes the wheels to PyPI with trusted
 publishing (OIDC, no stored token). Running the workflow manually is a dry
-run: it runs the checks and the build/test matrix but uploads nothing.
-
-One-time setup before the first release:
-
-1. On PyPI, add a pending trusted publisher: project `openflume`, owner
-   `OpenFLUME`, repository `OpenFLUME`, workflow `python-publish.yml`,
-   environment `pypi`.
-2. In the GitHub repository settings, create the environment `pypi`. Adding
-   required reviewers gates every upload on a manual approval.
+run: it runs the checks and the build and test matrix but uploads nothing.
+The upload runs in the GitHub environment `pypi`; required reviewers on that
+environment gate every upload on a manual approval.

@@ -1,13 +1,13 @@
 # OpenFLUME
 
-> OpenFLUME (Open FLUid Model Environment) is an open-source (MIT), finite-volume thermo-fluid network solver in the class of NASA GFSSP and SINDA/FLUINT. It is written in Rust and runs as a native desktop app, entirely in a web browser (WebAssembly, solver in a Web Worker, real-fluid properties from a pure-Rust CoolProp-HEOS implementation, nothing uploaded), from a command line, and from Python. It solves coupled mass, momentum, and energy equations on 1-D pipe-and-node networks with a Newton–Raphson steady solver and a backward-Euler transient solver. It is alpha software (v0.5.0).
+> OpenFLUME (Open FLUid Model Environment) is an open-source (MIT), finite-volume thermo-fluid network solver in the class of NASA GFSSP and SINDA/FLUINT. It is written in Rust and runs as a native desktop app, in a web browser as WebAssembly with nothing uploaded, from a command line and from Python. Real-fluid properties come from a Rust implementation of CoolProp's Helmholtz-energy equations of state. It solves the coupled mass, momentum and energy equations on 1-D networks of nodes and branches with a Newton–Raphson steady solver and a backward-Euler transient solver. It is alpha software (0.5.0).
 
-Use it for preliminary design and analysis of propulsion feed systems, tank pressurization and blowdown, cryogenic line chilldown, spacecraft thermal/fluid loops, conjugate heat transfer, compressible duct flow (Fanno/Rayleigh, quasi-1-D nozzles), CEA-coupled combustion chambers, and microfluidic networks. It is not CFD. Out of scope: shock capture, method-of-characteristics water hammer, and separated-flow two-phase models (two-phase is homogeneous equilibrium only).
+Use it for preliminary design and analysis of propulsion feed systems, tank pressurization and blowdown, cryogenic line chilldown, spacecraft thermal and fluid loops, conjugate heat transfer, compressible duct flow (Fanno, Rayleigh, quasi-1-D nozzles), CEA-coupled combustion chambers and microfluidic networks. It is not CFD. Out of scope: shock capture, method-of-characteristics water hammer and separated-flow two-phase models; two-phase flow is homogeneous equilibrium only.
 
 - App (no install): https://openflume.github.io/OpenFLUME/
 - Open a built-in example directly: https://openflume.github.io/OpenFLUME/#example=<slug>, e.g. tank-blowdown, cryogenic-line-cooldown, lox-rp-1-thruster-transient-startup, sanity-orifice-hand-calc
 - Desktop app: `cargo run -p openflume-app --release` (from a source checkout); command line: `cargo install --path crates/cli`
-- Python: `pip install openflume`
+- Python: `pip install openflume` (wheels for Linux x86_64 and aarch64, macOS, Windows x86_64; CPython 3.10+)
 - Source: https://github.com/OpenFLUME/OpenFLUME
 - Cite: Rising, J. (2026). OpenFLUME: Open FLUid Model Environment. Zenodo. https://doi.org/10.5281/zenodo.22051608
 
@@ -22,7 +22,7 @@ Use it for preliminary design and analysis of propulsion feed systems, tank pres
 
 ## Verification
 
-- [Verification and validation overview](https://openflume.github.io/validation/)
+- [Verification and validation overview](https://openflume.github.io/validation/): all 13 reports
 - [Compressible flow: recreation of the NASA GFSSP TFAWS-2007 study](https://openflume.github.io/validation/compressible-report.html)
 - [Incompressible hydraulics](https://openflume.github.io/validation/incompressible-hydraulics-report.html)
 - [Thermal networks](https://openflume.github.io/validation/thermal-network-report.html)
