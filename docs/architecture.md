@@ -8,7 +8,7 @@ OpenFLUME is a Rust workspace. The solver library is `openflume-core`; the same 
 - the **`openflume` command line** (`openflume-cli`, [cli.md](cli.md)), which also serves the web build and a component directory;
 - the **`openflume` Python package** (`openflume-python`, [python.md](python.md)), a PyO3 extension over the same core.
 
-None of the front ends contains solver physics: they decode a model, call the core, and present its results, so a model gives the same answer in all of them. Use the library from this repository (a path or git dependency on `crates/core`; see [user manual §5.5](user-manual.md#55-using-the-core-as-a-library)).
+None of the front ends contains solver physics: they decode a model, call the core, and present its results, so a model gives the same answer in all of them. Use the library from this repository (a path or git dependency on `crates/core`; see [user manual §5.5](user-manual.md#_5-5-using-the-core-as-a-library)).
 
 The product is a solver library with an editor around it. Research validation material informs numerical confidence but is not a runtime dependency or a promise that every research configuration is a supported product workflow.
 
@@ -62,7 +62,7 @@ A new component also needs its schema name and formula-bindable fields (`Compone
 
 The supported source-level API of each crate is what its `lib.rs` exports and documents:
 
-- `openflume-core`: `schema` (`NetworkConfig` and the result types, persisted with camelCase field names), `config` (`decode_network_config`, `decode_and_validate_network`), `text` (`parse_text`, `serialize_text`), `validate` (`validate_network`), `solver::solve_steady`, `transient::solve_transient`, `continuation`, `variants`, `fluids` (`FluidModel`, `create_fluid_model`, the catalog) and the component constructors. [User manual §5.5](user-manual.md#55-using-the-core-as-a-library) shows the entry points in checked examples (`crates/core/examples/library_*.rs`).
+- `openflume-core`: `schema` (`NetworkConfig` and the result types, persisted with camelCase field names), `config` (`decode_network_config`, `decode_and_validate_network`), `text` (`parse_text`, `serialize_text`), `validate` (`validate_network`), `solver::solve_steady`, `transient::solve_transient`, `continuation`, `variants`, `fluids` (`FluidModel`, `create_fluid_model`, the catalog) and the component constructors. [User manual §5.5](user-manual.md#_5-5-using-the-core-as-a-library) shows the entry points in checked examples (`crates/core/examples/library_*.rs`).
 - `openflume-heos`: `Fluid`, `HeosState`, `InputPair`, `Param`, `catalogue()`, with typed `HeosError`s.
 - `openflume-cli` (`openflume_cli`): the shared model/solve/sweep layer the command line and the Python extension use.
 - `openflume-validation`: the data sets, metrics and `reports::{list, run, check_report}`.
