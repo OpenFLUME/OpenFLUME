@@ -3642,8 +3642,8 @@ film-boiling shelf at near-zero quality until the outlet node turns liquid. At
 that handoff a round-off-level choice between unsettled outer iterates puts the
 solve on one of several branches, and a relative perturbation of 10⁻¹⁵ to 10⁻⁴
 of the initial wall temperature spreads the 3-segment knee by a standard
-deviation of 6–19 s. The report's section "Numerical reproducibility of the
-subcooled-LN₂ rows" gives the ensemble. One subcooled hydrogen cell at 6
+deviation of 6–19 s. The report's section "Outlet pressure and the exit
+restriction" gives the ensemble. One subcooled hydrogen cell at 6
 segments (86.73 psia) is branch-sensitive in the same way.
 
 The [choked-flow report](validation/choked-flow-report.md) compares the
