@@ -53,7 +53,7 @@ pythonize = "0.30"
 
 # openflume-app (egui front end)
 egui = "0.33"
-egui_plot = "0.34"
+egui_plot = "0.36"
 # Reads the system UI font to rebuild it at a static instance (`ui::fonts`);
 # the same parser egui's `ab_glyph` uses.
 owned_ttf_parser = "0.25"
