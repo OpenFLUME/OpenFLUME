@@ -52,7 +52,7 @@ pyo3 = { version = "0.30", features = ["abi3-py310"] }
 pythonize = "0.30"
 
 # openflume-app (egui front end)
-egui = "0.33"
+egui = "0.35"
 egui_plot = "0.34"
 # Reads the system UI font to rebuild it at a static instance (`ui::fonts`);
 # the same parser egui's `ab_glyph` uses.
