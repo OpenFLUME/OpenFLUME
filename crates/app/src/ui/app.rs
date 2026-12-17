@@ -48,6 +48,7 @@ use crate::state::sweep::SweepStore;
 use crate::state::units::{PRESET_NAMES, active_unit_preset};
 use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, is_authored};
 use crate::state::workspace::{AppTab, show_canvas_sidebars};
+use openflume_core::schema::NetworkConfig;
 
 /// Window width below which the toolbar uses its compact form.
 const TOOLBAR_COMPACT_BELOW: f32 = 1240.0;
@@ -1345,18 +1346,67 @@ impl StudioApp {
             }
         }
     }
-}
 
-impl eframe::App for StudioApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.frames += 1;
-        if self.frames == 1 {
-            // egui installs fonts at the start of the next pass, and the
-            // headings name the semibold family: draw from the next frame.
-            theme::apply(ctx);
-            ctx.request_repaint();
-            return;
-        }
+    /// The left dock: the Parts / Outline switch and the chosen tab.
+    fn left_dock(
+        &mut self,
+        ctx: &egui::Context,
+        left_tab: LeftTab,
+        issues: &[String],
+        requests: &mut Vec<CanvasRequest>,
+        outline_actions: &mut Vec<ResultsAction>,
+    ) {
+        // A fifth of the window on small screens, never more than 250 px
+        // by default (the user's own resize is remembered by egui).
+        let outline_width =
+            (ctx.content_rect().width() * 0.2).clamp(LEFT_DOCK_MIN, LEFT_DOCK_DEFAULT_MAX);
+        egui::SidePanel::left("outline")
+            .frame(theme::dock_frame())
+            .default_width(outline_width)
+            .width_range(LEFT_DOCK_MIN..=LEFT_DOCK_MAX)
+            .show(ctx, |ui| {
+                // Long names truncate instead of widening the dock.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                // The tool-window header: the Parts / Outline switch and
+                // the hide action.
+                c::row(ui, size::CONTROL_SM, |ui| {
+                    let mut t = left_tab;
+                    if c::segmented(
+                        ui,
+                        &mut t,
+                        &[(LeftTab::Parts, "Parts"), (LeftTab::Outline, "Outline")],
+                    )
+                    .is_some()
+                    {
+                        self.left_tab = Some(t);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icon_button(ui, Icon::Sidebar, "Hide panel (Ctrl/Cmd+\\)").clicked() {
+                            self.outline_open = false;
+                        }
+                    });
+                });
+                ui.add_space(space::S02);
+                match left_tab {
+                    LeftTab::Parts => {
+                        super::parts::show(ui, &mut self.store, &mut self.canvas, requests)
+                    }
+                    LeftTab::Outline => {
+                        let sweeps: Vec<outline::SweepRow> = self
+                            .sweep
+                            .as_ref()
+                            .map(|s| s.jobs().iter().map(outline::SweepRow::of).collect())
+                            .unwrap_or_default();
+                        *outline_actions =
+                            outline::show(ui, &mut self.store, &mut self.outline, issues, &sweeps);
+                    }
+                }
+            });
+    }
+
+    /// Per-frame bookkeeping before anything is drawn: startup, the solver,
+    /// file-dialog answers, live validation and the shortcuts.
+    fn frame_start(&mut self, ctx: &egui::Context) {
         if !self.library_loaded {
             self.refresh_library();
         }
@@ -1405,193 +1455,47 @@ impl eframe::App for StudioApp {
             Poll::Idle | Poll::Updated => {}
         }
         self.shortcuts(ctx);
+    }
 
-        let catalog = self.formula_catalog();
-        let config = self.store.config_arc();
-        let prefs = self.store.prefs.units.clone();
-        let issues = self.validation.shared_issues();
-
-        egui::TopBottomPanel::top("toolbar")
-            .frame(theme::bar_frame(color::LAYER_01))
-            // Regions of one level meet at a lit edge (`ui::surface`), not a
-            // line; only the side docks keep iOS's split-view divider.
-            .show_separator_line(false)
-            .show(ctx, |ui| self.toolbar(ui));
-
-        if !self.banner.is_empty() {
-            egui::TopBottomPanel::top("banner")
-                .frame(theme::notice_frame())
-                .show(ctx, |ui| {
-                    let mut dismiss = false;
-                    let last = self.banner.len() - 1;
-                    for (i, msg) in self.banner.iter().enumerate() {
-                        let action = (i == last).then_some("Dismiss");
-                        if c::inline_notification(ui, NotificationKind::Error, msg, None, action)
-                            .is_some_and(|r| r.clicked())
-                        {
-                            dismiss = true;
-                        }
-                    }
-                    if dismiss {
-                        self.banner.clear();
-                    }
-                });
-        }
-
-        if self.store.autosave_recovery().is_some() {
-            egui::TopBottomPanel::top("autosave-recovery")
-                .frame(theme::notice_frame())
-                .show(ctx, |ui| self.autosave_recovery_banner(ui));
-        }
-
-        egui::TopBottomPanel::bottom("status-bar")
-            .frame(theme::bar_frame(color::LAYER_01))
-            .show_separator_line(false)
-            .exact_height(size::CONTROL_XS)
-            .show(ctx, |ui| self.status_bar(ui));
-
-        let tab = self.store.view.active_tab;
-        let mut outline_actions: Vec<ResultsAction> = Vec::new();
-        let mut requests: Vec<CanvasRequest> = Vec::new();
-        let left_tab = *self.left_tab.get_or_insert_with(|| {
-            if is_authored(self.store.config()) {
-                LeftTab::Outline
-            } else {
-                LeftTab::Parts
-            }
-        });
-        if self.outline_open {
-            // A fifth of the window on small screens, never more than 250 px
-            // by default (the user's own resize is remembered by egui).
-            let outline_width =
-                (ctx.content_rect().width() * 0.2).clamp(LEFT_DOCK_MIN, LEFT_DOCK_DEFAULT_MAX);
-            egui::SidePanel::left("outline")
-                .frame(theme::dock_frame())
-                .default_width(outline_width)
-                .width_range(LEFT_DOCK_MIN..=LEFT_DOCK_MAX)
-                .show(ctx, |ui| {
-                    // Long names truncate instead of widening the dock.
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    // The tool-window header: the Parts / Outline switch and
-                    // the hide action.
-                    c::row(ui, size::CONTROL_SM, |ui| {
-                        let mut t = left_tab;
-                        if c::segmented(
-                            ui,
-                            &mut t,
-                            &[(LeftTab::Parts, "Parts"), (LeftTab::Outline, "Outline")],
-                        )
-                        .is_some()
-                        {
-                            self.left_tab = Some(t);
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icon_button(ui, Icon::Sidebar, "Hide panel (Ctrl/Cmd+\\)").clicked()
-                            {
-                                self.outline_open = false;
-                            }
-                        });
-                    });
-                    ui.add_space(space::S02);
-                    match left_tab {
-                        LeftTab::Parts => {
-                            super::parts::show(ui, &mut self.store, &mut self.canvas, &mut requests)
-                        }
-                        LeftTab::Outline => {
-                            let sweeps: Vec<outline::SweepRow> = self
-                                .sweep
-                                .as_ref()
-                                .map(|s| s.jobs().iter().map(outline::SweepRow::of).collect())
-                                .unwrap_or_default();
-                            outline_actions = outline::show(
-                                ui,
-                                &mut self.store,
-                                &mut self.outline,
-                                &issues,
-                                &sweeps,
-                            );
-                        }
-                    }
-                });
-        }
-        let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
-        if show_inspector {
-            egui::SidePanel::right("inspector")
-                .frame(theme::dock_frame())
-                // A small window opens it narrower, so the canvas column
-                // keeps room for its tabs and header.
-                .default_width(
-                    self.inspector_width
-                        .min(ctx.content_rect().width() * INSPECTOR_SHARE_SMALL)
-                        .max(INSPECTOR_MIN),
-                )
-                .width_range(INSPECTOR_MIN..=INSPECTOR_MAX)
-                .resizable(true)
-                .show(ctx, |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    self.inspector_width = ui.available_width();
-                    let fc = FieldCtx {
-                        config: &config,
-                        prefs: &prefs,
-                        catalog: &catalog,
-                    };
-                    let inventory = self
-                        .store
-                        .results()
-                        .result
-                        .as_ref()
-                        .map(|r| self.inspector_inventory.get(&self.store.config_arc(), r));
-                    inspector::show(ui, &mut self.store, &fc, inventory.as_deref());
-                });
-        }
-
-        let mut results_actions: Vec<ResultsAction> = Vec::new();
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(color::BACKGROUND))
+    /// The inspector dock (right) for the current selection.
+    fn inspector_dock(
+        &mut self,
+        ctx: &egui::Context,
+        config: &NetworkConfig,
+        prefs: &crate::state::units::UnitPreferences,
+        catalog: &FormulaCatalog,
+    ) {
+        egui::SidePanel::right("inspector")
+            .frame(theme::dock_frame())
+            // A small window opens it narrower, so the canvas column
+            // keeps room for its tabs and header.
+            .default_width(
+                self.inspector_width
+                    .min(ctx.content_rect().width() * INSPECTOR_SHARE_SMALL)
+                    .max(INSPECTOR_MIN),
+            )
+            .width_range(INSPECTOR_MIN..=INSPECTOR_MAX)
+            .resizable(true)
             .show(ctx, |ui| {
-                egui::TopBottomPanel::top("tabs")
-                    .frame(egui::Frame::new().fill(color::LAYER_01))
-                    .exact_height(size::CONTROL_SM)
-                    .show_separator_line(false)
-                    .show_inside(ui, |ui| self.tabs(ui));
-                match self.store.view.active_tab {
-                    AppTab::Editor => {
-                        // The results dock takes the bottom of the Model tab.
-                        results_actions = results::dock(ui, &mut self.store, &mut self.results_ui);
-                        let group = self.store.view.active_group_tab.clone();
-                        let busy = self.run_is_busy() || self.sweep_is_running();
-                        canvas::show(
-                            ui,
-                            &mut self.store,
-                            &mut self.canvas,
-                            group.as_deref(),
-                            &issues,
-                            busy,
-                            &mut requests,
-                        );
-                    }
-                    AppTab::Config => setup::show(ui, &mut self.store),
-                    AppTab::Sweep => {
-                        if let (Some(sw), Some(run)) = (self.sweep.as_mut(), self.run.as_mut()) {
-                            let manual_busy = self.store.results().run_status == RunStatus::Running;
-                            results_actions = sweep::show(
-                                ui,
-                                &mut self.store,
-                                sw,
-                                run.runner_mut(),
-                                &mut self.sweep_ui,
-                                manual_busy,
-                            );
-                        }
-                    }
-                    AppTab::Results => {
-                        results_actions = results::show(ui, &mut self.store, &mut self.results_ui)
-                    }
-                }
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                self.inspector_width = ui.available_width();
+                let fc = FieldCtx {
+                    config,
+                    prefs,
+                    catalog,
+                };
+                let inventory = self
+                    .store
+                    .results()
+                    .result
+                    .as_ref()
+                    .map(|r| self.inspector_inventory.get(&self.store.config_arc(), r));
+                inspector::show(ui, &mut self.store, &fc, inventory.as_deref());
             });
-        for a in outline_actions.into_iter().chain(results_actions) {
-            self.results_action(a);
-        }
+    }
+
+    /// Act on what the canvas and the Parts panel asked for this frame.
+    fn canvas_requests(&mut self, ctx: &egui::Context, requests: Vec<CanvasRequest>) {
         for r in requests {
             match r {
                 CanvasRequest::Repeat => self.repeat = Some(RepeatDialogState::open(&self.store)),
@@ -1610,8 +1514,10 @@ impl eframe::App for StudioApp {
                 CanvasRequest::ShowIssues => self.issues_open = true,
             }
         }
+    }
 
-        // Modal layers.
+    /// The dialogs, windows and palette drawn over the panels.
+    fn modal_layers(&mut self, ctx: &egui::Context, issues: &[String]) {
         if let Some(c) = self.confirm.clone()
             && let Some(accepted) = dialogs::confirm(ctx, &c)
         {
@@ -1677,7 +1583,7 @@ impl eframe::App for StudioApp {
             }
             self.library_open = open;
         }
-        if self.issues_open && dialogs::issues(ctx, &mut self.store, &issues) {
+        if self.issues_open && dialogs::issues(ctx, &mut self.store, issues) {
             self.issues_open = false;
         }
         if self.about_open && dialogs::about(ctx) {
@@ -1717,6 +1623,133 @@ impl eframe::App for StudioApp {
         {
             self.specimen = None;
         }
+    }
+}
+
+impl eframe::App for StudioApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.frames += 1;
+        if self.frames == 1 {
+            // egui installs fonts at the start of the next pass, and the
+            // headings name the semibold family: draw from the next frame.
+            theme::apply(ctx);
+            ctx.request_repaint();
+            return;
+        }
+        self.frame_start(ctx);
+
+        let catalog = self.formula_catalog();
+        let config = self.store.config_arc();
+        let prefs = self.store.prefs.units.clone();
+        let issues = self.validation.shared_issues();
+
+        egui::TopBottomPanel::top("toolbar")
+            .frame(theme::bar_frame(color::LAYER_01))
+            // Regions of one level meet at a lit edge (`ui::surface`), not a
+            // line; only the side docks keep iOS's split-view divider.
+            .show_separator_line(false)
+            .show(ctx, |ui| self.toolbar(ui));
+
+        if !self.banner.is_empty() {
+            egui::TopBottomPanel::top("banner")
+                .frame(theme::notice_frame())
+                .show(ctx, |ui| {
+                    let mut dismiss = false;
+                    let last = self.banner.len() - 1;
+                    for (i, msg) in self.banner.iter().enumerate() {
+                        let action = (i == last).then_some("Dismiss");
+                        if c::inline_notification(ui, NotificationKind::Error, msg, None, action)
+                            .is_some_and(|r| r.clicked())
+                        {
+                            dismiss = true;
+                        }
+                    }
+                    if dismiss {
+                        self.banner.clear();
+                    }
+                });
+        }
+
+        if self.store.autosave_recovery().is_some() {
+            egui::TopBottomPanel::top("autosave-recovery")
+                .frame(theme::notice_frame())
+                .show(ctx, |ui| self.autosave_recovery_banner(ui));
+        }
+
+        egui::TopBottomPanel::bottom("status-bar")
+            .frame(theme::bar_frame(color::LAYER_01))
+            .show_separator_line(false)
+            .exact_height(size::CONTROL_XS)
+            .show(ctx, |ui| self.status_bar(ui));
+
+        let tab = self.store.view.active_tab;
+        let mut outline_actions: Vec<ResultsAction> = Vec::new();
+        let mut requests: Vec<CanvasRequest> = Vec::new();
+        let left_tab = *self.left_tab.get_or_insert_with(|| {
+            if is_authored(self.store.config()) {
+                LeftTab::Outline
+            } else {
+                LeftTab::Parts
+            }
+        });
+        if self.outline_open {
+            self.left_dock(ctx, left_tab, &issues, &mut requests, &mut outline_actions);
+        }
+        let show_inspector = show_canvas_sidebars(tab) && !self.store.selection().is_none();
+        if show_inspector {
+            self.inspector_dock(ctx, &config, &prefs, &catalog);
+        }
+
+        let mut results_actions: Vec<ResultsAction> = Vec::new();
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(color::BACKGROUND))
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::top("tabs")
+                    .frame(egui::Frame::new().fill(color::LAYER_01))
+                    .exact_height(size::CONTROL_SM)
+                    .show_separator_line(false)
+                    .show_inside(ui, |ui| self.tabs(ui));
+                match self.store.view.active_tab {
+                    AppTab::Editor => {
+                        // The results dock takes the bottom of the Model tab.
+                        results_actions = results::dock(ui, &mut self.store, &mut self.results_ui);
+                        let group = self.store.view.active_group_tab.clone();
+                        let busy = self.run_is_busy() || self.sweep_is_running();
+                        canvas::show(
+                            ui,
+                            &mut self.store,
+                            &mut self.canvas,
+                            group.as_deref(),
+                            &issues,
+                            busy,
+                            &mut requests,
+                        );
+                    }
+                    AppTab::Config => setup::show(ui, &mut self.store),
+                    AppTab::Sweep => {
+                        if let (Some(sw), Some(run)) = (self.sweep.as_mut(), self.run.as_mut()) {
+                            let manual_busy = self.store.results().run_status == RunStatus::Running;
+                            results_actions = sweep::show(
+                                ui,
+                                &mut self.store,
+                                sw,
+                                run.runner_mut(),
+                                &mut self.sweep_ui,
+                                manual_busy,
+                            );
+                        }
+                    }
+                    AppTab::Results => {
+                        results_actions = results::show(ui, &mut self.store, &mut self.results_ui)
+                    }
+                }
+            });
+        for a in outline_actions.into_iter().chain(results_actions) {
+            self.results_action(a);
+        }
+        self.canvas_requests(ctx, requests);
+
+        self.modal_layers(ctx, &issues);
         // Last: the edge light of every surface painted this frame.
         self.edge_light.light_edges(ctx);
     }
