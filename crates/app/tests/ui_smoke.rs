@@ -438,8 +438,10 @@ mod save_embeds {
         assert!(saved[0].1.contains("componentLibrary"), "{}", saved[0].1);
         assert!(saved[0].1.contains("example-resistance"));
         // The open model is untouched (the TypeScript saved a clone too) and the
-        // save marks it clean.
+        // save marks it clean once its answer lands (the next frame).
         assert!(app.store.config().component_library.is_none());
+        drop(saved);
+        app.poll_dialogs_for_tests();
         assert!(!app.store.dirty());
     }
 
@@ -514,20 +516,12 @@ impl openflume_app::platform::Platform for PrewarmPlatform {
     fn storage(&self) -> Box<dyn openflume_app::state::persistence::Storage> {
         self.0.storage()
     }
-    fn save_text(
+    fn open_dialog(
         &self,
-        n: &str,
-        c: &str,
-        f: &str,
-        e: &str,
-    ) -> openflume_app::platform::SaveOutcome {
-        self.0.save_text(n, c, f, e)
-    }
-    fn request_open_model(&self, ctx: &egui::Context) {
-        self.0.request_open_model(ctx)
-    }
-    fn take_opened(&self) -> Option<Result<openflume_app::platform::OpenedFile, String>> {
-        self.0.take_opened()
+        request: openflume_app::platform::FileRequest,
+        reply: openflume_app::platform::DialogReply,
+    ) {
+        self.0.open_dialog(request, reply)
     }
     fn startup_args(&self) -> openflume_app::platform::StartupArgs {
         self.0.startup_args()

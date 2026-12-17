@@ -218,20 +218,12 @@ impl openflume_app::platform::Platform for ScriptedPlatform {
     fn storage(&self) -> Box<dyn openflume_app::state::persistence::Storage> {
         self.inner.storage()
     }
-    fn save_text(
+    fn open_dialog(
         &self,
-        n: &str,
-        c: &str,
-        f: &str,
-        e: &str,
-    ) -> openflume_app::platform::SaveOutcome {
-        self.inner.save_text(n, c, f, e)
-    }
-    fn request_open_model(&self, ctx: &egui::Context) {
-        self.inner.request_open_model(ctx)
-    }
-    fn take_opened(&self) -> Option<Result<openflume_app::platform::OpenedFile, String>> {
-        None
+        request: openflume_app::platform::FileRequest,
+        reply: openflume_app::platform::DialogReply,
+    ) {
+        self.inner.open_dialog(request, reply)
     }
     fn startup_args(&self) -> openflume_app::platform::StartupArgs {
         Default::default()

@@ -97,21 +97,25 @@ impl openflume_app::platform::Platform for TestPlatform {
     fn storage(&self) -> Box<dyn openflume_app::state::persistence::Storage> {
         Box::new(self.storage.clone())
     }
-    fn save_text(
+    /// Saves land in `saved` (answered at once, so the shell sees them on
+    /// its next frame); every other dialog is cancelled.
+    fn open_dialog(
         &self,
-        name: &str,
-        contents: &str,
-        _f: &str,
-        _e: &str,
-    ) -> openflume_app::platform::SaveOutcome {
-        self.saved
-            .borrow_mut()
-            .push((name.to_string(), contents.to_string()));
-        openflume_app::platform::SaveOutcome::Saved("memory".into())
-    }
-    fn request_open_model(&self, _ctx: &egui::Context) {}
-    fn take_opened(&self) -> Option<Result<openflume_app::platform::OpenedFile, String>> {
-        None
+        request: openflume_app::platform::FileRequest,
+        reply: openflume_app::platform::DialogReply,
+    ) {
+        use openflume_app::platform::{FileReply, FileRequest};
+        match request {
+            FileRequest::Save {
+                suggested_name,
+                contents,
+                ..
+            } => {
+                self.saved.borrow_mut().push((suggested_name, contents));
+                reply.send(FileReply::Saved(Ok("memory".into())));
+            }
+            _ => reply.send(FileReply::Cancelled),
+        }
     }
     fn startup_args(&self) -> openflume_app::platform::StartupArgs {
         self.args.clone()

@@ -2574,6 +2574,7 @@ dependencies = [
  "log",
  "openflume-core",
  "owned_ttf_parser",
+ "pollster 1.0.3",
  "rfd",
  "serde",
  "serde_json",

@@ -61,6 +61,8 @@ egui-phosphor = { version = "0.11", default-features = false, features = ["regul
 eframe = "0.33"
 egui_kittest = { version = "0.33", features = ["eframe", "wgpu"] }
 rfd = "0.18"
+# Waits for an rfd async file dialog on a helper thread (already in the tree through rfd).
+pollster = "1"
 dirs = "7"
 env_logger = "0.11"
 wasm-bindgen = "0.2"

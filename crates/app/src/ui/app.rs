@@ -22,7 +22,7 @@ use super::results::{self, ResultsAction, ResultsUi};
 use super::sweep::{self, SweepUi};
 use super::tokens::{color, font, radius, size, space};
 use super::{inspector, setup, theme};
-use crate::platform::{OpenedFile, Platform, SaveOutcome};
+use crate::platform::{FileDialogs, FileReply, FileRequest, OpenedFile, Platform};
 use crate::state::component_library::{
     ComponentLibrary, embed_referenced_components, local_component_tool_id, prepare_import,
     remove_stored_component,
@@ -43,7 +43,7 @@ use crate::state::runs_file::{
     RunsFile, is_runs_file_text, parse_runs_file, runs_file_name, serialize_runs_file,
 };
 use crate::state::solve::ProgressPayload;
-use crate::state::store::{RunStatus, Store, parse_model_file};
+use crate::state::store::{RunStatus, SaveSnapshot, Store, parse_model_file};
 use crate::state::sweep::SweepStore;
 use crate::state::units::{PRESET_NAMES, active_unit_preset};
 use crate::state::validation::{LiveValidation, PillTone, Poll, RunState, is_authored};
@@ -73,6 +73,23 @@ pub struct SweepParts<'a> {
     pub ui: &'a mut SweepUi,
 }
 
+/// What the open file dialog's answer is for.
+enum DialogFor {
+    OpenModel,
+    ImportComponents,
+    /// The model, saved from the snapshot taken when Save was pressed.
+    SaveModel(SaveSnapshot),
+    /// The `.runs.json` sidecar that follows a model save.
+    SaveRuns,
+    /// A Results / Sweep export, by file name (for the failure banner).
+    Export(String),
+    /// A Model table's CSV (a failure is not reported, as before).
+    TableCsv,
+    /// The original text of an unreadable autosave.
+    AutosaveCopy,
+    LibraryFolder,
+}
+
 /// The tabs of the left dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeftTab {
@@ -85,6 +102,8 @@ pub struct StudioApp {
     /// The design-system specimen window (palette: "Design system specimen").
     specimen: Option<super::specimen::SpecimenState>,
     platform: Box<dyn Platform>,
+    /// The file dialog in flight, if any (one at a time).
+    dialogs: FileDialogs<DialogFor>,
     validation: LiveValidation,
     canvas: CanvasState,
     outline: OutlineState,
@@ -148,6 +167,7 @@ impl StudioApp {
         StudioApp {
             store,
             platform,
+            dialogs: FileDialogs::default(),
             validation: LiveValidation::default(),
             canvas: CanvasState::default(),
             outline: OutlineState::default(),
@@ -638,6 +658,9 @@ impl StudioApp {
     /// silently replaced.  A reference that is neither embedded nor in the
     /// library blocks the save.
     pub fn save(&mut self) {
+        if self.dialogs.is_open() {
+            return;
+        }
         self.refresh_library();
         let snapshot = self.store.save_snapshot();
         let name = model_file_name(&self.store.config().meta.name);
@@ -656,27 +679,105 @@ impl StudioApp {
         } else {
             openflume_core::text::serialize_text(&file)
         };
-        match self.platform.save_model(&name, &text) {
-            SaveOutcome::Saved(_) => {
-                self.store.mark_saved(snapshot);
-                // Results are bulky and regenerable: they live beside the model.
-                let runs = self.store.results().run_history.clone();
-                if !runs.is_empty() {
-                    let sidecar = serialize_runs_file(self.store.base(), &runs, None);
-                    let sidecar_name = runs_file_name(self.store.base());
-                    if let SaveOutcome::Failed(e) = self.platform.save_text(
-                        &sidecar_name,
-                        &sidecar,
-                        "OpenFLUME results",
-                        "json",
-                    ) {
-                        self.banner.push(format!("Failed to save results: {e}"));
-                    }
+        self.open_dialog(
+            DialogFor::SaveModel(snapshot),
+            FileRequest::Save {
+                suggested_name: name,
+                contents: text,
+                filter: "OpenFLUME model",
+                ext: "fn",
+            },
+        );
+    }
+
+    /// Ask the platform for a file dialog (dropped while another is open).
+    fn open_dialog(&mut self, purpose: DialogFor, request: FileRequest) {
+        self.dialogs.open(self.platform.as_ref(), purpose, request);
+    }
+
+    /// Ask where to save `text` (a download on the web).
+    fn save_text(
+        &mut self,
+        purpose: DialogFor,
+        name: String,
+        text: String,
+        filter: &'static str,
+        ext: &'static str,
+    ) {
+        self.open_dialog(
+            purpose,
+            FileRequest::Save {
+                suggested_name: name,
+                contents: text,
+                filter,
+                ext,
+            },
+        );
+    }
+
+    /// Act on the answer of the file dialog that was open.
+    fn dialog_answered(&mut self, purpose: DialogFor, reply: FileReply) {
+        match (purpose, reply) {
+            (_, FileReply::Cancelled) => {}
+            (DialogFor::OpenModel, FileReply::Opened(Ok(OpenedFile { name, text }))) => {
+                if is_runs_file_text(&text) {
+                    self.import_runs_file(&name, &text);
+                } else {
+                    self.request(PendingAction::OpenFile { name, text })
                 }
             }
-            SaveOutcome::Cancelled => {}
-            SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
+            (DialogFor::OpenModel, FileReply::Opened(Err(e))) => {
+                self.banner.push(format!("Failed to load file: {e}"))
+            }
+            (DialogFor::ImportComponents, FileReply::Imported(files)) => {
+                self.import_components(files)
+            }
+            (DialogFor::SaveModel(snapshot), FileReply::Saved(Ok(_))) => {
+                self.store.mark_saved(snapshot);
+                // Results are bulky and regenerable: they live beside the model.
+                let runs = &self.store.results().run_history;
+                if !runs.is_empty() {
+                    let sidecar = serialize_runs_file(self.store.base(), runs, None);
+                    let sidecar_name = runs_file_name(self.store.base());
+                    self.save_text(
+                        DialogFor::SaveRuns,
+                        sidecar_name,
+                        sidecar,
+                        "OpenFLUME results",
+                        "json",
+                    );
+                }
+            }
+            (DialogFor::SaveModel(_) | DialogFor::AutosaveCopy, FileReply::Saved(Err(e))) => {
+                self.banner.push(format!("Failed to save: {e}"))
+            }
+            (DialogFor::SaveRuns, FileReply::Saved(Err(e))) => {
+                self.banner.push(format!("Failed to save results: {e}"))
+            }
+            (DialogFor::Export(name), FileReply::Saved(Err(e))) => {
+                self.banner.push(format!("Failed to save {name}: {e}"))
+            }
+            (DialogFor::LibraryFolder, FileReply::LibraryFolder(_)) => {
+                self.library_notice = None;
+                self.refresh_library();
+            }
+            // A save that worked (nothing more to do), or an answer of
+            // another kind than asked for (a platform bug: ignored).
+            _ => {}
         }
+    }
+
+    /// Test hook: act on a file dialog's answer now, as the next frame
+    /// would.
+    pub fn poll_dialogs_for_tests(&mut self) {
+        if let Some((purpose, reply)) = self.dialogs.poll() {
+            self.dialog_answered(purpose, reply);
+        }
+    }
+
+    /// Whether a file dialog is open (waiting for its answer).
+    pub fn dialog_open(&self) -> bool {
+        self.dialogs.is_open()
     }
 
     /// Attach a `.runs.json` sidecar to the open model (never asks to confirm).
@@ -821,8 +922,7 @@ impl StudioApp {
                 self.new_model = Some(NewModelState::default());
             }
             if icon_button(ui, Icon::Open, "Load: open a model (.fn)").clicked() {
-                let ctx = ui.ctx().clone();
-                self.platform.request_open_model(&ctx);
+                self.open_dialog(DialogFor::OpenModel, FileRequest::OpenModel);
             }
             if icon_button(ui, Icon::Save, "Save: save the model (.fn) — Ctrl/Cmd+S").clicked() {
                 self.save();
@@ -1024,7 +1124,6 @@ impl StudioApp {
             return;
         };
         let lines = recovery.banner_lines(self.store.autosave_held());
-        let raw = recovery.raw.clone();
         let (title, body) = match lines.split_first() {
             Some((t, rest)) => (t.clone(), rest.join(" ")),
             None => (String::new(), String::new()),
@@ -1037,22 +1136,23 @@ impl StudioApp {
             None,
         );
         ui.add_space(space::S02);
+        let (mut download, mut dismiss) = (false, false);
         ui.horizontal_wrapped(|ui| {
-            if icon_text_button(ui, Icon::Download, "Download original autosave").clicked() {
-                match self.platform.save_text(
-                    "openflume-unreadable-autosave.json",
-                    &raw,
-                    "JSON",
-                    "json",
-                ) {
-                    SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save: {e}")),
-                    SaveOutcome::Saved(_) | SaveOutcome::Cancelled => {}
-                }
-            }
-            if icon_text_button(ui, Icon::Close, "Dismiss and resume autosave").clicked() {
-                self.store.dismiss_autosave_recovery();
-            }
+            download = icon_text_button(ui, Icon::Download, "Download original autosave").clicked();
+            dismiss = icon_text_button(ui, Icon::Close, "Dismiss and resume autosave").clicked();
         });
+        if download && let Some(raw) = self.store.autosave_recovery().map(|r| r.raw.clone()) {
+            self.save_text(
+                DialogFor::AutosaveCopy,
+                "openflume-unreadable-autosave.json".into(),
+                raw,
+                "JSON",
+                "json",
+            );
+        }
+        if dismiss {
+            self.store.dismiss_autosave_recovery();
+        }
     }
 
     /// The health pill's run state from the results store.
@@ -1235,10 +1335,7 @@ impl StudioApp {
                 text,
                 filter,
                 ext,
-            } => match self.platform.save_text(&name, &text, filter, ext) {
-                SaveOutcome::Failed(e) => self.banner.push(format!("Failed to save {name}: {e}")),
-                SaveOutcome::Saved(_) | SaveOutcome::Cancelled => {}
-            },
+            } => self.save_text(DialogFor::Export(name.clone()), name, text, filter, ext),
             ResultsAction::Locate(sel) => self.store.jump_to(sel),
             ResultsAction::DiscardRun(id) => self.request(PendingAction::DiscardRun(id)),
             ResultsAction::DiscardAll => self.request(PendingAction::DiscardAllRuns),
@@ -1291,21 +1388,10 @@ impl eframe::App for StudioApp {
             // The backend wakes the UI on every event; this is the safety net.
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
-        if let Some(files) = self.platform.take_imported() {
-            self.import_components(files);
-        }
-        // A file picked in the previous frame (or by an async browser picker).
-        if let Some(result) = self.platform.take_opened() {
-            match result {
-                Ok(OpenedFile { name, text }) => {
-                    if is_runs_file_text(&text) {
-                        self.import_runs_file(&name, &text);
-                    } else {
-                        self.request(PendingAction::OpenFile { name, text })
-                    }
-                }
-                Err(e) => self.banner.push(format!("Failed to load file: {e}")),
-            }
+        // The answer of a file dialog opened in an earlier frame.
+        self.dialogs.set_wake(ctx);
+        if let Some((purpose, reply)) = self.dialogs.poll() {
+            self.dialog_answered(purpose, reply);
         }
 
         // Live validation (debounced 300 ms).
@@ -1574,15 +1660,14 @@ impl eframe::App for StudioApp {
                     self.library_notice = None;
                     self.refresh_library();
                 }
-                Some(LibraryAction::Import) => self.platform.request_import_components(ctx),
+                Some(LibraryAction::Import) => {
+                    self.open_dialog(DialogFor::ImportComponents, FileRequest::ImportComponents)
+                }
                 Some(LibraryAction::New) => {
                     self.component_editor = Some(ComponentEditorState::new(None))
                 }
                 Some(LibraryAction::ChooseFolder) => {
-                    if self.platform.choose_library_dir().is_some() {
-                        self.library_notice = None;
-                        self.refresh_library();
-                    }
+                    self.open_dialog(DialogFor::LibraryFolder, FileRequest::LibraryFolder)
                 }
                 Some(LibraryAction::Remove(path)) => {
                     remove_stored_component(self.store.storage(), &path);
@@ -1598,6 +1683,7 @@ impl eframe::App for StudioApp {
         if self.about_open && dialogs::about(ctx) {
             self.about_open = false;
         }
+        let mut table_csv = None;
         if let Some(view) = self.model_view
             && !model_views::show(
                 ctx,
@@ -1605,10 +1691,13 @@ impl eframe::App for StudioApp {
                 view,
                 &mut self.text_view,
                 &mut self.table_state,
-                self.platform.as_ref(),
+                &mut table_csv,
             )
         {
             self.model_view = None;
+        }
+        if let Some((name, text)) = table_csv {
+            self.save_text(DialogFor::TableCsv, name, text, "CSV", "csv");
         }
         let busy = self.run_is_busy() || self.sweep_is_running();
         match palette::show(ctx, &mut self.store, &mut self.palette, busy) {

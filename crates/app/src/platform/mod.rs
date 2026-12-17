@@ -7,14 +7,19 @@
 //! | service        | native (`cfg(not(wasm32))`)                    | web (`cfg(wasm32)`)                          |
 //! | -------------- | ---------------------------------------------- | -------------------------------------------- |
 //! | key/value      | files in the config dir (atomic temp + rename) | `window.localStorage`                        |
-//! | save `.fn`     | `rfd` save dialog + `std::fs`                  | `Blob` download through an `<a download>`    |
-//! | open `.fn`     | `rfd` open dialog + `std::fs`                  | hidden `<input type=file>` + `File.text()`   |
+//! | save `.fn`     | `rfd` async save dialog + `std::fs`            | `Blob` download through an `<a download>`    |
+//! | open `.fn`     | `rfd` async open dialog + `std::fs`            | hidden `<input type=file>` + `File.text()`   |
 //! | startup link   | `--example <slug>` argument                    | `#example=<slug>` URL fragment               |
 //! | open a URL     | `open`/`xdg-open`-free: `ctx.open_url`         | `ctx.open_url`                               |
 //!
-//! Opening a file is two-step on both targets (`request_open_model`, then poll
-//! `take_opened`) because the web file picker is asynchronous; the native
-//! implementation simply completes the dialog inside the request.
+//! Every file dialog is asynchronous on both targets, so the UI keeps
+//! drawing while one is open: the shell asks with
+//! [`Platform::open_dialog`], and the answer comes back through the
+//! [`DialogReply`] it handed over, which [`FileDialogs`] polls once per
+//! frame.  Natively the `rfd` dialog is started on the UI thread (macOS
+//! opens it as a sheet of the window) and awaited, together with the file
+//! I/O, on a helper thread; on the web the browser's own pickers and
+//! downloads answer from its event loop.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod library_fs;
@@ -63,14 +68,118 @@ pub struct OpenedFile {
 /// The files of a multi-file pick (a read failure is an `Err` entry).
 pub type PickedFiles = Vec<Result<OpenedFile, String>>;
 
-/// How a save ended.
+/// A file dialog the shell asks the platform for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SaveOutcome {
-    /// Written; the string names where (a path, or "downloads").
-    Saved(String),
-    /// The user dismissed the dialog.
+pub enum FileRequest {
+    /// Pick a model (`.fn`) or a runs sidecar, and read it.
+    OpenModel,
+    /// Pick `.component.rhai` files for the library, and read them.
+    ImportComponents,
+    /// Ask where to save `contents` and write it (`filter` names the file
+    /// type in the dialog, `ext` is its extension without the dot).
+    Save {
+        suggested_name: String,
+        contents: String,
+        filter: &'static str,
+        ext: &'static str,
+    },
+    /// Pick the component library folder and remember it (native only).
+    LibraryFolder,
+}
+
+/// How a file dialog ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileReply {
+    /// The user dismissed it (or the platform has no such dialog).
     Cancelled,
-    Failed(String),
+    /// The picked model (an `Err` is a read failure).
+    Opened(Result<OpenedFile, String>),
+    Imported(PickedFiles),
+    /// Written: where (a path, or "downloads"), or why not.
+    Saved(Result<String, String>),
+    /// The library folder chosen and saved.
+    LibraryFolder(String),
+}
+
+/// Where a platform sends the answer to one dialog, from any thread.
+/// Dropping it unanswered counts as Cancel.
+pub struct DialogReply {
+    tx: std::sync::mpsc::Sender<FileReply>,
+    wake: Option<egui::Context>,
+}
+
+impl DialogReply {
+    /// A reply slot and the receiver its answer arrives on; `wake` is
+    /// repainted when it does.
+    pub fn channel(
+        wake: Option<egui::Context>,
+    ) -> (DialogReply, std::sync::mpsc::Receiver<FileReply>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (DialogReply { tx, wake }, rx)
+    }
+
+    /// Answer the dialog and wake the UI.
+    pub fn send(self, reply: FileReply) {
+        // The shell may have gone away (window closed): nobody to tell.
+        let _ = self.tx.send(reply);
+        if let Some(ctx) = &self.wake {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// The one file dialog the shell has open, and what its answer is for
+/// (`P`).  A second request while one is open is dropped: the platforms'
+/// dialogs are modal, and two answers racing for the model would be a bug.
+pub struct FileDialogs<P> {
+    open: Option<(P, std::sync::mpsc::Receiver<FileReply>)>,
+    wake: Option<egui::Context>,
+}
+
+impl<P> Default for FileDialogs<P> {
+    fn default() -> Self {
+        FileDialogs {
+            open: None,
+            wake: None,
+        }
+    }
+}
+
+impl<P> FileDialogs<P> {
+    /// The context to repaint when an answer arrives.
+    pub fn set_wake(&mut self, ctx: &egui::Context) {
+        if self.wake.is_none() {
+            self.wake = Some(ctx.clone());
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Ask `platform` for a dialog, unless one is already open.  Returns
+    /// whether it was asked.
+    pub fn open(&mut self, platform: &dyn Platform, purpose: P, request: FileRequest) -> bool {
+        if self.open.is_some() {
+            return false;
+        }
+        let (reply, rx) = DialogReply::channel(self.wake.clone());
+        self.open = Some((purpose, rx));
+        platform.open_dialog(request, reply);
+        true
+    }
+
+    /// The open dialog's answer, once it has arrived.
+    pub fn poll(&mut self) -> Option<(P, FileReply)> {
+        let (_, rx) = self.open.as_ref()?;
+        let reply = match rx.try_recv() {
+            Ok(reply) => reply,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => FileReply::Cancelled,
+        };
+        let (purpose, _) = self.open.take()?;
+        Some((purpose, reply))
+    }
 }
 
 /// What the program was launched with.
@@ -83,24 +192,12 @@ pub struct StartupArgs {
 pub trait Platform {
     /// A fresh handle onto the persistent key/value store.
     fn storage(&self) -> Box<dyn Storage>;
-    /// Ask the user where to save and write `contents` (`filter` names the file
-    /// type in the dialog, `ext` is its extension without the dot).
-    fn save_text(
-        &self,
-        suggested_name: &str,
-        contents: &str,
-        filter: &str,
-        ext: &str,
-    ) -> SaveOutcome;
-    /// Save the model (`.fn`).
-    fn save_model(&self, suggested_name: &str, contents: &str) -> SaveOutcome {
-        self.save_text(suggested_name, contents, "OpenFLUME model", "fn")
+    /// Open a file dialog.  The answer goes to `reply` after this call has
+    /// returned, so the UI keeps running while the dialog is open (see the
+    /// module docs).  The default has no dialogs: it cancels.
+    fn open_dialog(&self, _request: FileRequest, reply: DialogReply) {
+        reply.send(FileReply::Cancelled);
     }
-    /// Start the open dialog; the result arrives through [`take_opened`](Self::take_opened).
-    /// `ctx` is woken when an asynchronous picker completes.
-    fn request_open_model(&self, ctx: &egui::Context);
-    /// The file chosen by the last request, once (an `Err` is a read failure).
-    fn take_opened(&self) -> Option<Result<OpenedFile, String>>;
     /// Command-line / URL arguments.
     fn startup_args(&self) -> StartupArgs;
     /// Where the component library comes from, for display.
@@ -119,17 +216,6 @@ pub trait Platform {
         source: &str,
     ) -> Result<LocalComponentSource, LibraryCreateError> {
         create_stored_component(self.storage().as_ref(), stem, source)
-    }
-    /// Start the multi-file picker for `.component.rhai` imports; the files
-    /// arrive through [`take_imported`](Self::take_imported).
-    fn request_import_components(&self, _ctx: &egui::Context) {}
-    fn take_imported(&self) -> Option<PickedFiles> {
-        None
-    }
-    /// Let the user pick the library folder (native only).  Returns the new
-    /// location when one was chosen and saved.
-    fn choose_library_dir(&self) -> Option<String> {
-        None
     }
     /// Where solves execute.  `wake` is called (from any thread) whenever an
     /// event is ready, so the UI repaints without user input.  The default
