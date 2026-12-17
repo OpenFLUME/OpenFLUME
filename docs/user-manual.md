@@ -2088,14 +2088,14 @@ line and the Python package are front ends over it.
 | Python package     | `crates/python`, `python/`            | PyO3 extension `openflume._openflume` and the Python API                                                |
 | Validation         | `crates/validation`, `validation/data` | Digitized experimental data, comparison metrics, and the report generators                              |
 
-The core has no UI, CLI or Python dependency. Module boundaries, public versus
-internal API, configuration lifecycle, and test tiers are described in
+The core has no UI, CLI or Python dependency. Module boundaries, public and
+internal API, the configuration lifecycle and the test tiers are in
 [`docs/architecture.md`](architecture.md).
 
 ### 5.2 Configuration lifecycle
 
-Every solve, whether from the interface, the command line, Python or a Rust
-program, passes through the same pipeline:
+Every solve, from the editor, the command line, Python or a Rust program, goes
+through the same pipeline:
 
 ```
 untrusted input
@@ -2107,76 +2107,66 @@ untrusted input
   → solve_steady / solve_transient
 ```
 
-There is no path that reaches a solver without decoding and validation.
-Because the model is typed, structure that the types cannot represent (an
-unknown field, a missing required field, a wrongly typed value, an unknown
-component `type`) is a decode error that names the offending path, rather than
-a validation message.
+No path reaches a solver without decoding and validation. Because the model is
+typed, structure the types cannot represent (an unknown field, a missing
+required field, a wrongly typed value, an unknown component `type`) is a decode
+error naming the offending path.
 
 ### 5.3 Solver execution
 
 A solve is a blocking call, so every front end runs it where blocking is
-acceptable and keeps the same cancel and progress contract.
+acceptable, with the same cancel and progress contract.
 
-The desktop editor runs each solve on its own thread (64 MiB stack) and the UI
-is woken on every event. Cancellation is cooperative: the solver checks a shared
-cancel token once per Newton iteration and once per outer iteration or time step,
-so a cancelled transient returns the partial trajectory computed so far, which
-the interface labels as partial.
+The desktop editor runs each solve on its own thread (64 MiB stack) and wakes
+the UI on every event. Cancellation is cooperative: the solver checks a shared
+cancel token once per Newton iteration and once per outer iteration or time
+step, so a canceled transient returns the trajectory computed so far, and the
+editor labels it partial.
 
-The web editor cannot suspend a solve either, so it runs the same solver
-(compiled to WebAssembly) in a dedicated Web Worker. The page and the worker
-exchange JSON messages (`NaN` crosses as `null` and reads back as `NaN`). The
-solve loop cannot observe a posted cancel message mid-iteration without
-`SharedArrayBuffer`, which the application avoids since it would require
-cross-origin isolation headers, so cancellation terminates the worker and a fresh
-one is created on the next run; the partial data is the last progress report the
-page received. The worker is created lazily on the first run, so the first solve
-of a page also pays the instantiation of the module.
+The web editor runs the same solver, compiled to WebAssembly, in a dedicated Web
+Worker. The page and the worker exchange JSON messages (`NaN` crosses as `null`
+and reads back as `NaN`). Without `SharedArrayBuffer`, which would require
+cross-origin isolation headers, the solve loop cannot see a cancel message
+mid-iteration, so **Cancel** terminates the worker and the next run starts a new
+one. The partial data is then the last progress report the page received. The
+worker is created on the first run, so a page's first solve also pays for
+loading the module.
 
-Progress payloads are throttled to at most ten per second. A transient report
+Progress reports are throttled to at most ten per second. A transient report
 carries the trajectory so far, so the charts update live; `solve_transient`
-emits every $\max(1, \lfloor \text{totalSteps}/200 \rfloor)$ steps by default.
-The command line and the Python package call the solver directly; Ctrl-C trips
+reports every $\max(1, \lfloor \text{totalSteps}/200 \rfloor)$ steps by default.
+The command line and the Python package call the solver directly. Ctrl-C trips
 the same cancel token, and Python releases the GIL while a solve runs.
 
 ### 5.4 Real-fluid backend
 
-When any fluid spec is `realFluid`, properties come from `openflume-heos`, a
-pure-Rust implementation of CoolProp's Helmholtz-energy (HEOS) backend that
-loads CoolProp's fluid data (embedded in the binary) and is verified against
-reference tables generated from CoolProp (see the provenance section of
-[`docs/architecture.md`](architecture.md)). There is no separate module to load
-or initialise and nothing is fetched at run time, in the web build included.
-Everything else — validation, all analytic EOS models, both solvers, and the
-`.fn` format — is plain Rust with no external runtime. A real-fluid instance is
-`Send + Sync`: its bounded caches are per instance and a pool of property states
-serves concurrent flashes, so several threads can share one fluid.
+Real-fluid properties come from `openflume-heos`, a pure-Rust implementation of
+CoolProp's Helmholtz-energy (HEOS) backend with CoolProp's fluid data embedded
+in the binary, verified against reference tables generated from CoolProp (see
+the [verification record](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/verification-record.md)).
+There is nothing to load or initialize and nothing is fetched at run time, in
+the web build too. A real-fluid instance is `Send + Sync`: its bounded caches
+are per instance, and a pool of property states serves concurrent flashes, so
+threads can share one fluid. Section 4.2 describes the two property backends,
+`"tabular"` and `"heos"`.
 
-Not every catalogue fluid has transport models. A real fluid without a
-viscosity model runs frictionless (μ = 0). Without a conductivity model, its
-convection correlations use k = 0, so h is not physical. The command line and
-the readiness checklist show a warning for such a fluid (NitrousOxide, for
-example). A network can declare `fluid.params.transport = "external"` and
-supply its own transport through a custom convection expression; it then
-needs imposed flows, because components that read viscosity are rejected
-(the Shuttle radiator case of section 8.4 does this).
-
-`fluid.params.backend` selects the property backend of a real fluid. The
-only accepted value is `"heos"`, the `openflume-heos` Helmholtz-energy
-equations of state, and it is also the default when `backend` is absent. Any
-other value is a validation error.
+Not every catalog fluid has transport models. A real fluid without a viscosity
+model runs frictionless (μ = 0). Without a conductivity model its convection
+correlations use k = 0, so h is not physical. The command line and the
+readiness checklist warn about such a fluid (NitrousOxide, for example). A
+network can declare `fluid.params.transport = "external"` and supply its own
+transport through a custom convection expression. It then needs imposed flows,
+because components that read viscosity are rejected. The Shuttle radiator case
+of section 8.4 does this.
 
 ### 5.5 Using the core as a library
 
-From Python, `pip install openflume` provides the same core with no Rust
-toolchain: the equivalent of the steady example below is
-`openflume.load("network.fn").solve()` (see [Python package](python.md)). From a
-shell, `openflume solve network.fn` does the same (see [Command line](cli.md)).
-The rest of this section covers Rust.
+From Python, `pip install openflume` gives the same core with no Rust
+toolchain; the steady example below is `openflume.load("network.fn").solve()`
+there ([Python package](python.md)). From a shell, `openflume solve network.fn`
+does the same ([Command line](cli.md)). The examples below are Rust.
 
-The library is the `openflume-core` crate in `crates/core`. Depend on it from
-this repository:
+The library is the `openflume-core` crate in `crates/core`:
 
 ```toml
 [dependencies]
@@ -2184,20 +2174,18 @@ openflume-core = { git = "https://github.com/OpenFLUME/OpenFLUME" } # or path = 
 serde_json = "1"
 ```
 
-The snippets below are the files `crates/core/examples/library_steady.rs`,
-`library_transient.rs` and `library_json_real_fluid.rs`, compiled by `cargo test`
-(which builds every example) and run with
-`cargo run --release -p openflume-core --example <name> -- <model.fn>`, so they
-are checked rather than illustrative. The supported entry points are
-`openflume_core::{text, config, validate, solver, transient, schema, variants}`;
-the persisted types in `schema` serialize with camelCase field names (the
-contract of §3), so `serde_json::to_string(&result)` gives the JSON the command
-line prints.
+The examples in [`crates/core/examples/`](../crates/core/examples/)
+(`library_steady.rs`, `library_transient.rs`, `library_json_real_fluid.rs`) are
+built by `cargo test`, and `cargo run --release -p openflume-core --example <name> -- <model.fn>`
+runs them. The supported entry points are
+`openflume_core::{text, config, validate, solver, transient, schema, variants}`.
+The persisted types in `schema` serialize with camelCase field names (section
+3), so `serde_json::to_string(&result)` gives the JSON the command line prints.
 
-Steady solve of a `.fn` file. `parse_text` runs syntax, structural decoding and
-semantic validation; `config` is present only when there are no errors. A
-`.json` model goes through `config::decode_and_validate_network` instead (third
-example):
+A steady solve of a `.fn` file. `parse_text` runs syntax, structural decoding
+and semantic validation, and `config` is present only when there are no errors.
+A `.json` model goes through `config::decode_and_validate_network` instead
+(third example):
 
 ```rust
 use openflume_core::solver::{SteadyOptions, solve_steady};
@@ -2252,84 +2240,17 @@ fn main() -> ExitCode {
 }
 ```
 
-Transient solve with progress and cooperative cancellation. `solve_transient`
+[`library_transient.rs`](../crates/core/examples/library_transient.rs) runs a
+transient with progress reporting, then runs it
+again and cancels it halfway from the progress callback. `solve_transient`
 returns a `TransientResult` whose `times` and per-node and per-branch vectors
-hold one entry per recorded step; a cancelled run keeps the trajectory recorded
-so far with `aborted: Some(true)`:
+hold one entry per recorded step. A canceled run keeps the trajectory recorded
+so far and is flagged `aborted: Some(true)`. The token is checked once per
+Newton iteration and per time step and can be tripped from any thread.
 
-```rust
-use openflume_core::solver::CancelToken;
-use openflume_core::text::parse_text;
-use openflume_core::transient::{TransientOptions, solve_transient};
-use std::process::ExitCode;
-
-fn main() -> ExitCode {
-    let path = std::env::args()
-        .nth(1)
-        .expect("usage: library_transient MODEL.fn");
-    let text = std::fs::read_to_string(&path).expect("model file is readable");
-    let Some(config) = parse_text(&text).config else {
-        eprintln!("{path} is not a valid model");
-        return ExitCode::from(2);
-    };
-
-    let full = solve_transient(
-        &config,
-        TransientOptions {
-            on_progress: Some(Box::new(|p| {
-                println!("t = {:.3} / {} s (step {})", p.time, p.end_time, p.step)
-            })),
-            ..Default::default()
-        },
-    )
-    .expect("the solver accepts a validated network");
-    println!(
-        "converged: {}, recorded steps: {}",
-        full.converged,
-        full.times.len()
-    );
-    if let Some(tank) = full.nodes.get("tank") {
-        println!("tank pressure at the end: {:?} Pa", tank.pressure.last());
-    }
-
-    // Cooperative cancellation: the token is checked once per Newton iteration
-    // and per time step. It can be tripped from any thread; here the progress
-    // callback does it. The result keeps the trajectory recorded so far and is
-    // flagged `aborted`, so a caller can tell a partial run from a finished one.
-    let cancel = CancelToken::new();
-    let trip = cancel.clone();
-    let half = config.settings.end_time.unwrap_or(1.0) / 2.0;
-    let partial = solve_transient(
-        &config,
-        TransientOptions {
-            on_progress: Some(Box::new(move |p| {
-                if p.time >= half {
-                    trip.cancel();
-                }
-            })),
-            cancel: Some(cancel),
-            ..Default::default()
-        },
-    )
-    .expect("the solver accepts a validated network");
-    println!(
-        "cancelled run: aborted = {:?}, last time = {:?} s",
-        partial.aborted,
-        partial.times.last()
-    );
-
-    if full.converged {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
-}
-```
-
-A network built in code, with a real fluid. Real-fluid properties need no
-initialisation step. `decode_and_validate_network` rejects unknown fields and
-wrong types with a path (`Err`), and returns semantic problems as strings
-(`errors`, empty means runnable):
+A network built in code, with a real fluid. `decode_and_validate_network`
+rejects unknown fields and wrong types with a path (`Err`) and returns semantic
+problems as strings (`errors`; empty means runnable):
 
 ```rust
 use openflume_core::config::decode_and_validate_network;
@@ -2367,894 +2288,785 @@ fn main() {
 }
 ```
 
-Passing `should_abort` or `cancel` lets a caller stop a run early; the returned
-result carries the partial trajectory with `aborted`. Always check
-`result.converged` before using numbers — the solver returns its best state
-either way, and it is the caller's job to notice. Solver failures that are not
-"did not converge" (an invalid network, a user-code error) are `Err(SolverError)`.
+`should_abort` or `cancel` lets a caller stop a run early; the result then
+carries the partial trajectory with `aborted`. Check `result.converged` before
+using any number. The solver returns its best state either way. Failures other
+than non-convergence (an invalid network, a user-code error) are
+`Err(SolverError)`.
 
 ### 5.6 User-authored components
 
-Two extension routes require no code at all: `dpTable` for tabulated pressure
-drop and `customResistance` for a constant or Reynolds-dependent loss
-coefficient. Beyond those, a component may be authored as a [Rhai](https://rhai.rs)
-script.
+Two extension routes need no code: `dpTable` for tabulated pressure drop and
+`customResistance` for a constant or Reynolds-dependent loss coefficient. Beyond
+those, you can write a component as a [Rhai](https://rhai.rs) script.
 
-Local component files live under `library/components/` as `*.component.rhai`,
-each a self-contained script with no imports or exports that declares a
-`metadata` map and a `pressure_drop(args)` function (and optionally
-`heat(args)`). The desktop application discovers them in its library directory
-(`$LIBRARY_DIR`, the folder chosen in the library window, or
-`library/components`), lists them under **Library components** in the
-**Parts** panel, and lets branches reference them by name with declared
-parameter defaults; the web build offers the four bundled components plus files
-you import. **New component…** (beside that heading, or under **More canvas
-tools**) opens an authoring form that
-validates and previews the generated source and then creates the file; the
-library never overwrites an existing one. Four worked templates ship in
+Local component files live in `library/components/` as `*.component.rhai`. Each
+is a self-contained script with no imports or exports that declares a `metadata`
+map and a `pressure_drop(args)` function, and optionally `heat(args)`. The
+desktop editor reads them from its library directory (`$LIBRARY_DIR`, the folder
+chosen in the **Component library…** window, or `library/components`), lists
+them under **Library components** in the **Parts** panel, and lets branches
+reference them by name with their declared parameter defaults. The web build
+offers the four bundled components plus files you import. **New component…**
+(beside that heading, or under **More canvas tools**) opens a form that
+validates and previews the generated source, then creates the file; it never
+overwrites an existing one. Four worked templates ship in
 [`library/`](../library/).
 
-Alternatively, source may be embedded directly in the model under
-`componentLibrary`, which keeps a model self-contained at the cost of carrying
-executable code inside a data file. Loading a model with embedded code that does
-not match a previously approved hash requires explicit consent.
+A model can also embed component source under `componentLibrary`. That keeps
+the model self-contained, at the cost of carrying executable code in a data
+file. Loading a model whose embedded code does not match a source you approved
+before asks for consent, keyed by the SHA-256 of the exact source.
 
-**The sandbox.** Component scripts run in a restricted Rhai engine, not in a
-general-purpose runtime: no file-system, network or module access (`import` and
-`eval` are disabled), no clock or random source, `print` output discarded, and
-every call is bounded (1,000,000 operations, call depth 32, strings of 4 KiB,
-source of 256 KiB, and at most 10,000 fluid-property calls per script call, so
-hoist repeated property calls out of loops). A script stops promptly when the
-solve is cancelled. Rhai functions cannot see global variables, so a component
-cannot keep state between calls. A component therefore cannot harm the machine,
-but it decides the pressure drop it returns, so it still has to be reviewed like
-any other model input; consent is by SHA-256 of the exact source. The complete
-contract is in [`docs/usercode.md`](usercode.md) and the security statement in
+**The sandbox.** Component scripts run in a restricted Rhai engine: no file
+system, network or module access (`import` and `eval` are disabled), no clock or
+random source, and `print` output is discarded. Every call is bounded: 1,000,000
+operations, call depth 32, strings of 4 KiB, source of 256 KiB, and at most
+10,000 fluid-property calls per script call, so hoist repeated property calls
+out of loops. A script stops promptly when the solve is canceled. Rhai functions
+cannot see global variables, so a component cannot keep state between calls. A
+component cannot harm the machine, but it decides the pressure drop it returns,
+so review it like any other model input. The full contract is in
+[`docs/usercode.md`](usercode.md), and the security statement in
 [`SECURITY.md`](../SECURITY.md).
 
 ## 6. Graphical user interface
 
-This section describes the editor, which is one egui application that runs as a
-native desktop program and in the browser. Where the text says "the browser" it
-means the web build; the desktop build behaves the same unless noted. Its
-behavior follows the specification the 0.4.1 web application established, with
-these differences:
-
-- **Parameter sweeps** (section 6.9) work as before in the **Sweep** tab, with linear
-  ranges and option lists only (no log spacing, as in 0.4.1) and JSON export in
-  addition to CSV. Sweeps from the command line ([`openflume sweep`](cli.md#sweep))
-  and Python ([`openflume.sweep`](python.md#parallel-sweeps)) are also available,
-  in parallel on all cores.
-- **Charts** box-zoom with a primary-button drag and pan with Shift + drag;
-  Ctrl + scroll zooms, and double-click or **Fit** returns to the full range. **PNG** chart export is not
-  available (CSV and SVG are).
-- **Formula fields** are a text edit with an autocomplete popup (Ctrl+Space,
-  Tab or Enter accepts), a read-only chip strip and an `f(x)` browser window;
-  there is no chip selection or chip-editing surface.
-- **Units** are chosen per quantity in the preferences; there is no per-field
-  unit select.
-- **Cancel** is cooperative on the desktop (a cancelled transient keeps its
-  partial trajectory) and terminates the worker in the browser (partial data is
-  the last progress report).
-- Some symbols the web application drew (`ṁ`, `✕`, `⧉`) are drawn as plain-text
-  equivalents because egui's bundled fonts lack them.
-- **Component library:** the desktop editor reads a directory of
-  `*.component.rhai` files and needs no server; the web build offers the four
-  bundled components plus files you import (section 5.6).
-
-The screenshots in this manual predate the egui editor (they were captured from
-the 0.4.1 web application) and will be replaced.
+The editor is one egui application that runs as a native desktop program and in
+the browser. "The browser" below means the web build; the desktop build behaves
+the same unless noted.
 
 ### 6.1 Workspace tabs
 
-Beneath the toolbar, a tab strip selects the workspace:
+Below the toolbar, a tab strip selects the workspace:
 
 | Tab                 | Contents                                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Model**           | The P&ID canvas — the default view                                                                          |
-| _(subnetwork tabs)_ | One closable tab per opened group, showing only its members plus ghost ports for cross-boundary connections |
+| **Model**           | The P&ID canvas, the default view                                                                           |
+| _(subnetwork tabs)_ | One closable tab per opened group, showing its members plus ghost ports for connections that cross its boundary |
 | **Setup**           | Everything global about the model: solver, physics, fluids, species, units, extensibility                   |
-| **Sweep**           | Session-only parameter-sweep workspace (see section 6.9)                              |
-| **Results**         | Channels explorer, result tables, run history, solver diary                                                 |
+| **Sweep**           | Session-only parameter sweeps (section 6.9)                                                                 |
+| **Results**         | The maximized results dock: views, findings, result tables, run history, solver diary                       |
 
-To the left, the **Project outline** lists the whole project — the active
-variant's configuration and elements, plus every recorded run — and can be
-hidden with `Ctrl`/`Cmd`+`\`. To the right, a docked **Properties** panel appears
-whenever something is selected and gives its width back to the canvas
-otherwise; drag its left edge to resize it. See §6.11 for the outline and
-§6.12 for simulation variants.
+On the left, a dock holds the **Parts** panel and the project **Outline**
+(section 6.11); `Ctrl`/`Cmd`+`\` hides it. On the right, the property panel
+appears whenever something is selected and gives its width back to the canvas
+otherwise. Drag its left edge to resize it. A status bar runs along the bottom
+of the window.
 
 ### 6.2 Toolbar and status bar
 
-The network name field doubles as the save-file name and shows a dot when there
-are unsaved changes. **New**, **Save**, and **Load** handle `.fn` files;
-**Undo** and **Redo** walk the history. **Load** opens any file the editor can
-hold — including a half-finished model the solver would still reject (no
-boundary node yet, a transient without volumes), whose remaining issues then
-show in the health pill. Only files that are not a network at all, or whose
-element references dangle, are refused. **Examples ▾** lists the fifteen shipped
-models in four groups. **Units ▾** selects the display preset — **SI**, **Metric
-engineering**, or **US customary** — and shows a disabled **Custom** entry when
-preferences match no preset. **Commands** (or `Cmd`/`Ctrl`+`K`) opens the
-command palette, which can run the model, place elements, switch views, and
-jump to any element by id. The **Info** button opens the About box with the
-version, licence and credits.
+The toolbar holds the network name, which is also the save-file name, and icon
+buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
+any file the editor can hold, including an unfinished model the solver would
+still reject (no boundary node yet, a transient without volumes); the status bar
+then shows its remaining issues. It refuses only files that are not a network,
+or whose element references dangle. **Examples** lists the fifteen shipped
+models in four groups. On the right, **Run** starts a solve. While it runs, the
+button reads **Running…** with **Cancel** beside it, and live progress reads
+`Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
+transient. Further right, icons open the command palette (`Cmd`/`Ctrl`+`K`:
+run the model, place elements, switch views, jump to any element by id), the
+documentation site, and the About box with the version, license and credits.
 
-When a simulation variant other than **Base** is active, its name appears as a
-pill beside the network name — so the variant you are editing stays visible
-even with the project outline hidden.
+When a simulation variant other than **Base** is active, a **Variant:** button
+with its name sits beside the network name, so the variant you are editing
+stays visible with the outline hidden.
 
-**Run** starts a solve; while running the button becomes **Running…** with a
-**Cancel** beside it, and live progress reads `Iter … · residual …` for steady
-or `t = … s / … s · dt = … s` for transient.
-
-A status pill to the right reports the current health of the model and the last
-run. It follows the same rule as the canvas header's next-step pill (§6.3), so
-the two always agree: while the model is not ready it names the next step
-(**Add a part to start**, **Connect the nodes**, **Set the pressure and
-temperature of …**, **Fix: …**) and a click does it; once the model is ready it
-reads **Ready to solve**, **Solving…**, **Converged** or **Not converged** with
-iteration count or step count, or **Cancelled**. A **stale** suffix means the
-model has been edited since the displayed result was computed. **Run** on an
-empty model opens the Parts panel and the pill reads **Nothing to solve yet**;
-a run the pre-run checks refuse reads **Run blocked: …** with the first reason.
+The status bar reports the run state on the left. It follows the same rule as
+the canvas header's next-step pill (section 6.3), so the two always agree. While
+the model is not ready it names the next step (**Add a part to start**,
+**Connect the nodes: drag from a port**, **Set the pressure and temperature of
+…**, **Fix: …**), and a click does it. Once the model is ready it reads **Ready
+to solve**, **Solving…**, **Converged** or **Not converged** with the
+iteration or step count, or **Canceled**. A **stale** suffix means the model
+changed after the displayed result was computed. **Run** on an empty model
+opens the Parts panel and the status reads **Nothing to solve yet — add a part
+to start**. A run the pre-run checks refuse reads **Run blocked: …** with the
+first reason. Next come the issue count (click it for the list), the default
+fluid and mode (click to open **Setup → Fluids**), and on the right the save
+state and the **Units** preset menu: **SI**, **Metric engineering** or **US
+customary**, a disabled **Custom** entry when your units match no preset, and
+**Units in Setup…**.
 
 ### 6.3 Canvas tools
 
 The canvas has no modes. A click selects, a drag on empty canvas draws a
 selection box, a drag on an element moves it, and a drag from a node's port
-connects. What you add comes from the **Parts** panel, and the view controls sit
-in a small cluster at the bottom left.
+connects. Parts come from the **Parts** panel, and the view controls sit in a
+small cluster at the bottom left.
 
-**Canvas header.** A strip above the canvas carries the two settings every
-model needs and says what to do next. **Fluid** is a chip naming the default
-fluid; one click lists Water (incompressible), Air (ideal gas), Water,
-expandable, Nitrogen (real fluid) and Propylene glycol 40 % (coolant), and
-**More in Setup → Fluids…** opens the full fluid editor (section 6.6). **Mode**
-switches between **Steady** and **Transient** (**Solver settings in Setup…**
-for the time step and end time). Each change is one undo step. The **next-step
-pill** beside them reads what stands between the model and a run, from the same
-live validation as the toolbar's status pill: **Add a part to start** on an
-empty canvas, **Connect the nodes: drag from a port**, **Add a boundary
-condition**, **Set the pressure and temperature of B1**, or **Fix: …** with the
-first validation message (and the number of others). Clicking it shows the Parts
-panel, selects the element concerned or lists the issues. When validation finds
-nothing it reads **Ready — Run**, and clicking it runs the model.
+**Canvas header.** A strip above the canvas holds the two settings every model
+needs and says what to do next. **Fluid** names the default fluid; a click lists
+Water (incompressible), Air (ideal gas), Water, expandable, Nitrogen (real
+fluid) and Propylene glycol 40 % (coolant), and **More in Setup → Fluids…**
+opens the full fluid editor (section 6.6). **Mode** switches between **Steady**
+and **Transient**; **Solver settings in Setup…** leads to the time step and end
+time. Each change is one undo step. The **next-step pill** beside them reads
+what stands between the model and a run, from the same live validation as the
+status bar: **Add a part to start** on an empty canvas, **Connect the nodes:
+drag from a port**, **Add a boundary condition**, **Set the pressure and
+temperature of B1**, or **Fix: …** with the first validation message and the
+number of others. A click shows the Parts panel, selects the element concerned
+or lists the issues. When validation finds nothing it reads **Ready — Run**, and
+a click runs the model.
 
 **Start card.** An empty canvas shows **Build a flow network**: **Open an
-example** (every bundled example, by group), **Start from a template** (the
+example** (every shipped example, by group), **Start from a template** (the
 problem templates of **New**), and the three steps of drawing your own: drag a
 Boundary from Parts onto the canvas, drag from its port into empty space, set
-the boundary pressures and run. It goes away when the first element is placed.
+the boundary pressures and run. It disappears when you place the first element.
 
-**Parts panel.** The left dock has two tabs, **Parts** and **Outline**
-(section 6.11). **Parts** opens for an empty model and **Outline** for a built
-one; the choice is then kept for the session, and Ctrl/Cmd+\ hides the dock.
-Parts are grouped as **Nodes** (Boundary, Volume node, Text note), **Pipes and
-fittings**, **Valves and orifices**, **Pumps and turbomachinery**, **Thermal:
-solids and conductors** (Solid node, Ambient, and the Conduction, Convection and
-Radiation ties) and **Library components** (your local components, with **New
-component…**, refresh and **Component library…** beside the heading). Each flow
-section lists its common components and folds the advanced ones under
-**+ N more**. **Search parts** (or `/`) filters every section at once by name
-and by keyword: "valve" lists the valves, "elbow" finds Bend. A badge shows a
-part's keyboard shortcut (section 6.13).
+**Parts panel.** The left dock has two tabs, **Parts** and **Outline** (section
+6.11). **Parts** opens for an empty model and **Outline** for a built one; your
+choice then holds for the session. Parts are grouped as **Nodes** (Boundary,
+Volume node, Text note), **Pipes and fittings**, **Valves and orifices**,
+**Pumps and turbomachinery**, **Thermal: solids and conductors** (Solid node,
+Ambient, and the conduction, convection and radiation ties) and **Library
+components** (your local components, with **New component…**, refresh and
+**Component library…** beside the heading). Each flow section lists its common
+components and folds the rest under **+ N more**. **Search parts** (or `/`)
+filters every section by name and keyword: "valve" lists the valves, "elbow"
+finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
 
-- **Nodes, solids, ambients and notes**: drag the part onto the canvas to place
-  it at the pointer, or click it and then click the canvas. A clicked part
-  follows the pointer until it is placed or Escape releases it.
+- **Nodes, solids, ambients and notes**: drag the part onto the canvas, or click
+  it and then click the canvas. A clicked part follows the pointer until you
+  place it or press Escape.
 - **Flow components and thermal ties**: click the part to arm it for
-  click-then-click connecting (below); click it again, or press Escape, to
+  click-then-click connecting (section 6.4); click it again, or press Escape, to
   release it. Dragging a flow part onto an existing branch changes that branch's
-  type (a thermal tie retypes a conductor the same way).
+  type, and a thermal tie retypes a conductor the same way.
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
-Space-drag and middle-drag also pan (so does right-drag). Pinch, or
-Ctrl/Cmd + scroll, zooms about the pointer. **F** fits the model to the view.
+Space-drag, middle-drag and right-drag also pan. Pinch, or Ctrl/Cmd + scroll,
+zooms about the pointer. **F** fits the model to the view.
 
-**View cluster** (bottom left, icon-only, each with a tooltip): **Zoom out**,
-the zoom level and **Zoom in** (hidden on a narrow canvas), **Fit to view**,
-**3D view**, which projects the model onto its physical positions and adds the
-**Iso** preset and the six side views in opposite pairs (**Front** / **Back**,
-the −Y and +Y sides; **Top** / **Bottom**, +Z looking down and −Z looking up;
-**Right** / **Left**, +X and −X), with drag to orbit (all the way under the
-model, pitch −90° to +90°, yaw unlimited), right-drag to pan and an axis
-triad that marks both ends of each axis (filled +X / +Y / +Z, ringed −X / −Y /
-−Z, the end nearest you drawn on top), **Labels** (`Aa`, names and solved readouts on or off),
-**Grid** (**G**, also in the command palette; remembered between sessions),
-which shows or hides the background grid in 2D and the ground grid in 3D,
-**View options**, which filters what is drawn (an eye per kind: fluid nodes,
-thermal nodes, fluid branches, and conduction, convection or radiation ties,
-each hidden or shown on its own; a hidden kind's name is dimmed) and is how
-a large conjugate model becomes legible, **Global map**, an overview of the whole
-network at the bottom right that is collapsed by default, and **More canvas
-tools**, with **Text view** and **Table view** (section 6.10), **New
-component…** and **Component library…**.
+**View cluster.** Icon buttons at the bottom left, each with a tooltip:
 
-**Overlapping connections.** A branch or conductor is drawn as a straight
-line unless that line would hide another one. Connections between the same
-two nodes fan out into curves a fixed screen distance apart: with an odd
-number, the middle one stays straight; with an even number, they sit evenly
-on both sides. A connection that would run along another one, or pass
-straight through a node it does not connect, curves around it. Each
-connection keeps its side while you drag nodes, and one with nothing in its
-way stays straight. The symbol, the label, the selection highlight and the
-click target all follow the curve. A node's name sits under the node unless
-one of the node's own connections leaves through it; then it moves above,
-right or left of the node, to the first spot clear of connections and other
-names. In the 3D view, only connections between
-the same two nodes fan out; the others stay straight, because the camera
-changes what lines up with what.
+- **Zoom out**, the zoom level and **Zoom in** (hidden on a narrow canvas), and
+  **Fit to view**.
+- **3D view** projects the model onto its physical positions. It adds an
+  **Iso** preset and the six side views in opposite pairs (**Front** and
+  **Back**, the −Y and +Y sides; **Top** and **Bottom**, +Z looking down and −Z
+  looking up; **Right** and **Left**, +X and −X). Drag to orbit (pitch −90° to
+  +90°, yaw unlimited) and right-drag to pan. The axis triad marks both ends of
+  each axis: filled for +X, +Y, +Z, ringed for −X, −Y, −Z, with the end nearest
+  you drawn on top.
+- **Labels** (`Aa`) turns names and solved readouts on or off.
+- **Grid** (**G**, also in the command palette) shows or hides the background
+  grid in 2D and the ground grid in 3D, and is remembered between sessions.
+- **View options** filters what is drawn, with an eye per kind: fluid nodes,
+  thermal nodes, fluid branches, and conduction, convection and radiation ties.
+  This is how a large conjugate model becomes legible.
+- **Global map** shows an overview of the whole network at the bottom right.
+- **More canvas tools** holds **Text view** and **Table view** (section 6.10),
+  **New component…** and **Component library…**.
 
-**Colour chips.** The right side of the canvas header picks the quantity
-painted onto the diagram: **Pressure**, **Temperature**, **Mass flow** and
-**ΔP**, plus **Quality** when the result is two-phase, and **More ▾** for every
-other quantity a result can carry (the same channel registry that feeds the
-plots and tables: **Density**, **Enthalpy**, **Internal energy**, **Entropy**,
-**Specific heat**, **Viscosity**, **Thermal conductivity**, **Speed of sound**,
-**Gas volume** and **Front fraction** for nodes; **Velocity**, **Volumetric
-flow**, **Mass flux**, **Dynamic pressure**, **Reynolds** and **Mach** for
-branches; **Heat rate**, **Heat flux**, **Heat transfer coeff** and **Wetted
-fraction** for conductors) and **None**. Pressure and temperature colour the
-nodes, mass flow and ΔP the branches; elements a quantity does not apply to are
-muted. The legend sits inline beside the chips (minimum, the blue-to-red
-colormap, maximum and unit). Its **⇔** toggle, or a click on the colormap,
-opens the **colour range**: the quantity and unit (for example
-**TEMPERATURE (K)**), one bar spanning the whole range of the values on the
-diagram at the displayed time, with two knobs that set the minimum and
-maximum of the colormap within it (drag them, or focus one and use the arrow
-keys; they cannot cross), and below it the minimum, the midpoint and the
-maximum, in your display units. Type a minimum or maximum to pin it exactly
-(it may lie outside the data); a value that is not a number, or that would
-put the minimum at or above the maximum, is rejected. Values outside the
-pinned range are painted in the end colour (blue below, red above), and the
-bar shows those parts in the end colours too. The pinned range belongs to
-the quantity: it stays while you scrub through time and across runs for the
-rest of the session, and the header readout turns blue while it is pinned.
-**auto** (shown while a range is pinned) returns to the automatic range,
-which follows the data at each time step. The legend always stays in the header, never
-over the diagram: on a narrower canvas the gradient shortens, **More** shrinks
-to **+**, the chips fold into one **Colour** picker, and when even that does not
-fit beside Fluid and Mode the colour controls take a second header row.
+**Overlapping connections.** A branch or conductor is drawn straight unless that
+would hide another one. Connections between the same two nodes fan out into
+curves, and a connection that would run along another one or through a node it
+does not connect curves around it. A node's name moves off the side where its
+connections leave.
 
-**Run colours the network for you.** After a run the diagram is coloured by
-pressure (by temperature when the result has no pressure variation, as in a
-pure conduction model), and while you have not picked a chip the colour
-follows the results dock's active view. Once you click a chip, that choice wins
-for the rest of the session. Before a run, or when a result is stale, colours
-show initial and boundary conditions; after a steady run they show the converged
-field; after a transient run they follow the dock's time control.
+**Color chips.** The right side of the canvas header, labeled **Color**, picks
+the quantity painted on the diagram: **Pressure**, **Temperature**, **Mass
+flow** and **ΔP**, plus **Quality** for a two-phase result. **More** lists every
+other quantity the result carries (the same channels that feed the plots and
+tables), and **None**. Pressure and temperature color the nodes, mass flow and
+ΔP the branches, and elements a quantity does not apply to are muted. The
+legend sits inline beside the chips: minimum, colormap, maximum and unit.
+
+Click the colormap, or the toggle beside it, to open the color range: the
+quantity and unit (for example **TEMPERATURE (K)**), one bar spanning the
+values on the diagram at the displayed time, and two knobs that set the
+colormap's minimum and maximum within it (drag them, or focus one and use the
+arrow keys). Below the bar are the minimum, the midpoint and the maximum, in
+your display units. Type a minimum or maximum to pin it exactly, even outside
+the data. Values outside the pinned range are painted in the end colors, blue
+below and red above. A pinned range belongs to the quantity: it holds while you
+scrub through time and across runs for the rest of the session, and the header
+readout turns blue while it is pinned. **auto** returns to the automatic range,
+which follows the data at each time step. On a narrow canvas the gradient
+shortens, **More** shrinks to **+**, and the chips fold into one **Color:**
+picker. When even that does not fit beside **Fluid** and **Mode**, the color
+controls take a second header row.
+
+**Run colors the network.** After a run the diagram is colored by pressure, or
+by temperature when the result has no pressure variation (a pure conduction
+model), and until you pick a chip the color follows the results dock's active
+view. Once you click a chip, your choice holds for the session. Before a run, or
+when a result is stale, colors show initial and boundary conditions. After a
+steady run they show the converged field. After a transient they follow the
+dock's time control.
 
 ![A conjugate model colored by temperature, with the colormap legend at top right](figures/user-manual/regen-cooling-canvas.png)
 
-_Figure 6-1. A conjugate model coloured by temperature after a converged run,
-with the colour chips and the inline legend on the right of the canvas
-header._
+_Figure 6-1. A conjugate model colored by temperature after a converged run,
+with the color chips and the inline legend on the right of the canvas header._
 
 ### 6.4 Building a circuit
 
 **To place a node,** drag it from **Parts** onto the canvas, or click it in
-**Parts** and then click the canvas; either way it lands at the pointer, snapped
-to the grid. The keyboard shortcuts **B**, **N**, **S**, **A** and **T** place a
-boundary, volume node, solid, ambient or note at the pointer (section 6.13).
+**Parts** and then click the canvas. It lands at the pointer, snapped to the
+grid. **B**, **N**, **S**, **A** and **T** place a boundary, volume node, solid,
+ambient or note at the pointer (section 6.13).
 
 **To create a branch or conductor,** drag from a node's port. Ports are the four
-small circles around a node; they appear when the pointer comes within 24 px of
-the node (and on the selected node), and a port grabs within 12 px. There is no
-chooser:
+small circles around a node. They appear when the pointer comes within 24 px of
+the node, and on the selected node, and a port grabs within 12 px.
 
-- **Drop on another node** (or within 24 px of one) to join the two. Two fluid
-  nodes get a branch of the **last-used component type**, a **Pipe** the first
-  time. A fluid and a thermal node get a **Convection** tie, two thermal nodes a
-  **Conduction** tie (the first tie the connection rules allow).
-- **Drop on empty canvas** to add a new node there together with the
-  connection, in one undo step: a volume node and a branch from a fluid node, a
-  solid node and a conduction tie from a thermal node. A label beside the
-  pointer says what releasing will create. Chaining drags from each new node's
-  port draws a line of pipes. (In the 3D view a drop must land on a node.)
-- **Escape** during the drag cancels it.
+- **Drop on another node**, or within 24 px of one, to join the two. Two fluid
+  nodes get a branch of the last-used component type (**Pipe** the first time).
+  A fluid and a thermal node get a **Convection** tie, two thermal nodes a
+  **Conduction** tie.
+- **Drop on empty canvas** to add a new node with the connection, in one undo
+  step: a volume node and a branch from a fluid node, a solid node and a
+  conduction tie from a thermal node. A label beside the pointer says what
+  releasing will create. Chained drags from each new node's port draw a line of
+  pipes. In the 3D view a drop must land on a node.
+- **Escape** cancels the drag.
 
-The new connection is selected and carries a **type chip** ("Pipe ▾") just above
-its midpoint. One click on the chip lists the five most common types (Pipe,
-Valve, Orifice, Pump, Check Valve) with a search field (type to filter all
-types, Enter takes the first match) and **All N components…**; picking one
-changes the type in place, keeping the endpoints, the label and the parameters
-the two types share, as one undo step. The chosen type becomes the one the next
-port drag creates. For a conductor the chip lists the tie kinds the two
-endpoints allow. The chip fades out once you select something else. To change a
-type later, click the connection and use the type button that leads the bar
-above it (for example **Orifice ▾**), which opens the same list; or
-right-click it and choose **Change type…**, double-click it, or use
+The new connection is selected and carries a type chip just above its midpoint.
+A click lists the five most common types (Pipe, Valve, Orifice, Pump, Check
+Valve) with a search field (type to filter all types; Enter takes the first
+match) and **All N components…**. Picking one changes the type in place, as one
+undo step, and keeps the endpoints, the label and the parameters the two types
+share. The chosen type becomes the one the next port drag creates. For a
+conductor the chip lists the tie kinds the two ends allow. To change a type
+later, select the connection and use the type button at the start of the bar
+above it, right-click it and choose **Change type…**, double-click it, or use
 **Component Type** in the property panel.
 
 **Click, then click.** Arm a component (click it in **Parts**, or press **P**,
-**V** or **O** for a pipe, valve or orifice), then click a source node and click
-a target node; the connection is created immediately with the armed component's
-defaults, and the tool stays armed for the next one. A hint banner at the bottom
-of the canvas reads first _click a source node, then click a target node to
-connect_ and then, once a source is taken, _now click the target node_, so the
-pending endpoint is always visible. Clicking the armed source node a second time
-releases it. A port drag while a tool is armed creates that tool's component.
+**V** or **O** for a pipe, valve or orifice), click a source node, then click a
+target node. The connection is created with the component's defaults, and the
+tool stays armed for the next one. A hint at the bottom of the canvas reads
+_click a source node, then click a target node to connect_, then _now click the
+target node_. Click the source again to release it. A port drag while a tool is
+armed creates that tool's component.
 
-While a tool is armed, the connection handles on **eligible** nodes only — not
-every node — grow from 5 px to 7 px and take a gold outline (`--select`,
-`#c99a43`), which is the same colour the interface uses for selection. Before a
-source is picked, eligible means "can start this kind of connection"; after
-one is picked, it means "is a legal partner for that source". Ineligible nodes
-are left alone, so the highlight is a live map of where the connection may go.
+While a tool is armed, the ports on eligible nodes grow and take the selection
+color. Before a source is picked, eligible means "can start this kind of
+connection"; after, it means "is a legal partner for that source". The highlight
+is a live map of where the connection may go.
 
-**Escape** unwinds one level at a time, in order: an open type list, then a
-member picker, then a context menu, then a part waiting to be placed, then the
-pending source node, then the armed tool itself. Clicking empty canvas also
-drops a pending source (and clears the selection) but leaves the tool armed.
+**Escape** unwinds one level at a time: an open type list, a member picker, a
+context menu, a part waiting to be placed, the pending source node, the armed
+tool. Clicking empty canvas drops a pending source and clears the selection, but
+leaves the tool armed.
 
-Connection rules are enforced on creation, with a red banner explaining any
-rejection: fluid branches join only fluid nodes; conduction and radiation
-conductors join only thermal nodes; a convection conductor requires exactly one
-fluid endpoint and one thermal endpoint. The banner does not auto-dismiss; the
-next interaction clears it.
+Connection rules are enforced on creation, with a red banner that explains a
+rejection: fluid branches join only fluid nodes; conduction and radiation join
+only thermal nodes; convection needs one fluid end and one thermal end. The
+banner stays until your next action.
 
-Dropping or clicking a connection onto a group container prompts with **Select
-member node** when more than one member qualifies, and connects straight
-through when exactly one does.
+Connecting to a group container asks **Select member node** when more than one
+member qualifies, and connects directly when exactly one does.
 
-**To select,** click an element; the property panel shows it at once, and after
-a converged run its solved values head the panel (section 6.5). A drag on empty
-canvas draws a selection box around the nodes it touches. Shift-click toggles an
-element in or out of the selection and Shift-drag adds a box to it; clicking
-empty canvas clears it. A small bar just above the selection offers, for a
-single connection, its type (**Pipe ▾**: change it in place), then
-**Duplicate** (Ctrl/Cmd+D: one copy of the selection, offset beside it) and
-**Delete**, and **More selection actions** holds **Repeat as chain…** (chain the
-selected unit into N series instances — section 3.13), **Split…**
-(divide a selected pipe or heated pipe into N equal series segments — section
-3.13) and **Create subnetwork**. Right-clicking an element opens the same
-actions, with **Change type…** first on a connection.
+**To select,** click an element; the property panel shows it, and after a
+converged run its solved values head the panel (section 6.5). A drag on empty
+canvas selects the nodes the box touches. Shift-click toggles an element, and
+Shift-drag adds a box to the selection; clicking empty canvas clears it. A bar
+above the selection offers, for a single connection, its type button, then
+**Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original) and **Delete**.
+**More selection actions** holds **Repeat as chain…** and **Split…** (section
+3.13) and **Create subnetwork**. Right-click an element for the same actions,
+with **Change type…** first on a connection.
 
-**Groups.** Select two or more nodes and create a subnetwork; a colored container
-appears. Double-click the container — or use **Open Tab** in its property panel —
-to open its tab and work on members in isolation, with ghost ports standing in
-for cross-boundary connections, which are drawn dashed on the main canvas.
-**Ungroup** returns members to the main canvas with positions preserved. Groups
-never affect results.
+**Groups.** Select two or more nodes and choose **Create subnetwork**; a colored
+container appears. Double-click it, or use **Open Tab** in its property panel,
+to work on its members in their own tab, with ghost ports for connections that
+cross the boundary (drawn dashed on the main canvas). **Ungroup** returns the
+members to the main canvas in place. Groups never affect results.
 
-**Notes.** Place the note tool and type. Double-click to edit in place — Escape
-discards, Cmd/Ctrl+Enter commits. A note grows with its text until the corner
-handle is dragged, which pins an explicit box that the text then scrolls inside;
-clearing **Width** or **Height** in the panel returns to fitting the text. Notes
-inside a subnetwork tab stay pinned there.
+**Notes.** Place a note and type. Double-click to edit in place; Escape
+discards, Cmd/Ctrl+Enter commits. A note grows with its text until you drag its
+corner handle, which fixes its size; the text then scrolls inside. Clearing
+**Width** or **Height** in the panel fits the note to its text again. A note in
+a subnetwork tab stays there.
 
 ### 6.5 Property panel
 
 With nothing selected the panel reads _Select a node, branch, or group to edit
-properties._ Otherwise it is titled for the selection — **Node**, **Solid Node**,
-**Branch**, **Conductor**, **Subnetwork**, **Note**, or **N selected**.
+properties._ Otherwise its title names the selection: **Node**, **Solid Node**,
+**Branch**, **Conductor**, **Subnetwork**, **Note** or **N selected**.
 
-**Results.** After a converged steady run, or a transient run with at least two
-time steps, a **Results (N)** section opens at the top of the panel with every
-solved value of the selection (for a multi-selection, of each element in it): a
-node's pressure, temperature, density and the other node quantities, a branch's
-mass flow, pressure drop, velocity, Reynolds number and so on, in your display
-units. For a transient result the values are those at the results dock's time step.
-A result computed before the model was last edited is marked **stale**.
+**Results.** After a converged steady run, or a transient with at least two
+time steps, a **Results (N)** section opens at the top with every solved value
+of the selection (for a multi-selection, of each element in it), in your display
+units: a node's pressure, temperature and density, a branch's mass flow,
+pressure drop, velocity, Reynolds number and the rest. For a transient the
+values are those at the dock's time step. A result computed before the last
+edit is marked **stale**.
 
-**Fluid node.** **Label**, **Type** (Internal / Boundary), **Subnetwork**,
-**Fluid** when named fluids exist, **Position (m)** as **X**/**Y**/**Z**, then
-conditions: **Pressure**, **Temperature**, **Volume** for internal nodes,
-**Trapped gas cushion** with **Initial Gas Volume** and **Polytropic Index
-(1.0–1.4)**, and **Heat Input**. Boundary nodes add **Pressure Schedule** and
-**Temperature Schedule** tables. Diagram **X**/**Y** are separate from physical
-**Position (m)**.
+**Fluid node.** **Label**, **Type** (Internal or Boundary), **Subnetwork**,
+**Fluid** when named fluids exist, and **Position (m)** as **X**, **Y**, **Z**.
+Then the conditions: **Pressure**, **Temperature**, **Volume** for internal
+nodes, **Trapped gas cushion** with **Initial Gas Volume** and **Polytropic
+Index (1.0–1.4)**, and **Heat Input**. Boundary nodes add **Pressure schedule**
+and **Temperature schedule** tables. Physical **Position (m)** is separate from
+the diagram position.
 
-Real-fluid nodes add a **State variable** selector of **Temperature** or
-**Vapour quality**. The two are mutually exclusive (section 3.4), so choosing one
-replaces the other's field and clears its value; quality is not offered for the
-analytic fluid models, which have no saturation dome. When some convection
-conductor opts into cryogenic front transport, boundary nodes also gain
-**Cryogenic front inlet** on [0,1] — 1 marks a cryogenic inlet, blank or 0 a warm
-boundary. When the network declares species, every node gains a **Composition**
-group of one mass fraction per species with a running sum and a **Normalize to
-1** action; partial entry is allowed, and the sum has to reach 1 to solve.
+Real-fluid nodes add a **State variable** selector, **Temperature** or **Vapour
+quality**. The two are exclusive (section 3.2), so choosing one clears the
+other. Quality is not offered for the analytic fluid models, which have no
+saturation dome. When a convection conductor uses cryogenic front transport,
+boundary nodes gain **Cryogenic front inlet** on [0,1]: 1 marks a cryogenic
+inlet, blank or 0 a warm boundary. When the network declares species, every node
+gains a **Composition** group with one mass fraction per species, a running sum
+and **Normalize to 1**. Partial entry is allowed; the sum must reach 1 to solve.
 
-An internal node also exposes **Reacting junction (combustor)**. Enabling it
+An internal node also offers **Reacting junction (combustor)**. Turning it on
 selects the CEA propellant pair and efficiency, the named ideal-gas product
-fluid, and the oxidizer/fuel role of each inbound branch. Validation enforces
-the `kineticEnergy` (and, in transient mode, positive-`volume`) restrictions
-described in section 3.9.2.
+fluid and the oxidizer or fuel role of each inbound branch. Validation enforces
+the restrictions of section 3.9.2.
 
-**Solid node.** **Label**, **Type** (Solid / Ambient), **Subnetwork**,
+**Solid node.** **Label**, **Type** (Solid or Ambient), **Subnetwork**,
 **Position (m)**, **Temperature**, **Mass** and **cp** for solids, and **Heat
-Input**. Ambient nodes add **Temperature Schedule**. The **cp** field exposes all
-five specific-heat modes, showing the source and validity range inline for
-catalogue materials.
+Input**. Ambient nodes add a **Temperature schedule**. **cp** offers all five
+specific-heat forms and shows the source and validity range of catalog
+materials.
 
 **Branch.** **Label**, **From**, **To**, **Initial flow guess**, and **Component
-Type** grouped as **Common**, **Advanced**, and **Custom**, followed by the
-parameters for the chosen type (Appendix A). **From** and **To** are dropdowns,
-not labels: selecting a different node retargets that endpoint in place, keeping
-the branch's id, label, and component parameters. The list is organized by
-subnetwork, so an endpoint can be moved **across a group boundary** — into a
-group, out of one, or between two — without deleting and redrawing the branch.
-Conductors expose the same retargeting on their own **From** and **To**, filtered
-to endpoints legal for the conductor kind. **Initial flow guess** is the
-Newton warm start `initialMdot`; left blank it reads _Auto (0.1 kg/s)_ and never
-constrains the converged solution — with one exception: a transient pipe with
-**Fluid inertia** enabled uses it as the actual ṁ at t = 0 in its
-(L/A)·dṁ/dt term, so there it is an initial condition and should be set to the
-real starting flow (0 for fluid at rest behind a closed valve).
+Type** grouped as **Common**, **Advanced** and **Custom**, followed by the
+parameters of the chosen type (Appendix A). **From** and **To** are dropdowns:
+picking another node moves that end in place and keeps the branch's id, label and
+parameters. The list is organized by subnetwork, so an end can move into a
+group, out of one or between two without redrawing the branch. Conductors have
+the same **From** and **To**, filtered to ends legal for their kind. **Initial
+flow guess** is the Newton warm start `initialMdot`; left blank it reads
+_Auto (0.1 kg/s)_ and does not constrain the solution. The exception is a
+transient pipe with **Fluid inertia** on, which uses it as ṁ at t = 0 in its
+(L/A)·dṁ/dt term. There it is an initial condition: set it to the real starting
+flow, 0 for fluid at rest behind a closed valve.
 
-Pipes carry a **Friction** selector of **Correlation (Swamee–Jain)** or
-**Constant f**. The constant form is a separate mode rather than a bare number
-because absent and zero mean different things: `frictionFactor: 0` is a
-frictionless pipe, so an emptied field must not read as one. A **Tapered
-outlet** checkbox reveals **Outlet Diameter** (`diameterOut`); friction uses the
-mean diameter, and the hint says whether the endpoint areas are currently
-feeding the acceleration and kinetic-energy terms. Heated pipes add a **Boiling
-model** selector of **UA·ΔT only** or **Miropolskii film boiling**. Splitting a
-pipe or heated pipe into segments is an action, not a property: select the
-branch and choose **Split…** from the canvas selection-actions menu — length,
-elevation change, and $UA$ are divided across the segments rather than
-duplicated (section 3.13).
+Pipes have a **Friction** selector, **Correlation (Swamee–Jain)** or **Constant
+f**. The constant form is a separate mode because absent and zero mean different
+things: `frictionFactor: 0` is a frictionless pipe. **Tapered outlet** reveals
+**Outlet Diameter** (`diameterOut`); friction uses the mean diameter, and the
+hint says whether the endpoint areas feed the acceleration and kinetic-energy
+terms. Heated pipes add a **Boiling model** selector, **UA·ΔT only** or
+**Miropolskii film boiling**. To split a pipe into segments, use **Split…**
+(section 3.13).
 
-A `customResistance` branch edits its K(Re) curve in place, as a Reynolds/K
-point grid beside a readout of the point count, the Reynolds span, and the K the
-last solve interpolated. A constant K can be promoted with **Make K depend on
-Reynolds** — seeded flat, so promotion changes the shape of the closure without
-changing K — and a table collapsed back with **Replace with constant K**. Only
-the table form needs **Diameter** (that is what makes Reynolds computable), so a
-constant-K branch offers **+ Add diameter** instead.
+A `customResistance` branch edits its K(Re) curve in place, as a grid of
+Reynolds–K points beside the point count, the Reynolds span and the K the last
+solve interpolated. **Make K depend on Reynolds** promotes a constant K to a
+flat table, so the closure gains a shape without changing K, and **Replace with
+constant K** collapses a table back. Only the table form needs a diameter.
 
-**Conductor.** **Label**, **From**, **To**, and **Kind**, then kind-specific
-parameters. Convection conductors expose a heat-transfer-model editor with
-per-model inputs and suitability warnings.
+**Conductor.** **Label**, **From**, **To** and **Kind**, then the kind's
+parameters. Convection conductors have a heat-transfer-model editor with
+per-model inputs and suitability warnings; **Specified h (constant or
+equation)** takes a number or an equation (the `custom` model).
 
 **Subnetwork.** **Label**, position, member count, **Open Tab**, **Ungroup**.
 
 **Note.** **Text**, **X**, **Y**, **Width**, **Height**, **Delete note**.
 
-**Multi-selection** groups the selection by kind and bulk-edits shared numeric
-fields, marking differing values **Mixed**. Labels, endpoints, schedules, gas
-cushions, property specs, convection models, and physical positions are excluded
-from bulk editing.
+**Multi-selection** groups the selection by kind and edits shared numeric fields
+in bulk, marking differing values **Mixed**. Labels, endpoints, schedules, gas
+cushions, property specs, convection models and physical positions are not
+bulk-edited.
 
-After a run, a results block reports the solved values for the selection —
-every quantity the result carries for that element, as listed in section 6.8 —
-tagged **stale** if the model has since changed.
-
-Formula-capable fields carry the **f(x)** button described in
-section 3.10.
+**Formula fields** carry the **f(x)** button of section 3.10, which opens a
+browser of the model's references. Typing in the field offers autocomplete
+(Ctrl+Space opens it; Tab or Enter accepts), and the resolved references show as
+read-only chips.
 
 ### 6.6 Setup
 
-The **Setup** tab holds everything global about the model — everything
-that is not the network itself — in six sections: **Solver**, **Physics**,
-**Fluids**, **Species**, **Units**, **Extensibility**. It always opens on
-**Solver**, and leaving the tab returns it there, so the basics are one click
-away and the advanced surfaces stay out of the way until you want them. Rows in
-the project outline's **Setup** section open this tab directly on the
-section they name.
+The **Setup** tab holds everything global about the model, in six sections:
+**Solver**, **Physics**, **Fluids**, **Species**, **Units** and
+**Extensibility**. It opens on **Solver**, and leaving the tab returns it there.
+Rows in the outline's **Setup** section open the tab on the section they name.
 
-These settings belong to the **active variant** (§6.12): editing them while a
-variant is active records the change into that variant, exactly as editing an
-element does.
+These settings belong to the active variant (section 6.12): editing them while a
+variant is active records the change in that variant.
 
-Every section is laid out the same way: a row per setting with its label on
-the left, the control on the right and a line of help under the control (on a
-narrow window the label sits above the control). A setting the current
-configuration ignores stays visible but disabled, with **No effect now:** and
-the reason in place of its help, so you can find it and see what would bring
-it into play. Settings most models never change sit in collapsed **Advanced**
-groups whose header says **Defaults** (or **All published values**) or how many
-of their settings you have changed; a group with a change opens by itself.
+Every section has the same layout: one row per setting, label on the left,
+control on the right and a line of help under the control (on a narrow window
+the label sits above). A setting the current configuration ignores stays visible
+but disabled, with **No effect now:** and the reason in place of its help, so you
+can see what would bring it into play. Settings most models never change sit in
+collapsed **Advanced** groups whose header reads **Defaults** (or **All
+published values**) or the number of settings you changed; a group with a
+change opens by itself.
 
 **Solver** opens with a one-line summary of the configuration (mode, stepping,
 step count, globalization; tolerance, iterations, relaxation) and, when the
-model calls for it, a **Suggested for this model** box: the advisor's
-recommendations with their reasons and one **Apply suggestions** button (the
-flux-term suggestions appear on Physics instead). **Mode and time** holds
-**Mode** (Steady / Transient), **End time**, **Stepping** (**Fixed dt** or
-**Adaptive**) and **Time step**, or for adaptive stepping **Initial dt**, **Min
-dt**, **Max dt** and **Relative tolerance**; times use your time unit. In steady
-mode these rows are dimmed under one note: steady solves have no time axis.
-**Convergence** holds **Tolerance**, **Max iterations** and **Relaxation** (empty
-means 1, full Newton steps; new models start at 0.9). Two Advanced groups
-follow: **Error control** (adaptive only: **Safety factor** and the
-**Pressure floor** and **Temperature floor** that scale each state's error as
-abs + rel·|y|) and **Newton strategy**: **Steady solver** (pseudo-transient
-continuation or direct Newton, steady mode only), **Globalization** (trust
-region or line search), **Jacobian** (hybrid analytic/FD or finite difference)
-and the experimental **Re-certify after coupling** (transient only). The
-defaults suit every shipped example; reach for these only when a solve will not
-converge.
+model calls for it, a **Suggested for this model** box with the advisor's
+recommendations, their reasons and one **Apply suggestions** button (flux-term
+suggestions appear on **Physics** instead). **Mode and time** holds **Mode**,
+**End time**, **Stepping** (**Fixed dt** or **Adaptive**) and **Time step**, or
+for adaptive stepping **Initial dt**, **Min dt**, **Max dt** and **Relative
+tolerance**, in your time unit. In steady mode these rows are dimmed, since
+steady solves have no time axis. **Convergence** holds **Tolerance**, **Max
+iterations** and **Relaxation** (empty means 1, full Newton steps; new models
+start at 0.9). Two **Advanced** groups follow: **Error control** (adaptive
+only: **Safety factor**, and the **Pressure floor** and **Temperature floor**
+that scale each state's error as abs + rel·|y|) and **Newton strategy**:
+**Steady solver** (pseudo-transient continuation or direct Newton),
+**Globalization** (trust region or line search), **Jacobian** (hybrid
+analytic/FD or finite difference) and the experimental **Re-certify after
+coupling** (transient only). The defaults suit every shipped example. Change
+them only when a solve will not converge.
 
-**Physics** opens with the formulation the flags select, named in a summary
-box, so the interaction between them is visible rather than inferred.
+**Physics** opens with a summary that names the formulation the flags select.
 **Momentum and energy** holds **Momentum flux** (the convective-acceleration term
 ΔP = (ṁ/A)²·(1/ρ_out − 1/ρ_in)) and **Kinetic energy** (branches transport
-ṁ·(h + V²/2)); together they make the network quasi-1-D. **Transonic handling**
-holds the **Flux scheme** (limited upwind or central), which has no effect until
-momentum flux is on, and the **Second-law audit**, on by default, which applies
-only to steady solves with momentum flux and the central scheme. The Advanced
-**Closure calibration** group exposes the empirical constants of the
-Dittus–Boelter, Miropolskii and Swamee–Jain correlations, each with its formula,
-plus the `solidCpScale` material multiplier. Each field shows its published
-value as a placeholder; clearing a field returns the network to the published
-value rather than writing it in, and a changed field names the published value
-beside it. Solver numerics are structurally unreachable from that surface (see
-`crates/core/src/closure_params.rs`).
+ṁ·(h + V²/2)); together they make the network quasi-1-D. **Transonic
+handling** holds the **Flux scheme** (limited upwind or central), which has no
+effect until momentum flux is on, and the **Second-law audit**, on by default,
+which applies only to steady solves with momentum flux and the central scheme.
+The **Advanced** group **Closure calibration** exposes the empirical constants
+of the Dittus–Boelter, Miropolskii and Swamee–Jain correlations, each with its
+formula, and the `solidCpScale` material multiplier. Each field shows its
+published value as a placeholder; clearing it returns to the published value,
+and a changed field names the published value beside it. Solver numerics cannot
+be reached from here (see `crates/core/src/closure_params.rs`).
 
-**Fluids** lists the default fluid first (nodes with no fluid assignment), then
-each named fluid with its **Name** and a **Delete fluid** action; **Add fluid**
-appends another isolated continuum. Every fluid offers the same editor: a
-**Model** of **Incompressible**, **Ideal Gas**, **Expandable Liquid**, **Real
-fluid (CoolProp)** or **Incompressible coolant (CoolProp INCOMP)**, then either a
-preset (**Water**, **Air**, **Water Expandable**, its constants shown read-only
-with their SI units) or **Custom**, which seeds the preset's constants into
-editable fields. Real fluids replace the preset with a searchable 124-fluid
-catalogue (favorites first, then search by name, alias or CAS; fluids without a
-transport model are marked and offer **transport: external**) and the
-**Property backend**; coolants with a searchable list and their concentration.
+**Fluids** lists the default fluid first (for nodes with no fluid assignment),
+then each named fluid with its **Name** and **Delete fluid**; **Add fluid**
+adds another isolated continuum. Every fluid has the same editor: a **Model** of
+**Incompressible**, **Ideal Gas**, **Expandable Liquid**, **Real fluid
+(CoolProp)** or **Incompressible coolant (CoolProp INCOMP)**, then a preset
+(**Water**, **Air**, **Water Expandable**, its constants shown read-only in SI)
+or **Custom**, which copies the preset's constants into editable fields. Real
+fluids replace the preset with a searchable 124-fluid catalog (favorites first,
+then search by name, alias or CAS number) and the **Property backend**. Fluids
+without a transport model are marked and offer **Network carries its own
+transport (transport: external)**. Coolants have a searchable list and their
+concentration.
 
 **Species** turns multi-species transport on and off. The **Roster** is one
 table of species names and molecular weights, with a column for each optional
-property you switch on (specific heat, formation enthalpy, viscosity: whole
-columns, because the solver rejects a ragged set). **Reactions** lists the
-Arrhenius reactions, each headed by its equation; stoichiometry is entered per
-declared species, so a reaction can never name a species the roster does not
-have. Renaming a species renames it in the reactions; removing one removes it
-from them, and a reaction left with an empty side goes too. Removing the last
-species removes the block, and node mass fractions that named a departed
-species go with it. Species transport requires a single ideal-gas continuum;
-the section says so when the network cannot support it.
+property you turn on (specific heat, formation enthalpy, viscosity), whole
+columns because the solver rejects a ragged set. **Reactions** lists the
+Arrhenius reactions, each headed by its equation. Stoichiometry is entered per
+declared species, so a reaction cannot name a species the roster lacks.
+Renaming a species renames it in the reactions. Removing one removes it from
+them, and a reaction left with an empty side goes too. Removing the last species
+removes the block, along with node mass fractions that named it. Species
+transport needs a single ideal-gas continuum, and the section says so when the
+network cannot support it.
 
-**Units** selects the display preset and per-quantity units. **Extensibility**
-holds the registers, logic-rules and controllers JSON editors; each is applied
-as a whole, and JSON that does not parse or does not fit the schema is reported
-and changes nothing.
+**Units** sets the display preset and the unit of each quantity.
+**Extensibility** holds the registers, logic-rules and controllers JSON editors.
+Each applies as a whole; JSON that does not parse or does not fit the schema is
+reported and changes nothing.
 
 ![The Setup tab on its Solver section](figures/user-manual/configuration-view.png)
 
 _Figure 6-2. The Setup tab on its Solver section: the section tabs across the
-top, the summary of the solver configuration, a suggestion for this model, the
-time rows dimmed because the model is steady, and the convergence settings with
-their help, above the collapsed Newton strategy group._
+top, the solver summary, a suggestion for this model, the time rows dimmed
+because the model is steady, and the convergence settings with their help, above
+the collapsed Newton strategy group._
 
 ### 6.7 Running a model
 
-Click **Run**. Validation runs first, and a model with issues will not solve —
-the status pill shows the count and opens a list in which each issue selects the
-offending element on the canvas. Progress appears in the toolbar. You stay on
-the **Model** tab: the **results dock** opens under the canvas (unless you
-collapsed it earlier in the session), and a transient's plot fills in live as
-steps complete. **Cancel** terminates the run and keeps the partial trajectory,
-labeled as partial.
+Click **Run**. Validation runs first, and a model with issues does not solve: the
+status bar shows the count, and its list selects each offending element on the
+canvas. Progress appears in the toolbar. You stay on the **Model** tab; the
+results dock opens under the canvas, unless you collapsed it earlier in the
+session, and a transient's plot fills in live. **Cancel** stops the run and keeps
+the partial trajectory, labeled partial. On the desktop the solver stops at its
+next check. In the browser the worker is terminated, and the partial data is the
+last progress report (section 5.3).
 
 ### 6.8 Results
 
 #### The results dock
 
-Every Run opens the **results dock** under the canvas, at about a third of its
-height on a tall window and at least tall enough for a readable chart on a
-short one (the canvas keeps a usable height); drag its top edge to resize it. **▾** collapses it to a one-line strip
-with the run's outcome and **Show results**, and the dock then stays collapsed
-for every later run of the session until you expand it. **⤢** opens the
-**Results** tab, which is the maximised dock. The header names the displayed
-run with its outcome (and **stale** when the model changed after it), and
-**⚠ N findings** when the result has something to report: readings of the
-*solved result* (near-sonic flow, a dominant loss, reverse flow). Its tooltip
-names each finding; a click lists them, and **Select** shows the element on
-the diagram. The status bar's **issues** count is the *model*'s live check,
-a different thing: findings belong to a run, issues to the model.
+Every run opens the results dock under the canvas, at about a third of its
+height on a tall window and never shorter than a readable chart. Drag its top
+edge to resize it. The collapse button shrinks it to a one-line strip with the
+run's outcome and **Show results**, and the dock then stays collapsed for every
+later run of the session until you expand it. The expand button opens the
+**Results** tab, the maximized dock. The header names the displayed run and its
+outcome (and **stale** when the model changed after it), and shows **⚠ N
+findings** when the solved result has something to report: near-sonic flow, a
+dominant loss, reverse flow. The tooltip names each finding; a click lists them,
+and **Select** shows the element on the diagram. Findings belong to a run. The
+status bar's issue count belongs to the model's live check.
 
-- **Steady runs** open on compact **Nodes** and **Branches** tables (plus
-  **Solid Nodes** and **Conductors** when present): pressure, temperature,
-  density (and quality) per node; mass flow, velocity, ΔP and Reynolds number
-  per branch, in your display units, with Δ columns against a pinned baseline.
-  Click a header to sort; click a row to select that element on the diagram.
-  **Tables CSV** downloads them. **Profile** swaps the tables for the
-  quantity along the main flow path (below). These two views are the steady
-  happy path; a free-form plot is **⋯ → New custom view** on the profile.
-- **Transient runs** open on a plot, with the **time control** in the header.
+- **Steady runs** open on compact **Nodes** and **Branches** tables, plus
+  **Solid Nodes** and **Conductors** when present: pressure, temperature,
+  density and quality per node; mass flow, velocity, ΔP and Reynolds number per
+  branch, in your display units, with Δ columns against a pinned baseline. Click
+  a header to sort and a row to select that element. **Tables CSV** downloads
+  them. **Profile** swaps the tables for the quantity along the main flow path
+  (below). For a free-form plot, choose **New custom view** from the profile's
+  **⋯** menu.
+- **Transient runs** open on a plot, with the time control in the header.
 
 #### Time control
 
-A transient result has exactly one time: the **time control** in the dock
-header (play / pause, step back, the slider, step forward, and
-**t = … / end**). Play replays the whole run in about six seconds; **Space**
-plays or pauses while the pointer is over the dock. The canvas colours and
-labels, the property panel's values, the result tables at that step and the
-plot's cursor all read the same time, so scrubbing one moves them all. On the
-plot, click to move the cursor, drag the cursor line to scrub, or press
-**←**/**→**/**Home**/**End** while the pointer is over the chart.
+A transient result has one time: the time control in the dock header (play and
+pause, step back, the slider, step forward, and **t = … / end**). Play replays
+the run in about six seconds; **Space** plays or pauses while the pointer is
+over the dock. The canvas colors and labels, the property panel's values, the
+result tables and the plot cursor all read the same time, so scrubbing one moves
+them all. On the plot, click to move the cursor, drag the cursor line to scrub,
+or press **←**, **→**, **Home** or **End** with the pointer over the chart.
 
 #### Views
 
-Instead of numbered plot tabs, results are read through **views**, one chip
-each:
+Results are read through views, one chip each:
 
 | View                   | What it draws                                                          |
 | ---------------------- | ---------------------------------------------------------------------- |
 | **Pressure**           | Node pressure against time (transient)                                 |
 | **Temperature**        | Fluid and wall temperature against time (transient)                    |
 | **Mass flow**          | Branch mass flow against time (transient)                              |
-| **Quality**            | Vapour quality against time (only for a two-phase result)              |
-| **Profile**            | Pressure, temperature, mass flow or quality (its chips) along the main flow path |
-| **Custom**             | Any channels on any axis (**+ New view** creates one on a transient result, **⋯ → New custom view** on a steady one) |
+| **Quality**            | Vapor quality against time (two-phase results only)                    |
+| **Profile**            | Pressure, temperature, mass flow or quality along the main flow path   |
+| **Custom**             | Any channels on any axis (**+ New view** on a transient result, **⋯ → New custom view** on a steady one) |
 
-The active custom view has one **⋯** with **Rename** (or double-click its
-tab), **Duplicate** and **Close view**. A custom view with no series shows
-one line and an **Add series** button that opens the channel picker; a steady
-custom view starts on the main path's pressures.
+The active custom view's **⋯** menu has **Rename** (or double-click its tab),
+**Duplicate** and **Close view**. A custom view with no series shows an **Add
+series** button that opens the channel picker. A steady custom view starts on
+the main path's pressures.
 
-A quantity view never opens empty. Its series are chosen by the
-**default-series rule**; the **ⓘ** after the view chips shows the rule as
-applied ("Auto: …") when you point at it:
+A quantity view never opens empty. The **default-series rule** picks its
+series; the **ⓘ** after the view chips shows the rule as applied.
 
-1. Elements whose value does not change during the run are never series; a
-   constant boundary (a fixed-pressure reservoir, an ambient sink) is a
-   **boundary reference** instead (at most two): a thin dashed line labelled
-   with its name and value at the right edge, drawn only when it lies inside
-   the plotted series' range, so it never stretches the axis and is never a
-   legend item. **⋯ → Boundary values** hides them.
-2. **Anchors first**, at most three: storage nodes (internal nodes at least ten
-   times the median internal-node volume: tanks, plenums, chambers) and
+1. Elements whose value does not change during the run are never series. A
+   constant boundary, such as a fixed-pressure reservoir or an ambient sink, is
+   drawn as a **boundary reference** instead (at most two): a thin dashed line
+   labeled with its name and value at the right edge, drawn only inside the
+   plotted series' range, so it never stretches the axis. **⋯ → Boundary
+   values** hides them.
+2. **Anchors first**, at most three: storage nodes (internal nodes with at least
+   ten times the median internal-node volume: tanks, plenums, chambers) and
    boundaries whose value moves (a schedule or a controller). One anchor per
    place: an anchor named like an earlier one (ignoring a trailing
-   parenthetical, so "Chamber" and "Chamber (reacting junction)" match) or at
-   the same physical position is skipped for the next distinct one.
-3. **Long chains are sampled**: when the flow path with the most stations
-   holds eight or more candidates, five stations evenly spaced along it are
-   plotted. For temperature, the walls tied to those stations are sampled, so
-   the 20-segment chilldown shows walls 1, 6, 11, 15 and 20.
-4. **Otherwise the largest ranges** over the run fill the view, up to six
-   series in all.
+   parenthetical, so "Chamber" and "Chamber (reacting junction)" match) or at the
+   same physical position is skipped for the next distinct one.
+3. **Long chains are sampled.** When the flow path with the most stations holds
+   eight or more candidates, five stations spaced evenly along it are plotted.
+   For temperature, the walls tied to those stations are sampled, so the
+   20-segment chilldown shows walls 1, 6, 11, 15 and 20.
+4. **Otherwise the largest ranges** over the run fill the view, up to six series
+   in all.
 
-A transient opens on **Pressure**, or on **Temperature** for a thermal
-transient with walls whose temperatures swing more than its pressures (a
-chilldown). Each view keeps its own series, so switching back and forth never
-loses a choice. Removing or adding a series hands the view to you; **Reset to
-auto** gives it back to the rule.
+A transient opens on **Pressure**, or on **Temperature** for a thermal transient
+whose wall temperatures swing more than its pressures (a chilldown). Each view
+keeps its own series, so switching views never loses a choice. Removing or
+adding a series hands the view to you; **Reset to auto** gives it back to the
+rule.
 
 **The legend** is one row above the plot. It starts with the read-out time
-(**t = 42 s**: the time cursor, or the sample under the pointer while you
-hover the plot), then one item per series: its colour, its name and its value
-there, in your display units and precision, so scrubbing reads every series
-at once. Click an item to hide or show its line, **Alt**-click to show only
-that series (Alt-click again for all), hover it to highlight the line and to
-show its **×**, which removes the series. Items that do not fit go under
-**+N more**. **Add series**, **Fit** (while zoomed) and **⋯** sit at the
-right of the row.
+(**t = 42 s**: the time cursor, or the sample under the pointer while you hover
+the plot), then one item per series: its color, its name and its value there, in
+your display units and precision, so scrubbing reads every series at once. Click
+an item to hide or show its line. **Alt**-click shows only that series
+(Alt-click again for all). Hover an item to highlight its line and show its
+**×**, which removes the series. Items that do not fit go under **+N more**.
+**Add series**, **Fit** (while zoomed) and **⋯** sit at the right of the row.
 
 **Plotting from the canvas.** Select an element on the diagram and the active
-view previews its series as a white dashed line (white is never a series
-colour), shown last in the legend as _Preview: …_ with **Keep**: Keep pins
-it, and selecting something else simply moves the preview. **Add series**
-opens the channel picker: a search box, an element-type filter, a quantity / element sort, whole
-sets (every node pressure, every branch mass flow, …) and the full channel list
-with each channel's value; a row adds or removes its channel, and **Clear**
-empties the view.
+view previews its series as a white dashed line, listed last in the legend as
+_Preview: …_ with **Keep**. **Keep** pins it, and selecting something else moves
+the preview. **Add series** opens the channel picker: a search box, an
+element-type filter, a sort by quantity or element, whole sets (every node
+pressure, every branch mass flow, …) and the full channel list with each
+channel's value. A row adds or removes its channel, and **Clear** empties the
+view.
 
 #### Custom views and x axes
 
-A **Custom** view is a free-form plot: an **x axis** and a list of channels, as
-every plot was before views. Plots carried over from an older session or file
-open as Custom views, unchanged.
+A **Custom** view is a free-form plot: an x axis and a list of channels.
 
 | Axis                   | What runs along the bottom                            |
 | ---------------------- | ----------------------------------------------------- |
 | **Time**               | The transient sample axis (transient results only)    |
 | **Station along path** | Distance through the network along a chosen flow path |
-| **Position X / Y / Z** | The element's physical coordinate in metres           |
-| **Element order**      | Position in the model — the axis that always exists   |
+| **Position X / Y / Z** | The element's physical coordinate in meters           |
+| **Element order**      | Position in the model, the axis that always exists    |
 
-On **Time**, a channel is a _series_: three node pressures draw three lines,
-each tracing one element through the run. On every other axis, a channel is a
-_point_: three node pressures draw one line across the network, grouped into a
-line per quantity so pressure and temperature sit on their own scales.
+On **Time**, a channel is a series: three node pressures draw three lines, each
+tracing one element through the run. On any other axis, a channel is a point:
+three node pressures draw one line across the network, with a line per quantity
+so pressure and temperature keep their own scales.
 
-Plotting node pressures against **Station along path** is the hydraulic grade
-line — the **Profile** view does it for you, on the **main flow path**: the
-one with the most throughput, then the most stations, walked downstream from
-where mass enters. The path is named above the plot (**Path: LOX source →
-Exhaust**) and becomes a selector when the solved flow offers more than one
-route (one per outlet of a
-tee, one per stream of a counterflow pair, or a closed loop). Flow direction is
-not declared in the model: OpenFLUME orients the network by the solved
-mass-flow signs and walks it downstream from wherever mass enters, so reverse
-flow is drawn the right way round. Quantities that belong to a _span_ — a
-branch's mass flow or pressure drop — are drawn as stairs on a spatial axis.
-**Station** is a real distance when every component on the path carries a
-length (or its endpoints carry physical positions), and a station index that
-says so otherwise; an element with no coordinate on the chosen axis is left out
-and named, never placed at zero.
+Node pressures against **Station along path** form the hydraulic grade line. The
+**Profile** view draws it on the main flow path: the one with the most
+throughput, then the most stations, walked downstream from where mass enters.
+The path is named above the plot (**Path: LOX source → Exhaust**) and becomes a
+selector when the solved flow offers more than one route: one per outlet of a
+tee, one per stream of a counterflow pair, or a closed loop. The model declares
+no flow direction. OpenFLUME orients the network by the solved mass-flow signs,
+so reverse flow is drawn the right way round. Quantities that belong to a span,
+such as a branch's mass flow or pressure drop, are drawn as stairs on a spatial
+axis. **Station** is a real distance when every component on the path has a
+length or its ends have physical positions, and otherwise a station index that
+says so. An element with no coordinate on the chosen axis is left out and named,
+never placed at zero.
 
 #### Working with a plot
 
-The plot fills the dock, and on the Results tab the page down to its
-collapsed sections. A time axis spans the run exactly; the grid has one line
-per labelled tick, at 1-2-5 steps that never crowd at any width. The time
-cursor is a thin accent line under the series with a handle at the top; drag
-it (or click the plot) to scrub. The plot has no tool modes. **Drag** to zoom
-into a box, **Shift + drag** to pan, **Ctrl/Cmd + scroll** or pinch to zoom;
-**Fit** appears while zoomed, and a double-click does the same. Hovering
-shows the nearest sample of every series with its value and unit, in a
-tooltip and in the legend. Everything else is in the **⋯** menu:
+The plot fills the dock; on the Results tab it fills the page down to the
+collapsed sections. A time axis spans the run exactly, and the grid has one line
+per labeled tick, at 1-2-5 steps that never crowd. The time cursor is a thin
+accent line with a handle at the top; drag it, or click the plot, to scrub. The
+plot has no tool modes. **Drag** zooms into a box, **Shift + drag** pans, and
+**Ctrl/Cmd + scroll** or pinch zooms; **Fit** appears while zoomed, and a
+double-click does the same. Hovering shows the nearest sample of every series,
+with value and unit, in a tooltip and in the legend. The rest is in the **⋯**
+menu:
 
 - **Compare runs**: overlay up to four other recorded runs. Each overlaid run
-  takes its own dash (dashed, dotted, short, long dashes) and keeps the colour
-  of the channel it mirrors; a **Runs** key above the legend shows each run's
-  line, and every series is named "element · run"; each is resolved against its
-  own captured model and interpolated onto the plot's axis, so runs on
-  different timesteps line up, and where an overlay has no data the line stops
-  (nothing is extrapolated). A pinned baseline run (§6.12) is overlaid on every
-  view the same way.
-- **Export this view**: **Copy CSV**, **CSV** and **SVG** (dark or light) of
-  the visible series, with the run's provenance; the SVG is the view on
-  screen (its zoom, its log scale, the same ticks); **Channels CSV (this view)**
-  and **Channels CSV (all)** write the channel tables with provenance. A
-  transient channel export is a plottable table — time first, one column per
-  channel, blank cells where a channel has no finite sample. (PNG export is not
-  available in 0.5.0.)
+  has its own dash pattern and keeps the color of the channel it mirrors. A
+  **Runs** key above the legend shows each run's line, and every series is named
+  "element · run". Each overlay is resolved against its own captured model and
+  interpolated onto the plot's axis, so runs on different time steps line up,
+  and where an overlay has no data the line stops. A pinned baseline run
+  (section 6.12) is overlaid on every view the same way.
+- **Export this view**: **Copy CSV**, **CSV** and **SVG** (dark or light) of the
+  visible series, with the run's provenance. The SVG matches the view on screen:
+  its zoom, its log scale, the same ticks. **Channels CSV (this view)** and
+  **Channels CSV (all)** write the channel tables with provenance. A transient
+  channel export is a plottable table: time first, one column per channel,
+  blank cells where a channel has no finite sample. There is no PNG export.
 - **Plot options**: log scale (for quantities that stay positive), sample
-  markers, grid, boundary values, legend, show / hide all, line width and
-  plot height.
+  markers, grid, boundary values, legend, show or hide all, line width and plot
+  height.
 
 #### The Results tab
 
-The **Results** tab is the maximised dock. **Its title is the run selector**:
-it names the displayed run and switches between **Latest run** and each
-historical run, with the outcome badge, the run's evidence (iterations or
-accepted steps), any **partial** or baseline pill and the same time control.
-Banners announce a failed run, a stale result — _Results are from an earlier
-model state. Rerun before using these values for a design decision._ — or a
-cancelled partial. Below the views and the plot: the **findings**
-(deterministic readings of the result — the component that dominates the
-pressure drop, branches running backwards, near-sonic or sonic flow, mass that
-does not balance at a steady junction, solver advisories — each selecting the
-element it is about), then the collapsible **Run details**, **Result tables**,
-**Solver diary** and **Run history**.
+The **Results** tab is the maximized dock. Its title is the run selector: it
+names the displayed run and switches between **Latest run** and each earlier run,
+with the outcome badge, the run's iterations or accepted steps, any **partial**
+or baseline tag and the same time control. Banners announce a failed run, a
+canceled partial run, or a stale result: _Results are from an earlier model
+state. Rerun before using these values for a design decision._ Below the views
+and the plot are the **Findings**, deterministic readings of the result (the
+component that dominates the pressure drop, branches running backward,
+near-sonic or sonic flow, mass that does not balance at a steady junction,
+solver advisories), each selecting the element it is about. Then come the
+collapsible **Run details**, **Result tables**, **Solver diary** and **Run
+history**.
 
 ### 6.9 Parameter sweeps
 
-> **Status in 0.5.0.** The Sweep tab behaves as described below. For larger
-> studies, `openflume sweep model.fn --param 'branches[o].component.cd=0.55,0.60,0.65'`
-> (see [Command line](cli.md#sweep)) and Python (`openflume.sweep`, see
-> [Python package](python.md#parallel-sweeps)) run in parallel on all cores and
-> take any number of parameters addressed by path into the model.
-
-The **Sweep** tab explores one scalar parameter at a time and is deliberately
-session-only: jobs are never written to the model file or to browser storage.
+The **Sweep** tab varies one scalar parameter. Jobs are session-only: they are
+never written to the model file or to browser storage. For larger studies,
+`openflume sweep model.fn --param 'branches[o].component.cd=0.55,0.60,0.65'`
+([Command line](cli.md#sweep)) and `openflume.sweep`
+([Python package](python.md#parallel-sweeps)) run in parallel on all cores and
+take any number of parameters, addressed by path into the model.
 
 Under **Define a sweep**, pick a **Sweep target** from the grouped list of
-settings, fluid node, solid node, branch, and conductor fields — with a filter
-box for large models — then set **Start**, **End**, and **Variants** (1 to 25,
-inclusive linear spacing). Values are entered in config-native SI units
-regardless of display preset. **Run Sweep** creates and starts the job;
-**Create** defines it without running; **New sweep** resets the form.
+settings, fluid-node, solid-node, branch and conductor fields (with a filter box
+for large models), then set **Start**, **End** and **Variants** (1 to 25,
+linear spacing including both ends). Values are in SI whatever the display
+units. **Run Sweep** creates and starts the job, **Create** defines it without
+running, and **New sweep** resets the form.
 
-Variants solve strictly sequentially, one solve at a time, on the editor's solver runner. A failed variant is
+Variants solve one at a time on the editor's solver runner. A failed variant is
 recorded and the sweep continues. Each job solves a frozen, hashed snapshot of
-the model, so later edits raise a staleness banner rather than silently changing
-what is being compared, and a sweep never touches the model, the text buffer,
-undo history, or autosave. Per-job controls include **Start**, **Cancel**,
-**Rerun incomplete**, **Rerun all**, **Discard**, and **Export CSV**.
+the model, so a later edit raises a staleness banner and does not change what is
+being compared. A sweep never touches the model, the text buffer, the undo
+history or autosave. Each job has **Start**, **Cancel**, **Rerun incomplete**,
+**Rerun all**, **Discard**, **Export CSV** and **Export JSON**.
 
 The variant table reports value, status, convergence, solve detail, diary event
 count, peak absolute mass flow, pressure and temperature ranges, and duration.
 **Promote** on a completed row creates a saved simulation variant named after
-the swept value, with the swept field as its patch and the promoted run filed
-under it — how a sweep finding becomes something that survives the session.
+the swept value, with the swept field as its patch and the run filed under it.
+That is how a sweep result outlives the session.
 
 ### 6.10 Model text and model table
 
-**Text view** opens **Model Text**, a full-workspace source editor over the same
-lossless text projection used by `.fn` files. Keystrokes stay local until
-**Apply** (Cmd/Ctrl+Enter), which commits valid text as exactly one undoable
-history entry; invalid text is kept with line-level diagnostics in a **Text
-problems** region and never reaches the model. Selection syncs with the diagram
-in both directions.
+**Text view** opens **Model Text**, a full-workspace editor over the `.fn` text
+of the model. Keystrokes stay local until **Apply** (Cmd/Ctrl+Enter), which
+commits valid text as one undoable history entry. Invalid text stays in the
+editor with line-level diagnostics under **Text problems** and never reaches
+the model. Selection syncs with the diagram both ways.
 
 ![The Model Text dialog showing the lossless text projection of the spacecraft radiator panel model](figures/user-manual/model-text-view.png)
 
-_Figure 6-3. Model Text over the spacecraft radiator panel example: the
-same lossless text projection used by `.fn` files, with **Apply** and
-**Revert** in the header and an up-to-date status pill._
+_Figure 6-3. Model Text over the spacecraft radiator panel example, with
+**Apply** and **Revert** in the header and an up-to-date status._
 
-**Table view** opens **Model Table**, a tabular listing of every element,
-including a searchable **Notes** table, with a validation summary pill.
+**Table view** opens **Model table**, every element in sortable tables,
+including a searchable notes table, with a validation summary.
 
 ### 6.11 Project outline
 
-The **Outline** tab of the left dock (beside **Parts**, section 6.3) is a
-searchable tree over the whole project. `Ctrl`/`Cmd`+`\` hides and shows the
-dock; a filter box narrows every section at once.
+The **Outline** tab of the left dock is a searchable tree over the whole project.
+A filter box narrows every section at once.
 
-At the top sits the **variant picker** (§6.12), which both switches the active
-variant and labels everything below it as belonging to that variant. Beneath
-it:
+At the top sits the variant picker (section 6.12), which switches the active
+variant and marks everything below as belonging to it. Below it:
 
-- **Setup** — Solver, Physics, Fluids (with one child row per named
-  fluid), Species, Units and Extensibility, each annotated with its current
-  value. Clicking a row opens the Setup tab on that section.
-- **Element sections** — fluid nodes, branches, solid nodes, conductors,
-  subnetworks and notes. Each row carries the same symbol the canvas draws:
-  a circle for an internal node, a rounded square for a boundary, a diamond
-  for a solid (dashed when ambient), and the component's P&ID glyph for
-  branches and conductors. Clicking a row selects the element and brings it
-  into view on the canvas.
-- **Results** — every recorded run, newest first, tagged with the variant that
-  produced it (§6.12).
+- **Setup**: Solver, Physics, Fluids (one child row per named fluid), Species,
+  Units and Extensibility, each with its current value. A click opens the
+  Setup tab on that section.
+- **Element sections**: fluid nodes, branches, solid nodes, conductors,
+  subnetworks and notes. Each row carries the symbol the canvas draws: a circle
+  for an internal node, a rounded square for a boundary, a diamond for a solid
+  (dashed when ambient), and the component's P&ID glyph for branches and
+  conductors. A click selects the element and brings it into view.
+- **Results**: every recorded run, newest first, tagged with the variant that
+  produced it.
 
-Hovering any element row opens an instant summary card: what the element is,
-its endpoints, the two or three parameters that define it, and — when a run is
-displayed — its solved values.
+Hovering an element row opens a summary card: what the element is, its ends,
+the two or three parameters that define it and, when a run is displayed, its
+solved values.
 
-A row that needs attention carries an icon at its right edge: an amber
-triangle when a readiness check flags it, a red circle when a validation error
-names the element. Healthy rows carry nothing — fine is the default state, so
-the panel reads as a quiet list with the problems standing out of it. A
-collapsed section shows the worst icon among its rows, so a problem is never
-hidden by collapsing.
+A row that needs attention carries an icon at its right edge: an amber triangle
+when a readiness check flags it, a red circle when a validation error names it.
+Healthy rows carry nothing, so problems stand out. A collapsed section shows the
+worst icon among its rows.
 
-Elements can be **dragged into a different order** within their own section.
-Ordering is presentation: it round-trips through the `.fn` file and is
-undoable, but it never marks results stale, because listing the same network
-in a different order does not change the network. Reordering is disabled while
-the filter is active, since the visible rows are then not the full list.
+Drag elements to reorder them within their section. Order is presentation: it
+round-trips through the `.fn` file and is undoable, but never makes results
+stale. Reordering is disabled while the filter is active.
 
 ### 6.12 Simulation variants
 
-A model file can carry named **variants** — alternative versions of the same
-network, differing in solver settings, parameters, or topology. The file body
-is the implicit **Base** variant; each additional variant is stored as a sparse
-patch recording only what it changes, so edits to the base flow through to
-every variant that does not override them.
+A model file can carry named **variants**: versions of the same network that
+differ in settings, parameters or topology. The file body is the implicit
+**Base** variant. Each other variant is a sparse patch of what it changes, so
+edits to the base reach every variant that does not override them.
 
 The variant picker at the top of the outline switches between them and offers
 **New variant from current**, plus rename, duplicate and delete on each row.
-Creating a variant while another is active branches from that one.
+A new variant branches from the active one.
 
-While a variant is active, every edit is recorded into its patch and the base
-network is left untouched — every edit except the model **name**, which
-identifies the file rather than the network and always edits the base. Rows the variant overrides are marked **M**, with
-the base value in their hover card, and the picker shows how many changes the
-variant carries. Because the variant name also appears in the toolbar, the
-variant you are editing is visible whether or not the outline is open.
+While a variant is active, every edit goes into its patch and the base is left
+alone. The one exception is the model name, which identifies the file and always
+edits the base. Rows the variant overrides are marked **M**, with the base value
+in their hover card, and the picker shows how many changes the variant carries.
+The variant's name also appears in the toolbar.
 
-Variants are saved inside the `.fn` file, so they travel with the model.
+Variants are saved in the `.fn` file and travel with the model.
 
 **Runs and comparison.** Each run is filed under the variant that was active
-when it _started_ (switching variants while the solver is busy does not move
-it) and shown in the outline's **Results** list with that variant's name. Click a run
-to display it; click the star beside another run to pin it as the comparison
-baseline, and that star stays gold for as long as the pin holds. The baseline
-may come from a _different_ variant, which is how variants are compared: the
-delta columns and the dashed chart overlay then show one variant against the
-other.
+when it started, and the outline's **Results** list shows that variant's name.
+Click a run to display it. Click the star beside another run to pin it as the
+comparison baseline; the star stays gold while the pin holds. The baseline can
+come from a different variant, which is how variants are compared: the Δ columns
+and the dashed chart overlay show one variant against the other.
 
-Loading a different model clears the run list — results belong to the model
-that produced them.
+Loading a different model clears the run list.
 
-**Saving results.** Results are not stored in the `.fn` file — that file stays a
-model description. They are mirrored into browser storage so an ordinary reload
-keeps them — editing the model in between does not lose them; restored runs
-whose model has since changed simply show as stale — and they are written to a
-portable `<model>.runs.json` sidecar beside the model. **Save** in the toolbar writes both files whenever there are
-runs to save, so one action captures the whole session; **Save** in the Results
-section header writes the sidecar alone. Loading a `.runs.json` through **Load**
-reattaches its runs to the open model. Saving always writes the whole file — the
-base network and every variant — not only the variant currently on the canvas.
+**Saving results.** Results are not stored in the `.fn` file, which stays a model
+description. They are mirrored into local storage, so a reload keeps them, and
+restored runs whose model has changed show as stale. They are also written to a
+portable `<model>.runs.json` sidecar beside the model. **Save** in the toolbar
+writes both files whenever there are runs. **Save results** in **Run history**,
+or **Save runs** in the outline's **Results** section, writes the sidecar alone. Loading a `.runs.json` through **Load**
+attaches its runs to the open model. Saving always writes the whole file, base
+and every variant.
 
-**Discarding results.** Click the **×** beside a run to discard that one, or
-**Discard** in the Results section header to drop the whole list. Both ask for
-confirmation first, naming what will go, because discarding is permanent: it is
-not covered by Undo, and it clears the browser-storage copy too, so a reload
-will not bring the runs back. Save the sidecar first if the results matter. The
-model itself is never touched.
-
-**Promoting a sweep point.** **Promote** in the Sweep workspace (§6.9) turns an
-interesting sweep variant into a saved simulation variant named after the swept
-value, with the swept field as its patch, and files the run under it.
+**Discarding results.** Discard one run from its row in **Run history** or the
+outline, or drop the list with **Discard all**. Both ask first,
+naming what will go, because discarding is permanent: Undo does not cover it,
+and it clears the stored copy too, so a reload does not bring the runs back.
+Save the sidecar first if the results matter. The model is never touched.
 
 ### 6.13 Keyboard shortcuts
 
@@ -3279,25 +3091,20 @@ value, with the swept field as its patch, and files the run under it.
 | Ctrl/Cmd+Enter     | Model Text    | Apply edits                                          |
 | Arrow keys         | Focused chart | Step the chart cursor                                |
 
-The canvas shortcuts act only while no text field has keyboard focus and no
-dialog or the command palette is open, so typing a name or a value never places
-a part. They are listed in the tooltips of the Parts panel and the view
-cluster, and in the command palette beside the matching commands (**Place
-boundary node**, **Add part…**, **Connect with a pipe**, **Fit the canvas to
-the model** and so on).
-
-Within a text field, Ctrl/Cmd+Z applies to that field rather than to model
-history.
+Canvas shortcuts act only while no text field has focus and no dialog or
+command palette is open, so typing a name or a value never places a part. They
+appear in the tooltips of the Parts panel and the view cluster, and in the
+command palette beside the matching commands. In a text field, Ctrl/Cmd+Z undoes
+the field's text, not the model.
 
 ### 6.14 Validation messages
 
-Validation runs continuously, debounced, on every model change, and again before
-any solve. Issues surface in four places: the toolbar status pill, whose popover
-lists each issue and selects the offending element when clicked; the **Model
-Table** summary pill; line-level diagnostics in **Model Text**; and transient red
-banners on the canvas for rejected connection attempts. A solver failure that is
-not a model defect (for example a user component that raises an error) is
-reported as the run's error with the solver's message.
+Validation runs on every model change, debounced, and again before any solve.
+Issues appear in four places: the status bar, whose list selects the offending
+element; the **Model table** summary; line-level diagnostics in **Model Text**;
+and red banners on the canvas for rejected connections. A solver failure that is
+not a model defect, such as a user component that raises an error, is reported
+as the run's error with the solver's message.
 
 ## 7. Example problems
 
