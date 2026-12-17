@@ -75,7 +75,7 @@ pub struct ExperimentalTable {
 }
 
 impl ExperimentalTable {
-    /// Index of a column; the TypeScript `col` helpers throw on a miss.
+    /// Index of a column; a missing column is an error.
     pub fn column_index(&self, name: &str) -> Result<usize> {
         self.columns
             .iter()

@@ -242,7 +242,7 @@ fn bench_d(rows: &mut Vec<Row>) -> Result<()> {
         .collect();
 
     // Independent rigid-column RK4 at a refined solver step (as in
-    // leeMartin.test.ts): one pipe of 10 × segment length, the valve ramp,
+    // the Lee & Martin test): one pipe of 10 × segment length, the valve ramp,
     // and the polytropic gas cushion.
     let solver_dt = 0.003;
     let cfg_f = models::builder("lee-martin-dt0.003-end4")?;

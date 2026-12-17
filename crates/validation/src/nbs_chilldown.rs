@@ -296,8 +296,8 @@ pub const NBS_CHILLDOWN_RIG: ChilldownRig = ChilldownRig {
 };
 
 /// Wall discretization of every NBS 9264 validation solve (options of
-/// `buildChilldownTwoPhase`, `src/ui/examples.ts`) — single source of truth for
-/// the report, the CI gate and the manual N sweep.
+/// [`build_chilldown_two_phase`](crate::chilldown_two_phase::build_chilldown_two_phase))
+/// — single source of truth for the report, the CI gate and the manual N sweep.
 ///
 /// GFSSP's layout of this line (AIAA 2015-3850 §4.3): 30 pipe segments of
 /// 80 in between 31 INTERNAL fluid nodes, each with its own solid node
