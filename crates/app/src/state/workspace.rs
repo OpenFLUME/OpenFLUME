@@ -1,6 +1,4 @@
-//! Workspace tabs, Setup sections and which views get contextual canvas chrome
-//! (ports of `workspaceLayout.ts`, `settingsTabs.ts` and the tab types of
-//! `store.ts`).
+//! Workspace tabs, Setup sections and which views get contextual canvas chrome.
 
 /// Workspace views, in tab-strip order.  `Config` is the Setup tab: a centre
 /// view like the others, not a modal.

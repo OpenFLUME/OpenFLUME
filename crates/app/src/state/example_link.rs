@@ -1,6 +1,6 @@
 //! Example deep links.  On the web, `#example=<slug>` in the URL opens a
 //! built-in example by a stable, URL-safe slug; natively the same slug is the
-//! `--example <slug>` command-line argument (port of `src/ui/exampleLink.ts`).
+//! `--example <slug>` command-line argument.
 
 use super::examples::example_by_slug;
 

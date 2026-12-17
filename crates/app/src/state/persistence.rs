@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 
 use super::units::UnitPreferences;
 
-/// Key names are the ones the web build used, so a browser profile keeps its
-/// autosave across the TypeScript → Rust switch.
+/// Key names are the ones OpenFLUME 0.2–0.4 used, so a browser profile keeps
+/// its autosave on upgrade.
 pub const KEY_CONFIG: &str = "fluids-network-config-v1";
 pub const KEY_DOCUMENT: &str = "fluids-network-document-v1";
 pub const KEY_UNITS: &str = "fluids-network-units-v1";

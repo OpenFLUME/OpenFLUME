@@ -1,5 +1,5 @@
-//! Reacting-junction editor and results of an internal fluid node (ports of
-//! `JunctionSection` and `JunctionResultsSection`; docs/combustion.md).
+//! Reacting-junction editor and results of an internal fluid node
+//! (docs/combustion.md).
 //!
 //! A checkbox declares the node a junction (a combustor: reactant streams of
 //! unlike fluids combine into one product gas), and the conditional form edits

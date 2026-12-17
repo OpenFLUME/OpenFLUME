@@ -1,6 +1,5 @@
-//! Ports of `runHistory.test.ts`, the pure half of `runsFile.test.ts`,
-//! `runDiarySession.test.ts`, `selectionInspect.test.ts` and
-//! `analysisShell.test.tsx`.
+//! Run history, the results sidecar, the diary session, selection inspection
+//! and the Results header strip.
 mod common;
 
 use std::sync::Arc;
@@ -165,7 +164,7 @@ fn runs_file_round_trips_and_is_recognisable() {
     assert_eq!(parsed.runs, runs);
     // the portable file carries no document token
     assert!(!text.contains("documentToken"));
-    // the result is the bare TypeScript-shaped object
+    // the result is the bare result object
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["runs"][0]["result"]["iterations"], 7);
     assert_eq!(v["runs"][0]["variantId"], serde_json::Value::Null);

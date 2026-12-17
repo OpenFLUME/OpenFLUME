@@ -70,8 +70,8 @@ pub fn show(
         st.active = (st.active + filtered.len() - 1) % filtered.len();
     }
     let mut run: Option<Command> = None;
-    // Closes on Escape and when the window loses focus, like the TypeScript
-    // overlay (Escape is also consumed before the canvas sees it, in the shell).
+    // Closes on Escape and when the window loses focus (Escape is also consumed
+    // before the canvas sees it, in the shell).
     let blurred = ctx.input(|i| {
         i.events
             .iter()

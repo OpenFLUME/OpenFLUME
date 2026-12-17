@@ -1,7 +1,6 @@
-//! Chart exports (the pure half of `InteractiveChart.tsx` exports): CSV of the
-//! visible series in display units, and a self-contained SVG with legend and a
-//! provenance footer.  PNG export is not ported (the web build offers SVG, which
-//! every report tool imports).
+//! Chart exports: CSV of the visible series in display units, and a
+//! self-contained SVG with legend and a provenance footer.  There is no PNG
+//! export: every report tool imports SVG.
 
 use super::csv::{CsvValue, csv_row};
 use super::js_fmt::to_precision;

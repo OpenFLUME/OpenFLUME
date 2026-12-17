@@ -1,5 +1,4 @@
-//! Fluid labels and naming for the Setup → Fluids section (port of
-//! `src/ui/fluidsUi.ts`).
+//! Fluid labels and naming for the Setup → Fluids section.
 
 use openflume_core::fluids::IncompCoolant;
 use openflume_core::fluids::incompressible::{

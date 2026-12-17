@@ -1,4 +1,4 @@
-//! Channel CSV export (the CSV half of `channelContext.ts`).
+//! Channel CSV export.
 //!
 //! Deterministic text for selected channels resolved against a CAPTURED result
 //! and config (a run record's snapshot), so a model edited after the run never

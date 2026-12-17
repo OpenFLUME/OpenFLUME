@@ -1,6 +1,6 @@
-//! Port of `sweepTargets.test.ts` (target catalogue, resolution and apply for
-//! both the numeric and the option axes), plus the registry check that replaces
-//! the TypeScript compile-time exhaustiveness of the field tables.
+//! Sweep targets (catalog, resolution and apply for both the numeric and the
+//! option axes), plus the registry check that keeps the field tables
+//! exhaustive.
 mod common;
 
 use std::collections::HashMap;
@@ -112,11 +112,9 @@ fn steady_settings(c: NetworkConfig) -> NetworkConfig {
 
 #[test]
 fn every_registered_component_and_conductor_has_a_field_table() {
-    // The TypeScript tables were mapped types over the schema unions, so a new
-    // component without an entry was a compile error.  The Rust tables are
-    // matched by name: this keeps them honest against the registry (an entry may
-    // be empty — a pump curve and a dpTable table have no scalar — but it must
-    // exist).
+    // The tables are matched by name: this keeps them honest against the
+    // registry (an entry may be empty — a pump curve and a dpTable table have
+    // no scalar — but it must exist).
     for def in BRANCH_COMPONENTS {
         assert!(
             sweepable_component_fields(def.id).is_some(),

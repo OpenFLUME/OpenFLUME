@@ -1,5 +1,5 @@
-//! The convergence diary (port of `convergenceDiary.ts`): a bounded,
-//! deterministic, wall-clock-free log of what one solve did.
+//! The convergence diary: a bounded, deterministic, wall-clock-free log of what
+//! one solve did.
 //!
 //! It is derived only from evidence that crosses the solver boundary: the
 //! throttled [`ProgressPayload`] stream plus the final result.  Nothing here
@@ -7,11 +7,10 @@
 //! crossings and transient events on end-time quartiles, so a ~10 Hz progress
 //! stream yields a handful of events, never one per callback.
 //!
-//! Constraints kept from the TypeScript: hard retention cap with an eviction
-//! policy that protects lifecycle anchors and warnings; identical progress +
-//! result ⇒ identical diary (no clock, no randomness); no NaN/∞ ever appears in
-//! event data (non-finite numbers become `null`); never panics on degenerate
-//! input.
+//! Constraints: hard retention cap with an eviction policy that protects
+//! lifecycle anchors and warnings; identical progress + result ⇒ identical
+//! diary (no clock, no randomness); no NaN/∞ ever appears in event data
+//! (non-finite numbers become `null`); never panics on degenerate input.
 
 use openflume_core::js_compat::js_number_to_string;
 use openflume_core::schema::{
@@ -325,7 +324,7 @@ fn ser_opt_count<S: serde::Serializer>(v: &Option<f64>, s: S) -> Result<S::Ok, S
 /* ---------------- text / number hygiene ---------------- */
 
 /// Strip control characters, collapse whitespace, cap length (in UTF-16 code
-/// units, like the TypeScript, so caps agree).
+/// units, so caps agree with diaries OpenFLUME 0.4 exported).
 pub fn sanitize_diary_text(raw: &str, cap: usize) -> String {
     let replaced: String = raw
         .chars()

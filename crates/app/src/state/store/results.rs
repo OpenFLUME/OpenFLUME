@@ -1,7 +1,7 @@
-//! Results state of the store (the results half of `store.ts`): the displayed
-//! result and the config it was solved from, the per-variant run ring buffer,
-//! selection and baseline, the live trajectory, run status and progress, the
-//! plots of the Results tab, and the canvas colouring / time-scrubber state.
+//! Results state of the store: the displayed result and the config it was
+//! solved from, the per-variant run ring buffer, selection and baseline, the
+//! live trajectory, run status and progress, the plots of the Results tab, and
+//! the canvas colouring / time-scrubber state.
 //!
 //! Invariants kept here:
 //!

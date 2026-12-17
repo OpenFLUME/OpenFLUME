@@ -1,5 +1,4 @@
-//! Ports of `canvasGeometry.test.ts`, `canvasLayout.test.ts`,
-//! `connectionRules.test.ts` and `connectionGeometry.test.ts`.
+//! Canvas geometry and layout, connection rules and edge anchoring.
 
 mod common;
 

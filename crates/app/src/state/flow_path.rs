@@ -1,5 +1,4 @@
-//! Flow paths through a solved network and channel profiles along them (port of
-//! `flowPath.ts`).
+//! Flow paths through a solved network and channel profiles along them.
 //!
 //! The system profile answers "where is my pressure going?", which needs the
 //! network read as a sequence.  That sequence is not in the model: a boundary

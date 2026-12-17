@@ -45,12 +45,9 @@ impl std::error::Error for ModelFileError {}
 /// editor can hold (unique ids, every reference resolvable) even when the
 /// solver would reject it — no boundary node yet, a transient without volumes.
 /// Save never refused to write such a work-in-progress model, and the editor
-/// surfaces the remaining issues in the health pill.  (The TypeScript toolbar
-/// additionally refused files with solver-validation errors, contradicting its
-/// own parser's contract and the manual; the Rust app keeps the contract.)
-/// Syntax errors, structural decode failures and dangling references fail.
-/// Pure: on failure nothing is consumed, so a rejected file can never replace
-/// the open model.
+/// surfaces the remaining issues in the health pill.  Syntax errors, structural
+/// decode failures and dangling references fail. Pure: on failure nothing is
+/// consumed, so a rejected file can never replace the open model.
 pub fn parse_model_file(text: &str) -> Result<NetworkConfig, ModelFileError> {
     let result = parse_text(text);
     match result.document {
@@ -104,7 +101,7 @@ impl Store {
 
     /// Open a loaded file: a session replacement.  The replacement is itself an
     /// undo step (the old model comes back), but run history is a session
-    /// matter and does not (decision on the inventory's §16.13: kept).
+    /// matter and does not.
     pub fn load_file(&mut self, config: NetworkConfig) {
         self.replace_document(config, false);
         self.view.active_tab = AppTab::Editor;

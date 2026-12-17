@@ -1,5 +1,4 @@
-//! The comparison CSV of the run-history panel (port of `comparisonRows` /
-//! `exportComparison` of `RunHistoryPanel.tsx`): long format, one row per
+//! The comparison CSV of the run-history panel: long format, one row per
 //! element × quantity, current vs baseline in a shared display scale, with the
 //! delta computed in SI and converted by the unit's delta factor (offset-safe).
 //! Transient runs are compared at the final recorded step.
@@ -146,7 +145,7 @@ pub fn comparison_rows(
         ),
     ];
     for (section, entity, field, quantity, kind) in table {
-        // Branch dP is steady-only in the comparison, as in the TypeScript.
+        // Branch dP is steady-only in the comparison.
         if field == ChannelField::DP && current.mode == RunMode::Transient {
             continue;
         }

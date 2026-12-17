@@ -1,4 +1,4 @@
-//! Port of `channels.test.ts` (inventory, keys, resolution, filtering, defaults).
+//! Result channels: inventory, keys, resolution, filtering, defaults.
 mod common;
 
 use common::channel_fixture::{config, steady, steady_json, transient, transient_json};

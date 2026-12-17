@@ -1,6 +1,4 @@
-//! Network fixtures shared by the sweep test files (the `baseConfig`,
-//! `thermalConfig` and `richConfig` helpers of `sweepVariants`, `sweepStore`,
-//! `sweepTargets` and `sweepUi`.test.ts).
+//! Network fixtures shared by the sweep test files.
 #![allow(dead_code)]
 
 use openflume_core::schema::NetworkConfig;

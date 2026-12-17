@@ -1,5 +1,4 @@
-//! Port of `colorData.test.ts` (resolution, ramps, legend math, overrides,
-//! snapshot).
+//! Canvas coloring: resolution, ramps, legend math, overrides, snapshot.
 mod common;
 
 use common::decode;
@@ -405,9 +404,8 @@ fn metadata_label_unit_and_sign() {
 
 // ── ramps and legend math ───────────────────────────────────────────────
 
-// The ramps are the design system's per-quantity colour maps
-// (`state::colormap`), not the TypeScript app's five-stop palette, so the
-// assertions name the map's samples instead of the TypeScript's literals.
+// The ramps are the design system's per-quantity color maps
+// (`state::colormap`), so the assertions name the map's samples.
 const MAG: Ramp = Ramp::new(ColorMap::Magnitude, false);
 const MAG_SIGNED: Ramp = Ramp::new(ColorMap::Magnitude, true);
 const TEMP: Ramp = Ramp::new(ColorMap::Temperature, false);
@@ -575,8 +573,7 @@ fn snapshots() {
     assert_eq!(r.branches["b1"].mdot, Some(0.5));
 }
 
-// ── the range editor's arithmetic (FlowCanvas.tsx `LegendRangeSlider` /
-// `ColorLegend`) ─────────────────────────────────────────────────────────
+// ── the range editor's arithmetic ───────────────────────────────────────
 
 mod range_editor {
     use openflume_app::state::color_data::{
@@ -590,7 +587,7 @@ mod range_editor {
         assert_eq!(slider_fraction((100.0, 300.0), 150.0), 0.25);
         assert_eq!(slider_fraction((100.0, 300.0), 50.0), 0.0);
         assert_eq!(slider_fraction((100.0, 300.0), 900.0), 1.0);
-        // a collapsed track (denominator `|| 1` in the TypeScript)
+        // a collapsed track (the denominator falls back to 1)
         assert_eq!(slider_fraction((5.0, 5.0), 5.0), 0.0);
     }
 

@@ -1,6 +1,6 @@
-//! The Results tab (port of `ResultsPanel.tsx`): run state banners, the channel
-//! explorer with its plots, findings, and the secondary disclosures (run details,
-//! result tables, solver diary, run history).
+//! The Results tab: run state banners, the channel explorer with its plots,
+//! findings, and the secondary disclosures (run details, result tables, solver
+//! diary, run history).
 
 mod chart;
 pub(crate) mod diary;

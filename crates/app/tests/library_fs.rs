@@ -1,5 +1,5 @@
-//! Native component-library directory: ports of the `scanLibrary` and
-//! `createLibraryComponent` cases of `scripts/__tests__/serve.test.ts`.
+//! Native component-library directory: scanning it and creating components in
+//! it.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::fs;

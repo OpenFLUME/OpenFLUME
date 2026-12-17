@@ -2,9 +2,8 @@
 //!
 //! * every setting on every page is reachable and editable: each case
 //!   drives one control as a user would and checks the model;
-//! * the "No effect now" controls are disabled exactly when the
-//!   applicability rules (`state::setup_summary`, the TypeScript
-//!   `PhysicsTab` / `stepControls.ts`) say the setting is ignored;
+//! * the "No effect now" controls are disabled exactly when the applicability
+//!   rules (`state::setup_summary`) say the setting is ignored;
 //! * no overlapping controls or labels, nothing past the window edge, at
 //!   1440 × 900, 1024 × 700 and 760 × 520;
 //! * no widget ID clashes; the pages go idle.

@@ -1,4 +1,4 @@
-//! What is selected in the model.  Mirrors `Selection` of `src/ui/types.ts`.
+//! What is selected in the model.
 
 use openflume_core::schema::{BranchId, ConductorId, NetworkConfig, NodeId};
 

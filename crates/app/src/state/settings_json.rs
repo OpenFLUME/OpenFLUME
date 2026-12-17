@@ -1,7 +1,6 @@
-//! Parsing of the Setup → Extensibility JSON editors (port of
-//! `src/ui/settingsJson.ts`): registers (object of finite numbers), logic rules
-//! and controllers (arrays of objects).  Anything that parses here still goes
-//! through the typed schema when applied.
+//! Parsing of the Setup → Extensibility JSON editors: registers (object of
+//! finite numbers), logic rules and controllers (arrays of objects).  Anything
+//! that parses here still goes through the typed schema when applied.
 
 use serde_json::Value;
 

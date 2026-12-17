@@ -1,7 +1,6 @@
-//! The Results tab's tables (port of `SteadyTables`, `TransientFinalState` and
-//! `ResultTable` of `ResultsPanel.tsx`) as plain data: columns and rows with
-//! their display text, CSV text and sort key already resolved, so the UI only
-//! lays them out and the whole thing is unit-tested without a window.
+//! The Results tab's tables as plain data: columns and rows with their display
+//! text, CSV text and sort key already resolved, so the UI only lays them out
+//! and the whole thing is unit-tested without a window.
 //!
 //! One scale per column (`resolve_scale` over the column's own values), display
 //! units from the preferences, significant figures from the Precision selector.

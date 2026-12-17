@@ -2,17 +2,17 @@
 //! its outcome, plus [`execute_solve`], the one function every backend runs
 //! (the native thread, the web worker and the synchronous test fake).
 //!
-//! This replaces `workerProtocol.ts` / `solverWorker.ts`.  The messages are
-//! plain serde data so the web backend can post them as JSON between the page
-//! and its worker; the native backend moves the same values through a channel.
+//! The messages are plain serde data so the web backend can post them as JSON
+//! between the page and its worker; the native backend moves the same values
+//! through a channel.
 //!
 //! # Progress throttling
 //!
-//! The solver reports at its own cadence (every outer iteration; about 200
-//! times per transient).  A transient report also carries the trajectory so
-//! far (`partial`), which is expensive to ship, so [`execute_solve`] forwards at
-//! most one report per `min_interval` (100 ms in the app, ~10 Hz like the
-//! TypeScript client) and always forwards the first one.
+//! The solver reports at its own cadence (every outer iteration; about 200 times
+//! per transient).  A transient report also carries the trajectory so far
+//! (`partial`), which is expensive to ship, so [`execute_solve`] forwards at
+//! most one report per `min_interval` (100 ms in the app, ~10 Hz) and always
+//! forwards the first one.
 
 use openflume_core::schema::{NetworkConfig, SolveMode, SteadyResult, TransientResult};
 use openflume_core::solver::steady::{SteadyOptions, SteadyProgress, solve_steady};
@@ -83,8 +83,8 @@ impl ProgressPayload {
 
 /// A finished solve (converged or not; aborted ones included).
 ///
-/// Serialised as the bare result object, exactly as the TypeScript app stores
-/// it (`.runs.json` interchange); the mode is recovered from the shape: only a
+/// Serialised as the bare result object, the `.runs.json` interchange form
+/// OpenFLUME 0.4 also reads; the mode is recovered from the shape: only a
 /// transient result carries a `times` array.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SolveOutput {

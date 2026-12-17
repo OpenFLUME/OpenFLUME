@@ -524,14 +524,13 @@ fn paint_ramp(ui: &Ui, ramp: Ramp, rect: Rect) {
 /// Width of the range editor's track.
 const RANGE_TRACK_W: f32 = 210.0;
 
-/// The range editor (port of `ColorLegend` / `LegendRangeSlider` in
-/// `FlowCanvas.tsx`): the title with its unit and an "auto" link while a
-/// range is pinned; one track spanning the whole range of the data now (the
-/// natural domain at the displayed time step) with two knobs, the ramp
-/// between them and its end colours outside them (what values out there are
-/// painted); and the minimum, midpoint and maximum below, the ends editable.
-/// The pinned range is SI, per quantity, for the session: it survives time
-/// scrubbing and new runs until "auto" clears it.
+/// The range editor: the title with its unit and an "auto" link while a range
+/// is pinned; one track spanning the whole range of the data now (the natural
+/// domain at the displayed time step) with two knobs, the ramp between them and
+/// its end colours outside them (what values out there are painted); and the
+/// minimum, midpoint and maximum below, the ends editable. The pinned range is
+/// SI, per quantity, for the session: it survives time scrubbing and new runs
+/// until "auto" clears it.
 fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
     let field = store.results().color_by;
     let units = &store.prefs.units;

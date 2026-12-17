@@ -1,4 +1,4 @@
-//! Confirmation copy for discarding results (port of `runDiscard.ts`).
+//! Confirmation copy for discarding results.
 //!
 //! Discarding is permanent: it is outside the undo history and it clears the
 //! storage mirror, so a reload will not bring the runs back.  Both places that

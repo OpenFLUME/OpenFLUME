@@ -1,5 +1,5 @@
 //! Single source of truth for every branch component type and conductor kind
-//! the UI offers (port of `src/ui/componentRegistry.ts`).
+//! the UI offers.
 //!
 //! Connection choices, the inspector's type dropdown, canvas glyphs and
 //! new-element defaults ALL read from here, so a component that exists in the

@@ -1,4 +1,4 @@
-//! Display units, presets and conversion (port of `src/ui/units.ts`).
+//! Display units, presets and conversion.
 //!
 //! Units are a DISPLAY preference only: the stored model is always SI, inputs
 //! are typed in the display unit and converted on commit.  Temperature units

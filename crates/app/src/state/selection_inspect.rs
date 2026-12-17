@@ -1,5 +1,5 @@
-//! Result values for the canvas selection (port of `selectionInspect.ts`):
-//! inspect mode and the "Selected properties" panel.
+//! Result values for the canvas selection: inspect mode and the "Selected
+//! properties" panel.
 
 use openflume_core::schema::{NetworkConfig, NodeId};
 

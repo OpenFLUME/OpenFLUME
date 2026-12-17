@@ -1,5 +1,5 @@
 //! Orchestration of ONE manual run's convergence diary across the solver
-//! callback lifecycle (port of `runDiarySession.ts`).
+//! callback lifecycle.
 //!
 //! Finalisation matrix (first-finalise-wins, enforced by the collector):
 //!

@@ -1,6 +1,6 @@
-//! Command-palette command list and filtering (port of the logic of
-//! `src/ui/shell/CommandPalette.tsx`).  The palette itself (overlay, keyboard
-//! navigation) is presentation; the commands and the match rule live here.
+//! Command-palette command list and filtering.  The palette itself (overlay,
+//! keyboard navigation) is presentation; the commands and the match rule live
+//! here.
 
 use openflume_core::schema::{NetworkConfig, NodeKind, SolidKind};
 

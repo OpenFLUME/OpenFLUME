@@ -1,6 +1,6 @@
-//! Display helpers for solid-property specs (the pure half of
-//! `solidPropertyUi.ts`): human material names and the one-phrase spec summary
-//! shown next to a "Current" baseline in the sweep option picker.
+//! Display helpers for solid-property specs: human material names and the
+//! one-phrase spec summary shown next to a "Current" baseline in the sweep
+//! option picker.
 
 use serde_json::Value;
 

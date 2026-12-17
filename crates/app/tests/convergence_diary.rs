@@ -1,5 +1,5 @@
-//! Ports of `convergenceDiary.test.ts`, `diaryPresentation.test.ts` and the
-//! diary half of `runDiarySession.test.ts`.
+//! The convergence diary, its presentation and the diary half of the run diary
+//! session.
 mod common;
 
 use common::results::*;

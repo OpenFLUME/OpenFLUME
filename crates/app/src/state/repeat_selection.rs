@@ -1,6 +1,6 @@
 //! Pure derivation of the repeat "unit" (member node ids + seam branch) from the
-//! current UI selection, the dialog derivations behind Repeat and Split, and
-//! the "not copied" warnings (port of `src/ui/repeatSelection.ts`).
+//! current UI selection, the dialog derivations behind Repeat and Split, and the
+//! "not copied" warnings.
 //!
 //! Shared by the store's `repeat_selection` action and by the UI that enables /
 //! disables the Repeat button, so the seam / exit derivation is never

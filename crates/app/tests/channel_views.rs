@@ -1,6 +1,5 @@
-//! Ports of `channelViews.test.ts` (registry, availability, preset channels,
-//! display sets; the aggregate chart/rows halves are not ported with the code)
-//! and `channelExplorer.test.ts`.
+//! Aggregate channel views (registry, availability, preset channels, display
+//! sets) and the channel explorer.
 mod common;
 
 use common::channel_fixture::{config, steady, transient};

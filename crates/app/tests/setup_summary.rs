@@ -1,5 +1,5 @@
 //! `state::setup_summary`: the "no effect" rules of Setup → Physics / Solver
-//! (TypeScript `PhysicsTab` and `stepControls.ts`) and the page summaries.
+//! and the page summaries.
 mod common;
 
 use common::*;

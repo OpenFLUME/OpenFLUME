@@ -1,5 +1,4 @@
-//! Structured authoring of a user component (port of `componentAuthoring.ts`;
-//! inventory §3.10).
+//! Structured authoring of a user component.
 //!
 //! The form collects metadata, parameter definitions and the *bodies* of
 //! `pressure_drop(args)` and the optional `heat(args)`; this module generates

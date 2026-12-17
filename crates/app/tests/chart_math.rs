@@ -1,5 +1,4 @@
-//! Port of the series-colour half of `chartMath.test.ts` (tick generation is
-//! `egui_plot`'s job) plus the chart exports.
+//! Series colors (tick generation is `egui_plot`'s job) and the chart exports.
 use openflume_app::state::chart_export::*;
 use openflume_app::state::chart_math::*;
 
@@ -177,8 +176,8 @@ fn axis_ticks_are_nice_numbers_whose_labels_never_touch() {
     assert_eq!(step, 10.0);
     assert_eq!(ticks.first(), Some(&0.0));
     assert_eq!(ticks.last(), Some(&80.0));
-    // 14–27 K on a short y axis still gets several labels (the old
-    // power-of-ten spacer labelled only 20)
+    // 14–27 K on a short y axis still gets several labels (a power-of-ten
+    // spacer would label only 20)
     let y = TickSpacing {
         min_px: 40.0,
         char_px: 0.0,

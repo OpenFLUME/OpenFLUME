@@ -1,4 +1,4 @@
-//! Port of `src/ui/tests/units.test.ts`.
+//! Display units, presets and conversion.
 
 use openflume_app::state::units::*;
 

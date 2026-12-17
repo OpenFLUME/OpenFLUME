@@ -1,11 +1,10 @@
 //! Entity edits, undo/redo and save bookkeeping.
 //!
 //! Every action takes a closure over the typed entity instead of a partial
-//! "patch" object (the TypeScript store's `Partial<T>` spread).  The closure
-//! runs on a clone of the resolved config; if it changed nothing no undo entry
-//! is burned (a keystroke that re-commits an identical value must not cost an
-//! undo slot), otherwise exactly one history entry is pushed and the result is
-//! committed.
+//! "patch" object.  The closure runs on a clone of the resolved config; if it
+//! changed nothing no undo entry is burned (a keystroke that re-commits an
+//! identical value must not cost an undo slot), otherwise exactly one history
+//! entry is pushed and the result is committed.
 
 use openflume_core::schema::{
     Branch, Conductor, FluidNode, FluidSpec, Group, JunctionConfig, NetworkConfig, Note, SolidNode,

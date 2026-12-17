@@ -1,10 +1,9 @@
-//! The Sweep workspace tab (port of `SweepPanel.tsx`): a definition card (target
-//! picker with search, the value editor — a start / end / count range for a
-//! numeric target, an option checklist for a categorical one — validation
-//! banners, Create / Run Sweep / New sweep), a busy note, and the session's job
-//! cards (status, staleness, Start / Cancel / Rerun / Discard / Export CSV, the
-//! live progress line, the per-variant table with diary and Promote, and the
-//! summary chart).
+//! The Sweep workspace tab: a definition card (target picker with search, the
+//! value editor — a start / end / count range for a numeric target, an option
+//! checklist for a categorical one — validation banners, Create / Run Sweep /
+//! New sweep), a busy note, and the session's job cards (status, staleness,
+//! Start / Cancel / Rerun / Discard / Export CSV, the live progress line, the
+//! per-variant table with diary and Promote, and the summary chart).
 //!
 //! Everything this panel decides lives in `state::sweep` (the job store, the
 //! policy functions); the panel only paints and forwards clicks.  Isolation is

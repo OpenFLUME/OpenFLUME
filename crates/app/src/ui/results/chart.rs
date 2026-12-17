@@ -1,4 +1,4 @@
-//! The interactive chart (the `egui_plot` replacement of `InteractiveChart.tsx`).
+//! The interactive chart, on `egui_plot`.
 //!
 //! Three pieces, drawn in this order by the plots panel:
 //!
@@ -11,14 +11,13 @@
 //! * [`plots`]: one plot per quantity, stacked, with the x axis (and its zoom)
 //!   linked between them.
 //!
-//! Gestures: a primary drag zooms into a box (as the TypeScript chart did),
-//! Shift + drag pans, Ctrl + scroll or pinch zooms, a double-click (or Fit)
-//! returns to the full range, and a drag that starts on the time cursor
-//! scrubs it.  The hover readout is always on: a vertical rule at the nearest
-//! sample in every stacked plot, a marker on each visible series and a
-//! readout (value and unit) of that sample.  A click sets the cursor (the time
-//! index on a transient plot), and ←/→/Home/End move it while the chart is
-//! hovered.
+//! Gestures: a primary drag zooms into a box, Shift + drag pans, Ctrl + scroll
+//! or pinch zooms, a double-click (or Fit) returns to the full range, and a
+//! drag that starts on the time cursor scrubs it.  The hover readout is always
+//! on: a vertical rule at the nearest sample in every stacked plot, a marker on
+//! each visible series and a readout (value and unit) of that sample.  A click
+//! sets the cursor (the time index on a transient plot), and ←/→/Home/End move
+//! it while the chart is hovered.
 
 use std::collections::HashSet;
 

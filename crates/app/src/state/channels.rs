@@ -1,8 +1,7 @@
-//! The channel data core (port of `channels.ts`): one numeric quantity of one
-//! network element as it appears in a solver result — the pressure series of
-//! node `n1` in a transient run, the scalar `mdot` of branch `b1` in a steady
-//! one.  This is the single source of truth for plotting, canvas colouring,
-//! tables and CSV export.
+//! The channel data core: one numeric quantity of one network element as it
+//! appears in a solver result — the pressure series of node `n1` in a transient
+//! run, the scalar `mdot` of branch `b1` in a steady one.  This is the single
+//! source of truth for plotting, canvas colouring, tables and CSV export.
 //!
 //! * [`ChannelId`] is `(entity, id, field)`.  Non-numeric fields (phase,
 //!   regime, mass fractions, step residuals, stats) are deliberately not
@@ -10,8 +9,8 @@
 //! * [`channel_key`] / [`parse_channel_key`] are a reversible, collision-free
 //!   string encoding (`ch1.` + base64url of the JSON `[entity, id, field]`):
 //!   element ids are arbitrary user text, so the payload is never split on
-//!   separators.  The keys are shared with the TypeScript app, so saved plots
-//!   keep working.
+//!   separators.  The keys are the ones OpenFLUME 0.4 writes, so its saved
+//!   plots open.
 //! * [`list_channels`] inventories the channels actually present in a result
 //!   (absent optional fields are skipped); [`resolve_channel`] /
 //!   [`resolve_channel_at`] never panic and apply one non-finite policy:
@@ -127,7 +126,7 @@ pub enum ChannelField {
 }
 
 impl ChannelField {
-    /// The camelCase name used in keys, files and the TypeScript app.
+    /// The camelCase name used in keys and files.
     pub fn as_str(self) -> &'static str {
         use ChannelField::*;
         match self {

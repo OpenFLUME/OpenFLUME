@@ -1,4 +1,4 @@
-//! Ports of `flowPath.test.ts`, `plotSeries.test.ts` and `resultPlots.test.ts`.
+//! Flow paths, plot series and the plot model of the Results tab.
 mod common;
 
 use common::decode;

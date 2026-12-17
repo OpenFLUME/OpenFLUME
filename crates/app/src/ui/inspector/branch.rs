@@ -458,8 +458,8 @@ fn user_component(
             Some(current),
             hint,
         ) {
-            // Blank resets to the declared default; bounds clamp like the
-            // TypeScript number field's min / max.
+            // Blank resets to the declared default; values clamp to the
+            // parameter's min / max.
             let mut v = change.unwrap_or(spec.default);
             if let Some(lo) = spec.min {
                 v = v.max(lo);

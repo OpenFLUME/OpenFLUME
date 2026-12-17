@@ -1,5 +1,4 @@
-//! The orthographic camera behind the canvas 3D view (port of
-//! `src/ui/projection3d.ts`).
+//! The orthographic camera behind the canvas 3D view.
 //!
 //! Pure geometry: physical metres in the z-up lab frame go in, screen-basis
 //! metres plus a depth scalar come out.  Nothing here knows about pixels, egui

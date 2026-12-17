@@ -1,9 +1,9 @@
-//! Orchestration of manual solver runs (port of `runController.ts`), independent
-//! of any surface: the toolbar button, the command palette and the shortcuts all
-//! call [`RunController::start`] / [`cancel`](RunController::cancel), and the
-//! frame loop calls [`poll`](RunController::poll).
+//! Orchestration of manual solver runs, independent of any surface: the toolbar
+//! button, the command palette and the shortcuts all call
+//! [`RunController::start`] / [`cancel`](RunController::cancel), and the frame
+//! loop calls [`poll`](RunController::poll).
 //!
-//! Behavioural contract (unchanged from the TypeScript):
+//! Behavioral contract:
 //!
 //! * One run at a time; a second start while one is in flight is refused.
 //! * Preflight (`prepare_run_config`: trust, local-component embedding,

@@ -1,6 +1,4 @@
-//! Live validation, the health pill and per-element status (port of the logic of
-//! `shell/appBehavior.ts`, `Toolbar.tsx` `HealthPill`, `selectionFromError.ts`
-//! and the outline's `entityStatus`).
+//! Live validation, the health pill and per-element status.
 //!
 //! Validation is live: it re-runs [`DEBOUNCE_MS`] after each config change so the
 //! issues pill is current without a Run.  It is synchronous and local.  A fresh,

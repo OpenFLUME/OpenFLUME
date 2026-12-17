@@ -1,5 +1,5 @@
-//! RFC-4180 encoding with spreadsheet-formula protection (port of `csv.ts`),
-//! shared by every CSV export.
+//! RFC-4180 encoding with spreadsheet-formula protection, shared by every CSV
+//! export.
 
 fn is_numeric_text(s: &str) -> bool {
     // ^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$ (case-insensitive)

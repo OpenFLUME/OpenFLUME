@@ -1,7 +1,7 @@
-//! One engineering-number formatting philosophy (port of `src/ui/format.ts`):
-//! `format_sig` for the significant-figure rule, `resolve_scale` to pick ONE
-//! display unit for a column/axis/legend, `format_with_unit` for a single value
-//! honouring the user's unit preferences.
+//! One engineering-number formatting philosophy: `format_sig` for the
+//! significant-figure rule, `resolve_scale` to pick ONE display unit for a
+//! column/axis/legend, `format_with_unit` for a single value honouring the
+//! user's unit preferences.
 
 use super::js_fmt::{to_exponential, to_precision};
 use super::units::{QuantityKind, UnitDef, UnitPreferences, base_unit, unit_def, units};

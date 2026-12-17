@@ -1,5 +1,5 @@
 //! Rendered dimensions of canvas elements and the centres / anchors derived
-//! from them (port of `src/ui/canvasGeometry.ts`).
+//! from them.
 //!
 //! Edge geometry picks connection sides from node centres, so the sizes here
 //! MUST match the glyphs the canvas draws: this module is the contract between

@@ -1,4 +1,4 @@
-//! Zoom-density policy for canvas text (port of `src/ui/zoomTiers.ts`).
+//! Zoom-density policy for canvas text.
 //!
 //! Labels keep a constant SCREEN size; as the user zooms out text then
 //! disappears by density tier — the font never shrinks, it only declutters.

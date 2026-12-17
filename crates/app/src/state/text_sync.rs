@@ -1,4 +1,4 @@
-//! Text-model selection-sync helpers (port of `src/ui/textModelSync.ts`).
+//! Text-model selection-sync helpers.
 //!
 //! Pure, UI-free policy for the Model Text view: line / offset math over the
 //! serialised text, and the two directional selection-sync decisions:

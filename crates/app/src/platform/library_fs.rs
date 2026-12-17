@@ -1,5 +1,4 @@
-//! The native component library: a directory of `*.component.rhai` files
-//! (port of `scanLibrary` / `createLibraryComponent` in `scripts/serve.ts`).
+//! The native component library: a directory of `*.component.rhai` files.
 //!
 //! Guarantees, kept from the companion server:
 //!

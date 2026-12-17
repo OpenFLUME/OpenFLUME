@@ -1,8 +1,8 @@
-//! One plot of the Results tab, resolved to drawable data (the composition half
-//! of `ResultPlots.tsx`): the plot's channels against the displayed run, every
-//! overlay run resampled onto the primary x grid, units converted to the user's
-//! display units, colours assigned, and the notes the panel shows ("N channels
-//! not on this axis", "No flow path to plot along…").
+//! One plot of the Results tab, resolved to drawable data: the plot's channels
+//! against the displayed run, every overlay run resampled onto the primary x
+//! grid, units converted to the user's display units, colours assigned, and the
+//! notes the panel shows ("N channels not on this axis", "No flow path to plot
+//! along…").
 //!
 //! Series sharing a quantity share a y axis (one stacked chart per quantity, all
 //! sharing the x axis).  An overlay (the pinned baseline, then each compared run

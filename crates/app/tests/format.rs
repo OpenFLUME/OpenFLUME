@@ -1,4 +1,4 @@
-//! Port of `src/ui/tests/format.test.ts`.
+//! Engineering-number formatting.
 
 use QuantityKind::*;
 use openflume_app::state::format::*;

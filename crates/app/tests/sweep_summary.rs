@@ -1,4 +1,4 @@
-//! Port of `sweepSummary.test.ts`: the per-variant result summary.
+//! The per-variant result summary of a sweep.
 use openflume_app::state::solve::SolveOutput;
 use openflume_app::state::sweep::{SummaryMode, ValueEnvelope, summarize_variant};
 use serde_json::{Value, json};

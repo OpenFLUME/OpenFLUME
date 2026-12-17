@@ -1,15 +1,11 @@
-//! Aggregate channel views (port of the preset half of `channelViews.ts`): a
-//! fixed, named, unit-comparable group of channels over the whole network
-//! ("all node pressures"), offered by the plot channel picker as "or plot a
-//! whole set…".
+//! Aggregate channel views: a fixed, named, unit-comparable group of channels
+//! over the whole network ("all node pressures"), offered by the plot channel
+//! picker as "or plot a whole set…".
 //!
 //! Single-axis presets are quantity-homogeneous; the deliberately mixed ones
 //! (branch velocity / ΔP / Reynolds, node transport properties …) are consumed
-//! as rows or multi-axis charts.  The TypeScript `rawUnit` guard is dropped:
-//! no field carries a raw unit any more (specific enthalpy is a convertible
-//! `specificEnergy`).  The transient aggregate-chart composition and the steady
-//! aggregate rows of the TypeScript module are not used by the Results UI and
-//! are not ported.
+//! as rows or multi-axis charts.  No field carries a raw unit (specific
+//! enthalpy is a convertible `specificEnergy`).
 
 use super::channels::{
     ChannelAvailability, ChannelDescriptor, ChannelEntity, ChannelField, ChannelFilter, ResultMode,
@@ -35,7 +31,7 @@ pub enum ChannelViewPresetId {
 }
 
 impl ChannelViewPresetId {
-    /// The TypeScript kebab-case id.
+    /// The kebab-case id.
     pub fn as_str(self) -> &'static str {
         use ChannelViewPresetId::*;
         match self {

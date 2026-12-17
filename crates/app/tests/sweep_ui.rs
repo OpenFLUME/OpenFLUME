@@ -1,6 +1,6 @@
-//! Port of `sweepUi.test.ts`: the pure UI policy of the Sweep workspace — target
-//! keys, preselection, grouping and filtering, default ranges, input parsing,
-//! row formatting, the progress line and the CSV export.
+//! The pure UI policy of the Sweep workspace — target keys, preselection,
+//! grouping and filtering, default ranges, input parsing, row formatting, the
+//! progress line and the CSV export.
 mod common;
 
 use common::decode;
@@ -897,7 +897,7 @@ fn names_the_swept_field_in_the_download_filename() {
     assert!(sweep_csv_filename(&fake_option_job()).contains("-sweep-cp.material-"));
 }
 
-// ── JSON export (an addition to the TypeScript app, which exports CSV only) ──
+// ── JSON export ─────────────────────────────────────────────────────────
 
 #[test]
 fn json_export_carries_the_provenance_and_one_object_per_variant() {

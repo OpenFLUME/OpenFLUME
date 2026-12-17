@@ -1,5 +1,5 @@
-//! The findings strip (port of `FindingsStrip.tsx`): deterministic readings of
-//! the solved result, shown only when there is something to say.
+//! The findings strip: deterministic readings of the solved result, shown only
+//! when there is something to say.
 
 use egui::{RichText, Ui};
 use openflume_core::result_findings::{FindingSeverity, FindingTargetKind, ResultFinding};

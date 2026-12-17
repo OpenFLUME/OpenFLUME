@@ -1,5 +1,4 @@
-//! PRESENTATION-ONLY canvas coordinate normalisation (port of
-//! `src/ui/canvasLayout.ts`).
+//! PRESENTATION-ONLY canvas coordinate normalisation.
 //!
 //! Older shipped models stored physical axial stations (metres) in canvas
 //! `node.x`, which rendered every node within a few dozen pixels.  The solver
@@ -18,8 +17,7 @@ const MIN_READABLE_SPAN: f64 = 240.0;
 /// Target horizontal pitch between adjacent coordinate columns.
 const COLUMN_PITCH: f64 = 170.0;
 
-/// Returns `Cow::Borrowed` when nothing moved (the TypeScript returned the same
-/// reference).
+/// Returns `Cow::Borrowed` when nothing moved.
 pub fn normalize_canvas_layout(cfg: &NetworkConfig) -> Cow<'_, NetworkConfig> {
     let solids = cfg.solid_nodes.as_deref().unwrap_or(&[]);
     let mut xs: Vec<f64> = cfg

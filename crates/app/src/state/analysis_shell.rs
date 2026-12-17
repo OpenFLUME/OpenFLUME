@@ -1,5 +1,5 @@
-//! View-model helpers for the Results header strip (port of `analysisShell.ts`):
-//! all wording and tone decisions in one tested place.
+//! View-model helpers for the Results header strip: all wording and tone
+//! decisions in one tested place.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunStripOutcome {

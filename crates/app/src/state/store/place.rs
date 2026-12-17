@@ -1,6 +1,5 @@
-//! Creating new canvas elements: nodes, notes and connections.  The defaults
-//! mirror the canvas rail and the command palette of the TypeScript UI (the
-//! rail is now the Parts panel).
+//! Creating new canvas elements: nodes, notes and connections, with the
+//! defaults the Parts panel and the command palette place.
 
 use std::collections::HashSet;
 

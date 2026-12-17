@@ -1,6 +1,6 @@
 //! Tests of the state the studio shell is built on: live validation, the health
-//! pill, error → element matching, the outline hover card (port of
-//! `entitySummary.test.ts`), clipboard copy/paste and autosave persistence.
+//! pill, error → element matching, the outline hover card, clipboard copy/paste
+//! and autosave persistence.
 
 mod common;
 
@@ -404,8 +404,8 @@ fn booting_from_empty_or_corrupt_storage_gives_the_default_model() {
     assert!(Store::in_memory().autosave_recovery().is_none());
 }
 
-/// A 0.2–0.4 (TypeScript) autosave of `cfg("Legacy")` with keys this build
-/// does not know, at the top level and inside a node.
+/// A 0.2–0.4 autosave of `cfg("Legacy")` with keys this build does not know, at
+/// the top level and inside a node.
 fn legacy_autosave_with_stray_keys() -> String {
     let mut v = serde_json::to_value(cfg("Legacy")).unwrap();
     v["uiScratch"] = json!({ "zoom": 2 });

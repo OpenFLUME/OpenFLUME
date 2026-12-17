@@ -1,4 +1,4 @@
-//! Ports of `csv.test.ts` and the CSV / filename halves of `channelContext.test.ts`.
+//! CSV encoding, the channel CSV export and export file names.
 mod common;
 
 use common::channel_fixture::{config, steady, steady_json, transient, transient_json};
@@ -40,7 +40,7 @@ fn csv_for(
     })
 }
 
-// ── csv.ts ──────────────────────────────────────────────────────────────
+// ── csv ─────────────────────────────────────────────────────────────────
 
 #[test]
 fn quotes_separators_quotes_line_breaks_and_outer_whitespace() {

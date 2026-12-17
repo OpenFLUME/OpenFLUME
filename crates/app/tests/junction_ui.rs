@@ -1,6 +1,6 @@
-//! Port of `junctionUi.test.tsx`: the reacting-junction store actions, the node
-//! inspector's junction editor (through `egui_kittest`) and the junction results
-//! readout (the pure reader plus its on-screen form).
+//! The reacting-junction store actions, the node inspector's junction editor
+//! (through `egui_kittest`) and the junction results readout (the pure reader
+//! plus its on-screen form).
 mod common;
 
 use common::*;
