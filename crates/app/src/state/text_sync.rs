@@ -1,6 +1,6 @@
 //! Text-model selection-sync helpers.
 //!
-//! Pure, UI-free policy for the Model Text view: line / offset math over the
+//! Pure, UI-free policy for the Model text view: line / offset math over the
 //! serialised text, and the two directional selection-sync decisions:
 //!
 //! * diagram selection → text reveal ([`reveal_target_for_selection`]): which

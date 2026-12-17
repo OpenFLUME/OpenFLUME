@@ -702,7 +702,7 @@ pub fn result_tables(result: &SolveOutput, ctx: &TableContext<'_>) -> Vec<Result
         }
         tables.push(assemble(
             &format!("{prefix}-solid-nodes"),
-            "Solid Nodes",
+            "Solid nodes",
             cfg,
             ChannelEntity::SolidNode,
             &rows,
@@ -726,7 +726,7 @@ pub fn result_tables(result: &SolveOutput, ctx: &TableContext<'_>) -> Vec<Result
         let q = scale_for(&rows, ChannelField::HeatRate, QuantityKind::Power, units);
         let mut parts = vec![value_column(
             "q",
-            "Heat Rate",
+            "Heat rate",
             ChannelField::HeatRate,
             &q,
             &rows,

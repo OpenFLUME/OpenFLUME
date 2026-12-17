@@ -95,7 +95,7 @@ static PIPE: [FieldDef; 4] = [
     f("length", "Length", LEN, 0.1),
     f("diameter", "Diameter", LEN, 0.001),
     f("roughness", "Roughness", LEN, 1e-6),
-    opt(f("elevationChange", "Elevation Change", LEN, 0.1)),
+    opt(f("elevationChange", "Elevation change", LEN, 0.1)),
 ];
 static VALVE: [FieldDef; 3] = [
     f("area", "Area", AREA, 1e-4),
@@ -104,12 +104,12 @@ static VALVE: [FieldDef; 3] = [
 ];
 static ORIFICE: [FieldDef; 2] = [
     f("area", "Area", AREA, 1e-4),
-    f("cd", "Discharge Coeff", DIMLESS, 0.01),
+    f("cd", "Discharge coeff", DIMLESS, 0.01),
 ];
 static CAV_VENTURI: [FieldDef; 3] = [
-    f("throatArea", "Throat Area", AREA, 1e-6),
-    f("cd", "Discharge Coeff", DIMLESS, 0.01),
-    opt(f("recoveryFactor", "Recovery Factor", DIMLESS, 0.01)),
+    f("throatArea", "Throat area", AREA, 1e-6),
+    f("cd", "Discharge coeff", DIMLESS, 0.01),
+    opt(f("recoveryFactor", "Recovery factor", DIMLESS, 0.01)),
 ];
 static RESISTANCE: [FieldDef; 2] = [
     f("k", "K factor", DIMLESS, 0.1),
@@ -119,22 +119,22 @@ static CHECK_VALVE: [FieldDef; 2] = [f("area", "Area", AREA, 1e-4), f("cd", "Cd"
 static DYNAMIC_CHECK: [FieldDef; 9] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
-    opt(f("discArea", "Disc Area (defaults to Area)", AREA, 1e-4)),
+    opt(f("discArea", "Disc area (defaults to area)", AREA, 1e-4)),
     note(f("mass", "Mass", DIMLESS, 0.001), "kg"),
-    note(f("springRate", "Spring Rate", DIMLESS, 10.0), "N/m"),
+    note(f("springRate", "Spring rate", DIMLESS, 10.0), "N/m"),
     note(f("preload", "Preload", DIMLESS, 1.0), "N"),
     note(f("damping", "Damping", DIMLESS, 0.1), "N·s/m"),
     f("stroke", "Stroke", LEN, 1e-4),
     opt(f(
         "initialPosition",
-        "Initial Position (0-1)",
+        "Initial position (0-1)",
         DIMLESS,
         0.01,
     )),
 ];
 static RELIEF: [FieldDef; 4] = [
-    f("crackPressure", "Crack Pressure", Q::Pressure, 1e3),
-    f("fullOpenPressure", "Full Open Pressure", Q::Pressure, 1e3),
+    f("crackPressure", "Crack pressure", Q::Pressure, 1e3),
+    f("fullOpenPressure", "Full open pressure", Q::Pressure, 1e3),
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
 ];
@@ -150,21 +150,21 @@ static BEND: [FieldDef; 4] = [
     opt(f("roughness", "Roughness", LEN, 1e-6)),
 ];
 static AREA_CHANGE: [FieldDef; 2] = [
-    f("areaIn", "Area In", AREA, 1e-4),
-    f("areaOut", "Area Out", AREA, 1e-4),
+    f("areaIn", "Area in", AREA, 1e-4),
+    f("areaOut", "Area out", AREA, 1e-4),
 ];
-static FLOW_SOURCE: [FieldDef; 1] = [f("massFlow", "Mass Flow", Q::MassFlow, 0.01)];
+static FLOW_SOURCE: [FieldDef; 1] = [f("massFlow", "Mass flow", Q::MassFlow, 0.01)];
 static REGULATOR: [FieldDef; 2] = [
-    f("setPressure", "Set Pressure", Q::Pressure, 1e3),
+    f("setPressure", "Set pressure", Q::Pressure, 1e3),
     f("maxCdA", "Max CdA", AREA, 1e-4),
 ];
 static HEATED_PIPE: [FieldDef; 6] = [
     f("length", "Length", LEN, 0.1),
     f("diameter", "Diameter", LEN, 0.001),
     f("roughness", "Roughness", LEN, 1e-6),
-    opt(f("elevationChange", "Elevation Change", LEN, 0.1)),
+    opt(f("elevationChange", "Elevation change", LEN, 0.1)),
     note(f("ua", "UA", DIMLESS, 0.1), "W/K"),
-    f("wallTemperature", "Wall Temperature", Q::Temperature, 1.0),
+    f("wallTemperature", "Wall temperature", Q::Temperature, 1.0),
 ];
 static DP_TABLE: [FieldDef; 0] = [];
 static CUSTOM_RESISTANCE: [FieldDef; 1] = [f("area", "Area", AREA, 1e-4)];
@@ -173,13 +173,13 @@ static RECT_CHANNEL: [FieldDef; 5] = [
     f("height", "Height (depth)", LEN, 1e-5),
     f("length", "Length", LEN, 1e-3),
     opt(f("roughness", "Roughness", LEN, 1e-7)),
-    opt(f("elevationChange", "Elevation Change", LEN, 1e-3)),
+    opt(f("elevationChange", "Elevation change", LEN, 1e-3)),
 ];
 static CAPILLARY: [FieldDef; 11] = [
     f("width", "Width", LEN, 1e-5),
     f("height", "Height (depth)", LEN, 1e-5),
     f("length", "Length", LEN, 1e-3),
-    opt(f("elevationChange", "Elevation Change", LEN, 1e-3)),
+    opt(f("elevationChange", "Elevation change", LEN, 1e-3)),
     note(f("contactAngle", "Contact angle", DIMLESS, 1.0), "deg"),
     opt(note(
         f("contactAngleTop", "Contact angle, top wall", DIMLESS, 1.0),
@@ -251,7 +251,7 @@ static CONVECTION: [FieldDef; 1] = [f("area", "Area", AREA, 1e-3)];
 static RADIATION: [FieldDef; 3] = [
     f("emissivity", "Emissivity", DIMLESS, 0.01),
     f("area", "Area", AREA, 1e-3),
-    f("viewFactor", "View Factor", DIMLESS, 0.01),
+    f("viewFactor", "View factor", DIMLESS, 0.01),
 ];
 
 /// The scalar fields of a conductor kind (conduction's `k` and convection's

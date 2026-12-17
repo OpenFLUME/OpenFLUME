@@ -74,7 +74,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
         }
     };
 
-    labelled(ui, "Junction Label", |ui| {
+    labelled(ui, "Junction label", |ui| {
         if let Some(text) = widgets::text_commit(
             ui,
             Id::new((&salt, "label")),
@@ -94,7 +94,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
     let _ = select(
         ui,
         Id::new((&salt, "model")),
-        "Thermochemistry Model",
+        "Thermochemistry model",
         &"ceaTable",
         &[("ceaTable", "NASA CEA equilibrium table")],
     );
@@ -135,7 +135,7 @@ pub fn editor(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &FluidNode) 
     if let Some(name) = select(
         ui,
         Id::new((&salt, "product")),
-        "Product Fluid",
+        "Product fluid",
         &junction.product_fluid,
         &fluid_opts,
     ) {

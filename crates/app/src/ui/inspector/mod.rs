@@ -29,7 +29,7 @@ use widgets::ParamChange;
 pub fn heading_for(sel: &Selection) -> String {
     match sel {
         Selection::Node(_) => "Node".into(),
-        Selection::SolidNode(_) => "Solid Node".into(),
+        Selection::SolidNode(_) => "Solid node".into(),
         Selection::Branch(_) => "Branch".into(),
         Selection::Conductor(_) => "Conductor".into(),
         Selection::Group(_) => "Subnetwork".into(),

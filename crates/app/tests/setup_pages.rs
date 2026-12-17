@@ -596,7 +596,7 @@ const CASES: &[Case] = &[
         "fluid model",
         T::Fluids,
         store,
-        &[Select("Model", "Ideal Gas")],
+        &[Select("Model", "Ideal gas")],
         |c| c.fluid.model == FluidModelKind::IdealGas,
     ),
     case(
@@ -668,7 +668,7 @@ const CASES: &[Case] = &[
         "named fluid model",
         T::Fluids,
         store,
-        &[Click("Add fluid"), SelectNth("Model", 1, "Ideal Gas")],
+        &[Click("Add fluid"), SelectNth("Model", 1, "Ideal gas")],
         |c| {
             c.fluid.model == FluidModelKind::Incompressible
                 && c.fluids
@@ -914,24 +914,24 @@ fn extensibility_applies_valid_json_and_refuses_a_wrong_shape() {
         h.run_steps(2);
     };
     replace(&mut h, 0, r#"{"keep": "not a number"}"#);
-    act(&mut h, Click("Apply Registers JSON"));
+    act(&mut h, Click("Apply registers JSON"));
     assert_eq!(
         config(&h).registers.as_ref().map(|r| r["keep"]),
         Some(1.0),
         "a schema error leaves the section as it was"
     );
     replace(&mut h, 0, r#"{"a": 2}"#);
-    act(&mut h, Click("Apply Registers JSON"));
+    act(&mut h, Click("Apply registers JSON"));
     assert_eq!(config(&h).registers.as_ref().map(|r| r["a"]), Some(2.0));
     replace(
         &mut h,
         1,
         r#"[{"id": "r", "on": "stepStart", "when": "t > 1", "set": {"a": "3"}}]"#,
     );
-    act(&mut h, Click("Apply Logic Rules JSON"));
+    act(&mut h, Click("Apply logic rules JSON"));
     assert_eq!(config(&h).logic.as_ref().map(Vec::len), Some(1));
     replace(&mut h, 2, "[]");
-    act(&mut h, Click("Apply Controllers JSON"));
+    act(&mut h, Click("Apply controllers JSON"));
     assert!(config(&h).controllers.is_none());
     ok(&h.state().store);
 }

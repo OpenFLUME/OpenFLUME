@@ -47,21 +47,21 @@ About 45 minutes of pre-lab work and 2 hours in the lab.
 
 | Element      | What it is                                                                                                                 | Key fields                                                        |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Solid node   | Lumped mass. In steady state its temperature floats to balance its heat flows. In a transient it also stores `m cp dT/dt`. | **Temperature** (initial value), **Mass**, **cp**, **Heat Input** |
+| Solid node   | Lumped mass. In steady state its temperature floats to balance its heat flows. In a transient it also stores `m cp dT/dt`. | **Temperature** (initial value), **Mass**, **cp**, **Heat input** |
 | Ambient node | Fixed-temperature reservoir of unlimited capacity                                                                          | **Temperature**                                                   |
 | Conduction   | `Q = (k A / L)(T_from − T_to)`, between two thermal nodes                                                                  | **k**, **Area**, **Length**                                       |
 | Convection   | `Q = h A (T_solid − T_fluid)`, between exactly one fluid node and one thermal node                                         | **Area**, **h**                                                   |
-| Radiation    | `Q = ε σ A F (T_from⁴ − T_to⁴)`, between two thermal nodes                                                                 | **Emissivity**, **Area**, **View Factor**                         |
+| Radiation    | `Q = ε σ A F (T_from⁴ − T_to⁴)`, between two thermal nodes                                                                 | **Emissivity**, **Area**, **View factor**                         |
 
 `σ = 5.670374419×10⁻⁸ W/(m²·K⁴)` (`STEFAN_BOLTZMANN` in `crates/core/src/solver/thermal.rs`). A conductor's
-heat rate is positive from its `from` end to its `to` end, and a **Heat Input**
+heat rate is positive from its `from` end to its `to` end, and a **Heat input**
 is positive into the node (manual §1.4).
 
 **Every model needs a fluid network:** at least one fluid node, one boundary
 node, and one branch (manual §3.1). Convection also needs a fluid node at one
 end. For the pure-conduction problems below, follow the validation report:
 two fluid boundary nodes at the required temperatures, joined by a
-**Flow Source** branch with zero mass flow, act as fixed-temperature fluid
+**Flow source** branch with zero mass flow, act as fixed-temperature fluid
 reservoirs.
 
 **Series resistances.** In steady state the same `Q` passes through every
@@ -161,8 +161,8 @@ banner (for example, convection must have exactly one fluid end; manual §6.4).
    what this part needs.
 2. Place two **Boundary node**s. Label them `Hot gas` and `Cold air`, set both
    **Pressure** values to 101325 Pa, and set **Temperature** to 500 K and 300 K.
-3. Connect `Hot gas` to `Cold air` and choose **Flow Source**. Set its
-   **Mass Flow** to 0.
+3. Connect `Hot gas` to `Cold air` and choose **Flow source**. Set its
+   **Mass flow** to 0.
 4. Place three **Solid node**s: `Hot face`, `Interface`, `Cold face`. In
    steady state they need no mass or `cp`. Their **Temperature** is only a
    starting guess.
@@ -204,18 +204,18 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
 1. Starting from the Part A model, delete the three solid nodes. Their
    conductors are deleted with them, or you can delete the conductors
    yourself. Set `Hot gas` to 300 K.
-2. Place one **Solid node** with **Heat Input** 500 W, and one **Ambient
+2. Place one **Solid node** with **Heat input** 500 W, and one **Ambient
    node** with **Temperature** 300 K.
 3. Connect the solid node to `Hot gas` with **Convection** (**h** 15, **Area**
    0.05), and to the ambient node with **Radiation** (**Emissivity** 0.8,
-   **Area** 0.05, **View Factor** 1).
+   **Area** 0.05, **View factor** 1).
 4. Run, and record the solid temperature and both heat rates. Repeat with
-   **Heat Input** 1000 W.
+   **Heat input** 1000 W.
 
 ### Part C: Lumped cooldown
 
 1. Starting from Part B, delete the radiation conductor and set the solid's
-   **Heat Input** to 0. Set the solid's **Temperature** to 400 K, **Mass** to
+   **Heat input** to 0. Set the solid's **Temperature** to 400 K, **Mass** to
    1 kg, and **cp** to 500 J/(kg·K). Set the convection **h** to 10 and
    **Area** to 1.
 2. In **Setup** → **Solver**, set **Mode** to Transient, choose **Fixed dt**,
@@ -278,7 +278,7 @@ conductor "h2": "s3" -> "cold" convection data: {"label":"Cold film","h":10,"are
   `N = 2, 5, 10` with the analytic fin result `Q = sqrt(h P k A_c) θ_b tanh(mL)`.
   The **Repeat…** selection action (manual §3.13) can chain a unit cell, or
   you can place five cells by hand.
-- **Sweep.** In Part B, use the **Sweep** tab (or `openflume sweep`) with the solid node's **Heat Input** as the parameter, from 100 to
+- **Sweep.** In Part B, use the **Sweep** tab (or `openflume sweep`) with the solid node's **Heat input** as the parameter, from 100 to
   4000 W. Compare with Figure 4 of
   the validation report.
 - **Heat exchanger.** Open the **Water-water counterflow heat exchanger**

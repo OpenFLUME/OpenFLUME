@@ -252,8 +252,8 @@ fn the_toggle_is_offered_on_internal_nodes_only() {
 fn the_editor_fields_stay_hidden_until_the_node_is_declared_a_junction() {
     let h = harness(base_config(), "chamber");
     assert_eq!(h.query_all_by_label("Propellants").count(), 0);
-    assert_eq!(h.query_all_by_label("Product Fluid").count(), 0);
-    assert_eq!(h.query_all_by_label("Thermochemistry Model").count(), 0);
+    assert_eq!(h.query_all_by_label("Product fluid").count(), 0);
+    assert_eq!(h.query_all_by_label("Thermochemistry model").count(), 0);
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn clicking_the_toggle_declares_and_unticking_removes_the_junction() {
     assert!(h.state().store.config().junctions.is_some());
     // The editor appears.
     h.get_by_label("Propellants");
-    h.get_by_label("Product Fluid");
+    h.get_by_label("Product fluid");
     h.get_by_label("Reacting junction (combustor)").click();
     h.run_steps(3);
     assert!(h.state().store.config().junctions.is_none());
@@ -275,12 +275,12 @@ fn clicking_the_toggle_declares_and_unticking_removes_the_junction() {
 #[test]
 fn renders_the_full_editor_for_a_declared_junction() {
     let h = harness(with_junction(), "chamber");
-    h.get_by_label("Thermochemistry Model");
+    h.get_by_label("Thermochemistry model");
     h.get_by_value("NASA CEA equilibrium table");
     h.get_by_label("Propellants");
     h.get_by_value("lox-rp1");
     h.get_by_label_contains("Efficiency");
-    h.get_by_label("Product Fluid");
+    h.get_by_label("Product fluid");
     // One role select per inbound branch; the outflow is not a candidate.
     // (each branch id is also an outline row, so the role select is the second.)
     let plain = harness(base_config(), "chamber");

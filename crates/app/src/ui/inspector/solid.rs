@@ -17,7 +17,7 @@ const TEMPERATURE: FieldDef = FieldDef::new("temperature", "Temperature", Q::Tem
 const MASS: FieldDef = FieldDef::new("mass", "Mass", Q::Dimensionless, 0.1)
     .optional()
     .with_note("kg");
-const HEAT_INPUT: FieldDef = FieldDef::new("heatInput", "Heat Input", Q::Power, 1.0).optional();
+const HEAT_INPUT: FieldDef = FieldDef::new("heatInput", "Heat input", Q::Power, 1.0).optional();
 
 pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     let Some(node) = ctx

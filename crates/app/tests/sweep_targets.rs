@@ -229,15 +229,15 @@ fn enumerates_component_scalar_fields_across_all_practical_variants() {
     expect_fields("borifice", "Orifice", &["area", "cd"]);
     expect_fields(
         "bventuri",
-        "Cavitating Venturi",
+        "Cavitating venturi",
         &["throatArea", "cd", "recoveryFactor"],
     );
     expect_fields("bres", "Resistance", &["k", "area"]);
     expect_fields("bvalve", "Valve", &["area", "cd", "position"]);
-    expect_fields("bcheck", "Check Valve", &["area", "cd"]);
+    expect_fields("bcheck", "Check valve", &["area", "cd"]);
     expect_fields(
         "brelief",
-        "Relief Valve",
+        "Relief valve",
         &["crackPressure", "fullOpenPressure", "area", "cd"],
     );
     expect_fields(
@@ -245,12 +245,12 @@ fn enumerates_component_scalar_fields_across_all_practical_variants() {
         "Bend",
         &["diameter", "angle", "rOverD", "roughness"],
     );
-    expect_fields("barea", "Area Change", &["areaIn", "areaOut"]);
-    expect_fields("bflow", "Flow Source", &["massFlow"]);
+    expect_fields("barea", "Area change", &["areaIn", "areaOut"]);
+    expect_fields("bflow", "Flow source", &["massFlow"]);
     expect_fields("breg", "Regulator", &["setPressure", "maxCdA"]);
     expect_fields(
         "bheat",
-        "Heated Pipe",
+        "Heated pipe",
         &[
             "length",
             "diameter",
@@ -260,11 +260,11 @@ fn enumerates_component_scalar_fields_across_all_practical_variants() {
             "wallTemperature",
         ],
     );
-    expect_fields("bcustom", "Custom Resistance", &["k", "area", "diameter"]);
+    expect_fields("bcustom", "Custom resistance", &["k", "area", "diameter"]);
     // kTable k excluded; diameter absent.
-    expect_fields("bcustomT", "Custom Resistance", &["area"]);
+    expect_fields("bcustomT", "Custom resistance", &["area"]);
     // Dynamic params excluded.
-    expect_fields("buser", "Local Component", &["area"]);
+    expect_fields("buser", "Local component", &["area"]);
 }
 
 #[test]
@@ -675,13 +675,13 @@ fn offers_the_component_flags_pipe_inertia_boiling_model_and_dp_table_extrapolat
         Some("off")
     );
     assert_eq!(
-        options(&t, "Heated Pipe bheat · boiling model")
+        options(&t, "Heated pipe bheat · boiling model")
             .current_option_id
             .as_deref(),
         Some("miropolskii")
     );
     assert_eq!(
-        ids(options(&t, "Pressure Drop Table bdp · extrapolation")),
+        ids(options(&t, "Pressure drop table bdp · extrapolation")),
         vec!["clamp", "linear"]
     );
     // Flags belong to the components that define them.

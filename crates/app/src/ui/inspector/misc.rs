@@ -60,7 +60,7 @@ pub fn group(ui: &mut Ui, store: &mut Store, id: &str) {
     );
     ui.add_space(space::S03);
     ui.horizontal(|ui| {
-        if icon_text_button(ui, Icon::OpenTab, "Open Tab")
+        if icon_text_button(ui, Icon::OpenTab, "Open tab")
             .on_hover_text("Open the subnetwork in its own tab (or double-click it)")
             .clicked()
         {

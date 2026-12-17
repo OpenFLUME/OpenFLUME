@@ -164,7 +164,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     if let Some(new_type) = select(
         ui,
         Id::new((&salt, "type")),
-        "Component Type",
+        "Component type",
         &type_name.to_string(),
         &refs,
     ) && let Some(next) = migrate_component(&new_type, &branch.component)
@@ -366,7 +366,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     let _ = ParamChange::Clear;
 }
 
-/// The "Local Component" editor: pick from the library, see drift against the
+/// The "Local component" editor: pick from the library, see drift against the
 /// embedded copy, edit the declared parameters.  Reads the stored descriptor and
 /// never executes embedded source.
 fn user_component(
@@ -402,7 +402,7 @@ fn user_component(
     if let Some(key) = select(
         ui,
         Id::new((salt, "ucomp")),
-        "Local Component",
+        "Local component",
         &component.to_string(),
         &options,
     ) && !key.is_empty()
@@ -543,7 +543,7 @@ fn pipe_extras(
             ui,
             Id::new((salt, "dout")),
             ctx,
-            "Outlet Diameter",
+            "Outlet diameter",
             Q::Length,
             None,
             diameter_out,

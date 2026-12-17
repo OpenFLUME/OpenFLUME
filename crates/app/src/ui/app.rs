@@ -213,7 +213,7 @@ impl StudioApp {
         }
     }
 
-    /// Test hook: open the Model Text (`true`) or Model Table (`false`) view.
+    /// Test hook: open the Model text (`true`) or Model table (`false`) view.
     pub fn request_model_view_for_tests(&mut self, text: bool) {
         self.model_view = Some(if text {
             ModelView::Text

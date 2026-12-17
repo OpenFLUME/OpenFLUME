@@ -642,7 +642,7 @@ pub fn segmented<T: PartialEq + Copy>(
 }
 
 /// [`segmented`] whose chips carry their own accessible label and tooltip
-/// (`(value, shown text, label)`): "Colour by Pressure" for the chip that
+/// (`(value, shown text, label)`): "Color by Pressure" for the chip that
 /// says "Pressure".
 pub fn segmented_labelled<T: PartialEq + Copy>(
     ui: &mut Ui,

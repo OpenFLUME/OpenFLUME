@@ -15,7 +15,7 @@ impl AdvancedSection {
     pub fn label(self) -> &'static str {
         match self {
             AdvancedSection::Registers => "Registers",
-            AdvancedSection::Logic => "Logic Rules",
+            AdvancedSection::Logic => "Logic rules",
             AdvancedSection::Controllers => "Controllers",
         }
     }
