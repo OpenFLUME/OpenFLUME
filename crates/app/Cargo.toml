@@ -121,9 +121,6 @@ section = "science"
 desktop-template = "packaging/linux/openflume-app.desktop"
 files = { "packaging/linux/openflume-mime.xml" = "usr/share/mime/packages/openflume.xml", "packaging/linux/io.github.openflume.OpenFLUME.metainfo.xml" = "usr/share/metainfo/io.github.openflume.OpenFLUME.metainfo.xml" }
 
-[package.metadata.packager.appimage]
-files = { "packaging/linux/io.github.openflume.OpenFLUME.metainfo.xml" = "usr/share/metainfo/openflume-app.appdata.xml" }
-
 [package.metadata.packager.wix]
 fragment-paths = ["packaging/wix/path-and-association.wxs"]
 component-refs = ["OpenFlumeUserPath", "OpenFlumeModelFiles"]

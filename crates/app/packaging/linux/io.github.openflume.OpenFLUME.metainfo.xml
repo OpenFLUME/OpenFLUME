@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- AppStream metadata for software centers. The .deb installs it under this
-     name; the AppImage carries it as usr/share/metainfo/openflume-app.appdata.xml,
-     the name appimagetool looks for (after the desktop file). -->
+<!-- AppStream metadata for software centers, installed by the .deb. The
+     AppImage goes without: appimagetool wants it named after the desktop file
+     (openflume-app.appdata.xml) and then fails validation on the mismatch
+     with this reverse-DNS id. -->
 <component type="desktop-application">
   <id>io.github.openflume.OpenFLUME</id>
   <metadata_license>MIT</metadata_license>

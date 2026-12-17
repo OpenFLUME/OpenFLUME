@@ -7,8 +7,7 @@
 
   OpenFlumeUserPath appends the install folder, which holds openflume.exe, to
   the installing user's PATH; uninstalling removes the entry again.
-  OpenFlumeModelFiles opens .fn files in the editor ("Path" is the template's
-  File Id of the main executable).
+  OpenFlumeModelFiles opens .fn files in the editor.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
@@ -19,14 +18,18 @@
         <Environment Id="OpenFlumeUserPathEntry" Name="PATH" Value="[INSTALLDIR]"
                      Part="last" Action="set" System="no" Permanent="no"/>
       </Component>
+      <!-- Plain registry values: a ProgId with a Verb or Icon refers to the
+           executable's File, which belongs to the template's feature, and ICE69
+           rejects a cross-feature file reference. -->
       <Component Id="OpenFlumeModelFiles" Guid="*">
-        <RegistryValue Root="HKLM" Key="Software\OpenFLUME\OpenFLUME" Name="ModelFiles"
-                       Type="integer" Value="1" KeyPath="yes"/>
-        <ProgId Id="OpenFLUME.Model" Description="OpenFLUME model" Icon="Path" IconIndex="0">
-          <Extension Id="fn" ContentType="text/plain">
-            <Verb Id="open" Command="Open with OpenFLUME" TargetFile="Path" Argument="&quot;%1&quot;"/>
-          </Extension>
-        </ProgId>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.fn" Type="string"
+                       Value="OpenFLUME.Model" KeyPath="yes"/>
+        <RegistryValue Root="HKLM" Key="Software\Classes\OpenFLUME.Model" Type="string"
+                       Value="OpenFLUME model"/>
+        <RegistryValue Root="HKLM" Key="Software\Classes\OpenFLUME.Model\DefaultIcon"
+                       Type="string" Value="&quot;[INSTALLDIR]openflume-app.exe&quot;,0"/>
+        <RegistryValue Root="HKLM" Key="Software\Classes\OpenFLUME.Model\shell\open\command"
+                       Type="string" Value="&quot;[INSTALLDIR]openflume-app.exe&quot; &quot;%1&quot;"/>
       </Component>
     </DirectoryRef>
   </Fragment>
