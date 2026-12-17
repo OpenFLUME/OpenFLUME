@@ -1,11 +1,11 @@
-# TypeScript-era golden results
+# Golden results of the 0.4.1 solver
 
-Reference results produced by the **TypeScript solver** (`src/core`) before the
-TypeScript tree was removed. The Rust port is verified against them (see
-`docs/dev/porting-record.md`, "Verification strategy"). They are regression evidence: do not
-regenerate them from Rust, and do not edit them by hand. The TypeScript
-generator can only be re-run from the commit recorded in each file's
-`provenance.gitCommit` (or the port branch that contains `scripts/rust-port/`).
+Results of the TypeScript solver of 0.4.1 (`src/core` at the `last-typescript`
+tag), with real fluids from `coolprop-wasm` 6.6.0. `tests/examples_golden.rs`
+compares the Rust solver with them; the bars and exemptions are in
+`docs/dev/verification-record.md`. They are regression evidence: do not
+regenerate them from Rust and do not edit them by hand. Each file records the
+commit that produced it in `provenance.gitCommit`.
 
 ```
 golden/
@@ -17,17 +17,17 @@ golden/
 
 `<slug>` is the app's `#example=` slug; `examples/index.json` at the repository
 root lists them in menu order. `builders/` holds the option sets that the
-TypeScript test suites actually use for `buildLeeMartin`, `buildGfrLoop`,
+0.4.1 test suites use for `buildLeeMartin`, `buildGfrLoop`,
 `buildChilldown`, `buildChilldownTwoPhase` (including the NBS wall/flow-model
 rows), plus the test-only config exports of `src/ui/examples.ts` that are not in
 the menu (`sanity-*`, `gfssp-*`, `pump-startup`, the N₂O venturis,
 `cryogenic-line-chilldown-two-phase`). Each builder `.json` records
-`builder` and `options` (the arguments), `usedBy` (the TS test/script) and the
-config file.
+`builder` and `options` (the arguments), `usedBy` (the 0.4.1 test or script)
+and the config file.
 
 Model-level cross-checks of the leaf modules live next to these (`gen_*.ts` → `*.json`, generators in `tools/typescript-reference/overlay/crates/core/tests/golden/`); for the real-fluid
 adapter, `gen_real_fluid_cases.ts` → `real_fluid_cases.json` records the TypeScript `RealFluid` (CoolProp via
-coolprop-wasm) on 8 fluids plus the limits of all 124 catalogue fluids, compared by `tests/real_fluid_golden.rs`.
+coolprop-wasm) on 8 fluids plus the limits of all 124 catalog fluids, compared by `tests/real_fluid_golden.rs`.
 
 ## File format
 
@@ -68,7 +68,7 @@ awaited when `networkUsesRealFluid(config)`, then `solveSteady` or
 `solveTransient` is chosen by `settings.mode`. Parameter bindings are resolved
 inside the solvers. No progress callbacks; a `shouldAbort` wall-clock limit of
 120 s turns a runaway solve into a skip (listed in `manifest.json`). Presentation
-only canvas normalisation (`normalizeCanvasLayout`, applied when the UI loads an
+only canvas normalization (`normalizeCanvasLayout`, applied when the UI loads an
 example) is not applied; it does not affect the solve.
 
 ### Number encoding
@@ -125,10 +125,10 @@ listed with `"decimated": true` in `manifest.json`, no file needed this.
 
 ## Regenerating
 
-The generators (`scripts/rust-port/*`, `gen_*.ts`) need the TypeScript tree and
-no longer live in this directory: they are kept as provenance in
-`tools/typescript-reference/` (see its README for the `last-typescript`
-checkout and overlay). From a checkout of that tag with the overlay applied:
+The generators (`scripts/rust-port/*`, `gen_*.ts`) run only against the
+TypeScript tree. They are in `tools/typescript-reference/overlay/`; its README
+describes the `last-typescript` checkout. From that checkout with the overlay
+applied:
 
 ```sh
 npx tsx scripts/rust-port/export-examples.ts   # examples/*.fn + examples/index.json (round-trip checked)
@@ -138,5 +138,4 @@ npx tsx scripts/rust-port/dump-goldens.ts --kind=examples|builders
 ```
 
 Options: `--time-limit=<s>` (default 120), `--max-samples=<n>` (default 2000).
-Subset runs merge into `manifest.json`. Regenerating is only meaningful for a
-deliberate change of the TypeScript reference; say why in the commit message.
+Subset runs merge into `manifest.json`.
