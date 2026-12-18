@@ -272,3 +272,111 @@ fn nozzle_jacobian_is_analytic_and_matches_finite_differences() {
     let mdot_per_p = Nozzle::new(AT, 25.0, 1.0, 1.0).ideal_mass_flow(&chamber(), 1.0, 1e-6);
     assert!((hybrid[row][0] + mdot_per_p).abs() < 1e-12 * mdot_per_p.abs().max(1e-30) + 1e-20);
 }
+
+#[test]
+fn real_fluid_nitrogen_matches_the_ideal_gas_at_low_pressure() {
+    // N₂ at 10 bar, 300 K is nearly ideal (Z ≈ 0.998), with γ = 1.40 and
+    // R = 296.8 J/(kg·K): the HEOS isentrope and the closed form agree to
+    // the real-gas departure, 1 % on ṁ and thrust at ε = 2 (exit ≈ 150 K,
+    // 94 kPa, far from the dome).
+    use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
+    let n2 = RealFluid::new("Nitrogen").unwrap();
+    let h0 = n2.enthalpy(P0, T0).unwrap();
+    let nozzle = Nozzle::new(AT, 2.0, 1.0, 1.0);
+    let real = nozzle
+        .real_operating_point(&n2 as &dyn FluidModel, P0, h0, 1.0e4)
+        .unwrap();
+    let ideal = nozzle.ideal_operating_point(&chamber(), P0, 1.0e4);
+    let rel = |a: f64, b: f64| (a / b - 1.0).abs();
+    assert!(
+        rel(real.mdot, ideal.mdot) < 1e-2,
+        "{} vs {}",
+        real.mdot,
+        ideal.mdot
+    );
+    assert!(
+        rel(real.thrust, ideal.thrust) < 1e-2,
+        "{} vs {}",
+        real.thrust,
+        ideal.thrust
+    );
+    assert!(rel(real.exit_mach.unwrap(), ideal.exit_mach.unwrap()) < 1e-2);
+    assert_eq!(real.regime, NozzleRegime::UnderExpanded);
+    assert!(real.exit_quality.is_none());
+}
+
+#[test]
+fn real_fluid_network_reports_thrust() {
+    // Ambient above the N₂ triple-point pressure (12.5 kPa), where the
+    // boundary (P, T) flash is defined.
+    let mut v = cold_gas("steady", 2.0e4);
+    v["fluid"] = json!({ "model": "realFluid", "params": { "fluidName": "Nitrogen" } });
+    v["branches"][0]["component"]["areaRatio"] = json!(2.0);
+    let r = steady_json(v);
+    assert!(r.converged);
+    let perf = r.branches["n"].nozzle.expect("performance");
+    let ideal = Nozzle::new(AT, 2.0, 1.0, 1.0).ideal_operating_point(&chamber(), P0, 2.0e4);
+    assert!((perf.thrust.unwrap() / ideal.thrust - 1.0).abs() < 1e-2);
+}
+
+#[test]
+fn nozzle_downstream_of_a_cea_reacting_junction() {
+    // LOX/RP-1 injectors into a CEA-table reacting junction (as in the
+    // shipped lox-rp-1-thruster-combustor example), with the nozzle as the
+    // only outlet.  At convergence the emergent c* = p₀ A_t/ṁ equals the
+    // ideal-gas c* of the junction's own product gas, √(R T₀)/Γ(γ), to the
+    // solver tolerance.
+    let at = std::f64::consts::PI * 0.02 * 0.02;
+    let v = json!({
+        "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 400, "relaxation": 0.9, "kineticEnergy": true },
+        "fluid": { "model": "idealGas", "params": { "R": 363.633, "gamma": 1.126691, "mu": 0.00010611, "cp": 3235.32 } },
+        "fluids": {
+            "gas": { "model": "idealGas", "params": { "R": 363.633, "gamma": 1.126691, "mu": 0.00010611, "cp": 3235.32 } },
+            "lox": { "model": "incompressible", "params": { "rho": 1141, "mu": 0.000195, "cp": 1700 } },
+            "rp1": { "model": "incompressible", "params": { "rho": 810, "mu": 0.0017, "cp": 2000 } }
+        },
+        "junctions": [{ "id": "comb", "node": "chamber",
+            "inlets": [{ "branch": "loxInjector", "role": "oxidizer" }, { "branch": "fuelInjector", "role": "fuel" }],
+            "model": { "type": "ceaTable", "propellants": "lox-rp1", "efficiency": 0.9409 }, "productFluid": "gas" }],
+        "nodes": [
+            { "id": "loxTank", "type": "boundary", "pressure": 1.3e6, "temperature": 90, "fluid": "lox" },
+            { "id": "fuelTank", "type": "boundary", "pressure": 1.3e6, "temperature": 300, "fluid": "rp1" },
+            { "id": "chamber", "type": "internal", "pressure": 9.9e5, "temperature": 3190, "fluid": "gas" },
+            { "id": "ambient", "type": "boundary", "pressure": 101325, "temperature": 300, "fluid": "gas" }
+        ],
+        "branches": [
+            { "id": "loxInjector", "from": "loxTank", "to": "chamber", "initialMdot": 0.55,
+              "component": { "type": "orifice", "area": 3.21774e-5, "cd": 0.65 } },
+            { "id": "fuelInjector", "from": "fuelTank", "to": "chamber", "initialMdot": 0.21,
+              "component": { "type": "orifice", "area": 1.46885e-5, "cd": 0.65 } },
+            { "id": "nozzle", "from": "chamber", "to": "ambient", "initialMdot": 0.77,
+              "component": { "type": "nozzle", "throatArea": at, "areaRatio": 4.0 } }
+        ]
+    });
+    let r = steady_json(v);
+    assert!(r.converged);
+    let j = &r.junctions.as_ref().unwrap()["comb"];
+    let gas = &j.gas;
+    let gamma = gas.gamma;
+    let gamma_fn =
+        gamma.sqrt() * (2.0 / (gamma + 1.0)).dpowf((gamma + 1.0) / (2.0 * (gamma - 1.0)));
+    let t0 = r.nodes["chamber"].temperature;
+    let cstar_ideal = (gas.r * t0).sqrt() / gamma_fn;
+    let perf = r.branches["nozzle"].nozzle.expect("performance");
+    let cstar = perf.characteristic_velocity.unwrap();
+    assert!(
+        (cstar / cstar_ideal - 1.0).abs() < 1e-6,
+        "c* {cstar} vs {cstar_ideal}"
+    );
+    let mdot = r.branches["nozzle"].mdot;
+    let inflow = r.branches["loxInjector"].mdot + r.branches["fuelInjector"].mdot;
+    assert!((mdot / inflow - 1.0).abs() < 1e-6);
+    assert!(perf.thrust.unwrap() > 0.0 && perf.specific_impulse.unwrap() > 150.0);
+    eprintln!(
+        "CEA junction: Pc {:.0} Pa, mdot {mdot:.4} kg/s, F {:.1} N, Isp {:.1} s, c* {cstar:.1} m/s, {:?}",
+        r.nodes["chamber"].pressure,
+        perf.thrust.unwrap(),
+        perf.specific_impulse.unwrap(),
+        perf.regime
+    );
+}
