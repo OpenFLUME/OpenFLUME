@@ -198,6 +198,16 @@ mod table_integrity_and_lookup_errors {
     }
 
     #[test]
+    fn propellant_names_are_the_persisted_names() {
+        for p in CombustionPropellants::ALL {
+            assert_eq!(
+                serde_json::to_value(p).unwrap(),
+                serde_json::json!(p.as_str())
+            );
+        }
+    }
+
+    #[test]
     fn bounds_and_propellant_list() {
         assert_eq!(
             list_combustion_propellants(),
