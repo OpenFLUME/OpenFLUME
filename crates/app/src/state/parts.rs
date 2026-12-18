@@ -7,7 +7,11 @@
 //! every surface, and the grouping is tested without a window.
 
 use super::component_library::{LocalComponent, local_component_tool_id};
-use super::component_registry::{BRANCH_COMPONENTS, ComponentCategory, component_def};
+use openflume_core::schema::InterfaceKind;
+
+use super::component_registry::{
+    BRANCH_COMPONENTS, ComponentCategory, component_def, interface_label,
+};
 use super::connection_rules::ConductorKind;
 
 /// The panel's sections, in display order.
@@ -17,16 +21,18 @@ pub enum PartGroup {
     PipesFittings,
     ValvesOrifices,
     PumpsTurbomachinery,
+    MovingBoundaries,
     Thermal,
     Library,
 }
 
 impl PartGroup {
-    pub const ALL: [PartGroup; 6] = [
+    pub const ALL: [PartGroup; 7] = [
         PartGroup::Nodes,
         PartGroup::PipesFittings,
         PartGroup::ValvesOrifices,
         PartGroup::PumpsTurbomachinery,
+        PartGroup::MovingBoundaries,
         PartGroup::Thermal,
         PartGroup::Library,
     ];
@@ -37,6 +43,7 @@ impl PartGroup {
             PartGroup::PipesFittings => "Pipes and fittings",
             PartGroup::ValvesOrifices => "Valves and orifices",
             PartGroup::PumpsTurbomachinery => "Pumps and turbomachinery",
+            PartGroup::MovingBoundaries => "Moving boundaries",
             PartGroup::Thermal => "Thermal: solids and conductors",
             PartGroup::Library => "Library components",
         }
@@ -46,6 +53,7 @@ impl PartGroup {
     pub fn hint(self) -> &'static str {
         match self {
             PartGroup::Nodes | PartGroup::Thermal => "drag onto the canvas, or click then click",
+            PartGroup::MovingBoundaries => "click to arm, then click two fluid nodes",
             _ => "drag onto a branch to retype it, or click to arm, then click two nodes",
         }
     }
@@ -83,6 +91,8 @@ pub enum PartKind {
     Branch(String),
     /// A thermal tie.
     Conductor(ConductorKind),
+    /// A moving-boundary interface between two fluid nodes.
+    Interface(InterfaceKind),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +117,7 @@ impl Part {
             PartKind::Place(k) => format!("place:{k:?}"),
             PartKind::Branch(t) => format!("branch:{t}"),
             PartKind::Conductor(k) => format!("conductor:{}", k.as_str()),
+            PartKind::Interface(k) => format!("interface:{}", k.as_str()),
         }
     }
 }
@@ -161,7 +172,8 @@ fn branch_shortcut(type_name: &str) -> Option<char> {
 }
 
 /// Every part, in panel order: nodes, the three flow sections (common
-/// components first, advanced ones under "more"), thermal, then the library.
+/// components first, advanced ones under "more"), moving boundaries, thermal,
+/// then the library.
 pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
     let place = |kind: PlaceKind, hint: &str, shortcut: char, group, keywords| Part {
         kind: PartKind::Place(kind),
@@ -217,6 +229,33 @@ pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
                 keywords: branch_keywords(d.id),
             });
         }
+    }
+    for (kind, hint, keywords) in [
+        (
+            InterfaceKind::Piston,
+            "mass, seal friction, stops",
+            "interface piston tank accumulator moving boundary",
+        ),
+        (
+            InterfaceKind::Bellows,
+            "a spring with an effective area",
+            "interface bellows spring moving boundary",
+        ),
+        (
+            InterfaceKind::Diaphragm,
+            "massless; equalizes the two pressures",
+            "interface diaphragm bladder membrane accumulator moving boundary",
+        ),
+    ] {
+        parts.push(Part {
+            kind: PartKind::Interface(kind),
+            label: interface_label(kind).to_string(),
+            hint: hint.to_string(),
+            group: PartGroup::MovingBoundaries,
+            shortcut: None,
+            secondary: false,
+            keywords,
+        });
     }
     parts.push(place(
         PlaceKind::Solid,

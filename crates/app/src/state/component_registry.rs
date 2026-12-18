@@ -1,11 +1,13 @@
-//! Single source of truth for every branch component type and conductor kind
-//! the UI offers.
+//! Single source of truth for every branch component type, conductor kind and
+//! interface type the UI offers.
 //!
 //! Connection choices, the inspector's type dropdown, canvas glyphs and
 //! new-element defaults ALL read from here, so a component that exists in the
 //! schema can never silently go missing from the UI.
 
-use openflume_core::schema::{BranchComponent, ConductorType, Extrapolate, Param};
+use openflume_core::schema::{
+    BranchComponent, ConductorType, Extrapolate, Interface, InterfaceKind, Param,
+};
 use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +106,72 @@ pub const CONDUCTORS: [ConductorDef; 5] = [
         label: "Thermoelectric module",
     },
 ];
+
+/// The display name of an interface type ("Piston").
+pub fn interface_label(kind: InterfaceKind) -> &'static str {
+    match kind {
+        InterfaceKind::Piston => "Piston",
+        InterfaceKind::Bellows => "Bellows",
+        InterfaceKind::Diaphragm => "Diaphragm",
+    }
+}
+
+/// A fresh interface of `kind` between `from` and `to`: 0.01 m² of area and
+/// a ±50 mm stroke, which sweeps 0.5 L, well inside the 0.1 m³ of a new
+/// volume node.  A bellows gets the positive spring rate it requires, a
+/// piston a 1 kg mass.
+pub fn default_interface(kind: InterfaceKind, id: &str, from: &str, to: &str) -> Interface {
+    Interface {
+        id: id.into(),
+        label: None,
+        kind,
+        from: from.into(),
+        to: to.into(),
+        area: 0.01,
+        mass: (kind == InterfaceKind::Piston).then_some(1.0),
+        spring_rate: (kind == InterfaceKind::Bellows).then_some(1.0e4),
+        preload: None,
+        pressure_difference: None,
+        damping: None,
+        friction_force: None,
+        friction_velocity: None,
+        initial_position: None,
+        initial_velocity: None,
+        min_position: -0.05,
+        max_position: 0.05,
+        x: None,
+        y: None,
+    }
+}
+
+/// `itf` retyped to `kind`: id, label, endpoints, area, stroke and every
+/// field the new type accepts carry over; the rest are dropped.  A bellows
+/// without a positive spring rate gets the default one it requires, and a
+/// piston without a mass the default mass.
+pub fn migrate_interface(itf: &Interface, kind: InterfaceKind) -> Interface {
+    let keep = |field: &str, v: Option<f64>| v.filter(|_| kind.accepts(field));
+    let fresh = default_interface(kind, itf.id.as_str(), itf.from.as_str(), itf.to.as_str());
+    let mut next = Interface {
+        kind,
+        mass: keep("mass", itf.mass),
+        spring_rate: keep("springRate", itf.spring_rate),
+        preload: keep("preload", itf.preload),
+        pressure_difference: keep("pressureDifference", itf.pressure_difference),
+        damping: keep("damping", itf.damping),
+        friction_force: keep("frictionForce", itf.friction_force),
+        friction_velocity: keep("frictionVelocity", itf.friction_velocity),
+        initial_position: keep("initialPosition", itf.initial_position),
+        initial_velocity: keep("initialVelocity", itf.initial_velocity),
+        ..itf.clone()
+    };
+    if kind == InterfaceKind::Bellows && !next.spring_rate.is_some_and(|k| k > 0.0) {
+        next.spring_rate = fresh.spring_rate;
+    }
+    if kind == InterfaceKind::Piston && next.mass.is_none() {
+        next.mass = fresh.mass;
+    }
+    next
+}
 
 pub fn component_def(type_name: &str) -> Option<&'static BranchComponentDef> {
     BRANCH_COMPONENTS.iter().find(|d| d.id == type_name)

@@ -24,6 +24,7 @@ fn armed(store: &Store, st: &CanvasState, part: &Part) -> bool {
         PartKind::Place(k) => st.place_armed == Some(*k),
         PartKind::Branch(t) => store.view.branch_tool.as_deref() == Some(t.as_str()),
         PartKind::Conductor(k) => store.view.conductor_tool.as_deref() == Some(k.as_str()),
+        PartKind::Interface(k) => store.view.interface_tool == Some(*k),
     }
 }
 
@@ -35,6 +36,9 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, kind: &PartKind) {
         PartKind::Place(PlaceKind::Ambient) => GlyphSpec::SolidNode { ambient: true },
         PartKind::Place(PlaceKind::Note) => GlyphSpec::Note,
         PartKind::Conductor(k) => GlyphSpec::Conductor {
+            kind: k.as_str().to_string(),
+        },
+        PartKind::Interface(k) => GlyphSpec::Interface {
             kind: k.as_str().to_string(),
         },
         PartKind::Branch(tool) => {
@@ -173,6 +177,10 @@ fn arm(store: &mut Store, st: &mut CanvasState, part: &Part, already: bool) {
             } else {
                 Some(k.as_str().to_string())
             });
+        }
+        PartKind::Interface(k) => {
+            st.place_armed = None;
+            store.set_interface_tool(if already { None } else { Some(*k) });
         }
     }
 }

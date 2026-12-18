@@ -37,7 +37,7 @@ use super::types::{
     NumericSweepDescriptor, OptionSweepDescriptor, SweepBounds, SweepOption, SweepTarget,
     SweepTargetDescriptor, SweepValue,
 };
-use crate::state::component_registry::{component_label, conductor_label};
+use crate::state::component_registry::{component_label, conductor_label, interface_label};
 use crate::state::format::format_sig;
 use crate::state::solid_property_ui::{material_label, spec_summary_short};
 use crate::state::units::{QuantityKind as Q, QuantityKind, units};
@@ -333,6 +333,23 @@ fn conductor_fields(kind: &str) -> Option<&'static Table> {
     })
 }
 
+/// Sweepable interface fields (plain numbers; only those present on the
+/// interface are enumerated, so a field its type rejects never is).  The
+/// stops are left out: a sweep moves one value, and a stop swept past the
+/// other or past `initialPosition` only produces invalid variants.
+const INTERFACE_FIELDS: &Table = &[
+    ("area", AREA.positive()),
+    ("mass", DIMLESS.raw("kg").nonneg()),
+    ("springRate", DIMLESS.raw("N/m").nonneg()),
+    ("preload", DIMLESS.raw("N")),
+    ("pressureDifference", fs(Q::Pressure)),
+    ("damping", DIMLESS.raw("N·s/m").nonneg()),
+    ("frictionForce", DIMLESS.raw("N").nonneg()),
+    ("frictionVelocity", fs(Q::Velocity).positive()),
+    ("initialPosition", LEN),
+    ("initialVelocity", fs(Q::Velocity)),
+];
+
 /// Numeric sub-fields of a convection `correlation` block (target field path
 /// `correlation.<name>`).  `model` (enum) and `fluidFront` (boolean) are option
 /// axes.
@@ -454,6 +471,13 @@ fn branch_name(branch: &Value) -> String {
         .and_then(|c| str_of(c, "type"))
         .unwrap_or("");
     format!("{} {}", component_label(ty), element_name(branch))
+}
+
+fn interface_name(itf: &Value) -> String {
+    let kind = str_of(itf, "type")
+        .and_then(openflume_core::schema::InterfaceKind::from_name)
+        .map_or("Interface", interface_label);
+    format!("{kind} {}", element_name(itf))
 }
 
 fn conductor_name(conductor: &Value) -> String {
@@ -966,8 +990,8 @@ fn config_json(config: &NetworkConfig) -> Value {
 
 /// All currently sweepable targets of a config (numeric fields holding a finite
 /// scalar, plus the categorical axes of each element), in a stable order:
-/// settings, fluid nodes, solid nodes, branches, conductors, each in config
-/// order and each element's numeric fields before its option axes.
+/// settings, fluid nodes, solid nodes, branches, conductors, interfaces, each
+/// in config order and each element's numeric fields before its option axes.
 pub fn list_sweep_targets(config: &NetworkConfig) -> Vec<SweepTargetDescriptor> {
     list_sweep_targets_json(&config_json(config))
 }
@@ -1089,6 +1113,21 @@ fn list_sweep_targets_json(root: &Value) -> Vec<SweepTargetDescriptor> {
                 &name,
                 &axis,
             )));
+        }
+    }
+
+    for itf in list(root, "interfaces") {
+        let id = str_of(itf, "id").unwrap_or("");
+        let name = interface_name(itf);
+        for (field, spec) in INTERFACE_FIELDS {
+            if let Some(v) = finite(itf.get(field)) {
+                out.push(num(descriptor(
+                    SweepTarget::interface(id, field),
+                    format!("{name} · {field}"),
+                    spec,
+                    v,
+                )));
+            }
         }
     }
     out
@@ -1243,6 +1282,30 @@ fn resolve_json(root: &Value, target: &SweepTarget) -> Result<SweepTargetDescrip
                 v,
             ))
         }
+        SweepTarget::Interface { id, field } => {
+            let Some(itf) = find(root, "interfaces", id) else {
+                return Err(format!("Unknown interface: {id}"));
+            };
+            let Some(spec) = lookup(INTERFACE_FIELDS, field) else {
+                let valid: Vec<&str> = INTERFACE_FIELDS.iter().map(|(k, _)| *k).collect();
+                return Err(format!(
+                    "Interface {id} has no sweepable field {} (sweepable: {})",
+                    js(field),
+                    valid.join(", ")
+                ));
+            };
+            let Some(v) = finite(itf.get(field)) else {
+                return Err(format!(
+                    "Interface {id} field {field} is not set to a finite number"
+                ));
+            };
+            num(descriptor(
+                target.clone(),
+                format!("{} · {field}", interface_name(itf)),
+                &spec,
+                v,
+            ))
+        }
     }
 }
 
@@ -1333,6 +1396,9 @@ pub fn apply_sweep_value(
             } else {
                 entity_mut(&mut next, "conductors", id, Some("type"), field)
             }
+        }
+        SweepTarget::Interface { id, field } => {
+            entity_mut(&mut next, "interfaces", id, None, field)
         }
     };
     match slot {

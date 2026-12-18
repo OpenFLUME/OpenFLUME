@@ -1267,8 +1267,10 @@ internal node with no branch) to fix the position.
 
 The interface fields are plain numbers and are not formula-bindable. In the
 `.fn` text an interface is one record line (Appendix C). The editor draws an
-interface as a dotted tie between its nodes with a mark across the middle; edit
-its fields in **Model text**. Results report `position`, `velocity`,
+interface as a dotted tie between its nodes with a mark across the middle: a
+bar for a piston or diaphragm, a zig-zag for a bellows. Create one from
+**Moving boundaries** in **Parts** and edit it in the property panel (sections
+6.4 and 6.5). Results report `position`, `velocity`,
 `volumeFrom`, `volumeTo`, the pressure `force`, the `stopForce` and the
 `bottomedOut` flag, and the Results views list them under **Interfaces**.
 
@@ -2357,6 +2359,22 @@ the vapor temperature $T_v = (T_\text{from} + T_\text{to})/2$. Saturation
 properties of the working fluid come from CoolProp HEOS, sampled on a 1 K grid
 from 1 K above the triple point to $0.95\,T_c$ and interpolated linearly.
 
+**Limit blend.** The corner of the minimum is rounded so the heat rate has a
+continuous slope. A kink there makes the thermal Newton iteration cycle
+between the two branches. With $D = G\,|\Delta T|$ and
+$w = 0.01\,\dot Q_\max$, the magnitude of $\dot Q$ is $D$ for
+$D \le \dot Q_\max - w$ and $\dot Q_\max$ for $D \ge \dot Q_\max + w$.
+Between the two it is
+
+$$|\dot Q| = \dot Q_\max - \frac{(D - \dot Q_\max - w)^2}{4w}$$
+
+which matches both lines in value and slope at the band edges. The blend lies
+below the minimum by at most $w/4$, 0.25 % of $\dot Q_\max$, at
+$D = \dot Q_\max$. The band scales with $\dot Q_\max$ and has no floor. A
+reversed pipe tilted against gravity has $\dot Q_\max = 0$, its band is empty,
+and it carries no heat at $\Delta T = 0$. `limitMargin` and `atLimit` use the
+unblended $D$ and $\dot Q_\max$. `atLimit` is true when $D \ge \dot Q_\max$.
+
 **Geometry.** $r_o$ is half the outer diameter, $r_i = r_o - t_w$ and
 $r_v = r_i - t_\text{wick}$. $L_e$, $L_a$ and $L_c$ are the section lengths,
 $L_\text{eff} = L_e/2 + L_a + L_c/2$ and $L_t = L_e + L_a + L_c$.
@@ -2375,7 +2393,7 @@ condensation interface resistances and axial conduction in the wall.
 
 **Limits.** Each is per pipe and is multiplied by $N$. $\dot Q_\max$ is the
 smallest. The result names it as `governingLimit` and reports
-`limitMargin` $= 1 - |\dot Q|/\dot Q_\max$, which is 0 at the limit.
+`limitMargin` $= 1 - \min(D, \dot Q_\max)/\dot Q_\max$, which is 0 at the limit.
 
 - Capillary (Chi 1976, ch. 2). The pumping head balances the liquid and vapor
   drops and gravity, with tilt $\psi$:
@@ -2406,12 +2424,18 @@ the worked example of the _Heat Pipe Design Handbook_ (B&K Engineering 1979,
 NTRS 19810065690, §5.3.4) within 0.3 % after scaling for property data. The
 handbook's sonic limit follows Levy's form, which the test reproduces within
 1 %. Busse's form, used here, gives 12.6 % less. Reversal is symmetric, and the
-analytic Jacobian matches central differences.
+analytic Jacobian matches central differences. The blend stays within $w/4$ of
+the minimum and is C¹ at the band edges. The heat rate passes through 0 at
+$\Delta T = 0$ from both sides. The cold-plate example converges on its
+capillary limit and with its demand inside the band.
 
-**Solution.** The capped and uncapped branches have different slopes. With a
-heat pipe or a phase-change node in the network, the thermal Newton step
-stops where a pipe switches branch or reverses, and a backtracking line search
-on the residual norm follows. Networks without them use the original step.
+**Solution.** With a heat pipe or a phase-change node in the network, the
+thermal Newton iteration backtracks on the residual norm. On the capped branch
+the heat rate depends on $T_v$ alone, so the Newton step carries no information
+about $\Delta T$ and can push a pipe through $\Delta T = 0$ onto its reversed
+limit. The step stops where a pipe reverses, which puts it on its conductance
+branch for the next iteration. Other networks take the full Newton
+step.
 
 **Scope.** The model has no variable-conductance (gas-loaded) mode, no
 loop heat pipes and no start-up from a frozen state.
@@ -2450,9 +2474,20 @@ $\dot Q_{c,\max}$ = 60.2 W against the listed 61.4 W (−2.0 %).
 A solid node with `phaseChange` melts over the range
 $[T_m - \Delta T_m/2,\ T_m + \Delta T_m/2]$. Its specific enthalpy is
 
-$$h(T) = \int c_p\,dT + L\,f(T), \qquad f(T) = \min\!\left(1, \max\!\left(0, \frac{T - T_m}{\Delta T_m} + \frac12\right)\right)$$
+$$h(T) = \int c_p\,dT + L\,f(T), \qquad x = \frac{T - T_m}{\Delta T_m} + \frac12$$
 
-with latent heat $L$ and melt fraction $f$. The transient storage term is
+with latent heat $L$ and melt fraction $f$. $f$ rises linearly from 0 to 1
+across the range, $f = x$. Its two corners are rounded by the quadratic blend
+of the heat-pipe limit (section 4.3.23), with half-width $b = 0.01$ in $x$:
+$f = (x + b)^2/(4b)$ for $|x| < b$ and $f = 1 - (1 + b - x)^2/(4b)$ for
+$|x - 1| < b$. $f$ and $h$ have continuous slopes, so the thermal Newton
+iteration does not cycle across a corner. $f$ is 0 below
+$T_m - 0.51\,\Delta T_m$ and 1 above $T_m + 0.51\,\Delta T_m$, and the latent
+heat across the transition is exactly $L$. Inside a band $f$ differs from the
+linear ramp by at most 0.0025, above it at the solidus and below it at the
+liquidus. A node whose enthalpy falls in a band sits at most
+$0.02\,\Delta T_m$ from the temperature of the linear ramp. Elsewhere
+temperature and melt fraction are those of the linear ramp. The transient storage term is
 $m\,[h(T) - h(T_\text{old})]/\Delta t$. The latent heat crossed in a step is
 therefore exact at any step size; an apparent-heat-capacity spike can step
 over the range and lose it. This is the enthalpy method of Voller and Cross
@@ -2460,7 +2495,8 @@ over the range and lose it. This is the enthalpy method of Voller and Cross
 and the node reports the melt fraction of its temperature.
 
 **Checks.** The tests compare a node melting under constant heat input with
-the closed form at $\Delta t$ = 10 s and 1500 s.
+the closed form at $\Delta t$ = 10 s and 1500 s, to 1e-6 K. They check the
+blended melt fraction and its slope against the closed form.
 
 ### 4.4 Convection correlations
 
@@ -3210,7 +3246,8 @@ the boundary pressures and run. It disappears when you place the first element.
 6.11). **Parts** opens for an empty model and **Outline** for a built one; your
 choice then holds for the session. Parts are grouped as **Nodes** (Boundary,
 Volume node, Text note), **Pipes and fittings**, **Valves and orifices**,
-**Pumps and turbomachinery**, **Thermal: solids and conductors** (Solid node,
+**Pumps and turbomachinery**, **Moving boundaries** (Piston, Bellows,
+Diaphragm), **Thermal: solids and conductors** (Solid node,
 Ambient, and the conduction, convection and radiation ties) and **Library
 components** (your local components, with **New component…**, refresh and
 **Component library…** beside the heading). Each flow section lists its common
@@ -3221,10 +3258,11 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
 - **Nodes, solids, ambients and notes**: drag the part onto the canvas, or click
   it and then click the canvas. A clicked part follows the pointer until you
   place it or press Escape.
-- **Flow components and thermal ties**: click the part to arm it for
-  click-then-click connecting (section 6.4); click it again, or press Escape, to
-  release it. Dragging a flow part onto an existing branch changes that branch's
-  type, and a thermal tie retypes a conductor the same way.
+- **Flow components, interfaces and thermal ties**: click the part to arm it
+  for click-then-click connecting (section 6.4); click it again, or press
+  Escape, to release it. Dragging a flow part onto an existing branch changes
+  that branch's type. A thermal tie retypes a conductor and an interface part
+  retypes an interface the same way.
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
 Space-drag, middle-drag and right-drag also pan. Pinch, or Ctrl/Cmd + scroll,
@@ -3330,7 +3368,16 @@ above it, right-click it and choose **Change type…**, double-click it, or use
 **Click, then click.** Arm a component (click it in **Parts**, or press **P**,
 **V** or **O** for a pipe, valve or orifice), click a source node, then click a
 target node. The connection is created with the component's defaults, and the
-tool stays armed for the next one. A hint at the bottom of the canvas reads
+tool stays armed for the next one. A port drag from one fluid node to another
+while a tool is armed creates the same connection.
+
+**Interfaces.** Arm **Piston**, **Bellows** or **Diaphragm** under **Moving
+boundaries** and connect two fluid nodes, by click-then-click or by a port drag
+onto the second node. The first node is `from`, the second `to`. A new
+interface has 0.01 m² of area and stops at ±0.05 m, a piston a 1 kg mass and a
+bellows a spring rate of 10⁴ N/m. Its type chip lists the three types. An armed
+interface dropped on empty canvas creates nothing, since both chambers must
+exist. A hint at the bottom of the canvas reads
 _click a source node, then click a target node to connect_, then _now click the
 target node_. Click the source again to release it. A port drag while a tool is
 armed creates that tool's component.
@@ -3346,19 +3393,22 @@ tool. Clicking empty canvas drops a pending source and clears the selection, but
 leaves the tool armed.
 
 Connection rules are enforced on creation, with a red banner that explains a
-rejection: fluid branches join only fluid nodes; conduction and radiation join
-only thermal nodes; convection needs one fluid end and one thermal end. The
+rejection: fluid branches and interfaces join only fluid nodes; conduction and
+radiation join only thermal nodes; convection needs one fluid end and one
+thermal end. The
 banner stays until your next action.
 
 Connecting to a group container asks **Select member node** when more than one
 member qualifies, and connects directly when exactly one does.
 
-**To select,** click an element; the property panel shows it, and after a
+**To select,** click an element (an interface is picked anywhere along its
+dotted tie); the property panel shows it, and after a
 converged run its solved values head the panel (section 6.5). A drag on empty
 canvas selects the nodes the box touches. Shift-click toggles an element, and
 Shift-drag adds a box to the selection; clicking empty canvas clears it. A bar
-above the selection offers, for a single connection, its type button, then
-**Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original) and **Delete**.
+above the selection offers, for a single connection or interface, its type
+button, then **Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original;
+a single connection or interface is copied in parallel) and **Delete**.
 **More selection actions** holds **Repeat as chain…** and **Split…** (section
 3.13) and **Create subnetwork**. Right-click an element for the same actions,
 with **Change type…** first on a connection.
@@ -3379,7 +3429,8 @@ a subnetwork tab stays there.
 
 With nothing selected the panel reads _Select a node, branch, or group to edit
 properties._ Otherwise its title names the selection: **Node**, **Solid node**,
-**Branch**, **Conductor**, **Subnetwork**, **Note** or **N selected**.
+**Branch**, **Conductor**, **Interface**, **Subnetwork**, **Note** or **N
+selected**.
 
 **Results.** After a converged steady run, or a transient with at least two
 time steps, a **Results (N)** section opens at the top with every solved value
@@ -3450,12 +3501,27 @@ parameters. Convection conductors have a heat-transfer-model editor with
 per-model inputs and suitability warnings; **Specified h (constant or
 equation)** takes a number or an equation (the `custom` model).
 
+**Interface.** **Label**, **From**, **To** and **Type** (Piston, Bellows or
+Diaphragm), then **Area**, the optional fields the type accepts (section 3.14:
+**Mass**, **Spring rate**, **Preload**, **Damping**, **Seal friction**,
+**Friction velocity**, **Pressure difference held**, **Initial position**,
+**Initial velocity**) and the **Lower stop** and **Upper stop**. Lengths,
+areas, pressures and velocities use your display units; mass, spring rate,
+forces and damping are in kg, N/m, N and N·s/m. A blank optional field is
+absent. Changing **Type** keeps the label, the ends, the area, the stops and
+every field the new type accepts, drops the rest, and gives a bellows its
+required spring rate. Validation messages about the interface, such as a stop
+that empties a chamber, appear below the fields. After a run, the **Results**
+section shows its position, velocity, chamber volumes, forces and whether it is
+on a stop.
+
 **Subnetwork.** **Label**, position, member count, **Open tab**, **Ungroup**.
 
 **Note.** **Text**, **X**, **Y**, **Width**, **Height**, **Delete note**.
 
 **Multi-selection** groups the selection by kind and edits shared numeric fields
-in bulk, marking differing values **Mixed**. Labels, endpoints, schedules, gas
+in bulk, marking differing values **Mixed**. Interfaces in a multi-selection
+are counted and edited one at a time. Labels, endpoints, schedules, gas
 cushions, property specs, convection models and physical positions are not
 bulk-edited.
 
@@ -3748,7 +3814,8 @@ never written to the model file or to browser storage. For larger studies,
 take any number of parameters, addressed by path into the model.
 
 Under **Define a sweep**, pick a **Sweep target** from the grouped list of
-settings, fluid-node, solid-node, branch and conductor fields (with a filter box
+settings, fluid-node, solid-node, branch, conductor and interface fields (with
+a filter box
 for large models), then set **Start**, **End** and **Variants** (1 to 25,
 linear spacing including both ends). Values are in SI whatever the display
 units. **Run sweep** creates and starts the job, **Create** defines it without
@@ -3795,7 +3862,7 @@ variant and marks everything below as belonging to it. Below it:
   Units and Extensibility, each with its current value. A click opens the
   Setup tab on that section.
 - **Element sections**: fluid nodes, branches, solid nodes, conductors,
-  subnetworks and notes. Each row carries the symbol the canvas draws: a circle
+  interfaces, subnetworks and notes. Each row carries the symbol the canvas draws: a circle
   for an internal node, a rounded square for a boundary, a diamond for a solid
   (dashed when ambient), and the component's P&ID glyph for branches and
   conductors. A click selects the element and brings it into view.

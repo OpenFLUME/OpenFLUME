@@ -1,6 +1,7 @@
 //! The result values written under element names on the canvas: the solved
 //! (or, for a transient run, the scrubbed) state in the user's display units.
-//! Nodes show `P · T`, solid nodes `T`, branches `ṁ`, conductors `Q`.
+//! Nodes show `P · T`, solid nodes `T`, branches `ṁ`, conductors `Q`,
+//! interfaces their displacement `x`.
 
 use std::collections::HashMap;
 
@@ -71,6 +72,14 @@ pub fn build_readouts(
             map.insert(
                 (ChannelEntity::Conductor, c.id.to_string()),
                 f(*q, QuantityKind::Power),
+            );
+        }
+    }
+    for i in config.interfaces.iter().flatten() {
+        if let Some(Some(x)) = snap.interfaces.get(i.id.as_str()) {
+            map.insert(
+                (ChannelEntity::Interface, i.id.to_string()),
+                format!("x = {}", f(*x, QuantityKind::Length)),
             );
         }
     }

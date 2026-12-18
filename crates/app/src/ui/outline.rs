@@ -403,6 +403,31 @@ pub fn show(
                     }
                 },
             );
+            let interfaces = cfg.interfaces.as_deref().unwrap_or_default();
+            section(
+                ui,
+                Icon::Link,
+                "Interfaces",
+                interfaces.len(),
+                "Arm a piston, bellows or diaphragm in Parts, then click two fluid nodes.",
+                &mut |ui| {
+                    for (i, itf) in interfaces.iter().enumerate() {
+                        let extra = format!("{} {} {}", itf.kind.as_str(), itf.from, itf.to);
+                        if let Some(r) = row(
+                            ui,
+                            store,
+                            EntityKind::Interface,
+                            itf.id.as_str(),
+                            &label_of(&itf.label, itf.id.as_str()),
+                            &extra,
+                            i,
+                            Some(Reorderable::Interface),
+                        ) {
+                            request = Some(r);
+                        }
+                    }
+                },
+            );
             let groups = cfg.groups.as_deref().unwrap_or_default();
             section(
                 ui,
