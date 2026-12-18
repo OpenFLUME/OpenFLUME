@@ -1820,7 +1820,7 @@ neglected.
 `heatExchanger` couples two streams through one element. The branch that holds
 it is **this** stream. `otherBranch` names the branch of the **other** stream,
 which keeps its own component (pipe, resistance, valve, …). The two streams
-may carry different fluids. This side's pressure drop is the `resistance`
+can carry different fluids. This side's pressure drop is the `resistance`
 relation of section 4.3.4, $\Delta P = K\dot m|\dot m|/(2\rho A^2)$ with `k` and
 `area`.
 
