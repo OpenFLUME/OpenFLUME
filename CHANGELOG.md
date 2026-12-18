@@ -9,6 +9,8 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
 ### Added
 
 - Desktop packages on the release page: a .dmg per Mac architecture, a Windows .msi, a Linux .deb and an AppImage. Each holds the editor and the `openflume` command line. The .msi adds `openflume.exe` to your PATH and the .deb installs `/usr/bin/openflume`. On macOS, Windows and Linux (.deb), double-clicking a `.fn` file opens it in the editor, and on a Mac OpenFLUME is listed under **Open With**.
@@ -848,7 +850,8 @@ Initial public release of OpenFLUME (Open FLUid Model Environment).
   results honor the display-unit preferences).
 - Parameter sweeps and convergence diaries are session-only (not persisted).
 
-[Unreleased]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.3.1...v0.4.0
