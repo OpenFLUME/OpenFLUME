@@ -37,6 +37,9 @@ def _array(values: list[Any]) -> Any:
     return numpy.asarray(values)
 
 
+_SERIES_TABLES = ("nodes", "branches", "solidNodes", "conductors", "junctions", "interfaces", "shafts")
+
+
 class _Result(Mapping[str, Any]):
     """Read-only mapping view over the raw result, plus convenience accessors."""
 
@@ -213,15 +216,7 @@ class TransientResult(_Result):
         across kinds.
         Returns a numpy array when numpy is installed, else a list.
         """
-        tables = [kind] if kind else [
-            "nodes",
-            "branches",
-            "solidNodes",
-            "conductors",
-            "junctions",
-            "interfaces",
-            "shafts",
-        ]
+        tables = [kind] if kind else list(_SERIES_TABLES)
         for table in tables:
             group = self.raw.get(table) or {}
             if entity_id in group:
