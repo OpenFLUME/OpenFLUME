@@ -600,6 +600,50 @@ fn heat_pipe_cold_plate_runs_below_its_capillary_limit() {
     assert!(die > 300.0 && die < 320.0, "{die}");
 }
 
+/// The cold plate pushed onto its capillary limit, as its note suggests:
+/// 68.6 W and 68.9 W put the converged demand inside the blend band
+/// (|D − Q_max| < 0.01·Q_max), 80 W and a 20° tilt cap the heat rate.
+/// The pipe is the only path from the die, so it carries the die heat
+/// input; energy balance to 1e-6 W.
+#[test]
+fn heat_pipe_cold_plate_converges_on_its_capillary_limit() {
+    for (heat, tilt) in [(68.6, 0.0), (68.9, 0.0), (80.0, 0.0), (60.0, 20.0)] {
+        let mut v = json(&example("heat-pipe-cold-plate"));
+        for s in v["solidNodes"].as_array_mut().unwrap() {
+            if s["id"] == "die" {
+                s["heatInput"] = serde_json::json!(heat);
+            }
+        }
+        for c in v["conductors"].as_array_mut().unwrap() {
+            if c["id"] == "hp" {
+                c["type"]["tiltAngle"] = serde_json::json!(tilt);
+            }
+        }
+        let res = support::solve::steady_json(v);
+        assert!(res.converged, "{heat} W, {tilt}°");
+        let hp = &res.conductors.as_ref().unwrap()["hp"];
+        let info = hp.heat_pipe.as_ref().unwrap();
+        assert!(
+            (hp.heat_rate - heat).abs() < 1e-6,
+            "{heat} W, {tilt}°: {}",
+            hp.heat_rate
+        );
+        assert!(
+            hp.heat_rate <= info.limit_heat_rate,
+            "{heat} W, {tilt}°: {info:?}"
+        );
+        assert_eq!(info.governing_limit, "capillary");
+        let solids = res.solid_nodes.as_ref().unwrap();
+        let demand = info.conductance * (solids["plate"].temperature - solids["stack"].temperature);
+        let in_band = (demand - info.limit_heat_rate).abs() < 0.01 * info.limit_heat_rate;
+        assert_eq!(
+            in_band,
+            heat < 69.0 && tilt == 0.0,
+            "{heat} W, {tilt}°: D {demand}, {info:?}"
+        );
+    }
+}
+
 #[test]
 fn thermoelectric_detector_cooler_is_coldest_below_the_rated_current() {
     let res = transient_converges("thermoelectric-detector-cooler");

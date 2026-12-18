@@ -2141,6 +2141,22 @@ the vapor temperature $T_v = (T_\text{from} + T_\text{to})/2$. Saturation
 properties of the working fluid come from CoolProp HEOS, sampled on a 1 K grid
 from 1 K above the triple point to $0.95\,T_c$ and interpolated linearly.
 
+**Limit blend.** The corner of the minimum is rounded so the heat rate has a
+continuous slope. A kink there makes the thermal Newton iteration cycle
+between the two branches. With $D = G\,|\Delta T|$ and
+$w = 0.01\,\dot Q_\max$, the magnitude of $\dot Q$ is $D$ for
+$D \le \dot Q_\max - w$ and $\dot Q_\max$ for $D \ge \dot Q_\max + w$.
+Between the two it is
+
+$$|\dot Q| = \dot Q_\max - \frac{(D - \dot Q_\max - w)^2}{4w}$$
+
+which matches both lines in value and slope at the band edges. The blend lies
+below the minimum by at most $w/4$, 0.25 % of $\dot Q_\max$, at
+$D = \dot Q_\max$. The band scales with $\dot Q_\max$ and has no floor. A
+reversed pipe tilted against gravity has $\dot Q_\max = 0$, its band is empty,
+and it carries no heat at $\Delta T = 0$. `limitMargin` and `atLimit` use the
+unblended $D$ and $\dot Q_\max$. `atLimit` is true when $D \ge \dot Q_\max$.
+
 **Geometry.** $r_o$ is half the outer diameter, $r_i = r_o - t_w$ and
 $r_v = r_i - t_\text{wick}$. $L_e$, $L_a$ and $L_c$ are the section lengths,
 $L_\text{eff} = L_e/2 + L_a + L_c/2$ and $L_t = L_e + L_a + L_c$.
@@ -2159,7 +2175,7 @@ condensation interface resistances and axial conduction in the wall.
 
 **Limits.** Each is per pipe and is multiplied by $N$. $\dot Q_\max$ is the
 smallest. The result names it as `governingLimit` and reports
-`limitMargin` $= 1 - |\dot Q|/\dot Q_\max$, which is 0 at the limit.
+`limitMargin` $= 1 - \min(D, \dot Q_\max)/\dot Q_\max$, which is 0 at the limit.
 
 - Capillary (Chi 1976, ch. 2). The pumping head balances the liquid and vapor
   drops and gravity, with tilt $\psi$:
@@ -2190,12 +2206,18 @@ the worked example of the _Heat Pipe Design Handbook_ (B&K Engineering 1979,
 NTRS 19810065690, §5.3.4) within 0.3 % after scaling for property data. The
 handbook's sonic limit follows Levy's form, which the test reproduces within
 1 %. Busse's form, used here, gives 12.6 % less. Reversal is symmetric, and the
-analytic Jacobian matches central differences.
+analytic Jacobian matches central differences. The blend stays within $w/4$ of
+the minimum and is C¹ at the band edges. The heat rate passes through 0 at
+$\Delta T = 0$ from both sides. The cold-plate example converges on its
+capillary limit and with its demand inside the band.
 
-**Solution.** The capped and uncapped branches have different slopes. With a
-heat pipe or a phase-change node in the network, the thermal Newton step
-stops where a pipe switches branch or reverses, and a backtracking line search
-on the residual norm follows. Networks without them use the original step.
+**Solution.** With a heat pipe or a phase-change node in the network, the
+thermal Newton iteration backtracks on the residual norm. On the capped branch
+the heat rate depends on $T_v$ alone, so the Newton step carries no information
+about $\Delta T$ and can push a pipe through $\Delta T = 0$ onto its reversed
+limit. The step stops where a pipe reverses, which puts it on its conductance
+branch for the next iteration. Other networks take the full Newton
+step.
 
 **Scope.** The model has no variable-conductance (gas-loaded) mode, no
 loop heat pipes and no start-up from a frozen state.
@@ -2234,9 +2256,20 @@ $\dot Q_{c,\max}$ = 60.2 W against the listed 61.4 W (−2.0 %).
 A solid node with `phaseChange` melts over the range
 $[T_m - \Delta T_m/2,\ T_m + \Delta T_m/2]$. Its specific enthalpy is
 
-$$h(T) = \int c_p\,dT + L\,f(T), \qquad f(T) = \min\!\left(1, \max\!\left(0, \frac{T - T_m}{\Delta T_m} + \frac12\right)\right)$$
+$$h(T) = \int c_p\,dT + L\,f(T), \qquad x = \frac{T - T_m}{\Delta T_m} + \frac12$$
 
-with latent heat $L$ and melt fraction $f$. The transient storage term is
+with latent heat $L$ and melt fraction $f$. $f$ rises linearly from 0 to 1
+across the range, $f = x$. Its two corners are rounded by the quadratic blend
+of the heat-pipe limit (section 4.3.23), with half-width $b = 0.01$ in $x$:
+$f = (x + b)^2/(4b)$ for $|x| < b$ and $f = 1 - (1 + b - x)^2/(4b)$ for
+$|x - 1| < b$. $f$ and $h$ have continuous slopes, so the thermal Newton
+iteration does not cycle across a corner. $f$ is 0 below
+$T_m - 0.51\,\Delta T_m$ and 1 above $T_m + 0.51\,\Delta T_m$, and the latent
+heat across the transition is exactly $L$. Inside a band $f$ differs from the
+linear ramp by at most 0.0025, above it at the solidus and below it at the
+liquidus. A node whose enthalpy falls in a band sits at most
+$0.02\,\Delta T_m$ from the temperature of the linear ramp. Elsewhere
+temperature and melt fraction are those of the linear ramp. The transient storage term is
 $m\,[h(T) - h(T_\text{old})]/\Delta t$. The latent heat crossed in a step is
 therefore exact at any step size; an apparent-heat-capacity spike can step
 over the range and lose it. This is the enthalpy method of Voller and Cross
@@ -2244,7 +2277,8 @@ over the range and lose it. This is the enthalpy method of Voller and Cross
 and the node reports the melt fraction of its temperature.
 
 **Checks.** The tests compare a node melting under constant heat input with
-the closed form at $\Delta t$ = 10 s and 1500 s.
+the closed form at $\Delta t$ = 10 s and 1500 s, to 1e-6 K. They check the
+blended melt fraction and its slope against the closed form.
 
 ### 4.4 Convection correlations
 

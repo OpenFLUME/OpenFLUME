@@ -42,6 +42,7 @@ pub mod repeat;
 pub mod result_findings;
 pub mod scalar;
 pub mod schema;
+pub mod smooth;
 pub mod solid_properties;
 pub mod solver;
 pub mod stiff_ode;
