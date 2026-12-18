@@ -199,6 +199,46 @@ output.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=electric-pump-feed-speed-ramp)
 
+### Cold-gas turbopump startup
+
+_Transient · ideal-gas nitrogen · incompressible water · shaft · turbine · pump_
+
+Regulated nitrogen at 20 bar drives an impulse turbine on one shaft with a
+water pump that feeds a 2 m line and an injector, as on a cold-flow test
+stand. The start valve opens over 0.1 s, the turbine nozzle chokes at
+82 g/s, and its stall torque spins the rotor up from rest against the pump
+load and bearing friction. The turbine torque falls with the blade-to-spouting
+velocity ratio while the pump torque grows with speed squared, so the shaft
+settles at 34 250 rpm with 7.3 kW on the shaft, 41.7 bar at the pump
+discharge and 0.93 kg/s through the injector. The steady solve of the same
+model finds that speed directly. The turbine and pump figures are
+parametric, not a particular machine.
+
+Shows: a `shafts` entry linking a `turbine` and a `pump`, shaft speed as a
+result channel, and the startup transient against the steady power balance.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=cold-gas-turbopump-startup)
+
+### Single-spool gas turbine (NASA T-MATS maps)
+
+_Steady · ideal-gas air · compressor and turbine maps · shaft · nozzle_
+
+A single-spool turbojet at sea-level static conditions with the compressor
+and turbine maps, losses, heating value and nozzle throat of the NASA T-MATS
+`GasTurbine_SS` example (NASA/TM-2014-216638). The steady solve finds the
+spool speed where turbine and compressor torques balance: 10 089 rpm,
+46.0 kg/s, compressor pressure ratio 20.0 with 18 % surge margin, turbine
+inlet 1759 K and 44.7 kN of thrust. The gas is constant-γ air and the fuel
+adds heat but no mass. With γ = 1.4 in the hot section the turbine extracts
+more work than with combustion gas, so the model burns 2.4 lbm/s of fuel
+instead of the T-MATS 3.0 lbm/s, which would overspeed the spool past its
+105 % speed line.
+
+Shows: β-line compressor and turbine maps with their published scalers,
+surge margin, and a steady shaft power balance.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=single-spool-gas-turbine-nasa-t-mats-maps)
+
 ### Capillary circuit (stop + trigger valve)
 
 _Transient · incompressible water · capillary channels_
@@ -435,7 +475,7 @@ emulated.
 The examples stay inside what OpenFLUME models. It has no shock capture and
 no acoustic or water-hammer wave propagation; fluid inertia is lumped per
 branch. Cavitation is modeled only at the venturi closure, turbomachinery only
-as a pump curve, and two-phase flow only as homogeneous equilibrium (HEM).
+as lumped maps on a shaft, and two-phase flow only as homogeneous equilibrium (HEM).
 Unlike fluids mix only in CEA reacting junctions. A steady closed ideal-gas
 loop needs a pressure anchor. OpenFLUME 0.5.0 is alpha software. The full list
 is in user manual §1.7.

@@ -150,7 +150,7 @@ the thermal-specific points above:
   converges at any NTU; a wall with its own heat capacity still goes through
   the segregated path.
 - **Heat pipes are lumped conductors.** A `heatPipe` conductor
-  ([§4.3.23](../user-manual.md#_4-3-23-heat-pipe-conductor)) gives the
+  ([§4.3.25](../user-manual.md#_4-3-25-heat-pipe-conductor)) gives the
   conductance and the capillary, sonic, entrainment, boiling and viscous
   limits of a constant-conductance pipe. There is no variable-conductance
   (gas-loaded) mode and no axial temperature profile along the pipe.
@@ -159,7 +159,7 @@ the thermal-specific points above:
   or ray-tracing front end.
 - **Two-phase is HEM only.** No Lockhart–Martinelli yet. Cavitation is
   modeled only at the cavitating-venturi closure.
-- **Turbomachinery is a pump curve.** In the
+- **Wick pumping is a pump curve.** In the
   [ammonia loop heat pipe radiator](https://openflume.github.io/OpenFLUME/#example=spacecraft-radiator-panel-ammonia-loop-heat-pipe)
   example, wick capillary pumping is represented by a fixed pump curve
   ([§7.6](../user-manual.md#_7-6-spacecraft-radiator-panel-ammonia-loop-heat-pipe)).

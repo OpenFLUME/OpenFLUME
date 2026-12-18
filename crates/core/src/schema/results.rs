@@ -580,7 +580,7 @@ pub struct TurbomachinePerformance {
     pub speed: f64,
     /// N/√θ \[rpm\].
     pub corrected_speed: f64,
-    /// ṁ√θ/δ \[kg/s\] (0 for the simple turbine models).
+    /// ṁ√θ/δ \[kg/s\].
     pub corrected_flow: f64,
     /// Total-pressure ratio, inlet over exhaust (turbine) or delivery over
     /// inlet (compressor).
