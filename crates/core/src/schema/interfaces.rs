@@ -49,6 +49,20 @@ impl InterfaceKind {
     pub fn from_name(name: &str) -> Option<InterfaceKind> {
         InterfaceKind::ALL.into_iter().find(|k| k.as_str() == name)
     }
+
+    /// Whether an interface of this kind accepts the optional field `field`
+    /// (persisted name).  A diaphragm is massless and has no spring; only a
+    /// piston has seal friction; only a diaphragm holds a fixed ΔP.
+    pub fn accepts(self, field: &str) -> bool {
+        match self {
+            InterfaceKind::Piston => field != "pressureDifference",
+            InterfaceKind::Bellows => !matches!(
+                field,
+                "pressureDifference" | "frictionForce" | "frictionVelocity"
+            ),
+            InterfaceKind::Diaphragm => matches!(field, "pressureDifference" | "initialPosition"),
+        }
+    }
 }
 
 /// A moving boundary between fluid nodes `from` and `to`.
