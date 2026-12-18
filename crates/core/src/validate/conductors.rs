@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 use super::expressions::check_expression;
 use super::issue::{EntityKind, ParamRule, ValidationIssue};
 use crate::fluid_assignment::resolve_fluid_spec;
+use crate::heat_pipe::WickModel;
 use crate::js_compat::js_number_to_string;
 use crate::schema::ConductorId;
-use crate::heat_pipe::WickModel;
 use crate::schema::{
     ConductionK, ConductorKind, ConductorType, CorrelationModel, FluidModelKind, FluidNode,
     HeatPipeSpec, HeatPipeWick, Param, ResolvedNetworkConfig, SolidKind, SolidPropertySpec,
@@ -404,7 +404,9 @@ fn validate_heat_pipe(id: &ConductorId, hp: &HeatPipeSpec) -> Vec<ValidationIssu
         };
         let v = pos(p);
         let rule = match field {
-            "adiabaticLength" => (!(v.is_finite() && v >= 0.0)).then_some(ParamRule::NonNegativeFinite),
+            "adiabaticLength" => {
+                (!(v.is_finite() && v >= 0.0)).then_some(ParamRule::NonNegativeFinite)
+            }
             "tiltAngle" => (!(v >= -90.0 && v <= 90.0)).then_some(ParamRule::ElevationDegrees),
             "porosity" => (!(v > 0.0 && v < 1.0)).then_some(ParamRule::UnitOpen),
             _ => (!(v.is_finite() && v > 0.0)).then_some(ParamRule::PositiveFinite),
@@ -433,7 +435,12 @@ fn validate_thermoelectric(
 ) -> Vec<ValidationIssue> {
     let mut errors = Vec::new();
     let lumped = [&te.seebeck, &te.resistance, &te.conductance];
-    let ratings = [&te.imax, &te.vmax, &te.delta_tmax, &te.rated_hot_temperature];
+    let ratings = [
+        &te.imax,
+        &te.vmax,
+        &te.delta_tmax,
+        &te.rated_hot_temperature,
+    ];
     let lumped_complete = lumped.iter().all(|p| p.is_some());
     let ratings_complete = ratings.iter().all(|p| p.is_some());
     let any_lumped = lumped.iter().any(|p| p.is_some());
@@ -468,7 +475,9 @@ fn validate_thermoelectric(
             errors.push(ValidationIssue::ThermoelectricScheduleSteady { id: id.clone() });
         }
         let increasing = schedule.windows(2).all(|w| w[1][0] > w[0][0]);
-        let finite = schedule.iter().all(|p| p[0].is_finite() && p[1].is_finite());
+        let finite = schedule
+            .iter()
+            .all(|p| p[0].is_finite() && p[1].is_finite());
         if schedule.len() < 2 || !increasing || !finite {
             errors.push(ValidationIssue::ThermoelectricScheduleOrder { id: id.clone() });
         }

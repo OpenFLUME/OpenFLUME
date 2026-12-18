@@ -559,7 +559,10 @@ impl HeatPipeSpec {
             ("porosity", self.porosity.as_ref()),
             ("permeability", self.permeability.as_ref()),
             ("poreRadius", self.pore_radius.as_ref()),
-            ("wickSolidConductivity", self.wick_solid_conductivity.as_ref()),
+            (
+                "wickSolidConductivity",
+                self.wick_solid_conductivity.as_ref(),
+            ),
             (
                 "wickEffectiveConductivity",
                 self.wick_effective_conductivity.as_ref(),

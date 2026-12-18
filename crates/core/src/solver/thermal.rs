@@ -434,7 +434,9 @@ pub fn solve_thermal_subsystem(
         if piecewise {
             let norm = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();
             let f0 = norm(&f);
-            let base: Vec<f64> = (0..n).map(|i| state.solid_t[ctx.solid_unknowns[i]]).collect();
+            let base: Vec<f64> = (0..n)
+                .map(|i| state.solid_t[ctx.solid_unknowns[i]])
+                .collect();
             let mut trial = vec![0.0; n];
             let mut lambda = 1.0;
             // Halving 30 times reaches 1e-9 of the step, well below the
