@@ -17,6 +17,7 @@
 //! | [`linalg`]             | dense Gaussian elimination + small vector helpers |
 //! | [`derived_properties`] | reporting-only derived quantities shared by the steady packer and the transient recorder |
 //! | [`junction_summary`]   | reacting-junction reporting summary |
+//! | [`heat_exchanger`]     | heat-exchanger duties at a solved state (closure, result) |
 //! | [`energy_closure`]     | steady energy closure of a candidate state (soft-exit gate, result report) |
 //! | [`admissibility`]      | transonic second-law audit (root selection) |
 //! | [`step_controls`]      | the one place `settings` becomes step options |
@@ -31,6 +32,7 @@ pub mod context;
 pub mod derived_properties;
 pub mod dof_map;
 pub mod energy_closure;
+pub mod heat_exchanger;
 pub mod junction_summary;
 pub mod kernel;
 pub mod linalg;

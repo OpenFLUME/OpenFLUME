@@ -12,6 +12,7 @@
 //! The only place they differ is the association of the elevation product
 //! (`(ρ·g)·Δz` scalar, `ρ·(g·Δz)` dual); both are kept.
 
+use crate::components::heat_exchanger::FlashScalar;
 use crate::components::{BranchComponent, ComponentResult, DropContext};
 use crate::dual::Dual;
 use crate::scalar::Scalar;
@@ -24,7 +25,7 @@ pub const STANDARD_GRAVITY: f64 = -DEFAULT_GRAVITY.z;
 
 /// A [`Scalar`] a component can evaluate its pressure drop in: `f64` calls
 /// `pressure_drop`, [`Dual`] calls `pressure_drop_dual`.
-pub trait DropScalar: Scalar {
+pub trait DropScalar: Scalar + FlashScalar {
     fn component_drop(
         comp: &dyn BranchComponent,
         mdot: Self,

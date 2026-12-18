@@ -318,8 +318,24 @@ pub fn lumped_duty<S: Scalar>(
             pinch: None,
         };
     }
+    // A stream with no c_p (inside the two-phase dome) has an unbounded
+    // capacity rate: C_r = 0, its temperature does not change.  Both
+    // unbounded: two isothermal streams exchange UA·ΔT.
+    if !c_min.value().is_finite() {
+        return DutyEval {
+            q: (other.t - this.t) * ua,
+            effectiveness: 1.0,
+            ntu: 0.0,
+            capacity_ratio: 0.0,
+            pinch: Some((this.t.value() - other.t.value()).abs()),
+        };
+    }
     let ntu = c_min.rdiv(ua);
-    let cr = c_min / c_max;
+    let cr = if c_max.value().is_finite() {
+        c_min / c_max
+    } else {
+        S::constant(0.0)
+    };
     let relation = EpsNtuRelation::resolve(arrangement, flipped, this_is_min);
     let eps = effectiveness(relation, ntu, cr);
     let q = eps * c_min * (other.t - this.t);
