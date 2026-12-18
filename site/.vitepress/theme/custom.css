@@ -27,3 +27,19 @@
   border-radius: 8px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
 }
+
+/* The home hero shows the wordmark in place of the name; the text stays in
+   the heading for screen readers and search. */
+.VPHero .heading .name {
+  display: block;
+  width: clamp(240px, 42vw, 460px);
+  aspect-ratio: 1212.81 / 225.81;
+  margin-bottom: 20px;
+  background: url("/logo.svg") left center / contain no-repeat;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  font-size: 0;
+  line-height: 0;
+}
