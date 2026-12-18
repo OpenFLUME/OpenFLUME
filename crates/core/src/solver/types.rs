@@ -638,10 +638,9 @@ pub struct SolverContext {
     pub heat_exchangers: Vec<SolverHeatExchanger>,
     /// Turbine and compressor branch indices, in branch order.
     pub turbomachines: Vec<usize>,
-    /// Pump branch indices whose shaft power reaches the energy balance of
-    /// their fluid ([`Pump::heats_fluid`](crate::components::Pump::heats_fluid)
-    /// for the fluid of either end), in branch order.  Their power enters
-    /// the energy row of the node they discharge into.
+    /// Pump branch indices, in branch order.  Their work enters the energy
+    /// row of the node each discharges into
+    /// ([`Pump::power_into_fluid`](crate::components::Pump::power_into_fluid)).
     pub pumps: Vec<usize>,
     /// Shafts resolved to branch indices, in config order.
     pub shafts: Vec<super::turbomachinery::SolverShaft>,

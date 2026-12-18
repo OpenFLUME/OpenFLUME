@@ -110,16 +110,7 @@ pub fn build_solver_context_resolved(
     let pumps: Vec<usize> = branches
         .iter()
         .enumerate()
-        .filter(|(_, b)| {
-            b.component
-                .as_any()
-                .downcast_ref::<Pump>()
-                .is_some_and(|p| {
-                    [b.from_idx, b.to_idx]
-                        .iter()
-                        .any(|&i| p.heats_fluid(node_fluid[i].enthalpy_includes_flow_work()))
-                })
-        })
+        .filter(|(_, b)| b.component.as_any().is::<Pump>())
         .map(|(j, _)| j)
         .collect();
     let shafts =

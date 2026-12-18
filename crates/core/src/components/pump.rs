@@ -128,8 +128,8 @@ impl Pump {
     /// Torque the pump draws from its shaft \[N·m\] at volumetric flow `q`
     /// \[m³/s\]: the absorbed power [`absorbed_power`](Self::absorbed_power)
     /// of the hydraulic power `q ΔP_rise(q)` over ω; 0 at rest (the rise
-    /// vanishes with speed) and without a rated speed.  Negative when the
-    /// flow drives the pump as a turbine.
+    /// vanishes with speed), without a rated speed and where the flow would
+    /// drive the impeller.  Never negative.
     pub fn shaft_torque(&self, q: f64) -> f64 {
         let Some(n) = self.operating_speed() else {
             return 0.0;
@@ -149,21 +149,31 @@ impl Pump {
 
     /// Shaft power \[W\] a pump absorbs at hydraulic power `h = Q ΔP_rise`
     /// \[W\], sign included: `h/η` while the pump works on the fluid
-    /// (h ≥ 0), and `η h` when the fluid drives it as a turbine (h < 0,
-    /// reverse flow against the rise or forward flow beyond free delivery),
-    /// so the shaft receives `η |h|`.  Either way the shaft power exceeds
-    /// the hydraulic power by the dissipation `|h| (1 − η) ≥ 0`, and a pump
-    /// never returns more work than the fluid gives up.
+    /// (h ≥ 0), and 0 when h < 0.  The pump never delivers power to its
+    /// shaft.
+    ///
+    /// h < 0 with the impeller turning forward is reverse flow against the
+    /// rise, or forward flow beyond free delivery.  Both lie in the
+    /// dissipation and braking regions of the four-quadrant (complete)
+    /// characteristic, where a centrifugal pump absorbs shaft power rather
+    /// than delivering it (Knapp, *Trans. ASME* 59, 1937; Stepanoff,
+    /// *Centrifugal and Axial Flow Pumps*, 2nd ed., Wiley 1957; Brennen,
+    /// *Hydrodynamics of Pumps*, Oxford 1994).  A single-quadrant curve
+    /// carries no torque there, so the pump takes the energy-safe lower
+    /// bound: no torque either way.  The braking torque of a real machine
+    /// is not modeled; a four-quadrant characteristic in Suter's form
+    /// (Suter, *Escher Wyss Mitteilungen*, 1966) would be the extension.
     ///
     /// The law is continuous at h = 0 (both branches are 0) with a kink in
-    /// slope, 1/η against η, for η < 1.  The kink is the physics of a
-    /// machine that loses power in both directions and is kept: the energy
-    /// row's Jacobian at exactly h = 0 takes the h ≥ 0 branch, as the
-    /// upwinding takes the forward branch at ṁ = 0.  At η = 1 both branches
-    /// are h.
+    /// slope, 1/η against 0.  The kink is kept: the energy row's Jacobian at
+    /// exactly h = 0 takes the h ≥ 0 branch, as the upwinding takes the
+    /// forward branch at ṁ = 0.
     pub fn absorbed_power<S: Scalar>(&self, h: S) -> S {
-        let eta = self.efficiency.unwrap_or(1.0);
-        if h.value() >= 0.0 { h / eta } else { h * eta }
+        if h.value() >= 0.0 {
+            h / self.efficiency.unwrap_or(1.0)
+        } else {
+            S::constant(0.0)
+        }
     }
 
     /// Hydraulic power `Q ΔP_rise(Q)` \[W\] at mass flow `mdot` \[kg/s\]
@@ -190,22 +200,17 @@ impl Pump {
     }
 
     /// Power the pump adds to the energy balance of the fluid \[W\], in
-    /// either flow direction: the shaft power where the fluid's enthalpy
-    /// carries the flow work, so shaft and fluid work close exactly, and
-    /// its dissipated share, shaft power less hydraulic power
-    /// (`|Q ΔP_rise| (1 − η) ≥ 0`), where it does not
-    /// ([`FluidModel::enthalpy_includes_flow_work`](crate::fluids::FluidModel::enthalpy_includes_flow_work)).
-    /// The power goes to the node the flow discharges into.
+    /// either flow direction, at the node the flow discharges into.  Where
+    /// the fluid's enthalpy carries the flow work it is the absorbed shaft
+    /// power P, so shaft and fluid work close exactly (and h does not change
+    /// across the pump for h < 0).  Where it does not
+    /// ([`FluidModel::enthalpy_includes_flow_work`](crate::fluids::FluidModel::enthalpy_includes_flow_work))
+    /// it is the dissipation P − H: `H (1/η − 1)` for H ≥ 0 and `|H|` for
+    /// H < 0, never negative and continuous at H = 0.
     pub fn power_into_fluid<S: Scalar>(&self, mdot: S, rho: S, flow_work: bool) -> S {
         let h = self.hydraulic_power(mdot, rho);
         let w = self.absorbed_power(h);
         if flow_work { w } else { w - h }
-    }
-
-    /// Whether the pump can add energy to a fluid with or without flow work
-    /// in its enthalpy: always with, and without only below unit efficiency.
-    pub fn heats_fluid(&self, flow_work: bool) -> bool {
-        flow_work || self.efficiency.is_some_and(|eta| eta != 1.0)
     }
 
     /// [`rise`](Self::rise) in a generic scalar.

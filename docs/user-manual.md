@@ -1903,25 +1903,30 @@ point exists.
 included, and $Q = \dot m/\rho_\text{up}$ at the node the flow leaves, the
 pump absorbs the shaft power
 
-$$\dot W = \begin{cases} H/\eta, & H \ge 0 \\ \eta H, & H < 0 \end{cases}$$
+$$\dot W = \begin{cases} H/\eta, & H \ge 0 \\ 0, & H < 0 \end{cases}$$
 
-with `efficiency` $\eta$ (default 1). $H < 0$ when the flow drives the
-impeller: reverse flow against the rise, or forward flow beyond free
-delivery, where the curve's rise is negative. The shaft then receives
-$\eta|H|$. Either way $\dot W - H = |H|(1-\eta) \ge 0$ is dissipated, so the
-pump never returns more work than the fluid gives up. The law is continuous
-at $H = 0$ with a kink in slope for $\eta < 1$; the Jacobian there takes the
-$H \ge 0$ branch. The density is the same as in the momentum row. On a shaft
-$\dot W = \tau\omega$ (below), and inside the locked-rotor blend the rise is
-its hydraulic part $w\,\Delta P_\text{rise}$.
+with `efficiency` $\eta$ (default 1). The density is the same as in the
+momentum row. On a shaft $\dot W = \tau\omega$ (below), and inside the
+locked-rotor blend the rise is its hydraulic part $w\,\Delta P_\text{rise}$.
+$H < 0$ with the impeller turning forward is reverse flow against the rise,
+or forward flow beyond free delivery, where the curve's rise is negative.
+Both lie in the dissipation and braking regions of the four-quadrant
+characteristic, where a pump absorbs shaft power and never delivers it
+(Knapp, _Trans. ASME_ 59, 1937; Stepanoff 1957; Brennen 1994). A
+single-quadrant curve gives no torque there, so the pump takes the
+energy-safe lower bound: no torque either way. The braking torque of a real
+pump is not modeled; a four-quadrant characteristic in Suter's form would
+be the extension. The law is continuous at $H = 0$ with a kink in slope;
+the Jacobian there takes the $H \ge 0$ branch.
 
 $\dot W$ enters the energy row of the node the flow discharges into: the
 outlet for forward flow, the inlet for reverse flow. How much of it depends
 on the fluid model's enthalpy. The real-fluid, `incompCoolant`, ideal-gas and
 thermally perfect models use the thermodynamic $h = u + P/\rho$, which
 carries the flow work, so the fluid takes all of $\dot W$:
-$|\dot m|\,\Delta h = \dot W$, and shaft and fluid work close exactly. An
-ideal pump then raises $h$ by $\Delta P/\rho_\text{in}$, the reversible
+$|\dot m|\,\Delta h = \dot W$, and shaft and fluid work close exactly. For
+$H < 0$ the enthalpy does not change across the pump, as across a valve. An
+ideal pump raises $h$ by $\Delta P/\rho_\text{in}$, the reversible
 steady-flow work $\int v\,dP$ at the inlet volume (Çengel and Boles,
 _Thermodynamics: An Engineering Approach_, 9th ed., McGraw-Hill, 2019,
 ch. 7), and $\eta < 1$ adds the dissipation. At $\eta = 1$ a 10 MPa rise
@@ -1930,17 +1935,19 @@ liquid hydrogen from 20 K by 4.5 K ($\Delta h$ = 10.0, 8.75 and
 140 kJ/kg). An isenthalpic outlet would be colder than the inlet in all
 three. The analytic liquids (`incompressible`, `expandableLiquid`) use
 $h = c_p T$, which drops $P/\rho$ (section 4.1.3). Only the dissipation
-$|H|(1-\eta)$ heats them, $\Delta T = |\Delta P|\,(1/\eta - 1)/(\rho c_p)$ for
-a pump doing work; at $\eta = 1$ their temperature does not change. The
-tests close shaft and fluid work for forward flow, reverse flow and
-negative rise, and check the term's analytic Jacobian
-(`crates/core/tests/pump_work.rs`, `crates/core/tests/analytic_jacobian.rs`).
+$\dot W - H$ heats them: $H(1/\eta - 1)$ for a pump doing work, so
+$\Delta T = \Delta P\,(1/\eta - 1)/(\rho c_p)$ and no change at $\eta = 1$,
+and $|H|$ for $H < 0$, the hydraulic power the fluid gives up. The tests
+close shaft and fluid work for forward flow, reverse flow and negative rise,
+check that reverse flow does not spin up an unpowered shaft, and check the
+term's analytic Jacobian (`crates/core/tests/pump_work.rs`,
+`crates/core/tests/analytic_jacobian.rs`).
 
 **On a shaft.** A pump that is a member of a shaft (section 3.15) takes its
 speed from the shaft and loads it with the torque
 $\tau = \dot W/\omega$, where `efficiency` $\eta$ (default 1,
 formula-bindable) is hydraulic over shaft power while the pump does work.
-A negative $\tau$ drives the shaft. By the affinity
+$\tau \ge 0$: the flow never drives the shaft. By the affinity
 laws $\tau$ scales with $N^2$ at a fixed flow coefficient, and it is
 finite at $\omega \to 0$. A shaft pump needs `ratedSpeed` and the
 locked-rotor fields below, and a `pumpSpeed` controller may not also drive
