@@ -76,6 +76,10 @@ pub(crate) struct MachineIn<S> {
     /// Isobaric specific heat at the inlet (ideal-gas isentrope).
     pub cp: S,
     pub p_out: S,
+    /// Real-fluid isentropic enthalpy change \[J/kg\], when the caller has
+    /// evaluated it (the Newton kernel, from its memo and with its
+    /// partials); otherwise it is flashed here.
+    pub dh_real: Option<S>,
 }
 
 /// The ideal-gas `(γ, R)` of a fluid, if it is one.
@@ -94,12 +98,15 @@ pub(crate) fn isentropic_dh<S: Scalar>(
 ) -> SolverResult<S> {
     Ok(match ideal_gas(fluid) {
         Some((gamma, _)) => ideal_isentropic_dh(m.cp, gamma, m.t_in, m.p_in, m.p_out),
-        None => S::constant(real_isentropic_dh(
-            fluid,
-            m.p_in.value(),
-            m.h_in,
-            m.p_out.value(),
-        )?),
+        None => match m.dh_real {
+            Some(dh) => dh,
+            None => S::constant(real_isentropic_dh(
+                fluid,
+                m.p_in.value(),
+                m.h_in,
+                m.p_out.value(),
+            )?),
+        },
     })
 }
 
@@ -175,6 +182,7 @@ pub(crate) fn machine_in_at_state(
         h_in,
         cp: state_cp(fluid, p_in, &st)?,
         p_out: state.node_p[b.to_idx],
+        dh_real: None,
     })
 }
 
