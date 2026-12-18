@@ -318,20 +318,24 @@ fn shaft_spin_up_matches_the_closed_form() {
         .collect();
     let dt = 1e-3;
     // The member torque is taken at the accepted state, so the discrete
-    // solution is ω_n = ω*(1 − (1 − dt B/I)ⁿ), exact to rounding.
+    // speeds are ω_n = ω*(1 − (1 − dt B/I)ⁿ), exact to rounding.  The sample
+    // at step n holds the speed that step was solved at, ω_(n−1), with the
+    // torques of that state; ω_n enters at step n + 1.
     let w_star = a / b;
     let q = 1.0 - dt * b / INERTIA;
     for (n, &wn) in w.iter().enumerate() {
-        let exact = w_star * (1.0 - q.dpowi(n as i32));
+        let exact = w_star * (1.0 - q.dpowi(n.saturating_sub(1) as i32));
         assert!(
             (wn - exact).abs() <= 1e-9 * w_star,
             "step {n}: {wn} vs {exact}"
         );
     }
-    // Against the continuous ω*(1 − e^(−tB/I)): first-order in dt.
+    // Against the continuous ω*(1 − e^(−tB/I)) at the start of the step the
+    // sample was solved over (the speed of that step): first-order in dt.
     let tau = INERTIA / b;
     for (n, &t) in r.times.iter().enumerate() {
-        let cont = w_star * (1.0 - (-t / tau).dexp());
+        let t_solved = if n == 0 { t } else { r.times[n - 1] };
+        let cont = w_star * (1.0 - (-t_solved / tau).dexp());
         assert!((w[n] - cont).abs() <= 0.5 * dt / tau * w_star, "t {t}");
     }
     // The time constant itself: 1 − 1/e of ω* at t = τ.
@@ -540,4 +544,157 @@ fn nozzle_flow_turbine_chokes() {
         r.branches["t"].mdot
     );
     assert!(r.branches["t"].turbomachine.unwrap().choke);
+}
+
+// ── operation outside the design direction ────────────────────────────────
+
+fn fixture(name: &str) -> openflume_core::schema::NetworkConfig {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    openflume_core::text::parse_text(&std::fs::read_to_string(path).unwrap())
+        .config
+        .expect("fixture parses and validates")
+}
+
+#[test]
+fn compressor_below_pressure_ratio_one_expands_irreversibly() {
+    // The T-MATS HPC map at 30 % corrected speed, driven from 200 kPa into
+    // 100 kPa: the operating point lies past choke at PR ≈ 0.54, η ≈ 0.246.
+    // An adiabatic machine must keep Δh_s ≤ Δh ≤ 0 (outlet entropy at least
+    // the inlet's); the work rule is Δh = η·Δh_s (Dixon & Hall 2014, §1.11).
+    let r = support::solve::steady(&fixture("compressor-below-pressure-ratio-1.fn"));
+    assert!(r.converged);
+    let (cp, gas_r) = (1004.5, 287.0);
+    let k = 0.4 / 1.4;
+    let p = r.branches["mc"].turbomachine.unwrap();
+    let (p_in, t_in) = (r.nodes["a"].pressure, r.nodes["a"].temperature);
+    let (p_out, t_out) = (r.nodes["m"].pressure, r.nodes["m"].temperature);
+    let mdot = r.branches["mc"].mdot;
+    assert!(p.pressure_ratio < 1.0 && mdot > 0.0, "{p:?}");
+    let t_s = t_in * p.pressure_ratio.dpowf(k);
+    // Δh = η Δh_s, closed form for the constant-cp gas: 1e-9 relative.
+    assert!(
+        rel(t_out - t_in, p.efficiency * (t_s - t_in)) < 1e-9,
+        "{t_out} K vs {t_s} K"
+    );
+    assert!(t_s < t_out && t_out < t_in);
+    // Second law: s_out − s_in = cp ln(T_out/T_in) − R ln(p_out/p_in) ≥ 0.
+    let ds = cp * (t_out / t_in).dln() - gas_r * (p_out / p_in).dln();
+    assert!(ds > 0.0, "entropy change {ds} J/(kg K)");
+    // Energy: the shaft receives exactly the enthalpy the flow gives up
+    // (1e-9 relative), and the energy balance closes within its 1e-4 bound.
+    assert!(rel(-p.power, mdot * cp * (t_in - t_out)) < 1e-9);
+    let c = r.energy_closure.as_ref().unwrap();
+    assert!(
+        c.global_relative < 1e-9 && c.worst_node_relative < 1e-9,
+        "{c:?}"
+    );
+    let w = r.warnings.unwrap_or_default();
+    assert!(
+        w.iter()
+            .any(|w| w.contains("compressor below pressure ratio 1")),
+        "{w:?}"
+    );
+}
+
+#[test]
+fn reversed_turbine_does_no_work_and_warns() {
+    // T-MATS HPT map with the back pressure above the inlet: flow runs
+    // from the 300 kPa side through the turbine, which only throttles.
+    let r = support::solve::steady(&fixture("turbine-reverse-flow.fn"));
+    assert!(r.converged);
+    let mdot = r.branches["mc"].mdot;
+    let p = r.branches["mc"].turbomachine.unwrap();
+    assert!(mdot < 0.0);
+    assert_eq!(p.power, 0.0);
+    // Isenthalpic for the constant-cp gas: the throttled flow leaves at the
+    // temperature it entered with (1e-12 relative), from the high to the
+    // low pressure, so its entropy rises.
+    assert!(rel(r.nodes["m"].temperature, 1500.0) < 1e-12);
+    assert!(r.nodes["m"].pressure > r.nodes["a"].pressure);
+    let w = r.warnings.unwrap_or_default();
+    assert!(
+        w.iter()
+            .any(|w| w.contains("flow runs backwards through the turbine")),
+        "{w:?}"
+    );
+}
+
+/// A motor-driven pump on a shaft, pumping water from a tank through an
+/// orifice; the pump flow follows the shaft speed.
+fn motor_pump(stepping: Value) -> Value {
+    let mut settings = json!({ "mode": "transient", "dt": 2e-3, "endTime": 0.1,
+        "tolerance": 1e-10, "maxIterations": 200 });
+    for (k, v) in stepping.as_object().unwrap() {
+        settings[k] = v.clone();
+    }
+    json!({
+        "settings": settings,
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "tank", "type": "boundary", "pressure": 2.0e5, "temperature": 293.15 },
+            { "id": "out", "type": "internal", "pressure": 1.0e6, "temperature": 293.15, "volume": 1e-3 },
+            { "id": "sink", "type": "boundary", "pressure": 2.0e5, "temperature": 293.15 }
+        ],
+        "branches": [
+            { "id": "pump", "from": "tank", "to": "out", "initialMdot": 0.5,
+              "component": { "type": "pump", "curve": [[0, 4.0e6], [5e-4, 3.6e6], [1e-3, 2.6e6], [1.5e-3, 0]],
+                 "ratedSpeed": 30000, "speed": 15000, "efficiency": 0.5,
+                 "lockedRotorK": 10, "lockedRotorArea": 1.13e-4 } },
+            { "id": "o", "from": "out", "to": "sink", "initialMdot": 0.5,
+              "component": { "type": "orifice", "area": 2.3e-5, "cd": 0.6 } }
+        ],
+        "shafts": [{ "id": "s", "members": [{ "branch": "pump" }], "speed": 15000,
+                     "inertia": 3e-4, "motorTorque": 2.0 }]
+    })
+}
+
+/// Every shaft sample belongs to its recorded state: the pump's rise at the
+/// sampled speed and the sampled flow is the recorded pressure rise
+/// (1e-9 of the rise), and the pump torque is the one of that speed and flow.
+fn assert_shaft_samples_match_states(r: &openflume_core::schema::TransientResult) {
+    let s = &r.shafts.as_ref().unwrap()["s"];
+    let curve = vec![[0.0, 4.0e6], [5e-4, 3.6e6], [1e-3, 2.6e6], [1.5e-3, 0.0]];
+    let rho = 998.0;
+    let n_samples = s.speed.len();
+    assert_eq!(n_samples, r.times.len());
+    assert!(
+        s.speed[n_samples - 1] > 1.2 * s.speed[0],
+        "the shaft spins up"
+    );
+    for n in 1..n_samples {
+        let pump = Pump::new(curve.clone())
+            .with_speed(30000.0, s.speed[n])
+            .with_efficiency(Some(0.5));
+        let q = r.branches["pump"].mdot[n] / rho;
+        let rise = r.nodes["out"].pressure[n] - r.nodes["tank"].pressure[n];
+        assert!(
+            (pump.rise(q) - rise).abs() < 1e-9 * rise,
+            "sample {n}: rise {} at {} rpm vs recorded {rise}",
+            pump.rise(q),
+            s.speed[n]
+        );
+        assert!(
+            rel(-s.member_torques["pump"][n], pump.shaft_torque(q)) < 1e-9,
+            "sample {n}"
+        );
+    }
+}
+
+#[test]
+fn transient_shaft_samples_hold_the_speed_their_state_was_solved_at() {
+    let fixed = transient_json(motor_pump(json!({ "timeStepping": "fixed" })));
+    assert!(fixed.converged);
+    assert_shaft_samples_match_states(&fixed);
+    // Fixed steps: the next sample's speed is this one advanced by this
+    // sample's net torque, I Δω/dt = τ_net (no damping, no friction), to
+    // rounding.
+    let s = &fixed.shafts.as_ref().unwrap()["s"];
+    for n in 1..s.speed.len() - 1 {
+        let accel = 3e-4 * (s.speed[n + 1] - s.speed[n]) * RPM_TO_RAD_S / 2e-3;
+        assert!(rel(accel, s.net_torque[n]) < 1e-9, "sample {n}");
+    }
+    let adaptive = transient_json(motor_pump(json!({ "timeStepping": "adaptive",
+        "adaptive": { "dtMin": 1e-4, "dtMax": 1e-2, "relTol": 1e-4, "safety": 0.9 } })));
+    assert!(adaptive.converged);
+    assert_shaft_samples_match_states(&adaptive);
 }

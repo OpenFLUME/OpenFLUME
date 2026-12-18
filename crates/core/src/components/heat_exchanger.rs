@@ -556,6 +556,32 @@ pub fn segmented_duty<S: FlashScalar>(
     })
 }
 
+/// Mass flow \[kg/s\] at and below which a stream counts as stagnant and the
+/// exchanger carries no duty.  The duty tends to zero with C_min, but the
+/// outlet temperature `T_in + Q/(ṁ c_p)` does not: a stream at round-off
+/// flow (1e-17 kg/s from a zero flow source) leaves its outlet node held
+/// only by the energy row's 1 W floor, at ε = 1 and NTU ≈ 1e16, and the
+/// iterate settles above the hot inlet.  1e-12 kg/s (1 nL/s of water) lies
+/// below every flow the solver models; it is the reaction model's flow
+/// floor as well.
+pub const STAGNANT_MDOT: f64 = 1e-12;
+
+/// Weight of the duty at stream flow `mdot` (≥ 0): `None` (full duty) from
+/// 2·[`STAGNANT_MDOT`] up, 0 at and below [`STAGNANT_MDOT`], and the C¹
+/// smoothstep `3τ² − 2τ³`, `τ = ṁ/ṁ₀ − 1`, between, so the Newton Jacobian
+/// stays continuous through the cut-off.
+pub fn stagnant_weight<S: Scalar>(mdot: S) -> Option<S> {
+    let m = mdot.value();
+    if !(m < 2.0 * STAGNANT_MDOT) {
+        return None;
+    }
+    if !(m > STAGNANT_MDOT) {
+        return Some(S::constant(0.0));
+    }
+    let tau = mdot / STAGNANT_MDOT - 1.0;
+    Some(tau * tau * (tau * -2.0 + 3.0))
+}
+
 /// Two-stream heat exchanger branch: K-factor hydraulics on this side plus
 /// the coupled duty (see the module documentation).
 #[derive(Debug, Clone, PartialEq)]
@@ -572,8 +598,35 @@ impl HeatExchanger {
         }
     }
 
-    /// Duty into this stream at the given inlet states.
+    /// Duty into this stream at the given inlet states.  A stream below
+    /// [`STAGNANT_MDOT`] carries no duty (see [`stagnant_weight`]).
     pub fn duty<S: FlashScalar>(
+        &self,
+        flipped: bool,
+        this: &StreamInlet<S>,
+        other: &StreamInlet<S>,
+        fluid_this: &dyn FluidModel,
+        fluid_other: &dyn FluidModel,
+    ) -> FluidResult<DutyEval<S>> {
+        let w_this = stagnant_weight(this.mdot);
+        let w_other = stagnant_weight(other.mdot);
+        if w_this.is_some_and(|w| w.value() == 0.0) || w_other.is_some_and(|w| w.value() == 0.0) {
+            return Ok(DutyEval {
+                q: S::constant(0.0),
+                effectiveness: 0.0,
+                ntu: 0.0,
+                capacity_ratio: 0.0,
+                pinch: None,
+            });
+        }
+        let mut eval = self.flowing_duty(flipped, this, other, fluid_this, fluid_other)?;
+        for w in [w_this, w_other].into_iter().flatten() {
+            eval.q *= w;
+        }
+        Ok(eval)
+    }
+
+    fn flowing_duty<S: FlashScalar>(
         &self,
         flipped: bool,
         this: &StreamInlet<S>,

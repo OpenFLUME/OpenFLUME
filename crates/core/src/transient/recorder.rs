@@ -427,6 +427,20 @@ pub fn record_shaft_step(
     Ok(())
 }
 
+/// Append shaft samples taken earlier ([`shaft_samples`]) to the shaft
+/// histories.
+///
+/// [`shaft_samples`]: crate::solver::turbomachinery::shaft_samples
+pub fn record_shaft_samples(
+    ctx: &SolverContext,
+    acc: &mut Accumulators,
+    samples: &[crate::schema::ShaftResult],
+) {
+    if let Some(h) = acc.shafts.as_mut() {
+        crate::solver::turbomachinery::push_shaft_samples(ctx, samples, h);
+    }
+}
+
 fn push_heat_pipe(h: &mut HeatPipeTransientResult, r: HeatPipeSteadyResult) {
     h.governing_limit.push(r.governing_limit);
     h.limit_heat_rate.push(r.limit_heat_rate);

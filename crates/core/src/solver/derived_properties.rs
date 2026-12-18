@@ -273,8 +273,16 @@ fn nozzle_performance(
     let p0 = state.node_p[b.from_idx];
     let pb = state.node_p[b.to_idx];
     let Some(op) = nozzle_operating_point(ctx, state, j)? else {
+        // No operating point: the back pressure is at or above the chamber
+        // pressure.  Equal pressures pass no flow (the subsonic limit);
+        // anything else runs backwards.
+        let regime = if pb > p0 || mdot < 0.0 {
+            NozzleRegime::Reverse
+        } else {
+            NozzleRegime::Subsonic
+        };
         return Ok(NozzlePerformance {
-            regime: NozzleRegime::Subsonic,
+            regime,
             thrust: None,
             specific_impulse: None,
             characteristic_velocity: None,

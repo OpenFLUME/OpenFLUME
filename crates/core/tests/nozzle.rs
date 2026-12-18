@@ -485,3 +485,24 @@ fn nozzle_downstream_of_a_cea_reacting_junction() {
         perf.regime
     );
 }
+
+#[test]
+fn reversed_nozzle_reports_the_reverse_regime() {
+    // Back pressure 600 kPa above a 500 kPa chamber: the flow runs from the
+    // exit into the chamber and the nozzle reports no performance.
+    let r = steady_json(json!({
+        "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 200, "relaxation": 1 },
+        "fluid": { "model": "idealGas", "params": { "R": R_N2, "gamma": 1.4, "mu": 1.78e-5, "cp": 1038.8 } },
+        "nodes": [
+            { "id": "c", "type": "boundary", "pressure": 5.0e5, "temperature": T0 },
+            { "id": "a", "type": "boundary", "pressure": 6.0e5, "temperature": T0 }
+        ],
+        "branches": [{ "id": "n", "from": "c", "to": "a", "initialMdot": 1e-4,
+            "component": { "type": "nozzle", "throatArea": 7.0686e-8, "areaRatio": 4, "dischargeCoefficient": 0.95 } }]
+    }));
+    assert!(r.converged);
+    assert!(r.branches["n"].mdot < 0.0);
+    let n = r.branches["n"].nozzle.as_ref().unwrap();
+    assert_eq!(n.regime, NozzleRegime::Reverse);
+    assert!(n.thrust.is_none());
+}

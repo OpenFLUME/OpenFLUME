@@ -134,6 +134,20 @@ pub enum SolverError {
         closure: MomentumClosure,
     },
 
+    /// A heat-exchanger stream runs into a boundary node: its duty has no
+    /// energy row to enter.  Validation rejects a drawn outlet at a boundary;
+    /// this is the flow-reversed case it cannot see.
+    #[error(
+        "heat exchanger {exchanger}: stream {stream} flows into boundary node {node} (its flow is reversed), so its duty of {} W has no internal node to enter; give the stream an internal node on that end or fix its flow direction",
+        js_number_to_string(*.duty)
+    )]
+    HxDutyIntoBoundary {
+        exchanger: BranchId,
+        stream: BranchId,
+        node: NodeId,
+        duty: f64,
+    },
+
     #[error("Transient simulation requires settings.dt > 0")]
     NonPositiveDt,
     #[error("Transient simulation requires settings.endTime > 0")]

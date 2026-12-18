@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 
 use super::kernel::state_cp;
 use super::props::safe_state_ph;
-use super::types::{SolverContext, SolverResult, StepState};
+use super::types::{SolverContext, SolverError, SolverResult, StepState};
 use crate::components::heat_exchanger::{DutyEval, StreamInlet};
 use crate::fluids::FluidModelExt;
 use crate::schema::{BranchId, HeatExchangerResult};
@@ -89,6 +89,52 @@ pub fn exchangers_at_state(
     Ok(out)
 }
 
+/// Exchanger heat that leaves with a stream into a boundary node \[W\]:
+/// heat no internal energy row holds (positive: heat added to a stream).
+pub fn exchanger_heat_into_boundaries(ctx: &SolverContext, exchangers: &[ExchangerAtState]) -> f64 {
+    let mut q = 0.0;
+    for x in exchangers {
+        if ctx.nodes[x.dn_this].internal.is_none() {
+            q += x.eval.q;
+        }
+        if ctx.nodes[x.dn_other].internal.is_none() {
+            q -= x.eval.q;
+        }
+    }
+    q
+}
+
+/// Fail when an exchanger with a nonzero duty delivers it into a boundary
+/// node: a stream whose flow reversed out through its drawn inlet, which
+/// validation cannot see.  The kernel adds a duty only to the energy row of
+/// an internal outlet node, so the duty would leave the balance unrecorded.
+pub fn check_exchanger_outlets(ctx: &SolverContext, state: &StepState) -> SolverResult<()> {
+    if ctx.heat_exchangers.is_empty() {
+        return Ok(());
+    }
+    let exchangers = exchangers_at_state(ctx, state)?;
+    for (k, x) in exchangers.iter().enumerate() {
+        if x.eval.q == 0.0 {
+            continue;
+        }
+        let hx = &ctx.heat_exchangers[k];
+        for (j, dn, q) in [
+            (hx.branch, x.dn_this, x.eval.q),
+            (hx.other, x.dn_other, -x.eval.q),
+        ] {
+            if ctx.nodes[dn].internal.is_none() {
+                return Err(SolverError::HxDutyIntoBoundary {
+                    exchanger: ctx.branches[hx.branch].id.clone(),
+                    stream: ctx.branches[j].id.clone(),
+                    node: ctx.nodes[dn].id.clone(),
+                    duty: q,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Exchanger heat delivered into `node` \[W\].
 pub fn exchanger_heat_into(exchangers: &[ExchangerAtState], node: usize) -> f64 {
     let mut q = 0.0;
@@ -124,6 +170,7 @@ pub fn heat_exchanger_results(
 ) -> SolverResult<(IndexMap<BranchId, HeatExchangerResult>, Vec<String>)> {
     let mut results = IndexMap::new();
     let mut warnings = Vec::new();
+    check_exchanger_outlets(ctx, state)?;
     let exchangers = exchangers_at_state(ctx, state)?;
     for (k, x) in exchangers.iter().enumerate() {
         let id = &ctx.branches[ctx.heat_exchangers[k].branch].id;

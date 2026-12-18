@@ -41,7 +41,9 @@
 //! there).
 
 use super::conductor_h::{HMap, effective_h};
-use super::heat_exchanger::{exchanger_heat_into, exchangers_at_state};
+use super::heat_exchanger::{
+    exchanger_heat_into, exchanger_heat_into_boundaries, exchangers_at_state,
+};
 use super::props::safe_state_ph;
 use super::turbomachinery::work_by_outlet;
 use super::types::{ConductorKind, SolverContext, SolverResult, StepState, TempRef};
@@ -371,6 +373,16 @@ pub fn steady_energy_closure(
             };
             out.worst_node = Some(node);
             out.worst_node_w = bal;
+        }
+    }
+    // A stream reversed into a boundary takes its duty out of every row:
+    // count it as unclosed (the solve itself fails on it, see
+    // `check_exchanger_outlets`).
+    if !exchangers.is_empty() {
+        let lost = exchanger_heat_into_boundaries(ctx, &exchangers);
+        if lost != 0.0 {
+            out.global_w += lost;
+            scale += lost.abs();
         }
     }
     out.scale_w = js_max(SCALE_FLOOR_W, scale);

@@ -415,7 +415,7 @@ fn pack_steady_result(
     for (j, (id, b)) in branches.iter().enumerate() {
         if let Some(p) = &b.turbomachine {
             let kind = ctx.branches[j].component.type_name();
-            let w = turbomachine_warnings(id, kind, p);
+            let w = turbomachine_warnings(id, kind, p, b.mdot);
             if !w.is_empty() {
                 warnings.get_or_insert_with(Vec::new).extend(w);
             }

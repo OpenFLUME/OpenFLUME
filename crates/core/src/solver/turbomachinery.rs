@@ -141,6 +141,16 @@ pub(crate) fn work_into_fluid<S: Scalar>(
                 },
                 m.p_out,
             );
+            // Below pressure ratio 1 the flow expands through the compressor
+            // (windmilling, or a map extrapolated past choke): Δh_s < 0.
+            // `Δh_s/η` would then take more enthalpy out than the isentrope
+            // allows and destroy entropy.  An irreversible expansion keeps
+            // Δh_s ≤ Δh ≤ 0; the machine expands with the map efficiency as a
+            // turbine does, Δh = η·Δh_s (the turbine isentropic efficiency,
+            // Dixon & Hall 2014, §1.11), so the outlet entropy rises.
+            if dh.value() < 0.0 {
+                return Ok(m.mdot * dh * pt.efficiency);
+            }
             Ok(m.mdot * dh / pt.efficiency)
         }
         MomentumClosure::Turbine => {
@@ -297,13 +307,27 @@ pub fn performance(
     Ok(out)
 }
 
-/// Warnings for machines outside their maps at a steady state.
+/// Warnings for machines outside their maps, or run outside their normal
+/// operation, at a steady state with branch flow `mdot` \[kg/s\].
 pub fn turbomachine_warnings(
     id: &BranchId,
     kind: &str,
     p: &TurbomachinePerformance,
+    mdot: f64,
 ) -> Vec<String> {
     let mut out = Vec::new();
+    if kind == "compressor" && mdot > 0.0 && p.pressure_ratio < 1.0 {
+        out.push(format!(
+            "{kind} {id}: compressor below pressure ratio 1 ({:.4}); the flow expands through it and the work is taken as \u{03b7}\u{00b7}\u{0394}h_s, the machine delivers {:.4e} W to its shaft",
+            p.pressure_ratio, -p.power
+        ));
+    }
+    if kind == "turbine" && mdot < 0.0 {
+        out.push(format!(
+            "{kind} {id}: the flow runs backwards through the turbine ({:.4e} kg/s, to \u{2192} from); a reversed turbine does no work and passes the flow without an enthalpy change",
+            mdot
+        ));
+    }
     if p.surge {
         out.push(format!(
             "{kind} {id}: the operating point lies left of the surge line (pressure ratio {:.4} at corrected speed {:.1} rpm); the map is extrapolated and the compressor would surge",
@@ -512,16 +536,26 @@ pub fn shaft_result(
     })
 }
 
-/// Append one sample of every shaft to `hist`.
-pub fn record_shafts(
+/// One sample of every shaft at `state` and time `t`, at the shafts'
+/// current speeds.
+pub fn shaft_samples(
     ctx: &SolverContext,
     state: &StepState,
     t: f64,
+) -> SolverResult<Vec<ShaftResult>> {
+    (0..ctx.shafts.len())
+        .map(|k| shaft_result(ctx, state, k, Some(t), None))
+        .collect()
+}
+
+/// Append `samples` (one per shaft, in shaft order) to `hist`.
+pub fn push_shaft_samples(
+    ctx: &SolverContext,
+    samples: &[ShaftResult],
     hist: &mut IndexMap<String, ShaftHistory>,
-) -> SolverResult<()> {
-    for k in 0..ctx.shafts.len() {
-        let r = shaft_result(ctx, state, k, Some(t), None)?;
-        let h = hist.entry(ctx.shafts[k].id.clone()).or_default();
+) {
+    for (s, r) in ctx.shafts.iter().zip(samples) {
+        let h = hist.entry(s.id.clone()).or_default();
         h.speed.push(r.speed);
         h.motor_torque.push(r.motor_torque);
         h.loss_torque.push(r.loss_torque);
@@ -530,6 +564,17 @@ pub fn record_shafts(
             h.member_torques.entry(b.to_string()).or_default().push(*tq);
         }
     }
+}
+
+/// Append one sample of every shaft to `hist`.
+pub fn record_shafts(
+    ctx: &SolverContext,
+    state: &StepState,
+    t: f64,
+    hist: &mut IndexMap<String, ShaftHistory>,
+) -> SolverResult<()> {
+    let samples = shaft_samples(ctx, state, t)?;
+    push_shaft_samples(ctx, &samples, hist);
     Ok(())
 }
 

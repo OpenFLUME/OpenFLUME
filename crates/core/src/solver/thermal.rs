@@ -378,7 +378,11 @@ pub fn probe_thermal_subsystem(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThermalSolve {
     pub converged: bool,
+    /// Largest solid |ΔT| of the last Newton step \[K\].
     pub max_delta_t: f64,
+    /// Largest solid |ΔT| over the whole solve, from the temperatures it
+    /// started at \[K\].
+    pub max_change_t: f64,
 }
 
 /// Solve the solid/ambient thermal subsystem with a dedicated Newton
@@ -396,6 +400,7 @@ pub fn solve_thermal_subsystem(
         return Ok(ThermalSolve {
             converged: true,
             max_delta_t: 0.0,
+            max_change_t: 0.0,
         });
     }
     let max_iter = 100;
@@ -418,6 +423,9 @@ pub fn solve_thermal_subsystem(
     let mut steps = vec![0.0; n];
     let mut f_trial = vec![0.0; n];
     let mut jac_trial = Matrix::square(n);
+    let start_t: Vec<f64> = (0..n)
+        .map(|i| state.solid_t[ctx.solid_unknowns[i]])
+        .collect();
     for _ in 0..max_iter {
         assemble(ctx, state, options, h_map, None, &mut f, &mut jac)?;
         for i in 0..n {
@@ -488,9 +496,17 @@ pub fn solve_thermal_subsystem(
             break;
         }
     }
+    let mut max_change_t = 0.0;
+    for (i, t0) in start_t.iter().enumerate() {
+        max_change_t = js_max(
+            max_change_t,
+            (state.solid_t[ctx.solid_unknowns[i]] - t0).abs(),
+        );
+    }
     Ok(ThermalSolve {
         converged,
         max_delta_t,
+        max_change_t,
     })
 }
 

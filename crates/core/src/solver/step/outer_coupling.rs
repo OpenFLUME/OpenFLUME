@@ -322,7 +322,18 @@ impl OuterLoop<'_> {
                 self.cfg.tol,
                 Some(&self.kernel.conductor_h_map),
             )?;
-            max_delta_solid_t = res.max_delta_t;
+            // Steady: the fluid energy update of this outer read the solid
+            // temperatures from before this wall solve, so the state has
+            // settled only when the wall solve itself moved the solids by
+            // less than the bar.  The last Newton step alone is below
+            // tol·100 whenever the wall solve converges, and would certify
+            // a fluid state that never received the new wall heat (a solid
+            // heat input into fluid that starts at the solid's temperature).
+            max_delta_solid_t = if self.cfg.dt.is_none() {
+                js_max(res.max_delta_t, res.max_change_t)
+            } else {
+                res.max_delta_t
+            };
         }
         Ok(max_delta_solid_t)
     }

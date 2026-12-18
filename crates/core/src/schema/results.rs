@@ -462,14 +462,18 @@ pub enum NozzleRegime {
     OverExpanded,
     /// Supersonic exit, exit pressure at or above the back pressure.
     UnderExpanded,
+    /// The flow runs backwards, from the exit into the chamber (back
+    /// pressure above the chamber pressure).  No performance is reported.
+    Reverse,
 }
 
 impl NozzleRegime {
-    pub const ALL: [NozzleRegime; 4] = [
+    pub const ALL: [NozzleRegime; 5] = [
         NozzleRegime::Subsonic,
         NozzleRegime::ShockInNozzle,
         NozzleRegime::OverExpanded,
         NozzleRegime::UnderExpanded,
+        NozzleRegime::Reverse,
     ];
 
     /// The persisted name.
@@ -479,6 +483,7 @@ impl NozzleRegime {
             NozzleRegime::ShockInNozzle => "shockInNozzle",
             NozzleRegime::OverExpanded => "overExpanded",
             NozzleRegime::UnderExpanded => "underExpanded",
+            NozzleRegime::Reverse => "reverse",
         }
     }
 }

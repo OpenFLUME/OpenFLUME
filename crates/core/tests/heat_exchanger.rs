@@ -711,3 +711,108 @@ fn validation_rejects_bad_pairings_and_parameters() {
     let m = with(&|v| v["branches"][1]["to"] = json!("h_out"));
     assert!(has(&m, "outlet node h_out of branch hx is a boundary node"));
 }
+
+// ── flow reversal into a boundary, stagnant streams ─────────────────────────
+
+/// Hot water through `hx` (a → b) at 0.5 kg/s; the cold stream `cx` is drawn
+/// cin → d from a boundary, and a flow source on d → cout sets its flow
+/// `cold_mdot` (negative: the cold stream runs d → cin, into the boundary).
+fn boundary_inlet(cold_mdot: f64) -> Value {
+    json!({
+        "settings": { "mode": "steady", "tolerance": 1e-10, "maxIterations": 500, "relaxation": 0.9 },
+        "fluid": { "model": "incompressible", "preset": "water" },
+        "nodes": [
+            { "id": "hin", "type": "boundary", "pressure": 3.0e5, "temperature": 350.0 },
+            { "id": "a", "type": "internal", "pressure": 2.5e5, "temperature": 330.0 },
+            { "id": "b", "type": "internal", "pressure": 2.0e5, "temperature": 330.0 },
+            { "id": "hout", "type": "boundary", "pressure": 1.0e5, "temperature": 330.0 },
+            { "id": "cin", "type": "boundary", "pressure": 2.0e5, "temperature": 290.0 },
+            { "id": "d", "type": "internal", "pressure": 2.0e5, "temperature": 300.0 },
+            { "id": "cout", "type": "boundary", "pressure": 2.0e5, "temperature": 290.0 }
+        ],
+        "branches": [
+            { "id": "h0", "from": "hin", "to": "a", "component": { "type": "flowSource", "massFlow": 0.5 } },
+            { "id": "hx", "from": "a", "to": "b", "component": { "type": "heatExchanger",
+                "otherBranch": "cx", "arrangement": "counterflow", "ua": 2000.0, "k": 1.0, "area": 0.001 } },
+            { "id": "h2", "from": "b", "to": "hout", "component": { "type": "pipe", "length": 1.0, "diameter": 0.03, "roughness": 1.5e-6 } },
+            { "id": "cx", "from": "cin", "to": "d", "component": { "type": "pipe", "length": 1.0, "diameter": 0.03, "roughness": 1.5e-6 } },
+            { "id": "c2", "from": "d", "to": "cout", "component": { "type": "flowSource", "massFlow": cold_mdot } }
+        ]
+    })
+}
+
+#[test]
+fn a_stream_reversed_into_a_boundary_stops_the_solve() {
+    // Drawn forward the duty lands in d and the hot side's loss is the cold
+    // side's gain: the energy balance closes within its bound (1e-4 of the
+    // throughput; ε-NTU itself is checked above).
+    let fwd = steady(&cfg(boundary_inlet(0.3)));
+    assert!(fwd.converged);
+    // Constant c_p: ṁ_c ΔT_c = ṁ_h ΔT_h (1e-9 relative).
+    let gained = 0.3 * (fwd.nodes["d"].temperature - 290.0);
+    let lost = 0.5 * (350.0 - fwd.nodes["b"].temperature);
+    assert!(rel(gained, lost) < 1e-9, "{gained} vs {lost}");
+    let c = fwd.energy_closure.as_ref().unwrap();
+    assert!(
+        c.global_relative < 1e-4 && c.worst_node_relative < 1e-4,
+        "{c:?}"
+    );
+    // Reversed, the cold stream leaves through cin, a boundary: no energy
+    // row receives the 43 kW the hot side gives up, so the solve fails and
+    // names the stream and the node.
+    let err = support::solve::try_steady(&cfg(boundary_inlet(-0.3))).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("stream cx flows into boundary node cin"),
+        "{msg}"
+    );
+    // The same in a transient run.
+    let mut v = boundary_inlet(-0.3);
+    v["settings"] = json!({ "mode": "transient", "dt": 0.1, "endTime": 0.3, "tolerance": 1e-8, "maxIterations": 200 });
+    for n in v["nodes"].as_array_mut().unwrap() {
+        if n["type"] == "internal" {
+            n["volume"] = json!(1e-3);
+        }
+    }
+    let err = support::solve::try_transient(&cfg(v)).unwrap_err();
+    assert!(
+        err.to_string().contains("flows into boundary node cin"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_stagnant_stream_carries_no_duty() {
+    // Below 1e-12 kg/s the duty is zero; a zero flow source leaves the cold
+    // stream at round-off flow, where ε-NTU alone gives ε = 1 at NTU ≈ 1e16.
+    let mut v = boundary_inlet(0.0);
+    v["branches"][4]["component"]["massFlow"] = json!(0.0);
+    let r = steady(&cfg(v));
+    assert!(r.converged);
+    let hx = &r.heat_exchangers.as_ref().unwrap()["hx"];
+    assert_eq!(hx.duty, 0.0);
+    assert_eq!(hx.effectiveness, 0.0);
+    assert_eq!(hx.this_outlet_temperature, hx.this_inlet_temperature);
+    assert_eq!(hx.other_outlet_temperature, hx.other_inlet_temperature);
+    // The hot stream passes unchanged (energy: 0 W exchanged, 1e-9 K).
+    assert!((r.nodes["b"].temperature - 350.0).abs() < 1e-9);
+}
+
+#[test]
+fn the_stagnant_cut_off_is_c1() {
+    // Weight 0 at ṁ₀ = 1e-12 kg/s, 1 from 2ṁ₀, smoothstep between: value
+    // and slope continuous at both ends (to rounding of the dual).
+    use openflume_core::components::heat_exchanger::{STAGNANT_MDOT, stagnant_weight};
+    use openflume_core::scalar::Scalar;
+    let m0 = STAGNANT_MDOT;
+    let w = |m: f64| stagnant_weight(Dual::new(m, 1.0));
+    assert_eq!(w(m0).unwrap().value(), 0.0);
+    assert!(w(2.0 * m0).is_none());
+    let lo = w(m0 * (1.0 + 1e-9)).unwrap();
+    let hi = w(m0 * (2.0 - 1e-9)).unwrap();
+    assert!(lo.value() < 1e-15 && lo.derivative() * m0 < 1e-8);
+    assert!((hi.value() - 1.0).abs() < 1e-15 && hi.derivative() * m0 < 1e-8);
+    let mid = w(1.5 * m0).unwrap();
+    assert!((mid.value() - 0.5).abs() < 1e-15);
+    assert!((mid.derivative() * m0 - 1.5).abs() < 1e-12);
+}

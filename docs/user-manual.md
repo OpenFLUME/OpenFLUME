@@ -1356,7 +1356,9 @@ dashed spoke to each member's symbol.
 
 Results carry `shafts`, keyed by id: `speed`, `motorTorque`, `lossTorque`,
 `netTorque` and `memberTorques` (series in a transient solve), plus the
-outer `iterations` in a steady solve. The Results views list them under **Shafts**. Each member
+outer `iterations` in a steady solve. A transient sample holds the speed
+the step was solved at and the torques of that solved state; the speed
+advance from those torques shows in the next sample. The Results views list them under **Shafts**. Each member
 branch also gets a **Shaft power** channel: its torque on the shaft times the
 shaft speed, positive when it drives the shaft. A network without shafts gives the same results as before, to the
 bit.
@@ -2155,7 +2157,14 @@ $C_\max$, $C_r = C_\min/C_\max$ and $\mathrm{NTU} = UA/C_\min$:
 $$\dot Q_\text{this} = \varepsilon(\mathrm{NTU}, C_r)\,C_\min\left(T_\text{other,in} - T_\text{this,in}\right), \qquad \dot Q_\text{other} = -\dot Q_\text{this}$$
 
 The inlet of each stream is its upstream node by the sign of $\dot m$. The duty
-enters the energy row of each stream's outlet node. Both rows sit in the same
+enters the energy row of each stream's outlet node. Validation requires an
+internal node at each stream's drawn outlet. A stream whose flow reverses
+into a boundary node at its drawn inlet has no energy row for the duty, and
+the solve stops with an error that names the stream and the node. A stream
+below $\dot m_0 = 10^{-12}$ kg/s is stagnant and carries no duty. The duty is
+weighted by $3\tau^2 - 2\tau^3$, $\tau = |\dot m|/\dot m_0 - 1$, up to
+$2\dot m_0$, so the Jacobian stays continuous. Without the cut-off a stream at
+round-off flow reaches $\varepsilon = 1$ at an NTU near $10^{16}$. Both rows sit in the same
 Newton system as the pressures, flows and enthalpies: a network with a heat
 exchanger always solves the coupled $[P, \dot m, h]$ system of section 4.1.4,
 with or without `kineticEnergy`. The coupling is therefore exact at every
@@ -2305,7 +2314,9 @@ shock at the exit plane, a normal shock stands inside the divergent section
 (`shockInNozzle`). The model has no shock capture: the mass flow is the
 choked value, the thrust and exit state are not reported, and a steady solve
 adds a warning. Below $p_{c2}$ the exit is supersonic, `overExpanded` for
-$p_a > p_e$ and `underExpanded` for $p_a < p_e$. Flow separation in an
+$p_a > p_e$ and `underExpanded` for $p_a < p_e$. With $p_a$ above the
+chamber pressure the flow runs backwards (`reverse`) and no performance is
+reported. Flow separation in an
 over-expanded nozzle is not modeled. For a real fluid, $p_{c2}$ uses the
 ideal normal-shock ratio with $\kappa = a^2\rho/p$ at the exit, and a
 two-phase exit has no Mach number or shock check.
@@ -2396,6 +2407,9 @@ thermally perfect gas (section 4.2). The power extracted is
 $\dot W = \dot m\,\eta\,\Delta h_s$ and leaves the energy row of the exhaust
 node, so the exhaust total temperature is the turbine exit temperature; the
 torque is $\dot W/\omega$. Reversed flow and $\text{PR} \le 1$ do no work.
+The flow law always passes flow from the high-pressure side, so a turbine is
+never driven as a compressor. Reversed flow throttles through it without an
+enthalpy change, and a steady solve warns.
 The rows have analytic Jacobians. For a real fluid,
 $\partial \Delta h_s/\partial p_\text{out} = 1/\rho_\text{out}$ and the inlet
 partials follow from $T\,ds = dh - dp/\rho$ at both ends; a thermally perfect
@@ -2450,6 +2464,13 @@ $\text{PR}_\text{surge}$ the first β line at the operating speed.
 The power absorbed is $\dot W = \dot m\,\Delta h_s/\eta$ with the same
 isentrope as the turbine; it enters the energy row of the delivery node,
 so the delivery temperature rises by $\Delta h_s/(\eta c_p)$ for an ideal gas.
+Below pressure ratio 1, which a map extrapolated past choke or a windmilling
+machine reaches, $\Delta h_s < 0$ and $\Delta h_s/\eta$ would remove more
+enthalpy than the isentrope allows. The compressor then expands the flow as a
+turbine does, $\dot W = \dot m\,\eta\,\Delta h_s$ (the turbine isentropic
+efficiency, Dixon and Hall 2014, §1.11): the outlet enthalpy lies between
+the isentropic one and the inlet one, the outlet entropy rises, and the
+machine delivers power to its shaft. A steady solve warns.
 Results are those of the turbine plus `surgeMargin` and `surge`. A steady
 solve warns on surge, choke and points outside the map. The tests check the
 delivery temperature closed form, map reproduction, the affinity extension
