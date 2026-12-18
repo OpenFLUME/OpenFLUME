@@ -165,14 +165,26 @@ fn water_water_counterflow_heat_exchanger_steady_converges() {
     steady_converges("water-water-counterflow-heat-exchanger");
 }
 
-/// The CDU's plate exchanger carries the 20 kW rack load (energy balance of
-/// the closed glycol loop, 1e-9 relative) at the headline numbers of the
-/// example note (ε 0.43, glycol 1.43 kg/s; 0.5 % bands).
+/// The CDU's plate exchanger carries the 20 kW rack load plus the pump's
+/// shaft power (energy balance of the closed glycol loop, 1e-9 relative)
+/// at the headline numbers of the example note (ε 0.43, glycol 1.43 kg/s;
+/// 0.5 % bands).  The pump power W = (ṁ/ρ) ΔP ≈ 83 W (η = 1) enters the
+/// glycol because INCOMP's h = u + P/ρ carries the flow work; ρ is the
+/// suction node's and ΔP the solved rise.
 #[test]
 fn coolant_distribution_unit_moves_the_rack_load_through_the_exchanger() {
     let res = steady_converges("coolant-distribution-unit-plate-heat-exchanger");
     let hx = &res.heat_exchangers.as_ref().unwrap()["plateHx"];
-    assert!((hx.duty - 20_000.0).abs() / 20_000.0 < 1e-9, "{}", hx.duty);
+    let suc = &res.nodes["suction"];
+    let w_pump =
+        res.branches["pump"].mdot / suc.density * (res.nodes["discharge"].pressure - suc.pressure);
+    assert!((50.0..120.0).contains(&w_pump), "W_pump {w_pump}");
+    let load = 20_000.0 + w_pump;
+    assert!(
+        (hx.duty - load).abs() / load < 1e-9,
+        "{} vs {load}",
+        hx.duty
+    );
     assert!((hx.effectiveness - 0.43).abs() / 0.43 < 0.02);
     assert!((res.branches["pump"].mdot - 1.43).abs() / 1.43 < 5e-3);
     assert!(!hx.temperature_cross);
