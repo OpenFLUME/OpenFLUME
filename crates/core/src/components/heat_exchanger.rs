@@ -58,10 +58,11 @@ use crate::scalar::Scalar;
 use crate::schema::{BranchId, HeatExchangerArrangement};
 
 /// Largest `NTU` the crossflow (both unmixed) series is summed at.  The series
-/// needs about `NTU + 12·√NTU + 40` terms; above this the exchanger is far
-/// past its thermal length and the series is evaluated at the cap (the
-/// difference to the true limit is pinned by
-/// `crossflow_unmixed_series_is_flat_above_the_ntu_cap`).
+/// needs about `NTU + 12·√NTU + 40` terms; above the cap ε is held at its
+/// value there, within 0.6 % of the NTU → ∞ limit at `C_r = 1` and within
+/// 1e-9 for `C_r ≤ 0.5` (pinned by
+/// `crossflow_unmixed_series_is_flat_above_the_ntu_cap`).  NTU beyond 10⁴
+/// arises in practice only at near-zero flow inside a Newton iteration.
 pub const CROSSFLOW_SERIES_NTU_MAX: f64 = 1.0e4;
 
 /// Largest `segments` count the validator accepts.
@@ -219,7 +220,7 @@ pub fn crossflow_unmixed_effectiveness<S: Scalar>(ntu: S, cr: S) -> S {
         tail_b += pb;
         sum += tail_a * tail_b;
     }
-    sum / ntu
+    sum
 }
 
 /// The inlet state of one stream as the duty needs it.
