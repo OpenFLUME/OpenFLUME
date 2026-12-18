@@ -4,7 +4,7 @@
 //! The non-homogeneous non-equilibrium (NHNE) model of Dyer et al.
 //! ("Modeling Feed System Flow Physics for Self-Pressurizing Propellants",
 //! AIAA 2007-5702, doi:10.2514/6.2007-5702), in the corrected form of
-//! Solomon (PhD thesis, Utah State University, 2011) as written by Waxman
+//! Solomon (MS report, Utah State University, 2011) as written by Waxman
 //! (PhD thesis, Stanford University, 2014, eq. 2.76):
 //!
 //! ```text

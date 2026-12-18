@@ -63,8 +63,10 @@ The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundarie
   have no program, flight, or certification heritage.
 - **No shock capture.** Quasi-1-D compressible duct flow (Fanno and Rayleigh
   choking, converging–diverging nozzles) is supported. Normal shocks,
-  over-expanded or separated nozzles, and supersonic-to-subsonic transitions
-  are not. Thrust is not computed.
+  separated nozzles, and supersonic-to-subsonic transitions are not. The
+  lumped `nozzle` component computes ideal-rocket thrust and specific
+  impulse, including over-expanded operation with the shocks outside the
+  exit.
 - **No acoustic wave propagation.** Lumped fluid inertia captures bulk surge,
   but without method-of-characteristics water hammer, wave timing and
   reflections cannot be simulated.

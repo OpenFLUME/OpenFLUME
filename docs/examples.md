@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 15 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 18 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with fifteen example models, in the toolbar's **Examples**
+OpenFLUME ships with eighteen example models, in the toolbar's **Examples**
 menu under the four groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -158,6 +158,46 @@ Shows: a transient reacting junction, pressure schedules on
 boundary nodes, and node volumes on a discretized nozzle.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=lox-rp-1-thruster-transient-startup)
+
+### CubeSat cold-gas thruster
+
+_Transient · ideal-gas nitrogen · nozzle_
+
+A 0.5 L nitrogen tank at 20 bar feeds a 0.3 mm-throat nozzle through a 5 bar
+regulator and a valve. The thrust holds at 61 mN while the regulator controls,
+then decays with the tank pressure after about 80 s. Plot **Nozzle thrust**
+and **Specific impulse** on the nozzle branch.
+
+Shows: the `nozzle` component, thrust and specific impulse, and a
+regulated blowdown.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=cubesat-cold-gas-thruster)
+
+### Student N2O self-pressurizing feed
+
+_Transient · real-fluid N₂O · two-phase injector_
+
+A 5 L run tank of saturated nitrous oxide drains through a feed line and a
+Dyer two-phase injector into a chamber at 20 bar. The injector flow falls from
+0.33 kg/s to 0.25 kg/s as the run-tank pressure drops from 47 bar to 40 bar.
+
+Shows: the `injector` component, a lumped two-phase run tank, and mass
+flow against tank pressure.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=student-n2o-self-pressurizing-feed)
+
+### Electric pump feed (speed ramp)
+
+_Transient · incompressible water · pump speed_
+
+A logic rule ramps an electric feed pump from 3000 rpm to 30 000 rpm over one
+second, and a register controller writes the speed to the pump. The affinity
+laws scale the curve, and the injector flow rises from 0.19 kg/s to 0.82 kg/s.
+
+Shows: pump `ratedSpeed` and `speed`, and the `pumpSpeed` controller
+output.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=electric-pump-feed-speed-ramp)
 
 ### Capillary circuit (stop + trigger valve)
 

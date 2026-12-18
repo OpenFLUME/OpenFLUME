@@ -296,7 +296,7 @@ Runs on `stepAccepted` (default):
 }
 ```
 
-Node senses are `pressure`, `temperature`, or `density`, and branch sense is `massFlow`. Targets are `valvePosition` on a valve, `flowRate` on a flowSource, `boundaryPressure` or `boundaryTemperature` on a boundary node, and `heatInput` on a fluid or solid node. The law is `u = kp e + ki integral(e dt) + kd de/dt`, with backward-Euler integration, zero derivative on first execution, and optional output clamping. There is no anti-windup. `initialOutput` is clamped and applied at t=0, so it affects the first step. Later outputs are computed from an accepted state and affect the next step. Once written, an override wins over a configured schedule.
+Node senses are `pressure`, `temperature`, or `density`, and branch sense is `massFlow`. Targets are `valvePosition` on a valve, `flowRate` on a flowSource, `boundaryPressure` or `boundaryTemperature` on a boundary node, `heatInput` on a fluid or solid node, and `pumpSpeed` (rpm) on a pump with a `ratedSpeed`. A `pumpSpeed` output below 0 is clamped to 0. The law is `u = kp e + ki integral(e dt) + kd de/dt`, with backward-Euler integration, zero derivative on first execution, and optional output clamping. There is no anti-windup. `initialOutput` is clamped and applied at t=0, so it affects the first step. Later outputs are computed from an accepted state and affect the next step. Once written, an override wins over a configured schedule.
 
 ### Register follower (`type: "register"`)
 

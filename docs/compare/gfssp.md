@@ -152,7 +152,8 @@ and every network needs at least one boundary node
 From [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries):
 
 - **No shock capture.** Quasi-1-D choking and seeded supersonic nozzles only.
-  No thrust calculation.
+  The lumped `nozzle` component computes ideal-rocket thrust but reports no
+  thrust with a normal shock inside it.
 - **No acoustic wave propagation / MOC water hammer.** Lumped inertia only.
 - **Two-phase is HEM only.** No Lockhart–Martinelli yet.
 - **Cavitation only at the cavitating-venturi closure.**

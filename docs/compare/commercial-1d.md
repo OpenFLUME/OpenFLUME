@@ -76,7 +76,7 @@ current features, licensing, and pricing.
   characteristics.
 - **Compressor or turbine systems.** Turbomachinery is a pump curve only,
   with no shaft-work heating.
-- **Shocks**, over-expanded nozzles, or supersonic-to-subsonic transitions.
+- **Shocks**, separated nozzles, or supersonic-to-subsonic transitions.
 - **High-void-fraction two-phase pressure drop.** OpenFLUME uses HEM only,
   which under-predicts it.
 - **Cavitation risk on pumps and valves.** Cavitation is modeled only at the

@@ -2,9 +2,12 @@
 //! isentrope.
 //!
 //! References:
-//! * Dyer, Doran, Dunn, Lohner, Zilliac, Cantwell et al., "Modeling Feed
-//!   System Flow Physics for Self-Pressurizing Propellants", AIAA 2007-5702,
+//! * Dyer, Zilliac, Sadhwani, Karabeyoglu & Cantwell, "Modeling Feed System
+//!   Flow Physics for Self-Pressurizing Propellants", AIAA 2007-5702,
 //!   doi:10.2514/6.2007-5702.
+//! * Solomon, "Engineering Model to Calculate Mass Flow Rate of a Two-Phase
+//!   Saturated Fluid Through an Injector Orifice", MS report, Utah State
+//!   University, 2011 (the weighting correction).
 //! * Waxman, "An Investigation of Injectors for Use with High Vapor
 //!   Pressure Propellants with Applications to Hybrid Rockets", PhD thesis,
 //!   Stanford University, 2014, eq. 2.76 (the Solomon-corrected form).

@@ -9,6 +9,13 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Added
+
+- Pump speed: `ratedSpeed` and `speed` (rpm) scale the pump curve by the affinity laws, and a register or PID controller drives the speed through the `pumpSpeed` output. Pumps without `ratedSpeed` give the same results as before.
+- `injector` component: two-phase injector orifice for self-pressurizing propellants such as N₂O and CO₂, with the Dyer non-equilibrium model (default), single-phase incompressible or homogeneous-equilibrium flow, including critical flow, on the real-fluid isentrope.
+- `nozzle` component: converging–diverging rocket nozzle with choked mass flow, thrust, specific impulse, c*, thrust coefficient and exit Mach number and pressure for ideal-gas or real-fluid expansion, downstream of a tank or a reacting junction. A normal shock inside the nozzle gives a warning and no thrust.
+- Examples: CubeSat cold-gas thruster, student N₂O self-pressurizing feed and electric pump feed (speed ramp).
+
 ## [0.5.1] - 2026-12-17
 
 ### Added
