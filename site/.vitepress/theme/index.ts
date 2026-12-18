@@ -12,11 +12,11 @@ import "./custom.css";
 
 export default {
   extends: DefaultTheme,
-  // The home hero's download buttons, then the demo video above the features.
+  // The home hero: download buttons under the tagline, the demo video beside them.
   Layout: () =>
     h(DefaultTheme.Layout, null, {
       "home-hero-info-after": () => h(HeroActions),
-      "home-features-before": () => h(HeroDemo),
+      "home-hero-image": () => h(HeroDemo),
     }),
   enhanceApp({ app }) {
     app.component("BlogIndex", BlogIndex);

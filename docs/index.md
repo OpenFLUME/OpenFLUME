@@ -6,8 +6,7 @@ description: Open-source thermo-fluid network solver in the class of NASA GFSSP 
 
 hero:
   name: OpenFLUME
-  text: Thermo-fluid network solver
-  tagline: Model feed lines, cooling loops and cryogenic transfer lines as nodes and branches. Free and open source.
+  tagline: Thermo-fluid network solver for feed lines, cooling loops and cryogenic transfer lines. Free and open source.
   # After the download button (site/.vitepress/theme/HeroActions.vue).
   links:
     - text: Open in browser

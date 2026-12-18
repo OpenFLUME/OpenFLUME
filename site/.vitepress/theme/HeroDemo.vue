@@ -19,20 +19,3 @@ import { withBase } from "vitepress";
   </div>
 </template>
 
-<style scoped>
-.hero-demo {
-  max-width: 1152px;
-  margin: 0 auto;
-  padding: 0 24px 48px;
-}
-@media (min-width: 640px) {
-  .hero-demo {
-    padding: 0 48px 56px;
-  }
-}
-@media (min-width: 960px) {
-  .hero-demo {
-    padding: 0 64px 64px;
-  }
-}
-</style>

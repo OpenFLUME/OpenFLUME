@@ -32,7 +32,7 @@
    the heading for screen readers and search. */
 .VPHero .heading .name {
   display: block;
-  width: clamp(240px, 42vw, 460px);
+  width: clamp(200px, 24vw, 300px);
   aspect-ratio: 1212.81 / 225.81;
   margin-bottom: 20px;
   background: url("/logo.svg") left center / contain no-repeat;
@@ -42,4 +42,37 @@
   -webkit-text-fill-color: transparent;
   font-size: 0;
   line-height: 0;
+}
+
+/* The demo video takes the hero's image slot: full width, no logo backdrop.
+   Below 960 px it follows the buttons instead of preceding the title. */
+.VPHero.has-image .image {
+  order: 2;
+  margin: 32px 0 0;
+}
+.VPHero.has-image .image-container {
+  width: 100%;
+  height: auto;
+  transform: none;
+}
+.VPHero.has-image .image-bg {
+  display: none;
+}
+@media (min-width: 960px) {
+  .VPHero.has-image .container {
+    align-items: center;
+  }
+  .VPHero.has-image .main {
+    flex: 0 0 40%;
+    max-width: none;
+  }
+  .VPHero.has-image .image {
+    flex: 1 1 60%;
+    min-width: 0;
+    margin: 0 0 0 40px;
+  }
+  .VPHero.has-image .tagline {
+    font-size: 20px;
+    line-height: 30px;
+  }
 }
