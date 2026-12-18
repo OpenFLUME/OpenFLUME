@@ -488,6 +488,11 @@ pub enum ValidationIssue {
     ControllerInitialOutputNotFinite { id: String },
     #[error("Controller {id} output pump \"{target}\" needs a ratedSpeed to take a speed")]
     ControllerPumpWithoutRatedSpeed { id: String, target: BranchId },
+    /// A warning, not an error: see [`super::controllers::controller_warnings`].
+    #[error(
+        "Controller {id} can drive pump \"{target}\" to zero speed, and the pump has no lockedRotorK and lockedRotorArea: stopped, it will pass flow freely like an open pipe. Set lockedRotorK and lockedRotorArea, or a limits.min above 0"
+    )]
+    ControllerPumpCanStopWithoutLockedRotor { id: String, target: BranchId },
 
     // ---- everything else ----
     /// A message attributed to the singleton field `field` rather than to an
@@ -583,7 +588,8 @@ impl ValidationIssue {
             | ValidationIssue::ControllerValveLimits { .. }
             | ValidationIssue::ControllerBoundaryLimits { .. }
             | ValidationIssue::ControllerInitialOutputNotFinite { .. }
-            | ValidationIssue::ControllerPumpWithoutRatedSpeed { .. } => {
+            | ValidationIssue::ControllerPumpWithoutRatedSpeed { .. }
+            | ValidationIssue::ControllerPumpCanStopWithoutLockedRotor { .. } => {
                 Some(IssueField::Controllers)
             }
             ValidationIssue::Field { field, .. } => Some(*field),

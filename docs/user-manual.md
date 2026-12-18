@@ -1860,7 +1860,13 @@ the specific speed and the casing, and four-quadrant data at zero speed
 exist only for particular pumps. The two fields are therefore required
 wherever the speed can reach zero: on a shaft member and at `speed` 0. They
 are optional on a pump driven by a `pumpSpeed` controller; without them a
-controller that stops the pump leaves it passing flow freely. Both fields
+controller that stops the pump leaves it passing flow freely. That case is
+a warning, not an error: a `pumpSpeed` controller on a pump without the two
+fields warns unless its `limits.min` is above 0, because nothing else bounds
+a register or PID output away from zero. The warning appears in the
+readiness checklist ("Check stopped pumps") and as a `warning:` line of the
+CLI. The shipped `electric-pump-feed-speed-ramp` example raises it: its
+limits are [0, 30 000] rpm, although its ramp never goes below 3000 rpm. Both fields
 are formula-bindable and need `ratedSpeed`. The tests check the closed form
 at $N = 0$ in both directions, continuity of value and slope across the
 blend, a shaft coast-down to rest that ends on the series flow of the

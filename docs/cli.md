@@ -266,7 +266,7 @@ scripts.
 | `--dir DIR`             | `DIST_DIR`            | see below            | Static directory (the web build)                |
 | `--library DIR`         | `LIBRARY_DIR`         | see below            | Component library root (`*.component.rhai`)     |
 | `--host ADDR`           | `OPENFLUME_HOST`      | `127.0.0.1`          | Bind address                                    |
-| `--port N`              | `PORT`                | `4174`               | 1–65535                                         |
+| `--port N`              | `PORT`                | `4174`               | 0–65535; 0 binds a free port                    |
 | `--allow-remote-writes` | `ALLOW_REMOTE_WRITES` | off                  | Allow component creation on a non-loopback bind |
 
 Without `--dir`, the static root is `./dist` if it contains an `index.html`,
@@ -276,6 +276,12 @@ directory, else `./dist`. Without `--library`, the library is
 `openflume serve` works from anywhere inside a checkout once the web build
 exists. The bind address is not read from the generic `HOST` variable, which
 shells and containers often set to the machine name.
+
+The first line on stdout names the bound address,
+`[serve] OpenFLUME app:  http://127.0.0.1:4174/`, and is printed after the
+listener is bound. With `--port 0` the system picks a free port and that line
+is the way to learn it, so a script or test can start the server without
+racing another process for a port.
 
 Static files: GET and HEAD. Extension-less paths fall back to `index.html` (the
 single-page app shell). The real path of every served file, after resolving

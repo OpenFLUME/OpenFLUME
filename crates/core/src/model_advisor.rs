@@ -658,6 +658,39 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
         ));
     }
 
+    // 4d. Controllers that can stop a pump without a locked-rotor resistance.
+    // Pushed only when there is something to report, like 4b.
+    let pumps = crate::validate::controllers::controller_warnings(config);
+    if !pumps.is_empty() {
+        let mut targets: Vec<ReadinessTarget> = Vec::new();
+        for w in &pumps {
+            if let crate::validate::ValidationIssue::ControllerPumpCanStopWithoutLockedRotor {
+                target,
+                ..
+            } = w
+            {
+                let t = ReadinessTarget {
+                    kind: ReadinessTargetKind::Branch,
+                    id: target.to_string(),
+                };
+                if !targets.contains(&t) {
+                    targets.push(t);
+                }
+            }
+        }
+        checks.push(check(
+            "pump-lock",
+            "Check stopped pumps",
+            ReadinessStatus::Warning,
+            pumps
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(" "),
+            Some(targets),
+        ));
+    }
+
     // 5. Solve settings complete for the chosen mode.
     {
         let s = &config.settings;
