@@ -16,6 +16,9 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 - `injector` component: two-phase injector orifice for self-pressurizing propellants such as N₂O and CO₂, with the Dyer non-equilibrium model (default), single-phase incompressible or homogeneous-equilibrium flow, including critical flow, on the real-fluid isentrope.
 - `nozzle` component: converging–diverging rocket nozzle with choked mass flow, thrust, specific impulse, c*, thrust coefficient and exit Mach number and pressure for ideal-gas or real-fluid expansion, downstream of a tank or a reacting junction. A normal shock inside the nozzle gives a warning and no thrust.
 - Examples: CubeSat cold-gas thruster, student N₂O self-pressurizing feed and electric pump feed (speed ramp).
+- `heatPipe` conductor: a cylindrical capillary heat pipe (water, ammonia, methanol, ethanol or propane; screen, sintered or measured wick) whose heat rate is its wall, wick and vapor conductance capped at the smallest of the capillary, sonic, entrainment, boiling and viscous limits. Results name the governing limit and the margin left. Example: **Heat-pipe cold plate**.
+- `thermoelectric` conductor: a Peltier module from lumped Seebeck coefficient, resistance and conductance or from vendor ratings (Imax, Vmax, ΔTmax), with a formula-bindable current and a transient current schedule. Results report heat pumped and rejected, electrical power, voltage and COP. Example: **Thermoelectric detector cooler**.
+- Phase-change solid nodes: `phaseChange` (melting temperature, latent heat, melting range) solves a solid node in enthalpy form and reports its melt fraction. Solids without it give the same results as before. Example: **Phase-change battery buffer**.
 
 ## [0.5.1] - 2026-12-17
 

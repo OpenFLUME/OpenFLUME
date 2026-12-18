@@ -72,7 +72,7 @@ adaptive steps. Optional features include lumped fluid inertia, trapped-gas
 cushions, multi-species advection with stiff Arrhenius kinetics, declarative
 logic, PID control and parameter sweeps.
 
-Twenty example problems ship with the program: hand-checkable sanity cases,
+Twenty-three example problems ship with the program: hand-checkable sanity cases,
 engineering applications and published benchmarks.
 
 ## Nomenclature
@@ -317,7 +317,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Two-phase               | Homogeneous-equilibrium model for real fluids                                                                           |
 | Compressible duct flow  | Opt-in quasi-1-D (`momentumFlux` + `kineticEnergy`, any fluid model): Fanno/Rayleigh choking, seeded supersonic nozzles |
 | Branch components       | 22 types (Appendix A)                                                                                                   |
-| Conjugate heat transfer | Solid and ambient nodes; conduction, convection, radiation conductors                                                   |
+| Conjugate heat transfer | Solid and ambient nodes; conduction, convection, radiation, heat-pipe and thermoelectric conductors; phase-change solid nodes |
 | Convection models       | Specified $h$ or expression, Dittus–Boelter, Miropolskii, Darr–Hartwig, TT-WF                                           |
 | Solid properties        | Constant, sourced material catalog, table, equation, time table                                                         |
 | Transient momentum      | Optional lumped fluid inertia; trapped-gas cushions                                                                     |
@@ -327,7 +327,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save and load, local autosave, 20 shipped examples                                                           |
+| Persistence             | `.fn` text save and load, local autosave, 23 shipped examples                                                           |
 
 ### 1.6 Program structure
 
@@ -780,6 +780,7 @@ labels; section 4.3 gives the equations.
 | `cp`                  | number or spec      | J/(kg·K) | solid, transient | Specific heat; see below                       |
 | `heatInput`           | number              | W        | no               | Heat added to the node                         |
 | `temperatureSchedule` | `[[t,T],…]`         | s, K     | no               | Ambient only                                   |
+| `phaseChange`         | object              | —        | no               | Solid only; melting of the node (section 4.3.25) |
 
 A **solid** node has a finite capacity $m c_p$ and so a thermal time constant.
 In steady state its temperature floats to satisfy its heat balance, and it needs
@@ -794,6 +795,11 @@ end-value clamping); `{ table }` of temperature–value pairs;
 validity ranges are in
 [`docs/solid-properties-results.md`](solid-properties-results.md).
 
+`phaseChange` makes a solid node a phase-change material. It holds
+`meltingTemperature` (K), `latentHeat` (J/kg) and `meltingRange` (K, positive),
+the width over which the node melts. The node reports a `meltFraction` from 0
+(solid) to 1 (liquid). A solid without `phaseChange` solves exactly as before.
+
 ### 3.5 Conductor properties
 
 Every conductor carries `id`, an optional `label`, `from`, `to` and a `type`
@@ -804,6 +810,8 @@ object discriminated by `kind`.
 | `conduction` | both thermal (solid or ambient) | `k` (W/(m·K), constant, spec object, or expression), `area` (m²), `length` (m) |
 | `convection` | exactly one fluid, one thermal  | `area` (m²), and either `h` (W/(m²·K)) or a `correlation` block                |
 | `radiation`  | both thermal                    | `emissivity`, `area` (m²), `viewFactor`                                        |
+| `heatPipe`   | both thermal                    | `fluid`, `wickType`, lengths, diameters, wall and wick properties (section 4.3.23) |
+| `thermoelectric` | both thermal; `from` is the cold side | `current` (A), and `seebeck`, `resistance`, `conductance` or the four ratings (section 4.3.24) |
 
 The convection conductor is the only coupling between fluid and solid. It is
 implicit: the fluid node's and the solid node's energy residuals carry the same
@@ -816,6 +824,31 @@ A `correlation` block computes $h$ from the local flow state. Its `model` is
 defaults to $\pi D^2/4$. The named models require `realFluid`; `custom` does
 not. With a correlation, `h` is optional, and a floor of 5 W/(m²·K) prevents
 zero conductance. Section 4.4 gives the correlations.
+
+A `heatPipe` carries heat from `from` (the evaporator) to `to` (the
+condenser). Its fields are `fluid` (`water`, `ammonia`, `methanol`, `ethanol`
+or `propane`), `wickType` (`screen`, `sinteredPowder` or `custom`),
+`evaporatorLength`, `adiabaticLength`, `condenserLength`, `outerDiameter`,
+`wallThickness`, `wallConductivity` and `wickThickness`. A screen wick needs
+`meshNumber` (1/m), `wireDiameter` and `wickSolidConductivity`. A sintered
+wick needs `particleDiameter`, `porosity` and `wickSolidConductivity`. A
+custom wick takes measured `permeability` (m²), `poreRadius` and
+`wickEffectiveConductivity`. Optional fields are `tiltAngle` (degrees,
+positive with the evaporator above the condenser, default 0),
+`nucleationRadius` (m, default 2.54e-7) and `count` (parallel pipes, default 1).
+Results add a `heatPipe` block: the five limits, the `governingLimit`, its
+`limitHeatRate`, `limitMargin`, `atLimit`, the `conductance` and the
+`vaporTemperature`.
+
+A `thermoelectric` module pumps heat from `from` (the cold side) to `to` (the
+hot side). Give either the lumped `seebeck` (V/K), `resistance` (Ω) and
+`conductance` (W/K), or the vendor ratings `imax` (A), `vmax` (V),
+`deltaTmax` (K) and `ratedHotTemperature` (K). `current` (A) is required and
+formula-bindable. In a transient, `currentSchedule` (`[[t, I], …]`) overrides
+it. `count` sets the number of modules wired alike (default 1). The conductor
+`heatRate` is the heat absorbed at the cold side. Results add a
+`thermoelectric` block with `current`, `heatRejected`, `power`, `voltage` and
+`cop`.
 
 A conjugate fragment: a heated wall lump tied to a fluid node by convection and
 to cold surroundings by radiation. In a network that already declares a fluid
@@ -1338,6 +1371,11 @@ Conductor laws:
 - **Conduction**: $\dot Q = \dfrac{kA}{L}\left(T_\text{from} - T_\text{to}\right)$
 - **Convection**: $\dot Q = h_c A\left(T_\text{solid} - T_\text{fluid}\right)$
 - **Radiation**: $\dot Q = \varepsilon \sigma A F\left(T_\text{from}^4 - T_\text{to}^4\right)$
+- **Heat pipe**: $\dot Q = \min(G\,\Delta T, \dot Q_\max)$ (section 4.3.23)
+- **Thermoelectric**: $\dot Q_c$ out of the cold node, $\dot Q_h$ into the hot node (section 4.3.24)
+
+A phase-change solid node adds its latent heat to the storage term (section
+4.3.25).
 
 The thermal subsystem is solved by Newton–Raphson. Radiation contributes its
 exact derivative $\partial \dot Q/\partial T = 4\varepsilon\sigma A F T^3$, which
@@ -2017,6 +2055,125 @@ expansion, so its exit pressure is 6 % to 7 % lower and its exit Mach number
 $c^\ast = p_0 A_t/\dot m$ equals the ideal-gas $c^\ast$ of the junction's
 product gas to 1e-6 (`crates/core/tests/nozzle.rs`).
 
+#### 4.3.23 Heat-pipe conductor
+
+`heatPipe` is a cylindrical capillary-driven heat pipe between two thermal
+nodes. Below its governing transport limit it is a conductance $G$. At the
+limit it carries $\dot Q_\max$ and no more:
+
+$$\dot Q = \operatorname{sign}(\Delta T)\,\min\!\left(G\,|\Delta T|,\ \dot Q_\max\right), \qquad \Delta T = T_\text{from} - T_\text{to}$$
+
+When `to` is the hotter node the pipe runs in reverse: the evaporator and
+condenser lengths swap and the tilt changes sign. All properties are taken at
+the vapor temperature $T_v = (T_\text{from} + T_\text{to})/2$. Saturation
+properties of the working fluid come from CoolProp HEOS, sampled on a 1 K grid
+from 1 K above the triple point to $0.95\,T_c$ and interpolated linearly.
+
+**Geometry.** $r_o$ is half the outer diameter, $r_i = r_o - t_w$ and
+$r_v = r_i - t_\text{wick}$. $L_e$, $L_a$ and $L_c$ are the section lengths,
+$L_\text{eff} = L_e/2 + L_a + L_c/2$ and $L_t = L_e + L_a + L_c$.
+$A_v = \pi r_v^2$ and $A_w = \pi(r_i^2 - r_v^2)$.
+
+**Conductance.** The series resistance network of Reay, Kew and McGlen (2014,
+ch. 2) and Faghri (2016, ch. 4), for $N$ = `count` pipes in parallel:
+
+$$R_w = \frac{\ln(r_o/r_i)}{2\pi k_w}\left(\frac{1}{L_e} + \frac{1}{L_c}\right), \qquad R_\text{wick} = \frac{\ln(r_i/r_v)}{2\pi k_\text{eff}}\left(\frac{1}{L_e} + \frac{1}{L_c}\right)$$
+
+$$R_v = \frac{8\,\mu_v L_\text{eff}\,T_v}{\pi r_v^4 \rho_v^2 h_{fg}^2}, \qquad G = \frac{N}{R_w + R_\text{wick} + R_v}$$
+
+$R_v$ is the laminar vapor pressure drop turned into a temperature drop by the
+Clausius–Clapeyron relation. The model neglects the evaporation and
+condensation interface resistances and axial conduction in the wall.
+
+**Limits.** Each is per pipe and is multiplied by $N$. $\dot Q_\max$ is the
+smallest. The result names it as `governingLimit` and reports
+`limitMargin` $= 1 - |\dot Q|/\dot Q_\max$, which is 0 at the limit.
+
+- Capillary (Chi 1976, ch. 2). The pumping head balances the liquid and vapor
+  drops and gravity, with tilt $\psi$:
+  $\dfrac{2\sigma}{r_\text{eff}} = \dot Q\left(\dfrac{\mu_l L_\text{eff}}{\rho_l K A_w h_{fg}} + \dfrac{8\mu_v L_\text{eff}}{\pi r_v^4 \rho_v h_{fg}}\right) + \rho_l g\left(L_t \sin\psi + 2 r_v\cos\psi\right)$.
+  The limit is 0 when gravity exceeds the capillary head.
+- Sonic (Busse 1973): $\dot Q_s = 0.474\,A_v h_{fg}\sqrt{\rho_v P_v}$.
+- Viscous (Busse 1973): $\dot Q_\text{vis} = \dfrac{A_v r_v^2 h_{fg}\rho_v P_v}{16\,\mu_v L_\text{eff}}$.
+- Entrainment (Faghri 2016, ch. 4): $\dot Q_e = A_v h_{fg}\sqrt{\dfrac{\sigma\rho_v}{2 r_{h,w}}}$.
+- Boiling (Chi 1976): $\dot Q_b = \dfrac{2\pi L_e k_\text{eff} T_v}{h_{fg}\rho_v \ln(r_i/r_v)}\left(\dfrac{2\sigma}{r_n} - \dfrac{2\sigma}{r_\text{eff}}\right)$,
+  with nucleation radius $r_n$ (default $2.54\times10^{-7}$ m, Chi 1976).
+
+**Wicks** (Chi 1976, ch. 2):
+
+| `wickType`       | Porosity $\varepsilon$     | Permeability $K$                                   | $r_\text{eff}$ | $r_{h,w}$       | $k_\text{eff}$ |
+| ---------------- | -------------------------- | -------------------------------------------------- | -------------- | --------------- | -------------- |
+| `screen`         | $1 - 1.05\pi N_m d/4$      | $\dfrac{d^2\varepsilon^3}{122(1-\varepsilon)^2}$   | $1/(2N_m)$     | $(1/N_m - d)/2$ | $k_l\dfrac{(k_l + k_s) - (1-\varepsilon)(k_l - k_s)}{(k_l + k_s) + (1-\varepsilon)(k_l - k_s)}$ |
+| `sinteredPowder` | given                      | $\dfrac{d^2\varepsilon^3}{150(1-\varepsilon)^2}$ (Blake–Kozeny) | $0.21\,d$ | $r_\text{eff}$ | $k_s\dfrac{2 + k_l/k_s - 2\varepsilon(1 - k_l/k_s)}{2 + k_l/k_s + \varepsilon(1 - k_l/k_s)}$ (Maxwell) |
+| `custom`         | —                          | given                                              | given          | $r_\text{eff}$  | given          |
+
+$N_m$ is the mesh number and $d$ the wire or particle diameter. Maxwell's
+relation assumes isolated particles. A sintered wick has contacts between
+particles, so the measured $k_\text{eff}$ can differ; use a `custom` wick when
+you have the measured value.
+
+**Checks.** `crates/core/tests/thermal_components.rs` checks the conductance
+and limits against a hand calculation to 1e-12. The entrainment limit matches
+the worked example of the _Heat Pipe Design Handbook_ (B&K Engineering 1979,
+NTRS 19810065690, §5.3.4) within 0.3 % after scaling for property data. The
+handbook's sonic limit follows Levy's form, which the test reproduces within
+1 %. Busse's form, used here, gives 12.6 % less. Reversal is symmetric, and the
+analytic Jacobian matches central differences.
+
+**Solution.** The capped and uncapped branches have different slopes. With a
+heat pipe or a phase-change node in the network, the thermal Newton step
+stops where a pipe switches branch or reverses, and a backtracking line search
+on the residual norm follows. Networks without them use the original step.
+
+**Scope.** The model has no variable-conductance (gas-loaded) mode, no
+loop heat pipes and no start-up from a frozen state.
+
+#### 4.3.24 Thermoelectric conductor
+
+`thermoelectric` is a Peltier module with `from` the cold side ($T_c$) and
+`to` the hot side ($T_h$). It uses the ideal equations of Ioffe (1957), in the
+notation of Lee (2016), with the module Seebeck coefficient $\alpha$,
+electrical resistance $R$ and thermal conductance $K$ constant in temperature:
+
+$$\dot Q_c = \alpha I T_c - \tfrac12 I^2 R - K(T_h - T_c), \qquad \dot Q_h = \alpha I T_h + \tfrac12 I^2 R - K(T_h - T_c)$$
+
+$$P = \dot Q_h - \dot Q_c = \alpha I (T_h - T_c) + I^2 R, \qquad V = \alpha(T_h - T_c) + I R, \qquad \mathrm{COP} = \dot Q_c / P$$
+
+$\dot Q_c$ leaves the cold node and $\dot Q_h$ enters the hot node, so the
+electrical power appears as heat on the hot side. `count` multiplies every
+heat rate and the power. The model omits the Thomson effect, which Lee (2013)
+shows is small for commercial modules.
+
+**Ratings.** Vendor data convert to $\alpha$, $R$ and $K$ by the
+effective-material-property method of Weera, Lee and Attar (2020), at the
+rated hot-side temperature $T_h$:
+
+$$\alpha = \frac{V_\max}{T_h}, \qquad R = \frac{(T_h - \Delta T_\max)\,V_\max}{T_h I_\max}, \qquad K = \frac{(T_h - \Delta T_\max)\,V_\max I_\max}{2\,T_h\,\Delta T_\max}$$
+
+**Checks.** The tests check the equations against a hand calculation, the
+ratings conversion in both directions, and the network energy balance
+$\dot Q_h = \dot Q_c + P$. For the Thermonamic TEC1-12706 datasheet
+($T_h$ = 27 °C, $\Delta T_\max$ = 70 K, $V_\max$ = 16.0 V, $I_\max$ = 6.1 A),
+the conversion gives $R$ = 2.01 Ω, inside the datasheet's 1.8–2.2 Ω, and
+$\dot Q_{c,\max}$ = 60.2 W against the listed 61.4 W (−2.0 %).
+
+#### 4.3.25 Phase-change solid nodes
+
+A solid node with `phaseChange` melts over the range
+$[T_m - \Delta T_m/2,\ T_m + \Delta T_m/2]$. Its specific enthalpy is
+
+$$h(T) = \int c_p\,dT + L\,f(T), \qquad f(T) = \min\!\left(1, \max\!\left(0, \frac{T - T_m}{\Delta T_m} + \frac12\right)\right)$$
+
+with latent heat $L$ and melt fraction $f$. The transient storage term is
+$m\,[h(T) - h(T_\text{old})]/\Delta t$. The latent heat crossed in a step is
+therefore exact at any step size; an apparent-heat-capacity spike can step
+over the range and lose it. This is the enthalpy method of Voller and Cross
+(1981) applied to a lumped node. In steady state the latent heat drops out,
+and the node reports the melt fraction of its temperature.
+
+**Checks.** The tests compare a node melting under constant heat input with
+the closed form at $\Delta t$ = 10 s and 1500 s.
+
 ### 4.4 Convection correlations
 
 The mass flux presented to a correlation follows the GFSSP convention in which
@@ -2593,7 +2750,7 @@ buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
 any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
-or whose element references dangle. **Examples** lists the twenty shipped
+or whose element references dangle. **Examples** lists the twenty-three shipped
 models in four groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
@@ -3341,7 +3498,7 @@ as the run's error with the solver's message.
 
 ## 7. Example problems
 
-Twenty models ship with the program, under **Examples** in the toolbar. They are
+Twenty-three models ship with the program, under **Examples** in the toolbar. They are
 grouped by intent: _Verify-by-inspection_ cases whose answers you can check by
 hand, _Applications_ showing engineering use, _Benchmarks_ reproducing published
 results, and _Extensibility_ cases using logic, registers and controllers.
@@ -3805,7 +3962,59 @@ it to the pump through `pumpSpeed`. Fixed step of 0.02 s to 2 s.
 ramp, and after it the flow equals a steady solve at the rated speed to 1e-6
 (`crates/core/tests/examples.rs`).
 
-### 7.21 Additional configurations
+### 7.21 Heat-pipe cold plate
+
+_Applications · steady · conjugate heat transfer_
+
+**Problem.** A 60 W processor sits on a copper cold plate. Two horizontal
+6 mm water heat pipes with sintered copper wicks carry the heat 0.12 m to a
+fan-cooled fin stack.
+
+**Model.** Three solid nodes (die, plate, fin stack), a thermal-paste
+`conduction` conductor, a `heatPipe` with `count` 2, and a `convection`
+conductor to an air node fed by a fan.
+
+**Check.** The pipes carry the full 60 W across 0.49 K (G = 122 W/K). The
+capillary limit governs at 67.2 W, a margin of 0.108. The other limits are
+536 W (sonic) and higher. The die runs at 36.5 °C. A tilt of 20° with the
+evaporator up, or 80 W on the die, puts the pipes on the capillary limit
+(`crates/core/tests/examples.rs`).
+
+### 7.22 Thermoelectric detector cooler
+
+_Applications · transient · conjugate heat transfer_
+
+**Problem.** A detector stage with a 2 W load sits on a 40 mm Peltier module
+that rejects heat into a water-cooled base.
+
+**Model.** The `thermoelectric` conductor takes the TEC1-12706 ratings. Its
+`currentSchedule` ramps the current from 0 to the rated 6.1 A over 1200 s,
+slow enough to follow the steady curve.
+
+**Check.** The stage reaches its lowest temperature, −34.3 °C, near 5.6 A,
+below the rated current. Above it, Joule heat outweighs the extra Peltier
+cooling. The COP falls from 4.2 at 0.6 A to 0.06 there. At every step the
+heat rejected equals the heat pumped plus the electrical power.
+
+### 7.23 Phase-change battery buffer
+
+_Applications · transient · logic and controllers_
+
+**Problem.** Two identical 4 kg battery packs carry the same pulsed load:
+300 W for 2 minutes in every 10, 40 W between pulses. Pack A carries 0.3 kg of
+n-eicosane, a paraffin that melts at 308.84 K (35.7 °C) with a latent heat of
+247.05 kJ/kg, from the DSC data of Vélez et al. (2015). Pack B carries none.
+
+**Model.** A logic rule sets the load register from `t`, and two register
+controllers apply it as each pack's `heatInput`. The wax is a solid node with
+`phaseChange` (2 K melting range), tied to pack A through a graphite matrix.
+Both packs lose heat to a fan-cooled air duct.
+
+**Check.** Over the last cycle of two hours, pack A peaks at 37.3 °C and
+pack B at 39.8 °C. The wax melts during each pulse and refreezes between
+pulses, with the melt fraction cycling from 0.61 to 0.87.
+
+### 7.24 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
@@ -4091,6 +4300,8 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `conduction` | Conduction | `k`, `area`, `length`              | $\dot Q = \dfrac{kA}{L}\Delta T$             | both thermal           |
 | `convection` | Convection | `area`, `h` or `correlation`       | $\dot Q = h_c A \Delta T$                    | one fluid, one thermal |
 | `radiation`  | Radiation  | `emissivity`, `area`, `viewFactor` | $\dot Q = \varepsilon\sigma A F \Delta(T^4)$ | both thermal           |
+| `heatPipe`   | Heat pipe  | `fluid`, `wickType`, lengths, diameters, wall and wick | $\dot Q = \min(G\Delta T, \dot Q_\max)$ | both thermal |
+| `thermoelectric` | Thermoelectric module | `current`; `seebeck`, `resistance`, `conductance` or ratings | $\dot Q_c = \alpha I T_c - \tfrac12 I^2R - K\Delta T$ | both thermal; `from` cold |
 
 Convection `correlation.model` accepts `dittusBoelter`, `miropolskii`,
 `darrHartwig` (needs `axialPosition`), `ttWf` (needs `axialPosition` and
@@ -4253,6 +4464,35 @@ the active one first. Runs are filed under the variant that produced them.
     Flow_, NACA Report 1135, 1953.
 26. Karassik, I. J., Messina, J. P., Cooper, P., and Heald, C. C., _Pump
     Handbook_, 4th ed., McGraw-Hill, 2008.
+27. Chi, S. W., _Heat Pipe Theory and Practice: A Sourcebook_, Hemisphere,
+    1976.
+28. Busse, C. A., "Theory of the ultimate heat transfer limit of cylindrical
+    heat pipes," _International Journal of Heat and Mass Transfer_, Vol. 16,
+    1973, pp. 169–186. doi:10.1016/0017-9310(73)90260-4.
+29. Faghri, A., _Heat Pipe Science and Technology_, 2nd ed., Global Digital
+    Press, 2016.
+30. Reay, D. A., Kew, P. A., and McGlen, R. J., _Heat Pipes: Theory, Design
+    and Applications_, 6th ed., Butterworth-Heinemann, 2014.
+31. B&K Engineering, _Heat Pipe Design Handbook_, NASA contract NAS5-23406,
+    1979. NTRS 19810065690.
+32. Ioffe, A. F., _Semiconductor Thermoelements and Thermoelectric Cooling_,
+    Infosearch, London, 1957.
+33. Lee, H., _Thermoelectrics: Design and Materials_, Wiley, 2016.
+    doi:10.1002/9781118848944.
+34. Lee, H., "The Thomson effect and the ideal equation on thermoelectric
+    coolers," _Energy_, Vol. 56, 2013, pp. 61–69.
+    doi:10.1016/j.energy.2013.04.049.
+35. Weera, S. L., Lee, H., and Attar, A., "Utilizing effective material
+    properties to validate the performance of thermoelectric cooler and
+    generator modules," _Energy Conversion and Management_, Vol. 205, 2020,
+    112427. doi:10.1016/j.enconman.2019.112427.
+36. Voller, V., and Cross, M., "Accurate solutions of moving boundary problems
+    using the enthalpy method," _International Journal of Heat and Mass
+    Transfer_, Vol. 24, 1981, pp. 545–556. doi:10.1016/0017-9310(81)90062-4.
+37. Vélez, C., Khayet, M., and Ortiz de Zárate, J. M., "Temperature-dependent
+    thermal properties of solid/liquid phase change even-numbered n-alkanes:
+    n-Hexadecane, n-octadecane and n-eicosane," _Applied Energy_, Vol. 143,
+    2015, pp. 383–394. doi:10.1016/j.apenergy.2015.01.054.
 
 ## Companion documentation
 

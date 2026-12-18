@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 20 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 23 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with twenty example models, in the toolbar's **Examples**
+OpenFLUME ships with twenty-three example models, in the toolbar's **Examples**
 menu under the four groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -265,6 +265,51 @@ Shows: the segmented heat-exchanger mode for a phase-changing cryogen and the
 temperature-cross warning.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=ln2-cooled-gas-precooler)
+
+### Heat-pipe cold plate
+
+_Steady · conjugate heat transfer · `heatPipe` conductor_
+
+A 60 W processor on a copper cold plate. Two horizontal 6 mm water heat pipes
+with sintered copper wicks carry the heat to a fan-cooled fin stack. The pipes
+move the full 60 W across 0.49 K. The capillary limit governs at 67.2 W, a
+margin of 0.108, and the die runs at 36.5 °C. Tilt the pipes 20° with the
+evaporator up, or raise the die to 80 W, and the capillary limit caps the heat
+rate.
+
+Shows: a heat pipe's five transport limits, which one governs, and the margin
+left.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=heat-pipe-cold-plate)
+
+### Thermoelectric detector cooler
+
+_Transient · conjugate heat transfer · `thermoelectric` conductor_
+
+A detector stage with a 2 W load sits on a Peltier module rated like the
+TEC1-12706, which rejects heat into a water-cooled base. The drive current
+ramps from 0 to the rated 6.1 A over 20 minutes. The stage is coldest,
+−34.3 °C, near 5.6 A. Above that current Joule heat wins and the stage warms.
+The COP falls from 4.2 at low current to 0.06 at the coldest point.
+
+Shows: a current sweep through a Peltier module, with heat pumped, heat
+rejected, electrical power and COP as result channels.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=thermoelectric-detector-cooler)
+
+### Phase-change battery buffer
+
+_Transient · conjugate heat transfer · phase-change solid · logic and controllers_
+
+Two identical battery packs carry the same pulsed load: 300 W for 2 minutes
+in every 10, 40 W between. A logic rule writes the load and two controllers
+apply it. One pack carries 0.3 kg of n-eicosane wax. The wax melts in each
+pulse and refreezes between pulses, its melt fraction cycling from 0.61 to
+0.87. That pack peaks at 37.3 °C, against 39.8 °C for the pack without wax.
+
+Shows: a phase-change node buffering a duty cycle, and its melt fraction.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=phase-change-battery-buffer)
 
 ## Benchmarks
 

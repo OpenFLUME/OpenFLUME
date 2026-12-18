@@ -77,7 +77,12 @@ Fluid-node `pressure`/`temperature`/`volume`/`heatInput`; solid-node
 `surfaceTension`/`capillaryPressure`/`gasViscosity`/`initialFill`; `heatExchanger`
 `ua`/`k`/`area`; `pump` `ratedSpeed`/`speed`; `injector` `area`/`cd`; `nozzle`
 `throatArea`/`areaRatio`/`dischargeCoefficient`/`thrustEfficiency`; conductor `area` (all kinds),
-conduction `length`, convection `h`, radiation `emissivity`/`viewFactor`, and
+conduction `length`, convection `h`, radiation `emissivity`/`viewFactor`,
+every numeric `heatPipe` field (lengths, diameters, wall and wick properties,
+`tiltAngle`, `nucleationRadius`, `count`), every numeric `thermoelectric`
+field (`seebeck`, `resistance`, `conductance`, the four ratings, `current`,
+`count`), solid-node `phaseChange.meltingTemperature`/`latentHeat`/
+`meltingRange`, and
 numeric convection-correlation fields (`diameter`, `flowArea`, `axialPosition`,
 `inletLiquidReynolds`, `segmentLength`, `frontEnergyFactor`,
 `rewetHysteresisOffsetK`). Geometry derivation runs after coordinate

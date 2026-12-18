@@ -6,7 +6,7 @@ Using OpenFLUME:
 
 - [User manual](user-manual.md): the complete reference
 - [Getting started](guides/getting-started.md) and the other [guides](guides/tank-blowdown.md)
-- [Examples](examples.md): the 15 shipped models
+- [Examples](examples.md): the 23 shipped models
 - [Command line](cli.md) and [Python package](python.md)
 - [User code](usercode.md): Rhai components, registers, logic and controllers
 - [Parameter bindings](parameter-bindings.md): formula-bound fields and convection models

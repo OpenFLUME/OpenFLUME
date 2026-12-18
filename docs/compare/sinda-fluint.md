@@ -148,6 +148,11 @@ the thermal-specific points above:
   ([§4.3.20](../user-manual.md#_4-3-20-heat-exchanger)) is solved coupled and
   converges at any NTU; a wall with its own heat capacity still goes through
   the segregated path.
+- **Heat pipes are lumped conductors.** A `heatPipe` conductor
+  ([§4.3.23](../user-manual.md#_4-3-23-heat-pipe-conductor)) gives the
+  conductance and the capillary, sonic, entrainment, boiling and viscous
+  limits of a constant-conductance pipe. There is no variable-conductance
+  (gas-loaded) mode and no axial temperature profile along the pipe.
 - **No view-factor computation.** Each radiation conductor takes a
   user-supplied emissivity, area, and view factor. There is no geometry, CAD,
   or ray-tracing front end.
