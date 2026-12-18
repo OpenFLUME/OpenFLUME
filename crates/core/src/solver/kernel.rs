@@ -53,7 +53,7 @@ use super::interfaces::{InterfaceHistory, SEALED_MASS_TIME, VolumeLaw, positions
 use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
-use super::turbomachinery::{MachineIn, ideal_gas, work_into_fluid};
+use super::turbomachinery::{MachineIn, ideal_gas, isentrope_is_differentiable, work_into_fluid};
 use super::types::{
     ConductorKind, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
     area_or_nan,
@@ -356,7 +356,10 @@ pub struct NewtonKernel {
     /// since `use_coupled_h_mode` covers transient analytic kineticEnergy
     /// solves; kept as the documented fallback).
     compressible_ke: bool,
+    /// Thermochemistry junction (energy-row closure) at each node.
     junction_of_node: Vec<Option<usize>>,
+    /// Fuel mass flow a burner junction adds at each node \[kg/s\].
+    fuel_into_node: Vec<f64>,
     junction_inlet: Vec<bool>,
     upwind_flux: bool,
     /// Branches the upwind scheme applies to: areal, non-junction-inlet
@@ -424,8 +427,12 @@ impl NewtonKernel {
 
         let mut junction_of_node = vec![None; n_nodes];
         let mut junction_inlet = vec![false; ctx.n_branch];
+        let mut fuel_into_node = vec![0.0; n_nodes];
         for (k, jn) in ctx.junctions.iter().enumerate() {
-            junction_of_node[jn.node_idx] = Some(k);
+            match jn.fuel_source() {
+                Some(fuel) => fuel_into_node[jn.node_idx] = fuel.fuel_flow,
+                None => junction_of_node[jn.node_idx] = Some(k),
+            }
             for &idx in &jn.inlet_branch_idx {
                 junction_inlet[idx] = true;
             }
@@ -501,10 +508,11 @@ impl NewtonKernel {
                         ctx.node_fluid[node].enthalpy_pt(state.node_p[node], state.node_t[node])?
                     }
                 };
-                h_power_ref.push(js_max(
-                    js_max(1.0, ctx.heat_input_of_node(node).abs()),
-                    m_ref * js_max(h_ref.abs(), 1e4),
-                ));
+                let q_ref = match ctx.fuel_source_of_node(node) {
+                    Some(fuel) => ctx.heat_input_of_node(node).abs() + fuel.enthalpy_rate().abs(),
+                    None => ctx.heat_input_of_node(node).abs(),
+                };
+                h_power_ref.push(js_max(js_max(1.0, q_ref), m_ref * js_max(h_ref.abs(), 1e4)));
             }
         }
 
@@ -520,6 +528,7 @@ impl NewtonKernel {
             any_ph,
             compressible_ke,
             junction_of_node,
+            fuel_into_node,
             junction_inlet,
             upwind_flux,
             upwind_eligible,
@@ -800,6 +809,9 @@ impl NewtonKernel {
             for &(j, neg) in &self.mass_incident[i] {
                 let m = x[n_int + j];
                 sum = if neg { sum - m } else { sum + m };
+            }
+            if self.fuel_into_node[node] != 0.0 {
+                sum += S::constant(self.fuel_into_node[node]);
             }
             if let Some(law) = &ctx.volume_laws[node] {
                 r[i] = self.variable_volume_mass_row(io, mode, node, law, sum, x)?;
@@ -1597,7 +1609,7 @@ impl NewtonKernel {
             let b = &ctx.branches[j];
             let up = b.from_idx;
             let fluid = &*ctx.node_fluid[up];
-            let value_only = ideal_gas(fluid).is_none();
+            let value_only = !isentrope_is_differentiable(fluid);
             if value_only && S::HAS_DERIVATIVE {
                 out.push((S::constant(0.0), true));
                 continue;
@@ -1605,10 +1617,10 @@ impl NewtonKernel {
             let p_in = self.pressure_at(io, up, x);
             let h_in = self.node_h_from_x(io, up, x)?;
             let t_in = mode.ph(io, up, p_in, h_in)?.t;
-            let cp = if value_only {
-                S::constant(0.0)
-            } else {
+            let cp = if ideal_gas(fluid).is_some() {
                 mode.cp(io, up, p_in, h_in)?
+            } else {
+                S::constant(0.0)
             };
             let m = MachineIn {
                 mdot: x[ctx.n_int + j],
@@ -1856,9 +1868,12 @@ impl NewtonKernel {
                         }
                         by_role.insert(role.clone(), sum);
                     }
-                    let t0 = jn.model.evaluate(p_curr.value(), &by_role)?.gas.t0;
+                    let (model, efficiency) = jn
+                        .thermochemistry()
+                        .expect("junction_of_node holds thermochemistry junctions");
+                    let t0 = model.evaluate(p_curr.value(), &by_role)?.gas.t0;
                     let h_target =
-                        ctx.node_fluid[node].enthalpy_pt(p_curr.value(), jn.efficiency * t0)?;
+                        ctx.node_fluid[node].enthalpy_pt(p_curr.value(), efficiency * t0)?;
                     let h_ref = js_max(state.h(node).unwrap_or(h_target).abs(), 1e4);
                     r[energy_idx] = S::constant((h_curr.value() - h_target) / h_ref);
                 }
@@ -1875,6 +1890,9 @@ impl NewtonKernel {
                 ke_out,
                 mut has_energy_coupling,
             } = self.node_energy_flows(io, mode, node, rho_curr, x)?;
+            if let Some(fuel) = ctx.fuel_source_of_node(node) {
+                h_sum += S::constant(fuel.enthalpy_rate());
+            }
             h_sum = self.add_branch_heat(io, mode, i, energy_idx, h_sum, x, sc)?;
             h_sum = self.add_exchanger_duty(io, i, &hx_q, h_sum, x);
             if !turbo_w.is_empty() {

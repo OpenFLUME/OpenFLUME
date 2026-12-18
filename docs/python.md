@@ -113,6 +113,7 @@ lox.state_ph(2e6, h)                  # dict: T, rho, quality, phase, ...
 of.Fluid.air(); of.Fluid.water(); of.Fluid.ideal_gas(R=..., gamma=..., mu=...)
 of.Fluid.incompressible(rho=..., mu=..., cp=...)
 of.Fluid.coolant("MPG", 0.4)          # CoolProp INCOMP coolant; of.fluids(incomp=True) lists 120
+of.Fluid.thermally_perfect(0.03)      # Jet-A products at FAR 0.03, cp(T) from the NASA polynomials
 net.config["fluid"] = of.Fluid.coolant("MEG", 0.3).spec   # use it as a network's fluid
 of.combustion_gas("lox-rp1", pc=7e6, of=2.6)   # CEA equilibrium tables
 ```

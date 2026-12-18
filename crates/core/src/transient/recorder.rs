@@ -124,6 +124,7 @@ fn seed_junction(s: &JunctionSummary) -> JunctionSummaryHistory {
             .collect(),
         mdot_total: vec![s.mdot_total],
         of: s.of.map(|o| vec![o]),
+        fuel_air_ratio: s.fuel_air_ratio.map(|f| vec![f]),
         gas: JunctionGasHistory {
             t0: vec![s.gas.t0],
             mw: vec![s.gas.mw],
@@ -147,6 +148,9 @@ fn append_junction(h: &mut JunctionSummaryHistory, s: &JunctionSummary) {
     h.mdot_total.push(s.mdot_total);
     if let Some(of) = h.of.as_mut() {
         of.push(s.of.unwrap_or(f64::NAN));
+    }
+    if let Some(far) = h.fuel_air_ratio.as_mut() {
+        far.push(s.fuel_air_ratio.unwrap_or(f64::NAN));
     }
     h.gas.t0.push(s.gas.t0);
     h.gas.mw.push(s.gas.mw);
@@ -745,6 +749,7 @@ pub fn build_partial(
                             .collect(),
                         mdot_total: sl(&h.mdot_total, n),
                         of: sl_opt(&h.of, n),
+                        fuel_air_ratio: sl_opt(&h.fuel_air_ratio, n),
                         gas: JunctionGasHistory {
                             t0: sl(&h.gas.t0, n),
                             mw: sl(&h.gas.mw, n),

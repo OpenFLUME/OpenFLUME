@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 
-use crate::fluids::{FluidModelExt, IdealGas};
+use crate::components::SharedFluid;
+use crate::fluids::{FluidModelExt, IdealGas, ThermallyPerfectGas};
 use crate::js_compat::js_max;
 use crate::solver::conductor_h::compute_conductor_h_map;
 use crate::solver::interfaces::InterfaceHistory;
@@ -202,8 +203,37 @@ impl OuterLoop<'_> {
         let mut max_param_delta = 0.0;
         let mut swapped: Vec<String> = Vec::new();
         if !ctx.junctions.is_empty() && ctx.has_named_fluids {
-            let mut swaps: Vec<(String, IdealGas)> = Vec::new();
+            let mut swaps: Vec<(String, SharedFluid)> = Vec::new();
             for jn in &ctx.junctions {
+                let Some(current) = named_model(ctx, &jn.product_fluid_name) else {
+                    continue;
+                };
+                let rel = |next: f64, prev: f64| (next - prev).abs() / js_max(prev.abs(), 1e-12);
+                if let Some(fuel) = jn.fuel_source() {
+                    let Some(tpg) = current.as_any().downcast_ref::<ThermallyPerfectGas>() else {
+                        continue; // validated upstream
+                    };
+                    let Some(far) = ctx.burner_fuel_air_ratio(jn, fuel, |jb| self.x[n_int + jb])
+                    else {
+                        continue;
+                    };
+                    // Relative to the ratio, floored at 1e-4 (a lean
+                    // burner's FAR is O(1e-2)) so a cold start from air
+                    // does not divide by zero.
+                    let prev = tpg.fuel_air_ratio();
+                    let delta = (far - prev).abs() / js_max(prev, 1e-4);
+                    max_param_delta = js_max(max_param_delta, delta);
+                    if delta > 0.0 {
+                        swaps.push((
+                            jn.product_fluid_name.clone(),
+                            Arc::new(ThermallyPerfectGas::combustion_products(tpg.fuel(), far)),
+                        ));
+                    }
+                    continue;
+                }
+                let Some((model, _)) = jn.thermochemistry() else {
+                    continue;
+                };
                 let mut by_role = IndexMap::new();
                 for (role, idxs) in &jn.role_branches {
                     let mut sum = 0.0;
@@ -213,14 +243,10 @@ impl OuterLoop<'_> {
                     by_role.insert(role.clone(), sum);
                 }
                 let pc = state.node_p[jn.node_idx];
-                let gas = jn.model.evaluate(pc, &by_role)?.gas;
-                let Some(current) = named_model(ctx, &jn.product_fluid_name) else {
-                    continue;
-                };
+                let gas = model.evaluate(pc, &by_role)?.gas;
                 let Some(ig) = current.as_any().downcast_ref::<IdealGas>() else {
                     continue; // validated upstream
                 };
-                let rel = |next: f64, prev: f64| (next - prev).abs() / js_max(prev.abs(), 1e-12);
                 let delta = js_max(
                     js_max(rel(gas.r, ig.r), rel(gas.gamma, ig.gamma)),
                     js_max(rel(gas.mu, ig.mu), rel(gas.cp, ig.cp(pc, gas.t0)?)),
@@ -229,12 +255,12 @@ impl OuterLoop<'_> {
                 if delta > 0.0 {
                     swaps.push((
                         jn.product_fluid_name.clone(),
-                        IdealGas::new(gas.r, gas.gamma, gas.mu, gas.cp),
+                        Arc::new(IdealGas::new(gas.r, gas.gamma, gas.mu, gas.cp)),
                     ));
                 }
             }
             for (name, next) in swaps {
-                ctx.fluid_assignment.set_named(&name, Arc::new(next));
+                ctx.fluid_assignment.set_named(&name, next);
                 swapped.push(name);
             }
             if !swapped.is_empty() {

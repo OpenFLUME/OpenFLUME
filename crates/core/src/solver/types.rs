@@ -39,7 +39,7 @@ use crate::components::{
 use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
 use crate::fluid_assignment::{FluidAssignment, FluidAssignmentError};
-use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions};
+use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions, ThermallyPerfectGas};
 use crate::heat_pipe::{HeatPipeError, HeatPipeModel};
 use crate::js_compat::js_number_to_string;
 use crate::param_bindings::ParameterBindingsError;
@@ -318,12 +318,52 @@ impl SolverBranch {
     }
 }
 
-/// One reacting junction resolved to solver indices.  The kernel replaces the
-/// junction node's energy row with the thermochemical closure; the step driver
-/// Picard-lags the product continuum's ideal-gas params from `model`.
+/// The closure a reacting junction installs at its node.
+pub enum JunctionClosure {
+    /// The node's energy row is replaced by `h = η·h(T0)` from the
+    /// thermochemistry model; the step driver Picard-lags the product
+    /// continuum's ideal-gas params from the model.
+    Thermochemistry {
+        model: Box<dyn CombustionModel>,
+        /// Combustion efficiency applied to the model's adiabatic T0.
+        efficiency: f64,
+    },
+    /// A burner: fuel enters the node as a source of mass and enthalpy; the
+    /// node keeps its ordinary rows, and the step driver Picard-lags the
+    /// product fluid's fuel–air ratio.
+    FuelAir(FuelAirSource),
+}
+
+/// The fuel a `fuelAir` junction adds at its node.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FuelAirSource {
+    /// Fuel mass flow \[kg/s\].
+    pub fuel_flow: f64,
+    /// Lower heating value \[J/kg\].
+    pub lower_heating_value: f64,
+    /// Combustion efficiency η.
+    pub efficiency: f64,
+    /// Sensible enthalpy of the fuel relative to 298.15 K \[J/kg\].
+    pub fuel_enthalpy: f64,
+}
+
+impl FuelAirSource {
+    /// Enthalpy the fuel carries into the node on the sensible datum of the
+    /// thermally perfect gas \[J/kg\]: `η·LHV + h_f`.
+    pub fn enthalpy(&self) -> f64 {
+        self.efficiency * self.lower_heating_value + self.fuel_enthalpy
+    }
+
+    /// Enthalpy flow into the node \[W\].
+    pub fn enthalpy_rate(&self) -> f64 {
+        self.fuel_flow * self.enthalpy()
+    }
+}
+
+/// One reacting junction resolved to solver indices.
 pub struct SolverJunctionEntry {
     pub id: String,
-    /// Internal product node whose energy row carries the closure.
+    /// Internal product node whose rows carry the closure.
     pub node_id: NodeId,
     pub node_idx: usize,
     /// Inlet branch indices per reactant role (per-role |ṁ| sums feed the
@@ -333,12 +373,30 @@ pub struct SolverJunctionEntry {
     /// kernel keeps their momentum closure on the UPSTREAM (reactant) density
     /// only.
     pub inlet_branch_idx: HashSet<usize>,
-    pub model: Box<dyn CombustionModel>,
-    /// Combustion efficiency applied to the model's adiabatic T0.
-    pub efficiency: f64,
+    pub closure: JunctionClosure,
     /// Named fluid (config.fluids key) of the product continuum, whose model
     /// instance is swapped in the fluid assignment between outer iterations.
     pub product_fluid_name: String,
+}
+
+impl SolverJunctionEntry {
+    /// The thermochemistry model and efficiency of an energy-row closure.
+    pub fn thermochemistry(&self) -> Option<(&dyn CombustionModel, f64)> {
+        match &self.closure {
+            JunctionClosure::Thermochemistry { model, efficiency } => {
+                Some((model.as_ref(), *efficiency))
+            }
+            JunctionClosure::FuelAir(_) => None,
+        }
+    }
+
+    /// The fuel source of a burner.
+    pub fn fuel_source(&self) -> Option<&FuelAirSource> {
+        match &self.closure {
+            JunctionClosure::FuelAir(f) => Some(f),
+            JunctionClosure::Thermochemistry { .. } => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for SolverJunctionEntry {
@@ -347,7 +405,7 @@ impl std::fmt::Debug for SolverJunctionEntry {
             .field("id", &self.id)
             .field("node_id", &self.node_id)
             .field("role_branches", &self.role_branches)
-            .field("efficiency", &self.efficiency)
+            .field("fuel_source", &self.fuel_source())
             .field("product_fluid_name", &self.product_fluid_name)
             .finish_non_exhaustive()
     }
@@ -620,7 +678,46 @@ impl SolverContext {
     /// converges only when both are solved together, or a turbine or
     /// compressor, whose shaft work sets its outlet enthalpy.
     pub fn coupled_energy(&self) -> bool {
-        self.kinetic_energy || !self.heat_exchangers.is_empty() || !self.turbomachines.is_empty()
+        self.kinetic_energy
+            || !self.heat_exchangers.is_empty()
+            || !self.turbomachines.is_empty()
+            || self.junctions.iter().any(|j| j.fuel_source().is_some())
+    }
+
+    /// Fuel–air ratio of a burner's products at branch flows `mdot(j)`
+    /// \[kg/s\]: the inlet streams (air, or lean products at their own
+    /// ratio f) carry ṁ/(1+f) of air and ṁ·f/(1+f) of burnt fuel, and the
+    /// burner adds ṁ_f.  Not clamped to stoichiometric.  `None` while no
+    /// air flows in.
+    pub fn burner_fuel_air_ratio(
+        &self,
+        jn: &SolverJunctionEntry,
+        fuel: &FuelAirSource,
+        mdot: impl Fn(usize) -> f64,
+    ) -> Option<f64> {
+        let mut air = 0.0;
+        let mut burnt = fuel.fuel_flow;
+        for idxs in jn.role_branches.values() {
+            for &j in idxs {
+                let m = mdot(j).abs();
+                let up = self.branches[j].from_idx;
+                let f = self.node_fluid[up]
+                    .as_any()
+                    .downcast_ref::<ThermallyPerfectGas>()
+                    .map_or(0.0, ThermallyPerfectGas::fuel_air_ratio);
+                air += m / (1.0 + f);
+                burnt += m * f / (1.0 + f);
+            }
+        }
+        (air > 1e-12).then(|| burnt / air)
+    }
+
+    /// The fuel a burner junction adds at fluid node `node`.
+    pub fn fuel_source_of_node(&self, node: usize) -> Option<&FuelAirSource> {
+        self.junctions
+            .iter()
+            .find(|j| j.node_idx == node)
+            .and_then(SolverJunctionEntry::fuel_source)
     }
 
     /// The component of heat exchanger `k`.

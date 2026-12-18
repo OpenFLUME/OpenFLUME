@@ -1,7 +1,7 @@
 //! Reacting-junction validation (`schema::JunctionConfig`): reference /
 //! type / fluid checks for the junction energy closure the Newton kernel
-//! installs (`solver::kernel`).  The closure replaces a coupled-h energy
-//! row, which requires settings.kineticEnergy — steady always solves that
+//! installs (`solver::kernel`).  The ceaTable closure replaces a coupled-h
+//! energy row, which requires settings.kineticEnergy — steady always solves that
 //! coupled system, and transient does too for the junction's product fluid
 //! (idealGas is required below), so both modes are supported (see
 //! docs/combustion.md).  A transient junction's energy closure stays
@@ -9,7 +9,10 @@
 //! step — see the comment at the junction block in `solver::kernel`.
 //!
 //! The model type and propellant pair are closed enums, and `inlets`' role
-//! strings are checked against the roles the model consumes.
+//! strings are checked against the roles the model consumes.  A `fuelAir`
+//! burner keeps the node's ordinary rows (fuel is a mass and enthalpy
+//! source) on a thermallyPerfectGas product fluid, and its inlets must carry
+//! thermally perfect air or lean products.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,7 +21,8 @@ use indexmap::IndexSet;
 use super::issue::{IssueField, IssueList, ValidationIssue};
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::schema::{
-    Branch, FluidModelKind, FluidNode, JunctionModelConfig, ResolvedNetworkConfig,
+    Branch, FluidModelKind, FluidNode, JunctionModelConfig, JunctionModelKind,
+    ResolvedNetworkConfig,
 };
 use crate::schema::{BranchId, NodeId};
 
@@ -27,19 +31,6 @@ pub struct JunctionValidationIds<'a> {
     pub node_ids: &'a HashSet<NodeId>,
     pub boundary_ids: &'a HashSet<NodeId>,
     pub branch_ids: &'a HashSet<BranchId>,
-}
-
-/// Roles each model type requires at least one inlet branch for.
-fn required_roles(model: &JunctionModelConfig) -> &'static [&'static str] {
-    match model {
-        JunctionModelConfig::CeaTable { .. } => &["oxidizer", "fuel"],
-    }
-}
-
-fn model_type(model: &JunctionModelConfig) -> &'static str {
-    match model {
-        JunctionModelConfig::CeaTable { .. } => "ceaTable",
-    }
 }
 
 pub fn validate_junctions(
@@ -56,7 +47,14 @@ pub fn validate_junctions(
         branch_ids,
     } = ids;
 
-    if config.settings.kinetic_energy != Some(true) {
+    // A burner keeps the ordinary energy row and itself selects the coupled
+    // system (`SolverContext::coupled_energy`); the CEA closure replaces a
+    // row that exists only when kineticEnergy selects it.
+    if config.settings.kinetic_energy != Some(true)
+        && junctions
+            .iter()
+            .any(|j| j.model.kind() == JunctionModelKind::CeaTable)
+    {
         errors.push_field(IssueField::Junctions,
             "Junctions require settings.kineticEnergy (the junction closure replaces a coupled-enthalpy energy row, which exists only in that system)"
                 .to_string(),
@@ -109,6 +107,8 @@ pub fn validate_junctions(
             junction_nodes.insert(&junction.node, jid);
         }
 
+        let kind = junction.model.kind();
+        let want_model = kind.product_fluid_model();
         let product = &junction.product_fluid;
         if product.is_empty() {
             errors.push_field(
@@ -120,8 +120,9 @@ pub fn validate_junctions(
                 None => errors.push_field(IssueField::Junctions, format!(
                     "Junction {jid} productFluid references unknown fluid \"{product}\" (must be a named entry in fluids — the solver swaps its params between outer iterations)"
                 )),
-                Some(spec) if spec.model != FluidModelKind::IdealGas => errors.push_field(IssueField::Junctions, format!(
-                    "Junction {jid} productFluid \"{product}\" model must be \"idealGas\" (got \"{}\")",
+                Some(spec) if spec.model != want_model => errors.push_field(IssueField::Junctions, format!(
+                    "Junction {jid} productFluid \"{product}\" model must be \"{}\" (got \"{}\")",
+                    want_model.as_str(),
                     spec.model.as_str()
                 )),
                 Some(_) => {}
@@ -137,12 +138,13 @@ pub fn validate_junctions(
                 ));
             }
             let model = resolve_fluid_spec(config, node).model;
-            if model != FluidModelKind::IdealGas {
+            if model != want_model {
                 errors.push_field(
                     IssueField::Junctions,
                     format!(
-                        "Junction {jid} node \"{}\" fluid model must be \"idealGas\" (got \"{}\")",
+                        "Junction {jid} node \"{}\" fluid model must be \"{}\" (got \"{}\")",
                         node.id,
+                        want_model.as_str(),
                         model.as_str()
                     ),
                 );
@@ -192,11 +194,25 @@ pub fn validate_junctions(
                     inlet.branch, junction.node, branch.to
                 ));
             }
+            // A burner reads each inlet's fuel–air ratio from its upstream
+            // fluid: air or lean products, both thermally perfect gases.
+            if kind == JunctionModelKind::FuelAir
+                && let Some(branch) = branch_by_id.get(inlet.branch.as_str())
+                && let Some(up) = node_by_id.get(branch.from.as_str())
+            {
+                let model = resolve_fluid_spec(config, up).model;
+                if model != FluidModelKind::ThermallyPerfectGas {
+                    errors.push_field(IssueField::Junctions, format!(
+                        "Junction {jid} inlet branch \"{}\" upstream node \"{}\" fluid model must be \"thermallyPerfectGas\" (got \"{}\")",
+                        inlet.branch, up.id, model.as_str()
+                    ));
+                }
+            }
         }
 
         // -- Model: roles, efficiency ---------------------------------------
-        let required = required_roles(&junction.model);
-        let mtype = model_type(&junction.model);
+        let required = kind.roles();
+        let mtype = kind.as_str();
         for role in required {
             if !roles_seen.contains(role) {
                 errors.push_field(
@@ -215,7 +231,36 @@ pub fn validate_junctions(
                 ));
             }
         }
-        let JunctionModelConfig::CeaTable { efficiency, .. } = &junction.model;
+        let efficiency = match &junction.model {
+            JunctionModelConfig::CeaTable { efficiency, .. } => efficiency,
+            JunctionModelConfig::FuelAir {
+                fuel_flow,
+                lower_heating_value,
+                efficiency,
+                fuel_enthalpy,
+            } => {
+                let wf = fuel_flow.resolved();
+                if !wf.is_finite() || wf < 0.0 {
+                    errors.push_field(IssueField::Junctions, format!(
+                        "Junction {jid} model.fuelFlow must be a finite number ≥ 0 kg/s (got {wf})"
+                    ));
+                }
+                if !lower_heating_value.is_finite() || *lower_heating_value <= 0.0 {
+                    errors.push_field(IssueField::Junctions, format!(
+                        "Junction {jid} model.lowerHeatingValue must be a finite number > 0 J/kg (got {lower_heating_value})"
+                    ));
+                }
+                if let Some(h) = fuel_enthalpy
+                    && !h.is_finite()
+                {
+                    errors.push_field(
+                        IssueField::Junctions,
+                        format!("Junction {jid} model.fuelEnthalpy must be a finite number"),
+                    );
+                }
+                efficiency
+            }
+        };
         if let Some(eff) = efficiency
             && (!eff.is_finite() || *eff <= 0.0 || *eff > 1.0)
         {

@@ -659,8 +659,9 @@ fn check_junction(junction: &Map<String, Value>, path: &str) -> Result<()> {
             ));
         }
     };
-    for field in ["type", "propellants"] {
-        require_string(model, field, &format!("{path}.model"))?;
+    require_string(model, "type", &format!("{path}.model"))?;
+    if model.get("type").and_then(Value::as_str) == Some("ceaTable") {
+        require_string(model, "propellants", &format!("{path}.model"))?;
     }
     Ok(())
 }

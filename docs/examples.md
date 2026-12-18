@@ -221,21 +221,21 @@ result channel, and the startup transient against the steady power balance.
 
 ### Single-spool gas turbine (NASA T-MATS maps)
 
-_Steady · ideal-gas air · compressor and turbine maps · shaft · nozzle_
+_Steady · thermally perfect air and Jet-A products · fuel–air burner · compressor and turbine maps · shaft · nozzle_
 
-A single-spool turbojet at sea-level static conditions with the compressor
-and turbine maps, losses, heating value and nozzle throat of the NASA T-MATS
-`GasTurbine_SS` example (NASA/TM-2014-216638). The steady solve finds the
-spool speed where turbine and compressor torques balance: 10 089 rpm,
-46.0 kg/s, compressor pressure ratio 20.0 with 18 % surge margin, turbine
-inlet 1759 K and 44.7 kN of thrust. The gas is constant-γ air and the fuel
-adds heat but no mass. With γ = 1.4 in the hot section the turbine extracts
-more work than with combustion gas, so the model burns 2.4 lbm/s of fuel
-instead of the T-MATS 3.0 lbm/s, which would overspeed the spool past its
-105 % speed line.
+A single-spool turbojet at sea-level static conditions with the inputs of the
+NASA T-MATS `GasTurbine_SS` example: its compressor and turbine maps and
+scalers, 3.0 lbm/s of fuel at 18 400 BTU/lbm, 5 % burner and 1 % duct losses
+and a 110.87 in² nozzle throat. The gas is thermally perfect, air before the
+burner and Jet-A products after it, and the burner junction adds the fuel's
+mass and heating value. The steady solve balances the spool at 10 033 rpm,
+45.6 kg/s of air, compressor pressure ratio 20.1, turbine inlet 1716 K and
+47.6 kN of thrust. Every station agrees with the NPSS turbojet of
+NASA/TM-2014-218410, Table 4, within 0.9 % (user manual §7.27).
 
-Shows: β-line compressor and turbine maps with their published scalers,
-surge margin, and a steady shaft power balance.
+Shows: the `thermallyPerfectGas` fluid, a `fuelAir` burner junction, β-line
+compressor and turbine maps with their published scalers, surge margin, and a
+steady shaft power balance.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=single-spool-gas-turbine-nasa-t-mats-maps)
 

@@ -16,6 +16,8 @@ use openflume_core::components::nozzle::{
     area_ratio_at_mach, mach_at_area_ratio, pressure_ratio_at_mach,
 };
 use openflume_core::components::{IdealChamber, Nozzle};
+use openflume_core::fluids::ThermallyPerfectGas;
+use openflume_core::fluids::nasa_species::{CO, CO2, H, H2, H2O, N2, O, O2, OH};
 use openflume_core::math::DetMath;
 use openflume_core::schema::NozzleRegime;
 use openflume_core::solver::{
@@ -156,6 +158,80 @@ fn ideal_gas_nozzle_against_cea_frozen() {
         assert!(rel(isp_vac, c.isp_vac) < 1e-2, "Ivac {isp_vac}");
         assert!(rel(vac.exit_mach.unwrap(), c.mach) < 2e-2);
         assert!(rel(vac.exit_pressure, c.pe_bar * 1e5) < 7e-2);
+    }
+}
+
+/// The two cases above re-run with the thermally perfect gas of the CEA
+/// chamber composition (frozen, as CEA's frozen expansion is).  With cp(T)
+/// along the expansion the constant-γ gaps close: exit pressure +6.6 % (N₂)
+/// and +6.3 % (LOX/RP-1) become 0.0000 % and +0.0014 %, exit Mach −1.7 % and
+/// −1.2 % become 0.0000 % and −0.0002 %.  Every quantity agrees with CEA to
+/// the 6 significant figures CEA prints for N₂, and within 0.002 % for the
+/// LOX/RP-1 products, whose composition omits CEA species below 1e-5 mole
+/// fraction.
+#[test]
+fn thermally_perfect_nozzle_against_cea_frozen() {
+    struct Case {
+        gas: ThermallyPerfectGas,
+        t0: f64,
+        eps: f64,
+        cstar: f64,
+        mach: f64,
+        pe_bar: f64,
+        isp_matched: f64,
+        isp_vac: f64,
+    }
+    let cases = [
+        // N₂ only, 800 K, Pc = 10 bar, supar = 4.
+        Case {
+            gas: ThermallyPerfectGas::from_mole_fractions(&[(N2, 1.0)]),
+            t0: 800.0,
+            eps: 4.0,
+            cstar: 717.497,
+            mach: 2.92208,
+            pe_bar: 0.301332,
+            isp_matched: 1033.45,
+            isp_vac: 1119.93,
+        },
+        // O₂(L) 90.17 K / RP-1 298.15 K, O/F 2.3, Pc = 10 bar, supar = 10;
+        // CEA chamber mole fractions (T0 = 3337.0 K; species above 1e-5).
+        Case {
+            gas: ThermallyPerfectGas::from_mole_fractions(&[
+                (CO, 0.36446122),
+                (CO2, 0.10913501),
+                (H, 0.04437557),
+                (H2, 0.12212833),
+                (H2O, 0.29344452),
+                (O, 0.00954607),
+                (O2, 0.00889456),
+                (OH, 0.04797736),
+            ]),
+            t0: 3336.9989622,
+            eps: 10.0,
+            cstar: 1724.32,
+            mach: 3.39238,
+            pe_bar: 0.110301,
+            isp_matched: 2774.05,
+            isp_vac: 2964.24,
+        },
+    ];
+    for c in cases {
+        let nozzle = Nozzle::new(1.0e-3, c.eps, 1.0, 1.0);
+        let h0 = c.gas.enthalpy(c.t0);
+        let vac = nozzle.real_operating_point(&c.gas, P0, h0, 1.0).unwrap();
+        let cstar = P0 * 1.0e-3 / vac.mdot;
+        let isp_vac =
+            (vac.mdot * vac.exit_velocity + vac.exit_pressure * nozzle.exit_area()) / vac.mdot;
+        let rel = |a: f64, b: f64| (a / b - 1.0).abs();
+        assert!(rel(cstar, c.cstar) < 2e-5, "c* {cstar} vs {}", c.cstar);
+        assert!(rel(vac.exit_velocity, c.isp_matched) < 2e-5);
+        assert!(rel(isp_vac, c.isp_vac) < 2e-5, "Ivac {isp_vac}");
+        assert!(rel(vac.exit_mach.unwrap(), c.mach) < 2e-5);
+        assert!(
+            rel(vac.exit_pressure, c.pe_bar * 1e5) < 2e-5,
+            "pe {}",
+            vac.exit_pressure
+        );
     }
 }
 

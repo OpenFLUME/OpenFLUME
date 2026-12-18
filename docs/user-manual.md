@@ -49,10 +49,11 @@ editor. Models are saved as `.fn` text files and autosaved locally. Nothing is
 sent to a server. The same solver is available as a command line (`openflume`)
 and as a Python package.
 
-There are five fluid models: constant-density liquid, ideal gas with settable
+There are six fluid models: constant-density liquid, ideal gas with settable
 constants, thermal-expansion liquid for buoyancy-driven loops, real fluid
 through a pure-Rust implementation of CoolProp's Helmholtz-energy equations of
-state, and CoolProp's incompressible coolant fits. Nineteen branch components
+state, CoolProp's incompressible coolant fits, and a thermally perfect gas
+(air or Jet-A combustion products, cp(T) from the NASA polynomials). Nineteen branch components
 model momentum sources and sinks: pipe, orifice, cavitating venturi, resistance,
 valve, check valve, dynamic check valve, relief valve, pump, bend, area change,
 flow source, pressure regulator, heated pipe, tabulated pressure drop,
@@ -313,7 +314,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Category                | Available                                                                                                               |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Solution modes          | Steady state; transient with fixed or adaptive time step                                                                |
-| Equations of state      | Incompressible liquid, ideal gas, thermal-expansion liquid, real fluid (CoolProp HEOS data, 124-fluid catalog), incompressible coolant (CoolProp INCOMP) |
+| Equations of state      | Incompressible liquid, ideal gas, thermal-expansion liquid, real fluid (CoolProp HEOS data, 124-fluid catalog), incompressible coolant (CoolProp INCOMP), thermally perfect gas (NASA polynomials; air and Jet-A products) |
 | Two-phase               | Homogeneous-equilibrium model for real fluids                                                                           |
 | Compressible duct flow  | Opt-in quasi-1-D (`momentumFlux` + `kineticEnergy`, any fluid model): Fanno/Rayleigh choking, seeded supersonic nozzles |
 | Branch components       | 24 types (Appendix A)                                                                                                   |
@@ -323,7 +324,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Transient momentum      | Optional lumped fluid inertia; trapped-gas cushions                                                                     |
 | Moving boundaries       | Piston, bellows and diaphragm interfaces between two fluid nodes; compliant node walls (section 4.5.3)                  |
 | Species                 | Multi-species advective transport with Arrhenius chemistry (transient, ideal gas)                                       |
-| Combustion              | CEA-coupled reacting junctions (steady or transient, with `kineticEnergy`; LOX/RP-1 and LOX/CH₄)                        |
+| Combustion              | CEA-coupled reacting junctions (steady or transient, with `kineticEnergy`; LOX/RP-1 and LOX/CH₄); fuel–air burners on the thermally perfect gas |
 | Control and logic       | Registers, declarative logic rules, stop rules, transient PID controllers                                               |
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
@@ -719,7 +720,7 @@ The `.fn` format is a line-oriented projection of this same object (Appendix C).
 | `interfaces`       | no       | Moving boundaries between two fluid nodes (section 3.14)        |
 | `shafts`           | no       | Rotors linking pump, turbine and compressor branches (3.15)     |
 | `species`          | no       | Species list and Arrhenius reactions (ideal gas, transient)     |
-| `junctions`        | no       | CEA-coupled reacting junctions (steady or transient)            |
+| `junctions`        | no       | Reacting junctions: CEA chambers and fuel–air burners (3.9.2)   |
 | `registers`        | no       | Named numeric state for logic and expressions                   |
 | `logic`            | no       | Declarative event rules and stop rules                          |
 | `controllers`      | no       | Transient PID controllers                                       |
@@ -1013,8 +1014,8 @@ range clamp to the table edge. `model.efficiency` must lie in (0, 1].
 
 The product fluid and the chamber node must use the same named `idealGas`
 entry. Every inlet branch ends at the chamber, and at least one other branch
-carries products away. Junctions require `settings.kineticEnergy` and cannot be
-combined with `species`. In a transient the chamber also needs a positive
+carries products away. A `ceaTable` junction requires `settings.kineticEnergy`.
+No junction can be combined with `species`. In a transient the chamber also needs a positive
 `volume`. Its mass balance then integrates a `d(ρV)/dt` storage term, so `Pc(t)`
 fills and drains with the feed pressure, while the energy closure stays
 quasi-steady, because combustion residence time is far shorter than any
@@ -1022,6 +1023,35 @@ boundary ramp. The chamber closure is part of the coupled Newton system, and
 product-gas properties are updated between outer iterations. Composition is
 frozen downstream, and the tables assume standard-state reactant injection. The
 full contract is in [`combustion.md`](combustion.md).
+
+A `fuelAir` junction is a gas-turbine burner. Its inlets have the role `air`
+and carry a `thermallyPerfectGas` fluid: dry air, or lean products from an
+upstream burner. Its node and `productFluid` are a named `thermallyPerfectGas`
+entry. The fuel enters the node as a source of mass and of enthalpy, and the
+node keeps its ordinary mass and energy equations:
+
+$$\sum_\text{in} \dot m - \sum_\text{out} \dot m + \dot m_f = 0, \qquad
+\sum_\text{in} \dot m\,h - \sum_\text{out} \dot m\,h + \dot m_f\,(\eta\,\text{LHV} + h_f) + Q = 0,$$
+
+with every $h$ the sensible enthalpy of section 4.2 (zero at 298.15 K, so the
+fuel's chemical energy is its heating value). Mass and energy close to
+rounding. The product fluid's `fuelAirRatio` is set between outer iterations
+from the solved flows,
+$f = \left(\sum \dot m_i f_i/(1+f_i) + \dot m_f\right) / \sum \dot m_i/(1+f_i)$,
+and certifies once it moves by less than $10^{-6}$ relative. A mixture richer
+than stoichiometric is held at stoichiometric and reported as `clampedOf`.
+
+| `model` field       | Type   | Unit | Required | Meaning                                                    |
+| ------------------- | ------ | ---- | -------- | ---------------------------------------------------------- |
+| `type`              | string | —    | yes      | `"fuelAir"`                                                |
+| `fuelFlow`          | number | kg/s | yes      | Fuel mass flow $\dot m_f \ge 0$ (formula-bindable)         |
+| `lowerHeatingValue` | number | J/kg | yes      | Lower heating value at 298.15 K, > 0                       |
+| `efficiency`        | number | —    | no       | Fraction $\eta \in (0, 1]$ of the heating value released; 1 |
+| `fuelEnthalpy`      | number | J/kg | no       | Fuel sensible enthalpy above 298.15 K, $h_f$; 0             |
+
+A burner does not need `kineticEnergy`. The junction summary reports the
+air and fuel flows, the products' `fuelAirRatio` and their properties at the
+solved temperature.
 
 ### 3.10 Formula-bound fields
 
@@ -1032,7 +1062,7 @@ roughness, elevation and $UA$; bend diameter and $r/D$; branch areas, discharge
 coefficients and the mechanical parameters of `dynamicCheckValve` (`mass`,
 `springRate`, `preload`, `damping`, `stroke`, `initialPosition`, `discArea`);
 conductor area, length, emissivity and view factor; and convection-correlation
-geometry. A formula references the static model, for example
+geometry; and a `fuelAir` junction's `fuelFlow`. A formula references the static model, for example
 `pipe('seg1').surfaceArea`, and is resolved once before each solve. It keeps
 geometry consistent; it is not feedback from the solution.
 
@@ -1526,6 +1556,7 @@ stiff method.
 | `expandableLiquid` | $\rho(T) = \rho_0\left[1 - \beta (T - T_0)\right]$ | $h = c_p T$                 | Enables buoyancy loops; `waterExpandable` preset uses $\rho_0 = 998$, $\beta = 2.07\times10^{-4}$, $T_0 = 293$ K |
 | `realFluid`        | CoolProp $\rho(P,T)$                               | CoolProp $h(P,T)$, $u(P,T)$ | NIST-grade $\mu$, $c_p$, $c_v$; two-phase by HEM                                                                 |
 | `incompCoolant`    | CoolProp INCOMP fit $\rho(T, x)$                   | $h(T, P)$ of the fits       | Heat-transfer fluids and aqueous solutions (glycols, brines); $\mu$, $c_p$, $k$ fits in $T$; liquid only        |
+| `thermallyPerfectGas` | $\rho = P/(RT)$                                 | $h = \int_{298.15}^{T} c_p\,dT$ | $c_p(T)$ from the NASA polynomials; dry air or Jet-A lean products; Sutherland $\mu$, $k$                 |
 
 A fluid spec is `{ model, preset?, params? }`. `preset` is a quick-select for
 the analytic models (`water`, `air` or `waterExpandable`) and is not used by
@@ -1541,6 +1572,7 @@ rejects them, and a matching `preset` overrides `params` entirely.
 | `expandableLiquid` | `rho0`, `beta`, `T0`, `mu`, `cp` | Reference density kg/m³ at reference temperature `T0` K, volumetric expansion coefficient 1/K, viscosity, specific heat            |
 | `realFluid`        | `fluidName`, `backend`           | Canonical CoolProp HEOS name or unambiguous alias; everything else comes from the equation of state. `backend`: `"tabular"` (default) or `"heos"`, see below |
 | `incompCoolant`    | `fluidName`, `concentration`     | CoolProp INCOMP library name (`MEG`, `MPG`, `T66`, …; `INCOMP::` prefix optional) and, for a solution, its fraction in the fluid's basis |
+| `thermallyPerfectGas` | `fuelAirRatio`, `fuel`        | Fuel–air mass ratio, 0 (dry air, default) to stoichiometric; `fuel`: `"jetA"` (default) |
 
 `fluidName` is the only way to select a real fluid; there is no `realFluid`
 preset. The name is resolved through the alias canonicalization of
@@ -1582,6 +1614,52 @@ these nodes, as for a real fluid, but there is no saturation dome:
   `dittusBoelter` and `custom`; the boiling and chilldown correlations,
   `cavitatingVenturi` and node `quality` need a real fluid. There is no speed of
   sound.
+
+**Thermally perfect gas (`thermallyPerfectGas`).** An ideal gas,
+$P = \rho R T$, whose specific heat follows temperature. Each species has the
+NASA Glenn 9-coefficient fit on two intervals, 200–1000 K and 1000–6000 K
+(McBride, Zehe and Gordon, NASA/TP-2002-211556, coefficients from CEA's
+`thermo.inp`, $R_u$ = 8.31451 J/(mol·K) as fitted):
+
+$$\frac{c_p^\circ}{R} = a_1 T^{-2} + a_2 T^{-1} + a_3 + a_4 T + a_5 T^2 + a_6 T^3 + a_7 T^4,$$
+
+and $h$ and $s^\circ$ are its exact integrals with the fit's constants $b_1$,
+$b_2$. A mixture weights the per-mole coefficients by mole fraction and
+divides by its molar mass, so $c_p$, $h$ and $s^\circ$ are mass-weighted sums.
+The mixture adds the mixing entropy $-R\sum x_i \ln x_i$, and
+$s = s^\circ(T) - R \ln(P/1\,\text{bar})$. Enthalpy is sensible:
+$h(298.15\,\text{K}) = 0$ for every composition. $\gamma = c_p/(c_p - R)$ and
+$a = \sqrt{\gamma R T}$ follow. Below 200 K and above 6000 K $c_p$ is held at
+its end value and $h$, $s$ extend as its integrals.
+
+- `fuelAirRatio: 0` is dry air, CEA's `Air` record: N₂ 0.78084, O₂ 0.209476,
+  Ar 0.009365, CO₂ 0.000319 by mole, 28.9651 g/mol.
+- `fuelAirRatio: f > 0` is the products of burning Jet-A (C₁₂H₂₃,
+  167.311 g/mol) completely in that air: the fuel's carbon becomes CO₂, its
+  hydrogen H₂O, and the O₂ they take is removed. Stoichiometric is
+  $f$ = 0.068169. There is no dissociation, which is right for lean burners and
+  wrong above about 2200 K.
+- Viscosity and conductivity are Sutherland's law with air's constants for
+  every composition (White, *Viscous Fluid Flow*, 3rd ed., Tables 1-2 and 1-3:
+  $\mu_0$ = 1.716e-5 Pa·s, $S$ = 111 K; $k_0$ = 0.0241 W/(m·K), $S$ = 194 K;
+  $T_0$ = 273 K).
+
+The solver carries enthalpy for these nodes, as for a real fluid, and inverts
+$T(h)$ by safeguarded Newton. A nozzle, turbine and compressor expand along
+the exact isentrope $s(T_2, P_2) = s(T_1, P_1)$; the turbine and compressor
+carry its derivative into the Jacobian. An orifice uses $\kappa = \gamma(T)$.
+The air mixture reproduces NASA CEA's `Air` $c_p$, $h - h_{298}$ and $s$ to
+1e-7 relative at 300–2000 K, and JANAF's ideal mixture of N₂, O₂, Ar and CO₂ to
+0.03 % in $c_p$ and $h$ and 0.003 % in $s$
+(`crates/core/tests/thermally_perfect_gas.rs`). A CEA frozen nozzle expansion
+is reproduced to 0.002 % in $c^*$, exit velocity, Mach and pressure, where the
+constant-$\gamma$ gas with CEA's chamber $\gamma$ is 6 % off in exit pressure
+(`crates/core/tests/nozzle.rs`).
+
+```json
+"fluid": { "model": "thermallyPerfectGas" },
+"fluids": { "products": { "model": "thermallyPerfectGas", "params": { "fuelAirRatio": 0.03 } } }
+```
 
 Real fluids are evaluated by `openflume-heos`, a pure-Rust implementation of
 CoolProp's Helmholtz-energy (HEOS) backend with CoolProp's fluid data embedded,
@@ -2148,7 +2226,8 @@ $$u_e = \sqrt{\frac{2\gamma}{\gamma-1} R T_0 \left[1 - \left(\frac{p_e}{p_0}\rig
 $$F = \zeta_F\left[\dot m u_e + (p_e - p_a) A_e\right],\qquad I_{sp} = \frac{F}{\dot m g_0},\qquad c^\ast = \frac{p_0 A_t}{\dot m},\qquad C_F = \frac{F}{p_0 A_t}$$
 
 with $g_0 = 9.80665$ m/s². For a real fluid the same balance runs along the
-HEOS isentrope through the chamber state (frozen isentropic expansion): the
+HEOS isentrope through the chamber state (frozen isentropic expansion), and for
+a thermally perfect gas along its exact isentrope: the
 throat is the maximum of the mass flux $\rho\sqrt{2(h_0 - h)}$, and the exit
 pressure is the supersonic root of $A_e G(p_e) = A_t G^\ast$.
 
@@ -2166,7 +2245,7 @@ over-expanded nozzle is not modeled. For a real fluid, $p_{c2}$ uses the
 ideal normal-shock ratio with $\kappa = a^2\rho/p$ at the exit, and a
 two-phase exit has no Mach number or shock check.
 
-The nozzle needs a compressible fluid (`idealGas` or `realFluid`). The
+The nozzle needs a compressible fluid (`idealGas`, `thermallyPerfectGas` or `realFluid`). The
 ideal-gas row has an analytic Jacobian; the real-fluid row is patched by
 finite differences. Results carry `nozzle` on each nozzle branch (steady) or a
 per-step `nozzle` history (transient) with `regime`, `thrust`,
@@ -2244,13 +2323,15 @@ turbine has no torque at rest.
 **Work.** The isentropic enthalpy drop $\Delta h_s$ from $p_\text{in}$ to
 $p_\text{out}$ at the inlet entropy comes from the ideal-gas isentrope,
 $c_p T_\text{in}\left(1 - \text{PR}^{-(\gamma-1)/\gamma}\right)$, or from the
-HEOS $(p, s)$ flash for a real fluid. The power extracted is
+HEOS $(p, s)$ flash for a real fluid, or from the exact isentrope of a
+thermally perfect gas (section 4.2). The power extracted is
 $\dot W = \dot m\,\eta\,\Delta h_s$ and leaves the energy row of the exhaust
 node, so the exhaust total temperature is the turbine exit temperature; the
 torque is $\dot W/\omega$. Reversed flow and $\text{PR} \le 1$ do no work.
-The ideal-gas rows have analytic Jacobians; the real-fluid work and the
-real-fluid nozzle flow are patched by finite differences. A turbine needs a
-compressible fluid (`idealGas` or `realFluid`) and no species.
+The ideal-gas and thermally perfect rows have analytic Jacobians; the
+real-fluid work and the real-fluid and thermally perfect nozzle flow are
+patched by finite differences. A turbine needs a compressible fluid
+(`idealGas`, `thermallyPerfectGas` or `realFluid`) and no species.
 
 The `speed` field (rpm, formula-bindable) is the operating speed; on a shaft
 it is the initial speed and the shaft sets it. Results carry
@@ -4441,27 +4522,56 @@ turbine = pump + friction to $10^{-6}$.
 
 ### 7.27 Single-spool gas turbine (NASA T-MATS maps)
 
-_Applications · steady · shaft · compressor and turbine maps · nozzle_
+_Applications · steady · `thermallyPerfectGas` · `fuelAir` burner · shaft · compressor and turbine maps · nozzle_
 
-**Problem.** A single-spool turbojet at sea-level static conditions, built
-from the NASA T-MATS `GasTurbine_SS` example (Chapman et al. 2014): its
-compressor and turbine maps and scalers, 0.98 inlet recovery, 5 % burner and
-1 % duct pressure losses, 18 400 BTU/lbm heating value and 110.87 in²
-convergent nozzle throat. Find the spool speed and the cycle.
+**Problem.** A single-spool turbojet at sea-level static conditions: the
+NASA T-MATS `GasTurbine_SS` example (Chapman et al. 2014), whose steady point
+T-MATS publishes against the NPSS turbojet in Table 4 of NASA/TM-2014-218410.
+The inputs are T-MATS's: its compressor and turbine maps and scalers, 0.98
+inlet recovery, 3.0 lbm/s of fuel at 18 400 BTU/lbm (42.798 MJ/kg) burnt at
+efficiency 1, 5 % burner and 1 % duct pressure losses, and a 110.87 in²
+convergent nozzle with $C_d$ = 1 and $C_v$ = 0.99. There are no bleed or
+cooling flows. Find the spool speed and the cycle.
 
-**Model.** Constant-$\gamma$ air ($\gamma$ = 1.4) throughout; the fuel adds
-heat, not mass; the burner and duct losses are orifices sized to their
-percentages at the operating point. With $\gamma$ = 1.4 in the hot section the
-turbine extracts more work than with combustion gas, and at the T-MATS fuel
-flow of 3.0 lbm/s the spool runs past the 105 % speed line, so the model
-burns 2.4 lbm/s. The steady shaft balance finds the speed.
+**Model.** Dry air from the face to the burner and Jet-A products after it,
+both `thermallyPerfectGas` (section 4.2). The burner is a `fuelAir` junction
+at s4 (section 3.9.2): it adds the fuel's mass and heating value, and the
+products' fuel–air ratio follows from the flows. The losses are orifices
+sized to 5 % and 1 % at the NPSS station states (station 3 air at 288.0 psia
+and 1315.8 °R, 100 lbm/s; station 48 products at 89.60 psia and 2449 °R,
+103 lbm/s), which is sizing, not tuning to the result. The steady shaft
+balance finds the speed.
 
-**Check.** The spool settles at 10 089 rpm (map speed 1.009), 45.98 kg/s,
-compressor pressure ratio 19.96 with 18 % surge margin, turbine inlet
-1759 K and 44.7 kN thrust. The compressor and turbine powers agree to
-$10^{-8}$ and every node's energy closes to $10^{-9}$. T-MATS publishes no
-output for this example, so the check is internal: the point lies on the
-map, the torques balance, and energy closes.
+**Check.** Every station is within 1 % of NPSS, and the test
+`single_spool_gas_turbine_reproduces_npss_station_by_station` in
+`crates/core/tests/examples.rs` holds each to that tolerance:
+
+| Station | Quantity | Unit   | NPSS   | T-MATS  | OpenFLUME | vs NPSS |
+| ------- | -------- | ------ | ------ | ------- | --------- | ------- |
+| 2       | W        | lbm/s  | 100.0  | 99.97   | 100.55    | +0.55 % |
+| 3       | Tt       | °R     | 1315.8 | 1317.0  | 1320.0    | +0.32 % |
+| 3       | Pt       | psia   | 288.0  | 288.60  | 290.13    | +0.74 % |
+| 3       | Trq      | lbf·ft | 14 650 | 14 660  | 14 763    | +0.77 % |
+| 4       | W        | lbm/s  | 103.0  | 103.0   | 103.55    | +0.54 % |
+| 4       | Tt       | °R     | 3065.0 | 3079.0  | 3089.6    | +0.80 % |
+| 4       | Pt       | psia   | 273.64 | 274.10  | 275.63    | +0.73 % |
+| 4       | FAR      | —      | 0.03   | 0.03    | 0.02984   | −0.55 % |
+| 48      | Tt       | °R     | 2449.0 | 2454.0  | 2461.6    | +0.52 % |
+| 48      | Pt       | psia   | 89.60  | 89.94   | 90.35     | +0.83 % |
+| 5       | Pt       | psia   | 88.70  | 89.04   | 89.44     | +0.84 % |
+| 9       | Fg       | lbf    | 10 654 | 10 670  | 10 710    | +0.52 % |
+| shaft   | N        | rpm    | 10 000 | 9999.79 | 10 033    | +0.33 % |
+
+The spool runs 0.33 % fast, and the flow, pressures and work follow it; the
+fuel–air ratio is low by the same 0.55 % as the flow is high, because the
+fuel flow is fixed. The paper prints FAR 0.30 at station 48, a typo for
+0.03. T-MATS applies $C_v$ to the momentum thrust only,
+$F_g = C_v \dot m V + (p_s - p_a) A$, where the `nozzle` applies its
+`thrustEfficiency` to both terms; with the choked exit carrying about
+3700 lbf of pressure thrust that makes this model's $F_g$ about 0.35 % lower
+than T-MATS's convention would. The compressor and turbine powers agree to
+$10^{-8}$, the turbine flow is the compressor flow plus the fuel to $10^{-9}$
+kg/s, and every node's energy closes to $10^{-9}$.
 
 ### 7.28 Additional configurations
 
@@ -4740,9 +4850,9 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `heatExchanger`     | Heat exchanger      | `otherBranch`, `arrangement`, `ua`, `k`, `area`, `segments?`                                         | §4.3.20  | internal outlet nodes; `segments` counter/parallel only; no species |
 | `userComponent`     | Local component     | `component`, `params?`, `area?`                                                                      | §4.3.17  | must exist in the library                                      |
 | `injector`          | Injector (two-phase) | `area`, `cd`, `model?` (`dyer`, `spi`, `hem`)                                                       | §4.3.21  | requires `realFluid`                                           |
-| `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas` or `realFluid`; no species; shaft member (§3.15) |
-| `compressor`        | Compressor          | `speed`, `map` (β lines: `speeds`, `betas`, `flow`, `pressureRatio`, `efficiency`, scalers)          | §4.3.24  | `idealGas` or `realFluid`; no species; shaft member (§3.15) |
-| `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas` or `realFluid`; `areaRatio` ≥ 1; efficiencies on (0,1] |
+| `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
+| `compressor`        | Compressor          | `speed`, `map` (β lines: `speeds`, `betas`, `flow`, `pressureRatio`, `efficiency`, scalers)          | §4.3.24  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
+| `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas`, `thermallyPerfectGas` or `realFluid`; `areaRatio` ≥ 1; efficiencies on (0,1] |
 
 ## Appendix B. Conductor quick reference
 
@@ -4965,6 +5075,16 @@ the active one first. Runs are filed under the variant that produced them.
 45. Fritsch, F. N., and Carlson, R. E., "Monotone piecewise cubic
     interpolation," _SIAM Journal on Numerical Analysis_, Vol. 17, No. 2,
     1980, pp. 238–246. doi:10.1137/0717021.
+46. Chapman, J. W., Lavelle, T. M., May, R. D., Litt, J. S., and Guo,
+    T.-H., _Propulsion System Simulation Using the Toolbox for the Modeling
+    and Analysis of Thermodynamic Systems (T-MATS)_, NASA/TM-2014-218410,
+    2014.
+47. McBride, B. J., Zehe, M. J., and Gordon, S., _NASA Glenn Coefficients
+    for Calculating Thermodynamic Properties of Individual Species_,
+    NASA/TP-2002-211556, 2002.
+48. Chase, M. W., Jr., _NIST-JANAF Thermochemical Tables_, 4th ed., Journal
+    of Physical and Chemical Reference Data Monograph 9, 1998.
+49. White, F. M., _Viscous Fluid Flow_, 3rd ed., McGraw-Hill, 2006.
 
 ## Companion documentation
 

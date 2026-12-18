@@ -13,7 +13,8 @@ use openflume_app::state::store::Store;
 use openflume_app::state::workspace::AppTab;
 use openflume_app::ui::StudioApp;
 use openflume_core::schema::{
-    CombustionPropellants, JunctionConfig, JunctionInletConfig, JunctionModelConfig, NetworkConfig,
+    CombustionPropellants, JunctionConfig, JunctionInletConfig, JunctionModelConfig,
+    JunctionModelKind, NetworkConfig,
 };
 use serde_json::{Value, json};
 
@@ -152,7 +153,11 @@ fn remove_is_a_no_op_with_no_undo_step_when_absent() {
 
 #[test]
 fn offers_only_idealgas_named_fluids_as_the_product_fluid() {
-    assert_eq!(product_fluid_choices(&base_config()), vec!["gas"]);
+    assert_eq!(
+        product_fluid_choices(&base_config(), JunctionModelKind::CeaTable),
+        vec!["gas"]
+    );
+    assert!(product_fluid_choices(&base_config(), JunctionModelKind::FuelAir).is_empty());
 }
 
 #[test]

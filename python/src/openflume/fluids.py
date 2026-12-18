@@ -67,6 +67,7 @@ class Fluid:
         gas = Fluid.ideal_gas(R=296.8, gamma=1.4, mu=1.78e-5)
         liq = Fluid.incompressible(rho=1140, mu=1.9e-4, cp=1700)
         pg = Fluid.coolant("MPG", 0.4)       # CoolProp INCOMP coolant (see fluids(incomp=True))
+        hot = Fluid.thermally_perfect(0.03)  # Jet-A products, cp(T) from the NASA polynomials
 
     The arguments mirror the ``fluid`` block of a network config
     (``{"model": ..., "preset": ..., "params": {...}}``).
@@ -129,6 +130,14 @@ class Fluid:
         if concentration is not None:
             params["concentration"] = float(concentration)
         return cls("incompCoolant", params=params)
+
+    @classmethod
+    def thermally_perfect(cls, fuel_air_ratio: float = 0.0, *, session: Any = UNSET) -> Fluid:
+        """Thermally perfect gas (model ``thermallyPerfectGas``): cp(T) from the NASA
+        polynomials, dry air at ``fuel_air_ratio = 0``, else Jet-A combustion products
+        at that fuel–air mass ratio (up to stoichiometric, 0.068169)."""
+        ignore_session(session, "Fluid.thermally_perfect")
+        return cls("thermallyPerfectGas", params={"fuelAirRatio": float(fuel_air_ratio)})
 
     @classmethod
     def water(cls, *, session: Any = UNSET) -> Fluid:
@@ -227,6 +236,8 @@ class Fluid:
         if self.model == "realFluid" and set(self.params) <= {"fluidName", "backend"}:
             backend = f", backend={self.params['backend']!r}" if "backend" in self.params else ""
             return f"Fluid.real({self.params.get('fluidName')!r}{backend})"
+        if self.model == "thermallyPerfectGas" and set(self.params) <= {"fuelAirRatio"}:
+            return f"Fluid.thermally_perfect({self.params.get('fuelAirRatio', 0.0)!r})"
         if self.model == "incompCoolant":
             x = self.params.get("concentration")
             tail = "" if x is None else f", {x!r}"

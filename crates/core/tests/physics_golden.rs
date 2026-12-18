@@ -85,7 +85,8 @@ fn combustion_lookup_and_dual_paths_match_typescript() {
         let model = create_combustion_model(&JunctionModelConfig::CeaTable {
             propellants: p,
             efficiency: None,
-        });
+        })
+        .unwrap();
         let mut mdots: IndexMap<String, f64> = IndexMap::new();
         mdots.insert("oxidizer".into(), of * 0.7);
         mdots.insert("fuel".into(), 0.7);

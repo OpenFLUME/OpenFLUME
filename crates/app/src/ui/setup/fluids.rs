@@ -7,12 +7,12 @@ use openflume_core::fluids::catalogue::{
     CURATED_REAL_FLUIDS, CatalogueEntry, FLUID_CATALOGUE, Transport, canonicalize_fluid_name,
     get_fluid_catalogue_entry,
 };
-use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
+use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend, TpgParams};
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidSpec, NetworkConfig};
 
 use crate::state::fluids_ui::{
     coolant_row_of, coolant_rows, coolant_spec_issues, fluid_param_defs, fluid_spec_label,
-    model_preset, next_named_fluid_name, pick_coolant, preset_params, spec_for_model,
+    model_preset, next_named_fluid_name, pick_coolant, preset_params, spec_for_model, tpg_spec,
 };
 use crate::state::store::Store;
 use crate::state::units::format_number;
@@ -49,7 +49,7 @@ fn set_spec(store: &mut Store, t: &Target, spec: FluidSpec) {
     }
 }
 
-const MODELS: [(FluidModelKind, &str); 5] = [
+const MODELS: [(FluidModelKind, &str); 6] = [
     (FluidModelKind::Incompressible, "Incompressible"),
     (FluidModelKind::IdealGas, "Ideal gas"),
     (FluidModelKind::ExpandableLiquid, "Expandable liquid"),
@@ -57,6 +57,10 @@ const MODELS: [(FluidModelKind, &str); 5] = [
     (
         FluidModelKind::IncompCoolant,
         "Incompressible coolant (CoolProp INCOMP)",
+    ),
+    (
+        FluidModelKind::ThermallyPerfectGas,
+        "Thermally perfect gas (NASA polynomials)",
     ),
 ];
 
@@ -73,6 +77,9 @@ fn model_help(m: FluidModelKind) -> &'static str {
         }
         FluidModelKind::IncompCoolant => {
             "CoolProp's INCOMP fits for heat-transfer fluids and aqueous solutions."
+        }
+        FluidModelKind::ThermallyPerfectGas => {
+            "Ideal gas with cp(T) from the NASA Glenn polynomials: dry air, or Jet-A combustion products at a fuel–air ratio."
         }
     }
 }
@@ -115,6 +122,7 @@ fn fluid(ui: &mut Ui, store: &mut Store, t: Target) {
         match spec.model {
             FluidModelKind::RealFluid => real_fluid(ui, store, &t, &key, &spec),
             FluidModelKind::IncompCoolant => incomp_coolant(ui, store, &t, &key, &spec),
+            FluidModelKind::ThermallyPerfectGas => thermally_perfect(ui, store, &t, &key, &spec),
             _ => analytic(ui, store, &t, &key, &spec),
         }
         if let Target::Named(name) = &t {
@@ -146,6 +154,20 @@ fn param_unit(key: &str) -> &'static str {
         "beta" => "1/K",
         "T0" => "K",
         _ => "",
+    }
+}
+
+fn thermally_perfect(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
+    let tpg = TpgParams::read(spec.params.as_ref());
+    if let Some(Some(v)) = Row::new("Fuel–air ratio")
+        .help("Mass of Jet-A burnt per mass of dry air; 0 is air. A fuel–air burner junction sets it.")
+        .number(
+            ui,
+            Id::unique(("fluid-far", key)),
+            Number::plain(tpg.far().ok(), "").required(),
+        )
+    {
+        set_spec(store, t, tpg_spec(v));
     }
 }
 

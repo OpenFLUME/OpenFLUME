@@ -678,23 +678,86 @@ fn cold_gas_turbopump_spins_up_to_its_steady_balance() {
     assert!(st.branches["turbine"].turbomachine.unwrap().choke);
 }
 
+/// NASA/TM-2014-218410 (Chapman et al. 2014), Table 4: the NPSS turbojet
+/// that the T-MATS `GasTurbine_SS` example reproduces, at its steady point
+/// (Wf = 3.0 lbm/s, SLS).  `(station, quantity, NPSS value, T-MATS value,
+/// unit)`; the example's result is converted to the paper's units.  The
+/// paper's station-48 FAR of 0.30 is a typo for 0.03.
+const TMATS_TABLE_4: [(&str, &str, f64, f64, &str); 13] = [
+    ("2", "W", 100.0, 99.97, "lbm/s"),
+    ("3", "Tt", 1315.80, 1317.0, "°R"),
+    ("3", "Pt", 288.0, 288.60, "psia"),
+    ("3", "Trq", 14650.0, 14660.0, "lbf·ft"),
+    ("4", "W", 103.0, 103.0, "lbm/s"),
+    ("4", "Tt", 3065.0, 3079.0, "°R"),
+    ("4", "Pt", 273.64, 274.10, "psia"),
+    ("4", "FAR", 0.03, 0.03, "-"),
+    ("48", "Tt", 2449.0, 2454.0, "°R"),
+    ("48", "Pt", 89.60, 89.94, "psia"),
+    ("5", "Pt", 88.70, 89.04, "psia"),
+    ("9", "Fg", 10654.0, 10670.0, "lbf"),
+    ("shaft", "N", 10000.0, 9999.79, "rpm"),
+];
+
+/// Every station within 1 % of NPSS.  Measured: W +0.55 %, Tt3 +0.32 %,
+/// Pt3 +0.74 %, Trq +0.77 %, W4 +0.53 %, Tt4 +0.80 %, Pt4 +0.73 %, FAR
+/// −0.55 %, Tt48 +0.52 %, Pt48 +0.83 %, Pt5 +0.84 %, Fg +0.52 %, N +0.33 %
+/// (T-MATS against NPSS: ≤ 0.46 %).
+const TMATS_TOLERANCE: f64 = 0.01;
+
 #[test]
-fn single_spool_gas_turbine_balances_on_the_tmats_maps() {
+fn single_spool_gas_turbine_reproduces_npss_station_by_station() {
     let res = steady_converges("single-spool-gas-turbine-nasa-t-mats-maps");
+    const LBM: f64 = 0.453_592_37;
+    const PSIA: f64 = 6_894.757_293_168;
+    const RANKINE: f64 = 1.8;
+    const LBF: f64 = 4.448_221_615_260_5;
+    const LBF_FT: f64 = LBF * 0.3048;
+    let n = |id: &str| &res.nodes[id];
+    let j = &res.junctions.as_ref().expect("junctions")["burner"];
     let s = &res.shafts.as_ref().expect("shafts")["spool"];
     let c = res.branches["hpc"].turbomachine.unwrap();
     let t = res.branches["hpt"].turbomachine.unwrap();
-    // Torque balance and power balance (no bearing loss).
+    let got = |station: &str, q: &str| -> f64 {
+        match (station, q) {
+            ("2", "W") => res.branches["hpc"].mdot / LBM,
+            ("3", "Tt") => n("s3").temperature * RANKINE,
+            ("3", "Pt") => n("s3").pressure / PSIA,
+            ("3", "Trq") => c.torque / LBF_FT,
+            ("4", "W") => res.branches["hpt"].mdot / LBM,
+            ("4", "Tt") => n("s4").temperature * RANKINE,
+            ("4", "Pt") => n("s4").pressure / PSIA,
+            ("4", "FAR") => j.fuel_air_ratio.unwrap(),
+            ("48", "Tt") => n("s5").temperature * RANKINE,
+            ("48", "Pt") => n("s5").pressure / PSIA,
+            ("5", "Pt") => n("s7").pressure / PSIA,
+            ("9", "Fg") => res.branches["nozzle"].nozzle.unwrap().thrust.unwrap() / LBF,
+            ("shaft", "N") => s.speed,
+            _ => unreachable!(),
+        }
+    };
+    let mut misses = Vec::new();
+    for (station, q, npss, _tmats, unit) in TMATS_TABLE_4 {
+        let v = got(station, q);
+        let d = v / npss - 1.0;
+        if d.abs() > TMATS_TOLERANCE {
+            misses.push(format!(
+                "station {station} {q}: {v:.4} {unit} vs NPSS {npss} ({:+.2} %)",
+                100.0 * d
+            ));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+    // The shaft balances, the turbine drives the compressor alone, the fuel
+    // mass reaches the turbine, and every node's energy closes.
     assert!(s.net_torque.abs() < 1e-8 * c.torque);
     assert!((c.power / t.power - 1.0).abs() < 1e-8);
-    // On the map, near its 100 % speed line, with surge margin.
     assert!(!c.surge && !c.choke && !c.outside_map && !t.outside_map);
-    assert!((c.corrected_speed / 10000.0 - 1.0).abs() < 0.03);
-    assert!(c.surge_margin.unwrap() > 0.1);
-    // Energy: the shaft work and the burner heat close every node.
+    let fuel = j.mdot_by_role["fuel"];
+    assert!((res.branches["hpt"].mdot - res.branches["hpc"].mdot - fuel).abs() < 1e-9);
     let closure = res.energy_closure.as_ref().unwrap();
+    assert_eq!(closure.nodes_excluded, 0);
     assert!(closure.worst_node_relative < 1e-9);
-    assert!(res.branches["nozzle"].nozzle.unwrap().thrust.unwrap() > 0.0);
 }
 
 fn series_max(v: &[f64]) -> f64 {

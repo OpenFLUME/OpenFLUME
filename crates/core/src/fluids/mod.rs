@@ -11,7 +11,8 @@
 //! * [`FluidModelExt`]     scalar views (`density(P, T)`, `hSatLiquid(P)`, …)
 //!   of the state API, blanket-implemented for every model.
 //! * [`IncompressibleLiquid`], [`IdealGas`], [`ExpandableLiquid`]
-//!   ([`analytic`]) and the species-mixture models ([`mixture`]).
+//!   ([`analytic`]), the species-mixture models ([`mixture`]) and the
+//!   thermally perfect gas ([`thermally_perfect`]).
 //! * [`create_fluid_model`] factory dispatching on the schema's `fluid.model`
 //!   and, for real fluids, on the [`PropertyBackend`] (`params.backend`).
 //! * [`catalogue`]         the CoolProp HEOS fluid catalogue.
@@ -60,7 +61,10 @@ pub mod clamp;
 pub mod config;
 pub mod incompressible;
 pub mod mixture;
+#[rustfmt::skip]
+pub mod nasa_species;
 pub mod real_fluid;
+pub mod thermally_perfect;
 
 pub use analytic::{ExpandableLiquid, IdealGas, IncompressibleLiquid};
 pub use catalogue::{
@@ -71,8 +75,9 @@ pub use catalogue::{
 };
 pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
 pub use config::{
-    EXTERNAL_TRANSPORT, ExpandableLiquidConfig, FluidConfig, FluidParams, IdealGasConfig,
-    IncompConcentration, IncompParams, IncompressibleConfig, RealFluidParams,
+    EXTERNAL_TRANSPORT, ExpandableLiquidConfig, FUEL_AIR_RATIO_PARAM, FUEL_PARAM, FluidConfig,
+    FluidParams, IdealGasConfig, IncompConcentration, IncompParams, IncompressibleConfig,
+    RealFluidParams, TpgParams,
 };
 pub use incompressible::{INCOMP_FLUID_CAPABILITIES, IncompCoolant};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
@@ -80,6 +85,7 @@ pub use real_fluid::{
     EosError, EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap,
     PROPERTY_CACHE_CAPACITY, RealFluid, TabularRealFluid,
 };
+pub use thermally_perfect::{TPG_FLUID_CAPABILITIES, ThermallyPerfectGas, TpgFuel};
 
 /// Failure of a fluid-property evaluation.  The callers implement their
 /// fallback chains on `Err`.

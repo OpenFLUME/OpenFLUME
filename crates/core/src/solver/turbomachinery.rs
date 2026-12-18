@@ -39,7 +39,7 @@ use crate::components::turbomachinery::{
     MachineInlet, RPM_TO_RAD_S, ideal_isentropic_dh, real_isentropic_dh,
 };
 use crate::components::{Compressor, Pump, Turbine, interpolate_schedule};
-use crate::fluids::{FluidModel, FluidModelExt};
+use crate::fluids::{FluidModel, FluidModelExt, ThermallyPerfectGas};
 use crate::scalar::Scalar;
 use crate::schema::{
     BranchId, Pair, ShaftConfig, ShaftHistory, ShaftResult, TurbomachinePerformance,
@@ -86,21 +86,37 @@ pub(crate) fn ideal_gas(fluid: &dyn FluidModel) -> Option<(f64, f64)> {
     }
 }
 
+/// The thermally perfect gas of a fluid, if it is one: its isentrope is
+/// closed form in the evaluation scalar.
+pub(crate) fn thermally_perfect(fluid: &dyn FluidModel) -> Option<&ThermallyPerfectGas> {
+    fluid.as_any().downcast_ref::<ThermallyPerfectGas>()
+}
+
+/// Whether the isentrope of `fluid` carries derivatives: the constant-γ
+/// and the thermally perfect gases do; a real fluid's (P, s) flash is
+/// value-only and its Jacobian entries are finite-differenced.
+pub(crate) fn isentrope_is_differentiable(fluid: &dyn FluidModel) -> bool {
+    ideal_gas(fluid).is_some() || thermally_perfect(fluid).is_some()
+}
+
 /// Isentropic enthalpy change inlet → outlet \[J/kg\] (negative for an
 /// expansion).
 pub(crate) fn isentropic_dh<S: Scalar>(
     fluid: &dyn FluidModel,
     m: &MachineIn<S>,
 ) -> SolverResult<S> {
-    Ok(match ideal_gas(fluid) {
-        Some((gamma, _)) => ideal_isentropic_dh(m.cp, gamma, m.t_in, m.p_in, m.p_out),
-        None => S::constant(real_isentropic_dh(
-            fluid,
-            m.p_in.value(),
-            m.h_in,
-            m.p_out.value(),
-        )?),
-    })
+    if let Some((gamma, _)) = ideal_gas(fluid) {
+        return Ok(ideal_isentropic_dh(m.cp, gamma, m.t_in, m.p_in, m.p_out));
+    }
+    if let Some(tpg) = thermally_perfect(fluid) {
+        return Ok(tpg.isentropic_dh(m.t_in, m.p_in, m.p_out)?);
+    }
+    Ok(S::constant(real_isentropic_dh(
+        fluid,
+        m.p_in.value(),
+        m.h_in,
+        m.p_out.value(),
+    )?))
 }
 
 /// Power the machine on branch `b` adds to the fluid \[W\] (negative for a

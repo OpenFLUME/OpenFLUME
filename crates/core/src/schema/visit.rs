@@ -8,6 +8,7 @@
 
 use super::NetworkConfig;
 use super::branches::BranchComponent;
+use super::junctions::JunctionModelConfig;
 use super::nodes::PhysicalPosition;
 use super::param::{Param, ParamSlot};
 use super::solids::{ConductionK, ConductorType};
@@ -91,6 +92,14 @@ impl NetworkConfig {
             opt(f, &format!("{p}.frictionTorque"), &mut s.friction_torque);
             opt(f, &format!("{p}.damping"), &mut s.damping);
             opt(f, &format!("{p}.motorTorque"), &mut s.motor_torque);
+        }
+        for j in self.junctions.iter_mut().flatten() {
+            if let JunctionModelConfig::FuelAir { fuel_flow, .. } = &mut j.model {
+                f(
+                    &format!("junction '{}'.model.fuelFlow", j.id),
+                    ParamSlot::Param(fuel_flow),
+                );
+            }
         }
         for c in self.conductors.iter_mut().flatten() {
             let p = format!("conductor '{}'", c.id);

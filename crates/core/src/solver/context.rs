@@ -10,9 +10,9 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 
 use super::types::{
-    ConductorEntry, ConductorKind, MomentumClosure, SolverBranch, SolverContext, SolverError,
-    SolverHeatExchanger, SolverJunctionEntry, SolverNode, SolverResult, SolverSolidNode, StepState,
-    TempRef,
+    ConductorEntry, ConductorKind, FuelAirSource, JunctionClosure, MomentumClosure, SolverBranch,
+    SolverContext, SolverError, SolverHeatExchanger, SolverJunctionEntry, SolverNode, SolverResult,
+    SolverSolidNode, StepState, TempRef,
 };
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
@@ -32,8 +32,8 @@ use crate::param_bindings::resolve_network_parameters_or_err;
 use crate::phase_change::PhaseChangeModel;
 use crate::schema::{
     BranchComponent as BranchSpec, BranchId, ConductionK, ConductorType, CorrelationModel,
-    FluidModelKind, MomentumFluxScheme, NetworkConfig, NodeId, NodeKind, OptParamExt,
-    ResolvedNetworkConfig, SolidKind, SolidPropertySpec,
+    FluidModelKind, JunctionModelConfig, MomentumFluxScheme, NetworkConfig, NodeId, NodeKind,
+    OptParamExt, ResolvedNetworkConfig, SolidKind, SolidPropertySpec,
 };
 use crate::solid_properties::{
     PiecewiseLinearProperty, ResolvedSolidProperty, SolidProperty, resolve_solid_property,
@@ -495,10 +495,23 @@ fn build_junctions(
                 .or_default()
                 .push(idx);
         }
-        let efficiency = match &jn.model {
-            crate::schema::JunctionModelConfig::CeaTable { efficiency, .. } => {
-                efficiency.unwrap_or(1.0)
-            }
+        let closure = match &jn.model {
+            JunctionModelConfig::CeaTable { efficiency, .. } => JunctionClosure::Thermochemistry {
+                model: create_combustion_model(&jn.model)
+                    .expect("ceaTable has a thermochemistry model"),
+                efficiency: efficiency.unwrap_or(1.0),
+            },
+            JunctionModelConfig::FuelAir {
+                fuel_flow,
+                lower_heating_value,
+                efficiency,
+                fuel_enthalpy,
+            } => JunctionClosure::FuelAir(FuelAirSource {
+                fuel_flow: fuel_flow.resolved(),
+                lower_heating_value: *lower_heating_value,
+                efficiency: efficiency.unwrap_or(1.0),
+                fuel_enthalpy: fuel_enthalpy.unwrap_or(0.0),
+            }),
         };
         let node_idx =
             *node_index
@@ -513,8 +526,7 @@ fn build_junctions(
             node_idx,
             role_branches,
             inlet_branch_idx,
-            model: create_combustion_model(&jn.model),
-            efficiency,
+            closure,
             product_fluid_name: jn.product_fluid.clone(),
         });
     }

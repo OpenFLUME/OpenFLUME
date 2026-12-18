@@ -80,7 +80,8 @@ Fluid-node `pressure`/`temperature`/`volume`/`heatInput`; solid-node
 `speed`/`designMassFlow`/`designInletPressure`/`designInletTemperature`/
 `designPressureRatio`/`nozzleArea`/`dischargeCoefficient`/`efficiency`/
 `meanDiameter`/`designVelocityRatio`; `compressor` `speed`; shaft
-`speed`/`inertia`/`frictionTorque`/`damping`/`motorTorque`; conductor `area` (all kinds),
+`speed`/`inertia`/`frictionTorque`/`damping`/`motorTorque`; `fuelAir` junction
+`model.fuelFlow`; conductor `area` (all kinds),
 conduction `length`, convection `h`, radiation `emissivity`/`viewFactor`,
 every numeric `heatPipe` field (lengths, diameters, wall and wick properties,
 `tiltAngle`, `nucleationRadius`, `count`), every numeric `thermoelectric`

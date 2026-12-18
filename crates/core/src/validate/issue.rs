@@ -162,7 +162,9 @@ pub enum ComponentProblem {
     PumpCurveFlowNotIncreasing,
     #[error("speed requires ratedSpeed (the speed the curve was measured at)")]
     PumpSpeedNeedsRatedSpeed,
-    #[error("requires an idealGas or realFluid fluid model (a compressible expansion)")]
+    #[error(
+        "requires an idealGas, thermallyPerfectGas or realFluid fluid model (a compressible expansion)"
+    )]
     NeedsCompressibleFluid,
     #[error("points must be an array of at least 2 [mdot, dP] points")]
     DpTableTooShort,

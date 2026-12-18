@@ -29,6 +29,7 @@ fn model() -> Box<dyn CombustionModel> {
         propellants: RP1,
         efficiency: None,
     })
+    .unwrap()
 }
 
 fn close_to(a: f64, b: f64, digits: i32) {

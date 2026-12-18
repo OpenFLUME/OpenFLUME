@@ -639,10 +639,7 @@ pub fn validate_branches(
                         sink.problem(param(field, ParamRule::UnitHalfOpen));
                     }
                 }
-                if !matches!(
-                    branch_fluid_model,
-                    FluidModelKind::IdealGas | FluidModelKind::RealFluid
-                ) {
+                if !branch_fluid_model.is_compressible_gas() {
                     sink.problem(ComponentProblem::NeedsCompressibleFluid);
                 }
             }
@@ -774,10 +771,7 @@ pub fn validate_branches(
                         sink.problem(ComponentProblem::TurbineVelocityRatio);
                     }
                 }
-                if !matches!(
-                    branch_fluid_model,
-                    FluidModelKind::IdealGas | FluidModelKind::RealFluid
-                ) {
+                if !branch_fluid_model.is_compressible_gas() {
                     sink.problem(ComponentProblem::NeedsCompressibleFluid);
                 }
                 if has_species {
@@ -791,10 +785,7 @@ pub fn validate_branches(
                 for detail in compressor_map_errors(map) {
                     sink.problem(ComponentProblem::MapInvalid { detail });
                 }
-                if !matches!(
-                    branch_fluid_model,
-                    FluidModelKind::IdealGas | FluidModelKind::RealFluid
-                ) {
+                if !branch_fluid_model.is_compressible_gas() {
                     sink.problem(ComponentProblem::NeedsCompressibleFluid);
                 }
                 if has_species {

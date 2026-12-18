@@ -242,14 +242,25 @@ pub struct JunctionSummary {
         deserialize_with = "nan::opt_scalar"
     )]
     pub of: Option<f64>,
+    /// Fuel–air mass ratio of the products — present for a `fuelAir` burner.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub fuel_air_ratio: Option<f64>,
     /// Product gas state from the thermochemistry model at the solved
-    /// (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.
+    /// (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.  For a
+    /// `fuelAir` burner: the thermally perfect products at the solved
+    /// product temperature (T0 is that temperature, cp and γ are local, c*
+    /// is the constant-γ value at that γ).
     pub gas: CombustionGasState,
     /// True when the solved pc fell outside the model's tabulated pressure
     /// range and was clamped to the nearest edge.
     pub clamped_pc: bool,
     /// True when the solved mixture ratio fell outside the tabulated range and
-    /// was clamped to the nearest edge.
+    /// was clamped to the nearest edge (a `fuelAir` burner: the flows ask for
+    /// a richer than stoichiometric mixture; the products are held there).
     pub clamped_of: bool,
 }
 
@@ -300,6 +311,13 @@ pub struct JunctionSummaryHistory {
         deserialize_with = "nan::opt_vec"
     )]
     pub of: Option<Vec<f64>>,
+    /// Fuel–air mass ratio of the products — present for a `fuelAir` burner.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub fuel_air_ratio: Option<Vec<f64>>,
     /// Product gas state trajectory from the thermochemistry model at each
     /// step's (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.
     pub gas: JunctionGasHistory,

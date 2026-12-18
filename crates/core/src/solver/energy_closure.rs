@@ -321,7 +321,11 @@ pub fn steady_energy_closure(
     let mut scale = 0.0;
     let mut worst_abs = -1.0;
     for &node in &ctx.internal_nodes {
-        if ctx.junctions.iter().any(|jn| jn.node_idx == node) {
+        if ctx
+            .junctions
+            .iter()
+            .any(|jn| jn.node_idx == node && jn.thermochemistry().is_some())
+        {
             out.nodes_excluded += 1;
             continue;
         }
@@ -337,6 +341,11 @@ pub fn steady_energy_closure(
         let q = ctx.heat_input_of_node(node);
         bal += q;
         throughput += q.abs();
+        if let Some(fuel) = ctx.fuel_source_of_node(node) {
+            let q_fuel = fuel.enthalpy_rate();
+            bal += q_fuel;
+            throughput += q_fuel.abs();
+        }
         if !exchangers.is_empty() {
             let q_hx = exchanger_heat_into(&exchangers, node);
             bal += q_hx;

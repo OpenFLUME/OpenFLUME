@@ -180,9 +180,7 @@ fn schedule_horizon(config: &NetworkConfig) -> Option<f64> {
 
 /// Any node resolves to a gas-capable fluid model.
 fn uses_gas(config: &NetworkConfig) -> bool {
-    let gas = |model: FluidModelKind| {
-        matches!(model, FluidModelKind::IdealGas | FluidModelKind::RealFluid)
-    };
+    let gas = |model: FluidModelKind| model.is_compressible_gas();
     gas(config.fluid.model)
         || config
             .fluids
