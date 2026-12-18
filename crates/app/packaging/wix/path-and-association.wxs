@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Merged into cargo-packager's default WiX template (crates/app/Cargo.toml,
+  [package.metadata.packager.wix]). The template has a "PATH Environment
+  Variable" feature without an Environment element, and its file-association
+  loop reads a field the config does not have, so both live here.
+
+  OpenFlumeUserPath appends the install folder, which holds openflume.exe, to
+  the installing user's PATH; uninstalling removes the entry again.
+  OpenFlumeModelFiles opens .fn files in the editor.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="OpenFlumeUserPath" Guid="*">
+        <RegistryValue Root="HKCU" Key="Software\OpenFLUME\OpenFLUME" Name="UserPath"
+                       Type="integer" Value="1" KeyPath="yes"/>
+        <Environment Id="OpenFlumeUserPathEntry" Name="PATH" Value="[INSTALLDIR]"
+                     Part="last" Action="set" System="no" Permanent="no"/>
+      </Component>
+      <!-- Plain registry values: a ProgId with a Verb or Icon refers to the
+           executable's File, which belongs to the template's feature, and ICE69
+           rejects a cross-feature file reference. -->
+      <Component Id="OpenFlumeModelFiles" Guid="*">
+        <RegistryValue Root="HKLM" Key="Software\Classes\.fn" Type="string"
+                       Value="OpenFLUME.Model" KeyPath="yes"/>
+        <RegistryValue Root="HKLM" Key="Software\Classes\OpenFLUME.Model" Type="string"
+                       Value="OpenFLUME model"/>
+        <RegistryValue Root="HKLM" Key="Software\Classes\OpenFLUME.Model\DefaultIcon"
+                       Type="string" Value="&quot;[INSTALLDIR]openflume-app.exe&quot;,0"/>
+        <RegistryValue Root="HKLM" Key="Software\Classes\OpenFLUME.Model\shell\open\command"
+                       Type="string" Value="&quot;[INSTALLDIR]openflume-app.exe&quot; &quot;%1&quot;"/>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

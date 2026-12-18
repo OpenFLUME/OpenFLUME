@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Thermo-fluid network solver
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}} %f
+Icon={{icon}}
+Terminal=false
+Categories=Science;Engineering;
+Keywords=fluid;network;solver;thermal;cryogenic;GFSSP;SINDA;
+MimeType=application/x-openflume-model;

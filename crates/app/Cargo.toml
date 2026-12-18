@@ -40,8 +40,11 @@ thiserror = { workspace = true }
 egui = { workspace = true }
 egui_plot = { workspace = true }
 egui-phosphor = { workspace = true }
+log = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Files opened from the macOS Finder (empty on other targets).
+openflume-macos-open = { path = "../macos-open" }
 # eframe's defaults (winit's window decorations among them), with glow.
 eframe = { workspace = true, default-features = true, features = ["glow"] }
 owned_ttf_parser = { workspace = true }
@@ -57,7 +60,14 @@ wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 js-sys = { workspace = true }
 web-sys = { workspace = true }
-log = { workspace = true }
+
+# The icon resource of the Windows executables (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
+# cargo-machete does not read build.rs.
+[package.metadata.cargo-machete]
+ignored = ["winresource"]
 
 [dev-dependencies]
 egui_kittest = { workspace = true }
@@ -65,3 +75,68 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
+# Desktop packages, built by cargo-packager (docs/dev/releasing.md): the
+# editor with the `openflume` CLI beside it, as a macOS .app in a .dmg, a
+# Windows .msi, a Linux .deb and an AppImage. Build both binaries for the
+# target first; the packager only collects them.
+[package.metadata.packager]
+product-name = "OpenFLUME"
+identifier = "io.github.openflume.OpenFLUME"
+publisher = "OpenFLUME contributors"
+homepage = "https://openflume.github.io/"
+category = "Education"
+copyright = "Copyright (c) OpenFLUME contributors. MIT License."
+description = "Open-source thermo-fluid network solver"
+long-description = """
+OpenFLUME (Open FLUid Model Environment) is an open-source thermo-fluid \
+network solver in the tradition of NASA GFSSP and SINDA/FLUINT. You draw a \
+network of nodes and branches. It solves the coupled mass, momentum and \
+energy equations, steady or transient, with real-fluid properties, conjugate \
+heat transfer, two-phase flow, compressible duct flow and combustion."""
+icons = [
+  "packaging/icons/icon.icns",
+  "packaging/icons/icon.ico",
+  "packaging/icons/*.png",
+]
+binaries = [
+  { path = "openflume-app", main = true },
+  { path = "openflume", main = false },
+]
+# The notices the MIT and OFL licenses ask to travel with the binaries. Not
+# `license-file`: the packager would turn it into a click-through agreement on
+# the disk image and in the installer.
+resources = [
+  { src = "../../LICENSE", target = "licenses/LICENSE" },
+  { src = "../heos/LICENSE-CoolProp", target = "licenses/LICENSE-CoolProp" },
+  { src = "assets/fonts/LICENSE-inter.txt", target = "licenses/LICENSE-inter.txt" },
+  { src = "assets/fonts/LICENSE-noto-sans.txt", target = "licenses/LICENSE-noto-sans.txt" },
+  { src = "assets/fonts/LICENSE-phosphor.txt", target = "licenses/LICENSE-phosphor.txt" },
+]
+
+[package.metadata.packager.deb]
+package-name = "openflume"
+depends = ["libc6", "libgl1", "libegl1", "libxkbcommon0"]
+section = "science"
+desktop-template = "packaging/linux/openflume-app.desktop"
+files = { "packaging/linux/openflume-mime.xml" = "usr/share/mime/packages/openflume.xml", "packaging/linux/io.github.openflume.OpenFLUME.metainfo.xml" = "usr/share/metainfo/io.github.openflume.OpenFLUME.metainfo.xml" }
+
+[package.metadata.packager.wix]
+fragment-paths = ["packaging/wix/path-and-association.wxs"]
+component-refs = ["OpenFlumeUserPath", "OpenFlumeModelFiles"]
+
+# Windows code signing is not set up. Azure Trusted Signing plugs in here as
+# `sign-command = "<signing tool> … %1"` (with `digest-algorithm = "sha256"`);
+# release.yml marks where its credentials go.
+[package.metadata.packager.windows]
+digest-algorithm = "sha256"
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+# The .fn document type and its UTI.
+info-plist-path = "packaging/macos/Info.plist"
+# "-" signs ad hoc: the bundle gets a consistent seal, which Gatekeeper needs
+# before it offers Open Anyway for an app from outside the App Store.
+# release.yml replaces this line with the Developer ID identity when the
+# Apple signing secrets exist.
+signing-identity = "-"

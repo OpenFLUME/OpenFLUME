@@ -90,6 +90,10 @@ pub struct TestPlatform {
     pub storage: openflume_app::state::persistence::MemoryStorage,
     pub args: openflume_app::platform::StartupArgs,
     pub saved: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
+    /// What `startup_file` answers (the model named on the command line).
+    pub startup_file: Option<Result<openflume_app::platform::OpenedFile, String>>,
+    /// What `take_opened_files` hands over (the macOS Finder), once.
+    pub opened_files: std::cell::RefCell<Vec<Result<openflume_app::platform::OpenedFile, String>>>,
 }
 
 impl openflume_app::platform::Platform for TestPlatform {
@@ -118,6 +122,12 @@ impl openflume_app::platform::Platform for TestPlatform {
     }
     fn startup_args(&self) -> openflume_app::platform::StartupArgs {
         self.args.clone()
+    }
+    fn startup_file(&self) -> Option<Result<openflume_app::platform::OpenedFile, String>> {
+        self.startup_file.clone()
+    }
+    fn take_opened_files(&self) -> Vec<Result<openflume_app::platform::OpenedFile, String>> {
+        self.opened_files.take()
     }
 }
 

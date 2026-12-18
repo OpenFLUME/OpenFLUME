@@ -583,3 +583,22 @@ fn startup_arguments_parse_example_in_both_forms() {
     );
     assert_eq!(a(&["--example"]).example, None);
 }
+
+#[test]
+fn startup_arguments_take_the_first_plain_argument_as_a_model_file() {
+    use openflume_app::platform::parse_startup_args;
+    let a = |v: &[&str]| parse_startup_args(v.iter().map(|s| s.to_string()));
+    assert_eq!(a(&[]).file, None);
+    assert_eq!(
+        a(&["C:\\Models\\tank.fn"]).file.as_deref(),
+        Some("C:\\Models\\tank.fn")
+    );
+    let both = a(&["--example", "tank-blowdown", "/m/a.fn", "/m/b.fn"]);
+    assert_eq!(both.example.as_deref(), Some("tank-blowdown"));
+    assert_eq!(
+        both.file.as_deref(),
+        Some("/m/a.fn"),
+        "the slug is not a file"
+    );
+    assert_eq!(a(&["-psn_0_12345", "--specimen"]).file, None);
+}

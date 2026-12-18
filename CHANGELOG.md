@@ -9,9 +9,20 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Added
+
+- Desktop packages on the release page: a .dmg per Mac architecture, a Windows .msi, a Linux .deb and an AppImage. Each holds the editor and the `openflume` command line. The .msi adds `openflume.exe` to your PATH and the .deb installs `/usr/bin/openflume`. On macOS, Windows and Linux (.deb), double-clicking a `.fn` file opens it in the editor, and on a Mac OpenFLUME is listed under **Open With**.
+- **Install command-line tool** and **Uninstall command-line tool** (macOS, command palette and About box) link `/usr/local/bin/openflume` to the command line inside the app, asking for your password when that folder is protected.
+- `openflume-app model.fn` opens that model at startup.
+
 ### Changed
 
+- The editor runs on egui 0.38. Text renders more crisply, dialogs move only by their title bar, and dragging with a mouse no longer scrolls (touch still does).
 - Building from source needs Rust 1.95 or newer.
+
+### Known limitations
+
+- The desktop packages are not code-signed. On a Mac, open OpenFLUME the first time with right-click → Open, or System Settings → Privacy & Security → Open Anyway. On Windows, SmartScreen may ask you to confirm the installer.
 
 ## [0.5.0] - 2026-12-16
 

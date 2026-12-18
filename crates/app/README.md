@@ -12,6 +12,15 @@ cd crates/app && trunk build --release             # static site in crates/app/d
 
 Install trunk once with `cargo install trunk --locked`.
 
+The desktop packages (macOS .dmg, Windows .msi, Linux .deb and AppImage) are
+configured in `[package.metadata.packager]` of `Cargo.toml`, with their
+templates in `packaging/`, and built by cargo-packager in `release.yml`
+([releasing](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/releasing.md)).
+A model path argument (`openflume-app model.fn`) opens that model, which is
+how the Windows and Linux file associations open `.fn` files.
+`state::cli_tool` is **Install command-line tool**; on Windows, `build.rs`
+embeds the icon in the executable.
+
 ## Architecture
 
 ```
@@ -73,7 +82,8 @@ taken at save time.
 | Storage | one JSON file per key in `<config dir>/OpenFLUME` (`$OPENFLUME_CONFIG_DIR` overrides), atomic temp file and rename | `localStorage` |
 | Component library | a directory of `*.component.rhai` (`$LIBRARY_DIR`, else the folder chosen in the library window, else `library/components`), symlink-safe, bounded, exclusive create | the four bundled components plus imported files in `localStorage` |
 | Save / Load | `rfd` dialogs | download / file upload |
-| Startup link | `--example <slug>` | `#example=<slug>` |
+| Startup link | `--example <slug>`, or a model path | `#example=<slug>` |
+| Command-line tool | macOS: a link in `/usr/local/bin` to the CLI in the bundle (`osascript` for the password prompt); Windows, Linux: a note | a note |
 
 Every file dialog is asynchronous: `Platform::open_dialog` answers through a
 `DialogReply`, and the shell's `FileDialogs` polls it each frame, so the window
@@ -144,10 +154,11 @@ MIT). `ui::icons::Icon` names every glyph; after adding one, run
 button's accessible label is the head of its tooltip, which is how the tests
 find it.
 
-The window and Dock icon is `assets/icon-256.png`, rendered from
-`docs/public/favicon.svg` by `uv run tools/render-app-icon.py`. The web
-favicon is the same SVG (`assets/favicon.svg`, kept identical by
-`tests/icons.rs`).
+The window and Dock icon is `assets/icon-256.png`: the "O" mark of
+`docs/public/favicon.svg` on a white tile. `uv run tools/render-app-icon.py`
+renders it together with the package icons in `packaging/icons` (`.icns`,
+`.ico` and PNGs). The web favicon is the bare SVG (`assets/favicon.svg`, kept
+identical by `tests/icons.rs`).
 
 ## Running solves
 

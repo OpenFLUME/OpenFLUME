@@ -392,6 +392,23 @@ fn the_palette_lists_static_actions_then_one_jump_per_element() {
 }
 
 #[test]
+fn the_desktop_palette_offers_the_command_line_tool() {
+    use openflume_app::state::cli_tool::CliToolAction;
+    let cmds = build_commands(&common::cfg("Palette"), false);
+    let hits = filter_commands(&cmds, "command-line tool");
+    assert_eq!(
+        hits[0].action,
+        CommandAction::CliTool(CliToolAction::Install)
+    );
+    assert_eq!(
+        hits.iter()
+            .any(|c| c.action == CommandAction::CliTool(CliToolAction::Uninstall)),
+        cfg!(target_os = "macos"),
+        "Uninstall is a macOS command; the installers own the PATH elsewhere"
+    );
+}
+
+#[test]
 fn palette_filtering_matches_label_and_keywords_case_insensitively() {
     let cmds = build_commands(&common::cfg("Palette"), false);
     let hits = filter_commands(&cmds, "  SETTINGS ");

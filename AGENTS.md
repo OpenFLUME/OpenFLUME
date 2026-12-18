@@ -19,6 +19,7 @@ crates/cli                 `openflume` binary: solve, validate, convert, example
                            fluids, sweep, serve
 crates/python              PyO3 extension for the `openflume` Python package
 crates/app                 egui/eframe editor (native + wasm32 web build)
+crates/macos-open          files opened from the macOS Finder (the one unsafe crate)
 examples/                  built-in example models as `.fn` files
 validation/data            digitized experimental data (CSV + provenance)
 docs/                      user documentation (markdown, built by site/);
@@ -57,7 +58,8 @@ OpenFLUME's value is its verification record. Every change must keep it valid.
 
 ## Code conventions
 
-- Rust 2024 edition, stable toolchain, `unsafe` is forbidden workspace-wide.
+- Rust 2024 edition, stable toolchain, `unsafe` is forbidden workspace-wide,
+  with one exception (below).
 - `cargo fmt` and `cargo clippy --workspace --all-targets -- -D warnings` must
   be clean.
 - Errors are typed (`thiserror`); library code does not panic on user input.
@@ -93,6 +95,20 @@ OpenFLUME's value is its verification record. Every change must keep it valid.
 - Doc comments explain *why* (physics, references, failure modes), not *what*.
 - User components are Rhai scripts executed in a sandboxed engine with
   operation limits; they cannot touch the file system or network.
+
+## The one unsafe crate
+
+`crates/macos-open` (`openflume-macos-open`) is the only crate that may use
+`unsafe`, because receiving the files the macOS Finder opens means calling
+Objective-C. winit installs its own application delegate and forwards no
+open-documents event, so the crate registers an Apple Event handler through
+`objc2` and queues the paths for the editor. It may do that and nothing
+else: one notification observer, one Apple Event handler, a queue. Every
+`unsafe` block carries a `// SAFETY:` comment (clippy denies one without it),
+and on other targets the crate compiles to the queue alone. Its lint table
+repeats the workspace's with `unsafe_code` allowed; Cargo cannot override a
+single inherited lint. Do not add unsafe code anywhere else, and do not grow
+this crate: a new platform call goes through a crate that wraps it safely.
 
 ## Tests
 

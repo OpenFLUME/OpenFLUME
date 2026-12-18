@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for software centers, installed by the .deb. The
+     AppImage goes without: appimagetool wants it named after the desktop file
+     (openflume-app.appdata.xml) and then fails validation on the mismatch
+     with this reverse-DNS id. -->
+<component type="desktop-application">
+  <id>io.github.openflume.OpenFLUME</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>OpenFLUME</name>
+  <summary>Open-source thermo-fluid network solver</summary>
+  <developer id="io.github.openflume">
+    <name>OpenFLUME contributors</name>
+  </developer>
+  <description>
+    <p>
+      OpenFLUME (Open FLUid Model Environment) is an open-source thermo-fluid
+      network solver in the tradition of NASA GFSSP and SINDA/FLUINT. You draw
+      a network of nodes and branches. It solves the coupled mass, momentum and
+      energy equations, steady or transient, with real-fluid properties,
+      conjugate heat transfer, two-phase flow, compressible duct flow and
+      combustion.
+    </p>
+  </description>
+  <launchable type="desktop-id">openflume-app.desktop</launchable>
+  <url type="homepage">https://openflume.github.io/</url>
+  <url type="bugtracker">https://github.com/OpenFLUME/OpenFLUME/issues</url>
+  <url type="vcs-browser">https://github.com/OpenFLUME/OpenFLUME</url>
+  <provides>
+    <binary>openflume-app</binary>
+    <binary>openflume</binary>
+    <mediatype>application/x-openflume-model</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>
