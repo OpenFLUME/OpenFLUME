@@ -1867,7 +1867,13 @@ the specific speed and the casing, and four-quadrant data at zero speed
 exist only for particular pumps. The two fields are therefore required
 wherever the speed can reach zero: on a shaft member and at `speed` 0. They
 are optional on a pump driven by a `pumpSpeed` controller; without them a
-controller that stops the pump leaves it passing flow freely. Both fields
+controller that stops the pump leaves it passing flow freely. That case is
+a warning, not an error: a `pumpSpeed` controller on a pump without the two
+fields warns unless its `limits.min` is above 0, because nothing else bounds
+a register or PID output away from zero. The warning appears in the
+readiness checklist ("Check stopped pumps") and as a `warning:` line of the
+CLI. No shipped example raises it; `electric-pump-feed-speed-ramp` clamps
+its controller to [3000, 30 000] rpm, the range of its ramp. Both fields
 are formula-bindable and need `ratedSpeed`. The tests check the closed form
 at $N = 0$ in both directions, continuity of value and slope across the
 blend, a shaft coast-down to rest that ends on the series flow of the
@@ -2196,8 +2202,13 @@ $$F = \zeta_F\left[\dot m u_e + (p_e - p_a) A_e\right],\qquad I_{sp} = \frac{F}{
 
 with $g_0 = 9.80665$ m/s². For a real fluid the same balance runs along the
 HEOS isentrope through the chamber state (frozen isentropic expansion): the
-throat is the maximum of the mass flux $\rho\sqrt{2(h_0 - h)}$, and the exit
-pressure is the supersonic root of $A_e G(p_e) = A_t G^\ast$.
+throat is the maximum of the mass flux $G = \rho\sqrt{2(h_0 - h)}$, and the exit
+pressure is the supersonic root of $A_e G(p_e) = A_t G^\ast$. Along the
+isentrope $\partial G/\partial p = (u^2 - a^2)/(a^2 u)$, so the throat is the
+sonic point $u = a$, found by Brent's method in $\ln p$. An isentrope that
+enters the dome, where the equilibrium state has no speed of sound, takes a
+golden-section search for the maximum instead. A convergent nozzle
+($A_e/A_t = 1$) exits at the throat state.
 
 The back pressure $p_a$ sets the regime (Anderson, _Modern Compressible
 Flow_, 3rd ed., McGraw-Hill, 2003, ch. 5). Above the first critical pressure
@@ -2214,8 +2225,11 @@ ideal normal-shock ratio with $\kappa = a^2\rho/p$ at the exit, and a
 two-phase exit has no Mach number or shock check.
 
 The nozzle needs a compressible fluid (`idealGas` or `realFluid`). The
-ideal-gas row has an analytic Jacobian; the real-fluid row is patched by
-finite differences. Results carry `nozzle` on each nozzle branch (steady) or a
+ideal-gas row has an analytic Jacobian. The real-fluid row is differentiated
+exactly too: the choked flow is a maximum, so its partials are those of $G$ at
+fixed $p^\ast$, through $\partial s_0/\partial p_0 = -1/(\rho_0 T_0)$,
+$\partial s_0/\partial h_0 = 1/T_0$ and, at fixed $p$,
+$\partial h/\partial s = T$, $\partial \rho/\partial s = T\,\partial \rho/\partial h$. Results carry `nozzle` on each nozzle branch (steady) or a
 per-step `nozzle` history (transient) with `regime`, `thrust`,
 `specificImpulse`, `characteristicVelocity`, `thrustCoefficient`, `exitMach`,
 `exitPressure` and `exitVelocity`.
@@ -2295,8 +2309,10 @@ HEOS $(p, s)$ flash for a real fluid. The power extracted is
 $\dot W = \dot m\,\eta\,\Delta h_s$ and leaves the energy row of the exhaust
 node, so the exhaust total temperature is the turbine exit temperature; the
 torque is $\dot W/\omega$. Reversed flow and $\text{PR} \le 1$ do no work.
-The ideal-gas rows have analytic Jacobians; the real-fluid work and the
-real-fluid nozzle flow are patched by finite differences. A turbine needs a
+The rows have analytic Jacobians. For a real fluid,
+$\partial \Delta h_s/\partial p_\text{out} = 1/\rho_\text{out}$ and the inlet
+partials follow from $T\,ds = dh - dp/\rho$ at both ends; the real-fluid
+nozzle flow is differentiated as the nozzle's (section 4.3.22). A turbine needs a
 compressible fluid (`idealGas` or `realFluid`) and no species.
 
 The `speed` field (rpm, formula-bindable) is the operating speed; on a shaft

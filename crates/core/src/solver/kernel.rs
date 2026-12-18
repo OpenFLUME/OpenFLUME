@@ -45,11 +45,13 @@
 //! The component special cases of the momentum rows are a static
 //! [`MomentumClosure`] classification made once at context build.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::conductor_h::{HMap, compute_conductor_h_map, effective_h};
 use super::dof_map::{DofKind, DofMap, EnergyKind};
 use super::interfaces::{InterfaceHistory, SEALED_MASS_TIME, VolumeLaw, positions_in};
+use super::law_memo::{LawMemo, lift};
 use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
@@ -59,7 +61,9 @@ use super::types::{
     area_or_nan,
 };
 use crate::components::heat_exchanger::StreamInlet;
-use crate::components::turbomachinery::{MachineInlet, TurbineFlow};
+use crate::components::turbomachinery::{
+    MachineInlet, TurbineFlow, real_isentropic_dh, real_isentropic_dh_with_partials,
+};
 use crate::components::{
     BranchEnd, DropContext, IdealChamber, InjectorInlet, kinetic_end_area, orifice_kappa,
 };
@@ -387,6 +391,10 @@ pub struct NewtonKernel {
     r_minus: Vec<f64>,
     r_dual: Vec<Dual>,
     x_dual: Vec<Dual>,
+    /// Real-fluid nozzle, injector and turbine-nozzle mass flows by branch.
+    flow_memo: RefCell<LawMemo>,
+    /// Real-fluid isentropic enthalpy changes of the turbomachines by branch.
+    work_memo: RefCell<LawMemo>,
 }
 
 #[inline]
@@ -539,6 +547,8 @@ impl NewtonKernel {
             r_minus: Vec::new(),
             r_dual: Vec::new(),
             x_dual: Vec::new(),
+            flow_memo: RefCell::new(LawMemo::new(ctx.n_branch)),
+            work_memo: RefCell::new(LawMemo::new(ctx.n_branch)),
         })
     }
 
@@ -552,10 +562,13 @@ impl NewtonKernel {
     /// Also drops the memoized u_prev: it must come from the LIVE node fluid,
     /// and a reacting junction's outer update swaps the product gas (new cp),
     /// so a u_prev cached across outers would keep the old gas's internal
-    /// energy in the storage term.
+    /// energy in the storage term.  The isentrope-law memos go with it for
+    /// the same reason.
     pub fn invalidate_stag_t_cache(&mut self) {
         self.stag_t_cache.fill(None);
         self.u_prev = None;
+        self.flow_memo.get_mut().clear();
+        self.work_memo.get_mut().clear();
     }
 
     /// Whether node `i` reads its properties through statePH.
@@ -1465,13 +1478,26 @@ impl NewtonKernel {
             return Ok(());
         }
         if S::HAS_DERIVATIVE {
-            sc.cols.clear();
-            sc.cols.push(row);
-            self.dof
-                .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
-            self.dof
-                .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
-            mode.mark_fd(row, &sc.cols);
+            // The real-fluid nozzle on the statePH path is differentiated
+            // exactly (`Nozzle::real_mass_flow_with_partials`, the scalar
+            // path's value); the injector's closures are value-only.
+            if b.closure == MomentumClosure::Nozzle && self.use_ph[hi] {
+                let h = self.node_h_from_x(io, hi, x)?;
+                let inputs = [p_hi.value(), h.value(), p_lo.value()];
+                let nozzle = b.nozzle()?;
+                let memo = self
+                    .flow_memo
+                    .get_mut()
+                    .value_with_partials(j, &inputs, || {
+                        nozzle
+                            .real_mass_flow_with_partials(&**fluid, inputs[0], inputs[1], inputs[2])
+                    });
+                if let Ok((v, d)) = memo {
+                    r[row] = mdot - lift(v, d, [p_hi, h, p_lo]) * sign;
+                    return Ok(());
+                }
+            }
+            self.mark_law_fd(io, mode, j, sc);
             r[row] = S::constant(0.0);
             return Ok(());
         }
@@ -1485,19 +1511,47 @@ impl NewtonKernel {
             let st = fluid.state_pt(p1, t)?;
             (st.h, st.rho, t)
         };
+        let p_out = p_lo.value();
+        let memo = self.flow_memo.get_mut();
         let law = if b.closure == MomentumClosure::Injector {
+            let injector = b.injector()?;
             let inlet = InjectorInlet {
                 p: p1,
                 h: h1,
                 rho: rho1,
                 t: t1,
             };
-            b.injector()?.mass_flow(&inlet, p_lo.value(), &**fluid)?
+            memo.value(j, &[p1, h1, rho1, t1, p_out], || {
+                injector.mass_flow(&inlet, p_out, &**fluid)
+            })?
         } else {
-            b.nozzle()?.real_mass_flow(&**fluid, p1, h1, p_lo.value())?
+            let nozzle = b.nozzle()?;
+            memo.value(j, &[p1, h1, p_out], || {
+                nozzle.real_mass_flow(&**fluid, p1, h1, p_out)
+            })?
         };
         r[row] = mdot - S::constant(law * sign);
         Ok(())
+    }
+
+    /// Leave the momentum row of mass-flow-law branch `j` to the
+    /// finite-difference patch over the columns of its two end nodes.
+    fn mark_law_fd<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        sc: &mut FaceScratch<S>,
+    ) {
+        let b = &io.ctx.branches[j];
+        let row = io.ctx.n_int + j;
+        sc.cols.clear();
+        sc.cols.push(row);
+        self.dof
+            .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
+        self.dof
+            .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
+        mode.mark_fd(row, &sc.cols);
     }
 
     /// Total temperature of `node` at the iterate: from its enthalpy on the
@@ -1559,18 +1613,24 @@ impl NewtonKernel {
         let fluid = &ctx.node_fluid[hi];
         let gas = ideal_gas(&**fluid);
         if gas.is_none() && matches!(turbine.flow, TurbineFlow::Nozzle(_)) {
+            let h = self.node_h_from_x(io, hi, x)?;
+            let inputs = [p_hi.value(), h.value(), p_lo.value()];
+            let memo = self.flow_memo.get_mut();
             if S::HAS_DERIVATIVE {
-                sc.cols.clear();
-                sc.cols.push(row);
-                self.dof
-                    .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
-                self.dof
-                    .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
-                mode.mark_fd(row, &sc.cols);
-                r[row] = S::constant(0.0);
+                match memo.value_with_partials(j, &inputs, || {
+                    turbine
+                        .real_nozzle_flow_with_partials(&**fluid, inputs[0], inputs[1], inputs[2])
+                }) {
+                    Ok((v, d)) => r[row] = mdot - lift(v, d, [p_hi, h, p_lo]) * sign,
+                    Err(_) => {
+                        self.mark_law_fd(io, mode, j, sc);
+                        r[row] = S::constant(0.0);
+                    }
+                }
             } else {
-                let h = self.node_h_from_x(io, hi, x)?.value();
-                let law = turbine.real_nozzle_flow(&**fluid, p_hi.value(), h, p_lo.value())?;
+                let law = memo.value(j, &inputs, || {
+                    turbine.real_nozzle_flow(&**fluid, inputs[0], inputs[1], inputs[2])
+                })?;
                 r[row] = mdot - S::constant(law * sign);
             }
             return Ok(());
@@ -1583,8 +1643,9 @@ impl NewtonKernel {
 
     /// Shaft power each turbomachine adds to the fluid at the iterate \[W\]
     /// (negative for a turbine), with a flag for the real-fluid machines whose
-    /// isentrope is value-only (their energy entries are FD-patched on the
-    /// dual path).
+    /// isentrope could not be differentiated (their energy entries are
+    /// FD-patched on the dual path).  The real-fluid isentrope is
+    /// differentiated exactly (`real_isentropic_dh_with_partials`).
     fn turbomachine_work<S: DropScalar, M: Mode<S>>(
         &self,
         io: &KernelIo<'_>,
@@ -1597,26 +1658,53 @@ impl NewtonKernel {
             let b = &ctx.branches[j];
             let up = b.from_idx;
             let fluid = &*ctx.node_fluid[up];
-            let value_only = ideal_gas(fluid).is_none();
-            if value_only && S::HAS_DERIVATIVE {
-                out.push((S::constant(0.0), true));
-                continue;
-            }
+            let real = ideal_gas(fluid).is_none();
             let p_in = self.pressure_at(io, up, x);
             let h_in = self.node_h_from_x(io, up, x)?;
+            let p_out = self.pressure_at(io, b.to_idx, x);
+            let mdot = x[ctx.n_int + j];
+            // `work_into_fluid` reads the isentrope only for forward flow
+            // through a compressor, or a turbine with a pressure drop.
+            let needs_dh = mdot.value() > 0.0
+                && match b.closure {
+                    MomentumClosure::Compressor => true,
+                    MomentumClosure::Turbine => p_in.value() > p_out.value(),
+                    _ => false,
+                };
+            let mut dh_real = None;
+            if real && needs_dh {
+                let inputs = [p_in.value(), h_in.value(), p_out.value()];
+                let mut memo = self.work_memo.borrow_mut();
+                if S::HAS_DERIVATIVE {
+                    match memo.value_with_partials(j, &inputs, || {
+                        real_isentropic_dh_with_partials(fluid, inputs[0], inputs[1], inputs[2])
+                    }) {
+                        Ok((v, d)) => dh_real = Some(lift(v, d, [p_in, h_in, p_out])),
+                        Err(_) => {
+                            out.push((S::constant(0.0), true));
+                            continue;
+                        }
+                    }
+                } else {
+                    dh_real = Some(S::constant(memo.value(j, &inputs, || {
+                        real_isentropic_dh(fluid, inputs[0], inputs[1], inputs[2])
+                    })?));
+                }
+            }
             let t_in = mode.ph(io, up, p_in, h_in)?.t;
-            let cp = if value_only {
+            let cp = if real {
                 S::constant(0.0)
             } else {
                 mode.cp(io, up, p_in, h_in)?
             };
             let m = MachineIn {
-                mdot: x[ctx.n_int + j],
+                mdot,
                 p_in,
                 t_in,
                 h_in: h_in.value(),
                 cp,
-                p_out: self.pressure_at(io, b.to_idx, x),
+                p_out,
+                dh_real,
             };
             out.push((work_into_fluid(b, fluid, &m)?, false));
         }

@@ -262,3 +262,94 @@ fn validation_requires_the_locked_rotor_where_the_speed_can_reach_zero() {
     assert!(errors(v).iter().any(|e| e.contains("a shaft can stop")));
     assert!(errors(line("steady", 3.0e5, 1.0e5, 0.0)).is_empty());
 }
+
+fn controlled(limits: Value, component: Value) -> Value {
+    json!({
+        "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.05, "tolerance": 1e-8,
+                      "maxIterations": 100 },
+        "fluid": water(),
+        "nodes": [
+            { "id": "a", "type": "boundary", "pressure": 3.0e5, "temperature": 293.0 },
+            { "id": "b", "type": "boundary", "pressure": 1.0e5, "temperature": 293.0 }
+        ],
+        "branches": [{ "id": "p", "from": "a", "to": "b", "initialMdot": 0.5, "component": component }],
+        "registers": { "n": RATED },
+        "controllers": [{ "id": "drive", "type": "register", "register": "n",
+                          "output": { "kind": "pumpSpeed", "id": "p" }, "limits": limits }]
+    })
+}
+
+#[test]
+fn a_controller_that_can_stop_an_unlocked_pump_is_a_warning_not_an_error() {
+    use openflume_core::model_advisor::assess_model_readiness;
+    use openflume_core::validate::ValidationIssue;
+    use openflume_core::validate::controllers::controller_warnings;
+    let bare = json!({ "type": "pump", "curve": CURVE, "ratedSpeed": RATED, "speed": RATED });
+    // limits.min = 0 (or no limits): the output can reach 0.
+    for limits in [json!({ "min": 0.0, "max": RATED }), Value::Null] {
+        let mut v = controlled(limits, bare.clone());
+        if v["controllers"][0]["limits"].is_null() {
+            v["controllers"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("limits");
+        }
+        let c = cfg(v);
+        assert!(
+            validate_network(&c).is_empty(),
+            "{:?}",
+            validate_network(&c)
+        );
+        let w = controller_warnings(&c);
+        assert_eq!(
+            w,
+            [ValidationIssue::ControllerPumpCanStopWithoutLockedRotor {
+                id: "drive".into(),
+                target: "p".into()
+            }]
+        );
+        let text = w[0].to_string();
+        assert!(
+            text.contains("pass flow freely") && text.contains("lockedRotorK"),
+            "{text}"
+        );
+        let check = assess_model_readiness(&c)
+            .into_iter()
+            .find(|k| k.id == "pump-lock")
+            .expect("readiness check");
+        assert_eq!(check.targets.unwrap()[0].id, "p");
+    }
+    // Bounded away from 0, or locked: no warning.
+    let c = cfg(controlled(json!({ "min": 3000.0, "max": RATED }), bare));
+    assert!(controller_warnings(&c).is_empty());
+    let c = cfg(controlled(
+        json!({ "min": 0.0, "max": RATED }),
+        pump_json(RATED),
+    ));
+    assert!(controller_warnings(&c).is_empty());
+    assert!(
+        assess_model_readiness(&c)
+            .iter()
+            .all(|k| k.id != "pump-lock")
+    );
+}
+
+#[test]
+fn no_shipped_example_can_stop_an_unlocked_pump() {
+    // electric-pump-feed-speed-ramp clamps its controller to [3000, 30000]
+    // rpm, the range of its ramp.
+    use openflume_core::validate::controllers::controller_warnings;
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut hits = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "fn") {
+            continue;
+        }
+        let parsed = openflume_core::text::parse_text(&std::fs::read_to_string(&path).unwrap());
+        if !controller_warnings(&parsed.config.unwrap()).is_empty() {
+            hits.push(path.file_stem().unwrap().to_string_lossy().to_string());
+        }
+    }
+    assert!(hits.is_empty(), "{hits:?}");
+}

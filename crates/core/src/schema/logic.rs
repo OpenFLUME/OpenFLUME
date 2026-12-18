@@ -285,4 +285,12 @@ impl ControllerConfig {
             ControllerConfig::Register(c) => &c.output,
         }
     }
+
+    /// The output clamp, when one is set.
+    pub fn limits(&self) -> Option<OutputLimits> {
+        match self {
+            ControllerConfig::Pid(c) => c.limits,
+            ControllerConfig::Register(c) => c.limits,
+        }
+    }
 }

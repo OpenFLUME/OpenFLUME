@@ -37,6 +37,7 @@ pub mod heat_exchanger;
 pub mod interfaces;
 pub mod junction_summary;
 pub mod kernel;
+mod law_memo;
 pub mod linalg;
 pub mod matrix;
 pub mod outer_cycle;

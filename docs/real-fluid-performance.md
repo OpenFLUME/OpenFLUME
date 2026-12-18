@@ -90,6 +90,19 @@ dominated by its register and logic machinery. The tables are process-wide
 (`TabularFluid::shared`), so every model and sweep worker of a process shares
 them. `--backend heos` gives the HEOS timings.
 
+## Real-fluid isentropes
+
+Nozzles, injectors, turbines and compressors on a real fluid flash along the
+isentrope with `(P, s)` inputs. The tables do not serve those, so HEOS
+answers each one. The Newton kernel keeps each isentrope law's last values
+by the exact bits of its inputs, so a Jacobian column that leaves a law's
+inputs alone does not re-run it, and the nozzle and turbomachine laws carry
+analytic partials. The single-spool gas turbine with Air on the EOS
+(`crates/core/tests/fixtures/real-air-single-spool-gas-turbine.fn`) takes 78
+Newton iterations over six network solves and about 4,800 `(P, s)` flashes:
+0.17 s on HEOS, 0.6 s on cold tables and 0.15 s on warm ones (release CLI,
+Apple M-series).
+
 ## Derivative accuracy
 
 The `property_derivatives` and `analytic_jacobian` scientific-tier test

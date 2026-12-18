@@ -268,7 +268,7 @@ impl Nozzle {
             return Ok(0.0);
         }
         let ise = Isentrope::new(fluid, p0, h0)?;
-        let (p_star, g_star) = ise.critical(Self::real_search_floor(fluid, p0))?;
+        let (p_star, g_star) = ise.sonic_critical(Self::real_search_floor(fluid, p0))?;
         let choked = g_star * self.throat_area;
         let m = if pb > p_star {
             js_min(ise.mass_flux(pb)? * self.exit_area(), choked)
@@ -276,6 +276,60 @@ impl Nozzle {
             choked
         };
         Ok(m * self.discharge_coefficient)
+    }
+
+    /// [`real_mass_flow`](Self::real_mass_flow) (the same value, bit for
+    /// bit) with its partials `(∂ṁ/∂p₀, ∂ṁ/∂h₀, ∂ṁ/∂p_b)`.  Choked, the flow
+    /// is `G*` at the maximum of G(p), where ∂G/∂p = 0, so its partials are
+    /// those of G at fixed p* (envelope theorem); the bound p* of a maximum at
+    /// the search floor moves with p₀.  Unchoked, `G(p_b)` carries the
+    /// back-pressure partial.
+    pub fn real_mass_flow_with_partials(
+        &self,
+        fluid: &dyn FluidModel,
+        p0: f64,
+        h0: f64,
+        pb: f64,
+    ) -> FluidResult<(f64, [f64; 3])> {
+        if !(pb < p0) {
+            return Ok((0.0, [0.0; 3]));
+        }
+        let ise = Isentrope::new(fluid, p0, h0)?;
+        let floor = Self::real_search_floor(fluid, p0);
+        let (p_star, g_star) = ise.sonic_critical(floor)?;
+        let choked = g_star * self.throat_area;
+        let (m, dm) = if pb > p_star {
+            let st = ise.state(pb)?;
+            let sub = st.rho * ise.velocity(&st) * self.exit_area();
+            let m = js_min(sub, choked);
+            if m == choked && sub != choked {
+                (m, self.choked_partials(&ise, p_star, floor)?)
+            } else {
+                let [a, b, c] = ise.mass_flux_partials(pb, &st)?;
+                let ae = self.exit_area();
+                (m, [a * ae, b * ae, c * ae])
+            }
+        } else {
+            (choked, self.choked_partials(&ise, p_star, floor)?)
+        };
+        let cd = self.discharge_coefficient;
+        Ok((m * cd, [dm[0] * cd, dm[1] * cd, dm[2] * cd]))
+    }
+
+    /// Partials of the choked flow `G* A_t` (no back-pressure dependence).
+    fn choked_partials(
+        &self,
+        ise: &Isentrope<'_>,
+        p_star: f64,
+        floor: f64,
+    ) -> FluidResult<[f64; 3]> {
+        let st = ise.state(p_star)?;
+        let [mut dp0, dh0, dp] = ise.mass_flux_partials(p_star, &st)?;
+        if p_star == floor && floor == REAL_EXIT_P_FLOOR * ise.p0 {
+            dp0 += dp * REAL_EXIT_P_FLOOR;
+        }
+        let at = self.throat_area;
+        Ok([dp0 * at, dh0 * at, 0.0])
     }
 
     /// Real-fluid operating point (see [`real_mass_flow`](Self::real_mass_flow)).
@@ -288,11 +342,20 @@ impl Nozzle {
     ) -> FluidResult<NozzleOperatingPoint> {
         let ise = Isentrope::new(fluid, p0, h0)?;
         let floor = Self::real_search_floor(fluid, p0);
-        let (p_star, g_star) = ise.critical(floor)?;
+        let (p_star, g_star) = ise.sonic_critical(floor)?;
         let mdot = self.real_mass_flow(fluid, p0, h0, pb)?;
         let target = g_star / self.area_ratio;
-        let p_c1 = Self::flux_root(&ise, target, p_star, p0)?;
-        let p_e_sup = Self::flux_root(&ise, target, floor, p_star)?;
+        // A convergent nozzle exits at the throat state.  The flux roots on
+        // either side of the flat maximum of G would resolve p* only to the
+        // square root of G*'s rounding.
+        let (p_c1, p_e_sup) = if self.area_ratio == 1.0 {
+            (p_star, p_star)
+        } else {
+            (
+                Self::flux_root(&ise, target, p_star, p0)?,
+                Self::flux_root(&ise, target, floor, p_star)?,
+            )
+        };
         let exit_sup = ise.state(p_e_sup)?;
         // Normal-shock pressure ratio from the ideal-gas relation with the
         // local isentropic exponent κ = a²ρ/p at the exit; undefined for a
