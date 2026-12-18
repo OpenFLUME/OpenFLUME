@@ -33,6 +33,7 @@ Like SINDA/FLUINT, OpenFLUME carries two coupled networks:
 | Thermal conductor            | Linear and radiation conductors           | **Conduction, convection, radiation** conductors ([Appendix B](../user-manual.md))                                                                                                                |
 | Fluid control volume         | Lumps (tanks, junctions, plena)           | Internal and boundary **fluid nodes**, with optional volume for transients                                                                                                                        |
 | Flow path                    | Paths (tubes, connectors)                 | **Branches** with one of 22 component types                                                                                                                                                       |
+| Moving boundary              | Interfaces (IFACE) and compliant tanks    | **Interfaces** (piston, bellows, diaphragm) between two fluid nodes, and node wall **compliance** ([§4.5.3](../user-manual.md#_4-5-3-variable-volume-nodes-and-interfaces)). An interface has a mass, a spring, friction and hard stops; there are no heat transfer across it and no twinned tanks |
 | Fluid–wall coupling          | Ties                                      | **Convection conductors** between a fluid node and a solid or ambient node, using Dittus–Boelter, Miropolskii, Darr–Hartwig, a specified h, or an expression                                      |
 | Temperature-dependent solids | User arrays and properties                | A sourced material catalog with validity ranges ([solid properties](../solid-properties-results.md))                                                                                            |
 | User logic                   | User-written logic blocks                 | Registers, declarative logic rules, stop rules, PID controllers, and sandboxed Rhai user components ([user code](../usercode.md))                                                                     |
@@ -162,7 +163,9 @@ the thermal-specific points above:
   [ammonia loop heat pipe radiator](https://openflume.github.io/OpenFLUME/#example=spacecraft-radiator-panel-ammonia-loop-heat-pipe)
   example, wick capillary pumping is represented by a fixed pump curve
   ([§7.6](../user-manual.md#_7-6-spacecraft-radiator-panel-ammonia-loop-heat-pipe)).
-- **No acoustic waves, no shock capture.**
+- **No distributed acoustic waves, no shock capture.** A line of inertial
+  segments with compliant nodes carries a lumped pressure wave.
+- **Interfaces are adiabatic and their stops inelastic.**
 - **User code is sandboxed but still decides the physics it returns.**
 
 ## Example links
