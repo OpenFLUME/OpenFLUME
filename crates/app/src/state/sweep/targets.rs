@@ -182,6 +182,8 @@ const PUMP: &Table = &[
     ("ratedSpeed", DIMLESS.raw("rpm").positive()),
     ("speed", DIMLESS.raw("rpm").nonneg()),
     ("efficiency", DIMLESS.positive()),
+    ("lockedRotorK", DIMLESS.positive()),
+    ("lockedRotorArea", AREA.positive()),
 ];
 const TURBINE: &Table = &[
     ("speed", DIMLESS.raw("rpm").nonneg()),

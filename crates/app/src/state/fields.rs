@@ -145,10 +145,12 @@ static RELIEF: [FieldDef; 4] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
 ];
-static PUMP: [FieldDef; 3] = [
+static PUMP: [FieldDef; 5] = [
     opt(note(f("ratedSpeed", "Rated speed", DIMLESS, 100.0), "rpm")),
     opt(note(f("speed", "Speed", DIMLESS, 100.0), "rpm")),
     opt(f("efficiency", "Efficiency", DIMLESS, 0.01)),
+    opt(f("lockedRotorK", "Locked-rotor K", DIMLESS, 0.1)),
+    opt(f("lockedRotorArea", "Locked-rotor area", AREA, 1e-5)),
 ];
 static TURBINE: [FieldDef; 10] = [
     note(f("speed", "Speed", DIMLESS, 100.0), "rpm"),

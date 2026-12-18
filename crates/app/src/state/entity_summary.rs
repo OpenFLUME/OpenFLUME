@@ -169,6 +169,7 @@ fn branch_parameter_rows(
             }
             push_plain(r, "Rated speed", c.get("ratedSpeed"), " rpm");
             push_plain(r, "Speed", c.get("speed"), " rpm");
+            push_plain(r, "Locked-rotor K", c.get("lockedRotorK"), "");
         }
         "bend" => {
             push(r, "Diameter", c.get("diameter"), Q::Length, prefs);

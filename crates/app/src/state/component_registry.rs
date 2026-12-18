@@ -185,6 +185,8 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             rated_speed: None,
             speed: None,
             efficiency: None,
+            locked_rotor_k: None,
+            locked_rotor_area: None,
         },
         "checkValve" => B::CheckValve {
             area: p(0.001),

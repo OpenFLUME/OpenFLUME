@@ -360,6 +360,15 @@ pub enum BranchComponent {
         /// Default 1.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         efficiency: Option<Param>,
+        /// Locked-rotor loss coefficient K_lr: a stopped pump drops
+        /// `K_lr ṁ|ṁ|/(2ρA²)` on `lockedRotorArea`, blended into the
+        /// affinity-scaled curve below 10 % of `ratedSpeed`.  Required when
+        /// the speed can reach zero (a shaft member, or `speed` 0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locked_rotor_k: Option<Param>,
+        /// Reference flow area A of `lockedRotorK` \[m²\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locked_rotor_area: Option<Param>,
     },
     Bend {
         diameter: Param,
@@ -704,7 +713,13 @@ impl ComponentKind {
                 "initialPosition",
             ],
             ComponentKind::ReliefValve => &["crackPressure", "fullOpenPressure", "area", "cd"],
-            ComponentKind::Pump => &["ratedSpeed", "speed", "efficiency"],
+            ComponentKind::Pump => &[
+                "ratedSpeed",
+                "speed",
+                "efficiency",
+                "lockedRotorK",
+                "lockedRotorArea",
+            ],
             ComponentKind::AreaChange => &["areaIn", "areaOut"],
             ComponentKind::FlowSource => &["massFlow"],
             ComponentKind::Regulator => &["setPressure", "maxCdA"],
@@ -946,12 +961,16 @@ impl BranchComponent {
                 rated_speed,
                 speed,
                 efficiency,
+                locked_rotor_k,
+                locked_rotor_area,
                 ..
             } => {
                 put!("curve", V::Other);
                 put_param!("ratedSpeed", rated_speed);
                 put_param!("speed", speed);
                 put_param!("efficiency", efficiency);
+                put_param!("lockedRotorK", locked_rotor_k);
+                put_param!("lockedRotorArea", locked_rotor_area);
             }
             BranchComponent::Bend {
                 diameter,
@@ -1178,6 +1197,8 @@ mod tests {
             rated_speed: None,
             speed: None,
             efficiency: None,
+            locked_rotor_k: None,
+            locked_rotor_area: None,
         };
         assert_eq!(pump.kind(), ComponentKind::Pump);
         let json = serde_json::to_value(&pump).unwrap();
@@ -1203,7 +1224,7 @@ mod tests {
             json!({"type": "reliefValve", "crackPressure": 1e5, "fullOpenPressure": 2e5,
                 "area": 1e-4, "cd": 0.6}),
             json!({"type": "pump", "curve": [[0, 100], [1, 50]], "ratedSpeed": 3000.0, "speed": 2400.0,
-                "efficiency": 0.7}),
+                "efficiency": 0.7, "lockedRotorK": 5.0, "lockedRotorArea": 1e-3}),
             json!({"type": "bend", "diameter": 0.05, "angle": 90.0, "rOverD": 1.5, "roughness": 1e-5}),
             json!({"type": "areaChange", "areaIn": 1e-3, "areaOut": 2e-3}),
             json!({"type": "flowSource", "massFlow": 0.1, "massFlowSchedule": [[0, 0.1], [1, 0.2]]}),
